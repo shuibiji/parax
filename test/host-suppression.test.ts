@@ -1,11 +1,12 @@
 /**
- * @fileoverview 验证 Claude 与 Codex 生成产物的宿主边界
+ * @fileoverview 验证三家宿主生成完整的 Skill 和独立复核步骤
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {getHostConfig} from "../hosts";
+import {ALL_HOST_NAMES, getHostConfig} from "../hosts";
 
 // 评审模板与规划评审分段
 const ROOT = join(import.meta.dir, "..");
@@ -37,7 +38,24 @@ const codex = (): string =>
 const codexPlanReview = (): string =>
     renderTemplate(PLAN_REVIEW_TMPL, "plan-review", getHostConfig("codex"));
 
-describe("Codex host resolver suppression", () => {
+describe("complete host generation", () => {
+    test("all three hosts render all 29 Skills without filters", () => {
+        expect(ALL_HOST_NAMES).toEqual(["claude", "codex", "agy"]);
+        const names = templateDirectories(ROOT);
+        expect(names).toHaveLength(29);
+        expect(names).toContain("codex");
+        for (const host of ALL_HOST_NAMES) {
+            const config = getHostConfig(host);
+            expect(config).not.toHaveProperty("suppressedResolvers");
+            expect(config.generation).not.toHaveProperty("skipSkills");
+            expect(config.generation).not.toHaveProperty("includeSkills");
+            for (const name of names) {
+                const template = readFileSync(join(ROOT, "skills", name, "SKILL.md.tmpl"), "utf8");
+                expect(renderTemplate(template, name, config)).not.toContain("{{");
+            }
+        }
+    });
+
     test("renders the checklist round with the native tools of each host", () => {
         const claudeOutput = claude();
         expect(claudeOutput).toContain("### Selection (rules, no script)");
@@ -45,6 +63,7 @@ describe("Codex host resolver suppression", () => {
         const codexOutput = codex();
         expect(codexOutput).toContain("### Selection (rules, no script)");
         expect(codexOutput).toContain("spawn_agent");
+        expect(renderTemplate(REVIEW_TMPL, "review", getHostConfig("agy"))).toContain("invoke_subagent");
     });
 
     test("omits Claude worker parameters from the Codex checklist section", () => {
@@ -55,30 +74,27 @@ describe("Codex host resolver suppression", () => {
         expect(output).not.toContain("Agent tool call");
     });
 
-    test("removes the recursive Codex adversarial step", () => {
-        // 用这一步自己的标题区分两个宿主的产物
+    test("keeps the challenge and skips only structured Codex self-review", () => {
         const heading = "## Adversarial Review (every review diff)";
-        expect(claude()).toContain(heading);
-        expect(codex()).not.toContain(heading);
+        for (const output of [claude(), renderTemplate(REVIEW_TMPL, "review", getHostConfig("agy"))]) {
+            expect(output).toContain(heading);
+            expect(output).toContain("codex review --base");
+        }
+        const output = codex();
+        expect(output).toContain(heading);
+        expect(output).toContain("--host codex run challenge high");
+        expect(output).toContain("### Pass 3: gate: skipped");
+        expect(output).not.toContain("codex review --base");
     });
 
-    test("omits standalone Plan Review Outside Voice on Codex", () => {
-        expect(getHostConfig("codex").suppressedResolvers).not.toContain("OUTSIDE_VOICE");
+    test("uses one external Claude opinion for standalone Plan Review on Codex", () => {
         const output = codexPlanReview();
-        expect(output).not.toContain("## Phase 5: Outside Voice");
+        expect(output).toContain("## Phase 5: Outside Voice");
+        expect(output).toContain("--host codex run review high");
+        expect(output).toContain("`agent: claude`");
         expect(output).not.toContain("parax-plan-review-voices.ts");
         expect(output).not.toContain("TaskOutput");
         expect(output).not.toContain("parax-codex.ts run review high");
-    });
-
-    test("leaves no unresolved placeholders for either host", () => {
-        expect(claude()).not.toContain("{{");
-        expect(codex()).not.toContain("{{");
-    });
-
-    test("keeps parallel checklists out of suppressedResolvers", () => {
-        expect(getHostConfig("codex").suppressedResolvers)
-            .not.toContain("REVIEW_PARALLEL_CHECKLISTS");
     });
 
     test("preserves non-checklist review sections", () => {
@@ -103,7 +119,7 @@ describe("Claude products exclude Codex-only content", () => {
     ];
 
     test("discovers generated Claude products", () => {
-        expect(claudeDocs.length).toBeGreaterThan(15);
+        expect(claudeDocs).toHaveLength(29);
     });
 
     test("keeps Codex-only paths out of every Claude product", () => {

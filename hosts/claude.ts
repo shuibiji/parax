@@ -7,6 +7,7 @@ import type {HostConfig} from "../scripts/host-config.ts";
 // Claude Code 宿主配置
 const claude: HostConfig = {
     name: "claude",
+    skillPrefix: "/parax:",
     displayName: "Claude Code",
     cliCommand: "claude",
     cliAliases: [],
@@ -23,12 +24,10 @@ const claude: HostConfig = {
 
     generation: {
         generateMetadata: false,
-        skipSkills: [],
     },
 
     pathRewrites: [],
     toolRewrites: {},
-    suppressedResolvers: [],
 
     runtimeRoot: {
         globalSymlinks: ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],

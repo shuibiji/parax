@@ -52,20 +52,21 @@ function occurrences(body: string, phrase: string): number {
 }
 
 describe("host-aware agent resolvers", () => {
-    test("Plan independent review runs only on the Claude host with one Claude fallback", () => {
-        const claudeReview = genPlanIndependentReview(CLAUDE_CONTEXT);
-        expect(claudeReview).toContain('parax-codex.ts" run review high');
-        expect(claudeReview.replace(/\s+/g, " ")).toContain("dispatch one fresh Claude subagent with the Agent tool");
-        expect(claudeReview).toContain("Keep at most one usable result");
-        expect(genPlanIndependentReview(CODEX_CONTEXT)).toBe("");
-
-        const claudeSetup = genAutoplanVoiceRules(CLAUDE_CONTEXT, "setup");
-        expect(claudeSetup).toContain("Keep the Claude subagent only");
-        expect(claudeSetup).toContain("blind-Agent/contextual-Codex participants");
-        const codexSetup = genAutoplanVoiceRules(CODEX_CONTEXT, "setup");
-        expect(codexSetup).toContain("single-host review");
-        expect(codexSetup).toContain("Cross-model: N/A");
-        expect(codexSetup).not.toContain("blind-Agent/contextual-Codex participants");
+    test("Plan and Autoplan select one external target and keep a native fallback", () => {
+        for (const [context, local, external, tool] of [
+            [CLAUDE_CONTEXT, "Claude", "Codex", "Agent tool"],
+            [CODEX_CONTEXT, "Codex", "Claude", "spawn_agent"],
+        ] as const) {
+            const review = genPlanIndependentReview(context);
+            expect(review).toContain(`parax-agent.ts" --host ${context.hostName} run review high`);
+            expect(review).toContain(`Use only ${external} as the external target`);
+            expect(review).toContain(`dispatch one fresh ${local} subagent with the ${tool}`);
+            expect(review).toContain("Keep at most one usable result");
+            const setup = genAutoplanVoiceRules(context, "setup");
+            expect(setup).toContain(`blind-subagent/contextual-${external} participants`);
+            expect(setup).toContain(`--host ${context.hostName} preflight`);
+            expect(setup).not.toContain("single-host review");
+        }
     });
 
     test("review checklists and implementation parallelism follow the target host", () => {
@@ -93,8 +94,8 @@ describe("host-aware agent resolvers", () => {
 });
 
 describe("Codex generated skills use the native agent protocol", () => {
-    test("automatically checks all 28 supported Codex skills", () => {
-        expect(DOCUMENTS).toHaveLength(28);
+    test("automatically checks all 29 supported Codex skills", () => {
+        expect(DOCUMENTS).toHaveLength(29);
         expect(DOCUMENTS.map(({skill}) => skill)).toContain("case-review");
         const violations = DOCUMENTS.flatMap((document) =>
             claudeAgentSyntaxViolations(document.body).map((violation) => ({
@@ -257,35 +258,39 @@ describe("Codex generated skills use the native agent protocol", () => {
     });
 
     test("review-chain skills avoid substituting local Codex for external review", () => {
-        expect(skill("plan-review")).toContain("On the Codex host use `outsideVoice:null`");
-        expect(skill("plan-eng-review")).toContain("Codex proceeds to Required Outputs without a single outside opinion or record");
+        expect(skill("codex")).toContain("--host codex run challenge");
+        expect(skill("plan-review")).toContain("## Phase 5: Outside Voice");
+        expect(skill("plan-eng-review")).toContain("## Outside Voice");
         for (const name of ["plan-review", "plan-eng-review"]) {
-            expect(skill(name)).not.toContain("parax-plan-review-voices.ts");
+            const out = skill(name);
+            expect(out).toContain("--host codex run review high");
+            expect(out).toContain("`host: codex` and `agent: claude`");
+            expect(out).toContain("fresh Codex subagent with the spawn_agent");
+            expect(out).not.toContain("parax-plan-review-voices.ts");
         }
-        expect(skill("plan-review").split("spawn_agent")).toHaveLength(2);
         expect(skill("plan-review")).toMatch(/### Spec Review\s+After the first strict readback, dispatch one reviewer with `spawn_agent`/);
-        expect(skill("plan-eng-review")).not.toContain("spawn_agent");
         for (const name of ["plan-case-review", "autoplan"]) {
             const out = skill(name);
-            expect(out, name).toContain("[external-claude-unavailable]");
-            expect(out, name).toContain("Cross-model: N/A");
-            expect(out, name).toContain("single-host review");
-            expect(out, name).not.toContain("spawn_agent");
+            expect(out, name).toContain("blind and contextual outside voices");
+            expect(out, name).toContain("Invoke the blind reviewer as a Codex subagent (spawn_agent");
+            expect(out, name).toContain("--host codex run review high");
+            expect(out, name).not.toContain("[external-claude-unavailable]");
+            expect(out, name).not.toContain("single-host review");
         }
-        const autoplan = skill("autoplan");
-        expect(autoplan).toContain("this host has only the single-host review");
-        expect(autoplan).not.toContain("blind-Agent/contextual-Codex participants");
-        expect(autoplan).toContain("Intake → cross-model availability");
+        expect(skill("autoplan")).toContain("blind-subagent/contextual-Claude participants");
     });
 
-    test("plan goes from premises to alternatives without an independent review", () => {
+    test("plan offers one independent Claude review between premises and alternatives", () => {
         const out = skill("plan");
         const premise = "## Phase 3: Premise Challenge";
+        const review = "## Independent Review (optional)";
         const alternatives = "## Phase 4: Alternatives Generation";
-        expect(occurrences(out, premise)).toBe(1);
-        expect(occurrences(out, alternatives)).toBe(1);
-        expect(out.indexOf(premise)).toBeLessThan(out.indexOf(alternatives));
-        expect(out).not.toContain("## Independent Review (optional)");
+        for (const heading of [premise, review, alternatives]) {
+            expect(occurrences(out, heading)).toBe(1);
+        }
+        expect(out.indexOf(premise)).toBeLessThan(out.indexOf(review));
+        expect(out.indexOf(review)).toBeLessThan(out.indexOf(alternatives));
+        expect(out).toContain("SECOND OPINION (Claude):");
         expect(out).not.toContain("SECOND OPINION (Codex):");
     });
 

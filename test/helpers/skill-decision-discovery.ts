@@ -88,18 +88,11 @@ export function discoverRenderedDecisionMarkers(
 ): RenderedDecisionMarker[] {
     const skillsDir = join(root, "skills");
     const host = getHostConfig(hostName);
-    const skipped = new Set(host.generation.skipSkills ?? []);
-    const included = host.generation.includeSkills
-        ? new Set(host.generation.includeSkills)
-        : undefined;
 
     return filesBelow(skillsDir)
         .filter((file) => file.endsWith(".md.tmpl"))
         .flatMap((file) => {
             const skill = relative(skillsDir, file).split("/")[0]!;
-            if (skipped.has(skill) || (included && !included.has(skill))) {
-                return [];
-            }
             const rendered = renderTemplate(readFileSync(file, "utf8"), skill, host);
             return extractDecisionMarkers(rendered).map((marker) => ({
                 hostName,

@@ -5,9 +5,10 @@
 import type {HostConfig} from "../scripts/host-config.ts";
 import claude from "./claude.ts";
 import codex from "./codex.ts";
+import agy from "./agy.ts";
 
 // 全部已登记宿主配置
-export const ALL_HOST_CONFIGS: HostConfig[] = [claude, codex];
+export const ALL_HOST_CONFIGS: HostConfig[] = [claude, codex, agy];
 
 // 宿主名称到配置的映射
 export const HOST_CONFIG_MAP: Record<string, HostConfig> = Object.fromEntries(

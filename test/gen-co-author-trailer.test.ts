@@ -16,6 +16,10 @@ function context(hostName: string): BuildContext {
 }
 
 describe("genCoAuthorTrailer", () => {
+    test("uses the Antigravity trailer for AGY", () => {
+        expect(genCoAuthorTrailer(context("agy"))).toBe("Co-Authored-By: Google Antigravity <noreply@google.com>");
+    });
+
     test("reads the current trailer and rejects a missing or empty value", () => {
         const config = getHostConfig("claude");
         const trailer = config.coAuthorTrailer;

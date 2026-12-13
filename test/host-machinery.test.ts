@@ -45,10 +45,11 @@ describe("host configuration registry", () => {
     });
 
     test("rejects unknown hosts and resolves registered aliases", () => {
-        expect(() => getHostConfig("clade")).toThrow(/Valid hosts: claude, codex/);
+        expect(() => getHostConfig("clade")).toThrow(/Valid hosts: claude, codex, agy/);
         expect(resolveHostArg("codex")).toBe("codex");
+        expect(resolveHostArg("agy")).toBe("agy");
         expect(() => resolveHostArg("gpt")).toThrow(/Unknown host/);
-        // 两个宿主都没有登记别名，临时登记一个验证别名解析
+        // 三个宿主都没有登记别名，临时登记一个验证别名解析
         const codex = getHostConfig("codex");
         const aliases = codex.cliAliases;
         codex.cliAliases = ["agents"];
@@ -338,7 +339,7 @@ describe("external host end-to-end build", () => {
             expect(openAI).toContain('default_prompt: "Use $parax-plan for this task."');
 
             const builtSkills = readdirSync(generatedSkills).sort();
-            expect(builtSkills).toHaveLength(28);
+            expect(builtSkills).toHaveLength(29);
             expect(builtSkills).toContain("parax-case-review");
             for (const skill of builtSkills) {
                 const generatedSkillDir = join(generatedSkills, skill);
@@ -390,7 +391,7 @@ describe("external host end-to-end build", () => {
             expect(existsSync(join(
                 generatedSkills,
                 externalSkillName("codex"),
-            ))).toBe(false);
+            ))).toBe(true);
             for (const included of ["careful", "freeze", "unfreeze"]) {
                 expect(existsSync(join(generatedSkills, externalSkillName(included)))).toBe(true);
             }

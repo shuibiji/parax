@@ -343,6 +343,9 @@ export function runCodexImagegen(prompt: string, outputPath: string, repoRoot: s
         const status = check.exitCode === AGENT_CHECK_EXIT.AUTH_FAILED ? AGENT_RUN_STATUS.AUTH_FAILED : AGENT_RUN_STATUS.UNAVAILABLE;
         return {status, image_path: null, reason: check.reason};
     }
+    if (check.reason) {
+        console.error(check.reason);
+    }
     let diagnostics;
     try {
         const timeoutMs = Number(process.env.CODEX_TIMEOUT_MS ?? 300_000);

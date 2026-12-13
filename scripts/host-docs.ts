@@ -29,51 +29,30 @@ export function generatedSkillName(skillDir: string, hostConfig: HostConfig): st
 }
 
 /**
+ * 匹配独立的 Skill 调用，跳过脚本名和路径
+ * @param skillNames 内部 Skill 名称
+ */
+export function skillInvocationPattern(skillNames: readonly string[]): RegExp {
+    const names = skillNames.map((name) => RegExp.escape(name)).join("|");
+    return new RegExp(`(?<![\\w./~}+-])(/parax[:-]|\\$parax-)(${names})(?![\\w/-]|\\.\\w)`, "g");
+}
+
+/**
  * 将 Claude Skill 调用改写为本地插件命名空间
  * @param content 待改写文档
  * @param skillNames 内部 Skill 名称
- * @returns 使用 parax 命名空间的文档
  */
-export function rewriteClaudeSkillInvocations(
-    content: string,
-    skillNames: readonly string[],
-): string {
-    const ordered = [...skillNames].sort((left, right) => right.length - left.length);
-    for (const skillName of ordered) {
-        const current = `/${externalSkillName(skillName)}`;
-        const escaped = RegExp.escape(current);
-        content = content.replace(
-            new RegExp(`(?<![\\w./~}+-])${escaped}(?![a-z0-9._/-])`, "g"),
-            `/parax:${skillName}`,
-        );
-    }
-    return content;
+export function rewriteClaudeSkillInvocations(content: string, skillNames: readonly string[]): string {
+    return content.replace(skillInvocationPattern(skillNames), "/parax:$2");
 }
 
 /**
  * 将 Codex Skill 调用改写为带前缀的美元语法
  * @param content 待改写文档
  * @param skillNames 内部 Skill 名称
- * @returns 使用 Codex Skill 调用语法的文档
  */
-export function rewriteCodexSkillInvocations(
-    content: string,
-    skillNames: readonly string[],
-): string {
-    const ordered = [...skillNames].sort((left, right) => right.length - left.length);
-    for (const skillName of ordered) {
-        for (const current of [
-            `/${externalSkillName(skillName)}`,
-            `/parax:${skillName}`,
-        ]) {
-            const escaped = RegExp.escape(current);
-            content = content.replace(
-                new RegExp(`(?<![\\w./~}+-])${escaped}(?![a-z0-9._/-])`, "g"),
-                `$${externalSkillName(skillName)}`,
-            );
-        }
-    }
-    return content;
+export function rewriteCodexSkillInvocations(content: string, skillNames: readonly string[]): string {
+    return content.replace(skillInvocationPattern(skillNames), "$$parax-$2");
 }
 
 /**
@@ -456,6 +435,9 @@ export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig):
     );
 }
 
+// 外审禁读清单把仓库顶层目录与元数据并列，保留这两处原文
+export const CLAUDE_SKILL_INSTALL_PATH = /\.claude\/skills(?!\/(?:`, or `| or )agents\/openai\.yaml)/g;
+
 /**
  * 按宿主配置执行固定路径替换
  * @param content Skill 文档内容
@@ -465,7 +447,8 @@ export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig):
 export function applyPathRewrites(content: string, hostConfig: HostConfig): string {
     let result = content;
     for (const rewrite of hostConfig.pathRewrites) {
-        result = result.split(rewrite.from).join(rewrite.to);
+        const from = rewrite.from === ".claude/skills" ? CLAUDE_SKILL_INSTALL_PATH : rewrite.from;
+        result = result.replaceAll(from, () => rewrite.to);
     }
     return result;
 }

@@ -3,7 +3,6 @@
  */
 
 import {ALL_MODEL_NAMES, type Model} from "./models.ts";
-import {RESOLVERS} from "./resolvers";
 
 /**
  * ParaX 支持的单个宿主配置
@@ -11,6 +10,8 @@ import {RESOLVERS} from "./resolvers";
 export interface HostConfig {
     // 宿主唯一标识
     name: string;
+    // 宿主调用 Skill 时使用的前缀
+    skillPrefix: "/parax:" | "$parax-" | "/parax-";
     // 面向用户的宿主名称
     displayName: string;
     // 探测宿主安装状态的命令
@@ -43,20 +44,14 @@ export interface HostConfig {
     generation: {
         // 是否生成伴生元数据文件
         generateMetadata: boolean;
-        // 体检与外部宿主调用改写共用的元数据格式名
+        // 体检使用的元数据格式名
         metadataFormat?: string | null;
-        // 不生成的 Skill 目录
-        skipSkills?: string[];
-        // 只生成的 Skill 目录
-        includeSkills?: string[];
     };
 
     // 渲染后按顺序执行的路径替换
     pathRewrites: Array<{from: string; to: string}>;
     // 工具名称替换
     toolRewrites?: Record<string, string>;
-    // 需要清空的动态构建占位符
-    suppressedResolvers?: string[];
 
     // 运行时资产配置
     runtimeRoot: {
@@ -130,11 +125,6 @@ export function validateHostConfig(config: HostConfig): string[] {
     }
     if (!["real-dir-symlink", "symlink-generated"].includes(config.install.linkingStrategy)) {
         errors.push("install.linkingStrategy must be 'real-dir-symlink' or 'symlink-generated'");
-    }
-    for (const name of config.suppressedResolvers ?? []) {
-        if (!Object.hasOwn(RESOLVERS, name)) {
-            errors.push(`suppressedResolvers entry '${name}' is not a registered placeholder`);
-        }
     }
 
     return errors;

@@ -52,13 +52,6 @@ export function generatedCodexSkillDocuments(root: string): GeneratedSkillDocume
         if (!existsSync(tmplPath)) {
             continue;
         }
-        if (
-            (host.generation.includeSkills?.length &&
-                !host.generation.includeSkills.includes(entry.name)) ||
-            host.generation.skipSkills?.includes(entry.name)
-        ) {
-            continue;
-        }
 
         const generated = buildExternalSkill(host, entry.name, tmplPath, root);
         const skillFile = generated.files.find((file) => file.rel.endsWith("/SKILL.md"));

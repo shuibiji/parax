@@ -8,7 +8,7 @@ import {genPlanMode} from "../scripts/resolvers/preamble/gen-plan-mode.ts";
 describe("genPlanMode", () => {
     test("lists the authorized operations and distinguishes the formal Plan from the host plan file", () => {
         const output = genPlanMode(2);
-        expect(output).toContain("In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.");
+        expect(output).toContain("In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.");
         expect(output).toContain("You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.");
     });
 

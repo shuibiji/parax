@@ -34,7 +34,7 @@ import {writeFileSync} from "node:fs";
 const args = process.argv.slice(2);
 const env = process.env;
 if (args[0] === "--version") {
-    console.log("${name} 1.5.29");
+    console.log(env.FAKE_VERSION ?? "${name} 1.5.29");
 } else if (args[0] === "auth" || args[0] === "login") {
     console.log(JSON.stringify({loggedIn: true}));
     process.exitCode = args.join(" ") === (${JSON.stringify(name)} === "claude" ? "auth status --json" : "login --status") ? 0 : 1;
@@ -43,6 +43,9 @@ if (args[0] === "--version") {
         code: env.CLAUDECODE, entry: env.CLAUDE_CODE_ENTRYPOINT, key: env.CODEX_API_KEY, other: env.OPENAI_API_KEY}));
     if (env.FAKE_PNG) {
         writeFileSync(env.FAKE_PNG, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64"));
+    }
+    if (env.FAKE_SIGNAL) {
+        process.kill(process.pid, env.FAKE_SIGNAL);
     }
     if (env.FAKE_WAIT) {
         await Bun.sleep(3000);
@@ -233,4 +236,25 @@ test("image generation treats an empty stream as an incomplete turn", () => {
     expect(runCodexImagegen(prompt, join(repoRoot, "output.png"), repoRoot)).toMatchObject({
         status: "failed", image_path: null, exit_code: 0, malformed_lines: 0, reason: "Codex imagegen did not complete",
     });
+});
+
+test.each(["SIGTERM", "SIGKILL"])("reports early termination by %s without calling it a timeout", (signal) => {
+    process.env.FAKE_SIGNAL = signal;
+    const result = codexDriver.run({repoRoot, prompt});
+    expect(result.status).toBe("failed");
+    expect(result.reason).toContain(signal);
+});
+
+test.each([
+    ["unknown", "could not determine version"],
+    ["codex 0.120.2", "known-bad version 0.120.2"],
+])("imagegen writes the probe warning for %s to stderr and continues", (version, warning) => {
+    const path = join(repoRoot, "output.png");
+    const result = Bun.spawnSync([process.execPath, "-e", `
+        import {runCodexImagegen} from "./lib/agents/codex.ts";
+        console.log(runCodexImagegen("$imagegen", process.env.FAKE_PNG, process.env.HOME).status);
+    `], {env: {...process.env, FAKE_VERSION: version, FAKE_PNG: path, FAKE_OUTPUT: events(`PARAX_IMAGE_SAVED=${path}`)}});
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString().trim()).toBe("ok");
+    expect(result.stderr.toString()).toContain(warning);
 });

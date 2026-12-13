@@ -40,9 +40,10 @@ function listTree(dir: string): string[] {
 }
 
 describe("validateHostConfig", () => {
-    test("accepts both registered host configurations", () => {
+    test("accepts all registered host configurations", () => {
         expect(validateHostConfig(hostConfig("claude"))).toEqual([]);
         expect(validateHostConfig(hostConfig("codex"))).toEqual([]);
+        expect(validateHostConfig(hostConfig("agy"))).toEqual([]);
     });
 
     test("rejects names that are not lowercase identifiers", () => {
@@ -91,15 +92,6 @@ describe("validateHostConfig", () => {
         const config = hostConfig();
         setField(config, "defaultModel", "claude-unknown");
         expect(validateHostConfig(config)).toContain("defaultModel 'claude-unknown' is not a known model");
-    });
-
-    test("rejects suppressed placeholders that are not registered", () => {
-        const config = hostConfig("codex");
-        config.suppressedResolvers = ["REVIEW_ADVERSARIAL_STEP", "REVIEW_ADVERSARIAL_STPE", "constructor"];
-        const errors = validateHostConfig(config);
-        expect(errors).toContain("suppressedResolvers entry 'REVIEW_ADVERSARIAL_STPE' is not a registered placeholder");
-        expect(errors).toContain("suppressedResolvers entry 'constructor' is not a registered placeholder");
-        expect(errors.join("\n")).not.toContain("'REVIEW_ADVERSARIAL_STEP'");
     });
 
     test("rejects unknown frontmatter modes and linking strategies", () => {

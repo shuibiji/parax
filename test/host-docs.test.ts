@@ -110,7 +110,7 @@ describe("frontmatter", () => {
         expect(extractNameAndDescription(open)).toEqual({name: "", description: ""});
         expect(rewriteSkillFrontmatterName(open, "new")).toBe(open);
         expect(rewriteSkillFrontmatterName(empty, "new")).toBe(empty);
-        for (const host of ["claude", "codex"]) {
+        for (const host of ["claude", "codex", "agy"]) {
             expect(transformFrontmatter(open, hostConfig(host))).toBe(open);
             expect(transformFrontmatter(empty, hostConfig(host)).endsWith(body)).toBe(true);
         }
@@ -276,6 +276,28 @@ describe("Codex metadata", () => {
 });
 
 describe("paths", () => {
+    test("AGY uses plugin skills and its own runtime without tool substitutions", () => {
+        const host = getHostConfig("agy");
+        expect(host.toolRewrites).toEqual({});
+        expect(rewriteCrossSkillPaths("${PARAX_ROOT}/skills/plan/SKILL.md", host))
+            .toBe("${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}/parax-plan/SKILL.md");
+        expect(applyPathRewrites("Read ${PARAX_ROOT}/bin/parax-agent.ts and CLAUDE.md", host))
+            .toBe("Read ${PARAX_ROOT:-$HOME/.parax/agy-runtime}/bin/parax-agent.ts and AGENTS.md");
+    });
+
+    test.each(["codex", "agy"])("%s preserves review exclusions while rewriting real installation paths", (name) => {
+        const host = getHostConfig(name);
+        for (const skill of ["codex", "plan"]) {
+            const template = readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8");
+            const rendered = renderTemplate(template, skill, host);
+            const exclusion = skill === "codex" ? "a top-level `.claude/skills/`, or `agents/openai.yaml`"
+                : "or at .claude/skills/ or agents/openai.yaml";
+            const output = applyPathRewrites(`${rendered}\nRead .claude/skills/x.`, host);
+            expect(output.includes(exclusion), skill).toBe(true);
+            expect(output).toEndWith(`Read ${host.hostSubdir}/skills/x.`);
+        }
+    });
+
     test("points cross-Skill paths at the installed Skill root", () => {
         const source = "${PARAX_ROOT}/skills/plan/SKILL.md";
         const installed = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md";

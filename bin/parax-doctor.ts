@@ -194,7 +194,6 @@ function readMarker(root: string): MarkerState {
  * @returns 排序后的预期技能列表
  */
 function expectedSkills(host: HostConfig): ExpectedSkill[] {
-    const generation = host.generation;
     return readdirSync(SKILLS_DIR, {withFileTypes: true})
         .filter((entry) => {
             if (!entry.isDirectory()) {
@@ -204,12 +203,7 @@ function expectedSkills(host: HostConfig): ExpectedSkill[] {
             if (host.name === "claude") {
                 skillFile = "SKILL.md";
             }
-            return existsSync(join(SKILLS_DIR, entry.name, skillFile))
-                && (
-                    !generation.includeSkills?.length
-                    || generation.includeSkills.includes(entry.name)
-                )
-                && !generation.skipSkills?.includes(entry.name);
+            return existsSync(join(SKILLS_DIR, entry.name, skillFile));
         })
         .map((entry) => {
             let externalName = generatedSkillName(entry.name, host);

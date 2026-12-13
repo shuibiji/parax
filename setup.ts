@@ -521,16 +521,13 @@ function installableClaudeSkills(): string[] {
  */
 function installableCodexSkills(host: HostConfig): Array<{name: string; externalName: string}> {
     const skip = new Set(["node_modules", ".git", "dist"]);
-    const generation = host.generation;
     return readdirSync(SKILLS_DIR, {withFileTypes: true})
         .filter((entry) => {
             const name = entry.name;
             return entry.isDirectory()
                 && !name.startsWith(".")
                 && !skip.has(name)
-                && existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl"))
-                && (!generation.includeSkills?.length || generation.includeSkills.includes(name))
-                && !generation.skipSkills?.includes(name);
+                && existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl"));
         })
         .map((entry) => ({
             name: entry.name,

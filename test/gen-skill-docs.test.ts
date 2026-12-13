@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {getHostConfig} from "../hosts/index.ts";
-import {templateDirectories} from "../scripts/gen-llms-txt.ts";
+import {generateLlmsTxt, templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {RESOLVERS} from "../scripts/resolvers";
 import {genTodosFormat} from "../scripts/resolvers/gen-todos-policy.ts";
@@ -59,9 +59,9 @@ describe("renderTemplate", () => {
         expect(output.startsWith("before ")).toBe(true);
     });
 
-    test("replaces a host-suppressed placeholder with nothing", () => {
+    test("keeps the external challenge on Codex", () => {
         const output = renderTemplate("A{{REVIEW_ADVERSARIAL_STEP}}B", "review", getHostConfig("codex"));
-        expect(output).toBe("AB");
+        expect(output).toContain("--host codex run challenge high");
     });
 
     test("rejects unknown names, including prototype names", () => {
@@ -113,15 +113,15 @@ describe("skillPreambleContractErrors", () => {
 });
 
 describe("Codex output maintenance", () => {
-    test("writes prefixed Skills with metadata and skips the codex Skill", () => {
+    test("writes prefixed Skills with metadata and includes the codex Skill", () => {
         const root = tempDir();
         const result = runBuild([], root);
         expect(result.exitCode, result.stderr).toBe(0);
         const plan = readFileSync(join(root, ".agents", "skills", "parax-plan", "SKILL.md"), "utf8");
         expect(plan.match(/^<!-- Regenerate: .*$/m)?.[0]).toContain("PARAX_GENERATED_ROOT");
         expect(existsSync(join(root, ".agents", "skills", "parax-plan", "agents", "openai.yaml"))).toBe(true);
-        expect(existsSync(join(root, ".agents", "skills", "parax-codex"))).toBe(false);
-        expect(readFileSync(join(root, "llms.txt"), "utf8")).toBe(readFileSync(join(ROOT, "llms.txt"), "utf8"));
+        expect(existsSync(join(root, ".agents", "skills", "parax-codex"))).toBe(true);
+        expect(readFileSync(join(root, "llms.txt"), "utf8")).toBe(generateLlmsTxt({root: ROOT, strict: true}).content);
         const expectedFormat = genTodosFormat().replace(/\r\n?/g, "\n").replace(/\n*$/, "\n");
         expect(readFileSync(join(root, "docs", "TODOS-format.md"), "utf8")).toBe(expectedFormat);
     });
@@ -206,11 +206,7 @@ describe("isolated Claude build", () => {
             cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
         }
         const paths = ["llms.txt", "docs/TODOS-format.md"];
-        const {includeSkills, skipSkills} = getHostConfig("claude").generation;
         for (const skill of templateDirectories(root)) {
-            if ((includeSkills?.length && !includeSkills.includes(skill)) || skipSkills?.includes(skill)) {
-                continue;
-            }
             const dir = `skills/${skill}`;
             paths.push(`${dir}/SKILL.md`);
             for (const file of new Bun.Glob("sections/*.md.tmpl").scanSync({cwd: join(root, dir), dot: true})) {
@@ -402,27 +398,6 @@ describe("build entry rules", () => {
         const checked = build(["--dry-run"]);
         expect(checked.exitCode, checked.stderr).toBe(0);
         expect(checked.stdout).not.toContain("Token Budget");
-    });
-
-    test("builds only the Skills in the host generation list, together with their sections", () => {
-        const {root, build} = buildSandbox();
-        for (const skill of ["learn", "ship"]) {
-            rmSync(join(root, "skills", skill, "SKILL.md"), {force: true});
-        }
-        for (const file of readdirSync(join(root, "skills/ship/sections")).filter((name) => name.endsWith(".md"))) {
-            rmSync(join(root, "skills/ship/sections", file));
-        }
-        const hostFile = join(root, "hosts/claude.ts");
-        const source = readFileSync(hostFile, "utf8");
-        const anchor = "        skipSkills: [],\n";
-        expect(source.split(anchor)).toHaveLength(2);
-        writeFileSync(hostFile, source.replace(anchor, "        includeSkills: [\"learn\", \"ship\"],\n        skipSkills: [\"ship\"],\n"));
-        const result = build();
-        expect(result.exitCode, result.stderr).toBe(0);
-        expect(result.stdout).toContain("built 1 SKILL.md");
-        expect(existsSync(join(root, "skills/learn/SKILL.md"))).toBe(true);
-        expect(existsSync(join(root, "skills/ship/SKILL.md"))).toBe(false);
-        expect(readdirSync(join(root, "skills/ship/sections")).filter((name) => name.endsWith(".md"))).toEqual([]);
     });
 
     test("a repeated section preamble stops the build after all main files are written", () => {

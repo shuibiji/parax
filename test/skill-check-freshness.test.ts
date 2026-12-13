@@ -85,9 +85,11 @@ function sandbox(): string {
     ]) {
         cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
     }
-    cpSync(join(ROOT, "llms.txt"), join(root, "llms.txt"));
+    cpSync(join(ROOT, "package.json"), join(root, "package.json"));
     symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"), "dir");
     mkdirSync(join(root, "home"));
+    const baseline = runGenerator(root, "claude");
+    expect(baseline.code, baseline.out).toBe(0);
     return root;
 }
 
@@ -140,13 +142,18 @@ export default mirror;
         'import codex from "./codex.ts";\nimport mirror from "./mirror.ts";',
     );
     const registered = imported.replace(
-        "[claude, codex]",
-        "[claude, codex, mirror]",
+        "[claude, codex, agy]",
+        "[claude, codex, agy, mirror]",
     );
-    if (registered === original || !registered.includes("[claude, codex, mirror]")) {
+    if (registered === original || !registered.includes("[claude, codex, agy, mirror]")) {
         throw new Error("mirror host mutation anchors did not apply");
     }
     writeFileSync(indexPath, registered);
+    // 临时宿主也需要登记外审目标，沿用 Codex 的选择
+    const agents = join(root, "lib/agents/index.ts");
+    writeFileSync(agents, readFileSync(agents, "utf8")
+        .replace('AGENT_NAMES = [', 'AGENT_NAMES = ["mirror", ')
+        .replace('DEFAULT_EXTERNAL_AGENT = {', 'DEFAULT_EXTERNAL_AGENT = {mirror: "claude", '));
 }
 
 describe("skill:check freshness", () => {
@@ -155,6 +162,7 @@ describe("skill:check freshness", () => {
         const check = runCheck(root);
         expect(check.out).toContain("claude tracked host output");
         expect(check.out).toContain("codex transient host output");
+        expect(check.out).toContain("[✓] agy transient host output");
         expect(check.out).toContain("source checkout has no transient .agents output");
         expect(check.out).toContain("HEALTHY");
         expect(check.code).toBe(0);
@@ -211,7 +219,6 @@ describe("transient host generation", () => {
         expect(generated.code, generated.out).toBe(0);
         const names = readdirSync(join(outputRoot, ".agents", "skills")).sort();
         const expected = templateDirectories(root)
-            .filter((name) => name !== "codex")
             .map((name) => name.startsWith("parax-") ? name : `parax-${name}`)
             .sort();
         expect(names).toEqual(expected);
@@ -243,7 +250,7 @@ describe("transient host generation", () => {
 });
 
 /**
- * 把仓库副本的构建入口换成写出指定 Codex 产物的替身
+ * 在仓库副本里用最小产物单独触发各宿主的内容检查
  * @param root 仓库副本的最上层目录
  */
 function stubGenerator(root: string): void {
@@ -259,6 +266,13 @@ if (import.meta.main && process.env.STUB_MODE === "error") {
     process.exit(2);
 }
 
+if (import.meta.main && process.env.PARAX_HOST === "agy" && process.env.PARAX_GENERATED_ROOT) {
+    const skill = join(process.env.PARAX_GENERATED_ROOT, ".gemini/config/plugins/parax/skills/parax-plan");
+    mkdirSync(join(skill, "references"), {recursive: true});
+    writeFileSync(join(skill, "SKILL.md"), "Run /parax-plan.\\n");
+    const text = process.env.STUB_MODE === "agy-prefix" ? "Use /parax:review or $parax-plan." : "Use /parax-review.";
+    writeFileSync(join(skill, "references/part-01.md"), text);
+}
 if (import.meta.main && process.env.PARAX_HOST === "codex" && process.env.PARAX_GENERATED_ROOT) {
     if (process.env.STUB_MODE === "missing-root") {
         process.exit(0);
@@ -286,13 +300,37 @@ if (import.meta.main && process.env.PARAX_HOST === "codex" && process.env.PARAX_
 }
 
 describe("skill:check content checks", () => {
+    test("rejects both foreign prefixes inside an AGY reference", () => {
+        const root = sandbox();
+        stubGenerator(root);
+        const result = runCheck(root, {STUB_MODE: "agy-prefix"});
+        expect(result.code).toBe(1);
+        expect(result.out).toContain("[✓] codex transient host output");
+        expect(result.out).toContain("[✗] agy transient host output");
+        for (const call of ["/parax:review", "$parax-plan"]) {
+            expect(result.out).toContain(`parax-plan/references/part-01.md:1: invalid agy invocation ${call}`);
+        }
+    });
+
+    test("rejects both foreign prefixes in Claude sections", () => {
+        const root = sandbox();
+        stubGenerator(root);
+        writeFileSync(join(root, "skills/ship/sections/tests.md"), "Use /parax-ship or $parax-review.");
+        const result = runCheck(root, {STUB_MODE: "clean"});
+        expect(result.code).toBe(1);
+        expect(result.out).toContain("[✗] claude tracked host output");
+        for (const call of ["/parax-ship", "$parax-review"]) {
+            expect(result.out).toContain(`skills/ship/sections/tests.md:1: invalid claude invocation ${call}`);
+        }
+    });
+
     test("each Codex output problem fails the check on its own", () => {
         for (const [mode, expected] of [
             ["missing-root", [".agents/skills: generated skills directory is missing"]],
             ["missing", ["parax-empty: missing SKILL.md"]],
             ["invocation", [
-                "parax-plan/SKILL.md:1: leftover Claude invocation /parax-plan",
-                "parax-plan/SKILL.md:2: leftover Claude invocation /parax:review",
+                "parax-plan/SKILL.md:1: invalid codex invocation /parax-plan",
+                "parax-plan/SKILL.md:2: invalid codex invocation /parax:review",
             ]],
             ["claude-path", ["parax-plan/SKILL.md:1: leftover Claude skill path .claude/skills"]],
         ] as const) {

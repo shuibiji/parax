@@ -7,6 +7,7 @@ import type {HostConfig} from "../scripts/host-config.ts";
 // Codex Skill 生成安装和运行时配置
 const codex: HostConfig = {
     name: "codex",
+    skillPrefix: "$parax-",
     displayName: "OpenAI Codex CLI",
     cliCommand: "codex",
     cliAliases: [],
@@ -25,8 +26,6 @@ const codex: HostConfig = {
     generation: {
         generateMetadata: true,
         metadataFormat: "openai.yaml",
-        // 跳过会在 Codex 内递归调用 Codex 的 Skill
-        skipSkills: ["codex"],
     },
 
     pathRewrites: [
@@ -35,8 +34,6 @@ const codex: HostConfig = {
         {from: "CLAUDE.md", to: "AGENTS.md"},
     ],
     toolRewrites: {},
-    // Codex 宿主不生成调用 Codex 的代码评审对抗步骤
-    suppressedResolvers: ["REVIEW_ADVERSARIAL_STEP"],
 
     runtimeRoot: {
         // 安装时将声明的运行时资源复制到持久目录

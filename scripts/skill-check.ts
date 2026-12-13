@@ -10,12 +10,14 @@ import {join} from "node:path";
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {ALL_HOST_NAMES, getHostConfig} from "../hosts";
 import {skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
+import {CLAUDE_SKILL_INSTALL_PATH, skillInvocationPattern} from "./host-docs.ts";
 import {hasGeneratedHeader} from "./gen-skill-docs.ts";
 
 // 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
-// Skill 源目录
-const SKILLS_DIR = join(ROOT, "skills");
+// Claude 默认使用仓内产物，也可检查独立构建目录
+const CLAUDE_ROOT = process.env.PARAX_GENERATED_ROOT || ROOT;
+const SKILLS_DIR = join(CLAUDE_ROOT, "skills");
 
 interface HostBuildCheck {
     host: string;
@@ -48,42 +50,58 @@ function skillDirectoryNames(): string[] {
 }
 
 /**
- * 逐个检查外部宿主临时生成的技能目录
- * @param skillsRoot 生成的技能目录
- * @param skillNames 有主模板的 Skill 名称
- * @returns 发现的问题
+ * 逐行检查主文件、分段和引用块里的调用前缀与宿主路径
+ * @param host 宿主名称
+ * @param root 产物根目录
+ * @param files 相对根目录的文档路径
+ * @param skillNames 参与构建的 Skill 名称
  */
-function transientSkillProblems(skillsRoot: string, skillNames: readonly string[]): string[] {
+function invocationProblems(host: string, root: string, files: string[], skillNames: readonly string[]): string[] {
     const problems: string[] = [];
-    if (!existsSync(skillsRoot)) {
-        return [`${skillsRoot}: generated skills directory is missing`];
-    }
-    // 按调用名两侧的字符区分独立调用和文件路径
-    const leftovers = skillNames.flatMap((name) => [`/parax-${name}`, `/parax:${name}`])
-        .map((form) => new RegExp(`(?<![\\w./~}+-])${form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9._/-])`));
-    const entries = readdirSync(skillsRoot, {withFileTypes: true});
-    for (const entry of entries) {
-        if (!entry.isDirectory()) {
-            continue;
-        }
-        const skillFile = join(skillsRoot, entry.name, "SKILL.md");
-        if (!existsSync(skillFile)) {
-            problems.push(`${entry.name}: missing SKILL.md`);
-            continue;
-        }
-        const text = readFileSync(skillFile, "utf8");
+    const prefix = getHostConfig(host).skillPrefix;
+    const pattern = skillInvocationPattern(skillNames);
+    for (const file of files) {
+        const text = readFileSync(join(root, file), "utf8");
         text.split("\n").forEach((line, index) => {
-            const location = `${entry.name}/SKILL.md:${index + 1}`;
-            const leftover = leftovers.find((pattern) => pattern.test(line));
-            if (leftover) {
-                problems.push(`${location}: leftover Claude invocation ${line.match(leftover)![0]}`);
+            const location = `${file}:${index + 1}`;
+            for (const match of line.matchAll(pattern)) {
+                if (match[1] !== prefix) {
+                    problems.push(`${location}: invalid ${host} invocation ${match[0]}`);
+                }
             }
-            if (line.includes(".claude/skills")) {
+            if (host !== "claude" && line.search(CLAUDE_SKILL_INSTALL_PATH) !== -1) {
                 problems.push(`${location}: leftover Claude skill path .claude/skills`);
             }
         });
     }
     return problems;
+}
+
+/**
+ * 逐个检查外部宿主临时生成的技能目录
+ * @param host 宿主名称
+ * @param skillsRoot 生成的技能目录
+ * @param skillNames 有主模板的 Skill 名称
+ */
+function transientSkillProblems(host: string, skillsRoot: string, skillNames: readonly string[]): string[] {
+    if (!existsSync(skillsRoot)) {
+        return [`${skillsRoot}: generated skills directory is missing`];
+    }
+    const problems: string[] = [];
+    const files: string[] = [];
+    for (const entry of readdirSync(skillsRoot, {withFileTypes: true})) {
+        if (!entry.isDirectory()) {
+            continue;
+        }
+        const main = join(entry.name, "SKILL.md");
+        if (!existsSync(join(skillsRoot, main))) {
+            problems.push(`${entry.name}: missing SKILL.md`);
+            continue;
+        }
+        files.push(main);
+    }
+    files.push(...new Bun.Glob("*/references/part-*.md").scanSync(skillsRoot));
+    return problems.concat(invocationProblems(host, skillsRoot, files, skillNames));
 }
 
 /**
@@ -102,7 +120,7 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
                 ["bun", "scripts/gen-skill-docs.ts", "--dry-run"],
                 {PARAX_HOST: host},
             ),
-            problems: [],
+            problems: invocationProblems(host, CLAUDE_ROOT, documents, skillNames),
         };
     }
 
@@ -120,7 +138,7 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
             mode: "transient",
             exit,
             problems: exit === 0
-                ? transientSkillProblems(join(outputRoot, config.hostSubdir, "skills"), skillNames)
+                ? transientSkillProblems(host, join(outputRoot, config.hostSubdir, "skills"), skillNames)
                 : [],
         };
     } finally {
@@ -219,7 +237,7 @@ function* browserCalls(block: string, firstLine: number): Generator<{line: numbe
 function checkBrowserCalls(files: readonly string[], problems: string[]): void {
     const commands = new Set<string>(BROWSER_COMMANDS);
     for (const file of files) {
-        const text = readFileSync(join(ROOT, file), "utf8");
+        const text = readFileSync(join(CLAUDE_ROOT, file), "utf8");
         const lines = text.split(/\r?\n/);
         for (let i = 0; i < lines.length; i++) {
             if (!lines[i]!.trimStart().startsWith("```bash")) {
@@ -249,17 +267,13 @@ function checkBrowserCalls(files: readonly string[], problems: string[]): void {
 process.stdout.write("\n=== skill:check ===\n");
 
 const skillNames = templateDirectories(ROOT);
-const hostChecks = ALL_HOST_NAMES.map((host) => checkHostBuild(host, skillNames));
-const trackedFresh = hostChecks
-    .filter(({mode}) => mode === "tracked")
-    .every(({exit}) => exit === 0);
-const transientBuilt = hostChecks
-    .filter(({mode}) => mode === "transient")
-    .every(({exit, problems}) => exit === 0 && problems.length === 0);
-const sourceOutputAbsent = !existsSync(join(ROOT, ".agents"));
 const directories = skillDirectoryNames();
+const documents = skillDocuments(directories);
+const hostChecks = ALL_HOST_NAMES.map((host) => checkHostBuild(host, skillNames));
+const hostsHealthy = hostChecks.every(({exit, problems}) => exit === 0 && problems.length === 0);
+const sourceOutputAbsent = !existsSync(join(ROOT, ".agents"));
 const browserProblems: string[] = [];
-checkBrowserCalls(skillDocuments(directories), browserProblems);
+checkBrowserCalls(documents, browserProblems);
 
 // 没有模板也没有生成标记的手写技能只提醒，带生成标记的旧产物由构建入口的只读比对判失败
 const handwritten = directories.filter((name) => !skillNames.includes(name)
@@ -291,6 +305,6 @@ process.stdout.write(
 );
 process.stdout.write(`  skills: ${skills} | bin commands: ${bins}\n`);
 
-const ok = trackedFresh && transientBuilt && sourceOutputAbsent && browserProblems.length === 0;
+const ok = hostsHealthy && sourceOutputAbsent && browserProblems.length === 0;
 process.stdout.write(ok ? "\nHEALTHY\n" : "\nFAILED\n");
 process.exit(ok ? 0 : 1);
