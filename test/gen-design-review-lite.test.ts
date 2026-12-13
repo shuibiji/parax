@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证发布前轻量设计检查的触发条件、规范读取、检查范围、发现分流、记录和 Codex 检查
+ * @fileoverview 验证发布前轻量设计检查的触发条件、规范读取、检查范围、发现分流、记录和三家宿主的外部检查
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -11,6 +11,7 @@ import {genDesignReviewLite} from "../scripts/resolvers/gen-design-review-lite.t
 
 const CLAUDE = genDesignReviewLite("claude");
 const CODEX = genDesignReviewLite("codex");
+const AGY = genDesignReviewLite("agy");
 
 /**
  * 把连续空白换成一个空格，检查不受换行位置影响
@@ -40,7 +41,7 @@ describe("genDesignReviewLite", () => {
     });
 
     test("skips diffs without frontend changes and writes nothing", () => {
-        for (const output of [CLAUDE, CODEX]) {
+        for (const output of [CLAUDE, CODEX, AGY]) {
             const text = flat(output);
             expect(text).toContain("Use Ship's existing diff and actual changed frontend paths, including untracked frontend sources");
             expect(text).toContain("Skip silently without a ledger row only if Ship found no changed frontend implementation paths");
@@ -118,7 +119,7 @@ describe("genDesignReviewLite", () => {
         expect(visual).toMatch(/do not fix[^.]*automatic/i);
     });
 
-    test("writes one branch-scoped row with findings before the Codex check", () => {
+    test("writes one branch-scoped row with findings before the external check", () => {
         const text = flat(CLAUDE);
         expect(CLAUDE).toContain("echo '{\"type\":\"design-review-lite\",\"status\":\"<clean|issues_found>\",\"frontend_files\":N,\"findings\":N,\"mechanical_issues\":N,\"unresolved_visual_recommendations\":N}' | bun \"${PARAX_ROOT}/bin/parax-review-log.ts\" write");
         expect(text).toMatch(/(?:show|report)[^.]*total[^.]*counts?[^.]*AUTO-FIX[^.]*ASK[^.]*visual recommendations/i);
@@ -131,39 +132,47 @@ describe("genDesignReviewLite", () => {
         expect(text).toContain("The row omits `plan`");
         expect(text).toContain("use the returned `ledgerPath` and `records`");
         expect(text).toContain("keep the findings for disposition and continue the independent design check");
-        expect(text).toContain("later Codex findings go to the same disposition and are never written back into it.");
+        expect(text).toContain("later external findings go to the same disposition and are never written back into it.");
         expect(CLAUDE).not.toContain("\"plan\":");
-        expect(CLAUDE.indexOf("parax-review-log.ts\" write")).toBeLessThan(CLAUDE.indexOf("### Codex design check"));
+        expect(CLAUDE.indexOf("parax-review-log.ts\" write")).toBeLessThan(CLAUDE.indexOf("### External design check"));
     });
 
-    test("Claude runs one non-blocking read-only Codex check through the adapter and Codex hosts get none", () => {
-        const text = flat(CLAUDE);
-        expect(CLAUDE).not.toContain("parax-codex.ts\" probe");
-        expect(CLAUDE).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-codex.ts\" run consult high <<'PARAX_DESIGN_LITE'");
-        expect(text).toContain("uses reasoning effort `high` and `web_search=\"cached\"`");
+    test.each([
+        ["claude", "codex", CLAUDE], ["codex", "claude", CODEX], ["agy", "codex", AGY],
+    ] as const)("%s runs one optional read-only check with %s after the static pass", (host, agent, output) => {
+        const text = flat(output);
+        expect(output).not.toMatch(/parax-codex\.ts|--agent | preflight|\$imagegen/);
+        expect(output.match(/parax-agent\.ts/g)).toHaveLength(1);
+        expect(output).toContain(`### External design check (${agent})`);
+        expect(output).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-agent.ts\" --host " + host + " run consult high <<'PARAX_DESIGN_LITE'");
+        expect(text).toContain("The adapter honors `codex_reviews`. If disabled, skip the opinion and keep the static findings.");
+        expect(text).toContain("Never try a third agent");
+        expect(text).toContain("reasoning effort `high`");
+        expect(text.includes('`web_search="cached"`')).toBe(agent === "codex");
         expect(text).toContain("Use Bash timeout 360000, above the adapter's internal 300000ms clock.");
         expect(text).toMatch(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings[^.]*file:line/i);
         expect(text).toContain('Only `status:"ok"` with non-empty `agent_text`');
         expect(text).toContain("report its actual reason or diagnostic and keep the static findings");
-        expect(text).toContain("Present usable output under `CODEX (design):`, merged with the static findings above");
-        expect(CODEX).not.toContain("parax-codex.ts");
-        expect(CODEX).not.toContain("### Codex design check");
-        expect(CLAUDE.indexOf("### Codex design check")).toBeLessThan(CLAUDE.indexOf("Hand AUTO-FIX and ASK findings"));
+        expect(text).toContain(`Present usable output under \`${agent.toUpperCase()} (design):\`, merged with the static findings above`);
+        expect(output.indexOf('parax-review-log.ts" write')).toBeLessThan(output.indexOf("### External design check"));
+        expect(output.indexOf("### External design check")).toBeLessThan(output.indexOf("Hand AUTO-FIX and ASK findings"));
     });
 
-    test("the generated Codex check sends its prompt to the adapter through standard input", () => {
-        const block = /```bash\n(CODEX_TIMEOUT_MS=300000 bun "\$\{PARAX_ROOT\}\/bin\/parax-codex\.ts" run[\s\S]*?)```/.exec(CLAUDE)![1]!;
+    test.each(["claude", "codex", "agy"])("%s sends its prompt to the adapter through standard input", (host) => {
+        const block = /```bash\n(CODEX_TIMEOUT_MS=300000 bun "\$\{PARAX_ROOT\}\/bin\/parax-agent\.ts" --host[\s\S]*?)```/.exec(genDesignReviewLite(host))![1]!;
         const untracked = ["src/new layout.css", "src/card\nview.css"];
         const paths = ["src/page.css", "src/deleted.css", ...untracked];
+        const patch = "--- a/src/page.css\n+++ b/src/page.css\n@@ -1 +1 @@\n-p {font-size: 16px}\n+p {font-size: 12px}\n--- a/src/deleted.css\n+++ /dev/null\n@@ -1 +0,0 @@\n-button:focus {outline: solid}";
         const design = {status: "canonical", content: "# Design System — Fixture\nViolet gradients are approved for banners."};
         const input = block.replace("<Ship comparison base>", "release-base")
             .replace("<frontend paths JSON>", JSON.stringify(paths))
             .replace("<untracked frontend paths JSON>", JSON.stringify(untracked))
+            .replace("<tracked frontend patch JSON>", JSON.stringify(patch))
             .replace("<design system context JSON>", JSON.stringify(design));
         const runtime = mkdtempSync(join(tmpdir(), "parax lite runtime "));
         try {
             mkdirSync(join(runtime, "bin"));
-            writeFileSync(join(runtime, "bin", "parax-codex.ts"), `const input = await Bun.stdin.text();
+            writeFileSync(join(runtime, "bin", "parax-agent.ts"), `const input = await Bun.stdin.text();
 await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({args: process.argv.slice(2), input, timeout: process.env.CODEX_TIMEOUT_MS}));
 `);
             const result = Bun.spawnSync(["bash", "-c", input], {
@@ -174,12 +183,17 @@ await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({a
             });
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             const call = JSON.parse(readFileSync(join(runtime, "call.json"), "utf8")) as {args: string[]; input: string; timeout: string};
-            expect(call.args).toEqual(["run", "consult", "high"]);
+            expect(call.args).toEqual(["--host", host, "run", "consult", "high"]);
             expect(call.input.startsWith(`${FILESYSTEM_BOUNDARY}\nComparison base:`)).toBe(true);
             expect(call.input).toContain("Comparison base: release-base");
             const lines = call.input.split("\n");
             expect(lines).toContain(`Frontend paths: ${JSON.stringify(paths)}`);
             expect(lines).toContain(`Untracked frontend paths: ${JSON.stringify(untracked)}`);
+            if (host === "codex") {
+                expect(lines).toContain(`Tracked frontend patch: ${JSON.stringify(patch)}`);
+            } else {
+                expect(call.input).not.toContain("Tracked frontend patch:");
+            }
             const limit = call.input.search(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings/i);
             expect(limit).toBeGreaterThan(0);
             const beforeLimit = flat(call.input.slice(0, limit));

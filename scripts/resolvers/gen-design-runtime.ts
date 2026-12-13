@@ -1,6 +1,7 @@
 /**
  * @fileoverview 构建设计图片生成与反馈批准流程
  */
+import {resolveExternalAgent} from "../../lib/agents";
 import type {BuildContext} from ".";
 import {HARD_REJECTIONS, LITMUS_CHECKS} from "./gen-design-review-lite.ts";
 import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
@@ -19,7 +20,7 @@ export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
 }
 
 /**
- * 在探索入口检查本轮的图片生成能力
+ * 生成设计入口的图片能力检查指令
  * @param ctx 当前宿主的构建上下文
  */
 export function genDesignCapability(ctx: BuildContext): string {
@@ -125,6 +126,7 @@ An output path or successful generation never substitutes for this inspection.`;
  * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
 export function genDesignShotgunLoop(ctx: BuildContext): string {
+    const question = ctx.hostName === "agy" ? "ask_question" : "AskUserQuestion";
     const taste = ctx.skillName === "design-shotgun";
     // PDR 的列表里会有用户不愿重画、没通过检查的图
     const keepsDeclinedImage = ctx.skillName !== "design-shotgun" && ctx.skillName !== "design-consultation";
@@ -190,10 +192,10 @@ directories remain available. ${keepsDeclinedImage ? "In standalone PDR, capacit
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
 ${keepsDeclinedImage
         ? `If the Board server cannot start, standalone PDR shows the images and collects the choice and feedback
-in chat with AskUserQuestion. If only the Board step fails inside Autoplan, report the error and continue
+in chat with ${question}. If only the Board step fails inside Autoplan, report the error and continue
 with the automatic choice below using this run's valid images and original labels, without a Board URL.`
         : `If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
-AskUserQuestion, then follow the same confirmation and approval below.`}
+${question}, then follow the same confirmation and approval below.`}
 ${keepsDeclinedImage ? `
 When PDR runs inside Autoplan, first read the actual retained images, then apply the parent's Taste
 rules to image selection, feedback decisions, and the summary. Do not wait for manual Board input or
@@ -209,7 +211,7 @@ ${keepsDeclinedImage ? "The following wait and feedback loop is for standalone P
 With no published Board, skip the URL wait and feedback read. Use the chat reply for the rejection,
 regeneration or final confirmation below. With a published Board, the Board is the chooser: Large/Grid views, original-label
 selection, 0–5 ratings, comments, More like this, overall feedback, Totally different, Match my design, custom regeneration, and final Submit.
-Use AskUserQuestion to show the exact \`BOARD_URL\` and wait for the user to rate, comment, regenerate,
+${ctx.hostName === "agy" ? "In chat, show" : "Use AskUserQuestion to show"} the exact \`BOARD_URL\` and wait for the user to rate, comment, regenerate,
 or submit there and tell this conversation when finished. Include the URL on every wait; while the
 Board works, do not ask for another chat preference. After the user responds, read:
 
@@ -263,7 +265,7 @@ not create a new approval or update Taste.
 
 For submitted feedback, a direct final choice after reader null, or server-start-failure chat feedback,
 show the actual summary with \`Preferred\`, \`Ratings\`, \`Comments\`, and \`Direction\`. Preserve missing
-ratings or comments as not supplied. Use AskUserQuestion to confirm before saving. Confirm the exact
+ratings or comments as not supplied. Use ${question} to confirm before saving. Confirm the exact
 retained label and its PNG; no wait or summary is itself a design finding or counted design decision.
 
 Reserve a managed semantic input:
@@ -301,7 +303,7 @@ unverified approval.`;
 const LITMUS_SCORECARD = `\`\`\`text
 INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
 
-Check                                         Claude  Codex  Consensus
+Check                                         Local   External  Consensus
 App/service/screen purpose clear above the fold —       —      —
 One strong visual anchor                      —       —      —
 Scannable by headlines only                    —       —      —
@@ -317,14 +319,20 @@ Hard rejections triggered                      —       —      —
  * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
 export function genDesignOutsideVoices(ctx: BuildContext): string {
-    if ((ctx.hostName ?? "claude") === "codex") {
-        return "";
-    }
     const review = ctx.skillName === "design-review";
     const consultation = ctx.skillName === "design-consultation";
     if (!review && !consultation && ctx.skillName !== "plan-design-review") {
         return "";
     }
+    const host = ctx.hostName ?? "claude";
+    const agent = resolveExternalAgent(host);
+    const external = agent === "codex" ? "Codex" : "Claude";
+    const local = host === "agy" ? "AGY" : host === "codex" ? "Codex" : "Claude";
+    const question = host === "agy" ? "ask_question" : host === "codex" ? "request_user_input" : "AskUserQuestion";
+    const native = host === "agy" ? "`invoke_subagent` in a fresh context; match the returned ID to its terminal `send_message` or event"
+        : host === "codex" ? '`spawn_agent` with `fork_turns: "none"`; collect the matching `FINAL_ANSWER` or use `wait_agent` for the same task'
+            : "the Agent tool";
+    const cli = `bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host}`;
     // 各入口的时机和两路输入，PDR 按独立调用或 Autoplan 编排选择流程
     const opening = review
         ? `### Independent Frontend Source Check
@@ -332,50 +340,48 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
 Immediately after the Phase 6 browser baseline and before triage, run a read-only check of
 relevant frontend source. This check cannot replace Browser evidence or the final report.
 Supply the actual pages, baseline observations, applicable design constraints and exact source
-paths to both calls; no Plan is required. Codex checks spacing systems, typography, color tokens,
-responsive rules, accessibility, motion and whether cards serve a real interaction. The Claude
+paths to both calls; no Plan is required. ${external} checks spacing systems, typography, color tokens,
+responsive rules, accessibility, motion and whether cards serve a real interaction. The ${local}
 subagent independently checks cross-file spacing, color, breakpoints and accessibility consistency,
-without reading Codex's conclusions. Both return concrete issue, impact, severity, correction and
+without reading ${external}'s conclusions. Both return concrete issue, impact, severity, correction and
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
-Give Codex the following checks: classify the page as marketing/landing, app UI, or hybrid,
+Give ${external} the following checks: classify the page as marketing/landing, app UI, or hybrid,
 apply the matching design rules, and judge the first check on the first screen. Answer all seven litmus checks:
 ${LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join("\n")}
 Check seven hard rejections separately: ${HARD_REJECTIONS.join("; ")}. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
-Use the standalone review preflight below first. When Codex is unavailable, report the reason,
-dispatch neither call, record source \`unavailable\` below, and continue the primary audit.`
+Use the standalone review preflight below first.`
         : `### ${consultation ? "Optional Independent Design Suggestions" : "Independent Design Checks"}
 
 ${consultation
         ? `After context and optional research, before the complete proposal, offer independent design
-suggestions with one AskUserQuestion. Supply both calls with complete task context, the confirmed
+suggestions with one ${question} in the shared question format. Supply both calls with complete task context, the confirmed
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
 mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
-from domain conventions with reasons tied to the task. Ask Codex to describe the first-screen composition
-and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the Claude
+from domain conventions with reasons tied to the task. Ask ${external} to describe the first-screen composition
+and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the ${local}
 subagent what its design should make the user feel in the first three seconds. It receives the complete
-context independently, without the main proposal or Codex's output.`
+context independently, without the main proposal or ${external}'s output.`
         : `After every visual target is settled, or the established text path ends the visual step, run
 independent design checks before the seven passes using the applicable branch below. Both calls read the
-complete current Plan at the exact \`PLAN_TEMP\` path. Codex receives the full Hard Rejections, Seven
+complete current Plan at the exact \`PLAN_TEMP\` path. ${external} receives the full Hard Rejections, Seven
 Litmus Checks, and Page Type Rules and returns explicit litmus answers, concrete issues, user impact,
-and corrections. The Claude subagent reads only that full Plan independently, without main or Codex
+and corrections. The ${local} subagent reads only that full Plan independently, without main or ${external}
 conclusions, and checks hierarchy, loading/empty/error/success/partial states, the user journey,
 specific design choices, and ambiguity affecting implementation. Ask for issue, impact, severity,
 and correction.`}
 
-${consultation ? "If declined, continue to the proposal" : "For standalone PDR, offer the check with one AskUserQuestion. If declined, continue to Phase 4"} without a call or a check log. If
-accepted, use the standalone review preflight below. When Codex is unavailable, report the reason,
-dispatch neither call, and record source \`unavailable\` below.${consultation ? "" : " PDR inside Autoplan instead uses the automatic branch below."}`;
+${consultation ? "If declined, continue to the proposal" : `For standalone PDR, offer the check with one ${question} in the shared question format. If declined, continue to Phase 4`} without a call or a check log. If
+accepted, use the standalone review preflight below.${consultation ? "" : " PDR inside Autoplan instead uses the automatic branch below."}`;
     // 各入口的综合方式，PDR 和 Design Review 用同一张计分表
     const synthesis = consultation
         ? `Use actual agreements in the complete proposal. Present differing font, color, layout, and
 other suggestions as concrete alternatives with the current recommendation and reasons. One usable
 output remains single-model evidence. With none, continue the proposal from existing evidence.`
-        : `Present usable findings under \`[codex]\` and \`[subagent]\`, and tag findings both voices raised
+        : `Present usable findings under \`[${agent}]\` and \`[subagent]\`, and tag findings both voices raised
 \`[cross-model]\`. Fill this scorecard from the actual outputs, using \`CONFIRMED\` for agreement,
 \`DISAGREE\` for different judgments, and \`NOT SPEC'D\` when the outputs lack enough information. A
 missing voice or an unanswered check is not consensus or a pass:
@@ -396,6 +402,8 @@ synthesis.`}`;
     // 绑定和不绑定 Plan 的命令都直接传入本次审计结果
     const auditInput = '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}';
     return `${opening}
+
+Use a fresh ${local} subagent for the local check. Send text reviews only to ${external}.${agent === "codex" ? ' The adapter uses `web_search="cached"`.' : ""} Never try a third agent. Keep image generation and visual comparison on Codex.
 ${planOnly ? `
 ### PDR Inside Autoplan
 
@@ -403,22 +411,22 @@ Reuse the parent's retained \`codex_reviews\` switch and probe result. Do not re
 question, binary check, or parallel dispatch. Both calls use this repository's read-only boundary and
 the same complete current Plan and design questions above.
 
-1. Dispatch a fresh Claude blind review with the Agent tool and \`run_in_background:false\`.
-   Give it the complete current Plan and the Claude design questions above, without main-session
+1. Dispatch a fresh ${local} blind review using ${native}${host === "claude" ? " with `run_in_background:false`" : ""}.
+   Give it the complete current Plan and the ${local} design questions above, without main-session
    analysis, preceding summaries, or another answer. Wait for its actual return or failure;
    only a complete, non-empty answer is usable.
-2. Only after the blind attempt returns or fails, and only when parent preflight made Codex available,
-   prepare \`DESIGN_CHECK_PROMPT\` with that same complete Plan and the Codex design questions above.
-   Add the actual preceding requirement findings and disagreements only to Codex. Do not include the
+2. Only after the blind attempt returns or fails, and only when parent preflight made ${external} available,
+   prepare \`DESIGN_CHECK_PROMPT\` with that same complete Plan and the ${external} design questions above.
+   Add the actual preceding requirement findings and disagreements only to ${external}. Do not include the
    blind answer. Assign the complete serialized prompt to that variable in the same Bash call:
 
 \`\`\`bash
-printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high
+printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 ${cli} run review high
 \`\`\`
 
-The adapter uses cached search and allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
+The adapter allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
 Otherwise start the command in the background and wait for the same call to finish. Read its terminal JSON; only
-\`status:"ok"\` with non-empty \`agent_text\` is usable. When Codex is disabled or unavailable, still run
+\`status:"ok"\` with non-empty \`agent_text\` is usable. When ${external} is disabled or unavailable, still run
 the blind review and skip the contextual call. A failed, timed-out, empty, or partial answer is not a
 usable voice. Keep the actual failure and any usable other result; with neither, explain the limit
 without treating it as a design finding. Keep the existing model, provider, and authentication boundary.
@@ -431,50 +439,49 @@ For this standalone check only, read the setting before probing or dispatching e
 \`\`\`bash
 REVIEW_SETTING=$(bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
-  bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe
+  ${cli} preflight
 else
-  echo CODEX_DISABLED
+  echo REVIEWS_DISABLED
 fi
 \`\`\`
 
-On CODEX_DISABLED or a setting read error, skip both calls, report the reason (including the original
-error if present), and follow the unavailable path through synthesis and audit. Only a successful probe
-with JSON exitCode 0 enables dispatch. A failed probe follows the same unavailable path.
-
-When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
-simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
-Agent call first with \`run_in_background:true\`, then the Codex Bash call with
-\`run_in_background:false\`. Both use the current repository root and read-only access. Assign the
-fully serialized Codex input to \`DESIGN_CHECK_PROMPT\`, and allow 300000ms for the adapter and set the outer Bash timeout to \`360000ms\`.
+On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason (including the original
+error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
+inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
+report the reason and run only the local check. On exit zero with \`status:"ok"\`, dispatch both calls in parallel:
+submit the local call first and the external command in the same turn${host === "claude" ? " with `run_in_background:false`" : ""}.
+For the local check use ${native}${host === "claude" ? " with `run_in_background:true`" : ""}.
+Assign the fully serialized ${external} input to \`DESIGN_CHECK_PROMPT\`, allow 300000ms for the adapter
+and set the outer Bash timeout to \`360000ms\`.
 
 \`\`\`bash
 rc=0
-DESIGN_RESULT=$(printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review ${consultation ? "medium" : "high"}) || rc=$?
+DESIGN_RESULT=$(printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 ${cli} run review ${consultation ? "medium" : "high"}) || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
   exit "$rc"
 fi
 DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er 'select(.status == "ok") | .agent_text | strings | select(test("[^[:space:]]"))') || exit $?
-printf 'CODEX SAYS:\\n'
+printf '${agent.toUpperCase()} SAYS:\\n'
 printf '%s\\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 \`\`\`
 
-Wait for the Agent's native completion notification; its launch receipt is not a check result.
-Use only the final quoted answer under \`CODEX SAYS:\` from a successful call. Other output is diagnostic;
-without a quoted answer, no Codex opinion is available. Report
+Wait for the local subagent's final answer; its launch receipt is not a check result.
+Use only the final quoted answer under \`${agent.toUpperCase()} SAYS:\` from a successful call. Other output is diagnostic;
+without a quoted answer, no ${external} opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
-and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
-empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
-authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
+and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
+empty response before synthesizing. Missing results are not findings. A dispatched ${external} that fails
+authentication, times out, or returns empty output is unavailable: keep a usable ${local} result and mark
 it as a single voice. Failures of these calls do not block the main ${review ? "audit" : consultation ? "proposal" : "review"}.
 
 ### Synthesis and Audit
 
 ${synthesis}
 
-Use \`codex+subagent\` for two usable outputs, \`codex-only\` or \`subagent-only\` for one, and
-\`unavailable\` for none. ${review ? "Once both calls finish, or Codex is unavailable," : consultation ? "After an accepted attempt" : "After the accepted standalone attempt or the automatic Autoplan attempt"} write exactly one
+Use \`${agent}+subagent\` for two usable outputs, \`${agent}-only\` or \`subagent-only\` for one, and
+\`unavailable\` for none. ${review ? "After the source check," : consultation ? "After an accepted attempt" : "After the accepted standalone attempt or the automatic Autoplan attempt"} write exactly one
 audit row. Set \`issues_found\` when any usable output raised a design issue, otherwise \`clean\`:
 
 \`\`\`bash

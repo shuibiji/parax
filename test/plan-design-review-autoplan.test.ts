@@ -36,7 +36,9 @@ describe.each(["claude", "codex"])("inline design handoff on %s", (hostName) => 
         expect(staged).toMatch(/`visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`/);
         expect(staged).toContain("`unresolved <= issuesFound`");
         expect(staged).toMatch(/`clean` requires zero unresolved decisions; `fail` requires `issues_found`/);
-        expect(staged).toContain("outside-check comparison/source only when that host ran the check");
+        expect(staged).toContain("Return the actual outside-check source, including `unavailable`");
+        expect(main).not.toContain("without outside checks");
+        expect(main).toContain(`parax-agent.ts" --host ${hostName} run review high`);
         expect(staged).not.toContain("publish-revision");
         expect(main).toContain("if undecided, settle only that choice in the same feedback conversation (inline: parent Taste)");
     });

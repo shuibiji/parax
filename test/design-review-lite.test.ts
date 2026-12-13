@@ -41,6 +41,7 @@ describe("Design Review Lite", () => {
         test(`${name} places its complete static review in the Ship design section`, () => {
             const fragment = hostFragment(name);
             expect(fragment).toContain(`recommend \`${invocation}\` against the running page`);
+            expect(fragment).toContain(`parax-agent.ts" --host ${name} run consult high`);
             expect(product.split(HEADING + fragment)).toHaveLength(2);
         });
     }

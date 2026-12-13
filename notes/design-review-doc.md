@@ -359,7 +359,7 @@ baseline 的 categoryGrades 与 finding.category 共用如下十个本地键：`
 
 审查使用 Full/Quick/Deep/Diff-aware/Regression 的实际范围；抽查须写清已覆盖页面。十维度是 hierarchy、typography、color/contrast、spacing/layout、interaction、responsive、motion、content、AI slop、performance。
 
-独立源码核对在 Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 分支；实际结果进入本 Skill 分类，不用源码意见伪造浏览器观察。
+独立源码核对在 三家宿主均在 Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 分支；实际结果进入本 Skill 分类，不用源码意见伪造浏览器观察。
 
 修复前与实际终审都按 [Review Policy 的评分规则](scripts/resolvers/gen-design-review-policy.md#branches)评十个维度、Design Score 和独立的 AI Slop Score，理由取自相应阶段的观察。各等级的含义：A 表示设计意图清楚且完成度高；B 基础扎实但有少量不一致；C 功能可用但过于通用；D 有明显问题或未完成感；F 已妨碍使用、需要大幅改进。
 
@@ -392,7 +392,7 @@ finding 在发现时带真实截图、具体问题和改进建议交给公共报
 
 修复遵守 [Execution Stages and Scoring](#review-5-2) 的提交→复测、结果分类与风险规则。优先 CSS/样式，只改本问题文件；修复阶段只为 JS 回归新建测试，不改既有测试或 CI。每项保留真实 before/after、提交和复测证据；JS 回归遵守上文 verified/测试基础条件，CSS-only 不强制，少而具体的 finding 优先于大量含糊观察。
 
-目标图仅用于获授权修复中的布局、层级或间距等非平凡问题，且 Setup 已确认图片后端可用；微小改色或能力不可用时跳过。完整 brief 说明本问题修好后的页面/组件，并纳入实际适用的 DESIGN.md 约束。Claude 宿主使用已有 `bun ${PARAX_ROOT}/bin/parax-design.ts imagegen --brief '<complete brief>' --output "<exact target PNG>"`；Codex 宿主使用自身 `$imagegen`，把本次选定结果保存到同一准确路径。每项只生成一张目标图，文件名使用 `screenshots/finding-NNN-target.png` 形式；实际路径遵守 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 不覆盖仍被引用证据的规则，冲突时使用其既有未占用截图路径规则。保留实际成功结果，读取图像并与真实 before 一起展示，然后按它修复。生成失败如实说明，不把旧文件当本次成功。before 和 after 均取自实际页面。
+目标图仅用于获授权修复中的布局、层级或间距等非平凡问题，且 Setup 已确认图片后端可用；微小改色或能力不可用时跳过。完整 brief 说明本问题修好后的页面/组件，并纳入实际适用的 DESIGN.md 约束。Claude 和 AGY 宿主使用已有 `bun ${PARAX_ROOT}/bin/parax-design.ts imagegen --brief '<complete brief>' --output "<exact target PNG>"`；Codex 宿主使用自身 `$imagegen`，把本次选定结果保存到同一准确路径。每项只生成一张目标图，文件名使用 `screenshots/finding-NNN-target.png` 形式；实际路径遵守 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 不覆盖仍被引用证据的规则，冲突时使用其既有未占用截图路径规则。保留实际成功结果，读取图像并与真实 before 一起展示，然后按它修复。生成失败如实说明，不把旧文件当本次成功。before 和 after 均取自实际页面。
 
 最终复查重走范围内所有受影响页面，注明未覆盖处并保存真实 after。同一问题已有目标且取得同页同状态的实拍 after，才按 [Target Verification](scripts/resolvers/gen-design-review-policy.md#target-verification) 比较；把实际判断及具体差异写回原 finding 的 Fix Result。有效 `pass:false` 记不符合；无目标跳过，有目标但缺匹配 after、能力不可用或调用无效则说明未核验原因。核验不替代浏览器复测和最终评分；评分下降时标明该项修复前后的等级，保留原基线。
 
@@ -510,7 +510,7 @@ Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resol
 
 项目库 `parax_project_configs.no_test_bootstrap` 记录是否拒绝初始化。用 `audit bootstrap-status` 查询；“不需要测试”和 Skip 均用 `audit bootstrap-decline` 置位。用户改变决定时运行 `parax-design.ts audit bootstrap-clear` 撤销后重跑。三条命令都返回 `declined`。写入只更新这一项，保留其他配置及项目库。已有测试证据优先，拒绝位只跳过初始化。初始化失败只撤回本次改动并如实报告。
 
-确实没有测试基础时，按本 Skill 的研究与用户选择准备测试；测试准备后由本入口检查已有单图后端：Claude 宿主检查 `command -v codex`，Codex 宿主确认自身 `$imagegen` 是否可用，保留实际结果供修复阶段选择可选目标图。付费调用另需当前授权；仅在实际生成成功后登记图片。不可用时跳过目标图，不冒充已生成。这个准备步骤只确认单图能力。Setup 完成后、六阶段开始前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，再使用 UX 输出；不提前到 URL、测试准备或报告目录确定之前。
+确实没有测试基础时，按本 Skill 的研究与用户选择准备测试；测试准备后由本入口检查已有单图后端：Claude 和 AGY 宿主检查 `command -v codex`，Codex 宿主确认自身 `$imagegen` 是否可用，保留实际结果供修复阶段选择可选目标图。付费调用另需当前授权；仅在实际生成成功后登记图片。不可用时跳过目标图，不冒充已生成。这个准备步骤只确认单图能力。Setup 完成后、六阶段开始前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，再使用 UX 输出；不提前到 URL、测试准备或报告目录确定之前。
 
 只要报告时仅检查现有测试状况，不启动测试框架初始化，也不写测试、配置、CI 或文档、更不提交。这是已有“只要报告”授权边界；没有测试基础就记录该限制，继续已获准的页面审查及报告。另行明确授权初始化且项目可写时，才走上文测试准备分支，只执行获准范围，报告实际写入。
 
@@ -520,7 +520,7 @@ Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resol
 
 ## Independent Source Audit Record
 
-Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 独立源码核对分支，当前入口提供实际页面、baseline 观察、适用设计约束和准确前端源码路径。已选 Plan 的有效约束可以作为输入，核对对象仍为前端源码；没有 Plan 也照常核对源码。调用参数、并发、宿主、省略、展示、source/status 和审计字段由动态合同定义。
+三家宿主均在 Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 独立源码核对分支，当前入口提供实际页面、baseline 观察、适用设计约束和准确前端源码路径。已选 Plan 的有效约束可以作为输入，核对对象仍为前端源码；没有 Plan 也照常核对源码。文字外审的唯一目标、调用参数、并发、降级、展示、source/status 和审计字段由动态合同定义。
 
 本 Skill 将实际核对结果带入问题分类，区分源码证据与浏览器观察；该记录不替代最终报告。
 

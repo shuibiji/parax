@@ -4,7 +4,7 @@
 
 ## Invocation Modes
 
-独立调用时执行本文完整流程，Focus 等业务问题等待用户决定；无 UI 时按 [UI Scope](#pdr-05) 区分无需改动与已确认取消影响旧批准图的情况，只在后一种情况下沿已有 writer 发布引用变更。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 使用同一最新工作稿：保留 Capture Decisions 即时规则，先通过系统审计核对当前确认范围及已有批准图，有 UI 再完整执行 Focus、适用视觉流程、七项检查和 post-pass；中间业务决定包括图片选择和批准，按编排已有决定规则处理；图片生成、批准保存和读回仍使用公共接口；Claude 的设计外审通过原 `DESIGN_OUTSIDE_VOICES` 使用 Design Runtime 的 Autoplan 分支，消费父级预检和前序需求发现。无 UI 不执行视觉和七项评审；必要的原引用更新留在共用 `PLAN_TEMP`，不删除它，也不生成设计任务或主审记录。有 UI 时交本轮主审与视觉结果及任务输入；无 UI 时任务输入为 `none`、`designReview=null`。正式发布、日志、报告、下一步选择及退出不在本阶段重复执行。
+独立调用时执行本文完整流程，Focus 等业务问题等待用户决定；无 UI 时按 [UI Scope](#pdr-05) 区分无需改动与已确认取消影响旧批准图的情况，只在后一种情况下沿已有 writer 发布引用变更。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 使用同一最新工作稿：保留 Capture Decisions 即时规则，先通过系统审计核对当前确认范围及已有批准图，有 UI 再完整执行 Focus、适用视觉流程、七项检查和 post-pass；中间业务决定包括图片选择和批准，按编排已有决定规则处理；图片生成、批准保存和读回仍使用公共接口；三家宿主的文字设计外审通过原 `DESIGN_OUTSIDE_VOICES` 使用 Design Runtime 的 Autoplan 分支，消费父级预检和前序需求发现。无 UI 不执行视觉和七项评审；必要的原引用更新留在共用 `PLAN_TEMP`，不删除它，也不生成设计任务或主审记录。有 UI 时交本轮主审与视觉结果及任务输入；无 UI 时任务输入为 `none`、`designReview=null`。正式发布、日志、报告、下一步选择及退出不在本阶段重复执行。
 
 <a id="contract-relations"></a>
 
@@ -95,7 +95,7 @@ metadata:
 ---
 ```
 
-该工具集合支持严格读取和写入语义输入、Comparison Board、可选 Claude subagent 以及用户决定。正式 Plan 的结构写入由 TypeScript 命令完成。
+该工具集合支持严格读取和写入语义输入、Comparison Board、本宿主的独立子代理 以及用户决定。正式 Plan 的结构写入由 TypeScript 命令完成。
 
 六阶段的顺序和分支见[执行流程](#pdr-02)。以下设计规则用于[七项技术检查](#pdr-11)。
 
@@ -245,7 +245,7 @@ Phase 3:
   visual → per requested set: full brief / own directory / A/B/C → public Generate and Inspect (reuse successful capability check) → own Board and approval
     single set → use its approved image; multiple sets for one screen → once each set has a selection, use the final set named in feedback or settle it in the same conversation (inline: parent Taste)
   explicit text-only / backend unavailable → public text exit
-  → Codex: skip outside checks; Claude: only use results of an accepted standalone check or the inline check
+  → All hosts: use the accepted standalone text check or the automatic inline check
 Phase 4: learning input → seven passes → findings / TODO decisions / accepted revision updates
   rerun 8+ → quick pass; lower → full; Pass 7 → decisions only
   findings present → final pass result / feedback wait before next pass; zero findings → evidence and continue
@@ -262,13 +262,13 @@ Phase 6: summary → log / dashboard / report / learning → handoff choice: opt
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 同轮续做 | 用本轮路径、决定和回执定位首个未完成步骤 | 独立入口按[第二十二节](#pdr-22)继续；内联由原编排续做 | 不重选 Plan、重做成功步骤或重问已答问题 |
-| Autoplan inline | 按 Invocation Modes 执行适用业务，不执行独立入口及收尾 | 共用准确 Plan 与最新工作稿；必要的原引用更新由 PDR 写入该稿 | 无 UI 保留共用稿，无设计任务或主审记录；有 UI 完整评审并交主审状态、实际发现与未决计数、视觉结果和任务输入；图片决定和适用的 Claude 设计外审按公共 Autoplan 分支，原批准接口和实际读回不变 |
+| Autoplan inline | 按 Invocation Modes 执行适用业务，不执行独立入口及收尾 | 共用准确 Plan 与最新工作稿；必要的原引用更新由 PDR 写入该稿 | 无 UI 保留共用稿，无设计任务或主审记录；有 UI 完整评审并交主审状态、实际发现与未决计数、视觉结果和任务输入；图片决定和文字设计外审按公共 Autoplan 分支，原批准接口和实际读回不变 |
 | 正式 Plan | 缺失推荐 /parax:plan；选定后本轮不换 Plan | 引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md)，成功后创建唯一修订 | 完整快照和准确临时路径；错误不当缺席 |
 | UI scope | 无 UI 不进入视觉或七项评审 | 无引用变化丢弃本入口未发布修订；获准移除引用或更新仍适用图片的 Notes 时只发布 Plan 并回读，再说明 CASE／工程影响 | 不生图、不评分、不写设计任务、TODO、主审日志或报告，不把引用更新冒充设计完成 |
 | 系统与复用 | 已有系统作为约束；缺失只推荐 Consultation | System Policy consumer 严格读取项目设计规范与同版 Plan 设计节点；系统审计核对组件证据 | 历史读取失败报原错，仅证据充分的独立无 UI 路径可继续；系统文件损坏按公共接口报错，不混读 Plan 版本 |
 | Assessment 与 Focus | 列 targets 和评分，等待 Focus 决定；方向疑点留到收尾按条件推荐 | 一次提问后才继续；低分或方向疑点本身不提前结束本轮评审 | 即使重点改变仍执行七项；真实业务冲突沿 Scope 的停止规则 |
 | 视觉路径 | UI gate 后只查能力；Focus 和完整输入确认后默认进入视觉；明确 text-only 或不可用走公共出口 | 默认一组，同屏明确要求多组时逐组处理；把各组已确认的 brief、独立目录和 A/B/C 图片列表传给 [Design Runtime](scripts/resolvers/gen-design-runtime.md)，执行已有 Generate and Inspect 与后续流程，复用本轮成功的能力检查 | 每组独立 Board，沿公共出口选图；单组直接采用，同屏多组各自选完并按[第九节](#pdr-09)确定最终采用组后，才进入独立意见和七项检查 |
-| 独立意见 | 视觉结束后、七项检查前，Codex 跳过；Claude 独立运行获准才调，内联沿编排分支 | 准确完整 Plan 交 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；编排内另交父级预检和前序需求发现 | 只执行对应分支一次；真实意见和设计对照表进入对应 pass，编排内再将来源交父级汇总，不替代检查 |
+| 独立意见 | 视觉结束后、七项检查前，三家宿主独立运行获准才调，内联沿编排分支 | 准确完整 Plan 交 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；编排内另交父级预检和前序需求发现 | 只执行对应分支一次；真实意见和设计对照表进入对应 pass，编排内再将来源交父级汇总，不替代检查 |
 | 重跑评分 | Pass 1 至 6 达 8 快查，低于 8 完整查；Pass 7 始终完整 | 每轮重新取证与评分；新 finding 回到完整处理 | 快查仍有本轮证据，不沿用旧通过 |
 | 低分示例 | 本轮走视觉路径且低于 7 时询问；同意才出示例 | 按 Rating Method 生成临时示例 | 不进入正式批准、目录或 Approved Mockups |
 | finding 决定 | Apply、Defer 或 Keep | 一问题一决定；对应 Plan 字段更新并严格回读 | 保留无关内容，未答复不擅写 |
@@ -432,7 +432,7 @@ UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 t
 
 ### Design Outside Voices
 
-所有 target 均已完成组内选图、同屏多组也已确定最终采用组，或本轮按既定文本出口结束视觉步骤后、七项检查前，通过 `DESIGN_OUTSIDE_VOICES` 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的对应 PDR 分支。Codex 跳过外审；Claude 独立调用获准才发起，拒绝时无结果、无审计行；Claude 内联使用编排分支，在最新完整 Plan 之外交入父级保留的预检结果和需求阶段实际发现。宿主、调用顺序、等待、降级、展示及记录均由公共合同定义，实际设计对照表和来源交本阶段使用，编排内再交父级汇总。
+所有 target 均已完成组内选图、同屏多组也已确定最终采用组，或本轮按既定文本出口结束视觉步骤后、七项检查前，通过 `DESIGN_OUTSIDE_VOICES` 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的对应 PDR 分支。Claude、Codex 和 AGY 独立调用获准才发起，拒绝时无结果、无审计行；三家内联均使用编排分支，在最新完整 Plan 之外交入父级保留的预检结果和需求阶段实际发现。宿主、调用顺序、等待、降级、展示及记录均由公共合同定义，实际设计对照表和来源交本阶段使用，编排内再交父级汇总。无可用结果时如实交回 `unavailable`，两路都有可用意见才做比对。
 
 本 Skill 把实际一致问题带入对应 pass，把不同判断并列呈现；Hard Rejection 放在 Pass 1 前。独立意见作为各项检查的证据，Plan 修改仍按 finding 决定执行。
 
@@ -859,7 +859,7 @@ Completion Summary 冻结后引用 [Review Log](scripts/resolvers/gen-parax-revi
 
 ## 21. Dashboard and Review Report
 
-Review Log 成功后，引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 `plan-design-review` 分支，向同一次 `render-report` 提供本轮评审身份、逐条未决，以及 Claude 和 Codex 的实际发现均可见时的一行比对结果。保留返回的完整 `REVIEW_OUTPUT`，原样显示 `dashboard`。
+Review Log 成功后，引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 `plan-design-review` 分支，向同一次 `render-report` 提供本轮评审身份、逐条未决，以及 本宿主子代理与外部目标的实际发现均可见时的一行比对结果。保留返回的完整 `REVIEW_OUTPUT`，原样显示 `dashboard`。
 
 再引用 [Plan Review Report](scripts/resolvers/gen-plan-file-review-report.md)，把同一 `reportPath` 交给其发布流程；不重新读取日志或重新计算报告数字。报告字段、窗口、排序、Case 结果及产物链接、状态汇总和写入方式以两个公共合同为准，不在 PDR 另写一套表格或判断规则。
 
@@ -889,7 +889,7 @@ Review Log 成功后，引用 [Review Dashboard](scripts/resolvers/gen-review-da
 
 ### Questions and Waiting
 
-Focus、finding、段末反馈、TODO、mockup 更新和下一步推荐使用 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md)；工具解析、正文出口、推荐规则、条件重试和等待不在这里重写。独立调用规定的明确设计决定与最终批准仍须有真实依据，缺少答复就等待；Autoplan 内的业务决定沿父流程规则，工具权限不因此改变。
+文中 AskUserQuestion 指当前宿主的提问流程。Focus、独立意见授权、finding、段末反馈、TODO、mockup 更新和下一步推荐使用 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md)；工具解析、正文出口、推荐规则、条件重试和等待不在这里重写。独立调用规定的明确设计决定与最终批准仍须有真实依据，缺少答复就等待；Autoplan 内的业务决定沿父流程规则，工具权限不因此改变。
 
 上下文恢复和结束状态分别引用 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)、[Completion Status](scripts/resolvers/preamble/gen-completion-status.md)。
 
@@ -922,7 +922,7 @@ Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation In
 
 用户选择后，完成 Section self-check 和 Exit Plan Mode gate；若先前因宿主限制待写根 TODO，在实际退出 Plan Mode 后按[第十七节](#pdr-17)保存并报告。给出用户所选入口的准确命令。
 
-Section self-check：确认 Claude 已读取 Section index 指向的生成版 `sections/review-sections.md`，Codex 已执行主 Skill 中内联的同一 Review Section；七项检查、Required Outputs 和 Review Report 都已完整执行。凭记忆产出问题或报告时，停下并读取 Section。流程顺序由各步骤本身规定，报告和日志另由 Exit Plan Mode gate 检查。
+Section self-check：确认 Claude 已读取 Section index 指向的生成版 `sections/review-sections.md`，Codex 和 AGY 已执行主 Skill 中内联的同一 Review Section；七项检查、Required Outputs 和 Review Report 都已完整执行。凭记忆产出问题或报告时，停下并读取 Section。流程顺序由各步骤本身规定，报告和日志另由 Exit Plan Mode gate 检查。
 
 self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan-mode-gate.md)，以本轮实际日志、报告和严格读取结果完成公共退出检查；不在本 Skill 重复 gate 清单。
 
@@ -930,7 +930,7 @@ self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan
 
 ## 25. Runtime and Host Wiring
 
-主模板负责 Phase 1 至 3、Section 索引、自查和退出；Section 负责 Phase 1 获准引用变更使用的写入与发布段，以及完整评审的 Phase 4 至 6。Claude 两种入口均读完整 Section，再按调用阶段选择路线；Phase 1 只执行所需小节并返回范围判断。动态块的输入和位置见[接线表](#dynamic-contracts)。宿主安装与生成见 [Sections](scripts/resolvers/gen-sections.md)、[Preamble](scripts/resolvers/gen-preamble.md)、[Skill Build](scripts/gen-skill-docs.md) 和 [Host Documents](scripts/host-docs.md)。
+主模板负责 Phase 1 至 3、Section 索引、自查和退出；Section 负责 Phase 1 获准引用变更使用的写入与发布段，以及完整评审的 Phase 4 至 6。Claude 读索引指向的完整 Section，Codex 和 AGY 读内联 Section，再按调用阶段选择路线；Phase 1 只执行所需小节并返回范围判断。动态块的输入和位置见[接线表](#dynamic-contracts)。宿主安装与生成见 [Sections](scripts/resolvers/gen-sections.md)、[Preamble](scripts/resolvers/gen-preamble.md)、[Skill Build](scripts/gen-skill-docs.md) 和 [Host Documents](scripts/host-docs.md)。
 
 <a id="shared-visual-branches"></a>
 
@@ -951,7 +951,7 @@ self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan
 | Assessment | 评分、复用依据、targets 及真实 Focus 决定 |
 | 视觉调用 | Focus、完整 briefs、准确目录和图片列表确认后才执行 Generate and Inspect，复用本轮成功的能力检查；已批准范围进入 brief，同屏多组各有准确目录、A/B/C、独立 Board 和批准回执，各组分别选完且最终采用组已定才进独立意见和七项检查；Plan 回读该 screen 最终采用的一行，不以调用文字冒充结果 |
 | Autoplan image decisions | 图片选择和批准按父流程已有规则自动处理，原批准写读及完整图片证据保留，最终关口展示选择；独立调用仍等待真实用户反馈和确认 |
-| 独立意见 | 正确调用时机与完整 Plan 输入；Codex 跳过，Claude 独立调用选做，Claude 内联经原入口消费父级预检及需求阶段实际发现，实际意见、设计对照表和来源用于后续检查与父级汇总，不重复外审或替代七项检查 |
+| 独立意见 | 正确调用时机与完整 Plan 输入；三家宿主独立调用选做，内联经原入口消费父级预检及需求阶段实际发现，实际意见、设计对照表和来源用于后续检查与父级汇总，不重复外审或替代七项检查 |
 | 七项检查 | Pass 1 至 6 评分和重评，Pass 7 决定；一 finding 一问题，零 finding 有证据；8+ 重跑检查规则 |
 | finding 与 TODO 决定 | 接受后改对应 Plan 字段并读回；Add/Skip/Build 在对应检查中处理，不在 post-pass 后重问 |
 | post-pass | 只在最终设计变化时询问更新；Keep 保留图片并合并 Notes；text-only 不重启视觉流程 |

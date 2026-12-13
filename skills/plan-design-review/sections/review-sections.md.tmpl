@@ -263,7 +263,7 @@ review reporting are not application implementation tasks.
 
 {{TASKS_SECTION_EMIT:plan-design-review}}
 
-In Autoplan, retain the exact staged input as `DESIGN_REVIEW_TASKS_INPUT`; return `status`, `unresolved`, `issuesFound`, `visualStatus` and the selected image evidence to the parent for its final gate. `status`: `clean` or `issues_found`; `visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`, from actual visual evidence. Report actual counts with `unresolved <= issuesFound`. `clean` requires zero unresolved decisions; `fail` requires `issues_found`. Include the outside-check comparison/source only when that host ran the check. Do not perform the standalone publication or closing steps below.
+In Autoplan, retain the exact staged input as `DESIGN_REVIEW_TASKS_INPUT`; return `status`, `unresolved`, `issuesFound`, `visualStatus` and the selected image evidence to the parent for its final gate. `status`: `clean` or `issues_found`; `visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`, from actual visual evidence. Report actual counts with `unresolved <= issuesFound`. `clean` requires zero unresolved decisions; `fail` requires `issues_found`. Return the actual outside-check source, including `unavailable`, and compare only two usable voices. Do not perform the standalone publication or closing steps below.
 
 ### Publish the Business Plan
 

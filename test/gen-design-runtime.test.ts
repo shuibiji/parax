@@ -14,7 +14,7 @@ import type {BuildContext} from "../scripts/resolvers";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
-import {genDesignRuntime, genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices, genUXPrinciples} from "../scripts/resolvers/gen-design-runtime.ts";
+import {genDesignCapability, genDesignRuntime, genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices, genUXPrinciples} from "../scripts/resolvers/gen-design-runtime.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
@@ -144,11 +144,15 @@ describe("gen-design-runtime", () => {
         const entry = {...ctx, skillName: `design-${mode}`};
         expect(genDesignRuntime(ctx, mode)).toBe(`${genDesignSetup(entry)}\n\n${genDesignShotgunLoop(entry)}`);
     });
-    test("keeps the imagegen backend on both hosts", () => {
-        expect(genDesignSetup(ctx)).toContain('parax-design.ts" imagegen');
-        const output = genDesignSetup({...ctx, hostName: "codex"});
-        expect(output).toContain("current Codex host's `$imagegen`");
-        expect(output).not.toContain('parax-design.ts" imagegen');
+    test.each(["claude", "codex", "agy"])("%s keeps the capability check and both image workflows on Codex", (hostName) => {
+        const host = {...ctx, hostName};
+        expect(genDesignCapability(host)).toContain(hostName === "codex" ? "built-in `$imagegen`" : "command -v codex");
+        for (const output of [genDesignSetup(host), genDesignRuntime(host, "consultation"), genDesignRuntime(host, "shotgun")]) {
+            expect(output).toContain("`$imagegen`");
+            expect(output.includes('parax-design.ts" imagegen')).toBe(hostName !== "codex");
+            expect(output.includes("current Codex host's `$imagegen`")).toBe(hostName === "codex");
+            expect(output).not.toContain("parax-agent.ts");
+        }
     });
     test("only Shotgun may remove an explicitly rejected failed item", () => {
         expect(genDesignSetup({...ctx, skillName: "design-shotgun"})).toContain("Only after explicit user agreement");
@@ -169,8 +173,39 @@ describe("gen-design-runtime", () => {
         expect(output.includes("taste approved")).toBe(skillName === "design-shotgun");
         expect(output.includes("taste rejected")).toBe(skillName === "design-shotgun");
     });
-    test.each(["design-review", "design-consultation", "plan-design-review"])("%s has no outside-voice block on Codex", (skillName) => {
-        expect(genDesignOutsideVoices({...ctx, skillName, hostName: "codex"})).toBe("");
+    test.each([
+        ["claude", "codex", "Agent tool", "AskUserQuestion"],
+        ["codex", "claude", "spawn_agent", "request_user_input"],
+        ["agy", "codex", "invoke_subagent", "ask_question"],
+    ] as const)("%s routes design text to %s and keeps its own fresh reviewer", (hostName, agent, native, question) => {
+        const local = hostName === "agy" ? "AGY" : hostName === "codex" ? "Codex" : "Claude";
+        const external = agent === "codex" ? "Codex" : "Claude";
+        for (const skillName of ["plan-design-review", "design-consultation", "design-review"]) {
+            const output = genDesignOutsideVoices({...ctx, hostName, skillName});
+            const cli = `parax-agent.ts" --host ${hostName}`;
+            expect(block(output, " preflight\n")).toContain(`${cli} preflight`);
+            expect(block(output, "TIMEOUT_MS=300000")).toContain(`${cli} run review ${skillName === "design-consultation" ? "medium" : "high"}`);
+            expect(output).toContain(native);
+            expect(output).toContain(`keep a usable ${local} result`);
+            expect(output.includes('`web_search="cached"`')).toBe(agent === "codex");
+            expect(output).toContain('On exit zero with `status:"ok"`, dispatch both calls in parallel');
+            expect(output).toContain("Never try a third agent");
+            expect(output).toContain("`" + agent + "+subagent`");
+            expect(output).toContain("`" + agent + "-only`");
+            expect(output).not.toMatch(/parax-codex\.ts|--agent |\$imagegen/);
+            if (skillName !== "design-review") {
+                expect(output).toContain(question);
+            }
+            if (skillName !== "design-consultation") {
+                expect(output).toContain("`[" + agent + "]`");
+            }
+            if (skillName === "plan-design-review") {
+                expect(output).toContain(`Dispatch a fresh ${local} blind review`);
+                expect(output).toContain(`preceding requirement findings and disagreements only to ${external}`);
+                expect(output).toContain(`When ${external} is disabled or unavailable, still run`);
+                expect(block(output, "TIMEOUT_MS=600000")).toContain(`${cli} run review high`);
+            }
+        }
     });
     test("ordinary plan review has no design outside voices", () => {
         expect(genDesignOutsideVoices(ctx)).toBe("");
@@ -254,8 +289,8 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("The project database stores feedback and approval by design directory and Taste once per project");
     });
 
-    test("Shotgun generates in parallel with bounded retries and falls back to one by one", () => {
-        const output = genDesignSetup({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
+    test.each(["claude", "agy"])("%s Shotgun generates in parallel with bounded retries and falls back to one by one", (hostName) => {
+        const output = genDesignSetup({...ctx, skillName: "design-shotgun", hostName}).replace(/\s+/g, " ");
         expect(output).toContain("Generate the variants in parallel: dispatch one subagent per variant");
         expect(output).toContain("when rate-limited, wait a few seconds and retry, at most 3 times");
         expect(output).toContain("exits with code 1, its stdout JSON reports `exit_code:0`, and the exact target image is missing or empty, retry once");
@@ -330,20 +365,21 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("skip the remaining Taste operation and return the approved image");
     });
 
-    test.each(["design-review", "design-consultation", "plan-design-review"])("%s dispatches outside voices only when Codex is available, with cached search", (skillName) => {
+    test.each(["design-review", "design-consultation", "plan-design-review"])("%s retains the local reviewer when external preflight fails", (skillName) => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
-        expect(output).toContain("When Codex is unavailable, report the reason, dispatch neither call");
+        expect(output).toContain("If preflight fails, report the reason and run only the local check");
+        expect(output).toContain("On REVIEWS_DISABLED or a setting read error, skip both calls");
         expect(output).toContain('parax-config.ts" get codex_reviews');
         expect(output).toContain("keep a usable Claude");
     });
     test.each([
-        ["design-review", "Supply the actual pages, baseline observations, applicable design constraints and exact source paths to both calls; no Plan is required.", "high", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
-        ["plan-design-review", "Both calls read the complete current Plan at the exact `PLAN_TEMP` path.", "high", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
-        ["design-consultation", "Supply both calls with complete task context, the confirmed memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output mode also supply the exact Plan path and applicable constraints.", "medium", "Wait for both dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
+        ["design-review", "Supply the actual pages, baseline observations, applicable design constraints and exact source paths to both calls; no Plan is required.", "high", "Wait for all dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
+        ["plan-design-review", "Both calls read the complete current Plan at the exact `PLAN_TEMP` path.", "high", "Wait for all dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
+        ["design-consultation", "Supply both calls with complete task context, the confirmed memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output mode also supply the exact Plan path and applicable constraints.", "medium", "Wait for all dispatched calls to reach success, failure, timeout, or empty response before synthesizing."],
     ])("%s gives both voices its own input, a five-minute limit and waits for both before synthesis", (skillName, input, effort, wait) => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain(input);
-        expect(output).toContain(`parax-codex.ts" run review ${effort}`);
+        expect(output).toContain(`parax-agent.ts" --host claude run review ${effort}`);
         expect(output).toContain("300000ms");
         expect(output).toContain(wait);
     });
@@ -376,7 +412,8 @@ describe("gen-design-runtime", () => {
         expect(text).toContain("Use the writer's returned `ledgerPath` and `records`");
         expect(text).toContain("If the audit write fails or its result is unconfirmed, report the error and continue");
     });
-    test.each(["claude", "codex"])("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName) => {
+    test.each(["claude", "codex", "agy"])("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName) => {
+        const question = hostName === "agy" ? "ask_question" : "AskUserQuestion";
         const output = genDesignShotgunLoop({...ctx, skillName: "plan-design-review", hostName}).replace(/\s+/g, " ");
         expect(output).toContain("If only the Board step fails inside Autoplan, report the error and continue with the automatic choice below");
         expect(output).toContain("When PDR runs inside Autoplan, first read the actual retained images");
@@ -385,13 +422,13 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("record the automatic choice and its actual reason in `feedback`; do not invent user ratings or comments");
         expect(output).toContain("retain the original direction until the user accepts a change at the final gate");
         expect(output).toContain("The following wait and feedback loop is for standalone PDR");
-        expect(output).toContain("Use AskUserQuestion to confirm before saving");
+        expect(output).toContain(`Use ${question} to confirm before saving`);
         expect(output).toContain('approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT"');
         expect(output).not.toContain("taste approved");
         for (const skillName of ["design-consultation", "design-shotgun"]) {
             const independent = genDesignShotgunLoop({...ctx, skillName, hostName});
             expect(independent).not.toContain("When PDR runs inside Autoplan");
-            expect(independent).toContain("Use AskUserQuestion to confirm before saving");
+            expect(independent).toContain(`Use ${question} to confirm before saving`);
         }
     });
     test("Autoplan PDR reuses preflight and waits for blind review before preparing contextual input", () => {
@@ -547,7 +584,7 @@ process.exit(process.env.DESIGN_TEST_FAIL === "1" ? 7 : 0);
         const result = run(fx, command, env);
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(readFileSync(args, "utf8"))).toEqual({input: `${FILESYSTEM_BOUNDARY}\n\n${env.DESIGN_CHECK_PROMPT}`, args: [
-            "exec", "-", "-C", fx.repo, "-s", "read-only", "-c", `model_reasoning_effort="${effort}"`, "-c", 'web_search="cached"', "--json",
+            "exec", "-", "-C", fx.repo, "-s", "read-only", "-c", 'web_search="cached"', "--json", "-c", `model_reasoning_effort="${effort}"`,
         ]});
         expect(result.stdout).toBe("CODEX SAYS:\n> Synthetic Codex output\n> Second line\n");
         expect(result.stderr).toBe("Synthetic Codex stderr\n");
@@ -586,26 +623,27 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         const prompt = "Complete current Plan\nRequirement finding: keep recovery visible.\nLiteral $value and 'quotes'.";
         expect(JSON.parse(ok(fx, command, {DESIGN_CHECK_PROMPT: prompt}))).toEqual({status: "ok", agent_text: "Synthetic design result"});
         expect(JSON.parse(readFileSync(recorded, "utf8"))).toEqual({
-            args: [join(fx.env.PARAX_ROOT!, "bin/parax-codex.ts"), "run", "review", "high"], timeout: "600000", input: `${FILESYSTEM_BOUNDARY}\n\n${prompt}`,
+            args: [join(fx.env.PARAX_ROOT!, "bin/parax-agent.ts"), "--host", "claude", "run", "review", "high"], timeout: "600000", input: `${FILESYSTEM_BOUNDARY}\n\n${prompt}`,
         });
     });
 
     test.each([
-        ["plan-design-review", "write-design-outside-voices", true],
-        ["design-consultation", "write-design-outside-voices || exit $?", false],
-        ["design-consultation", 'write-design-outside-voices "$PLAN_FILE"', true],
-        ["design-review", 'write-design-outside-voices "$PLAN_FILE"', true],
-    ] as const)("%s outside-voice record command %s writes the actual status and source", (skillName, command, bound) => {
+        ["plan-design-review", "write-design-outside-voices", true, "claude", "codex-only"],
+        ["plan-design-review", "write-design-outside-voices", true, "codex", "claude+subagent"],
+        ["design-consultation", "write-design-outside-voices || exit $?", false, "agy", "codex-only"],
+        ["design-consultation", 'write-design-outside-voices "$PLAN_FILE"', true, "claude", "codex-only"],
+        ["design-review", 'write-design-outside-voices "$PLAN_FILE"', true, "claude", "codex-only"],
+    ] as const)("%s outside-voice record command %s writes the actual status and source", (skillName, command, bound, hostName, voice) => {
         const fx = fixture();
         const plan = publishCasePlan(ROOT, fx.repo, fx.env, "Improve the sample queue.", "Keep keyboard navigation.");
-        const source = block(genDesignOutsideVoices({...ctx, skillName}), command)
-            .replace('<clean|issues_found>', "issues_found").replace("<source>", "codex-only");
+        const source = block(genDesignOutsideVoices({...ctx, skillName, hostName}), command)
+            .replace('<clean|issues_found>', "issues_found").replace("<source>", voice);
         const receipt = JSON.parse(ok(fx, source, {PLAN_FILE: plan}));
         expect(receipt.ledgerPath).toBe(join(fx.project, "index.db"));
         const records = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read').split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
         expect(receipt.records).toEqual(records);
         expect(records).toHaveLength(1);
-        expect(records[0]).toMatchObject({type: "design-outside-voices", status: "issues_found", source: "codex-only"});
+        expect(records[0]).toMatchObject({type: "design-outside-voices", status: "issues_found", source: voice});
         expect(records[0]!.plan).toBe(bound ? basename(plan) : undefined);
     });
 });

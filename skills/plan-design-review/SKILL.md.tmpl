@@ -201,7 +201,7 @@ no UI scope. Cite the Plan passages, production files, and visible behavior befo
 
 Compare the confirmed scope in this snapshot with `PLAN_SNAPSHOT.approvedMockups`. For affected records, reuse the explicit decision to keep, change Notes, or remove; if it does not settle an affected reference, resolve it under this invocation’s decision rules. If cancellation is unconfirmed or the Plan still conflicts, return the specific conflict to its requirement owner. Do not publish conflicting references or pass them to Case as synchronized.
 
-Apply approved reference changes now using **Merge Approved Mockups** in the Review Section (Claude: read the generated Section named by the Section index; Codex: use the inline heading). Execute only its writer and strictly read the whole final list. Keep unaffected records and valid portions of a screen; keep the exact PNG and direction for Notes-only changes. Never delete a PNG, revoke approval, or restore a removed reference from a directory. With UI, carry this updated snapshot into assessment.
+Apply approved reference changes now using **Merge Approved Mockups** in the Review Section (Claude: read the generated Section named by the Section index; Codex and AGY: use the inline heading). Execute only its writer and strictly read the whole final list. Keep unaffected records and valid portions of a screen; keep the exact PNG and direction for Notes-only changes. Never delete a PNG, revoke approval, or restore a removed reference from a directory. With UI, carry this updated snapshot into assessment.
 
 For no UI scope, say:
 
@@ -242,7 +242,7 @@ AskUserQuestion: "This Plan is {N}/10. The key review targets are {targets}.
 I recommend all seven checks. Do you want that focus, or extra emphasis
 on specific areas?"
 
-Use the shared question format for one tool call. Focus preferences change emphasis,
+Use the shared question format for one tool call. On AGY, use `ask_question` for choices throughout this review. Focus preferences change emphasis,
 not the requirement to execute all seven passes.
 
 STOP until this call returns the user's answer.
@@ -295,7 +295,7 @@ Provide these three complete briefs and their original-label/path list to the co
 
 Run the shared flow separately for every group, with its own A/B/C list, Board or shared fallback, feedback and strict approval receipt. Match its actual `approved_variant` to the retained successful PNG in that group. For one group use its approved choice directly. For multiple groups of the same screen, finish every group first. Reuse the final group named in this round’s feedback; if undecided, settle only that choice in the same feedback conversation (inline: parent Taste). Do not generate again, open another Board, or repeat approval. Retain the selected group’s actual PNG, direction, and constraints under the original screen name.
 
-After the visual choices or text exit, Codex proceeds directly to the seven passes without outside checks. On Claude, offer the standalone check; if declined, continue without a call, result or audit. For an accepted standalone check or the automatic inline check, supply the current complete Plan. Inline also supplies the parent's preflight and actual requirement-stage findings. Use the actual comparison and sources in the passes and, when inline, the parent summary.
+After the visual choices or text exit, offer the standalone text check on every host; if declined, continue without a call, result or audit. For an accepted standalone check or the automatic inline check, supply the current complete Plan. Inline also supplies the parent's preflight and actual requirement-stage findings. Use the actual comparison and sources in the passes and, when inline, the parent summary.
 
 {{DESIGN_OUTSIDE_VOICES}}
 
@@ -312,7 +312,7 @@ At Phase 1, read the entire Section but execute only its Phase 1 route. Full exe
 ## Section self-check
 
 After the Section's Handoff, confirm that Claude read the generated `sections/review-sections.md`
-pointed to by the index, or Codex fully executed the same inline Section. Verify Phase 4–6 ran in
+pointed to by the index, or that Codex or AGY executed the same inline Section. Verify Phase 4–6 ran in
 order; every pass has current evidence, Passes 1–6 have initial/final scores and Pass 7 has resolved/deferred counts; each finding had its own question;
 applicable TODO decisions finished inside the corresponding pass; and the post-pass ran only once
 after all seven passes. Accepted changes must be in the same business revision. The business Plan

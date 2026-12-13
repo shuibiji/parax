@@ -164,6 +164,18 @@ describe("full Design review artifact consumption", () => {
         }
     });
 
+    test("Codex checks source through Claude between the browser baseline and triage", () => {
+        const body = readFileSync(codexSkillPath("design-review"), "utf8");
+        const baseline = body.indexOf("Regression without its comparison remains unpublished.");
+        const source = body.indexOf('parax-agent.ts" --host codex run review high');
+        const triage = body.indexOf("Triage high, medium and polish");
+        expect(baseline).toBeGreaterThan(0);
+        expect(source).toBeGreaterThan(baseline);
+        expect(triage).toBeGreaterThan(source);
+        expect(body.slice(source, triage)).toContain("`claude+subagent`");
+        expect(body.slice(triage)).toContain("on Codex use `$imagegen`");
+    });
+
     test("full review does not write an extra summary ledger", () => {
         const review = product("design-review");
         expect(review).not.toContain('"type":"design-review"');

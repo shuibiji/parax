@@ -301,7 +301,7 @@ TypeScript 负责结构、字段和更新位置。设计判断由实际页面核
 
 ## Runtime and Host Wiring
 
-主模板 `skills/design-html/SKILL.md.tmpl` 使用 tier 2 前言，入口接入 `PRIOR_LEARNINGS`、`PRIOR_DECISIONS`、`CAPTURE_DECISIONS`、`UX_PRINCIPLES`、`DESIGN_SYSTEM_POLICY:html` 与 `DESIGN_HTML_POLICY`；选源时按条件使用 `PLAN_SELECTION_POLICY:standalone`。`source-and-generation` 负责本页选源、准确读取与分析；先选布局，再用 `pretext-patterns` 实现；`preview-and-finalize` 负责工作稿预览、反馈、可选导出和成品回执交付。收尾自查三个 Section 是否在适用阶段消费，结束前接 `CAPTURE_LEARNINGS`。Claude 按索引读取对应分段，Codex 在相同阶段消费内联内容。构建与宿主规则见[依赖表](#dynamic-contracts)。
+主模板 `skills/design-html/SKILL.md.tmpl` 使用 tier 2 前言，入口接入 `PRIOR_LEARNINGS`、`PRIOR_DECISIONS`、`CAPTURE_DECISIONS`、`UX_PRINCIPLES`、`DESIGN_SYSTEM_POLICY:html` 与 `DESIGN_HTML_POLICY`；选源时按条件使用 `PLAN_SELECTION_POLICY:standalone`。`source-and-generation` 负责本页选源、准确读取与分析；先选布局，再用 `pretext-patterns` 实现；`preview-and-finalize` 负责工作稿预览、反馈、可选导出和成品回执交付。收尾自查三个 Section 是否在适用阶段消费，结束前接 `CAPTURE_LEARNINGS`。Claude 按索引读取对应分段，Codex 和 AGY 在相同阶段消费内联内容。构建与宿主规则见[依赖表](#dynamic-contracts)。
 
 <a id="html-9"></a>
 

@@ -174,6 +174,8 @@ RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
         const codex = requireText(codexPath);
         const metadataPath = join(dirname(codexPath), "agents", "openai.yaml");
 
+        expect(claude).toContain('parax-agent.ts" --host claude run review high');
+        expect(codex).toContain('parax-agent.ts" --host codex run review high');
         expect(claude).toContain('parax-design.ts" imagegen');
         expect(claude).not.toContain("Use the current Codex host's `$imagegen`");
         expect(codex).toContain("Use the current Codex host's `$imagegen`");

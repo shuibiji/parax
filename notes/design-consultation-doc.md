@@ -35,7 +35,7 @@
 | [gen-ask-user-format](scripts/resolvers/preamble/gen-ask-user-format.md) | 当前待决定事项 | 本 Skill 的每次提问 | 真实用户决定或公共失败出口 |
 | [gen-context-recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 当前 Skill 和会话上下文 | 公共前言约定的触发位置 | 可用上下文提示 |
 | [gen-completion-status](scripts/resolvers/preamble/gen-completion-status.md) | 本轮实际完成与限制 | 结束或受阻 | 公共状态和实际证据边界 |
-| [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | consultation、确认后的提案 brief、准确设计目录与三图列表 | 已有系统、资料与背景处理及空项目建议之后只查图片能力、Claude 的可选独立建议、输入确认后一次进入组合完成生成、逐图检查、Board 和批准；检查时应用本入口反套路要求 | 真实建议、逐图检查结果、批准 PNG 与反馈 |
+| [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | consultation、确认后的提案 brief、准确设计目录与三图列表 | 已有系统、资料与背景处理及空项目建议之后只查图片能力、三家宿主的可选独立建议、输入确认后一次进入组合完成生成、逐图检查、Board 和批准；检查时应用本入口反套路要求 | 真实建议、逐图检查结果、批准 PNG 与反馈 |
 | [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | consultation；root 或明确 Plan 目标 | 资料读取、最终文档发布 | 已选目标的完整内容和严格回读 |
 | [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | choose；用户要求 Plan 输出但尚无准确路径 | 确定 Plan 输出目标时 | 准确 Plan 和完整快照；无 Plan 时由用户提供目标或明确改用项目文件输出 |
 | [gen-prior-decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目 | 入口 | 产品提案适用约束 |
@@ -87,7 +87,7 @@ Entry → Prior Decisions / immediate decision rule
           → category conventions / emerging trends / fit for this product → landscape summary to the user (state evidence limits)
       declined → use existing context and design knowledge
       limited research evidence → explain limits; retain usable findings
-  → Claude: offer optional independent suggestions; Codex: skip independent suggestions
+  → All hosts: offer optional independent suggestions
   → complete proposal (three named fonts with uses / spacing base unit and density / reasons)
     → accept / focused adjustment (font choices: offer the HTML preview page, then return to the font decision) / other differences / repropose / text-only
   → visual: confirmed full proposal / three briefs for the named product with its page type and specific content / same-day directory / image list → one DESIGN_RUNTIME:consultation: generate and inspect with entry anti-pattern checks (reuse successful capability check)
@@ -107,7 +107,7 @@ Entry → Prior Decisions / immediate decision rule
         reuse the same day's directory; approve the new visual direction, or take the text / HTML path without carrying over the abandoned approval
   → host prohibits a required write → retain the choice and pending step; continue independent work
       actual exit with write permission → resume at the first unfinished step, using the original target and writer
-  → verified root output: Design System reminder in CLAUDE.md (Claude) or AGENTS.md (Codex)
+  → verified root output: Design System reminder in CLAUDE.md (Claude) or AGENTS.md (Codex and AGY)
       write or readback failure → retain published DESIGN.md / report actual error and unfinished reminder; do not claim full completion
     Plan output: no project-file write
       affects existing behavior, interaction or acceptance → explain CASE / engineering impact and give applicable manual suggestions
@@ -130,19 +130,19 @@ Entry → Prior Decisions / immediate decision rule
 | 已有系统 | 按现有系统调整、重提或取消 | 完整读取，保留原文件与有效决定至最终发布 | 根规范读取失败报原错，只停依赖它的判断与写入；选择取消就结束咨询，保留原文件 |
 | 资料与特点 | 预填资料（含产品名），在原有问题里补缺项并询问研究意愿，再确认特点 | 已有明确答复直接使用 | 回答进入差异化理由 |
 | 已有偏好 | 先读 Taste；无会话时读当前项目批准；没有批准则用当前资料继续 | 调用 `taste show`，按需调用 `approval list`；需要视觉信息时实际读准确 PNG | 查看、发现或读取失败报告原错，跳过受影响的偏好资料；只作背景，不形成本轮批准或写入偏好 |
-| 研究开关 | 同意才研究；跳过研究时沿用已有资料 | 使用已取得的 browser status；逐站分析实际字体、配色、布局、间距密度和风格方向，再综合领域惯例、新兴趋势及其对本产品的适用性，向用户简要说明格局后用于完整提案和 Claude 上的可选建议 | 每项观察有实际依据，无法确认的如实标明；三层分析不止罗列竞品，不编造趋势或领域假设被推翻的结论 |
+| 研究开关 | 同意才研究；跳过研究时沿用已有资料 | 使用已取得的 browser status；逐站分析实际字体、配色、布局、间距密度和风格方向，再综合领域惯例、新兴趋势及其对本产品的适用性，向用户简要说明格局后用于完整提案和可选建议 | 每项观察有实际依据，无法确认的如实标明；三层分析不止罗列竞品，不编造趋势或领域假设被推翻的结论 |
 | 浏览器不可用 | 只使用实际搜索结果 | 消费已取得 status 的不可用结果，不执行站点浏览与截图 | 说明证据限制，不声称已访问或看过截图，继续按宿主流程形成提案 |
 | 浏览器探测失败 | 报告探测失败，使用已取得的其他证据 | status 报错或返回无法解析时不当作可用 | 保留真实错误，不伪造浏览器证据；研究证据不足不阻断咨询 |
 | 站点阻拦或单站失败 | 登录或阻拦时跳过该站；单站命令失败保留实际结果 | 记录原因与已经取得的证据，继续其余可访问站点 | 不把失败当作截图或读取成功；不足目标数量时说明实际数量 |
 | 搜索不可用或失败 | 说明没有取得当前网络证据，使用项目资料与已有知识 | 保留实际失败，按已有资料形成建议 | 不编造访问、参考来源或当前趋势；说明限制后继续按宿主流程形成提案 |
-| 独立建议 | Claude 在研究后按公共分支提供可选建议；Codex 跳过独立建议，直接进入完整提案 | 上下文与实际研究交 [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 综合真实一致与分歧，拒绝或不可用不伪造 |
+| 独立建议 | 三家宿主在可选研究后按公共合同征求独立建议，用户拒绝则直接进入完整提案 | 上下文与实际研究交 [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 综合真实一致与分歧，拒绝或不可用不伪造 |
 | 提案选择 | 接受、单项调整、其他差异化、重提或 text-only | 首次完整提案给出三项具体字体及用途、间距基准单位与密度，并说明理由；调整时一次聚焦一个问题，字体候选可结合预览样张选择，更新后核对整体协调 | 首次提案已含这些具体选择及理由；非常规选择说明影响并遵从决定 |
 | 预览 | 三个方向沿用同一产品名、实际页面类型和具体内容；确认完整提案、briefs、当日目录和图片列表后执行公共生成检查 | 进入一次 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 `DESIGN_RUNTIME:consultation`，复用本轮成功的能力检查，由该组合完成生成、检查、Board 和批准 | 选图后仍要调整就带着反馈回到同一循环，批准新方向后再采用；未核实的建议值标为默认值，随整稿确认 |
 | 生成后反套路自检 | 在首次 Board 发布或重新加载前逐张检查；用户明确点名或坚持的选择遵从已确认取舍 | 把本节检查项用于公共逐图检查；发现问题交既有失败与重生成分支，重新生成后再次实际读图；三张都可供比较时，在首次收集 Board 反馈前内联展示实际三图；检查不可用的图注明跳过 | 不把文件存在或用户接受整体提案当检查通过；失败图不作为合格方案展示；跳过不宣称质量；字体不凭栅格图猜定 |
 | HTML 预览 | 图片能力不可用且未跳过时，用自包含 HTML 替代图片；字体调整选择看样张时复用该页 | 写入临时文件 `${TMPDIR:-/tmp}/design-consultation-preview-<秒级时间戳>.html`，内容按 [Visual Preview](#consultation-visuals) 的预览页要求；默认浏览器打不开时告诉用户准确路径 | 页面含字体样张、配色与示例组件、二至三个本产品页面、明暗切换并适配各宽度；预览不产生图片批准或 Taste；字体比较返回该项选择，替代图片才进入完整文档确认 |
 | 文本出口 | 使用完整提案进入文档确认 | 直接进入完整文档确认 | 文本内容也有最终明确决定 |
 | 最终发布 | 完整展示具体设计内容并标默认值；项目文件模式同时展示项目说明提醒，提供发布、单项修改或重新开始 | 按 [Design System Publication](#consultation-system) 补齐字体、配色与暗色、间距、布局、动效的具体要求，再引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md)；单项修改后完整重展，重新开始返回完整提案与适用视觉或文本路径，再作最终决定 | 视觉和文本路径均检查内容明细，不以章节或字段齐全代替具体值完整；设计文档与项目文件模式的提醒使用同一次最终确认，拒绝发布不写；获准后只写选定目标；重新出图沿用当日目录，新方向重新批准；发布只采用最终提案的有效批准，改走文本或 HTML 的 Plan 保留原方向；图片处理引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) |
-| 项目说明提醒 | 项目设计文档发布回读后补充提醒；Plan 输出模式不写 | 按[项目说明提醒](#project-design-reminder)在 Claude 的 `CLAUDE.md` 或 Codex 的 `AGENTS.md` 写 Design System 节，再完整读回同一文件 | 保留其他内容；相同提醒不重复；失败保留已发布设计文档，不宣布全部完成 |
+| 项目说明提醒 | 项目设计文档发布回读后补充提醒；Plan 输出模式不写 | 按[项目说明提醒](#project-design-reminder)在 Claude 的 `CLAUDE.md` 或 Codex 和 AGY 的 `AGENTS.md` 写 Design System 节，再完整读回同一文件 | 保留其他内容；相同提醒不重复；失败保留已发布设计文档，不宣布全部完成 |
 | 宿主限制写入 | 已选目标不变；在当前权限内继续独立步骤 | 按[宿主与恢复](#consultation-recovery)保留首个受限动作，实际退出并可写后接着执行 | 待写不报已保存，不以受限写入阻塞退出 |
 | 同轮接续 | 保留成功结果和原确认，只续首个未完成步骤 | 结果未明先读准确目标，只有读回未完成就只读回 | 提醒未完成不重写已发布的 DESIGN.md |
 | 交付 | 给准确目标、方向和最终提案采用的获批 PNG 路径（如有），发布后有页面级方案图或实际页面布局时推荐 HTML | 处理适用经验 | 推荐下一步，由用户决定是否运行 |
@@ -166,14 +166,14 @@ Plan 背景或目标读取失败 → 报原错，略过坏的可选资料；必�
 浏览器探测失败 → 报告 status 错误或无法解析，使用其他真实证据，不当作探测成功，继续按宿主流程形成提案
 站点阻拦或单站失败 → 说明原因，跳过阻拦站点或记录单站命令失败，保留已取得证据并继续其余可访问站点；说明实际数量
 搜索不可用或失败 → 说明没有当前网络证据，使用项目资料与已有知识，说明限制后继续按宿主流程形成提案
-独立建议 → Claude 在研究后按公共分支提供可选建议；Codex 跳过独立建议，直接进入完整提案
+独立建议 → 三家宿主在可选研究后按公共合同征求独立建议，用户拒绝则直接进入完整提案
 提案选择 → 首次完整提案包含三项具体字体及用途、间距基准单位与密度及其理由 → 接受、单项调整（字体可看预览）、其他差异化、重提或 text-only
 预览 → 确认完整提案、含产品名与实际页面类型和具体内容的三份 briefs、当日目录和图片列表后进入一次公共组合，复用能力检查并完成生成、检查、Board 和批准；选图后要求迭代就沿原循环修改并重新批准
 生成后反套路自检 → Board 发布或重新加载前逐张检查；明确指定的选择遵从已确认取舍；有问题走公共失败与重生成后再检查，实际三图可供比较时，在首次收集 Board 反馈前向用户内联展示；不可用按公共出口说明跳过，不宣称质量
 HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体比较返回字体选择，图片不可用且未跳过时的替代预览进入完整文档确认
 文本出口 → 使用完整提案进入文档确认
 最终发布 → 视觉和文本路径均完整展示字体、配色与暗色、间距、布局、动效的具体要求并标默认值；项目文件模式同时展示项目说明提醒 → 拒绝发布：不写 / 发布：最终确认且宿主允许后只写选定目标 / 单项修改：修改后完整重展并再确认 / 重新开始：返回完整提案与调整，走适用视觉或文本路径，再作最终文档决定；重新出图沿用当日目录并重新批准新方向；只消费最终提案采用的批准，改走文本或 HTML 不带入前一稿的批准；图片处理按 Design Runtime
-项目说明提醒 → 项目设计文档发布回读后在 Claude 的 CLAUDE.md 或 Codex 的 AGENTS.md 补充提醒；Plan 输出模式不写 → 写入或回读失败：报告实际错误，保留已发布 DESIGN.md，不宣布全部完成
+项目说明提醒 → 项目设计文档发布回读后在 Claude 的 CLAUDE.md 或 Codex 和 AGY 的 AGENTS.md 补充提醒；Plan 输出模式不写 → 写入或回读失败：报告实际错误，保留已发布 DESIGN.md，不宣布全部完成
 宿主限制写入 → 标明待办的准确动作，完成不受影响的步骤；实际退出且可写后沿原接口继续
 同轮接续 → 结果未明先读；从第一项未完成的步骤继续，已完成的批准、发布或写提醒不重放
 交付 → 给准确目标、方向和最终提案采用的获批 PNG 路径（如有），发布后有页面级方案图或实际页面布局时推荐 HTML
@@ -187,7 +187,7 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 
 按以下顺序执行：
 
-1. 先按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 consultation 分支读取现有系统，消费其完整内容或缺失结果。已有系统存在时让用户选择按现有系统调整、重新提出设计方向或取消。取消即结束咨询，不进入后续资料、提案或写入；重新提出方向仍保留原文件和 Decisions Log，直到最终确认与正常发布。根规范读错时报告原错，保留原文件，暂停依赖它的判断与写入，继续独立取材。随后读取当前宿主的项目说明（Claude 的 `CLAUDE.md`、Codex 的 `AGENTS.md`）、`README`、前端 package 信息、现有页面与组件、样式和资产；仓库检索使用现有仓库搜索工具，按需读取准确源码。
+1. 先按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 consultation 分支读取现有系统，消费其完整内容或缺失结果。已有系统存在时让用户选择按现有系统调整、重新提出设计方向或取消。取消即结束咨询，不进入后续资料、提案或写入；重新提出方向仍保留原文件和 Decisions Log，直到最终确认与正常发布。根规范读错时报告原错，保留原文件，暂停依赖它的判断与写入，继续独立取材。随后读取当前宿主的项目说明（Claude 的 `CLAUDE.md`、Codex 和 AGY 的 `AGENTS.md`）、`README`、前端 package 信息、现有页面与组件、样式和资产；仓库检索使用现有仓库搜索工具，按需读取准确源码。
 2. 读取可选 Plan 背景并确定项目文件输出或 Plan 输出，按下面三个条件处理。提案前不创建 Plan 修订；修订在最终文档确认后的发布步骤创建。
    - 用户直接提供准确 Plan 时，通过 `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "<exact-plan-path>"` 取得完整快照，默认采用该 Plan 输出并说明准确目标；用户明确说仅作参考时保持项目文件输出。当前上游只交入准确背景路径时，同样严格读取并保持项目文件输出，不因交接背景而获得写回授权。已有明确路径不重新搜索。
    - 已有主要 Plan 时，补充图片或其他背景不改变它的约束，除非用户明确更换需求来源。用户已明确按直接需求或准确非 Plan 来源独立完成时，直接采用该来源，不自动查找历史 Plan。其余没有明确 Plan 输入、也没有要求 Plan 输出时，沿用 `/plan` 的既有文件发现方式，按 [Formal Plan](plan-doc.md#formal-plan) 的项目目录和完整命名规则查找规范候选；对候选逐份调用现有 `read-published`，从完整快照判断是否与当前任务相关。只采用相关内容预填产品问题；不确定或相互矛盾的内容留给产品问题澄清，不自动合并冲突要求。没有候选、全部不相关或用户全部不采用时，直接根据当前项目资料与用户需求继续项目文件输出。
@@ -202,7 +202,7 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 
    形成提案前，通过 `taste show` 读取字体、颜色、布局和风格四类已批准和明确拒绝的偏好，用返回的置信度和次数辅助提案。仅当 `sessions` 为空时，通过 `approval list` 读取当前项目已确认的反馈作为背景。需要依据图片作判断时，按 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的定位方式实际读取准确获批 PNG。查看档案、发现批准、读取记录或图片出错时，报告准确来源和原错，略过受影响的资料，沿用已取得的反馈和当前项目资料继续。读取档案失败不触发仅适用于会话为空的回退。用这些偏好了解用户过去的选择，按当前需求决定是否沿用；冲突或偏离时说明它与当前产品特点的关系。Taste 由 [Shotgun](design-shotgun-doc.md#shotgun-taste) 写入，本 Skill 只读；读取已有批准只作背景，不产生本轮批准或写入 Taste。
 6. 只有用户选择研究时进入下述研究步骤；研究结束或用户选择跳过后，按宿主进入下一步。
-7. 在这里展开 `DESIGN_OUTSIDE_VOICES`，宿主分支和可选检查规则引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；Claude 沿用可选独立建议的实际结果；Codex 跳过独立建议，两者随后按 `visual-and-publication` 形成完整提案。提案同时说明 aesthetic、decoration、layout、palette、typography、spacing、motion 及相互配合的理由。首次完整提案给出三项具体字体建议，写明每项字体名称、用途和选择理由；颜色提供候选 hex；间距写出基准单位的具体值、疏密程度及理由。这些选择在首次提案中一并交给用户。列出二至三项符合本领域惯例的选择和至少两项有意的差异，逐项说明收益、代价及与产品特点的关系。形成提案时使用下文 [Design Knowledge](#consultation-knowledge) 的设计知识与协调性检查；这些用于形成提案，不以选项表格展示。反套路要求同时用于下述生成后的实际图片检查。同一项目再次提出相同的明暗主题、字体和风格组合时，须明确说明为何它仍适合本轮 brief；没有具体理由时应提供不同选择。
+7. 在这里展开 `DESIGN_OUTSIDE_VOICES`，宿主分支和可选检查规则引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；三家宿主均沿用可选独立建议的实际结果，随后按 `visual-and-publication` 形成完整提案。提案同时说明 aesthetic、decoration、layout、palette、typography、spacing、motion 及相互配合的理由。首次完整提案给出三项具体字体建议，写明每项字体名称、用途和选择理由；颜色提供候选 hex；间距写出基准单位的具体值、疏密程度及理由。这些选择在首次提案中一并交给用户。列出二至三项符合本领域惯例的选择和至少两项有意的差异，逐项说明收益、代价及与产品特点的关系。形成提案时使用下文 [Design Knowledge](#consultation-knowledge) 的设计知识与协调性检查；这些用于形成提案，不以选项表格展示。反套路要求同时用于下述生成后的实际图片检查。同一项目再次提出相同的明暗主题、字体和风格组合时，须明确说明为何它仍适合本轮 brief；没有具体理由时应提供不同选择。
 8. 用户可接受提案并生成预览、调整某一部分、要求其他差异化选择、重新提出方向，或跳过图片并确认文本。需要调整时一次聚焦一个问题：字体提供三至五个具体候选，说明理由和各自给人的感受，先提供查看预览的选择；用户想比较时，沿用下文临时 HTML 预览页展示这些候选的样张，再回来确定字体；颜色提供二至三套带 hex 值的 palette，说明配色理由；风格方向说明哪些方向适合本产品及原因；layout/spacing/motion 结合本产品类型说明具体取舍。决定后检查它与其余部分的搭配并更新完整提案。有意选择非常规搭配时说明影响并遵从最终决定。视觉预览默认提供，生成前确认完整提案和同一页面三个方向的 briefs；已确认的决定直接沿用。
 9. 视觉路径在完整提案、三份 briefs、准确目录和图片列表确认后，只进入一次 `DESIGN_RUNTIME:consultation`，复用本轮已成功的能力检查，由该组合生成并检查图片，本入口在首次收集 Board 反馈前展示三图，再继续公共反馈与批准；图片能力不可用且用户没有跳过预览时，按 [Visual Preview](#consultation-visuals) 写并打开 HTML 预览后进入完整文档确认；文本路径进入完整文档确认。最终在宿主允许写入时按下文发布项目最上层的 `DESIGN.md` 或选定 Plan；项目文件模式随后写入已随最终文档一起确认的项目说明提醒。完成共享 Learning 处理并向用户交付准确路径、确认的方向、最终提案采用的获批 PNG 路径（如有）和仍需注意的约束；文档发布后，本轮有页面级方案图或实际页面布局时建议 `/parax:design-html`。
 
@@ -224,9 +224,9 @@ bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot
 2. 新兴趋势：本轮搜索结果和设计讨论反映了哪些正在流行或新出现的做法；说明实际来源，不把通用知识或个别样本说成已经证实的当前趋势。
 3. 本产品的适用性：结合当前产品的用户和定位，判断这些惯例与趋势是否适合本产品、哪些地方值得有意偏离以及为什么。确有证据表明领域默认假设不适用时，说清原做法、其假设、本产品的证据和建议替代方案；没有这种证据时不编造发现。
 
-先向用户简要说明本轮看到的领域格局：同类产品集中采用哪些做法、整体给人什么感受、本产品可以在哪里突破，以及哪些地方稳妥沿用、哪些地方值得冒险。再将这三层判断及其证据限制用于完整提案和 Claude 上的可选建议，说明哪些沿用惯例、哪些形成有依据的差异化选择。只取得部分证据时说明哪些判断仍未确认；没有取得当前网络证据或用户跳过研究时，根据已读项目资料与已有知识提出建议，不声称完成了当前趋势研究。
+先向用户简要说明本轮看到的领域格局：同类产品集中采用哪些做法、整体给人什么感受、本产品可以在哪里突破，以及哪些地方稳妥沿用、哪些地方值得冒险。再将这三层判断及其证据限制用于完整提案和可选建议，说明哪些沿用惯例、哪些形成有依据的差异化选择。只取得部分证据时说明哪些判断仍未确认；没有取得当前网络证据或用户跳过研究时，根据已读项目资料与已有知识提出建议，不声称完成了当前趋势研究。
 
-**提案前的独立建议：**Codex 跳过此步，直接形成完整提案。Claude 在产品上下文和可选研究结束后、完整提案前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Consultation 分支。输入为产品背景、确认特点、设计约束、实际读到的偏好背景与实际研究；选定 Plan 输出模式附准确路径与适用内容。
+**提案前的独立建议：**Claude、Codex 和 AGY 均在产品上下文和可选研究结束后、完整提案前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Consultation 分支。输入为产品背景、确认特点、设计约束、实际读到的偏好背景与实际研究；选定 Plan 输出模式附准确路径与适用内容。
 
 宿主分支、同意、调用参数、并发终态、展示与审计记录按公共合同。当前 Skill 只负责把实际一致建议和分歧转成具体提案选择，说明当前推荐与理由；不可用不伪造共识，公共写入失败不宣称完成。
 
@@ -311,7 +311,7 @@ bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot
 
 ### Project Design Reminder
 
-项目最上层的 `DESIGN.md` 成功发布并严格回读后，使用现有 Read/Write 文件工具把下面的固定说明写入项目最上层的 `CLAUDE.md`（Codex 按 [Host Documents](scripts/host-docs.md#flow) 使用 `AGENTS.md`）；文件不存在时创建，存在时先完整读取并保留其他内容。已有 `## Design System` 节时保留其中仍有效的项目约束并补齐这四条说明；已有相同说明时不重复添加。拟改内容与原文有冲突时，在前面的同一次最终文档确认中说明准确差异，不在发布后擅自覆盖用户要求。
+项目最上层的 `DESIGN.md` 成功发布并严格回读后，使用现有 Read/Write 文件工具把下面的固定说明写入项目最上层的 `CLAUDE.md`（Codex 和 AGY 按 [Host Documents](scripts/host-docs.md#flow) 使用 `AGENTS.md`）；文件不存在时创建，存在时先完整读取并保留其他内容。已有 `## Design System` 节时保留其中仍有效的项目约束并补齐这四条说明；已有相同说明时不重复添加。拟改内容与原文有冲突时，在前面的同一次最终文档确认中说明准确差异，不在发布后擅自覆盖用户要求。
 
 ```markdown
 ## Design System
@@ -351,4 +351,4 @@ In QA mode, flag any code that doesn't match DESIGN.md.
 
 公共工具自身验证直接引用 [Contract Dependencies](#dynamic-contracts) 的 Tests。
 
-本 Skill 验证自己的接线与业务：入口一次载入即时决定规则，适用决定按公共合同记录；先处理已有系统，再读资料与 Plan 背景、给出空项目建议，之后才执行公共图片能力检查与浏览器 status；完整提案、三份 briefs、准确目录和图片列表确认后再生成检查，同一组合只执行一次，复用成功结果；图片能力检查与浏览器 status 分别取得真实结果；视觉目录与原标签图片列表交给公共工具；重复提案保留说明具体理由的例外；能力检查之后、产品问题之前的 Learning 读取；已明确独立输入时不自动挂接历史 Plan；无候选、全部不相关或全部不采用时的项目文件输出；显式 Plan 输出、仅作参考与上游只交背景的区别；Plan 输出未指定目标时先完成已获准的独立取材（含偏好读取），再走 choose，无目标时提问并等待；后续直接沿用偏好读取结果，仅在此前未读取时走常规偏好分支；可选 Plan 错误仅略过受影响材料，必需 Plan 读错只停依赖项；已采用页面的四列参考及实际图片分开核对；空项目目的不清时建议 /plan，用户可直接继续；已有系统调整/重提，或取消并结束；已知产品名直接预填，缺名在原有产品问题中补齐；三份 briefs 使用该名称、实际页面类型和本产品具体内容，HTML 主标题和发布的 `project` 沿用同一名称；提案前通过 `taste show` 读取项目偏好，仅当成功返回的 `sessions` 为空时，才用 `approval list` 读取当前项目已确认的反馈，需要视觉信息时实际读取准确 PNG，没有设计目录或批准时继续，查看、发现或读取出错保留诊断和其余有效证据继续，读取既有记录不形成本轮批准或写入 Taste；真实研究及浏览器不可用、探测失败、站点阻拦或单站失败、搜索不可用或失败的实际出口，逐站字体、配色、布局、间距密度、风格方向分析及未确认项进入研究依据；领域惯例、新兴趋势及本产品适用性三层判断向用户简要说明并进入建议和提案，缺少证据不编造趋势或反常规发现；Claude 提案前建议的输入及消费、Codex 跳过独立建议直接形成完整提案；首次完整提案包含三项具体字体及用途、间距基准单位与密度及其理由，用户直接接受时也在生成前确认；字体调整可参考预览样张，单项调整后核对整体协调；选图后要求再迭代时沿原循环修改并重新批准；生成后逐图反套路检查在 Board 发布或重新加载前完成、明确指定的设计选择保留、失败结果进入公共重生成并重新读图检查、检查不可用不伪称通过、字体判断不靠栅格图猜测；首次收集 Board 反馈前向用户展示可供比较的三张实际图片；实际批准图进入设计值，Plan 方向只携带最终提案采用的有效批准路径、反馈、具体值与约束，下游从所选 Plan 的同一次严格快照读取相应节点；图片能力不可用且未跳过预览时写入并打开自包含 HTML 预览，内容含字体样张、配色与组件、二至三个本产品页面和明暗切换，打不开时给出准确路径，预览不产生批准或 Taste；视觉和文本路径均将完整设计明细写入既有语义正文，包括等宽数字、字体加载/字号、配色/暗色、间距单位/密度/阶梯、断点列数/宽度/圆角和动效easing/duration；无法从图核实的建议值标为默认值，随整稿一次确认；具体值进入完整预览、最终确认和选定目标发布，不以reader结构通过代替内容核对；最终发布、单项修改与重新开始分别执行，重新开始返回既有提案及适用视觉或文本路径后再确认；同日重新出图沿用同一目录，新方向重新批准；原稿获批后重新开始并改走文本或 HTML 时，按文字确认，Plan 原方向（含 `null`）保持不动，交付不带原稿图片；公共产物处理沿各自合同；项目文件模式在 Claude 的 `CLAUDE.md` 或 Codex 的 `AGENTS.md` 写提醒，保留既有内容并读回同一文件，写入或回读失败保留已发布设计文档且不宣布全部完成；Plan 输出不改项目说明；宿主限制写入时保留待执行步骤，实际退出且可写后按原批准和接口只续未完成部分，写入结果不明先读，拒绝发布不写；设计节点影响已有行为、交互或验收时只说明实际影响并给适用手动建议；视觉交付给出最终提案采用的准确获批 PNG；发布后有页面级方案图或实际页面布局时推荐 HTML。
+本 Skill 验证自己的接线与业务：入口一次载入即时决定规则，适用决定按公共合同记录；先处理已有系统，再读资料与 Plan 背景、给出空项目建议，之后才执行公共图片能力检查与浏览器 status；完整提案、三份 briefs、准确目录和图片列表确认后再生成检查，同一组合只执行一次，复用成功结果；图片能力检查与浏览器 status 分别取得真实结果；视觉目录与原标签图片列表交给公共工具；重复提案保留说明具体理由的例外；能力检查之后、产品问题之前的 Learning 读取；已明确独立输入时不自动挂接历史 Plan；无候选、全部不相关或全部不采用时的项目文件输出；显式 Plan 输出、仅作参考与上游只交背景的区别；Plan 输出未指定目标时先完成已获准的独立取材（含偏好读取），再走 choose，无目标时提问并等待；后续直接沿用偏好读取结果，仅在此前未读取时走常规偏好分支；可选 Plan 错误仅略过受影响材料，必需 Plan 读错只停依赖项；已采用页面的四列参考及实际图片分开核对；空项目目的不清时建议 /plan，用户可直接继续；已有系统调整/重提，或取消并结束；已知产品名直接预填，缺名在原有产品问题中补齐；三份 briefs 使用该名称、实际页面类型和本产品具体内容，HTML 主标题和发布的 `project` 沿用同一名称；提案前通过 `taste show` 读取项目偏好，仅当成功返回的 `sessions` 为空时，才用 `approval list` 读取当前项目已确认的反馈，需要视觉信息时实际读取准确 PNG，没有设计目录或批准时继续，查看、发现或读取出错保留诊断和其余有效证据继续，读取既有记录不形成本轮批准或写入 Taste；真实研究及浏览器不可用、探测失败、站点阻拦或单站失败、搜索不可用或失败的实际出口，逐站字体、配色、布局、间距密度、风格方向分析及未确认项进入研究依据；领域惯例、新兴趋势及本产品适用性三层判断向用户简要说明并进入建议和提案，缺少证据不编造趋势或反常规发现；三家宿主提案前建议的输入、授权、结果与降级；首次完整提案包含三项具体字体及用途、间距基准单位与密度及其理由，用户直接接受时也在生成前确认；字体调整可参考预览样张，单项调整后核对整体协调；选图后要求再迭代时沿原循环修改并重新批准；生成后逐图反套路检查在 Board 发布或重新加载前完成、明确指定的设计选择保留、失败结果进入公共重生成并重新读图检查、检查不可用不伪称通过、字体判断不靠栅格图猜测；首次收集 Board 反馈前向用户展示可供比较的三张实际图片；实际批准图进入设计值，Plan 方向只携带最终提案采用的有效批准路径、反馈、具体值与约束，下游从所选 Plan 的同一次严格快照读取相应节点；图片能力不可用且未跳过预览时写入并打开自包含 HTML 预览，内容含字体样张、配色与组件、二至三个本产品页面和明暗切换，打不开时给出准确路径，预览不产生批准或 Taste；视觉和文本路径均将完整设计明细写入既有语义正文，包括等宽数字、字体加载/字号、配色/暗色、间距单位/密度/阶梯、断点列数/宽度/圆角和动效easing/duration；无法从图核实的建议值标为默认值，随整稿一次确认；具体值进入完整预览、最终确认和选定目标发布，不以reader结构通过代替内容核对；最终发布、单项修改与重新开始分别执行，重新开始返回既有提案及适用视觉或文本路径后再确认；同日重新出图沿用同一目录，新方向重新批准；原稿获批后重新开始并改走文本或 HTML 时，按文字确认，Plan 原方向（含 `null`）保持不动，交付不带原稿图片；公共产物处理沿各自合同；项目文件模式在 Claude 的 `CLAUDE.md` 或 Codex 和 AGY 的 `AGENTS.md` 写提醒，保留既有内容并读回同一文件，写入或回读失败保留已发布设计文档且不宣布全部完成；Plan 输出不改项目说明；宿主限制写入时保留待执行步骤，实际退出且可写后按原批准和接口只续未完成部分，写入结果不明先读，拒绝发布不写；设计节点影响已有行为、交互或验收时只说明实际影响并给适用手动建议；视觉交付给出最终提案采用的准确获批 PNG；发布后有页面级方案图或实际页面布局时推荐 HTML。
