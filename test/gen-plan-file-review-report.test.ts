@@ -31,9 +31,11 @@ describe("gen-plan-file-review-report", () => {
     });
     test("generic report rows count fresh scoped runs and use the latest results", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
+        expect(output).toContain("Default a missing agent to Codex.");
+        expect(output).toContain("Never infer a missing host.");
         expect(output).toContain("| Outside Voice |");
-        expect(output).toContain('- **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree"');
-        expect(output).toContain("| Codex Review | `/parax-codex review` | Independent second opinion, this branch |");
+        expect(output).toContain('- **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree · {source}"');
+        expect(output).toContain("| {Agent} Review | `/parax-codex review` | Independent second opinion, this branch |");
         expect(output).toContain("the selected Plan's `type:\"outside-voice\"` records with `phase:\"plan-review\"` or `phase:\"plan-eng-review\"`");
         expect(output).toContain("For each row, first apply the Plan or branch scope described below and discard records older than seven days. Set Runs to the number of remaining records and take Status and Findings from the latest remaining record of that type. Use those selected results for VERDICT; a row with no remaining records is not run.");
     });
@@ -120,17 +122,17 @@ ${block}`], {
         expect(child.stderr).toContain("Report published; temporary file cleanup failed: /body");
     });
 
-    test("both versions carry this branch's Codex row", () => {
-        expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("including branch-scoped Codex Review and Plan-scoped planning Outside Voice");
-        expect(genPlanFileReviewReport("plan-review")).toContain("optional CODEX and CROSS-MODEL lines");
+    test("both versions carry this branch's external review row", () => {
+        expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("including branch-scoped external review and Plan-scoped planning Outside Voice");
+        expect(genPlanFileReviewReport("plan-review")).toContain("optional agent summary and CROSS-MODEL lines");
         expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("and say in the row that it is this branch's result.");
         expect(genPlanFileReviewReport("codex")).toContain("Render the `gate` field (pass | fail | advisory) in the Status column.");
-        expect(genPlanFileReviewReport("codex")).toContain("- **CODEX:** Summarize the fixes from the latest record selected for the Codex Review row in one line. Omit this line if the row has no selected record.");
+        expect(genPlanFileReviewReport("codex")).toContain("- **{AGENT}:** Summarize the fixes from the latest record selected for the external review row in one line. Omit this line if the row has no selected record.");
     });
 
     test("both versions keep optional CROSS-MODEL reporting", () => {
-        expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("optional CODEX and CROSS-MODEL lines");
-        expect(genPlanFileReviewReport("codex")).toContain("- **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis");
+        expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("optional agent summary and CROSS-MODEL lines");
+        expect(genPlanFileReviewReport("codex")).toContain("- **CROSS-MODEL:** (only if both host and external reviews exist and this session shows their findings): overlap analysis");
     });
 
     test("planning version delegates the final unresolved status to the renderer", () => {

@@ -221,6 +221,7 @@ export function rawCodexExecOffenders(files: {path: string; content: string}[]):
         // 适配器执行命令，校验脚本引用命令名进行检查
         if (
             path.endsWith("parax-codex.ts")
+            || path === "lib/agents/codex.ts"
             || path.endsWith("scripts/skill-check.ts")
         ) {
             continue;

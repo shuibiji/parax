@@ -35,7 +35,9 @@ After displaying the Dashboard from \`REVIEW_OUTPUT\`, publish the already gener
 \`REVIEW_OUTPUT.reportPath\`. Do not read the Ledger again or regenerate the report. Do not calculate
 values or rewrite the generated Markdown.
 
-TypeScript renders the full report table (including branch-scoped Codex Review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional CODEX and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
+TypeScript renders the full report table (including branch-scoped external review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional agent summary and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
+
+The external review row and summary use the recorded agent (Codex if missing) and omit an unknown host.
 
 Set \`REVIEW_REPORT_TEMP\` to the exact \`REVIEW_OUTPUT.reportPath\`, then prepare a new complete revision:
 
@@ -93,9 +95,12 @@ Each review type logs different fields:
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **plan-case-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when the file exists
-- **outside-voice**: \`status\`, \`findings\`, \`consensus_confirmed\`, \`consensus_disagree\`, \`commit\` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree"
+- **outside-voice**: \`status\`, \`findings\`, \`consensus_confirmed\`, \`consensus_disagree\`, \`commit\` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree · {source}"
 - **codex-review**: \`status\`, \`gate\`, \`findings\`, \`findings_fixed\`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
+
+Show the recorded \`source\`, \`host\` and \`agent\` when present. Never infer a missing host.
+For \`codex-review\`, use the latest selected agent (Codex, Claude or AGY) for {Agent} and its uppercase name for {AGENT}. Default a missing agent to Codex.
 
 All fields needed for the Findings column are present in the ledger records.
 For the review you just completed, you may use richer details from your own findings
@@ -118,7 +123,7 @@ Produce this markdown table:
 | Design Review | \`/parax-plan-design-review\` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
 | Plan Case Review | \`/parax-plan-case-review\` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | \`/parax-plan-eng-review\`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| Codex Review | \`/parax-codex review\`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
+| {Agent} Review | \`/parax-codex review\`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
 \`\`\`
 
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
@@ -138,16 +143,16 @@ Use the returned \`parax-case://<slug>/<plan_key>\` reference verbatim and the P
 Missing review records do not mean the review ran; a file link proves neither review success nor application
 implementation. Do not duplicate BDD or create a Case report node.
 **Eng Review row** — aggregate \`type:"plan-eng-review"\` entries for the current plan
-basename. **Codex Review row** — aggregate \`type:"codex-review"\` entries for this
-branch (codex records carry no plan field — a consult against a diff has no plan;
+basename. **External review row** — aggregate \`type:"codex-review"\` entries for this
+branch (external reviews carry no plan field — a consult against a diff has no plan;
 scoping by branch keeps the row visible), and say in the row that it is this branch's result.
 Render the \`gate\` field (pass | fail | advisory) in the Status column.
 
-Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
+Below the table, add these lines. **{AGENT}** and **CROSS-MODEL** are optional (omit when
 empty); **VERDICT** is always present:
 
-- **CODEX:** Summarize the fixes from the latest record selected for the Codex Review row in one line. Omit this line if the row has no selected record. If only counts are available, say how many findings were fixed out of the total.
-- **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis
+- **{AGENT}:** Summarize the fixes from the latest record selected for the external review row in one line. Omit this line if the row has no selected record. If only counts are available, say how many findings were fixed out of the total.
+- **CROSS-MODEL:** (only if both host and external reviews exist and this session shows their findings): overlap analysis
 - **VERDICT:** list reviews whose latest selected record has \`status:"clean"\` (e.g., "Plan + Eng CLEARED — ready to implement").
   If the latest Eng Review is clean, no configuration lookup is needed. Otherwise, including when there is no
   fresh Eng Review, reuse this run's successful \`skip_eng_review\` result if available. Only if there is no such result, read it with

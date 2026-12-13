@@ -1,0 +1,8 @@
+{
+    "conversation_id": "22222222-2222-4222-8222-222222222222",
+    "status": "SUCCESS",
+    "response": "violet-482\n",
+    "duration_seconds": 27.376355971,
+    "num_turns": 1,
+    "usage": {"input_tokens": 14176, "output_tokens": 172, "thinking_tokens": 122, "cache_read_tokens": 9607, "total_tokens": 14348}
+}

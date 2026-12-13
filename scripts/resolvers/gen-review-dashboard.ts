@@ -18,7 +18,7 @@ export function genReviewDashboard(skillName: string): string {
     if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
         return `## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together. If Claude and Codex both reviewed the Plan and both sets of findings are visible in this session,
+After writing the current review record, generate the Dashboard and Review Report together. If the host and the external agent both reviewed the Plan and both sets of findings are visible in this session,
 compare them and set \`CROSS_MODEL\` to one line describing the overlap or stating that there is none.
 Otherwise, leave it empty. TypeScript prints it as the report's CROSS-MODEL
 line before VERDICT; the Dashboard does not show it. Pass each open decision verbatim as a separate single-line argument.
@@ -36,7 +36,7 @@ Retain the complete returned object as \`REVIEW_OUTPUT\`. Its closed shape is
 \`{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}\`.
 Display \`REVIEW_OUTPUT.dashboard\` verbatim before the Plan File Review Report step publishes
 \`REVIEW_OUTPUT.reportPath\`. Both outputs come from one strict Ledger read and share the same fresh Plan-bound records;
-the Report also includes fresh branch-scoped Codex evidence. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
+the Report also includes fresh branch-scoped external review evidence. The Outside Voice row includes the recorded source and any known host and agent. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
 TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective \`skip_eng_review\` value, and writes the report file. Audit-only records (\`autoplan-voices\`, \`design-outside-voices\`) do not feed the Dashboard, Report, or gates. Do not query the database directly, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
@@ -81,7 +81,7 @@ check), and append "(FULL)" or "(LITE)". The Plan Case Review row shows \`plan-c
 whichever is more recent between \`adversarial-review\` and \`codex-review\`. The Outside Voice row
 shows \`outside-voice\`. Runs counts the fresh scoped records of the row's types.
 
-Only Eng Review is required. The other rows are informational planning, Design, Codex, or outside
+Only Eng Review is required. The other rows are informational planning, Design, external review, or outside
 evidence. None grants ship clearance, replaces \`plan-eng-review\`, or replaces the plan-scoped code
 \`review\` record.
 
@@ -89,8 +89,11 @@ evidence. None grants ship clearance, replaces \`plan-eng-review\`, or replaces 
 append it to the status label in parentheses. Example: \`plan-review\` with
 \`via:"autoplan"\` shows as "clean (via autoplan)", and \`plan-eng-review\` with \`via:"autoplan"\`
 in the Eng Review row shows as "clean (PLAN via autoplan)". Records without a \`via\` field
-are standalone runs: show the status with no source, keeping the row's type label, for example
+are standalone runs: show the status without a via tag, keeping the row's type label, for example
 "clean (DIFF)".
+
+Show the recorded \`source\`, \`host\` and \`agent\` when present, independently of \`via\`.
+For \`codex-review\` only, display a missing agent as Codex. Never infer a missing host.
 
 Note: \`autoplan-voices\` and \`design-outside-voices\` records are audit-trail-only (forensic
 cross-voice data). They get no table row and no consumer gates on them.
@@ -138,7 +141,7 @@ Judge from the scoped raw records you parsed above — no derived fields, no pre
 - **NOT CLEARED** — with the global skip disabled, say why: no scoped engineering record, all such records are older than seven days, or none of the fresh ones is clean.
   List what is still needed (plan-eng-review at the plan stage, or review).
 
-Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.
+Design, Case, external review and Outside Voice records are displayed only; none of them grants or blocks clearance.
 
 **Staleness notes** (shown after the table; they never change the verdict):
 - For each row with a review record, compare its \`commit\` against the HEAD read from the \`---HEAD---\` trailer. Run \`git rev-list --count <stored-commit>..<returned-head>\` only if the returned HEAD is known and differs from the stored commit.

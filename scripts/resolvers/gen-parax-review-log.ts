@@ -10,6 +10,7 @@
  * @returns 当前评审类型的台账字段和写入规则
  */
 export function genParaxReviewLog(skillName: string): string {
+    const identity = "For outside evidence, append optional `host` (current host) and `agent` (selected external agent) when known, in that order. Use codex, claude or agy. Never guess a missing host. The agent must differ from the host and match the external source.";
     const todoTiming = "Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again.";
     const writeFailure = `If a write fails, report the actual error and retain the input. If the diagnostic establishes that
 nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
@@ -32,7 +33,7 @@ the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selecte
 
 Use the seven verified values from this run's Completion Summary for \`planReview\`.
 Pass only the fields shown below. Every JSON object must follow the example's key order. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
-otherwise provide exactly \`source\`, \`findings\`, \`consensus_confirmed\`, and
+otherwise provide \`source\`, \`findings\`, \`consensus_confirmed\`, and
 \`consensus_disagree\`:
 
 \`\`\`bash
@@ -40,7 +41,8 @@ printf '%s' '{"planReview":{"unresolved":N,"critical_gaps":N,"issues_found":N,"m
 \`\`\`
 
 A usable Outside Voice replaces \`null\` with
-\`{"source":"<subagent-only|codex-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}\`.
+\`{"source":"<subagent-only|codex-only|claude-only|agy-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}\`.
+${identity}
 There is at most one usable outside result, so both consensus counts are zero. The main \`issues_found\` count is every primary-review finding this round, including fixed ones, and excludes Outside Voice findings. The \`unresolved\` and \`critical_gaps\` counts include all
 remaining decisions and gaps, including those raised by Outside Voice; neither is capped by main
 \`issues_found\`. All counts are non-negative integers. Accepted plus deferred scope cannot exceed proposed scope, and \`HOLD_SCOPE\`
@@ -132,7 +134,7 @@ Dashboard and Report from these frozen values.`;
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
 the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`, user state, not project files) — the same place as
 the preamble's own state writes. The Review Status dashboard and downstream steps that check
-whether this review ran use this record.
+whether this review ran use this record.${engineeringReview ? `\n\nFor a separate usable Outside Voice, use subagent-only, codex-only, claude-only or agy-only and zero for both consensus counts. ${identity}` : ""}
 
 ${caseReview ? `After publishing the independent CASE, Plan and phase tasks, use this existing single-row writer. ${todoTiming} Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.\n\n` : ""}Persist the review record before the dashboard and report. The write records the current branch in \`parax_reviews\` in the project \`index.db\`. \`read\` excludes \`spec-review\` metrics and merges plan-bound rows from every branch so this evidence
 continues to match the selected project plan after a branch switch.
@@ -163,9 +165,10 @@ After a usable independent review, write its actual Plan-bound outside result th
 \`write\` command, separately from the main record:
 
 \`\`\`bash
-echo '{"type":"outside-voice","status":"<clean|issues_found>","plan":"<exact Plan basename>","phase":"plan-case-review","source":"<codex+subagent|codex-only|subagent-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
+echo '{"type":"outside-voice","status":"<clean|issues_found>","plan":"<exact Plan basename>","phase":"plan-case-review","source":"<codex+subagent|claude+subagent|agy+subagent|codex-only|claude-only|agy-only|subagent-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
+${identity}
 Set the outside record's status from its own findings: use \`clean\` for zero and \`issues_found\` otherwise.
 Use the returned source and counts; a single usable source has zero consensus counts. No usable
 result means no outside record. Keep the exact same Plan binding. Each write has its own real success

@@ -479,7 +479,7 @@ describe("standalone Plan Review records", () => {
         const reportPath = JSON.parse(report.stdout).reportPath;
         const body = readFileSync(reportPath, "utf8");
         expect(body).toContain(
-            "| Outside Voice | automatic | Independent plan challenge | 1 | issues_found | 2 findings · 0 confirmed · 0 disagree |",
+            "| Outside Voice | automatic | Independent plan challenge | 1 | issues_found | 2 findings · 0 confirmed · 0 disagree · codex-only |",
         );
         expect(body).not.toContain("**OUTSIDE VOICE:**");
         expect(body).toContain("| Plan Review | /parax:plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |");
@@ -558,7 +558,7 @@ describe("standalone Plan Review records", () => {
         expect(rendered.dashboard).toContain("| Outside Voice | 2 |");
         expect(rendered.dashboard).toContain("issues_found (codex-only; 2 findings; 0 confirmed; 0 disagree)");
         const report = readFileSync(rendered.reportPath, "utf8");
-        expect(report).toContain("| Outside Voice | automatic | Independent plan challenge | 2 | issues_found | 2 findings · 0 confirmed · 0 disagree |");
+        expect(report).toContain("| Outside Voice | automatic | Independent plan challenge | 2 | issues_found | 2 findings · 0 confirmed · 0 disagree · codex-only |");
         expect(report).not.toContain("99 findings");
         expect(report).not.toContain("unavailable");
         expect(report).not.toContain("codex+subagent");

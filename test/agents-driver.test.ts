@@ -1,0 +1,236 @@
+/**
+ * @fileoverview 用隔离的命令行替身验证原生外审驱动
+ */
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {delimiter, join} from "node:path";
+import {AGENT_NAMES, resolveExternalAgent, runtimeBinEnv} from "../lib/agents";
+import {agyDriver} from "../lib/agents/agy";
+import {claudeDriver} from "../lib/agents/claude";
+import {codexDriver, runCodexImagegen} from "../lib/agents/codex";
+import {codexAnalysis} from "../bin/parax-visual-compare";
+import agy from "./fixtures/agy-exec-ok.json";
+import claude from "./fixtures/claude-exec-ok.json";
+
+const drivers = {codex: codexDriver, claude: claudeDriver, agy: agyDriver};
+const prompt = "Review this\nsecond line";
+const original = {...process.env};
+let repoRoot: string;
+
+beforeEach(() => {
+    repoRoot = mkdtempSync(join(tmpdir(), "parax-drivers-"));
+    Object.assign(process.env, {
+        HOME: repoRoot, PATH: `${repoRoot}${delimiter}${original.PATH}`, CODEX_HOME: repoRoot,
+        OPENAI_API_KEY: " fake-key ", CODEX_API_KEY: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "test",
+        ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", ANTHROPIC_AUTH_TOKEN: "",
+    });
+    for (const name of AGENT_NAMES) {
+        writeFileSync(join(repoRoot, name), `#!${process.execPath}
+/**
+ * @fileoverview 记录驱动实参并回放原生输出
+ */
+import {writeFileSync} from "node:fs";
+const args = process.argv.slice(2);
+const env = process.env;
+if (args[0] === "--version") {
+    console.log("${name} 1.5.29");
+} else if (args[0] === "auth" || args[0] === "login") {
+    console.log(JSON.stringify({loggedIn: true}));
+    process.exitCode = args.join(" ") === (${JSON.stringify(name)} === "claude" ? "auth status --json" : "login --status") ? 0 : 1;
+} else {
+    writeFileSync(env.HOME + "/call", JSON.stringify({args, stdin: await Bun.stdin.text(),
+        code: env.CLAUDECODE, entry: env.CLAUDE_CODE_ENTRYPOINT, key: env.CODEX_API_KEY, other: env.OPENAI_API_KEY}));
+    if (env.FAKE_PNG) {
+        writeFileSync(env.FAKE_PNG, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64"));
+    }
+    if (env.FAKE_WAIT) {
+        await Bun.sleep(3000);
+    }
+    console.log(env.FAKE_OUTPUT);
+    if (env.FAKE_AUTH) {
+        console.error("HTTP 401 Unauthorized");
+        process.exitCode = 1;
+    }
+}
+`, {mode: 0o755});
+    }
+});
+
+afterEach(() => {
+    for (const key of Object.keys(process.env)) {
+        if (!(key in original)) {
+            delete process.env[key];
+        }
+    }
+    Object.assign(process.env, original);
+    rmSync(repoRoot, {recursive: true, force: true});
+});
+
+/**
+ * 读取替身收到的参数与标准输入
+ */
+function call() {
+    return JSON.parse(readFileSync(join(repoRoot, "call"), "utf8"));
+}
+
+/**
+ * 构造带用量的完整事件流
+ * @param text 最终答复
+ */
+function events(text: string): string {
+    return [
+        {type: "thread.started", thread_id: claude.session_id},
+        {type: "item.completed", item: {type: "agent_message", text}},
+        {type: "turn.completed", usage: {input_tokens: 10, output_tokens: 4}},
+    ].map((event) => JSON.stringify(event)).join("\n");
+}
+
+test("routes to one external agent and rejects invalid names and self selection", () => {
+    expect(AGENT_NAMES.map((name) => resolveExternalAgent(name))).toEqual(["claude", "codex", "codex"]);
+    expect(() => resolveExternalAgent("codex", "auto")).toThrow();
+    expect(resolveExternalAgent("codex", "agy")).toBe("agy");
+    expect(resolveExternalAgent("claude", "agy")).toBe("agy");
+    expect(resolveExternalAgent("agy", "claude")).toBe("claude");
+    for (const name of AGENT_NAMES) {
+        expect(() => resolveExternalAgent(name, name)).toThrow();
+    }
+    expect(() => resolveExternalAgent("constructor")).toThrow();
+    expect(() => resolveExternalAgent("agy", "")).toThrow();
+    expect(() => resolveExternalAgent("agy", "other")).toThrow();
+});
+
+test("prepends the user bin directories once and retains PATH", () => {
+    expect(runtimeBinEnv({HOME: "/home/test", PATH: "/usr/bin:/home/test/.local/bin"}, "linux").PATH)
+        .toBe("/home/test/.local/bin:/home/test/.codex/bin:/usr/bin");
+});
+
+for (const name of AGENT_NAMES) {
+    const driver = drivers[name];
+    const id = name === "agy" ? agy.conversation_id : claude.session_id;
+    const ok = name === "codex" ? events("violet-482") : JSON.stringify(name === "claude" ? claude : agy);
+    describe(name, () => {
+        test("probes, runs read-only and resumes only the requested session", () => {
+            expect(driver.probe()).toMatchObject({available: true, version: "1.5.29"});
+            process.env.FAKE_OUTPUT = ok;
+            const options = {repoRoot, prompt, effort: "high"};
+            const result = driver.run(options);
+            expect(result).toMatchObject({status: "ok", session_id: id, exit_code: 0, auth_failed: false});
+            expect(result.agent_text.trim()).toBe("violet-482");
+            expect(result.tokens?.input_tokens).toBe({codex: 10, claude: 2463, agy: 14176}[name]);
+            const {args, stdin} = call();
+            if (name === "agy") {
+                expect(args).toEqual(expect.arrayContaining(["--mode", "plan", "--sandbox", "--disable-slash-commands", `-p=${prompt}`]));
+                expect(JSON.parse(args[args.indexOf("--settings") + 1]).permissions.deny).toEqual(["write_file(*)", "command(*)"]);
+            } else {
+                expect(stdin).toBe(prompt);
+            }
+            if (name === "claude") {
+                expect(args.join(" ")).toContain("--permission-mode dontAsk --tools Read,Glob,Grep --allowedTools Read,Glob,Grep --strict-mcp-config --disable-slash-commands");
+                expect(args).not.toContain("--bare");
+                expect(call().code).toBeUndefined();
+                expect(call().entry).toBeUndefined();
+            }
+            if (name === "codex") {
+                expect(args.slice(0, 6)).toEqual(["exec", "-", "-C", repoRoot, "-s", "read-only"]);
+                expect(args).toContain('web_search="cached"');
+            }
+            expect(driver.resume(id, options).status).toBe("ok");
+            const resumed = call().args;
+            if (name === "codex") {
+                expect(resumed.slice(0, 4)).toEqual(["exec", "resume", id, "-"]);
+                expect(resumed).not.toContain("-C");
+                expect(resumed).not.toContain("-s");
+                expect(resumed).toContain('sandbox_mode="read-only"');
+                expect(resumed).toContain('web_search="cached"');
+            } else {
+                expect(resumed[resumed.indexOf("--resume") + 1]).toBe(id);
+            }
+            expect(driver.resume("33333333-3333-4333-8333-333333333333", options).status).toBe("failed");
+        });
+
+        test("distinguishes empty output, authentication errors and timeouts", () => {
+            process.env.FAKE_OUTPUT = name === "codex" ? events(" ") : JSON.stringify(name === "claude"
+                ? {...claude, result: ""} : {...agy, response: "", denied_actions: [{action: "write_file"}]});
+            expect(driver.run({repoRoot, prompt}).status).toBe("no_content");
+            process.env.FAKE_AUTH = "1";
+            expect(driver.run({repoRoot, prompt})).toMatchObject({status: "auth_failed", auth_failed: true});
+            process.env.FAKE_WAIT = "1";
+            expect(driver.run({repoRoot, prompt, timeoutMs: 100}).status).toBe("timeout");
+        });
+    });
+}
+
+test("rejects native error envelopes even at exit zero", () => {
+    process.env.FAKE_OUTPUT = JSON.stringify({...claude, is_error: true});
+    expect(claudeDriver.run({repoRoot, prompt}).status).toBe("failed");
+    process.env.FAKE_OUTPUT = JSON.stringify({...agy, status: "ERROR", error: "stopped"});
+    expect(agyDriver.run({repoRoot, prompt}).status).toBe("failed");
+});
+
+test("Codex uses a scoped review, reports malformed lines and detects model rejection", () => {
+    process.env.FAKE_OUTPUT = `bad\n${events("review")}`;
+    expect(codexDriver.run({repoRoot, prompt: "", scope: ["--base", "main"]})).toMatchObject({status: "ok", malformed_lines: 1});
+    expect(call().args.slice(0, 4)).toEqual(["exec", "review", "--base", "main"]);
+    expect(call().args).toContain('sandbox_mode="read-only"');
+    expect(call().args).toContain('web_search="cached"');
+    process.env.FAKE_AUTH = "1";
+    process.env.FAKE_OUTPUT = "model_not_found";
+    expect(codexDriver.probeModel("missing").model_status).toBe("MODEL_UNUSABLE");
+    expect(call().args).toContain('web_search="cached"');
+});
+
+test("image generation checks the exact PNG and visual comparison normalizes the key", () => {
+    const path = join(repoRoot, "output.png");
+    process.env.FAKE_PNG = path;
+    process.env.FAKE_OUTPUT = events(`PARAX_IMAGE_SAVED=${path}`);
+    const request = `$imagegen: ${prompt}\nPARAX_IMAGE_SAVED=${path}`;
+    expect(runCodexImagegen(request, path, repoRoot)).toMatchObject({status: "ok", image_path: path});
+    expect(call().args).toContain('web_search="cached"');
+    expect(call().stdin).toBe(request);
+    delete process.env.FAKE_PNG;
+    codexAnalysis(path, path);
+    expect(call().args).toContain("--image");
+    expect(call().key).toBe("fake-key");
+    expect(call().other).toBeUndefined();
+});
+
+test("Codex retains authentication context from the original error event", () => {
+    process.env.FAKE_OUTPUT = JSON.stringify({type: "turn.failed", error: {message: "exceeded retry limit: unauthorized"}});
+    expect(codexDriver.run({repoRoot, prompt}).status).toBe("auth_failed");
+});
+
+test("a failed resume retains the error when no thread event arrives", () => {
+    process.env.FAKE_OUTPUT = JSON.stringify({type: "turn.failed", error: {message: "model_not_found"}});
+    expect(codexDriver.resume(claude.session_id, {repoRoot, prompt}).reason).toBe("model_not_found; resume session ID not verified");
+    process.env.FAKE_OUTPUT = "";
+    expect(codexDriver.resume(claude.session_id, {repoRoot, prompt}).status).toBe("no_content");
+});
+
+test("image generation diagnoses a missing marker after a completed empty response", () => {
+    process.env.FAKE_OUTPUT = `bad\n${events("")}`;
+    expect(runCodexImagegen(prompt, join(repoRoot, "output.png"), repoRoot)).toMatchObject({
+        status: "failed", image_path: null, exit_code: 0, malformed_lines: 1,
+        reason: "Codex imagegen did not return the PARAX_IMAGE_SAVED marker",
+    });
+});
+
+test("visual comparison finds the CLI in the user installation directory", () => {
+    const bin = join(repoRoot, ".local", "bin");
+    mkdirSync(bin, {recursive: true});
+    renameSync(join(repoRoot, "codex"), join(bin, "codex"));
+    const result = Bun.spawnSync([process.execPath, "-e", `
+        import {codexAnalysis} from "./bin/parax-visual-compare.ts";
+        console.log(codexAnalysis("first.png", "second.png").reason);
+    `], {env: {...process.env, PATH: repoRoot}});
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString().trim()).toBe("codex_cli_failed_0");
+    expect(call().args).toContain("--image");
+});
+
+test("image generation treats an empty stream as an incomplete turn", () => {
+    process.env.FAKE_OUTPUT = "";
+    expect(runCodexImagegen(prompt, join(repoRoot, "output.png"), repoRoot)).toMatchObject({
+        status: "failed", image_path: null, exit_code: 0, malformed_lines: 0, reason: "Codex imagegen did not complete",
+    });
+});

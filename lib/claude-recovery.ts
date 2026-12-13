@@ -20,14 +20,12 @@ import {
 } from "node:fs";
 import {isAbsolute, join, resolve} from "node:path";
 
-import {getConfigValue} from "../bin/parax-config.ts";
+import {isApiRecoveryEnabled, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./api-recovery-common.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {paraxStateRoot} from "./project-settings.ts";
 
 // 恢复状态格式版本
 const RECOVERY_VERSION = 1 as const;
-// 单个会话允许的失败次数
-const MAX_FAILURES = 3;
 // 启动锁在无有效所有者时的回收宽限
 const LOCK_GRACE_MS = 5_000;
 // 恢复子进程的运行上限
@@ -36,8 +34,6 @@ const DEFAULT_RUN_TIMEOUT_MS = 30 * 60 * 1_000;
 const CHILD_TERMINATION_GRACE_MS = 2_000;
 // 恢复进程命令行身份标记
 export const CLAUDE_RECOVERY_WORKER_MARKER = "parax-claude-recovery-worker";
-// Claude 恢复提示
-const RECOVERY_PROMPT = "Continue the interrupted ParaX workflow after the transient Claude API failure. Read the current repository, artifacts, transcript context, and external state before acting. Do not repeat completed commits, pushes, releases, upgrades, writes, or reports. Preserve every user decision and permission boundary. If a new user answer, approval, or permission is required, stop and report exactly what is needed.";
 // 合法会话编号
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 // 恢复进程令牌格式
@@ -268,7 +264,7 @@ function validSession(value: unknown): value is ClaudeRecoverySession {
         && (RECOVERY_STATUSES as readonly unknown[]).includes(state.status)
         && Number.isInteger(state.failures)
         && (state.failures as number) >= 0
-        && (state.failures as number) <= MAX_FAILURES
+        && (state.failures as number) <= MAX_RECOVERY_FAILURES
         && (state.lastError === null || typeof state.lastError === "string")
         && validIsoDate(state.updatedAt)
         && validWorker(state.worker, state.updatedAt)
@@ -407,19 +403,6 @@ export function removeClaudeRecoverySession(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): void {
     rmSync(recoveryPaths(env, sessionId).sessionFile!, {force: true});
-}
-
-/**
- * 读取恢复功能开关
- * @param env 路径环境变量
- * @returns 是否明确开启
- */
-function recoveryEnabled(env: Readonly<NodeJS.ProcessEnv>): boolean {
-    try {
-        return getConfigValue("claude_api_recovery", env) === "true";
-    } catch {
-        return false;
-    }
 }
 
 /**
@@ -816,7 +799,7 @@ function handleExpansion(
     env: Readonly<NodeJS.ProcessEnv>,
 ): ClaudeRecoveryHookResult {
     const common = commonInput(input);
-    if (!recoveryEnabled(env)) {
+    if (!isApiRecoveryEnabled(env)) {
         return common
             ? disableRecoverySession(common.sessionId, env)
             : {action: "disabled"};
@@ -981,7 +964,7 @@ function handleFailure(
     if (state.status !== "active" && state.status !== "resuming") {
         return markFailed(state, "invalid_recovery_state", env);
     }
-    if (state.failures >= MAX_FAILURES) {
+    if (state.failures >= MAX_RECOVERY_FAILURES) {
         return markFailed(state, error, env);
     }
 
@@ -1031,7 +1014,7 @@ export function handleClaudeRecoveryHook(
     if (!state) {
         return {action: "ignored"};
     }
-    if (!recoveryEnabled(env)) {
+    if (!isApiRecoveryEnabled(env)) {
         return disableRecoverySession(sessionId, env);
     }
     switch (event) {
@@ -1049,21 +1032,6 @@ export function handleClaudeRecoveryHook(
         default:
             return {action: "ignored"};
     }
-}
-
-/**
- * 解析恢复等待时间
- * @param failure 失败次数
- * @param env 运行环境
- * @returns 等待毫秒数
- */
-function recoveryDelayMs(failure: number, env: Readonly<NodeJS.ProcessEnv>): number {
-    const configured = env.PARAX_CLAUDE_RECOVERY_DELAYS_MS
-        ?.split(",")
-        .map((value) => Number.parseInt(value.trim(), 10))
-        .filter((value) => Number.isInteger(value) && value >= 0);
-    const delays = configured?.length ? configured : [5_000, 20_000, 60_000];
-    return delays[Math.min(Math.max(1, failure), delays.length) - 1]!;
 }
 
 /**
@@ -1218,7 +1186,7 @@ export async function runClaudeRecoveryWorker(
             if (file !== null && file !== "account.db" && file !== "account.db-wal") {
                 return;
             }
-            disabled = !recoveryEnabled(env);
+            disabled = !isApiRecoveryEnabled(env);
             if (disabled) {
                 const state = readClaudeRecoverySession(sessionId, env);
                 if (state?.status === "waiting" && state.worker?.token === token) {
@@ -1226,7 +1194,7 @@ export async function runClaudeRecoveryWorker(
                 }
             }
         });
-        disabled = !recoveryEnabled(env);
+        disabled = !isApiRecoveryEnabled(env);
         while (true) {
             const before = readClaudeRecoverySession(sessionId, env);
             if (
@@ -1234,7 +1202,7 @@ export async function runClaudeRecoveryWorker(
                 || before.worker?.token !== token
                 || before.status !== "waiting"
                 || before.failures < 1
-                || before.failures > MAX_FAILURES
+                || before.failures > MAX_RECOVERY_FAILURES
             ) {
                 return 0;
             }

@@ -12,6 +12,7 @@ import {
 import {basename, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
+import {AGENT_NAMES, type AgentName} from "../lib/agents";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 import type {Database} from "bun:sqlite";
 import {newId, projectDbPath, type ReviewRow} from "../lib/db";
@@ -40,6 +41,20 @@ const PLAN_BASENAME = /^.+-plan-\d{8}-\d{6}\.md$/;
 const ISO_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d{1,9})?Z$/;
 // 第四版通用唯一标识格式
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// 外审来源和可选身份字段
+const VOICE_FIELDS = ["host", "agent"] as const;
+const SINGLE_SOURCES = ["subagent-only", ...AGENT_NAMES.map((name) => `${name}-only`)];
+const DUAL_SOURCES = AGENT_NAMES.map((name) => `${name}+subagent`);
+const REVIEW_SOURCES = [...DUAL_SOURCES, ...SINGLE_SOURCES, "unavailable"];
+
+/**
+ * 判断来源是否同时包含外审和本宿主子代理
+ * @param source 台账来源
+ */
+function isDualSource(source: unknown): boolean {
+    return typeof source === "string" && DUAL_SOURCES.includes(source);
+}
+
 // 各类评审记录的字段和状态闭集
 const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     "plan-review": {
@@ -56,7 +71,7 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     },
     "design-outside-voices": {
         required: ["source"],
-        optional: ["plan"],
+        optional: ["plan", ...VOICE_FIELDS],
         statuses: ["clean", "issues_found"],
     },
     "plan-eng-review": {
@@ -75,19 +90,22 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         required: [
             "source", "phase", "via", "consensus_confirmed", "consensus_disagree",
         ],
+        optional: VOICE_FIELDS,
         statuses: ["clean", "issues_found"],
     },
     "outside-voice": {
         required: ["source", "phase", "consensus_confirmed", "consensus_disagree"],
-        optional: ["plan", "findings"],
+        optional: ["plan", "findings", ...VOICE_FIELDS],
         statuses: ["clean", "issues_found"],
     },
     "adversarial-review": {
         required: ["source", "consensus_confirmed", "consensus_disagree", "gate"],
+        optional: VOICE_FIELDS,
         statuses: ["clean", "issues_found"],
     },
     "codex-review": {
         required: ["gate", "findings", "findings_fixed"],
+        optional: VOICE_FIELDS,
         statuses: ["clean", "issues_found"],
     },
     "design-review-lite": {
@@ -585,14 +603,27 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "version must be a non-empty string";
     }
 
+    for (const field of VOICE_FIELDS) {
+        if (Object.hasOwn(record, field)) {
+            const error = enumFieldError(record, field, AGENT_NAMES);
+            if (error) {
+                return error;
+            }
+        }
+    }
     if (record["source"] !== undefined) {
-        const sources = type === "adversarial-review"
-            ? ["codex+subagent", "codex-only", "subagent-only"]
-            : ["codex+subagent", "codex-only", "subagent-only", "unavailable"];
-        const error = enumFieldError(record, "source", sources);
+        const error = enumFieldError(record, "source", REVIEW_SOURCES);
         if (error) {
             return error;
         }
+    }
+    const sourceAgent = AGENT_NAMES.find((name) => record.source === `${name}-only` || record.source === `${name}+subagent`);
+    if (sourceAgent && record.agent && record.agent !== sourceAgent) {
+        return "agent must match source";
+    }
+    const agent = record.agent ?? (type === "codex-review" ? "codex" : sourceAgent);
+    if (record.host && record.host === agent) {
+        return "external agent must differ from host";
     }
     if (record["phase"] !== undefined) {
         const error = enumFieldError(
@@ -613,7 +644,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         if (record["source"] === "unavailable") {
             return `${record["phase"]} outside-voice record cannot persist unavailable source`;
         }
-        if (["plan-review", "plan-eng-review"].includes(String(record["phase"])) && record["source"] === "codex+subagent") {
+        if (["plan-review", "plan-eng-review"].includes(String(record["phase"])) && isDualSource(record["source"])) {
             return `${record["phase"]} outside-voice record requires a single source`;
         }
     }
@@ -815,7 +846,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
     }
     if (
         (type === "autoplan-voices" || type === "outside-voice" || type === "adversarial-review")
-        && record["source"] !== "codex+subagent"
+        && !isDualSource(record["source"])
         && (record["consensus_confirmed"] !== 0 || record["consensus_disagree"] !== 0)
     ) {
         return `${type} single-source or unavailable evidence requires zero consensus counts`;
@@ -1032,7 +1063,7 @@ function canonicalReviewRecord(record: Record<string, unknown>): Record<string, 
         : type === "outside-voice"
         ? [
             ...COMMON_REVIEW_FIELDS,
-            "plan", "phase", "source", "findings",
+            "plan", "phase", "source", "findings", ...VOICE_FIELDS,
             "consensus_confirmed", "consensus_disagree",
         ]
         : [
@@ -1209,8 +1240,9 @@ function strictInputObject(
     fields: readonly string[],
     label: string,
 ): Record<string, unknown> {
-    if (!isRecord(value) || Object.keys(value).length !== fields.length || fields.some((field) => !Object.hasOwn(value, field))) {
-        throw new Error(`${label} requires exactly these fields: ${fields.join(", ")}`);
+    const allowed = fields.includes("source") ? [...fields, ...VOICE_FIELDS] : fields;
+    if (!isRecord(value) || Object.keys(value).some((field) => !allowed.includes(field)) || fields.some((field) => !Object.hasOwn(value, field))) {
+        throw new Error(`${label} requires exactly these fields: ${fields.join(", ")}${allowed === fields ? "" : "; optional: host, agent"}`);
     }
     return value;
 }
@@ -1278,7 +1310,7 @@ function readPlanReviewInput(): {
     const sourceError = enumFieldError(
         outsideVoice,
         "source",
-        ["subagent-only", "codex-only"],
+        SINGLE_SOURCES,
     );
     if (sourceError) {
         throw new Error(`Plan Review input outsideVoice ${sourceError}`);
@@ -1320,6 +1352,14 @@ function readDesignReviewInput(type: "plan-design-review" | "design-outside-voic
     return strictInputObject(root[key], type === "plan-design-review"
         ? ["initial_score", "overall_score", "unresolved", "decisions_made"]
         : ["status", "source"], `${type} input ${key}`);
+}
+
+/**
+ * 仅保留实际提供的外审身份
+ * @param record 外审输入
+ */
+function voiceIdentity(record: Record<string, unknown>) {
+    return Object.fromEntries(VOICE_FIELDS.filter((field) => Object.hasOwn(record, field)).map((field) => [field, record[field]]));
 }
 
 /**
@@ -1379,6 +1419,7 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         type: "autoplan-voices",
         status: planReviewVoice["status"],
         source: planReviewVoice["source"],
+        ...voiceIdentity(planReviewVoice),
         phase: "plan-review",
         via: "autoplan",
         consensus_confirmed: planReviewVoice["consensusConfirmed"],
@@ -1413,6 +1454,7 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
         type: "autoplan-voices",
         status: engineeringReviewVoice["status"],
         source: engineeringReviewVoice["source"],
+        ...voiceIdentity(engineeringReviewVoice),
         phase: "plan-eng-review",
         via: "autoplan",
         consensus_confirmed: engineeringReviewVoice["consensusConfirmed"],
@@ -1495,6 +1537,14 @@ function reviewCommitDrift(commit: unknown, head: string): string {
 }
 
 /**
+ * 展示已知的宿主和外审身份
+ * @param record 已校验的外审记录
+ */
+function voiceLabel(record: Record<string, unknown>): string {
+    return `${record.host ? `; host ${record.host}` : ""}${record.agent ? `; agent ${record.agent}` : ""}`;
+}
+
+/**
  * 生成严格台账对应的 Dashboard
  * @param records 当前计划在有效期内的严格记录
  * @param skipEngReview 是否跳过工程评审要求
@@ -1528,7 +1578,7 @@ function renderReviewDashboard(
         ));
         const latest = latestReviewRecord(matching);
         const outside = type === "outside-voice" && latest !== null
-            ? ` (${String(latest["source"])}; ${String(latest["findings"])} findings; ${String(latest["consensus_confirmed"])} confirmed; ${String(latest["consensus_disagree"])} disagree)`
+            ? ` (${String(latest["source"])}${voiceLabel(latest)}; ${String(latest["findings"])} findings; ${String(latest["consensus_confirmed"])} confirmed; ${String(latest["consensus_disagree"])} disagree)`
             : "";
         const design = type === "plan-design-review" && latest !== null && latest["via"] !== "autoplan"
             ? `; score ${latest["initial_score"]} → ${latest["overall_score"]}; ${latest["unresolved"]} unresolved; ${latest["decisions_made"]} decisions`
@@ -1596,8 +1646,8 @@ function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
  * @param records 当前计划在有效期内的严格记录
  * @param skipEngReview 是否跳过工程评审要求
  * @param caseLink 当前计划的独立 CASE 链接
- * @param codexReviews 当前分支在有效期内的 Codex 评审记录
- * @param crossModel 模型交入的一行 Claude 与 Codex 发现比对结论，空值不写
+ * @param codexReviews 当前分支在有效期内的外审记录
+ * @param crossModel 模型交入的一行主审与外审发现比对结论，空值不写
  * @param review 当前规划评审
  * @param unresolvedItems 本次评审交入的未决项，每项一行
  * @returns 不含二级标题的 Markdown 正文
@@ -1628,6 +1678,8 @@ function renderReviewReport(
     const latestDesign = latestReviewRecord(designReviews);
     const latestCase = latestReviewRecord(caseReviews);
     const latestCodex = latestReviewRecord(codexReviews);
+    const agent = (latestCodex?.agent ?? "codex") as AgentName;
+    const label = {codex: "Codex", claude: "Claude", agy: "AGY"}[agent];
     const lines = [
         "| Review | Trigger | Why | Runs | Status | Findings |",
         "|--------|---------|-----|------|--------|----------|",
@@ -1646,7 +1698,7 @@ function renderReviewReport(
             "Independent plan challenge",
             outsideReviews,
             (record) => (
-                `${record["findings"]} findings · ${record["consensus_confirmed"]} confirmed · ${record["consensus_disagree"]} disagree`
+                `${record["findings"]} findings · ${record["consensus_confirmed"]} confirmed · ${record["consensus_disagree"]} disagree · ${record.source}${voiceLabel(record)}`
             ),
         ),
         reportRow(
@@ -1676,17 +1728,17 @@ function renderReviewReport(
             caseLink,
         ),
         reportRow(
-            "Codex Review",
+            `${label} Review`,
             "/parax:codex review",
             "Independent second opinion, this branch",
             codexReviews,
-            (record) => `${record["findings"]} findings · ${record["findings_fixed"]}/${record["findings"]} fixed · gate ${record["gate"]}`,
+            (record) => `${record["findings"]} findings · ${record["findings_fixed"]}/${record["findings"]} fixed · gate ${record["gate"]}${voiceLabel(record)}`,
         ),
         "",
     ];
     if (latestCodex !== null) {
         lines.push(
-            `**CODEX:** this branch · gate ${latestCodex["gate"]} · ${latestCodex["findings"]} findings · ${latestCodex["findings_fixed"]}/${latestCodex["findings"]} fixed`,
+            `**${label.toUpperCase()}:** this branch · gate ${latestCodex["gate"]} · ${latestCodex["findings"]} findings · ${latestCodex["findings_fixed"]}/${latestCodex["findings"]} fixed`,
             "",
         );
     }
@@ -1893,10 +1945,7 @@ function dispatch(argv: readonly string[]): number {
                         : "issues_found",
                     plan: plan.planBasename,
                     phase: "plan-review",
-                    source: input.outsideVoice["source"],
-                    findings: input.outsideVoice["findings"],
-                    consensus_confirmed: input.outsideVoice["consensus_confirmed"],
-                    consensus_disagree: input.outsideVoice["consensus_disagree"],
+                    ...input.outsideVoice,
                 });
             }
             const written = writeReviewRecords(slug, records, plan.id);
@@ -1920,7 +1969,7 @@ function dispatch(argv: readonly string[]): number {
             );
             const skipEngReview = getConfigValue("skip_eng_review") === "true";
             const dashboard = renderReviewDashboard(records, skipEngReview);
-            // Codex 评审记录不绑定计划，项目记录里只含当前分支的
+            // 分支外审记录不绑定计划，项目记录里只含当前分支的
             const codexReviews = freshReviewRecords(projectRows.filter(({record}) => record["type"] === "codex-review")
                 .map(({record}) => record));
             const reportPath = writeReviewReportTemp(renderReviewReport(

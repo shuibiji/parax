@@ -28,13 +28,13 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain(`render-report "$PLAN_FILE" --review ${skill} \\\n  --cross-model "\${CROSS_MODEL:-}" || exit $?`);
         expect(output.replace(/\s+/g, " ")).toContain("Pass each open decision verbatim as a separate single-line argument.");
         expect(output).toContain("the Dashboard does not show them");
-        expect(output.replace(/\s+/g, " ")).toContain("If Claude and Codex both reviewed the Plan and both sets of findings are visible in this session, compare them and set `CROSS_MODEL` to one line describing the overlap or stating that there is none. Otherwise, leave it empty.");
+        expect(output.replace(/\s+/g, " ")).toContain("If the host and the external agent both reviewed the Plan and both sets of findings are visible in this session, compare them and set `CROSS_MODEL` to one line describing the overlap or stating that there is none. Otherwise, leave it empty.");
         expect(output).toContain("the Dashboard does not show it");
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
         expect(output).toContain("A failure stops both outputs");
         expect(output).toContain("one strict Ledger read");
         expect(output).toContain("fresh Plan-bound records");
-        expect(output).toContain("branch-scoped Codex evidence");
+        expect(output).toContain("branch-scoped external review evidence");
         expect(output).toMatch(/filters out[^.]*older than seven days/);
         expect(output).toMatch(/five-column Dashboard[^.]*`skip_eng_review`/);
         expect(output).toMatch(/`autoplan-voices`[^.]*`design-outside-voices`[^.]*do not feed[^.]*Dashboard[^.]*Report[^.]*gates/);
@@ -51,7 +51,7 @@ describe("gen-review-dashboard", () => {
     test("design evidence never grants clearance and malformed history stops", () => {
         const output = genReviewDashboard("design-review").replace(/\s+/g, " ");
         expect(output).toContain("None grants ship clearance");
-        expect(output).toContain("Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.");
+        expect(output).toContain("Design, Case, external review and Outside Voice records are displayed only; none of them grants or blocks clearance.");
         expect(output).toContain("returns a validated empty array when the optional ledger family is absent");
         expect(output).toContain("A non-zero exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete error.");
     });
@@ -74,6 +74,7 @@ describe("gen-review-dashboard", () => {
         expect(output).not.toContain("Page Design Review");
         expect(output).toContain("For the Eng Review row, show whichever is more recent between `review` (diff-scoped code review) and `plan-eng-review` (plan-stage engineering review), and append \"(DIFF)\" or \"(PLAN)\"");
         expect(output).toContain("show whichever is more recent between `plan-design-review` (full Plan design review) and `design-review-lite` (code-level check), and append \"(FULL)\" or \"(LITE)\"");
+        expect(output).toContain("display a missing agent as Codex. Never infer a missing host.");
         expect(output).toContain("For the Adversarial row, show whichever is more recent between `adversarial-review` and `codex-review`.");
         expect(output).toContain("Keep all scoped records from the last seven days for run counts and clearance. Select the latest only for display.");
     });

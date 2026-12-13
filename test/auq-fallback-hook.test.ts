@@ -7,6 +7,8 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
 import {isErrorResponse} from "../hosts/claude/hooks/auq-error-fallback-hook.ts";
+import {isEmptyCodexAnswerResponse} from "../lib/question-fallback.ts";
+import {isTransientApiErrorMessage} from "../lib/api-recovery-common.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "claude", "hooks", "auq-error-fallback-hook");
@@ -131,4 +133,22 @@ describe("AUQ failure fallback", () => {
         expect(hook.hookSpecificOutput?.additionalContext).toStartWith("If the question may have reached the user, wait for the original answer.");
         expect(hook.hookSpecificOutput?.additionalContext).toContain("SESSION_KIND=interactive");
     });
+});
+
+test("Codex needs an answer to every question", () => {
+    const answered = {answers: ["Option A"]};
+    expect(isEmptyCodexAnswerResponse({answers: {first: answered}})).toBe(false);
+    expect(isEmptyCodexAnswerResponse({answers: {first: answered, second: {answers: []}}})).toBe(true);
+    expect(isEmptyCodexAnswerResponse({answers: {first: {answers: [" "]}}})).toBe(true);
+    expect(isEmptyCodexAnswerResponse({answers: {}})).toBe(true);
+    expect(isEmptyCodexAnswerResponse({})).toBe(true);
+});
+
+test("transient error messages exclude login and input failures", () => {
+    for (const message of ["rate_limit", "overloaded", "server_error", "HTTP 503", "429 Too Many Requests"]) {
+        expect(isTransientApiErrorMessage(message)).toBe(true);
+    }
+    for (const message of ["401 Unauthorized", "invalid_request: maximum 500 tokens", "invalid_request", "model_not_found", "cancelled"]) {
+        expect(isTransientApiErrorMessage(message)).toBe(false);
+    }
 });

@@ -14,6 +14,7 @@ import {
 import {join} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
+import {codexChildEnv} from "../lib/agents/codex.ts";
 import {
     createVisualComparisonArtifact,
     finalizeVisualComparisonArtifact,
@@ -188,7 +189,8 @@ export function codexAnalysis(
     targetPath: string,
     screenshotPath: string,
 ): {analysis?: VisualComparisonAnalysis; reason?: string} {
-    if (!Bun.which("codex")) {
+    const env = codexChildEnv();
+    if (!Bun.which("codex", {PATH: env.PATH})) {
         return {reason: "codex_cli_unavailable"};
     }
     const tempBase = join(paraxStateRoot(), "tmp");
@@ -214,6 +216,7 @@ export function codexAnalysis(
             "--output-last-message", outputPath,
         ], {
             stdin: Buffer.from(prompt),
+            env,
             stdout: "pipe",
             stderr: "pipe",
             timeout,

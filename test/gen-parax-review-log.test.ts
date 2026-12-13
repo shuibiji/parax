@@ -3,7 +3,7 @@
  */
 import {seedPlan} from "./helpers/artifact-handoff.ts";
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
@@ -63,7 +63,7 @@ describe("gen-parax-review-log", () => {
     });
     test("Plan Review records only the one usable outside result", () => {
         const output = genParaxReviewLog("plan-review");
-        expect(output).toContain('"source":"<subagent-only|codex-only>"');
+        expect(output).toContain('"source":"<subagent-only|codex-only|claude-only|agy-only>"');
         expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
         expect(output).not.toContain("Only `codex+subagent` may have non-zero consensus");
         expect(output.replace(/\s+/g, " ")).toContain("The main `issues_found` count is every primary-review finding this round, including fixed ones, and excludes Outside Voice findings.");
@@ -316,4 +316,76 @@ describe("gen-parax-review-log", () => {
         }
     });
 
+});
+
+test("external reviews retain identity through strict writers, readback and rendering", () => {
+    const {directory, env, planPath} = ledgerRepo();
+    try {
+        /**
+         * 执行台账命令并返回原生结果
+         * @param args 命令参数
+         * @param input 语义输入
+         */
+        const run = (args: string[], input?: unknown) => Bun.spawnSync([process.execPath, CLI, ...args], {
+            cwd: directory, env, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe",
+        });
+        const planReview = {unresolved: 0, critical_gaps: 0, issues_found: 0, mode: "HOLD_SCOPE",
+            scope_proposed: 0, scope_accepted: 0, scope_deferred: 0};
+        const identity = {host: "codex", agent: "claude"};
+        const outsideVoice = {...identity, source: "claude-only", findings: 0, consensus_confirmed: 0, consensus_disagree: 0};
+        expect(run(["write-plan-review", planPath], {planReview, outsideVoice}).exitCode).toBe(0);
+        const designOutsideVoices = {host: "claude", agent: "agy", status: "clean", source: "agy-only"};
+        expect(run(["write-design-outside-voices"], {designOutsideVoices}).exitCode).toBe(0);
+        const path = join(directory, "batch.json");
+        const voice = {...identity, status: "clean", source: "claude+subagent", consensusConfirmed: 2, consensusDisagree: 1};
+        writeFileSync(path, JSON.stringify({planReview, planReviewVoice: voice, designReview: null,
+            engineeringReview: {status: "clean", unresolved: 0, issuesFound: 0, criticalGaps: 0, mode: "FULL_REVIEW"},
+            engineeringReviewVoice: {...voice, agent: "agy", source: "agy+subagent"}}));
+        expect(run(["write-autoplan", planPath, path]).exitCode).toBe(0);
+        const audit = {type: "adversarial-review", status: "clean", gate: "skipped", ...identity,
+            source: "claude-only", consensus_confirmed: 0, consensus_disagree: 0};
+        expect(run(["write"], audit).exitCode).toBe(0);
+        const review = {type: "codex-review", status: "clean", gate: "pass", findings: 0, findings_fixed: 0,
+            host: "codex", agent: "agy"};
+        expect(run(["write"], review).exitCode).toBe(0);
+        const records = readLedger(directory, env);
+        expect(records.find((row) => row.type === "outside-voice")).toMatchObject(outsideVoice);
+        expect(records.find((row) => row.type === "design-outside-voices")).toMatchObject(designOutsideVoices);
+        expect(records.filter((row) => row.type === "autoplan-voices")).toMatchObject([
+            {...identity, source: "claude+subagent", consensus_confirmed: 2, consensus_disagree: 1},
+            {host: "codex", agent: "agy", source: "agy+subagent", consensus_confirmed: 2, consensus_disagree: 1},
+        ]);
+        expect(records.at(-2)).toMatchObject(audit);
+        expect(records.at(-1)).toMatchObject(review);
+        const output = run(["render-report", planPath, "--review", "plan-review", "--cross-model", ""]);
+        expect(output.exitCode, output.stderr.toString()).toBe(0);
+        const rendered = JSON.parse(output.stdout.toString());
+        expect(rendered.dashboard).toContain("claude-only; host codex; agent claude");
+        const report = readFileSync(rendered.reportPath, "utf8");
+        expect(report).toContain("| AGY Review |");
+        expect(report).toContain("**AGY:** this branch");
+        expect(report).toContain("0 disagree · claude-only; host codex; agent claude");
+        expect(report).not.toContain("**CODEX:**");
+        for (const bad of [{host: "other"}, {agent: 5}, {agent: "agy"}, {host: "claude"}, {source: "other-only"},
+            {source: "agy-only", agent: "agy", consensus_disagree: 1}, {consensus_confirmed: 1}]) {
+            expect(run(["write"], {...audit, ...bad}).exitCode).toBe(1);
+        }
+        expect(readLedger(directory, env)).toEqual(records);
+    } finally {
+        rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test("a Codex host cannot omit the external agent and report a Codex self review", () => {
+    const {directory, env} = ledgerRepo();
+    try {
+        const input = {type: "codex-review", host: "codex", status: "clean", gate: "pass", findings: 0, findings_fixed: 0};
+        const result = Bun.spawnSync([process.execPath, CLI, "write"], {
+            cwd: directory, env, stdin: Buffer.from(JSON.stringify(input)), stdout: "pipe", stderr: "pipe",
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("external agent must differ from host");
+    } finally {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });

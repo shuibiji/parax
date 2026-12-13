@@ -12,6 +12,12 @@ Plan Review 和工程评审的 issues_found 只统计主审发现，包含本轮
 
 写命令报错时，报告实际错误并保留输入。已知拒绝发生在写入前，就说明未写，不再回读或重送原样的无效输入。保存结果不明时，在原写入分支用 `read --branch` 核对本次 Plan、写入时的提交、类型、适用的 phase 和完整业务字段。普通追加时，历史同值行不作本次写入的回执。独立 Plan Review 用相同提交和业务字段重试时，写入器只复用同一 Plan、类型和阶段七天内的最新有效记录，且该记录须属于当前分支。回读须涵盖批内每条请求，原分支的历史同值行本身不作复用回执。确认完整保存就使用实际记录并继续，不重复追加。确知未写，且在原 Plan、分支和提交上重送同一有效输入仍可能成功，Plan Review／通用写入最多再试一次；PDR 不自动重试。重试失败照同样规则判断实际保存结果，不再写第三次。读取失败也报告读取错误；原分支或写入结果不明时明确说明未确认。未写或未确认只停依赖该结果的步骤，保留其他已成功的写入。
 
+## External voices
+
+`design-outside-voices`、`autoplan-voices`、`outside-voice`、`adversarial-review` 和 `codex-review` 的 `details_json` 可带 `host`（本次宿主）和 `agent`（所选外审目标），各取 `codex`、`claude` 或 `agy`。只传已知字段，目标与宿主须不同。专用输入把这两个字段放在 `outsideVoice`、`designOutsideVoices`、`planReviewVoice` 或 `engineeringReviewVoice` 内。旧记录按原字段读回，校验和展示 `codex-review` 时缺 `agent` 按 Codex 处理，缺 `host` 不推测。
+
+除沿用事件名的 `codex-review` 外，以上记录的 `source` 按 `AGENT_NAMES` 生成。`<agent>+subagent` 是双声；`<agent>-only`、`subagent-only` 是单声。带外审名称的来源须与所填 `agent` 相符。单声及 `unavailable` 的两项共识计数如有均为 0。Plan 和工程的 `outside-voice` 仅收单声，Case 可收双声。无有效结果时这三者均不写 `outside-voice`，其余来源记录可记 `unavailable`。
+
 ## Flow
 
 ```text
@@ -21,7 +27,7 @@ plan-eng-review → 完成摘要中已核实的主审发现、全部未决／关
 plan-case-review → 已发布 CASE／Plan／任务，按宿主权限处理获准 TODO → 按实际调用方式写主审
   ├─ 独立运行 → 通用单行 write，省略 via
   └─ Autoplan 编排 → 父流程通用单行 write，via=autoplan
-  → 有效外部意见按 outside-voice 格式独立 write
+  → 有效外部意见按实际来源和已知身份独立写入 outside-voice
 Autoplan → 使用五对象批量入口；Case 另用通用 write；各自产物真实成功才继续报告
 写入非零 → 报实际错误并保留输入
   ├─ 确知写前拒绝 → 说明未写，免回读；不重送无效输入
@@ -39,6 +45,7 @@ Autoplan → 使用五对象批量入口；Case 另用通用 write；各自产�
 |---|---|---|---|
 | Plan Review、PDR、Plan Case 的获准 TODO | 普通会话先保存；宿主计划模式禁止写项目 TODO 时保留原决定和输入，说明尚未保存 | 继续账本、看板、报告和退出步骤，实际退出后按原决定保存 TODO | 待写 TODO 不阻塞账本，也不重复提问 |
 | Plan Review | 七个主审值和可选 outsideVoice；接受加延期不超过提出，HOLD_SCOPE、SCOPE_REDUCTION 时三个范围计数为 0 | write-plan-review；单份外审共识为零；unavailable 不写记录 | 输出字段及命令；不符合两条范围规则的输入被写入命令拒绝（`test/review-log-project-plan.test.ts`） |
+| 外审身份 | 仅外审记录可选 host、agent；按实际来源记单声或双声 | 严格校验后写入 details_json | 专用与通用写入读回，拒绝自审、未知名和单声非零共识 |
 | 主审发现与外部未决 | Plan Review／工程分别记录真实计数，不用主审发现数限制未决或关键缺口 | 保持非负整数和各自的状态规则，外部发现不混入 issues_found | 主审零发现、外部未决或关键缺口非零时可以记录，且须派生 issues_open |
 | PDR | 初末分数 0-10，非负 unresolved 和 decisions_made；设计完成要求引用 [Completion Summary](../../plan-deisgn-review-doc.md#pdr-19) | write-plan-design-review；overall>=8 且 unresolved=0 才 clean，不混用两种完成条件 | 四字段、账本阈值及完成条件区别断言 |
 | 工程评审 | unresolved、critical_gaps、issues_found 和 mode 来自本轮实际结果 | write；clean / issues_open；不传设计运行编号 | 真实 write／read 验证两种 mode、状态和字段校验 |
