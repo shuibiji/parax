@@ -4,8 +4,8 @@
 import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
 import {basename, dirname, join, resolve} from "node:path";
-import {formatPlanRef, withProjectDb} from "../../lib/db";
-import {parsePlanArtifact, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/plan-artifact.ts";
+import {findProjectRowById, formatPlanRef} from "../../lib/db";
+import {parsePlanArtifact, readPlanning, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/plan-artifact.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 
@@ -219,14 +219,17 @@ export function successfulPlanSnapshot(result: SkillRunResult, planPath: string)
 export function seedPlan(project: string, key: string, body: string, branch = "main"): string {
     const slug = basename(project);
     const name = basename(key);
-    writePlanning(resolve(project, "../.."), slug, (db, id, user, machine) => {
+    writePlanning(resolve(project, "../.."), slug, (db, id, user) => {
         const fields = parsePlanArtifact(body);
-        const supersedes = fields.planBase.supersedes;
+        const {supersedes, restorePoint} = fields.planBase;
+        if (restorePoint && !findProjectRowById(db, "parax_plan_restores", id, restorePoint)) {
+            throw new Error("PLAN: RESTORE_POINT_MISMATCH");
+        }
         const plans = db.query<{id: string; plan_key: string}, string[]>(`SELECT id, plan_key FROM parax_plans
-            WHERE project_id = ? AND deleted_at IS NULL AND plan_key IN (?, ?)`)
+            WHERE project_id = ? AND plan_key IN (?, ?)`)
             .all(id, name, supersedes ?? name);
         const prior = plans.find((plan) => plan.plan_key === name);
-        storePlan(db, id, user, machine, {
+        storePlan(db, id, user, {
             key: name, branch, body, fields, id: prior?.id,
             supersedesId: supersedes ? plans.find((plan) => plan.plan_key === supersedes)!.id : null,
         });
@@ -244,13 +247,34 @@ export function planBody(project: string, ref: string): string {
 }
 
 /**
- * 直接查看或设置项目库夹具记录
+ * 在当前项目内查看或设置夹具记录
  * @param project 夹具项目目录
  * @param sql 夹具语句
  * @param args 绑定值
  */
 export function projectRows(project: string, sql: string, ...args: (string | number)[]) {
-    return withProjectDb(resolve(project, "../.."), basename(project), (db) => db.query<Record<string, string | number | null>, (string | number)[]>(sql).all(...args));
+    const action = /^\s*(?:WITH\b.*?\)\s*)?(INSERT|UPDATE|DELETE|CREATE)\b(?:\s+(?:INTO|FROM))?\s+["`[]?(\w+)/is.exec(sql);
+    const write = action?.[1]?.toUpperCase();
+    const run = write ? writePlanning : readPlanning;
+    return run(resolve(project, "../.."), basename(project), (db, id) => {
+        // 修改目标始终是原表，用当前连接的临时触发器限定行，避开子查询里的 WHERE
+        if (action && write !== "CREATE") {
+            db.run("CREATE TEMP TABLE fixture_project AS SELECT ? AS id", [id]);
+            const rows = write === "UPDATE" ? ["OLD", "NEW"] : [write === "DELETE" ? "OLD" : "NEW"];
+            const outside = rows.map(row => `${row}.project_id NOT IN fixture_project`).join(" OR ");
+            db.run(`CREATE TEMP TRIGGER scope_write BEFORE ${write} ON ${action[2]}
+                WHEN ${outside} BEGIN SELECT RAISE(IGNORE); END`);
+        }
+        // 同名公用表限定联表、子查询和复制行的来源，原位置参数排在项目主键之后
+        const tables = new Set(sql.match(/\bparax_\w+\b/gi));
+        if (tables.size && write !== "CREATE" && !/^\s*PRAGMA\b/i.test(sql)) {
+            const columns = /\browid\b/i.test(sql) ? "rowid, *" : "*";
+            const sources = [...tables].map(table => `${table} AS (SELECT ${columns} FROM main.${table} WHERE project_id = ?1)`);
+            sql = `WITH ${sources.join(", ")} ${sql.replace(/^\s*WITH\s+/i, ", ")}`;
+            args.unshift(id);
+        }
+        return db.query<Record<string, string | number | null>, (string | number)[]>(sql).all(...args);
+    }) ?? [];
 }
 
 /**
@@ -279,10 +303,12 @@ export function planProject(env: NodeJS.ProcessEnv, plan: string): string {
  * @param body 用例正文
  */
 export function seedCase(project: string, plan: string, body: string): void {
-    projectRows(project, `INSERT INTO parax_cases (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, plan_id, content)
-        SELECT ?, created_by, created_at, updated_by, updated_at, machine_id, project_id, id, ? FROM parax_plans
-        WHERE plan_key = ? AND deleted_at IS NULL ON CONFLICT(plan_id) WHERE deleted_at IS NULL DO UPDATE SET content = excluded.content`,
-    crypto.randomUUID(), body, basename(plan));
+    writePlanning(resolve(project, "../.."), basename(project), (db, id) => {
+        db.run(`INSERT INTO parax_cases (id, created_by, created_at, updated_by, updated_at, project_id, plan_id, content)
+            SELECT ?, created_by, created_at, updated_by, updated_at, project_id, id, ? FROM parax_plans
+            WHERE project_id = ? AND plan_key = ? ON CONFLICT(project_id, plan_id) DO UPDATE SET content = excluded.content`,
+        [crypto.randomUUID(), body, id, basename(plan)]);
+    });
 }
 
 /**
@@ -292,12 +318,12 @@ export function seedCase(project: string, plan: string, body: string): void {
  * @param details 各行的原始明细
  */
 export function seedReviews(project: string, branch: string, details: string[]): void {
-    writePlanning(resolve(project, "../.."), basename(project), (db, id, user, machine) => {
-        db.run("DELETE FROM parax_reviews WHERE branch = ?", [branch]);
-        db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, machine_id, project_id,
+    writePlanning(resolve(project, "../.."), basename(project), (db, id, user) => {
+        db.run("DELETE FROM parax_reviews WHERE project_id = ? AND branch = ?", [id, branch]);
+        db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, project_id,
             kind, branch, details_json)
-            SELECT ? || key, ?, ?, ?, ?, ?, ?, CASE WHEN json_valid(value) THEN coalesce(json_extract(value, '$.type'), 'review')
+            SELECT ?1 || key, ?2, ?3, ?2, ?3, ?4, CASE WHEN json_valid(value) THEN coalesce(json_extract(value, '$.type'), 'review')
                 ELSE 'review' END, ?, value FROM json_each(?)`,
-        [crypto.randomUUID(), user, new Date().toISOString(), user, new Date().toISOString(), machine, id, branch, JSON.stringify(details)]);
+        [crypto.randomUUID(), user, new Date().toISOString(), id, branch, JSON.stringify(details)]);
     });
 }

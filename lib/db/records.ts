@@ -4,18 +4,16 @@
 import type {Database} from "bun:sqlite";
 import {readFileSync} from "node:fs";
 import {hostname} from "node:os";
-import {join} from "node:path";
+import {isAbsolute, join} from "node:path";
 import {assertProjectSlug} from "./connection";
 import {withTransaction} from "./transaction";
-import type {AuditFields, ProjectRow, SearchFtsRow, SyncStateRow} from "./types";
+import type {AuditFields, LocalStateRow, ProjectRow, SearchFtsRow} from "./types";
 
-// 支持按主键查询的账号业务表
-const ACCOUNT_TABLES = new Set(["parax_projects", "parax_users", "parax_machines", "parax_user_configs"]);
 // 支持按主键查询的项目业务表，不含全文索引
 const PROJECT_TABLES = new Set([
     "parax_plans", "parax_plan_restores", "parax_plan_directions", "parax_cases", "parax_phase_tasks",
     "parax_learnings", "parax_decisions", "parax_reviews", "parax_test_plans", "parax_test_evidence",
-    "parax_designs", "parax_qa_runs", "parax_project_configs", "parax_checkpoints", "parax_assets",
+    "parax_designs", "parax_qa_runs", "parax_project_configs", "parax_context_checkpoints", "parax_assets",
 ]);
 
 /**
@@ -38,32 +36,21 @@ export function newId(): string {
  * @param now 创建时间
  */
 export function newAuditFields(actorId: string, now: string): AuditFields {
-    return {
-        id: newId(), created_by: actorId, created_at: now, updated_by: actorId, updated_at: now,
-        deleted_by: null, deleted_at: null,
-    };
+    return {id: newId(), created_by: actorId, created_at: now, updated_by: actorId, updated_at: now};
 }
 
 /**
- * 生成更新操作涉及的审计字段
- * @param actorId 更新者标识
- * @param now 更新时间
- */
-export function touchAuditFields(actorId: string, now: string): Pick<AuditFields, "updated_by" | "updated_at"> {
-    return {updated_by: actorId, updated_at: now};
-}
-
-/**
- * 按主键查询业务表中尚未删除的行
- * @param db 所属数据库连接
- * @param table 业务表名
+ * 在指定项目内按主键查询业务记录
+ * @param db 当前连接
+ * @param table 项目业务表名
+ * @param projectId 项目标识
  * @param id 记录标识
  */
-export function findActiveById<T>(db: Database, table: string, id: string): T | null {
-    if (!ACCOUNT_TABLES.has(table) && !PROJECT_TABLES.has(table)) {
-        throw new Error(`Invalid business table: ${table}`);
+export function findProjectRowById<T>(db: Database, table: string, projectId: string, id: string): T | null {
+    if (!PROJECT_TABLES.has(table)) {
+        throw new Error(`Invalid project table: ${table}`);
     }
-    return db.query<T, [string]>(`SELECT * FROM ${table} WHERE id = ? AND deleted_at IS NULL`).get(id);
+    return db.query<T, [string, string]>(`SELECT * FROM ${table} WHERE project_id = ? AND id = ?`).get(projectId, id);
 }
 
 /**
@@ -79,11 +66,11 @@ function runtimeVersion(): string {
 
 /**
  * 复用本机身份，首次写入时一并登记用户、设备和两个身份键
- * @param accountDb 账号库写连接
+ * @param db 写连接
  */
-export function ensureLocalIdentity(accountDb: Database): {userId: string; machineId: string} {
-    return withTransaction(accountDb, () => {
-        const state = accountDb.query<SyncStateRow, [string]>("SELECT * FROM parax_sync_state WHERE state_key = ?");
+export function ensureLocalIdentity(db: Database): {userId: string; machineId: string} {
+    return withTransaction(db, () => {
+        const state = db.query<LocalStateRow, [string]>("SELECT * FROM parax_local_state WHERE state_key = ?");
         const user = state.get("current_user_id");
         const machine = state.get("current_machine_id");
         if (user && machine) {
@@ -94,13 +81,13 @@ export function ensureLocalIdentity(accountDb: Database): {userId: string; machi
         const now = utcNow();
         const host = hostname();
         const version = runtimeVersion();
-        accountDb.run(`INSERT INTO parax_users (id, created_by, created_at, updated_by, updated_at, machine_id, username)
-            VALUES (?1, ?1, ?2, ?1, ?2, ?3, ?4)`, [userId, now, machineId, process.env.USER || process.env.USERNAME || "local"]);
-        accountDb.run(`INSERT INTO parax_machines (id, created_by, created_at, updated_by, updated_at,
+        db.run(`INSERT INTO parax_users (id, created_by, created_at, updated_by, updated_at, username)
+            VALUES (?1, ?1, ?2, ?1, ?2, ?3)`, [userId, now, process.env.USER || process.env.USERNAME || "local"]);
+        db.run(`INSERT INTO parax_machines (id, created_by, created_at, updated_by, updated_at,
             user_id, label, kind, hostname, os_type, arch, parax_version)
             VALUES (?1, ?2, ?3, ?2, ?3, ?2, ?4, 'local', ?4, ?5, ?6, ?7)`,
         [machineId, userId, now, host, process.platform, process.arch, version]);
-        accountDb.run(`INSERT INTO parax_sync_state (state_key, updated_at, state_value)
+        db.run(`INSERT INTO parax_local_state (state_key, updated_at, state_value)
             VALUES ('current_user_id', ?1, ?2), ('current_machine_id', ?1, ?3)`, [now, userId, machineId]);
         return {userId, machineId};
     });
@@ -124,13 +111,13 @@ export function normalizeGitRemote(raw: string): string {
 }
 
 /**
- * 查询指定代号的未删项目
- * @param accountDb 账号库连接
+ * 按代号查询项目
+ * @param db 当前连接
  * @param slug 项目代号
  */
-export function findProject(accountDb: Database, slug: string): ProjectRow | null {
-    return accountDb.query<ProjectRow, [string]>(
-        "SELECT * FROM parax_projects WHERE slug = ? AND deleted_at IS NULL",
+export function findProject(db: Database, slug: string): ProjectRow | null {
+    return db.query<ProjectRow, [string]>(
+        "SELECT * FROM parax_projects WHERE slug = ?",
     ).get(slug);
 }
 
@@ -141,51 +128,55 @@ interface ProjectInput {
     description?: string;
     gitRemote?: string | null;
     mirrorRemotes?: readonly string[];
+    localPath?: string | null;
 }
 
 /**
  * 在同一写事务内确认远端归属并登记或复用项目
- * @param accountDb 账号库写连接
- * @param input 项目代号、名称、说明与远端地址
+ * @param db 写连接
+ * @param input 项目代号、名称、说明、远端地址与本机主仓路径
  */
-export function ensureProject(accountDb: Database, input: ProjectInput): ProjectRow {
+export function ensureProject(db: Database, input: ProjectInput): ProjectRow {
     const {slug} = input;
     assertProjectSlug(slug);
-    return withTransaction(accountDb, () => {
-        const existing = findProject(accountDb, slug);
-        if (existing && input.gitRemote === undefined && input.mirrorRemotes === undefined) {
-            return existing;
-        }
+    if (input.localPath != null && !isAbsolute(input.localPath)) {
+        throw new Error("Project local path must be absolute");
+    }
+    return withTransaction(db, () => {
+        const existing = findProject(db, slug);
+        const localPath = existing?.local_path ?? input.localPath ?? null;
         const remote = input.gitRemote === undefined ? existing?.git_remote ?? null : normalizeGitRemote(input.gitRemote ?? "") || null;
-        const mirrors: string[] = input.mirrorRemotes?.map(normalizeGitRemote).filter(Boolean)
-            ?? JSON.parse(existing?.mirror_remotes_json ?? "[]");
-        const mirrorJson = JSON.stringify(mirrors);
-        if (existing && existing.git_remote === remote && existing.mirror_remotes_json === mirrorJson) {
+        const mirrors = input.mirrorRemotes?.map(normalizeGitRemote).filter(Boolean);
+        const mirrorJson = mirrors ? JSON.stringify(mirrors) : existing?.mirror_remotes_json ?? "[]";
+        if (existing && existing.local_path === localPath && existing.git_remote === remote && existing.mirror_remotes_json === mirrorJson) {
             return existing;
         }
-        const addresses = [...new Set([remote, ...mirrors].filter(Boolean))];
+        const addresses = [...new Set([remote, ...(mirrors ?? JSON.parse(mirrorJson))].filter(Boolean))];
         if (addresses.length) {
-            const conflict = accountDb.query<{address: string}, [string, string]>(`SELECT a.value AS address
+            const conflict = db.query<{address: string}, [string, string]>(`SELECT a.value AS address
                 FROM json_each(?2) AS a WHERE EXISTS (
-                    SELECT 1 FROM parax_projects p WHERE p.deleted_at IS NULL AND p.slug <> ?1
+                    SELECT 1 FROM parax_projects p WHERE p.slug <> ?1
                         AND (p.git_remote = a.value OR a.value IN (SELECT value FROM json_each(p.mirror_remotes_json)))
                 ) ORDER BY a.rowid LIMIT 1`).get(slug, JSON.stringify(addresses));
             if (conflict) {
                 throw new Error(`Git remote belongs to another project: ${conflict.address}`);
             }
         }
-        const {userId, machineId} = ensureLocalIdentity(accountDb);
+        const {userId} = ensureLocalIdentity(db);
         const now = utcNow();
         if (existing) {
-            accountDb.run(`UPDATE parax_projects SET git_remote = ?, mirror_remotes_json = ?,
-                updated_by = ?, updated_at = ? WHERE id = ?`, [remote, mirrorJson, userId, now, existing.id]);
+            db.run(`UPDATE parax_projects SET git_remote = ?, mirror_remotes_json = ?, local_path = ?,
+                updated_by = ?, updated_at = ? WHERE id = ?`, [remote, mirrorJson, localPath, userId, now, existing.id]);
         } else {
-            accountDb.run(`INSERT INTO parax_projects (id, created_by, created_at, updated_by, updated_at,
-                machine_id, slug, name, description, git_remote, mirror_remotes_json)
+            const projectId = newId();
+            db.run(`INSERT INTO parax_projects (id, created_by, created_at, updated_by, updated_at,
+                slug, name, description, git_remote, mirror_remotes_json, local_path)
                 VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
-            [newId(), userId, now, machineId, slug, input.name ?? slug, input.description ?? "", remote, mirrorJson]);
+            [projectId, userId, now, slug, input.name ?? slug, input.description ?? "", remote, mirrorJson, localPath]);
+            db.run(`INSERT INTO parax_project_members (id, created_by, created_at, updated_by, updated_at, project_id, user_id)
+                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?2)`, [newId(), userId, now, projectId]);
         }
-        return findProject(accountDb, slug)!;
+        return findProject(db, slug)!;
     });
 }
 
@@ -213,45 +204,26 @@ export function formatPlanRef(slug: string, planKey: string): string {
 }
 
 /**
- * 按来源表和记录标识撤下全文索引
- * @param projectDb 项目库写连接
- * @param entityType 来源表名
- * @param entityId 来源记录标识
+ * 撤下指定项目内一条来源记录的全文索引
+ * @param db 写连接
+ * @param projectId 项目标识
+ * @param sourceTable 来源表名
+ * @param sourceId 来源记录标识
  */
-export function deleteFts(projectDb: Database, entityType: string, entityId: string): void {
-    projectDb.run("DELETE FROM parax_search_fts WHERE source_table = ? AND source_id = ?", [entityType, entityId]);
+export function deleteFts(db: Database, projectId: string, sourceTable: string, sourceId: string): void {
+    db.run("DELETE FROM parax_search_fts WHERE project_id = ? AND source_table = ? AND source_id = ?",
+        [projectId, sourceTable, sourceId]);
 }
 
 /**
- * 在同一事务内替换来源记录的全文索引
- * @param projectDb 项目库写连接
+ * 在同一事务内替换项目记录的全文索引
+ * @param db 写连接
  * @param row 全文索引行
  */
-export function refreshFts(projectDb: Database, row: SearchFtsRow): void {
-    withTransaction(projectDb, () => {
-        deleteFts(projectDb, row.source_table, row.source_id);
-        projectDb.run("INSERT INTO parax_search_fts (source_table, source_id, title, content, tags) VALUES (?, ?, ?, ?, ?)",
-            [row.source_table, row.source_id, row.title, row.content, row.tags]);
-    });
-}
-
-/**
- * 在标记项目记录已删除的同时撤下全文索引
- * @param projectDb 项目库写连接
- * @param table 项目业务表名
- * @param id 记录标识
- * @param actorId 删除者标识
- * @param entityType 索引来源表名，默认用业务表名
- */
-export function softDeleteRow(projectDb: Database, table: string, id: string, actorId: string, entityType = table): void {
-    if (!PROJECT_TABLES.has(table) || table === "parax_test_evidence") {
-        throw new Error(`Invalid soft delete table: ${table}`);
-    }
-    withTransaction(projectDb, () => {
-        const result = projectDb.run(`UPDATE ${table} SET updated_by = ?1, updated_at = ?2, deleted_by = ?1, deleted_at = ?2
-            WHERE id = ?3 AND deleted_at IS NULL`, [actorId, utcNow(), id]);
-        if (result.changes) {
-            deleteFts(projectDb, entityType, id);
-        }
+export function refreshFts(db: Database, row: SearchFtsRow): void {
+    withTransaction(db, () => {
+        deleteFts(db, row.project_id, row.source_table, row.source_id);
+        db.run(`INSERT INTO parax_search_fts (project_id, source_table, source_id, title, content, tags)
+            VALUES (?, ?, ?, ?, ?, ?)`, [row.project_id, row.source_table, row.source_id, row.title, row.content, row.tags]);
     });
 }

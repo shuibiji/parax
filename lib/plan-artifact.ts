@@ -6,11 +6,9 @@ import {isAbsolute, join} from "node:path";
 import type {Database} from "bun:sqlite";
 import {isVisualTarget} from "./case-visual-target.ts";
 import {
-    assertProjectSlug, ensureLocalIdentity, ensureProject, findProject, formatPlanRef, newAuditFields, parsePlanRef, refreshFts,
-    utcNow, withAccountDb, withAccountDbReadOnly, withProjectDb, withProjectDbReadOnly, withTransaction,
-    type PlanRow,
+    assertProjectSlug, ensureLocalIdentity, ensureProject, findProjectRowById, formatPlanRef, newAuditFields, parsePlanRef,
+    projectStateDir, refreshFts, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type AssetRow, type PlanRow,
 } from "./db";
-import {parseDesignSystem} from "./design-system-artifact.ts";
 
 // 规范计划文件名及其时间戳
 export const PLAN_FILE_PATTERN = /^[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)*--[a-z0-9]+(?:-[a-z0-9]+)*-plan-(\d{8}-\d{6})\.md$/;
@@ -1163,6 +1161,7 @@ export function parsePlanArtifact(text: string) {
             approvedDesignDirection: extractApprovedDesignDirection(text, sections),
         };
         if (fields.proposedDesign !== null) {
+            const {parseDesignSystem} = require("./design-system-artifact.ts") as typeof import("./design-system-artifact.ts");
             parseDesignSystem(fields.proposedDesign);
         }
         if (problems.length === 0) {
@@ -1197,24 +1196,30 @@ export function checkPlanArtifactShape(text: string): string[] {
  * @param write 使用当前身份和项目主键的写入操作
  */
 export function writePlanning<T>(root: string, slug: string,
-    write: (db: Database, projectId: string, userId: string, machineId: string) => T): T {
+    write: (db: Database, projectId: string, userId: string) => T): T {
     assertProjectSlug(slug);
-    const {projectId, userId, machineId} = withAccountDb(root, (account) => ({
-        projectId: ensureProject(account, {slug}).id, ...ensureLocalIdentity(account),
+    return withParaxDb(root, db => withTransaction(db, () => {
+        const project = ensureProject(db, {slug});
+        const {userId} = ensureLocalIdentity(db);
+        return write(db, project.id, userId);
     }));
-    return withProjectDb(root, slug, (db) => withTransaction(db, () => write(db, projectId, userId, machineId)));
 }
 
 /**
- * 只读打开已登记的规划项目
+ * 在同一只读快照中查询已登记的项目和规划记录
  * @param root 状态根目录
  * @param slug 项目代号
  * @param read 项目查询
  */
-export function readPlanning<T>(root: string, slug: string, read: (db: Database, projectId: string) => T): T | null {
+export function readPlanning<T>(root: string, slug: string,
+    read: (db: Database, projectId: string, userId: string) => T): T | null {
     assertProjectSlug(slug);
-    const project = withAccountDbReadOnly(root, (account) => findProject(account, slug));
-    return project && withProjectDbReadOnly(root, slug, (db) => read(db, project.id));
+    return withParaxDbReadOnly(root, db => db.transaction(() => {
+        const project = db.query<{id: string; userId: string}, [string]>(`
+            SELECT p.id, s.state_value AS userId FROM parax_projects p
+            JOIN parax_local_state s ON s.state_key = 'current_user_id' WHERE p.slug = ?`).get(slug);
+        return project && read(db, project.id, project.userId);
+    })());
 }
 
 // 需求字段和库列按固定章节顺序对应
@@ -1226,19 +1231,19 @@ const BASE_COLUMNS = [
 
 /**
  * 按项目和编号取正式方案，关联前件编号供正文展示
- * @param db 项目库
+ * @param db 当前连接
  * @param projectId 项目主键
  * @param key 方案编号
  */
 export function planRow(db: Database, projectId: string, key: string) {
-    const row = db.query<PlanRow & {prior: string | null}, [string, string]>(`
-        SELECT p.*, prior.plan_key AS prior FROM parax_plans p
-        LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
-        WHERE p.project_id = ? AND p.plan_key = ? AND p.deleted_at IS NULL`).get(projectId, key);
+    const row = db.query<PlanRow, [string, string]>(
+        "SELECT * FROM parax_plans WHERE project_id = ? AND plan_key = ?",
+    ).get(projectId, key);
     if (!row) {
         throw new Error(`UNREADABLE_PLAN: ${key}`);
     }
-    return row;
+    const prior = row.supersedes_id && findProjectRowById<PlanRow>(db, "parax_plans", projectId, row.supersedes_id);
+    return {...row, prior: prior ? prior.plan_key : null};
 }
 
 /**
@@ -1322,13 +1327,12 @@ export function readStoredPlan(root: string, ref: string) {
 
 /**
  * 写入整份方案，修订沿用原主键和创建信息
- * @param db 项目库
+ * @param db 当前连接
  * @param projectId 项目主键
  * @param userId 当前用户
- * @param machineId 设备主键
  * @param plan 已校验的方案正文、解析字段和关联主键
  */
-export function storePlan(db: Database, projectId: string, userId: string, machineId: string, plan: {
+export function storePlan(db: Database, projectId: string, userId: string, plan: {
     key: string;
     branch: string;
     body: string;
@@ -1350,15 +1354,16 @@ export function storePlan(db: Database, projectId: string, userId: string, machi
         implementation_tasks_json: fields.implementationTasks && JSON.stringify(fields.implementationTasks.tasks),
         implementation_tasks_placeholder: fields.implementationTasks?.placeholder ?? null, review_report: extractReviewReport(body),
     };
-    const row = id ? {...data, id} : {
-        ...newAuditFields(userId, now), machine_id: machineId, project_id: projectId, plan_key: key, branch, ...data,
+    const row = id ? {...data, id, project_id: projectId} : {
+        ...newAuditFields(userId, now), project_id: projectId, plan_key: key, branch, ...data,
     };
     const columns = Object.keys(row);
     const sql = id
-        ? `UPDATE parax_plans SET ${Object.keys(data).map((name) => `${name} = ?`).join(", ")} WHERE id = ?`
+        ? `UPDATE parax_plans SET ${Object.keys(data).map((name) => `${name} = ?`).join(", ")} WHERE id = ? AND project_id = ?`
         : `INSERT INTO parax_plans (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
-    db.run(sql, Object.values(row) as (string | null)[]);
-    refreshFts(db, {source_table: "parax_plans", source_id: row.id, title: base.title, content: body, tags: branch});
+    if (db.run(sql, Object.values(row) as (string | null)[]).changes) {
+        refreshFts(db, {project_id: projectId, source_table: "parax_plans", source_id: row.id, title: base.title, content: body, tags: branch});
+    }
 }
 
 /**
@@ -1372,11 +1377,12 @@ export function mockupPaths(root: string, slug: string, targets: string[]): stri
     if (!ids.length) {
         return targets;
     }
-    const rows = readPlanning(root, slug, (db, projectId) => db.query<{id: string; rel_path: string}, string[]>(`
-        SELECT id, rel_path FROM parax_assets WHERE project_id = ? AND deleted_at IS NULL
+    const rows = readPlanning(root, slug, (db, projectId) => db.query<Pick<AssetRow, "id" | "rel_path">, string[]>(`
+        SELECT id, rel_path FROM parax_assets WHERE project_id = ?
         AND id IN (SELECT value FROM json_each(?))`).all(projectId, JSON.stringify(ids))) ?? [];
     const paths = new Map(rows.map((row) => [row.id, row.rel_path]));
-    return targets.map((target) => isAbsolute(target) ? target : join(root, "projects", slug, paths.get(target) ?? target));
+    const dir = projectStateDir(root, slug);
+    return targets.map((target) => isAbsolute(target) ? target : join(dir, paths.get(target) ?? target));
 }
 
 /**

@@ -1,17 +1,18 @@
 /**
- * @fileoverview 用隔离的 SQLite 文件验证双库初始化、读写隔离与公共操作
+ * @fileoverview 用隔离的 SQLite 文件验证单库初始化、读写隔离与公共操作
  */
-import type {Database, SQLQueryBindings, Statement} from "bun:sqlite";
+import {Database, type SQLQueryBindings, type Statement} from "bun:sqlite";
 import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {chmodSync, cpSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join, posix, win32} from "node:path";
+import {join, posix, win32} from "node:path";
 import {
-    accountDbPath, deleteFts, ensureLocalIdentity, ensureProject, findActiveById, findProject, formatPlanRef,
-    newAuditFields, newId, normalizeGitRemote, parsePlanRef, projectDbPath, refreshFts, softDeleteRow,
-    touchAuditFields, utcNow, withAccountDb, withAccountDbReadOnly, withProjectDb, withProjectDbReadOnly,
-    withTransaction, type CaseRow, type ProjectRow, type QaRunRow,
+    deleteFts, ensureLocalIdentity, ensureProject, findProject, findProjectRowById, formatPlanRef,
+    newAuditFields, newId, normalizeGitRemote, paraxDbPath, parsePlanRef, projectStateDir, refreshFts,
+    utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
 } from "../lib/db";
+import {mockupPaths, parsePlanArtifact, planRow, readPlanning, storePlan, writePlanning} from "../lib/plan-artifact.ts";
+import {planBody, projectRows, reviewDetails, seedCase, seedPlan, seedReviews} from "./helpers/artifact-handoff.ts";
 
 let sandbox: string;
 let root: string;
@@ -31,86 +32,124 @@ afterEach(() => {
  */
 function schema(db: Database): Record<string, number> {
     expect(db.query("PRAGMA integrity_check").get()).toEqual({integrity_check: "ok"});
-    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 1});
-    expect(db.query("PRAGMA busy_timeout").get()).toEqual({timeout: 5000});
+    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 2});
+    expect(db.query("PRAGMA busy_timeout").get()).toEqual({timeout: 10000});
     expect(db.query("PRAGMA journal_mode").get()).toEqual({journal_mode: "wal"});
     expect(db.query("PRAGMA foreign_keys").get()).toEqual({foreign_keys: 1});
+    expect(db.query("PRAGMA synchronous").get()).toEqual({synchronous: 1});
+    expect(db.query(`SELECT f."table", count(*) FROM pragma_table_list t, pragma_foreign_key_list(t.name) f
+        WHERE t.schema = 'main' GROUP BY f."table" ORDER BY f."table"`).values()).toEqual([["parax_projects", 16], ["parax_users", 4]]);
+    expect(db.query("SELECT name FROM pragma_table_info('parax_search_fts') ORDER BY cid").values().flat())
+        .toEqual(["project_id", "source_table", "source_id", "title", "content", "tags"]);
     const tables = db.query<{name: string; columns: number}, []>(`SELECT t.name,
         (SELECT count(*) FROM pragma_table_info(t.name)) AS columns FROM pragma_table_list t
         WHERE schema = 'main' AND type IN ('table', 'virtual') AND name NOT LIKE 'sqlite_%'`).all();
     return Object.fromEntries(tables.map(({name, columns}) => [name, columns]));
 }
 
-test("first write creates five account and sixteen project tables with private files", () => {
-    expect(accountDbPath(root)).toBe(join(root, "account.db"));
-    expect(projectDbPath(root, "demo")).toBe(join(root, "projects", "demo", "index.db"));
-    expect(withAccountDb(root, schema)).toEqual({
-        parax_projects: 15, parax_users: 12, parax_machines: 17, parax_user_configs: 18, parax_sync_state: 3,
+test("first write creates the 22 v2 tables with 292 columns, 20 foreign keys and private files", () => {
+    expect(paraxDbPath(root)).toBe(join(root, "parax.db"));
+    expect(projectStateDir(root, "demo")).toBe(join(root, "projects", "demo"));
+    const tables = withParaxDb(root, schema);
+    expect(tables).toEqual({
+        parax_projects: 11, parax_project_members: 7, parax_users: 6, parax_machines: 12, parax_user_configs: 15, parax_local_state: 3,
+        parax_plans: 35, parax_plan_restores: 11, parax_plan_directions: 14, parax_cases: 8, parax_phase_tasks: 21,
+        parax_learnings: 14, parax_decisions: 19, parax_reviews: 14, parax_test_plans: 11, parax_test_evidence: 15,
+        parax_designs: 15, parax_qa_runs: 18, parax_project_configs: 12, parax_context_checkpoints: 14, parax_assets: 11,
+        parax_search_fts: 6,
     });
-    expect(withProjectDb(root, "demo", schema)).toEqual({
-        parax_plans: 40, parax_plan_restores: 16, parax_plan_directions: 19, parax_cases: 13, parax_phase_tasks: 26,
-        parax_learnings: 19, parax_decisions: 24, parax_reviews: 19, parax_test_plans: 17, parax_test_evidence: 20,
-        parax_designs: 20, parax_qa_runs: 23, parax_project_configs: 17, parax_checkpoints: 18, parax_assets: 18,
-        parax_search_fts: 5,
-    });
+    expect(Object.values(tables).reduce((sum, n) => sum + n, 0)).toBe(292);
+    expect(readdirSync(root)).toEqual(["parax.db"]);
     if (process.platform !== "win32") {
-        for (const file of [accountDbPath(root), projectDbPath(root, "demo")]) {
-            expect(statSync(dirname(file)).mode & 0o777).toBe(0o700);
-            expect(statSync(file).mode & 0o777).toBe(0o600);
-        }
+        expect(statSync(root).mode & 0o777).toBe(0o700);
+        expect(statSync(paraxDbPath(root)).mode & 0o777).toBe(0o600);
     }
 });
 
 test("all path and connection entries reject relative roots before touching disk", () => {
     const relative = "relative";
     for (const run of [
-        () => accountDbPath(relative), () => projectDbPath(relative, "demo"),
-        () => withAccountDb(relative, schema), () => withAccountDbReadOnly(relative, schema),
-        () => withProjectDb(relative, "demo", schema), () => withProjectDbReadOnly(relative, "demo", schema),
+        () => paraxDbPath(relative), () => projectStateDir(relative, "demo"),
+        () => withParaxDb(relative, schema), () => withParaxDbReadOnly(relative, schema),
     ]) {
         expect(run).toThrow(/^ParaX state root must be absolute$/);
     }
-    expect(() => projectDbPath(root, "../other")).toThrow("Invalid project slug");
+    expect(() => projectStateDir(root, "../other")).toThrow("Invalid project slug");
 });
 
 test("cold reads return null only for missing files and leave the directory untouched", () => {
-    expect(withAccountDbReadOnly(root, schema)).toBeNull();
-    expect(withProjectDbReadOnly(root, "demo", schema)).toBeNull();
+    expect(withParaxDbReadOnly(root, schema)).toBeNull();
+    expect(readPlanning(root, "demo", () => true)).toBeNull();
     expect(readdirSync(sandbox)).toEqual([]);
     writeFileSync(root, "not a directory");
-    expect(() => withAccountDbReadOnly(root, schema)).toThrow(/ENOTDIR/);
+    expect(() => withParaxDbReadOnly(root, schema)).toThrow(/ENOTDIR/);
 });
 
-test("read-only connections create no sidecars in writable or 0555 directories", () => {
-    const project = withAccountDb(root, db => ensureProject(db, {slug: "demo"}));
-    /**
-     * 验证指定目录权限下的只读连接
-     * @param mode 状态目录权限
-     */
-    function checkMode(mode: number) {
-        chmodSync(root, mode);
-        try {
-            expect(withAccountDbReadOnly(root, db => {
-                expect(db.query("PRAGMA busy_timeout").get()).toEqual({timeout: 5000});
-                expect(db.query("PRAGMA foreign_keys").get()).toEqual({foreign_keys: 1});
-                expect(() => db.run("DELETE FROM parax_projects")).toThrow(/readonly/);
-                return findProject(db, "demo");
-            })).toEqual(project);
-            expect(readdirSync(root)).toEqual(["account.db"]);
-        } finally {
-            chmodSync(root, 0o700);
-        }
+test("both connections reject a newer database before invoking the callback", () => {
+    withParaxDb(root, db => db.run("PRAGMA user_version = 3"));
+    for (const open of [withParaxDb, withParaxDbReadOnly]) {
+        expect(() => open(root, () => {
+            throw new Error("unexpected callback");
+        })).toThrow("ParaX database version 3 exceeds supported version 2");
     }
-    checkMode(0o700);
-    checkMode(0o555);
+});
+
+test("initialization respects a newer version committed just before the write lock", () => {
+    withParaxDb(root, writer => {
+        writer.run("PRAGMA user_version = 0");
+        const run = Database.prototype.run;
+        const hook = spyOn(Database.prototype, "run").mockImplementation(function (this: Database, sql, ...args) {
+            if (sql === "BEGIN IMMEDIATE") {
+                writer.run("PRAGMA user_version = 3");
+            }
+            return run.call(this, sql, ...args);
+        });
+        try {
+            expect(() => withParaxDb(root, () => true)).toThrow("ParaX database version 3 exceeds supported version 2");
+            expect(writer.query("PRAGMA user_version").get()).toEqual({user_version: 3});
+        } finally {
+            hook.mockRestore();
+        }
+    });
+});
+
+test("a reader opened before the first WAL page sees later commits in a writable directory", () => {
+    withParaxDb(root, db => ensureProject(db, {slug: "first"}));
+    expect(readdirSync(root)).toEqual(["parax.db"]);
+    const observed = withParaxDbReadOnly(root, reader => {
+        expect(reader.query("PRAGMA journal_mode").get()).toEqual({journal_mode: "wal"});
+        expect(() => reader.run("DELETE FROM parax_projects")).toThrow(/readonly/);
+        const project = withParaxDb(root, writer => ensureProject(writer, {slug: "second"}));
+        return findProject(reader, "second")?.id === project.id;
+    });
+    expect(observed).toBe(true);
+});
+
+test("a 0555 directory without a WAL allows read-only queries without sidecars", () => {
+    const project = withParaxDb(root, db => ensureProject(db, {slug: "demo"}));
+    expect(readdirSync(root)).toEqual(["parax.db"]);
+    chmodSync(root, 0o555);
+    try {
+        expect(withParaxDbReadOnly(root, db => {
+            expect(db.query("PRAGMA busy_timeout").get()).toEqual({timeout: 10000});
+            expect(db.query("PRAGMA foreign_keys").get()).toEqual({foreign_keys: 1});
+            expect(() => db.run("DELETE FROM parax_projects")).toThrow(/readonly/);
+            return findProject(db, "demo");
+        })).toEqual(project);
+        expect(readdirSync(root)).toEqual(["parax.db"]);
+    } finally {
+        chmodSync(root, 0o700);
+    }
 });
 
 test("a second connection reads committed WAL pages and ignores uncommitted writes", () => {
-    withAccountDb(root, writer => {
+    withParaxDb(root, writer => {
         writer.run("PRAGMA wal_autocheckpoint = 0");
         ensureProject(writer, {slug: "first"});
-        expect(statSync(`${accountDbPath(root)}-wal`).size).toBeGreaterThan(0);
-        const observed = withAccountDbReadOnly(root, reader => {
+        expect(statSync(`${paraxDbPath(root)}-wal`).size).toBeGreaterThan(0);
+        const observed = withParaxDbReadOnly(root, reader => {
+            expect(reader.query("PRAGMA busy_timeout").get()).toEqual({timeout: 10000});
+            expect(reader.query("PRAGMA foreign_keys").get()).toEqual({foreign_keys: 1});
             const first = findProject(reader, "first")?.slug;
             const pending = withTransaction(writer, () => {
                 ensureProject(writer, {slug: "second"});
@@ -124,10 +163,10 @@ test("a second connection reads committed WAL pages and ignores uncommitted writ
 
 test("five processes race the first write and retain all five projects and one identity", async () => {
     const code = `
-        import {withAccountDb, ensureProject} from "./lib/db";
+        import {withParaxDb, ensureProject} from "./lib/db";
         console.log("ready");
         await Bun.stdin.text();
-        withAccountDb(process.env.DB_ROOT, db => ensureProject(db, {slug: process.env.DB_SLUG}));
+        withParaxDb(process.env.DB_ROOT, db => ensureProject(db, {slug: process.env.DB_SLUG}));
     `;
     const slugs = ["one", "two", "three", "four", "five"];
     const children = slugs.map(slug => Bun.spawn([process.execPath, "-e", code], {
@@ -140,7 +179,7 @@ test("five processes race the first write and retain all five projects and one i
         child.stdin.end();
     }
     expect(await Promise.all(children.map(child => child.exited))).toEqual([0, 0, 0, 0, 0]);
-    const saved = withAccountDbReadOnly(root, db => ({
+    const saved = withParaxDbReadOnly(root, db => ({
         users: db.query("SELECT count(*) FROM parax_users").values(),
         machines: db.query("SELECT count(*) FROM parax_machines").values(),
         projects: db.query("SELECT slug FROM parax_projects ORDER BY slug").values().flat(),
@@ -148,15 +187,15 @@ test("five processes race the first write and retain all five projects and one i
     expect(saved).toEqual({users: [[1]], machines: [[1]], projects: slugs.sort()});
 });
 
-test("callbacks close their connections on return and error without replaying version one DDL", () => {
+test("callbacks close their connections on return and error without replaying version two DDL", () => {
     let connection: Database;
-    withAccountDb(root, db => {
+    withParaxDb(root, db => {
         connection = db;
         db.run("DROP INDEX idx_projects_git_remote");
     });
     expect(() => connection.query("SELECT 1")).toThrow(/closed/i);
-    expect(withAccountDb(root, db => db.query("SELECT name FROM sqlite_schema WHERE name = 'idx_projects_git_remote'").get())).toBeNull();
-    expect(() => withAccountDbReadOnly(root, db => {
+    expect(withParaxDb(root, db => db.query("SELECT name FROM sqlite_schema WHERE name = 'idx_projects_git_remote'").get())).toBeNull();
+    expect(() => withParaxDbReadOnly(root, db => {
         connection = db;
         throw new Error("query failed");
     })).toThrow("query failed");
@@ -164,7 +203,7 @@ test("callbacks close their connections on return and error without replaying ve
 });
 
 test("nested commits and caught savepoint errors leave the outer transaction usable", () => {
-    withAccountDb(root, db => {
+    withParaxDb(root, db => {
         db.run("CREATE TEMP TABLE events(value TEXT)");
         expect(withTransaction(db, () => {
             db.run("INSERT INTO events VALUES ('outer')");
@@ -193,26 +232,25 @@ test("audit fields preserve creation data and local identity survives reopening"
     expect(newId()).toMatch(uuid);
     const fields = newAuditFields("alice", now);
     expect(fields).toEqual({id: expect.stringMatching(uuid), created_by: "alice", created_at: now,
-        updated_by: "alice", updated_at: now, deleted_by: null, deleted_at: null});
-    expect(touchAuditFields("bob", now)).toEqual({updated_by: "bob", updated_at: now});
-    const identity = withAccountDb(root, ensureLocalIdentity);
+        updated_by: "alice", updated_at: now});
+    const identity = withParaxDb(root, ensureLocalIdentity);
     expect(identity.userId).toMatch(uuid);
     expect(identity.machineId).toMatch(uuid);
-    withAccountDb(root, db => {
+    withParaxDb(root, db => {
         expect(ensureLocalIdentity(db)).toEqual(identity);
-        expect(db.query("SELECT state_key, state_value FROM parax_sync_state ORDER BY state_key").values()).toEqual([
+        expect(db.query("SELECT state_key, state_value FROM parax_local_state ORDER BY state_key").values()).toEqual([
             ["current_machine_id", identity.machineId], ["current_user_id", identity.userId],
         ]);
-        expect(db.query("SELECT id, machine_id FROM parax_users").values()).toEqual([[identity.userId, identity.machineId]]);
-        expect(db.query("SELECT id, user_id, agents_json FROM parax_machines").values()).toEqual([[identity.machineId, identity.userId, "[]"]]);
+        expect(db.query("SELECT id FROM parax_users").values()).toEqual([[identity.userId]]);
+        expect(db.query("SELECT id, user_id FROM parax_machines").values()).toEqual([[identity.machineId, identity.userId]]);
     });
 });
 
 test("local identity uses fallback names in a runtime without VERSION", () => {
     cpSync(join(import.meta.dir, "../lib/db"), join(sandbox, "lib/db"), {recursive: true});
     const code = `
-        import {ensureLocalIdentity, withAccountDb} from "./lib/db";
-        withAccountDb(process.env.DB_ROOT, ensureLocalIdentity);
+        import {ensureLocalIdentity, withParaxDb} from "./lib/db";
+        withParaxDb(process.env.DB_ROOT, ensureLocalIdentity);
     `;
     /**
      * 验证缺少 USER 时登记的用户名和版本
@@ -224,7 +262,7 @@ test("local identity uses fallback names in a runtime without VERSION", () => {
             cwd: sandbox, env: {...process.env, DB_ROOT: state, USER: "", USERNAME: username}, stderr: "inherit",
         });
         expect(child.exitCode).toBe(0);
-        expect(withAccountDbReadOnly(state, db => db.query(`SELECT username, parax_version FROM parax_users u
+        expect(withParaxDbReadOnly(state, db => db.query(`SELECT username, parax_version FROM parax_users u
             JOIN parax_machines m ON m.user_id = u.id`).values())).toEqual([[username || "local", "unknown"]]);
     }
     checkIdentity("alice");
@@ -232,7 +270,7 @@ test("local identity uses fallback names in a runtime without VERSION", () => {
 });
 
 test("project registration rejects invalid slugs before claiming a remote", () => {
-    withAccountDb(root, db => {
+    withParaxDb(root, db => {
         const gitRemote = "https://example.org/Acme/App.git";
         for (const slug of ["../other", "a/b", "", "..", "a b"]) {
             expect(() => ensureProject(db, {slug, gitRemote})).toThrow("Invalid project slug");
@@ -247,7 +285,7 @@ test("a normalized SSH remote keeps its port and cannot be claimed by another pr
     const normalized = normalizeGitRemote(gitRemote);
     expect(normalized).toBe("example.org:2222/Acme/App");
     expect(normalizeGitRemote(normalized)).toBe(normalized);
-    withAccountDb(root, db => {
+    withParaxDb(root, db => {
         ensureProject(db, {slug: "app", gitRemote});
         expect(() => ensureProject(db, {slug: "other", gitRemote: normalized})).toThrow(/another project/);
         expect(findProject(db, "other")).toBeNull();
@@ -259,7 +297,7 @@ test("project identity is stable and remote ownership includes both primary and 
     for (const url of ["git@EXAMPLE.org:Acme/App.git", "git@example.org:/Acme/App.git", "example.org:/Acme/App.git", "ssh://git@Example.org/Acme/App", " https://example.org/Acme/App.git/ "]) {
         expect(normalizeGitRemote(url)).toBe("example.org/Acme/App");
     }
-    withAccountDb(root, db => {
+    withParaxDb(root, db => {
         expect(findProject(db, "app")).toBeNull();
         const app = ensureProject(db, {slug: "app"});
         const linked = ensureProject(db, {slug: "app", gitRemote: "git@EXAMPLE.org:Acme/App.git", mirrorRemotes: ["https://mirror.org/App.git"]});
@@ -267,18 +305,15 @@ test("project identity is stable and remote ownership includes both primary and 
         expect(linked.git_remote).toBe("example.org/Acme/App");
         expect(linked.mirror_remotes_json).toBe('["mirror.org/App"]');
         expect(ensureProject(db, {slug: "app"})).toEqual(linked);
-        expect(findActiveById<ProjectRow>(db, "parax_projects", app.id)).toEqual(linked);
+        expect(findProject(db, "app")).toEqual(linked);
         expect(() => ensureProject(db, {slug: "other", gitRemote: "git@mirror.org:App"})).toThrow(/another project/);
         expect(() => ensureProject(db, {slug: "other", mirrorRemotes: ["https://example.org/Acme/App"]})).toThrow(/another project/);
         expect(findProject(db, "other")).toBeNull();
-        db.run("UPDATE parax_projects SET deleted_at = ? WHERE id = ?", [utcNow(), app.id]);
-        expect(findProject(db, "app")).toBeNull();
-        expect(ensureProject(db, {slug: "app", gitRemote: linked.git_remote}).id).not.toBe(app.id);
     });
 });
 
 test("project registration reports the first conflicting mirror in one ownership query", () => {
-    withAccountDb(root, db => {
+    withParaxDb(root, db => {
         ensureProject(db, {slug: "app", gitRemote: "example.org/App", mirrorRemotes: ["mirror.org/App"]});
         const query = db.query.bind(db);
         const checks: Statement[] = [];
@@ -319,78 +354,223 @@ test("formal plan references preserve both segments on POSIX and Windows and rej
     }
 });
 
-const COMMON = "id, created_by, created_at, updated_by, updated_at, machine_id, project_id";
-const VALUES = "?, 'user', 'now', 'user', 'now', 'machine', 'project'";
+// 项目产物写入时共用的审计列和项目主键
+const COMMON = "id, created_by, created_at, updated_by, updated_at, project_id";
+const VALUES = "?, 'user', 'now', 'user', 'now', ?";
 const INSERT_CASE = `INSERT INTO parax_cases (${COMMON}, plan_id, content) VALUES (${VALUES}, 'plan', 'case')`;
 
-test("business lookups reject KV, search and arbitrary SQL identifiers", () => {
-    withProjectDb(root, "demo", db => {
-        for (const table of ["parax_sync_state", "parax_local_kv", "search_fts", "parax_search_fts", "parax_cases WHERE 1=1"]) {
-            expect(() => findActiveById(db, table, "a")).toThrow(/Invalid business table/);
-            expect(() => softDeleteRow(db, table, "a", "user")).toThrow(/Invalid soft delete table/);
+test("project lookup excludes global tables, membership, FTS and arbitrary SQL identifiers", () => {
+    withParaxDb(root, db => {
+        for (const table of ["parax_projects", "parax_project_members", "parax_local_state", "parax_search_fts", "parax_cases WHERE 1=1"]) {
+            expect(() => findProjectRowById(db, table, "project", "a")).toThrow(/Invalid project table/);
         }
-        expect(() => softDeleteRow(db, "parax_test_evidence", "a", "user")).toThrow(/Invalid soft delete table/);
-    });
-});
-
-test("FTS replacement and soft deletion commit and roll back with the source row", () => {
-    withProjectDb(root, "demo", db => {
-        const row = {source_table: "parax_cases", source_id: "a", title: "Case", content: "original", tags: "bdd"};
-        withTransaction(db, () => {
-            db.run(INSERT_CASE, ["a"]);
-            refreshFts(db, row);
-        });
-        refreshFts(db, {...row, content: "updated"});
-        refreshFts(db, {...row, source_table: "parax_plans"});
-        const matches = db.query("SELECT source_table FROM parax_search_fts WHERE parax_search_fts MATCH ?");
-        expect(matches.values("original")).toEqual([["parax_plans"]]);
-        expect(matches.values("updated")).toEqual([["parax_cases"]]);
-        expect(() => withTransaction(db, () => {
-            softDeleteRow(db, "parax_cases", "a", "bob");
-            expect(matches.values("updated")).toEqual([]);
-            throw new Error("cancel");
-        })).toThrow("cancel");
-        expect(findActiveById<CaseRow>(db, "parax_cases", "a")?.plan_id).toBe("plan");
-        expect(matches.values("updated")).toEqual([["parax_cases"]]);
-        softDeleteRow(db, "parax_cases", "a", "bob", "parax_cases");
-        expect(findActiveById(db, "parax_cases", "a")).toBeNull();
-        expect(db.query("SELECT deleted_by, updated_by, deleted_at = updated_at FROM parax_cases").values()).toEqual([["bob", "bob", 1]]);
-        expect(matches.values("updated")).toEqual([]);
-        expect(matches.values("original")).toEqual([["parax_plans"]]);
-        deleteFts(db, "parax_plans", "a");
-        expect(matches.values("original")).toEqual([]);
-        db.run(INSERT_CASE, ["b"]);
-        db.run("DROP TABLE parax_search_fts");
-        expect(() => softDeleteRow(db, "parax_cases", "b", "bob")).toThrow(/no such table/);
-        expect(findActiveById<CaseRow>(db, "parax_cases", "b")?.deleted_at).toBeNull();
     });
 });
 
 test("unique indexes, task order, design targets, QA flags and connection foreign keys reject invalid writes", () => {
-    withProjectDb(root, "demo", db => {
-        db.run(INSERT_CASE, ["a"]);
-        expect(() => db.run(INSERT_CASE, ["b"])).toThrow(/UNIQUE/);
+    withParaxDb(root, db => {
+        const {id} = ensureProject(db, {slug: "demo"});
         const task = db.query(`INSERT INTO parax_phase_tasks (${COMMON}, run_id, record_kind, task_order, phase, plan_id, branch, commit_sha)
             VALUES (${VALUES}, 'run', ?, ?, 'plan-review', 'plan', 'main', 'commit')`);
-        expect(() => task.run("a", "task", 0)).toThrow(/CHECK/);
-        expect(() => task.run("b", "empty-run", 1)).toThrow(/CHECK/);
-        task.run("c", "task", 1);
-        expect(() => task.run("d", "task", 1)).toThrow(/UNIQUE/);
+        expect(() => task.run("a", id, "task", 0)).toThrow(/CHECK/);
+        expect(() => task.run("b", id, "empty-run", 1)).toThrow(/CHECK/);
+        task.run("c", id, "task", 1);
+        expect(() => task.run("d", id, "task", 1)).toThrow(/UNIQUE/);
         const design = db.query(`INSERT INTO parax_designs (${COMMON}, kind, run_key, domain) VALUES (${VALUES}, ?, ?, ?)`);
-        design.run("a", "taste", null, null);
-        expect(() => design.run("b", "taste", null, null)).toThrow(/UNIQUE/);
-        expect(() => design.run("c", "approval", null, null)).toThrow(/CHECK/);
-        expect(() => design.run("d", "audit", "run", null)).toThrow(/CHECK/);
-        design.run("e", "audit", "run", "one");
-        design.run("f", "audit", "run", "two");
-        expect(() => design.run("g", "audit", "run", "one")).toThrow(/UNIQUE/);
+        design.run("a", id, "taste", null, null);
+        expect(() => design.run("b", id, "taste", null, null)).toThrow(/UNIQUE/);
+        expect(() => design.run("c", id, "approval", null, null)).toThrow(/CHECK/);
+        expect(() => design.run("d", id, "audit", "run", null)).toThrow(/CHECK/);
+        design.run("e", id, "audit", "run", "one");
+        design.run("f", id, "audit", "run", "two");
+        expect(() => design.run("g", id, "audit", "run", "one")).toThrow(/UNIQUE/);
         const qa = db.query(`INSERT INTO parax_qa_runs (${COMMON}, owner, commit_sha, source_dirty) VALUES (${VALUES}, 'qa', ?, ?)`);
-        expect(() => qa.run("a", "commit", 2)).toThrow(/CHECK/);
-        expect(() => qa.run("b", null, 0)).toThrow(/NOT NULL/);
-        qa.run("c", "commit", 0);
+        expect(() => qa.run("a", id, "commit", 2)).toThrow(/CHECK/);
+        expect(() => qa.run("b", id, null, 0)).toThrow(/NOT NULL/);
+        qa.run("c", id, "commit", 0);
         const run = db.query<Pick<QaRunRow, "state" | "report">, []>("SELECT state, report FROM parax_qa_runs").get();
         expect(run).toEqual({state: "open", report: null});
-        db.run("CREATE TEMP TABLE parent (id INTEGER PRIMARY KEY); CREATE TEMP TABLE child (id INTEGER REFERENCES parent(id))");
-        expect(() => db.run("INSERT INTO child VALUES (1)")).toThrow(/FOREIGN KEY/);
+        expect(() => db.run(INSERT_CASE, ["a", "missing"])).toThrow(/FOREIGN KEY/);
     });
+});
+
+test("user settings have concrete defaults and require an array and a positive concurrency limit", () => {
+    withParaxDb(root, db => {
+        const {userId} = ensureLocalIdentity(db);
+        db.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, user_id)
+            VALUES ('cfg', ?1, 'now', ?1, 'now', ?1)`, [userId]);
+        expect(db.query(`SELECT routing_declined, branch_naming_default, update_check, api_recovery_enabled,
+            external_reviews, skip_eng_review, careful_patterns, explicit_keys_json, max_concurrency FROM parax_user_configs`)
+            .values()).toEqual([[0, "ask", 1, 1, "enabled", 0, "", "[]", 4]]);
+        expect(() => db.run("UPDATE parax_user_configs SET explicit_keys_json = '{}'")).toThrow(/CHECK/);
+        expect(() => db.run("UPDATE parax_user_configs SET max_concurrency = 0")).toThrow(/CHECK/);
+        expect(() => db.run("UPDATE parax_user_configs SET routing_declined = NULL")).toThrow(/NOT NULL/);
+    });
+});
+
+test("only new projects enroll the initiating user and the first main path fills a missing path once", () => {
+    const slug = "demo";
+    const project = withParaxDb(root, db => ensureProject(db, {slug, gitRemote: "example.org/demo", localPath: null}));
+    expect(withParaxDbReadOnly(root, db => findProject(db, slug)?.local_path)).toBeNull();
+    withParaxDb(root, db => {
+        const {userId} = ensureLocalIdentity(db);
+        expect(db.query("SELECT project_id, user_id FROM parax_project_members").values()).toEqual([[project.id, userId]]);
+        db.run("DELETE FROM parax_project_members WHERE project_id = ?", [project.id]);
+        expect(ensureProject(db, {slug})).toEqual(project);
+        for (const localPath of ["", "   ", "relative"]) {
+            expect(() => ensureProject(db, {slug, localPath})).toThrow("Project local path must be absolute");
+        }
+        const localPath = join(sandbox, "repo");
+        const filled = ensureProject(db, {slug, localPath});
+        expect(filled.local_path).toBe(localPath);
+        expect(filled.git_remote).toBe(project.git_remote);
+        expect(ensureProject(db, {slug, localPath: join(sandbox, "other")})).toEqual(filled);
+        expect(db.query("SELECT * FROM parax_project_members").all()).toEqual([]);
+        expect(() => ensureProject(db, {slug: "duplicate", localPath})).toThrow(/UNIQUE/);
+        expect(ensureProject(db, {slug: "new", localPath: sandbox}).local_path).toBe(sandbox);
+    });
+});
+
+test("a failed planning write rolls back the local identity, project and membership together", () => {
+    expect(() => writePlanning(root, "demo", (db, projectId, userId) => {
+        expect(db.query("SELECT project_id, user_id FROM parax_project_members").values()).toEqual([[projectId, userId]]);
+        throw new Error("cancel");
+    })).toThrow("cancel");
+    expect(readPlanning(root, "demo", () => true)).toBeNull();
+    expect(withParaxDbReadOnly(root, db => db.query(`SELECT (SELECT count(*) FROM parax_local_state),
+        (SELECT count(*) FROM parax_projects), (SELECT count(*) FROM parax_project_members)`).values())).toEqual([[0, 0, 0]]);
+});
+
+test("a direction can be archived twice under the same project, day and feature", () => {
+    withParaxDb(root, db => {
+        const {id} = ensureProject(db, {slug: "demo"});
+        const insert = db.query(`INSERT INTO parax_plan_directions (${COMMON}, feature_name, feature_slug, mode,
+            branch, direction_date, content) VALUES (${VALUES}, 'App', 'app', 'SCOPE_EXPANSION', 'main', '2026-10-10', 'scope')`);
+        for (const key of ["a", "b"]) {
+            insert.run(key, id);
+            expect(() => insert.run("duplicate", id)).toThrow(/UNIQUE/);
+            db.run("UPDATE parax_plan_directions SET status = 'archived', archived_at = ? WHERE project_id = ? AND id = ?",
+                [utcNow(), id, key]);
+        }
+        expect(db.query("SELECT id FROM parax_plan_directions WHERE project_id = ? AND status = 'archived' ORDER BY id")
+            .values(id)).toEqual([["a"], ["b"]]);
+    });
+});
+
+test("CASE uniqueness, row lookup and FTS replacement and deletion stay inside one project", () => {
+    withParaxDb(root, db => {
+        const first = ensureProject(db, {slug: "first"}).id;
+        const second = ensureProject(db, {slug: "second"}).id;
+        db.run(INSERT_CASE, ["a", first]);
+        expect(() => db.run(INSERT_CASE, ["b", first])).toThrow(/UNIQUE/);
+        db.run(INSERT_CASE, ["b", second]);
+        expect(findProjectRowById(db, "parax_cases", second, "a")).toBeNull();
+        const row = {project_id: first, source_table: "parax_cases", source_id: "a", title: "Case", content: "original", tags: "bdd"};
+        refreshFts(db, row);
+        refreshFts(db, {...row, project_id: second});
+        refreshFts(db, {...row, source_table: "parax_plans"});
+        refreshFts(db, {...row, content: "updated"});
+        const matches = db.query("SELECT source_table FROM parax_search_fts WHERE project_id = ? AND parax_search_fts MATCH ?");
+        expect(matches.values(first, "original")).toEqual([["parax_plans"]]);
+        expect(matches.values(first, "updated")).toEqual([["parax_cases"]]);
+        expect(() => withTransaction(db, () => {
+            db.run("DELETE FROM parax_cases WHERE project_id = ? AND id = ?", [first, "a"]);
+            deleteFts(db, first, "parax_cases", "a");
+            expect(matches.values(first, "updated")).toEqual([]);
+            throw new Error("cancel");
+        })).toThrow("cancel");
+        expect(findProjectRowById<{plan_id: string}>(db, "parax_cases", first, "a")?.plan_id).toBe("plan");
+        expect(matches.values(first, "updated")).toEqual([["parax_cases"]]);
+        deleteFts(db, first, "parax_cases", "a");
+        expect(matches.values(first, "updated")).toEqual([]);
+        expect(matches.values(first, "original")).toEqual([["parax_plans"]]);
+        expect(matches.values(second, "original")).toEqual([["parax_cases"]]);
+    });
+});
+
+test("shared fixtures isolate plans, cases and branch reviews with identical keys", () => {
+    const a = projectStateDir(root, "a");
+    const b = projectStateDir(root, "b");
+    const key = "tester--main-plan-20261010-000000.md";
+    expect(projectRows(a, "SELECT id FROM parax_plans")).toEqual([]);
+    expect(readdirSync(sandbox)).toEqual([]);
+    const first = seedPlan(a, key, "# Plan: First\n");
+    const second = seedPlan(b, key, "# Plan: Second\n");
+    seedPlan(a, key, "# Plan: Revised\n");
+    expect(planBody(a, first)).toBe("# Plan: Revised\n");
+    expect(planBody(b, second)).toBe("# Plan: Second\n");
+    const next = seedPlan(a, "tester--main-plan-20261010-000001.md", `# Plan: Next\n\nSupersedes: ${key}\n`);
+    expect(planBody(a, next)).toBe(`# Plan: Next\n\nSupersedes: ${key}\n`);
+    seedCase(a, first, "old");
+    seedCase(b, second, "other");
+    seedCase(a, first, "new");
+    expect(projectRows(a, "SELECT c.content, p.title FROM parax_cases c JOIN parax_plans p ON p.id = c.plan_id"))
+        .toEqual([{content: "new", title: "Revised"}]);
+    projectRows(a, "UPDATE parax_cases SET content = ? WHERE content = ? OR content = ?", "edited", "new", "other");
+    expect(projectRows(a, "SELECT content FROM parax_cases")).toEqual([{content: "edited"}]);
+    projectRows(a, "DELETE FROM parax_cases");
+    expect(projectRows(a, "SELECT content FROM parax_cases")).toEqual([]);
+    expect(projectRows(b, "SELECT content FROM parax_cases")).toEqual([{content: "other"}]);
+    seedReviews(a, "main", ["old"]);
+    seedReviews(b, "main", ["other"]);
+    seedReviews(a, "main", ["new", "{}"]);
+    expect(reviewDetails(a)).toBe("new\n{}\n");
+    expect(reviewDetails(b)).toBe("other\n");
+});
+
+test("planning reads one snapshot and a foreign plan id cannot update the body or create an index entry", () => {
+    const key = "tester--main-plan-20261010-000000.md";
+    const first = projectStateDir(root, "first");
+    const ref = seedPlan(first, key, "# Plan: Original\n");
+    const id = readPlanning(root, "first", (db, projectId, userId) => {
+        const row = planRow(db, projectId, key);
+        expect(row.created_by).toBe(userId);
+        seedPlan(first, key, "# Plan: Revised\n");
+        expect(planRow(db, projectId, key).title).toBe("Original");
+        return row.id;
+    });
+    expect(id).toBeString();
+    writePlanning(root, "second", (db, projectId, userId) => {
+        const body = "# Plan: Wrong project\n";
+        storePlan(db, projectId, userId, {id: id!, key, branch: "main", body, fields: parsePlanArtifact(body), supersedesId: null});
+        expect(db.query("SELECT source_id FROM parax_search_fts WHERE project_id = ?").all(projectId)).toEqual([]);
+        db.run(`INSERT INTO parax_assets (${COMMON}, rel_path, mime_type, size_bytes, owner_table, owner_id)
+            VALUES (${VALUES}, 'images/screen.png', 'image/png', 1, 'parax_plans', 'plan')`, ["screen", projectId]);
+    });
+    expect(planBody(first, ref)).toBe("# Plan: Revised\n");
+    expect(mockupPaths(root, "first", ["screen"])).toEqual([join(first, "screen")]);
+    expect(mockupPaths(root, "second", ["screen"])).toEqual([join(projectStateDir(root, "second"), "images/screen.png")]);
+});
+
+test("a read-only fixture CTE leaves a cold project untouched", () => {
+    expect(projectRows(projectStateDir(root, "cold"), "WITH p AS (SELECT id FROM parax_plans) SELECT * FROM p")).toEqual([]);
+    expect(readdirSync(sandbox)).toEqual([]);
+});
+
+test("quoted sources, nested updates and CTE writes use the fixture project", () => {
+    const a = projectStateDir(root, "a");
+    const b = projectStateDir(root, "b");
+    const key = "tester--main-plan-20261010-000000.md";
+    seedCase(a, seedPlan(a, key, "# Plan: A\n"), "first");
+    seedCase(b, seedPlan(b, key, "# Plan: B\n"), "other");
+    expect(projectRows(a, 'SELECT content FROM "parax_cases"')).toEqual([{content: "first"}]);
+    projectRows(a, "UPDATE parax_cases SET content = (SELECT max(content) FROM parax_cases WHERE content <> '')");
+    expect(projectRows(a, "SELECT content FROM parax_cases")).toEqual([{content: "first"}]);
+    projectRows(a, "WITH x(v) AS (VALUES (?)) UPDATE parax_cases SET content = (SELECT v FROM x)", "new");
+    expect(projectRows(a, "SELECT content FROM parax_cases")).toEqual([{content: "new"}]);
+    expect(projectRows(b, "SELECT content FROM parax_cases")).toEqual([{content: "other"}]);
+});
+
+test("a plan fixture accepts only a restore point in its own project", () => {
+    const key = "tester--main-plan-20261010-000000.md";
+    const a = projectStateDir(root, "a");
+    const b = projectStateDir(root, "b");
+    const body = "# Plan: B\n\n<!-- /autoplan restore point: saved -->\n";
+    seedPlan(b, key, "# Plan: B\n");
+    writePlanning(root, "b", (db, id) => {
+        db.run(`INSERT INTO parax_plan_restores (${COMMON}, plan_id, branch, commit_sha, captured_at, original_plan)
+            VALUES (${VALUES}, ?, 'main', 'commit', 'now', ?)`, ["saved", id, planRow(db, id, key).id, "# Plan: B\n"]);
+    });
+    expect(() => seedPlan(a, key, body)).toThrow("PLAN: RESTORE_POINT_MISMATCH");
+    expect(planBody(b, seedPlan(b, key, body))).toBe(body);
 });

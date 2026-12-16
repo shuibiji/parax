@@ -1,11 +1,11 @@
 /**
- * @fileoverview 管理账号库和项目库的路径、初始化与连接寿命
+ * @fileoverview 管理本机单库的路径、初始化与连接寿命
  */
 import {constants, Database, SQLiteError} from "bun:sqlite";
 import {chmodSync, mkdirSync, statSync} from "node:fs";
-import {dirname, isAbsolute, join} from "node:path";
+import {isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {ACCOUNT_DDL, ACCOUNT_SCHEMA_VERSION, PROJECT_DDL, PROJECT_SCHEMA_VERSION} from "./schema";
+import {PARAX_DDL, PARAX_SCHEMA_VERSION} from "./schema";
 import {withTransaction} from "./transaction";
 
 /**
@@ -19,12 +19,12 @@ function checkRoot(stateRoot: string): void {
 }
 
 /**
- * 返回账号库路径
+ * 返回单库路径
  * @param stateRoot 状态根目录
  */
-export function accountDbPath(stateRoot: string): string {
+export function paraxDbPath(stateRoot: string): string {
     checkRoot(stateRoot);
-    return join(stateRoot, "account.db");
+    return join(stateRoot, "parax.db");
 }
 
 /**
@@ -38,14 +38,14 @@ export function assertProjectSlug(slug: string): void {
 }
 
 /**
- * 返回指定项目的数据库路径
+ * 返回项目附件与日志目录
  * @param stateRoot 状态根目录
  * @param slug 项目代号
  */
-export function projectDbPath(stateRoot: string, slug: string): string {
+export function projectStateDir(stateRoot: string, slug: string): string {
     checkRoot(stateRoot);
     assertProjectSlug(slug);
-    return join(stateRoot, "projects", slug, "index.db");
+    return join(stateRoot, "projects", slug);
 }
 
 /**
@@ -68,30 +68,40 @@ function enableWal(db: Database): void {
 }
 
 /**
- * 在写锁内初始化新库并向回调提供写连接
- * @param path 数据库文件路径
- * @param ddl 本库的建表和索引语句
- * @param version 本库的结构版本
+ * 读取结构版本，拒绝打开由新版程序管理的库
+ * @param db 当前连接
+ */
+function schemaVersion(db: Database): number {
+    const {user_version: version} = db.query<{user_version: number}, []>("PRAGMA user_version").get()!;
+    if (version > PARAX_SCHEMA_VERSION) {
+        throw new Error(`ParaX database version ${version} exceeds supported version ${PARAX_SCHEMA_VERSION}`);
+    }
+    return version;
+}
+
+/**
+ * 初始化单库并在当前连接上执行同步读写
+ * @param stateRoot 状态根目录
  * @param fn 同步读写操作
  */
-function withWritableDb<T>(path: string, ddl: string, version: number, fn: (db: Database) => T): T {
-    mkdirSync(dirname(path), {recursive: true, mode: 0o700});
+export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
+    const path = paraxDbPath(stateRoot);
+    mkdirSync(stateRoot, {recursive: true, mode: 0o700});
     const fresh = !statSync(path, {throwIfNoEntry: false});
     const db = new Database(path, {create: true});
     try {
         if (fresh) {
             chmodSync(path, 0o600);
         }
-        db.run("PRAGMA busy_timeout = 5000");
-        enableWal(db);
-        db.run("PRAGMA foreign_keys = ON");
+        db.run("PRAGMA busy_timeout = 10000");
         withTransaction(db, () => {
-            const row = db.query<{user_version: number}, []>("PRAGMA user_version").get()!;
-            if (row.user_version === 0) {
-                db.run(ddl);
-                db.run(`PRAGMA user_version = ${version}`);
+            if (schemaVersion(db) < PARAX_SCHEMA_VERSION) {
+                db.run(PARAX_DDL);
+                db.run(`PRAGMA user_version = ${PARAX_SCHEMA_VERSION}`);
             }
         });
+        enableWal(db);
+        db.run("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON");
         return fn(db);
     } finally {
         db.close();
@@ -99,11 +109,12 @@ function withWritableDb<T>(path: string, ddl: string, version: number, fn: (db: 
 }
 
 /**
- * 只读打开现有库，缺库时直接返回空值
- * @param path 数据库文件路径
+ * 只读打开现有库，缺库时跳过查询
+ * @param stateRoot 状态根目录
  * @param fn 同步查询操作
  */
-function withReadOnlyDb<T>(path: string, fn: (db: Database) => T): T | null {
+export function withParaxDbReadOnly<T>(stateRoot: string, fn: (db: Database) => T): T | null {
+    const path = paraxDbPath(stateRoot);
     try {
         statSync(path);
     } catch (error) {
@@ -112,52 +123,24 @@ function withReadOnlyDb<T>(path: string, fn: (db: Database) => T): T | null {
         }
         throw error;
     }
-    // 有日志时读取已提交的页面，无日志时避免创建旁文件
-    const db = statSync(`${path}-wal`, {throwIfNoEntry: false})
-        ? new Database(path, {readonly: true})
-        : new Database(`${pathToFileURL(path).href}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+    let db = new Database(path, {readonly: true});
     try {
-        db.run("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
+        const settings = "PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON";
+        try {
+            db.run(settings);
+            schemaVersion(db);
+        } catch (error) {
+            // 只读目录缺少写权限时，已有日志仍须交给标准 WAL 连接读取
+            if (!(error instanceof SQLiteError) || error.code !== "SQLITE_READONLY_DIRECTORY" || statSync(`${path}-wal`, {throwIfNoEntry: false})) {
+                throw error;
+            }
+            db.close();
+            db = new Database(`${pathToFileURL(path).href}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+            db.run(settings);
+            schemaVersion(db);
+        }
         return fn(db);
     } finally {
         db.close();
     }
-}
-
-/**
- * 在账号库上执行同步读写
- * @param stateRoot 状态根目录
- * @param fn 同步读写操作
- */
-export function withAccountDb<T>(stateRoot: string, fn: (db: Database) => T): T {
-    return withWritableDb(accountDbPath(stateRoot), ACCOUNT_DDL, ACCOUNT_SCHEMA_VERSION, fn);
-}
-
-/**
- * 在项目库上执行同步读写
- * @param stateRoot 状态根目录
- * @param slug 项目代号
- * @param fn 同步读写操作
- */
-export function withProjectDb<T>(stateRoot: string, slug: string, fn: (db: Database) => T): T {
-    return withWritableDb(projectDbPath(stateRoot, slug), PROJECT_DDL, PROJECT_SCHEMA_VERSION, fn);
-}
-
-/**
- * 查询已有账号库
- * @param stateRoot 状态根目录
- * @param fn 同步查询操作
- */
-export function withAccountDbReadOnly<T>(stateRoot: string, fn: (db: Database) => T): T | null {
-    return withReadOnlyDb(accountDbPath(stateRoot), fn);
-}
-
-/**
- * 查询已有项目库
- * @param stateRoot 状态根目录
- * @param slug 项目代号
- * @param fn 同步查询操作
- */
-export function withProjectDbReadOnly<T>(stateRoot: string, slug: string, fn: (db: Database) => T): T | null {
-    return withReadOnlyDb(projectDbPath(stateRoot, slug), fn);
 }

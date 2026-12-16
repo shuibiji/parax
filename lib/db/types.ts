@@ -1,9 +1,9 @@
 /**
- * @fileoverview 定义账号库与项目库的行类型和公共字段
+ * @fileoverview 定义单库读写用到的行类型和公共字段
  */
 
 /**
- * 业务记录的主键及创建、修改和软删信息
+ * 业务记录的主键及创建和修改信息
  */
 export interface AuditFields {
     id: string;
@@ -11,25 +11,10 @@ export interface AuditFields {
     created_at: string;
     updated_by: string;
     updated_at: string;
-    deleted_by: string | null;
-    deleted_at: string | null;
 }
 
-/**
- * 账号库业务记录的设备和同步信息
- */
-export interface AccountFields extends AuditFields {
-    machine_id: string;
-    // 同步状态，初始值为 pending
-    sync_status: string;
-    // 服务端序号，初始值为 0
-    server_seq: number;
-}
-
-/**
- * 项目库业务记录通过项目标识关联账号库
- */
-export interface ProjectFields extends AccountFields {
+// 项目业务记录的公共字段
+interface ProjectFields extends AuditFields {
     project_id: string;
 }
 
@@ -39,75 +24,54 @@ type Flag = 0 | 1;
 type BranchNaming = "ask" | "smart";
 
 /**
- * 账号库登记的项目及其远端地址
+ * 项目登记信息及本机主仓路径
  */
-export interface ProjectRow extends AccountFields {
+export interface ProjectRow extends AuditFields {
     slug: string;
     name: string;
     description: string;
     git_remote: string | null;
     // 镜像仓库地址列表
     mirror_remotes_json: string;
+    local_path: string | null;
 }
 
 /**
- * 本机用户身份，允许暂未关联设备
+ * 用户级偏好和显式设置的键
  */
-export interface UserRow extends Omit<AccountFields, "machine_id"> {
-    machine_id: string | null;
-    username: string;
-    email: string | null;
-}
-
-/**
- * 用户登记的设备及运行环境
- */
-export interface MachineRow extends Omit<AccountFields, "machine_id"> {
-    user_id: string;
-    label: string;
-    kind: string;
-    hostname: string;
-    os_type: string;
-    arch: string;
-    parax_version: string;
-    // 设备上登记的智能体列表
-    agents_json: string;
-}
-
-/**
- * 用户级偏好，开关留空时采用默认值
- */
-export interface UserConfigRow extends AccountFields {
+export interface UserConfigRow extends AuditFields {
     user_id: string;
     // 用户是否拒绝配置路由
-    routing_declined: Flag | null;
-    branch_naming_default: BranchNaming | null;
+    routing_declined: Flag;
+    branch_naming_default: BranchNaming;
     // 是否检查可用更新
-    update_check: Flag | null;
+    update_check: Flag;
     // 接口出错后是否尝试恢复
-    api_recovery_enabled: Flag | null;
+    api_recovery_enabled: Flag;
     // 外部评审开关
-    external_reviews: "enabled" | "disabled" | null;
+    external_reviews: "enabled" | "disabled";
     // 是否跳过工程评审
-    skip_eng_review: Flag | null;
+    skip_eng_review: Flag;
     // 命中这些规则的操作需先确认
     careful_patterns: string;
+    explicit_keys_json: string;
+    max_concurrency: number;
 }
 
 /**
  * 按键保存当前用户、设备等本机状态
  */
-export interface SyncStateRow {
+export interface LocalStateRow {
     state_key: string;
-    updated_at: string;
     state_value: string;
+    updated_at: string;
 }
 
 /**
  * 正式方案的各个章节，缺席的章节为 null
  */
 export interface PlanRow extends ProjectFields {
-    // 正式方案引用的最后一段，在同一项目未删除的方案中唯一
+    // 正式方案引用的最后一段，在同一项目中唯一
     plan_key: string;
     branch: string;
     title: string;
@@ -170,14 +134,6 @@ export interface PlanDirectionRow extends ProjectFields {
     // 方向状态：生效中或已归档
     status: "active" | "archived";
     archived_at: string | null;
-    content: string;
-}
-
-/**
- * 关联正式方案的独立用例集
- */
-export interface CaseRow extends ProjectFields {
-    plan_id: string;
     content: string;
 }
 
@@ -271,7 +227,6 @@ export interface TestPlanRow extends ProjectFields {
     branch: string;
     repo: string;
     generated_on: string;
-    plan_id: string | null;
     content: string;
 }
 
@@ -354,7 +309,8 @@ export interface ProjectConfigRow extends ProjectFields {
  * 当前用户保存的项目工作进度
  */
 export interface CheckpointRow extends ProjectFields {
-    // 同一用户在同一项目下的未删除存档须使用不同的键
+    user_id: string;
+    // 同一用户在同一项目下的存档键唯一
     checkpoint_key: string;
     branch: string;
     title: string;
@@ -377,16 +333,13 @@ export interface AssetRow extends ProjectFields {
     owner_table: string;
     // 所属业务记录的主键
     owner_id: string;
-    // 附件在远端存储中的对象键
-    remote_key: string | null;
-    // 附件在本机的可用状态
-    local_state: string;
 }
 
 /**
  * 全文索引中的来源标识与可检索正文
  */
 export interface SearchFtsRow {
+    project_id: string;
     // 索引对应的业务表名
     source_table: string;
     // 来源记录的主键

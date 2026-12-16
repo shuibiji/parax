@@ -1,111 +1,113 @@
 # DB Storage Contract
 
-<!-- @fileoverview 约定本机双库的结构、连接、事务和记录操作 -->
+<!-- @fileoverview 约定本机单库的结构、连接、事务和项目隔离规则 -->
 
-一期使用 `bun:sqlite`，两库的 `user_version` 均为 `1`。业务代码从 [lib/db](../lib/db/index.ts) 导入，传入绝对路径 `stateRoot`，通常为 `~/.parax` 展开后的路径。连接只在同步回调内使用，回调返回查询结果，连接由入口关闭。
+业务代码从 [lib/db](../lib/db/index.ts) 导入，向 `bun:sqlite` 同步入口传入绝对路径 `stateRoot`。状态根优先取 `PARAX_STATE_ROOT`，缺省为展开后的 `~/.parax`。[建表语句](../lib/db/schema.ts)定义 `PARAX_SCHEMA_VERSION = 2` 和 `PARAX_DDL`，共 22 表、292 列、20 个硬外键，不计 SQLite 内部表和 FTS5 影子表。
 
 ## Storage layout
 
-| Database | Path | Access |
-|---|---|---|
-| Account | `<stateRoot>/account.db` | `accountDbPath(root)`、`withAccountDb(root, fn)`、`withAccountDbReadOnly(root, fn)` |
-| Project | `<stateRoot>/projects/<slug>/index.db` | `projectDbPath(root, slug)`、`withProjectDb(root, slug, fn)`、`withProjectDbReadOnly(root, slug, fn)` |
+| Location | Contents |
+|---|---|
+| `paraxDbPath(stateRoot)` | 唯一数据库 `<stateRoot>/parax.db`，存放全局记录、项目产物与全文索引 |
+| Worktree root | `DESIGN.md`、`TODOS.md` 随 Git 工作树保存，直接读文件 |
+| `projectStateDir(stateRoot, slug)` | `<stateRoot>/projects/<slug>/` 保存图片、设计文件、QA 证据和日志，表内只记定位信息 |
+| Host and export | 宿主指令保留各自文件，单文档导出写到标准输出 |
+| Local runtime | 缓存、临时稿、恢复现场、受管工作树和旧库底稿留盘；SQLite 自行维护 `-wal`、`-shm` |
 
-[建表语句](../lib/db/schema.ts)定义列顺序、默认值、约束和索引，[行类型](../lib/db/types.ts)按数据库列名返回数据。`AuditFields` 含 `id`、`created_by`、`created_at`、`updated_by`、`updated_at`、`deleted_by`、`deleted_at`。`AccountFields` 再加 `machine_id`、`sync_status` 和 `server_seq`，共 10 列。`ProjectFields` 再加 `project_id`，共 11 列。同步标记默认为 `pending`，序号默认为 `0`。未删行的 `deleted_at IS NULL`。
+`assertProjectSlug(slug)` 限单段英文字母、数字、点、下划线和短横线，拒绝空段、纯点段和路径。两个路径函数都只计算路径，拒绝相对状态根。
 
-| Account table | Columns | Purpose and constraints |
+[业务行](../lib/db/types.ts)以 `AuditFields` 五列开头，依次为 `id`、`created_by`、`created_at`、`updated_by`、`updated_at`。15 张项目产物表的第六列均为 `project_id`，外键指向 `parax_projects.id`。成员表另有项目、用户两个外键，设备、用户配置和进度存档各有一个用户外键，均指向 `parax_users.id`。业务记录物理删除，设备身份单独登记。
+
+| Global table | Columns | Purpose and constraints |
 |---|---:|---|
-| `parax_projects` | 15 | 未删 `slug` 唯一；主仓和镜像共同决定远端归属 |
-| `parax_users` | 12 | `id` 标识用户，`machine_id`、`email` 可空 |
-| `parax_machines` | 17 | `id` 标识设备，按 `user_id` 查找，省去 `machine_id`；`agents_json` 默认 `[]` |
-| `parax_user_configs` | 18 | 每位用户一条未删配置；六项开关可空，空值表示使用默认值 |
-| `parax_sync_state` | 3 | `state_key` 为非空主键，另存 `updated_at`、`state_value`；本机身份仅存于账号库 |
+| `parax_projects` | 11 | `slug` 唯一，主仓和镜像共同决定远端归属；`local_path` 允许 `NULL`，有值时非空且唯一 |
+| `parax_project_members` | 7 | `(project_id, user_id)` 唯一，反向按用户、项目查找 |
+| `parax_users` | 6 | 用户主键和用户名 |
+| `parax_machines` | 12 | 按 `user_id` 查本机设备及运行环境 |
+| `parax_user_configs` | 15 | 每用户一行。六项默认值依次为 `0`、`ask`、`1`、`1`、`enabled`、`0`，均非空；`careful_patterns` 默认空串，`explicit_keys_json` 默认 `[]` 且为数组，`max_concurrency` 为正整数，默认 4 |
+| `parax_local_state` | 3 | `state_key` 为主键，另存 `state_value`、`updated_at`，只登记当前用户和设备两个身份键 |
 
 | Project table | Columns | Purpose and constraints |
 |---|---:|---|
-| `parax_plans` | 40 | 未删 `(project_id, plan_key)` 唯一；章节缺席用 `NULL`，空正文用空串 |
-| `parax_plan_restores` | 16 | `plan_id` 必填，保留捕获时的原文 |
-| `parax_plan_directions` | 19 | 未删行按项目、状态、日期、功能代号唯一 |
-| `parax_cases` | 13 | 每个 `plan_id` 一条未删用例集 |
-| `parax_phase_tasks` | 26 | 未删 `(run_id, task_order)` 唯一；`empty-run` 序号为 0，`task` 序号为正 |
-| `parax_learnings` | 19 | 主题可重复；文件清单可空，`is_trusted` 默认 0 |
-| `parax_decisions` | 24 | 按项目、范围和决策时间查找，撤回事件与正文清理分开处理 |
-| `parax_reviews` | 19 | 14 种记录；`spec-review` 的状态、分支、提交可空，完成统计排除这一类 |
-| `parax_test_plans` | 17 | 按项目和分支查找，保存来源、仓库、日期与正文 |
-| `parax_test_evidence` | 20 | 仅追加，显式写脱敏标记；按项目、分支和标签取 `rowid` 最大的记录再判断结果 |
-| `parax_designs` | 20 | 未删 `taste` 每项目一条；`audit` 按项目、运行键和域名唯一；其余六类按项目、类别和运行键唯一。除 `taste` 外运行键必填，`audit` 还需域名 |
-| `parax_qa_runs` | 23 | 运行标识作主键，提交和 `source_dirty` 必填，后者取 0 或 1；未写报告为 `NULL` |
-| `parax_project_configs` | 17 | 每项目一条未删配置，分支命名模式可空 |
-| `parax_checkpoints` | 18 | 未删行按项目、创建者、存档键唯一，读取和搜索均限本人 |
-| `parax_assets` | 18 | 附件以 `id` 定位，记录归属与本机相对路径，允许同名文件 |
-| `parax_search_fts` | 5 | FTS5 虚表；`source_table`、`source_id` 用于定位，仅索引 `title`、`content`、`tags` |
+| `parax_plans` | 35 | `(project_id, plan_key)` 唯一；章节缺席用 `NULL`，空正文用空串 |
+| `parax_plan_restores` | 11 | `plan_id` 必填，保留捕获时的原文 |
+| `parax_plan_directions` | 14 | 仅 `status = 'active'` 时按项目、日期、功能代号唯一，允许同一方向多次归档 |
+| `parax_cases` | 8 | 每个 `(project_id, plan_id)` 一条用例集 |
+| `parax_phase_tasks` | 21 | `(run_id, task_order)` 唯一；`empty-run` 序号为 0，`task` 序号为正 |
+| `parax_learnings` | 14 | 主题可重复，文件清单可空，`is_trusted` 默认 0 |
+| `parax_decisions` | 19 | 按项目、范围和决策时间查找；`idx_decisions_supersedes` 按项目反查非空前件，清理时保留被引用的决定 |
+| `parax_reviews` | 14 | 按项目、分支和类别查找；`spec-review` 的状态、分支、提交可空 |
+| `parax_test_plans` | 11 | 按项目和分支查找，保存来源、仓库、日期与正文 |
+| `parax_test_evidence` | 15 | 仅追加，显式写脱敏标记；按项目、分支和标签取 `rowid` 最大的记录再判断结果 |
+| `parax_designs` | 15 | `taste` 每项目一条；`audit` 按项目、运行键和域名唯一；其余六类按项目、类别和运行键唯一。除 `taste` 外运行键必填，`audit` 还需域名 |
+| `parax_qa_runs` | 18 | 运行标识作主键，提交和 `source_dirty` 必填，后者取 0 或 1；未写报告为 `NULL` |
+| `parax_project_configs` | 12 | 每项目一条配置，分支命名模式可空 |
+| `parax_context_checkpoints` | 14 | 按项目、`user_id`、存档键唯一，查询与搜索均限本人 |
+| `parax_assets` | 11 | 记录本机相对路径、媒体类型、字节数和所属记录，允许同名文件 |
+| `parax_search_fts` | 6 | FTS5 虚表。前三列 `project_id`、`source_table`、`source_id` 均为 `UNINDEXED`，仅索引 `title`、`content`、`tags` |
 
 ## Connection flow
 
 ```mermaid
 flowchart TD
-    A[Account or project path] --> B{Absolute root and valid path?}
-    B -->|No| E[Throw]
-    B -->|Yes| C{Read only?}
-    C -->|Yes| S[statSync database]
-    S -->|ENOENT| N[Return null]
-    S -->|Other error| E
-    S -->|Exists| L{WAL present?}
-    L -->|Yes| R[Read only with WAL]
-    L -->|No| I[Read only immutable URI]
-    I --> P[Busy timeout and foreign keys]
-    R --> P
-    C -->|No| D[Private directory and database]
-    D --> W[Busy timeout then WAL then foreign keys]
-    W --> T[BEGIN IMMEDIATE]
-    T --> V{user_version is zero?}
-    V -->|Yes| G[Create schema and set version 1]
-    V -->|No| K[COMMIT]
-    G --> K
-    G -->|Error| F[ROLLBACK and throw]
-    K --> X[Synchronous callback]
-    P --> X
-    X --> Z[Close in finally]
-    F --> Z
+    A[Absolute state root] --> B{Read only?}
+    B -->|Yes| C{Database exists?}
+    C -->|Missing| D[Return null]
+    C -->|Yes| E[Standard read-only connection and version check]
+    E -->|Read-only directory and no WAL| F[Immutable URI and version check]
+    E -->|Supported| Q[Read callback]
+    F -->|Supported| Q
+    B -->|No| G[Private directory and database]
+    G --> H[BEGIN IMMEDIATE and check version]
+    H -->|Supported| J{Below target?}
+    J -->|Yes| K[Create schema and set version in one transaction]
+    J -->|No| I[Commit and enable WAL, NORMAL, foreign keys]
+    K --> I
+    I --> W[Write callback]
+    E -->|Newer| X[Reject]
+    F -->|Newer| X
+    H -->|Newer| X
+    Q --> Z[Close connection]
+    W --> Z
+    X --> Z
 ```
 
 | Branch | Behavior |
 |---|---|
-| Relative root | 六个路径与连接入口均抛 `ParaX state root must be absolute`。项目代号为单段，字符限英文字母、数字、点、下划线和短横线，拒绝空段和纯点段 |
-| Missing file | 先 `statSync`，仅 `ENOENT` 返回 `null`，跳过回调，目录和数据库均保持缺席。其他错误原样抛出 |
-| Read with WAL | 用 `readonly: true` 打开，读取已提交的日志页，隔离另一连接的未提交数据 |
-| Read without WAL | 用 `SQLITE_OPEN_READONLY` 和 `SQLITE_OPEN_URI` 打开 `immutable=1` 文件快照，可写目录和 `0555` 目录都无需创建 `-wal`、`-shm` |
-| Read settings | `busy_timeout=5000`，`foreign_keys=ON`。只查询，跳过建表、身份登记和日志模式切换 |
-| Write | 递归建目录 `0700`，打开 SQLite，新文件设 `0600`；依次设 `busy_timeout=5000`、`journal_mode=WAL`、`foreign_keys=ON`。并发切换 WAL 遇 `SQLITE_BUSY` 时每隔 10 毫秒重试，等待预算 5 秒，其他错误直接抛出 |
-| Initialization | 每个写连接在 `BEGIN IMMEDIATE` 后读取 `user_version`，为 0 才执行本库 DDL 和设置版本 1。提交后调用业务回调；初始化失败整体回滚 |
-| Close | 打开成功后，无论初始化、查询或回调结果如何，均在 `finally` 关闭连接 |
+| Missing file | `withParaxDbReadOnly(stateRoot, fn)` 仅遇 `ENOENT` 返回 `null`，跳过回调，不建目录、数据库、身份或缓存。其他文件错误原样抛出 |
+| Read | 先以 `readonly: true` 连接，`busy_timeout=10000`、`foreign_keys=ON`。即使打开时没有日志，也按标准 WAL 规则读取并发提交，不切换日志模式、不回填路径 |
+| Read-only directory | 仅当打开后的版本查询等初始化操作遇 `SQLITE_READONLY_DIRECTORY` 且没有 `-wal` 时，关闭原连接，用 `immutable=1` 文件 URI 重开，应用相同的只读设置和版本门。回调只执行一次 |
+| Write | `withParaxDb(stateRoot, fn)` 新目录 `0700`，新文件 `0600`。设置 `busy_timeout=10000`，在 `BEGIN IMMEDIATE` 取得写锁后检查版本，提交后启用 `journal_mode=WAL`、`synchronous=NORMAL` 和 `foreign_keys=ON`。切换 WAL 遇 `SQLITE_BUSY` 每隔 10 毫秒重试，预算 5 秒，其余错误原样抛出 |
+| Version | 读写均拒绝高于目标的 `user_version`。新单库在写事务内执行 DDL 并写入版本 2，失败回滚；同版本跳过建表。旧双库迁入属于正式库缺席时、初始化前的独立迁移步骤，保留底稿，不在建表语句里转换旧数据 |
+| Close | 连接仅在同步回调内有效，正常返回和异常退出都在 `finally` 关闭 |
 
 ## Transactions and records
 
 ```mermaid
 flowchart TD
-    A[withTransaction] --> B{Connection depth}
-    B -->|Zero| C[BEGIN IMMEDIATE]
-    B -->|Nested| D[SAVEPOINT]
-    C --> E[Synchronous operation followed by COMMIT or RELEASE]
-    D --> E
-    E -->|Success| F[Restore depth and return]
-    E -->|Failure| G[ROLLBACK or ROLLBACK TO and RELEASE]
-    G --> H[Restore depth and rethrow]
+    A[Planning operation] --> B{Read only?}
+    B -->|Yes| R[Deferred snapshot: project and current user]
+    R -->|Found| Q[Read project records]
+    R -->|Missing| N[Return null]
+    B -->|No| W[BEGIN IMMEDIATE]
+    W --> I[Resolve identity and project]
+    I -->|New| M[Insert project and initiating member]
+    I -->|Existing| P[Keep membership and fill missing main path if supplied]
+    M --> T[Write records and index on the same connection]
+    P --> T
+    T -->|Success| C[COMMIT]
+    T -->|Uncaught error| X[ROLLBACK]
 ```
 
 | Branch | Behavior |
 |---|---|
-| Transaction | `withTransaction(db, fn)` 用 `WeakMap` 按连接记深度。嵌套失败仅回滚当前保存点，外层捕获后可继续；错误传到顶层时整批回滚。跨库各自提交 |
-| Audit | `utcNow()` 返回 24 位 UTC 时间，`newId()` 分配 UUIDv4。`newAuditFields(actorId, now)` 同时生成主键和审计列，`touchAuditFields(actorId, now)` 只提供更新者和更新时间 |
-| Active lookup | `findActiveById(db, table, id)` 仅接受 19 张业务表，按主键查询未删行，缺席返回 `null`。KV、全文索引和任意表名均拒绝 |
-| Local identity | `ensureLocalIdentity(accountDb)` 在写事务中复用 `current_user_id`、`current_machine_id`。首次一并写入用户、设备和两条 KV，返回 `{userId, machineId}`。用户名依次取非空的 `USER`、`USERNAME` 或 `local`，版本文件缺失或内容为空时记为 `unknown`。设备登记使用本机信息，工具列表为空，跳过 PATH 扫描、外部命令和认证文件 |
-| Project lookup | `findProject(accountDb, slug)` 只读未删项目，缺席返回 `null`。`ensureProject(accountDb, input)` 在写入前按 `projectDbPath` 的单段规则校验 `slug`，非法代号拒绝登记，不占用远端。合法代号复用已有主键，首次可给 `name`、`description`；省略 `gitRemote` 或 `mirrorRemotes` 时保留对应地址，首次缺省为 `NULL` 和 `[]` |
-| Remote ownership | `normalizeGitRemote(raw)` 去掉协议、用户信息和 `.git` 后缀，主机名小写，仓库路径保留大小写，SSH 简写中分隔仓库路径的冒号转为斜杠，`host:port/path` 的端口在重复规范化时保留。写入前在同一事务检查其他未删项目的主仓和镜像，发现占用就抛错 |
-| Plan reference | `formatPlanRef(slug, planKey)` 生成 `parax-plan://<slug>/<plan_key>`；`parsePlanRef(ref)` 返回 `{slug, planKey}`。两段均遵循项目代号字符规则，拒绝本地绝对路径、空段、纯点段和额外路径段。POSIX 和 Win32 均可用 `basename` 取编号，用 `basename(dirname(ref))` 取项目代号 |
-| Full text | 业务写者在同一事务内更新正文和索引。`refreshFts(projectDb, row)` 按来源表和主键先删后插；`deleteFts(projectDb, entityType, entityId)` 按这两个键撤下文档 |
-| Soft delete | `softDeleteRow(projectDb, table, id, actorId, entityType?)` 限项目业务表，排除仅追加的测试凭证。仅对未删行同步设置更新和删除信息，并在同一事务撤下索引。来源默认取表名，撤索引失败时回滚行变更 |
-
-## Scope
-
-本机存储只包含上列 5 张账号表和 16 张项目表。两库都启用外键检查，项目与账号的关联由调用方按标识解析。正式方案引用供业务交接，内部关联使用 `plan_id`。工作稿、附件正文及当前工作树根目录的 `TODOS.md`、`DESIGN.md` 留在文件系统。业务查询、个人归属过滤、搜索展示与导出由各调用方负责。底座不迁移旧文件，不接入远程同步、登录服务或额外存储层。
+| Transaction | `withTransaction(db, fn)` 按连接记深度，外层用 `BEGIN IMMEDIATE`，嵌套用 `SAVEPOINT`。内层失败回滚并释放当前保存点，外层捕获后可继续；错误传到顶层时整批回滚 |
+| Audit | `utcNow()` 返回带毫秒的 UTC 时间，`newId()` 分配 UUIDv4，`newAuditFields(actorId, now)` 生成主键和四列创建、修改信息 |
+| Identity | `ensureLocalIdentity(db)` 复用 `current_user_id`、`current_machine_id`。首次在同一事务写入用户、设备和两条 KV，返回 `{userId, machineId}`。用户名依次取 `USER`、`USERNAME` 或 `local`，版本缺失或为空记为 `unknown` |
+| Project | `findProject(db, slug)` 纯读，缺席返回 `null`。`ensureProject(db, input)` 校验代号并在同一事务确认远端归属。新项目登记发起人为成员，复用项目保留原成员。省略主仓或镜像时保留对应地址，首次缺省为 `NULL` 和 `[]` |
+| Local path | 调用方仅在授权写入时传主仓绝对路径 `localPath`，受管临时树省略该值。拒绝空串、纯空白与相对路径。新项目可留空，已有项目只在 `local_path IS NULL` 且传入路径时同连接回填，已有路径保持原值 |
+| Remote ownership | `normalizeGitRemote(raw)` 去协议、用户信息和 `.git` 后缀，主机名小写，路径保留大小写，SSH 简写分隔符转为斜杠，保留端口。一次查询检查其他项目的主仓和镜像，按输入顺序报首个冲突 |
+| Project records | `findProjectRowById(db, table, projectId, id)` 仅接受上述 15 张项目产物表，按项目和主键查询，缺席返回 `null`。成员表、全局表和全文索引均排除 |
+| Planning | [规划入口](../lib/plan-artifact.ts)的 `writePlanning` 与 `readPlanning` 均传 `(db, projectId, userId)`。写入时身份、项目、成员、方案和索引共用一次事务；读取时用同一只读快照。按项目取前件、修订原行及定位附图，未命中修订目标时不写索引 |
+| Plan reference | `formatPlanRef(slug, planKey)` 生成 `parax-plan://<slug>/<plan_key>`，`parsePlanRef(ref)` 返回 `{slug, planKey}`。两段均遵循项目代号字符规则。POSIX 和 Win32 均可用 `basename` 取编号，用 `basename(dirname(ref))` 取项目代号 |
+| Full text | 正文和索引同事务维护。`deleteFts(db, projectId, sourceTable, sourceId)` 按三列撤下记录；`refreshFts(db, row)` 按同一组键先删后插，检索时同样限定项目 |
