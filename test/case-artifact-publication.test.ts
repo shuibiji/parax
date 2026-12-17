@@ -1,12 +1,14 @@
 /**
  * @fileoverview 验证独立用例从正式计划到阶段任务、统一报告和下游读取的完整路径
  */
-import {planProject, planBody, projectRows, seedCase} from "./helpers/artifact-handoff.ts";
+import {planProject, planBody, projectRows, seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
+import {findProject, withParaxDbReadOnly} from "../lib/db";
+import {writePlanning} from "../lib/plan-artifact";
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
 import {caseReviewBlock} from "./helpers/case-review-fixture.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
@@ -76,14 +78,31 @@ beforeEach(() => {
 
 afterEach(() => rmSync(repo, {recursive: true, force: true}));
 
-test("rejects a missing CASE target without creating either database", () => {
+test("rejects a missing CASE target without creating the database", () => {
     env.PLAN_SNAPSHOT = cli("plan", ["read-revision", revision]);
     env.PARAX_STATE_ROOT = join(repo, "cold");
     const result = run(["bash", "-eu", "-o", "pipefail", "-c", caseReviewBlock(skill, "const {savePlanCase}")]);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("UNREADABLE_PLAN");
-    expect(existsSync(join(env.PARAX_STATE_ROOT, "account.db"))).toBe(false);
-    expect(existsSync(join(planProject(env, plan), "index.db"))).toBe(false);
+    expect(existsSync(join(env.PARAX_STATE_ROOT, "parax.db"))).toBe(false);
+    expect(existsSync(planProject(env, plan))).toBe(false);
+});
+
+test("updates one CASE and its search entry beside a same-key Plan in another project", () => {
+    const project = planProject(env, plan);
+    const other = join(dirname(project), "other");
+    const sibling = seedPlan(other, basename(plan), planBody(project, plan));
+    seedCase(other, sibling, "Other project");
+    expect(step("readPlanCase").stdout.trim()).toBe("null");
+    expect(step("savePlanCase").status).toBe(0);
+    const id = projectRows(project, "SELECT id FROM parax_cases")[0]!.id!;
+    const updated = body.replaceAll("42", "27");
+    writeFileSync(input, updated);
+    expect(JSON.parse(step("savePlanCase").stdout).body).toBe(updated);
+    expect(projectRows(project, "SELECT id, content FROM parax_cases")).toEqual([{id, content: updated}]);
+    expect(projectRows(project, "SELECT source_id, content FROM parax_search_fts WHERE source_table = 'parax_cases'"))
+        .toEqual([{source_id: id, content: updated}]);
+    expect(projectRows(other, "SELECT content FROM parax_cases")).toEqual([{content: "Other project"}]);
 });
 
 test.each([0, 2])("publishes the reviewed CASE, %i current tasks and matching report without inheriting earlier tasks", (count) => {
@@ -180,7 +199,7 @@ test("rejects a working revision as the formal CASE identity", () => {
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("INVALID_PLAN_PATH");
     expect(projectRows(planProject(env, plan), "SELECT id FROM parax_cases")).toEqual([]);
-    expect(existsSync(join(env.HOME!, ".parax/projects/tmp/index.db"))).toBe(false);
+    expect(withParaxDbReadOnly(join(env.HOME!, ".parax"), db => findProject(db, "tmp"))).toBeNull();
 });
 
 test("reads a malformed CASE for review and stops on a broken or mismatched report link", () => {
@@ -205,7 +224,9 @@ test("reads a malformed CASE for review and stops on a broken or mismatched repo
         expect(result.stderr).toContain(error);
     }
     expectLinkError(`${path}.other`, "does not match");
-    projectRows(planProject(env, plan), "DELETE FROM parax_cases");
+    writePlanning(join(env.HOME!, ".parax"), basename(dirname(plan)), (db, project) => {
+        db.run("DELETE FROM parax_cases WHERE project_id = ?", [project]);
+    });
     expectLinkError(path, "referenced CASE file is missing");
     expect(projectRows(planProject(env, plan), "SELECT * FROM parax_cases")).toEqual([]);
 });

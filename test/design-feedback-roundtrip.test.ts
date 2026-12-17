@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证真实设计守护进程的发布、反馈读取和版本边界
  */
+import {writePlanning} from "../lib/plan-artifact";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -267,7 +268,7 @@ describe("design daemon feedback round-trip", () => {
         expect(new Set(boards.map(({board}) => board.id)).size).toBe(10);
         const project = join(options.stateRoot, "projects", options.slug);
         const rows = projectRows(project, `SELECT run_key, board_id, meta_json FROM parax_designs
-            WHERE kind = 'feedback' AND deleted_at IS NULL ORDER BY run_key`);
+            WHERE kind = 'feedback' ORDER BY run_key`);
         expect(rows).toHaveLength(10);
         for (const [index, {board, input}] of boards.entries()) {
             const row = rows[index]!;
@@ -303,10 +304,13 @@ describe("design daemon feedback round-trip", () => {
         expect(() => readDesignFeedback(relative(process.cwd(), board.sourceDir), board.id)).toThrow();
         expect(() => readDesignFeedback(join(options.stateRoot, "missing"), board.id)).toThrow();
         expect(existsSync(join(options.stateRoot, "missing"))).toBe(false);
-        const project = join(options.stateRoot, "projects", options.slug);
-        projectRows(project, "UPDATE parax_designs SET meta_json = '{' WHERE kind = 'feedback-pending'");
+        writePlanning(options.stateRoot, options.slug, (db, project) => {
+            db.run("UPDATE parax_designs SET meta_json = '{' WHERE project_id = ? AND kind = 'feedback-pending'", [project]);
+        });
         expect(readDesignFeedback(board.sourceDir, board.id)?.regenerated).toBe(false);
-        projectRows(project, "UPDATE parax_designs SET deleted_at = updated_at WHERE kind = 'feedback'");
+        writePlanning(options.stateRoot, options.slug, (db, project) => {
+            db.run("DELETE FROM parax_designs WHERE project_id = ? AND kind = 'feedback'", [project]);
+        });
         expect(() => readDesignFeedback(board.sourceDir, board.id)).toThrow();
     }, 20_000);
 

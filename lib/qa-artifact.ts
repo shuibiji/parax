@@ -2,8 +2,11 @@
  * @fileoverview 创建、校验并维护质量验证运行产物
  */
 import {spawnSync} from "node:child_process";
-import {findActiveById, parsePlanRef, projectDbPath, refreshFts, softDeleteRow, utcNow, withProjectDbReadOnly, type QaRunRow} from "./db";
-import {PLAN_FILE_PATTERN, writePlanning} from "./plan-artifact.ts";
+import {
+    deleteFts, findProject, findProjectRowById, parsePlanRef, projectStateDir, refreshFts, utcNow,
+    withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
+} from "./db";
+import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {
@@ -194,7 +197,7 @@ const QA_TODO_FIELDS = ["issueId", "id", "status"] as const;
 const QA_COMMIT_FIELDS = ["issueId", "commit"] as const;
 
 /**
- * 从证据目录定位项目库和运行主键
+ * 从证据目录定位项目和运行主键
  * @param runDir QA 运行目录
  */
 function qaLocation(runDir: string) {
@@ -228,19 +231,19 @@ function details(run: QaRun): string {
  */
 function withQaRunTransaction<T>(runDir: string, action: (run: QaRun, save: () => void, visual: string | null) => T): T {
     const {dir, root, slug, id} = qaLocation(runDir);
-    if (!existsSync(projectDbPath(root, slug))) {
+    if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`cannot read QA run in ${dir}`);
     }
-    return writePlanning(root, slug, (db, _project, user) => {
-        const row = findActiveById<QaRunRow>(db, "parax_qa_runs", id);
+    return writePlanning(root, slug, (db, project, user) => {
+        const row = findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, id);
         const run = storedRun(dir, row);
         return action(run, () => {
             const report = run.report?.body ?? null;
             db.run(`UPDATE parax_qa_runs SET updated_by = ?, updated_at = ?, state = ?, result = ?, commit_sha = ?,
-                source_dirty = ?, finalized_at = ?, report = ?, details_json = ? WHERE id = ?`,
-            [user, utcNow(), run.state, run.overall, run.source.commit, Number(run.source.dirty), run.finalizedAt, report, details(run), id]);
+                source_dirty = ?, finalized_at = ?, report = ?, details_json = ? WHERE project_id = ? AND id = ?`,
+            [user, utcNow(), run.state, run.overall, run.source.commit, Number(run.source.dirty), run.finalizedAt, report, details(run), project, id]);
             if (report !== null) {
-                refreshFts(db, {source_table: "parax_qa_runs", source_id: id, title: `QA Report: ${id}`, content: report, tags: run.owner});
+                refreshFts(db, {project_id: project, source_table: "parax_qa_runs", source_id: id, title: `QA Report: ${id}`, content: report, tags: run.owner});
             }
         }, row!.visual_comparison_json);
     });
@@ -852,14 +855,14 @@ export function createQaRun(options: {
     if (options.baselineRunId !== null && !UUID.test(options.baselineRunId)) {
         throw new Error("invalid QA baseline run ID");
     }
-    const runDir = join(options.stateRoot, "projects", options.slug, "qa-runs", runId);
+    const runDir = join(projectStateDir(options.stateRoot, options.slug), "qa-runs", runId);
     const target = redactText(options.requestedTarget);
     const timestamp = (options.now ?? new Date()).toISOString();
     if (existsSync(runDir) && !lstatSync(runDir).isDirectory()) {
         throw new Error(`invalid QA run candidate: ${runDir}`);
     }
-    return writePlanning(options.stateRoot, options.slug, (db, project, user, machine) => {
-        const row = findActiveById<QaRunRow>(db, "parax_qa_runs", runId);
+    return writePlanning(options.stateRoot, options.slug, (db, project, user) => {
+        const row = findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, runId);
         if (row) {
             const existing = storedRun(runDir, row);
             const same = existing.owner === options.owner
@@ -877,6 +880,10 @@ export function createQaRun(options: {
                 return {runDir, run: existing};
             }
             throw new Error(`QA run identity conflict: ${runId}`);
+        }
+        if (options.baselineRunId !== null
+            && findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, options.baselineRunId)?.state !== "finalized") {
+            throw new Error("invalid QA baseline run ID");
         }
         const run: QaRun = {
             version: 1,
@@ -901,11 +908,11 @@ export function createQaRun(options: {
             report: null,
             overall: null,
         };
-        db.run(`INSERT INTO parax_qa_runs (id, created_by, created_at, updated_by, updated_at, machine_id, project_id,
+        db.run(`INSERT INTO parax_qa_runs (id, created_by, created_at, updated_by, updated_at, project_id,
             owner, target_revision, commit_sha, source_dirty, baseline_run_id, plan_id, details_json)
-            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-                (SELECT id FROM parax_plans WHERE project_id = ?5 AND plan_key = ?11 AND deleted_at IS NULL), ?12)`,
-        [runId, user, timestamp, machine, project, run.owner, run.source.targetRevision, run.source.commit, Number(run.source.dirty),
+            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
+                (SELECT id FROM parax_plans WHERE project_id = ?4 AND plan_key = ?10), ?11)`,
+        [runId, user, timestamp, project, run.owner, run.source.targetRevision, run.source.commit, Number(run.source.dirty),
             run.baselineRunId, run.plan?.basename ?? null, details(run)]);
         mkdirSync(join(runDir, "evidence"), {recursive: true, mode: 0o700});
         return {runDir, run};
@@ -913,9 +920,9 @@ export function createQaRun(options: {
 }
 
 /**
- * 将项目库中的运行列与结构化明细还原为 QA 回执
+ * 将运行列与结构化明细还原为 QA 回执
  * @param dir 运行目录
- * @param row 项目库中的运行记录
+ * @param row 当前项目的运行记录
  */
 function storedRun(dir: string, row: QaRunRow | null): QaRun {
     if (!row) {
@@ -946,7 +953,7 @@ function storedRun(dir: string, row: QaRunRow | null): QaRun {
  */
 export function readQaRun(runDir: string): QaRun {
     const {dir, root, slug, id} = qaLocation(runDir);
-    return storedRun(dir, withProjectDbReadOnly(root, slug, (db) => findActiveById<QaRunRow>(db, "parax_qa_runs", id)));
+    return storedRun(dir, readPlanning(root, slug, (db, project) => findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, id)));
 }
 
 /**
@@ -1367,16 +1374,6 @@ export function finalizeQaRun(runDir: string, options: QaFinalizeOptions): QaRun
 }
 
 /**
- * 检查已完成运行是否仍匹配当前身份和证据
- * @param runDir 运行目录
- * @param expected 当前预期身份
- * @returns 运行标识、当前性、状态和失效原因
- */
-export function checkQaRunCurrent(runDir: string, expected: QaCurrentExpectation) {
-    return checkQaRunSnapshot(readQaRun(runDir), expected);
-}
-
-/**
  * 用已读取的运行记录核对当前身份和证据
  * @param run 已校验的运行记录
  * @param expected 当前预期身份
@@ -1433,10 +1430,10 @@ export function listQaRuns(stateRoot: string, slug: string): ListedQaRun[] {
     if (!ID.test(slug)) {
         throw new Error("invalid QA project slug");
     }
-    const root = join(stateRoot, "projects", slug, "qa-runs");
-    const rows = withProjectDbReadOnly(stateRoot, slug, (db) => db.query<QaRunRow, []>(
-        "SELECT * FROM parax_qa_runs WHERE deleted_at IS NULL ORDER BY created_at, id",
-    ).all()) ?? [];
+    const root = join(projectStateDir(stateRoot, slug), "qa-runs");
+    const rows = readPlanning(stateRoot, slug, (db, project) => db.query<QaRunRow, [string]>(
+        "SELECT * FROM parax_qa_runs WHERE project_id = ? ORDER BY created_at, id",
+    ).all(project)) ?? [];
     return rows.map((row) => {
         const runDir = join(root, row.id);
         return {runDir, run: storedRun(runDir, row)};
@@ -1450,18 +1447,21 @@ export function listQaRuns(stateRoot: string, slug: string): ListedQaRun[] {
  */
 export function discardQaRun(runDir: string): void {
     const {dir, root, slug, id} = qaLocation(runDir);
-    if (!existsSync(projectDbPath(root, slug))) {
+    const project = withParaxDbReadOnly(root, db => findProject(db, slug)?.id);
+    if (!project) {
         return;
     }
-    writePlanning(root, slug, (db, _project, user) => {
-        const row = findActiveById<QaRunRow>(db, "parax_qa_runs", id);
+    withParaxDb(root, db => withTransaction(db, () => {
+        const row = findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, id);
         if (!row) {
             return;
         }
         if (storedRun(dir, row).state !== "open") {
             throw new Error("finalized QA run cannot be discarded");
         }
-        softDeleteRow(db, "parax_qa_runs", id, user);
+        db.run("DELETE FROM parax_assets WHERE project_id = ? AND owner_table = 'parax_qa_runs' AND owner_id = ?", [project, id]);
+        deleteFts(db, project, "parax_qa_runs", id);
+        db.run("DELETE FROM parax_qa_runs WHERE project_id = ? AND id = ?", [project, id]);
         rmSync(dir, {recursive: true, force: true});
-    });
+    }));
 }

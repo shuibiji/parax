@@ -3,11 +3,11 @@
  */
 
 import {assertAbsoluteStateRoot, deriveSlug} from "../bin/parax-slug.ts";
-import {newId, refreshFts, utcNow} from "./db";
+import {findProject, newId, refreshFts, utcNow, withParaxDbReadOnly} from "./db";
 import {paraxStateRoot} from "./project-settings.ts";
 import {checkCaseShape} from "./bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "./case-visual-target.ts";
-import {extractReviewReport, parsePlanArtifact, projectPlanRef, readPlanning, readPlanRow, writePlanning} from "./plan-artifact.ts";
+import {extractReviewReport, parsePlanArtifact, planRow, projectPlanRef, readPlanning, writePlanning} from "./plan-artifact.ts";
 
 /**
  * 检查完整用例的结构和批准图关联
@@ -60,7 +60,7 @@ export function readPlanCase(planBasename: string, planBody: string, slug: strin
     assertAbsoluteStateRoot();
     const body = readPlanning(root, slug, (db, projectId) => db.query<{content: string}, string[]>(`
         SELECT c.content FROM parax_cases c JOIN parax_plans p ON p.id = c.plan_id AND p.project_id = c.project_id
-        WHERE p.project_id = ? AND p.plan_key = ? AND p.deleted_at IS NULL AND c.deleted_at IS NULL`)
+        WHERE p.project_id = ? AND p.plan_key = ?`)
         .get(projectId, planBasename)?.content);
     return caseReceipt(planBody, `parax-case://${slug}/${planBasename}`, body ?? undefined);
 }
@@ -83,21 +83,25 @@ export function savePlanCase(planPath: string, planBody: string, body: string): 
     if (body.includes("\0")) {
         throw new Error("CASE contains NUL");
     }
-    const plan = readPlanRow(paraxStateRoot(), slug, planKey);
-    return writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
-        const existing = db.query<{id: string; content: string}, [string]>(
-            "SELECT id, content FROM parax_cases WHERE plan_id = ? AND deleted_at IS NULL").get(plan.id);
+    const root = paraxStateRoot();
+    if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
+        throw new Error(`UNREADABLE_PLAN: ${planPath}`);
+    }
+    return writePlanning(root, slug, (db, projectId, user) => {
+        const plan = planRow(db, projectId, planKey);
+        const existing = db.query<{id: string; content: string}, [string, string]>(
+            "SELECT id, content FROM parax_cases WHERE project_id = ? AND plan_id = ?").get(projectId, plan.id);
         const receipt = caseReceipt(planBody, path, existing?.content);
         if (receipt?.body === body) {
             return receipt;
         }
         const id = existing?.id ?? newId();
         const now = utcNow();
-        db.run(`INSERT INTO parax_cases (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, plan_id, content)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+        db.run(`INSERT INTO parax_cases (id, created_by, created_at, updated_by, updated_at, project_id, plan_id, content)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, plan_id) DO UPDATE SET
             content = excluded.content, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-        [id, user, now, user, now, machine, projectId, plan.id, body]);
-        refreshFts(db, {source_table: "parax_cases", source_id: id, title: plan.title, content: body, tags: planKey});
+        [id, user, now, user, now, projectId, plan.id, body]);
+        refreshFts(db, {project_id: projectId, source_table: "parax_cases", source_id: id, title: plan.title, content: body, tags: planKey});
         return {path, body};
     });
 }

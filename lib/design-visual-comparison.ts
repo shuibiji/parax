@@ -2,13 +2,12 @@
  * @fileoverview 校验视觉比较分析并管理 QA 视觉证据
  */
 
-import {parsePlanRef, projectDbPath, utcNow, withProjectDbReadOnly, type QaRunRow} from "./db";
-import {PLAN_FILE_PATTERN, writePlanning} from "./plan-artifact.ts";
+import {findProject, parsePlanRef, projectStateDir, utcNow, withParaxDbReadOnly, type QaRunRow} from "./db";
+import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
 import {randomUUID} from "node:crypto";
 import {
     chmodSync,
     copyFileSync,
-    existsSync,
     mkdirSync,
     readFileSync,
     realpathSync,
@@ -242,29 +241,22 @@ function safeSegment(value: string): string {
 }
 
 /**
- * 校验视觉比较目录与所有者类型和标识一致
+ * 从视觉证据目录定位项目并核对所属运行
  * @param runDir 视觉比较运行目录
- * @param owner 产物所有者
+ * @param ownerId 产物中声明的运行标识
  */
-function validateRunDirectory(
-    runDir: string,
-    owner: VisualComparisonArtifact["owner"],
-): void {
+function location(runDir: string, ownerId?: string) {
     const directory = resolve(runDir);
-    const evidenceDir = dirname(directory);
-    const qaRunDir = dirname(evidenceDir);
-    const qaRunsRoot = dirname(qaRunDir);
-    const slugDir = dirname(qaRunsRoot);
-    if (
-        basename(directory) !== "visual"
-        || basename(evidenceDir) !== "evidence"
-        || basename(qaRunDir) !== owner.id
-        || basename(qaRunsRoot) !== "qa-runs"
-        || basename(dirname(slugDir)) !== "projects"
-        || !ID.test(basename(slugDir))
-    ) {
+    const qaDir = dirname(dirname(directory));
+    const project = dirname(dirname(qaDir));
+    const root = dirname(dirname(project));
+    const slug = basename(project);
+    const id = basename(qaDir);
+    if (!ID.test(slug) || (ownerId !== undefined && id !== ownerId)
+        || directory !== join(projectStateDir(root, slug), "qa-runs", id, "evidence", "visual")) {
         throw new Error("QA visual comparison directory is invalid");
     }
+    return {root, slug, id, directory};
 }
 
 /**
@@ -403,18 +395,6 @@ export function visualReference(id: string): string {
 }
 
 /**
- * 从视觉证据目录定位对应的 QA 行
- * @param runDir 视觉比较运行目录
- */
-function location(runDir: string) {
-    const qaDir = dirname(dirname(resolve(runDir)));
-    const project = dirname(dirname(qaDir));
-    const id = basename(qaDir);
-    validateRunDirectory(runDir, {type: "qa", id});
-    return {root: dirname(dirname(project)), slug: basename(project), id};
-}
-
-/**
  * 解析同一行中的视觉比较结果并检查引用的图片
  * @param runDir 视觉比较运行目录
  * @param content 视觉比较正文
@@ -437,21 +417,21 @@ export function parseVisualComparison(runDir: string, content: string | null): V
 }
 
 // 视觉比较只读取所属运行的证据列
-const VISUAL_SQL = "SELECT state, visual_comparison_json FROM parax_qa_runs WHERE id = ? AND deleted_at IS NULL";
+const VISUAL_SQL = "SELECT state, visual_comparison_json FROM parax_qa_runs WHERE project_id = ? AND id = ?";
 type VisualRow = Pick<QaRunRow, "state" | "visual_comparison_json">;
 
 /**
  * 在所属运行的写事务内合并比较结果
- * @param runDir 视觉比较运行目录
+ * @param scope 已核对的项目和运行位置
  * @param update 根据最新正文生成新结果
  */
-function updateVisual(runDir: string, update: (content: string | null) => VisualComparisonArtifact): VisualComparisonArtifact {
-    const {root, slug, id} = location(runDir);
-    if (!existsSync(projectDbPath(root, slug))) {
+function updateVisual(scope: ReturnType<typeof location>, update: (content: string | null) => VisualComparisonArtifact): VisualComparisonArtifact {
+    const {root, slug, id} = scope;
+    if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`missing QA run: ${id}`);
     }
-    return writePlanning(root, slug, (db, _project, user) => {
-        const row = db.query<VisualRow, [string]>(VISUAL_SQL).get(id);
+    return writePlanning(root, slug, (db, project, user) => {
+        const row = db.query<VisualRow, [string, string]>(VISUAL_SQL).get(project, id);
         if (!row) {
             throw new Error(`missing QA run: ${id}`);
         }
@@ -461,8 +441,8 @@ function updateVisual(runDir: string, update: (content: string | null) => Visual
         const artifact = update(row.visual_comparison_json);
         const content = JSON.stringify(artifact);
         if (content !== row.visual_comparison_json) {
-            db.run("UPDATE parax_qa_runs SET visual_comparison_json = ?, updated_by = ?, updated_at = ? WHERE id = ?",
-                [content, user, utcNow(), id]);
+            db.run("UPDATE parax_qa_runs SET visual_comparison_json = ?, updated_by = ?, updated_at = ? WHERE project_id = ? AND id = ?",
+                [content, user, utcNow(), project, id]);
         }
         return artifact;
     });
@@ -536,10 +516,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         return null;
     }
     try {
-        validateRunDirectory(runDir, {
-            type: value.owner.type,
-            id: value.owner.id,
-        });
+        location(runDir, value.owner.id);
     } catch {
         return null;
     }
@@ -814,7 +791,8 @@ export function createVisualComparisonArtifact(options: {
     ) {
         throw new Error("invalid visual comparison owner");
     }
-    validateRunDirectory(options.runDir, options.owner);
+    const scope = location(options.runDir, options.owner.id);
+    const {directory} = scope;
     if (!validContext(options.context)) {
         throw new Error("invalid visual comparison context");
     }
@@ -870,12 +848,12 @@ export function createVisualComparisonArtifact(options: {
         prepared.push({
             input,
             scenarioId,
-            targetPath: join(options.runDir, "targets", targetName),
+            targetPath: join(directory, "targets", targetName),
         });
     }
-    return updateVisual(options.runDir, (content) => {
+    return updateVisual(scope, (content) => {
         if (content !== null) {
-            const existing = parseVisualComparison(options.runDir, content);
+            const existing = parseVisualComparison(directory, content);
             const same = JSON.stringify(existing.owner) === JSON.stringify(options.owner)
                 && JSON.stringify(existing.context) === JSON.stringify(options.context)
                 && existing.requirements.length === prepared.length
@@ -892,8 +870,8 @@ export function createVisualComparisonArtifact(options: {
             }
             throw new Error("visual comparison artifact identity conflict");
         }
-        rmSync(join(options.runDir, "targets"), {recursive: true, force: true});
-        mkdirSync(options.runDir, {recursive: true, mode: 0o700});
+        rmSync(join(directory, "targets"), {recursive: true, force: true});
+        mkdirSync(directory, {recursive: true, mode: 0o700});
         const requirements: VisualComparisonRequirement[] = [];
         for (const item of prepared) {
             copyFileAtomic(item.input.sourcePath, item.targetPath);
@@ -946,7 +924,7 @@ export function readVisualComparisonArtifact(runDir: string): VisualComparisonAr
  */
 function readVisualContent(runDir: string): string | null {
     const {root, slug, id} = location(runDir);
-    return withProjectDbReadOnly(root, slug, (db) => db.query<VisualRow, [string]>(VISUAL_SQL).get(id)?.visual_comparison_json ?? null);
+    return readPlanning(root, slug, (db, project) => db.query<VisualRow, [string, string]>(VISUAL_SQL).get(project, id)?.visual_comparison_json ?? null);
 }
 
 /**
@@ -1048,7 +1026,7 @@ export function recordVisualComparisons(
         return {input, screenshot};
     });
     const results: VisualComparisonResult[] = [];
-    updateVisual(runDir, (content) => {
+    updateVisual(location(runDir), (content) => {
         const artifact = parseVisualComparison(runDir, content);
         for (const {input, screenshot} of prepared) {
             results.push(mergeComparison(artifact, input, screenshot));
@@ -1194,7 +1172,7 @@ export function finalizeVisualComparisonArtifact(
     runDir: string,
     finalizedAt = new Date().toISOString(),
 ): VisualComparisonArtifact {
-    return updateVisual(runDir, (content) => {
+    return updateVisual(location(runDir), (content) => {
         const artifact = parseVisualComparison(runDir, content);
         if (artifact.status === "finalized") {
             return artifact;

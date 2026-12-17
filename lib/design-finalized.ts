@@ -9,7 +9,7 @@ import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 import {designRow, designScope, listDesignArtifacts, saveDesign} from "./design-artifact.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
-import {safeSlug} from "./project-settings.ts";
+import {projectStateDir} from "./db";
 
 // 成品输入方式
 const MODES = ["approved-mockup", "plan-driven", "freeform", "evolve"] as const;
@@ -139,7 +139,7 @@ export function prepareFinalizedDesign(stateRoot: string, slug: string, screen: 
         throw new Error("design screen must use lowercase words separated by hyphens");
     }
     const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
-    const designDir = join(resolve(stateRoot), "projects", safeSlug(slug), "designs", `${screen}-${date}`);
+    const designDir = join(projectStateDir(stateRoot, slug), "designs", `${screen}-${date}`);
     mkdirSync(designDir, {recursive: true});
     checkDirectory(designDir);
     return designDir;
@@ -197,7 +197,7 @@ export function writeFinalizedDesign(options: {
     }
     const content = readContent(options.stagedPath);
     const htmlFile = join(options.designDir, `finalized.${extension}`);
-    const saved = writePlanning(root, slug, (db, project, user, machine) => {
+    const saved = writePlanning(root, slug, (db, project, user) => {
         const metadata: FinalizedDesignMetadata = {
             source_mockup: input.source_mockup,
             source_plan: input.source_plan,
@@ -210,10 +210,10 @@ export function writeFinalizedDesign(options: {
             screen: input.screen,
             branch: options.branch,
         };
-        saveDesign(db, project, user, machine, {
+        saveDesign(db, project, user, {
             kind: "finalized", runKey, screen: input.screen, branch: options.branch, meta: metadata,
             planKey: input.source_plan ? basename(input.source_plan) : undefined,
-            project: join(root, "projects", slug), images: input.source_mockup ? [input.source_mockup] : [],
+            project: projectStateDir(root, slug), images: input.source_mockup ? [input.source_mockup] : [],
         });
         writeFileAtomic(htmlFile, content);
         return {designDir: options.designDir, metadata, content};

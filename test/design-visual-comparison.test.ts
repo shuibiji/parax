@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证视觉比较的来源、评分、封存和证据回读
  */
-import {withProjectDb} from "../lib/db";
+import {findProject, withParaxDbReadOnly} from "../lib/db";
 import {createQaRun} from "../lib/qa-artifact";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -25,7 +25,7 @@ import {
     recordVisualComparison,
 } from "../lib/design-visual-comparison.ts";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
-import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {replaceApprovedMockups, writePlanning} from "../lib/plan-artifact.ts";
 
 const PNG_A = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
@@ -112,8 +112,8 @@ function mutateArtifact(
 ): void {
     const value = JSON.parse(JSON.stringify(readVisualComparisonArtifact(fx.runDir)));
     mutate(value);
-    withProjectDb(fx.root, "owner-repo", (db) => {
-        db.run("UPDATE parax_qa_runs SET visual_comparison_json = ? WHERE id = ?", [JSON.stringify(value), value.owner.id]);
+    writePlanning(fx.root, "owner-repo", (db, project) => {
+        db.run("UPDATE parax_qa_runs SET visual_comparison_json = ? WHERE project_id = ? AND id = ?", [JSON.stringify(value), project, value.owner.id]);
     });
 }
 
@@ -551,10 +551,24 @@ describe("visual comparison artifact", () => {
         })).toThrow(/finalized/i);
     });
 
+    test("keeps another project's visual evidence private even with the same run ID", () => {
+        const fx = fixture();
+        const original = create(fx);
+        const other = {...fx, runDir: join(fx.root, "projects", "other", "qa-runs", original.owner.id, "evidence", "visual")};
+        expect(readOptionalVisualComparisonArtifact(other.runDir)).toBeNull();
+        expect(() => create(other)).toThrow("missing QA run");
+        expect(withParaxDbReadOnly(fx.root, db => findProject(db, "other"))).toBeNull();
+        writePlanning(fx.root, "other", () => {});
+        expect(readOptionalVisualComparisonArtifact(other.runDir)).toBeNull();
+        expect(() => create(other)).toThrow("missing QA run");
+        expect(existsSync(other.runDir)).toBe(false);
+        expect(readVisualComparisonArtifact(fx.runDir)).toEqual(original);
+    });
+
     test("requires an existing QA row before copying approved images", () => {
         const fx = fixture();
-        withProjectDb(fx.root, "owner-repo", (db) => {
-            db.run("UPDATE parax_qa_runs SET deleted_at = created_at");
+        writePlanning(fx.root, "owner-repo", (db, project) => {
+            db.run("DELETE FROM parax_qa_runs WHERE project_id = ?", [project]);
         });
         expect(() => create(fx)).toThrow("missing QA run");
         expect(existsSync(join(fx.runDir, "targets"))).toBe(false);
@@ -573,13 +587,13 @@ describe("visual comparison artifact", () => {
         expect(existsSync(artifact.requirements[0]!.targetPath)).toBe(true);
     });
 
-    test("reads missing visual comparisons without creating databases", () => {
+    test("reads missing visual comparisons without creating the database", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-visual-comparison-"));
         roots.push(root);
         const runDir = join(root, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
         expect(() => readVisualComparisonArtifact(runDir)).toThrow("is missing");
         expect(readOptionalVisualComparisonArtifact(runDir)).toBeNull();
-        expect(existsSync(join(root, "account.db"))).toBe(false);
+        expect(existsSync(join(root, "parax.db"))).toBe(false);
         expect(existsSync(join(root, "projects"))).toBe(false);
     });
 

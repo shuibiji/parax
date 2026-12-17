@@ -1,9 +1,11 @@
 /**
  * @fileoverview 验证设计报告的准确节点更新、结构边界和基线消费
  */
+import {findProject, withParaxDbReadOnly} from "../lib/db";
+import {writePlanning} from "../lib/plan-artifact";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, test} from "bun:test";
-import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 
@@ -35,9 +37,11 @@ function fixture() {
         evidence: [image], observation: "Synthetic touch-target observation", recommendation: "Use a 44px target"};
     const project = join(root, "projects", "fixture");
     const content = (kind = "audit") => projectRows(project, "SELECT content FROM parax_designs WHERE kind = ?", kind)[0]?.content as string;
-    const replace = (text: string) => projectRows(project, "UPDATE parax_designs SET content = ? WHERE kind = 'audit'", text);
+    const replace = (text: string) => writePlanning(root, "fixture", (db, id) => {
+        db.run("UPDATE parax_designs SET content = ? WHERE project_id = ? AND kind = 'audit'", [text, id]);
+    });
     const baselineJson = () => projectRows(project, `SELECT meta_json FROM parax_designs
-        WHERE kind = 'baseline' AND run_key = ? AND deleted_at IS NULL`, basename(dirname(report.reportPath)))[0]!.meta_json;
+        WHERE kind = 'baseline' AND run_key = ?`, basename(dirname(report.reportPath)))[0]!.meta_json;
     return {root, scope, reportPath: report.reportPath, image, finding, project, content, replace, baselineJson};
 }
 
@@ -82,8 +86,10 @@ describe("Design report structural contract", () => {
             const fx = fixture();
             expect(fx.reportPath).toContain("/design-audit-20251231/");
             expect(completeBaseline(fx, "Quick").baseline.date).toBe("2025-12-31");
-            expect(finalizeDesignReport(fx.reportPath, "tester", "main").indexPath)
-                .toEndWith("/tester-main-design-audit-20251231-190405.md");
+            const {indexPath} = finalizeDesignReport(fx.reportPath, "tester", "main");
+            expect(indexPath).toBe(join(fx.project, "tester-main-design-audit-20251231-190405.md"));
+            expect(projectRows(fx.project, "SELECT run_key FROM parax_designs WHERE kind = 'audit_index'"))
+                .toEqual([{run_key: basename(indexPath)}]);
         } finally {
             setSystemTime();
             if (previous === undefined) {
@@ -161,7 +167,7 @@ describe("Design report structural contract", () => {
         for (const [field, path] of [["Evidence", image], ["Before", fx.image], ["After", image]] as const) {
             expect(report.sections.Findings).toContain(`- ${field}:\n  - [Screenshot](<${Bun.pathToFileURL(path).href}>)`);
         }
-        expect(projectRows(fx.project, "SELECT rel_path FROM parax_assets WHERE deleted_at IS NULL ORDER BY rel_path"))
+        expect(projectRows(fx.project, "SELECT rel_path FROM parax_assets ORDER BY rel_path"))
             .toEqual([image, fx.image].map((path) => ({rel_path: path.slice(fx.project.length + 1)})));
         expect(report.sections.Findings).toContain("- Files Changed:\n  - src/lookup.ts");
         expect(readDesignReport(fx.reportPath).findings[0]).toMatchObject({evidence: [image], before: [fx.image], after: [image]});
@@ -263,16 +269,16 @@ describe("Design report structural contract", () => {
         expect(regression.sections.Regression).toContain("\\### Resolved Findings\n#### Details");
     });
 
-    test("rejects a missing report update with only the project database present", () => {
+    test("rejects a missing report update without registering a project in an existing database", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-design-report-"));
         roots.push(root);
         const project = join(root, "projects", "fixture");
         const reportPath = join(project, "designs/design-audit-20260822/design-audit-example.invalid.md");
         expect(projectRows(project, "SELECT kind FROM parax_designs")).toEqual([]);
-        expect(existsSync(join(project, "index.db"))).toBe(true);
+        writePlanning(root, "other", () => {});
         expect(() => writeDesignReportSection(reportPath, "First Impression", {body: "Queue layout"}))
             .toThrow(`design report not found: ${reportPath}`);
-        expect(existsSync(join(root, "account.db"))).toBe(false);
+        expect(withParaxDbReadOnly(root, db => findProject(db, "fixture"))).toBeNull();
     });
 
     test("rejects an invalid finding ID before looking up the report", () => {
@@ -432,7 +438,9 @@ describe("Design report structural contract", () => {
     test("requires the persisted Phase 6 baseline before writing an index", () => {
         const fx = fixture();
         completeBaseline(fx);
-        projectRows(fx.project, "UPDATE parax_designs SET deleted_at = updated_at WHERE kind = 'baseline'");
+        writePlanning(fx.root, "fixture", (db, id) => {
+            db.run("DELETE FROM parax_designs WHERE project_id = ? AND kind = 'baseline'", [id]);
+        });
         const bytes = fx.content();
         expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
         expect(fx.content()).toEqual(bytes);
@@ -444,7 +452,10 @@ describe("Design report structural contract", () => {
             const fx = fixture();
             const baseline = completeBaseline(fx);
             const bytes = fx.content();
-            projectRows(fx.project, "UPDATE parax_designs SET meta_json = ? WHERE kind = 'baseline'", JSON.stringify({...baseline.baseline, ...patch}));
+            writePlanning(fx.root, "fixture", (db, id) => {
+                db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ? AND kind = 'baseline'",
+                    [JSON.stringify({...baseline.baseline, ...patch}), id]);
+            });
             expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow("baseline");
             expect(fx.content()).toEqual(bytes);
             expect(fx.content("audit_index")).toBeUndefined();

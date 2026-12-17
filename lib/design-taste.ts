@@ -5,7 +5,6 @@ import {isAbsolute, resolve} from "node:path";
 
 import {designRow, saveDesign} from "./design-artifact.ts";
 import {readPlanning, writePlanning} from "./plan-artifact.ts";
-import {safeSlug} from "./project-settings.ts";
 
 // 设计偏好支持的固定维度
 const DIMENSIONS = ["fonts", "colors", "layouts", "aesthetics"] as const;
@@ -172,7 +171,7 @@ function extractSignals(reason?: string): Partial<Record<Dimension, string[]>> {
  * @param now 计算衰减使用的时间
  */
 export function readDesignTasteProfile(stateRoot: string, slug: string, now = new Date()): DesignTasteProfile {
-    const row = readPlanning(stateRoot, safeSlug(slug), (db, project) => designRow(db, project, "taste", null));
+    const row = readPlanning(stateRoot, slug, (db, project) => designRow(db, project, "taste", null));
     const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(now.toISOString());
     for (const dimension of DIMENSIONS) {
         for (const action of ["approved", "rejected"] as const) {
@@ -204,7 +203,7 @@ export function recordDesignTaste(options: {
         throw new Error("design taste requires an action, an exact PNG path, and an optional reason");
     }
     const ts = (options.now ?? new Date()).toISOString();
-    return writePlanning(options.stateRoot, safeSlug(options.slug), (db, project, user, machine) => {
+    return writePlanning(options.stateRoot, options.slug, (db, project, user) => {
         const row = designRow(db, project, "taste", null);
         const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(ts);
         const conflicts: string[] = [];
@@ -230,7 +229,7 @@ export function recordDesignTaste(options: {
         profile.updated_at = ts;
         profile.sessions.push({ts, action, variant, ...(reason === undefined ? {} : {reason})});
         profile.sessions = profile.sessions.slice(-50);
-        saveDesign(db, project, user, machine, {kind: "taste", runKey: null, meta: profile});
+        saveDesign(db, project, user, {kind: "taste", runKey: null, meta: profile});
         return {profile, conflicts};
     });
 }

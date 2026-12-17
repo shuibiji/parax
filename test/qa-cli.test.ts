@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证 QA CLI 在隔离仓库中的运行、恢复和证据合同
  */
-import {seedPlan, seedCase, planBody, projectRows} from "./helpers/artifact-handoff.ts";
+import {seedPlan, seedCase, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -9,9 +9,8 @@ import {basename, dirname, join} from "node:path";
 
 import {readQaRun} from "../lib/qa-artifact";
 import {readVisualComparisonArtifact} from "../lib/design-visual-comparison";
-import {withProjectDb} from "../lib/db";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {replaceApprovedMockups, writePlanning} from "../lib/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from(
@@ -495,7 +494,9 @@ describe("QA run CLI", () => {
         expect(unknownTarget.exitCode).not.toBe(0);
         expect(unknownTarget.stderr?.toString() ?? "").toContain("INVALID_CASE_VISUAL_TARGET");
 
-        projectRows(join(fx.stateRoot, "projects", "owner-repo"), "DELETE FROM parax_cases");
+        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+            db.run("DELETE FROM parax_cases WHERE project_id = ?", [project]);
+        });
         const missing = init();
         expect(missing.exitCode).not.toBe(0);
         expect(missing.stderr?.toString() ?? "").toContain("referenced CASE file is missing");
@@ -605,7 +606,9 @@ Then the approved dashboard is visible
             },
         };
 
-        projectRows(join(fx.stateRoot, "projects", "owner-repo"), "UPDATE parax_plans SET title = ''");
+        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+            db.run("UPDATE parax_plans SET title = '' WHERE project_id = ?", [project]);
+        });
         const stale = cli(fx, ["record"], recordInput, {QA_RUN_DIR: first.runDir});
         expect(stale.exitCode).not.toBe(0);
         expect(stale.stderr?.toString() ?? "").toMatch(/Plan|CASE|identity|current/i);
@@ -623,7 +626,9 @@ Then the approved dashboard is visible
 
         const report = join(fx.stateRoot, "resume-report.md");
         writeFileSync(report, qaReport("PASS"));
-        projectRows(join(fx.stateRoot, "projects", "owner-repo"), "UPDATE parax_plans SET title = ''");
+        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+            db.run("UPDATE parax_plans SET title = '' WHERE project_id = ?", [project]);
+        });
         const staleFinalize = cli(fx, ["finalize"], undefined, {
             QA_RUN_DIR: first.runDir,
             QA_REPORT: report,
@@ -709,8 +714,8 @@ Then the approved dashboard is visible
         const fx = fixture();
         const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["cli"]});
         const {runDir} = JSON.parse(init.stdout!.toString());
-        withProjectDb(fx.stateRoot, "owner-repo", (db) => {
-            db.run("UPDATE parax_qa_runs SET details_json = '{}' WHERE id = ?", [basename(runDir)]);
+        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+            db.run("UPDATE parax_qa_runs SET details_json = '{}' WHERE project_id = ? AND id = ?", [project, basename(runDir)]);
         });
         const env: Record<string, string> = command === "list"
             ? {}
