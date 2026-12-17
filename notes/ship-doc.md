@@ -90,7 +90,7 @@
       └─ 真失败或受限 → 报实际原因，只停依赖项；已有测试和成功回执照常使用
     → 有适用且获准的测试套件就经 run 分别执行和记录；无测试或无许可保留未执行
       ├─ 工具参数错误 → 修正调用，不当作测试退出；环境继承，不自动加载认证文件
-      ├─ 命令敏感或无法安全扫描 → 遮蔽入账文本，不保存原敏感命令
+      ├─ 命令敏感或安全扫描受阻 → 遮蔽入账文本，不保存原敏感命令
       ├─ 日志或记录保存失败 → 警告，保留命令真实结果，不伪称已保存
       ├─ 日志截断或旧日志 → 0600、2MiB及仅30天前测试日志清理，保留真实限制
       ├─ 测试中内容变化 → 保留退出和日志，不认证变化后的代码
@@ -278,9 +278,9 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 | commit_sha, is_dirty | 可取得时的实际提交及待测工作树状态，用于解释已有变更证据 |
 | log_rel_path | 相对项目目录的日志路径，检查回执的 `log_path` 返回绝对路径 |
 
-命令入账复用既有 `scanSensitive`，有HIGH发现或无法安全扫描时保存遮蔽文本和 `is_redacted=1`，不写原敏感命令。日志及账本权限0600，日志正文最多2MiB，截断或保存失败明确说明，控制台输出继续；原规则仅清理超过30天的测试日志。日志不自动上传或进入PR，交付前仍按保密规则检查。保存失败只警告，不改变真实测试退出码，也不宣称记录完整。交付者负责核查实际披露内容。
+命令入账复用既有 `scanSensitive`，有HIGH发现或安全扫描受阻时保存遮蔽文本和 `is_redacted=1`，不写原敏感命令。日志及账本权限0600，日志正文最多2MiB，截断或保存失败明确说明，控制台输出继续；原规则仅清理超过30天的测试日志。日志不自动上传或进入PR，交付前仍按保密规则检查。保存失败只警告，不改变真实测试退出码，也不宣称记录完整。交付者负责核查实际披露内容。
 
-`check` 只读，缺库时不建库。单次查询按项目、原始分支和标签分别取 `ORDER BY rowid DESC LIMIT 1`，再核对退出码、脱敏标记、命令、时效和工作树。`created_at` 只用于计算年龄，默认窗口为 0 至 24 小时。最近一次失败时保留该结果，禁止回选旧成功记录。用本轮已经取得的测试范围和 Git 差异判断适用性，包括已暂存、未暂存和未忽略的新文件；同内容提交可复用，已知测试中改动、未经验证的差异、遮蔽后无法匹配的命令或缺少适用依据均不判 FRESH。只用注册的命令文本及实际差异，不生成另一个内容标识。
+`check` 只读，缺库时不建库。单次查询按项目、原始分支和标签分别取 `ORDER BY rowid DESC LIMIT 1`，再核对退出码、脱敏标记、命令、时效和工作树。`created_at` 只用于计算年龄，默认窗口为 0 至 24 小时。最近一次失败时保留该结果，禁止回选旧成功记录。用本轮已经取得的测试范围和 Git 差异判断适用性，包括已暂存、未暂存和未忽略的新文件；同内容提交可复用，已知测试中改动、未经验证的差异、遮蔽后匹配失败的命令或缺少适用依据均不判 FRESH。只用注册的命令文本及实际差异，不生成另一个内容标识。
 
 无记录为 MISSING，超时或已不适用为 STALE，失败行保留真实退出和原因。不可读、坏记录或 Git 读取失败报原错，保留未知；不当作正常缺席。所有指定标签 FRESH 退出 0，有 STALE/MISSING 或不可验证退出 1，调用参数错误退出 2。`--all` 只覆盖已有标签，Ship 显式列预期套件；报告逐标签给出结果、时间、日志及限制。
 
@@ -310,7 +310,7 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 
 读取项目CLAUDE.md的Test Coverage节中Minimum与Target，缺省分别60%和80%，比例来自本轮覆盖图。达到Target直接继续；达到Minimum但低于Target时，明确选择补测、接受风险或有意不覆盖；低于Minimum时明确选择补测或override。明确选择补测时按原权限回测试准备。测试生成合计最多两轮，包含首次生成；总轮数用尽后仍未达要求就再次取得真实风险决定，未决定停止发布。
 
-PR保留实际比例和用户接受、intentionally uncovered或OVERRIDDEN的决定，接受风险后仍保留原值。无法得到可信百分比时说明跳过比例门，覆盖值保持未知；这不取消其他真实检查或把审计失败变成成功。纯测试差异按整步快速出口处理。
+PR保留实际比例和用户接受、intentionally uncovered或OVERRIDDEN的决定，接受风险后仍保留原值。未取得可信百分比时说明跳过比例门，覆盖值保持未知；这不取消其他真实检查或把审计失败变成成功。纯测试差异按整步快速出口处理。
 
 ### Ship Test Plan Artifact
 
@@ -410,7 +410,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 Step 19 沿用 Step 1 的平台和基线。按目标仓库、目标基线及来源仓库和分支筛选开放条目。查询成功且无匹配时才创建，已有则更新；认证、网络、命令或 JSON 失败停平台写入，不变成 NO_PR。正文不加固定署名，以本轮结果重建，覆盖所有实质提交，按适用性保留 Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确 Ship 清单 ID 在交接中提供，私有本地路径不伪装成可公开访问的附件。适用时一并列出设计、项目评测、TODO 汇总，以及文档同步返回的 `documentation_section` 原文；无变化省略对应文档节。
 
-覆盖图从 `STEP7_AUDIT_FILE` 的 `diagram` 原样插入；纯测试差异等合法跳过覆盖审计的情形说明实际原因，部分审计保留实际范围。`## Plan Completion` 沿用 [Step 8 的决定](#completion-verification-and-bounded-qa)。成功时在正文放一个 `__PARAX_STEP8_SUMMARY__`，逐字保留摘要中的完成清单、无条目说明或部分审计范围，另附适用的手工确认证据；双失败选 A 时，组装正文的命令从 `STEP8_AUDIT_FILE` 读取 `reason` 写入本节；standalone 写 `No project plan selected — standalone ship.`。后两种正文均不放摘要占位符。
+覆盖图从 `STEP7_AUDIT_FILE` 的 `diagram` 原样插入；纯测试差异等合法跳过覆盖审计的情形说明实际原因，部分审计保留实际范围。`## Plan Completion` 沿用 [Step 8 的决定](#completion-verification-and-bounded-qa)。成功时在正文放一个 `__PARAX_STEP8_SUMMARY__`，逐字保留摘要中的完成清单、无条目说明或部分审计范围，另附适用的手工确认证据；双失败选 A 时，组装正文的命令从 `STEP8_AUDIT_FILE` 读取 `reason` 写入本节；standalone 逐字使用 [PR 正文模板的独立交付固定句](../skills/ship/sections/pr-body.md.tmpl#L86)。后两种正文均不放摘要占位符。
 
 将 `"$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_SUMMARY_FILE:-}"` 三个实参交给 Bun 插入器；第三个非空就从该文件严格读取 `summary`，连同空白原样插入，空参数跳过摘要插入。每个适用的占位符只出现一次，缺少必需字段、插入出错或仍有占位符时停发送。仅在 GitHub 更新遇已知 `repository.pullRequest.projectCards` 退役错误时，在原授权内用 GitHub REST 更新同一已检查的正文或标题，沿原回执继续，其他错误不套此分支。创建和更新都检查实际标题与最终正文，从同一文件发送完整正文，保留末尾换行。测试节列出实际执行的套件、真实失败及每项未验证的具体原因。
 
@@ -441,6 +441,8 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 新一次Ship重新做本轮选择、base，按本轮授权执行测试，再做覆盖和清单、完成度、评审及有界QA；版本、push、PR依真实外部状态幂等，不靠旧clean或PR存在跳检查。
 
 ### Handoff
+
+受管模式遵循[单路编排合同](orchestration-doc.md)。`standard` 沿用普通交付授权，完成即停；`guided` 同样保留测试、外审和交付授权。仅复用同轮仍适用的 Ship 封存结果，须验当前态且已过期时另起只读运行。父控核实远端和开放 PR 后记账交还用户，不自动合并、强推或发版。
 
 交付真实到达阶段、版本、验证与限制、准确Plan/CASE/Ship清单/QA路径、远端提交及PR/MR URL。只有推送成功或平台动作尚未核实则交接部分成功，不写shipped；无URL、文档失败、正式记录未完成明确写出。平台已交付但账本写读失败时，仍交付真实 URL、原错和账本停点，不把push等同PR完成。记账后的 `Section self-check` 对所有宿主使用同一段说明：逐个核对适用步骤实际提供的完整分段是否已执行；有遗漏就回到首个未完成动作，保留已成功的操作。版本写入仍用 `parax-version-bump`。最后按 `CAPTURE_LEARNINGS` 保存有价值经验，无内容不凑，失败如实说明。
 
@@ -545,7 +547,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 
 主模板、九组 Section 模板、manifest 和实际成品一起核对。manifest 只登记；按[分段展开规则](scripts/resolvers/gen-sections.md#flow)，Claude 在适用步骤依指针读完整分段，Codex 和 AGY 在同一步执行内联正文。记账后的自检使用同一段文字，不要求回入口索引读文件。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；parax-evidence 的 run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
 
-前言使用的 slug、base、配置、会话、升级、路由、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；按实际读写结果验收。无法满足时报告并停依赖。
+前言使用的 slug、base、配置、会话、升级、路由、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；按实际读写结果验收。未满足时报告并停依赖。
 
 ## Verification
 

@@ -133,7 +133,7 @@ Entry
       └─ 未解决/检查不完整/目标不可读 → BLOCKED
   → 展示真实结论、发现及覆盖限制，包括实际 Plan/CASE/QA 结果
   → 已开始审查且 Ledger 可写 → 用同一份结果严格写 review 行，两种结论都记录
-      → CASE / QA 实际证据无法取得 → 省相应可选字段，如实交接原因；必需检查未成才纳入阻断
+      → CASE / QA 实际证据未取得 → 省相应可选字段，如实交接原因；必需检查未成才纳入阻断
       ├─ 保存或回读失败 → 按 Review Log 处理原错及实际保存状态；只停依赖未确认记录的准入
       └─ 成功 → 使用实际回执
   → Capture Learnings → 交接实际证据、保存状态和未完步骤，单条经验失败照常交接
@@ -225,7 +225,7 @@ Section 使用 `REVIEW_PARALLEL_CHECKLISTS` 的 review 分支。选择、小差�
 
 ### Finding Disposition
 
-代码缺陷必须有准确文件/行和触发它的原文。声称“这里安全”“其他地方已经处理”“测试已经覆盖”时同样提供实际代码或测试证据。无法引用的代码缺陷按公共置信度规则降级，不编造高置信度绕过证据要求。真实命令失败、目标不可读或必需审查无法完成，是审查完整性问题，使用实际退出结果、目标和缺失检查作证，作为未解决问题进入 BLOCKED；不因没有可引用的代码行把读取失败压成可忽略的猜测。
+代码缺陷必须有准确文件/行和触发它的原文。声称“这里安全”“其他地方已经处理”“测试已经覆盖”时同样提供实际代码或测试证据。缺少引用的代码缺陷按公共置信度规则降级，不编造高置信度绕过证据要求。真实命令失败、目标不可读或必需审查未能完成，是审查完整性问题，使用实际退出结果、目标和缺失检查作证，作为未解决问题进入 BLOCKED；不因没有可引用的代码行把读取失败压成可忽略的猜测。
 
 主清单的 Fix-First heuristic 是 AUTO-FIX 与 ASK 的判定依据。机械修复直接在授权范围实施并验证；影响行为、安全、并发、设计、删除功能或存在实质选择时先问。所有严重级别都要有处置，不只处理 CRITICAL。已有明确决定不重复询问，公共反捷径要求的交互必须在发现处置中完成，实际处置完成后才写记录。宿主暂禁项目写入时，已批准的代码或测试修改保留目标、原输入与决定，继续仍可做的检查，退出后实际可写再续做。未改未验的结果不记 fixed。
 
@@ -293,14 +293,16 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | `quality_score` | 使用[技术清单的评分结果](scripts/resolvers/gen-review-parallel-checklists.md#findings-protocol)，没有清单轮次时取公共结果 10.0 并省略 `checklists`；该分数只覆盖清单轮次，修复后沿用原值 |
 | `checklists` | 公共步骤的真实派发及命中统计；没有轮次时省略，不将失败计作成功零发现 |
 | `findings` | 实际有处置记录时保留；action 为 fixed/auto-fixed/skipped，confidence 为 1 到 10 的整数；skipped 必须记录实际 file 路径，其他 action 如提供 file 也须为非空路径 |
-| `cases` | 已取得合法 CASE 且完整目标可审时，每个场景一条 `id/implemented/asserted`；无遗漏，false 不省。真实缺席或必要证据无法取得时省略整项，不写空数组；错误导致的省略同时保留 BLOCKED 及实际原因，不说成没有 CASE |
-| `qa_run_id`, `qa_result`, `qa_current` | 能取得真实结果或明确未选时三项共同提供；未选时为 `not_attached / NOT_APPLICABLE / false`。已选运行读取失败、无法取得真实字段时整组省略并记录原错与影响；仅当本轮依赖该证据的必要要求未验证时记阻断，不编造结果或改称未选 |
+| `cases` | 已取得合法 CASE 且完整目标可审时，每个场景一条 `id/implemented/asserted`；无遗漏，false 不省。真实缺席或必要证据未取得时省略整项，不写空数组；错误导致的省略同时保留 BLOCKED 及实际原因，不说成没有 CASE |
+| `qa_run_id`, `qa_result`, `qa_current` | 能取得真实结果或明确未选时三项共同提供；未选时为 `not_attached / NOT_APPLICABLE / false`。已选运行读取失败、未取得真实字段时整组省略并记录原错与影响；仅当本轮依赖该证据的必要要求未验证时记阻断，不编造结果或改称未选 |
 
 修好的发现仍在会话和适用 findings 记录中展示，但不因此把 `issues_found` 改为规划评审的“本轮所有发现数”。同一问题来自多个渠道只计一次，保留来源；公开提示单列。用户跳过仍不改变实际 CASE 布尔值、QA 结果或测试失败事实。
 
-真实审查开始前退出，例如确认无 diff 或无法选定合法输入，不写 review 行。纯环境和选择预检不算审查；已经针对实际目标开始范围、完成度或代码判断后，中途失败按已开始审查收尾。已经开始后必需检查未完成时，保留失败和已完成范围；Ledger 可用时写真实未解决问题和 `issues_found`，不伪填没做过的清单、场景或外审。普通写入用 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的 `write` 回执 `ledgerPath` 和 `records`，不另行写入。保存或读回出错时沿公共规则核实；已有实际成功记录即复用。未确认不称已记账，只停依赖该行的准入，继续独立经验和交接。
+真实审查开始前退出，例如确认无 diff 或未选定合法输入，不写 review 行。纯环境和选择预检不算审查；已经针对实际目标开始范围、完成度或代码判断后，中途失败按已开始审查收尾。已经开始后必需检查未完成时，保留失败和已完成范围；Ledger 可用时写真实未解决问题和 `issues_found`，不伪填没做过的清单、场景或外审。普通写入用 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的 `write` 回执 `ledgerPath` 和 `records`，不另行写入。保存或读回出错时沿公共规则核实；已有实际成功记录即复用。未确认不称已记账，只停依赖该行的准入，继续独立经验和交接。
 
 ### Handoff
+
+受管模式遵循[单路编排合同](orchestration-doc.md)。外审点先保存待审产物和会话，交父控释槽、只读复核并续接主步。`standard` 完成本步即停；`guided` 由父控读回本轮评审结论，需本人接受风险时停在关口，通过后接 QA。
 
 最后按 `CAPTURE_LEARNINGS` 的门槛处理本轮经验，再交付实际结论、修复与未解决项、验证及覆盖限制、准确 Plan/CASE 和实际用到的证据。没有长期经验不凑记录，保存失败如实说明。同轮返回从首个未完步骤续做，沿用仍适用的材料和成功回执；只缺读回就补相应 reader，已验证的修改、TODO、外审与最终 Ledger 不重放。
 
@@ -313,7 +315,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Entry or branch evidence invalid | 停止，不改分支策略 | Preamble/Base Branch/branch-policy 既有接口 | 合法退出与 JSON；失败即停 |
-| Protected or feature branch with work | 审实际工作树 | Git 元数据禁写时跳过 fetch，披露限制并采用已有可解析基线；无法解析按目标未知处理。merge-base diff 加未跟踪全文 | 分支提交、暂存、未暂存、未跟踪分别覆盖 |
+| Protected or feature branch with work | 审实际工作树 | Git 元数据禁写时跳过 fetch，披露限制并采用已有可解析基线；解析失败按目标未知处理。merge-base diff 加未跟踪全文 | 分支提交、暂存、未暂存、未跟踪分别覆盖 |
 | Confirmed no diff | 提前结束，不落成功行 | 真实空差异与空未跟踪清单 | 不派发清单/外审，不写 review |
 | Unknown or unreadable target | 不当零差异；结论为 BLOCKED | 公共防御分支和 review-integrity | 不用 HEAD 差异顶替，不假报无问题 |
 | Plan selection or source change | 明确独立来源直接使用，补充资料保留原主 Plan；选择或换来源只影响对应范围 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 的实际结果 | 必需/可选失败分开，不把旧记录转给新来源 |

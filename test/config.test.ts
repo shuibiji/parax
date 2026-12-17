@@ -270,7 +270,7 @@ esac`, {mode: 0o755});
 
     test("v2 snapshots stay unseeded and a failed batch rolls back settings and route changes", () => {
         fixture(({state, run, env}) => {
-            withParaxDb(state, db => db.run("DROP TABLE parax_agent_model_efforts; DROP TABLE parax_agent_models; DROP TABLE parax_agents; PRAGMA user_version = 2"));
+            withParaxDb(state, db => db.run("DROP TABLE parax_job_runs; DROP TABLE parax_jobs; DROP TABLE parax_agent_model_efforts; DROP TABLE parax_agent_models; DROP TABLE parax_agents; PRAGMA user_version = 2"));
             const cold = JSON.parse(run(0, "show", "--json"));
             expect(cold.tools.map((tool: {models: unknown[]}) => tool.models)).toEqual([[], [], []]);
             expect(cold.reviews).toHaveLength(3);

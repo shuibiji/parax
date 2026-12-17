@@ -30,7 +30,8 @@ const [command, ...args] = process.argv.slice(2);
  */
 function usage(exitCode: number): never {
     process.stdout.write(
-        "Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery|search|export> [options]\n\n" +
+        "Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery|search|export> [options]\n" +
+        "       parax <run|status|stop|resume> [options]\n\n" +
         "  setup [--host claude|codex|agy|both|all|auto] [--model <model>] [--quiet]\n" +
         "  setup --repair [--model <model>] [--quiet]\n" +
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>|careful-patterns|show [--agent H] [--json]|review H T|refresh [H|all]|concurrency [N]]\n" +
@@ -40,6 +41,10 @@ function usage(exitCode: number): never {
         "  uninstall [--host agy] [--force] [--keep-state]\n" +
         "  search <query>\n" +
         "  export <source_table> <source_id>\n" +
+        "  run [--mode standard|guided] [--agent claude|codex|agy] [--skill <skill>] [--assignment <text>]\n" +
+        "  status [--batch <id>] [--json]\n" +
+        "  stop <job-or-batch-id>\n" +
+        "  resume <job-or-batch-id>\n" +
         "  recovery status [--host codex]\n" +
         "  recovery cancel <session-id> [--host codex]\n",
     );
@@ -53,10 +58,11 @@ if (command === "--version" || command === "-v") {
     console.log(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
     process.exit(0);
 }
-const entry = COMMAND_ENTRIES[command];
+const managed = ["run", "status", "stop", "resume"].includes(command);
+const entry = managed ? join(ROOT, "lib", "orchestrator", "single-lane.ts") : COMMAND_ENTRIES[command];
 if (!entry) {
     usage(2);
 }
 
-const result = spawnSync(process.execPath, [entry, ...args], {stdio: "inherit"});
+const result = spawnSync(process.execPath, [entry, ...(managed ? [command, ...args] : args)], {stdio: "inherit"});
 process.exit(result.status ?? 1);

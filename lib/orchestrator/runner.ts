@@ -240,8 +240,14 @@ export async function runSupervised(options: RunOptions) {
     const start = Date.now();
     const state = {lastOutputAt: start, lastValidEventAt: start, hasActiveChildCommand: false, hardDeadlineAt: start + timeoutMs};
     const output = observeOutput(agent, state);
+    /**
+     * 检查本次调用是否需要停步
+     */
     const check = () => checkWatchdog(state, Date.now(), idleMs, signal, gateSignal);
     let stop = check();
+    /**
+     * 仅在等待人工答复时返回关口状态
+     */
     const gate = () => stop === "gate_pending" ? "gate_pending" as const : null;
     const dir = join(projectStateDir(stateRoot, slug), "logs");
     mkdirSync(dir, {recursive: true});
@@ -275,8 +281,14 @@ export async function runSupervised(options: RunOptions) {
         const pid = child.pid;
         const pgid = process.platform === "win32" ? null : pid;
         const marker = `${SUPERVISED_JOB_ID_ENV}=${options.jobId}`;
+        /**
+         * 回收本次调用的进程组和脱组后代
+         */
         const terminate = () => terminateProcessTree(pid, pgid, options.graceMs, marker);
         let cleanup: ReturnType<typeof terminate> | undefined;
+        /**
+         * 按首次停步原因启动一次回收
+         */
         const tick = () => {
             stop ??= check();
             if (stop) {
@@ -288,6 +300,9 @@ export async function runSupervised(options: RunOptions) {
             tick();
         }, state.hardDeadlineAt - Date.now());
         // AGY 退出时才交回 JSON，空闲时从进程树确认仍在运行的命令
+        /**
+         * 结合仍在执行的子命令判断空闲超时
+         */
         const checkIdle = async () => {
             if (agent === "agy" && Date.now() - state.lastOutputAt >= idleMs) {
                 const active = new Set<number>();

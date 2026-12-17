@@ -6,6 +6,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs";
 
 import {
     cancelClaudeRecovery,
@@ -19,7 +20,7 @@ import {
     type ClaudeRecoverySession,
 } from "../lib/claude-recovery.ts";
 
-let home = "";
+let home = UNINITIALIZED_DIR;
 let stateRoot = "";
 let env: NodeJS.ProcessEnv;
 
