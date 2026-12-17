@@ -110,17 +110,18 @@ describe("shared review material", () => {
         expect(output).toContain("git ls-files --others --exclude-standard -z");
     });
 
-    test("both passes read the same prompt file", () => {
+    test("both passes read the shared material and Pass 2 uses the selected target", () => {
         expect(output).toMatch(/absolute\s+`ADVERSARIAL_PROMPT_FILE` path and require it to read that file in full/);
-        expect(output).toContain('run challenge high < "$ADVERSARIAL_PROMPT_FILE"');
+        expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+        expect(output).toContain('run challenge --agent "$REVIEW_AGENT" < "$ADVERSARIAL_PROMPT_FILE"');
         expect(output).toMatch(/Keep the prompt file until every attempted pass has completed[\s\S]*then remove it/);
     });
 
     test("records usable sources and consensus counts", () => {
         const text = output.replace(/\s+/g, " ");
-        expect(text).toContain("Claude and Codex both reviewed changes: `source: codex+subagent`.");
+        expect(text).toContain("Claude and the external reviewer both reviewed changes: `source: <agent>+subagent`.");
         expect(text).toContain("Only Claude supplied usable review evidence: `source: subagent-only`.");
-        expect(text).toContain("Only Codex supplied usable review evidence: `source: codex-only`.");
+        expect(text).toContain("Only the external reviewer supplied usable review evidence: `source: <agent>-only`.");
         expect(text).toContain("Keep read failures as review-integrity diagnostics. They do not count as code findings or cross-model agreement. A reply that only reports a read failure does not count as a source.");
         expect(text).toContain("If the current inventory for the structured check or its output shows there were no tracked changes to review, report its gate but do not count Pass 3 as a source. A usable Pass 2 still counts.");
         expect(text).toContain("If Pass 3 was the only usable pass, report that it did not review untracked files.");

@@ -1,7 +1,6 @@
 /**
  * @fileoverview 构建发布阶段只看源码的轻量设计检查说明
  */
-import {resolveExternalAgent} from "../../lib/agents";
 import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
 
 // 七项设计判断，内容与 Plan Design Review 的定义一致，轻量设计检查和 Design Review 的源码核对共用
@@ -37,29 +36,29 @@ const EXEMPTIONS = "Do not report patterns explicitly approved in DESIGN.md, thi
  * @param hostName 构建目标宿主
  */
 function externalDesignCheck(hostName: string): string {
-    const agent = resolveExternalAgent(hostName);
     const litmus = LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join(" ");
     const rejections = HARD_REJECTIONS.map((item, index) => `${index + 1}. ${item}`).join("; ");
     return `
 
-### External design check (${agent})
+### External design check
 
 The adapter honors \`codex_reviews\`. If disabled, skip the opinion and keep the static findings.
-Run one read-only check at reasoning effort \`high\`${agent === "codex" ? ' with `web_search="cached"`' : ""}. Never try a third agent.
+Run one read-only check using the configured reviewer and effort. Only a \`codex\` target uses \`web_search="cached"\`. Never try a third agent.
 Use Ship's exact comparison base. Pass the frontend paths and their untracked subset as compact,
 single-line JSON arrays of repository-relative strings, using [] for an empty list. The adapter
 checks availability as part of the call. Fill the design-system line from the check already run:
 use its status and full content when canonical, its status when missing, or the original diagnostic
-as a JSON string on failure. Use single-line JSON so line breaks in the content are preserved.${agent === "claude" ? `
-Claude has no shell. Include Ship's complete tracked frontend patch from the same base through the
-working tree, including deleted content, as a single-line JSON string. Use "" for an untracked-only diff.` : ""}
+as a JSON string on failure. Use single-line JSON so line breaks in the content are preserved.
+Claude and AGY have no shell. Include Ship's complete tracked frontend patch from the same base through the
+working tree, including deleted content, as a single-line JSON string. Use "" for an untracked-only diff.
 
 \`\`\`bash
-CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${hostName} run consult high <<'PARAX_DESIGN_LITE'
+CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${hostName} run consult <<'PARAX_DESIGN_LITE'
 ${FILESYSTEM_BOUNDARY}
 Comparison base: <Ship comparison base>
 Frontend paths: <frontend paths JSON>
-Untracked frontend paths: <untracked frontend paths JSON>${agent === "claude" ? "\nTracked frontend patch: <tracked frontend patch JSON>" : ""}
+Untracked frontend paths: <untracked frontend paths JSON>
+Tracked frontend patch: <tracked frontend patch JSON>
 Design system: <design system context JSON>
 Review changes from that base through the current working tree on these paths, including committed, staged and unstaged changes. ${FILE_CONTEXT} Use existing files in full as context and cite only changes in this scope.
 Use the supplied design system. If it is missing, use general principles. If its check failed, defer only judgments that depend on it. ${EXEMPTIONS}
@@ -71,14 +70,14 @@ PARAX_DESIGN_LITE
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Only \`status:"ok"\` with
 non-empty \`agent_text\` is usable. If the CLI is not installed, skip the optional opinion. On an
 authentication error, timeout, empty response or other failure, report its actual reason or diagnostic
-and keep the static findings. Present usable output under \`${agent.toUpperCase()} (design):\`, merged with the static
+and keep the static findings. Uppercase the result's \`agent\` (codex, claude, or agy) for \`<AGENT>\`. Present usable output under \`<AGENT> (design):\`, merged with the static
 findings above. Apply the same scope, design-system exemptions and three disposition paths.`;
 }
 
 /**
  * 生成发布阶段的轻量设计检查说明
  *
- * 由 ship Skill 在差异涉及前端文件时消费；各宿主只向默认外部目标征求意见
+ * 由 ship Skill 在差异涉及前端文件时消费；外审目标由适配器选择
  * @param hostName 构建目标宿主
  * @returns 静态检查、发现分流、记录写入和可选外部检查的规则
  */

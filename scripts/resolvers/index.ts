@@ -2,7 +2,6 @@
  * @fileoverview 登记 Skill 模板占位符及其动态构建函数
  */
 
-import {resolveExternalAgent} from "../../lib/agents";
 import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 import {genPreamble} from "./gen-preamble.ts";
 import {genBaseBranchDetect} from "./gen-base-branch-detect.ts";
@@ -86,7 +85,6 @@ export const RESOLVERS: Record<string, Resolver> = {
     PRIOR_LEARNINGS: genPriorLearnings,
     PRIOR_DECISIONS: genPriorDecisions,
     REVIEW_HOST: (ctx) => ctx.hostName ?? "claude",
-    REVIEW_AGENT: (ctx) => resolveExternalAgent(ctx.hostName ?? "claude"),
     OUTSIDE_VOICE: genOutsideVoice,
     AUTOPLAN_VOICE_RULES: genAutoplanVoiceRules,
     PLAN_CASE_ADVERSARIAL_REVIEW: genPlanCaseAdversarialReview,

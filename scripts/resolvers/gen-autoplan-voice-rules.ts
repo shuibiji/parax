@@ -5,7 +5,6 @@
 import type {BuildContext} from ".";
 import {
     genPlanningVoicePass,
-    reviewParticipants,
     genPlanningVoicePreflight,
 } from "./gen-planning-voice-protocol.ts";
 
@@ -127,24 +126,23 @@ For plan-design-review, use the existing Design Runtime entry's Autoplan branch 
  * @returns 规划复核片段或空值
  */
 function planningFragment(ctx: BuildContext, fragment: string): string | undefined {
-    const {external, host, agent} = reviewParticipants(ctx.hostName);
     if (fragment === "audit") {
         return `### Dual-voice audit values for final publication
 
 Do not publish separate voice rows. Fill the fixed \`planReviewVoice\` and
 \`engineeringReviewVoice\` objects in \`AUTOPLAN_REVIEW_INPUT\` from the completed phase results.
 Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`) and \`source\` to the
-actual outside-review source (\`${agent}+subagent\`, \`${agent}-only\`, \`subagent-only\`, or \`unavailable\`).
-Include \`host: ${host}\` and \`agent: ${agent}\` in each object. Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
+actual outside-review source (\`<agent>+subagent\`, \`<agent>-only\`, \`subagent-only\`, or \`unavailable\`).
+Include \`host: ${ctx.hostName ?? "claude"}\` and \`agent: <agent>\` in each object. Fill \`<agent>\` from Phase 0.5 \`preflight.agent\`; omit the field if no receipt exists. Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
 \`write-autoplan\` transaction validates and publishes both voice records with the review records.`;
     }
     if (fragment === "setup") {
         const reviewMode = `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
-then use the same blind-subagent/contextual-${external} participants before their main checks, byte-identical common-base block,
+then use the same blind-subagent/contextual-external participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
 result in all applicable phases, including the existing Design Runtime entry's Autoplan branch,
 and the existing Case review protocol. After visual work and before the seven design checks, pass
-preceding requirement findings only to contextual ${external} through that design entry; its blind review
+preceding requirement findings only to the contextual external reviewer through that design entry; its blind review
 receives the complete current Plan without preceding summaries. Retain the actual design scorecard,
 source, and degradation for verification and the final summary.`;
         return `## Phase 0.5 — Planning outside-voice preflight

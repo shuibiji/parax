@@ -17,6 +17,7 @@ describe("Autoplan voice fragments", () => {
             const output = genAutoplanVoiceRules({...ctx, hostName}, fragment);
             expect(output.length).toBeGreaterThan(0);
             expect(output).not.toContain("undefined");
+            expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
         });
         test.each([undefined, "", "unknown", "constructor", "__proto__"])(
             `${hostName} rejects fragment %s`, (fragment) => {
@@ -109,7 +110,7 @@ describe("Autoplan voice fragments", () => {
     test("Claude passes parent preflight and actual design results through the original design entry", () => {
         const setup = genAutoplanVoiceRules(ctx, "setup").replace(/\s+/g, " ");
         expect(setup).toContain("all applicable phases, including the existing Design Runtime entry's Autoplan branch");
-        expect(setup).toContain("preceding requirement findings only to contextual Codex");
+        expect(setup).toContain("preceding requirement findings only to the contextual external reviewer");
         expect(genAutoplanVoiceRules(ctx, "verification")).toContain("seven-check scorecard with actual source and degradation");
         expect(genAutoplanVoiceRules(ctx, "final-summary")).toContain("design scorecard <actual results> · source <actual source> · limits <actual limits>");
     });
@@ -117,7 +118,7 @@ describe("Autoplan voice fragments", () => {
         const own = {...ctx, hostName};
         const setup = genAutoplanVoiceRules(own, "setup");
         expect(setup).toContain("existing Design Runtime entry's Autoplan branch");
-        expect(setup).toContain(`preceding requirement findings only to contextual ${hostName === "codex" ? "Claude" : "Codex"}`);
+        expect(setup).toContain("preceding requirement findings only to the contextual external reviewer");
         expect(setup).not.toContain("[external-claude-unavailable]");
         expect(genAutoplanVoiceRules(own, "outside-skip")).toContain("Autoplan runs its own outside review in each phase");
         expect(genAutoplanVoiceRules(own, "verification")).toContain("seven-check scorecard with actual source and degradation");
@@ -130,11 +131,16 @@ describe("Autoplan voice fragments", () => {
                 .toBe(genAutoplanVoiceRules({...ctx, hostName: "claude"}, fragment));
         }
     });
-    test("Codex reports actual voices through the parent transaction", () => {
-        const audit = genAutoplanVoiceRules({...ctx, hostName: "codex"}, "audit");
+    test.each(["claude", "codex", "agy"])("%s reports actual voices through the parent transaction", (hostName) => {
+        const own = {...ctx, hostName};
+        expect(genAutoplanVoiceRules(own, "setup")).toContain("blind-subagent/contextual-external");
+        for (const phase of ["plan-review", "eng-review"]) {
+            expect(genAutoplanVoiceRules(own, phase)).toContain(`--host ${hostName} run review --agent "$REVIEW_AGENT"`);
+        }
+        const audit = genAutoplanVoiceRules(own, "audit");
         expect(audit).toContain("real verdict (`clean` or `issues_found`)");
-        expect(audit).toContain("`claude+subagent`, `claude-only`, `subagent-only`, or `unavailable`");
-        expect(audit).toContain("`host: codex` and `agent: claude`");
+        expect(audit).toContain("`<agent>+subagent`, `<agent>-only`, `subagent-only`, or `unavailable`");
+        expect(audit).toContain("`host: " + hostName + "` and `agent: <agent>`");
         expect(audit).toContain("both are zero when fewer than two voices were usable");
         expect(audit).toContain("write-autoplan");
         expect(audit).toContain("Do not publish separate voice rows");

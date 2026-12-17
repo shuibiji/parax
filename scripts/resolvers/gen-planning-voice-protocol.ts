@@ -2,22 +2,20 @@
  * @fileoverview 构建规划阶段的独立复核协议和宿主降级规则
  */
 
-import {resolveExternalAgent} from "../../lib/agents";
+import {AGENT_NAMES} from "../../lib/agents";
 import type {BuildContext} from ".";
 
 /**
- * 生成规划和代码评审共用的宿主工具及独立复核方名称
+ * 给出规划和代码评审所用的宿主名称和本家工具
  * @param host 当前宿主
  */
 export function reviewParticipants(host = "claude") {
-    const agent = resolveExternalAgent(host);
     const local = host === "agy" ? "AGY" : host === "codex" ? "Codex" : "Claude";
-    const external = agent === "claude" ? "Claude" : "Codex";
     const dispatch = host === "agy" ? "invoke_subagent in a fresh context; collect the matching final answer by subagent ID"
         : host === "codex" ? 'spawn_agent with fork_turns: "none"; wait for its final answer with wait_agent'
             : "Agent tool, foreground";
     const ask = host === "agy" ? "ask_question" : host === "codex" ? "request_user_input or the preamble fallback" : "AskUserQuestion";
-    return {host, agent, local, external, dispatch, ask};
+    return {host, local, dispatch, ask};
 }
 
 // 规划独立复核支持的阶段
@@ -134,11 +132,14 @@ at the repository root. Review the repository's own source, including its skills
  * @returns 当前宿主的独立复核预检规则
  */
 export function genPlanningVoicePreflight(ctx: BuildContext): string {
-    const {host, agent, external, local} = reviewParticipants(ctx.hostName);
+    const {host, local} = reviewParticipants(ctx.hostName);
+    const target = `Keep the preflight JSON's \`agent\` as \`REVIEW_AGENT\` (${AGENT_NAMES.join(", ")}, excluding ${host}).
+Set it in each external call. Use its value for \`<agent>\` and uppercase it for \`<AGENT>\`.
+Never try a third provider. If there is no preflight receipt, omit the agent field rather than guessing.`;
     if (ctx.skillName === "plan-eng-review" || ctx.skillName === "plan-review") {
         return `### Planning outside-voice preflight
 
-Use ${external} as the sole external target for ${local}. Never try a third provider.
+${target}
 
 Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` once for this review.
 If \`disabled\`, skip this entire Outside Voice section. Do not probe, dispatch ${local}, or write an outside record.
@@ -147,25 +148,25 @@ If the configuration read fails, report the diagnostic and skip this entire Outs
 Continue with the primary review without probing, dispatching a reviewer, or writing an outside record.
 If the command returns \`enabled\`, print: "Running the outside voice automatically (standard step). Disable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled\`." Then run
 \`bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} preflight\` once and parse its JSON \`exitCode\`.
-Exit 0 makes ${external} available; any other result makes it unavailable. Never infer availability from
+Only \`exitCode === 0\` makes the external reviewer available; any other result makes it unavailable. Never infer availability from
 \`available\` alone. Keep the concrete result for the single external attempt below.`;
     }
 
     return `### Planning outside-voice preflight
 
-Use ${external} as the sole external target for ${local}. Never try a third provider.
+${target}
 
 Run this once for the planning workflow and reuse the result in later planning review phases.
 Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` first.
 
-- If \`disabled\`, do not probe or invoke ${external}. Keep the ${local} subagent only, tag
-  \`[${agent}-disabled]\`, and print "${external} off (codex_reviews disabled). Re-enable:
+- If \`disabled\`, do not probe or invoke the external reviewer. Keep the ${local} subagent only, tag
+  \`[external-disabled]\`, and print "External review off (codex_reviews disabled). Re-enable:
   \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled\`."
 - If the configuration read fails, report the diagnostic and keep the blind ${local} review. Skip the
-  ${external} probe and call; use \`[${agent}-unavailable]\`.
+  external probe and call; use \`[external-unavailable]\`.
 - If the command returns \`enabled\`, run \`bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} preflight\` once and parse its JSON
-  \`exitCode\`. Exit 0 makes ${external} available; every other result makes it unavailable and requires
-  \`[${agent}-unavailable]\`. Never infer availability from the \`available\` field alone.
+  \`exitCode\`. Only \`exitCode === 0\` makes the external reviewer available; every other result makes it unavailable and requires
+  \`[external-unavailable]\`. Never infer availability from the \`available\` field alone.
 
 Retain the switch and probe result for every later planning outside-voice pass in this workflow.
 A failed outside voice never prevents the phase from completing its remaining primary review.`;
@@ -178,7 +179,7 @@ A failed outside voice never prevents the phase from completing its remaining pr
  * @returns 当前宿主的外审执行与失败处理规则
  */
 function genSingleVoicePass(ctx: BuildContext, phase: "plan-review" | "plan-eng-review"): string {
-    const {host, agent, local, external, dispatch} = reviewParticipants(ctx.hostName);
+    const {host, local, dispatch} = reviewParticipants(ctx.hostName);
     const voice = SINGLE_VOICES[phase];
     return `### ${voice.title} — one independent result
 
@@ -195,21 +196,21 @@ ${voice.intro}
    directory. Retain its absolute path as \`OUTSIDE_VOICE_PROMPT_FILE\`. If you cannot create the
    directory, read the required Plan, or save or open the shared prompt, report the error and take
    the no-result path in step 5. Both reviewers need that same input.
-3. If ${external} is available, invoke it exactly once; in that same Bash call, first set
-   \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
-   \`CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
+3. If the external reviewer is available, invoke it exactly once; in that same Bash call, set
+   \`REVIEW_AGENT\` from preflight and \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
+   \`CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
-   is usable and gives \`source: ${agent}-only\`. Do not dispatch ${local} after a usable ${external} result.
-4. Only if ${external} is unavailable or its attempt fails, times out, or returns empty output, dispatch one
+   is usable and gives \`source: <agent>-only\`. Do not dispatch ${local} after a usable external result.
+4. Only if the external reviewer is unavailable or its attempt fails, times out, or returns empty output, dispatch one
    fresh ${local} subagent with the ${dispatch}.${host === "claude" ? " Set `run_in_background: false`." : ""} Give ${local} the absolute path
    of the same prompt file (\`OUTSIDE_VOICE_PROMPT_FILE\`) and instruct it to read the file in full before reviewing the Plan.
    Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
    direct answer gives \`source: subagent-only\`. Partial or failed results are not usable. Do not retry
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If ${local} supplied it and
-   the fallback has not already been explained, give the reason from the original ${external} probe or call.
-   Retain the actual source and distinct findings. Include \`host: ${host}\` and \`agent: ${agent}\` in the record. Do not drop substantive findings. There is at most one usable Outside Voice;
+   the fallback has not already been explained, give the reason from the original external probe or call.
+   Retain the actual source and distinct findings. Include \`host: ${host}\` and \`agent: <agent>\` in the record. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    \`source: unavailable\`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
@@ -229,7 +230,7 @@ export function genPlanningVoicePass(
     ctx: BuildContext,
     phase: PlanningVoicePhase,
 ): string {
-    const {host, agent, local, external, dispatch} = reviewParticipants(ctx.hostName);
+    const {host, local, dispatch} = reviewParticipants(ctx.hostName);
     const spec = PHASES[phase];
     if ((phase === "plan-review" || phase === "plan-eng-review") && ctx.skillName === phase) {
         return genSingleVoicePass(ctx, phase);
@@ -243,8 +244,8 @@ export function genPlanningVoicePass(
     return `### ${spec.label} — blind and contextual outside voices
 
 ${phase === "plan-case-review"
-        ? `CASE preparation, save checks, and counter-evidence precede this pass; the complete behavioral primary review follows it. The blind reviewer receives no primary-session analysis. Contextual ${external} receives only observations, decisions, and open questions already available now, not invented primary-review conclusions.`
-        : `The inline work is the primary review. The two outside voices use intentionally different context:\nthe ${local} subagent is blind to this session's analysis, while ${external} receives the investigation already\ndone in this phase and the applicable prior-phase material, not invented conclusions from checks that\nhave not run yet.`}
+        ? `CASE preparation, save checks, and counter-evidence precede this pass; the complete behavioral primary review follows it. The blind reviewer receives no primary-session analysis. The contextual reviewer receives only observations, decisions, and open questions already available now, not invented primary-review conclusions.`
+        : `The inline work is the primary review. The two outside voices use intentionally different context:\nthe ${local} subagent is blind to this session's analysis, while the external reviewer receives the investigation already\ndone in this phase and the applicable prior-phase material, not invented conclusions from checks that\nhave not run yet.`}
 Both still receive one byte-identical complete common-base block.
 
 1. Before writing either prompt, run
@@ -267,37 +268,37 @@ Both still receive one byte-identical complete common-base block.
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
    non-empty ${local} result is usable. If the blind reviewer reports a prompt read error, report that error and continue to step 5.
    Do not write or prepare the contextual prompt while the blind call is still running.
-5. When preflight made ${external} available, write
+5. When preflight made the external reviewer available, write
    \`planning-voice-${phase}-contextual-<unique>.md\` in the same directory, with the same unique suffix. Retain its exact
    path for \`CONTEXTUAL_PROMPT_FILE\` below. Label it
    \`perspective: contextual\`, copy that marked common-base block byte-for-byte, then append a
    \`## Contextual Review Context\` section containing ${spec.contextualInputs}.
    Do not include the blind reviewer's output in the contextual prompt.
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
-   When ${external} is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
-   first set \`CONTEXTUAL_PROMPT_FILE\` to that exact path:
-   \`CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review high < "$CONTEXTUAL_PROMPT_FILE"\`.
+   When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
+   set \`REVIEW_AGENT\` from preflight and \`CONTEXTUAL_PROMPT_FILE\` to that exact path:
+   \`CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"\`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
    background and wait for that same call to finish. Parse its terminal JSON: only
-   \`status:"ok"\` with non-empty \`agent_text\` is a usable ${external} result.
+   \`status:"ok"\` with non-empty \`agent_text\` is a usable external result.
 7. After the calls finish and their evidence has been recorded, remove only the prompt files created
    for this pass. Report any cleanup error and keep the evidence.
 
-Retain \`host: ${host}\` and \`agent: ${agent}\` with the source. Use exactly these result states:
+Retain \`host: ${host}\` and \`agent: <agent>\` with the source. Use exactly these result states:
 
-- Both usable: \`source: ${agent}+subagent\`. Only now perform dual-voice synthesis.
-- ${external} disabled, with a usable blind ${local} result: \`[${agent}-disabled]\`,
+- Both usable: \`source: <agent>+subagent\`. Only now perform dual-voice synthesis.
+- External review disabled, with a usable blind ${local} result: \`[external-disabled]\`,
   \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\`.
-- ${external} unavailable or unusable, with a usable blind ${local} result: \`[${agent}-unavailable]\`,
+- External reviewer unavailable or unusable, with a usable blind ${local} result: \`[external-unavailable]\`,
   \`source: ${PLANNING_VOICE_SOURCE.SUBAGENT}\`.
-- No usable ${local} subagent result (failure, timeout, empty or partial output) with usable contextual ${external}:
-  \`[subagent-unavailable]\`, ${external}-only, \`source: ${agent}-only\`.
-- Neither usable, including ${external} disabled or unavailable while ${local} has no usable result:
+- No usable ${local} subagent result (failure, timeout, empty or partial output) with usable contextual review:
+  \`[subagent-unavailable]\`, \`source: <agent>-only\`.
+- Neither usable, including external review disabled or unavailable while ${local} has no usable result:
   \`[outside-voices-unavailable]\`, \`source: ${PLANNING_VOICE_SOURCE.UNAVAILABLE}\`; continue with the
   ${phase === "plan-case-review" ? "subsequent complete behavioral primary review, state that no outside opinion was obtained, and do not claim that the primary review is already complete" : "phase, keep the primary-review results obtained so far, and never invent outside evidence"}.
 
-Present each usable outside output in full under its own header: ${external} under
-\`${external.toUpperCase()} SAYS (${spec.label} — contextual review)\` and the blind ${local} subagent under
+Present each usable outside output in full under its own header: the external reviewer under
+\`<AGENT> SAYS (${spec.label} — contextual review)\` and the blind ${local} subagent under
 \`${local.toUpperCase()} SUBAGENT (${spec.label} — blind review)\`; with one usable voice, present that one. When
 both outside voices are usable, then build the consensus table only after both have returned,
 with one row per fixed ${comparisonUnit}: ${spec.consensusDimensions} For each ${comparisonUnit} record each voice's

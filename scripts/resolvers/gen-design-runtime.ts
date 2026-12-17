@@ -1,7 +1,6 @@
 /**
  * @fileoverview 构建设计图片生成与反馈批准流程
  */
-import {resolveExternalAgent} from "../../lib/agents";
 import type {BuildContext} from ".";
 import {HARD_REJECTIONS, LITMUS_CHECKS} from "./gen-design-review-lite.ts";
 import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
@@ -325,8 +324,6 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
         return "";
     }
     const host = ctx.hostName ?? "claude";
-    const agent = resolveExternalAgent(host);
-    const external = agent === "codex" ? "Codex" : "Claude";
     const local = host === "agy" ? "AGY" : host === "codex" ? "Codex" : "Claude";
     const question = host === "agy" ? "ask_question" : host === "codex" ? "request_user_input" : "AskUserQuestion";
     const native = host === "agy" ? "`invoke_subagent` in a fresh context; match the returned ID to its terminal `send_message` or event"
@@ -340,13 +337,13 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
 Immediately after the Phase 6 browser baseline and before triage, run a read-only check of
 relevant frontend source. This check cannot replace Browser evidence or the final report.
 Supply the actual pages, baseline observations, applicable design constraints and exact source
-paths to both calls; no Plan is required. ${external} checks spacing systems, typography, color tokens,
+paths to both calls; no Plan is required. The external reviewer checks spacing systems, typography, color tokens,
 responsive rules, accessibility, motion and whether cards serve a real interaction. The ${local}
 subagent independently checks cross-file spacing, color, breakpoints and accessibility consistency,
-without reading ${external}'s conclusions. Both return concrete issue, impact, severity, correction and
+without reading the external reviewer's conclusions. Both return concrete issue, impact, severity, correction and
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
-Give ${external} the following checks: classify the page as marketing/landing, app UI, or hybrid,
+Give the external reviewer the following checks: classify the page as marketing/landing, app UI, or hybrid,
 apply the matching design rules, and judge the first check on the first screen. Answer all seven litmus checks:
 ${LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join("\n")}
 Check seven hard rejections separately: ${HARD_REJECTIONS.join("; ")}. Answer from actual source and baseline evidence;
@@ -361,15 +358,15 @@ suggestions with one ${question} in the shared question format. Supply both call
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
 mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
-from domain conventions with reasons tied to the task. Ask ${external} to describe the first-screen composition
+from domain conventions with reasons tied to the task. Ask the external reviewer to describe the first-screen composition
 and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the ${local}
 subagent what its design should make the user feel in the first three seconds. It receives the complete
-context independently, without the main proposal or ${external}'s output.`
+context independently, without the main proposal or the external reviewer's output.`
         : `After every visual target is settled, or the established text path ends the visual step, run
 independent design checks before the seven passes using the applicable branch below. Both calls read the
-complete current Plan at the exact \`PLAN_TEMP\` path. ${external} receives the full Hard Rejections, Seven
+complete current Plan at the exact \`PLAN_TEMP\` path. The external reviewer receives the full Hard Rejections, Seven
 Litmus Checks, and Page Type Rules and returns explicit litmus answers, concrete issues, user impact,
-and corrections. The ${local} subagent reads only that full Plan independently, without main or ${external}
+and corrections. The ${local} subagent reads only that full Plan independently, without main-session or external
 conclusions, and checks hierarchy, loading/empty/error/success/partial states, the user journey,
 specific design choices, and ambiguity affecting implementation. Ask for issue, impact, severity,
 and correction.`}
@@ -381,7 +378,7 @@ accepted, use the standalone review preflight below.${consultation ? "" : " PDR 
         ? `Use actual agreements in the complete proposal. Present differing font, color, layout, and
 other suggestions as concrete alternatives with the current recommendation and reasons. One usable
 output remains single-model evidence. With none, continue the proposal from existing evidence.`
-        : `Present usable findings under \`[${agent}]\` and \`[subagent]\`, and tag findings both voices raised
+        : `Present usable findings under \`[<agent>]\` and \`[subagent]\`, and tag findings both voices raised
 \`[cross-model]\`. Fill this scorecard from the actual outputs, using \`CONFIRMED\` for agreement,
 \`DISAGREE\` for different judgments, and \`NOT SPEC'D\` when the outputs lack enough information. A
 missing voice or an unanswered check is not consensus or a pass:
@@ -403,11 +400,13 @@ synthesis.`}`;
     const auditInput = '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}';
     return `${opening}
 
-Use a fresh ${local} subagent for the local check. Send text reviews only to ${external}.${agent === "codex" ? ' The adapter uses `web_search="cached"`.' : ""} Never try a third agent. Keep image generation and visual comparison on Codex.
+Use a fresh ${local} subagent for the local check. Keep the preflight JSON's \`agent\` as \`REVIEW_AGENT\` for every external call.
+Use that value for \`<agent>\` (codex, claude, or agy). Only \`REVIEW_AGENT = codex\` uses \`web_search="cached"\`.
+Never try a third agent. Keep image generation and visual comparison on Codex.
 ${planOnly ? `
 ### PDR Inside Autoplan
 
-Reuse the parent's retained \`codex_reviews\` switch and probe result. Do not repeat the optional-review
+Reuse the parent's retained \`codex_reviews\` switch and probe result, including \`REVIEW_AGENT\`. Do not repeat the optional-review
 question, binary check, or parallel dispatch. Both calls use this repository's read-only boundary and
 the same complete current Plan and design questions above.
 
@@ -415,18 +414,19 @@ the same complete current Plan and design questions above.
    Give it the complete current Plan and the ${local} design questions above, without main-session
    analysis, preceding summaries, or another answer. Wait for its actual return or failure;
    only a complete, non-empty answer is usable.
-2. Only after the blind attempt returns or fails, and only when parent preflight made ${external} available,
-   prepare \`DESIGN_CHECK_PROMPT\` with that same complete Plan and the ${external} design questions above.
-   Add the actual preceding requirement findings and disagreements only to ${external}. Do not include the
-   blind answer. Assign the complete serialized prompt to that variable in the same Bash call:
+2. Only after the blind attempt returns or fails, and only when parent preflight made the external reviewer available,
+   prepare \`DESIGN_CHECK_PROMPT\` with that same complete Plan and the external design questions above.
+   Add the actual preceding requirement findings and disagreements only to the external reviewer. Do not include the
+   blind answer. Set that variable and \`REVIEW_AGENT\` in the same Bash call:
 
 \`\`\`bash
-printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 ${cli} run review high
+: "\${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"
+printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 ${cli} run review --agent "$REVIEW_AGENT"
 \`\`\`
 
 The adapter allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
 Otherwise start the command in the background and wait for the same call to finish. Read its terminal JSON; only
-\`status:"ok"\` with non-empty \`agent_text\` is usable. When ${external} is disabled or unavailable, still run
+\`status:"ok"\` with non-empty \`agent_text\` is usable. When external review is disabled or unavailable, still run
 the blind review and skip the contextual call. A failed, timed-out, empty, or partial answer is not a
 usable voice. Keep the actual failure and any usable other result; with neither, explain the limit
 without treating it as a design finding. Keep the existing model, provider, and authentication boundary.
@@ -448,31 +448,32 @@ fi
 On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason (including the original
 error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
 inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
-report the reason and run only the local check. On exit zero with \`status:"ok"\`, dispatch both calls in parallel:
+report the reason and run only the local check. Only on \`exitCode === 0\`, dispatch both calls in parallel:
 submit the local call first and the external command in the same turn${host === "claude" ? " with `run_in_background:false`" : ""}.
 For the local check use ${native}${host === "claude" ? " with `run_in_background:true`" : ""}.
-Assign the fully serialized ${external} input to \`DESIGN_CHECK_PROMPT\`, allow 300000ms for the adapter
+Set \`REVIEW_AGENT\` from preflight. Assign the fully serialized external input to \`DESIGN_CHECK_PROMPT\`, allow 300000ms for the adapter
 and set the outer Bash timeout to \`360000ms\`.
 
 \`\`\`bash
+: "\${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"
 rc=0
-DESIGN_RESULT=$(printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 ${cli} run review ${consultation ? "medium" : "high"}) || rc=$?
+DESIGN_RESULT=$(printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 ${cli} run review --agent "$REVIEW_AGENT") || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
   exit "$rc"
 fi
 DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er 'select(.status == "ok") | .agent_text | strings | select(test("[^[:space:]]"))') || exit $?
-printf '${agent.toUpperCase()} SAYS:\\n'
+printf '%s SAYS:\\n' "$(printf '%s' "$DESIGN_RESULT" | jq -r '.agent | ascii_upcase')"
 printf '%s\\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 \`\`\`
 
 Wait for the local subagent's final answer; its launch receipt is not a check result.
-Use only the final quoted answer under \`${agent.toUpperCase()} SAYS:\` from a successful call. Other output is diagnostic;
-without a quoted answer, no ${external} opinion is available. Report
+Use only the final quoted answer under \`<AGENT> SAYS:\` from a successful call. Other output is diagnostic;
+without a quoted answer, no external opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
 and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
-empty response before synthesizing. Missing results are not findings. A dispatched ${external} that fails
+empty response before synthesizing. Missing results are not findings. An external call that fails
 authentication, times out, or returns empty output is unavailable: keep a usable ${local} result and mark
 it as a single voice. Failures of these calls do not block the main ${review ? "audit" : consultation ? "proposal" : "review"}.
 
@@ -480,7 +481,7 @@ it as a single voice. Failures of these calls do not block the main ${review ? "
 
 ${synthesis}
 
-Use \`${agent}+subagent\` for two usable outputs, \`${agent}-only\` or \`subagent-only\` for one, and
+Use \`<agent>+subagent\` for two usable outputs, \`<agent>-only\` or \`subagent-only\` for one, and
 \`unavailable\` for none. ${review ? "After the source check," : consultation ? "After an accepted attempt" : "After the accepted standalone attempt or the automatic Autoplan attempt"} write exactly one
 audit row. Set \`issues_found\` when any usable output raised a design issue, otherwise \`clean\`:
 

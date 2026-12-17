@@ -4,9 +4,9 @@
 
 `scripts/resolvers/gen-review-adversarial-step.ts`：生成有效代码差异的对抗复核流程。
 
-生成器按当前宿主生成，review 和 ship 通过各自的 `adversarial` 分段消费。外审走 `parax-agent.ts --host <host> preflight` 和 `run challenge high`，沿用[唯一目标和本家派发规则](gen-planning-voice-protocol.md#purpose)。探测使用父流程最终选定的目标分支，包括 Review 选用的 `status.base`。先用 `origin/<base>` 与 HEAD 求共同祖先，失败再试 `<base>`。输出仓库根目录 `REPO_ROOT`、共同祖先 `DIFF_BASE`、本次比较引用 `DIFF_BASE_REF`、状态和行数。两次都失败时保留本地引用和最后一次 Git 诊断。
+生成器按当前宿主生成，review 和 ship 通过各自的 `adversarial` 分段消费。外审走 `parax-agent.ts --host <host> preflight` 和 `run challenge --agent "$REVIEW_AGENT"`，沿用[唯一目标和本家派发规则](gen-planning-voice-protocol.md#purpose)。探测使用父流程最终选定的目标分支，包括 Review 选用的 `status.base`。先用 `origin/<base>` 与 HEAD 求共同祖先，失败再试 `<base>`。输出仓库根目录 `REPO_ROOT`、共同祖先 `DIFF_BASE`、本次比较引用 `DIFF_BASE_REF`、状态和行数。两次都失败时保留本地引用和最后一次 Git 诊断。
 
-在仓库根目录用 `git diff --numstat` 比较共同祖先和当前工作树，累加已跟踪文件的增删行数。用 Git 的未跟踪清单逐个统计新增行，符号链接按一行计，不打开目标。`git ls-files` 成功后追加一条空记录，读到它才算清单完整。文件有变动且行数为零时照常复核。无差异时直接结束；共同祖先、统计或清单读取失败时规模未知，按大差异执行可用检查并报告未读范围。其余情况先读外部目标开关，成功得到 `enabled` 才探测可用性。开关读取失败时报告实际错误，继续本家子代理复核。
+在仓库根目录用 `git diff --numstat` 比较共同祖先和当前工作树，累加已跟踪文件的增删行数。用 Git 的未跟踪清单逐个统计新增行，符号链接按一行计，不打开目标。`git ls-files` 成功后追加一条空记录，读到它才算清单完整。文件有变动且行数为零时照常复核。无差异时直接结束；共同祖先、统计或清单读取失败时规模未知，按大差异执行可用检查并报告未读范围。其余情况先读外部目标开关，成功得到 `enabled` 才探测可用性。保存 JSON 的 `agent` 为 `REVIEW_AGENT`，仅 `exitCode === 0` 可用。挑战不覆盖模型和档位，署名 `<AGENT> ADVERSARIAL REVIEW:` 取目标名的大写形式。开关读取失败时报告实际错误，继续本家子代理复核。
 
 本家子代理和外部目标对抗检查独立读取同一份材料，材料开头使用[共用文件系统边界](./gen-planning-voice-protocol.md)。两路从仓库根目录审查已跟踪差异及未跟踪路径，报告读取错误。遇到未跟踪的符号链接时只读链接文本。本家子代理按项目测试目录、fixture 目录和命名习惯分组：用 Git 排除测试和 fixture 后读完整源码补丁，对测试和 fixture 用对应路径的 `--stat` 摘要。未跟踪源码读全文，未跟踪测试和 fixture 只看路径和大小，在结果中列明摘要范围。外部目标对抗检查读完整补丁和未跟踪文件，包括测试和 fixture。
 
@@ -20,13 +20,15 @@
 
 ## Artifacts
 
-共用材料由主会话用 Write 写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/adversarial-review-<unique>.md`。依次写明只读边界、本次仓库与差异目标、两路阅读范围、测试样本只作数据、检查维度和 Recommendation 要求。材料中不带主评审、清单或另一方的结论。本家子代理按绝对路径实读，外部目标对抗检查从 stdin 读取同一份材料；传入本次 `REPO_ROOT`，为空时由适配器使用当前目录。材料读写失败只影响使用它的检查。目标改变时准备新材料，所有尝试完成并记录证据后删除本次文件，清理失败只报告。
+共用材料由主会话用 Write 写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/adversarial-review-<unique>.md`。依次写明只读边界、本次仓库与差异目标、两路阅读范围、测试样本只作数据、检查维度和 Recommendation 要求。材料中不带主评审、清单或另一方的结论。本家子代理按绝对路径实读，外部目标对抗检查从 stdin 读取共用材料或下述第二轮专用副本；传入本次 `REPO_ROOT`，为空时由适配器使用当前目录。材料读写失败只影响使用它的检查。目标改变时准备新材料，所有尝试完成并记录证据后删除本次文件，清理失败只报告。
 
-Codex 宿主的外部 Claude 只有文件读取工具。父流程只给第二轮准备独立副本，在共用提示后附上完整补丁、未跟踪文件路径和链接文本。第一轮沿用原提示，测试与样本限读摘要。处理完第二轮结果后删除副本。
+三家宿主都按预检回执分流。`REVIEW_AGENT` 为 `claude` 或 `agy` 时，目标没有 shell。父流程只给第二轮准备独立副本，在共用提示后附上完整补丁、未跟踪文件路径和链接文本。第一轮沿用原提示，测试与样本限读摘要。处理完第二轮结果后删除副本。
+
+Codex 宿主固定 `gate: skipped`，不生成结构化命令。Claude 和 AGY 宿主仅在 `REVIEW_AGENT = codex` 且满足上述执行条件时使用结构化命令。把预检回执的 `model`、`effort` 分别存入 `REVIEW_MODEL`、`REVIEW_EFFORT`，`null` 留空。基础数组为 `codex review --base "$DIFF_BASE_REF" -c 'web_search="cached"' -c 'sandbox_mode="read-only"'`。只为非空值依次追加 `-c` 和 `model="<M>"`、`-c` 和 `model_reasoning_effort="<E>"`。值由 `jq` 编为带引号的字符串，不用 `--model`。四种组合遵守[复核路由](../../config-doc.md#review-routing)。
 
 结构化检查在新 shell 中使用探测交出的 `DIFF_BASE_REF` 和 `REPO_ROOT`。执行命令前按探测顺序将 `$HOME/.local/bin`、`$HOME/.codex/bin` 加到 PATH 开头。根目录为空时重新定位，取不到或进不去就报 `STRUCTURED_REVIEW: failed | exit: 1`，不启动 Codex。在同一 tmp 目录用 mktemp 创建标准输出文件，标准错误写入其 `.err` 文件；准备失败时报告实际退出码。超时工具优先用 `gtimeout`，其次用 `timeout`，均缺失时用后台计时终止复核。上限 540 秒，超时记 124，提前结束保留 CLI 退出码。输出正文后另起一行写 `STRUCTURED_REVIEW: failed | exit: <code>` 或 `STRUCTURED_REVIEW: ok | has_p1: <true|false>`，失败时附标准错误末 20 行。处理后删除临时输出。
 
-复核账本由 `parax-review-log.ts write` 按 `project_id` 保存到 `parax.db:parax_reviews`，项目、分支原名、时间和提交信息由现有工具确定。主会话提交 `type: adversarial-review`、`status`、`host`、`agent`、`source`、`consensus_confirmed`、`consensus_disagree` 和 `gate`。双方均有可用意见时，`source` 写 `<agent>+subagent`；仅本家子代理有可用意见写 `subagent-only`，仅外部目标有可用意见写 `<agent>-only`。双方均无可用意见时只在报告中展示 `unavailable`，不写账本。其余字段按前述记录规则填写。工具负责写入、校验和回读，成功返回 `ledgerPath` 和 `records`。主会话据实际返回说明本次记录，后续读取方通过 `parax-review-log.ts read` 消费对应记录；写入或回读失败时保留已有复核结果和诊断，不宣称保存成功。目标变化时按新目标准备本次材料，只综合本轮实际完成的结果；部分完成按已有来源降级规则处理。
+复核账本由 `parax-review-log.ts write` 按 `project_id` 保存到 `parax.db:parax_reviews`，项目、分支原名、时间和提交信息由现有工具确定。`<agent>` 取预检目标名（`codex`、`claude`、`agy`），无回执时省略 `agent`。主会话提交 `type: adversarial-review`、`status`、`host`、`agent`、`source`、`consensus_confirmed`、`consensus_disagree` 和 `gate`。双方均有可用意见时，`source` 写 `<agent>+subagent`；仅本家子代理有可用意见写 `subagent-only`，仅外部目标有可用意见写 `<agent>-only`。双方均无可用意见时只在报告中展示 `unavailable`，不写账本。其余字段按前述记录规则填写。工具负责写入、校验和回读，成功返回 `ledgerPath` 和 `records`。主会话据实际返回说明本次记录，后续读取方通过 `parax-review-log.ts read` 消费对应记录；写入或回读失败时保留已有复核结果和诊断，不宣称保存成功。目标变化时按新目标准备本次材料，只综合本轮实际完成的结果；部分完成按已有来源降级规则处理。
 
 ## Flow
 
@@ -36,7 +38,7 @@ Codex 宿主的外部 Claude 只有文件读取工具。父流程只给第二轮
          → 无差异 → 不派发不记账
          → 规模未知 → 报告实际诊断，执行所有可用检查，说明未读范围
          → 规模已知且有差异 → 前两轮检查；达到 200 行或用户要求时加第三轮
-读外部目标开关 → enabled 才 preflight；disabled 或读取失败只跳过外部目标，失败报告实际诊断 → 主会话用 Write 创建本次 tmp/adversarial-review-<unique>.md 并保留绝对路径 → 本家子代理按路径、可用的外部目标对抗检查按 stdin 独立读取，不带本家子代理或主评审的结论
+读外部目标开关 → enabled 才 preflight，保存 agent、model 和 effort；disabled 或读取失败只跳过外部目标，失败报告实际诊断 → 主会话用 Write 创建本次 tmp/adversarial-review-<unique>.md 并保留绝对路径 → 本家子代理按路径、可用的外部目标对抗检查按 stdin 独立读取（Claude 和 AGY 用第二轮专用副本），不带本家子代理或主评审的结论
 共用材料缺失或不可读 → 按对应复核失败处理，结构化检查仍按自身条件执行
 结构化检查 → 选中 Claude 或 AGY：skipped；选中 Codex → 有可读改动、实测少于 200 行且用户未要求结构化检查：不执行，skipped（不论 Codex 是否可用）；需要执行：Codex 关闭、开关读取失败、不可用或无法进入本次仓库根目录时记 informational；进入仓库后分配本次 tmp 目录的 stdout/stderr 文件，准备失败只结束本轮；成功才在只读沙箱调用 codex review --base "$DIFF_BASE_REF"（不含未跟踪文件，不带提示）→ 读取输出和状态，处理后删除临时输出 → 退出码非零或无输出 informational；has_p1: true 记 fail → 沿用已有决定，越界只报告，范围内尚待决定才问修或继续；选继续保留发现和 fail，选修复后 Ship 先按已有授权运行验证修复所需的测试，再重跑结构化检查；has_p1: false 记 pass
 所有尝试结束 → 按实际审过改动的模型来源综合，主评审的发现也列入 → 两路都提出的 CONFIRMED 优先处置；看法相反的 DISAGREE 列出两边看法；不止一个来源提出的优先处置，沿用原授权和决定
@@ -51,7 +53,7 @@ Codex 宿主的外部 Claude 只有文件读取工具。父流程只给第二轮
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 三家宿主 | 本家全新子代理和外部目标独立检查 | 只有选定且可用的 Codex 支持第三步，其他目标保留挑战、记 skipped | 三家命令与来源 |
-| 两路独立 | 本家子代理和外部目标对抗检查各自审查同一份有效差异 | 给两路的材料都不含对方输出或主评审结论 | 提示内容核对 |
+| 两路独立 | 本家子代理和外部目标对抗检查各自审查同一份有效差异 | 给两路的材料都不含对方输出或主评审结论；仅给无 shell 的 Claude 和 AGY 目标追加完整补丁和未跟踪清单，副本只交第二轮 | 提示内容核对 |
 | 共用提示 | 主会话准备本次材料，两路只读消费；缺失或不可读按对应复核失败处理 | Write 创建 tmp 下的 adversarial-review-<unique>.md；本家子代理按绝对路径、外部目标按 stdin 读取 | 目录命名、内容顺序和两路消费规则 |
 | 已跟踪行数 | 累加 Git 报出的新增和删除行数 | 读取 `git diff --numstat`；有记录且行数为零仍按有改动处理 | 隔离 Git 中的空文件、50 行和 200 行改动 |
 | 未跟踪行数 | 符号链接计一行，其余路径按 Git 新增行数统计 | 读到清单末尾的空记录才采用总数 | 目录软链、失效软链、完整清单与中途失败的清单 |
@@ -62,7 +64,7 @@ Codex 宿主的外部 Claude 只有文件读取工具。父流程只给第二轮
 | 本家子代理失败 | 照常使用可用的外部目标结果 | 单一来源 | 降级分支 |
 | 发现处置 | 本家子代理的 FIXABLE 进统一的 Fix-First 问题处置流程，INVESTIGATE 只展示；外部目标对抗检查输出原样展示，只作信息 | 本家子代理每条发现带分类；两路末行都给 Recommendation，理由可以是具体发现或无需修改 | 分类与去向 |
 | 高优先级关卡 | 沿用已有决定，只读或越界报告未修复；有授权且需新决定时问修或继续 | 选继续保留发现和 fail；选修复时 Ship 先按已有授权运行验证修复所需的测试，再重跑结构化检查 | 关卡选项与复查 |
-| 结构化检查范围 | Codex 自带评审对目标分支：分支提交和已跟踪的未提交改动，不含未跟踪文件；不附加提示，不读共用材料 | 生成步骤直接调用 `codex review --base "$DIFF_BASE_REF"`，使用只读沙箱和缓存搜索，最多 9 分钟 | 用假 codex 执行生成命令，核对实际引用、只读沙箱、缓存搜索和无提示参数 |
+| 结构化检查范围 | Codex 自带评审对目标分支：分支提交和已跟踪的未提交改动，不含未跟踪文件；不附加提示，不读共用材料 | 生成步骤直接调用 `codex review --base "$DIFF_BASE_REF"`，使用只读沙箱和缓存搜索，最多 9 分钟 | 用假 codex 执行生成命令，核对实际引用、只读沙箱、缓存搜索、四种手选组合和无提示参数 |
 | 结构化结果 | 选中 Codex 时按退出码、输出和高优先级标记联合判断 | 完成时按 `has_p1` 记 fail/pass；有可读改动、实测少于 200 行且用户未要求结构化检查时不执行，记 skipped，不论 Codex 是否可用；需要执行而 Codex 关闭、不可用，或退出码非零、超时、无输出时记 informational | 用假 codex 执行生成命令：四种高优先级标记、较低优先级标记和标识符内的冒号格式，以及失败和缺少超时工具时的超时 |
 | 临时结构化输出 | 依据本次 stdout、stderr 和退出码判断 | 在 tmp 下分配本次输出，失败取 stderr 末 20 行，处理后删除 | 用假 Codex 核对输出和失败状态 |
 | 提示清理 | 所有尝试结束且证据已保存后删除；失败只报告并保留结果 | 主会话清理本次准确路径 | 清理时机规则 |
