@@ -6,7 +6,7 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {withAccountDbReadOnly, withProjectDbReadOnly} from "../lib/db";
+import {withParaxDbReadOnly} from "../lib/db";
 import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -136,7 +136,7 @@ describe("session configuration entry", () => {
              * @param columns 读取的配置列，默认保留整行供只读比对
              */
             function account(columns = "*") {
-                return withAccountDbReadOnly(fx.state, (db) => db.query(`SELECT ${columns} FROM parax_user_configs`).get());
+                return withParaxDbReadOnly(fx.state, (db) => db.query(`SELECT ${columns} FROM parax_user_configs`).get());
             }
             const original = account();
             const read = fx.run(menu);
@@ -153,8 +153,8 @@ describe("session configuration entry", () => {
             expect(global("is-set", [hidden]).stdout).toBe("true");
             expect(account(`routing_declined, branch_naming_default, update_check, api_recovery_enabled,
                 external_reviews, skip_eng_review, careful_patterns`)).toEqual({
-                routing_declined: 1, branch_naming_default: null, update_check: 0, api_recovery_enabled: null,
-                external_reviews: null, skip_eng_review: null, careful_patterns: "",
+                routing_declined: 1, branch_naming_default: "ask", update_check: 0, api_recovery_enabled: 1,
+                external_reviews: "enabled", skip_eng_review: 0, careful_patterns: "",
             });
             expect(global("reset", [hidden]).stdout).toBe("");
             expect(global("get", [hidden]).stdout).toBe("false");
@@ -184,13 +184,13 @@ describe("session configuration entry", () => {
                 {cwd: fx.cwd, args: ["status"], input: ""}, {cwd: fx.cwd, args: ["configure"], input: patch},
             ]);
             const receipt = JSON.parse(inside.stdout);
-            expect(receipt).toEqual({changed: true, path: join(fx.state, "projects/fixtures-project/index.db"), settings: {version: 1, ...settings}});
+            expect(receipt).toEqual({changed: true, path: join(fx.state, "parax.db"), settings: {version: 1, ...settings}});
             /**
              * 读取此次配置命令写入的项目行
              * @param columns 读取的配置列，默认保留整行供只读比对
              */
             function project(columns = "*") {
-                return withProjectDbReadOnly(fx.state, "fixtures-project", (db) => db.query(`SELECT ${columns} FROM parax_project_configs`).get());
+                return withParaxDbReadOnly(fx.state, (db) => db.query(`SELECT ${columns} FROM parax_project_configs`).get());
             }
             const saved = project();
             const columns = `base_branch, branch_naming_mode, branch_naming_pattern, protected_branches_json,
@@ -200,7 +200,8 @@ describe("session configuration entry", () => {
                 protected_branches_json: JSON.stringify(settings.protected_branches), careful_patterns: "", no_test_bootstrap: 0,
             };
             expect(project(columns)).toEqual(expected);
-            const cache = join(fx.state, "slug-cache", fx.cwd.replaceAll("/", "_"));
+            const key = process.platform === "win32" ? encodeURIComponent(fx.cwd.toLowerCase()) : fx.cwd.replaceAll("/", "_");
+            const cache = join(fx.state, "slug-cache", key);
             writeFileSync(cache, "src");
             const effective = fx.run(status);
             expect(effective.status, effective.stderr).toBe(0);

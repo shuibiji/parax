@@ -5,13 +5,13 @@
 import {execFileSync, spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync} from "node:fs";
-import {dirname, join, relative} from "node:path";
+import {join, relative} from "node:path";
 import {constants} from "node:os";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 import {paraxStateRoot, safeSlug} from "../lib/project-settings";
 import {scanSensitive} from "../lib/sensitive-scan";
 import {resolveVersionArtifactPath} from "../lib/version-artifact";
-import {newId, projectDbPath, utcNow, type TestEvidenceRow} from "../lib/db";
+import {newId, paraxDbPath, projectStateDir, utcNow, type TestEvidenceRow} from "../lib/db";
 import {readPlanning, writePlanning} from "../lib/plan-artifact";
 
 /**
@@ -29,8 +29,8 @@ function paths() {
     const branch = git("symbolic-ref", "--short", "HEAD").trim();
     const root = paraxStateRoot();
     const slug = safeSlug(deriveSlug(process.cwd(), false));
-    const ledger = projectDbPath(root, slug);
-    return {root, slug, branch, ledger, logs: join(dirname(ledger), "logs")};
+    const directory = projectStateDir(root, slug);
+    return {root, slug, branch, directory, logs: join(directory, "logs")};
 }
 
 /**
@@ -151,16 +151,16 @@ async function run(label: string, args: string[]) {
     }
     const duration = (Date.now() - start) / 1000;
     if (dest) {
-        const {root, slug, branch, ledger} = dest;
+        const {root, slug, branch, directory} = dest;
         try {
-            writePlanning(root, slug, (db, project, user, machine) => {
+            writePlanning(root, slug, (db, project, user) => {
                 db.run(`INSERT INTO parax_test_evidence (id, created_by, created_at, updated_by, updated_at,
-                    machine_id, project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty, log_rel_path)
-                    VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
-                [newId(), user, utcNow(), machine, project, branch, label, redacted ? "[REDACTED]" : command, Number(redacted),
-                    exit, duration, before?.commit ?? null, dirty === null ? null : Number(dirty), log && relative(dirname(ledger), log)]);
+                    project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty, log_rel_path)
+                    VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
+                [newId(), user, utcNow(), project, branch, label, redacted ? "[REDACTED]" : command, Number(redacted),
+                    exit, duration, before?.commit ?? null, dirty === null ? null : Number(dirty), log && relative(directory, log)]);
             });
-            console.error(`parax-evidence: recorded label=${label} exit=${exit} ledger=${ledger} log=${log ?? "-"}`);
+            console.error(`parax-evidence: recorded label=${label} exit=${exit} ledger=${paraxDbPath(root)} log=${log ?? "-"}`);
         } catch (error) {
             warn(error);
         }
@@ -258,16 +258,16 @@ function check(argv: string[]) {
         return usage();
     }
     assertAbsoluteStateRoot();
-    const {root, slug, branch, ledger} = paths();
+    const {root, slug, branch, directory} = paths();
     // 每个标签先取最后追加的一条，再判断能否复用
     const rows = readPlanning(root, slug, (db, project) => db.query<TestEvidenceRow, [string, string, string | null]>(`
         WITH labels(label) AS (
             SELECT value FROM json_each(?3)
             UNION ALL
-            SELECT DISTINCT label FROM parax_test_evidence WHERE ?3 IS NULL AND project_id = ?1 AND branch = ?2 AND deleted_at IS NULL
+            SELECT DISTINCT label FROM parax_test_evidence WHERE ?3 IS NULL AND project_id = ?1 AND branch = ?2
         )
-        SELECT e.* FROM labels JOIN parax_test_evidence e ON e.rowid = (
-            SELECT rowid FROM parax_test_evidence WHERE project_id = ?1 AND branch = ?2 AND label = labels.label AND deleted_at IS NULL
+        SELECT e.* FROM labels JOIN parax_test_evidence e ON e.project_id = ?1 AND e.rowid = (
+            SELECT rowid FROM parax_test_evidence WHERE project_id = ?1 AND branch = ?2 AND label = labels.label
             ORDER BY rowid DESC LIMIT 1
         )`).all(project, branch, all ? null : JSON.stringify([...pairs.keys()]))) ?? [];
     const latest = new Map(rows.map((row) => {
@@ -290,7 +290,7 @@ function check(argv: string[]) {
             : !row.commit_sha || row.is_dirty !== 0 ? "tested content is unverified" : changed(row.commit_sha, allow) ? "content changed" : "";
         const status = !row ? "MISSING" : reason ? "STALE" : "FRESH";
         console.log(JSON.stringify({label: key, status, reason, exit: row?.exit_code ?? null, ts: row?.created_at ?? null,
-            log_path: row?.log_rel_path ? join(dirname(ledger), row.log_rel_path) : null}));
+            log_path: row?.log_rel_path ? join(directory, row.log_rel_path) : null}));
         if (reason) {
             ok = false;
         }

@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {withAccountDbReadOnly} from "../lib/db";
+import {withParaxDbReadOnly} from "../lib/db";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -80,8 +80,8 @@ function runBatch(changes: readonly Record<string, unknown>[]): RunResult {
  * @returns 配置键值
  */
 function stored() {
-  return withAccountDbReadOnly(stateRoot, (db) => db.query(`SELECT * FROM parax_user_configs
-    WHERE user_id = (SELECT state_value FROM parax_sync_state WHERE state_key = 'current_user_id') AND deleted_at IS NULL`).get());
+  return withParaxDbReadOnly(stateRoot, (db) => db.query(`SELECT * FROM parax_user_configs
+    WHERE user_id = (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')`).get());
 }
 
 beforeEach(() => {
@@ -109,7 +109,7 @@ describe("parax-config real CLI persistence", () => {
     expect(run(["is-set", "codex_reviews"]).stdout).toBe("true");
     const list = JSON.parse(run(["list"]).stdout) as Array<Record<string, string>>;
     expect(list).toContainEqual({key: "codex_reviews", value: "disabled", source: "set"});
-    expect(existsSync(join(home, ".parax", "account.db"))).toBe(false);
+    expect(existsSync(join(home, ".parax", "parax.db"))).toBe(false);
   });
 
   test("a second setting preserves the first; invalid input changes nothing", () => {
@@ -135,10 +135,11 @@ describe("parax-config real CLI persistence", () => {
     expect(stored()).toMatchObject({
       external_reviews: "disabled",
       skip_eng_review: 1,
-      update_check: null,
+      update_check: 1,
       branch_naming_default: "smart",
-      routing_declined: null,
-      api_recovery_enabled: null,
+      routing_declined: 0,
+      api_recovery_enabled: 1,
+      explicit_keys_json: '["external_reviews","skip_eng_review","branch_naming_default"]',
     });
   });
 

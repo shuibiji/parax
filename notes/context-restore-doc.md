@@ -38,7 +38,7 @@
   ├─ list / list --all → 提示对应 Context Save 列表入口，结束
   └─ 默认 / 编号 / 标题片段 → 发现候选
        ├─ 项目、状态目录、分支上下文或运行时不可用 → 报告并停止
-       └─ list --all → 只读查询当前项目的本人存档，返回严格候选 JSON
+       └─ list --all → 只读查询 parax.db 中当前项目的本人存档，返回严格候选 JSON
             ├─ 数据库缺席或没有可读记录 → 说明没有可恢复的记录（有读不了的记录时列出存档键和原因），提示 Context Save，停止
             ├─ 数据库读取失败或命令输出无效 → 报告并停止
             └─ 成功 → 恢复侧固定筛选；有读不了的记录时，展示时列出存档键和原因，不作为候选
@@ -126,9 +126,9 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" list --all
 bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 ```
 
-只传候选返回的精确引用。`read` 核对当前项目、创建者、存档键、frontmatter、固定节点和内容，返回 `{path, checkpoint}`。退出零、字段完整且返回引用与所选项一致才消费。记录消失、变坏、越界、读取失败或输出无效时保留错误并停止。
+只传候选返回的精确引用。`read` 核对当前项目、所属用户、存档键、frontmatter、固定节点和内容，返回 `{path, checkpoint}`。退出零、字段完整且返回引用与所选项一致才消费。记录消失、变坏、越界、读取失败或输出无效时保留错误并停止。
 
-项目库为 `${PARAX_STATE_ROOT-$HOME/.parax}/projects/$SLUG/index.db`。`parax_checkpoints` 只读取 `created_by = current_user_id` 的未删记录。`filename` 是存档键，`path` 是[逻辑引用](context-save-doc.md#artifact-contract)，正文、标题和引用都作为数据处理。
+从 `${PARAX_STATE_ROOT-$HOME/.parax}/parax.db` 读取 `parax_context_checkpoints`，按当前 `project_id`、`user_id` 和选中的 `checkpoint_key` 定位，不创建数据库、身份或项目目录。`filename` 是存档键，`path` 是[逻辑引用](context-save-doc.md#artifact-contract)，正文、标题和引用都作为数据处理。
 
 ### Present the Handoff
 
@@ -173,7 +173,7 @@ Full file 使用 `lib/context-checkpoint.ts` 的 `renderContextCheckpoint`。固
 | 项目、状态目录（含覆盖值为空或为相对路径）、分支上下文或运行时不可用 | 报告并停止 | 同一项目定位与读取入口 | 不转到其他目录继续 |
 | 数据库缺席或没有可读记录 | 提示先保存上下文并停止；有读不了的记录时列出存档键和原因 | 消费有效空结果 | 没有把错误当成空列表 |
 | 数据库读取失败或命令输出无效 | 报告并停止 | 共享 list | 不当作没有记录 |
-| 其他用户的存档 | 不作为候选 | 列表和读取按本人过滤 | 给出精确引用也读不到 |
+| 其他用户的存档 | 不作为候选 | 列表和读取按项目及 `user_id` 过滤 | 给出精确引用也读不到 |
 | 个别候选读不了 | 其余照常筛选和恢复，展示时列出读不了的存档键和原因 | list 的 unreadable | 不展示其内容，不作为可选记录 |
 | 有效候选超过 200 或排序后超过 20 | 按固定窗口筛选 | 存档键倒序前 200，分支优先，再取 20 | 整份长列表留在本地处理 |
 | 候选筛选失败或输出不完整 | 报告并停止 | 固定片段的整条命令链 | 不把部分候选交给模型 |

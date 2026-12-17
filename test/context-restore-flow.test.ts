@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {writePlanning} from "../lib/plan-artifact";
-import {withProjectDb} from "../lib/db";
+import {withParaxDb} from "../lib/db";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
@@ -89,12 +89,12 @@ function sample(index: number, branch = "main", overrides: Partial<ContextCheckp
  * @param items 存档样本
  */
 function insert(items: ReturnType<typeof sample>[]) {
-    writePlanning(env.PARAX_STATE_ROOT!, "restore-project", (db, project, user, machine) => {
-        db.run(`INSERT OR REPLACE INTO parax_checkpoints (id, created_by, created_at, updated_by, updated_at,
-            machine_id, project_id, checkpoint_key, branch, title, status, content)
-            SELECT value->>'$.key', ?1, value->>'$.timestamp', ?1, value->>'$.timestamp', ?2, ?3,
+    writePlanning(env.PARAX_STATE_ROOT!, "restore-project", (db, project, user) => {
+        db.run(`INSERT OR REPLACE INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at,
+            user_id, project_id, checkpoint_key, branch, title, status, content)
+            SELECT value->>'$.key', ?1, value->>'$.timestamp', ?1, value->>'$.timestamp', ?1, ?2,
             value->>'$.key', value->>'$.branch', value->>'$.title', value->>'$.status', value->>'$.content'
-            FROM json_each(?4)`, [user, machine, project, JSON.stringify(items)]);
+            FROM json_each(?3)`, [user, project, JSON.stringify(items)]);
     });
     return items.map((item) => join(directory, item.key));
 }
@@ -115,12 +115,12 @@ function seed(index: number, branch = "main", overrides: Partial<ContextCheckpoi
  * @param content 新正文
  */
 function change(path: string, content?: string) {
-    withProjectDb(env.PARAX_STATE_ROOT!, "restore-project", (db) => {
+    withParaxDb(env.PARAX_STATE_ROOT!, (db) => {
         const id = path.slice(directory.length + 1);
         if (content === undefined) {
-            db.run("DELETE FROM parax_checkpoints WHERE id = ?", [id]);
+            db.run("DELETE FROM parax_context_checkpoints WHERE id = ?", [id]);
         } else {
-            db.run("UPDATE parax_checkpoints SET content = ? WHERE id = ?", [content, id]);
+            db.run("UPDATE parax_context_checkpoints SET content = ? WHERE id = ?", [content, id]);
         }
     });
 }
@@ -146,7 +146,7 @@ beforeEach(() => {
     mkdirSync(repo);
     const runtime = join(home, "runtime with spaces");
     symlinkSync(ROOT, runtime, "dir");
-    directory = join(home, "state", "projects", "restore-project", "index.db");
+    directory = join(home, "state", "projects", "restore-project");
     env = {
         ...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
         PARAX_STATE_ROOT: join(home, "state"), PARAX_PROJECT_SLUG: "restore-project", SLUG: undefined,
@@ -201,7 +201,7 @@ describe("context restore production flow", () => {
         expect(source).not.toMatch(/source_skill|CURRENT_HEAD|CURRENT_DIRTY|Saved dirty|Code changed/);
     });
 
-    test.each(outputs)("host %#: returns a valid empty list for missing project databases", (output) => {
+    test.each(outputs)("host %#: returns a valid empty list for a missing database", (output) => {
         assertRecoveryWithoutCheckpoint(output);
         expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
     });

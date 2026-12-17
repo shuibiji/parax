@@ -2,11 +2,11 @@
  * @fileoverview 验证分支策略命令的模式接线和实时远端检查
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
-import {findProject, normalizeGitRemote, withAccountDbReadOnly, withProjectDb, withProjectDbReadOnly} from "../lib/db";
+import {ensureProject, findProject, normalizeGitRemote, withParaxDb, withParaxDbReadOnly} from "../lib/db";
 import {writeProjectSettings} from "../lib/project-settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
@@ -47,6 +47,14 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /**
+ * 返回夹具目录对应的缓存文件名
+ * @param dir 工作目录
+ */
+function cacheKey(dir: string): string {
+    return process.platform === "win32" ? encodeURIComponent(dir.toLowerCase()) : dir.replaceAll("/", "_");
+}
+
+/**
  * 写入隔离的全局分支命名模式
  * @param mode ask 或 smart
  */
@@ -59,7 +67,7 @@ function configureGlobalMode(mode: "ask" | "smart"): void {
  * 查询测试仓库的分支配置行
  */
 function stored() {
-    return withProjectDbReadOnly(env.PARAX_STATE_ROOT!, "owner-repo", (db) => db.query("SELECT * FROM parax_project_configs").get());
+    return withParaxDbReadOnly(env.PARAX_STATE_ROOT!, (db) => db.query("SELECT * FROM parax_project_configs").get());
 }
 
 /**
@@ -122,7 +130,7 @@ describe("branch policy CLI", () => {
         const slug = `${basename(sandbox)}-origin`;
         writeProjectSettings(slug, {base_branch: "trunk"}, env);
         const cacheDir = join(env.PARAX_STATE_ROOT!, "slug-cache");
-        const cacheFile = join(cacheDir, cwd.replace(/\//g, "_"));
+        const cacheFile = join(cacheDir, cacheKey(cwd));
         if (cacheState === "stale") {
             mkdirSync(cacheDir);
             writeFileSync(cacheFile, "src\n");
@@ -155,13 +163,71 @@ describe("branch policy CLI", () => {
         const slug = `${basename(sandbox)}-origin`;
         const root = env.PARAX_STATE_ROOT!;
         expect(JSON.parse(result.stdout)).toEqual({changed: true,
-            path: join(root, "projects", slug, "index.db"), settings: {version: 1, ...patch}});
-        expect(withAccountDbReadOnly(root, (db) => findProject(db, slug))?.git_remote).toBe(normalizeGitRemote(remote));
-        expect(readFileSync(join(root, "slug-cache", repo.replaceAll("/", "_")), "utf8")).toBe(slug);
-        expect(existsSync(join(root, "slug-cache", sandbox.replaceAll("/", "_")))).toBe(false);
+            path: join(root, "parax.db"), settings: {version: 1, ...patch}});
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, slug))).toMatchObject({
+            git_remote: normalizeGitRemote(remote), local_path: realpathSync(repo),
+        });
+        expect(readFileSync(join(root, "slug-cache", cacheKey(repo)), "utf8")).toBe(slug);
+        expect(existsSync(join(root, "slug-cache", cacheKey(sandbox)))).toBe(false);
         const status = invoke(["status", ...args], sandbox);
         expect(status.exitCode, status.stderr).toBe(0);
         expect(JSON.parse(status.stdout).base).toBe("selected");
+    });
+
+    test("uses the outer repository for both the slug and main path without remotes", () => {
+        git(repo, "remote", "remove", "origin");
+        const inner = join(repo, "vendor", "inner");
+        git(repo, "init", "-q", inner);
+        const result = invoke(["configure"], inner, '{"base_branch":"main"}');
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(withParaxDbReadOnly(env.PARAX_STATE_ROOT!, (db) => findProject(db, basename(repo)))).toMatchObject({
+            git_remote: null, local_path: realpathSync(repo),
+        });
+    });
+
+    test("only fills an existing project's path for its registered remote or mirror", () => {
+        const root = env.PARAX_STATE_ROOT!;
+        withParaxDb(root, (db) => ensureProject(db, {
+            slug: "owner-repo", gitRemote: "https://primary.test/owner/repo", mirrorRemotes: ["https://mirror.test/team/repo"],
+        }));
+        git(repo, "remote", "set-url", "origin", "https://other.test/owner/repo.git");
+        expect(configure({base_branch: "trunk"}).exitCode).toBe(0);
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, "owner-repo"))!.local_path).toBeNull();
+        git(repo, "remote", "set-url", "origin", "git@MIRROR.test:team/repo.git");
+        expect(configure({base_branch: "main"}).exitCode).toBe(0);
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, "owner-repo"))).toMatchObject({
+            git_remote: "primary.test/owner/repo", local_path: realpathSync(repo),
+        });
+    });
+
+    test.each(["external", "nested", "symlink"])("skips managed worktrees under a %s state root and registers the main path from an ordinary linked worktree", (layout) => {
+        if (layout === "nested") {
+            env.PARAX_STATE_ROOT = join(repo, ".parax");
+        }
+        const root = env.PARAX_STATE_ROOT!;
+        if (layout === "symlink") {
+            env.PARAX_STATE_ROOT = join(sandbox, "state-link");
+            symlinkSync(root, env.PARAX_STATE_ROOT, "junction");
+        }
+        const managed = join(root, process.platform === "win32" ? "WORKTREES" : "worktrees", "owner-repo", "job");
+        const linked = join(sandbox, "linked");
+        for (const dir of [managed, linked]) {
+            git(repo, "worktree", "add", "--detach", dir);
+            const result = invoke(["configure", "--slug", "owner-repo"], dir, '{"base_branch":"main"}');
+            expect(result.exitCode, result.stderr).toBe(0);
+            const project = withParaxDbReadOnly(root, (db) => findProject(db, "owner-repo"));
+            expect(project!.local_path).toBe(dir === managed ? null : realpathSync(repo));
+        }
+    });
+
+    test("reports a failed main worktree lookup before saving the first config", () => {
+        const missing = join(sandbox, "missing-git-dir");
+        env.GIT_DIR = missing;
+        const result = configure({protected_branches: ["release/*"]});
+        expect(result.stderr).toContain(missing);
+        expect(result.exitCode).toBe(2);
+        expect(result.stdout).toBe("");
+        expect(stored()).toBeNull();
     });
 
     test("reports the Git error instead of detached HEAD outside a repository", () => {
@@ -275,7 +341,7 @@ describe("branch policy CLI", () => {
             expect(result.stdout).toBe("");
             expect(result.stderr).toContain("invalid branch option");
         }
-        expect(existsSync(join(env.PARAX_STATE_ROOT!, "projects"))).toBe(false);
+        expect(existsSync(join(env.PARAX_STATE_ROOT!, "parax.db"))).toBe(false);
     });
 
     test("requires a nonempty project patch and rejects blank stdin", () => {
@@ -284,7 +350,7 @@ describe("branch policy CLI", () => {
             expect(result.exitCode).toBe(2);
             expect(result.stderr).toContain(message);
         }
-        expect(existsSync(join(env.PARAX_STATE_ROOT!, "projects"))).toBe(false);
+        expect(existsSync(join(env.PARAX_STATE_ROOT!, "parax.db"))).toBe(false);
     });
 
     test("returns no suggestion in ask mode", () => {
@@ -502,7 +568,7 @@ describe("branch policy CLI", () => {
         const checks = [...readFileSync(trace, "utf8").matchAll(/check-ref-format --branch (\S+)/g)];
         expect(checks.map((match) => match[1])).toEqual(["trunk", "trunk", "integration"]);
 
-        withProjectDb(env.PARAX_STATE_ROOT!, "owner-repo", (db) => db.run("UPDATE parax_project_configs SET base_branch = 'bad name'"));
+        withParaxDb(env.PARAX_STATE_ROOT!, (db) => db.run("UPDATE parax_project_configs SET base_branch = 'bad name'"));
         const invalid = stored();
         const repair = configure({base_branch: "trunk"});
         expect(repair.exitCode).toBe(2);

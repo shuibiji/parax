@@ -7,6 +7,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
     statSync,
     writeFileSync,
@@ -14,7 +15,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {withAccountDb, withProjectDb, withProjectDbReadOnly, type ProjectConfigRow} from "../lib/db";
+import {ensureProject, findProject, withParaxDb, withParaxDbReadOnly, type ProjectConfigRow} from "../lib/db";
 import {
     collaborationPaths,
     readProjectCarefulPatterns,
@@ -51,8 +52,8 @@ afterEach(() => {
  * 读取本次测试写入的项目配置行
  */
 function stored() {
-    return withProjectDbReadOnly(paraxStateRoot(env), "owner-repo", (db) => db.query<ProjectConfigRow, []>(
-        "SELECT * FROM parax_project_configs WHERE deleted_at IS NULL",
+    return withParaxDbReadOnly(paraxStateRoot(env), (db) => db.query<ProjectConfigRow, []>(
+        "SELECT * FROM parax_project_configs",
     ).get());
 }
 
@@ -67,11 +68,33 @@ function setGlobal(key: string, value: string) {
 }
 
 describe("project settings storage", () => {
-    test("stores the only project config below the slug state directory", () => {
+    test("uses the single database for project config receipts", () => {
         expect(paraxStateRoot(env)).toBe(env.PARAX_STATE_ROOT!);
         expect(projectConfigPath("owner-repo", env)).toBe(
-            join(env.PARAX_STATE_ROOT!, "projects", "owner-repo", "index.db"),
+            join(env.PARAX_STATE_ROOT!, "parax.db"),
         );
+    });
+
+    test("reads without registering a project and fills its missing path only on an authorized write", () => {
+        const root = paraxStateRoot(env);
+        const slug = "owner-repo";
+        const init = Bun.spawnSync(["git", "init", "-q", projectRoot]);
+        expect(init.exitCode, init.stderr.toString()).toBe(0);
+        withParaxDb(root, (db) => ensureProject(db, {slug}));
+        expect(resolveBranchSettings(slug, env).naming).toEqual({mode: "ask"});
+        expect(readProjectCarefulPatterns("absent", env)).toBe("");
+        expect(stored()).toBeNull();
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, "absent"))).toBeNull();
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, slug))!.local_path).toBeNull();
+        expect(() => writeProjectSettings(slug, {base_branch: "bad name"}, env, projectRoot)).toThrow("invalid base_branch");
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, slug))!.local_path).toBeNull();
+        writeProjectCarefulPatterns(slug, "rule", env, projectRoot);
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, slug))!.local_path).toBe(realpathSync(projectRoot));
+        const clone = join(sandbox, "clone");
+        expect(Bun.spawnSync(["git", "init", "-q", clone]).exitCode).toBe(0);
+        writeProjectSettings(slug, {base_branch: "main"}, env, clone);
+        expect(withParaxDbReadOnly(root, (db) => findProject(db, slug))!.local_path).toBe(realpathSync(projectRoot));
+        expect(stored()).toMatchObject({careful_patterns: "rule", base_branch: "main"});
     });
 
     test("writes canonical settings atomically and leaves identical reruns unchanged", () => {
@@ -124,16 +147,16 @@ describe("project settings storage", () => {
         expect(readProjectNoTestBootstrap("owner-repo", env)).toBe(false);
         expect(readProjectCarefulPatterns("owner-repo", env)).toBe("");
         expect(existsSync(paraxStateRoot(env))).toBe(false);
-        setProjectNoTestBootstrap("owner-repo", true, env);
+        setProjectNoTestBootstrap("owner-repo", true, env, projectRoot);
         writeProjectCarefulPatterns("owner-repo", "first\nsecond\n", env);
         const branch = writeProjectSettings("owner-repo", {base_branch: "trunk"}, env);
         expect(branch.settings).toEqual({version: 1, base_branch: "trunk"});
         expect(readProjectNoTestBootstrap("owner-repo", env)).toBe(true);
         expect(readProjectCarefulPatterns("owner-repo", env)).toBe("first\nsecond\n");
         const before = stored();
-        setProjectNoTestBootstrap("owner-repo", true, env);
+        setProjectNoTestBootstrap("owner-repo", true, env, projectRoot);
         expect(stored()).toEqual(before);
-        setProjectNoTestBootstrap("owner-repo", false, env);
+        setProjectNoTestBootstrap("owner-repo", false, env, projectRoot);
         expect(stored()).toMatchObject({no_test_bootstrap: 0, careful_patterns: "first\nsecond\n", base_branch: "trunk"});
         writeProjectCarefulPatterns("owner-repo", "", env);
         expect(stored()).toMatchObject({no_test_bootstrap: 0, careful_patterns: "", base_branch: "trunk"});
@@ -167,10 +190,9 @@ writeProjectSettings("owner-repo", patch, process.env);
             base_branch: "trunk", protected_branches_json: '["release/*"]'});
     });
 
-    test("rejects an invalid first base before registering the project or creating either database", () => {
+    test("rejects an invalid first base before registering the project or creating the database", () => {
         expect(() => writeProjectSettings("owner-repo", {base_branch: "bad name"}, env, projectRoot))
             .toThrow("invalid base_branch");
-        expect(existsSync(join(paraxStateRoot(env), "account.db"))).toBe(false);
         expect(existsSync(projectConfigPath("owner-repo", env))).toBe(false);
     });
 
@@ -193,14 +215,14 @@ writeProjectSettings("owner-repo", patch, process.env);
         ["branch_naming_mode = 'unknown'", "invalid branch naming mode"],
     ] as const)("rejects malformed persisted settings: %s", (values, message) => {
         writeProjectSettings("owner-repo", {base_branch: "trunk"}, env);
-        withProjectDb(paraxStateRoot(env), "owner-repo", (db) => db.run(`UPDATE parax_project_configs SET ${values}`));
+        withParaxDb(paraxStateRoot(env), (db) => db.run(`UPDATE parax_project_configs SET ${values}`));
         const before = stored();
         expect(() => resolveBranchSettings("owner-repo", env)).toThrow(message);
         expect(() => writeProjectSettings("owner-repo", {base_branch: "main"}, env)).toThrow(message);
         expect(stored()).toEqual(before);
     });
 
-    test("rejects damaged project databases on read and write", () => {
+    test("rejects a damaged database on read and write", () => {
         const {path} = writeProjectSettings("owner-repo", {base_branch: "trunk"}, env);
         writeFileSync(path, "broken");
         expect(() => resolveBranchSettings("owner-repo", env)).toThrow("file is not a database");
@@ -229,14 +251,17 @@ describe("branch setting resolution", () => {
         });
     });
 
-    test("uses ask when the global naming column is NULL", () => {
+    test("uses ask when only update checks were set", () => {
         setGlobal("update_check", "false");
         expect(resolveBranchSettings("owner-repo", env).naming).toEqual({mode: "ask"});
     });
 
     test("reports invalid inherited settings but uses an explicit project mode", () => {
         setGlobal("branch_naming_default", "ask");
-        withAccountDb(paraxStateRoot(env), (db) => db.run("UPDATE parax_user_configs SET branch_naming_default = 'invalid'"));
+        withParaxDb(paraxStateRoot(env), (db) => {
+            db.run("PRAGMA ignore_check_constraints = ON");
+            db.run("UPDATE parax_user_configs SET branch_naming_default = 'invalid'");
+        });
         expect(() => resolveBranchSettings("owner-repo", env)).toThrow("branch_naming_default");
         writeProjectSettings("owner-repo", {branch_naming: {mode: "smart"}}, env);
         expect(resolveBranchSettings("owner-repo", env).naming).toEqual({mode: "smart"});

@@ -2,6 +2,7 @@
  * @fileoverview 验证 Claude 全局恢复 Hook 的正常、异常和并发场景
  */
 
+import {Database} from "bun:sqlite";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -9,6 +10,8 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    renameSync,
+    statSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -263,7 +266,7 @@ describe("Claude recovery Skill lifetime", () => {
     });
 
     test("defaults on without a config and fails closed for malformed config", () => {
-        rmSync(join(home, ".parax", "account.db"), {force: true});
+        rmSync(join(home, ".parax", "parax.db"), {force: true});
         arm();
         expect(state()).toMatchObject({status: "active", failures: 0});
         runHook(payload({
@@ -271,7 +274,7 @@ describe("Claude recovery Skill lifetime", () => {
             last_assistant_message: "**DONE**",
         }));
 
-        writeFileSync(join(home, ".parax", "account.db"), "{broken\n");
+        writeFileSync(join(home, ".parax", "parax.db"), "{broken\n");
         arm();
         expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
     });
@@ -406,22 +409,36 @@ describe("Claude recovery Skill lifetime", () => {
         expect(state()).toMatchObject({skill: "implement", status: "resuming"});
         await waitFor(() => state().status === "resumed", "completed recovery worker");
     });
-    test("turning recovery off while waiting prevents the resume call", async () => {
-        arm();
-        runHook(
-            payload({hook_event_name: "StopFailure", error: "server_error"}),
-            {PARAX_CLAUDE_RECOVERY_DELAYS_MS: "2000,2000,2000"},
-        );
-        await waitFor(
-            () => state().status === "waiting" && state().worker !== null,
-            "waiting recovery worker",
-        );
-
-        writeConfig(false);
-        await Bun.sleep(500);
-        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
-        await Bun.sleep(2_100);
-        expect(calls()).toEqual([]);
+    test.each(["parax.db", "parax.db-wal"])("disabling recovery through %s stops a waiting worker", async (file) => {
+        const dbPath = join(env.PARAX_STATE_ROOT!, "parax.db");
+        const reader = file === "parax.db-wal" ? new Database(dbPath, {readonly: true}) : null;
+        try {
+            reader?.run("BEGIN; SELECT * FROM parax_user_configs");
+            arm();
+            runHook(payload({hook_event_name: "StopFailure", error: "server_error"}), {
+                PARAX_CLAUDE_RECOVERY_DELAYS_MS: "2000,2000,2000",
+            });
+            await waitFor(() => state().status === "waiting" && state().worker !== null, "waiting recovery worker");
+            await Bun.sleep(200);
+            if (reader) {
+                const before = statSync(dbPath).mtimeMs;
+                writeConfig(false);
+                expect(statSync(`${dbPath}-wal`).size).toBeGreaterThan(0);
+                expect(statSync(dbPath).mtimeMs).toBe(before);
+            } else {
+                const replacement = join(home, "replacement");
+                const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "claude_api_recovery", "false"],
+                    {env: {...env, PARAX_STATE_ROOT: replacement}});
+                expect(set.exitCode, set.stderr.toString()).toBe(0);
+                renameSync(join(replacement, "parax.db"), dbPath);
+            }
+            await Bun.sleep(500);
+            expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+            await Bun.sleep(2_100);
+            expect(calls()).toEqual([]);
+        } finally {
+            reader?.close();
+        }
     });
 
     test("turning recovery off while resuming prevents a delayed failure from starting another attempt", async () => {

@@ -18,9 +18,10 @@ import {
     watch,
     writeFileSync,
 } from "node:fs";
-import {isAbsolute, join, resolve} from "node:path";
+import {basename, isAbsolute, join, resolve} from "node:path";
 
 import {isApiRecoveryEnabled, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./api-recovery-common.ts";
+import {paraxDbPath} from "./db";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {paraxStateRoot} from "./project-settings.ts";
 
@@ -1182,8 +1183,10 @@ export async function runClaudeRecoveryWorker(
     let disabled = false;
     let watcher: FSWatcher | undefined;
     try {
-        watcher = watch(paraxStateRoot(env), (_, file) => {
-            if (file !== null && file !== "account.db" && file !== "account.db-wal") {
+        const root = paraxStateRoot(env);
+        const dbFile = basename(paraxDbPath(root));
+        watcher = watch(root, (_, file) => {
+            if (file !== null && file !== dbFile && file !== `${dbFile}-wal`) {
                 return;
             }
             disabled = !isApiRecoveryEnabled(env);

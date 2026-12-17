@@ -3,7 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {listContextCheckpoints} from "../lib/context-checkpoint";
-import {projectDbPath} from "../lib/db";
+import {projectStateDir} from "../lib/db";
 import {searchLearnings} from "./parax-learning";
 import {filterByScope, readActive} from "../lib/decision-log";
 import {paraxStateRoot} from "../lib/project-settings.ts";
@@ -53,7 +53,7 @@ function main(): number {
     let code = 0;
     if (!skip) {
         try {
-            const {latest, unreadable} = listContextCheckpoints(projectDbPath(paraxStateRoot(), slug), true);
+            const {latest, unreadable} = listContextCheckpoints(projectStateDir(paraxStateRoot(), slug), true);
             for (const item of unreadable) {
                 console.error(item.reason);
             }

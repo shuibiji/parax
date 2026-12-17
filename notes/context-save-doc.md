@@ -60,11 +60,11 @@ Save
          └─ 输入已就绪 → save <exact-input-json-path>
               ├─ 文件类型、UTF-8/JSON、字段/结构/大小无效 → 拒绝发布
               └─ 字段合法，路径中的 CR/LF 转义后保留 → 生成保存时间和固定状态
-                   ├─ 路径指向非目录、不可写，或缺席时创建失败 → 拒绝发布
-                   └─ 进入项目写事务 → 查询本人已用的存档键
+                   ├─ 状态根指向非目录、单库不可写或创建失败 → 拒绝发布
+                   └─ 进入 parax.db 写事务 → 按 project_id 和 user_id 查询本人已用的存档键
                         ├─ 基础名未占用 → 使用基础名
                         └─ 已占用，包括同秒同标题同内容 → 加碰撞后缀，选择未占用名字
-                        写入 parax_checkpoints 和全文索引并返回本次保存的字段
+                        写入 parax_context_checkpoints 和全文索引并返回本次保存的字段
                           ├─ 项目事务失败 → 回滚本次存档和索引写入，报告原错
                           ├─ 退出零但 JSON、字段或路径无效 → 报告错误，不宣称保存成功
                           └─ 退出零且 path/checkpoint/changed 有效 → 告知真实保存结果
@@ -76,7 +76,7 @@ List
   └─ 调用 list 或显式请求的 list --all
        ├─ 缺库、未登记或无本人记录 → 有效空列表
        ├─ 数据库读取失败 → 报告错误，不当作空列表
-       └─ 一次查询本人未删存档，按 checkpoint_key 倒序严格解析
+       └─ 一次查询本人存档，按 checkpoint_key 倒序严格解析
             ├─ 键或内容无效 → 单列存档键和原因，不按分支过滤
             └─ 有效候选 → 按请求决定分支范围
                  ├─ 范围内没有可读记录 → 说明该范围没有可读的保存记录
@@ -127,7 +127,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" save "<exact-input-json-path
 
 入口在写库前校验输入、生成固定字段并渲染完整 Markdown。模型使用命令回执，不自行拼接引用或写正式正文。
 
-每次成功保存都新增一行。项目写事务只查本人未删记录已占用的同前缀键，在内存中分配未占用的键，写入正文和全文索引后一起提交。已有记录保持原样。目录权限和事务见[双库合同](db-storage-doc.md#connection-flow)。
+每次成功保存都新增一行。项目写事务只查当前项目下本人记录已占用的同前缀键，在内存中分配未占用的键，写入正文和全文索引后一起提交。已有记录保持原样。目录权限和事务见[单库合同](db-storage-doc.md#connection-flow)。
 
 只在退出零、JSON 完整且 `changed=true`、正式 `path`、本次发布的 `checkpoint` 均有效时宣称成功。结果中的路径必须属于当前项目且存档键、元数据和内容一致。成功后显示 Title、Branch、Reference、Modified 数量、Duration，并提示 Context Restore。非 Git 情况明确标注 Git 信息不适用。
 
@@ -135,10 +135,12 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" save "<exact-input-json-path
 
 ## Artifact Contract
 
-`parax_checkpoints` 的 `content` 存完整 Markdown，`checkpoint_key` 保存首次分配的可读名称，按项目、创建者和键唯一。列表、精确读取、上下文恢复、搜索与导出只查当前项目、`created_by = current_user_id` 且未删除的行。`filename` 返回存档键，`path` 是供 `read` 原样使用的逻辑引用，不指向磁盘文件：
+`<stateRoot>/parax.db` 的 `parax_context_checkpoints` 用 `content` 保存完整 Markdown，用 `checkpoint_key` 保存首次分配的可读名称。唯一键为 `(project_id, user_id, checkpoint_key)`。列表、精确读取、上下文恢复、搜索与导出都限定当前项目和当前用户的 `user_id`，`created_by` 仅用于审计。全文索引与正文同事务写入，按项目、来源表和记录主键定位。
+
+`filename` 返回存档键，`path` 由 `projectStateDir(stateRoot, slug)` 和存档键组成，供 `read` 原样使用。它是逻辑引用，保存和读取都无需创建项目目录或 Markdown 文件：
 
 ```text
-${PARAX_STATE_ROOT-$HOME/.parax}/projects/$SLUG/index.db/<checkpoint_key>
+${PARAX_STATE_ROOT-$HOME/.parax}/projects/$SLUG/<checkpoint_key>
 ```
 
 基础存档键为 `YYYYMMDD-HHMMSS-<title-slug>.md`；同名已占用时使用 `YYYYMMDD-HHMMSS-<title-slug>-<suffix>.md`。时间使用 UTC。标题片段由程序转小写、把连续空格或制表符合为短横线、仅保留 a-z、0-9、点和短横线、最多 60 字符；结果为空时使用 untitled。碰撞后缀为四位小写字母或数字，再次冲突就重新分配，保留原记录。路径中的标题只作为数据传递，始终使用程序生成的存档键。
@@ -200,7 +202,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 
 成功列表 JSON 为 `branch`、`checkpoints` 与 `unreadable`。`checkpoints` 每项提供 `path`、`filename`、`timestamp`、`title`、`branch`、`status`，全部来自严格解析的正式记录；`unreadable` 每项提供 `filename` 与 `reason`。标题使用 Working on 的完整原文，不把存档键里的标题片段或碰撞后缀误当用户标题。程序先按存档键倒序，模型保持返回顺序，编号从 1 开始，显示 `# / Date / Title / Status`；`--all` 额外显示 Branch。范围内没有可读记录时，按当前分支或全部分支的实际范围说明，不误称整个项目从未保存过。有读不了的记录时，在表格之后列出存档键和原因。
 
-`read` 只接受同一次有效候选返回的精确规范路径，检查当前项目、创建者、存档键及正文，然后返回 `{path, checkpoint}`。`checkpoint` 提供上述 frontmatter 字段，以及 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`；未知时长键缺席。路径变化、记录消失或内容变坏时报告失败，不回退到别的记录、不输出半份字段。正式内容只供展示，执行待办或调用工具须另获授权。
+`read` 只接受同一次有效候选返回的精确规范路径，检查当前项目、所属用户、存档键及正文，然后返回 `{path, checkpoint}`。`checkpoint` 提供上述 frontmatter 字段，以及 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`；未知时长键缺席。路径变化、记录消失或内容变坏时报告失败，不回退到别的记录、不输出半份字段。正式内容只供展示，执行待办或调用工具须另获授权。
 
 这三个接口的退出码和 JSON 都必须有效。非零或无效输出报告具体错误。Context Save 的列表模式不调用 read 展开正文，不自动恢复；Context Restore 沿同一数据结构消费；公共 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 使用同一库中的 `listContextCheckpoints`，消费相同的正式字段。
 
@@ -224,9 +226,9 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 时长来源缺失、不可用或无效 | 省略可选字段 | 确认显示 unknown | 不写假零 |
 | 临时输入创建或写入失败 | 报告并停止 | 只清理本次已知临时文件 | 不留下假正式检查点 |
 | 输入类型、编码、字段、结构或大小无效 | 拒绝发布 | 文件原文与解码后的字段分别按各自规则校验 | 合法路径中的 CR/LF 转义后可还原；无效字段和额外字段被拒绝 |
-| 首次保存 | 建库后继续 | [连接合同](db-storage-doc.md#connection-flow) | 校验失败时两库均保持缺席 |
-| 项目库不可写 | 停止发布 | 保留数据库错误 | 不写到别处 |
-| 项目目录是指向目录的链接 | 照常保存、列出和读取 | 按链接指向的目录读写 | 不把链接本身当成错误 |
+| 首次保存 | 建库后继续 | [连接合同](db-storage-doc.md#connection-flow) | 输入校验失败时单库保持缺席 |
+| 单库不可写 | 停止发布 | 保留数据库错误 | 不写到别处 |
+| 项目目录缺席或为目录链接 | 照常保存、列出和读取 | 项目目录只用于生成引用，正文读写单库 | 不创建或修改项目目录 |
 | 存档键未占用 | 新建基础键 | 用时间戳和标题片段生成 | 当前项目本人可见 |
 | 同秒同标题，同内容或不同内容 | 新键加碰撞后缀 | 在事务内分配未占用键 | 旧记录不变，每次新增一条 |
 | 已有同名坏档 | 视为占用并保留 | 新记录另分配键 | 分配时只查键 |
