@@ -215,7 +215,7 @@ describe("Codex pointer read failures", () => {
             expect(existsSync(sessionFile())).toBe(true);
             const text = readFileSync(join(claudeProductRoot(), "skills/codex/sections/consult-mode.md"), "utf8");
             const command = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)]
-                .map((match) => match[1]!).find((body) => body.includes('--host claude consult "$CODEX_EFFORT"'));
+                .map((match) => match[1]!).find((body) => body.includes('--host claude consult --agent "${REVIEW_AGENT:?set the preflight agent}" "${effort[@]}"'));
             expect(command).toBeDefined();
             const prompt = join(home, "prompt.txt");
             const output = join(home, "result.json");
@@ -225,7 +225,7 @@ describe("Codex pointer read failures", () => {
                 env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"),
                     CODEX_HOME: codexHome, PARAX_ROOT: ROOT, REPO_ROOT: repo,
                     PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
-                    CODEX_API_KEY: "", OPENAI_API_KEY: "", CODEX_EFFORT: "medium",
+                    CODEX_API_KEY: "", OPENAI_API_KEY: "", REVIEW_AGENT: "codex", CODEX_EFFORT: "",
                     CODEX_SAVE_SESSION: "0", PROMPT_FILE: prompt, RESULT_FILE: output,
                     FAKE_SESSION_ID: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90d"},
             });

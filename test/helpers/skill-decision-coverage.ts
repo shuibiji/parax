@@ -306,11 +306,19 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
     ),
     missing(
         "planning-host:codex",
-        "Generated commands select Claude on Codex, but the planning scenarios do not exercise the Codex host runner.",
+        "The planning scenarios do not exercise the Codex host runner.",
     ),
     missing(
         "planning-host:agy",
-        "Generated commands select Codex on AGY, but the planning scenarios do not exercise the AGY host runner.",
+        "The planning scenarios do not exercise the AGY host runner.",
+    ),
+    missing(
+        "planning-source:agy-only",
+        "No planning run observes AGY as the sole usable outside reviewer.",
+    ),
+    missing(
+        "planning-source:agy+subagent",
+        "No planning run observes both a local blind pass and a contextual AGY result.",
     ),
     missing(
         "planning-source:claude-only",

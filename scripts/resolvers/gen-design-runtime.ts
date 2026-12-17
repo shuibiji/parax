@@ -337,13 +337,13 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
 Immediately after the Phase 6 browser baseline and before triage, run a read-only check of
 relevant frontend source. This check cannot replace Browser evidence or the final report.
 Supply the actual pages, baseline observations, applicable design constraints and exact source
-paths to both calls; no Plan is required. The external reviewer checks spacing systems, typography, color tokens,
+paths to both calls; no Plan is required. The external agent checks spacing systems, typography, color tokens,
 responsive rules, accessibility, motion and whether cards serve a real interaction. The ${local}
 subagent independently checks cross-file spacing, color, breakpoints and accessibility consistency,
-without reading the external reviewer's conclusions. Both return concrete issue, impact, severity, correction and
+without reading the external agent's conclusions. Both return concrete issue, impact, severity, correction and
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
-Give the external reviewer the following checks: classify the page as marketing/landing, app UI, or hybrid,
+Give the external agent the following checks: classify the page as marketing/landing, app UI, or hybrid,
 apply the matching design rules, and judge the first check on the first screen. Answer all seven litmus checks:
 ${LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join("\n")}
 Check seven hard rejections separately: ${HARD_REJECTIONS.join("; ")}. Answer from actual source and baseline evidence;
@@ -358,10 +358,10 @@ suggestions with one ${question} in the shared question format. Supply both call
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
 mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
-from domain conventions with reasons tied to the task. Ask the external reviewer to describe the first-screen composition
+from domain conventions with reasons tied to the task. Ask the external agent to describe the first-screen composition
 and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the ${local}
 subagent what its design should make the user feel in the first three seconds. It receives the complete
-context independently, without the main proposal or the external reviewer's output.`
+context independently, without the main proposal or the external agent's output.`
         : `After every visual target is settled, or the established text path ends the visual step, run
 independent design checks before the seven passes using the applicable branch below. Both calls read the
 complete current Plan at the exact \`PLAN_TEMP\` path. The external reviewer receives the full Hard Rejections, Seven

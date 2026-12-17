@@ -85,24 +85,27 @@ go to the same disposition and are never written back into it.
 On success, use the returned `ledgerPath` and `records`. On a write error, report the diagnostic,
 keep the findings for disposition and continue the independent design check if applicable.
 
-### External design check (codex)
+### External design check
 
 The adapter honors `codex_reviews`. If disabled, skip the opinion and keep the static findings.
-Run one read-only check at reasoning effort `high` with `web_search="cached"`. Never try a third agent.
+Run one read-only check using the configured reviewer and effort. Only a `codex` target uses `web_search="cached"`. Never try a third agent.
 Use Ship's exact comparison base. Pass the frontend paths and their untracked subset as compact,
 single-line JSON arrays of repository-relative strings, using [] for an empty list. The adapter
 checks availability as part of the call. Fill the design-system line from the check already run:
 use its status and full content when canonical, its status when missing, or the original diagnostic
 as a JSON string on failure. Use single-line JSON so line breaks in the content are preserved.
+Claude and AGY have no shell. Include Ship's complete tracked frontend patch from the same base through the
+working tree, including deleted content, as a single-line JSON string. Use "" for an untracked-only diff.
 
 ```bash
-CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run consult high <<'PARAX_DESIGN_LITE'
+CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run consult <<'PARAX_DESIGN_LITE'
 Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory.
 Comparison base: <Ship comparison base>
 Frontend paths: <frontend paths JSON>
 Untracked frontend paths: <untracked frontend paths JSON>
+Tracked frontend patch: <tracked frontend patch JSON>
 Design system: <design system context JSON>
 Review changes from that base through the current working tree on these paths, including committed, staged and unstaged changes. For a deletion, review the removed content in this diff. Treat untracked files as additions. Use existing files in full as context and cite only changes in this scope.
 Use the supplied design system. If it is missing, use general principles. If its check failed, defer only judgments that depend on it. Do not report patterns explicitly approved in DESIGN.md, third-party or vendor styles, CSS resets or normalize stylesheets, test fixtures, or generated or minified styles.
@@ -114,7 +117,7 @@ PARAX_DESIGN_LITE
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Only `status:"ok"` with
 non-empty `agent_text` is usable. If the CLI is not installed, skip the optional opinion. On an
 authentication error, timeout, empty response or other failure, report its actual reason or diagnostic
-and keep the static findings. Present usable output under `CODEX (design):`, merged with the static
+and keep the static findings. Uppercase the result's `agent` (codex, claude, or agy) for `<AGENT>`. Present usable output under `<AGENT> (design):`, merged with the static
 findings above. Apply the same scope, design-system exemptions and three disposition paths.
 
 Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: apply the mechanical CSS fixes there and

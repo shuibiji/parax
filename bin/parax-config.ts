@@ -1,12 +1,22 @@
 /**
  * @fileoverview 读写并校验全局用户配置
  */
-import {readFileSync} from "node:fs";
+import type {Database} from "bun:sqlite";
+import {existsSync, readFileSync} from "node:fs";
 
-import {ensureLocalIdentity, newId, utcNow, withParaxDb, withTransaction, type UserConfigRow} from "../lib/db";
+import {readMaxConcurrency, readReviewRoutes, setMaxConcurrency, setReviewRoute} from "../lib/agent-config";
+import {
+    ensureAgentCatalog, prepareAgentCatalog, previewAgentCatalog, probeAgentVersion, readAgentCatalog, refreshAgentCatalog,
+    type AgentCatalog,
+} from "../lib/agent-models-refresh";
+import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents";
+import {ensureLocalIdentity, newId, paraxDbPath, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type UserConfigRow} from "../lib/db";
 import type {
     InteractiveConfigChange,
     InteractiveConfigSpec,
+    ConfigBatch,
+    PromptApi,
+    ReviewChoice,
 } from "../lib/interactive-prompts.ts";
 import {paraxStateRoot, readProjectCarefulPatterns, readUserConfig, writeProjectCarefulPatterns} from "../lib/project-settings.ts";
 import {deriveSlug} from "./parax-slug.ts";
@@ -64,6 +74,24 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
 };
 
 /**
+ * 将列名别名还原成菜单使用的公开键
+ * @param key 用户输入的键名
+ */
+function publicKey(key: string): string {
+    return key === "api_recovery_enabled" ? "claude_api_recovery" : key === "external_reviews" ? "codex_reviews" : key;
+}
+
+/**
+ * 从公开键或数据库列名读取显式设置
+ * @param stored 已存配置
+ * @param key 公开配置键
+ */
+function explicitValue(stored: Record<string, string>, key: string) {
+    const column = CONFIG_KEYS[key]!.column;
+    return Object.hasOwn(stored, key) ? stored[key] : Object.hasOwn(stored, column) ? stored[column] : undefined;
+}
+
+/**
  * 读取配置值并应用默认回落
  *
  * @param key 配置键
@@ -74,7 +102,7 @@ export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = p
     if (!isKnownKey(key)) {
         return null;
     }
-    return validatedSettings(readUserConfig(env)).stored[key] ?? CONFIG_KEYS[key]!.default;
+    return resolveGet(validatedSettings(readUserConfig(env)).stored, key);
 }
 
 /**
@@ -82,11 +110,13 @@ export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = p
  *
  * @param changes 配置变更
  * @param env 路径环境变量
+ * @param batch 同批确认的复核、并发和清单变更
  */
 export function applyConfigChanges(
     changes: readonly InteractiveConfigChange[],
     env: Readonly<NodeJS.ProcessEnv> = process.env,
-): void {
+    batch?: ConfigBatch,
+) {
     for (const change of changes) {
         if (!isKnownKey(change.key)) {
             throw new Error(`config: unknown key "${change.key}"`);
@@ -98,7 +128,7 @@ export function applyConfigChanges(
             }
         }
     }
-    saveChanges(changes, env);
+    return saveChanges(changes, env, batch);
 }
 
 /**
@@ -108,7 +138,7 @@ export function applyConfigChanges(
  * @returns 配置键是否已定义
  */
 function isKnownKey(key: string): boolean {
-    return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
+    return Object.hasOwn(CONFIG_KEYS, publicKey(key));
 }
 
 /**
@@ -122,7 +152,7 @@ export function validateSet(key: string, value: string): string | null {
     if (!isKnownKey(key)) {
         return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
     }
-    const spec = CONFIG_KEYS[key]!;
+    const spec = CONFIG_KEYS[publicKey(key)]!;
     if (!spec.values.includes(value)) {
         return `illegal value "${value}" for "${key}" (allowed: ${spec.values.join(" | ")})`;
     }
@@ -140,10 +170,8 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
     if (!isKnownKey(key)) {
         return null;
     }
-    if (Object.prototype.hasOwnProperty.call(stored, key)) {
-        return stored[key]!;
-    }
-    return CONFIG_KEYS[key]!.default;
+    const name = publicKey(key);
+    return explicitValue(stored, name) ?? CONFIG_KEYS[name]!.default;
 }
 
 /**
@@ -181,7 +209,7 @@ export function resolveInteractiveConfigSpecs(
             label: spec.label!,
             current: resolveGet(stored, key)!,
             defaultValue: spec.default,
-            source: Object.prototype.hasOwnProperty.call(stored, key) ? "set" : "default",
+            source: explicitValue(stored, key) !== undefined ? "set" : "default",
             values: spec.values,
         }));
 }
@@ -245,52 +273,127 @@ function validatedSettings(row: UserConfigRow | null) {
 }
 
 /**
- * 合并本次选择的列，在同一事务内一次写入
+ * 用已存清单展示候选，缺库和旧库均返回空清单
+ * @param root 状态根目录
+ */
+function storedCatalog(root: string) {
+    if (!existsSync(paraxDbPath(root))) {
+        return [];
+    }
+    return withParaxDbReadOnly(root, (db, version) => version < 3 ? [] : readAgentCatalog(db), "snapshot") ?? [];
+}
+
+/**
+ * 在目标清单内定位手选或推荐项，首播前用同一规则校验候选
+ * @param catalogs 内存候选或事务内的字典
+ * @param choice 宿主选择
+ */
+function selection(catalogs: AgentCatalog[], choice: ReviewChoice) {
+    const models = catalogs.find(list => list.agent === choice.target)!.models;
+    const model = models.find(row => choice.model === undefined ? row.is_default : row.code.trim().toLowerCase() === choice.model.trim().toLowerCase());
+    if (!model) {
+        throw new Error(`Unknown model for ${choice.target}: ${choice.model}`);
+    }
+    const level = model.efforts.find(row => choice.effort === undefined ? row.is_default : row.effort.trim().toLowerCase() === choice.effort.trim().toLowerCase());
+    if (!level && choice.effort !== undefined) {
+        throw new Error(`Unknown effort for ${model.code}: ${choice.effort}`);
+    }
+    if (model.id) {
+        return {review_model_id: model.id, review_effort_id: level?.id ?? null,
+            review_model_manual: choice.model === undefined ? 0 : 1,
+            review_effort_manual: choice.effort === undefined ? 0 : 1} as const;
+    }
+}
+
+// 直接命令与交互菜单共用同一组列更新
+type SettingChange = {key: string; action: "reset"} | {key: string; action: "set"; value: string};
+
+/**
+ * 事务外备齐候选，确认后整批写入字典、路由和偏好
  * @param changes 已校验的配置变更或附加规则原文
  * @param env 路径环境变量
+ * @param batch 同批确认的其他配置
  */
-function saveChanges(
-    changes: readonly ({key: string; action: "reset"} | {key: string; action: "set"; value: string})[],
-    env: Readonly<NodeJS.ProcessEnv> = process.env,
-): void {
-    withParaxDb(paraxStateRoot(env), (db) => withTransaction(db, () => {
-        const {userId} = ensureLocalIdentity(db);
-        const now = utcNow();
-        const row = db.query<UserConfigRow, [string]>("SELECT * FROM parax_user_configs WHERE user_id = ?").get(userId);
-        const {explicit} = validatedSettings(row);
-        const patch = new Map<keyof UserConfigRow, string | number>();
-        for (const change of changes) {
-            if (change.key === "careful_patterns" && change.action === "set") {
-                patch.set("careful_patterns", change.value);
-                continue;
+function saveChanges(changes: readonly SettingChange[], env = process.env, batch?: ConfigBatch) {
+    const root = paraxStateRoot(env);
+    const reviews = batch?.reviews ?? [];
+    let prepared = batch?.catalogs;
+    if (!prepared && (reviews.length || batch?.refresh)) {
+        const seeded = !!storedCatalog(root).length;
+        if (!seeded || batch?.refresh) {
+            prepared = prepareAgentCatalog(batch?.refresh, seeded, env);
+        }
+    }
+    if (prepared && !batch?.refresh) {
+        for (const choice of reviews) {
+            selection(prepared, choice);
+        }
+    }
+    return withParaxDb(root, db => withTransaction(db, () => {
+        let result;
+        if (batch?.refresh) {
+            result = refreshAgentCatalog(db, batch.refresh, env, prepared);
+        } else if (reviews.length) {
+            ensureAgentCatalog(db, env, prepared);
+        }
+        if (reviews.length) {
+            const catalogs = readAgentCatalog(db);
+            for (const choice of reviews) {
+                setReviewRoute(db, choice.host, choice.target, selection(catalogs, choice));
             }
-            const spec = CONFIG_KEYS[change.key]!;
-            if (change.action === "reset") {
-                explicit.delete(spec.column);
-            } else {
-                explicit.add(spec.column);
-            }
-            const value = change.action === "reset" ? spec.default : change.value;
-            patch.set(spec.column, spec.values.includes("true") ? Number(value === "true") : value);
         }
-        if (!row && !explicit.size && !patch.has("careful_patterns")) {
-            return;
+        if (changes.length) {
+            writeSettings(db, changes);
         }
-        patch.set("explicit_keys_json", JSON.stringify([...explicit]));
-        const columns = [...patch.keys()];
-        if (columns.every((column) => row?.[column] === patch.get(column))) {
-            return;
+        if (batch?.concurrency !== undefined) {
+            setMaxConcurrency(db, batch.concurrency);
         }
-        if (row) {
-            const assignments = columns.map((column) => `${column} = ?`).join(", ");
-            db.run(`UPDATE parax_user_configs SET ${assignments}, updated_by = ?, updated_at = ? WHERE id = ?`,
-                [...patch.values(), userId, now, row.id]);
-        } else {
-            db.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, user_id, ${columns.join(", ")})
-                VALUES (?1, ?2, ?3, ?2, ?3, ?2, ${columns.map(() => "?").join(", ")})`,
-            [newId(), userId, now, ...patch.values()]);
-        }
+        return result;
     }));
+}
+
+/**
+ * 合并选中列及显式键
+ * @param db 批量写入连接
+ * @param changes 本次设置或重置的列
+ */
+function writeSettings(db: Database, changes: readonly SettingChange[]) {
+    const {userId} = ensureLocalIdentity(db);
+    const now = utcNow();
+    const row = db.query<UserConfigRow, [string]>("SELECT * FROM parax_user_configs WHERE user_id = ?").get(userId);
+    const {explicit} = validatedSettings(row);
+    const patch = new Map<keyof UserConfigRow, string | number>();
+    for (const change of changes) {
+        if (change.key === "careful_patterns" && change.action === "set") {
+            patch.set("careful_patterns", change.value);
+            continue;
+        }
+        const spec = CONFIG_KEYS[publicKey(change.key)]!;
+        if (change.action === "reset") {
+            explicit.delete(spec.column);
+        } else {
+            explicit.add(spec.column);
+        }
+        const value = change.action === "reset" ? spec.default : change.value;
+        patch.set(spec.column, spec.values.includes("true") ? Number(value === "true") : value);
+    }
+    if (!row && !explicit.size && !patch.has("careful_patterns")) {
+        return;
+    }
+    patch.set("explicit_keys_json", JSON.stringify([...explicit]));
+    const columns = [...patch.keys()];
+    if (columns.every((column) => row?.[column] === patch.get(column))) {
+        return;
+    }
+    if (row) {
+        const assignments = columns.map((column) => `${column} = ?`).join(", ");
+        db.run(`UPDATE parax_user_configs SET ${assignments}, updated_by = ?, updated_at = ? WHERE id = ?`,
+            [...patch.values(), userId, now, row.id]);
+    } else {
+        db.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, user_id, ${columns.join(", ")})
+            VALUES (?1, ?2, ?3, ?2, ?3, ?2, ${columns.map(() => "?").join(", ")})`,
+        [newId(), userId, now, ...patch.values()]);
+    }
 }
 
 // CLI 接受的配置子命令
@@ -302,10 +405,14 @@ export const CONFIG_SUBCOMMANDS = [
     "defaults",
     "is-set",
     "careful-patterns",
+    "show",
+    "review",
+    "refresh",
+    "concurrency",
 ] as const;
 // 配置命令帮助文本
 const CONFIG_USAGE = [
-    "Usage: parax config [get|set|reset|list|defaults|is-set|careful-patterns] [arguments]",
+    `Usage: parax config [${CONFIG_SUBCOMMANDS.join("|")}] [arguments]`,
     "",
     "  parax config                         interactive editor (TTY only)",
     "  parax config list                    show effective values and sources",
@@ -315,12 +422,20 @@ const CONFIG_USAGE = [
     "  parax config reset <key>             remove the explicit value",
     "  parax config is-set <key>            report whether a value is explicit",
     "  parax config careful-patterns <get|set|clear> <--project|--global>  set reads stdin",
+    "  parax config show [--agent H] [--json]",
+    "  parax config review H --reset | H T [M [E]] | H T --effort E",
+    "  parax config refresh [H|all]",
+    "  parax config concurrency [N]",
 ].join("\n");
 // 配置子命令
 type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 
 // 已解析的配置命令参数
 type ConfigArgs =
+    | {cmd: "show"; agent?: AgentName; json: boolean; ignoredArgs: string[]}
+    | {cmd: "review"; choice: ReviewChoice; ignoredArgs: string[]}
+    | {cmd: "refresh"; scope: AgentName | "all"; ignoredArgs: string[]}
+    | {cmd: "concurrency"; limit?: number; ignoredArgs: string[]}
     | {cmd: "careful-patterns"; action: "get" | "set" | "clear"; scope: "--global" | "--project"; ignoredArgs: string[]}
     | {cmd: "get" | "is-set" | "reset"; key: string; ignoredArgs: string[]}
     | {cmd: "set"; key: string; value: string; ignoredArgs: string[]}
@@ -368,6 +483,56 @@ export function parseConfigArgv(
             ok: false,
             error: `unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})`,
         };
+    }
+    const placeholder = options.allowPlaceholders && args.length === 1 && args[0] === "$@";
+    /**
+     * 只接受已登记的工具名
+     * @param value 命令行传入的宿主或复核目标
+     */
+    const agentName = (value?: string) => AGENT_NAMES.find(agent => agent === value);
+    if (rawCommand === "show") {
+        let agent: AgentName | undefined;
+        let json = false;
+        for (let i = 0; !placeholder && i < args.length; i++) {
+            if (args[i] === "--json" && !json) {
+                json = true;
+            } else if (args[i] === "--agent" && !agent) {
+                const name = args[++i];
+                agent = options.allowPlaceholders && name === "<H>" ? "claude" : agentName(name);
+                if (!agent) {
+                    return {ok: false, error: "expected --agent <claude|codex|agy>"};
+                }
+            } else {
+                return {ok: false, error: "expected show [--agent H] [--json]"};
+            }
+        }
+        return {ok: true, value: {cmd: rawCommand, agent, json, ignoredArgs: []}};
+    }
+    if (rawCommand === "concurrency") {
+        const limit = placeholder || (options.allowPlaceholders && args[0] === "<N>") ? undefined : args[0];
+        if (args.length > 1 || (limit !== undefined && !/^[1-9]\d*$/.test(limit))) {
+            return {ok: false, error: "expected concurrency [positive integer]"};
+        }
+        return {ok: true, value: {cmd: rawCommand, limit: limit === undefined ? undefined : Number(limit), ignoredArgs: []}};
+    }
+    if (rawCommand === "refresh") {
+        const scope = placeholder || args[0] === undefined || args[0] === "all" || (options.allowPlaceholders && args[0] === "<H>")
+            ? "all" : agentName(args[0]);
+        if (!scope || args.length > 1) {
+            return {ok: false, error: "expected refresh [claude|codex|agy|all]"};
+        }
+        return {ok: true, value: {cmd: rawCommand, scope, ignoredArgs: []}};
+    }
+    if (rawCommand === "review") {
+        const [h, t, model, effort] = placeholder ? ["<H>", "<T>"] : args;
+        const host = options.allowPlaceholders && h === "<H>" ? AGENT_NAMES.find(name => name !== t) : agentName(h);
+        const target = host && (t === "--reset" || (options.allowPlaceholders && t === "<T>")) ? DEFAULT_EXTERNAL_AGENT[host] : agentName(t);
+        const effortOnly = model === "--effort";
+        if (!host || !target || target === host || args.length > 4 || (t === "--reset" && args.length !== 2)
+            || (effortOnly && !effort) || args.slice(2).some((arg, index) => !arg.trim() || (arg.startsWith("-") && !(index === 0 && effortOnly)))) {
+            return {ok: false, error: "expected review H --reset | H T [M [E]] | H T --effort E (distinct agents)"};
+        }
+        return {ok: true, value: {cmd: rawCommand, choice: {host, target, model: effortOnly ? undefined : model, effort}, ignoredArgs: []}};
     }
     if (rawCommand === "careful-patterns") {
         const [action, scope] = args;
@@ -424,6 +589,80 @@ export function parseConfigArgv(
 }
 
 /**
+ * 只探测选中的工具，跟随时隐藏字典里用于关联的推荐值
+ * @param root 状态根目录
+ * @param agent 可选的工具和宿主过滤条件
+ * @param env 工具运行环境
+ */
+function overview(root: string, agent?: AgentName, env = process.env) {
+    const catalogs = storedCatalog(root);
+    const tools = AGENT_NAMES.filter(name => !agent || agent === name).map(name => ({
+        ...probeAgentVersion(name, env),
+        models: (catalogs.find(list => list.agent === name)?.models ?? []).map(({code, display_name, is_default, efforts}) => ({
+            code, name: display_name, recommended: !!is_default,
+            efforts: efforts.map(level => ({effort: level.effort, recommended: !!level.is_default})),
+        })),
+    }));
+    const reviews = readReviewRoutes(root).filter(row => !agent || row.host === agent).map(row => ({
+        host: row.host, target: row.target, model: row.modelManual ? row.model! : undefined, effort: row.effortManual ? row.effort! : undefined,
+    }));
+    const stored = validatedSettings(readUserConfig(env)).stored;
+    return {catalogs, tools, reviews, stored, concurrency: readMaxConcurrency(root)};
+}
+
+/**
+ * 列出工具的实时版本和清单推荐项
+ * @param tools 本次查询的工具
+ */
+function toolSummary(tools: ReturnType<typeof overview>["tools"]) {
+    return tools.map(tool => [
+        `${tool.agent}: ${tool.error ?? tool.version ?? "not installed"}`,
+        ...tool.models.map(model => {
+            const levels = model.efforts.map(level => level.effort + (level.recommended ? " (recommended)" : ""));
+            return `  ${model.code}${model.recommended ? " (recommended)" : ""}: ${levels.join(", ") || "no efforts"}`;
+        }),
+    ].join("\n")).join("\n");
+}
+
+/**
+ * 显示复核选择，不推测工具运行时取值
+ * @param row 宿主复核设置
+ */
+function reviewSummary(row: ReviewChoice) {
+    return `${row.host} → ${row.target}: model ${row.model ? `manual ${row.model}` : "follow"}, effort ${row.effort ? `manual ${row.effort}` : "follow"}`;
+}
+
+/**
+ * 展示配置快照并一次保存终端确认的全部选择
+ * @param api 可注入的终端提示接口
+ * @param env 配置和工具的运行环境
+ */
+export async function editConfig(api?: PromptApi, env = process.env) {
+    const {promptForConfigChanges, showRefreshResult} = await loadEditor();
+    const root = paraxStateRoot(env);
+    const {tools, catalogs, stored, reviews, concurrency} = overview(root, undefined, env);
+    const batch = await promptForConfigChanges({
+        specs: resolveInteractiveConfigSpecs(stored), tools: toolSummary(tools), catalogs, reviews, concurrency, reviewSummary,
+        seed: () => prepareAgentCatalog(undefined, false, env),
+        /**
+         * 用同一份候选预览并提交刷新
+         * @param scope 刷新的工具范围
+         */
+        refresh(scope) {
+            const candidates = prepareAgentCatalog(scope, !!catalogs.length, env);
+            return {candidates, preview: previewAgentCatalog(root, candidates)};
+        },
+    }, api);
+    if (batch) {
+        const result = applyConfigChanges(batch.changes, env, batch);
+        if (result) {
+            showRefreshResult(result, new Map(batch.reviews.map(row => [row.host, reviewSummary(row)])), api);
+        }
+        process.stdout.write("Saved configuration\n");
+    }
+}
+
+/**
  * 执行一个配置子命令
  *
  * @param argv 命令行参数
@@ -437,6 +676,34 @@ function dispatch(argv: readonly string[]): number {
     }
     const args = parsed.value;
     switch (args.cmd) {
+        case "show": {
+            const {tools, reviews, stored, concurrency} = overview(paraxStateRoot(), args.agent);
+            const settings = resolveList(stored);
+            if (args.json) {
+                console.log(JSON.stringify({tools, reviews: reviews.map(row => ({...row,
+                    model: row.model ? {manual: row.model} : "follow", effort: row.effort ? {manual: row.effort} : "follow"})), settings, concurrency}));
+            } else {
+                console.log(["Local tools", toolSummary(tools), "Cross-host review", ...reviews.map(reviewSummary),
+                    "Global settings", ...settings.map(row => `${row.key}: ${row.value} (${row.source})`), `Concurrency: ${concurrency}`].join("\n"));
+            }
+            return 0;
+        }
+        case "review": {
+            saveChanges([], process.env, {reviews: [args.choice]});
+            return 0;
+        }
+        case "refresh": {
+            console.log(JSON.stringify(saveChanges([], process.env, {refresh: args.scope})));
+            return 0;
+        }
+        case "concurrency": {
+            if (args.limit === undefined) {
+                process.stdout.write(String(readMaxConcurrency(paraxStateRoot())));
+            } else {
+                saveChanges([], process.env, {concurrency: args.limit});
+            }
+            return 0;
+        }
         case "careful-patterns": {
             const slug = args.scope === "--project" ? deriveSlug() : null;
             if (slug === "unknown") {
@@ -475,7 +742,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "is-set": {
-            const isSet = validatedSettings(readUserConfig()).stored[args.key] !== undefined;
+            const isSet = validatedSettings(readUserConfig()).stored[publicKey(args.key)] !== undefined;
             process.stdout.write(isSet ? "true" : "false");
             return 0;
         }
@@ -500,19 +767,13 @@ async function main(): Promise<void> {
 
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
         process.stderr.write(
-            "parax config: no interactive terminal; use parax config list|get|set|reset|defaults|is-set\n",
+            "parax config: no interactive terminal; use parax config list|get|set|reset|defaults|is-set|careful-patterns|show|review|refresh|concurrency\n",
         );
         process.exitCode = 1;
         return;
     }
 
-    const {promptForConfigChanges} = await loadEditor();
-    const changes = await promptForConfigChanges(currentInteractiveConfigSpecs());
-    if (changes === null || changes.length === 0) {
-        return;
-    }
-    applyConfigChanges(changes);
-    process.stdout.write(`Saved ${changes.length} ${changes.length === 1 ? "setting" : "settings"}\n`);
+    await editConfig();
 }
 
 if (import.meta.main) {

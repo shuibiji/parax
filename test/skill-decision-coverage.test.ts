@@ -53,10 +53,10 @@ describe("production decision coverage", () => {
             const hosts = markers.filter(marker => marker.startsWith("planning-host:"));
             expect([...new Set(hosts)]).toEqual([`planning-host:${host}`]);
             expect(decisions).toContain(`planning-host:${host}`);
-            const reviewer = host === "codex" ? "claude" : "codex";
+            const reviewers = ["claude", "codex", "agy"].filter(name => name !== host);
             const sources = markers.filter(marker => marker.startsWith("planning-source:"));
             expect(new Set(sources)).toEqual(new Set([
-                `planning-source:${reviewer}-only`, `planning-source:${reviewer}+subagent`,
+                ...reviewers.flatMap(name => [`planning-source:${name}-only`, `planning-source:${name}+subagent`]),
                 "planning-source:subagent-only", "planning-source:unavailable",
             ]));
         }

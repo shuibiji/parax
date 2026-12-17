@@ -164,15 +164,15 @@ describe("full Design review artifact consumption", () => {
         }
     });
 
-    test("Codex checks source through Claude between the browser baseline and triage", () => {
+    test("Codex checks source through the selected reviewer between the browser baseline and triage", () => {
         const body = readFileSync(codexSkillPath("design-review"), "utf8");
         const baseline = body.indexOf("Regression without its comparison remains unpublished.");
-        const source = body.indexOf('parax-agent.ts" --host codex run review high');
+        const source = body.indexOf('parax-agent.ts" --host codex run review --agent "$REVIEW_AGENT"');
         const triage = body.indexOf("Triage high, medium and polish");
         expect(baseline).toBeGreaterThan(0);
         expect(source).toBeGreaterThan(baseline);
         expect(triage).toBeGreaterThan(source);
-        expect(body.slice(source, triage)).toContain("`claude+subagent`");
+        expect(body.slice(source, triage)).toContain("`<agent>+subagent`");
         expect(body.slice(triage)).toContain("on Codex use `$imagegen`");
     });
 

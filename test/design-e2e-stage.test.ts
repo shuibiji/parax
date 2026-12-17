@@ -519,7 +519,7 @@ if (process.argv[2] === "--version") {
 }
 `, {mode: 0o755});
         const env = {PATH: `${root}:${process.env.PATH}`, HOME: root, CODEX_HOME: root, CODEX_API_KEY: "fixture", PARAX_ROOT: ROOT,
-            PARAX_STATE_ROOT: root, FIXTURE_ADVICE: answer, DESIGN_CHECK_PROMPT: "Review this design"};
+            PARAX_STATE_ROOT: root, REVIEW_AGENT: "codex", FIXTURE_ADVICE: answer, DESIGN_CHECK_PROMPT: "Review this design"};
         const capture = designCodexCapture({root, logDir: root}, "dispatch", env);
         const entry = readFileSync(join(ROOT, "skills/design-consultation/SKILL.md"), "utf8");
         const command = [...entry.matchAll(/```bash\n([\s\S]*?)\n```/g)].find((block) => block[1]!.includes("CODEX_TIMEOUT_MS=300000"))![1]!;

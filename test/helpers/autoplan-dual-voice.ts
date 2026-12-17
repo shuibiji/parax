@@ -221,7 +221,7 @@ function completedCodexReview(call: ToolCall): boolean {
         return false;
     }
     const command = String(call.input["command"] ?? "");
-    return /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+high\b/.test(command) &&
+    return /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+--agent\s+(?:"\$REVIEW_AGENT"|["']?codex["']?)(?=\s|$)/.test(command) &&
         /"agent"\s*:\s*"codex"/.test(call.output) && /"status"\s*:\s*"ok"/.test(call.output) &&
         /"agent_text"\s*:\s*"(?!")/.test(call.output);
 }
@@ -297,7 +297,7 @@ function completedCodexPromptFiles(call: ToolCall): string[] {
  * @param command 派发命令
  */
 function reviewPromptFiles(command: string): string[] {
-    const run = /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+high\b/.exec(command);
+    const run = /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+--agent\s+(?:"\$REVIEW_AGENT"|["']?codex["']?)(?=\s|$)/.exec(command);
     if (!run) {
         return [];
     }

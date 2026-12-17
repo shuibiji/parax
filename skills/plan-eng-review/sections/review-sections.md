@@ -139,11 +139,13 @@ Autoplan uses its parent’s review after Step 0. For standalone Engineering on 
 
 Run this after the phase's complete primary work. The external reviewer receives the latest
 strictly read Plan and repository boundary, without primary-review conclusions. Use at most one
-usable external result: Codex first, a fresh Claude only when Codex cannot return a usable result.
+usable result: try the selected reviewer first, then a fresh Claude subagent only if that attempt is unavailable or unusable.
 
 ### Planning outside-voice preflight
 
-Use Codex as the sole external target for Claude. Never try a third provider.
+Keep the preflight JSON's `agent` as `REVIEW_AGENT` (codex, claude, agy, excluding claude).
+Set it in each external call. Use its value for `<agent>` and uppercase it for `<AGENT>`.
+Never try a third provider. If there is no preflight receipt, omit the agent field rather than guessing.
 
 Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` once for this review.
 If `disabled`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
@@ -152,7 +154,7 @@ If the configuration read fails, report the diagnostic and skip this entire Outs
 Continue with the primary review without probing, dispatching a reviewer, or writing an outside record.
 If the command returns `enabled`, print: "Running the outside voice automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled`." Then run
 `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight` once and parse its JSON `exitCode`.
-Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
+Only `exitCode === 0` makes the external reviewer available; any other result makes it unavailable. Never infer availability from
 `available` alone. Keep the concrete result for the single external attempt below.
 
 ### Engineering outside voice — one independent result
@@ -176,21 +178,21 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    directory. Retain its absolute path as `OUTSIDE_VOICE_PROMPT_FILE`. If you cannot create the
    directory, read the required Plan, or save or open the shared prompt, report the error and take
    the no-result path in step 5. Both reviewers need that same input.
-3. If Codex is available, invoke it exactly once; in that same Bash call, first set
-   `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
-   `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
+3. If the external reviewer is available, invoke it exactly once; in that same Bash call, set
+   `REVIEW_AGENT` from preflight and `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
+   `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
-   is usable and gives `source: codex-only`. Do not dispatch Claude after a usable Codex result.
-4. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
+   is usable and gives `source: <agent>-only`. Do not dispatch Claude after a usable external result.
+4. Only if the external reviewer is unavailable or its attempt fails, times out, or returns empty output, dispatch one
    fresh Claude subagent with the Agent tool, foreground. Set `run_in_background: false`. Give Claude the absolute path
    of the same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full before reviewing the Plan.
    Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
    direct answer gives `source: subagent-only`. Partial or failed results are not usable. Do not retry
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If Claude supplied it and
-   the fallback has not already been explained, give the reason from the original Codex probe or call.
-   Retain the actual source and distinct findings. Include `host: claude` and `agent: codex` in the record. Do not drop substantive findings. There is at most one usable Outside Voice;
+   the fallback has not already been explained, give the reason from the original external probe or call.
+   Retain the actual source and distinct findings. Include `host: claude` and `agent: <agent>` in the record. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
@@ -222,11 +224,11 @@ If a usable outside result has no tension with the primary review, note: "No rev
 If no usable outside result exists, report that and do not claim outside evidence.
 
 **Ledger record.** After handling the usable result, append one Plan-bound machine record.
-If no outside result is usable, do not write this record. Substitute the actual single source and
+If no outside result is usable, do not write this record. Substitute the preflight agent, actual single source and
 the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 ```bash
-echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"plan-eng-review","host":"claude","agent":"codex","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"plan-eng-review","host":"claude","agent":"<agent>","source":"<agent>-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
 `plan` is the exact durable `PLAN_FILE` basename. `status` is `clean` when

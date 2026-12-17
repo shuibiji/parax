@@ -53,17 +53,17 @@ function occurrences(body: string, phrase: string): number {
 
 describe("host-aware agent resolvers", () => {
     test("Plan and Autoplan select one external target and keep a native fallback", () => {
-        for (const [context, local, external, tool] of [
-            [CLAUDE_CONTEXT, "Claude", "Codex", "Agent tool"],
-            [CODEX_CONTEXT, "Codex", "Claude", "spawn_agent"],
+        for (const [context, local, tool] of [
+            [CLAUDE_CONTEXT, "Claude", "Agent tool"],
+            [CODEX_CONTEXT, "Codex", "spawn_agent"],
         ] as const) {
             const review = genPlanIndependentReview(context);
-            expect(review).toContain(`parax-agent.ts" --host ${context.hostName} run review high`);
-            expect(review).toContain(`Use only ${external} as the external target`);
+            expect(review).toContain(`parax-agent.ts" --host ${context.hostName} run review --agent "$REVIEW_AGENT"`);
+            expect(review).toContain("Keep the preflight JSON's `agent` as `REVIEW_AGENT`");
             expect(review).toContain(`dispatch one fresh ${local} subagent with the ${tool}`);
             expect(review).toContain("Keep at most one usable result");
             const setup = genAutoplanVoiceRules(context, "setup");
-            expect(setup).toContain(`blind-subagent/contextual-${external} participants`);
+            expect(setup).toContain(`blind-subagent/contextual-external participants`);
             expect(setup).toContain(`--host ${context.hostName} preflight`);
             expect(setup).not.toContain("single-host review");
         }
@@ -263,8 +263,8 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(skill("plan-eng-review")).toContain("## Outside Voice");
         for (const name of ["plan-review", "plan-eng-review"]) {
             const out = skill(name);
-            expect(out).toContain("--host codex run review high");
-            expect(out).toContain("`host: codex` and `agent: claude`");
+            expect(out).toContain('--host codex run review --agent "$REVIEW_AGENT"');
+            expect(out).toContain("`host: codex` and `agent: <agent>`");
             expect(out).toContain("fresh Codex subagent with the spawn_agent");
             expect(out).not.toContain("parax-plan-review-voices.ts");
         }
@@ -273,14 +273,14 @@ describe("Codex generated skills use the native agent protocol", () => {
             const out = skill(name);
             expect(out, name).toContain("blind and contextual outside voices");
             expect(out, name).toContain("Invoke the blind reviewer as a Codex subagent (spawn_agent");
-            expect(out, name).toContain("--host codex run review high");
+            expect(out, name).toContain('--host codex run review --agent "$REVIEW_AGENT"');
             expect(out, name).not.toContain("[external-claude-unavailable]");
             expect(out, name).not.toContain("single-host review");
         }
-        expect(skill("autoplan")).toContain("blind-subagent/contextual-Claude participants");
+        expect(skill("autoplan")).toContain("blind-subagent/contextual-external participants");
     });
 
-    test("plan offers one independent Claude review between premises and alternatives", () => {
+    test("plan offers one independent external review between premises and alternatives", () => {
         const out = skill("plan");
         const premise = "## Phase 3: Premise Challenge";
         const review = "## Independent Review (optional)";
@@ -290,7 +290,7 @@ describe("Codex generated skills use the native agent protocol", () => {
         }
         expect(out.indexOf(premise)).toBeLessThan(out.indexOf(review));
         expect(out.indexOf(review)).toBeLessThan(out.indexOf(alternatives));
-        expect(out).toContain("SECOND OPINION (Claude):");
+        expect(out).toContain("SECOND OPINION (<agent>):");
         expect(out).not.toContain("SECOND OPINION (Codex):");
     });
 

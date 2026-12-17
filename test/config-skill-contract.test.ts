@@ -52,7 +52,10 @@ process.exit(proc.status ?? 1);
     const product = host === "claude"
         ? rewriteClaudeSkill(readFileSync(join(ROOT, "skills/config/SKILL.md"), "utf8"), runtime)
         : readFileSync(codexSkillPath("config"), "utf8");
-    const env = {HOME: root, TMPDIR: root, PATH: process.env.PATH, LC_ALL: "C", GIT_CEILING_DIRECTORIES: root};
+    // 宿主命令只用夹具提供的版本和模型清单
+    writeFileSync(join(root, "agy"), '#!/bin/sh\n[ "$1" = models ] || exit 1\necho orchestrator\n', {mode: 0o755});
+    writeFileSync(join(root, "codex"), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho 1.2.3\n', {mode: 0o755});
+    const env = {HOME: root, TMPDIR: root, PATH: `${root}:${process.env.PATH}`, LC_ALL: "C", GIT_CEILING_DIRECTORIES: root};
     const init = spawnSync("git", ["init", "-q", "-b", "topic"], {cwd: repo, env, encoding: "utf8"});
     expect(init.status, init.stderr).toBe(0);
     const origin = spawnSync("git", ["remote", "add", "origin", join(root, "fixtures", "project.git")], {cwd: repo, env, encoding: "utf8"});
@@ -130,6 +133,13 @@ describe("session configuration entry", () => {
             expect(global("is-set", [hidden]).stdout).toBe("false");
             expect(existsSync(fx.state)).toBe(false);
 
+            expect(global("concurrency").stdout).toBe("4");
+            expect(JSON.parse(global("show", ["--agent", "codex", "--json"]).stdout).settings).toEqual(listed);
+            expect(existsSync(fx.state)).toBe(false);
+            expect(global("review", ["claude", "agy"]).stdout).toBe("");
+            expect(JSON.parse(global("refresh", ["claude"]).stdout)[0].agent).toBe("claude");
+            expect(global("concurrency", ["5"]).stdout).toBe("");
+            expect(global("concurrency").stdout).toBe("5");
             expect(global("set", ["update_check", "false"]).stdout).toBe("");
             /**
              * 读取夹具的唯一用户配置

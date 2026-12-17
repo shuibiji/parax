@@ -400,15 +400,17 @@ suggestions with one AskUserQuestion in the shared question format. Supply both 
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
 mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
-from domain conventions with reasons tied to the task. Ask Codex to describe the first-screen composition
+from domain conventions with reasons tied to the task. Ask the external agent to describe the first-screen composition
 and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the Claude
 subagent what its design should make the user feel in the first three seconds. It receives the complete
-context independently, without the main proposal or Codex's output.
+context independently, without the main proposal or the external agent's output.
 
 If declined, continue to the proposal without a call or a check log. If
 accepted, use the standalone review preflight below.
 
-Use a fresh Claude subagent for the local check. Send text reviews only to Codex. The adapter uses `web_search="cached"`. Never try a third agent. Keep image generation and visual comparison on Codex.
+Use a fresh Claude subagent for the local check. Keep the preflight JSON's `agent` as `REVIEW_AGENT` for every external call.
+Use that value for `<agent>` (codex, claude, or agy). Only `REVIEW_AGENT = codex` uses `web_search="cached"`.
+Never try a third agent. Keep image generation and visual comparison on Codex.
 
 For this standalone check only, read the setting before probing or dispatching either voice:
 
@@ -424,33 +426,34 @@ fi
 On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason (including the original
 error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
 inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
-report the reason and run only the local check. On exit zero with `status:"ok"`, dispatch both calls in parallel:
+report the reason and run only the local check. Only on `exitCode === 0`, dispatch both calls in parallel:
 submit the local call first and the external command in the same turn with `run_in_background:false`.
 For the local check use the Agent tool with `run_in_background:true`.
-Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
+Set `REVIEW_AGENT` from preflight. Assign the fully serialized external input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
 and set the outer Bash timeout to `360000ms`.
 
 ```bash
+: "${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"
 rc=0
 DESIGN_RESULT=$(printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
-at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review medium) || rc=$?
+at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT") || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
   exit "$rc"
 fi
 DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er 'select(.status == "ok") | .agent_text | strings | select(test("[^[:space:]]"))') || exit $?
-printf 'CODEX SAYS:\n'
+printf '%s SAYS:\n' "$(printf '%s' "$DESIGN_RESULT" | jq -r '.agent | ascii_upcase')"
 printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 ```
 
 Wait for the local subagent's final answer; its launch receipt is not a check result.
-Use only the final quoted answer under `CODEX SAYS:` from a successful call. Other output is diagnostic;
-without a quoted answer, no Codex opinion is available. Report
+Use only the final quoted answer under `<AGENT> SAYS:` from a successful call. Other output is diagnostic;
+without a quoted answer, no external opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
 and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
-empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
+empty response before synthesizing. Missing results are not findings. An external call that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
 it as a single voice. Failures of these calls do not block the main proposal.
 
@@ -460,7 +463,7 @@ Use actual agreements in the complete proposal. Present differing font, color, l
 other suggestions as concrete alternatives with the current recommendation and reasons. One usable
 output remains single-model evidence. With none, continue the proposal from existing evidence.
 
-Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for one, and
+Use `<agent>+subagent` for two usable outputs, `<agent>-only` or `subagent-only` for one, and
 `unavailable` for none. After an accepted attempt write exactly one
 audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 

@@ -89,8 +89,9 @@ test.each(["claude", "codex", "agy"])("Ship runs the %s adversarial step before 
     const template = readFileSync(join(import.meta.dir, "../skills/ship/sections/adversarial.md.tmpl"), "utf8");
     const step = RESOLVERS.REVIEW_ADVERSARIAL_STEP!({skillName: "ship", hostName, tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "bin/"});
     const section = template.replace("{{REVIEW_ADVERSARIAL_STEP}}", () => step);
-    const at = section.indexOf(`--host ${hostName} run challenge high`);
+    const at = section.indexOf(`--host ${hostName} run challenge --agent "$REVIEW_AGENT"`);
     expect(at).toBeGreaterThan(0);
     expect(section.indexOf("### Refresh learnings")).toBeGreaterThan(at);
+    expect(section.includes("run it only if `REVIEW_AGENT = codex`")).toBe(hostName !== "codex");
     expect(section.includes("codex review --base")).toBe(hostName !== "codex");
 });

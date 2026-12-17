@@ -325,14 +325,15 @@ describe("generated Review Ledger records", () => {
                 const command = site.command
                     .replace('"status":"clean|issues_found"', '"status":"clean"')
                     .replace(
-                        '"source":"codex-only|subagent-only"',
+                        '"source":"<agent>-only|subagent-only"',
                         '"source":"subagent-only"',
                     )
+                    .replace('"agent":"<agent>"', '"agent":"agy"')
                     .replace('"plan":"<basename>"', `"plan":"${basename(plan)}"`)
                     .replace('"findings":N', '"findings":0');
                 expect(command, `${site.file} retained placeholder values`).not.toBe(site.command);
                 expect(command).not.toContain("clean|issues_found");
-                expect(command).not.toContain("codex-only|subagent-only");
+                expect(command).not.toContain("<agent>-only|subagent-only");
                 expect(command).not.toContain("<basename>");
                 expect(command).not.toContain('"findings":N');
                 expect(command).not.toMatch(/consensus_(?:confirmed|disagree)":N/);
@@ -356,6 +357,8 @@ describe("generated Review Ledger records", () => {
                 expect(record["type"]).toBe("outside-voice");
                 expect(record["status"]).toBe("clean");
                 expect(record["source"]).toBe("subagent-only");
+                expect(record["host"]).toBe("claude");
+                expect(record["agent"]).toBe("agy");
                 expect(record["plan"]).toBe(basename(plan));
                 expect(record["findings"]).toBe(0);
                 expect(record["consensus_confirmed"]).toBe(0);

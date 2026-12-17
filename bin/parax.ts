@@ -33,7 +33,7 @@ function usage(exitCode: number): never {
         "Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery|search|export> [options]\n\n" +
         "  setup [--host claude|codex|agy|both|all|auto] [--model <model>] [--quiet]\n" +
         "  setup --repair [--model <model>] [--quiet]\n" +
-        "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>]\n" +
+        "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>|careful-patterns|show [--agent H] [--json]|review H T|refresh [H|all]|concurrency [N]]\n" +
         "  branch <status|suggest|validate|configure> [options]\n" +
         "  doctor\n" +
         "  upgrade [--version <X.Y.Z>] [--base-url <url>]\n  --version, -v\n" +

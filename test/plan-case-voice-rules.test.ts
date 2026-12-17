@@ -210,11 +210,11 @@ function claudeProtocolGaps(output: string): string[] {
     requires("foreground Claude subagent", output.includes("Claude subagent (Agent tool, foreground)"));
     const blind = output.indexOf("blind reviewer as a Claude subagent");
     const hardGate = output.indexOf("Do not write or prepare the contextual prompt", blind);
-    const contextual = output.indexOf("When preflight made Codex available, write", hardGate);
-    const codex = output.indexOf("feed stdin from the contextual prompt", contextual);
+    const contextual = output.indexOf("When preflight made the external reviewer available, write", hardGate);
+    const run = output.indexOf("feed stdin from the contextual prompt", contextual);
     requires(
-        "blind Claude before contextual Codex",
-        blind >= 0 && hardGate > blind && contextual > hardGate && codex > contextual,
+        "blind Claude before contextual external review",
+        blind >= 0 && hardGate > blind && contextual > hardGate && run > contextual,
     );
     requires("blind prompt filename", /planning-voice-[\w-]+-blind-<unique>\.md/.test(output));
     requires("contextual prompt filename", /planning-voice-[\w-]+-contextual-<unique>\.md/.test(output));
@@ -229,7 +229,7 @@ function claudeProtocolGaps(output: string): string[] {
         /blind-prompt path[\s\S]{0,100}read that file in full/i.test(output),
     );
     requires(
-        "Codex reads contextual file",
+        "external reviewer reads contextual file",
         /feed stdin from the contextual prompt/i.test(output),
     );
     requires(
@@ -244,11 +244,11 @@ function claudeProtocolGaps(output: string): string[] {
         "synthesis acknowledges context asymmetry",
         output.includes("intentionally different context"),
     );
-    requires("Codex-disabled label", output.includes("[codex-disabled]"));
-    requires("Codex-unavailable label", output.includes("[codex-unavailable]"));
+    requires("external-disabled label", output.includes("[external-disabled]"));
+    requires("external-unavailable label", output.includes("[external-unavailable]"));
     requires("subagent-unavailable label", output.includes("[subagent-unavailable]"));
     requires("both-voices-unavailable label", output.includes("[outside-voices-unavailable]"));
-    for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable"]) {
+    for (const source of ["<agent>+subagent", "<agent>-only", "subagent-only", "unavailable"]) {
         requires(`source ${source}`, output.includes(source));
     }
     requires(
@@ -258,12 +258,12 @@ function claudeProtocolGaps(output: string): string[] {
     requires("not one-or-the-other", !output.includes("Choose one voice (run only one)"));
     requires("not Codex-first fallback", !output.includes("Codex first, Claude sub-agent fallback"));
     requires(
-        "Codex disabled keeps Claude",
+        "external review disabled keeps Claude",
         /disabled[\s\S]{0,180}Claude subagent only/i.test(output),
     );
     requires(
-        "subagent failure keeps Codex",
-        /Claude subagent[\s\S]{0,100}(?:fail|timeout)[\s\S]{0,100}Codex(?:-| )?only/i.test(output),
+        "subagent failure keeps external review",
+        /Claude subagent[\s\S]{0,100}(?:fail|timeout)[\s\S]{0,100}source: <agent>-only/i.test(output),
     );
     return gaps;
 }
@@ -275,9 +275,9 @@ function claudeProtocolGaps(output: string): string[] {
  */
 function protocolGaps(output: string, host: "codex" | "agy"): string[] {
     const gaps: string[] = [];
-    for (const text of [`--host ${host} preflight`, `--host ${host} run review high`,
+    for (const text of [`--host ${host} preflight`, `--host ${host} run review --agent "$REVIEW_AGENT"`,
         host === "agy" ? "invoke_subagent" : 'spawn_agent with fork_turns: "none"',
-        host === "agy" ? "source: codex-only" : "source: claude-only", "source: subagent-only"]) {
+        "source: <agent>-only", "`agent` as `REVIEW_AGENT`", "source: subagent-only"]) {
         if (!output.includes(text)) {
             gaps.push(text);
         }
@@ -297,12 +297,12 @@ describe("planning outside-voice protocol", () => {
             const context = voiceContext("claude");
             if (phase.name === "standalone plan-review") {
                 context.skillName = "plan-review";
-                expect(phase.output).toContain("Only if Codex is unavailable or its attempt fails");
-                expect(phase.output).toContain("Do not dispatch Claude after a usable Codex result");
+                expect(phase.output).toContain("Only if the external reviewer is unavailable or its attempt fails");
+                expect(phase.output).toContain("Do not dispatch Claude after a usable external result");
             } else if (phase.name === "standalone plan-eng-review") {
                 context.skillName = "plan-eng-review";
-                expect(phase.output).toContain("Only if Codex is unavailable or its attempt fails");
-                expect(phase.output).toContain("Do not dispatch Claude after a usable Codex result");
+                expect(phase.output).toContain("Only if the external reviewer is unavailable or its attempt fails");
+                expect(phase.output).toContain("Do not dispatch Claude after a usable external result");
                 expect(phase.output).not.toContain("perspective: blind");
             } else {
                 expect(claudeProtocolGaps(phase.output)).toEqual([]);
@@ -317,10 +317,10 @@ describe("planning outside-voice protocol", () => {
     }
 
     test("a published quoted adapter invocation breaks the external target contract", () => {
-        const command = 'bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high';
+        const command = 'bun "${PARAX_ROOT}/bin/parax-codex.ts" run review';
         const claude = autoplanPhase("eng-review", "claude");
         const codex = autoplanPhase("eng-review", "codex");
-        expect(claude).toContain('parax-agent.ts" --host claude run review high');
+        expect(claude).toContain('parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT"');
         expect(protocolGaps(codex, "codex")).toEqual([]);
         expect(protocolGaps(`${codex}\n${command}`, "codex")).toEqual(["no local Codex adapter dispatch"]);
     });

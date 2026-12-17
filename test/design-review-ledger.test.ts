@@ -73,7 +73,7 @@ describe("Design review ledger producers", () => {
     test.each(["claude", "codex", "agy"] as const)("%s source check uses ordinary records with optional exact Plan", (hostName) => {
         const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
             runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName});
-        expect(policy).toContain(`parax-agent.ts" --host ${hostName} run review high`);
+        expect(policy).toContain(`parax-agent.ts" --host ${hostName} run review --agent "$REVIEW_AGENT"`);
         const commands = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
             .map((match) => match[1]!)
             .filter((block) => block.includes("write-design-outside-voices"));

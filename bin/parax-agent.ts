@@ -245,6 +245,8 @@ export function agentMain(argv: readonly string[], legacy = false): number {
     let host = legacy ? "claude" : "";
     let agent: AgentName | null = null;
     let mode = "consult";
+    let model: string | undefined;
+    let effort: string | undefined;
     const explicit = process.env.PARAX_CODEX_EXPLICIT === "1";
     /**
      * 补齐未执行原生命令时的回执字段
@@ -254,7 +256,8 @@ export function agentMain(argv: readonly string[], legacy = false): number {
     function send(fields: Record<string, unknown>, exit = 1): number {
         process.stdout.write(JSON.stringify({host, agent, mode, status: AGENT_RUN_STATUS.UNAVAILABLE,
             agent_text: "", trace: "", tokens: null, session_id: null, session_saved: false, stderr_tail: null,
-            malformed_lines: 0, auth_failed: false, exit_code: exit, reason: "ok", ...fields}));
+            malformed_lines: 0, auth_failed: false, exit_code: exit, reason: "ok",
+            ...(mode === "preflight" || mode === "probe" ? {model: model ?? null, effort: effort ?? null} : {}), ...fields}));
         return exit;
     }
     try {
@@ -337,8 +340,8 @@ export function agentMain(argv: readonly string[], legacy = false): number {
             return detect();
         }
         const selected = route?.target === agent ? route : undefined;
-        const model = request.model ?? selected?.model ?? undefined;
-        const effort = selected ? selected.effort : request.effort;
+        model = request.model ?? selected?.model ?? undefined;
+        effort = selected ? selected.effort : request.effort;
         const driver = drivers[agent];
         const check = driver.probe();
         if (request.cmd === "probe") {
@@ -351,7 +354,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
                 return check.exitCode;
             }
             if (check.available) {
-                return send({...check, status: "ok", model: model ?? null, effort: effort ?? null}, 0);
+                return send({...check, status: "ok"}, 0);
             }
         }
         if (!check.available) {

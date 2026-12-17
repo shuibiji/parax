@@ -82,8 +82,8 @@ do not repeat an unchanged full Plan. Continuity does not promise token savings.
 
 ### Session continuity (consult only)
 
-Set CODEX_EFFORT to medium or explicit xhigh, CODEX_MODEL to the explicit model or
-empty. Keep the actual prompt in PROMPT_FILE and private result in RESULT_FILE.
+Set CODEX_EFFORT to xhigh only for an explicit --xhigh, otherwise leave it empty.
+Set CODEX_MODEL to the explicit model or empty. Keep the actual prompt in PROMPT_FILE and private result in RESULT_FILE.
 For a new conversation, pass CODEX_SAVE_SESSION=1 normally, or CODEX_SAVE_SESSION=0
 for the authorized independent call after a pointer failure described above.
 Both paths have a 600000 ms inner deadline; use a 660000 ms outer wait if supported,
@@ -92,11 +92,15 @@ otherwise the host's tracked background task and wait for its actual exit.
 New conversation <!-- parax-decision:codex-continuity:new-session -->:
 
 ```bash
+effort=()
+if [ "${CODEX_EFFORT:-}" = xhigh ]; then
+  effort=(xhigh)
+fi
 model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude consult "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude consult --agent "${REVIEW_AGENT:?set the preflight agent}" "${effort[@]}" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -105,11 +109,15 @@ exit "$rc"
 Continue <!-- parax-decision:codex-continuity:resume-delta -->:
 
 ```bash
+effort=()
+if [ "${CODEX_EFFORT:-}" = xhigh ]; then
+  effort=(xhigh)
+fi
 model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude consult --resume "$SESSION_ID" "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude consult --agent "${REVIEW_AGENT:?set the preflight agent}" --resume "$SESSION_ID" "${effort[@]}" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -130,7 +138,7 @@ do not set the save flag and must not overwrite this independent conversation.
 After preserving each returned result, clean the actual prompt file. An explicitly
 invalid or missing saved session <!-- parax-decision:codex-continuity:stale-session-restart -->
 when state writes are authorized allows clearing only the inspected pointer with
-`bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude reset-session` and starting fresh once with COMPLETE
+`bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude reset-session --agent "$REVIEW_AGENT"` and starting fresh once with COMPLETE
 confirmed context. If state writes are forbidden, retain the stale pointer and stop the
 failed resume. A separate new consultation needs explicit authorization and complete input.
 If that full context cannot be recovered, explain what is missing

@@ -62,9 +62,9 @@ describe("Design Consultation production flow", () => {
 
     test("inlines both Codex sections, offers independent advice and writes the AGENTS.md reminder", () => {
         const codex = readFileSync(codexSkillPath("design-consultation"), "utf8");
-        ordered(codex, ["## Context and Existing System", "## Optional Research", "### Optional Independent Design Suggestions", 'parax-agent.ts" --host codex run review medium', "## Complete Proposal", "project-root AGENTS.md", "agreed reminder to AGENTS.md"]);
+        ordered(codex, ["## Context and Existing System", "## Optional Research", "### Optional Independent Design Suggestions", 'parax-agent.ts" --host codex run review --agent "$REVIEW_AGENT"', "## Complete Proposal", "project-root AGENTS.md", "agreed reminder to AGENTS.md"]);
         expect(codex).not.toContain("Codex skips independent suggestions");
-        expect(codex).toContain("`claude+subagent`");
+        expect(codex).toContain("`<agent>+subagent`");
         expect(codex).not.toContain("CLAUDE.md");
         expect(source("SKILL.md")).toContain("### Optional Independent Design Suggestions");
     });

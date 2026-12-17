@@ -370,12 +370,12 @@ test("each generated invocation sends its selected prompt, scope and depth to th
     const consult = join(claudeProductRoot(), "skills/codex/sections/consult-mode.md");
     const challenge = join(claudeProductRoot(), "skills/codex/sections/challenge-mode.md");
     const id = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
-    for (const [file, heading, index, args, depth, tag] of [
-        [REVIEW, "### Native scoped Review", 0, ["review", "high", "--base", "main"], "high", "native"],
-        [REVIEW, "### Custom Review", 1, ["review", "high"], "high", "custom"],
-        [challenge, "## Step 3 — Challenge mode", 0, ["run", "challenge", "high"], "high", "challenge"],
-        [consult, "### Session continuity (consult only)", 0, ["consult", "medium"], "medium", "new"],
-        [consult, "### Session continuity (consult only)", 1, ["consult", "--resume", id, "medium"], "medium", "delta"],
+    for (const [file, heading, index, args, suffix, tag] of [
+        [REVIEW, "### Native scoped Review", 0, ["review"], ["--base", "main"], "native"],
+        [REVIEW, "### Custom Review", 1, ["review"], [], "custom"],
+        [challenge, "## Step 3 — Challenge mode", 0, ["run", "challenge"], [], "challenge"],
+        [consult, "### Session continuity (consult only)", 0, ["consult"], [], "new"],
+        [consult, "### Session continuity (consult only)", 1, ["consult"], ["--resume", id], "delta"],
     ] as const) {
         const prompt = join(home, tag + ".txt");
         const result = join(home, tag + ".json");
@@ -390,10 +390,15 @@ test("each generated invocation sends its selected prompt, scope and depth to th
         } else {
             writeFileSync(prompt, input);
         }
-        const call = execute(file, heading, {PARAX_ROOT: runtime, CODEX_SCOPE: "base", CODEX_REF: "main",
-            CODEX_EFFORT: depth, CODEX_MODEL: "selected", SESSION_ID: id, PROMPT_FILE: prompt, RESULT_FILE: result}, index);
-        expect(call.code, call.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({args: ["--host", "claude", ...args, "--model", "selected"], input});
+        for (const depth of ["", "xhigh"]) {
+            const call = execute(file, heading, {PARAX_ROOT: runtime, CODEX_SCOPE: "base", CODEX_REF: "main", REVIEW_AGENT: "codex",
+                CODEX_EFFORT: depth, CODEX_MODEL: depth ? "selected" : "", SESSION_ID: id, PROMPT_FILE: prompt, RESULT_FILE: result}, index);
+            expect(call.code, call.stderr).toBe(0);
+            const effort = depth ? ["xhigh"] : [];
+            const tail = tag === "delta" ? [...suffix, ...effort] : [...effort, ...suffix];
+            expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({args: ["--host", "claude", ...args,
+                "--agent", "codex", ...tail, ...(depth ? ["--model", "selected"] : [])], input});
+        }
         expect(existsSync(state)).toBe(false);
     }
 });

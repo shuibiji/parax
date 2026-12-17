@@ -115,13 +115,13 @@ Regression without its comparison remains unpublished.
 Immediately after the Phase 6 browser baseline and before triage, run a read-only check of
 relevant frontend source. This check cannot replace Browser evidence or the final report.
 Supply the actual pages, baseline observations, applicable design constraints and exact source
-paths to both calls; no Plan is required. Codex checks spacing systems, typography, color tokens,
+paths to both calls; no Plan is required. The external agent checks spacing systems, typography, color tokens,
 responsive rules, accessibility, motion and whether cards serve a real interaction. The Claude
 subagent independently checks cross-file spacing, color, breakpoints and accessibility consistency,
-without reading Codex's conclusions. Both return concrete issue, impact, severity, correction and
+without reading the external agent's conclusions. Both return concrete issue, impact, severity, correction and
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
-Give Codex the following checks: classify the page as marketing/landing, app UI, or hybrid,
+Give the external agent the following checks: classify the page as marketing/landing, app UI, or hybrid,
 apply the matching design rules, and judge the first check on the first screen. Answer all seven litmus checks:
 1. Is the application, service, or screen purpose immediately recognizable?
 2. Is there one strong visual anchor?
@@ -135,7 +135,9 @@ mark what cannot be established rather than guessing from source alone.
 
 Use the standalone review preflight below first.
 
-Use a fresh Claude subagent for the local check. Send text reviews only to Codex. The adapter uses `web_search="cached"`. Never try a third agent. Keep image generation and visual comparison on Codex.
+Use a fresh Claude subagent for the local check. Keep the preflight JSON's `agent` as `REVIEW_AGENT` for every external call.
+Use that value for `<agent>` (codex, claude, or agy). Only `REVIEW_AGENT = codex` uses `web_search="cached"`.
+Never try a third agent. Keep image generation and visual comparison on Codex.
 
 For this standalone check only, read the setting before probing or dispatching either voice:
 
@@ -151,39 +153,40 @@ fi
 On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason (including the original
 error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
 inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
-report the reason and run only the local check. On exit zero with `status:"ok"`, dispatch both calls in parallel:
+report the reason and run only the local check. Only on `exitCode === 0`, dispatch both calls in parallel:
 submit the local call first and the external command in the same turn with `run_in_background:false`.
 For the local check use the Agent tool with `run_in_background:true`.
-Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
+Set `REVIEW_AGENT` from preflight. Assign the fully serialized external input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
 and set the outer Bash timeout to `360000ms`.
 
 ```bash
+: "${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"
 rc=0
 DESIGN_RESULT=$(printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
-at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high) || rc=$?
+at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT") || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
   exit "$rc"
 fi
 DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er 'select(.status == "ok") | .agent_text | strings | select(test("[^[:space:]]"))') || exit $?
-printf 'CODEX SAYS:\n'
+printf '%s SAYS:\n' "$(printf '%s' "$DESIGN_RESULT" | jq -r '.agent | ascii_upcase')"
 printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 ```
 
 Wait for the local subagent's final answer; its launch receipt is not a check result.
-Use only the final quoted answer under `CODEX SAYS:` from a successful call. Other output is diagnostic;
-without a quoted answer, no Codex opinion is available. Report
+Use only the final quoted answer under `<AGENT> SAYS:` from a successful call. Other output is diagnostic;
+without a quoted answer, no external opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
 and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
-empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
+empty response before synthesizing. Missing results are not findings. An external call that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
 it as a single voice. Failures of these calls do not block the main audit.
 
 ### Synthesis and Audit
 
-Present usable findings under `[codex]` and `[subagent]`, and tag findings both voices raised
+Present usable findings under `[<agent>]` and `[subagent]`, and tag findings both voices raised
 `[cross-model]`. Fill this scorecard from the actual outputs, using `CONFIRMED` for agreement,
 `DISAGREE` for different judgments, and `NOT SPEC'D` when the outputs lack enough information. A
 missing voice or an unanswered check is not consensus or a pass:
@@ -206,7 +209,7 @@ Show genuine disagreements without treating either as proven. Check cited source
 browser evidence before merging a source issue into triage; an unverified source opinion is not a
 screenshot finding. This Phase 6 handoff runs before triage, not after publication.
 
-Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for one, and
+Use `<agent>+subagent` for two usable outputs, `<agent>-only` or `subagent-only` for one, and
 `unavailable` for none. After the source check, write exactly one
 audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 

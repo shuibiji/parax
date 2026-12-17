@@ -55,10 +55,10 @@ describe("standalone Plan Review", () => {
         expect(manifest.sections[0]).toMatchObject({id: "review-sections", file: "review-sections.md"});
         expectOrder(claude, "### Implementation decisions", "sections/review-sections.md", "## Section self-check");
         expect(claude).not.toContain("### 1. Architecture");
-        expectOrder(body, "### 11. Design & UX", "## Phase 5: Outside Voice", "run review high",
-            "Do not dispatch Claude after a usable Codex result", "fresh Claude subagent", "## Phase 6");
+        expectOrder(body, "### 11. Design & UX", "## Phase 5: Outside Voice", '--host claude run review --agent "$REVIEW_AGENT"',
+            "Do not dispatch Claude after a usable external result", "fresh Claude subagent", "## Phase 6");
         expectOrder(codex, "## Phase 3", "## Phase 4", "### 11. Design & UX", "## Phase 5: Outside Voice",
-            "--host codex run review high", "Do not dispatch Codex after a usable Claude result", "fresh Codex subagent", "## Phase 6",
+            '--host codex run review --agent "$REVIEW_AGENT"', "Do not dispatch Codex after a usable external result", "fresh Codex subagent", "## Phase 6",
             "### Next review choice", "## Section self-check");
         expect(codex).toContain("On every host carry the single real result or null from Phase 5.");
         expect(codex).not.toContain("Use Write");

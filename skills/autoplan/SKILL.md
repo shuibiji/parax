@@ -664,11 +664,11 @@ For plan-design-review, use the existing Design Runtime entry's Autoplan branch 
 ## Phase 0.5 — Planning outside-voice preflight
 
 The inline plan-review and plan-eng-review phases complete their preliminary investigation,
-then use the same blind-subagent/contextual-Codex participants before their main checks, byte-identical common-base block,
+then use the same blind-subagent/contextual-external participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
 result in all applicable phases, including the existing Design Runtime entry's Autoplan branch,
 and the existing Case review protocol. After visual work and before the seven design checks, pass
-preceding requirement findings only to contextual Codex through that design entry; its blind review
+preceding requirement findings only to the contextual external reviewer through that design entry; its blind review
 receives the complete current Plan without preceding summaries. Retain the actual design scorecard,
 source, and degradation for verification and the final summary.
 
@@ -679,19 +679,21 @@ Keep the full primary review even if either voice fails.
 
 ### Planning outside-voice preflight
 
-Use Codex as the sole external target for Claude. Never try a third provider.
+Keep the preflight JSON's `agent` as `REVIEW_AGENT` (codex, claude, agy, excluding claude).
+Set it in each external call. Use its value for `<agent>` and uppercase it for `<AGENT>`.
+Never try a third provider. If there is no preflight receipt, omit the agent field rather than guessing.
 
 Run this once for the planning workflow and reuse the result in later planning review phases.
 Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
 
-- If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
-  `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
+- If `disabled`, do not probe or invoke the external reviewer. Keep the Claude subagent only, tag
+  `[external-disabled]`, and print "External review off (codex_reviews disabled). Re-enable:
   `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
 - If the configuration read fails, report the diagnostic and keep the blind Claude review. Skip the
-  Codex probe and call; use `[codex-unavailable]`.
+  external probe and call; use `[external-unavailable]`.
 - If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight` once and parse its JSON
-  `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
-  `[codex-unavailable]`. Never infer availability from the `available` field alone.
+  `exitCode`. Only `exitCode === 0` makes the external reviewer available; every other result makes it unavailable and requires
+  `[external-unavailable]`. Never infer availability from the `available` field alone.
 
 Retain the switch and probe result for every later planning outside-voice pass in this workflow.
 A failed outside voice never prevents the phase from completing its remaining primary review.
@@ -706,7 +708,7 @@ Use the latest revision and only findings actually available now.
 ### plan review — blind and contextual outside voices
 
 The inline work is the primary review. The two outside voices use intentionally different context:
-the Claude subagent is blind to this session's analysis, while Codex receives the investigation already
+the Claude subagent is blind to this session's analysis, while the external reviewer receives the investigation already
 done in this phase and the applicable prior-phase material, not invented conclusions from checks that
 have not run yet.
 Both still receive one byte-identical complete common-base block.
@@ -735,7 +737,7 @@ Alternatives sufficiently explored? · 6-month trajectory sound? Premises stated
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
    non-empty Claude result is usable. If the blind reviewer reports a prompt read error, report that error and continue to step 5.
    Do not write or prepare the contextual prompt while the blind call is still running.
-5. When preflight made Codex available, write
+5. When preflight made the external reviewer available, write
    `planning-voice-plan-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact
    path for `CONTEXTUAL_PROMPT_FILE` below. Label it
    `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
@@ -743,30 +745,30 @@ Alternatives sufficiently explored? · 6-month trajectory sound? Premises stated
 to this phase, and explicit tensions; do not invent conclusions from the eleven checks that have not run yet.
    Do not include the blind reviewer's output in the contextual prompt.
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
-   When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
-   first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
-   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$CONTEXTUAL_PROMPT_FILE"`.
+   When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
+   set `REVIEW_AGENT` from preflight and `CONTEXTUAL_PROMPT_FILE` to that exact path:
+   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
    background and wait for that same call to finish. Parse its terminal JSON: only
-   `status:"ok"` with non-empty `agent_text` is a usable Codex result.
+   `status:"ok"` with non-empty `agent_text` is a usable external result.
 7. After the calls finish and their evidence has been recorded, remove only the prompt files created
    for this pass. Report any cleanup error and keep the evidence.
 
-Retain `host: claude` and `agent: codex` with the source. Use exactly these result states:
+Retain `host: claude` and `agent: <agent>` with the source. Use exactly these result states:
 
-- Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
-- Codex disabled, with a usable blind Claude result: `[codex-disabled]`,
+- Both usable: `source: <agent>+subagent`. Only now perform dual-voice synthesis.
+- External review disabled, with a usable blind Claude result: `[external-disabled]`,
   `source: subagent-only`.
-- Codex unavailable or unusable, with a usable blind Claude result: `[codex-unavailable]`,
+- External reviewer unavailable or unusable, with a usable blind Claude result: `[external-unavailable]`,
   `source: subagent-only`.
-- No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual Codex:
-  `[subagent-unavailable]`, Codex-only, `source: codex-only`.
-- Neither usable, including Codex disabled or unavailable while Claude has no usable result:
+- No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual review:
+  `[subagent-unavailable]`, `source: <agent>-only`.
+- Neither usable, including external review disabled or unavailable while Claude has no usable result:
   `[outside-voices-unavailable]`, `source: unavailable`; continue with the
   phase, keep the primary-review results obtained so far, and never invent outside evidence.
 
-Present each usable outside output in full under its own header: Codex under
-`CODEX SAYS (plan review — contextual review)` and the blind Claude subagent under
+Present each usable outside output in full under its own header: the external reviewer under
+`<AGENT> SAYS (plan review — contextual review)` and the blind Claude subagent under
 `CLAUDE SUBAGENT (plan review — blind review)`; with one usable voice, present that one. When
 both outside voices are usable, then build the consensus table only after both have returned,
 with one row per fixed dimension: Premises valid? · Right problem to solve? · Scope calibration correct? ·
@@ -830,7 +832,7 @@ If that CASE is missing, pause the engineering and publication steps that depend
 ### engineering plan review — blind and contextual outside voices
 
 The inline work is the primary review. The two outside voices use intentionally different context:
-the Claude subagent is blind to this session's analysis, while Codex receives the investigation already
+the Claude subagent is blind to this session's analysis, while the external reviewer receives the investigation already
 done in this phase and the applicable prior-phase material, not invented conclusions from checks that
 have not run yet.
 Both still receive one byte-identical complete common-base block.
@@ -859,7 +861,7 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
    non-empty Claude result is usable. If the blind reviewer reports a prompt read error, report that error and continue to step 5.
    Do not write or prepare the contextual prompt while the blind call is still running.
-5. When preflight made Codex available, write
+5. When preflight made the external reviewer available, write
    `planning-voice-plan-eng-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact
    path for `CONTEXTUAL_PROMPT_FILE` below. Label it
    `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
@@ -867,30 +869,30 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
 and explicit tensions; do not invent findings from the four engineering sections that have not run yet.
    Do not include the blind reviewer's output in the contextual prompt.
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
-   When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
-   first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
-   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$CONTEXTUAL_PROMPT_FILE"`.
+   When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
+   set `REVIEW_AGENT` from preflight and `CONTEXTUAL_PROMPT_FILE` to that exact path:
+   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
    background and wait for that same call to finish. Parse its terminal JSON: only
-   `status:"ok"` with non-empty `agent_text` is a usable Codex result.
+   `status:"ok"` with non-empty `agent_text` is a usable external result.
 7. After the calls finish and their evidence has been recorded, remove only the prompt files created
    for this pass. Report any cleanup error and keep the evidence.
 
-Retain `host: claude` and `agent: codex` with the source. Use exactly these result states:
+Retain `host: claude` and `agent: <agent>` with the source. Use exactly these result states:
 
-- Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
-- Codex disabled, with a usable blind Claude result: `[codex-disabled]`,
+- Both usable: `source: <agent>+subagent`. Only now perform dual-voice synthesis.
+- External review disabled, with a usable blind Claude result: `[external-disabled]`,
   `source: subagent-only`.
-- Codex unavailable or unusable, with a usable blind Claude result: `[codex-unavailable]`,
+- External reviewer unavailable or unusable, with a usable blind Claude result: `[external-unavailable]`,
   `source: subagent-only`.
-- No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual Codex:
-  `[subagent-unavailable]`, Codex-only, `source: codex-only`.
-- Neither usable, including Codex disabled or unavailable while Claude has no usable result:
+- No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual review:
+  `[subagent-unavailable]`, `source: <agent>-only`.
+- Neither usable, including external review disabled or unavailable while Claude has no usable result:
   `[outside-voices-unavailable]`, `source: unavailable`; continue with the
   phase, keep the primary-review results obtained so far, and never invent outside evidence.
 
-Present each usable outside output in full under its own header: Codex under
-`CODEX SAYS (engineering plan review — contextual review)` and the blind Claude subagent under
+Present each usable outside output in full under its own header: the external reviewer under
+`<AGENT> SAYS (engineering plan review — contextual review)` and the blind Claude subagent under
 `CLAUDE SUBAGENT (engineering plan review — blind review)`; with one usable voice, present that one. When
 both outside voices are usable, then build the consensus table only after both have returned,
 with one row per fixed dimension: Architecture sound? · Test coverage sufficient? · Performance risks addressed? ·
@@ -1084,8 +1086,8 @@ If the write result is unclear and a dependent step or retry needs it, pass `che
 Do not publish separate voice rows. Fill the fixed `planReviewVoice` and
 `engineeringReviewVoice` objects in `AUTOPLAN_REVIEW_INPUT` from the completed phase results.
 Set `status` to that phase's real verdict (`clean` or `issues_found`) and `source` to the
-actual outside-review source (`codex+subagent`, `codex-only`, `subagent-only`, or `unavailable`).
-Include `host: claude` and `agent: codex` in each object. Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
+actual outside-review source (`<agent>+subagent`, `<agent>-only`, `subagent-only`, or `unavailable`).
+Include `host: claude` and `agent: <agent>` in each object. Fill `<agent>` from Phase 0.5 `preflight.agent`; omit the field if no receipt exists. Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
 `write-autoplan` transaction validates and publishes both voice records with the review records.
 
 Create the transient batch input and retain the path:
@@ -1109,10 +1111,10 @@ Use the host editor to write this shape with the actual values. `designReview:nu
     "scope_accepted": 0,
     "scope_deferred": 0
   },
-  "planReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"claude","agent":"codex"},
+  "planReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"claude","agent":"<agent>"},
   "designReview": null,
   "engineeringReview": {"status":"clean","unresolved":0,"issuesFound":0,"criticalGaps":0,"mode":"FULL_REVIEW"},
-  "engineeringReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"claude","agent":"codex"}
+  "engineeringReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"claude","agent":"<agent>"}
 }
 ```
 

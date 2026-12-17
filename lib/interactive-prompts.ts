@@ -9,7 +9,10 @@ import {
     multiselect,
     note,
     select,
+    text,
 } from "@clack/prompts";
+import {compareEfforts, type AgentCatalog, type previewAgentCatalog} from "./agent-models-refresh";
+import {AGENT_NAMES, type AgentName} from "./agents";
 
 /**
  * 选择提示选项
@@ -41,7 +44,8 @@ interface ConfirmOptions {
 /**
  * 可替换的终端提示接口
  */
-interface PromptApi {
+export interface PromptApi {
+    text(options: {message: string; initialValue: string; validate(value?: string): string | undefined}): Promise<unknown>;
     select(options: SelectOptions): Promise<unknown>;
     multiselect(options: MultiselectOptions): Promise<unknown>;
     confirm(options: ConfirmOptions): Promise<unknown>;
@@ -52,6 +56,7 @@ interface PromptApi {
 
 // 生产环境使用的终端提示实现
 const DEFAULT_PROMPT_API: PromptApi = {
+    text,
     /**
      * 显示单选提示
      * @param options 单选提示选项
@@ -232,64 +237,234 @@ function configChangeLine(
     return `${change.label}: ${configValueLabel(change.previous)} → ${next}`;
 }
 
+// 省略模型或档位表示跟随工具
+export interface ReviewChoice {
+    host: AgentName;
+    target: AgentName;
+    model?: string;
+    effort?: string;
+}
+
+// 候选随批次交给写入方，确认后无需再拉取
+export interface ConfigBatch {
+    reviews?: ReviewChoice[];
+    concurrency?: number;
+    catalogs?: AgentCatalog[];
+    refresh?: AgentName | "all";
+}
+
+interface EditorState {
+    specs: InteractiveConfigSpec[];
+    tools: string;
+    catalogs: AgentCatalog[];
+    reviews: ReviewChoice[];
+    concurrency: number;
+    reviewSummary(row: ReviewChoice): string;
+    seed(): AgentCatalog[];
+    refresh(scope: AgentName | "all"): {candidates: AgentCatalog[]; preview: ReturnType<typeof previewAgentCatalog>};
+}
+
 /**
- * 多选并确认一批配置变更
- * @param specs 可修改的配置项
+ * 为一个宿主选择跨家工具、模型和可用档位
+ * @param current 当前复核选择
+ * @param catalogs 本批可用的候选清单
  * @param api 终端提示接口
- * @returns 已确认的配置变更或取消标记
  */
-export async function promptForConfigChanges(
-    specs: readonly InteractiveConfigSpec[],
-    api: PromptApi = DEFAULT_PROMPT_API,
-): Promise<InteractiveConfigChange[] | null> {
-    const selectedKeys = await api.multiselect({
-        message: "Which settings do you want to change?",
-        options: specs.map((spec) => ({
-            value: spec.key,
-            label: spec.label,
-            hint: configSpecHint(spec),
-        })),
-        initialValues: [],
-        required: false,
+async function promptReview(current: ReviewChoice, catalogs: AgentCatalog[], api: PromptApi) {
+    const {host} = current;
+    const target = await api.select({
+        message: `Review agent for ${host}`,
+        options: AGENT_NAMES.filter(name => name !== host).map(value => ({value, label: value})),
+        initialValue: current.target,
     });
-    if (api.isCancel(selectedKeys)) {
-        api.cancel("Configuration cancelled");
+    if (api.isCancel(target)) {
         return null;
     }
-    if (!Array.isArray(selectedKeys)) {
-        throw new Error(`invalid config selection: ${String(selectedKeys)}`);
+    const list = catalogs.find(row => row.agent === target)!;
+    const follow = {value: "", label: "Follow tool"};
+    const model = await api.select({
+        message: `Model for ${target}`,
+        options: [follow, ...list.models.map(row => ({value: row.code, label: row.code, hint: row.is_default ? "recommended" : undefined}))],
+        initialValue: target === current.target ? current.model ?? "" : "",
+    });
+    if (api.isCancel(model)) {
+        return null;
     }
-
-    const changes: InteractiveConfigChange[] = [];
-    for (const key of selectedKeys) {
-        const spec = specs.find((item) => item.key === key);
-        if (!spec) {
-            throw new Error(`invalid config prompt result: ${String(key)}`);
-        }
-        const change = await promptForEnumConfigChange(spec, api);
-        if (change === CANCELLED) {
-            api.cancel("Configuration cancelled");
+    const selected = list.models.find(row => model ? row.code === model : row.is_default)!;
+    const choice: ReviewChoice = {host, target: list.agent, model: model ? selected.code : undefined};
+    if (selected.efforts.length) {
+        const levels = [...selected.efforts].sort((a, b) => compareEfforts(a.effort, b.effort));
+        const effort = await api.select({
+            message: `Effort for ${selected.code}`,
+            options: [follow, ...levels.map(row => ({value: row.effort, label: row.effort, hint: row.is_default ? "recommended" : undefined}))],
+            initialValue: target === current.target && choice.model === current.model ? current.effort ?? "" : "",
+        });
+        if (api.isCancel(effort)) {
             return null;
         }
-        if (change) {
-            changes.push(change);
+        choice.effort = effort ? String(effort) : undefined;
+    }
+    return choice;
+}
+
+/**
+ * 标明迁移前后的清单项是手选还是跟随
+ * @param value 模型或档位名称
+ * @param manual 手选标记
+ */
+function migrationValue(value: string | null, manual: number) {
+    return `${value ?? "none"} (${manual ? "manual" : "follow"})`;
+}
+
+/**
+ * 列出各家模型与档位的增删改和宿主迁移
+ * @param results 刷新预览或实际写入结果
+ * @param saved 同批保存的最终复核选择，预览自动迁移时省略
+ */
+function refreshLines(results: ReturnType<typeof previewAgentCatalog>, saved?: ReadonlyMap<AgentName, string>) {
+    const lines: string[] = [];
+    for (const {agent, models, efforts, migrations} of results) {
+        lines.push(`${agent}: models +${models.added}/-${models.deleted}, efforts +${efforts.added}/-${efforts.deleted}, updated ${models.updated} models and ${efforts.updated} efforts`);
+        for (const {host, from, to} of migrations) {
+            const before = `${migrationValue(from.model, from.modelManual)}/${migrationValue(from.effort, from.effortManual)}`;
+            const final = saved?.get(host);
+            lines.push(final ? `${final} (was ${before})`
+                : `${host}: ${before} → ${migrationValue(to.model, to.modelManual)}/${migrationValue(to.effort, to.effortManual)}`);
         }
     }
-    if (changes.length === 0) {
-        return [];
-    }
+    return lines;
+}
 
-    api.note(
-        changes.map((change) => configChangeLine(change, specs)).join("\n"),
-        "Changes",
-    );
-    const apply = await api.confirm({
-        message: "Apply these changes?",
-        initialValue: true,
+/**
+ * 提交成功后展示刷新回执
+ * @param results 事务返回的各家清单变化
+ * @param saved 覆盖自动迁移的同批复核选择
+ * @param api 终端提示接口
+ */
+export function showRefreshResult(results: ReturnType<typeof previewAgentCatalog>, saved: ReadonlyMap<AgentName, string>, api: PromptApi = DEFAULT_PROMPT_API) {
+    api.note(refreshLines(results, saved).join("\n"), "Refresh saved");
+}
+
+/**
+ * 展示三块配置，收集并一次确认整批变更
+ * @param state 配置快照及按需获取清单的操作
+ * @param api 终端提示接口
+ */
+export async function promptForConfigChanges(state: EditorState, api: PromptApi = DEFAULT_PROMPT_API) {
+    const {specs, reviews, concurrency, reviewSummary} = state;
+    /**
+     * 丢弃整批未确认的选择
+     */
+    const cancel = () => {
+        api.cancel("Configuration cancelled");
+        return null;
+    };
+    api.note(state.tools, "Local tools");
+    api.note(reviews.map(reviewSummary).join("\n"), "Cross-host review");
+    api.note([...specs.map(spec => `${spec.label}: ${configSpecHint(spec)}`), `Concurrency: ${concurrency}`].join("\n"), "Global settings");
+    const blocks = await api.multiselect({
+        message: "Select changes, submit empty to finish, or cancel to discard",
+        options: [
+            {value: "review", label: "Edit cross-host review"},
+            {value: "settings", label: "Edit global settings and concurrency"},
+            {value: "refresh", label: "Refresh model catalog"},
+        ],
+        required: false,
     });
-    if (api.isCancel(apply) || apply !== true) {
-        api.cancel("Configuration unchanged");
+    if (api.isCancel(blocks)) {
+        return cancel();
+    }
+    if (!Array.isArray(blocks)) {
+        throw new Error(`invalid config selection: ${String(blocks)}`);
+    }
+    const batch: ConfigBatch & {changes: InteractiveConfigChange[]; reviews: ReviewChoice[]} = {changes: [], reviews: []};
+    const lines: string[] = [];
+    let catalogs = state.catalogs;
+    if (blocks.includes("refresh")) {
+        const scope = await api.select({message: "Refresh models for", options: ["all", ...AGENT_NAMES].map(value => ({value, label: value}))});
+        if (api.isCancel(scope)) {
+            return cancel();
+        }
+        const target = scope as AgentName | "all";
+        const {candidates, preview} = state.refresh(target);
+        const changed = preview.filter(({models, efforts, migrations}) =>
+            migrations.length || Object.values(models).some(Boolean) || Object.values(efforts).some(Boolean));
+        lines.push(...refreshLines(changed));
+        for (const {migrations} of changed) {
+            for (const {host, to} of migrations) {
+                const row = reviews.find(item => item.host === host)!;
+                row.model = to.modelManual ? to.model : undefined;
+                row.effort = to.effortManual ? to.effort ?? undefined : undefined;
+            }
+        }
+        if (lines.length) {
+            batch.refresh = target;
+            batch.catalogs = candidates;
+            catalogs = [...candidates, ...catalogs.filter(list => !candidates.some(item => item.agent === list.agent))];
+        } else {
+            api.note("No catalog changes", "Refresh");
+        }
+    }
+    if (blocks.includes("review")) {
+        const hosts = await api.multiselect({message: "Which hosts?", options: reviews.map(row => ({value: row.host, label: reviewSummary(row)})), required: false});
+        if (api.isCancel(hosts)) {
+            return cancel();
+        }
+        for (const host of hosts as AgentName[]) {
+            if (!catalogs.length) {
+                catalogs = batch.catalogs = state.seed();
+            }
+            const current = reviews.find(row => row.host === host)!;
+            const choice = await promptReview(current, catalogs, api);
+            if (!choice) {
+                return cancel();
+            }
+            if (choice.target !== current.target || choice.model !== current.model || choice.effort !== current.effort) {
+                batch.reviews.push(choice);
+                lines.push(reviewSummary(choice));
+            }
+        }
+    }
+    if (blocks.includes("settings")) {
+        const keys = await api.multiselect({
+            message: "Which settings do you want to change?",
+            options: [...specs.map(spec => ({value: spec.key, label: spec.label, hint: configSpecHint(spec)})),
+                {value: "max_concurrency", label: "Concurrency", hint: String(concurrency)}],
+            required: false,
+        });
+        if (api.isCancel(keys)) {
+            return cancel();
+        }
+        for (const key of keys as string[]) {
+            if (key === "max_concurrency") {
+                const value = await api.text({message: "Concurrency", initialValue: String(concurrency),
+                    validate: input => /^[1-9]\d*$/.test(input ?? "") ? undefined : "Enter a positive integer"});
+                if (api.isCancel(value)) {
+                    return cancel();
+                }
+                if (Number(value) !== concurrency) {
+                    batch.concurrency = Number(value);
+                    lines.push(`Concurrency: ${concurrency} → ${value}`);
+                }
+                continue;
+            }
+            const spec = specs.find(item => item.key === key);
+            if (!spec) {
+                throw new Error(`invalid config prompt result: ${key}`);
+            }
+            const change = await promptForEnumConfigChange(spec, api);
+            if (change === CANCELLED) {
+                return cancel();
+            }
+            if (change) {
+                batch.changes.push(change);
+                lines.push(configChangeLine(change, specs));
+            }
+        }
+    }
+    if (!lines.length) {
         return null;
     }
-    return changes;
+    api.note(lines.join("\n"), "Changes");
+    return await api.confirm({message: "Apply these changes?", initialValue: true}) === true ? batch : cancel();
 }

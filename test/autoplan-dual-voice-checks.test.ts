@@ -150,15 +150,15 @@ describe("autoplan dual-voice checks", () => {
             expect(skill).toContain("copy that marked common-base block byte-for-byte");
             expect(skill).toContain("Do not write or prepare the contextual prompt while the blind call is still running.");
             expect(skill).toContain("Do not include the blind reviewer's output in the contextual prompt");
-            expect(skill).toContain('run review high < "$CONTEXTUAL_PROMPT_FILE"');
+            expect(skill).toContain('run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"');
             expect(skill).toContain("intentionally different context");
             expect(skill).not.toContain("one byte-identical shared prompt file");
         }
     });
 
-    test("code review gives the Claude Agent and Codex the same material without primary findings", () => {
+    test("code review gives the Claude Agent and external reviewer the same material without primary findings", () => {
         const protocol = genReviewAdversarialStep();
-        expect(protocol).toContain('run challenge high < "$ADVERSARIAL_PROMPT_FILE"');
+        expect(protocol).toContain('run challenge --agent "$REVIEW_AGENT" < "$ADVERSARIAL_PROMPT_FILE"');
         expect(protocol.replace(/\s+/g, " ")).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
     });
 
@@ -167,7 +167,7 @@ describe("autoplan dual-voice checks", () => {
         expect(audit).toContain("Do not publish separate voice rows");
         expect(audit).toContain("planReviewVoice");
         expect(audit).toContain("engineeringReviewVoice");
-        expect(audit).toContain("codex+subagent");
+        expect(audit).toContain("<agent>+subagent");
         expect(audit).toMatch(/single\s+`write-autoplan` transaction/);
         expect(audit).not.toContain("parax-review-log.ts write");
     });
@@ -764,7 +764,7 @@ describe("autoplan dual-voice checks", () => {
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: command.replace("run review high", "run consult high")},
+            input: {command: command.replace("run review --agent", "run consult --agent")},
             resultStatus: "success",
             output: '{"agent":"codex","status":"ok","agent_text":"review result"}',
         }])).toBe(false);
@@ -800,7 +800,13 @@ describe("autoplan dual-voice checks", () => {
         }])).toBe(true);
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: `${command} --agent agy`},
+            input: {command},
+            resultStatus: "success",
+            output: '{"agent":"agy","status":"ok","agent_text":"review result"}',
+        }])).toBe(false);
+        expect(codexTouched([{
+            tool: "Bash",
+            input: {command: command.replace('"$REVIEW_AGENT"', "agy")},
             resultStatus: "success",
             output: '{"agent":"agy","status":"ok","agent_text":"review result"}',
         }])).toBe(false);

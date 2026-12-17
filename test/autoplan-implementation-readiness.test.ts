@@ -17,9 +17,9 @@ for (const [host, doc] of [
         expect(positions).not.toContain(-1);
         expect(positions).toEqual([...positions].sort((a, b) => a - b));
         const preflight = doc.slice(doc.indexOf("## Phase 0.5"), positions[0]);
-        const reviewer = host === "Codex" ? "Claude" : "Codex";
+        expect(preflight).toContain(`as \`REVIEW_AGENT\` (codex, claude, agy, excluding ${host.toLowerCase()})`);
         expect(preflight).toContain("including the existing Design Runtime entry's Autoplan branch");
-        expect(preflight).toContain(`preceding requirement findings only to contextual ${reviewer} through that design entry`);
+        expect(preflight).toContain(`preceding requirement findings only to the contextual external reviewer through that design entry`);
         expect(preflight).not.toContain("Design Runtime provides no external design review on this host");
         const design = doc.slice(positions[1], positions[2]);
         expect(design).toContain("complete-list writer and strict readback on this same `PLAN_TEMP`");

@@ -116,7 +116,7 @@ describe("Plan common mechanism wiring", () => {
 
     test.each(["claude", "codex", "agy"] as const)("%s offers one optional independent review", (host) => {
         const output = genPlanIndependentReview(context(host));
-        expect(output).toContain(`parax-agent.ts" --host ${host} run review high`);
+        expect(output).toContain(`parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT"`);
         expect(output).toContain("Keep at most one usable result");
         expect(output).toContain("set `independentReviewEvidence` to `null`");
         expect(output).toContain("never treat the reviewer's opinion as the user's decision");

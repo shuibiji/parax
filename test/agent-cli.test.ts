@@ -29,7 +29,11 @@ case "$1" in
 esac
 printf '%s\\n' "$@" > argv
 case ${name} in
-  codex) echo '{"type":"thread.started","thread_id":"${id}"}'
+  codex) if [ "$REJECT_MODEL" = 1 ]; then
+           echo 'model not supported' >&2
+           exit 1
+         fi
+         echo '{"type":"thread.started","thread_id":"${id}"}'
          echo '{"type":"item.completed","item":{"type":"agent_message","text":"answer"}}'
          echo '{"type":"turn.completed"}' ;;
   claude) echo '{"type":"result","subtype":"success","result":"answer","session_id":"${id}"}' ;;
@@ -108,7 +112,7 @@ test("a preflight exception reports the internal probe exit code", () => {
     env.PARAX_CODEX_EXPLICIT = "1";
     env.PARAX_STATE_ROOT = "relative";
     expect(call(["--host", "claude", "preflight"], 4)).toMatchObject({mode: "preflight", status: "unavailable",
-        exit_code: 4, exitCode: 4, available: false, reason: expect.stringContaining("state root must be absolute")});
+        exit_code: 4, exitCode: 4, available: false, model: null, effort: null, reason: expect.stringContaining("state root must be absolute")});
 });
 
 test("consult resumes only the chosen agent and reset preserves the other pointer", () => {
@@ -269,6 +273,13 @@ test("legacy runs stay on Codex and explicit probes use the effective Codex mode
     expect(call(args)).toMatchObject({agent: "codex", model: "codex-model", effort: "ultra"});
     expect(existsSync(join(repo, "argv"))).toBe(false);
     env.PARAX_CODEX_EXPLICIT = "1";
+    env.REJECT_MODEL = "1";
+    expect(call(args, 1)).toMatchObject({agent: "codex", status: "unavailable", model_status: "MODEL_UNUSABLE",
+        model: "codex-model", effort: "ultra", exit_code: 1});
+    expectOverrides("codex", "codex-model", null);
+    expect(call([...args, "-m", "once", "--xhigh"], 1)).toMatchObject({model_status: "MODEL_UNUSABLE", model: "once", effort: "xhigh"});
+    expectOverrides("codex", "once", null);
+    delete env.REJECT_MODEL;
     expect(call(args).model_status).toBe("MODEL_OK");
     expectOverrides("codex", "codex-model", null);
     expect(call([...args, "-m", "once"]).model).toBe("once");

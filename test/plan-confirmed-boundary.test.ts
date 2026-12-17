@@ -198,19 +198,20 @@ describe("confirmed Plan workflow", () => {
     });
 
     test.each([
-        ["claude", "AskUserQuestion", "Claude", "Codex"],
-        ["codex", "request_user_input", "Codex", "Claude"],
-        ["agy", "ask_question", "AGY", "Codex"],
-    ] as const)("%s tries one external reviewer before a fresh local fallback", (host, ask, local, external) => {
+        ["claude", "AskUserQuestion", "Claude"],
+        ["codex", "request_user_input", "Codex"],
+        ["agy", "ask_question", "AGY"],
+    ] as const)("%s tries one external reviewer before a fresh local fallback", (host, ask, local) => {
         expect(Object.hasOwn(RESOLVERS, "PLAN_INDEPENDENT_REVIEW")).toBe(true);
         const output = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!(context(host));
         expectOrder(output, [
             'parax-config.ts" get codex_reviews',
             `parax-agent.ts" --host ${host} preflight`,
+            "`agent` as `REVIEW_AGENT`",
             `use ${ask}`,
-            `parax-agent.ts" --host ${host} run review high`,
+            `parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT"`,
             `dispatch one fresh ${local} subagent`,
-            `SECOND OPINION (${external}):`,
+            `SECOND OPINION (<agent>):`,
         ]);
         expect(output).toContain("CODEX_TIMEOUT_MS=300000");
         expect(output).toContain("Use the adapter's `status`:");

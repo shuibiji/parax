@@ -72,12 +72,21 @@ export function extractDecisionMarkers(text: string): string[] {
             markers.push(`planning-phase:${phase}`);
         }
     }
-    for (const command of text.matchAll(/parax-agent\.ts" --host (\w+) run review high < "\$(?:OUTSIDE_VOICE|CONTEXTUAL)_PROMPT_FILE"/g)) {
+    const hosts = new Set<string>();
+    for (const command of text.matchAll(/parax-agent\.ts" --host (\w+) run review --agent "\$REVIEW_AGENT" < "\$(?:OUTSIDE_VOICE|CONTEXTUAL)_PROMPT_FILE"/g)) {
+        hosts.add(command[1]!);
         markers.push(`planning-host:${command[1]}`);
     }
     if (markers.some(marker => marker.startsWith("planning-phase:"))) {
-        for (const source of text.matchAll(/`source: ([\w+-]+)`/g)) {
-            markers.push(`planning-source:${source[1]}`);
+        for (const source of text.matchAll(/`source: (<agent>(?:-only|\+subagent)|[\w+-]+)`/g)) {
+            const value = source[1]!;
+            if (value.startsWith("<agent>")) {
+                for (const target of PLANNING_HOSTS.filter(name => !hosts.has(name))) {
+                    markers.push(`planning-source:${value.replace("<agent>", target)}`);
+                }
+            } else {
+                markers.push(`planning-source:${value}`);
+            }
         }
     }
     return markers;

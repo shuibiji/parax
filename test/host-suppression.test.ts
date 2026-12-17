@@ -82,19 +82,19 @@ describe("complete host generation", () => {
         }
         const output = codex();
         expect(output).toContain(heading);
-        expect(output).toContain("--host codex run challenge high");
+        expect(output).toContain('--host codex run challenge --agent "$REVIEW_AGENT"');
         expect(output).toContain("### Pass 3: gate: skipped");
         expect(output).not.toContain("codex review --base");
     });
 
-    test("uses one external Claude opinion for standalone Plan Review on Codex", () => {
+    test("uses one external opinion for standalone Plan Review on Codex", () => {
         const output = codexPlanReview();
         expect(output).toContain("## Phase 5: Outside Voice");
-        expect(output).toContain("--host codex run review high");
-        expect(output).toContain("`agent: claude`");
+        expect(output).toContain('--host codex run review --agent "$REVIEW_AGENT"');
+        expect(output).toContain("`agent: <agent>`");
         expect(output).not.toContain("parax-plan-review-voices.ts");
         expect(output).not.toContain("TaskOutput");
-        expect(output).not.toContain("parax-codex.ts run review high");
+        expect(output).not.toContain("parax-codex.ts run review");
     });
 
     test("preserves non-checklist review sections", () => {

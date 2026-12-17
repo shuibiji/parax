@@ -50,7 +50,7 @@ test("Codex inlines Tests and requests one standalone outside opinion", () => {
     const body = output.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
     expectOrder(body, ["## Step 0: Scope Challenge", "more than 2 new classes or services",
         "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Required Outputs"]);
-    expectOrder(body, ["## Outside Voice — Independent Challenge", "--host codex run review high", "fresh Codex subagent", "## Required Outputs"]);
+    expectOrder(body, ["## Outside Voice — Independent Challenge", '--host codex run review --agent "$REVIEW_AGENT"', "fresh Codex subagent", "## Required Outputs"]);
     expect(body).not.toMatch(/(?:with|use) `?Write`?\b/i);
     expect(body).not.toContain("- Outside voice:");
     expect(body).toContain("On every host account for the outside result, skip or unavailability and applicable record.");

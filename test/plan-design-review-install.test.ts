@@ -93,7 +93,7 @@ describe("plan-design-review installed host products", () => {
         expect(Object.keys(header)).toEqual(["name", "description"]);
         expect(header["name"]).toBe("parax-plan-design-review");
         expect(text).toContain("### Pass 7: Unresolved Design Decisions");
-        expect(text).toContain('parax-agent.ts" --host codex run review high');
+        expect(text).toContain('parax-agent.ts" --host codex run review --agent "$REVIEW_AGENT"');
         expect(text).toContain('parax-review-log.ts" write-design-outside-voices');
         expect(text).not.toContain("{{");
         expect(text).not.toContain("${PARAX_ROOT}");

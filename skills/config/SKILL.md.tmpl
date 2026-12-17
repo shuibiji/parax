@@ -19,7 +19,7 @@ Read the arguments the user actually supplied after `/parax-config`. With argume
 
 ## Global commands
 
-Use `/parax-config list`, `defaults`, `get KEY`, `is-set KEY`, `set KEY VALUE`, or `reset KEY`. Run **only the matching line** below. Bind the operands after the subcommand as shell positional arguments (`"$@"`); shell-quote each supplied argument as data, preserving spaces, quotes, wildcards, missing operands and extra arguments. Never evaluate the user's command text. For help (`-h` or `--help`) or an unrecognized global command, pass the original argv to the same executable and relay its result. Global commands do not require Git.
+Use `/parax-config list`, `defaults`, `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY`, `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E`, `refresh [H|all]`, or `concurrency [N]` (omit N to read). H and T are distinct hosts. Aliases: `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`. Run **only the matching line** below. Bind the operands after the subcommand as shell positional arguments (`"$@"`); shell-quote each supplied argument as data, preserving spaces, quotes, wildcards, missing operands and extra arguments. Never evaluate the user's command text. For help (`-h` or `--help`) or an unrecognized global command, pass the original argv to the same executable and relay its result. Global commands do not require Git.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-config.ts" list "$@"
@@ -28,6 +28,10 @@ bun "${PARAX_ROOT}/bin/parax-config.ts" get "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" is-set "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" set "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" reset "$@"
+bun "${PARAX_ROOT}/bin/parax-config.ts" show "$@"
+bun "${PARAX_ROOT}/bin/parax-config.ts" review "$@"
+bun "${PARAX_ROOT}/bin/parax-config.ts" refresh "$@"
+bun "${PARAX_ROOT}/bin/parax-config.ts" concurrency "$@"
 ```
 
 Return the CLI output. `list` includes all six keys with their effective values and sources; `defaults` gives their defaults. All keys, including `routing_declined`, work directly. `is-set` returning `false` is a successful read. A successful set or reset may print nothing; report completion from exit 0. Reset removes the override. Report actual errors and exit codes without retrying a write.

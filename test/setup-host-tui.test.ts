@@ -8,8 +8,9 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
-import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
-import {promptForConfigChanges} from "../lib/interactive-prompts.ts";
+import {editConfig, getConfigValue, resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {readReviewRoutes, readMaxConcurrency} from "../lib/agent-config";
+import {promptForConfigChanges, type PromptApi} from "../lib/interactive-prompts.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -23,28 +24,13 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? chromium.executablePath();
 
 type Result = {exitCode: number; stdout: string; stderr: string};
-type SelectOptions = {
-    message: string;
-    options: Array<{value: string; label: string; hint?: string}>;
-    initialValue?: string;
-};
-type MultiselectOptions = {
-    message: string;
-    options: Array<{value: string; label: string; hint?: string}>;
-    initialValues?: string[];
-    required?: boolean;
-};
-type ConfirmOptions = {message: string; initialValue?: boolean};
-type FakePromptApi = {
-    select(options: SelectOptions): Promise<unknown>;
-    multiselect(options: MultiselectOptions): Promise<unknown>;
-    confirm(options: ConfirmOptions): Promise<unknown>;
-    note(message: string, title?: string): void;
-    isCancel(value: unknown): boolean;
-    cancel(message: string): void;
-};
-
-const BASE_PROMPT_API: FakePromptApi = {
+const BASE_PROMPT_API: PromptApi = {
+    /**
+     * 拒绝意外的输入提示
+     */
+    async text() {
+        throw new Error("text prompt was not expected");
+    },
     /**
      * 拒绝意外的单选提示
      */
@@ -193,6 +179,27 @@ describe("production setup host behavior", () => {
     });
 });
 
+/**
+ * 单独编辑全局设置，其他两块保持只读
+ * @param specs 公开设置及当前值
+ * @param api 题目应答
+ */
+async function settings(specs: ReturnType<typeof resolveInteractiveConfigSpecs>, api: PromptApi) {
+    let menu = true;
+    const result = await promptForConfigChanges({specs, tools: "", reviews: [], concurrency: 4, catalogs: [],
+        seed: () => [], reviewSummary: () => "", refresh: () => ({candidates: [], preview: []})}, {
+        ...api,
+        async multiselect(options) {
+            if (menu) {
+                menu = false;
+                return ["settings"];
+            }
+            return api.multiselect(options);
+        },
+    });
+    return result?.changes ?? null;
+}
+
 describe("public config prompt", () => {
     test("offers user settings but omits routing_declined internal state", () => {
         const specs = resolveInteractiveConfigSpecs({});
@@ -231,7 +238,7 @@ describe("public config prompt", () => {
     });
 
     test("returns a confirmed closed-value change", async () => {
-        const api: FakePromptApi = {
+        const api: PromptApi = {
             ...BASE_PROMPT_API,
             /**
              * 选择更新检查配置
@@ -253,7 +260,7 @@ describe("public config prompt", () => {
             },
         };
 
-        const changes = await promptForConfigChanges([
+        const changes = await settings([
             {
                 key: "update_check",
                 label: "Update checks",
@@ -276,7 +283,7 @@ describe("public config prompt", () => {
         const specs = resolveInteractiveConfigSpecs({});
         const cancelled = Symbol("cancelled");
         let message = "";
-        const cancelApi: FakePromptApi = {
+        const cancelApi: PromptApi = {
             ...BASE_PROMPT_API,
             /**
              * 返回取消标记
@@ -298,7 +305,7 @@ describe("public config prompt", () => {
                 message = value;
             },
         };
-        expect(await promptForConfigChanges(specs, cancelApi)).toBeNull();
+        expect(await settings(specs, cancelApi)).toBeNull();
         expect(message.trim()).toBeTruthy();
     });
 
@@ -308,7 +315,7 @@ describe("public config prompt", () => {
         const replies = ["false", cancelled];
         let selections = 0;
         let cancellations = 0;
-        const changes = await promptForConfigChanges(specs, {
+        const changes = await settings(specs, {
             ...BASE_PROMPT_API,
             multiselect: async () => ["update_check", "codex_reviews", "skip_eng_review"],
             select: async () => replies[selections++],
@@ -324,16 +331,19 @@ describe("public config prompt", () => {
 
     test("selecting the current value makes no change and needs no confirmation", async () => {
         const specs = resolveInteractiveConfigSpecs({});
-        expect(await promptForConfigChanges(specs, {
+        expect(await settings(specs, {
             ...BASE_PROMPT_API,
             multiselect: async () => ["update_check"],
             select: async () => "true",
-        })).toEqual([]);
+            cancel() {
+                throw new Error("selecting the current value must not cancel the editor");
+            },
+        })).toBeNull();
     });
 
     test("returns the confirmed reset of an explicit setting", async () => {
         const specs = resolveInteractiveConfigSpecs({update_check: "false"});
-        const changes = await promptForConfigChanges(specs, {
+        const changes = await settings(specs, {
             ...BASE_PROMPT_API,
             multiselect: async () => ["update_check"],
             async select({options}) {
@@ -344,6 +354,150 @@ describe("public config prompt", () => {
         });
         expect(changes).toEqual([{key: "update_check", label: specs.find(({key}) => key === "update_check")!.label,
             action: "reset", previous: "false"}]);
+    });
+});
+
+describe("three-block configuration editor", () => {
+    const stop = Symbol("stop");
+
+    /**
+     * 用隔离工具和应答驱动真实编辑入口
+     * @param replies 依次提供的选项、输入和确认
+     */
+    function editor(...replies: unknown[]) {
+        const home = mkdtempSync(join(sandbox, "editor-"));
+        const root = join(home, "state");
+        const env = {HOME: home, PARAX_STATE_ROOT: root, CODEX_HOME: home, PATH: home};
+        const calls = join(home, "calls");
+        writeFileSync(join(home, "agy"), `#!/bin/sh
+case "$1" in
+--version) echo 1.2.3 ;;
+models) echo models >> "${calls}"; echo orchestrator ;;
+esac`, {mode: 0o755});
+        const cache = join(home, "models_cache.json");
+        /**
+         * 替换隔离清单中的模型
+         * @param slug 模型代码
+         */
+        const publish = (slug: string) => writeFileSync(cache, JSON.stringify({models: [{slug, visibility: "list",
+            supported_reasoning_levels: ["high", "low", "medium"].map(effort => ({effort}))}]}));
+        publish("alpha");
+        const notes: string[] = [];
+        const picks: string[][] = [];
+        const api: PromptApi = {
+            ...BASE_PROMPT_API,
+            isCancel: value => value === stop,
+            note(message, title) {
+                notes.push(`${title}: ${message}`);
+            },
+            async select({options}) {
+                picks.push(options.map(row => row.value));
+                return replies.shift();
+            },
+            multiselect: async () => replies.shift(),
+            async text({validate}) {
+                for (const value of ["", "0", "-2", "3.5", "4px"]) {
+                    expect(validate(value)).toBeTruthy();
+                }
+                expect(validate("7")).toBeUndefined();
+                return replies.shift();
+            },
+            async confirm() {
+                expect(notes.at(-1)).toStartWith("Changes:");
+                expect(replies).toHaveLength(1);
+                return replies.shift();
+            },
+        };
+        return {home, root, env, calls, notes, picks, replies, publish, open: () => editConfig(api, env)};
+    }
+
+    test("a confirmed cold batch loads once, excludes self, sorts levels, skips absent levels and saves all three choices", async () => {
+        const fx = editor(["settings", "review"], ["claude", "agy"], "agy", "orchestrator", "codex", "", "high",
+            ["update_check", "max_concurrency"], "false", "7", true);
+        await fx.open();
+        expect(fx.notes[0]).toContain("Local tools: codex: not installed");
+        expect(fx.notes[0]).toContain("agy: 1.2.3");
+        expect(fx.notes[1]).toContain("Cross-host review: codex → claude: model follow, effort follow");
+        expect(fx.notes[2]).toContain("Global settings: Branch creation: Ask each time · default");
+        expect(fx.notes[2]).not.toContain("routing_declined");
+        expect(fx.picks).toEqual([["codex", "agy"], ["", "orchestrator"], ["codex", "claude"], ["", "alpha"],
+            ["", "low", "medium", "high"], ["true", "false"]]);
+        expect(readFileSync(fx.calls, "utf8")).toBe("models\n");
+        expect(readReviewRoutes(fx.root).slice(1)).toMatchObject([{target: "agy", modelManual: 1, effort: null},
+            {target: "codex", modelManual: 0, effortManual: 1, effort: "high"}]);
+        expect(readMaxConcurrency(fx.root)).toBe(7);
+        expect(run([process.execPath, CLI, "config", "get", "update_check"], fx.home, {PARAX_STATE_ROOT: fx.root}).stdout).toBe("false");
+    });
+
+    test("cancellation, rejection and unchanged choices leave the cold database absent", async () => {
+        for (const answers of [[stop], [[]], [["review"], stop], [["review"], ["claude"], stop], [["review"], ["claude"], "codex", stop],
+            [["review"], ["claude"], "codex", "", stop], [["review"], ["claude"], "codex", "", ""],
+            [["review"], ["claude"], "codex", "alpha", "low", false], [["settings"], ["update_check", "max_concurrency"], "false", stop],
+            [["settings"], ["max_concurrency"], "4"], [["refresh"], stop], [["refresh"], "all", false]]) {
+            const fx = editor(...answers);
+            await fx.open();
+            expect(fx.replies).toHaveLength(0);
+            expect(existsSync(fx.root)).toBe(false);
+        }
+    });
+
+    test("saving settings alone skips catalog loading", async () => {
+        const fx = editor(["settings"], ["update_check", "max_concurrency"], "false", "7", true);
+        await fx.open();
+        expect(existsSync(fx.calls)).toBe(false);
+        expect(readReviewRoutes(fx.root).map(row => row.model)).toEqual([null, null, null]);
+        expect(getConfigValue("update_check", fx.env)).toBe("false");
+        expect(readMaxConcurrency(fx.root)).toBe(7);
+    });
+
+    test("one refresh supplies a new choice to the same review and settings batch", async () => {
+        const fx = editor(["review"], ["claude"], "codex", "alpha", "low", true);
+        await fx.open();
+        const before = readReviewRoutes(fx.root);
+        fx.publish("beta");
+        for (const confirm of [false, true]) {
+            fx.replies.push(["refresh", "review", "settings"], "all", ["claude"], "codex", "beta", "high",
+                ["update_check", "max_concurrency"], "false", "7", confirm);
+            await fx.open();
+            expect(fx.replies).toHaveLength(0);
+            expect(fx.picks.at(-3)).toEqual(["", "beta"]);
+            expect(readFileSync(fx.calls, "utf8")).toBe("models\n".repeat(confirm ? 3 : 2));
+            expect(getConfigValue("update_check", fx.env)).toBe(confirm ? "false" : "true");
+            expect(readMaxConcurrency(fx.root)).toBe(confirm ? 7 : 4);
+            if (!confirm) {
+                expect(readReviewRoutes(fx.root)).toEqual(before);
+                expect(fx.notes.at(-1)).toStartWith("Changes:");
+                continue;
+            }
+            expect(readReviewRoutes(fx.root)[1]).toMatchObject({model: "beta", effort: "high", modelManual: 1, effortManual: 1});
+            expect(fx.notes.at(-2)).toContain("claude → codex: model manual beta, effort manual high");
+            expect(fx.notes.at(-1)).toContain("agy: models +0/-0, efforts +0/-0");
+            expect(fx.notes.at(-1)).toContain("claude → codex: model manual beta, effort manual high (was alpha (manual)/low (manual))");
+            expect(fx.notes.at(-1)).not.toContain("claude: alpha (manual)/low (manual) → beta (follow)/medium (follow)");
+        }
+    });
+
+    test("preview reports migrations, rejects without changes and applies only after confirmation", async () => {
+        const fx = editor(["review"], ["claude"], "codex", "alpha", "low", true);
+        await fx.open();
+        fx.replies.push(["refresh"], "codex");
+        await fx.open();
+        expect(fx.notes.at(-1)).toBe("Refresh: No catalog changes");
+        fx.publish("beta");
+        for (const confirm of [false, true]) {
+            fx.replies.push(["refresh"], "codex", confirm);
+            await fx.open();
+            const preview = fx.notes.at(confirm ? -2 : -1)!;
+            const migration = "claude: alpha (manual)/low (manual) → beta (follow)/medium (follow)";
+            expect(preview).toStartWith("Changes: codex: models +1/-1, efforts +3/-3");
+            expect(preview).toContain(migration);
+            if (confirm) {
+                expect(fx.notes.at(-1)).toStartWith("Refresh saved: codex: models +1/-1, efforts +3/-3");
+                expect(fx.notes.at(-1)).toContain(migration);
+            }
+            expect(readReviewRoutes(fx.root)[1]).toMatchObject(confirm ? {model: "beta", modelManual: 0, effortManual: 0}
+                : {model: "alpha", modelManual: 1, effortManual: 1});
+        }
     });
 });
 

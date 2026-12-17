@@ -150,13 +150,19 @@ describe("autoplan chain checks", () => {
             const input = join(home, "batch.json");
             writeFileSync(input, skill.slice(skill.indexOf("### 4.4 Record real phase results")).match(/```json\n([\s\S]*?)\n```/)![1]!);
             const voices = JSON.parse(readFileSync(input, "utf8"));
-            expect(voices.planReviewVoice).toMatchObject({host: "claude", agent: "codex"});
-            expect(voices.engineeringReviewVoice).toMatchObject({host: "claude", agent: "codex"});
+            expect(voices.planReviewVoice).toMatchObject({host: "claude", agent: "<agent>"});
+            expect(voices.engineeringReviewVoice).toMatchObject({host: "claude", agent: "<agent>"});
+            for (const voice of [voices.planReviewVoice, voices.engineeringReviewVoice]) {
+                voice.agent = "codex";
+            }
+            writeFileSync(input, JSON.stringify(voices));
             const cli = join(REPO, "bin/parax-review-log.ts");
             const options = {cwd: home, encoding: "utf8" as const, env};
             const batch = spawnSync("bun", [cli, "write-autoplan", ref, input], options);
             expect(batch.status, batch.stderr).toBe(0);
             const before = readAutoplanLedgerRecords(home, REPO);
+            expect(before[1]).toMatchObject({host: "claude", agent: "codex"});
+            expect(before[3]).toMatchObject({host: "claude", agent: "codex"});
             expect(before.map(row => [row.type, row.phase])).toEqual([
                 ["plan-review", undefined], ["autoplan-voices", "plan-review"],
                 ["plan-eng-review", undefined], ["autoplan-voices", "plan-eng-review"],
