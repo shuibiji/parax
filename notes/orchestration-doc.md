@@ -90,3 +90,33 @@ flowchart TD
 等待、审批、退避、终端视图、已有会话直做和手动外审均不占受管槽位。即使 `max_concurrency = 1`，主步也先保存待审产物与会话 ID，退出释槽后再认领只读复核；外声退出释槽后再以新序号续主步。每次认领都重新检查容量。
 
 `ProcessLivenessProbe = (pid: number, pgid?: number | null) => boolean` 由 M2-2 实现、M2-4 注入、M3-3 复用，各路共用类型，不互相导入调度实现。
+
+## M3 parallel dispatch
+
+只有明确委托多工具并行才拆分任务。默认沿用单路流程，`auto`、`autopilot` 也须明确点名才拆分。[工程评审并行建议](scripts/resolvers/gen-implementation-parallelism-advisory.md)（`gen-implementation-parallelism-advisory`）只展示建议，不派发任务。
+
+### Waves and dependencies
+
+[排班类型](../lib/orchestrator/parallel-types.ts)以批内唯一的 `taskKey` 标识任务，`dependsOn` 列出直接前置任务的键。[planExecutionWaves](../lib/orchestrator/wave-planner.ts) 每波按输入顺序扫描剩余任务，只选前置任务都已排入更早波次、且与本波已选任务的写路径互不重叠的项。其余顺延。重复键、未知依赖或剩余任务成环时报错。`wave` 从 1 递增，`jobNo` 按波次和波内顺序从 1 连续编号，对应建批时的 `job_no`。
+
+`allowedPaths` 使用仓库内的 POSIX 相对路径，归一化后比较完整路径段。相同路径和祖先目录都算重叠，`.` 覆盖全仓。`lib/db` 包含 `lib/db/schema.ts`，与 `lib/db2` 分开。空数组不占写路径，仍须等前置任务通过。
+
+### Guided confirmation
+
+| Gate | Action |
+|---|---|
+| Preview | [buildGuidedDispatchPreview](../lib/orchestrator/dispatch-confirm.ts) 只接收[本轮严格工作稿](autoplan-doc.md#tasks-and-pre-gate-verification)的任务分工、适用阶段保留的输入路径和当前 `baseSha`。不查询旧 Plan、阶段批次或 `parax_jobs`。最终关口一屏列出序号、波次、任务、依赖、执行方式、工具、模型、档位和授权路径。未指定的覆盖显示 `Follow`，入库为 `NULL` |
+| Approved | 调用方按本轮输入发布后调用 `confirmAndPersistDispatch`。仅 `approved === true` 且有任务时开启写事务。调用方的同步 `readBackApproved` 在同一连接上按本轮发布回执核对正式 Plan、阶段任务与获批工作稿，返回 `true` 才按预览顺序调用一次 `createJobBatch`。整批以 `guided`、`queued` 入库，返回 `ConfirmedDispatchBatch`，任一行写入失败整批回滚 |
+| Cancelled or unmatched | 取消、拒绝、空任务或读回不一致时返回 `null`，不写分工，保留已存 Plan、CASE、工程清单和阶段任务 |
+
+### Baseline and cleanup
+
+建批时每项的 `result_summary_json` 保存 `{taskKey, wave, dependsOn, baseSha}`。`baseSha` 是当前目标分支的提交，整批以同一基线起排。同波都通过后，主控才刷新下一波的 `baseSha` 并放行。后续替换短回执时保留排班字段。
+
+| Execution mode | Handoff |
+|---|---|
+| `current` | 已有主会话直做，不占新槽，交证据参与整波验收，不合码 |
+| `worker_readonly` | 只读取证，交回主控验收，不合码 |
+| `worker_worktree` | 从本波统一基线建独立工作树，按授权路径写入。通过集成门后进入 `merge_pending`，由唯一集成端按 `job_no` 串行合入并组合复验 |
+
+失败、越界、冲突、断网或 `parax stop` 都保留工作树、分支与证据供 `resume` 对账。仅在成果已合入目标分支且组合复验通过，或用户明确取消且子进程已全部退出时，清理本批自建的临时工作树和临时分支。
