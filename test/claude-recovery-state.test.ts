@@ -3,7 +3,7 @@
  */
 
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -14,6 +14,7 @@ import {
     isSafeClaudeRecoveryPermission,
     readClaudeRecoverySession,
     recoveryPaths,
+    runClaudeRecoveryWorker,
     writeClaudeRecoverySession,
     type ClaudeRecoverySession,
 } from "../lib/claude-recovery.ts";
@@ -89,6 +90,24 @@ describe("Claude recovery classification", () => {
 });
 
 describe("Claude recovery state", () => {
+    test("a supervised worker leaves a matching manual session and its lock untouched", async () => {
+        const worker = {pid: process.pid, token: "worker-token-value-001", startedAt: "2026-08-28T00:00:00.000Z"};
+        const value = session({cwd: home, status: "waiting", failures: 1, lastError: "server_error", worker});
+        writeClaudeRecoverySession(value, env);
+        const lock = recoveryPaths(env, value.sessionId).lockFile!;
+        writeFileSync(lock, JSON.stringify({pid: worker.pid, token: worker.token}));
+        const cli = join(home, "claude");
+        writeFileSync(cli, '#!/bin/sh\ntouch "$HOME/resumed"\n', {mode: 0o755});
+
+        expect(await runClaudeRecoveryWorker(value.sessionId, worker.token, {
+            ...env, PARAX_SUPERVISED_JOB_ID: "job-123", PARAX_CLAUDE_RECOVERY_CLI: cli,
+            PARAX_CLAUDE_RECOVERY_DELAYS_MS: "0",
+        })).toBe(0);
+        expect(existsSync(join(home, "resumed"))).toBe(false);
+        expect(readClaudeRecoverySession(value.sessionId, env)).toEqual(value);
+        expect(existsSync(lock)).toBe(true);
+    });
+
     test("writes private atomic state and reads the exact schema", () => {
         const value = session();
         writeClaudeRecoverySession(value, env);

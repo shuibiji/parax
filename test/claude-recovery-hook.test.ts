@@ -211,6 +211,7 @@ process.exit(Number(process.env.PARAX_FAKE_CLAUDE_EXIT ?? "0"));
         PARAX_FAKE_CLAUDE_LOG: callLog,
         PARAX_CLAUDE_RECOVERY_DELAYS_MS: "0,0,0",
     };
+    delete env.PARAX_SUPERVISED_JOB_ID;
     writeConfig(true);
 });
 
@@ -486,6 +487,23 @@ describe("Claude recovery Skill lifetime", () => {
 });
 
 describe("Claude recovery failure handling", () => {
+    test("supervised failures leave manual recovery to the next unsupervised attempt", async () => {
+        env.PARAX_SUPERVISED_JOB_ID = "   ";
+        arm();
+        const before = state();
+        const failure = payload({hook_event_name: "StopFailure", error: "server_error"});
+        const result = runHook(failure, {PARAX_SUPERVISED_JOB_ID: "job-123"});
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe("");
+        expect(state()).toEqual(before);
+        expect(existsSync(recoveryPaths(env, SESSION_ID).logFile!)).toBe(false);
+        expect(calls()).toEqual([]);
+
+        runHook(failure);
+        await waitFor(() => state().status === "resumed", "recovery with a blank job ID");
+        expect(calls()).toHaveLength(1);
+    });
+
     test("resumes each explicitly retryable failure with the original session and permission mode", async () => {
         for (const [index, error] of ["rate_limit", "overloaded", "server_error"].entries()) {
             const sessionId = `55555555-5555-4555-8555-55555555555${index}`;
@@ -529,6 +547,9 @@ describe("Claude recovery failure handling", () => {
 
         runHook(payload({hook_event_name: "StopFailure", error: "server_error"}));
         expect(state()).toMatchObject({status: "waiting", worker: null});
+        const supervised = runHook(payload({hook_event_name: "UserPromptSubmit"}), {PARAX_SUPERVISED_JOB_ID: "job-123"});
+        expect(supervised.status, supervised.stderr).toBe(0);
+        expect(supervised.stdout).toBe("");
         const takeover = runHook(payload({
             hook_event_name: "UserPromptSubmit",
             prompt: "Continue manually.",

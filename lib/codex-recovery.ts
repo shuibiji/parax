@@ -88,6 +88,9 @@ export function cancelCodexRecovery(sessionId: string, env: Readonly<NodeJS.Proc
  * @param env 路径环境变量
  */
 export function handleCodexRecoveryHook(input: CodexEvent, env: Readonly<NodeJS.ProcessEnv> = process.env): void {
+    if (Boolean(env.PARAX_SUPERVISED_JOB_ID?.trim())) {
+        return;
+    }
     const {session_id: sessionId, turn_id: turnId, cwd, hook_event_name: event} = input;
     if (!sessionId || input.agent_id) {
         return;

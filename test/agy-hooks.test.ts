@@ -20,6 +20,7 @@ let sessions: string;
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "agy-"));
     env = {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: undefined, SLUG: "demo"};
+    delete env.PARAX_SUPERVISED_JOB_ID;
     sessions = join(home, ".parax/agy-hooks/sessions");
 });
 
@@ -179,6 +180,18 @@ describe("AGY native safety", () => {
             expect(existsSync(boundary)).toBe(true);
         });
     }
+
+    test("the recovery hook skips startup cleanup only for supervised jobs", () => {
+        const stale = join(sessions, "session-old");
+        mkdirSync(stale, {recursive: true});
+        const old = new Date(Date.now() - 8 * 86400000);
+        utimesSync(stale, old, old);
+        const event = {hookEventName: "SessionStart", conversationId: "one"};
+        expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "job-123"})).toEqual({});
+        expect(existsSync(stale)).toBe(true);
+        expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "   "})).toEqual({});
+        expect(existsSync(stale)).toBe(false);
+    });
 });
 
 test("AGY question fallback preserves answers and cancellation but replaces errors and skipped or missing answers", () => {
@@ -204,6 +217,8 @@ test("Stop resumes only the interrupted active ParaX main turn once, never durin
     expect(hook("recovery-hook", event)).toEqual({});
     writeFileSync(transcriptPath, JSON.stringify(user));
     expect(hook("recovery-hook", event)).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
+    expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "job-123"})).toEqual({});
+    expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "   "})).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
     expect(existsSync(join(home, ".parax"))).toBe(false);
     for (const change of [{conversationId: "child"}, {rootConversationId: undefined}, {conversationId: "", rootConversationId: ""},
         {hookEventName: "PreToolUse"}, {terminationReason: "NO_TOOL_CALL"}, {terminationReason: "USER_CANCELED"},

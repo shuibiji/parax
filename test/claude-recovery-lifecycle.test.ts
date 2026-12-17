@@ -4,6 +4,7 @@
 
 import {describe, expect, test} from "bun:test";
 import {
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -18,6 +19,8 @@ import {
     resolveInteractiveConfigSpecs,
     validateSet,
 } from "../bin/parax-config.ts";
+import {isApiRecoveryEnabled} from "../lib/api-recovery-common.ts";
+import {handleClaudeRecoveryHook, recoveryPaths} from "../lib/claude-recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -31,6 +34,22 @@ function source(path: string): string {
 }
 
 describe("Claude recovery public configuration", () => {
+    test("supervised expansion hands off without disabling recovery or creating state", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-recovery-"));
+        try {
+            const env = {HOME: home, PARAX_SUPERVISED_JOB_ID: "job-123"};
+            expect(isApiRecoveryEnabled(env)).toBe(true);
+            expect(handleClaudeRecoveryHook({
+                hook_event_name: "UserPromptExpansion", session_id: "manual", cwd: home,
+                permission_mode: "default", transcript_path: join(home, "transcript.jsonl"),
+                expansion_type: "slash_command", command_source: "plugin", command_name: "parax:implement",
+            }, env)).toEqual({action: "supervised-handoff"});
+            expect(existsSync(recoveryPaths(env).root)).toBe(false);
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
     test("defaults to on and remains visible in parax config", () => {
         expect(resolveGet({}, "claude_api_recovery")).toBe("true");
         expect(validateSet("claude_api_recovery", "true")).toBeNull();

@@ -1001,6 +1001,9 @@ export function handleClaudeRecoveryHook(
     input: ClaudeRecoveryHookInput,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ClaudeRecoveryHookResult {
+    if (Boolean(env.PARAX_SUPERVISED_JOB_ID?.trim())) {
+        return {action: "supervised-handoff"};
+    }
     const event = typeof input.hook_event_name === "string" ? input.hook_event_name : "";
     if (event === "UserPromptExpansion") {
         return handleExpansion(input, env);
@@ -1173,6 +1176,9 @@ export async function runClaudeRecoveryWorker(
     token: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<number> {
+    if (Boolean(env.PARAX_SUPERVISED_JOB_ID?.trim())) {
+        return 0;
+    }
     if (!SESSION_ID.test(sessionId) || !WORKER_TOKEN.test(token)) {
         return 2;
     }

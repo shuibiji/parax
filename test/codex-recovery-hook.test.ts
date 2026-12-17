@@ -23,6 +23,7 @@ let env: NodeJS.ProcessEnv;
 beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "recovery-"));
     env = {...process.env, HOME: dir, PARAX_STATE_ROOT: dir, PATH: `${dir}:${process.env.PATH}`};
+    delete env.PARAX_SUPERVISED_JOB_ID;
     for (const name of ["plan", "bdd"]) {
         const skill = join(dir, ".codex/parax/codex-skills", `parax-${name}`);
         mkdirSync(skill, {recursive: true});
@@ -47,6 +48,21 @@ function send(input: Record<string, unknown>): void {
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString()).toBe("");
 }
+
+test("supervised events neither create diagnostics nor alter a manual failure recorded with a blank job ID", () => {
+    env.PARAX_SUPERVISED_JOB_ID = "   ";
+    send(submit);
+    send(failure);
+    const manual = inspectCodexRecovery(env);
+    expect(manual.records).toMatchObject([{sessionId: "session-a", status: "failed", failures: 1}]);
+
+    env.PARAX_SUPERVISED_JOB_ID = "job-123";
+    send({...submit, session_id: "session-b"});
+    send(failure);
+    send({hook_event_name: "SessionEnd"});
+    expect(inspectCodexRecovery(env)).toEqual(manual);
+    expect(existsSync(join(dir, "resumed"))).toBe(false);
+});
 
 test("requires an explicit ParaX skill in the current main turn and project", () => {
     send(failure);
