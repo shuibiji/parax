@@ -1,6 +1,7 @@
 /**
  * @fileoverview 定义单库读写用到的行类型和公共字段
  */
+import type {AgentName} from "../agents";
 
 /**
  * 业务记录的主键及创建和修改信息
@@ -56,6 +57,37 @@ export interface UserConfigRow extends AuditFields {
     careful_patterns: string;
     explicit_keys_json: string;
     max_concurrency: number;
+}
+
+/**
+ * 每家宿主选定的外审模型、档位及两项手选标记
+ */
+export interface AgentRow extends AuditFields {
+    code: AgentName;
+    display_name: string;
+    review_model_id: string;
+    review_effort_id: string | null;
+    review_model_manual: Flag;
+    review_effort_manual: Flag;
+}
+
+/**
+ * 归属单个工具的候选模型
+ */
+export interface AgentModelRow extends AuditFields {
+    agent_id: string;
+    code: string;
+    display_name: string;
+    is_default: Flag;
+}
+
+/**
+ * 归属单个模型的推理档位
+ */
+export interface AgentModelEffortRow extends AuditFields {
+    agent_model_id: string;
+    effort: string;
+    is_default: Flag;
 }
 
 /**

@@ -3,7 +3,7 @@
  */
 
 // 单库初始化后写入的结构版本
-export const PARAX_SCHEMA_VERSION = 2;
+export const PARAX_SCHEMA_VERSION = 3;
 
 // 业务记录的主键和创建、修改信息
 const AUDIT_COLUMNS = `
@@ -16,6 +16,38 @@ const AUDIT_COLUMNS = `
 // 项目产物和成员关系都归属已登记的项目
 const PROJECT_COLUMNS = `${AUDIT_COLUMNS},
     project_id TEXT NOT NULL REFERENCES parax_projects(id)`;
+
+// 单库升级时只增加跨家复核路由、模型和档位
+export const PARAX_V3_DDL = `
+CREATE TABLE IF NOT EXISTS parax_agents (${AUDIT_COLUMNS},
+    code TEXT NOT NULL UNIQUE CHECK(code IN ('claude','codex','agy')),
+    display_name TEXT NOT NULL,
+    review_model_id TEXT NOT NULL REFERENCES parax_agent_models(id),
+    review_effort_id TEXT,
+    review_model_manual INTEGER NOT NULL DEFAULT 0 CHECK(review_model_manual IN (0, 1)),
+    review_effort_manual INTEGER NOT NULL DEFAULT 0 CHECK(review_effort_manual IN (0, 1)),
+    CHECK(review_effort_id IS NOT NULL OR review_effort_manual = 0),
+    FOREIGN KEY(review_model_id, review_effort_id) REFERENCES parax_agent_model_efforts(agent_model_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS parax_agent_models (${AUDIT_COLUMNS},
+    agent_id TEXT NOT NULL REFERENCES parax_agents(id) DEFERRABLE INITIALLY DEFERRED,
+    code TEXT NOT NULL CHECK(length(trim(code)) > 0),
+    display_name TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_model_code ON parax_agent_models(agent_id, lower(trim(code)));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_default_model ON parax_agent_models(agent_id) WHERE is_default = 1;
+
+CREATE TABLE IF NOT EXISTS parax_agent_model_efforts (${AUDIT_COLUMNS},
+    agent_model_id TEXT NOT NULL REFERENCES parax_agent_models(id),
+    effort TEXT NOT NULL CHECK(length(trim(effort)) > 0),
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1)),
+    UNIQUE(agent_model_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_effort_name ON parax_agent_model_efforts(agent_model_id, lower(trim(effort)));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_default_effort ON parax_agent_model_efforts(agent_model_id) WHERE is_default = 1;
+`;
 
 // 初始化全局记录、项目产物和全文索引
 export const PARAX_DDL = `
@@ -296,4 +328,4 @@ CREATE VIRTUAL TABLE IF NOT EXISTS parax_search_fts USING fts5(
     content,
     tags
 );
-`;
+${PARAX_V3_DDL}`;

@@ -6,7 +6,7 @@ import {chmodSync, mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {legacyDatabases, migrateLegacyDatabasesIfNeeded} from "./migrate";
-import {PARAX_DDL, PARAX_SCHEMA_VERSION} from "./schema";
+import {PARAX_DDL, PARAX_SCHEMA_VERSION, PARAX_V3_DDL} from "./schema";
 import {withTransaction} from "./transaction";
 
 /**
@@ -98,8 +98,8 @@ export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
         db.run("PRAGMA busy_timeout = 10000");
         withTransaction(db, () => {
             const version = schemaVersion(db);
-            if (version === 0) {
-                db.run(PARAX_DDL);
+            if (version === 0 || version === 2) {
+                db.run(version === 0 ? PARAX_DDL : PARAX_V3_DDL);
                 db.run(`PRAGMA user_version = ${PARAX_SCHEMA_VERSION}`);
             } else if (version !== PARAX_SCHEMA_VERSION) {
                 throw new Error(`Unsupported ParaX database version ${version}`);
@@ -114,11 +114,22 @@ export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
 }
 
 /**
+ * 在没有 WAL 时读取主文件，避免创建日志和共享内存文件
+ * @param path 单库路径
+ */
+function openImmutable(path: string): Database {
+    return new Database(`${pathToFileURL(path).href}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+}
+
+/**
  * 只读打开正式库，仅有旧库时提示先授权迁入
  * @param stateRoot 状态根目录
- * @param fn 同步查询操作
+ * @param fn 接收连接和结构版本的同步查询
+ * @param mode 持续读取后续提交或仅读取本次配置快照
  */
-export function withParaxDbReadOnly<T>(stateRoot: string, fn: (db: Database) => T): T | null {
+export function withParaxDbReadOnly<T>(
+    stateRoot: string, fn: (db: Database, version: number) => T, mode: "live" | "snapshot" = "live",
+): T | null {
     const path = paraxDbPath(stateRoot);
     if (!statSync(path, {throwIfNoEntry: false})) {
         if (legacyDatabases(stateRoot)) {
@@ -126,23 +137,25 @@ export function withParaxDbReadOnly<T>(stateRoot: string, fn: (db: Database) => 
         }
         return null;
     }
-    let db = new Database(path, {readonly: true});
+    const snapshot = mode === "snapshot" && !statSync(`${path}-wal`, {throwIfNoEntry: false});
+    let db = snapshot ? openImmutable(path) : new Database(path, {readonly: true});
+    let version: number;
     try {
         const settings = "PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON";
         try {
             db.run(settings);
-            schemaVersion(db);
+            version = schemaVersion(db);
         } catch (error) {
             // 只读目录缺少写权限时，已有日志仍须交给标准 WAL 连接读取
             if (!(error instanceof SQLiteError) || error.code !== "SQLITE_READONLY_DIRECTORY" || statSync(`${path}-wal`, {throwIfNoEntry: false})) {
                 throw error;
             }
             db.close();
-            db = new Database(`${pathToFileURL(path).href}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+            db = openImmutable(path);
             db.run(settings);
-            schemaVersion(db);
+            version = schemaVersion(db);
         }
-        return fn(db);
+        return fn(db, version);
     } finally {
         db.close();
     }

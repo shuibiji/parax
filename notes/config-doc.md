@@ -2,15 +2,21 @@
 
 ## Entry
 
-Claude 的 `/parax:config` 和 Codex 的 `$parax-config` 在当前会话查看、设置或重置 ParaX 全局配置与当前项目的分支策略。读取实际调用中入口名后面的参数；不依赖宿主插值。不占用宿主的 `/config`，也不启动终端 `parax config` 的交互编辑器。
+Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的配置入口在当前会话调用子命令，管理全局偏好、跨家复核、并发上限与当前项目的分支策略。读取实际调用中入口名后面的参数；不依赖宿主插值。不占用宿主的 `/config`，也不启动终端 `parax config` 的交互编辑器。
 
 [模板](../skills/config/SKILL.md.tmpl) 不使用公共前言。宿主名称、运行时路径和 frontmatter 按[文档构建规则](scripts/host-docs.md#purpose)处理。两个 CLI 都在调用者的工作目录运行，保留原项目归属和环境。
 
-终端 `parax config` 是独立入口：无参数时，stdin 与 stdout 都是 TTY 才打开批量编辑器，否则提示可用子命令并退出 1。编辑器选回原值时略过该项，取消任一项时放弃整批，不进入保存确认。确认后一次保存全部变更。有参数时直接运行子命令。
+终端 `parax config` 有参数时直接运行子命令。无参数时，stdin 与 stdout 都是 TTY 才打开三块 TUI，否则提示可用子命令并退出 1。
+
+1. 本机工具：逐家运行 `--version`，展示安装状态、版本、模型和档位清单，提供刷新入口。找不到命令就标明未安装，执行失败显示原错。状态与版本随看随查，不查登录、不落库。
+2. 跨家复核：展示三行宿主和复核工具，模型和档位分别可跟随或手选。只从清单选择，档位由低到高排列，无档位时略过档位选择。
+3. 全局偏好：展示五个公开项及其来源，另设并发上限。`routing_declined` 隐藏，附加规则用独立命令。
+
+编辑器选回原值时略过该项，取消任一项时放弃整批。无变更、取消或未确认时零写入。确认后在同一事务保存整批变更。
 
 ## Global settings
 
-CLI 配置值均为字符串。直接命令接受表内六键；会话和终端菜单只展示五个公开项，标签、当前值与来源都取自 CLI 元数据。
+六键的 CLI 配置值均为字符串。直接命令接受全部六键；会话和终端菜单只展示其中五个公开项，标签、当前值与来源都取自 CLI 元数据。`skip_eng_review` 不跳过 Autoplan 工程评审。
 
 | Key | Default | Accepted values | Menu |
 |---|---|---|---|
@@ -23,19 +29,27 @@ CLI 配置值均为字符串。直接命令接受表内六键；会话和终端�
 
 ## Commands and storage
 
+3.1 配置中心的 `parax config` 共 11 个子命令：`get`、`set`、`reset`、`list`、`defaults`、`is-set`、`careful-patterns`、`show`、`review`、`refresh`、`concurrency`。H 代表宿主，T 代表复核工具，取值均为 `claude`、`codex`、`agy`。两组键名互通：`claude_api_recovery` 与 `api_recovery_enabled`、`codex_reviews` 与 `external_reviews`。每组共用一列、一个显式设置标记，列表各占一项。项目分支操作由独立 CLI 处理。
+
 | Input | CLI and result |
 |---|---|
 | `list` / `defaults` | `bin/parax-config.ts` 返回六项 `{key,value,source}` / `{key,value}`；`source` 为 `set` 或 `default`。 |
 | `get KEY` / `is-set KEY` | 原样返回生效值或显式设置标记；`false` 也是成功（退出 0）。 |
 | `set KEY VALUE` / `reset KEY` | 设置一个显式值，或删除该键覆盖、恢复默认。成功可无 stdout，以退出 0 为准。直接调用支持全部六键，包括 `routing_declined`。 |
+| `careful-patterns` | 按下文的全局或项目范围读取、设置或清空附加规则。 |
+| `show [--agent H] [--json]` | 只读展示实时工具状态、已存清单、三行复核、全局设置与并发上限。过滤只收窄工具与宿主行。文本和 JSON 区分推荐项、跟随和手选，工具实时值未知时保留未知。 |
+| `review H T` / `review H --reset` | 仅切到目标 T 或恢复宿主 H 的静态目标，两项均跟随。 |
+| `review H T M [E]` / `review H T --effort E` | 指定目标模型 M，可同时指定档位 E；单独指定档位时用 T 的推荐模型定位档位，运行时省略模型。只改 H 的复核选择。 |
+| `refresh [H\|all]` | 刷新单家或全部清单，省略范围等同 `all`。 |
+| `concurrency N` | 接受正整数，更新当前用户的 `max_concurrency` 和修改信息，保留其余偏好和 `explicit_keys_json`。 |
 | `branch status` | 工作树内运行 `bin/parax-branch-policy.ts status`，读取 `{current,detached,base,protected,protectedPatterns,naming}`。退出 0 表示 base 已知；退出 3 且有 JSON 时保留已知字段，说明 base 未知。内置或附加保护规则命中时 `protected` 仍为 `true`。Git 当前分支查询失败时返回实际错误，成功且分支名为空才记作 detached。 |
 | `branch configure <JSON object>` | 工作树内运行同一 CLI 的 `configure`，完整 JSON 经 stdin 送达并关闭，CLI 在同一写事务内合并后返回 `{changed,path,settings}`，其中 `settings` 是这次保存的项目设置。`changed:false` 表示无变化；参数或 JSON 错误报告 stderr 和退出码 2。 |
 
 带参全局请求保留原 argv，包括多余参数、帮助和错误输入。由原 CLI 解释命令、键和值；逐个按数据传入，不把用户文本当作 shell 源码。项目入口只接受表中的两种形式，不转发 `--project`、`--slug` 或其他 action。
 
-两套 CLI 复用 `paraxStateRoot(env)`，非空 `PARAX_STATE_ROOT` 必须是绝对路径，空串或缺席时使用 `$HOME/.parax`。连接与身份由[单库底座](db-storage-doc.md#transactions-and-records)管理。冷读不建库、不登记身份。缺库或缺有效行时用默认值，读写错误按实际原因报告，损坏的库保留原状。配置只从 `<stateRoot>/parax.db` 读取。
+两套 CLI 复用 `paraxStateRoot(env)`，非空 `PARAX_STATE_ROOT` 必须是绝对路径，空串或缺席时使用 `$HOME/.parax`。连接与身份由[单库底座](db-storage-doc.md#transactions-and-records)管理。冷读不建库、不登记身份。新旧库都缺席或缺有效行时用默认值，仅有旧双库时提示先授权迁入。读写错误按实际原因报告，损坏的库保留原状。配置只从 `<stateRoot>/parax.db` 读取。
 
-`parax_local_state` 的 `current_user_id` 键指向当前用户。`parax_user_configs` 每个用户最多一行，共 15 列：五列审计字段、`user_id`、六个带取值约束的非空开关、`careful_patterns`（默认空串）、`explicit_keys_json`（默认 `[]`）和 `max_concurrency`（正整数，默认 4）。CLI 只开放表中的六键及独立的附加规则命令。
+`parax_local_state` 的 `current_user_id` 键指向当前用户。`parax_user_configs` 每个用户最多一行，共 15 列：五列审计字段、`user_id`、六个带取值约束的非空开关、`careful_patterns`（默认空串）、`explicit_keys_json`（默认 `[]`）和 `max_concurrency`（正整数，默认 4）。并发上限独立于六键，缺库或当前用户缺配置行时取 4。
 
 `explicit_keys_json` 记录显式设置的数据库列名。`claude_api_recovery` 对应 `api_recovery_enabled`，`codex_reviews` 对应 `external_reviews`，其余四键同名。布尔值存 0 或 1，命名和外审偏好存文本。`set` 写实际值并加入列名，值与默认值相同也记作 `set`。`reset` 写回表中对应的真实默认值，只移除该列名；尚无配置行时保持缺席。`list`、`is-set` 和菜单按列名是否在数组内判断来源。批量写入先校验全部输入，在同一事务内合并选中列与显式键，一次插入或更新，值和来源都相同时保留更新时间。
 
@@ -49,12 +63,47 @@ CLI 配置值均为字符串。直接命令接受表内六键；会话和终端�
 
 显式 `branch configure` 至少要有一个项目字段，空对象 `{}` 退出 2。项目 patch 只交用户选中的字段：`base_branch`（按字面校验的 Git 分支名）、`branch_naming`（`mode` 为 `ask` 或 `smart`，可有 `pattern`）、`protected_branches`（完整的附加保护列表）。省略保留，顶层 `null` 清除覆盖，恢复继承、探测或内置策略。命名对象和列表都按整项替换；只改模式且用户要保留原 pattern 时须带上该 pattern。不要把生效的 status 对象或含内置项的 `protectedPatterns` 写回。
 
+## Review routing
+
+[三张字典表](db-storage-doc.md#review-dictionary)共用本机单库，均无 `machine_id`，不存工具安装状态、版本或任务分工。`parax_agents` 按宿主固定三行，模型只归工具，档位只归模型。`is_default = 1` 标记清单推荐项，跟随时由工具实时决定生效值。`review_model_manual` 和 `review_effort_manual` 仅供程序判断，界面展示跟随或手选。
+
+[路由读写](../lib/agent-config.ts)复用[宿主列表和默认映射](../lib/agents/index.ts)。冷读缺库、只读 v2 或 v3 尚未播种时，Claude 和 AGY 找 Codex，Codex 找 Claude，两位均为 0。读配置不建库、不升级、不写身份键、不拉清单。模型和档位分别按单次显式参数（`-m`、`--xhigh`）、手选、跟随的顺序取值。跟随时省略对应参数，兼容 `cc-switch`，薄壳和驱动均不补 `medium` 或 `high`。无独立档位的模型允许零条档位记录，`review_effort_id = NULL` 时恒省略档位。
+
+| Model / effort | Driver arguments |
+|---|---|
+| `0/0` | 两项都省略 |
+| `1/0` | 只传模型代码 |
+| `0/1` | 只传档位名 |
+| `1/1` | 同时传模型代码和档位名 |
+
+自动调用先读 `external_reviews`，`disabled` 时不外呼。显式 `/parax:codex` 的 `PARAX_CODEX_EXPLICIT=1` 仅绕过此开关。三家原生 Hook 和 Codex `$imagegen` 独立于文本外审开关。每次预检锁定一个目标，多阶段复用，失败按消费方合同处理，不级联第三家。
+
+| Guard | Handling |
+|---|---|
+| Write | 同一写事务内核实宿主、目标与模型归属。模型的 `agent_id` 必须匹配目标且与宿主 `id` 不同；非空档位须属于该模型，空档位只接受跟随。非法选择拒写。 |
+| Dispatch | 预检按实际宿主与最终目标排除自审，含单次显式指定的目标。 |
+| Ledger | 记录外声前按实际来源和宿主排除自审。有效意见与来源写入 `parax_reviews.details_json`，缺有效意见时不记通过。 |
+
+## Catalog lifecycle
+
+首次确认保存且字典缺席时，事务外获取一次三家清单。Codex 只取本机缓存中 `visibility = "list"` 的模型和逐模型档位，AGY 用 `agy models`，Claude 和本机缺清单的工具用随包官方清单。获取清单零付费，不调用 `probeModel`，不读认证文件。按[字典外键顺序](db-storage-doc.md#review-dictionary)一次播种三表，初始路由取静态跨家目标的推荐模型与推荐档位或 `NULL`，两位清零，再应用本次选择。已有字典直接使用，禁止手动添加模型和档位。
+
+主动 `refresh` 在事务外按范围获取完整清单。获取失败报原错，保留旧数据。空库首次刷新先备齐三家。TUI 先预览迁移再确认，明确命令直接执行。差集在同一事务处理：
+
+1. 按工具内模型代码、模型内档位名匹配，保留在册主键和有效手选，补入新增项。每组先确定唯一推荐项，撤销旧标记再设置新标记。无档位模型略过档位推荐。
+2. 逐行迁移受影响的复核引用。模型下线时改指同家新推荐模型及其推荐档位或 `NULL`，两位清零。仅档位下线时保留原模型及模型手选位，档位改指推荐项或 `NULL`，清除档位手选位。`0/1` 跟随的推荐模型变更时，优先在新模型下重绑同名手选档，缺同名档时改为跟随。
+3. 所有引用迁完再物理删除失效档位，最后删除下线模型。写入失败整批回滚并报告原错，提交后列出增删项与受影响宿主的选择变化。
+
 ## Flow
 
 ```text
-收到调用
+终端无参数 → 双 TTY 打开三块 TUI，否则提示用法并退出 1
+  ├─ 取消、无变更或未确认 → 零写入
+  └─ 确认 → 按保存或刷新流程整批提交
+会话调用
   ├─ 带参数 → 直接处理对应命令，不再开菜单或确认
   │    ├─ careful-patterns → 按范围读取、整段替换或清空附加规则
+  │    ├─ show / review / refresh / concurrency → 复核与清单命令按下表执行
   │    ├─ 全局 → 原 CLI 处理帮助、参数和结果；set / reset 同步更新列值和显式列名，不查 Git
   │    └─ 项目 → 仅 status / configure；configure 缺字段时退出 2，其他用法提示语法后结束
   └─ 无参数 → 读全局菜单元数据和当前项目 status
@@ -67,14 +116,22 @@ CLI 配置值均为字符串。直接命令接受表内六键；会话和终端�
 项目命令 → 同一 Bash 块先判断当前 Git 工作树 → 仓内才调用 status 或 configure
   ├─ 只读 → 不建库、不建行、不回填主仓路径
   └─ 授权写 → 同事务登记项目、按需补主仓路径、合并配置
-写命令 → 只读时不执行；其余按实际退出码和回执说明结果
+终端带参数或会话子命令 → 按读写意图处理，只读限制下跳过写命令
+  ├─ 查看 → 只读配置，show 同时查工具版本
+  ├─ 保存全局配置 → 缺字典时获取并播种，已有字典时直接保存
+  └─ 刷新 → 事务外取清单，成功后改引用再删旧项，失败保旧并报错
 ```
 
 ## Branches
 
 | Condition | Handling |
 |---|---|
-| 无参数 | 从安装的全局模块读取 `currentInteractiveConfigSpecs()` 的五项 `{key,label,current,defaultValue,source,values}`；按返回值提供选项，不另列枚举表。仓内同时说明生效的命名模式、已有 pattern、base 与保护策略。先在用户可见的答复中列全，再提问，工具 stdout 不代替展示。 |
+| 终端无参数 | 按[入口规则](#entry)判断双 TTY，展示实时状态、复核选择和全局偏好。 |
+| `show` 和只读请求 | 只读，缺字典按[默认映射](#review-routing)展示，已有清单不自动刷新。 |
+| `review` | 按[路由规则](#review-routing)查验归属，单家设置、跟随或重置均保留其他宿主与总开关。 |
+| 首次保存或 `refresh` | 按[清单规则](#catalog-lifecycle)区分懒加载和主动差集更新。 |
+| `concurrency` | 零、负数、非整数或非数字拒写，合法值只改当前用户。 |
+| 会话无参数 | 从安装的全局模块读取 `currentInteractiveConfigSpecs()` 的五项 `{key,label,current,defaultValue,source,values}`；按返回值提供选项，不另列枚举表。仓内同时说明生效的命名模式、已有 pattern、base 与保护策略。先在用户可见的答复中列全，再提问，工具 stdout 不代替展示。 |
 | 全局设置与重置 | 按[存储约定](#commands-and-storage)更新单个显式列名，保留其他键和附加规则。 |
 | 项目配置写入 | 新项目登记，已有项目仅补缺失的主仓路径；受管临时树或远端不匹配时省略路径。需补主仓路径时，Git 工作树查询失败则报告原错，回滚这次写入。 |
 | 附加规则 | 独立命令按[命令与存储](#commands-and-storage)处理，范围缺失或冲突时退出 1。 |

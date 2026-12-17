@@ -183,7 +183,7 @@ test.each(["primary", "mirror"])("the first write keeps the registered project f
     expect(slug.stdout.toString()).toBe("Acme-App");
 });
 
-test("account-only migration preserves explicit defaults and lets v2 fill nulls", () => {
+test("account-only migration preserves explicit defaults and lets v3 fill nulls", () => {
     seedAccount(`UPDATE parax_machines SET agents_json = char(9) || ' [] ' || char(10);
         INSERT INTO parax_users (id, username) VALUES ('other','Other');
         INSERT INTO parax_user_configs (id, user_id, routing_declined, branch_naming_default, update_check,
@@ -198,7 +198,7 @@ test("account-only migration preserves explicit defaults and lets v2 fill nulls"
         expect(statSync(paraxDbPath(root)).mode & 0o777).toBe(0o600);
     }
     withParaxDbReadOnly(root, db => {
-        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 2});
+        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 3});
         expect(db.query("PRAGMA journal_mode").get()).toEqual({journal_mode: "delete"});
         expect(db.query("SELECT * FROM parax_local_state ORDER BY state_key").values()).toEqual([
             ["current_machine_id", "device", "t2"], ["current_user_id", "me", "t1"],
