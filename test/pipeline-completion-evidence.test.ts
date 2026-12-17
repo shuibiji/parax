@@ -46,7 +46,7 @@ describe("pipeline completion evidence", () => {
                 process.execPath, join(import.meta.dir, "../bin/parax-evidence.ts"), "run", "--label", "unit", "--", " \t ",
             ], {env: {...process.env, PARAX_STATE_ROOT: stateRoot}});
             expect(result.exitCode).toBe(2);
-            expect(existsSync(join(stateRoot, "account.db"))).toBe(false);
+            expect(existsSync(join(stateRoot, "parax.db"))).toBe(false);
             expect(existsSync(join(stateRoot, "projects"))).toBe(false);
         } finally {
             rmSync(stateRoot, {recursive: true, force: true});

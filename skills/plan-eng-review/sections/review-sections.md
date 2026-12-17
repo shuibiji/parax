@@ -421,7 +421,7 @@ whether this review ran use this record.
 
 For a separate usable Outside Voice, use subagent-only, codex-only, claude-only or agy-only and zero for both consensus counts. For outside evidence, append optional `host` (current host) and `agent` (selected external agent) when known, in that order. Use codex, claude or agy. Never guess a missing host. The agent must differ from the host and match the external source.
 
-Persist the review record before the dashboard and report. The write records the current branch in `parax_reviews` in the project `index.db`. `read` excludes `spec-review` metrics and merges plan-bound rows from every branch so this evidence
+Persist the review record before the dashboard and report. The writer saves the current project and branch in `parax.db:parax_reviews`. `read` excludes `spec-review` metrics and merges plan-bound rows from every branch so this evidence
 continues to match the selected project plan after a branch switch.
 
 ```bash

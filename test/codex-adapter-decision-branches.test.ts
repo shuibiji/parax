@@ -903,7 +903,7 @@ test.each(["disabled", "broken"])("explicit consult bypasses the automatic confi
         expect(set.exitCode, set.stderr.toString()).toBe(0);
     } else {
         mkdirSync(join(home, ".parax"));
-        writeFileSync(join(home, ".parax/account.db"), "broken");
+        writeFileSync(join(home, ".parax/parax.db"), "broken");
     }
     const automatic = runCli(["run", "--model", "fixture", "review"], "", {PARAX_CODEX_EXPLICIT: "0"});
     expect(automatic.exitCode).toBe(1);

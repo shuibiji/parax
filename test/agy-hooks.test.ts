@@ -120,7 +120,7 @@ describe("AGY native safety", () => {
 
     test("forces confirmation when shared checks fail", () => {
         activate("careful");
-        mkdirSync(join(home, ".parax/account.db"));
+        mkdirSync(join(home, ".parax/parax.db"));
         const result = pre("run_command", {CommandLine: "pwd"});
         expect(result.decision).toBe("force_ask");
         expect(result.reason).toContain("could not complete");

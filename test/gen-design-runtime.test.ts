@@ -469,7 +469,7 @@ describe("gen-design-runtime", () => {
 describe("generated design runtime commands", () => {
     test.each(["plan-design-review", "design-consultation", "design-review"])("%s stops on malformed review settings without probing Codex", (skillName) => {
         const fx = fixture();
-        writeFileSync(join(fx.env.PARAX_STATE_ROOT!, "account.db"), "{broken");
+        writeFileSync(join(fx.env.PARAX_STATE_ROOT!, "parax.db"), "{broken");
         const called = join(fx.root, "codex-called");
         writeFileSync(join(fx.bin, "codex"), `#!/bin/sh
 printf 'called' > "${called}"
@@ -639,7 +639,7 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         const source = block(genDesignOutsideVoices({...ctx, skillName, hostName}), command)
             .replace('<clean|issues_found>', "issues_found").replace("<source>", voice);
         const receipt = JSON.parse(ok(fx, source, {PLAN_FILE: plan}));
-        expect(receipt.ledgerPath).toBe(join(fx.project, "index.db"));
+        expect(receipt.ledgerPath).toBe(join(fx.env.PARAX_STATE_ROOT!, "parax.db"));
         const records = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read').split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
         expect(receipt.records).toEqual(records);
         expect(records).toHaveLength(1);

@@ -52,21 +52,28 @@
 flowchart TD
     A[Absolute state root] --> B{Read only?}
     B -->|Yes| C{Database exists?}
-    C -->|Missing| D[Return null]
+    C -->|Missing| L{Legacy database present?}
+    L -->|Access error| R[Propagate error without creating a database]
+    L -->|No| D[Return null]
+    L -->|Yes| A1[Request an authorized write for migration]
     C -->|Yes| E[Standard read-only connection and version check]
     E -->|Read-only directory and no WAL| F[Immutable URI and version check]
     E -->|Supported| Q[Read callback]
     F -->|Supported| Q
-    B -->|No| G[Private directory and database]
-    G --> H[BEGIN IMMEDIATE and check version]
-    H -->|Supported| J{Below target?}
-    J -->|Yes| K[Create schema and set version in one transaction]
-    J -->|No| I[Commit and enable WAL, NORMAL, foreign keys]
+    B -->|No| M{Migration needed?}
+    M -->|Access error| R
+    M -->|Yes| T[Preflight, build temporary database, check and rename]
+    T -->|Error| Y[Stop without creating an empty database]
+    T -->|Success| G[Open or create private database]
+    M -->|No| G
+    G --> H{BEGIN IMMEDIATE and check version}
+    H -->|Zero| K[Create schema and set version 2]
+    H -->|Current| I[Commit and enable WAL, NORMAL, foreign keys]
     K --> I
     I --> W[Write callback]
     E -->|Newer| X[Reject]
     F -->|Newer| X
-    H -->|Newer| X
+    H -->|Other| X
     Q --> Z[Close connection]
     W --> Z
     X --> Z
@@ -74,11 +81,14 @@ flowchart TD
 
 | Branch | Behavior |
 |---|---|
-| Missing file | `withParaxDbReadOnly(stateRoot, fn)` 仅遇 `ENOENT` 返回 `null`，跳过回调，不建目录、数据库、身份或缓存。其他文件错误原样抛出 |
+| Cold read | `withParaxDbReadOnly(stateRoot, fn)` 遇正式库 `ENOENT` 时检查旧库。新旧库都缺席才返回 `null`，跳过回调，不建目录、数据库、身份或缓存。旧文本文件不读不删。其他文件错误原样抛出 |
+| Legacy discovery | 正式库缺席时，读写共用 [legacyDatabases](../lib/db/migrate.ts) 探测 `account.db` 和 `projects/<slug>/index.db`。旧库文件路径遇 `ENOENT` 或 `ENOTDIR` 视为缺席，遇 `EACCES` 等访问错误原样抛出，停止建库和迁入 |
+| Legacy read | 检出旧库时，`withParaxDbReadOnly` 报错提示先授权写入以迁入旧库，不建库、不迁移。迁入前的[项目代号匹配](scripts/resolvers/preamble/gen-preamble-bash.md#project-slug)只读旧账号库中的远端归属 |
 | Read | 先以 `readonly: true` 连接，`busy_timeout=10000`、`foreign_keys=ON`。即使打开时没有日志，也按标准 WAL 规则读取并发提交，不切换日志模式、不回填路径 |
 | Read-only directory | 仅当打开后的版本查询等初始化操作遇 `SQLITE_READONLY_DIRECTORY` 且没有 `-wal` 时，关闭原连接，用 `immutable=1` 文件 URI 重开，应用相同的只读设置和版本门。回调只执行一次 |
+| Migration | `withParaxDb` 打开或创建正式库前调用 [migrateLegacyDatabasesIfNeeded](../lib/db/migrate.ts)。正式库优先；新旧库都缺席时直接初始化。只有旧库时先取迁移锁，缺账号库则报错。预检通过后在 `DELETE` 模式的临时库搬运记录、补齐成员、重建全文索引，核对外键并写入版本 2，关闭后原子改名。旧库原样保留；失败原样抛错，不创建空正式库 |
 | Write | `withParaxDb(stateRoot, fn)` 新目录 `0700`，新文件 `0600`。设置 `busy_timeout=10000`，在 `BEGIN IMMEDIATE` 取得写锁后检查版本，提交后启用 `journal_mode=WAL`、`synchronous=NORMAL` 和 `foreign_keys=ON`。切换 WAL 遇 `SQLITE_BUSY` 每隔 10 毫秒重试，预算 5 秒，其余错误原样抛出 |
-| Version | 读写均拒绝高于目标的 `user_version`。新单库在写事务内执行 DDL 并写入版本 2，失败回滚；同版本跳过建表。旧双库迁入属于正式库缺席时、初始化前的独立迁移步骤，保留底稿，不在建表语句里转换旧数据 |
+| Version | 读写均拒绝高于目标的 `user_version`。写事务仅在版本为 0 时执行 DDL 并写入版本 2，失败回滚；版本 2 跳过建表，未知旧版本报错，保留原结构和版本 |
 | Close | 连接仅在同步回调内有效，正常返回和异常退出都在 `finally` 关闭 |
 
 ## Transactions and records

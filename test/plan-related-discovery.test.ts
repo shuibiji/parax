@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 describe("related published Plan discovery", () => {
-    test("returns a fixed empty list when the project has no Plan directory", () => {
+    test("returns a fixed empty list when the project has no database", () => {
         const fx = fixture();
         const result = run(fx);
         expect(result.status, result.stderr).toBe(0);
@@ -121,6 +121,7 @@ describe("related published Plan discovery", () => {
         expect(branch.status, branch.stderr).toBe(0);
         const other = publish(fx, {title: "Control layout", reviewerConcerns: "Check contrast in sunlight."});
         const planDir = join(fx.state, "projects", "repo");
+        mkdirSync(planDir, {recursive: true});
         writeFileSync(join(planDir, "tester-main-eng-review-test-plan-20260830-120002.md"), "# Engineering checklist\n");
         writeFileSync(join(planDir, "tester-main-plan-20260830-120003.md"), "# Ambiguous filename\n");
         for (const [keywords, expected] of [

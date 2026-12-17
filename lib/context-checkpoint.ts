@@ -314,9 +314,6 @@ function parseContextCheckpoint(content: string, filename: string): ContextCheck
     return checkpoint;
 }
 
-// 全文检索与存档读取共用同一项目和用户快照
-export {readPlanning as readUserProject};
-
 // 解析存档所需的原始字段
 type CheckpointContent = Pick<CheckpointRow, "checkpoint_key" | "content">;
 

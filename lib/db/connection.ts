@@ -5,6 +5,7 @@ import {constants, Database, SQLiteError} from "bun:sqlite";
 import {chmodSync, mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
+import {legacyDatabases, migrateLegacyDatabasesIfNeeded} from "./migrate";
 import {PARAX_DDL, PARAX_SCHEMA_VERSION} from "./schema";
 import {withTransaction} from "./transaction";
 
@@ -86,6 +87,7 @@ function schemaVersion(db: Database): number {
  */
 export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
     const path = paraxDbPath(stateRoot);
+    migrateLegacyDatabasesIfNeeded(stateRoot);
     mkdirSync(stateRoot, {recursive: true, mode: 0o700});
     const fresh = !statSync(path, {throwIfNoEntry: false});
     const db = new Database(path, {create: true});
@@ -95,9 +97,12 @@ export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
         }
         db.run("PRAGMA busy_timeout = 10000");
         withTransaction(db, () => {
-            if (schemaVersion(db) < PARAX_SCHEMA_VERSION) {
+            const version = schemaVersion(db);
+            if (version === 0) {
                 db.run(PARAX_DDL);
                 db.run(`PRAGMA user_version = ${PARAX_SCHEMA_VERSION}`);
+            } else if (version !== PARAX_SCHEMA_VERSION) {
+                throw new Error(`Unsupported ParaX database version ${version}`);
             }
         });
         enableWal(db);
@@ -109,19 +114,17 @@ export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
 }
 
 /**
- * 只读打开现有库，缺库时跳过查询
+ * 只读打开正式库，仅有旧库时提示先授权迁入
  * @param stateRoot 状态根目录
  * @param fn 同步查询操作
  */
 export function withParaxDbReadOnly<T>(stateRoot: string, fn: (db: Database) => T): T | null {
     const path = paraxDbPath(stateRoot);
-    try {
-        statSync(path);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return null;
+    if (!statSync(path, {throwIfNoEntry: false})) {
+        if (legacyDatabases(stateRoot)) {
+            throw new Error("Legacy ParaX database found. Run an authorized write to migrate before reading.");
         }
-        throw error;
+        return null;
     }
     let db = new Database(path, {readonly: true});
     try {

@@ -3,7 +3,7 @@
  */
 import {Database} from "bun:sqlite";
 import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {ensureLocalIdentity, paraxDbPath, withParaxDb, withParaxDbReadOnly} from "../lib/db";
@@ -122,8 +122,8 @@ const projects = `INSERT INTO parax_projects (id, slug, name) VALUES ('p-a','a',
 test("empty roots stay empty and an existing database always wins", () => {
     expect(migrateLegacyDatabasesIfNeeded(root)).toBe(false);
     expect(readdirSync(root)).toEqual([]);
-    seedProject("a", "");
     withParaxDb(root, db => db.run("INSERT INTO parax_local_state VALUES ('sentinel','saved','now')"));
+    seedProject("a", "");
     expect(migrateLegacyDatabasesIfNeeded(root)).toBe(false);
     expect(withParaxDbReadOnly(root, db => db.query("SELECT * FROM parax_local_state").values())).toEqual([["sentinel", "saved", "now"]]);
 });
@@ -134,6 +134,53 @@ test("a project without an account stops before creating the target", () => {
     expect(() => migrateLegacyDatabasesIfNeeded(root)).toThrow(/account\.db/);
     expect(readdirSync(root)).toEqual(["projects"]);
     expect(readFileSync(path)).toEqual(original);
+});
+
+test("an inaccessible legacy project stops both reads and migration before creating a target", () => {
+    const path = seedProject("a", "");
+    const dir = join(root, "projects", "a");
+    const original = readFileSync(path);
+    chmodSync(dir, 0);
+    try {
+        expect(() => withParaxDbReadOnly(root, () => true)).toThrow(/EACCES/);
+        seedAccount(projects);
+        expect(() => withParaxDb(root, () => true)).toThrow(/EACCES/);
+        expect(readdirSync(root).sort()).toEqual(["account.db", "projects"]);
+    } finally {
+        chmodSync(dir, 0o700);
+    }
+    expect(readFileSync(path)).toEqual(original);
+});
+
+test.each(["primary", "mirror"])("the first write keeps the registered project for a legacy %s remote", (kind) => {
+    const remote = "example.org/Acme/App";
+    const addresses = kind === "primary" ? `'${remote}', '[]'` : `NULL, '["${remote}"]'`;
+    seedAccount(`INSERT INTO parax_projects (id, slug, name, git_remote, mirror_remotes_json, deleted_at) VALUES
+        ('old','gone','Removed',${addresses},'t'), ('p','app','App',${addresses},NULL);`);
+    const original = readFileSync(account);
+    const cwd = join(root, "repo");
+    mkdirSync(cwd);
+    const env = {...process.env, HOME: cwd, PARAX_STATE_ROOT: root, PARAX_PROJECT_SLUG: ""};
+    for (const args of [["init", "-q"], ["config", "remote.origin.url", `https://${remote}.git`]]) {
+        expect(Bun.spawnSync(["git", ...args], {cwd, env}).exitCode).toBe(0);
+    }
+    const cli = [process.execPath, join(import.meta.dir, "../bin/parax-learning.ts")];
+    const read = Bun.spawnSync([...cli, "search"], {cwd, env});
+    expect(read.exitCode).toBe(1);
+    expect(read.stderr.toString()).toContain("authorized write");
+    expect(readdirSync(root).sort()).toEqual(["account.db", "repo"]);
+    const input = {type: "tool", key: "first", insight: "Read the current branch.", confidence: 8};
+    const write = Bun.spawnSync([...cli, "log"], {cwd, env, stdin: Buffer.from(JSON.stringify(input))});
+    expect(write.exitCode, write.stderr.toString()).toBe(0);
+    expect(readFileSync(account)).toEqual(original);
+    withParaxDb(root, db => {
+        expect(db.query(`SELECT slug, topic_key FROM parax_projects p LEFT JOIN parax_learnings l
+            ON p.id = l.project_id`).values()).toEqual([["app", "first"]]);
+        db.run("UPDATE parax_projects SET git_remote = NULL, mirror_remotes_json = '[]' WHERE id = 'p'");
+    });
+    const slug = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-slug.ts")], {cwd, env});
+    expect(slug.exitCode, slug.stderr.toString()).toBe(0);
+    expect(slug.stdout.toString()).toBe("Acme-App");
 });
 
 test("account-only migration preserves explicit defaults and lets v2 fill nulls", () => {

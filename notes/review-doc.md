@@ -37,16 +37,16 @@ Review 的结论和机器记录针对本次实际目标；技术清单、规划�
 
 | Artifact | Location and identity | Read or write |
 |---|---|---|
-| Formal Plan | `index.db:parax_plans`，以 `parax-plan://<slug>/<plan_key>` 引用；命名、选择和快照以 Plan 合同为准 | 通过严格 reader 读取；不直接编辑 |
-| CASE | `index.db:parax_cases` 按 `plan_id` 关联正式方案；按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 使用 `parax-case://<slug>/<plan_key>` | 读全文，核对已有报告链接、结构和图片关联；不写 |
+| Formal Plan | `parax.db:parax_plans`，以 `parax-plan://<slug>/<plan_key>` 引用；命名、选择和快照以 Plan 合同为准 | 通过严格 reader 读取；不直接编辑 |
+| CASE | `parax.db:parax_cases` 按 `project_id` 和 `plan_id` 关联正式方案；按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 使用 `parax-case://<slug>/<plan_key>` | 读全文，核对已有报告链接、结构和图片关联；不写 |
 | Engineering and implementation constraints | 同一 Plan 的 `failureModes`、`engFailureModes`、`implementationTasks` 及完整正文 | 分别消费，不混用所属职责 |
-| 阶段任务 | `index.db:parax_phase_tasks`，仅使用上游交付且本次核查需要的 `run_id` | 沿用有效读回，缺时用 `parax-phase-tasks.ts read <run_id>`；不生成或聚合任务 |
+| 阶段任务 | `parax.db:parax_phase_tasks`，仅使用上游交付且本次核查需要的 `run_id` | 沿用有效读回，缺时用 `parax-phase-tasks.ts read <run_id>`；不生成或聚合任务 |
 | Design system | 仓库根目录 `DESIGN.md` | `DESIGN_SYSTEM_POLICY:consumer`；不创建、不补写 |
-| Approved images and prototypes | Plan 的准确图片引用、`index.db:parax_designs` 中对应的批准记录和用户选定的 finalized 成品记录 | 使用生产者的读取接口；不按最新记录替换所选参考 |
-| Design audit | `index.db:parax_designs` 中的 `audit`、`baseline` 和 `audit_index` 记录及对应的截图文件 | 读取准确选定报告及实际证据；不写 |
-| QA run | `index.db:parax_qa_runs` 的运行行和 `report` | 读取选定运行；引用报告证据时按需读同一报告，按 [QA](#qa) 核对当前性；不运行 QA 补记录，不写 [Ship 测试账本](ship-doc.md#test-run-records) |
+| Approved images and prototypes | Plan 的准确图片引用、`parax.db:parax_designs` 中对应的批准记录和用户选定的 finalized 成品记录 | 使用生产者的读取接口；不按最新记录替换所选参考 |
+| Design audit | `parax.db:parax_designs` 中的 `audit`、`baseline` 和 `audit_index` 记录及对应的截图文件 | 读取准确选定报告及实际证据；不写 |
+| QA run | `parax.db:parax_qa_runs` 的运行行和 `report` | 读取选定运行；引用报告证据时按需读同一报告，按 [QA](#qa) 核对当前性；不运行 QA 补记录，不写 [Ship 测试账本](ship-doc.md#test-run-records) |
 | Project TODOs | 仓库根目录 `TODOS.md` | 只经既有 check/add/annotate-fixed；不直接拼改 Markdown，不 complete |
-| Review result | 会话结论；项目库 `index.db:parax_reviews` | 模型提供语义 JSON，`parax-review-log.ts write` 补齐身份，按固定格式原子保存，返回路径和已校验的记录 |
+| Review result | 会话结论；`parax.db:parax_reviews` 中本项目的记录 | 模型提供语义 JSON，`parax-review-log.ts write` 补齐身份，按固定格式原子保存，返回路径和已校验的记录 |
 | Public step records | 既有对抗复核记录、经验和决定记录 | 各公共步骤按独立合同写入，不加一份 Review 汇总副本 |
 
 项目最上层目录与 slug 状态目录遵守项目既定位置合同。
@@ -173,7 +173,7 @@ Entry
 
 ### CASE
 
-按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从 `index.db:parax_cases` 读取与选定 Plan 的 `plan_id` 关联的记录，核对统一 Plan 报告中的已有普通链接是否指向 `parax-case://<slug>/<plan_key>`。不搜索最新 CASE，不使用其他 Plan 的记录。只有记录和引用都不存在才是可选缺席；记录已存在但报告尚未收尾时也必须读取。
+按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从 `parax.db:parax_cases` 读取与选定 Plan 的 `plan_id` 关联的记录，核对统一 Plan 报告中的已有普通链接是否指向 `parax-case://<slug>/<plan_key>`。不搜索最新 CASE，不使用其他 Plan 的记录。只有记录和引用都不存在才是可选缺席；记录已存在但报告尚未收尾时也必须读取。
 
 存在 CASE 时，取得完整正文，执行既有结构检查和 `checkCaseVisualTargets` 所代表的图片关联校验。图片集合来自当前完整 `approvedMockups`，逐项核对所有路径。错链接、缺目标、不可读、坏结构和残留错误视觉关联均如实报告，不降级为缺席或用部分场景继续。
 

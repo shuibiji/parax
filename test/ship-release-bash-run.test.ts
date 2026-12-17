@@ -233,8 +233,7 @@ export SUITE_EXIT=7
 rc=0
 bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || rc=$?
 [ "$rc" -eq 7 ]
-files=("$PARAX_STATE_ROOT"/projects/*/index.db)
-ledger="\${files[0]}"
+ledger="$PARAX_STATE_ROOT/parax.db"
 mv "$ledger" "$HOME/older-row"
 mkdir "$ledger"
 rc=0

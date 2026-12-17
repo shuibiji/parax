@@ -3,7 +3,7 @@
  */
 import {seedReviews} from "./helpers/artifact-handoff.ts";
 import {afterAll, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -11,7 +11,8 @@ const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-checklist-stats.ts");
 const SLUG = "zz-test-checklist-stats";
 const FAKE_HOME = mkdtempSync(join(tmpdir(), "parax-stats-test-"));
-const DIR = join(FAKE_HOME, ".parax", "projects", SLUG);
+const STATE = join(FAKE_HOME, ".parax");
+const DIR = join(STATE, "projects", SLUG);
 
 /**
  * 构建已派发清单记录
@@ -64,7 +65,6 @@ function review(checklists: Record<string, unknown>): Record<string, unknown> {
  * @param records 评审记录
  */
 function writeLedger(branch: string, records: Record<string, unknown>[]): void {
-    mkdirSync(DIR, {recursive: true});
     seedReviews(DIR, branch, records.map((record) => JSON.stringify(record)));
 }
 
@@ -74,7 +74,7 @@ function writeLedger(branch: string, records: Record<string, unknown>[]): void {
  * @param stateRoot 状态目录
  * @returns 命令结果
  */
-function runFull(cwd = ROOT, stateRoot = join(FAKE_HOME, ".parax")): {exitCode: number; stdout: string; stderr: string} {
+function runFull(cwd = ROOT, stateRoot = STATE): {exitCode: number; stdout: string; stderr: string} {
     const processResult = Bun.spawnSync(["bun", BIN], {
         cwd,
         stdout: "pipe",
@@ -104,7 +104,7 @@ function run(): string {
 }
 
 beforeEach(() => {
-    rmSync(DIR, {recursive: true, force: true});
+    rmSync(STATE, {recursive: true, force: true});
 });
 
 afterAll(() => {
@@ -178,7 +178,6 @@ describe("checklist hit-rate statistics", () => {
     });
 
     test("malformed ledger records stop statistics instead of producing partial counts", () => {
-        mkdirSync(DIR, {recursive: true});
         seedReviews(DIR, "branch-a", [JSON.stringify(review({testing: dispatched(5)})), "not-json"]);
 
         const result = runFull();

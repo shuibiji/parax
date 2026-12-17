@@ -554,8 +554,7 @@ describe("free preflight for complete Ship scenes", () => {
             const run = fixtureBun(value, "bin/parax-evidence.ts", ["run", "--label", "math", "--", "bun test test/math.test.js"]);
             expect(run.status, run.stderr).toBe(0);
             const ledger = run.stderr.match(/ ledger=(.+?) log=/)?.[1];
-            expect(ledger).toStartWith(join(value.stateRoot, "projects"));
-            expect(ledger).toEndWith("/index.db");
+            expect(ledger).toBe(join(value.stateRoot, "parax.db"));
             expect(existsSync(ledger!)).toBe(true);
             expect(git(value.fx.root, "status", "--porcelain")).toBe("");
         } finally {

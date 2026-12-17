@@ -41,11 +41,11 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | Artifact | Location or identity | Read | Write |
 |---|---|---|---|
 | 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 定义的项目引用与可读编号 | `read-published` 返回的完整 `PLAN_SNAPSHOT` | 不写，不勾选任务，不追加报告 |
-| 工程证据 | 项目库 `parax_reviews` 中绑定本 Plan 的工程记录 | `parax-review-log.ts read` 的严格数组与同次 `---HEAD---` 后的 HEAD；选 `type=plan-eng-review` | 不写工程通过记录，不生成 Dashboard 或改写 Plan 末尾报告 |
+| 工程证据 | `parax.db:parax_reviews` 中当前项目绑定本 Plan 的工程记录 | `parax-review-log.ts read` 的严格数组与同次 `---HEAD---` 后的 HEAD；选 `type=plan-eng-review` | 不写工程通过记录，不生成 Dashboard 或改写 Plan 末尾报告 |
 | 工程失败模式 | Plan 的 `## Eng Review Failure Modes` | `PLAN_SNAPSHOT.engFailureModes` | 不写；不拿需求评审的失败模式冒充工程输出 |
 | 实施任务 | Plan 的 `## Implementation Tasks` | `PLAN_SNAPSHOT.implementationTasks`，结合完整需求理解 | 不替换 Plan 节点，不改写阶段任务批次 |
-| 阶段任务来源 | `index.db:parax_phase_tasks`，使用上游交付的 `run_id` | 需要核对时用 `parax-phase-tasks.ts read <run_id>`，核对返回的 `path`（`run_id`）、`metadata.phase`、`metadata.plan`（`plan_key`）及完整 `tasks` | 不重新发布或聚合，不从历史记录猜本轮批准 |
-| CASE | `parax-case://<slug>/<plan_key>`；按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 核对选定 Plan 的引用 | 按 `plan_id` 从 `index.db:parax_cases` 取得完整正文，执行已有校验 | 不改 CASE，不创建替代记录 |
+| 阶段任务来源 | `parax.db:parax_phase_tasks`，使用上游交付的 `run_id` | 需要核对时用 `parax-phase-tasks.ts read <run_id>`，核对返回的 `path`（`run_id`）、`metadata.phase`、`metadata.plan`（`plan_key`）及完整 `tasks` | 不重新发布或聚合，不从历史记录猜本轮批准 |
+| CASE | `parax-case://<slug>/<plan_key>`；按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 核对选定 Plan 的引用 | 按 `project_id` 和 `plan_id` 从 `parax.db:parax_cases` 取得完整正文，执行已有校验 | 不改 CASE，不创建替代记录 |
 | 根设计系统 | 项目根 `DESIGN.md` | `parax-design.ts system check` 的完整结果 | 不写 |
 | Plan 设计与批准图 | 同一正式快照的 `proposedDesign`、`approvedDesignDirection` 与 `approvedMockups` | 取适用设计文字、每屏最终采用行及其准确 PNG | 不写批准、Taste 或图片引用 |
 | 独立设计图 | 用户明确选定的 [Shotgun 交付图](design-shotgun-doc.md#shotgun-publication) | 读取准确 PNG，采用随图交付的适用约束 | 不写回 Plan 或更改批准 |
@@ -264,7 +264,7 @@ Plan 查询、读取失败和相关性结果按 [Plan Selection Policy](scripts/
 
 ### CASE
 
-按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从 `index.db:parax_cases` 读取通过 `plan_id` 关联当前正式 Plan 的独立 CASE，不使用内嵌 CASE，不搜索最新 CASE，不新增 Plan 快照字段或路径占位节。记录与报告引用分别核对：
+按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从 `parax.db:parax_cases` 读取当前项目通过 `plan_id` 关联正式 Plan 的独立 CASE，不使用内嵌 CASE，不搜索最新 CASE，不新增 Plan 快照字段或路径占位节。记录与报告引用分别核对：
 
 - 记录与引用都不存在才是正常缺席。
 - 记录存在就完整读取并校验，即使报告尚未收尾；交接状态按实际交付核对。
@@ -483,7 +483,7 @@ Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批�
 | Design HTML | 用户明确选定的成品源码和严格元数据 | 只把所需内容接入业务项目；实际依赖归业务包 | 不要求先生成成品，不自动挑最新，不覆盖设计原件 |
 | Design Review | 已有业务代码和实际验证限制 | 纳入进度核对；设计分数、报告和截图单列；代码测试列实际运行结果 | 不把运行过设计审查设为实施条件；已有改动仍受工作区保护 |
 | Review | 需求来源、适用材料、真实代码差异、逐项验证命令、退出状态、关键输出和限制 | 给出交接信息，不自动运行，不代替其准入判断 | 无 Plan 时交明确直接需求；未提交时如实交工作区差异 |
-| QA／Ship | 工程及 [Ship 四节清单](ship-doc.md#ship-test-plan-artifact)供 QA 检查；`index.db:parax_qa_runs` 保存 QA 运行及报告，[`index.db:parax_test_evidence` 与 `logs/`](ship-doc.md#test-run-records) 保存 Ship 的项目测试记录和日志 | 仅交本次实际需求、代码和验证结果，不读取这些产物充作本轮测试或代写下游记录 | 不把实施完成、规划完成或设计结果当成发布许可 |
+| QA／Ship | 工程及 [Ship 四节清单](ship-doc.md#ship-test-plan-artifact)供 QA 检查；`parax.db:parax_qa_runs` 保存 QA 运行及报告，[`parax.db:parax_test_evidence` 与 `logs/`](ship-doc.md#test-run-records) 保存 Ship 的项目测试记录和日志 | 仅交本次实际需求、代码和验证结果，不读取这些产物充作本轮测试或代写下游记录 | 不把实施完成、规划完成或设计结果当成发布许可 |
 
 上游的“下一步可实施”是交接建议，不替代本 Skill 的工程证据、输入完整性、工作区和用户权限检查。中途发现规划缺口时按 Planning Gaps 取得调用决定，由对应上游处理后返回；上游已经交付变化时直接重新核对输入。不增加全链自动重跑或跨产物回滚，不把原停点当作可以跳过输入和进度核对的依据。
 

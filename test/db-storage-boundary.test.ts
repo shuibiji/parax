@@ -6,7 +6,7 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {withProjectDbReadOnly} from "../lib/db";
+import {readPlanning} from "../lib/plan-artifact.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture";
 
 const ROOT = join(import.meta.dir, "..");
@@ -65,12 +65,12 @@ test("cold CLI reads return empty results without creating state", () => {
     expect(existsSync(state)).toBe(false);
 });
 
-test("first writes persist in the two databases with only test logs and QA evidence directories", () => {
+test("first writes persist in one database with only test logs and QA evidence directories", () => {
     cli("config", ["set", "update_check", "false"]);
     expect(cli("config", ["get", "update_check"])).toBe("false");
     const plan = publishCasePlan(ROOT, repo, env, "Keep project records together.", "Read the stored records.");
-    cli("learning", ["log"], {type: "pattern", key: "storage", insight: "Use the project database.", confidence: 8});
-    cli("decision", ["write"], {decision: "Use the project database."});
+    cli("learning", ["log"], {type: "pattern", key: "storage", insight: "Use one database.", confidence: 8});
+    cli("decision", ["write"], {decision: "Use one database."});
     cli("review-log", ["write"], {type: "review", plan: basename(plan), status: "clean", issues_found: 0, critical: 0, informational: 0, quality_score: 10});
     const input = join(home, "checkpoint.json");
     writeFileSync(input, JSON.stringify({title: "Storage", branch: "main", files_modified: [], summary: "Saved records.",
@@ -83,14 +83,20 @@ test("first writes persist in the two databases with only test logs and QA evide
     cli("evidence", ["run", "--label", "unit", "--", "echo", "passed"]);
     cli("design", ["taste", "approved", join(home, "variant-A.png")]);
 
-    expect(withProjectDbReadOnly(state, "fixture", db => db.query(`SELECT
-        (SELECT count(*) FROM parax_plans), (SELECT count(*) FROM parax_learnings), (SELECT count(*) FROM parax_decisions),
-        (SELECT count(*) FROM parax_reviews), (SELECT count(*) FROM parax_checkpoints), (SELECT count(*) FROM parax_test_plans),
-        (SELECT count(*) FROM parax_qa_runs), (SELECT count(*) FROM parax_test_evidence WHERE exit_code = 0),
-        (SELECT count(*) FROM parax_designs WHERE kind = 'taste')`).values())).toEqual([[1, 1, 1, 1, 1, 1, 1, 1, 1]]);
-    expect(readdirSync(state).sort()).toEqual(["account.db", "projects"]);
+    expect(readdirSync(state).sort()).toEqual(["parax.db", "projects"]);
+    expect(readPlanning(state, "fixture", (db, projectId, userId) => db.query(`SELECT
+        (SELECT count(*) FROM parax_plans WHERE project_id = ?1),
+        (SELECT count(*) FROM parax_learnings WHERE project_id = ?1),
+        (SELECT count(*) FROM parax_decisions WHERE project_id = ?1),
+        (SELECT count(*) FROM parax_reviews WHERE project_id = ?1),
+        (SELECT count(*) FROM parax_context_checkpoints WHERE project_id = ?1 AND user_id = ?2),
+        (SELECT count(*) FROM parax_test_plans WHERE project_id = ?1),
+        (SELECT count(*) FROM parax_qa_runs WHERE project_id = ?1),
+        (SELECT count(*) FROM parax_test_evidence WHERE project_id = ?1 AND exit_code = 0),
+        (SELECT count(*) FROM parax_designs WHERE project_id = ?1 AND kind = 'taste')`)
+        .values(projectId, userId))).toEqual([[1, 1, 1, 1, 1, 1, 1, 1, 1]]);
     expect(readdirSync(join(state, "projects"))).toEqual(["fixture"]);
-    expect(readdirSync(project).sort()).toEqual(["index.db", "logs", "qa-runs"]);
+    expect(readdirSync(project).sort()).toEqual(["logs", "qa-runs"]);
     expect(readdirSync(join(project, "logs"))).toEqual([expect.stringMatching(/^test-.+\.log$/)]);
     expect(readdirSync(join(project, "qa-runs"))).toEqual([qa.run.runId]);
     expect(readdirSync(qa.runDir)).toEqual(["evidence"]);
@@ -106,6 +112,7 @@ test("cold reads and first writes ignore and preserve existing text records", ()
     const learning = {type: "pattern", key: "old", insight: "Old entry", confidence: 8, trusted: false, ts};
     const legacy = new Map([
         [join(state, "config.json"), '{"update_check":"false"}\n'],
+        [join(state, "projects", "old.json"), "{}\n"],
         [join(project, "config.json"), '{"version":1,"base_branch":"legacy"}\n'],
         [join(project, "main-reviews.jsonl"), `${JSON.stringify(review)}\n`],
         [join(project, "decisions.active.json"), `${JSON.stringify([decision])}\n`],
@@ -125,8 +132,8 @@ test("cold reads and first writes ignore and preserve existing text records", ()
     }
     expectColdRecords();
     expect(JSON.parse(cli("branch-policy", ["status"])).base).toBe("main");
-    expect(existsSync(join(state, "account.db"))).toBe(false);
-    expect(existsSync(join(project, "index.db"))).toBe(false);
+    expect(readdirSync(state).sort()).toEqual(["config.json", "projects"]);
+    expect(readdirSync(project).sort()).toEqual(["config.json", "decisions.active.json", "decisions.jsonl", "learnings.jsonl", "main-reviews.jsonl"]);
     expectUnchanged();
 
     cli("config", ["set", "branch_naming_default", "smart"]);

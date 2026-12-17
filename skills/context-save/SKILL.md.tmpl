@@ -223,14 +223,14 @@ exit "$SAVE_STATUS"
 
 The command validates input, fixes `status` to `in-progress`, generates the UTC timestamp,
 allocates a unique `checkpoint_key` and saves the record and its full-text index in
-one transaction. `parax_checkpoints` in `${PARAX_STATE_ROOT-$HOME/.parax}/projects/$SLUG/index.db`
-is private to the current user. Each save creates a row. Existing records are not overwritten, repaired or deleted.
+one transaction. It writes to `parax_context_checkpoints` in `${PARAX_STATE_ROOT-$HOME/.parax}/parax.db`
+under the current `project_id` and `user_id`. Each save creates a row. Existing records are not overwritten, repaired or deleted.
 If the same title and second collide, a four-character lowercase letter/digit suffix distinguishes the new key.
-The returned `path` is a logical reference formed from the database path and the key.
+The returned `path` is a logical reference: `${PARAX_STATE_ROOT-$HOME/.parax}/projects/$SLUG/<checkpoint_key>`.
 Pass it to `read` unchanged; never open it as a file.
 
 Accept success only after exit zero with complete JSON containing `changed=true`, a `path`
-for this project's database, and the published `checkpoint`. The filename,
+in this project's state directory, and the published `checkpoint`. The filename,
 saved time, title and fields must agree. Reject nonzero exits, invalid JSON, missing or
 contradictory fields and paths for another project; report the actual error.
 

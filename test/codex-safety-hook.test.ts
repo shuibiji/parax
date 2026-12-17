@@ -377,7 +377,7 @@ describe("Codex careful hook", () => {
 
     test("records a check failure honestly when the exact command is available", () => {
         enable();
-        mkdirSync(join(stateRoot, "account.db"));
+        mkdirSync(join(stateRoot, "parax.db"));
         const command = "custom command";
         const result = output(preTool("session-a", "Bash", command));
         expect(result).toMatchObject({decision: "block"});

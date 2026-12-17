@@ -147,6 +147,7 @@ describe("planning-review interruption recovery", () => {
         const fx = fixture();
         const written = writeReview(fx);
         expect(written.status, written.stderr).toBe(0);
+        mkdirSync(fx.project, {recursive: true});
         const ledger = join(fx.project, "main-reviews.jsonl");
         appendFileSync(ledger, '{"type":"plan-review","status":"clean"');
 

@@ -325,7 +325,7 @@ describe("startup session boundaries", () => {
             mkdirSync(join(stateHome, ".claude"));
             const instructions = join(stateHome, ".claude", "CLAUDE.md");
             writeFileSync(instructions, Buffer.from([0xff]));
-            writeFileSync(join(state, "account.db"), "broken");
+            writeFileSync(join(state, "parax.db"), "broken");
             const snooze = join(state, "update-snoozed");
             writeFileSync(snooze, "9.9.9 1 1\n");
             const spawned = runPreamble(ROOT, stateHome, {PARAX_SESSION_KIND: "spawned"});
@@ -334,7 +334,7 @@ describe("startup session boundaries", () => {
             expect(spawned.stdout).toMatch(/^SLUG: \S+\nBRANCH: .+\nSESSION_KIND: spawned\n$/);
             expect(readFileSync(marker, "utf8")).toBe("0.1.0\n");
             expect(readFileSync(snooze, "utf8")).toBe("9.9.9 1 1\n");
-            rmSync(join(state, "account.db"));
+            rmSync(join(state, "parax.db"));
             const interactive = runPreamble(ROOT, stateHome, {PARAX_SESSION_KIND: "other"});
             expect(interactive.status).toBe(0);
             expect(interactive.stdout).toContain("SESSION_KIND: interactive\n");

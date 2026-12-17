@@ -191,7 +191,7 @@ describe("routing probe", () => {
         expect(result.stderr).toContain("parax setup --host agy");
     });
 
-    test.each(["spawned", "interactive"])("AGY %s startup leaves cold routing and account paths untouched", (kind) => {
+    test.each(["spawned", "interactive"])("AGY %s startup leaves cold routing and database paths untouched", (kind) => {
         const cold = join(sandbox, "cold");
         const child = Bun.spawnSync(["bash", "-c", routingProbe("agy")], {
             cwd: sandbox,
@@ -209,11 +209,11 @@ describe("routing probe", () => {
         }
         expect(child.stderr.toString()).toBe("");
         expect(existsSync(join(cold, ".gemini"))).toBe(false);
-        expect(existsSync(join(cold, ".parax/account.db"))).toBe(false);
+        expect(existsSync(join(cold, ".parax/parax.db"))).toBe(false);
     });
 
-    test("skips the optional offer when the account database is corrupt", () => {
-        const config = join(home, ".parax", "account.db");
+    test("skips the optional offer when the ParaX database is corrupt", () => {
+        const config = join(home, ".parax", "parax.db");
         mkdirSync(dirname(config), {recursive: true});
         writeFileSync(config, "{broken\n", "utf8");
         const result = runProbe("claude");

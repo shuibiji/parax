@@ -23,7 +23,7 @@
 | /parax:plan-design-review | [/parax:design-html](design-html-doc.md#html-3-1)、可选参考的 [/parax:design-review](design-review-doc.md#review-3-1) | Plan 的四列 Approved Mockups；严格 Plan reader 后另读准确 PNG | 下游按自己的来源选择规则读取；不以目录当前批准替换 Plan 图片，不声称同路径保留了旧像素 |
 | /parax:plan-design-review | 可选的 [Plan Case Review](plan-case-review-doc.md#upstream-consumption) | 同一 Plan 中已确认的流程、交互状态、验收要求与 Approved Mockups；完整 Plan reader，适用图片另读 | 手动链由用户选做产品行为用例评审；Autoplan 固定交 Case；没有图片不编造像素，设计记录不当作用例完成记录 |
 | /parax:plan-design-review | [Plan Eng Review](plan-eng-review-doc.md#contract-relations) | 同一 Plan 已确认的设计文字、约束和图片引用；完整 Plan reader | 工程根据已确认设计分析实现与测试；不再读 Board、图片或项目最上层的 DESIGN.md，不要求 PDR 必须先跑 |
-| /parax:plan-design-review | 用户或后续明确选择的流程 | 正式 Plan、独立阶段任务、Dashboard 和 Review Report；任务按 `run_id` 从 `index.db:parax_phase_tasks` 读取 | 正式 Plan 发布回读后才发布本阶段任务；完整收尾后交付 Plan 引用、任务 `run_id` 和推荐 |
+| /parax:plan-design-review | 用户或后续明确选择的流程 | 正式 Plan、独立阶段任务、Dashboard 和 Review Report；任务按 `run_id` 从 `parax.db:parax_phase_tasks` 读取 | 正式 Plan 发布回读后才发布本阶段任务；完整收尾后交付 Plan 引用、任务 `run_id` 和推荐 |
 
 <a id="dynamic-contracts"></a>
 
@@ -463,7 +463,7 @@ Pass 7 不打分：逐项列出未决定的设计问题，每项按第十二节�
 
 本轮走视觉路径且 Pass 1 至 6 中某项低于 7/10 时，使用一次 AskUserQuestion 询问是否生成一个“达到 10/10”的视觉示例。用户同意后，图片后端和宿主调用方式引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；本阶段提供当前维度达到 10/10 的 brief，输出为 `${TMPDIR:-/tmp}/parax-ideal-<dimension>.png`，其中 `<dimension>` 使用当前检查名称的 kebab-case。
 
-明确 text-only 或后端不可用时只用文字说明改进，不询问生图。视觉路径中，当前宿主通过 Read 向用户展示实际图片。这张图片只说明该检查达到 10/10 时的视觉结果，属于临时文件，不写入 `designs/`、Approved Mockups 或 `index.db:parax_designs` 的批准记录（`kind=approval`）。用户接受其中的设计方向时，把确认的要求写入 Plan；正式图片仍通过 A/B/C、Comparison Board 和批准流程产生。
+明确 text-only 或后端不可用时只用文字说明改进，不询问生图。视觉路径中，当前宿主通过 Read 向用户展示实际图片。这张图片只说明该检查达到 10/10 时的视觉结果，属于临时文件，不写入 `designs/`、Approved Mockups 或 `parax.db:parax_designs` 的批准记录（`kind=approval`）。用户接受其中的设计方向时，把确认的要求写入 Plan；正式图片仍通过 A/B/C、Comparison Board 和批准流程产生。
 
 ---
 

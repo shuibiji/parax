@@ -58,18 +58,18 @@ QA 与 QA-only 在各自的既有分段中完整承接下表的检查正文，�
 | 直接需求、目标和权限 | 当前请求及本轮已明确的决定 | 必需；说明验证什么、预期结果、环境和允许的副作用 |
 | 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 的规范路径及文件名 | 可选；沿用本轮准确 PLAN_FILE 与完整 PLAN_SNAPSHOT，尚无快照才 `parax-plan.ts read-published <PLAN_FILE>` |
 | CASE | `projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`；命名各部分取自准确 Plan | 可选；与 Plan 报告的普通链接核对，完整校验并映射实际断言 |
-| 工程 QA 清单 | `index.db:parax_test_plans`，`source=eng-review` | 可选；按生产者的 `parax-test-plan.ts read <id>` 消费，与正式 Plan 分开选择 |
-| Ship QA 清单 | `index.db:parax_test_plans`，`source=ship` | 可选；同一 reader 读取准确来源的完整内容，不当工程清单或执行结果 |
+| 工程 QA 清单 | `parax.db:parax_test_plans`，`source=eng-review` | 可选；按生产者的 `parax-test-plan.ts read <id>` 消费，与正式 Plan 分开选择 |
+| Ship QA 清单 | `parax.db:parax_test_plans`，`source=ship` | 可选；同一 reader 读取准确来源的完整内容，不当工程清单或执行结果 |
 | 设计材料 | 根 DESIGN.md、同一 Plan 的设计节点、选定图片或成品 | 只读适用内容；有批准图时按每屏最终采用行的路径、方向和约束使用 |
 | 代码、配置和项目测试 | 当前仓库、工作树及对应运行环境 | 确定入口、启动方式、断言和修复；源码不充当运行结果 |
 | 旧 QA 基线 | 本项目准确的 finalized run ID | Regression 使用；严格读取并核对，不按 mtime 代选 |
-| 本轮运行 | `index.db:parax_qa_runs` | 由 `parax-qa-run.ts` 创建、记录、注释、封存和读回；owner 为 `qa` |
+| 本轮运行 | `parax.db:parax_qa_runs` | 由 `parax-qa-run.ts` 创建、记录、注释、封存和读回；owner 为 `qa` |
 | 本轮 QA 报告 | 运行目录内的 `report.md` 工作稿与同行 `report` 正文 | 初始化时按模板建立，观察及处置发生时更新；使用写入回执，编辑、恢复或展示缺少所需正文时才读原报告，finalize 校验并保存同一报告，后续使用 `report.body` |
 | 执行与视觉证据 | 同一 run 的 `evidence/executions/<record-id>/`、`evidence/visual/` | 消费执行回执与实际证据；Browser、HTTP、项目命令和正式视觉结果分别记录 |
-| QA Ledger | `index.db:parax_reviews` | 封存并取得合法 currentness 后，`parax-review-log.ts write` 保存并严格读回 `type:"qa"` 行，供 Review 定位运行 |
+| QA Ledger | `parax.db:parax_reviews` | 封存并取得合法 currentness 后，`parax-review-log.ts write` 保存并严格读回 `type:"qa"` 行，供 Review 定位运行 |
 | 待办、经验、初始化标记 | 根 TODOS.md；既有经验库；项目配置 `no_test_bootstrap`，恢复提示用 `parax-design.ts audit bootstrap-clear` | 各用既有接口，不建 QA 专用版本、索引或配置项 |
 
-QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行器保存实际命令、退出、断言和证据；Browser 结果单独记录。`index.db:parax_test_evidence` 与 `logs/` 属 [Ship Test Run Records](ship-doc.md#test-run-records)：Ship 在自己的项目测试阶段用 `parax-evidence.ts run` 执行并登记，最终验证用 `check` 消费。QA 不读写这份账本；两种记录互不代替。
+QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行器保存实际命令、退出、断言和证据；Browser 结果单独记录。`parax.db:parax_test_evidence` 与 `logs/` 属 [Ship Test Run Records](ship-doc.md#test-run-records)：Ship 在自己的项目测试阶段用 `parax-evidence.ts run` 执行并登记，最终验证用 `check` 消费。QA 不读写这份账本；两种记录互不代替。
 
 ## Execution Flow
 

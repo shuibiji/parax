@@ -9,6 +9,7 @@ import {
     assertProjectSlug, ensureLocalIdentity, ensureProject, findProjectRowById, formatPlanRef, newAuditFields, parsePlanRef,
     projectStateDir, refreshFts, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type AssetRow, type PlanRow,
 } from "./db";
+import {parseDesignSystem} from "./design-system-artifact.ts";
 
 // 规范计划文件名及其时间戳
 export const PLAN_FILE_PATTERN = /^[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)*--[a-z0-9]+(?:-[a-z0-9]+)*-plan-(\d{8}-\d{6})\.md$/;
@@ -1161,7 +1162,6 @@ export function parsePlanArtifact(text: string) {
             approvedDesignDirection: extractApprovedDesignDirection(text, sections),
         };
         if (fields.proposedDesign !== null) {
-            const {parseDesignSystem} = require("./design-system-artifact.ts") as typeof import("./design-system-artifact.ts");
             parseDesignSystem(fields.proposedDesign);
         }
         if (problems.length === 0) {

@@ -168,9 +168,9 @@ describe("generated Bash execution", () => {
          */
         function check(value: string) {
             if (value === "unreadable") {
-                const db = new Database(join(state, "account.db"));
+                const db = new Database(join(state, "parax.db"));
                 try {
-                    db.run("UPDATE parax_user_configs SET skip_eng_review = 2");
+                    db.run("PRAGMA ignore_check_constraints = ON; UPDATE parax_user_configs SET skip_eng_review = 2");
                 } finally {
                     db.close();
                 }

@@ -38,18 +38,18 @@
 | Item | Identity and location | Consumption |
 |---|---|---|
 | Repository scope | 当前仓库、准确分支、实际 base、提交及工作树改动 | 分支安全、合并、测试、完整差异、最终验证和交付 |
-| Test run records | `index.db:parax_test_evidence` 及 `logs/` | `parax-evidence.ts run/check`；测试阶段记录，最终验证检查准确命令和内容是否仍适用 |
-| Formal Plan | `index.db:parax_plans`，以 `parax-plan://<slug>/<plan_key>` 引用 | 同一次严格快照的完整正文和结构字段 |
-| Independent CASE | `index.db:parax_cases` 按 `plan_id` 关联正式方案，以 `parax-case://<slug>/<plan_key>` 引用 | 独立保存完整场景及每个 Then |
-| Phase tasks | 可选的 `index.db:parax_phase_tasks` 记录，见[阶段产物](autoplan-doc.md#artifact-ownership) | 需要追溯任务时使用交接的 `run_id` 及 `parax-phase-tasks.ts read <run_id>` 快照，核对 `metadata.plan`、`metadata.phase`、`tasks`、相关文件与 Verify；不发布或重新聚合 |
-| Engineering test plan | `index.db:parax_test_plans` 中 `source=eng-review` 的清单 ID | 完整四节内容只作相关依据，不改名成 Ship 产物 |
+| Test run records | `parax.db:parax_test_evidence` 及 `logs/` | `parax-evidence.ts run/check`；测试阶段记录，最终验证检查准确命令和内容是否仍适用 |
+| Formal Plan | `parax.db:parax_plans`，以 `parax-plan://<slug>/<plan_key>` 引用 | 同一次严格快照的完整正文和结构字段 |
+| Independent CASE | `parax.db:parax_cases` 按 `project_id` 和 `plan_id` 关联正式方案，以 `parax-case://<slug>/<plan_key>` 引用 | 独立保存完整场景及每个 Then |
+| Phase tasks | 可选的 `parax.db:parax_phase_tasks` 记录，见[阶段产物](autoplan-doc.md#artifact-ownership) | 需要追溯任务时使用交接的 `run_id` 及 `parax-phase-tasks.ts read <run_id>` 快照，核对 `metadata.plan`、`metadata.phase`、`tasks`、相关文件与 Verify；不发布或重新聚合 |
+| Engineering test plan | `parax.db:parax_test_plans` 中 `source=eng-review` 的清单 ID | 完整四节内容只作相关依据，不改名成 Ship 产物 |
 | Design evidence | 选定报告、索引所指报告、baseline、PNG 或明确选用的 HTML | 各自 reader 和实际内容，核对范围及适用性 |
 | Coverage audit | 本轮私有临时 JSON 的 `coverage_pct/gaps/diagram/tests_added` | 真实覆盖、实际新增测试和 PR 原样插入 |
-| Ship test plan | `index.db:parax_test_plans` 中 `source=ship` 的清单 ID | 覆盖审计后生成，QA、QA-only 通过同一正式 reader 读取 |
+| Ship test plan | `parax.db:parax_test_plans` 中 `source=ship` 的清单 ID | 覆盖审计后生成，QA、QA-only 通过同一正式 reader 读取 |
 | Completion audit | 私有临时 JSON：成功回执保留 `total_items/done/partial/not_done/changed/unverifiable/summary`，失败回执保留 `audit_failed/reason` | [Step 8](#completion-verification-and-bounded-qa) 决定后续 Verify、PR 正文和 Ship 记录使用的计数 |
-| Ship QA | `index.db:parax_qa_runs` 和 `qa-runs/<uuid>/evidence/` | 准确 owner、源输入、执行结果和 currentness |
+| Ship QA | `parax.db:parax_qa_runs` 和 `qa-runs/<uuid>/evidence/` | 准确 owner、源输入、执行结果和 currentness |
 | Release files | 项目版本来源、指定或固定的 npm manifest 及其已有 npm 锁文件、CHANGELOG.md、根 TODOS.md | 在适用且获准的版本写入和具名提交阶段使用 |
-| Review and Ship records | `index.db:parax_reviews` | `parax-review-log.ts write/read`，以严格写入和回读为准 |
+| Review and Ship records | `parax.db:parax_reviews` | `parax-review-log.ts write/read`，以严格写入和回读为准 |
 | Delivery | 远端实际提交及准确 PR/MR URL | 消费本次实际平台回执；仅在结果未明且需用时查询，不从 Ledger 推定 |
 
 根 DESIGN.md、TODOS.md 固定在项目根目录，其余 ParaX 正式产物按所属 slug 状态目录合同保存。私有审计、PR 正文、运行记录及日志不入库。版本文件、CHANGELOG 和根 TODO 的获准变更按具名提交处理。
@@ -241,7 +241,7 @@ Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办
 
 ### Independent CASE
 
-按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 通过正式 Plan 的 `plan_id` 定位 `index.db:parax_cases` 记录，核对报告中的普通链接是否指向 `parax-case://<slug>/<plan_key>`。记录和引用均无才按缺席；有记录时即使报告没有链接也使用它。沿用本轮 Dashboard 已取得的同一 CASE 全文及对该 Plan 完整 `approvedMockups` 的关联校验结果。缺全文才读该条记录，缺关联结果才按[正式关联校验](plan-case-review-doc.md#case-preparation-and-independent-review)使用 `parax-case-validate.ts`；摘要不代全文，不筛图放行。错链、悬空引用、坏结构或不可读只停相关依赖，工作稿不冒充正式记录。
+按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 通过正式 Plan 的 `plan_id` 定位 `parax.db:parax_cases` 记录，核对报告中的普通链接是否指向 `parax-case://<slug>/<plan_key>`。记录和引用均无才按缺席；有记录时即使报告没有链接也使用它。沿用本轮 Dashboard 已取得的同一 CASE 全文及对该 Plan 完整 `approvedMockups` 的关联校验结果。缺全文才读该条记录，缺关联结果才按[正式关联校验](plan-case-review-doc.md#case-preparation-and-independent-review)使用 `parax-case-validate.ts`；摘要不代全文，不筛图放行。错链、悬空引用、坏结构或不可读只停相关依赖，工作稿不冒充正式记录。
 
 每场景和每个Then分别核实现与真实断言，保存 `id/implemented/asserted`；false保留为发现，不抄历史true。CASE之外的要求仍由完整Plan完成度承担。
 
@@ -268,7 +268,7 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 
 `run` 在实际项目工作目录执行：单字符串按 `bash -c`，多参数按原argv；标准输入继承，标准输出及错误流实时转发，真实子进程退出码原样返回，启动失败为127。工具自身参数错误为2；运行后的退出2仍是被测命令退出，按子命令及真实输出区分。工具用 `--no-env-file` 启动，保留调用者显式环境，不自动注入、读取或复制真实认证文件，不替被测命令决定环境加载方式。
 
-`run` 在当前项目 `index.db:parax_test_evidence` 仅追加记录，分支保留原名。每次在同一项目 `logs/` 下单独保存日志，回执保留 `ledger=<indexDbPath> log=<logPath>`。
+`run` 在 `parax.db:parax_test_evidence` 中按 `project_id` 追加记录，分支保留原名。每次在 `projects/<slug>/logs/` 下单独保存日志，回执保留 `ledger=<paraxDbPath> log=<logPath>`。
 
 | Field | Source and meaning |
 |---|---|
@@ -317,7 +317,7 @@ PR保留实际比例和用户接受、intentionally uncovered或OVERRIDDEN的决
 在本轮实际执行覆盖审计并完成覆盖率决定后、Plan完成度之前生成QA清单。依据本轮完整要求、准确Plan和CASE（存在时）、实际受影响代码及测试、适用设计约束和已确认决定，写到哪里检查、操作什么、应观察到什么。保留工程清单原件，按当前要求单独生成 Ship 清单；测试实现及执行结果各有独立凭证。无Plan、无CASE、无新测试、无覆盖缺口都不取消产出；非页面使用真实API、CLI、worker或库入口，不适用项写N/A及原因。
 
 ```text
-${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/index.db:parax_test_plans
+${PARAX_STATE_ROOT:-$HOME/.parax}/parax.db:parax_test_plans
 ```
 
 使用 [TypeScript Writer and Reader](plan-eng-review-doc.md#typescript-writer-and-reader) 的四数组语义 JSON 通过 stdin 交入 `parax-test-plan.ts write --source ship`。使用写前校验、原子保存成功后返回的快照 `path`（清单主键）作为 `TEST_PLAN_FILE`，`body` 作为清单正文，交付完整四节及准确 ID；两种来源共用 `parax-test-plan.ts read <id>`，按 `list` 回执发现候选，不改写工程清单。适用路径、操作预期、边界和关键流程内容按本轮真实范围生成。

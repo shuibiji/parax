@@ -367,8 +367,8 @@ of whether an upstream workflow ran or completed. It maintains learning records
 and the export document the user selects; it does not implement business code.
 
 Keep the same project working directory and startup environment for every command.
-Branches share `parax_learnings` in the current project's `index.db`. If the project or runtime cannot be
-determined, explain and STOP.
+Branches share the current project's rows in `parax.db:parax_learnings`, scoped by `project_id`.
+If the project or runtime cannot be determined, explain and STOP.
 
 A failed PRIOR_LEARNINGS search is reported under
 its shared rule: use none of its failed or partial output, then continue the selected
@@ -396,13 +396,13 @@ obtained, stop at that choice.
 |-----------|-------|
 | `search` | Flags only: `--query "content keywords"`, optional `--type <T>`, `--limit N` (positive integer; CLI default 10). Returns a JSON array of visible records with effective confidence. |
 | `log` | One record as JSON on stdin; no positional arguments. Validates input and inserts one row and its full-text index in a transaction. |
-| `remove` | Exactly `type` and `key` as JSON on stdin; no positional arguments. Soft-deletes every matching history row and removes its full-text entry in one transaction. Returns `REMOVED: N`. |
+| `remove` | Exactly `type` and `key` as JSON on stdin; no positional arguments. Deletes every matching history row in this project and removes its full-text entry in one transaction. Returns `REMOVED: N`. |
 | `stats` | No positional arguments. Returns `rawCount`, `visibleCount`, `averageConfidence`, `byType`, and `bySource` as JSON. |
 
 For each management read, consume only a zero exit and complete valid JSON of the
 expected shape. A command error or invalid output means STOP and report the actual
-error, not an empty result. A missing database is a valid empty result; an unreadable database is an error.
-Search and stats select the latest undeleted row by `ts` for each exact `type` +
+error, not an empty result. If no database exists, the result is empty. If only legacy databases exist, report the need for an authorized write to migrate them.
+Search and stats select the latest row by `ts` for each exact `type` +
 `key`; equal timestamps select the later insertion.
 
 Search selects visible records before filtering. Query terms are case-insensitive,
@@ -463,7 +463,7 @@ all records. For each flagged record, offer Keep and Remove. Offer Update only
 if its type and key meet the log input rules below. Otherwise explain why the
 original identity cannot be updated.
 Explain each option in the user's language. This is one-way: the user must answer.
-Explain before asking that Remove soft-deletes EVERY history row with that exact
+Explain before asking that Remove permanently deletes EVERY history row with that exact
 `type` + `key`, not just its latest visible value.
 
 - Keep leaves the record unchanged.
@@ -553,14 +553,14 @@ write result says about the target. The source ledger stays unchanged. Exported 
 bun "${PARAX_ROOT}/bin/parax-learning.ts" stats || exit $?
 ```
 
-Present the actual five-field JSON as a readable table. rawCount counts all undeleted
-history rows. visibleCount and both distributions use only the latest visible rows.
+Present the actual five-field JSON as a readable table. rawCount counts all history
+rows for this project. visibleCount and both distributions use only the latest visible rows.
 averageConfidence is the raw confidence average rounded to one decimal;
 it is not the decayed average. byType includes all seven standard types with zeroes
 where absent and other actual types separately. bySource includes all four sources,
 unknown for missing sources, and any other source values separately. Each distribution
 sums to visibleCount. With no usable records, visibleCount, distributions and average
-are zero; rawCount still reflects all undeleted rows. An unreadable ledger is an
+are zero; rawCount still reflects all stored rows for this project. An unreadable ledger is an
 error, not zero statistics.
 
 ## Manual add and updates

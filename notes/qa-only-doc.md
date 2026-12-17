@@ -37,13 +37,13 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | 直接需求、目标、范围和许可 | 当前请求与本轮准确决定 | 必需；确定实际预期、环境及副作用边界 |
 | 正式 Plan | 生产者的规范项目路径与文件名 | 可选；`parax-plan.ts read-published` 返回完整九字段 |
 | 独立 CASE | `projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md` | 从准确 Plan 文件名取得身份，核对普通链接及完整 approvedMockups |
-| 工程 QA 清单 | `index.db:parax_test_plans`，`source=eng-review` | 经生产者 `parax-test-plan.ts read <id>` 读取四节内容 |
-| Ship QA 清单 | `index.db:parax_test_plans`，`source=ship` | 同一 read 校验来源、元数据及完整四节；实际结果取自本轮执行 |
+| 工程 QA 清单 | `parax.db:parax_test_plans`，`source=eng-review` | 经生产者 `parax-test-plan.ts read <id>` 读取四节内容 |
+| Ship QA 清单 | `parax.db:parax_test_plans`，`source=ship` | 同一 read 校验来源、元数据及完整四节；实际结果取自本轮执行 |
 | 设计与选定历史材料 | 根 DESIGN.md、Plan 图片、成品、报告、旧 QA run | 各用所属 reader，按实际相关性消费 |
 | 当前 checkout | 实际仓库、HEAD、工作树和 Git 状态 | 读取现有工作作为本轮起点，并保持该状态 |
-| 本轮运行与报告 | `index.db:parax_qa_runs` 的 `report` 与运行目录下的 `report.md` 工作稿 | owner=qa-only；初始化创建报告、持续更新、封存后用 `read` 回执的 `report.body` |
+| 本轮运行与报告 | `parax.db:parax_qa_runs` 的 `report` 与运行目录下的 `report.md` 工作稿 | owner=qa-only；初始化创建报告、持续更新、封存后用 `read` 回执的 `report.body` |
 | 永久证据 | 同一 run 的 `evidence/executions/`、`evidence/visual/` | 实际结果、脱敏输出和本轮图片 |
-| QA Ledger | `index.db:parax_reviews` | 封存且有合法 currentness 后用现有 writer 写 type=qa、owner=qa-only |
+| QA Ledger | `parax.db:parax_reviews` | 封存且有合法 currentness 后用现有 writer 写 type=qa、owner=qa-only |
 | TODO 与经验 | 根 TODOS.md 的 check 返回；既有经验接口 | TODO 只读，经验按既有规则检索和保存 |
 
 ## Execution Flow

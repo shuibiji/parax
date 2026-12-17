@@ -26,7 +26,7 @@ Codex 宿主的外部 Claude 只有文件读取工具。父流程只给第二轮
 
 结构化检查在新 shell 中使用探测交出的 `DIFF_BASE_REF` 和 `REPO_ROOT`。执行命令前按探测顺序将 `$HOME/.local/bin`、`$HOME/.codex/bin` 加到 PATH 开头。根目录为空时重新定位，取不到或进不去就报 `STRUCTURED_REVIEW: failed | exit: 1`，不启动 Codex。在同一 tmp 目录用 mktemp 创建标准输出文件，标准错误写入其 `.err` 文件；准备失败时报告实际退出码。超时工具优先用 `gtimeout`，其次用 `timeout`，均缺失时用后台计时终止复核。上限 540 秒，超时记 124，提前结束保留 CLI 退出码。输出正文后另起一行写 `STRUCTURED_REVIEW: failed | exit: <code>` 或 `STRUCTURED_REVIEW: ok | has_p1: <true|false>`，失败时附标准错误末 20 行。处理后删除临时输出。
 
-复核账本由 `parax-review-log.ts write` 保存到 项目 `index.db`，项目、分支文件名、时间和提交信息由现有工具确定。主会话提交 `type: adversarial-review`、`status`、`host`、`agent`、`source`、`consensus_confirmed`、`consensus_disagree` 和 `gate`。双方均有可用意见时，`source` 写 `<agent>+subagent`；仅本家子代理有可用意见写 `subagent-only`，仅外部目标有可用意见写 `<agent>-only`。双方均无可用意见时只在报告中展示 `unavailable`，不写账本。其余字段按前述记录规则填写。工具负责写入、校验和回读，成功返回 `ledgerPath` 和 `records`。主会话据实际返回说明本次记录，后续读取方通过 `parax-review-log.ts read` 消费对应记录；写入或回读失败时保留已有复核结果和诊断，不宣称保存成功。目标变化时按新目标准备本次材料，只综合本轮实际完成的结果；部分完成按已有来源降级规则处理。
+复核账本由 `parax-review-log.ts write` 按 `project_id` 保存到 `parax.db:parax_reviews`，项目、分支原名、时间和提交信息由现有工具确定。主会话提交 `type: adversarial-review`、`status`、`host`、`agent`、`source`、`consensus_confirmed`、`consensus_disagree` 和 `gate`。双方均有可用意见时，`source` 写 `<agent>+subagent`；仅本家子代理有可用意见写 `subagent-only`，仅外部目标有可用意见写 `<agent>-only`。双方均无可用意见时只在报告中展示 `unavailable`，不写账本。其余字段按前述记录规则填写。工具负责写入、校验和回读，成功返回 `ledgerPath` 和 `records`。主会话据实际返回说明本次记录，后续读取方通过 `parax-review-log.ts read` 消费对应记录；写入或回读失败时保留已有复核结果和诊断，不宣称保存成功。目标变化时按新目标准备本次材料，只综合本轮实际完成的结果；部分完成按已有来源降级规则处理。
 
 ## Flow
 

@@ -3,12 +3,13 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {getHostConfig} from "../hosts";
-import {withProjectDb, withProjectDbReadOnly} from "../lib/db";
+import {withParaxDb} from "../lib/db";
+import {readPlanning} from "../lib/plan-artifact.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {RESOLVERS} from "../scripts/resolvers";
@@ -400,7 +401,7 @@ test.each(["invalid JSON", "database write failure"] as const)("keeps prior lear
         const root = join(import.meta.dir, "..");
         const runtime = join(home, "runtime with spaces");
         symlinkSync(root, runtime);
-        const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
+        const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime, PARAX_PROJECT_SLUG: "fixture"};
         delete env.PARAX_STATE_ROOT;
         const command = [...REVIEW.matchAll(/```bash\n([\s\S]*?)```/g)]
             .find((match) => match[1]!.includes("parax-learning.ts"))![1]!
@@ -408,11 +409,11 @@ test.each(["invalid JSON", "database write failure"] as const)("keeps prior lear
         const saved = spawnSync("bash", ["-c", command], {cwd: home, env, encoding: "utf8"});
         expect(saved.status, saved.stderr).toBe(0);
         const state = join(home, ".parax");
-        const slug = readdirSync(join(state, "projects"))[0]!;
         /**
-         * 读取项目库内的完整经验记录
+         * 读取当前项目的完整经验记录
          */
-        const learnings = () => withProjectDbReadOnly(state, slug, (db) => db.query("SELECT * FROM parax_learnings").all());
+        const learnings = () => readPlanning(state, "fixture", (db, projectId) =>
+            db.query("SELECT * FROM parax_learnings WHERE project_id = ?").all(projectId));
         const before = learnings();
         expect(before).toEqual([expect.objectContaining({topic_key: "plan-delivery-gap-retained-learning"})]);
         let failedCommand = command;
@@ -420,12 +421,12 @@ test.each(["invalid JSON", "database write failure"] as const)("keeps prior lear
             const input = command.match(/^({.+})$/m)![1]!;
             failedCommand = command.replace(input, input.slice(0, -1));
         } else {
-            withProjectDb(state, slug, (db) => db.run(`CREATE TRIGGER reject_learning BEFORE INSERT
-                ON parax_learnings BEGIN SELECT RAISE(ABORT, 'learning insert failed'); END`));
+            withParaxDb(state, db => db.run("CREATE UNIQUE INDEX reject_repeat ON parax_learnings(project_id, category, topic_key)"));
         }
         const result = spawnSync("bash", ["-c", `${failedCommand}\nlog_status=$?\nprintf '%s\\n' INDEPENDENT_STEP\nexit "$log_status"`], {cwd: home, env, encoding: "utf8"});
         expect(result.status).toBeGreaterThan(0);
-        expect(result.stderr).toContain(failure === "invalid JSON" ? "learning: invalid JSON" : "learning insert failed");
+        expect(result.stderr).toContain(failure === "invalid JSON" ? "learning: invalid JSON"
+            : "UNIQUE constraint failed: parax_learnings.project_id, parax_learnings.category, parax_learnings.topic_key");
         expect(learnings()).toEqual(before);
         expect(result.stdout).toContain("INDEPENDENT_STEP");
     } finally {

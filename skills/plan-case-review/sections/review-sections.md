@@ -171,7 +171,7 @@ whether this review ran use this record.
 
 After publishing the independent CASE, Plan and phase tasks, use this existing single-row writer. Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again. Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.
 
-Persist the review record before the dashboard and report. The write records the current branch in `parax_reviews` in the project `index.db`. `read` excludes `spec-review` metrics and merges plan-bound rows from every branch so this evidence
+Persist the review record before the dashboard and report. The writer saves the current project and branch in `parax.db:parax_reviews`. `read` excludes `spec-review` metrics and merges plan-bound rows from every branch so this evidence
 continues to match the selected project plan after a branch switch.
 
 ```bash

@@ -45,8 +45,8 @@ STATE=${PARAX_STATE_ROOT:-$HOME/.parax}
 PROJECT=$STATE/projects/$SLUG
 $STATE/.codex-model-probe                model readiness cache
 $PROJECT/<agent>-session.json              explicit consult continuity
-$PROJECT/index.db:parax_reviews          branch review ledger
-$PROJECT/index.db:parax_learnings        observed operational learning
+$STATE/parax.db:parax_reviews            branch review ledger
+$STATE/parax.db:parax_learnings          observed operational learning
 $STATE/tmp/                             private prompt and report staging
 ```
 
@@ -231,7 +231,7 @@ Review 在获准的实际尝试后写一条 `type=codex-review`。输入字段�
 
 Review PASS 对应 clean，FAIL 对应 issues_found。运行失败、空输出或无标记时按无法验证判 FAIL，允许记 `gate=fail, findings=0, findings_fixed=0`，表示评审未验证。实际有明确问题时记录真实数量；本只读入口没有修复就写 fixed=0。advisory 有问题为 issues_found，没有问题为 clean；clean 在此只表示这条辅助记录的状态，不替代其他准入。Challenge／Consult 只有完整有效且有准确 Plan、需要执行通用报告收尾时才记录 advisory；没有 Plan 的普通咨询不制造一次代码评审运行。失败或不完整时展示实际内容与诊断，不以零发现写 clean advisory，也不借旧记录满足本次 write 要求；停止依赖本次有效记录的报告发布与退出步骤。
 
-write 和 read 使用项目库 `parax_reviews`。调用方只传规定的业务字段。write 在项目事务中校验已有记录并插入本次评审，事务内出错则回滚。read 只读查询，逐条解析 `details_json` 并校验字段，有效空数组表示没有适用记录。当前分支无法确定、数据库读写失败、记录无效或命令非零退出时，报告原错并停止依赖步骤。
+write 和 read 在 `parax.db:parax_reviews` 中按 `project_id` 区分项目。调用方只传规定的业务字段。write 在项目事务中校验已有记录并插入本次评审，事务内出错则回滚。read 只读查询，逐条解析 `details_json` 并校验字段，有效空数组表示没有适用记录。当前分支无法确定、数据库读写失败、记录无效或命令非零退出时，报告原错并停止依赖步骤。
 
 报告接入按 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md#purpose)：本入口在结果展示及适用的本次记录写入后，传入本次 Plan 输入接入的结果和严格账本结果。用户明确只读时保留展示，说明未写报告，跳过写入及依赖退出步骤。
 

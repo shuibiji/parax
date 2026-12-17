@@ -2,10 +2,9 @@
  * @fileoverview 只读预检旧账号库和项目库，合并到临时单库后原子切换
  */
 import {constants, Database} from "bun:sqlite";
-import {chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync} from "node:fs";
+import {chmodSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, statSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {planRow, storedSnapshot} from "../plan-artifact";
 import {paraxDbPath} from "./connection";
 import {newId, utcNow} from "./records";
 import {PARAX_DDL, PARAX_SCHEMA_VERSION} from "./schema";
@@ -34,7 +33,7 @@ const openFlags = constants.SQLITE_OPEN_URI | constants.SQLITE_OPEN_READWRITE | 
  */
 function attach(db: Database, path: string, name: "account" | "legacy"): void {
     const url = pathToFileURL(path);
-    url.search = existsSync(`${path}-wal`) ? "mode=ro" : "mode=ro&immutable=1";
+    url.search = statSync(`${path}-wal`, {throwIfNoEntry: false}) ? "mode=ro" : "mode=ro&immutable=1";
     db.run(`ATTACH DATABASE ? AS ${name}`, [url.href]);
 }
 
@@ -191,6 +190,8 @@ function copyAccount(db: Database): void {
 function rebuildSearch(db: Database): void {
     for (const {slug, project_id, plan_key} of db.query<{slug: string; project_id: string; plan_key: string}, []>(`SELECT slug, project_id, plan_key
         FROM parax_plans p JOIN parax_projects j ON j.id = p.project_id`).iterate()) {
+        // 仅迁入正式方案时才需要还原正文
+        const {planRow, storedSnapshot} = require("../plan-artifact") as typeof import("../plan-artifact");
         const row = planRow(db, project_id, plan_key);
         db.run("INSERT INTO parax_search_fts VALUES (?, 'parax_plans', ?, ?, ?, ?)",
             [project_id, row.id, row.title, storedSnapshot(slug, row).body, row.branch]);
@@ -248,29 +249,71 @@ function buildDatabase(tmp: string, account: string, projects: Map<string, strin
 }
 
 /**
+ * 路径缺席或中间一段为普通文件时跳过，访问失败则保留原错
+ * @param path 旧库文件路径
+ */
+function legacyFile(path: string): string | null {
+    try {
+        statSync(path);
+        return path;
+    } catch (error) {
+        const {code} = error as NodeJS.ErrnoException;
+        if (code === "ENOENT" || code === "ENOTDIR") {
+            return null;
+        }
+        throw error;
+    }
+}
+
+/**
+ * 在正式库缺席时只读匹配旧账号库已登记的主仓和镜像
+ * @param stateRoot 状态根目录
+ * @param remote 规范化后的远端地址
+ */
+export function legacyProjectSlug(stateRoot: string, remote: string): string | undefined {
+    const account = legacyFile(join(stateRoot, "account.db"));
+    if (!account) {
+        return undefined;
+    }
+    using db = new Database(":memory:", openFlags);
+    attach(db, account, "account");
+    return db.query<{slug: string}, [string]>(`SELECT slug FROM account.parax_projects WHERE deleted_at IS NULL
+        AND (git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json)))`).get(remote)?.slug;
+}
+
+/**
+ * 为纯读提示和首次写入收集同一批旧库
+ * @param stateRoot 状态根目录
+ */
+export function legacyDatabases(stateRoot: string) {
+    const account = legacyFile(join(stateRoot, "account.db"));
+    const dir = join(stateRoot, "projects");
+    const projects = new Map<string, string>();
+    if (statSync(dir, {throwIfNoEntry: false})) {
+        for (const slug of readdirSync(dir)) {
+            const index = legacyFile(join(dir, slug, "index.db"));
+            if (index) {
+                projects.set(slug, index);
+            }
+        }
+    }
+    return account || projects.size ? {account, projects} : null;
+}
+
+/**
  * 在首次写入前独占迁移旧库，返回本次是否创建了正式库
  * @param stateRoot 状态根目录的绝对路径
  */
 export function migrateLegacyDatabasesIfNeeded(stateRoot: string): boolean {
     const path = paraxDbPath(stateRoot);
-    if (existsSync(path)) {
+    if (statSync(path, {throwIfNoEntry: false})) {
         return false;
     }
-    const account = join(stateRoot, "account.db");
-    const dir = join(stateRoot, "projects");
-    const projects = new Map<string, string>();
-    if (existsSync(dir)) {
-        for (const slug of readdirSync(dir)) {
-            const index = join(dir, slug, "index.db");
-            if (existsSync(index)) {
-                projects.set(slug, index);
-            }
-        }
-    }
-    const hasAccount = existsSync(account);
-    if (!hasAccount && !projects.size) {
+    const legacy = legacyDatabases(stateRoot);
+    if (!legacy) {
         return false;
     }
+    const {account, projects} = legacy;
     const lock = `${path}.migrate.lock`;
     const deadline = Date.now() + 5000;
     while (true) {
@@ -290,13 +333,13 @@ export function migrateLegacyDatabasesIfNeeded(stateRoot: string): boolean {
     const tmp = `${path}.tmp`;
     const files = [tmp, `${tmp}-journal`, `${tmp}-wal`, `${tmp}-shm`];
     try {
-        if (existsSync(path)) {
+        if (statSync(path, {throwIfNoEntry: false})) {
             return false;
         }
         for (const file of files) {
             rmSync(file, {force: true});
         }
-        if (!hasAccount) {
+        if (!account) {
             throw new Error(`Missing account.db for legacy project databases: ${[...projects.keys()].join(", ")}`);
         }
         preflight(account, projects);

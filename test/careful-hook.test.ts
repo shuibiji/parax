@@ -381,8 +381,8 @@ describe("Careful additive patterns", () => {
         expect(result?.permissionDecisionReason).toContain("ENOTDIR");
     });
 
-    test("asks if a present account database cannot be read", () => {
-        mkdirSync(join(env.PARAX_STATE_ROOT!, "account.db"), {recursive: true});
+    test("asks if a present ParaX database cannot be read", () => {
+        mkdirSync(join(env.PARAX_STATE_ROOT!, "parax.db"), {recursive: true});
         const result = commandResult("ls -la").hookSpecificOutput!;
         expect(result.permissionDecision).toBe("ask");
         expect(result.permissionDecisionReason).toContain("could not complete");

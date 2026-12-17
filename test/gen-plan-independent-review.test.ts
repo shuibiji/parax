@@ -72,13 +72,13 @@ describe("genPlanIndependentReview", () => {
             }
             expect(probe("disabled").trim()).toBe(skillName === "plan" ? "CODEX_DISABLED" : "REVIEWS_DISABLED");
             expect(existsSync(log)).toBe(false);
-            writeFileSync(join(dir, "account.db"), "broken");
+            writeFileSync(join(dir, "parax.db"), "broken");
             const broken = Bun.spawnSync(["bash", "-c", command], {env, cwd: dir});
             expect(broken.exitCode).toBe(1);
             expect(broken.stdout.toString()).toBe("");
             expect(broken.stderr.toString()).toContain("file is not a database");
             expect(existsSync(log)).toBe(false);
-            rmSync(join(dir, "account.db"));
+            rmSync(join(dir, "parax.db"));
             expect(JSON.parse(probe("enabled")).exitCode).toBe(0);
             expect(readFileSync(log, "utf8").trim()).toBe("--version");
             const unavailable = Bun.spawnSync(["bash", "-c", command], {

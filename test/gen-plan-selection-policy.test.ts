@@ -173,14 +173,16 @@ describe("Generated Plan selection scripts", () => {
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
-    test("reports a query error when the project directory is a regular file", () => {
+    test("reports a query error when the state root is a regular file", () => {
         plan("tester--main-plan-20261004-100000.md");
-        rmSync(planDirectory, {recursive: true});
-        writeFileSync(planDirectory, "regular file");
+        const state = env.PARAX_STATE_ROOT!;
+        rmSync(state, {recursive: true});
+        writeFileSync(state, "regular file");
         for (const marker of [DEFAULT_START, LIST_START]) {
             const result = run(marker);
-            expect(result.exitCode).not.toBe(0);
-            expect(result.stderr.toString()).toContain(planDirectory);
+            expect(result.exitCode).toBe(2);
+            expect(result.stderr.toString()).toContain("ENOTDIR");
+            expect(result.stderr.toString()).toContain(join(state, "parax.db"));
             expect(result.stdout.toString()).toBe("");
         }
     });

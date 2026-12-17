@@ -44,7 +44,7 @@ baseline 发现产品异常时，先把初次观察、实际执行和证据写�
 
 ## Execution Evidence
 
-运行目录位于 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/qa-runs/<uuid>/`，使用 init 返回的目录。QA 命令维护 `index.db:parax_qa_runs`，消费者通过 `read` 或 `list` 只读获取。每次实际执行（包括复现和复测）使用单独的记录 ID，scope 取本次 `scopeLabels` 中的值。record 以 0 退出表示记录已保存，从可用的执行回执取 `status`、`assertions`、`evidence` 和未验证原因；annotate 返回更新后的 run。回执缺失时保留已确认的保存结果。后续工作确需补读时，在本次 run 中按执行 ID 找记录，按提交的种类、目标和值找注记；报告读原路径。每个 CASE 场景和 Then 对应实际检查与断言，必需检查受阻时写带原因的 unverified 记录，不让相同 scope 的另一个 PASS 遮住缺项。上游准备受阻只影响依赖项。
+运行目录位于 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/qa-runs/<uuid>/`，使用 init 返回的目录。QA 命令按 `project_id` 维护 `parax.db:parax_qa_runs`，消费者通过 `read` 或 `list` 只读获取。每次实际执行（包括复现和复测）使用单独的记录 ID，scope 取本次 `scopeLabels` 中的值。record 以 0 退出表示记录已保存，从可用的执行回执取 `status`、`assertions`、`evidence` 和未验证原因；annotate 返回更新后的 run。回执缺失时保留已确认的保存结果。后续工作确需补读时，在本次 run 中按执行 ID 找记录，按提交的种类、目标和值找注记；报告读原路径。每个 CASE 场景和 Then 对应实际检查与断言，必需检查受阻时写带原因的 unverified 记录，不让相同 scope 的另一个 PASS 遮住缺项。上游准备受阻只影响依赖项。
 
 证据归本轮 `evidence/executions/<record-id>/`。baseline 和有界 Ship 的页面检查按 [Initialize and Execute](../../qa-doc.md#initialize-and-execute) 取证，正式视觉比对所用的截图也遵守该节规则。取证失败保留诊断和已得证据；仅展示失败就说明展示限制，保留实际比对结果。Ship 按 CASE 映射之间的实际依赖先后执行，只取映射所需的页面证据，每个 Then 对应实际断言。前置条件未就绪时，保留前项的实际结果，用 `type=unverified` 记录受阻必需项的原因，继续独立项。Browser 直接使用执行回执指向的 `result.json`；只有本次断言需要的内容未包含在结果中，才把相关的有界、脱敏日志片段留在该执行的证据目录。不把可变项目日志当作永久证据。
 

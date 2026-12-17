@@ -39,14 +39,14 @@
 | 交互会话查路由 | 项目根取 `git rev-parse --show-toplevel`，失败取当前目录，再解析实际路径。先查全局说明文件（AGY 查插件规则），未找到路由节再查项目说明。AGY 和 Codex 查项目 `AGENTS.md`，Claude 查 `CLAUDE.md` | `inspectRoutingInstructions(host, root)` | 三家宿主、项目子目录和带空格的宿主目录 |
 | 路由存在或干净缺席 | `HAS_ROUTING: yes` 或 `no`；`ROUTING_STATUS:` 后是返回对象的单行 JSON。全局读错但项目有效时仍报告原错 | 启动命令 | 分开核对 stdout 的 JSON 与 stderr 的诊断 |
 | 路由检查抛错 | `HAS_ROUTING: error`，不输出 `ROUTING_STATUS:`，继续读取偏好；AGY 已知插件缺节且项目读错时，stderr 一并给出插件路径及修复命令 | 同上 | 损坏的说明文件且无有效来源 |
-| 读取偏好 | `getConfigValue("routing_declined")` 按[账号配置](../../../config-doc.md#commands-and-storage)只读当前用户偏好，缺库或未设置时取 `false`。成功时输出 `ROUTING_DECLINED: true` 或 `false`，失败时留空。提议条件见[路由设置](gen-routing-injection.md#flow) | 同上 | 损坏的配置保留原错，其余步骤继续 |
+| 读取偏好 | `getConfigValue("routing_declined")` 按[账号配置](../../../config-doc.md#commands-and-storage)只读当前用户偏好，新旧库都缺席或未设置时取 `false`。成功时输出 `ROUTING_DECLINED: true` 或 `false`，失败时留空。提议条件见[路由设置](gen-routing-injection.md#flow) | 同上 | 损坏的配置保留原错，其余步骤继续 |
 | 后台升级 | 在 `try` 内 `await runUpgradeCheck(false, () => {})`，按[升级检查合同](../../../upgrade-doc.md#version-notifications)静默略过后台诊断；有通知时依次保留 `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 原行，无通知时不加文字 | 启动命令直接调用升级模块 | 检查标记、缓存和本地发布源收到的查询次数，额外 Bun 调用为零 |
 
 ## Project Slug
 
 1. `PARAX_PROJECT_SLUG` 清理后还有内容，就用清理后的值；为空则按下面的顺序推导。
-2. 把当前目录绝对路径里的 `/` 换成 `_`，用作状态目录下 `slug-cache` 中的文件名。文件里有可用的标识就沿用。有两种记录要重新算：记的是当前目录名，但往上能找到更外层的项目目录；记的是项目最外层的目录名，那里有 `.git` 但没有 origin，而当前目录往上另有带 origin 的仓库。
-3. 从当前目录往上找最外层那个带 origin 的 Git 仓库。用规范化的完整地址只读查询 `account.db` 中 `parax_projects` 的未删主仓和镜像，匹配时使用已登记的 `slug`。无匹配、缺库或账号库读取失败时，沿用远端名称推导：去掉地址末尾的 `.git`；结尾符合 `/owner/repo` 或 `:owner/repo` 时，把最后两段拼成 `owner-repo`，否则清理剩下的整串地址。清理后的结果为空、`.` 或 `..` 时继续下一步。
+2. 状态目录下的 `slug-cache` 用当前目录绝对路径生成文件名。Windows 盘符和共享路径经 `win32.resolve` 统一分隔符，转小写后用 `encodeURIComponent` 编码；POSIX 路径保留大小写，把 `/` 换成 `_`。文件里有可用的标识就沿用。有两种记录要重新算：记的是当前目录名，但往上能找到更外层的项目目录；记的是项目最外层的目录名，那里有 `.git` 但没有 origin，而当前目录往上另有带 origin 的仓库。
+3. 从当前目录往上找最外层那个带 origin 的 Git 仓库。用规范化的完整地址只读匹配主仓和镜像，命中时使用已登记的 `slug`。正式库存在时只查 `parax.db:parax_projects`；正式库缺席时由[迁移模块](../../../../lib/db/migrate.ts)只读查询旧账号库中 `deleted_at IS NULL` 的项目，不建库、不迁入、不改旧库。无匹配、缺库或读取失败时，沿用远端名称推导：去掉地址末尾的 `.git`；结尾符合 `/owner/repo` 或 `:owner/repo` 时，把最后两段拼成 `owner-repo`，否则清理剩下的整串地址。清理后的结果为空、`.` 或 `..` 时继续下一步。
 4. 没有得到可用的 origin 标识，就用项目最外层的目录名。项目最外层是当前目录往上，最外层那个带 `.git`、`.project.yaml`、`package.json`、`pyproject.toml`、`Cargo.toml`、`Gemfile` 或 `go.mod` 的目录；这些都没有时，取最外层那个带 `README`、`README.md`、`README.rst`、`LICENSE` 或 `LICENSE.md` 的目录。
 5. 前面几步都没得到非空的标识（找不到项目最外层，或最外层的目录名清理后为空），就用当前目录名；当前目录名清理后也为空，就用 `unknown`。
 

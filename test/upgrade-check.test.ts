@@ -160,9 +160,9 @@ describe("parax-upgrade-check with local release source and local fixture", () =
 
   test.each(["invalid SQLite", "unreadable file"])("background skips %s config while force checks the release", (fault) => {
     if (fault === "invalid SQLite") {
-      writeHomeState("account.db", "{");
+      writeHomeState("parax.db", "{");
     } else {
-      mkdirSync(homeState("account.db"));
+      mkdirSync(homeState("parax.db"));
     }
     expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
     const cache = cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", remote: "1.4.0", ts: Date.now()});
