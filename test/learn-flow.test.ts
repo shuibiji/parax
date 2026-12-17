@@ -67,12 +67,12 @@ function run(args: string[], overrides: NodeJS.ProcessEnv = {}, input?: string) 
  * @param slug 项目代号
  */
 function seed(rows: object[], slug = "learn-fixture"): void {
-    writePlanning(env.PARAX_STATE_ROOT!, slug, (db, project, user, machine) => {
-        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+    writePlanning(env.PARAX_STATE_ROOT!, slug, (db, project, user) => {
+        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
             project_id, category, topic_key, insight, confidence, source, is_trusted)
-            SELECT key, ?1, ?2, ?1, ?2, ?3, ?4, value->>'$.type', value->>'$.key', value->>'$.insight',
-            value->>'$.confidence', 'user-stated', 1 FROM json_each(?5)`,
-        [user, new Date().toISOString(), machine, project, JSON.stringify(rows)]);
+            SELECT ?3 || key, ?1, ?2, ?1, ?2, ?3, value->>'$.type', value->>'$.key', value->>'$.insight',
+            value->>'$.confidence', 'user-stated', 1 FROM json_each(?4)`,
+        [user, new Date().toISOString(), project, JSON.stringify(rows)]);
     });
 }
 
@@ -150,7 +150,7 @@ describe("Learn generated commands", () => {
     test.each(outputs)("host %#: uses operation limits and never imports peer records into management results", (output) => {
         seed(Array.from({length: 101}, (_, index) => ({type: "tool", key: `item-${index}`, insight: `sample ${index}`, confidence: 8})));
         seed([{type: "tool", key: "peer-only", insight: "sample", confidence: 10}], "peer");
-        const original = readFileSync(join(home, "state/projects/learn-fixture/index.db"));
+        const original = readFileSync(join(home, "state/parax.db"));
         expect(resultJson(output, "Browse and search")).toHaveLength(20);
         expect(resultJson(output, "Browse and search", 1, {QUERY: "SAMPLE"})).toHaveLength(20);
         expect(resultJson(output, "Browse and search", 1, {QUERY: "peer-only"})).toEqual([]);
@@ -160,7 +160,7 @@ describe("Learn generated commands", () => {
         expect(exported.code, exported.stderr).toBe(0);
         expect(exported.stdout.match(/^- \*\*/gm)).toHaveLength(50);
         expect(exported.stdout).not.toContain("peer-only");
-        expect(readFileSync(join(home, "state/projects/learn-fixture/index.db"))).toEqual(original);
+        expect(readFileSync(join(home, "state/parax.db"))).toEqual(original);
     });
 
     test.each([...outputs.entries()])("host %i: forwards exact stdin records and identities through log and remove", (index, output) => {

@@ -53,7 +53,7 @@ function search(...args: string[]): Array<Record<string, unknown>> {
 
 beforeAll(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-search-test-"));
-    DIR = join(HOME, ".parax", "projects", SLUG);
+    DIR = join(HOME, ".parax");
     const rows = [
         {type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", skill: "plan", trusted: true, ts: daysAgo(2)},
         {type: "pattern", key: "batch-probe", insight: "inspect watcher dependencies before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
@@ -72,12 +72,12 @@ beforeAll(() => {
  * @param rows 经验样本
  */
 function seed(rows: object[]): void {
-    writePlanning(join(HOME, ".parax"), SLUG, (db, project, user, machine) => {
-        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+    writePlanning(join(HOME, ".parax"), SLUG, (db, project, user) => {
+        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
             project_id, category, topic_key, insight, confidence, source, skill_name, files_json, is_trusted)
-            SELECT value->>'$.key' || key, ?1, value->>'$.ts', ?1, value->>'$.ts', ?2, ?3, value->>'$.type',
+            SELECT value->>'$.key' || key, ?1, value->>'$.ts', ?1, value->>'$.ts', ?2, value->>'$.type',
             value->>'$.key', value->>'$.insight', value->>'$.confidence', value->>'$.source', value->>'$.skill',
-            value->>'$.files', coalesce(value->>'$.trusted', 0) FROM json_each(?4)`, [user, machine, project, JSON.stringify(rows)]);
+            value->>'$.files', coalesce(value->>'$.trusted', 0) FROM json_each(?3)`, [user, project, JSON.stringify(rows)]);
     });
 }
 
@@ -152,7 +152,7 @@ describe("learning search semantics", () => {
             expect(result.status).not.toBe(0);
             expect(result.stderr).toContain("EACCES");
         } finally {
-            chmodSync(DIR, 0o755);
+            chmodSync(DIR, 0o700);
         }
     });
 

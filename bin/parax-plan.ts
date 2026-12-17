@@ -204,11 +204,11 @@ function publishPlan(input: string): PlanSnapshot {
     const user = loginName();
     const branchKey = sanitizeBranch(branch);
     const slug = projectSlug();
-    return writePlanning(paraxStateRoot(), slug, (db, projectId, actor, machine) => {
+    return writePlanning(paraxStateRoot(), slug, (db, projectId, actor) => {
         const prior = db.query<ReturnType<typeof planRow>, [string, string]>(`
             SELECT p.*, prior.plan_key AS prior FROM parax_plans p
             LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
-            WHERE p.project_id = ? AND p.branch = ? AND p.deleted_at IS NULL
+            WHERE p.project_id = ? AND p.branch = ?
             ORDER BY substr(p.plan_key, -18) DESC, p.plan_key DESC LIMIT 1`).get(projectId, branch);
         if (prior) {
             storedSnapshot(slug, prior);
@@ -219,13 +219,13 @@ function publishPlan(input: string): PlanSnapshot {
         const keys = Array.from({length: PLAN_ALLOCATION_ATTEMPTS}, (_, offset) =>
             `${user}--${branchKey}-plan-${planTimestamp(new Date(now + offset * 1_000))}.md`);
         const available = db.query<{value: string}, string[]>(`SELECT value FROM json_each(?)
-            WHERE value NOT IN (SELECT plan_key FROM parax_plans WHERE project_id = ? AND deleted_at IS NULL)
+            WHERE value NOT IN (SELECT plan_key FROM parax_plans WHERE project_id = ?)
             ORDER BY key LIMIT 1`).get(JSON.stringify(keys), projectId);
         if (!available) {
             throw new Error("PLAN: NAME_ALLOCATION_EXHAUSTED");
         }
         const fields = prior ? parsePlanArtifact(content) : initialFields;
-        storePlan(db, projectId, actor, machine, {
+        storePlan(db, projectId, actor, {
             key: available.value, branch, body: content, fields, supersedesId: prior?.id ?? null,
         });
         return {planPath: formatPlanRef(slug, available.value), body: content, ...fields};
@@ -617,7 +617,7 @@ function candidates(branch?: string) {
         const order = branch ? "(branch = ?) DESC, updated_at DESC, plan_key DESC LIMIT 1" : "substr(plan_key, -18) DESC, plan_key DESC";
         return db.query<Pick<PlanRow, "plan_key" | "problem_statement" | "title">, string[]>(`
             SELECT plan_key, title, problem_statement FROM parax_plans
-            WHERE project_id = ? AND deleted_at IS NULL ORDER BY ${order}`)
+            WHERE project_id = ? ORDER BY ${order}`)
             .all(projectId, ...branch ? [branch] : []).map((row) => ({planPath: formatPlanRef(slug, row.plan_key),
                 planBase: {title: row.title, sections: {problemStatement: row.problem_statement}}}));
     }) ?? [];
@@ -634,7 +634,7 @@ function relatedPlans(values: readonly string[]): PlanSnapshot[] {
     const plans = readPlanning(paraxStateRoot(), slug, (db, id) => db.query<ReturnType<typeof planRow>, [string]>(`
         SELECT p.*, prior.plan_key AS prior FROM parax_plans p
         LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
-        WHERE p.project_id = ? AND p.deleted_at IS NULL ORDER BY p.plan_key`).all(id)
+        WHERE p.project_id = ? ORDER BY p.plan_key`).all(id)
         .map((row) => storedSnapshot(slug, row))) ?? [];
     return plans.filter(({planBase}) => {
         const values = [planBase.title, ...Object.values(planBase.sections),
@@ -699,7 +699,7 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
         const fields = validatedFields(revised);
         const {slug, planKey} = parsePlanRef(canonicalPlan);
         readPlanRow(paraxStateRoot(), slug, planKey);
-        writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
+        writePlanning(paraxStateRoot(), slug, (db, projectId, user) => {
             const row = planRow(db, projectId, planKey);
             const current = storedSnapshot(slug, row);
             if (current.body === revised) {
@@ -710,11 +710,11 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
                 throw new Error("PLAN: BASE_METADATA_MISMATCH");
             }
             if (base.restorePoint !== row.restore_point_id && !db.query(`SELECT id FROM parax_plan_restores
-                WHERE id = ? AND plan_id = ? AND original_plan = ? AND deleted_at IS NULL`)
-                .get(base.restorePoint, row.id, current.body)) {
+                WHERE project_id = ? AND id = ? AND plan_id = ? AND original_plan = ?`)
+                .get(projectId, base.restorePoint, row.id, current.body)) {
                 throw new Error("PLAN: RESTORE_POINT_MISMATCH");
             }
-            storePlan(db, projectId, user, machine, {
+            storePlan(db, projectId, user, {
                 key: planKey, branch: row.branch, body: revised, fields, supersedesId: row.supersedes_id, id: row.id,
             });
         });

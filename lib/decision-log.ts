@@ -2,7 +2,7 @@
  * @fileoverview 管理项目决定日志的事件、有效决定和压缩
  */
 
-import {newId, refreshFts, softDeleteRow, utcNow, type DecisionRow} from "./db";
+import {deleteFts, newId, refreshFts, utcNow, type DecisionRow} from "./db";
 import {hasInjection} from "./jsonl-store.ts";
 import {readPlanning, writePlanning} from "./plan-artifact";
 import {scanSensitive} from "./sensitive-scan.ts";
@@ -157,6 +157,10 @@ export function createReference(
     };
 }
 
+// 读取、压缩统计和全文检索共用同一条有效决定条件
+export const ACTIVE_DECISION = `d.action = 'decide' AND d.archived_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM parax_decisions r WHERE r.project_id = d.project_id AND r.supersedes_id = d.id)`;
+
 /**
  * 按日期读出项目内仍有效的决定
  * @param root 状态根目录
@@ -164,8 +168,7 @@ export function createReference(
  */
 export function readActive(root: string, slug: string): ActiveDecision[] {
     return readPlanning(root, slug, (db, projectId) => db.query<DecisionRow, [string]>(`
-        SELECT * FROM parax_decisions WHERE project_id = ? AND action = 'decide'
-        AND deleted_at IS NULL AND archived_at IS NULL ORDER BY decided_at, rowid`).all(projectId)
+        SELECT * FROM parax_decisions d WHERE d.project_id = ? AND ${ACTIVE_DECISION} ORDER BY d.decided_at, d.rowid`).all(projectId)
         .map((row): ActiveDecision => ({
             id: row.id, kind: "decide", decision: row.decision!, rationale: row.rationale ?? undefined,
             alternatives_considered: row.alternatives ?? undefined, supersedes: row.supersedes_id ?? undefined,
@@ -197,7 +200,7 @@ export function filterByScope(
 }
 
 /**
- * 同一事务写入决定和引用事件，撤下旧决定及其索引
+ * 同一事务写入决定和引用事件，仅撤下旧决定的索引
  * @param root 状态根目录
  * @param slug 项目代号
  * @param event 新决定或撤回事件
@@ -208,25 +211,23 @@ export function appendEvent(root: string, slug: string, event: DecisionEvent, ta
     if (reference) {
         event.supersedes = targetId;
     }
-    writePlanning(root, slug, (db, projectId, user, machine) => {
+    writePlanning(root, slug, (db, projectId, user) => {
         const events = reference ? [event, reference] : [event];
-        db.run(`INSERT INTO parax_decisions (id, created_by, created_at, updated_by, updated_at, machine_id,
+        db.run(`INSERT INTO parax_decisions (id, created_by, created_at, updated_by, updated_at,
             project_id, action, decision, rationale, alternatives, supersedes_id, scope, branch, issue_ref,
             decided_at, session_ref, source, confidence) VALUES
-            ${events.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")}`,
-        events.flatMap((row) => [row.id, user, row.date, user, row.date, machine, projectId, row.kind,
+            ${events.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")}`,
+        events.flatMap((row) => [row.id, user, row.date, user, row.date, projectId, row.kind,
             row.decision ?? null, row.rationale ?? null, row.alternatives_considered ?? null,
             row.supersedes ?? null, row.scope, row.branch ?? null, row.issue ?? null, row.date,
             row.session ?? null, row.source, row.confidence ?? null]));
         if (event.kind === "decide") {
-            refreshFts(db, {source_table: "parax_decisions", source_id: event.id, title: event.decision!,
+            refreshFts(db, {project_id: projectId, source_table: "parax_decisions", source_id: event.id, title: event.decision!,
                 content: [event.decision, event.rationale, event.alternatives_considered].filter(Boolean).join("\n\n"),
                 tags: [event.scope, event.branch, event.issue].filter(Boolean).join(" ")});
         }
-        if (event.supersedes && db.query(`SELECT 1 FROM parax_decisions
-            WHERE id = ? AND project_id = ? AND action = 'decide' AND deleted_at IS NULL`)
-            .get(event.supersedes, projectId)) {
-            softDeleteRow(db, "parax_decisions", event.supersedes, user);
+        if (event.supersedes) {
+            deleteFts(db, projectId, "parax_decisions", event.supersedes);
         }
     });
 }
@@ -244,14 +245,15 @@ export function compactDecisions(root: string, slug: string) {
         const now = utcNow();
         const expunged = db.run(`UPDATE parax_decisions SET decision = NULL, rationale = NULL,
             alternatives = NULL, branch = NULL, issue_ref = NULL, session_ref = NULL, updated_at = ?1, updated_by = ?2
-            WHERE project_id = ?3 AND action = 'decide' AND decision IS NOT NULL AND deleted_at IS NOT NULL
+            WHERE project_id = ?3 AND action = 'decide' AND decision IS NOT NULL
             AND id IN (SELECT supersedes_id FROM parax_decisions WHERE project_id = ?3 AND action = 'redact')`,
         [now, user, projectId]);
         const archived = db.run(`UPDATE parax_decisions SET archived_at = ?1, updated_at = ?1, updated_by = ?2
-            WHERE project_id = ?3 AND action = 'decide' AND deleted_at IS NOT NULL AND decision IS NOT NULL
-            AND archived_at IS NULL`, [now, user, projectId]);
-        const active = db.query<{n: number}, [string]>(`SELECT count(*) AS n FROM parax_decisions
-            WHERE project_id = ? AND action = 'decide' AND deleted_at IS NULL AND archived_at IS NULL`).get(projectId)!;
+            WHERE project_id = ?3 AND action = 'decide' AND decision IS NOT NULL
+            AND archived_at IS NULL
+            AND id IN (SELECT supersedes_id FROM parax_decisions WHERE project_id = ?3)`, [now, user, projectId]);
+        const active = db.query<{n: number}, [string]>(`SELECT count(*) AS n FROM parax_decisions d
+            WHERE d.project_id = ? AND ${ACTIVE_DECISION}`).get(projectId)!;
         return {activeCount: active.n, archivedCount: archived.changes, expungedCount: expunged.changes};
     });
 }

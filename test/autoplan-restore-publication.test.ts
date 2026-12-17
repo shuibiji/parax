@@ -2,6 +2,7 @@
  * @fileoverview 验证 Autoplan 恢复点由 TypeScript 原子捕获并严格读取
  */
 
+import {captureRestore, readRestore} from "../lib/plan-restore-artifact";
 import {seedPlan, projectRows, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -133,6 +134,20 @@ describe("autoplan restore publication", () => {
         }
     });
 
+    test("keeps restore points separate for identical plan keys in two projects", () => {
+        const state = mkdtempSync(join(tmpdir(), "restore-projects-"));
+        roots.push(state);
+        const key = "tester--main-plan-20260829-010203.md";
+        const first = seedPlan(join(state, "projects", "one"), key, "# Plan: First\n");
+        const second = seedPlan(join(state, "projects", "two"), key, "# Plan: Second\n");
+        const a = captureRestore(state, first, "main", "unknown");
+        const b = captureRestore(state, second, "main", "unknown");
+        expect(readRestore(state, "one", a, key).originalPlan).toBe("# Plan: First\n");
+        expect(readRestore(state, "two", b, key).originalPlan).toBe("# Plan: Second\n");
+        expect(() => readRestore(state, "one", b, key)).toThrow("PLAN: INVALID_RESTORE_POINT_PATH");
+        expect(() => readRestore(state, "two", a, key)).toThrow("PLAN: INVALID_RESTORE_POINT_PATH");
+    });
+
     test("captures canonical bytes without modifying the Plan", () => {
         const fx = fixture();
         const before = planBody(fx.directory, fx.plan);
@@ -143,7 +158,7 @@ describe("autoplan restore publication", () => {
         const path = captured.stdout.trim().slice("RESTORE_FILE=".length);
         expect(restoreIds(fx)).toEqual([path]);
         expect(projectRows(fx.directory, `SELECT r.original_plan, p.plan_key FROM parax_plan_restores r
-            JOIN parax_plans p ON p.id = r.plan_id WHERE r.id = ?`, path))
+            JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id WHERE r.id = ?`, path))
             .toEqual([{original_plan: before, plan_key: "tester--main-plan-20260829-010203.md"}]);
         expect(planBody(fx.directory, fx.plan)).toBe(before);
         const parsed = JSON.parse(run(fx, "read", path).stdout);
@@ -188,15 +203,16 @@ describe("autoplan restore publication", () => {
         const capture = run(fx, "capture", fx.plan);
         expect(capture.status, capture.stderr).toBe(0);
         const path = capture.stdout.trim().slice("RESTORE_FILE=".length);
-        chmodSync(fx.directory, 0o555);
+        const state = fx.env.PARAX_STATE_ROOT!;
+        chmodSync(state, 0o555);
         try {
-            utimesSync(fx.directory, 1, 1);
+            utimesSync(state, 1, 1);
             const read = run(fx, "read", path);
             expect(read.status, read.stderr).toBe(0);
             expect(JSON.parse(read.stdout).restorePath).toBe(path);
-            expect(statSync(fx.directory).mtimeMs).toBe(1000);
+            expect(statSync(state).mtimeMs).toBe(1000);
         } finally {
-            chmodSync(fx.directory, 0o755);
+            chmodSync(state, 0o700);
         }
     });
 
@@ -221,22 +237,21 @@ describe("autoplan restore publication", () => {
         expect(results).toEqual(Array.from({length: 3}, () => ({exitCode: 0, stderr: ""})));
         const rows = projectRows(fx.directory, `SELECT r.id, r.original_plan FROM parax_plan_restores r
             JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
-            WHERE p.plan_key = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL`, basename(fx.plan));
+            WHERE p.plan_key = ?`, basename(fx.plan));
         expect(rows).toHaveLength(3);
         expect(new Set(rows.map((row) => row.id)).size).toBe(3);
         const original = planBody(fx.directory, fx.plan);
         expect(rows.map((row) => row.original_plan)).toEqual([original, original, original]);
     });
 
-    test("rejects a missing restore target without creating either database", () => {
+    test("rejects a missing restore target without creating the database", () => {
         const fx = fixture();
         const state = join(fx.root, "cold");
         fx.env.PARAX_STATE_ROOT = state;
         const result = run(fx, "capture", fx.plan);
         expect(result.status).toBe(1);
         expect(result.stderr).toContain("UNREADABLE_PLAN");
-        expect(existsSync(join(state, "account.db"))).toBe(false);
-        expect(existsSync(join(state, "projects", basename(fx.directory), "index.db"))).toBe(false);
+        expect(existsSync(join(state, "parax.db"))).toBe(false);
     });
 
     test("rejects malformed and noncanonical restore records", () => {

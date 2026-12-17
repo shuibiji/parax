@@ -15,7 +15,7 @@ import {isDeepStrictEqual} from "node:util";
 import {AGENT_NAMES, type AgentName} from "../lib/agents";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 import type {Database} from "bun:sqlite";
-import {newId, projectDbPath, type ReviewRow} from "../lib/db";
+import {newId, paraxDbPath, type ReviewRow} from "../lib/db";
 import {readPlanCase} from "../lib/case-artifact.ts";
 import {insertPlanningRows, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "../lib/plan-artifact.ts";
 import {paraxStateRoot} from "../lib/project-settings.ts";
@@ -339,16 +339,16 @@ interface ReviewWriteResult {
 
 /**
  * 读取常规评审记录，指标独立于评审台账
- * @param db 项目库
+ * @param db 当前连接
  * @param projectId 项目主键
  * @param branch 限定分支
  */
 function reviewRows(db: Database, projectId: string, branch?: string) {
     return db.query<Pick<ReviewRow, "branch" | "plan_id" | "details_json">, string[]>(`
         SELECT r.branch, r.plan_id, r.details_json FROM parax_reviews r
-        LEFT JOIN parax_plans p ON p.id = r.plan_id
-        WHERE r.project_id = ? AND r.deleted_at IS NULL AND r.kind <> 'spec-review' ${branch ? "AND r.branch = ?" : ""}
-        AND (r.plan_id IS NULL OR p.deleted_at IS NULL)
+        LEFT JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
+        WHERE r.project_id = ? AND r.kind <> 'spec-review' ${branch ? "AND r.branch = ?" : ""}
+        AND (r.plan_id IS NULL OR p.id IS NOT NULL)
         ORDER BY r.rowid`).all(projectId, ...branch ? [branch] : []).map((row) => {
         let value: unknown;
         try {
@@ -370,9 +370,9 @@ export function countBranchReviews(slug: string, branch: string): number {
         return 0;
     }
     return readPlanning(paraxStateRoot(), slug, (db, id) => db.query<{total: number}, string[]>(`
-        SELECT count(*) AS total FROM parax_reviews r LEFT JOIN parax_plans p ON p.id = r.plan_id
-        WHERE r.project_id = ? AND r.branch = ? AND r.deleted_at IS NULL AND r.kind <> 'spec-review'
-        AND (r.plan_id IS NULL OR p.deleted_at IS NULL)`).get(id, branch)!.total) ?? 0;
+        SELECT count(*) AS total FROM parax_reviews r LEFT JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
+        WHERE r.project_id = ? AND r.branch = ? AND r.kind <> 'spec-review'
+        AND (r.plan_id IS NULL OR p.id IS NOT NULL)`).get(id, branch)!.total) ?? 0;
 }
 
 /**
@@ -1845,7 +1845,7 @@ function writeReviewRecords(
     const requested = inputs.map((input) => validateCompleteReviewRecord(
         {...input, ts: "1970-01-01T00:00:00.000Z", commit}, "review-log write",
     ));
-    return writePlanning(root, slug, (db, projectId, user, machine) => {
+    return writePlanning(root, slug, (db, projectId, user) => {
         const rows = reviewRows(db, projectId);
         const firstTimestamp = rows.reduce((time, {record}) => Math.max(time, Date.parse(record.ts as string) + 1), Date.now());
         const cutoff = Date.now() - REVIEW_WINDOW_MS;
@@ -1871,14 +1871,14 @@ function writeReviewRecords(
         });
         const values = additions.map((record) => {
             const {type, status, mode, via, ts, plan} = record as Record<string, string>;
-            return [newId(), user, ts!, user, ts!, machine, projectId, type!, status!, mode ?? null, via ?? null,
+            return [newId(), user, ts!, user, ts!, projectId, type!, status!, mode ?? null, via ?? null,
                 current, commit, projectId, plan ?? null, JSON.stringify(record)];
         });
-        insertPlanningRows(db, `INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, machine_id,
+        insertPlanningRows(db, `INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at,
             project_id, kind, status, mode, via, branch, commit_sha, plan_id, details_json)`,
-        ` (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-            (SELECT id FROM parax_plans WHERE project_id = ? AND plan_key = ? AND deleted_at IS NULL), ?)`, values);
-        return {ledgerPath: projectDbPath(root, slug), records: selected};
+        `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+            (SELECT id FROM parax_plans WHERE project_id = ? AND plan_key = ?), ?)`, values);
+        return {ledgerPath: paraxDbPath(root), records: selected};
     });
 }
 

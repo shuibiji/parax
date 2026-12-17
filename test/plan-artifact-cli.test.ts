@@ -78,6 +78,7 @@ function fixture(fields: Record<string, string> = {}): PlanFixture {
     expect(published.exitCode, published.stderr.toString()).toBe(0);
     const plan = published.stdout.toString().split("\n")[0]!.slice("PLAN_PUBLISHED=".length);
     const created = {root, repo, home, dir: join(home, ".parax", "projects", basename(dirname(plan))), plan};
+    mkdirSync(created.dir, {recursive: true});
     fixtures.push(created);
     return created;
 }
@@ -220,7 +221,7 @@ function writeDesignInput(
 }
 
 /**
- * 从当前夹具的项目库读取正式正文
+ * 读取夹具项目的正式正文
  * @param plan 方案引用
  */
 function durableBody(plan: string): string {
@@ -268,8 +269,8 @@ describe("plan artifact CLI", () => {
     });
 
     test("preserves the durable mode and creates private revision staging files", () => {
-        const {plan, dir} = fixture();
-        const db = join(dir, "index.db");
+        const {plan, home} = fixture();
+        const db = join(home, ".parax", "parax.db");
         chmodSync(db, 0o640);
         const revised = "# Plan: Build it\n\n## Problem Statement\n\nPreserve the file mode.\n";
         const staged = stageRevision(plan, revised);
@@ -330,8 +331,8 @@ describe("plan artifact CLI", () => {
     });
 
     test("reports permission errors from reading a regular Plan", () => {
-        const {plan, dir} = fixture();
-        const db = join(dir, "index.db");
+        const {plan, home} = fixture();
+        const db = join(home, ".parax", "parax.db");
         chmodSync(db, 0);
         try {
             const result = run("read-published", plan);

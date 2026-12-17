@@ -3,8 +3,8 @@
  */
 import {describe, test, expect, beforeEach, afterEach} from "bun:test";
 import {mkdtempSync, rmSync, existsSync} from "node:fs";
-import {withProjectDbReadOnly, type LearningRow} from "../lib/db";
-import {writePlanning} from "../lib/plan-artifact";
+import type {LearningRow} from "../lib/db";
+import {readPlanning, writePlanning} from "../lib/plan-artifact";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 
@@ -72,8 +72,8 @@ function search(...args: string[]): Array<Record<string, unknown>> {
  * 读取当前项目的所有经验行
  */
 function persistedRows() {
-    return withProjectDbReadOnly(join(HOME, ".parax"), SLUG, (db) =>
-        db.query<LearningRow, []>("SELECT * FROM parax_learnings").all())!;
+    return readPlanning(join(HOME, ".parax"), SLUG, (db, project) =>
+        db.query<LearningRow, [string]>("SELECT * FROM parax_learnings WHERE project_id = ?").all(project))!;
 }
 
 beforeEach(() => {
@@ -224,12 +224,12 @@ describe("learning input validation and stored-record reading", () => {
     });
 
     test("matches only string insights and string array members without rewriting stored values", () => {
-        writePlanning(join(HOME, ".parax"), SLUG, (db, project, user, machine) => {
-            db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+        writePlanning(join(HOME, ".parax"), SLUG, (db, project, user) => {
+            db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
                 project_id, category, topic_key, insight, confidence, files_json) VALUES
-                ('old', ?1, ?2, ?1, ?2, ?3, ?4, 'tool', 'old', X'39', 8, '"not-an-array"'),
-                ('current', ?1, ?2, ?1, ?2, ?3, ?4, 'tool', 'current', 'Current marker', 2, '[1,"src/OK.ts"]')`,
-            [user, "2026-01-01T00:00:00.000Z", machine, project]);
+                ('old', ?1, ?2, ?1, ?2, ?3, 'tool', 'old', X'39', 8, '"not-an-array"'),
+                ('current', ?1, ?2, ?1, ?2, ?3, 'tool', 'current', 'Current marker', 2, '[1,"src/OK.ts"]')`,
+            [user, "2026-01-01T00:00:00.000Z", project]);
         });
         const before = persistedRows();
         expect(search("--query", "marker").map((row) => row.key)).toEqual(["current"]);

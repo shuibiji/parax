@@ -210,7 +210,7 @@ describe("standalone Plan Review records", () => {
         const plan = seedPlan(project, "tester--main-plan-20260820-100000.md", "# Plan: First\n");
         const first = writePlanReview(repo, home, plan);
         expect(first.status, first.stderr).toBe(0);
-        projectRows(project, "UPDATE parax_plans SET deleted_at = updated_at");
+        projectRows(project, "DELETE FROM parax_plans");
         seedPlan(project, plan, "# Plan: Second\n");
         expect(readReviews(repo, home)).toEqual([]);
         const history = run(repo, home, ["bun", "-e", `
@@ -245,11 +245,11 @@ describe("standalone Plan Review records", () => {
 
         const first = writePlanReview(repo, home, plan, input);
         expect(first.status, first.stderr).toBe(0);
-        const inode = statSync(join(project, "index.db")).ino;
+        const inode = statSync(join(home, ".parax", "parax.db")).ino;
         const repeated = writePlanReview(repo, home, plan, input);
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(repeated.stdout).toBe(first.stdout);
-        expect(statSync(join(project, "index.db")).ino).toBe(inode);
+        expect(statSync(join(home, ".parax", "parax.db")).ino).toBe(inode);
 
         const matching = readReviews(repo, home)
             .filter((record) => (
@@ -903,7 +903,7 @@ describe("project-plan review evidence", () => {
         expect(result.stderr).toContain("design-review-lite status must be clean for its findings count");
     });
 
-    test("writes the branch ledger directly below the slug state directory", () => {
+    test("writes branch reviews to the shared database", () => {
         const {repo, home, project} = createRepoFixture();
         writeReview(repo, home, {
             type: "review",
@@ -915,7 +915,7 @@ describe("project-plan review evidence", () => {
             quality_score: 10,
         });
 
-        expect(existsSync(join(project, "index.db"))).toBe(true);
+        expect(existsSync(join(home, ".parax", "parax.db"))).toBe(true);
         expect(reviewDetails(project)).toContain('"type":"review"');
     });
 
@@ -942,7 +942,7 @@ describe("design outside suggestions audit", () => {
                 }));
                 expect(result.status, result.stderr).toBe(0);
                 const written = JSON.parse(result.stdout);
-                expect(written.ledgerPath).toBe(join(project, "index.db"));
+                expect(written.ledgerPath).toBe(join(home, ".parax", "parax.db"));
                 expect(written.records).toHaveLength(1);
                 const record = written.records[0];
                 expect(Object.keys(record)).toEqual(["type", "ts", "status", "source", "commit"]);

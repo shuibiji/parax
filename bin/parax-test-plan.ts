@@ -41,7 +41,7 @@ function repositoryLabel(): string {
  */
 function readTestPlan(slug: string, id: string) {
     const row = readPlanning(paraxStateRoot(), slug, (db, project) => db.query<TestPlanRow, [string, string]>(
-        "SELECT * FROM parax_test_plans WHERE project_id = ? AND id = ? AND deleted_at IS NULL",
+        "SELECT * FROM parax_test_plans WHERE project_id = ? AND id = ?",
     ).get(project, id));
     if (!row) {
         throw new Error(`Test plan not found: ${id}`);
@@ -67,11 +67,11 @@ function writeTestPlan(slug: string, source: TestPlanSource, input: unknown) {
     const id = newId();
     const body = renderTestPlan(source, date, branch, repo, parseTestPlanInput(input));
     const snapshot = parseTestPlan(id, body);
-    return writePlanning(paraxStateRoot(), slug, (db, project, user, machine) => {
-        db.run(`INSERT INTO parax_test_plans (id, created_by, created_at, updated_by, updated_at, machine_id,
-            project_id, source, branch, repo, generated_on, content) VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
-        [id, user, utcNow(), machine, project, source, branch, repo, date, body]);
-        refreshFts(db, {source_table: "parax_test_plans", source_id: id, title: `Test Plan: ${branch}`, content: body, tags: source});
+    return writePlanning(paraxStateRoot(), slug, (db, project, user) => {
+        db.run(`INSERT INTO parax_test_plans (id, created_by, created_at, updated_by, updated_at,
+            project_id, source, branch, repo, generated_on, content) VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+        [id, user, utcNow(), project, source, branch, repo, date, body]);
+        refreshFts(db, {project_id: project, source_table: "parax_test_plans", source_id: id, title: `Test Plan: ${branch}`, content: body, tags: source});
         return snapshot;
     });
 }
@@ -88,7 +88,7 @@ function main(args: string[]): void {
         snapshot = readTestPlan(slug, args[1]);
     } else if (args.length === 1 && args[0] === "list") {
         snapshot = readPlanning(paraxStateRoot(), slug, (db, project) => db.query(`SELECT id AS path, source, branch, repo,
-            generated_on AS generatedOn FROM parax_test_plans WHERE project_id = ? AND deleted_at IS NULL ORDER BY rowid DESC`).all(project)) ?? [];
+            generated_on AS generatedOn FROM parax_test_plans WHERE project_id = ? ORDER BY rowid DESC`).all(project)) ?? [];
     } else if (args.length === 3 && args[0] === "write" && args[1] === "--source" && (args[2] === "eng-review" || args[2] === "ship")) {
         snapshot = writeTestPlan(slug, args[2], JSON.parse(readFileSync(0, "utf8")));
     } else {

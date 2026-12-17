@@ -98,6 +98,10 @@ function validateLearning(record: LearningInput): void {
     }
 }
 
+// 追加新版和清理历史时都要撤下该项目同一主题的旧索引
+const DELETE_TOPIC_FTS = `DELETE FROM parax_search_fts WHERE project_id = ?1 AND source_table = 'parax_learnings'
+    AND source_id IN (SELECT id FROM parax_learnings WHERE project_id = ?1 AND category = ?2 AND topic_key = ?3)`;
+
 /**
  * 写入一条经验和对应的全文索引
  * @param slug 项目代号
@@ -105,18 +109,16 @@ function validateLearning(record: LearningInput): void {
  */
 function logLearning(slug: string, record: LearningInput): void {
     validateLearning(record);
-    writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
+    writePlanning(paraxStateRoot(), slug, (db, projectId, user) => {
         const id = newId();
-        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
             project_id, category, topic_key, insight, confidence, source, skill_name, files_json, is_trusted)
-            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
-        [id, user, utcNow(), machine, projectId, record.type, record.key, record.insight, record.confidence,
+            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
+        [id, user, utcNow(), projectId, record.type, record.key, record.insight, record.confidence,
             record.source ?? null, record.skill ?? null, record.files ? JSON.stringify(record.files) : null,
             Number(record.source === "user-stated")]);
-        db.run(`DELETE FROM parax_search_fts WHERE source_table = 'parax_learnings'
-            AND source_id IN (SELECT id FROM parax_learnings WHERE project_id = ? AND category = ? AND topic_key = ?)`,
-        [projectId, record.type, record.key]);
-        refreshFts(db, {source_table: "parax_learnings", source_id: id, title: record.key, content: record.insight,
+        db.run(DELETE_TOPIC_FTS, [projectId, record.type, record.key]);
+        refreshFts(db, {project_id: projectId, source_table: "parax_learnings", source_id: id, title: record.key, content: record.insight,
             tags: [record.type, record.skill, ...record.files ?? []].join(" ")});
     });
 }
@@ -138,15 +140,10 @@ function removeLearning(slug: string, identity: {type: string; key: string}): nu
     if (!readPlanning(root, slug, () => true)) {
         return 0;
     }
-    return writePlanning(root, slug, (db, projectId, user) => {
-        db.run(`DELETE FROM parax_search_fts WHERE source_table = 'parax_learnings'
-            AND source_id IN (SELECT id FROM parax_learnings
-                WHERE project_id = ? AND category = ? AND topic_key = ? AND deleted_at IS NULL)`,
-        [projectId, identity.type, identity.key]);
-        // 避免把全文索引的写入计入 changes，失败时由外层事务回滚
-        return db.run(`UPDATE OR FAIL parax_learnings SET updated_by = ?1, updated_at = ?2, deleted_by = ?1, deleted_at = ?2
-            WHERE project_id = ?3 AND category = ?4 AND topic_key = ?5 AND deleted_at IS NULL`,
-        [user, utcNow(), projectId, identity.type, identity.key]).changes;
+    return writePlanning(root, slug, (db, projectId) => {
+        const topic = [projectId, identity.type, identity.key];
+        db.run(DELETE_TOPIC_FTS, topic);
+        return db.run("DELETE FROM parax_learnings WHERE project_id = ? AND category = ? AND topic_key = ?", topic).changes;
     });
 }
 
@@ -159,7 +156,7 @@ function visibleLearnings(slug: string) {
         db.query<LearningRow & {total: number}, [string]>(`SELECT * FROM (
             SELECT *, count(*) OVER () AS total, row_number() OVER (
                 PARTITION BY category, topic_key ORDER BY created_at DESC, rowid DESC) AS position
-            FROM parax_learnings WHERE project_id = ? AND deleted_at IS NULL
+            FROM parax_learnings WHERE project_id = ?
         ) WHERE position = 1`).all(projectId)) ?? [];
     const records = rows.map((row): Learning => ({
         type: row.category, key: row.topic_key, insight: row.insight, confidence: row.confidence,
@@ -171,7 +168,7 @@ function visibleLearnings(slug: string) {
 }
 
 /**
- * 汇总未删经验行数和可见经验的置信度、类型与来源
+ * 汇总经验行数和可见经验的置信度、类型与来源
  * @param slug 项目代号
  */
 function learningStats(slug: string) {
