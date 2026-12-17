@@ -15,18 +15,18 @@ beforeEach(() => { root = mkdtempSync(join(tmpdir(), "checkpoint-")); });
 afterEach(() => rmSync(root, {recursive: true, force: true}));
 
 /**
- * 一次写入同一项目的存档样本，返回项目库路径
+ * 一次写入同一项目的存档样本，返回项目状态目录
  * @param rows 存档键和正文
  */
 function seed(rows: {name: string; content: string}[]) {
-    writePlanning(root, "project", (db, project, user, machine) => {
-        db.run(`INSERT OR REPLACE INTO parax_checkpoints (id, created_by, created_at, updated_by, updated_at,
-            machine_id, project_id, checkpoint_key, branch, title, status, content)
-            SELECT value->>'$.name', ?1, ?2, ?1, ?2, ?3, ?4, value->>'$.name', 'feature/auth',
-                'Authentication refactor', 'in-progress', value->>'$.content' FROM json_each(?5)`,
-        [user, "2026-08-12T12:00:00.000Z", machine, project, JSON.stringify(rows)]);
+    writePlanning(root, "project", (db, project, user) => {
+        db.run(`INSERT OR REPLACE INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at,
+            user_id, project_id, checkpoint_key, branch, title, status, content)
+            SELECT value->>'$.name', ?1, ?2, ?1, ?2, ?1, ?3, value->>'$.name', 'feature/auth',
+                'Authentication refactor', 'in-progress', value->>'$.content' FROM json_each(?4)`,
+        [user, "2026-08-12T12:00:00.000Z", project, JSON.stringify(rows)]);
     });
-    return join(root, "projects/project/index.db");
+    return join(root, "projects/project");
 }
 
 /**
@@ -208,12 +208,12 @@ describe("context checkpoint artifact", () => {
     ].flatMap((body) => fields.map((field) => [field, body] as const)))("preserves %s body %#", (field, body) => {
         const saved = save({...input(), [field]: body});
         expect(saved.checkpoint[field]).toBe(body);
-        expect(readContextCheckpoint(saved.path, join(root, "projects/project/index.db"))).toEqual(saved.checkpoint);
+        expect(readContextCheckpoint(saved.path, join(root, "projects/project"))).toEqual(saved.checkpoint);
     });
 
     test("preserves user text and permits subordinate headings and closed fences", () => {
         const saved = save({...input(), title: "  认证流程  ", summary: "A summary.\n\n#### Detail\n\n```markdown\n### Notes\n```"});
-        const parsed = readContextCheckpoint(saved.path, join(root, "projects/project/index.db"));
+        const parsed = readContextCheckpoint(saved.path, join(root, "projects/project"));
         expect(parsed.title).toBe("  认证流程  ");
         expect(parsed.summary).toBe("A summary.\n\n#### Detail\n\n```markdown\n### Notes\n```");
     });
@@ -221,14 +221,14 @@ describe("context checkpoint artifact", () => {
     test("preserves Unicode separators inside a title on the same LF-delimited line", () => {
         const title = "A\u2028B\u2029C";
         const saved = save({...input(), title});
-        expect(readContextCheckpoint(saved.path, join(root, "projects/project/index.db")).title).toBe(title);
+        expect(readContextCheckpoint(saved.path, join(root, "projects/project")).title).toBe(title);
     });
 
     test("counts Unicode code points separately from the file byte limit", () => {
         const title = "x".repeat(239) + "📋";
         const notes = "x".repeat(65535) + "📋";
         const saved = save({...input(), title, notes});
-        expect(readContextCheckpoint(saved.path, join(root, "projects/project/index.db"))).toMatchObject({title, notes});
+        expect(readContextCheckpoint(saved.path, join(root, "projects/project"))).toMatchObject({title, notes});
         expect(() => save({...input(), notes: "📋".repeat(65536)})).toThrow("256 KiB");
     });
 
@@ -243,7 +243,7 @@ describe("context checkpoint artifact", () => {
         const saved = save({...value, summary: value.summary + "\n", decisions_made: value.decisions_made + "\n\n",
             remaining_work: value.remaining_work + "\n", notes: value.notes + "\n\n"});
         expect(saved.checkpoint).toMatchObject(value);
-        expect(readContextCheckpoint(saved.path, join(root, "projects/project/index.db"))).toEqual(saved.checkpoint);
+        expect(readContextCheckpoint(saved.path, join(root, "projects/project"))).toEqual(saved.checkpoint);
     });
 
     test("validates the seven inputs and optional duration without accepting retired fields", () => {

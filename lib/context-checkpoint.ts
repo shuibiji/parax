@@ -3,10 +3,9 @@
  */
 
 import {randomInt} from "node:crypto";
-import type {Database} from "bun:sqlite";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
-import {assertProjectSlug, newId, projectDbPath, refreshFts, withAccountDbReadOnly, withProjectDbReadOnly, type CheckpointRow} from "./db";
-import {writePlanning} from "./plan-artifact";
+import {newId, projectStateDir, refreshFts, type CheckpointRow} from "./db";
+import {readPlanning, writePlanning} from "./plan-artifact";
 import {paraxStateRoot} from "./project-settings";
 
 // 检查点正文的固定节点顺序
@@ -315,37 +314,25 @@ function parseContextCheckpoint(content: string, filename: string): ContextCheck
     return checkpoint;
 }
 
-/**
- * 只读查询项目和当前用户，供私有存档和全文检索使用
- * @param root 状态根目录
- * @param slug 项目代号
- * @param read 项目查询
- */
-export function readUserProject<T>(root: string, slug: string,
-    read: (db: Database, projectId: string, userId: string | null) => T): T | null {
-    assertProjectSlug(slug);
-    const project = withAccountDbReadOnly(root, (db) => db.query<{id: string; userId: string | null}, [string]>(`
-        SELECT id, (SELECT state_value FROM parax_sync_state WHERE state_key = 'current_user_id') AS userId
-        FROM parax_projects WHERE slug = ? AND deleted_at IS NULL`).get(slug));
-    return project && withProjectDbReadOnly(root, slug, (db) => read(db, project.id, project.userId));
-}
+// 全文检索与存档读取共用同一项目和用户快照
+export {readPlanning as readUserProject};
 
 // 解析存档所需的原始字段
 type CheckpointContent = Pick<CheckpointRow, "checkpoint_key" | "content">;
 
 /**
  * 在只读连接内按存档键倒序读取本人的存档
- * @param directory 存档引用中的项目库路径
+ * @param directory 存档引用中的项目状态目录
  * @param key 精确存档键，传入空值时查询全部
  * @param read 按需读取查询结果的回调
  */
 function withCheckpointRows<T>(directory: string, key: string | null, read: (rows: Iterable<CheckpointContent>) => T) {
-    const root = dirname(dirname(dirname(directory)));
-    const slug = basename(dirname(directory));
-    return readUserProject(root, slug, (db, projectId, user) => {
-        const query = db.query<CheckpointContent, [string, string | null, string | null]>(`
-            SELECT checkpoint_key, content FROM parax_checkpoints
-            WHERE project_id = ?1 AND created_by = ?2 AND deleted_at IS NULL AND (?3 IS NULL OR checkpoint_key = ?3)
+    const root = dirname(dirname(directory));
+    const slug = basename(directory);
+    return readPlanning(root, slug, (db, projectId, user) => {
+        const query = db.query<CheckpointContent, [string, string, string | null]>(`
+            SELECT checkpoint_key, content FROM parax_context_checkpoints
+            WHERE project_id = ?1 AND user_id = ?2 AND (?3 IS NULL OR checkpoint_key = ?3)
             ORDER BY checkpoint_key DESC`);
         return read(query.iterate(projectId, user, key));
     });
@@ -353,8 +340,8 @@ function withCheckpointRows<T>(directory: string, key: string | null, read: (row
 
 /**
  * 按当前项目的精确引用读取本人存档
- * @param path 项目库路径和存档键组成的引用
- * @param directory 项目库路径
+ * @param path 项目状态目录和存档键组成的引用
+ * @param directory 项目状态目录
  */
 export function readContextCheckpoint(
     path: string,
@@ -372,7 +359,7 @@ export function readContextCheckpoint(
 
 /**
  * 按存档键倒序列出本人的有效存档，单列解析失败的记录
- * @param directory 项目库路径
+ * @param directory 项目状态目录
  * @param latest 是否在找到第一条有效存档后停止
  */
 export function listContextCheckpoints(directory: string, latest = false) {
@@ -427,7 +414,7 @@ export function writeContextCheckpoint(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ContextCheckpointWriteResult {
     const root = env.PARAX_STATE_ROOT ?? paraxStateRoot(env);
-    const directory = projectDbPath(root, slug);
+    const directory = projectStateDir(root, slug);
     const checkpoint: ContextCheckpoint = {
         ...parseContextCheckpointInput(input),
         status: "in-progress",
@@ -445,22 +432,22 @@ export function writeContextCheckpoint(
     if (Buffer.byteLength(content, "utf8") > MAX_CHECKPOINT_BYTES) {
         throw new Error("Context checkpoint exceeds the 256 KiB limit");
     }
-    return writePlanning(root, slug, (db, projectId, user, machine) => {
+    return writePlanning(root, slug, (db, projectId, user) => {
         const base = `${checkpointTimestamp(checkpoint.timestamp)}-${titleSlug(checkpoint.title)}`;
         const occupied = new Set(db.query<{checkpoint_key: string}, [string, string, string]>(`SELECT checkpoint_key
-            FROM parax_checkpoints WHERE project_id = ? AND created_by = ? AND deleted_at IS NULL
+            FROM parax_context_checkpoints WHERE project_id = ? AND user_id = ?
             AND checkpoint_key GLOB ?`).all(projectId, user, `${base}*.md`).map((row) => row.checkpoint_key));
         let filename = `${base}.md`;
         while (occupied.has(filename)) {
             filename = `${base}-${randomInt(36 ** 4).toString(36).padStart(4, "0")}.md`;
         }
         const id = newId();
-        db.run(`INSERT INTO parax_checkpoints (id, created_by, created_at, updated_by, updated_at, machine_id,
+        db.run(`INSERT INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at, user_id,
             project_id, checkpoint_key, branch, title, status, files_modified_json, session_duration_s, content)
-            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
-        [id, user, checkpoint.timestamp, machine, projectId, filename, checkpoint.branch, checkpoint.title,
+            VALUES (?1, ?2, ?3, ?2, ?3, ?2, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+        [id, user, checkpoint.timestamp, projectId, filename, checkpoint.branch, checkpoint.title,
             checkpoint.status, JSON.stringify(checkpoint.files_modified), checkpoint.session_duration_s ?? null, content]);
-        refreshFts(db, {source_table: "parax_checkpoints", source_id: id, title: checkpoint.title,
+        refreshFts(db, {project_id: projectId, source_table: "parax_context_checkpoints", source_id: id, title: checkpoint.title,
             content, tags: checkpoint.branch});
         return {changed: true, path: join(directory, filename), checkpoint};
     });

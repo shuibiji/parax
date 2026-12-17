@@ -56,7 +56,7 @@ J 结果 → 报来源、版本与警告。仅向前读 CHANGELOG；同版报修
 
 `bin/parax-upgrade-check.ts` 用异步 `fetch` 读取 `<BASE>/latest/download/VERSION`，超时 10 秒。release 使用安装记录的 `baseUrl`；Git 或无 release 记录时，发布提示取 `PARAX_RELEASE_BASE_URL` 或公开默认值，实际升级目标仍取 Git upstream。`bin/parax-preamble-start.ts` 在现有 `try` 内 `await runUpgradeCheck(false, () => {})`，两个 CLI 入口都等待异步检查完成。后台失败按决定 19 静默略过，继续原任务，不透传诊断；主动操作报告真实错误。
 
-后台通过[全局配置入口](config-doc.md#commands-and-storage)只读 `account.db` 中当前用户的 `update_check`。缺库、缺行或列值为 `NULL` 时默认开启，读取失败或值非法时静默返回。默认调用服从 `update_check=false`、缓存和暂缓。清理或消费通知和缓存前，检查器读取一次本地包清单，核对包名 `parax-skills` 与三段版本；失败时后台静默，主动检查报本地原因，不写失败缓存。`--force` 绕过三者，清理缓存和暂缓；清理失败时说明错误，继续查发布基址的 VERSION，不回用残留状态，也不改持久偏好。合法通知先输出 `JUST_UPGRADED <old> <current>`，消费后清标记与暂缓，再检查发布。远端版本合法且数值更高才输出 `UPGRADE_AVAILABLE <old> <new>`。两行可以共存，各自处理；静默时内联不安装，独立调用仍核实来源。
+后台通过[全局配置入口](config-doc.md#commands-and-storage)只读 `parax.db` 中当前用户的 `update_check`。缺库、缺行或 `explicit_keys_json` 中没有该列名时默认开启，读取失败或值非法时静默返回。默认调用服从 `update_check=false`、缓存和暂缓。清理或消费通知和缓存前，检查器读取一次本地包清单，核对包名 `parax-skills` 与三段版本；失败时后台静默，主动检查报本地原因，不写失败缓存。`--force` 绕过三者，清理缓存和暂缓；清理失败时说明错误，继续查发布基址的 VERSION，不回用残留状态，也不改持久偏好。合法通知先输出 `JUST_UPGRADED <old> <current>`，消费后清标记与暂缓，再检查发布。远端版本合法且数值更高才输出 `UPGRADE_AVAILABLE <old> <new>`。两行可以共存，各自处理；静默时内联不安装，独立调用仍核实来源。
 
 | File | Shape and use |
 |---|---|
@@ -70,7 +70,7 @@ J 结果 → 报来源、版本与警告。仅向前读 CHANGELOG；同版报修
 
 沿用用户对本次通知的明确回答；尚未选择时请宿主提问工具给出“现在升级、暂不、不再询问”，不标推荐项。工具不可用但能对话时，给出同样三项并等待；未答、取消或无法交互时不安装、不保存。会话取宿主的 spawned 标识，无 TTY 本身不改变选项。
 
-“现在升级”（Upgrade now）只运行一次无参 `parax upgrade`，不传 `--version` 或 `--base-url`，不保存未来偏好。“不再询问”保存 `update_check false`，用 `set update_check true` 重新开启；主动升级始终可用。“暂不”调用 `parax-upgrade-check.ts --snooze <new>`，使用本次提示的准确新版本。同版本依次暂缓 24 小时、48 小时、一周，此后保持一周；换版本从第一级开始。检查器在状态锁内原子保存，按真实 `SNOOZED <version> <level> <duration-seconds>` 告知时长。偏好或暂缓保存失败报告原错，不声称已保存。
+“现在升级”（Upgrade now）只运行一次无参 `parax upgrade`，不传 `--version` 或 `--base-url`，不保存未来偏好。“不再询问”保存 `update_check false`，用 `set update_check true` 显式开启，或用 `reset update_check` 恢复默认开启并移除该显式列名；主动升级始终可用。“暂不”调用 `parax-upgrade-check.ts --snooze <new>`，使用本次提示的准确新版本。同版本依次暂缓 24 小时、48 小时、一周，此后保持一周；换版本从第一级开始。检查器在状态锁内原子保存，按真实 `SNOOZED <version> <level> <duration-seconds>` 告知时长。偏好或暂缓保存失败报告原错，不声称已保存。
 
 ## Installation and Repair
 

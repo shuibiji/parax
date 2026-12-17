@@ -5,7 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ensureProject, withAccountDb} from "../lib/db";
+import {ensureProject, withParaxDb} from "../lib/db";
 import {readPlanning} from "../lib/plan-artifact";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {projectDir, sanitizeBranch, slugify} from "../bin/parax-slug.ts";
@@ -106,7 +106,8 @@ function makeRepo(dir: string, origin?: string): string {
  * @returns 记录文件路径
  */
 function cacheFile(state: string, dir: string): string {
-    return join(state, "slug-cache", dir.replace(/\//g, "_"));
+    const key = process.platform === "win32" ? encodeURIComponent(dir.toLowerCase()) : dir.replaceAll("/", "_");
+    return join(state, "slug-cache", key);
 }
 
 /**
@@ -127,18 +128,16 @@ describe("project slug from the Git remote", () => {
         const read = [process.execPath, "-e", `import {deriveSlug} from ${JSON.stringify(BIN)}; process.stdout.write(deriveSlug())`];
         expect(run(repo, fx, read)).toEqual({code: 0, out: "team-Core", err: ""});
         expect(existsSync(fx.state)).toBe(false);
-        withAccountDb(fx.state, (db) => ensureProject(db, {
+        withParaxDb(fx.state, (db) => ensureProject(db, {
             slug: "custom", gitRemote: "https://example.com/team/Core", mirrorRemotes: ["git@mirror.test:alias/project.git"],
         }));
         expect(run(repo, fx, read)).toEqual({code: 0, out: "custom", err: ""});
         git(["-C", repo, "remote", "set-url", "origin", "https://mirror.test/alias/project.git"]);
         expect(run(repo, fx, read)).toEqual({code: 0, out: "custom", err: ""});
         expect(existsSync(join(fx.state, "slug-cache"))).toBe(false);
-        withAccountDb(fx.state, (db) => db.run("UPDATE parax_projects SET deleted_at = updated_at"));
+        writeFileSync(join(fx.state, "parax.db"), "broken");
         expect(run(repo, fx, read)).toEqual({code: 0, out: "alias-project", err: ""});
-        writeFileSync(join(fx.state, "account.db"), "broken");
-        expect(run(repo, fx, read)).toEqual({code: 0, out: "alias-project", err: ""});
-        expect(readFileSync(join(fx.state, "account.db"), "utf8")).toBe("broken");
+        expect(readFileSync(join(fx.state, "parax.db"), "utf8")).toBe("broken");
     });
 
     test("https and ssh remotes with or without .git give owner-repo", () => {
@@ -232,6 +231,22 @@ describe("project slug without a remote", () => {
 });
 
 describe("project slug records", () => {
+    test("Windows drive and UNC aliases share one flat cache entry per directory", () => {
+        const fx = sandbox();
+        const code = `import {deriveSlug} from ${JSON.stringify(BIN)}; process.stdout.write(deriveSlug(process.argv[1], true))`;
+        for (const [dir, alias] of [["C:\\Work\\Repo", "c:/work/REPO/"], ["\\\\Server\\Share\\Repo", "//server/share/repo"]] as const) {
+            const first = run(fx.fixtures, fx, [process.execPath, "-e", code, dir]);
+            expect(first.code, first.err).toBe(0);
+            expect(run(fx.fixtures, fx, [process.execPath, "-e", code, alias])).toEqual(first);
+        }
+        for (const dir of ["C:\\a_b\\repo", "C:\\a\\b_repo"]) {
+            expect(run(fx.fixtures, fx, [process.execPath, "-e", code, dir]).code).toBe(0);
+        }
+        const files = readdirSync(join(fx.state, "slug-cache"), {withFileTypes: true});
+        expect(files).toHaveLength(4);
+        expect(files.every((file) => file.isFile() && !/[\\/:]/.test(file.name))).toBe(true);
+    });
+
     test("PARAX_PROJECT_SLUG wins over every other source and writes no record", () => {
         const fx = sandbox();
         const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");

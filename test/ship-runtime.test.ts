@@ -6,7 +6,7 @@ import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {withProjectDb, withProjectDbReadOnly, type TestEvidenceRow} from "../lib/db";
+import {withParaxDb, withParaxDbReadOnly, type TestEvidenceRow} from "../lib/db";
 
 const bin = join(import.meta.dir, "../bin");
 let root: string;
@@ -38,7 +38,7 @@ function cli(name: string, ...args: string[]) {
  * 读取最新的测试记录
  */
 function latest() {
-    return withProjectDbReadOnly(join(home, ".parax"), "fixture", (db) => db.query<TestEvidenceRow, []>(
+    return withParaxDbReadOnly(join(home, ".parax"), (db) => db.query<TestEvidenceRow, []>(
         "SELECT * FROM parax_test_evidence ORDER BY rowid DESC LIMIT 1",
     ).get())!;
 }
@@ -49,7 +49,7 @@ beforeEach(() => {
     home = join(root, "home");
     mkdirSync(repo);
     mkdirSync(home);
-    ledger = join(home, ".parax/projects/fixture/index.db");
+    ledger = join(home, ".parax/parax.db");
     expect(exec(["git", "init", "-qb", "main"]).rc).toBe(0);
     writeFileSync(join(repo, "file.txt"), "tested\n");
     writeFileSync(join(repo, "package.json"), '{"name":"local","version":"0.1.0"}\n');
@@ -90,7 +90,7 @@ test("runs the exact shell command and keeps separate results for a failing suit
     expect(pass.err).toContain("diagnostic");
     const row = latest();
     expect(row).toMatchObject({label: "unit", command, exit_code: 0, is_dirty: 0, is_redacted: 0});
-    const log = join(dirname(ledger), row.log_rel_path!);
+    const log = join(home, ".parax/projects/fixture", row.log_rel_path!);
     expect(pass.err).toContain(`ledger=${ledger} log=${log}`);
     expect([ledger, log].map((p) => statSync(p).mode & 0o777)).toEqual([0o600, 0o600]);
     expect(readFileSync(log, "utf8")).toContain("diagnostic");
@@ -101,13 +101,27 @@ test("runs the exact shell command and keeps separate results for a failing suit
     expect(checked.out.split("\n").map((line) => JSON.parse(line))).toMatchObject([{status: "FRESH", exit: 0}, {status: "STALE", exit: 2, reason: "test exited 2"}]);
 });
 
+test("keeps the last result and log for each project on the same branch", () => {
+    expect(cli("evidence", "run", "--label", "unit", "--", "printf first").rc).toBe(0);
+    const other = exec(["env", "PARAX_PROJECT_SLUG=other", process.execPath, join(bin, "parax-evidence.ts"),
+        "run", "--label", "unit", "--", "exit 9"]);
+    expect(other.rc).toBe(9);
+    expect(other.err).toContain(join(home, ".parax/projects/other/logs"));
+    const checked = cli("evidence", "check", "--all");
+    expect(checked.rc, checked.err).toBe(0);
+    const row = JSON.parse(checked.out);
+    expect(row).toMatchObject({status: "FRESH", exit: 0});
+    expect(row.log_path).toStartWith(join(home, ".parax/projects/fixture/logs"));
+    expect(readFileSync(row.log_path, "utf8")).toBe("first");
+});
+
 test("last appended failure supersedes a newer dated success for the same branch and label", () => {
     const check = ["check", "--label", "unit", "--expect-cmd", "true"];
     expect(JSON.parse(cli("evidence", ...check).out).status).toBe("MISSING");
     expect(existsSync(join(home, ".parax"))).toBe(false);
     expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
     expect(cli("evidence", "run", "--label", "unit", "--", "exit 9").rc).toBe(9);
-    withProjectDb(join(home, ".parax"), "fixture", (db) => {
+    withParaxDb(join(home, ".parax"), (db) => {
         db.run("UPDATE parax_test_evidence SET created_at = '2020-01-01T00:00:00.000Z' WHERE exit_code = 9");
     });
     chmodSync(dirname(ledger), 0o555);
@@ -162,7 +176,7 @@ test("separates missing, stale, malformed, launch and usage results", () => {
     expect(cli("evidence", "check", "--expect-cmd", "true").rc).toBe(2);
     expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
     expect(cli("evidence", "check", "--label", "unit", "--expect-cmd", "false").rc).toBe(1);
-    withProjectDb(join(home, ".parax"), "fixture", (db) => {
+    withParaxDb(join(home, ".parax"), (db) => {
         db.run("UPDATE parax_test_evidence SET created_at = ?", [new Date(Date.now() - 25 * 3600000).toISOString()]);
     });
     expect(JSON.parse(cli("evidence", ...check).out).reason).toBe("outside time window");
@@ -175,7 +189,7 @@ test("separates missing, stale, malformed, launch and usage results", () => {
 
 test("rejects an invalid evidence timestamp without emitting a stale result", () => {
     expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
-    withProjectDb(join(home, ".parax"), "fixture", (db) => {
+    withParaxDb(join(home, ".parax"), (db) => {
         db.run("UPDATE parax_test_evidence SET created_at = 'invalid'");
     });
     const checked = cli("evidence", "check", "--label", "unit");
@@ -185,7 +199,7 @@ test("rejects an invalid evidence timestamp without emitting a stale result", ()
 });
 
 test("retains command exit when storage fails and limits only saved test logs", () => {
-    const logs = join(dirname(ledger), "logs");
+    const logs = join(home, ".parax/projects/fixture", "logs");
     mkdirSync(logs, {recursive: true});
     symlinkSync(join(logs, "missing"), join(logs, "test-broken.log"));
     const old = join(logs, "test-old.log");
@@ -197,7 +211,7 @@ test("retains command exit when storage fails and limits only saved test logs", 
     const result = cli("evidence", "run", "--label", "unit", "--", "head -c 2200000 /dev/zero");
     expect(result.rc).toBe(0);
     expect(result.err).toContain("truncated");
-    expect(statSync(join(dirname(ledger), latest().log_rel_path!)).size).toBe(2 * 1024 * 1024);
+    expect(statSync(join(home, ".parax/projects/fixture", latest().log_rel_path!)).size).toBe(2 * 1024 * 1024);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(other)).toBe(true);
     rmSync(ledger);

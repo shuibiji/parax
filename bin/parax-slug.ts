@@ -3,9 +3,9 @@
  */
 
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
-import {basename, dirname, isAbsolute, join} from "node:path";
+import {basename, dirname, isAbsolute, join, win32} from "node:path";
 
-import {normalizeGitRemote, withAccountDbReadOnly} from "../lib/db";
+import {normalizeGitRemote, withParaxDbReadOnly} from "../lib/db";
 import {originUrl, outermostRemoteRepo, paraxStateRoot} from "../lib/project-settings.ts";
 
 // ParaX 默认数据根目录
@@ -77,14 +77,14 @@ function remoteSlug(url: string): string {
 }
 
 /**
- * 按主仓和镜像匹配已登记的项目，账号库不可用时沿用远端名称
+ * 按主仓和镜像匹配已登记的项目，单库不可用时沿用远端名称
  * @param root 状态根目录
  * @param url 最外层仓库的远端地址
  */
 function registeredSlug(root: string, url: string): string | undefined {
     try {
-        return withAccountDbReadOnly(root, (db) => db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
-            WHERE deleted_at IS NULL AND (git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json)))`)
+        return withParaxDbReadOnly(root, (db) => db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
+            WHERE git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json))`)
             .get(normalizeGitRemote(url)))?.slug;
     } catch {
         return undefined;
@@ -173,7 +173,11 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false): s
     let slug = keepSlugCharacters(process.env.PARAX_PROJECT_SLUG ?? "");
     const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
     const root = paraxStateRoot();
-    const cacheFile = join(root, "slug-cache", cwd.replaceAll("/", "_"));
+    // Windows 盘符和共享目录统一大小写与分隔符，保留 POSIX 路径的大小写
+    const cacheKey = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(cwd)
+        ? encodeURIComponent(win32.resolve(cwd).toLowerCase())
+        : cwd.replaceAll("/", "_");
+    const cacheFile = join(root, "slug-cache", cacheKey);
     if (slug === "") {
         const cached = keepSlugCharacters(readCache(cacheFile));
         if (cached !== "") {

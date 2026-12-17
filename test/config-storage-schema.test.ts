@@ -1,12 +1,12 @@
 /**
- * @fileoverview 验证账号配置的字段映射、作用域和损坏保护
+ * @fileoverview 验证用户配置的字段映射、作用域和损坏保护
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getConfigValue} from "../bin/parax-config.ts";
-import {withAccountDb, withAccountDbReadOnly, type UserConfigRow} from "../lib/db";
+import {withParaxDb, withParaxDbReadOnly, type UserConfigRow} from "../lib/db";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const CLI = join(import.meta.dir, "../bin/parax-config.ts");
@@ -39,11 +39,11 @@ function run(args: string[], input = "") {
  * 查当前用户的有效配置行
  */
 function stored() {
-    return withAccountDbReadOnly(state, (db) => db.query<UserConfigRow, []>(`SELECT * FROM parax_user_configs
-        WHERE deleted_at IS NULL AND user_id = (SELECT state_value FROM parax_sync_state WHERE state_key = 'current_user_id')`).get());
+    return withParaxDbReadOnly(state, (db) => db.query<UserConfigRow, []>(`SELECT * FROM parax_user_configs
+        WHERE user_id = (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')`).get());
 }
 
-describe("account config storage", () => {
+describe("user config storage", () => {
     test("resetting an unset key leaves the user config row absent", () => {
         expect(run(["reset", "update_check"]).exitCode).toBe(0);
         expect(stored()).toBeNull();
@@ -53,26 +53,34 @@ describe("account config storage", () => {
         expect(run(["set", "claude_api_recovery", "false"]).exitCode).toBe(0);
         expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
         expect(run(["set", "routing_declined", "false"]).exitCode).toBe(0);
-        expect(stored()).toMatchObject({api_recovery_enabled: 0, external_reviews: "disabled", routing_declined: 0});
+        expect(Object.keys(stored()!)).toHaveLength(15);
+        expect(stored()).toMatchObject({api_recovery_enabled: 0, external_reviews: "disabled", routing_declined: 0,
+            explicit_keys_json: '["api_recovery_enabled","external_reviews","routing_declined"]', max_concurrency: 4});
+        expect(run(["is-set", "routing_declined"]).stdout).toBe("true");
         expect(getConfigValue("claude_api_recovery", {HOME: root, PARAX_STATE_ROOT: ""})).toBe("false");
         expect(JSON.parse(run(["list"]).stdout)).toContainEqual({key: "routing_declined", value: "false", source: "set"});
         expect(run(["reset", "routing_declined"]).exitCode).toBe(0);
-        expect(stored()).toMatchObject({routing_declined: null, external_reviews: "disabled", api_recovery_enabled: 0});
+        expect(stored()).toMatchObject({routing_declined: 0, external_reviews: "disabled", api_recovery_enabled: 0,
+            explicit_keys_json: '["api_recovery_enabled","external_reviews"]'});
+        expect(JSON.parse(run(["list"]).stdout)).toContainEqual({key: "routing_declined", value: "false", source: "default"});
+        expect(run(["reset", "codex_reviews"]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({external_reviews: "enabled", api_recovery_enabled: 0, explicit_keys_json: '["api_recovery_enabled"]'});
         expect(run(["is-set", "routing_declined"]).stdout).toBe("false");
         expect(() => getConfigValue("update_check", {PARAX_STATE_ROOT: "relative"})).toThrow("ParaX state root must be absolute");
     });
 
-    test("ignores other users and deleted rows without changing them", () => {
+    test("keeps other users' values and sources separate", () => {
         expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
-        const user = stored()!.user_id;
-        withAccountDb(state, (db) => db.run("UPDATE parax_user_configs SET user_id = 'other'"));
+        const first = stored();
+        withParaxDb(state, (db) => {
+            db.run(`INSERT INTO parax_users SELECT 'other', created_by, created_at, updated_by, updated_at, 'other' FROM parax_users`);
+            db.run("UPDATE parax_local_state SET state_value = 'other' WHERE state_key = 'current_user_id'");
+        });
         expect(run(["get", "update_check"]).stdout).toBe("true");
+        expect(run(["is-set", "update_check"]).stdout).toBe("false");
         expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
-        withAccountDb(state, (db) => db.run("UPDATE parax_user_configs SET deleted_at = updated_at WHERE user_id = ?", [user]));
-        expect(run(["get", "codex_reviews"]).stdout).toBe("enabled");
-        expect(run(["set", "update_check", "true"]).exitCode).toBe(0);
-        expect(stored()).toMatchObject({user_id: user, update_check: 1, external_reviews: null});
-        expect(withAccountDbReadOnly(state, (db) => db.query("SELECT COUNT(*) AS n FROM parax_user_configs").get())).toEqual({n: 3});
+        expect(stored()).toMatchObject({user_id: "other", update_check: 1, external_reviews: "disabled"});
+        expect(withParaxDbReadOnly(state, (db) => db.query("SELECT * FROM parax_user_configs WHERE user_id = ?").get(first!.user_id))).toEqual(first);
     });
 
     test("keeps multiline rules separate from switches and the other scope", () => {
@@ -89,7 +97,7 @@ describe("account config storage", () => {
         expect(run(["careful-patterns", "get", "--project"]).stdout).toBe("");
         expect(stored()).toMatchObject({careful_patterns: rules, update_check: 0});
         expect(run(["careful-patterns", "clear", "--global"]).exitCode).toBe(0);
-        expect(stored()).toMatchObject({careful_patterns: "", update_check: 0});
+        expect(stored()).toMatchObject({careful_patterns: "", update_check: 0, explicit_keys_json: '["update_check"]'});
         expect(run(["careful-patterns", "set", "--global", "--project"]).exitCode).toBe(1);
     });
 
@@ -99,7 +107,13 @@ describe("account config storage", () => {
     ] as const)(
         "rejects invalid stored %s without overwriting it", (key, column, value, expectedError) => {
             expect(run(["set", "update_check", "true"]).exitCode).toBe(0);
-            withAccountDb(state, (db) => db.run(`UPDATE parax_user_configs SET ${column} = ?`, [value]));
+            withParaxDb(state, (db) => {
+                const sql = `UPDATE parax_user_configs SET ${column} = ?`;
+                expect(() => db.run(sql, [value])).toThrow("CHECK constraint failed");
+                // 仅在夹具连接中构造损坏的存量值
+                db.run("PRAGMA ignore_check_constraints = ON");
+                db.run(sql, [value]);
+            });
             const before = stored();
             const results = [
                 run(["get", "update_check"]),
@@ -119,7 +133,7 @@ describe("account config storage", () => {
     );
 
     test.each(["get", "set"])("rejects damaged SQLite on %s without replacing the file", (command) => {
-        const path = join(root, "account.db");
+        const path = join(root, "parax.db");
         writeFileSync(path, "broken");
         const args = command === "get" ? [command, "codex_reviews"] : [command, "codex_reviews", "disabled"];
         const result = Bun.spawnSync([process.execPath, CLI, ...args], {env: {...process.env, PARAX_STATE_ROOT: root}});

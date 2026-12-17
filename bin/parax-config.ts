@@ -3,7 +3,7 @@
  */
 import {readFileSync} from "node:fs";
 
-import {ensureLocalIdentity, newId, utcNow, withAccountDb, withTransaction, type UserConfigRow} from "../lib/db";
+import {ensureLocalIdentity, newId, utcNow, withParaxDb, withTransaction, type UserConfigRow} from "../lib/db";
 import type {
     InteractiveConfigChange,
     InteractiveConfigSpec,
@@ -74,7 +74,7 @@ export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = p
     if (!isKnownKey(key)) {
         return null;
     }
-    return validatedSettings(readUserConfig(env))[key] ?? CONFIG_KEYS[key]!.default;
+    return validatedSettings(readUserConfig(env)).stored[key] ?? CONFIG_KEYS[key]!.default;
 }
 
 /**
@@ -192,7 +192,7 @@ export function resolveInteractiveConfigSpecs(
  * @returns 当前配置规范列表
  */
 export function currentInteractiveConfigSpecs(): InteractiveConfigSpec[] {
-    return resolveInteractiveConfigSpecs(validatedSettings(readUserConfig()));
+    return resolveInteractiveConfigSpecs(validatedSettings(readUserConfig()).stored);
 }
 
 /**
@@ -208,16 +208,13 @@ function resolveDefaults(): Array<{key: string; value: string}> {
 }
 
 /**
- * 将指定列还原为命令值，保留未设置和显式默认值的区别
+ * 将指定列还原为命令值
  * @param row 用户配置行
  * @param key 已知配置键
  */
-function storedValue(row: UserConfigRow | null, key: string): string | undefined {
+function storedValue(row: UserConfigRow, key: string): string {
     const spec = CONFIG_KEYS[key]!;
-    const raw = row?.[spec.column];
-    if (raw == null) {
-        return undefined;
-    }
+    const raw = row[spec.column];
     if (spec.values.includes("true") && raw !== 0 && raw !== 1) {
         throw new Error(`config: invalid stored flag for "${key}"`);
     }
@@ -233,15 +230,18 @@ function storedValue(row: UserConfigRow | null, key: string): string | undefined
  * 校验六个已知配置项并返回显式设置的值
  * @param row 已读取的用户配置行
  */
-function validatedSettings(row: UserConfigRow | null): Record<string, string> {
+function validatedSettings(row: UserConfigRow | null) {
     const stored: Record<string, string> = {};
-    for (const key of Object.keys(CONFIG_KEYS)) {
-        const value = storedValue(row, key);
-        if (value !== undefined) {
-            stored[key] = value;
+    const explicit = new Set<string>(JSON.parse(row?.explicit_keys_json ?? "[]"));
+    if (row) {
+        for (const [key, spec] of Object.entries(CONFIG_KEYS)) {
+            const value = storedValue(row, key);
+            if (explicit.has(spec.column)) {
+                stored[key] = value;
+            }
         }
     }
-    return stored;
+    return {stored, explicit};
 }
 
 /**
@@ -253,24 +253,32 @@ function saveChanges(
     changes: readonly ({key: string; action: "reset"} | {key: string; action: "set"; value: string})[],
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): void {
-    withAccountDb(paraxStateRoot(env), (db) => withTransaction(db, () => {
-        const {userId, machineId} = ensureLocalIdentity(db);
+    withParaxDb(paraxStateRoot(env), (db) => withTransaction(db, () => {
+        const {userId} = ensureLocalIdentity(db);
         const now = utcNow();
-        const row = db.query<UserConfigRow, [string]>("SELECT * FROM parax_user_configs WHERE user_id = ? AND deleted_at IS NULL").get(userId);
-        validatedSettings(row);
-        const patch = new Map<keyof UserConfigRow, string | number | null>();
+        const row = db.query<UserConfigRow, [string]>("SELECT * FROM parax_user_configs WHERE user_id = ?").get(userId);
+        const {explicit} = validatedSettings(row);
+        const patch = new Map<keyof UserConfigRow, string | number>();
         for (const change of changes) {
             if (change.key === "careful_patterns" && change.action === "set") {
                 patch.set("careful_patterns", change.value);
                 continue;
             }
             const spec = CONFIG_KEYS[change.key]!;
-            const value = change.action === "reset" ? null
-                : spec.values.includes("true") ? Number(change.value === "true") : change.value;
-            patch.set(spec.column, value);
+            if (change.action === "reset") {
+                explicit.delete(spec.column);
+            } else {
+                explicit.add(spec.column);
+            }
+            const value = change.action === "reset" ? spec.default : change.value;
+            patch.set(spec.column, spec.values.includes("true") ? Number(value === "true") : value);
         }
+        if (!row && !explicit.size && !patch.has("careful_patterns")) {
+            return;
+        }
+        patch.set("explicit_keys_json", JSON.stringify([...explicit]));
         const columns = [...patch.keys()];
-        if (columns.every((column) => (row?.[column] ?? null) === patch.get(column))) {
+        if (columns.every((column) => row?.[column] === patch.get(column))) {
             return;
         }
         if (row) {
@@ -278,9 +286,9 @@ function saveChanges(
             db.run(`UPDATE parax_user_configs SET ${assignments}, updated_by = ?, updated_at = ? WHERE id = ?`,
                 [...patch.values(), userId, now, row.id]);
         } else {
-            db.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, machine_id, user_id, ${columns.join(", ")})
-                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?2, ${columns.map(() => "?").join(", ")})`,
-            [newId(), userId, now, machineId, ...patch.values()]);
+            db.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, user_id, ${columns.join(", ")})
+                VALUES (?1, ?2, ?3, ?2, ?3, ?2, ${columns.map(() => "?").join(", ")})`,
+            [newId(), userId, now, ...patch.values()]);
         }
     }));
 }
@@ -459,7 +467,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "list": {
-            process.stdout.write(JSON.stringify(resolveList(validatedSettings(readUserConfig()))));
+            process.stdout.write(JSON.stringify(resolveList(validatedSettings(readUserConfig()).stored)));
             return 0;
         }
         case "defaults": {
@@ -467,7 +475,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "is-set": {
-            const isSet = validatedSettings(readUserConfig())[args.key] !== undefined;
+            const isSet = validatedSettings(readUserConfig()).stored[args.key] !== undefined;
             process.stdout.write(isSet ? "true" : "false");
             return 0;
         }

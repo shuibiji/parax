@@ -4,9 +4,9 @@
 import {describe, expect, test} from "bun:test";
 import {chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {join} from "node:path";
 import {renderContextCheckpoint} from "../lib/context-checkpoint";
-import {withProjectDb} from "../lib/db";
+import {withParaxDb} from "../lib/db";
 import {writePlanning} from "../lib/plan-artifact";
 
 /**
@@ -16,12 +16,12 @@ import {writePlanning} from "../lib/plan-artifact";
  * @param rows 决定样本
  */
 function seedDecisions(state: string, slug: string, rows: object[]) {
-    writePlanning(state, slug, (db, project, user, machine) => {
-        db.run(`INSERT INTO parax_decisions (id, created_by, created_at, updated_by, updated_at, machine_id,
+    writePlanning(state, slug, (db, project, user) => {
+        db.run(`INSERT INTO parax_decisions (id, created_by, created_at, updated_by, updated_at,
             project_id, action, decision, scope, branch, issue_ref, decided_at, source)
-            SELECT value->>'$.id', ?1, ?2, ?1, ?2, ?3, ?4, 'decide', value->>'$.decision', value->>'$.scope',
-            value->>'$.branch', value->>'$.issue', coalesce(value->>'$.date', ?2), 'user' FROM json_each(?5)`,
-        [user, "2026-10-01T00:00:00.000Z", machine, project, JSON.stringify(rows)]);
+            SELECT value->>'$.id', ?1, ?2, ?1, ?2, ?3, 'decide', value->>'$.decision', value->>'$.scope',
+            value->>'$.branch', value->>'$.issue', coalesce(value->>'$.date', ?2), 'user' FROM json_each(?4)`,
+        [user, "2026-10-01T00:00:00.000Z", project, JSON.stringify(rows)]);
     });
 }
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
@@ -153,12 +153,12 @@ describe("generated recovery commands", () => {
                 remaining_work: "1. Finish the rest.",
                 notes: "- None.",
             });
-            writePlanning(env.PARAX_STATE_ROOT, slug, (db, project, user, machine) => {
-                db.run(`INSERT INTO parax_checkpoints (id, created_by, created_at, updated_by, updated_at,
-                    machine_id, project_id, checkpoint_key, branch, title, status, content) VALUES
-                    (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?1, 'feat-x', 'Recovery fixture', 'in-progress', 'not a checkpoint\n'),
-                    (?6, ?2, ?7, ?2, ?7, ?4, ?5, ?6, 'feat-x', 'Recovery fixture', 'in-progress', ?8)`,
-                [older, user, "2026-08-12T12:00:00.000Z", machine, project, latest, timestamp, content]);
+            writePlanning(env.PARAX_STATE_ROOT, slug, (db, project, user) => {
+                db.run(`INSERT INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at,
+                    user_id, project_id, checkpoint_key, branch, title, status, content) VALUES
+                    (?1, ?2, ?3, ?2, ?3, ?2, ?4, ?1, 'feat-x', 'Recovery fixture', 'in-progress', 'not a checkpoint\n'),
+                    (?5, ?2, ?6, ?2, ?6, ?2, ?4, ?5, 'feat-x', 'Recovery fixture', 'in-progress', ?7)`,
+                [older, user, "2026-08-12T12:00:00.000Z", project, latest, timestamp, content]);
             });
             expect(run(["bun", `${root}/bin/parax-decision.ts`, "write"], JSON.stringify({decision: "Use the recovery fixture", rationale: "test", alternatives_considered: "none", scope: "repo", source: "user", confidence: 8})).code).toBe(0);
 
@@ -169,11 +169,11 @@ describe("generated recovery commands", () => {
             expect(listed.out).not.toContain(older);
             expect(listed.err).toBe("");
             const checkpoint = field(listed.out, "Checkpoint") as {path: string; checkpoint: {title: string}};
-            expect(checkpoint.path).toBe(join(env.PARAX_STATE_ROOT, "projects", slug, "index.db", latest));
+            expect(checkpoint.path).toBe(join(env.PARAX_STATE_ROOT, "projects", slug, latest));
             expect(checkpoint.checkpoint.title).toBe("Recovery fixture");
 
             const badKey = "20990101-000000-bad.md";
-            withProjectDb(env.PARAX_STATE_ROOT, slug, (db) => db.run("UPDATE parax_checkpoints SET checkpoint_key = ? WHERE checkpoint_key = ?",
+            withParaxDb(env.PARAX_STATE_ROOT, (db) => db.run("UPDATE parax_context_checkpoints SET checkpoint_key = ? WHERE checkpoint_key = ?",
                 [badKey, older]));
             const mixed = run(["bash", "-c", recovery]);
             expect(mixed.code, mixed.err).toBe(0);
@@ -191,13 +191,13 @@ describe("generated recovery commands", () => {
             expect(field(skipped.out, "Active decisions")[0].decision).toBe("Use the recovery fixture");
 
             expect(field(skipped.out, "Learnings")).toMatchObject([{key: "resume", _effectiveConfidence: 8}]);
-            withProjectDb(env.PARAX_STATE_ROOT, slug, (db) => db.run("DELETE FROM parax_checkpoints WHERE checkpoint_key <> ?", [badKey]));
+            withParaxDb(env.PARAX_STATE_ROOT, (db) => db.run("DELETE FROM parax_context_checkpoints WHERE checkpoint_key <> ?", [badKey]));
             const onlyUnreadable = run(["bash", "-c", recovery]);
             expect(onlyUnreadable.code, onlyUnreadable.err).toBe(0);
             expect(field(onlyUnreadable.out, "Checkpoint")).toBeUndefined();
             expect(onlyUnreadable.err).toBe(mixed.err);
 
-            withProjectDb(env.PARAX_STATE_ROOT, slug, (db) => db.run("DELETE FROM parax_checkpoints"));
+            withParaxDb(env.PARAX_STATE_ROOT, (db) => db.run("DELETE FROM parax_context_checkpoints"));
             const empty = run(["bash", "-c", recovery]);
             expect(empty.code, empty.err).toBe(0);
             expect(field(empty.out, "Checkpoint")).toBeUndefined();
@@ -278,11 +278,11 @@ describe("generated recovery commands", () => {
         try {
             const state = join(sandbox, "state");
             const dir = join(state, "projects", "owner.repo");
-            const {seedPlan, projectRows} = require("./helpers/artifact-handoff.ts");
+            const {seedPlan} = require("./helpers/artifact-handoff.ts");
             seedPlan(dir, "tester--main-plan-20261010-000000.md", "# Plan: Context\n");
-            projectRows(dir, `INSERT INTO parax_plan_directions
-                (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, feature_name, feature_slug, mode, branch, direction_date, content)
-                SELECT 'direction', created_by, created_at, updated_by, updated_at, machine_id, project_id, 'Test', 'test', 'SCOPE_EXPANSION', branch, '2026-10-01', 'Direction' FROM parax_plans`);
+            writePlanning(state, "owner.repo", (db, id) => db.run(`INSERT INTO parax_plan_directions
+                (id, created_by, created_at, updated_by, updated_at, project_id, feature_name, feature_slug, mode, branch, direction_date, content)
+                SELECT 'direction', created_by, created_at, updated_by, updated_at, project_id, 'Test', 'test', 'SCOPE_EXPANSION', branch, '2026-10-01', 'Direction' FROM parax_plans WHERE project_id = ?`, [id]));
             const env = {...process.env, HOME: sandbox, PARAX_STATE_ROOT: state};
             const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-context-recovery.ts"), "--slug", "owner.repo", "--skip-checkpoint"], {cwd: sandbox, env});
             expect(result.exitCode, result.stderr.toString()).toBe(0);
@@ -316,7 +316,7 @@ describe("generated recovery commands", () => {
                 const scoped = [{id: "repo", scope: "repo"}, {id: "head", scope: "branch", branch: "HEAD"}, {id: "named", scope: "branch", branch: "feat/count"}];
                 seedDecisions(env.PARAX_STATE_ROOT, "recovery-count", scoped);
                 if (scenario === "read-only directory") {
-                    chmodSync(directory, 0o555);
+                    chmodSync(env.PARAX_STATE_ROOT, 0o555);
                 }
                 const command = genContextRecovery(root, "implement").match(/```bash\n([\s\S]*?)```/)?.[1];
                 expect(command).toBeDefined();
@@ -328,13 +328,13 @@ describe("generated recovery commands", () => {
                     scenario.startsWith("non-Git directory") ? ["repo"] : scenario === "detached HEAD" ? ["repo", "head"] : ["repo", "named"],
                 );
             } finally {
-                chmodSync(directory, 0o700);
+                chmodSync(join(sandbox, "state"), 0o700);
                 rmSync(sandbox, {recursive: true, force: true});
             }
         });
     }
 
-    for (const [file, language] of [["index.db", "C"], ["missing-git-dir", "C"], ["missing-git-dir", "zh_CN"]] as const) {
+    for (const [file, language] of [["parax.db", "C"], ["missing-git-dir", "C"], ["missing-git-dir", "zh_CN"]] as const) {
         test(`reports the actual read failure without parsing empty output for ${file} in ${language}`, () => {
             const root = join(import.meta.dir, "..");
             const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-read-error-"));
@@ -345,11 +345,11 @@ describe("generated recovery commands", () => {
                     PARAX_STATE_ROOT: join(sandbox, "state"), PARAX_PROJECT_SLUG: "recovery-errors",
                     LC_ALL: "", LANG: "zh_CN.UTF-8", LC_MESSAGES: "zh_CN.UTF-8", LANGUAGE: language};
                 expect(Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: sandbox, env}).exitCode).toBe(0);
-                if (file === "index.db") {
+                if (file === "parax.db") {
                     const {seedReviews} = require("./helpers/artifact-handoff.ts");
                     seedReviews(directory, "main", []);
-                    renameSync(join(directory, file), join(directory, "backup.db"));
-                    mkdirSync(join(directory, file));
+                    renameSync(join(env.PARAX_STATE_ROOT, file), join(env.PARAX_STATE_ROOT, "backup.db"));
+                    mkdirSync(join(env.PARAX_STATE_ROOT, file));
                 }
                 const command = genContextRecovery(root, "implement").match(/```bash\n([\s\S]*?)```/)?.[1];
                 expect(command).toBeDefined();
@@ -357,9 +357,9 @@ describe("generated recovery commands", () => {
                     env: file === "missing-git-dir" ? {...env, GIT_DIR: join(sandbox, file)} : env, stdout: "pipe", stderr: "pipe"});
                 expect(result.exitCode).toBe(file === "missing-git-dir" ? 128 : 1);
                 expect(field(result.stdout.toString(), "Review file lines")).toBeUndefined();
-                expect(field(result.stdout.toString(), "Active decisions")).toEqual(file === "index.db" ? undefined : []);
-                expect(field(result.stdout.toString(), "Learnings")).toEqual(file === "index.db" ? undefined : []);
-                expect(result.stderr.toString()).toContain(file === "index.db" ? "disk I/O error" : file!);
+                expect(field(result.stdout.toString(), "Active decisions")).toEqual(file === "parax.db" ? undefined : []);
+                expect(field(result.stdout.toString(), "Learnings")).toEqual(file === "parax.db" ? undefined : []);
+                expect(result.stderr.toString()).toContain(file === "parax.db" ? "disk I/O error" : file!);
                 expect(result.stderr.toString()).not.toContain("SyntaxError");
                 if (file === "missing-git-dir") {
                     expect(result.stderr.toString()).toContain(`fatal: not a git repository: '${join(sandbox, file)}'`);
@@ -378,16 +378,16 @@ describe("generated recovery commands", () => {
         test.skipIf(scenario === "unreadable directory" && !canRevokeReads())(`direction listing reports ${scenario}`, () => {
             const root = join(import.meta.dir, "..");
             const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-direction-error-"));
-            const directions = join(sandbox, "state", "projects", "recovery-errors");
+            const state = join(sandbox, "state");
             try {
                 mkdirSync(join(sandbox, "home"));
                 const {seedReviews} = require("./helpers/artifact-handoff.ts");
-                seedReviews(directions, "main", ["{}"]);
+                seedReviews(join(state, "projects", "recovery-errors"), "main", ["{}"]);
                 if (scenario === "non-directory parent") {
-                    rmSync(dirname(directions), {recursive: true});
-                    writeFileSync(dirname(directions), "not a directory\n");
+                    rmSync(state, {recursive: true});
+                    writeFileSync(state, "not a directory\n");
                 } else if (scenario === "unreadable directory") {
-                    chmodSync(directions, 0);
+                    chmodSync(state, 0);
                 }
                 const block = genContextRecovery(root, "implement").match(/```bash\n([\s\S]*?)```/)?.[1];
                 expect(block).toBeDefined();
@@ -399,7 +399,7 @@ describe("generated recovery commands", () => {
                 expect(field(result.stdout.toString(), "Direction files")).toBeUndefined();
                 expect(result.stderr.toString()).toContain(error!);
                 if (scenario === "unreadable directory") {
-                    expect(result.stderr.toString()).toContain(directions);
+                    expect(result.stderr.toString()).toContain(state);
                 }
                 if (scenario === "failed project slug") {
                     expect(result.stdout.toString()).toBe("");
@@ -410,7 +410,7 @@ describe("generated recovery commands", () => {
                 }
             } finally {
                 if (scenario === "unreadable directory") {
-                    chmodSync(directions, 0o700);
+                    chmodSync(state, 0o700);
                 }
                 rmSync(sandbox, {recursive: true, force: true});
             }
@@ -465,16 +465,17 @@ describe("generated recovery commands", () => {
             const result = run(["bun", `${root}/bin/parax-plan-direction.ts`, "write", input]);
             expect(result.code, result.err).toBe(0);
             const archived = result.out.trim().replace("PLAN_DIRECTION=", "");
-            const {projectRows} = require("./helpers/artifact-handoff.ts");
-            projectRows(project, `INSERT INTO parax_plan_directions
-                (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, feature_name,
-                 feature_slug, mode, branch, direction_date, content)
-                SELECT j.value, created_by, created_at, updated_by, printf('2026-10-01T12:%02d:00.000Z', j.key),
-                    machine_id, project_id, j.value, j.value, mode, branch, direction_date, replace(content, feature_name, j.value)
-                FROM parax_plan_directions d, json_each(?) j WHERE d.id = ?`,
-            JSON.stringify(["first-direction", "second-direction", "third-direction"]), archived);
-            projectRows(project, `UPDATE parax_plan_directions SET updated_at = '2026-10-01T12:03:00.000Z',
-                status = 'archived', archived_at = '2026-10-01T12:03:00.000Z' WHERE id = ?`, archived);
+            writePlanning(env.PARAX_STATE_ROOT, slug.out.trim(), (db, id) => {
+                db.run(`INSERT INTO parax_plan_directions
+                    (id, created_by, created_at, updated_by, updated_at, project_id, feature_name,
+                     feature_slug, mode, branch, direction_date, content)
+                    SELECT j.value, created_by, created_at, updated_by, printf('2026-10-01T12:%02d:00.000Z', j.key),
+                        project_id, j.value, j.value, mode, branch, direction_date, replace(content, feature_name, j.value)
+                    FROM parax_plan_directions d, json_each(?) j WHERE d.project_id = ? AND d.id = ?`,
+                [JSON.stringify(["first-direction", "second-direction", "third-direction"]), id, archived]);
+                db.run(`UPDATE parax_plan_directions SET updated_at = '2026-10-01T12:03:00.000Z',
+                    status = 'archived', archived_at = '2026-10-01T12:03:00.000Z' WHERE project_id = ? AND id = ?`, [id, archived]);
+            });
             const unrelated = join(project, "plan-directions", "newer.md");
             writeFileSync(unrelated, "Not a direction document.");
             utimesSync(unrelated, new Date(2030, 0), new Date(2030, 0));
