@@ -4,7 +4,7 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 // ParaX 运行时根目录
@@ -42,8 +42,9 @@ function usage(exitCode: number): never {
         "  search <query>\n" +
         "  export <source_table> <source_id>\n" +
         "  run [--mode standard|guided] [--agent claude|codex|agy] [--skill <skill>] [--assignment <text>]\n" +
+        "  run --parallel <dispatch.json> [--approve]\n" +
         "  status [--batch <id>] [--json]\n" +
-        "  stop <job-or-batch-id>\n" +
+        "  stop <job-or-batch-id> [--cancel]\n" +
         "  resume <job-or-batch-id>\n" +
         "  recovery status [--host codex]\n" +
         "  recovery cancel <session-id> [--host codex]\n",
@@ -57,6 +58,18 @@ if (command === undefined || command === "--help" || command === "-h") {
 if (command === "--version" || command === "-v") {
     console.log(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
     process.exit(0);
+}
+const parallel = join(ROOT, "lib", "orchestrator", "integrator.ts");
+if (((command === "run" && args.includes("--parallel")) || ["status", "resume", "stop"].includes(command)) && existsSync(parallel)) {
+    try {
+        const {handleParallel} = await import(parallel);
+        if (await handleParallel(command, args)) {
+            process.exit(process.exitCode ?? 0);
+        }
+    } catch (error) {
+        console.error(JSON.stringify({error: (error as Error).message}));
+        process.exit(1);
+    }
 }
 const managed = ["run", "status", "stop", "resume"].includes(command);
 const entry = managed ? join(ROOT, "lib", "orchestrator", "single-lane.ts") : COMMAND_ENTRIES[command];

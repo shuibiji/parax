@@ -22,7 +22,7 @@ interface Violation {
 const PAID_TEST = /^test\/skill-e2e-[^/]*\.test\.ts$/;
 
 /**
- * 读取一层差异，保留重命名和复制的源路径与目标路径
+ * 读取一层差异，保留更名和复制的源路径与目标路径
  * @param root 工作树根目录
  * @param args 基线区间或暂存区选项
  */
@@ -129,7 +129,7 @@ export function checkIntegrationGate(input: GateInput) {
                 violations.push({source, path, reason: "locked_paid_test"});
                 continue;
             }
-            const permitted = allowed.some(rule => rule.endsWith("/") ? path.startsWith(rule) : path === rule);
+            const permitted = allowed.some(rule => rule === "." || (rule.endsWith("/") ? path.startsWith(rule) : path === rule));
             const reason = linkViolation(root, path, links);
             if (!permitted && (!reason || reason === "symlink_loop")) {
                 violations.push({source, path, reason: "outside_allowed_paths"});
