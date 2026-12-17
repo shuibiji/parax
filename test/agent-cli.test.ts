@@ -5,6 +5,8 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {setReviewRoute} from "../lib/agent-config";
+import {withParaxDb, withTransaction} from "../lib/db";
 
 const bin = join(import.meta.dir, "../bin");
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -25,6 +27,7 @@ case "$1" in
   --version) echo '1.0.0'; exit 0 ;;
   auth|login) echo '{"loggedIn":true}'; exit "\${LOGIN_EXIT:-0}" ;;
 esac
+printf '%s\\n' "$@" > argv
 case ${name} in
   codex) echo '{"type":"thread.started","thread_id":"${id}"}'
          echo '{"type":"item.completed","item":{"type":"agent_message","text":"answer"}}'
@@ -44,9 +47,10 @@ afterEach(() => {
  * 执行外审入口并核对回执公共字段
  * @param args 本次调用参数
  * @param exit 预期退出码
+ * @param entry 受测入口
  */
-function call(args: string[], exit = 0) {
-    const result = Bun.spawnSync([process.execPath, join(bin, "parax-agent.ts"), ...args],
+function call(args: string[], exit = 0, entry = "parax-agent.ts") {
+    const result = Bun.spawnSync([process.execPath, join(bin, entry), ...args],
         {cwd: repo, env, stdin: Buffer.from("question")});
     expect(result.exitCode, result.stderr.toString() + result.stdout.toString()).toBe(exit);
     const receipt = JSON.parse(result.stdout.toString());
@@ -56,7 +60,7 @@ function call(args: string[], exit = 0) {
 }
 
 test.each([["claude", "codex"], ["agy", "codex"], ["codex", "claude"]] as const)("%s selects %s", (host, agent) => {
-    expect(call(["preflight", "--host", host])).toMatchObject({host, agent, status: "ok", exit_code: 0});
+    expect(call(["preflight", "--host", host])).toMatchObject({host, agent, status: "ok", exit_code: 0, model: null, effort: null});
     expect(call(["--host", host, "run", "challenge", "high"])).toMatchObject({host, agent, status: "ok", mode: "challenge",
         agent_text: "answer", session_saved: false, auth_failed: false, session_id: id});
 });
@@ -93,6 +97,13 @@ test("disabled reviews skip even preflight and never run a CLI", () => {
     expect(existsSync(join(repo, "calls"))).toBe(false);
 });
 
+test("disabled reviews stop before querying the review dictionary", () => {
+    expect(Bun.spawnSync([process.execPath, join(bin, "parax-config.ts"), "set", "codex_reviews", "disabled"], {env, cwd: repo}).exitCode).toBe(0);
+    withParaxDb(join(repo, ".parax"), db => db.run("ALTER TABLE parax_agents RENAME TO unavailable_agents"));
+    expect(call(["preflight", "--host", "codex"], 1)).toMatchObject({agent: "claude", reason: expect.stringContaining("codex_reviews disabled")});
+    expect(existsSync(join(repo, "calls"))).toBe(false);
+});
+
 test("a preflight exception reports the internal probe exit code", () => {
     env.PARAX_CODEX_EXPLICIT = "1";
     env.PARAX_STATE_ROOT = "relative";
@@ -119,4 +130,147 @@ test("consult resumes only the chosen agent and reset preserves the other pointe
     expect(existsSync(join(dir, "claude-session.json"))).toBe(false);
     expect(existsSync(join(dir, "codex-session.json"))).toBe(true);
     expect(existsSync(join(dir, "agy-session.json"))).toBe(true);
+});
+
+/**
+ * 在隔离单库写入三家的模型和档位，另留一个无档位模型
+ */
+function seedRoutes() {
+    const root = join(repo, ".parax");
+    withParaxDb(root, db => withTransaction(db, () => {
+        db.run(`INSERT INTO parax_agent_models VALUES
+            ('m1','u','t','u','t','a1','claude-model','Claude',1),
+            ('m2','u','t','u','t','a2','codex-model','Codex',1),
+            ('m3','u','t','u','t','a3','agy-model','AGY',1),
+            ('flat','u','t','u','t','a3','flat-model','Flat',0);
+            INSERT INTO parax_agent_model_efforts VALUES
+            ('e1','u','t','u','t','m1','max',1),
+            ('e2','u','t','u','t','m2','ultra',1),
+            ('e3','u','t','u','t','m3','persistent',1);
+            INSERT INTO parax_agents VALUES
+            ('a1','u','t','u','t','claude','Claude','m3','e3',1,1),
+            ('a2','u','t','u','t','codex','Codex','m3','e3',1,1),
+            ('a3','u','t','u','t','agy','AGY','m1','e1',1,1)`);
+    }));
+    return root;
+}
+
+/**
+ * 核对替身实际收到的模型与档位参数
+ * @param agent 目标工具
+ * @param model 生效模型
+ * @param effort 生效档位
+ */
+function expectOverrides(agent: string, model: string | null, effort: string | null) {
+    const args = readFileSync(join(repo, "argv"), "utf8").trimEnd().split("\n");
+    expect(args.filter((arg, i) => ["--model", "--effort"].includes(arg) || ["--model", "--effort"].includes(args[i - 1]!)
+        || arg.startsWith("model_reasoning_effort="))).toEqual([
+        ...(effort ? agent === "codex" ? [`model_reasoning_effort="${effort}"`] : ["--effort", effort] : []),
+        ...(model ? ["--model", model] : []),
+    ]);
+}
+
+test.each([
+    ["agy", "claude", "m1", "e1", "max"],
+    ["claude", "codex", "m2", "e2", "ultra"],
+    ["codex", "agy", "m3", "e3", "persistent"],
+] as const)("%s applies the four manual combinations for %s", (host, agent, modelId, effortId, level) => {
+    const root = seedRoutes();
+    for (const m of [0, 1] as const) {
+        for (const e of [0, 1] as const) {
+            withParaxDb(root, db => setReviewRoute(db, host, agent, {
+                review_model_id: modelId, review_effort_id: effortId, review_model_manual: m, review_effort_manual: e,
+            }));
+            const model = m ? `${agent}-model` : null;
+            const effort = e ? level : null;
+            expect(call(["preflight", "--host", host])).toMatchObject({agent, model, effort, status: "ok"});
+            expect(call(["review", "--host", host]).agent).toBe(agent);
+            expectOverrides(agent, model, effort);
+            expect(call(["consult", "--resume", id, "--host", host]).agent).toBe(agent);
+            expectOverrides(agent, model, effort);
+        }
+    }
+});
+
+test("a model with no effort omits the argument and reports null", () => {
+    const root = seedRoutes();
+    withParaxDb(root, db => setReviewRoute(db, "claude", "agy", {
+        review_model_id: "flat", review_effort_id: null, review_model_manual: 1, review_effort_manual: 0,
+    }));
+    expect(call(["preflight", "--host", "claude"])).toMatchObject({agent: "agy", model: "flat-model", effort: null});
+    expect(call(["review", "--host", "claude"]).agent).toBe("agy");
+    expectOverrides("agy", "flat-model", null);
+    expect(call(["preflight", "--host", "claude", "--xhigh"]).effort).toBeNull();
+    call(["consult", "--host", "claude", "--effort", "max"]);
+    expectOverrides("agy", "flat-model", null);
+    call(["review", "--host", "claude", "-m", "agy-model", "ultra"]);
+    expectOverrides("agy", "agy-model", "ultra");
+});
+
+test("one-time overrides take precedence independently for preflight, run and resume", () => {
+    seedRoutes();
+    const host = ["--host", "claude"];
+    expect(call([...host, "preflight", "-m", "once", "--xhigh"])).toMatchObject({agent: "agy", model: "once", effort: "xhigh"});
+    expect(call([...host, "preflight", "max"])).toMatchObject({model: "agy-model", effort: "max"});
+    call([...host, "review", "-m", "once"]);
+    expectOverrides("agy", "once", "persistent");
+    call([...host, "run", "review", "max"]);
+    expectOverrides("agy", "agy-model", "max");
+    call([...host, "consult", "--resume", id, "--effort", "ultra"]);
+    expectOverrides("agy", "agy-model", "ultra");
+    call([...host, "--agent", "agy", "review", "--xhigh"]);
+    expectOverrides("agy", "agy-model", "xhigh");
+});
+
+test("malformed and conflicting efforts stop before probing", () => {
+    for (const args of [["max", "--xhigh"], ["--effort", "ultra", "--xhigh"], ["--effort", "max", "--effort", "low"],
+        ["--effort"], ["--effort", "-m"], [""], ["too high"], ["a\x01b"], ["a'b"], ['a"b']]) {
+        expect(call(["review", "--host", "claude", ...args], 1).reason).toContain("effort");
+    }
+    expect(call(["resume", id, "bad level", "--host", "codex"], 1).reason).toContain("effort");
+    expect(existsSync(join(repo, "calls"))).toBe(false);
+});
+
+test("global options cannot bridge a missing option value", () => {
+    for (const args of [["review", "--effort", "--host", "claude", "max"],
+        ["--host", "claude", "review", "-m", "--agent", "agy", "model"],
+        ["--host", "codex", "consult", "--effort", "--resume", id, "max"]]) {
+        expect(call(args, 1).reason).toContain("requires a value");
+    }
+    expect(existsSync(join(repo, "calls"))).toBe(false);
+});
+
+test("a different target drops stored overrides and never cascades on failure", () => {
+    seedRoutes();
+    const args = ["--host", "codex", "--agent", "claude"];
+    expect(call([...args, "preflight"])).toMatchObject({agent: "claude", model: null, effort: null});
+    call([...args, "review"]);
+    expectOverrides("claude", null, null);
+    call([...args, "review", "--model", "once", "--effort", "max"]);
+    expectOverrides("claude", "once", "max");
+    env.LOGIN_EXIT = "1";
+    expect(call([...args, "review"], 1)).toMatchObject({agent: "claude", status: "auth_failed"});
+    expect(readFileSync(join(repo, "calls"), "utf8").trim().split("\n").every(line => line.startsWith("claude "))).toBe(true);
+});
+
+test("legacy runs stay on Codex and explicit probes use the effective Codex model", () => {
+    const root = seedRoutes();
+    expect(call(["run", "review"], 0, "parax-codex.ts").agent).toBe("codex");
+    expectOverrides("codex", null, null);
+    call(["run", "review", "-m", "once", "--xhigh"], 0, "parax-codex.ts");
+    expectOverrides("codex", "once", "xhigh");
+    withParaxDb(root, db => setReviewRoute(db, "claude", "codex", {
+        review_model_id: "m2", review_effort_id: "e2", review_model_manual: 1, review_effort_manual: 1,
+    }));
+    call(["run", "review"], 0, "parax-codex.ts");
+    expectOverrides("codex", "codex-model", "ultra");
+    rmSync(join(repo, "argv"));
+    const args = ["preflight", "--host", "claude"];
+    expect(call(args)).toMatchObject({agent: "codex", model: "codex-model", effort: "ultra"});
+    expect(existsSync(join(repo, "argv"))).toBe(false);
+    env.PARAX_CODEX_EXPLICIT = "1";
+    expect(call(args).model_status).toBe("MODEL_OK");
+    expectOverrides("codex", "codex-model", null);
+    expect(call([...args, "-m", "once"]).model).toBe("once");
+    expectOverrides("codex", "once", null);
 });

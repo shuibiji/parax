@@ -16,7 +16,10 @@ import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
 import {inspectClaudeRecovery} from "../lib/claude-recovery.ts";
 import {inspectCodexHooks} from "../lib/codex-hooks.ts";
+import {resolveReviewRoute} from "../lib/agent-config";
+import {type AgentName, runtimeBinEnv} from "../lib/agents";
 import {codexChildEnv} from "../lib/agents/codex.ts";
+import {paraxStateRoot} from "../lib/project-settings";
 import {readRoutingInstructions, routingInstructionPath} from "../lib/routing-write.ts";
 import {
     codexPluginId,
@@ -1082,7 +1085,34 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
         fail(`Playwright Chromium cannot launch${details}`);
     }
 
-    if (installedHosts.includes("claude") || installedHosts.includes("agy")) {
+    const targets = new Set<AgentName>();
+    try {
+        const root = paraxStateRoot();
+        for (const host of installedHosts) {
+            targets.add(resolveReviewRoute(root, host).target);
+        }
+    } catch (error) {
+        fail(`Review routing: ${(error as Error).message}`);
+        return;
+    }
+    if (targets.has("claude")) {
+        const env = runtimeBinEnv();
+        if (!Bun.which("claude", {PATH: env.PATH})) {
+            warn("Claude second voice is not installed; install the Claude CLI manually");
+        } else if (env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim() || env.CLAUDE_CODE_OAUTH_TOKEN?.trim()) {
+            pass("Claude second voice CLI and environment credentials detected");
+        } else {
+            pass("Claude second voice CLI detected; sign-in status not checked");
+        }
+    }
+    if (targets.has("agy")) {
+        if (Bun.which("agy", {PATH: runtimeBinEnv().PATH})) {
+            pass("AGY second voice CLI detected");
+        } else {
+            warn("AGY second voice is not installed; install the AGY CLI manually");
+        }
+    }
+    if (targets.has("codex")) {
         // 版本命令会写入 Codex 临时目录，体检只查命令和登录凭据是否存在
         const env = codexChildEnv();
         if (!Bun.which("codex", {PATH: env.PATH})) {

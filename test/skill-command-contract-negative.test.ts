@@ -84,14 +84,14 @@ describe("command contract rejection", () => {
         )).toBe(true);
     });
 
-    test("rejects a Codex reasoning level outside the production set", () => {
+    test("rejects whitespace in a Codex reasoning effort", () => {
         const files = doc(
             "badeffort.md",
-            "```bash\nbun ${PARAX_ROOT}/bin/parax-codex.ts run review turbo\n```",
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-codex.ts run review \"too high\"\n```",
         );
         const failures = checkCommandContracts(root, files);
         expect(failures.some((failure) =>
-            failure.includes("invalid reasoning effort") && failure.includes("turbo")
+            failure.includes("invalid reasoning effort") && failure.includes("too high")
         )).toBe(true);
     });
 

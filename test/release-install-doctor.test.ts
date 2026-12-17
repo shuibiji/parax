@@ -17,6 +17,7 @@ import {
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {chromium} from "playwright";
+import {paraxDbPath, withParaxDb, withTransaction} from "../lib/db";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -320,6 +321,40 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("Claude Code runtime");
         expect(result.stdout).toContain("OpenAI Codex CLI runtime");
         expect(result.stdout).toContain("HEALTHY");
+    });
+
+    test("checks a shared AGY review target once without probing or writing", () => {
+        const value = fixture("shared-agy");
+        const installed = setup(value, "both");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        withParaxDb(value.env.PARAX_STATE_ROOT, db => withTransaction(db, () => {
+            db.run(`INSERT INTO parax_agent_models VALUES
+                ('m1','u','t','u','t','a1','first','First',1),
+                ('m3','u','t','u','t','a3','third','Third',1);
+                INSERT INTO parax_agents VALUES
+                ('a1','u','t','u','t','claude','Claude','m3',NULL,0,0),
+                ('a2','u','t','u','t','codex','Codex','m3',NULL,0,0),
+                ('a3','u','t','u','t','agy','AGY','m1',NULL,0,0)`);
+        }));
+        const bin = join(value.home, ".local", "bin");
+        mkdirSync(bin, {recursive: true});
+        writeFileSync(join(bin, "agy"), '#!/bin/sh\ntouch "$HOME/invoked"\n', {mode: 0o755});
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode, output(result)).toBe(0);
+        expect(result.stdout.match(/AGY second voice CLI detected/g)).toHaveLength(1);
+        expect(result.stdout).not.toContain("Codex second voice");
+        expect(result.stdout).not.toContain("Claude second voice");
+    });
+
+    test("reports a damaged routing database without writing or falling back", () => {
+        const value = fixture("bad-routing");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        writeFileSync(paraxDbPath(value.env.PARAX_STATE_ROOT), "invalid database");
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode, output(result)).toBe(1);
+        expect(result.stdout).toContain("Review routing: file is not a database");
+        expect(result.stdout).not.toContain("Codex second voice");
     });
 
     test("finds stale version, missing assets, canonical files, metadata, links, and hooks", () => {

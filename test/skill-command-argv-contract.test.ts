@@ -53,18 +53,19 @@ describe("config argv", () => {
 describe("codex argv", () => {
     test("accepts documented probe, run, effort, and resume placeholder shapes", () => {
         ok(parseCodexArgv(["probe"]));
-        expect(parseCodexArgv(["run", "review"])).toEqual({
+        expect(parseCodexArgv(["run", "review"])).toStrictEqual({
             ok: true,
-            value: {cmd: "run", mode: "review", effort: "medium", ignoredArgs: []},
+            value: {cmd: "run", mode: "review", ignoredArgs: []},
         });
         ok(parseCodexArgv(["run", "review", "high"]));
         ok(parseCodexArgv(["resume", "<session_id>"], {allowPlaceholders: true}));
     });
 
-    test("rejects missing or invalid resume IDs and unsupported effort", () => {
+    test("rejects missing or invalid resume IDs and malformed effort", () => {
         bad(parseCodexArgv(["resume"]));
         bad(parseCodexArgv(["resume", "not-a-session"]));
-        bad(parseCodexArgv(["run", "review", "turbo"]));
+        bad(parseCodexArgv(["run", "review", "too high"]));
+        bad(parseCodexArgv(["run", "review", "--effort"]));
     });
 
     test("preserves open run modes and ignored trailing arguments", () => {

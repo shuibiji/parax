@@ -324,7 +324,7 @@ function run(request: AgentRequest & {scope?: string[]}, sessionId?: string) {
         : scope ? ["review", ...scope, ...readOnly] : ["-", "-C", repoRoot, "-s", "read-only"];
     const result = spawnWithTimeout([
         "codex", "exec", ...args, "-c", 'web_search="cached"', "--json",
-        ...(!sessionId || effort ? ["-c", `model_reasoning_effort="${effort ?? "medium"}"`] : []),
+        ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
         ...(model ? ["--model", model] : []),
     ], request, codexChildEnv());
     return agentResult(result, analyzeCodexStreams(result.stdout, result.stderr, result.exitCode), sessionId);

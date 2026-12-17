@@ -152,6 +152,31 @@ for (const name of AGENT_NAMES) {
             expect(driver.resume("33333333-3333-4333-8333-333333333333", options).status).toBe("failed");
         });
 
+        test("run and resume pass only the selected model and effort", () => {
+            process.env.FAKE_OUTPUT = ok;
+            for (const model of [undefined, "chosen"]) {
+                for (const effort of [undefined, "ultra"]) {
+                    const options = {repoRoot, prompt, model, effort};
+                    const expected = [
+                        ...(effort ? name === "codex" ? ["-c", 'model_reasoning_effort="ultra"'] : ["--effort", "ultra"] : []),
+                        ...(model ? ["--model", "chosen"] : []),
+                    ];
+                    for (const resume of [false, true]) {
+                        const result = resume ? driver.resume(id, options) : driver.run(options);
+                        expect(result.status).toBe("ok");
+                        const args: string[] = call().args;
+                        if (name === "codex") {
+                            expect(args.slice(args.indexOf("--json") + 1)).toEqual(expected);
+                        } else {
+                            const start = name === "agy" ? args.indexOf("--settings") + 2 : args.indexOf("--disable-slash-commands") + 1;
+                            expect(args.slice(start)).toEqual([...(resume ? ["--resume", id] : []), ...expected,
+                                ...(name === "agy" ? [`-p=${prompt}`] : [])]);
+                        }
+                    }
+                }
+            }
+        });
+
         test("distinguishes empty output, authentication errors and timeouts", () => {
             process.env.FAKE_OUTPUT = name === "codex" ? events(" ") : JSON.stringify(name === "claude"
                 ? {...claude, result: ""} : {...agy, response: "", denied_actions: [{action: "write_file"}]});
@@ -177,6 +202,7 @@ test("Codex uses a scoped review, reports malformed lines and detects model reje
     expect(call().args.slice(0, 4)).toEqual(["exec", "review", "--base", "main"]);
     expect(call().args).toContain('sandbox_mode="read-only"');
     expect(call().args).toContain('web_search="cached"');
+    expect(call().args.join(" ")).not.toContain("model_reasoning_effort");
     process.env.FAKE_AUTH = "1";
     process.env.FAKE_OUTPUT = "model_not_found";
     expect(codexDriver.probeModel("missing").model_status).toBe("MODEL_UNUSABLE");

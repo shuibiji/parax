@@ -4,27 +4,17 @@
 import {execFileSync, spawnSync} from "node:child_process";
 import {readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
+import {readReviewRoutes, resolveReviewRoute} from "../lib/agent-config";
 import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents";
 import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
 import {codexDriver} from "../lib/agents/codex.ts";
 import {expandTilde, writeJson} from "../lib/jsonl-store.ts";
+import {paraxStateRoot} from "../lib/project-settings";
 import {getConfigValue} from "./parax-config.ts";
 import {assertAbsoluteStateRoot, deriveSlug, projectDir} from "./parax-slug.ts";
 
 const drivers = {agy: agyDriver, claude: claudeDriver, codex: codexDriver};
-
-// Codex 接受的推理深度档位，也是技能散文校验的运行时契约
-const REASONING_EFFORTS: readonly string[] = [
-    "none",
-    "minimal",
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-];
-// 默认推理深度
-const DEFAULT_REASONING_EFFORT = "medium";
 
 // CLI 接受的子命令，也是技能散文校验的运行时契约
 export const CODEX_SUBCOMMANDS = [
@@ -36,13 +26,16 @@ export const CODEX_SUBCOMMANDS = [
 // 单个 Codex 子命令
 type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
 
+// 取值须紧跟选项，提取宿主参数时也要保留这个边界
+const VALUE_FLAGS = ["--model", "-m", "--effort", "--base", "--commit"];
+
 // 可恢复会话标识格式
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 各子命令规范化后的参数
 type CodexArgs =
-    | {cmd: "probe" | "detect"; model?: string; ignoredArgs: string[]}
-    | {cmd: "run"; mode: string; effort: string; model?: string; scope?: string[]; ignoredArgs: string[]}
+    | {cmd: "probe" | "detect"; model?: string; effort?: string; ignoredArgs: string[]}
+    | {cmd: "run"; mode: string; effort?: string; model?: string; scope?: string[]; ignoredArgs: string[]}
     | {cmd: "resume"; sessionId: string; effort?: string; model?: string; ignoredArgs: string[]};
 
 // Codex 参数解析的成功或失败结果
@@ -71,6 +64,7 @@ export function parseCodexArgv(
 ): CodexArgvParseResult {
     const [rawCommand = "", ...rawArgs] = argv;
     const args: string[] = [];
+    const efforts: string[] = [];
     let model: string | undefined;
     let scope: string[] | undefined;
     /**
@@ -81,13 +75,17 @@ export function parseCodexArgv(
         ...(rawCommand === "run" && args[0] ? {mode: args[0]} : {})});
     for (let index = 0; index < rawArgs.length; index++) {
         const flag = rawArgs[index]!;
-        if (["--model", "-m", "--base", "--commit", "--uncommitted"].includes(flag)) {
+        if (flag === "--xhigh") {
+            efforts.push("xhigh");
+        } else if (VALUE_FLAGS.includes(flag) || flag === "--uncommitted") {
             const value = flag === "--uncommitted" ? undefined : rawArgs[++index];
             if (flag !== "--uncommitted" && (!value || value.startsWith("-"))) {
                 return invalid(`${flag} requires a value`);
             }
             if (flag === "--model" || flag === "-m") {
                 model = value;
+            } else if (flag === "--effort") {
+                efforts.push(value!);
             } else {
                 if (scope) {
                     return invalid("Review scopes are mutually exclusive");
@@ -110,19 +108,26 @@ export function parseCodexArgv(
         };
     }
     const command = rawCommand as CodexSubcommand;
+    const positional = command === "probe" ? args[0] : command === "detect" ? undefined : args[1];
+    if (positional !== undefined) {
+        efforts.push(positional);
+    }
+    const effort = efforts[0];
+    if (effort !== undefined && (!effort || /[\s\p{Cc}"'`]/u.test(effort))) {
+        return invalid(`invalid reasoning effort "${effort}"`);
+    }
+    if (efforts.some(value => value !== effort)) {
+        return invalid("conflicting reasoning efforts");
+    }
+    const overrides = {...(model ? {model} : {}), ...(effort ? {effort} : {})};
     if (command === "probe" || command === "detect") {
-        return {ok: true, value: {cmd: command, ...(model ? {model} : {}), ignoredArgs: args}};
+        return {ok: true, value: {cmd: command, ...overrides, ignoredArgs: command === "probe" ? args.slice(1) : args}};
     }
     if (command === "run") {
         const mode = args[0] ?? "consult";
-        const effort = args[1] ?? DEFAULT_REASONING_EFFORT;
-        const placeholderAllowed = options.allowPlaceholders && isPlaceholder(effort);
-        if (!placeholderAllowed && !REASONING_EFFORTS.includes(effort)) {
-            return invalid(`invalid reasoning effort "${effort}"; valid: ${REASONING_EFFORTS.join(" / ")}`);
-        }
         return {
             ok: true,
-            value: {cmd: command, mode, effort, ...(model ? {model} : {}), ...(scope ? {scope} : {}), ignoredArgs: args.slice(2)},
+            value: {cmd: command, mode, ...overrides, ...(scope ? {scope} : {}), ignoredArgs: args.slice(2)},
         };
     }
     const sessionId = args[0] ?? "";
@@ -135,14 +140,7 @@ export function parseCodexArgv(
                 : "resume requires a session id: bun parax-codex.ts resume <session-id> (prompt on stdin)",
         };
     }
-    const effort = args[1];
-    if (effort && !REASONING_EFFORTS.includes(effort) && !(options.allowPlaceholders && isPlaceholder(effort))) {
-        return {ok: false, error: `invalid reasoning effort "${effort}"`};
-    }
-    return {
-        ok: true,
-        value: {cmd: command, sessionId, ...(effort ? {effort} : {}), ...(model ? {model} : {}), ignoredArgs: args.slice(2)},
-    };
+    return {ok: true, value: {cmd: command, sessionId, ...overrides, ignoredArgs: args.slice(2)}};
 }
 
 /**
@@ -222,6 +220,23 @@ function saveSession(repoRoot: string, agent: AgentName, sessionId: string): boo
 }
 
 /**
+ * 单次指定档位时从原始路由区分跟随和无档位模型
+ * @param host 发起复核的宿主
+ * @param request 本次命令的覆盖参数
+ */
+function reviewRoute(host: string, request?: CodexArgs) {
+    if (!request?.effort) {
+        return resolveReviewRoute(paraxStateRoot(), host);
+    }
+    const row = readReviewRoutes(paraxStateRoot()).find(route => route.host === host);
+    if (!row) {
+        return;
+    }
+    const noEffort = row.model && row.effort === null && (!request.model || request.model === row.model);
+    return {target: row.target, model: row.modelManual ? row.model : undefined, effort: noEffort ? undefined : request.effort};
+}
+
+/**
  * 分派外审命令，旧入口沿用原来的探测和差异输出
  * @param argv 命令行参数
  * @param legacy 是否由旧版 Codex 入口调用
@@ -251,14 +266,20 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         let resume: string | undefined;
         for (let i = 0; i < argv.length; i++) {
             const flag = argv[i]!;
-            if (!legacy && flag === "--host") {
-                host = argv[++i] ?? "";
-            } else if (!legacy && flag === "--agent") {
-                target = argv[++i] ?? "";
-            } else if (!legacy && flag === "--resume") {
-                resume = argv[++i] ?? "";
-            } else {
+            if (legacy || !["--host", "--agent", "--resume"].includes(flag)) {
                 args.push(flag);
+                continue;
+            }
+            if (VALUE_FLAGS.includes(args.at(-1) ?? "")) {
+                args.push("");
+            }
+            const value = argv[++i] ?? "";
+            if (flag === "--host") {
+                host = value;
+            } else if (flag === "--agent") {
+                target = value;
+            } else {
+                resume = value;
             }
         }
         if (legacy && !(CODEX_SUBCOMMANDS as readonly string[]).includes(args[0] ?? "")) {
@@ -280,7 +301,21 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         } else if (parsed && !parsed.ok) {
             mode = parsed.mode ?? mode;
         }
-        agent = resolveExternalAgent(host, target);
+        const disabled = parsed && !explicit && command !== "detect" && !(legacy && command === "probe")
+            && getConfigValue("codex_reviews") === "disabled";
+        let route;
+        try {
+            if (!disabled && command !== "detect") {
+                route = reviewRoute(host, parsed?.ok ? parsed.value : undefined);
+            }
+        } catch (error) {
+            // 旧入口的显式咨询已锁定 Codex，配置读取失败时仍可使用本次参数
+            if (!legacy || !explicit || mode !== "consult") {
+                throw error;
+            }
+            process.stderr.write(`Review routing: ${(error as Error).message}\n`);
+        }
+        agent = resolveExternalAgent(host, legacy ? "codex" : target ?? route?.target);
         if (resume !== undefined && command !== "consult") {
             return send({reason: "--resume requires consult"});
         }
@@ -291,7 +326,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
             rmSync(sessionFile(repositoryRoot(), agent), {force: true});
             return send({status: "ok"}, 0);
         }
-        if (!explicit && command !== "detect" && !(legacy && command === "probe") && getConfigValue("codex_reviews") === "disabled") {
+        if (disabled) {
             return send({reason: 'codex_reviews disabled; re-enable: bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled (explicit /codex bypasses)'});
         }
         if (!parsed.ok) {
@@ -301,19 +336,22 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         if (request.cmd === "detect") {
             return detect();
         }
+        const selected = route?.target === agent ? route : undefined;
+        const model = request.model ?? selected?.model ?? undefined;
+        const effort = selected ? selected.effort : request.effort;
         const driver = drivers[agent];
         const check = driver.probe();
         if (request.cmd === "probe") {
             if (check.available && explicit && agent === "codex") {
-                const model = codexDriver.probeModel(request.model);
-                Object.assign(check, model, {reason: [model.reason, check.reason].filter(Boolean).join("; ")});
+                const probe = codexDriver.probeModel(model);
+                Object.assign(check, probe, {reason: [probe.reason, check.reason].filter(Boolean).join("; ")});
             }
             if (legacy) {
                 process.stdout.write(JSON.stringify(check));
                 return check.exitCode;
             }
             if (check.available) {
-                return send({...check, status: "ok"}, 0);
+                return send({...check, status: "ok", model: model ?? null, effort: effort ?? null}, 0);
             }
         }
         if (!check.available) {
@@ -334,7 +372,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         if (scope && (agent !== "codex" || prompt.trim())) {
             return send({reason: "native Review scope requires Codex and cannot include a prompt"});
         }
-        const input = {repoRoot, prompt, timeoutMs, scope, model: request.model, effort: "effort" in request ? request.effort : undefined};
+        const input = {repoRoot, prompt, timeoutMs, scope, model, effort};
         const result = request.cmd === "resume" ? driver.resume(request.sessionId, input) : driver.run(input);
         const ok = result.status === AGENT_RUN_STATUS.OK;
         const session_saved = ok && explicit && mode === "consult" && process.env.CODEX_SAVE_SESSION === "1"
@@ -352,7 +390,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         return send({...result, session_saved}, ok ? 0 : 1);
     } catch (error) {
         const reason = (error as Error).message;
-        if (agent && (mode === "preflight" || mode === "probe")) {
+        if (mode === "preflight" || mode === "probe") {
             const failure = {available: false, exitCode: AGENT_CHECK_EXIT.PROBE_ERROR, reason};
             if (legacy) {
                 process.stdout.write(JSON.stringify(failure));
