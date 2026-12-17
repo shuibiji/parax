@@ -252,7 +252,7 @@ describe("Codex imagegen adapter", () => {
             approved_variant: "A", feedback: "Keep the current hierarchy", screen: "Checkout",
         }, "main");
         const approvalJson = () => projectRows(project, `SELECT meta_json FROM parax_designs
-            WHERE kind = 'approval' AND run_key = ? AND deleted_at IS NULL`, basename(outputDir))[0]!.meta_json;
+            WHERE kind = 'approval' AND run_key = ?`, basename(outputDir))[0]!.meta_json;
         const approvedBytes = approvalJson();
         const plan = join(project, "fixture-main-plan-20260910-000000.md");
         const planBody = replaceApprovedMockups("# Plan\n\n## Problem Statement\nReview checkout states.\n", {mockups: [

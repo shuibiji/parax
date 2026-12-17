@@ -44,7 +44,7 @@ function emptyDimensions() {
 }
 
 /**
- * 将字体偏好和对应的历史会话一次写入项目库
+ * 将字体偏好和对应的历史会话一次写入当前项目
  * @param fx 偏好夹具
  * @param action 确认或拒绝
  * @param history 各字体的次数与记录时间
@@ -61,8 +61,8 @@ function seedFonts(fx: ReturnType<typeof fixture>, action: "approved" | "rejecte
     const dimensions = emptyDimensions();
     const meta = {version: 1, updated_at: NOW.toISOString(), sessions,
         dimensions: {...dimensions, fonts: {...dimensions.fonts, [action]: fonts}}};
-    writePlanning(fx.stateRoot, fx.slug, (db, project, user, machine) =>
-        saveDesign(db, project, user, machine, {kind: "taste", runKey: null, meta}));
+    writePlanning(fx.stateRoot, fx.slug, (db, project, user) =>
+        saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
 }
 
 afterEach(() => {
@@ -77,7 +77,7 @@ describe("design taste profile", () => {
         expect(readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toEqual({
             version: 1, updated_at: NOW.toISOString(), dimensions: emptyDimensions(), sessions: [],
         });
-        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
     test.each(["approved", "rejected"] as const)("records %s sessions with only the supplied dimensions", (action) => {
@@ -225,7 +225,9 @@ describe("design taste profile", () => {
             profile.sessions.fill(profile.sessions[0]!);
         }
         const content = typeof patch === "string" ? patch : JSON.stringify(profile);
-        projectRows(fx.project, "UPDATE parax_designs SET meta_json = ?", content);
+        writePlanning(fx.stateRoot, fx.slug, (db, project) => {
+            db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ?", [content, project]);
+        });
         expect(() => readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toThrow();
         expect(() => recordDesignTaste({...fx, action: "rejected", now: NOW})).toThrow();
         expect(fx.stored()).toBe(content);
@@ -246,8 +248,8 @@ describe("design taste profile", () => {
     test("rejects invalid project slugs without changing the project identity", () => {
         const fx = fixture();
         const slug = "../../Outside Project";
-        expect(() => readDesignTasteProfile(fx.stateRoot, slug, NOW)).toThrow("invalid project slug");
-        expect(() => recordDesignTaste({...fx, slug, action: "approved", now: NOW})).toThrow("invalid project slug");
+        expect(() => readDesignTasteProfile(fx.stateRoot, slug, NOW)).toThrow("Invalid project slug");
+        expect(() => recordDesignTaste({...fx, slug, action: "approved", now: NOW})).toThrow("Invalid project slug");
         expect(readdirSync(join(fx.stateRoot, "projects"))).toEqual([fx.slug]);
     });
 });

@@ -1,7 +1,6 @@
 /**
  * @fileoverview 执行两个设计入口生成正文中的产物读写命令
  */
-import {withProjectDbReadOnly} from "../lib/db";
 import {readDesignApproval} from "../lib/design-artifact.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
@@ -13,7 +12,7 @@ import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {parseDesignSystem, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
 import {planBody, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
-import {replaceApprovedDesignDirection, replaceApprovedMockups, replaceFailureModes, replaceProposedDesign} from "../lib/plan-artifact.ts";
+import {readPlanning, replaceApprovedDesignDirection, replaceApprovedMockups, replaceFailureModes, replaceProposedDesign} from "../lib/plan-artifact.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -280,8 +279,8 @@ describe("generated design entry command consumption", () => {
             const check = block(visual, "parax-design.ts system check");
             expect(JSON.parse(ok(fx, check))).toEqual({status: "missing", target});
             const image = mode === "visual" ? approve(fx, visual, "A", "design-consultation") : null;
-            const designRows = () => withProjectDbReadOnly(fx.env.PARAX_STATE_ROOT, fx.env.PARAX_PROJECT_SLUG,
-                (db) => db.query("SELECT kind, meta_json FROM parax_designs ORDER BY kind").all());
+            const designRows = () => readPlanning(fx.env.PARAX_STATE_ROOT, fx.env.PARAX_PROJECT_SLUG,
+                (db, project) => db.query("SELECT kind, meta_json FROM parax_designs WHERE project_id = ? ORDER BY kind").all(project));
             const savedApprovals = designRows();
             // 免费语义输入代表用户确认的设计值，不从夹具图片推断数值
             const input = join(fx.inputDir, "system.json");

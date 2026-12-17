@@ -280,7 +280,7 @@ describe("design artifact CLI", () => {
         for (const invalid of [null, {...confirmed, extra: true}, {...confirmed, feedback: " "}, {...confirmed, screen: ""}, {...confirmed, approved_variant: "I"}]) {
             writeFileSync(input, JSON.stringify(invalid));
             expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
-            expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+            expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
         }
         writeFileSync(input, JSON.stringify(confirmed));
         const outside = join(fx.root, "approval.json");
@@ -292,7 +292,9 @@ describe("design artifact CLI", () => {
         expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
         writeFileSync(board.images[0]!, TINY_PNG);
         json(run(fx, ["approval", "write", board.designDir, input], {}));
-        projectRows(join(fx.stateRoot, "projects/owner-repo"), "UPDATE parax_designs SET meta_json = '{broken'");
+        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+            db.run("UPDATE parax_designs SET meta_json = '{broken' WHERE project_id = ?", [id]);
+        });
         expect(run(fx, ["approval", "read", board.designDir], {}).status).not.toBe(0);
         expect(run(fx, ["approval", "write", board.designDir, input], {}).status).toBe(0);
         expect(json(run(fx, ["approval", "read", board.designDir], {}))).toMatchObject(confirmed);
@@ -409,7 +411,7 @@ describe("design artifact CLI", () => {
         const board = comparison(fx);
         const initial = json(run(fx, ["taste", "show"], {}));
         expect(initial).toMatchObject({version: 1, updated_at: expect.any(String), sessions: []});
-        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
         const reason = "fonts: Geist; layouts: Dense grid";
         const rejected = json(run(fx, ["taste", "rejected", board.images[0]!, "--reason", reason], {}));
         expect((rejected.profile as {sessions: unknown[]}).sessions).toEqual([{ts: expect.any(String), action: "rejected", variant: board.images[0], reason}]);
@@ -445,7 +447,7 @@ describe("design artifact CLI", () => {
             expect(result.status).not.toBe(0);
             expect(result.stdout).toBe("");
         }
-        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
     test.each(["show", "approved", "rejected"])("taste %s leaves malformed profiles unchanged", (action) => {
@@ -453,7 +455,9 @@ describe("design artifact CLI", () => {
         const board = comparison(fx);
         const project = join(fx.stateRoot, "projects/owner-repo");
         json(run(fx, ["taste", "approved", board.images[0]!], {}));
-        projectRows(project, "UPDATE parax_designs SET meta_json = '{broken'");
+        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+            db.run("UPDATE parax_designs SET meta_json = '{broken' WHERE project_id = ?", [id]);
+        });
         const args = action === "show" ? ["taste", action] : ["taste", action, board.images[0]!];
         const result = run(fx, args, {});
         expect(result.status).not.toBe(0);
@@ -470,8 +474,8 @@ describe("design artifact CLI", () => {
         const empty = {approved: [], rejected: []};
         const meta = {version: 1, updated_at: ts, sessions,
             dimensions: {fonts: {approved: [], rejected}, colors: empty, layouts: empty, aesthetics: empty}};
-        writePlanning(fx.stateRoot, "owner-repo", (db, project, user, machine) =>
-            saveDesign(db, project, user, machine, {kind: "taste", runKey: null, meta}));
+        writePlanning(fx.stateRoot, "owner-repo", (db, project, user) =>
+            saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
         const result = run(fx, ["taste", "approved", board.images[2]!, "--reason", "fonts: GEIST"], {});
         const payload = json(result);
         expect(result.stderr).toContain('"Geist" was rejected with stored confidence 0.75');

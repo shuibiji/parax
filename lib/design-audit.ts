@@ -8,10 +8,10 @@ import {fileURLToPath, pathToFileURL} from "node:url";
 
 import {validateBrowserUrl} from "./browser-commands.ts";
 import {readImageMetadata} from "./image-metadata.ts";
-import type {DesignRow} from "./db";
+import type {Database} from "bun:sqlite";
+import {type DesignRow, findProject, projectStateDir, withParaxDbReadOnly} from "./db";
 import {designScope, designRow, saveDesign} from "./design-artifact.ts";
 import {projectPlanRef, readPlanning, writePlanning} from "./plan-artifact.ts";
-import {safeSlug} from "./project-settings.ts";
 import {sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
 // 需要从 URL 中遮蔽的敏感查询键
@@ -617,6 +617,27 @@ function reportPlanKey(scope: Record<string, unknown>) {
 }
 
 /**
+ * 在写事务中读取本次更新或提取基线所用的报告
+ * @param reportPath 主报告路径
+ * @param location 报告所属项目和运行键
+ * @param write 使用当前报告的写操作
+ */
+function withDesignReport<T>(reportPath: string, location: ReturnType<typeof reportLocation>,
+    write: (db: Database, project: string, user: string, report: ReportSnapshot) => T): T {
+    const {root, slug, runKey, domain} = location;
+    if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
+        throw new Error(`design report not found: ${reportPath}`);
+    }
+    return writePlanning(root, slug, (db, project, user) => {
+        const row = designRow(db, project, "audit", runKey, domain);
+        if (!row) {
+            throw new Error(`design report not found: ${reportPath}`);
+        }
+        return write(db, project, user, parseDesignReport(reportPath, row.content, slug));
+    });
+}
+
+/**
  * 在项目事务中更新报告、截图归属和本次发布的索引
  * @param reportPath 主报告路径
  * @param update 只修改目标节点的转换
@@ -626,27 +647,19 @@ function reportPlanKey(scope: Record<string, unknown>) {
 function updateDesignReport(reportPath: string, update: (report: ReportSnapshot, baseline?: ReportBaseline) => string,
     index?: {indexPath: string; branch: string}, location = reportLocation(reportPath)): ReportSnapshot {
     const {root, slug, runKey, domain} = location;
-    if (!readPlanning(root, slug, (db, project) => designRow(db, project, "audit", runKey, domain))) {
-        throw new Error(`design report not found: ${reportPath}`);
-    }
-    return writePlanning(root, slug, (db, project, user, machine) => {
-        const row = designRow(db, project, "audit", runKey, domain);
-        if (!row) {
-            throw new Error(`design report not found: ${reportPath}`);
-        }
-        const current = parseDesignReport(reportPath, row.content, slug);
+    return withDesignReport(reportPath, location, (db, project, user, current) => {
         const baseline = index ? designRow(db, project, "baseline", runKey) : null;
         const content = update(current, baseline ? parseBaseline(baseline.meta_json) : undefined).trimEnd() + "\n";
         const report = parseDesignReport(reportPath, content, slug);
         const scope = reportFields(report.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
         const planKey = reportPlanKey(scope);
-        saveDesign(db, project, user, machine, {
-            kind: "audit", runKey, domain, content, planKey, project: join(root, "projects", slug),
+        saveDesign(db, project, user, {
+            kind: "audit", runKey, domain, content, planKey, project: projectStateDir(root, slug),
             images: report.findings.flatMap((item) => [...item.evidence, ...item.before ?? [], ...item.after ?? []]),
         });
         if (index) {
-            saveDesign(db, project, user, machine, {
-                kind: "audit_index", runKey, planKey, branch: index.branch, meta: {reportPath, indexPath: index.indexPath},
+            saveDesign(db, project, user, {
+                kind: "audit_index", runKey: basename(index.indexPath), planKey, branch: index.branch, meta: {reportPath, indexPath: index.indexPath},
                 content: `${report.sections["PR Summary"]}\n\nReport: ${reportPath}\n`,
             });
         }
@@ -664,19 +677,19 @@ export function createDesignReport(stateRoot: string, slug: string, input: unkno
     const scope = reportScope(input, slug);
     const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
     const domain = new URL(scope.url as string).hostname.replace(/[^a-zA-Z0-9._-]/g, "-");
-    const directory = join(resolve(stateRoot), "projects", safeSlug(slug), "designs", `design-audit-${date}`);
+    const directory = join(projectStateDir(stateRoot, slug), "designs", `design-audit-${date}`);
     const reportPath = join(directory, `design-audit-${domain}.md`);
     const content = `# Design Audit\n\n## Scope\n\n${renderReportFields(scope, SCOPE_LABELS, ["pages", "references"])}\n`;
     const {runKey} = reportLocation(reportPath);
     const report = parseDesignReport(reportPath, content, slug);
-    return writePlanning(stateRoot, slug, (db, project, user, machine) => {
+    return writePlanning(stateRoot, slug, (db, project, user) => {
         const previous = designRow(db, project, "audit", runKey, domain);
         if (previous) {
             parseDesignReport(reportPath, previous.content, slug);
         }
         mkdirSync(join(directory, "screenshots"), {recursive: true});
-        saveDesign(db, project, user, machine, {
-            kind: "audit", runKey, domain, content, planKey: reportPlanKey(scope), project: dirname(dirname(directory)), images: [],
+        saveDesign(db, project, user, {
+            kind: "audit", runKey, domain, content, planKey: reportPlanKey(scope), project: projectStateDir(stateRoot, slug), images: [],
         });
         return report;
     });
@@ -808,10 +821,10 @@ function parseBaseline(meta: string): ReportBaseline {
  */
 export function listDesignBaselines(root: string, slug: string) {
     const rows = readPlanning(root, slug, (db, project) => db.query<DesignRow, [string]>(`SELECT run_key, meta_json
-        FROM parax_designs WHERE project_id = ? AND kind = 'baseline' AND deleted_at IS NULL ORDER BY run_key DESC`).all(project)) ?? [];
+        FROM parax_designs WHERE project_id = ? AND kind = 'baseline' ORDER BY run_key DESC`).all(project)) ?? [];
     return rows.map((row) => {
         const {date, url} = parseBaseline(row.meta_json);
-        return {path: join(root, "projects", slug, "designs", row.run_key!, "design-baseline.json"), date, url};
+        return {path: join(projectStateDir(root, slug), "designs", row.run_key!, "design-baseline.json"), date, url};
     });
 }
 
@@ -836,23 +849,23 @@ export function readDesignBaseline(path: string): ReportBaseline {
  * @param reportPath 准确主报告路径
  */
 export function writeDesignBaseline(reportPath: string): {path: string; baseline: ReportBaseline} {
-    const report = readDesignReport(reportPath);
-    if (report.scores === null || report.scores.final !== null) {
-        throw new Error("design baseline must be written from Phase 6 before final scores");
-    }
-    const scope = reportFields(report.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
-    const baseline: ReportBaseline = {
-        date: new Date().toLocaleDateString("sv-SE"), url: scope.url as string, ...report.scores.baseline,
-        findings: report.findings.map(({id, title, impact, category}) => ({id, title, impact, category})),
-    };
-    const path = join(dirname(reportPath), "design-baseline.json");
-    const {root, slug, runKey} = designScope(dirname(reportPath));
-    return writePlanning(root, slug, (db, project, user, machine) => {
+    const location = reportLocation(reportPath);
+    const {runKey} = location;
+    return withDesignReport(reportPath, location, (db, project, user, report) => {
+        if (report.scores === null || report.scores.final !== null) {
+            throw new Error("design baseline must be written from Phase 6 before final scores");
+        }
+        const scope = reportFields(report.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
+        const baseline: ReportBaseline = {
+            date: new Date().toLocaleDateString("sv-SE"), url: scope.url as string, ...report.scores.baseline,
+            findings: report.findings.map(({id, title, impact, category}) => ({id, title, impact, category})),
+        };
+        const path = join(dirname(reportPath), "design-baseline.json");
         const previous = designRow(db, project, "baseline", runKey);
         if (previous) {
             parseBaseline(previous.meta_json);
         }
-        saveDesign(db, project, user, machine, {kind: "baseline", runKey, meta: baseline, planKey: reportPlanKey(scope)});
+        saveDesign(db, project, user, {kind: "baseline", runKey, meta: baseline, planKey: reportPlanKey(scope)});
         return {path, baseline};
     });
 }
@@ -888,7 +901,8 @@ function designReportSummary(report: ReportSnapshot): {body: string; line: strin
  */
 export function finalizeDesignReport(reportPath: string, user: string, branch: string): ReportSnapshot & {indexPath: string} {
     const date = new Date().toLocaleString("sv-SE", {hour12: false}).replaceAll("-", "").replaceAll(":", "").replace(" ", "-");
-    const indexPath = join(dirname(dirname(dirname(reportPath))), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
+    const location = reportLocation(reportPath);
+    const indexPath = join(projectStateDir(location.root, location.slug), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
     const report = updateDesignReport(reportPath, (current, baseline) => {
         const scope = reportFields(current.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
         const required = ["First Impression", "Inferred Design System", "Scores", "Quick Wins"];
@@ -911,6 +925,6 @@ export function finalizeDesignReport(reportPath: string, user: string, branch: s
         }
         const summary = designReportSummary(current);
         return replaceReportSection(replaceReportSection(current.content, "Summary", summary.body), "PR Summary", summary.line);
-    }, {indexPath, branch});
+    }, {indexPath, branch}, location);
     return {...report, indexPath};
 }

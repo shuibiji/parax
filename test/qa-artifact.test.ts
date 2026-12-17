@@ -9,7 +9,7 @@ import {basename, dirname, join} from "node:path";
 import {
     annotateQaRun,
     qaSourceCommit,
-    checkQaRunCurrent,
+    checkQaRunSnapshot,
     createQaRun,
     discardQaRun,
     finalizeQaRun,
@@ -21,7 +21,9 @@ import {
 } from "../lib/qa-artifact.ts";
 import {createVisualComparisonArtifact} from "../lib/design-visual-comparison.ts";
 import {executeQaRecord} from "../lib/qa-execution";
-import {withProjectDb, withProjectDbReadOnly, type QaRunRow} from "../lib/db";
+import {findProject, findProjectRowById, refreshFts, withParaxDbReadOnly, type QaRunRow} from "../lib/db";
+import {readPlanning, writePlanning} from "../lib/plan-artifact";
+import {projectRows} from "./helpers/artifact-handoff";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from(
@@ -119,9 +121,8 @@ function passingRecord(evidence: ReturnType<typeof writeQaEvidence>): QaExecutio
  */
 function stored(runDir: string) {
     const root = dirname(dirname(dirname(dirname(runDir))));
-    return withProjectDbReadOnly(root, "owner-repo", (db) => db.query<QaRunRow, [string]>(
-        "SELECT * FROM parax_qa_runs WHERE id = ?",
-    ).get(basename(runDir)))!;
+    return readPlanning(root, basename(dirname(dirname(runDir))), (db, project) =>
+        findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, basename(runDir)))!;
 }
 
 /**
@@ -130,8 +131,8 @@ function stored(runDir: string) {
  * @param content 明细正文
  */
 function replaceDetails(runDir: string, content: string) {
-    withProjectDb(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db) => {
-        db.run("UPDATE parax_qa_runs SET details_json = ? WHERE id = ?", [content, basename(runDir)]);
+    writePlanning(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db, project) => {
+        db.run("UPDATE parax_qa_runs SET details_json = ? WHERE project_id = ? AND id = ?", [content, project, basename(runDir)]);
     });
 }
 
@@ -141,9 +142,9 @@ function replaceDetails(runDir: string, content: string) {
  * @param executions 按发生顺序排列的执行记录
  */
 function seedExecutions(runDir: string, executions: QaExecutionRecord[]) {
-    withProjectDb(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db) => {
-        db.run("UPDATE parax_qa_runs SET details_json = json_set(details_json, '$.executions', json(?)) WHERE id = ?",
-            [JSON.stringify(executions), basename(runDir)]);
+    writePlanning(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db, project) => {
+        db.run("UPDATE parax_qa_runs SET details_json = json_set(details_json, '$.executions', json(?)) WHERE project_id = ? AND id = ?",
+            [JSON.stringify(executions), project, basename(runDir)]);
     });
 }
 
@@ -209,6 +210,55 @@ describe("QA run artifact", () => {
         expect(serialized).not.toMatch(/private-user|private-pass/);
         expect(new URL(created.run.target.requested).searchParams.get("token")).toBe("[REDACTED]");
         expect(new URLSearchParams(new URL(created.run.target.requested).hash.slice(1)).get("code")).toBe("[REDACTED]");
+    });
+
+    test("scopes reads, writes, baselines and physical cleanup to the selected project", () => {
+        const {stateRoot, repo, root} = fixture();
+        const input = {
+            stateRoot, slug: "alpha", owner: "qa" as const, plan: null, baselineRunId: null,
+            caseEvidence: {status: "NOT_PROVIDED" as const, path: null}, designEvidence: {paths: []},
+            source: {commit: qaSourceCommit(repo), dirty: false, targetRevision: null},
+            requestedTarget: "service", scopeLabels: ["service"],
+        };
+        const a = createQaRun(input);
+        const id = a.run.runId;
+        const foreign = join(stateRoot, "projects/beta/qa-runs", id);
+        const record = serviceRecord("service", true, "PASS", "01");
+        expect(listQaRuns(stateRoot, "beta")).toEqual([]);
+        expect(() => readQaRun(foreign)).toThrow("cannot read QA run");
+        expect(() => recordQaExecution(foreign, record)).toThrow("cannot read QA run");
+        discardQaRun(foreign);
+        expect(withParaxDbReadOnly(stateRoot, db => findProject(db, "beta"))).toBeNull();
+        const b = createQaRun({...input, slug: "beta"});
+        expect(() => createQaRun({...input, baselineRunId: id})).toThrow("invalid QA baseline run ID");
+        expect(() => createQaRun({...input, slug: "beta", baselineRunId: id})).toThrow("invalid QA baseline run ID");
+        expect(() => createQaRun({...input, slug: "beta", runId: id})).toThrow("UNIQUE constraint failed");
+        expect(() => readQaRun(foreign)).toThrow("cannot read QA run");
+        expect(() => recordQaExecution(foreign, record)).toThrow("cannot read QA run");
+        discardQaRun(foreign);
+        expect(listQaRuns(stateRoot, "alpha")).toEqual([a]);
+        expect(listQaRuns(stateRoot, "beta")).toEqual([b]);
+        recordQaExecution(b.runDir, record);
+        const stagedReportPath = join(root, "sealed.md");
+        writeFileSync(stagedReportPath, qaReport("PASS"));
+        const sealed = finalizeQaRun(b.runDir, {stagedReportPath, endCommit: input.source.commit, endDirty: false});
+        expect(() => createQaRun({...input, baselineRunId: sealed.runId})).toThrow("invalid QA baseline run ID");
+        writePlanning(stateRoot, "alpha", (db, project, user) => {
+            db.run(`INSERT INTO parax_assets (id, created_by, created_at, updated_by, updated_at, project_id,
+                rel_path, mime_type, size_bytes, owner_table, owner_id)
+                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, 'application/json', 2, 'parax_qa_runs', ?6)`,
+            [crypto.randomUUID(), user, a.run.createdAt, project, `qa-runs/${id}/evidence/result.json`, id]);
+            refreshFts(db, {project_id: project, source_table: "parax_qa_runs", source_id: id, title: "Draft", content: "Open", tags: "qa"});
+        });
+        discardQaRun(a.runDir);
+        const project = join(stateRoot, "projects/alpha");
+        expect(projectRows(project, "SELECT id FROM parax_qa_runs")).toEqual([]);
+        expect(projectRows(project, "SELECT id FROM parax_assets")).toEqual([]);
+        expect(projectRows(project, "SELECT source_id FROM parax_search_fts")).toEqual([]);
+        expect(existsSync(a.runDir)).toBe(false);
+        expect(readQaRun(b.runDir)).toEqual(sealed);
+        expect(projectRows(join(stateRoot, "projects/beta"), "SELECT source_id, content FROM parax_search_fts"))
+            .toEqual([{source_id: b.run.runId, content: qaReport("PASS")}]);
     });
 
     test("reads valid rows only and ignores unrelated evidence directories", () => {
@@ -278,6 +328,8 @@ describe("QA run artifact", () => {
         const absent = join(fx.stateRoot, "projects", input.slug, "qa-runs", crypto.randomUUID());
         expect(listQaRuns(fx.stateRoot, input.slug)).toEqual([]);
         expect(() => readQaRun(absent)).toThrow(/cannot read QA run/);
+        expect(() => recordQaExecution(absent, serviceRecord("service", true, "PASS", "01"))).toThrow("cannot read QA run");
+        discardQaRun(absent);
         expect(existsSync(fx.stateRoot)).toBe(false);
         const created = createQaRun(input);
         const evidence = writeQaEvidence(
@@ -890,11 +942,11 @@ describe("QA run artifact", () => {
         finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
 
         const current = {repoRoot: fx.repo, casePath: input.caseEvidence.path, designPaths: input.designEvidence.paths, commit, dirty: false, targetRevision: "deploy-7"};
-        expect(checkQaRunCurrent(created.runDir, current)).toMatchObject({current: false, overall: "PASS", reasons: [expect.stringContaining("Plan-bound")]});
+        expect(checkQaRunSnapshot(readQaRun(created.runDir), current)).toMatchObject({current: false, overall: "PASS", reasons: [expect.stringContaining("Plan-bound")]});
         const evidenceContent = readFileSync(evidence.path, "utf8");
         writeFileSync(evidence.path, "tampered\n");
         expect(() => readQaRun(created.runDir)).toThrow(/invalid QA run/i);
-        expect(() => checkQaRunCurrent(created.runDir, current)).toThrow(/invalid QA run/i);
+        expect(() => checkQaRunSnapshot(readQaRun(created.runDir), current)).toThrow(/invalid QA run/i);
         writeFileSync(evidence.path, evidenceContent);
 
         const open = createQaRun({
@@ -1137,13 +1189,13 @@ describe("QA run artifact", () => {
             id: "dashboard-visual", kind: "visual", scope: "visual", required: true,
             comparisons: [{scenarioId: "S1", sourcePath: target, screenshotPath: screenshot}],
         }, {repoRoot: fx.repo, runtimeRoot: ROOT, runDir: created.runDir});
-        expect(record.status).toBe("PASS");
+        expect(record.status, record.unverifiedReason ?? "").toBe("PASS");
         expect(record.evidence[1]?.path).toBe(`parax-qa://${created.run.runId}/visual`);
         recordQaExecution(created.runDir, record);
         const report = join(fx.root, "visual-report.md");
         writeFileSync(report, qaReport("PASS"));
         finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
-        expect(checkQaRunCurrent(created.runDir, {repoRoot: fx.repo, casePath: created.run.caseEvidence.path, designPaths: [target], commit, dirty: false, targetRevision: null})).toMatchObject({current: false, overall: "PASS"});
+        expect(checkQaRunSnapshot(readQaRun(created.runDir), {repoRoot: fx.repo, casePath: created.run.caseEvidence.path, designPaths: [target], commit, dirty: false, targetRevision: null})).toMatchObject({current: false, overall: "PASS"});
     });
 
     test("reads a sealed report after the staging file is removed", () => {

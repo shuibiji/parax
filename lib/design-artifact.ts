@@ -5,9 +5,8 @@ import {lstatSync, realpathSync, statSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import type {Database} from "bun:sqlite";
-import {type DesignRow, newId, refreshFts, softDeleteRow, utcNow} from "./db";
+import {assertProjectSlug, deleteFts, type DesignRow, newId, projectStateDir, refreshFts, utcNow} from "./db";
 import {readPlanning, writePlanning} from "./plan-artifact.ts";
-import {safeSlug} from "./project-settings.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 
 // 设计批准的固定字段
@@ -165,7 +164,7 @@ function normalizeStoredDesignFeedback(value: unknown): StoredDesignFeedback {
 }
 
 /**
- * 从项目设计目录解析库位置和运行键
+ * 从设计目录解析状态根、项目代号和运行键
  * @param designDir 设计产物的绝对目录
  */
 export function designScope(designDir: string) {
@@ -175,12 +174,14 @@ export function designScope(designDir: string) {
         || basename(dirname(project)) !== "projects" || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(runKey)) {
         throw new Error("expected the exact project design directory");
     }
-    return {root: dirname(dirname(project)), slug: safeSlug(basename(project)), runKey};
+    const slug = basename(project);
+    assertProjectSlug(slug);
+    return {root: dirname(dirname(project)), slug, runKey};
 }
 
 /**
  * 在当前连接读取对应的设计记录
- * @param db 项目库
+ * @param db 当前连接
  * @param projectId 项目主键
  * @param kind 设计类别
  * @param runKey 运行键，项目偏好留空
@@ -188,34 +189,33 @@ export function designScope(designDir: string) {
  */
 export function designRow(db: Database, projectId: string, kind: DesignRow["kind"], runKey: string | null, domain: string | null = null) {
     return db.query<DesignRow, (string | null)[]>(`SELECT * FROM parax_designs WHERE project_id = ? AND kind = ?
-        AND run_key IS ? AND domain IS ? AND deleted_at IS NULL`).get(projectId, kind, runKey, domain);
+        AND run_key IS ? AND domain IS ?`).get(projectId, kind, runKey, domain);
 }
 
 /**
- * 在同一事务按活行唯一键保存记录和所属图片
- * @param db 项目库
+ * 在同一事务按项目内唯一键保存记录和所属图片
+ * @param db 当前连接
  * @param projectId 项目主键
  * @param userId 当前用户
- * @param machineId 本机标识
  * @param row 设计记录和本次引用的项目图片
  */
-export function saveDesign(db: Database, projectId: string, userId: string, machineId: string, row: {
+export function saveDesign(db: Database, projectId: string, userId: string, row: {
     kind: DesignRow["kind"]; runKey: string | null; meta?: object; boardId?: string; domain?: string;
     screen?: string; branch?: string; planKey?: string; content?: string; project?: string; images?: string[];
 }) {
     const now = utcNow();
     const {id} = db.query<{id: string}, (string | null)[]>(`INSERT INTO parax_designs
-        (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, kind, run_key, board_id,
+        (id, created_by, created_at, updated_by, updated_at, project_id, kind, run_key, board_id,
          domain, screen, branch, plan_id, content, meta_json)
-        VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
-            (SELECT id FROM parax_plans WHERE project_id = ?5 AND plan_key = ?12 AND deleted_at IS NULL), ?13, ?14)
+        VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+            (SELECT id FROM parax_plans WHERE project_id = ?4 AND plan_key = ?11), ?12, ?13)
         ON CONFLICT DO UPDATE SET updated_by = excluded.updated_by, updated_at = excluded.updated_at,
-            machine_id = excluded.machine_id, board_id = excluded.board_id, branch = excluded.branch,
+            board_id = excluded.board_id, branch = excluded.branch,
             screen = excluded.screen, plan_id = excluded.plan_id, content = excluded.content, meta_json = excluded.meta_json
-        RETURNING id`).get(newId(), userId, now, machineId, projectId, row.kind, row.runKey, row.boardId ?? null,
+        WHERE project_id = ?4 RETURNING id`).get(newId(), userId, now, projectId, row.kind, row.runKey, row.boardId ?? null,
         row.domain ?? null, row.screen ?? null, row.branch ?? null, row.planKey ?? null, row.content ?? "", JSON.stringify(row.meta ?? {}))!;
     if (row.content) {
-        refreshFts(db, {source_table: "parax_designs", source_id: id, title: row.domain ?? row.runKey!, content: row.content, tags: row.kind});
+        refreshFts(db, {project_id: projectId, source_table: "parax_designs", source_id: id, title: row.domain ?? row.runKey!, content: row.content, tags: row.kind});
     }
     if (row.images && row.project) {
         const project = row.project;
@@ -223,17 +223,16 @@ export function saveDesign(db: Database, projectId: string, userId: string, mach
             id: newId(), path: relative(project, path).split(sep).join("/"), size: statSync(path).size,
         }));
         const data = JSON.stringify(images);
-        db.run(`UPDATE parax_assets SET deleted_by = ?1, deleted_at = ?2, updated_by = ?1, updated_at = ?2
-            WHERE owner_table = 'parax_designs' AND owner_id = ?3 AND deleted_at IS NULL
-            AND rel_path NOT IN (SELECT value ->> 'path' FROM json_each(?4))`, [userId, now, id, data]);
+        db.run(`DELETE FROM parax_assets WHERE project_id = ? AND owner_table = 'parax_designs' AND owner_id = ?
+            AND rel_path NOT IN (SELECT value ->> 'path' FROM json_each(?))`, [projectId, id, data]);
         if (images.length) {
-            db.run(`INSERT INTO parax_assets (id, created_by, created_at, updated_by, updated_at, machine_id,
+            db.run(`INSERT INTO parax_assets (id, created_by, created_at, updated_by, updated_at,
                 project_id, rel_path, mime_type, size_bytes, owner_table, owner_id)
-                SELECT coalesce(a.id, j.value ->> 'id'), ?1, ?2, ?1, ?2, ?3, ?4, j.value ->> 'path', 'image/png',
-                    j.value ->> 'size', 'parax_designs', ?5 FROM json_each(?6) j LEFT JOIN parax_assets a
-                    ON a.owner_table = 'parax_designs' AND a.owner_id = ?5 AND a.rel_path = j.value ->> 'path' AND a.deleted_at IS NULL
+                SELECT coalesce(a.id, j.value ->> 'id'), ?1, ?2, ?1, ?2, ?3, j.value ->> 'path', 'image/png',
+                    j.value ->> 'size', 'parax_designs', ?4 FROM json_each(?5) j LEFT JOIN parax_assets a
+                    ON a.project_id = ?3 AND a.owner_table = 'parax_designs' AND a.owner_id = ?4 AND a.rel_path = j.value ->> 'path'
                 WHERE true ON CONFLICT(id) DO UPDATE SET size_bytes = excluded.size_bytes, updated_by = excluded.updated_by,
-                    updated_at = excluded.updated_at, machine_id = excluded.machine_id`, [userId, now, machineId, projectId, id, data]);
+                    updated_at = excluded.updated_at WHERE project_id = ?3`, [userId, now, projectId, id, data]);
         }
     }
 }
@@ -246,7 +245,7 @@ export function saveDesign(db: Database, projectId: string, userId: string, mach
 export function writeDesignFeedback(designDir: string, feedback: StoredDesignFeedback): void {
     const stored = normalizeStoredDesignFeedback(feedback);
     const {root, slug, runKey} = designScope(designDir);
-    writePlanning(root, slug, (db, project, user, machine) => saveDesign(db, project, user, machine, {
+    writePlanning(root, slug, (db, project, user) => saveDesign(db, project, user, {
         kind: stored.regenerated ? "feedback-pending" : "feedback", runKey, boardId: stored.boardId, meta: stored,
     }));
 }
@@ -263,7 +262,7 @@ export function readDesignFeedback(designDir: string, boardId: string): StoredDe
     }
     const row = readPlanning(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT * FROM parax_designs
         WHERE project_id = ? AND run_key = ? AND board_id = ? AND kind IN ('feedback', 'feedback-pending')
-        AND deleted_at IS NULL ORDER BY kind LIMIT 1`).get(project, runKey, boardId));
+        ORDER BY kind LIMIT 1`).get(project, runKey, boardId));
     if (!row) {
         return null;
     }
@@ -288,12 +287,14 @@ export function clearPendingFeedback(designDir: string, boardId: string): boolea
     if (!matches) {
         return false;
     }
-    return writePlanning(root, slug, (db, project, user) => {
-        const pending = designRow(db, project, "feedback-pending", runKey);
-        if (pending?.board_id !== boardId) {
+    return writePlanning(root, slug, (db, project) => {
+        const pending = db.query<{id: string}, string[]>(`DELETE FROM parax_designs
+            WHERE project_id = ? AND kind = 'feedback-pending' AND run_key = ? AND board_id = ? RETURNING id`)
+            .get(project, runKey, boardId);
+        if (!pending) {
             return false;
         }
-        softDeleteRow(db, "parax_designs", pending.id, user);
+        deleteFts(db, project, "parax_designs", pending.id);
         return true;
     });
 }
@@ -373,9 +374,9 @@ export function writeDesignApproval(designDir: string, value: unknown, branch: s
     }
     const {root, slug, runKey} = designScope(designDir);
     const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: utcNow(), screen: input.screen, branch};
-    writePlanning(root, slug, (db, project, user, machine) => saveDesign(db, project, user, machine, {
+    writePlanning(root, slug, (db, project, user) => saveDesign(db, project, user, {
         kind: "approval", runKey, screen: input.screen, branch, meta: approval,
-        project: dirname(dirname(designDir)), images: [join(designDir, `variant-${input.approved_variant}.png`)],
+        project: projectStateDir(root, slug), images: [join(designDir, `variant-${input.approved_variant}.png`)],
     }));
     return approval;
 }
@@ -390,11 +391,11 @@ export function writeDesignApproval(designDir: string, value: unknown, branch: s
 export function listDesignArtifacts<T extends object>(root: string, slug: string, kind: "approval" | "finalized",
     parse: (designDir: string, value: unknown) => {row: T; file?: string}): (T & {mtimeMs: number})[] {
     const records = readPlanning(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT run_key, meta_json, updated_at
-        FROM parax_designs WHERE project_id = ? AND kind = ? AND deleted_at IS NULL`).all(project, kind)) ?? [];
+        FROM parax_designs WHERE project_id = ? AND kind = ?`).all(project, kind)) ?? [];
     const rows: {row: T; dir: string; mtimeMs: number}[] = [];
     let lastError: Error | undefined;
     for (const record of records) {
-        const dir = join(root, "projects", slug, "designs", record.run_key!);
+        const dir = join(projectStateDir(root, slug), "designs", record.run_key!);
         try {
             const {row, file} = parse(dir, JSON.parse(record.meta_json));
             let mtimeMs = Date.parse(record.updated_at);

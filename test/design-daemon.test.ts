@@ -224,7 +224,7 @@ describe("design daemon endpoints", () => {
             const submitted = await runtime.fetch(request("POST", endpoint, feedback()));
             expect(await submitted.json()).toEqual({received: true, action: "submitted"});
             const rows = () => projectRows(join(root, "projects/owner-repo"),
-                "SELECT kind, meta_json FROM parax_designs WHERE board_id = ? AND deleted_at IS NULL ORDER BY kind", board.id);
+                "SELECT kind, meta_json FROM parax_designs WHERE board_id = ? ORDER BY kind", board.id);
             const saved = rows();
             expect(saved.map((row) => row.kind)).toEqual(["feedback", "feedback-pending"]);
             finishBody?.();
