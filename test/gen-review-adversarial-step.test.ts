@@ -22,9 +22,9 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("With one usable source both consensus counts are zero.");
     });
 
-    test("reads the Codex switch and availability before any pass", () => {
+    test("reads the external switch and availability before any pass", () => {
         const output = genReviewAdversarialStep();
-        const switchIndex = output.indexOf("### Codex switch and availability (read before any pass)");
+        const switchIndex = output.indexOf("### External review switch and availability (read before any pass)");
         const passIndex = output.indexOf("### Pass 1");
         expect([switchIndex, passIndex]).not.toContain(-1);
         expect(switchIndex).toBeLessThan(passIndex);
@@ -34,15 +34,18 @@ describe("gen-review-adversarial-step", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(genReviewAdversarialStep()).toContain(FILESYSTEM_BOUNDARY);
         expect(output).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
-        expect(output).toContain("The Codex adversarial pass reads the complete diff with `git diff --no-ext-diff --no-textconv \"$DIFF_BASE\"` and each untracked file in full, including tests and fixtures.");
+        expect(output).toContain("The external adversarial pass reads the complete diff with `git diff --no-ext-diff --no-textconv \"$DIFF_BASE\"` and each untracked file in full, including tests and fixtures.");
         expect(output).toContain("Read untracked source files in full");
         expect(output).not.toContain("Contextual Review Context");
     });
 
-    test("the Codex host keeps the complete test patch out of the blind summary", () => {
-        const output = genReviewAdversarialStep("codex");
+    test.each(["claude", "codex", "agy"])("%s supplies the full patch only to the shell-free second pass", (host) => {
+        const output = genReviewAdversarialStep(host);
         const pass = output.indexOf("### Pass 2");
         expect(output.slice(0, pass)).toContain("Tests and fixtures (summary only)");
+        expect(output.slice(0, pass)).not.toContain("append the full tracked patch");
+        expect(output.slice(pass)).toContain("When `REVIEW_AGENT` is `claude` or `agy`");
+        expect(output.slice(pass)).toContain("untracked inventory and link text");
         expect(output.indexOf("append the full tracked patch")).toBeGreaterThan(pass);
         expect(output.slice(pass)).toContain("this supplement to Pass 1");
         expect(output.slice(pass)).toContain("remove it after recording the result");
@@ -54,10 +57,10 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("Each adversarial reviewer ends with ONE line: `Recommendation: <action> because <specific finding or no-fix rationale>`.");
     });
 
-    test("routes Claude FIXABLE findings to Fix-First and shows Codex output verbatim as information", () => {
+    test("routes Claude FIXABLE findings to Fix-First and shows external output verbatim as information", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("FIXABLE findings flow into the same Fix-First pipeline as the structured review; INVESTIGATE findings are informational.");
-        expect(output).toContain("Present usable output verbatim under `CODEX ADVERSARIAL REVIEW:`; it is informational.");
+        expect(output).toContain("Present usable output verbatim under `<AGENT> ADVERSARIAL REVIEW:`; it is informational.");
     });
 
     test("keeps the structured check independent of missing or unreadable shared material", () => {
@@ -83,8 +86,8 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("Opposite judgments of the same point → **DISAGREE**; list both views.");
         expect(output).toContain("A finding raised by only one source follows that source's rule: Claude FIXABLE findings enter Fix-First; Claude INVESTIGATE findings and Pass 2 findings stay informational; Pass 3 findings follow the P1 gate above.");
         expect(output).toContain("Carry existing decisions into Fix-First. Agreement does not authorize a fix or reopen a decision to continue.");
-        expect(output).toContain("A finding raised by more than one of the primary review, the Claude subagent, and Codex is high confidence; give it priority.");
-        expect(output).toContain("The two consensus counts still compare only the Claude subagent and Codex.");
+        expect(output).toContain("A finding raised by more than one of the primary review, the Claude subagent, and the external reviewer is high confidence; give it priority.");
+        expect(output).toContain("The two consensus counts still compare only the Claude subagent and the external reviewer.");
         expect(output).not.toContain("Unresolved adversarial findings block APPROVE");
     });
 
@@ -116,11 +119,15 @@ const structuredReviewCases = [
  * @param mode 仓库启动场景或假 codex 的输出方式
  * @param timeoutTools 是否使用系统超时工具
  * @param baseRef 探测交给结构化检查的引用
+ * @param model 预检返回的手选模型
+ * @param effort 预检返回的手选档位
  */
 function runStructuredReview(
     mode: (typeof structuredReviewCases)[number][0] | "hang" | "not-a-repo",
     timeoutTools: "system" | "none" = "system",
     baseRef = "main",
+    model = "",
+    effort = "",
 ): {stdout: string; args: string[]} {
     const root = mkdtempSync(join(tmpdir(), "parax-structured-review-"));
     const repo = join(root, "repo");
@@ -163,6 +170,9 @@ function runStructuredReview(
         _REPO_ROOT: mode === "known-root" ? repo : "",
         EXPECTED_REPO: repo,
         DIFF_BASE_REF: baseRef,
+        REVIEW_AGENT: "codex",
+        REVIEW_MODEL: model,
+        REVIEW_EFFORT: effort,
     };
     for (const key of Object.keys(env)) {
         if (key.startsWith("GIT_")) {
@@ -216,7 +226,7 @@ test("reports failed startup without invoking Codex outside a repository", () =>
 test.each(["none", "system"] as const)("stops a hung review at the deadline with %s timeout tools", (timeoutTools) => {
     const {stdout, args} = runStructuredReview("hang", timeoutTools);
     expect(stdout.split("\n")).toContain("STRUCTURED_REVIEW: failed | exit: 124");
-    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"']);
+    expect(args).toEqual(["review", "--base", "main", "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"']);
 });
 
 test.each(structuredReviewCases)("runs the generated structured review against the base branch with fake codex output %s", (mode, status) => {
@@ -225,7 +235,18 @@ test.each(structuredReviewCases)("runs the generated structured review against t
     if (mode === "fail") {
         expect(stdout.trim().split("\n")).toEqual([status, ...Array.from({length: 20}, (_, i) => `error ${i + 4}`)]);
     }
-    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"']);
+    expect(args).toEqual(["review", "--base", "main", "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"']);
+});
+
+test.each([
+    ["0/0", "", "", []],
+    ["1/0", 'model "a"\\b', "", ["-c", 'model="model \\"a\\"\\\\b"']],
+    ["0/1", "", "low", ["-c", 'model_reasoning_effort="low"']],
+    ["1/1", "selected", "xhigh", ["-c", 'model="selected"', "-c", 'model_reasoning_effort="xhigh"']],
+] as const)("Pass 3 forwards only the %s overrides from preflight", (_, model, effort, overrides) => {
+    const {args, stdout} = runStructuredReview("clean", "system", "origin/main", model, effort);
+    expect(stdout).toContain("STRUCTURED_REVIEW: ok | has_p1: false");
+    expect(args).toEqual(["review", "--base", "origin/main", "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"', ...overrides]);
 });
 
 test.each([50, 200])("counts %i added and removed increment lines in generated Bash", (count) => {
@@ -362,7 +383,7 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
             const ref = probe.find((line) => line.startsWith("DIFF_BASE_REF: "))?.slice("DIFF_BASE_REF: ".length);
             expect(ref).toBe(`origin/${base}`);
             expect(runStructuredReview("clean", "system", ref).args).toEqual([
-                "review", "--base", `origin/${base}`, "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"',
+                "review", "--base", `origin/${base}`, "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"',
             ]);
         }
         mkdirSync(join(repo, "test"));
@@ -396,15 +417,15 @@ test("preserves generated command paths and input with a spaced runtime director
         const commands = [...output.matchAll(/`((?:REPO_ROOT="\$_REPO_ROOT" )?bun [^`\n]+)`/g)].map((match) => match[1]!);
         commands.push(...[...output.matchAll(/```bash\n([\s\S]*?)```/g)]
             .map((match) => match[1]!).filter((block) => block.includes("parax-review-log.ts")));
-        const args = [["get", "codex_reviews"], ["set", "codex_reviews", "enabled"], ["--host", "claude", "preflight"], ["--host", "claude", "run", "challenge", "high"], ["write"]];
+        const args = [["get", "codex_reviews"], ["set", "codex_reviews", "enabled"], ["--host", "claude", "preflight"], ["--host", "claude", "run", "challenge", "--agent", "codex"], ["write"]];
         expect(commands).toHaveLength(args.length);
         for (const [index, command] of commands.entries()) {
             const runnable = command.replace("<clean|issues_found>", "issues_found")
-                .replace("<codex+subagent|subagent-only|codex-only>", "codex+subagent")
+                .replaceAll("<agent>", "codex").replace("codex+subagent|subagent-only|codex-only", "codex+subagent")
                 .replace("<N>", "2").replace("<N>", "1").replace("<pass|fail|skipped|informational>", "fail");
             const result = spawnSync("bash", ["-c", runnable], {
                 cwd: root,
-                env: {...process.env, HOME: root, PARAX_ROOT: runtime, ADVERSARIAL_PROMPT_FILE: prompt, REPO_ROOT: runtime, _REPO_ROOT: root},
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime, ADVERSARIAL_PROMPT_FILE: prompt, REVIEW_AGENT: "codex", REPO_ROOT: runtime, _REPO_ROOT: root},
                 input: "",
                 encoding: "utf8",
                 timeout: 10000,
@@ -481,13 +502,23 @@ test.each([
     }
 });
 
-test.each([["claude", "codex", "Agent tool"], ["agy", "codex", "invoke_subagent"], ["codex", "claude", "spawn_agent"]] as const)("%s challenges through %s and gates only with a selected Codex", (host, agent, tool) => {
+test.each([["claude", "Agent tool"], ["agy", "invoke_subagent"], ["codex", "spawn_agent"]] as const)("%s challenges the preflight target and gates only with a selected Codex", (host, tool) => {
     const output = genReviewAdversarialStep(host);
     expect(output).toContain(`--host ${host} preflight`);
-    expect(output).toContain(`--host ${host} run challenge high`);
+    expect(output).toContain("`agent` as `REVIEW_AGENT`");
+    expect(output).toContain("`exitCode === 0`");
+    expect(output).toContain(`--host ${host} run challenge --agent "$REVIEW_AGENT"`);
+    expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
     expect(output).toContain(tool);
-    expect(output).toContain(`"host":"${host}","agent":"${agent}"`);
-    expect(output).toContain(`source: ${agent}+subagent`);
+    expect(output).toContain(`"host":"${host}","agent":"<agent>"`);
+    expect(output).toContain("source: <agent>+subagent");
     expect(output).toContain("For a selected Claude or AGY target, run the full Pass 2 challenge when available and record `gate: skipped`");
-    expect(output.includes("codex review --base")).toBe(agent === "codex");
+    expect(output.includes("codex review --base")).toBe(host !== "codex");
+    if (host === "codex") {
+        expect(output).toContain("### Pass 3: gate: skipped");
+    } else {
+        expect(output).toContain("only if `REVIEW_AGENT = codex`");
+        expect(output).toContain("`model` and `effort` as `REVIEW_MODEL` and `REVIEW_EFFORT`");
+        expect(output).not.toContain("--model");
+    }
 });

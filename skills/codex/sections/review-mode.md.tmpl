@@ -13,8 +13,8 @@ staged, unstaged, and untracked changes. An empty scope is not an automatic PASS
 ### Native scoped Review
 
 Only for a Codex target with no additional instructions, set CODEX_SCOPE to base, commit, or
-uncommitted and CODEX_REF to the verified ref when needed. Set CODEX_EFFORT to high
-or the explicit xhigh, and CODEX_MODEL to the explicit model or empty. Set RESULT_FILE
+uncommitted and CODEX_REF to the verified ref when needed. Set CODEX_EFFORT to xhigh only for an explicit --xhigh,
+otherwise leave it empty. Set CODEX_MODEL to the explicit model or empty. Set RESULT_FILE
 to this invocation's private capture path. Use the 360000 ms outer wait:
 
 ```bash
@@ -27,11 +27,15 @@ case "$CODEX_SCOPE" in
   uncommitted) scope=(--uncommitted) ;;
   *) printf 'Invalid Review scope\n' >&2; exit 1 ;;
 esac
+effort=()
+if [ "${CODEX_EFFORT:-}" = xhigh ]; then
+  effort=(xhigh)
+fi
 model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} review "$CODEX_EFFORT" "${scope[@]}" "${model[@]}" < /dev/null > "$RESULT_FILE"
+PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} review --agent "${REVIEW_AGENT:?set the preflight agent}" "${effort[@]}" "${scope[@]}" "${model[@]}" < /dev/null > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -101,11 +105,15 @@ Then run with the same outer wait and explicit overrides, but no native scope fl
 ```bash
 umask 077
 mkdir -p "$(dirname "$RESULT_FILE")" || exit $?
+effort=()
+if [ "${CODEX_EFFORT:-}" = xhigh ]; then
+  effort=(xhigh)
+fi
 model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} review "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} review --agent "${REVIEW_AGENT:?set the preflight agent}" "${effort[@]}" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"

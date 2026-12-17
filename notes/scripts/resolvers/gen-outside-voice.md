@@ -4,11 +4,11 @@
 
 ## Purpose
 
-`scripts/resolvers/gen-outside-voice.ts`：装配规划主审后的外部复核说明。
+`scripts/resolvers/gen-outside-voice.ts`：装配规划主审后的外部复核说明。两阶段用 `run review --agent "$REVIEW_AGENT"` 复用预检选定的目标，模型和档位按[复核路由](../../config-doc.md#review-routing)处理。记录里的 `<agent>` 和 `<agent>-only` 使用预检回执中的 `agent`；无回执时只记实际本家来源，省略 `agent`。
 
 支持 plan-review 和 plan-eng-review。前者在 PLAN_TEMP 严格读回后，按 [Planning Voice Protocol 的 Flow](gen-planning-voice-protocol.md#flow) 调用 preflight 和 pass。只把有效结果交给 Phase 6，和主审结果一起保存，实际来源为 `<agent>-only` 或 subagent-only，确认数和分歧数（consensus_confirmed、consensus_disagree）都为零；后者在三家宿主上完成主审后调用同一协议，输入最新严格读回的 Plan。工程结果通过 write 命令记录，绑定准确 Plan 和 phase，findings 取实际展示的问题数，status 没有发现记 clean、有发现记 issues_found（本轮已接受并改掉的也算），确认数和分歧数为零；写入成功时使用返回的回执，写入失败时报告实际诊断、说明本轮外审的登记结果尚未确认并继续主审后续输出。
 
-两者都完整展示外审的实质发现和与主审的分歧。用户已作决定的事项，展示时说明原决定；只有新依据足以影响原判断，才就同一事项再问。对需要用户决定的事项逐条提问，四个选项：A 采纳（改 Plan）、B 保持现状（不再争论）、C 先调查再决定（调查完回到同一问题）、D 加进 TODOS.md。选 D 时两者做法不同：plan-review 把这条并进 Phase 6 统一提出的 TODO 提案；工程评审在普通会话中当场按 [TODO Policy](gen-todos-policy.md#flow) 写入这一条并展示返回的编号、状态和写入结果，在宿主 Plan Mode 禁止写入根目录 `TODOS.md` 时保留已批准项待退出后写入并说明待写状态。主审同意外审意见也不自动采纳，不得自行批准改变计划。plan-review 就分歧提问时，在同一题里列出双方的主张和依据，推荐 A 或 B，并用一句话说明哪一方的依据更有说服力；工程评审先展示分歧，再就需要用户决定的事项逐项提问。如有会改变判断的背景，一并说明。plan-review 每次写入 Plan 后都运行 `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"` 读回最新快照，按 Phase 4 既有规则重查受影响的检查项，补查先前跳过、现在适用的项，并把最新快照带入 Phase 6。有效外审结果和主审没有分歧时，说明两边一致：`No review tension — both reviewers agree.`
+两者都完整展示外审的实质发现和与主审的分歧。用户已作决定的事项，展示时说明原决定；只有新依据足以影响原判断，才就同一事项再问。对需要用户决定的事项逐条提问，四个选项：A 采纳（改 Plan）、B 保持现状（不再争论）、C 先调查再决定（调查完回到同一问题）、D 加进 TODOS.md。选 D 时两者做法不同：plan-review 把这条并进 Phase 6 统一提出的 TODO 提案；工程评审在普通会话中当场按 [TODO Policy](gen-todos-policy.md#flow) 写入这一条并展示返回的编号、状态和写入结果，在宿主 Plan Mode 禁止写入根目录 `TODOS.md` 时保留已批准项待退出后写入并说明待写状态。主审同意外审意见也不自动采纳，不得自行批准改变计划。plan-review 就分歧提问时，在同一题里列出双方的主张和依据，推荐 A 或 B，并用一句话说明哪一方的依据更有说服力；工程评审先展示分歧，再就需要用户决定的事项逐项提问。如有会改变判断的背景，一并说明。plan-review 每次写入 Plan 后都运行 `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"` 读回最新快照，按 Phase 4 既有规则重查受影响的检查项，补查先前跳过、现在适用的项，并把最新快照带入 Phase 6。有效外审结果和主审没有分歧时，说明两位评审意见一致。
 
 ## Flow
 
@@ -34,9 +34,9 @@ plan-eng-review → 三家宿主
 |---|---|---|---|
 | Plan Review 有效外审 | 只采用 外部目标或备用本家子代理 的一份结果，不写独立 outside-voice 行 | 完整展示发现，已有决定且无影响判断的新依据时不再提问；对需要决定的分歧，在同一题里给出双方主张、依据及相关背景，推荐 A 或 B 并用一句话说明理由；实际单份来源、findings 和零共识进入 Phase 6；unavailable 只展示 | 单份来源、事务和 null 规则 |
 | Plan Review 关闭或全部不可用 | 不编造外部意见，继续 Phase 6 | 关闭或无有效结果时按共享协议返回；outsideVoice=null | 三家宿主、关闭、失败和 null 分支 |
-| 工程评审可用外审 | 只采用 外部目标或备用本家子代理 的一份结果 | write；plan、phase、host、agent、source、findings、status 和零共识；成功使用回执，失败报告实际诊断并说明本轮外审的登记结果尚未确认，继续主审后续输出 | 调用顺序、固定输入和真实记录往返 |
+| 工程评审可用外审 | 只采用 外部目标或备用本家子代理 的一份结果 | write；plan、phase、host、已有的 agent、source、findings、status 和零共识；成功使用回执，失败报告实际诊断并说明本轮外审的登记结果尚未确认，继续主审后续输出 | 调用顺序、固定输入和真实记录往返 |
 | 工程评审关闭或全部不可用 | 不编造外部意见，不写记录 | 关闭或无有效结果时按共享协议返回 | 各分支独立断言 |
-| 有效外审和主审没有分歧 | 说明两边一致 | 两个分支在处理分歧之后输出 `No review tension — both reviewers agree.` | 两个分支都有这句 |
+| 有效外审和主审没有分歧 | 说明两边一致 | 两个分支在处理分歧之后说明两位评审意见一致 | 两处均核对固定提示 |
 | 采纳 | 只改用户采纳的内容 | Plan Review 通过对应 writer 写入后运行完整路径 `read-revision`，按最新快照重查受影响项、补查新适用项，沿用 Phase 4 的检查深度 | 写后回读、补查与重查范围 |
 | 保持现状 | 不改 Plan，不再争论 | 记下并沿用用户的决定 | 外审以相同依据重提时照常展示，不再提问 |
 | 先调查 | 补证据后回到同一问题再决定 | 调查结果交用户 | 调查结果交用户决定 |

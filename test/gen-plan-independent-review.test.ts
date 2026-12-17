@@ -2,7 +2,7 @@
  * @fileoverview 验证 /plan 可选独立复核的两条路径和结果处理
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -24,15 +24,14 @@ const OUTPUT = genPlanIndependentReview(context("claude"));
 const FLAT = OUTPUT.replace(/\s+/g, " ");
 // 直接运行生成的复核和清理命令
 const blocks = [...OUTPUT.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
-const run = blocks.find((value) => value.includes("CODEX_TIMEOUT_MS=300000"))!;
 const cleanup = blocks.find((value) => value.includes('rm -f -- "$PROMPT_FILE"'))!;
 
 describe("genPlanIndependentReview", () => {
-    test.each([["codex", "Claude", "spawn_agent"], ["agy", "Codex", "invoke_subagent"]] as const)("%s offers %s then a native fallback", (host, agent, tool) => {
+    test.each([["codex", "spawn_agent"], ["agy", "invoke_subagent"]] as const)("%s offers the preflight target then a native fallback", (host, tool) => {
         const output = genPlanIndependentReview(context(host));
         expect(output).toContain(`parax-agent.ts" --host ${host} preflight`);
-        expect(output).toContain(`parax-agent.ts" --host ${host} run review high`);
-        expect(output).toContain(`SECOND OPINION (${agent}):`);
+        expect(output).toContain(`parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT"`);
+        expect(output).toContain("SECOND OPINION (<agent>):");
         expect(output).toContain(tool);
         expect(output).toContain(host === "agy" ? "ask_question" : "request_user_input");
     });
@@ -42,7 +41,7 @@ describe("genPlanIndependentReview", () => {
         expect(FLAT).toContain("If they decline, set `independentReviewEvidence` to `null` and continue to Phase 4.");
     });
 
-    test("preserves user quotes and runs Codex read-only with separate cleanup", () => {
+    test("preserves user quotes and requests a read-only review with separate cleanup", () => {
         expect(FLAT).toContain("the key answers with relevant verbatim user quotes");
         expect(OUTPUT).toContain("> " + FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> "));
         expect(OUTPUT).toContain("(`timeout: 360000`)");
@@ -91,45 +90,50 @@ describe("genPlanIndependentReview", () => {
         }
     });
 
-    test("runs the adapter only with a readable prompt and preserves its terminal result", () => {
+    test.each([["claude", "agy"], ["codex", "claude"], ["agy", "codex"]] as const)("%s sends a readable prompt only to %s and preserves the result", (host, agent) => {
         const dir = mkdtempSync(join(tmpdir(), "parax-independent-review-"));
         try {
-            const repo = join(dir, "repo");
-            const cwd = join(repo, "src");
-            mkdirSync(cwd, {recursive: true});
-            const prompt = join(dir, "prompt.md");
-            const env = {PATH: `${dir}:${process.env.PATH}`, HOME: dir, TMPDIR: dir, CODEX_HOME: dir, CODEX_API_KEY: "fixture",
-                PARAX_ROOT: join(import.meta.dir, ".."), PARAX_STATE_ROOT: dir, PROMPT_FILE: prompt};
-            expect(Bun.spawnSync(["git", "init", "-q"], {cwd: repo, env}).exitCode).toBe(0);
-            writeFileSync(join(dir, "codex"), `#!/bin/sh
-printf '%s\\n' "$@" > "$PROMPT_FILE.args"
-if [ "$1" = --version ]; then
-    echo 'codex-cli 1.0.0'
-    exit 0
-fi
-cat > "$PROMPT_FILE.input"
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"Review body"}}'
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":2}}'
-echo 'fixture diagnostic' >&2
-exit "$REVIEW_EXIT"
-`, {mode: 0o755});
-            const missing = Bun.spawnSync(["bash", "-c", run], {cwd, env});
+            const output = genPlanIndependentReview(context(host));
+            expect(output).toContain("`agent` as `REVIEW_AGENT`");
+            expect(output).toContain("`exitCode === 0`");
+            expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            const run = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].find((match) => match[1]!.includes("CODEX_TIMEOUT_MS=300000"))![1]!;
+            const runtime = join(dir, "runtime with spaces");
+            mkdirSync(join(runtime, "bin"), {recursive: true});
+            const prompt = join(dir, "prompt file.md");
+            const called = join(dir, "adapter-called");
+            const env = {PATH: process.env.PATH, HOME: dir, TMPDIR: dir, PARAX_ROOT: runtime, PROMPT_FILE: prompt, REVIEW_AGENT: agent};
+            writeFileSync(join(runtime, "bin/parax-agent.ts"), `/**
+ * @fileoverview 回传独立复核的参数、输入与指定的退出结果
+ */
+await Bun.write(${JSON.stringify(called)}, "called");
+const code = Number(process.env.REVIEW_EXIT);
+console.log(JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.text(), timeout: process.env.CODEX_TIMEOUT_MS,
+    status: code ? "failed" : "ok", exit_code: code, agent_text: "Review body", stderr_tail: "fixture diagnostic"}));
+process.exit(code ? 1 : 0);
+`);
+            const missing = Bun.spawnSync(["bash", "-c", run], {cwd: dir, env});
             expect(missing.exitCode).not.toBe(0);
             expect(missing.stdout.toString()).toBe("");
             expect(missing.stderr.toString()).toContain(prompt);
-            expect(existsSync(`${prompt}.args`)).toBe(false);
-
+            expect(existsSync(called)).toBe(false);
+            for (const name of ["PROMPT_FILE", "REVIEW_AGENT"]) {
+                const absent = Bun.spawnSync(["bash", "-c", run], {cwd: dir, env: {...env, [name]: ""}});
+                expect(absent.exitCode).not.toBe(0);
+                expect(absent.stderr.toString()).toContain(`${name}: set ${name}`);
+                expect(absent.stdout.toString()).toBe("");
+                expect(existsSync(called)).toBe(false);
+            }
             for (const status of [0, 3]) {
                 writeFileSync(prompt, "Review this Plan.\nKeep both lines.\n");
-                const child = Bun.spawnSync(["bash", "-c", run], {cwd, env: {...env, REVIEW_EXIT: String(status)}});
+                const child = Bun.spawnSync(["bash", "-c", run], {cwd: dir, env: {...env, REVIEW_EXIT: String(status)}});
                 expect(child.exitCode).toBe(status === 0 ? 0 : 1);
-                expect(JSON.parse(child.stdout.toString())).toMatchObject({status: status === 0 ? "ok" : "failed",
-                    exit_code: status, agent_text: "Review body", stderr_tail: "fixture diagnostic"});
-                expect(readFileSync(`${prompt}.input`, "utf8")).toBe(readFileSync(prompt, "utf8"));
-                expect(readFileSync(`${prompt}.args`, "utf8").trim().split("\n")).toEqual(["exec", "-", "-C", realpathSync(repo),
-                    "-s", "read-only", "-c", 'web_search="cached"', "--json", "-c", 'model_reasoning_effort="high"']);
+                expect(existsSync(called)).toBe(true);
+                expect(JSON.parse(child.stdout.toString())).toEqual({status: status === 0 ? "ok" : "failed",
+                    exit_code: status, agent_text: "Review body", stderr_tail: "fixture diagnostic", timeout: "300000",
+                    input: readFileSync(prompt, "utf8"), args: ["--host", host, "run", "review", "--agent", agent]});
                 expect(existsSync(`${prompt}.err`)).toBe(false);
-                expect(Bun.spawnSync(["bash", "-c", cleanup], {cwd, env}).exitCode).toBe(0);
+                expect(Bun.spawnSync(["bash", "-c", cleanup], {cwd: dir, env}).exitCode).toBe(0);
                 expect(existsSync(prompt)).toBe(false);
             }
         } finally {
@@ -157,17 +161,17 @@ exit "$REVIEW_EXIT"
         expect(FLAT).toContain("the strongest interpretation of the requirement, the most important missed evidence, the confirmed premise it challenges and what evidence would validate that challenge (or `none` if it challenges no premise), and what to build first, what to defer, and how that changes the approach comparison.");
     });
 
-    test("falls back to a fresh Claude on any Codex failure and then to null", () => {
+    test("falls back to a fresh Claude on any external failure and then to null", () => {
         expect(FLAT).toContain("Report the actual preparation or execution error before switching reviewers.");
         expect(FLAT).toContain("its call fails, times out, or returns no usable text, dispatch one fresh Claude subagent with the Agent tool");
         expect(FLAT).toContain("the same complete prompt already in this session");
-        expect(FLAT).toContain("Keep a usable Codex result even if cleanup fails.");
+        expect(FLAT).toContain("Keep a usable external result even if cleanup fails.");
         expect(FLAT).toMatch(/If the subagent fails, times out, or returns no usable text,.*`independentReviewEvidence` to `null`, and continue to Phase 4/);
         expect(FLAT).toContain("Keep at most one usable result.");
     });
 
     test("shows the result, summarizes it and leaves premises to the user", () => {
-        expect(FLAT).toContain("Show a usable result in full, verbatim, under `SECOND OPINION (Codex):` or `SECOND OPINION (Claude subagent):`.");
+        expect(FLAT).toContain("Show a usable result in full, verbatim, under `SECOND OPINION (<agent>):` or `SECOND OPINION (Claude subagent):`.");
         expect(FLAT).toContain("summarize it in three to five bullets: where you agree, where you disagree and why, and whether the challenged premise changes your recommendation.");
         expect(FLAT).toContain("When the review challenges a confirmed premise, use AskUserQuestion to let the user revise that premise or keep it.");
         expect(FLAT).toContain("Use the premise the user chose when comparing approaches in Phase 4.");

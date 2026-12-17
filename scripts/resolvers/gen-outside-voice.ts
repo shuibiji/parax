@@ -21,7 +21,7 @@ export function genOutsideVoice(ctx: BuildContext): string {
         throw new Error(`OUTSIDE_VOICE is not defined for skill "${ctx.skillName}"`);
     }
 
-    const {host, agent, local, external, ask} = reviewParticipants(ctx.hostName);
+    const {host, local, ask} = reviewParticipants(ctx.hostName);
 
     if (ctx.skillName === "plan-review") {
         return `## Phase 5: Outside Voice
@@ -55,7 +55,7 @@ Carry the latest snapshot into Phase 6. Deferred findings join the Phase 6 TODO 
 findings do not change formal state.
 
 Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt is usable. Otherwise retain host, agent, the actual
-\`source\` (\`${agent}-only\` or \`subagent-only\`), distinct \`findings\` count, and
+\`source\` (\`<agent>-only\` or \`subagent-only\`), distinct \`findings\` count, and
 \`consensus_confirmed: 0\` and \`consensus_disagree: 0\` for the Phase 6 strict transaction. \`unavailable\` is display-only and must
 not be persisted as an Outside Voice record.
 
@@ -65,11 +65,11 @@ not be persisted as an Outside Voice record.
     const persist = `
 
 **Ledger record.** After handling the usable result, append one Plan-bound machine record.
-If no outside result is usable, do not write this record. Substitute the actual single source and
+If no outside result is usable, do not write this record. Substitute the preflight agent, actual single source and
 the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 \`\`\`bash
-echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","host":"${host}","agent":"${agent}","source":"${agent}-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","host":"${host}","agent":"<agent>","source":"<agent>-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
 \`plan\` is the exact durable \`PLAN_FILE\` basename. \`status\` is \`clean\` when
@@ -80,7 +80,7 @@ If the write succeeds, use its receipt. If it fails, report the actual diagnosti
 
 Run this after the phase's complete primary work. The external reviewer receives the latest
 strictly read Plan and repository boundary, without primary-review conclusions. Use at most one
-usable external result: ${external} first, a fresh ${local} only when ${external} cannot return a usable result.
+usable result: try the selected reviewer first, then a fresh ${local} subagent only if that attempt is unavailable or unusable.
 
 ${genPlanningVoicePreflight(ctx)}
 

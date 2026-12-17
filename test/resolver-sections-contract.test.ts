@@ -75,18 +75,19 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).not.toContain("Keep the Claude subagent only");
     });
 
-    test("tries Codex once and reuses the same Plan prompt only for fallback", () => {
+    test("tries the preflight target once and reuses the same Plan prompt only for fallback", () => {
         expect(output).toContain("planning-voice-plan-eng-review-<unique>.md");
         expect(output).toContain("Then include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger");
         expect(output).toContain("Do not include Plan Direction, primary-review conclusions");
         expect(output).toContain("same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full");
-        const adapter = 'bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$OUTSIDE_VOICE_PROMPT_FILE"';
+        const adapter = 'bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"';
         expect(output).toContain(adapter);
+        expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
         expect(output.match(/parax-agent\.ts["']?\s+--host\s+\w+\s+run\b/g)).toHaveLength(1);
         expect(output).not.toMatch(/parax-codex\.ts["']?\s+run\b/);
         expect(output.indexOf(adapter))
-            .toBeLessThan(output.indexOf("Only if Codex is unavailable or its attempt fails"));
-        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
+            .toBeLessThan(output.indexOf("Only if the external reviewer is unavailable or its attempt fails"));
+        expect(output).toContain("Do not dispatch Claude after a usable external result");
         expect(output).not.toContain("-blind-<unique>.md");
         expect(output).not.toContain("-contextual-<unique>.md");
     });
@@ -289,8 +290,8 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(claude).toContain("allow no further review dispatch");
         expect(claude).toContain("Do not include primary-review conclusions or another reviewer's output");
         expect(claude).toContain("360000ms Bash timeout");
-        expect(claude).toContain("Do not dispatch Claude after a usable Codex result");
-        expect(claude).toContain("source: codex-only");
+        expect(claude).toContain("Do not dispatch Claude after a usable external result");
+        expect(claude).toContain("source: <agent>-only");
         expect(claude).toContain("source: subagent-only");
         expect(claude).toContain("source: unavailable");
         expect(claude).toContain("both consensus counts are zero");
@@ -303,15 +304,15 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
     });
 
     test.each([
-        ["codex", "Claude", "Codex", "spawn_agent"],
-        ["agy", "Codex", "AGY", "invoke_subagent"],
-    ] as const)("%s includes one external opinion and a native fallback", (hostName, external, local, tool) => {
+        ["codex", "Codex", "spawn_agent"],
+        ["agy", "AGY", "invoke_subagent"],
+    ] as const)("%s includes one external opinion and a native fallback", (hostName, local, tool) => {
         const text = flat(genOutsideVoice(context({skillName: "plan-review", hostName})));
         expect(text).toContain("## Phase 5: Outside Voice");
-        expect(text).toContain(`parax-agent.ts" --host ${hostName} run review high`);
-        expect(text).toContain(`Do not dispatch ${local} after a usable ${external} result`);
+        expect(text).toContain(`parax-agent.ts" --host ${hostName} run review --agent "$REVIEW_AGENT"`);
+        expect(text).toContain(`Do not dispatch ${local} after a usable external result`);
         expect(text).toContain(`fresh ${local} subagent with the ${tool}`);
-        expect(text).toContain(`source: ${external.toLowerCase()}-only`);
+        expect(text).toContain("source: <agent>-only");
     });
 
     test("historical report rows are scoped by current plan basename", () => {

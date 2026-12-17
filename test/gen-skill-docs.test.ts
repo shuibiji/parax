@@ -61,7 +61,9 @@ describe("renderTemplate", () => {
 
     test("keeps the external challenge on Codex", () => {
         const output = renderTemplate("A{{REVIEW_ADVERSARIAL_STEP}}B", "review", getHostConfig("codex"));
-        expect(output).toContain("--host codex run challenge high");
+        expect(output).toContain('--host codex run challenge --agent "$REVIEW_AGENT"');
+        expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+        expect(RESOLVERS.REVIEW_AGENT).toBeUndefined();
     });
 
     test("rejects unknown names, including prototype names", () => {

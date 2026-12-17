@@ -32,7 +32,8 @@ Ordinary read-only repository review keeps its authorized state operations.
 # /parax-codex — Independent Review and Consultation
 
 Use one external reviewer for an explicitly requested Review, Challenge, or Consult.
-The current host is `{{REVIEW_HOST}}`. Claude and AGY use Codex; Codex uses Claude.
+The current host is `{{REVIEW_HOST}}`. By default, Claude and AGY use Codex and Codex uses Claude.
+`parax config review` can change this mapping. Use `preflight.agent` as the sole target.
 Keep the preflight receipt's `agent` as `REVIEW_AGENT` for this invocation. If the target
 is unavailable, report the reason and stop the external request. Never try a third provider.
 Stop when the current Git project
@@ -69,10 +70,10 @@ create them with restrictive permissions and retain their exact paths.
 
 Extract `-m <model>` or `--model <model>` and `--xhigh` from the request before
 probing. Keep them out of the business question. Missing option values or conflicting
-review scopes require clarification, never guessed values. No model override means
-the external CLI's own default; do not select a model yourself. Review and Challenge use high,
-Consult uses medium; `--xhigh` alone overrides that default. Explain its extra time
-and tokens without inventing a multiplier or running a second pass automatically.
+review scopes require clarification, never guessed values. Without an explicit override, omit the corresponding argument so the adapter follows the
+configured model and effort or the target CLI's current settings. Only `--xhigh` sets
+`CODEX_EFFORT=xhigh`; otherwise leave it empty. Explain the extra time and tokens for
+`--xhigh` without inventing a multiplier or running a second pass automatically.
 
 Set `CODEX_MODEL` only to an explicit override, otherwise empty:
 
@@ -89,8 +90,8 @@ only the automatic `codex_reviews` switch, not authentication, sandboxing, or us
 permission, and never changes the persisted switch. `run` and `resume` use the same
 marker but do not repeat the model request.
 
-For a Claude or AGY target, continue only on exit 0 and status `ok`.
-Otherwise report the actual target's diagnostic. Skip the Codex-specific probe and
+Only `exitCode === 0` in the preflight JSON makes the target available. For Claude or AGY, continue on that result.
+On failure report the actual target's diagnostic. For both targets skip the Codex-specific probe and
 model migration instructions below. Never read or edit credentials.
 
 For a Codex target:
@@ -117,6 +118,7 @@ Cache failure does not erase a real probe result or count as a successful cache 
 
 Only for a Codex target: when the probe or business execution explicitly rejects a model, first show the
 actual error. This is not a timeout, a clean review, or permission to change auth.
+For this lookup, set `REVIEW_MODEL` to the preflight `model` or empty for null. Export it and `CODEX_MODEL`.
 Parse config.toml from the configured Codex home and output only the selected model and replacement:
 
 ```bash
@@ -125,17 +127,18 @@ bun -e '
   const path = require("node:path");
   const home = process.env.CODEX_HOME?.trim() || path.join(require("node:os").homedir(), ".codex");
   const config = Bun.TOML.parse(fs.readFileSync(path.join(home, "config.toml"), "utf8"));
-  const model = process.env.CODEX_MODEL || config.model;
+  const model = process.env.CODEX_MODEL || process.env.REVIEW_MODEL || config.model;
   const replacement = config.notice?.model_migrations?.[model];
   console.log(JSON.stringify({model, replacement: typeof replacement === "string" ? replacement : null}));
 '
 ```
 
-If a replacement exists, tell the user which replacement will be used and that the
-permanent fix is updating the config's model line. Set it as this invocation's
-explicit model, repeat the probe once, then retry the selected mode once with the
-same scope/materials. Do not change the config. If no replacement exists, config
-cannot be read, or the replacement is rejected, advise updating the model line.
+Explain how to change the original selection: correct or remove an explicit `-m` or `--model`,
+use `parax config review` for a manually selected model, or update the Codex model setting
+when following the CLI. Do not change any settings yourself.
+If a replacement exists, name it, set it as this invocation's explicit model, repeat the probe once
+with `--agent "$REVIEW_AGENT"`, then retry the selected mode once with the same scope and materials.
+If no replacement exists, the config cannot be read, or the replacement is rejected, report the reason.
 Stop if no business attempt occurred; otherwise finish the actual mode's failure
 handling, including Review's unverified FAIL record. Do not loop or switch providers.
 

@@ -20,19 +20,19 @@ Autoplan 内的 PDR 图片选择、Board 反馈决定和摘要确认沿 [Autopla
 
 设计偏好记录只有 Shotgun 写，Consultation 和 PDR 只读。`taste show` 返回用户喜欢和明确不喜欢的字体、配色、布局和风格（fonts、colors、layouts、aesthetics 四类），置信度在读取时按时间衰减。用户明确拒绝某张展示过的图片并确认后，写 rejected；本轮收到批准回执后，写 approved。用户可以给理由，只有写成 `fonts: …; colors: …; layouts: …; aesthetics: …` 的部分会带上维度信息，否则只记这一次选择。没选中、评分低、出图失败和重新生成本身都不算拒绝；读取旧批准作为输入也不算一次新批准。本轮批准和已有的强偏好冲突时，写入前先说明冲突并问用户：更新长期偏好，还是只用这一次。只用这一次就照常保存批准、不写长期偏好；更新或没有冲突就写 approved，直接使用返回的 `profile` 和 `conflicts`。冲突判断所需的读取、偏好写入失败时报告原错，略过剩余的长期偏好操作。正式批准和选图照常交回；明确拒绝也照常进入重画或最终确认。
 
-三家宿主都为 PDR、Consultation 和 Design Review 生成独立意见指令，其他入口返回空。文字外审通过 `bin/parax-agent.ts --host <host>` 选唯一默认目标：Claude 和 AGY 调 Codex，Codex 调 Claude。目标不可用时保留本宿主的全新子代理，不尝试第三家。Claude 用 Agent，Codex 用 `spawn_agent`（`fork_turns: "none"`），AGY 用 `invoke_subagent`；都等本次任务的真实终态。选择题按[宿主提问规则](preamble/gen-ask-user-format.md)使用 `AskUserQuestion`、`request_user_input` 或 `ask_question`。
+三家宿主都为 PDR、Consultation 和 Design Review 生成独立意见指令，其他入口返回空。文字外审通过 `bin/parax-agent.ts --host <host>` 按[复核路由](../../config-doc.md#review-routing)选唯一目标。独立流程和编排流程均保存预检回执的 `agent` 为 `REVIEW_AGENT`，在同一次 Bash 调用中设置该值并执行 `run review --agent "$REVIEW_AGENT"`。模型和档位由适配器决定，只有 Codex 目标使用缓存搜索。目标不可用时保留本宿主的全新子代理，不尝试第三家。Claude 用 Agent，Codex 用 `spawn_agent`（`fork_turns: "none"`），AGY 用 `invoke_subagent`；都等本次任务的真实终态。选择题按[宿主提问规则](preamble/gen-ask-user-format.md)使用 `AskUserQuestion`、`request_user_input` 或 `ask_question`。
 
 Design Review 在 Phase 6 修复前基线之后、问题分类之前自动运行；PDR 在视觉目标定下或文本路径结束后、七遍检查之前，Consultation 在产品背景和可选研究之后、完整提案之前使用。独立调用的 PDR 和 Consultation 先问用户，拒绝就跳过调用和记录，继续主流程；Autoplan 内的 PDR 通过同一 `DESIGN_OUTSIDE_VOICES` 自动执行下述编排分支。
 
 - PDR：两路都读当前完整 Plan 工作稿。外部目标 按硬性拒绝项、七项设计判断（litmus）和页面类型规则作答，给出具体问题、对用户的影响和修改；本宿主子代理独立看信息层级，加载、空、错误、成功和部分完成状态，用户旅程，设计是否具体，以及实现时仍需猜测的设计细节。Autoplan 内只有 外部目标 额外取得前序需求阶段的实际发现和分歧；本宿主盲审不取得主会话分析、前序总结或另一份回答，外部目标 也不取得本阶段盲审输出。
 - Design Review：两路看相关前端源码和已有页面观察。外部目标 按间距、字体、颜色、响应式、可访问性、动效和卡片这些设计硬规则，以及 litmus 和硬性拒绝项检查，第 1 项看首屏能否立即识别应用、服务或页面用途，每条引用 file:line；本宿主子代理看跨文件的一致性。
-- Consultation：两路都拿完整任务背景、确认的产品特点、系统约束、设计偏好和研究证据（Plan 输出模式另带 Plan 路径和适用约束），各自提出具体的视觉方向、字体、色值、CSS 变量、布局和至少两处刻意区别于同类产品常见做法的设计。外部目标 说明首屏怎样构图，以及背景、容器、主要文字、次要文字和强调色各用什么颜色；本宿主子代理说明自己的方案希望用户在最初三秒有什么感受。Consultation 的 外部目标 调用用中等推理，其余入口用高推理。
+- Consultation：两路都拿完整任务背景、确认的产品特点、系统约束、设计偏好和研究证据（Plan 输出模式另带 Plan 路径和适用约束），各自提出具体的视觉方向、字体、色值、CSS 变量、布局和至少两处刻意区别于同类产品常见做法的设计。外部目标 说明首屏怎样构图，以及背景、容器、主要文字、次要文字和强调色各用什么颜色；本宿主子代理说明自己的方案希望用户在最初三秒有什么感受。
 
-独立调用的 PDR、Consultation 和 Design Review 在进入独立意见前（前两者是用户同意后）先读 codex_reviews：关闭或读取失败均不探测、不派任何一路，说明关闭或报告原错，按不可用出口继续主审。启用后用 `preflight` 探测，退出码为 0 且 `status:"ok"` 才并行派发两路，先派本宿主再同轮发外审。预检失败说明原因，只派本宿主子代理。独立调用和 Autoplan 编排都将[文件系统边界](gen-planning-voice-protocol.md#purpose)放在设计题面之前，经 stdin 交给适配器 run review。独立调用的模型预算 5 分钟，外层等 6 分钟。保留适配器退出码，reason 和 stderr_tail 作诊断，只取 status=ok 的 agent_text。只有成功且正文含有非空白内容时，才在 按目标选用的 `CODEX SAYS:` 或 `CLAUDE SAYS:` 标题下逐行引用正文；没有这段回答就按无可用意见处理，失败时不采用部分正文。已发出的外审 最多 5 分钟，认证失败、超时或空结果算不可用，保留可用的本宿主结果并标明只有一路；等已发出的两路都取得实际结果（成功、失败、超时或空结果）后再综合。
+独立调用的 PDR、Consultation 和 Design Review 在进入独立意见前（前两者是用户同意后）先读 codex_reviews：关闭或读取失败均不探测、不派任何一路，说明关闭或报告原错，按不可用出口继续主审。启用后用 `preflight` 探测，仅回执的 `exitCode === 0` 才并行派发两路，先派本宿主再同轮发外审。预检失败说明原因，只派本宿主子代理。独立调用和 Autoplan 编排都将[文件系统边界](gen-planning-voice-protocol.md#purpose)放在设计题面之前，经 stdin 交给适配器 run review。独立调用的模型预算 5 分钟，外层等 6 分钟。保留适配器退出码，reason 和 stderr_tail 作诊断，只取 status=ok 的 agent_text。只有成功且正文含有非空白内容时，才从 `$DESIGN_RESULT` 用 `jq` 提取 `.agent | ascii_upcase`，在 `CODEX SAYS:`、`CLAUDE SAYS:` 或 `AGY SAYS:` 下逐行引用正文；没有这段回答就按无可用意见处理，失败时不采用部分正文。已发出的外审 最多 5 分钟，认证失败、超时或空结果算不可用，保留可用的本宿主结果并标明只有一路；等已发出的两路都取得实际结果（成功、失败、超时或空结果）后再综合。
 
 Autoplan 内的 PDR 复用父级按 [Planning Voice Protocol](gen-planning-voice-protocol.md) 已保留的开关和预检结果。先发起全新本宿主盲审，等其返回或失败，再在外部目标可用时准备带上下文的提示，沿同一外审入口调用，最多十分钟。外层 Bash 支持 720000ms 前台超时就用这个时限，否则在后台启动并等同一次调用结束。关闭或不可用时跳过外部调用，仍运行盲审；某一路失败、超时或返回空结果时只使用实际可用的一路，两路都无可用结果时说明限制并继续七项检查。当前调用关系决定使用哪种规则，编排内不再执行独立 PDR 的选做提问、二进制检查和并行派发。
 
-两种 PDR 调用方式使用同一设计题面、对照表和记录接口，等实际发起的调用结束后才综合。PDR 和 Design Review 用七项检查对照表综合，第 1 项看首屏用途是否清楚，第 6 项看动效是否改善层级或氛围：两路一致记 CONFIRMED，不同记 DISAGREE，缺证据记 NOT SPEC'D，缺一路不算共识；发现按目标带 `[codex]` 或 `[claude]`、`[subagent]`、`[cross-model]` 标记，交调用方核实后处置。Consultation 把一致的建议用进提案，分歧作为可选方案并说明推荐理由。按当前入口和 Plan 绑定条件选择一条审计命令，直接传入本次结果的 JSON，写一条 design-outside-voices 记录：status 为 clean 或 issues_found，source 为 `<agent>+subagent`、`<agent>-only`、`subagent-only` 或 `unavailable`，`<agent>` 取实际外部目标名；PDR 绑定当前准确正式 Plan；Consultation 在 Plan 输出模式绑定选定目标，项目文件输出不绑定；Design Review 读到准确正式 Plan 时绑定该 Plan，否则不绑定。直接使用写入命令返回的 `ledgerPath` 和 `records`；写入失败或结果未确认时报告原错并继续主流程，不再追加。这条记录只作独立意见的审计，不进入评审状态表（Dashboard）、报告或完成关口。
+两种 PDR 调用方式使用同一设计题面、对照表和记录接口，等实际发起的调用结束后才综合。PDR 和 Design Review 用七项检查对照表综合，第 1 项看首屏用途是否清楚，第 6 项看动效是否改善层级或氛围：两路一致记 CONFIRMED，不同记 DISAGREE，缺证据记 NOT SPEC'D，缺一路不算共识；发现按目标带 `[codex]`、`[claude]` 或 `[agy]`、`[subagent]`、`[cross-model]` 标记，交调用方核实后处置。Consultation 把一致的建议用进提案，分歧作为可选方案并说明推荐理由。按当前入口和 Plan 绑定条件选择一条审计命令，直接传入本次结果的 JSON，写一条 design-outside-voices 记录：status 为 clean 或 issues_found，source 为 `<agent>+subagent`、`<agent>-only`、`subagent-only` 或 `unavailable`，`<agent>` 取实际外部目标名；PDR 绑定当前准确正式 Plan；Consultation 在 Plan 输出模式绑定选定目标，项目文件输出不绑定；Design Review 读到准确正式 Plan 时绑定该 Plan，否则不绑定。直接使用写入命令返回的 `ledgerPath` 和 `records`；写入失败或结果未确认时报告原错并继续主流程，不再追加。这条记录只作独立意见的审计，不进入评审状态表（Dashboard）、报告或完成关口。
 
 用户行为规则（固定文字，不调用模型）：界面要不言自明；用户扫读，靠标题、分组和强调传达意思；用户选第一个看起来对的选项，要让正确操作最好找；用户沿用第一次成功的做法，每一步都要清楚；说明要简短、及时、放在操作处；让人一眼看懂怎么操作，比少点几次更重要；能删一半的字就删，去掉欢迎语和宣传性的填充；用熟悉的 logo、导航、搜索和可点击样式，每块区域两秒内说清用途，控件不靠悬停才能发现；减少互相抢的强调，清楚易懂和一致性冲突时优先清楚易懂；导航可见、标出当前位置，深层页面给面包屑，单看导航也能认出应用、当前页和主要区域；隐藏价格或限制、苛刻的格式要求、无关问题、强制引导和粗糙呈现都会损害信任，要说明错误并提供恢复办法；移动端保留可发现的操作，点击区域至少 44px；急用的操作要容易触达，其他操作也要有清楚的路径。
 
@@ -67,7 +67,7 @@ Board 循环 → 按实际保留列表发布。验图失败后，独立 PDR 按�
           → 只用这一次 → 不写长期偏好；更新或没有冲突 → 写 approved，使用返回的偏好结果
      → 偏好操作失败：报告原错，保留选择 → 交回调用方
 独立意见 → 三个设计入口以外的调用：空
-        → 文字外审经 parax-agent.ts --host <host>：Claude 和 AGY 调 Codex，Codex 调 Claude，不尝试第三家
+        → 文字外审经 parax-agent.ts --host <host>：按 preflight.agent 派发，不尝试第三家
         → 独立 PDR／Consultation 先问，拒绝 → 跳过调用和记录；Design Review 在 Phase 6 基线后、分类前自动运行
             → 关闭或读错 → 两路都跳过；启用 → preflight 失败只派本宿主子代理；成功并行派两路，外审最多 5 分钟，成功且非空的正文单列引用
         → Autoplan 内 PDR → 原入口消费父级预检 → 先做本宿主盲审
@@ -98,7 +98,7 @@ Board 循环 → 按实际保留列表发布。验图失败后，独立 PDR 按�
 | 重新生成 | 保留完整反馈、原设计说明、原标签及同意移除的项，只清除当前 Board 的待处理记录，直接回复跳过；请求指定元素来源时，按对应标签更新设计说明 | 在原路径重新生成，有 Board 就刷新原页面，在原 URL 收下一轮反馈；没有 Board 就在对话里继续，重载未确认时不重放 | 复用与错误规则 |
 | 批准 | 独立调用取得用户确认，Autoplan 内 PDR 按上述父流程规则决定；读取旧批准不算新批准 | 预留输入失败返回原退出码，保留图片；成功后写三个字段，命令补 date、branch，直接消费写命令返回的五个字段并定位获批图片；Shotgun 完成设计偏好处理后才交回调用方：只用这一次就跳过长期偏好写入，写入后消费偏好回执，偏好失败不挡选图交付 | 字段、回执和交回顺序 |
 | 设计偏好记录 | 只有 Shotgun 写；明确拒绝才写 rejected；没选中不算拒绝 | taste approved／rejected 直接返回 profile 和 conflicts；理由里带维度的部分才计维度；本轮批准和强偏好冲突时先问更新还是只用这一次，只用这一次不写 approved；rejected 使用写入回执；实际失败只影响长期偏好 | Shotgun 写入；Consultation／PDR 不生成写入命令 |
-| 独立意见 | 仅三个设计入口生成；Claude、AGY 调 Codex，Codex 调 Claude，不转第三家；不代替浏览器或七遍检查；缺一路不造共识 | 独立 PDR／Consultation 拒绝就跳过；这两者及 Design Review 关闭或读错时不派发；启用后预检失败只派本宿主，成功并行派两路；外审最多 5 分钟；Codex 用缓存搜索；保留原始诊断和退出码，仅展示成功的非空正文 | 各入口原分支及其输入、综合 |
+| 独立意见 | 仅三个设计入口生成；复用预检目标，不转第三家；不代替浏览器或七遍检查；缺一路不造共识 | 独立 PDR／Consultation 拒绝就跳过；这两者及 Design Review 关闭或读错时不派发；启用后预检失败只派本宿主，`exitCode === 0` 时并行派两路；外审最多 5 分钟；Codex 用缓存搜索；保留原始诊断和退出码，仅展示成功的非空正文 | 各入口原分支及其输入、综合 |
 | Autoplan 设计外审 | 同一 PDR 入口按父级调用关系执行，复用已有预检 | 先盲审，再在外部目标可用时准备上下文提示并通过既有适配器复核，最多 10 分钟，外层 Bash 前台 720000ms 或后台等待同一次调用；前序需求发现只交外部目标；关闭或不可用仍跑盲审，失败只用实际可用结果 | 复用父级预检，不执行独立 PDR 的并行派发；原题面、设计对照表、四种来源及同一审计记录 |
 | 独立意见记录 | 只作审计，不进入评审状态表 | design-outside-voices，每条命令都直接传入本次 status 和 source 的 JSON，只执行适用的一条；PDR 绑定当前准确正式 Plan；Consultation 仅 Plan 输出绑定选定目标，项目文件输出不绑定；Design Review 读到准确正式 Plan 时绑定，否则不绑定；直接使用写入命令返回的 `ledgerPath` 和 `records`；写入失败或结果未确认时报告原错并继续主流程，不再追加 | 记录字段、绑定与返回消费 |
 | 成功后的失败 | 不撤销图片、批准或设计偏好记录，不重复写 | 外审审计写入或 Board 重载结果未确认时不重放 | 重试边界 |

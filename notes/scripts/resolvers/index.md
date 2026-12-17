@@ -10,7 +10,7 @@
 
 ```text
 三家宿主均直接调用已登记的占位，传入 ctx 及可选 arg
- ├─ REVIEW_HOST、REVIEW_AGENT → 当前宿主及其唯一外审目标
+ ├─ REVIEW_HOST → 当前宿主，外审目标由运行时适配器选择
  ├─ REVIEW_ADVERSARIAL_STEP、OUTSIDE_VOICE → 按当前宿主生成复核步骤
  ├─ PREAMBLE → 等级为 1 或 2，依次传 tier、runtimeRootVar、binDir、skillName、可选的 model 和 hostName；其他等级抛错
  └─ 其他占位 → 按登记项取所需输入：无参、上下文或字段、占位参数，或由注册名指定固定值
@@ -24,7 +24,7 @@
 |---|---|---|---|
 | 前言 | 只在调用 `PREAMBLE` 时检查等级 | 1 或 2 调用 [genPreamble](gen-preamble.md#flow)，其余等级报出值及 Skill 名；真实 `ctx.skillName` 紧跟命令目录，随后转交模型和宿主 | 合法与非法等级；比较指定模型和宿主时的输出 |
 | 上下文与宿主 | 只传该项需要的值 | `BROWSE_CAPABILITY_GATE` 以 `browse` 和当前宿主调用[浏览器检查生成器](gen-browser-capability-probe.md#flow)，省略宿主时传 `claude`；`REVIEW_PARALLEL_CHECKLISTS`、`DESIGN_HTML_POLICY`、`DESIGN_REVIEW_POLICY` 和 `DESIGN_REVIEW_LITE` 使用传入的宿主，省略时传 `claude`；其中 `REVIEW_PARALLEL_CHECKLISTS` 先传 `skillName`，再传宿主；`SECTION`、`SECTION_INDEX` 原样转交 `ctx` 和 `arg`，参数规则见[分段生成器](gen-sections.md#flow) | 比较注册调用与直接调用；核对三家宿主的分段结果 |
-| 外审 | Claude、AGY 默认选 Codex，Codex 默认选 Claude；三家均生成独立复核步骤 | `REVIEW_HOST`、`REVIEW_AGENT`、`REVIEW_ADVERSARIAL_STEP`、`OUTSIDE_VOICE` | `test/host-suppression.test.ts` 核对 Codex 保留 challenge，结构化步骤记 `gate: skipped` |
+| 外审 | 三家均生成独立复核步骤，只在构建时确定宿主，[预检回执](../../codex-doc.md#preflight)决定外审目标 | `REVIEW_HOST`、`REVIEW_ADVERSARIAL_STEP`、`OUTSIDE_VOICE` | `test/host-suppression.test.ts` 核对 Codex 保留 challenge，结构化步骤记 `gate: skipped` |
 | 参数与固定值 | 参数由使用它的生成器解释，无参项直接调用 | `PRIOR_LEARNINGS` 无参调用；`PLAN_SELECTION_POLICY` 只传 `arg`；Review、Ship 的完成度审计分别固定传 `review`、`ship` | 有效参数返回对应文本，非法值保留原错误；按注册名区分固定模式 |
 | 返回或失败 | 成功时原样返回字符串，失败时传出原错误 | 空串是有效结果；带占位的文本交回[构建入口](../gen-skill-docs.md#flow)继续替换 | 核对空索引、内联分段的嵌套占位及生成器诊断 |
 

@@ -27,7 +27,7 @@ describe("outside voice generator", () => {
         const preflightAt = output.indexOf(genPlanningVoicePreflight(context));
         expect(preflightAt).toBeGreaterThanOrEqual(0);
         expect(output.indexOf(genPlanningVoicePass(context, "plan-review"))).toBeGreaterThan(preflightAt);
-        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
+        expect(output).toContain("Do not dispatch Claude after a usable external result");
         expect(output).toContain("latest strict readback");
         expect(flat(output)).toContain("include both claims and their evidence in the same question");
         expect(flat(output)).toContain("Recommend A or B in that question and explain in one sentence why the evidence favors it.");
@@ -44,8 +44,8 @@ describe("outside voice generator", () => {
         expect(flat(output)).toContain("For each item that needs a decision, use AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
         expect(flat(output)).toContain("If a usable outside result has no tension with the primary review, note: \"No review tension — both reviewers agree.\"");
     });
-    test("Plan Review uses Claude from Codex", () => {
-        expect(genOutsideVoice({...ctx, hostName: "codex"})).toContain("Do not dispatch Codex after a usable Claude result");
+    test("Plan Review keeps the local Codex fallback idle after success", () => {
+        expect(genOutsideVoice({...ctx, hostName: "codex"})).toContain("Do not dispatch Codex after a usable external result");
     });
     test("engineering review records its real result", () => {
         const context = {...ctx, skillName: "plan-eng-review"} as const;
@@ -58,10 +58,10 @@ describe("outside voice generator", () => {
         expect(output).toContain('"phase":"plan-eng-review"');
         expect(output).toContain('"plan":"<basename>"');
         expect(output).toContain('"findings":N');
-        expect(output).toContain('"source":"codex-only|subagent-only"');
+        expect(output).toContain('"source":"<agent>-only|subagent-only"');
         expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
         expect(output).toContain("If no outside result is usable, do not write this record");
-        expect(output).not.toContain('"source":"codex+subagent');
+        expect(output).not.toContain('"source":"<agent>+subagent');
         expect(flat(output)).toContain("save that finding now through the shared TODO add policy unless host Plan Mode prohibits root TODOS.md writes, in which case retain the approval for the post-exit add and state that it is pending.");
         expect(flat(output)).toContain("When written now, report the returned item ID, state, and write result on success, or follow that policy's write-failure instructions and report the actual error.");
     });
@@ -82,10 +82,19 @@ describe("outside voice generator", () => {
         expect(output).not.toContain("acquire the write lock");
         expect(output).not.toContain("read back once more");
     });
-    test("engineering Outside Voice selects Claude on the Codex host", () => {
-        expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toContain("Do not dispatch Codex after a usable Claude result");
+    test("engineering Outside Voice uses the preflight target on the Codex host", () => {
+        expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toContain("Do not dispatch Codex after a usable external result");
     });
-    test.each(["claude", "codex"])("unsupported consumers fail construction on %s", (hostName) => {
+    test.each(["claude", "codex", "agy"])("%s pins the same reviewer for dispatch and recording", (hostName) => {
+        for (const skillName of ["plan-review", "plan-eng-review"]) {
+            const output = genOutsideVoice({...ctx, hostName, skillName});
+            expect(output).toContain(`--host ${hostName} run review --agent "$REVIEW_AGENT"`);
+            expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            expect(output).toContain("source: <agent>-only");
+        }
+        expect(genOutsideVoice({...ctx, hostName, skillName: "plan-eng-review"})).toContain(`"host":"${hostName}","agent":"<agent>"`);
+    });
+    test.each(["claude", "codex", "agy"])("unsupported consumers fail construction on %s", (hostName) => {
         expect(() => genOutsideVoice({...ctx, skillName: "review", hostName})).toThrow("OUTSIDE_VOICE");
     });
 });
@@ -119,7 +128,7 @@ describe("generated engineering outside-voice ledger command", () => {
             const command = [...genOutsideVoice({...ctx, skillName: "plan-eng-review"}).matchAll(/```bash\n([\s\S]*?)```/g)]
                 .map((match) => match[1]!).find((value) => value.includes('"type":"outside-voice"'))!
                 .replace('"clean|issues_found"', '"issues_found"').replace("<basename>", basename(plan))
-                .replace('"codex-only|subagent-only"', '"codex-only"').replace('"findings":N', '"findings":2');
+                .replaceAll("<agent>", "codex").replace('"codex-only|subagent-only"', '"codex-only"').replace('"findings":N', '"findings":2');
             const written = run(command);
             expect(written.status, written.stderr).toBe(0);
             const read = run('bun "$PARAX_ROOT/bin/parax-review-log.ts" read');

@@ -138,22 +138,23 @@ describe("genDesignReviewLite", () => {
     });
 
     test.each([
-        ["claude", "codex", CLAUDE], ["codex", "claude", CODEX], ["agy", "codex", AGY],
-    ] as const)("%s runs one optional read-only check with %s after the static pass", (host, agent, output) => {
+        ["claude", CLAUDE], ["codex", CODEX], ["agy", AGY],
+    ] as const)("%s runs one optional read-only check after the static pass", (host, output) => {
         const text = flat(output);
         expect(output).not.toMatch(/parax-codex\.ts|--agent | preflight|\$imagegen/);
         expect(output.match(/parax-agent\.ts/g)).toHaveLength(1);
-        expect(output).toContain(`### External design check (${agent})`);
-        expect(output).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-agent.ts\" --host " + host + " run consult high <<'PARAX_DESIGN_LITE'");
+        expect(output).toContain("### External design check\n");
+        expect(output).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-agent.ts\" --host " + host + " run consult <<'PARAX_DESIGN_LITE'");
         expect(text).toContain("The adapter honors `codex_reviews`. If disabled, skip the opinion and keep the static findings.");
         expect(text).toContain("Never try a third agent");
-        expect(text).toContain("reasoning effort `high`");
-        expect(text.includes('`web_search="cached"`')).toBe(agent === "codex");
+        expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+        expect(text).toContain('Only a `codex` target uses `web_search="cached"`');
+        expect(text).toContain("Claude and AGY have no shell");
         expect(text).toContain("Use Bash timeout 360000, above the adapter's internal 300000ms clock.");
         expect(text).toMatch(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings[^.]*file:line/i);
         expect(text).toContain('Only `status:"ok"` with non-empty `agent_text`');
         expect(text).toContain("report its actual reason or diagnostic and keep the static findings");
-        expect(text).toContain(`Present usable output under \`${agent.toUpperCase()} (design):\`, merged with the static findings above`);
+        expect(text).toContain(`Present usable output under \`<AGENT> (design):\`, merged with the static findings above`);
         expect(output.indexOf('parax-review-log.ts" write')).toBeLessThan(output.indexOf("### External design check"));
         expect(output.indexOf("### External design check")).toBeLessThan(output.indexOf("Hand AUTO-FIX and ASK findings"));
     });
@@ -183,17 +184,13 @@ await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({a
             });
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             const call = JSON.parse(readFileSync(join(runtime, "call.json"), "utf8")) as {args: string[]; input: string; timeout: string};
-            expect(call.args).toEqual(["--host", host, "run", "consult", "high"]);
+            expect(call.args).toEqual(["--host", host, "run", "consult"]);
             expect(call.input.startsWith(`${FILESYSTEM_BOUNDARY}\nComparison base:`)).toBe(true);
             expect(call.input).toContain("Comparison base: release-base");
             const lines = call.input.split("\n");
             expect(lines).toContain(`Frontend paths: ${JSON.stringify(paths)}`);
             expect(lines).toContain(`Untracked frontend paths: ${JSON.stringify(untracked)}`);
-            if (host === "codex") {
-                expect(lines).toContain(`Tracked frontend patch: ${JSON.stringify(patch)}`);
-            } else {
-                expect(call.input).not.toContain("Tracked frontend patch:");
-            }
+            expect(lines).toContain(`Tracked frontend patch: ${JSON.stringify(patch)}`);
             const limit = call.input.search(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings/i);
             expect(limit).toBeGreaterThan(0);
             const beforeLimit = flat(call.input.slice(0, limit));

@@ -6,7 +6,7 @@ import {mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
-import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, PLANNING_VOICE_SOURCE} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, PLANNING_VOICE_SOURCE, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
 const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
@@ -19,6 +19,23 @@ function flat(value: string): string {
 }
 
 describe("planning voice protocol", () => {
+    test.each(["claude", "codex", "agy"])("%s resolves only host tools at build time", (hostName) => {
+        expect(Object.keys(reviewParticipants(hostName))).toEqual(["host", "local", "dispatch", "ask"]);
+        for (const skillName of ["autoplan", "plan-review", "plan-eng-review", "plan-case-review"] as const) {
+            const input = {...ctx, hostName, skillName};
+            const probe = genPlanningVoicePreflight(input);
+            expect(probe).toContain(`--host ${hostName} preflight`);
+            expect(probe).toContain("`agent` as `REVIEW_AGENT`");
+            expect(probe).toContain("codex, claude, agy");
+            expect(probe).toContain("`exitCode === 0`");
+            const pass = genPlanningVoicePass(input, skillName === "autoplan" ? "plan-review" : skillName);
+            expect(pass).toContain(`--host ${hostName} run review --agent "$REVIEW_AGENT"`);
+            expect(pass).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            expect(pass).toContain(`host: ${hostName}`);
+            expect(pass).toContain("agent: <agent>");
+        }
+    });
+
     test("generated commands preserve quoted paths, prompt input and stage timeout budgets", () => {
         const standalone = {...ctx, skillName: "plan-review"};
         const runtime = "/runtime with spaces";
@@ -42,7 +59,7 @@ describe("planning voice protocol", () => {
     fi
 }
 ${command}`], {
-                        env: {PATH: process.env.PATH, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
+                        env: {PATH: process.env.PATH, HOME: home, TMPDIR: home, PARAX_ROOT: runtime, REVIEW_AGENT: "agy",
                             CODEX_TIMEOUT_MS: "900000", OUTSIDE_VOICE_PROMPT_FILE: shared, CONTEXTUAL_PROMPT_FILE: contextual},
                         stdin: "ignore", stdout: "pipe", stderr: "pipe",
                     });
@@ -52,7 +69,7 @@ ${command}`], {
                 const config = join(runtime, "bin", "parax-config.ts");
                 const codex = join(runtime, "bin", "parax-agent.ts");
                 expect(actual).toEqual([`${config}\nget\ncodex_reviews\n`, `${codex}\n--host\nclaude\npreflight\n`,
-                    `${codex}\n--host\nclaude\nrun\nreview\nhigh\ntimeout=${timeout}\n${body}\n`]);
+                    `${codex}\n--host\nclaude\nrun\nreview\n--agent\nagy\ntimeout=${timeout}\n${body}\n`]);
             }
         } finally {
             rmSync(home, {recursive: true, force: true});
@@ -80,7 +97,7 @@ ${command}`], {
 
     test("Claude preflight respects the switch and probe exitCode", () => {
         const output = genPlanningVoicePreflight(ctx);
-        expect(output).toContain("If `disabled`, do not probe or invoke Codex");
+        expect(output).toContain("If `disabled`, do not probe or invoke the external reviewer");
         expect(output).toContain('`bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`');
         expect(flat(output)).toContain("If the configuration read fails, report the diagnostic and keep the blind Claude review");
         expect(flat(output)).toContain("parse its JSON `exitCode`");
@@ -94,16 +111,16 @@ ${command}`], {
         expect(output).toContain("`exitCode`");
         expect(output).not.toContain("Keep the Claude subagent only");
     });
-    test("engineering describes one Codex attempt with Claude only as fallback", () => {
+    test("engineering describes one external attempt with Claude only as fallback", () => {
         const output = genPlanningVoicePass({...ctx, skillName: "plan-eng-review"}, "plan-eng-review");
-        const codex = output.indexOf('parax-agent.ts" --host claude run review high < "$OUTSIDE_VOICE_PROMPT_FILE"');
-        const fallback = output.indexOf("Only if Codex is unavailable or its attempt fails, times out, or returns empty output");
+        const codex = output.indexOf('parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"');
+        const fallback = output.indexOf("Only if the external reviewer is unavailable or its attempt fails, times out, or returns empty output");
         expect(codex).toBeGreaterThan(-1);
         expect(fallback).toBeGreaterThan(codex);
-        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
+        expect(output).toContain("Do not dispatch Claude after a usable external result");
         expect(flat(output)).toContain("save or open the shared prompt, report the error and take the no-result path in step 5.");
         expect(output).toContain("300000ms");
-        expect(output).toContain("source: codex-only");
+        expect(output).toContain("source: <agent>-only");
         expect(output).toContain("source: subagent-only");
         expect(flat(output)).toContain("If neither attempt is usable, report the concrete failures and `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice record.");
         expect(output).toContain("both consensus counts are zero");
@@ -132,30 +149,33 @@ ${command}`], {
         expect(engineering).toContain("Do not include Plan Direction, primary-review conclusions, or another reviewer's output.");
     });
 
-    test("engineering protocol uses Claude on the Codex host", () => {
+    test("engineering protocol uses the preflight target on the Codex host", () => {
         const own = {...ctx, skillName: "plan-eng-review", hostName: "codex"};
         expect(genPlanningVoicePreflight(own)).toContain("--host codex preflight");
-        expect(genPlanningVoicePass(own, "plan-eng-review")).toContain("--host codex run review high");
+        expect(genPlanningVoicePass(own, "plan-eng-review")).toContain('--host codex run review --agent "$REVIEW_AGENT"');
     });
     test.each([...PLANNING_VOICE_PHASES])("Claude composes blind then contextual evidence for %s", (phase) => {
         const output = genPlanningVoicePass(ctx, phase);
         const blind = output.indexOf("Invoke the blind reviewer");
-        const contextual = output.indexOf("When preflight made Codex available, write");
+        const contextual = output.indexOf("When preflight made the external reviewer available, write");
         expect(blind).toBeGreaterThan(-1);
         expect(contextual).toBeGreaterThan(blind);
+        expect(output).toContain("source: <agent>+subagent");
+        expect(output).toContain("source: <agent>-only");
+        const codexOutput = output.replaceAll("<agent>", "codex");
         for (const source of Object.values(PLANNING_VOICE_SOURCE)) {
-            expect(output).toContain(`source: ${source}`);
+            expect(codexOutput).toContain(`source: ${source}`);
         }
         expect(output).toContain("Do not include the blind reviewer's output");
-        expect(output).toContain('`CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$CONTEXTUAL_PROMPT_FILE"`');
+        expect(output).toContain('`CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"`');
         expect(flat(output)).toContain("If the host supports a 720000ms foreground timeout");
         expect(flat(output)).toContain("wait for that same call to finish");
         expect(output).toContain("`run_in_background: false`");
         expect(flat(output)).toContain("Only a complete, non-empty Claude result is usable.");
-        expect(flat(output)).toContain("Codex disabled, with a usable blind Claude result: `[codex-disabled]`, `source: subagent-only`.");
-        expect(flat(output)).toContain("Codex unavailable or unusable, with a usable blind Claude result: `[codex-unavailable]`, `source: subagent-only`.");
-        expect(flat(output)).toContain("No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual Codex: `[subagent-unavailable]`, Codex-only, `source: codex-only`.");
-        expect(flat(output)).toContain("Neither usable, including Codex disabled or unavailable while Claude has no usable result: `[outside-voices-unavailable]`, `source: unavailable`");
+        expect(flat(output)).toContain("External review disabled, with a usable blind Claude result: `[external-disabled]`, `source: subagent-only`.");
+        expect(flat(output)).toContain("External reviewer unavailable or unusable, with a usable blind Claude result: `[external-unavailable]`, `source: subagent-only`.");
+        expect(flat(output)).toContain("No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual review: `[subagent-unavailable]`, `source: <agent>-only`.");
+        expect(flat(output)).toContain("Neither usable, including external review disabled or unavailable while Claude has no usable result: `[outside-voices-unavailable]`, `source: unavailable`");
         expect(output).toContain("With fewer than two usable outside voices, consensus is N/A");
         expect(output).toContain("`CONFIRMED`");
         expect(output).toContain("`DISAGREE`");
@@ -169,7 +189,7 @@ ${command}`], {
         const output = flat(genPlanningVoicePass(ctx, phase));
         const label = phase === "plan-review" ? "plan review" : "engineering plan review";
         expect(output).toContain(`End the block with this phase challenge: "Give a judgment on each dimension: ${dimensions}`);
-        const present = `Present each usable outside output in full under its own header: Codex under \`CODEX SAYS (${label} — contextual review)\` and the blind Claude subagent under \`CLAUDE SUBAGENT (${label} — blind review)\`; with one usable voice, present that one.`;
+        const present = `Present each usable outside output in full under its own header: the external reviewer under \`<AGENT> SAYS (${label} — contextual review)\` and the blind Claude subagent under \`CLAUDE SUBAGENT (${label} — blind review)\`; with one usable voice, present that one.`;
         expect(output).toContain(present);
         expect(output.indexOf(present)).toBeLessThan(output.indexOf("build the consensus table only after both have returned"));
         expect(output).toContain(`with one row per fixed dimension: ${dimensions} For each dimension record each voice's judgment from its own output: \`CONFIRMED\` when the two judgments agree, \`DISAGREE\` when they differ (a taste decision). A critical finding raised by only one voice is still flagged.`);
@@ -193,32 +213,32 @@ ${command}`], {
         expect(output).toContain("Agreement that a problem exists is still CONFIRMED, not a clean result.");
         expect(output).not.toContain("The same issue raised from both");
         expect(output).not.toContain("a finding raised by only one is `DISAGREE`");
-        for (const hostName of ["claude", "codex"]) {
+        for (const hostName of ["claude", "codex", "agy"]) {
             expect(flat(genPlanningVoicePass({...ctx, hostName}, "plan-case-review")))
                 .toContain("For each of these four check groups, give an explicit judgment and its evidence; if evidence is insufficient, say that the group cannot be judged.");
         }
     });
 
-    test.each(["plan-review", "plan-eng-review"] as const)("Autoplan %s gives Codex only this phase's existing investigation and keeps obtained results when both voices fail", (phase) => {
+    test.each(["plan-review", "plan-eng-review"] as const)("Autoplan %s gives the external reviewer only this phase's existing investigation and keeps obtained results when both voices fail", (phase) => {
         const output = flat(genPlanningVoicePass(ctx, phase));
         expect(output).toContain("Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.");
-        expect(output).toContain("Codex receives the investigation already done in this phase and the applicable prior-phase material, not invented conclusions from checks that have not run yet.");
+        expect(output).toContain("the external reviewer receives the investigation already done in this phase and the applicable prior-phase material, not invented conclusions from checks that have not run yet.");
         expect(output).toContain("keep the primary-review results obtained so far, and never invent outside evidence");
     });
-    test.each([...PLANNING_VOICE_PHASES])("Codex uses a fresh blind reviewer and contextual Claude for %s", (phase) => {
+    test.each([...PLANNING_VOICE_PHASES])("Codex uses a fresh blind reviewer and the contextual target for %s", (phase) => {
         const output = genPlanningVoicePass({...ctx, hostName: "codex"}, phase);
         expect(output).toContain('spawn_agent with fork_turns: "none"');
-        expect(output).toContain("source: claude+subagent");
+        expect(output).toContain("source: <agent>+subagent");
         expect(output).toContain("consensus is N/A and both counts are zero");
         expect(output).not.toContain("Agent tool, foreground");
     });
-    test("standalone Plan Review uses one Codex result with Claude only on failure", () => {
+    test("standalone Plan Review uses one external result with Claude only on failure", () => {
         const own = {...ctx, skillName: "plan-review", hostName: "claude"};
         expect(genPlanningVoicePreflight(own)).toContain("skip this entire Outside Voice section");
         const output = genPlanningVoicePass(own, "plan-review");
         expect(output).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
-        expect(output).toContain("Do not dispatch Claude after a usable Codex result");
-        expect(output).toContain("Only if Codex is unavailable or its attempt fails, times out, or returns empty output");
+        expect(output).toContain("Do not dispatch Claude after a usable external result");
+        expect(output).toContain("Only if the external reviewer is unavailable or its attempt fails, times out, or returns empty output");
         expect(flat(output)).toContain("If neither attempt is usable, report the concrete failures and `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice record.");
         expect(flat(output)).toContain("Give Claude the absolute path of the same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full");
         expect(output).toContain("both consensus counts are zero");
@@ -226,10 +246,10 @@ ${command}`], {
         expect(output).not.toContain("parax-plan-review-voices.ts");
         expect(output).not.toContain("TaskOutput");
     });
-    test("standalone Plan Review uses Claude on the Codex host", () => {
+    test("standalone Plan Review uses the preflight target on the Codex host", () => {
         const own = {...ctx, skillName: "plan-review", hostName: "codex"};
         expect(genPlanningVoicePreflight(own)).toContain("--host codex preflight");
-        expect(genPlanningVoicePass(own, "plan-review")).toContain("--host codex run review high");
+        expect(genPlanningVoicePass(own, "plan-review")).toContain('--host codex run review --agent "$REVIEW_AGENT"');
     });
     test("Case preserves the later full primary review after dual review on Codex", () => {
         const own = {...ctx, skillName: "plan-case-review", hostName: "codex"};
@@ -241,7 +261,7 @@ ${command}`], {
     });
     test("Case keeps complete current independent inputs and its existing dual review", () => {
         const own = {...ctx, skillName: "plan-case-review", hostName: "claude"};
-        expect(flat(genPlanningVoicePreflight(own))).toContain("If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only");
+        expect(flat(genPlanningVoicePreflight(own))).toContain("If `disabled`, do not probe or invoke the external reviewer. Keep the Claude subagent only");
         const output = genPlanningVoicePass(own, "plan-case-review");
         expect(flat(output)).toContain("If the blind prompt cannot be saved, report the error and go straight to step 5 with the common block.");
         expect(flat(output)).toContain("If the blind reviewer reports a prompt read error, report that error and continue to step 5.");

@@ -2,7 +2,8 @@
  * @fileoverview 验证全部 Skill 模板在各宿主上的渲染合同
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {SKILL_PREAMBLE_TIERS, renderTemplate} from "../scripts/gen-skill-docs.ts";
@@ -52,8 +53,41 @@ describe("template and host render matrix", () => {
         for (const rel of sections) {
             for (const host of ["claude", "codex", "agy"]) {
                 const rendered = renderTemplate(source(rel), skillOf(rel), getHostConfig(host), tierOf(rel));
-                expect(rendered).toContain(`--host ${host} run challenge high`);
+                expect(rendered).toContain(`--host ${host} run challenge --agent "$REVIEW_AGENT"`);
             }
+        }
+    });
+
+    test.each(["claude", "codex", "agy"])("%s keeps the preflight target and only sends explicit effort in every mode", (host) => {
+        const agent = host === "codex" ? "agy" : "codex";
+        const dir = mkdtempSync(join(tmpdir(), "explicit-review-"));
+        try {
+            const env = {PATH: process.env.PATH, PARAX_ROOT: dir, REVIEW_AGENT: agent, CODEX_SCOPE: "base", CODEX_REF: "origin/main",
+                SESSION_ID: "saved", PROMPT_FILE: join(dir, "prompt"), RESULT_FILE: join(dir, "result")};
+            writeFileSync(env.PROMPT_FILE, "Review this change");
+            for (const effort of ["", "xhigh"]) {
+                const extra = effort ? [effort] : [];
+                const calls = [
+                    ["review", 0, ["review", "--agent", agent, ...extra, "--base", "origin/main"]],
+                    ["review", 1, ["review", "--agent", agent, ...extra]],
+                    ["challenge", 0, ["run", "challenge", "--agent", agent, ...extra]],
+                    ["consult", 0, ["consult", "--agent", agent, ...extra]],
+                    ["consult", 1, ["consult", "--agent", agent, "--resume", "saved", ...extra]],
+                ] as const;
+                for (const [mode, index, args] of calls) {
+                    const text = renderTemplate(source(`skills/codex/sections/${mode}-mode.md.tmpl`), "codex", getHostConfig(host), 2);
+                    const commands = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map(match => match[1]!).filter(body => body.includes("PARAX_CODEX_EXPLICIT=1"));
+                    expect(commands[index]).toBeDefined();
+                    const result = Bun.spawnSync(["bash", "-c", `bun() { printf '%s\\n' "$@"; }\n${commands[index]}`], {env: {...env, CODEX_EFFORT: effort}});
+                    expect(result.exitCode, result.stderr.toString()).toBe(0);
+                    expect(readFileSync(env.RESULT_FILE, "utf8").split("\n")).toEqual([`${dir}/bin/parax-agent.ts`, "--host", host, ...args, ""]);
+                    if (mode === "consult" && index === 1) {
+                        expect(text).toContain(`--host ${host} reset-session --agent "$REVIEW_AGENT"`);
+                    }
+                }
+            }
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
         }
     });
 
@@ -61,6 +95,7 @@ describe("template and host render matrix", () => {
         test(`${hostName} renders every template without unresolved placeholders`, () => {
             for (const rel of templates) {
                 const rendered = renderTemplate(source(rel), skillOf(rel), getHostConfig(hostName), tierOf(rel));
+                expect(rendered).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
                 expect(rendered, `${hostName}:${rel} rendered an empty product`).not.toBe("");
                 expect(rendered, `${hostName}:${rel} retained a placeholder`)
                     .not.toMatch(/\{\{[A-Z_]+(?::[\w-]+)?\}\}/);
