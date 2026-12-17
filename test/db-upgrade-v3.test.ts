@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {readMaxConcurrency, readReviewRoutes, resolveReviewRoute, setMaxConcurrency, setReviewRoute} from "../lib/agent-config";
 import {
-    ensureLocalIdentity, ensureProject, paraxDbPath, PARAX_DDL, PARAX_V3_DDL, withParaxDb, withTransaction, type UserConfigRow,
+    ensureLocalIdentity, ensureProject, paraxDbPath, PARAX_DDL, PARAX_V3_DDL, PARAX_V4_DDL, withParaxDb, withTransaction, type UserConfigRow,
 } from "../lib/db";
 
 let sandbox: string;
@@ -30,7 +30,7 @@ function seedV2() {
     mkdirSync(root);
     using db = new Database(paraxDbPath(root));
     db.run("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON");
-    db.run(PARAX_DDL.replace(PARAX_V3_DDL, ""));
+    db.run(PARAX_DDL.replace(PARAX_V3_DDL, "").replace(PARAX_V4_DDL, ""));
     db.run("PRAGMA user_version = 2; DROP INDEX idx_projects_git_remote");
     const project = ensureProject(db, {slug: "demo"});
     const {userId} = ensureLocalIdentity(db);
@@ -68,7 +68,7 @@ test("missing and unseeded databases return defaults without creating state or s
     });
 });
 
-test("v2 reads leave the file alone and the first write adds only the three v3 tables", () => {
+test("v2 reads leave the file alone and the first write adds only the v3 and v4 tables", () => {
     const {project, config} = seedV2();
     expectDefaults();
     expect(readMaxConcurrency(root)).toBe(7);
@@ -82,8 +82,8 @@ test("v2 reads leave the file alone and the first write adds only the three v3 t
         expect(db.query(counts).values()).toEqual([[22, 292, 20]]);
     }
     withParaxDb(root, db => {
-        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 3});
-        expect(db.query(counts).values()).toEqual([[25, 320, 24]]);
+        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 4});
+        expect(db.query(counts).values()).toEqual([[27, 355, 26]]);
         expect(db.query("SELECT name FROM sqlite_schema WHERE name = 'idx_projects_git_remote'").get()).toBeNull();
         expect(db.query("SELECT * FROM parax_projects").get()).toEqual(project);
         expect(db.query("SELECT project_id, title FROM parax_plans").values()).toEqual([[project.id, "Saved plan"]]);

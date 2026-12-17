@@ -3,7 +3,7 @@
  */
 
 // 单库初始化后写入的结构版本
-export const PARAX_SCHEMA_VERSION = 3;
+export const PARAX_SCHEMA_VERSION = 4;
 
 // 业务记录的主键和创建、修改信息
 const AUDIT_COLUMNS = `
@@ -47,6 +47,46 @@ CREATE TABLE IF NOT EXISTS parax_agent_model_efforts (${AUDIT_COLUMNS},
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_effort_name ON parax_agent_model_efforts(agent_model_id, lower(trim(effort)));
 CREATE UNIQUE INDEX IF NOT EXISTS idx_default_effort ON parax_agent_model_efforts(agent_model_id) WHERE is_default = 1;
+`;
+
+// 本机任务按批次编号，每次受管调用单独占槽
+export const PARAX_V4_DDL = `
+CREATE TABLE IF NOT EXISTS parax_jobs (${PROJECT_COLUMNS},
+    batch_id TEXT NOT NULL,
+    job_no INTEGER NOT NULL CHECK(typeof(job_no) = 'integer' AND job_no > 0),
+    skill_name TEXT NOT NULL CHECK(skill_name IN ('plan','plan-review','plan-design-review','plan-case-review','plan-eng-review','implement','review','qa','ship')),
+    workflow_mode TEXT NOT NULL CHECK(workflow_mode IN ('standard','guided','auto','autopilot')),
+    assignment TEXT NOT NULL,
+    execution_mode TEXT NOT NULL CHECK(execution_mode IN ('current','worker_readonly','worker_worktree')),
+    agent_code TEXT NOT NULL CHECK(agent_code IN ('claude','codex','agy')),
+    model_override TEXT,
+    effort_override TEXT,
+    allowed_paths_json TEXT,
+    worktree_branch TEXT,
+    worktree_path TEXT,
+    status TEXT NOT NULL CHECK(status IN ('queued','running','reviewing','gate_pending','merge_pending','blocked','completed','failed','cancelled')),
+    result_summary_json TEXT,
+    CHECK((allowed_paths_json IS NULL OR (json_valid(allowed_paths_json) AND json_type(allowed_paths_json) = 'array'))
+        AND (result_summary_json IS NULL OR (json_valid(result_summary_json) AND json_type(result_summary_json) = 'object')))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_batch_job_no ON parax_jobs (batch_id, job_no);
+CREATE INDEX IF NOT EXISTS idx_jobs_project ON parax_jobs (project_id, status);
+
+CREATE TABLE IF NOT EXISTS parax_job_runs (${AUDIT_COLUMNS},
+    job_id TEXT NOT NULL REFERENCES parax_jobs(id),
+    run_no INTEGER NOT NULL CHECK(typeof(run_no) = 'integer' AND run_no > 0),
+    run_kind TEXT NOT NULL CHECK(run_kind IN ('step','review')),
+    agent_code TEXT NOT NULL CHECK(agent_code IN ('claude','codex','agy')),
+    reported_model TEXT,
+    reported_effort TEXT,
+    cli_session_id TEXT,
+    status TEXT NOT NULL CHECK(status IN ('starting','running','ok','auth_failed','quota_exceeded','rate_limited','network_error','timeout','no_content','unavailable','failed','interrupted')),
+    exit_code INTEGER,
+    finished_at TEXT,
+    CHECK((status IN ('starting','running') AND finished_at IS NULL) OR (status NOT IN ('starting','running') AND finished_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_job_runs_job_run_no ON parax_job_runs (job_id, run_no);
+CREATE INDEX IF NOT EXISTS idx_job_runs_active ON parax_job_runs (status) WHERE status IN ('starting','running');
 `;
 
 // 初始化全局记录、项目产物和全文索引
@@ -328,4 +368,4 @@ CREATE VIRTUAL TABLE IF NOT EXISTS parax_search_fts USING fts5(
     content,
     tags
 );
-${PARAX_V3_DDL}`;
+${PARAX_V3_DDL}${PARAX_V4_DDL}`;

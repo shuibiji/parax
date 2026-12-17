@@ -2,6 +2,7 @@
  * @fileoverview 定义单库读写用到的行类型和公共字段
  */
 import type {AgentName} from "../agents";
+import type {ExecutionMode, JobSkill, JobStatus, RunKind, RunStatus, WorkflowMode} from "../orchestrator/types";
 
 /**
  * 业务记录的主键及创建和修改信息
@@ -88,6 +89,42 @@ export interface AgentModelEffortRow extends AuditFields {
     agent_model_id: string;
     effort: string;
     is_default: Flag;
+}
+
+/**
+ * 同批任务的执行约定、当前状态和短回执
+ */
+export interface JobRow extends ProjectFields {
+    batch_id: string;
+    job_no: number;
+    skill_name: JobSkill;
+    workflow_mode: WorkflowMode;
+    assignment: string;
+    execution_mode: ExecutionMode;
+    agent_code: AgentName;
+    model_override: string | null;
+    effort_override: string | null;
+    allowed_paths_json: string | null;
+    worktree_branch: string | null;
+    worktree_path: string | null;
+    status: JobStatus;
+    result_summary_json: string | null;
+}
+
+/**
+ * 一次受管调用的槽位、工具实报信息和退出结果
+ */
+export interface JobRunRow extends AuditFields {
+    job_id: string;
+    run_no: number;
+    run_kind: RunKind;
+    agent_code: AgentName;
+    reported_model: string | null;
+    reported_effort: string | null;
+    cli_session_id: string | null;
+    status: RunStatus;
+    exit_code: number | null;
+    finished_at: string | null;
 }
 
 /**

@@ -6,7 +6,7 @@ import {chmodSync, mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {legacyDatabases, migrateLegacyDatabasesIfNeeded} from "./migrate";
-import {PARAX_DDL, PARAX_SCHEMA_VERSION, PARAX_V3_DDL} from "./schema";
+import {PARAX_DDL, PARAX_SCHEMA_VERSION, PARAX_V3_DDL, PARAX_V4_DDL} from "./schema";
 import {withTransaction} from "./transaction";
 
 /**
@@ -98,12 +98,20 @@ export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
         db.run("PRAGMA busy_timeout = 10000");
         withTransaction(db, () => {
             const version = schemaVersion(db);
-            if (version === 0 || version === 2) {
-                db.run(version === 0 ? PARAX_DDL : PARAX_V3_DDL);
-                db.run(`PRAGMA user_version = ${PARAX_SCHEMA_VERSION}`);
-            } else if (version !== PARAX_SCHEMA_VERSION) {
+            if (version === PARAX_SCHEMA_VERSION) {
+                return;
+            }
+            if (version === 0) {
+                db.run(PARAX_DDL);
+            } else if (version === 2 || version === 3) {
+                if (version === 2) {
+                    db.run(PARAX_V3_DDL);
+                }
+                db.run(PARAX_V4_DDL);
+            } else {
                 throw new Error(`Unsupported ParaX database version ${version}`);
             }
+            db.run(`PRAGMA user_version = ${PARAX_SCHEMA_VERSION}`);
         });
         enableWal(db);
         db.run("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON");
