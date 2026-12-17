@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 验证规划阶段任务 JSONL 的发布、严格读取和并发合同
+ * @fileoverview 验证规划阶段任务的发布、严格读取和并发合同
  */
 
 import {seedPlan, projectRows, planBody} from "./helpers/artifact-handoff.ts";
@@ -17,7 +17,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {join} from "node:path";
 
 import {genPhaseTasksPublish, genTasksSectionAggregate, genTasksSectionEmit} from "../scripts/resolvers/gen-tasks-section.ts";
 
@@ -223,7 +223,7 @@ describe("phase task artifact publication", () => {
         expect(files).toHaveLength(1);
         const path = files[0]!;
         expect(result.stdout.trim()).toBe(`PHASE_TASKS_PUBLISHED=${path}`);
-        expect(statSync(join(fx.directory, "index.db")).mode & 0o777).toBe(0o600);
+        expect(statSync(join(fx.stateRoot, "parax.db")).mode & 0o777).toBe(0o600);
         expect(projectRows(fx.directory, "SELECT record_kind, task_order FROM parax_phase_tasks"))
             .toEqual([{record_kind: "task", task_order: 1}]);
         const parsed = JSON.parse(run(fx, "read", path).stdout);
@@ -290,15 +290,14 @@ describe("phase task artifact publication", () => {
         expect(artifact.tasks[0]).not.toHaveProperty("source_id");
     });
 
-    test("rejects a missing task target without creating either database", () => {
+    test("rejects a missing task target without creating the database", () => {
         const fx = fixture();
         const state = join(fx.root, "cold");
         fx.env.PARAX_STATE_ROOT = state;
         const result = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(result.status).toBe(1);
         expect(result.stderr).toContain("UNREADABLE_PLAN");
-        expect(existsSync(join(state, "account.db"))).toBe(false);
-        expect(existsSync(join(state, "projects", basename(fx.directory), "index.db"))).toBe(false);
+        expect(existsSync(join(state, "parax.db"))).toBe(false);
     });
 
     test("publishes the formal tasks current at the start of the write transaction", () => {
@@ -308,7 +307,7 @@ describe("phase task artifact publication", () => {
         writeFileSync(probe, `import {Database} from "bun:sqlite";
 const run = Database.prototype.run;
 Database.prototype.run = function(sql, ...args) {
-    if (sql === "BEGIN IMMEDIATE" && this.filename.endsWith("index.db")) {
+    if (sql === "BEGIN IMMEDIATE" && this.filename.endsWith("parax.db")) {
         Database.prototype.run = run;
         run.call(this, "UPDATE parax_plans SET implementation_tasks_json = json_set(implementation_tasks_json, '$[0].title', 'Revised task')");
     }
@@ -680,9 +679,9 @@ describe("phase task aggregation", () => {
         const published = run(fx, "publish", "plan-review", fx.plan, fx.plan);
         expect(published.status, published.stderr).toBe(0);
         projectRows(fx.directory, `INSERT INTO parax_phase_tasks
-            (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, run_id, record_kind, task_order,
+            (id, created_by, created_at, updated_by, updated_at, project_id, run_id, record_kind, task_order,
              phase, plan_id, branch, commit_sha, priority, component, files_json, effort_human, effort_cc, title, source_finding, verify)
-            SELECT j.value, t.created_by, t.created_at, t.updated_by, t.updated_at, t.machine_id, t.project_id, j.value,
+            SELECT j.value, t.created_by, t.created_at, t.updated_by, t.updated_at, t.project_id, j.value,
                 t.record_kind, t.task_order, j.value, t.plan_id, t.branch, t.commit_sha, t.priority, t.component, t.files_json,
                 t.effort_human, t.effort_cc, j.value, t.source_finding, t.verify
             FROM parax_phase_tasks t, json_each(?) j WHERE t.phase = 'plan-review'`, JSON.stringify(phases.slice(1)));
@@ -1004,13 +1003,13 @@ describe("phase task artifact strict reads", () => {
         const fx = fixture();
         expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
         const path = taskRuns(fx)[0]!;
-        chmodSync(fx.directory, 0o555);
+        chmodSync(fx.stateRoot, 0o555);
         try {
             const read = run(fx, "read", path);
             expect(read.status, read.stderr).toBe(0);
             expect(JSON.parse(read.stdout).tasks[0].title).toBe("Handle failed writes");
         } finally {
-            chmodSync(fx.directory, 0o755);
+            chmodSync(fx.stateRoot, 0o755);
         }
     });
 

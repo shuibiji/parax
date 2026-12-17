@@ -144,14 +144,13 @@ afterEach(() => {
 });
 
 describe("Spec Review analytics", () => {
-    test("rejects a missing metrics target without creating either database", () => {
+    test("rejects a missing metrics target without creating the database", () => {
         const value = fixture();
         value.state = join(value.root, "cold");
         const result = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
         expect(result.exitCode).toBe(1);
         expect(result.stderr.toString()).toContain("UNREADABLE_PLAN");
-        expect(existsSync(join(value.state, "account.db"))).toBe(false);
-        expect(existsSync(join(planProject({PARAX_STATE_ROOT: value.state}, value.plan), "index.db"))).toBe(false);
+        expect(existsSync(join(value.state, "parax.db"))).toBe(false);
     });
 
     test("binds both metric rows to the Plan and excludes them from completed reviews", () => {
@@ -174,7 +173,7 @@ describe("Spec Review analytics", () => {
         });
         expect(output.record["ts"]).toMatch(/^\d{4}-\d{2}-\d{2}T/);
         expect(Object.hasOwn(output.record, "via")).toBe(false);
-        expect(statSync(join(project, "index.db")).mode & 0o777).toBe(0o600);
+        expect(statSync(join(value.state, "parax.db")).mode & 0o777).toBe(0o600);
 
         const second = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, {
             iterations: 1,
@@ -184,7 +183,7 @@ describe("Spec Review analytics", () => {
             quality_score: 10,
         })]);
         expect(second.exitCode, second.stderr.toString()).toBe(0);
-        const lines = projectRows(project, `SELECT details_json FROM parax_reviews r JOIN parax_plans p ON p.id = r.plan_id
+        const lines = projectRows(project, `SELECT details_json FROM parax_reviews r JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
             WHERE kind = 'spec-review' AND status IS NULL AND p.plan_key = ? ORDER BY r.rowid`, basename(value.plan))
             .map((row) => String(row.details_json));
         const read = run(value, ["bun", join(ROOT, "bin/parax-review-log.ts"), "read"]);

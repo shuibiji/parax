@@ -6,7 +6,7 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, chmodSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {withProjectDb} from "../lib/db";
+import {readPlanning, writePlanning} from "../lib/plan-artifact";
 import {parseTestPlanInput} from "../lib/test-plan.ts";
 
 const cli = join(import.meta.dir, "../bin/parax-test-plan.ts");
@@ -123,8 +123,8 @@ test.each([
     const {path, body} = snapshot("write", "--source", "eng-review");
     const changed = body.replace(before, after);
     expect(changed).not.toBe(body);
-    withProjectDb(join(env.HOME!, ".parax"), "fixture-lookup", (db) => {
-        db.run("UPDATE parax_test_plans SET content = ? WHERE id = ?", [changed, path]);
+    writePlanning(join(env.HOME!, ".parax"), "fixture-lookup", (db, project) => {
+        db.run("UPDATE parax_test_plans SET content = ? WHERE project_id = ? AND id = ?", [changed, project, path]);
     });
     rejected(["read", path]);
 });
@@ -140,15 +140,23 @@ test("lists distinct publications without creating storage on cold or invalid re
     expect(first.path).not.toBe(second.path);
     rejected(["read", join(root, first.path)]);
     rejected(["read", crypto.randomUUID()]);
-    const project = join(state, "projects", "fixture-lookup");
-    chmodSync(project, 0o555);
+    env.PARAX_PROJECT_SLUG = "peer";
+    expect(snapshot("list")).toEqual([]);
+    rejected(["read", first.path]);
+    const peer = snapshot("write", "--source", "eng-review");
+    expect(readPlanning(state, "peer", (db, project) => db.query(`SELECT source_id, content FROM parax_search_fts
+        WHERE project_id = ? AND source_table = 'parax_test_plans'`).all(project)))
+        .toEqual([{source_id: peer.path, content: peer.body}]);
+    delete env.PARAX_PROJECT_SLUG;
+    rejected(["read", peer.path]);
+    chmodSync(state, 0o555);
     try {
         expect(snapshot("list")).toEqual([second, first].map(({path, branch, repo, generatedOn}) => ({path, branch, repo, generatedOn, source: "ship"})));
         expect(snapshot("read", first.path)).toEqual(first);
     } finally {
-        chmodSync(project, 0o755);
+        chmodSync(state, 0o700);
     }
-    rmSync(project, {recursive: true});
-    writeFileSync(project, "occupied");
+    rmSync(state, {recursive: true});
+    writeFileSync(state, "occupied");
     rejected(["write", "--source", "ship"]);
 });

@@ -535,7 +535,7 @@ function readMatchingArtifact(row: PlanDirectionRow, identity?: {branch: string;
  */
 function activeDirections(branch?: string) {
     return readPlanning(paraxStateRoot(), directionSlug(), (db, projectId) => db.query<PlanDirectionRow, string[]>(`
-        SELECT * FROM parax_plan_directions WHERE project_id = ? AND deleted_at IS NULL AND status = 'active'
+        SELECT * FROM parax_plan_directions WHERE project_id = ? AND status = 'active'
         ${branch ? "AND branch = ?" : ""}
         ORDER BY direction_date DESC, updated_at DESC, feature_slug DESC`).all(projectId, ...branch ? [branch] : [])) ?? [];
 }
@@ -546,7 +546,7 @@ function activeDirections(branch?: string) {
  */
 export function listRecentPlanDirections(slug: string): string[] {
     return readPlanning(paraxStateRoot(), slug, (db, projectId) => db.query<{id: string}, [string]>(`
-        SELECT id FROM parax_plan_directions WHERE project_id = ? AND deleted_at IS NULL
+        SELECT id FROM parax_plan_directions WHERE project_id = ?
         ORDER BY updated_at DESC, rowid DESC LIMIT 3`).all(projectId).map(({id}) => id)) ?? [];
 }
 
@@ -557,7 +557,7 @@ export function listRecentPlanDirections(slug: string): string[] {
  */
 function readArtifact(id: string, activeOnly = false): PlanDirectionArtifact {
     const row = readPlanning(paraxStateRoot(), directionSlug(), (db, projectId) => db.query<PlanDirectionRow, [string, string]>(`
-        SELECT * FROM parax_plan_directions WHERE project_id = ? AND id = ? AND deleted_at IS NULL`).get(projectId, id));
+        SELECT * FROM parax_plan_directions WHERE project_id = ? AND id = ?`).get(projectId, id));
     if (!row) {
         throw new Error(`Unknown Plan Direction: ${id}`);
     }
@@ -591,9 +591,9 @@ function writeDirection(inputPath: string): string {
     const branch = currentBranch();
     const repo = repositoryIdentity();
     const content = renderPlanDirection(input, {date, branch, repo});
-    return writePlanning(paraxStateRoot(), directionSlug(), (db, projectId, user, machine) => {
+    return writePlanning(paraxStateRoot(), directionSlug(), (db, projectId, user) => {
         const prior = db.query<PlanDirectionRow, string[]>(`SELECT * FROM parax_plan_directions WHERE project_id = ?
-            AND status = 'active' AND direction_date = ? AND feature_slug = ? AND deleted_at IS NULL`)
+            AND status = 'active' AND direction_date = ? AND feature_slug = ?`)
             .get(projectId, date, input.featureSlug);
         if (prior?.content === content) {
             return prior.id;
@@ -602,14 +602,14 @@ function writeDirection(inputPath: string): string {
         const now = utcNow();
         if (prior) {
             db.run(`UPDATE parax_plan_directions SET feature_name = ?, mode = ?, branch = ?, content = ?, updated_by = ?,
-                updated_at = ? WHERE id = ?`, [input.featureName, input.mode, branch, content, user, now, id]);
+                updated_at = ? WHERE project_id = ? AND id = ?`, [input.featureName, input.mode, branch, content, user, now, projectId, id]);
         } else {
-            db.run(`INSERT INTO parax_plan_directions (id, created_by, created_at, updated_by, updated_at, machine_id,
+            db.run(`INSERT INTO parax_plan_directions (id, created_by, created_at, updated_by, updated_at,
                 project_id, feature_name, feature_slug, mode, branch, direction_date, content)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [id, user, now, user, now, machine, projectId, input.featureName, input.featureSlug, input.mode, branch, date, content]);
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, user, now, user, now, projectId, input.featureName, input.featureSlug, input.mode, branch, date, content]);
         }
-        refreshFts(db, {source_table: "parax_plan_directions", source_id: id, title: input.featureName, content, tags: branch});
+        refreshFts(db, {project_id: projectId, source_table: "parax_plan_directions", source_id: id, title: input.featureName, content, tags: branch});
         return id;
     });
 }
@@ -704,7 +704,7 @@ function archiveDirection(id: string): string {
     return writePlanning(paraxStateRoot(), directionSlug(), (db, projectId, user) => {
         const now = utcNow();
         const result = db.run(`UPDATE parax_plan_directions SET status = 'archived', updated_by = ?, updated_at = ?, archived_at = ?
-            WHERE project_id = ? AND id = ? AND branch = ? AND status = 'active' AND deleted_at IS NULL`,
+            WHERE project_id = ? AND id = ? AND branch = ? AND status = 'active'`,
             [user, now, now, projectId, id, artifact.branch]);
         if (!result.changes) {
             throw new Error("Plan Direction is not an archive candidate");

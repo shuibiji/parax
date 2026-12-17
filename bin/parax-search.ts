@@ -4,33 +4,39 @@
  */
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {readUserProject} from "../lib/context-checkpoint";
 import type {SearchFtsRow} from "../lib/db";
+import {ACTIVE_DECISION} from "../lib/decision-log";
 import {inspectDesignSystem} from "../lib/design-system-artifact";
+import {readPlanning} from "../lib/plan-artifact";
 import {paraxStateRoot} from "../lib/project-settings";
 import {inspectTodos} from "../lib/todos-artifact";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
+
+// 搜索结果沿用项目内的五个公开字段
+type Document = Omit<SearchFtsRow, "project_id">;
 
 /**
  * 按关键词检索或按来源精确取出可导出的文档，私有存档只对本人可见
  * @param query 查询文本或来源表和主键
  */
-export function indexedDocuments(query: string | [string, string]): SearchFtsRow[] {
+export function indexedDocuments(query: string | [string, string]): Document[] {
     assertAbsoluteStateRoot();
-    return readUserProject(paraxStateRoot(), deriveSlug(), (db, projectId, user) => {
+    return readPlanning(paraxStateRoot(), deriveSlug(), (db, projectId, user) => {
         const search = typeof query === "string";
         const where = search ? "parax_search_fts MATCH ?" : "source_table = ? AND source_id = ?";
-        return db.query<SearchFtsRow, (string | null)[]>(`SELECT * FROM parax_search_fts WHERE ${where}
+        return db.query<Document, string[]>(`SELECT source_table, source_id, title, content, tags
+            FROM parax_search_fts f WHERE f.project_id = ? AND ${where}
             AND CASE source_table
-                WHEN 'parax_plans' THEN (SELECT project_id FROM parax_plans WHERE id = source_id AND deleted_at IS NULL)
-                WHEN 'parax_plan_directions' THEN (SELECT project_id FROM parax_plan_directions WHERE id = source_id AND deleted_at IS NULL)
-                WHEN 'parax_decisions' THEN (SELECT project_id FROM parax_decisions WHERE id = source_id AND deleted_at IS NULL)
-                WHEN 'parax_learnings' THEN (SELECT project_id FROM parax_learnings WHERE id = source_id AND deleted_at IS NULL)
-                WHEN 'parax_cases' THEN (SELECT project_id FROM parax_cases WHERE id = source_id AND deleted_at IS NULL)
-                WHEN 'parax_checkpoints' THEN (SELECT project_id FROM parax_checkpoints
-                    WHERE id = source_id AND deleted_at IS NULL AND created_by = ?)
-            END = ? ORDER BY rank`)
-            .all(...(search ? [`"${query.replaceAll('"', '""')}"`] : query), user, projectId);
+                WHEN 'parax_plans' THEN EXISTS (SELECT 1 FROM parax_plans WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_plan_directions' THEN EXISTS (SELECT 1 FROM parax_plan_directions WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_decisions' THEN EXISTS (SELECT 1 FROM parax_decisions d
+                    WHERE d.project_id = f.project_id AND d.id = f.source_id AND ${ACTIVE_DECISION})
+                WHEN 'parax_learnings' THEN EXISTS (SELECT 1 FROM parax_learnings WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_cases' THEN EXISTS (SELECT 1 FROM parax_cases WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_context_checkpoints' THEN EXISTS (SELECT 1 FROM parax_context_checkpoints
+                    WHERE project_id = f.project_id AND id = f.source_id AND user_id = ?)
+            END ORDER BY rank`)
+            .all(projectId, ...(search ? [`"${query.replaceAll('"', '""')}"`] : query), user);
     }) ?? [];
 }
 
@@ -38,7 +44,7 @@ export function indexedDocuments(query: string | [string, string]): SearchFtsRow
  * 在当前仓库根目录检索两份受版本控制的文档
  * @param query 查询文本
  */
-function worktreeDocuments(query: string): SearchFtsRow[] {
+function worktreeDocuments(query: string): Document[] {
     const git = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {stdout: "pipe", stderr: "pipe"});
     if (git.exitCode !== 0) {
         return [];
@@ -47,7 +53,7 @@ function worktreeDocuments(query: string): SearchFtsRow[] {
     const path = join(root, "TODOS.md");
     const todos = inspectTodos(path);
     const design = inspectDesignSystem(join(root, "DESIGN.md"));
-    const results: SearchFtsRow[] = [];
+    const results: Document[] = [];
     for (const [title, document] of [["TODOS.md", todos], ["DESIGN.md", design]] as const) {
         if (document.status === "invalid") {
             console.error(`${title}: ${document.errors.join("; ")}`);

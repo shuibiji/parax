@@ -193,15 +193,12 @@ function publishedPath(result: CommandResult): string {
 }
 
 /**
- * 返回计划目录中的正式计划文件
+ * 列出当前项目的正式方案编号
  * @param fx 隔离夹具
  * @returns 排序后的正式计划文件名
  */
 function formalPlans(fx: Fixture): string[] {
-    if (!existsSync(join(fx.planDir, "index.db"))) {
-        return [];
-    }
-    return projectRows(fx.planDir, "SELECT plan_key FROM parax_plans WHERE deleted_at IS NULL ORDER BY plan_key")
+    return projectRows(fx.planDir, "SELECT plan_key FROM parax_plans ORDER BY plan_key")
         .map((row) => String(row.plan_key));
 }
 
@@ -286,7 +283,7 @@ describe("Plan confirmation and publication contract", () => {
         expect(result.snapshot.body).not.toContain("Supersedes:");
     });
 
-    test("rejects an invalid project slug before opening the account database", () => {
+    test("rejects an invalid project slug before opening the database", () => {
         const fx = fixture();
         const result = spawnSync("bun", [PLAN_CLI, "publish"], {
             cwd: fx.repo,
@@ -296,19 +293,18 @@ describe("Plan confirmation and publication contract", () => {
         });
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("Invalid project slug");
-        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
-    test("rejects an invalid title without creating either database", () => {
+    test("rejects an invalid title without creating the database", () => {
         const fx = fixture();
         const result = publishPlan(fx, {...planInput(), title: ""});
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("Plan title must be");
-        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
-        expect(existsSync(join(fx.planDir, "index.db"))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
-    test("rejects a missing revision target without creating either database", () => {
+    test("rejects a missing revision target without creating the database", () => {
         const fx = fixture();
         const name = "tester--main-plan-20261001-120000.md";
         const slug = basename(fx.planDir);
@@ -320,8 +316,7 @@ describe("Plan confirmation and publication contract", () => {
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("UNREADABLE_PLAN");
         expect(existsSync(staged)).toBe(true);
-        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
-        expect(existsSync(join(fx.planDir, "index.db"))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
     test("rejects missing and malformed standard input without publishing", () => {
@@ -331,7 +326,7 @@ describe("Plan confirmation and publication contract", () => {
 
             expect(result.status).toBe(2);
             expect(result.stderr).toContain("INVALID_PLAN_INPUT: expected JSON");
-            expect(existsSync(join(fx.planDir, "index.db"))).toBe(false);
+            expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
         }
     });
 
@@ -352,7 +347,7 @@ describe("Plan confirmation and publication contract", () => {
 
             expect(result.status).toBe(2);
             expect(result.stderr).toContain(entry.error);
-            expect(existsSync(join(fx.planDir, "index.db"))).toBe(false);
+            expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
         }
     });
 
@@ -412,8 +407,8 @@ describe("formal Plan publication", () => {
         });
         seedPlan(fx.planDir, keys[0]!, "# Plan: Existing\n");
         projectRows(fx.planDir, `INSERT INTO parax_plans
-            (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, plan_key, branch, title)
-            SELECT json_each.value, created_by, created_at, updated_by, updated_at, machine_id, project_id, value, branch, title
+            (id, created_by, created_at, updated_by, updated_at, project_id, plan_key, branch, title)
+            SELECT json_each.value, created_by, created_at, updated_by, updated_at, project_id, value, branch, title
             FROM parax_plans, json_each(?)`, JSON.stringify(keys.slice(1)));
         const result = publishPlan(fx);
         expect(result.status, `${formalPlans(fx)[0]}: ${result.stdout.split("\n")[0]}`).toBe(2);
@@ -433,8 +428,8 @@ describe("formal Plan publication", () => {
         ] as const;
         seedPlan(fx.planDir, plans[0][0], "# Plan: Prior\n");
         projectRows(fx.planDir, `INSERT INTO parax_plans
-            (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, plan_key, branch, title)
-            SELECT json_each.value, created_by, created_at, updated_by, json_extract(value,'$[1]'), machine_id, project_id,
+            (id, created_by, created_at, updated_by, updated_at, project_id, plan_key, branch, title)
+            SELECT json_each.value, created_by, created_at, updated_by, json_extract(value,'$[1]'), project_id,
             json_extract(value,'$[0]'), json_extract(value,'$[2]'), title FROM parax_plans, json_each(?)`,
         JSON.stringify(plans.slice(1).map(([key, time]) => [key, time, key.split("--")[1]!.split("-plan-")[0]])));
 
@@ -449,6 +444,7 @@ describe("formal Plan publication", () => {
         const fx = fixture();
         const key = "other-user--topic-main-plan-20260820-000000.md";
         seedPlan(fx.planDir, key, "# Plan: Prior requirement\n", "topic-main");
+        mkdirSync(fx.planDir, {recursive: true});
         const prior = join(fx.planDir, key);
         writeFileSync(prior, "# Plan: Prior requirement\n");
         expect(runPlanCli(fx, ["read-published", prior]).status).toBe(2);
@@ -456,10 +452,10 @@ describe("formal Plan publication", () => {
         expect(published.snapshot.planBase.supersedes).toBeNull();
     });
 
-    test("stores empty and absent sections separately in the forty-column row", () => {
+    test("stores empty and absent sections separately in the 35-column row", () => {
         const fx = fixture();
         const published = publishedResult(publishPlan(fx, {...planInput(), reviewerConcerns: ""}));
-        expect(projectRows(fx.planDir, "PRAGMA table_info(parax_plans)")).toHaveLength(40);
+        expect(projectRows(fx.planDir, "PRAGMA table_info(parax_plans)")).toHaveLength(35);
         expect(projectRows(fx.planDir, "SELECT reviewer_concerns, open_questions FROM parax_plans"))
             .toEqual([{reviewer_concerns: "", open_questions: null}]);
         expect(snapshot(fx, published.planPath)).toEqual(published.snapshot);
@@ -507,7 +503,7 @@ describe("formal Plan publication", () => {
             const result = publishPlan(fx, entry.value);
             expect(result.status).toBe(2);
             expect(result.stderr).toContain(entry.error);
-            expect(existsSync(join(fx.planDir, "index.db"))).toBe(false);
+            expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
         }
     });
 

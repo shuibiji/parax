@@ -1387,7 +1387,7 @@ export function mockupPaths(root: string, slug: string, targets: string[]): stri
 
 /**
  * 按每行参数数目拆分超出 SQLite 上限的批次
- * @param db 当前事务的项目库
+ * @param db 当前事务使用的连接
  * @param sql 插入语句的固定部分
  * @param tuple 单行占位符
  * @param rows 待写入的各行参数

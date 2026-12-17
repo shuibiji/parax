@@ -14,14 +14,14 @@ import {checkPlanArtifactShape, parsePlanArtifact, planRow, readPlanning, readPl
 export function captureRestore(root: string, ref: string, branch: string, commit: string): string {
     const {slug, planKey} = parsePlanRef(ref);
     readPlanRow(root, slug, planKey);
-    return writePlanning(root, slug, (db, projectId, user, machine) => {
+    return writePlanning(root, slug, (db, projectId, user) => {
         const plan = planRow(db, projectId, planKey);
         const id = newId();
         const now = utcNow();
         db.run(`INSERT INTO parax_plan_restores
-            (id, created_by, created_at, updated_by, updated_at, machine_id, project_id,
-             plan_id, branch, commit_sha, captured_at, original_plan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, user, now, user, now, machine, projectId, plan.id, branch, commit, now, storedSnapshot(slug, plan).body]);
+            (id, created_by, created_at, updated_by, updated_at, project_id,
+             plan_id, branch, commit_sha, captured_at, original_plan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, user, now, user, now, projectId, plan.id, branch, commit, now, storedSnapshot(slug, plan).body]);
         return id;
     });
 }
@@ -36,7 +36,7 @@ export function captureRestore(root: string, ref: string, branch: string, commit
 export function readRestore(root: string, slug: string, id: string, key?: string) {
     const row = readPlanning(root, slug, (db, projectId) => db.query<PlanRestoreRow & {plan_key: string}, [string, string]>(`
         SELECT r.*, p.plan_key FROM parax_plan_restores r JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
-        WHERE r.project_id = ? AND r.id = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL`).get(projectId, id));
+        WHERE r.project_id = ? AND r.id = ?`).get(projectId, id));
     if (!row) {
         throw new Error("PLAN: INVALID_RESTORE_POINT_PATH");
     }

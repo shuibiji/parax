@@ -2,11 +2,11 @@
  * @fileoverview 验证项目全文检索、工作树冷搜、私有存档和单向导出
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {writeContextCheckpoint, renderContextCheckpoint} from "../lib/context-checkpoint";
-import {ensureProject, withAccountDb, withProjectDbReadOnly, type SearchFtsRow} from "../lib/db";
+import {ensureProject, refreshFts, withParaxDb, withParaxDbReadOnly, type SearchFtsRow} from "../lib/db";
 import {renderDesignSystemInput} from "../lib/design-system-artifact";
 
 const bin = join(import.meta.dir, "../bin");
@@ -40,9 +40,10 @@ function run(args: string[], input?: object, slug = "fixture") {
 /**
  * 解析公共搜索命令的命中记录
  * @param query 查询文字
+ * @param slug 项目代号
  */
-function search(query: string): SearchFtsRow[] {
-    const result = run(["parax.ts", "search", query]);
+function search(query: string, slug = "fixture"): Omit<SearchFtsRow, "project_id">[] {
+    const result = run(["parax.ts", "search", query], undefined, slug);
     expect(result.code, result.err).toBe(0);
     return JSON.parse(result.out);
 }
@@ -68,31 +69,35 @@ test("cold reads search both worktree documents without creating state", () => {
     expect(existsSync(root)).toBe(false);
 });
 
-test("a linked project directory does not expose another project's index", () => {
+test("search and export isolate projects sharing a database", () => {
     const saved = run(["parax-decision.ts", "write"], {decision: "Private roadmap"}, "other");
     expect(saved.code, saved.err).toBe(0);
-    withAccountDb(root, (db) => ensureProject(db, {slug: "fixture"}));
-    symlinkSync("other", join(root, "projects/fixture"), "dir");
+    expect(search("roadmap")).toEqual([]);
+    expect(withParaxDbReadOnly(root, db => db.query("SELECT slug FROM parax_projects").all())).toEqual([{slug: "other"}]);
+    withParaxDb(root, (db) => ensureProject(db, {slug: "fixture"}));
     expect(search("roadmap")).toEqual([]);
     expect(run(["parax.ts", "export", "parax_decisions", JSON.parse(saved.out).id]))
         .toEqual({code: 1, out: "", err: "Document not found\n"});
 });
 
-test("redact and supersede preserve another linked project's decision, its index and local reference events", () => {
+test("redact and supersede preserve another project's decision, its index and local reference events", () => {
     const saved = run(["parax-decision.ts", "write"], {decision: "Private roadmap"}, "other");
     expect(saved.code, saved.err).toBe(0);
     const id = JSON.parse(saved.out).id;
-    symlinkSync("other", join(root, "projects/fixture"), "dir");
     const redaction = run(["parax-decision.ts", "redact", id]);
     expect(redaction.code, redaction.err).toBe(0);
     const referenceId = JSON.parse(redaction.out).id;
     expect(run(["parax-decision.ts", "supersede", id], {decision: "Local choice"}).code).toBe(0);
     expect(run(["parax-decision.ts", "redact", referenceId]).code).toBe(0);
-    expect(withProjectDbReadOnly(root, "other", (db) => db.query(`SELECT d.id, d.action, d.deleted_at, f.content
-        FROM parax_decisions d LEFT JOIN parax_search_fts f ON f.source_table = 'parax_decisions' AND f.source_id = d.id
-        WHERE d.id IN (?, ?) ORDER BY d.rowid`).all(id, referenceId))).toEqual([
-        {id, action: "decide", deleted_at: null, content: "Private roadmap"},
-        {id: referenceId, action: "redact", deleted_at: null, content: null},
+    expect(search("roadmap", "other").map(row => row.source_id)).toEqual([id]);
+    expect(search("choice", "other")).toEqual([]);
+    expect(search("choice").map(row => row.content)).toEqual(["Local choice"]);
+    expect(withParaxDbReadOnly(root, (db) => db.query(`SELECT d.id, d.action, d.decision, f.content
+        FROM parax_decisions d JOIN parax_projects p ON p.id = d.project_id
+        LEFT JOIN parax_search_fts f ON f.project_id = d.project_id AND f.source_table = 'parax_decisions' AND f.source_id = d.id
+        WHERE (p.slug = 'other' AND d.id = ?) OR (p.slug = 'fixture' AND d.id = ?) ORDER BY d.rowid`).all(id, referenceId))).toEqual([
+        {id, action: "decide", decision: "Private roadmap", content: "Private roadmap"},
+        {id: referenceId, action: "redact", decision: null, content: null},
     ]);
 });
 
@@ -119,6 +124,9 @@ test("search and export follow replacement, withdrawal and pruning in the index"
     expect(search("quartz").map((row) => row.source_table).sort()).toEqual(["parax_decisions", "parax_learnings"]);
     const replacement = run(["parax-decision.ts", "supersede", id], {decision: "Revised choice"});
     expect(replacement.code, replacement.err).toBe(0);
+    // 模拟迁入的旧索引，检索和导出仍按引用关系排除旧决定
+    withParaxDb(root, db => refreshFts(db, {project_id: ensureProject(db, {slug: "fixture"}).id,
+        source_table: "parax_decisions", source_id: id, title: "Quartz choice", content: "Quartz choice", tags: ""}));
     expect(run(["parax.ts", "export", "parax_decisions", id]).code).toBe(1);
     expect(run(["parax-decision.ts", "redact", JSON.parse(replacement.out).id]).code).toBe(0);
     expect(search("choice")).toEqual([]);
@@ -127,28 +135,28 @@ test("search and export follow replacement, withdrawal and pruning in the index"
     expect(search("quartz")).toEqual([]);
 });
 
-test("only the creator can list, read, recover, search or export a checkpoint", () => {
+test("only the owner can list, read, recover, search or export a checkpoint", () => {
     const saved = writeContextCheckpoint("fixture", {title: "Private", branch: "main", files_modified: [],
         summary: "Confidential progress", decisions_made: "None", remaining_work: "Review", notes: "None"},
     {PARAX_STATE_ROOT: root});
-    const dir = join(root, "projects/fixture");
-    const before = readdirSync(dir);
-    chmodSync(dir, 0o555);
+    // 让审计创建者和存档归属不同，验证读者按归属筛选
+    withParaxDb(root, db => db.run("UPDATE parax_context_checkpoints SET created_by = 'peer' WHERE project_id = ?",
+        [ensureProject(db, {slug: "fixture"}).id]));
+    const before = readdirSync(root);
     chmodSync(root, 0o555);
     let args: string[];
     try {
         const [hit] = search("confidential");
-        expect(hit!.source_table).toBe("parax_checkpoints");
+        expect(hit!.source_table).toBe("parax_context_checkpoints");
         args = ["parax.ts", "export", hit!.source_table, hit!.source_id];
         expect(run(args)).toEqual({code: 0, out: renderContextCheckpoint(saved.checkpoint), err: ""});
         expect(run([...args, "import"]).code).toBe(1);
         expect(run(["parax-context-recovery.ts"]).out).toContain("Confidential progress");
-        expect(readdirSync(dir)).toEqual(before);
+        expect(readdirSync(root)).toEqual(before);
     } finally {
         chmodSync(root, 0o700);
-        chmodSync(dir, 0o700);
     }
-    withAccountDb(root, (db) => db.run("UPDATE parax_sync_state SET state_value = 'peer' WHERE state_key = 'current_user_id'"));
+    withParaxDb(root, (db) => db.run("UPDATE parax_local_state SET state_value = 'peer' WHERE state_key = 'current_user_id'"));
     expect(search("confidential")).toEqual([]);
     expect(run(args)).toEqual({code: 1, out: "", err: "Document not found\n"});
     expect(JSON.parse(run(["parax-context-checkpoint.ts", "list", "--all"]).out).checkpoints).toEqual([]);

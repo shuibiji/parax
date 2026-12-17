@@ -11,7 +11,7 @@ import {resolve} from "node:path";
 
 import {paraxStateRoot} from "../lib/project-settings.ts";
 import {newId, parsePlanRef, utcNow} from "../lib/db";
-import {readPlanRow, storedSnapshot, writePlanning} from "../lib/plan-artifact.ts";
+import {planRow, readPlanRow, storedSnapshot, writePlanning} from "../lib/plan-artifact.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
 
 // 可以写入 Spec Review 统计的 Skill
@@ -155,14 +155,16 @@ function writeMetrics(
 ) {
     const {slug, planKey} = parsePlanRef(validateExistingPlanPath(rawPlanPath));
     const input = readInput(inputPath);
-    const plan = readPlanRow(paraxStateRoot(), slug, planKey);
-    storedSnapshot(slug, plan);
-    return writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
+    const root = paraxStateRoot();
+    readPlanRow(root, slug, planKey);
+    return writePlanning(root, slug, (db, projectId, user) => {
+        const plan = planRow(db, projectId, planKey);
+        storedSnapshot(slug, plan);
         const ts = utcNow();
         const record = {skill, ts, plan: planKey, ...input};
-        db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, machine_id, project_id,
-            kind, plan_id, details_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'spec-review', ?, ?)`,
-        [newId(), user, ts, user, ts, machine, projectId, plan.id, JSON.stringify(record)]);
+        db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, project_id,
+            kind, plan_id, details_json) VALUES (?, ?, ?, ?, ?, ?, 'spec-review', ?, ?)`,
+        [newId(), user, ts, user, ts, projectId, plan.id, JSON.stringify(record)]);
         return {record};
     });
 }

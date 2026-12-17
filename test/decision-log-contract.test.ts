@@ -10,7 +10,8 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import {withProjectDbReadOnly, type DecisionRow} from "../lib/db";
+import type {DecisionRow} from "../lib/db";
+import {readPlanning} from "../lib/plan-artifact";
 import {appendEvent, readActive} from "../lib/decision-log";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -135,8 +136,8 @@ function decision(overrides: Record<string, unknown> = {}): Record<string, unkno
  * @param fx 测试环境
  */
 function events(fx: Fixture) {
-    return withProjectDbReadOnly(fx.stateRoot, "acme-decision-fixture", (db) =>
-        db.query<DecisionRow, []>("SELECT * FROM parax_decisions ORDER BY rowid").all())!;
+    return readPlanning(fx.stateRoot, "acme-decision-fixture", (db, id) =>
+        db.query<DecisionRow, [string]>("SELECT * FROM parax_decisions WHERE project_id = ? ORDER BY rowid").all(id))!;
 }
 
 /**
@@ -204,8 +205,7 @@ describe("Decision Log event lifecycle", () => {
         expect(compacted.status, compacted.stderr).toBe(0);
         expect(JSON.parse(compacted.stdout)).toEqual({activeCount: 1, archivedCount: 1, expungedCount: 0});
         const rows = events(fx);
-        expect(rows[0]).toMatchObject({decision: "Use SQLite for local metadata", archived_at: expect.any(String),
-            deleted_at: expect.any(String)});
+        expect(rows[0]).toMatchObject({id: original.id, decision: "Use SQLite for local metadata", archived_at: expect.any(String)});
         expect(rows[1]).toMatchObject({action: "decide", supersedes_id: original.id});
         expect(rows[2]).toMatchObject({action: "supersede", supersedes_id: original.id});
         expect(JSON.parse(run(fx, "compact").stdout).archivedCount).toBe(0);
@@ -237,7 +237,7 @@ describe("Decision Log reads and scope", () => {
 
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual([]);
-        expect(existsSync(fx.project)).toBe(false);
+        expect(existsSync(fx.stateRoot)).toBe(false);
     });
 
     test("filters recent decisions by repository, branch, and issue", () => {
@@ -337,7 +337,7 @@ describe("Decision Log reads and scope", () => {
         expect(JSON.parse(readActive.stdout)).toHaveLength(2);
     });
 
-    test("ignores legacy snapshots and events without creating databases", () => {
+    test("ignores legacy snapshots and events without creating the database", () => {
         const fx = fixture();
         mkdirSync(fx.project, {recursive: true});
         const old = {...decision(), id: "legacy", kind: "decide"};
@@ -346,8 +346,7 @@ describe("Decision Log reads and scope", () => {
         const result = run(fx, "read-active");
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual([]);
-        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
-        expect(existsSync(join(fx.project, "index.db"))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 });
 
@@ -371,6 +370,8 @@ describe("Decision Log validation and sensitive data", () => {
         expect(result.status).toBe(1);
         expect(result.stderr).toContain("state root must be absolute");
         expect(existsSync(join(fx.repo, root || "projects"))).toBe(false);
+        expect(existsSync(join(fx.repo, root, "parax.db"))).toBe(false);
+        expect(existsSync(join(fx.env.HOME!, ".parax", "parax.db"))).toBe(false);
     });
 
     test("rejects invalid scope without partial files", () => {
@@ -382,7 +383,7 @@ describe("Decision Log validation and sensitive data", () => {
         expect(existsSync(fx.stateRoot)).toBe(false);
     });
 
-    test("rejects structured values before opening either database", () => {
+    test("rejects structured values before opening the database", () => {
         const fx = fixture();
         const result = run(fx, "write", decisionJson(decision({rationale: {invalid: 1}})));
         expect(result.status).toBe(1);

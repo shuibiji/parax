@@ -6,7 +6,8 @@ import {describe, expect, test} from "bun:test";
 import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {withProjectDb, withProjectDbReadOnly} from "../lib/db";
+import {Database} from "bun:sqlite";
+import {readPlanning} from "../lib/plan-artifact";
 import {appendEvent, compactDecisions, createDecision, createReference, datamark, filterByScope,
     readActive, type ActiveDecision} from "../lib/decision-log";
 
@@ -166,13 +167,57 @@ test("rolls back the replacement and both indexes when retiring the original fai
     try {
         const original = createDecision({decision: "First"}, {});
         appendEvent(root, "project", original);
-        withProjectDb(root, "project", (db) => db.run(`CREATE TRIGGER fail_retirement BEFORE UPDATE OF deleted_at
-            ON parax_decisions BEGIN SELECT RAISE(ABORT, 'retirement failed'); END`));
-        expect(() => appendEvent(root, "project", createDecision({decision: "Second"}, {}), original.id))
-            .toThrow("retirement failed");
+        const run = Database.prototype.run;
+        Database.prototype.run = function (sql, ...args) {
+            if (sql.startsWith("DELETE FROM parax_search_fts") && args[0]?.[2] === original.id) {
+                throw new Error("retirement failed");
+            }
+            return run.call(this, sql, ...args);
+        };
+        try {
+            expect(() => appendEvent(root, "project", createDecision({decision: "Second"}, {}), original.id))
+                .toThrow("retirement failed");
+        } finally {
+            Database.prototype.run = run;
+        }
         expect(readActive(root, "project")).toEqual([original]);
-        expect(withProjectDbReadOnly(root, "project", (db) => db.query("SELECT title FROM parax_search_fts").all()))
+        expect(readPlanning(root, "project", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id)))
             .toEqual([{title: "First"}]);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
+test("references and compaction affect only decisions in their own project", () => {
+    const root = mkdtempSync(join(tmpdir(), "decision-"));
+    try {
+        const first = decide("1");
+        const next = decide("2");
+        const peer = decide("3");
+        appendEvent(root, "a", first);
+        appendEvent(root, "b", peer);
+        appendEvent(root, "a", next, first.id);
+        appendEvent(root, "b", createReference("redact", next.id));
+        appendEvent(root, "a", createReference("redact", peer.id));
+        expect(readActive(root, "a")).toEqual([next]);
+        expect(readActive(root, "b")).toEqual([peer]);
+        expect(compactDecisions(root, "a")).toEqual({activeCount: 1, archivedCount: 1, expungedCount: 0});
+        expect(compactDecisions(root, "b")).toEqual({activeCount: 1, archivedCount: 0, expungedCount: 0});
+        appendEvent(root, "a", createReference("redact", next.id));
+        expect(readActive(root, "a")).toEqual([]);
+        expect(compactDecisions(root, "a")).toEqual({activeCount: 0, archivedCount: 0, expungedCount: 1});
+        expect(compactDecisions(root, "a")).toEqual({activeCount: 0, archivedCount: 0, expungedCount: 0});
+        expect(readPlanning(root, "a", (db, id) => db.query(`SELECT action, decision, supersedes_id FROM parax_decisions
+            WHERE project_id = ? ORDER BY rowid`).all(id))).toEqual([
+            {action: "decide", decision: first.decision, supersedes_id: null},
+            {action: "decide", decision: null, supersedes_id: first.id},
+            {action: "supersede", decision: null, supersedes_id: first.id},
+            {action: "redact", decision: null, supersedes_id: peer.id},
+            {action: "redact", decision: null, supersedes_id: next.id},
+        ]);
+        expect(readPlanning(root, "a", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id))).toEqual([]);
+        expect(readPlanning(root, "b", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id)))
+            .toEqual([{title: peer.decision}]);
     } finally {
         rmSync(root, {recursive: true, force: true});
     }

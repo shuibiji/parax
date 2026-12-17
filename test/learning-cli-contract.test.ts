@@ -6,6 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
+import {findProject, withParaxDbReadOnly} from "../lib/db";
 import {writePlanning} from "../lib/plan-artifact";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
@@ -182,13 +183,13 @@ describe("visible learning statistics", () => {
         expect(runResult(["log"], JSON.stringify(old), env).status).toBe(0);
         expect(runResult(["log"], JSON.stringify({...old, confidence: 7, source: "user-stated"}), env).status).toBe(0);
         expect(runResult(["log"], JSON.stringify({type: "tool", key: "same", insight: "new", confidence: 6}), env).status).toBe(0);
-        writePlanning(join(HOME, ".parax"), env.PARAX_PROJECT_SLUG, (db, project, user, machine) => {
-            db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+        writePlanning(join(HOME, ".parax"), env.PARAX_PROJECT_SLUG, (db, project, user) => {
+            db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
                 project_id, category, topic_key, insight, confidence, source)
-                SELECT column2, ?1, ?2, ?1, ?2, ?3, ?4, column1, column2, 'sample', column3, column4 FROM (VALUES
+                SELECT column2, ?1, ?2, ?1, ?2, ?3, column1, column2, 'sample', column3, column4 FROM (VALUES
                     ('tool', 'zero-score', 0, 'inferred'), ('__proto__', 'custom-a', 8, 'constructor'),
                     ('constructor', 'custom-b', 8, '__proto__'), ('a::b', 'c', 6, 'cross-model'), ('a', 'b::c', 3, 'observed'))`,
-            [user, "2026-01-01T00:00:00.000Z", machine, project]);
+            [user, "2026-01-01T00:00:00.000Z", project]);
         });
         const result = runResult(["stats"], undefined, env);
         expect(result.status, result.stderr).toBe(0);
@@ -220,8 +221,7 @@ describe("visible learning statistics", () => {
         expect(Object.values(stats.bySource).every((count) => count === 0)).toBe(true);
         expect(JSON.parse(runResult(["search"], undefined, env).stdout)).toEqual([]);
         expect(readFileSync(file, "utf8")).toBe(original);
-        expect(existsSync(join(env.PARAX_STATE_ROOT, "account.db"))).toBe(false);
-        expect(existsSync(join(dir, "index.db"))).toBe(false);
+        expect(existsSync(join(env.PARAX_STATE_ROOT, "parax.db"))).toBe(false);
     });
 });
 
@@ -237,19 +237,20 @@ describe("configured Learning state root", () => {
                 expect(result.stderr.trim()).toBe("ParaX state root must be absolute");
             }
             expect(existsSync(join(HOME, root || ".parax", "projects", slug))).toBe(false);
+            expect(existsSync(join(HOME, root, "parax.db"))).toBe(false);
+            expect(withParaxDbReadOnly(join(HOME, ".parax"), db => findProject(db, slug))).toBeNull();
         }
     });
 
-    test("remove returns zero without creating either database on a cold project", () => {
+    test("remove returns zero without creating the database on a cold project", () => {
         const root = join(HOME, "cold-remove");
         const result = runResult(["remove"], '{"type":"tool","key":"missing"}', {PARAX_STATE_ROOT: root});
         expect(result).toEqual({status: 0, stdout: "REMOVED: 0\n", stderr: ""});
-        expect(existsSync(join(root, "account.db"))).toBe(false);
+        expect(existsSync(join(root, "parax.db"))).toBe(false);
         expect(existsSync(join(root, "projects"))).toBe(false);
     });
 
     test("log search stats and remove use only the current project in the configured directory", () => {
-        const slug = "cli-contract";
         const input = {type: "pattern", key: "state-local", insight: "State root contract", confidence: 8, source: "user-stated"};
         const legacy = runResult(["log"], JSON.stringify({...input, key: "home-only"}), {PARAX_STATE_ROOT: undefined});
         expect(legacy.status, legacy.stderr).toBe(0);

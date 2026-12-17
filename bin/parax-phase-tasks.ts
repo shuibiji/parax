@@ -255,7 +255,7 @@ function parseTask(
 
 /**
  * 按发布顺序还原阶段批次，空批占用序号零
- * @param db 项目库
+ * @param db 当前连接
  * @param projectId 项目主键
  * @param filter 批次或方案查询条件
  * @param args 查询值
@@ -263,7 +263,7 @@ function parseTask(
 function batches(db: Database, projectId: string, filter: string, args: string[]): PhaseTaskArtifact[] {
     const rows = db.query<PhaseTaskRow & {plan_key: string}, string[]>(`SELECT t.*, p.plan_key FROM parax_phase_tasks t
         JOIN parax_plans p ON p.id = t.plan_id AND p.project_id = t.project_id
-        WHERE t.project_id = ? AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND ${filter} ORDER BY t.rowid`)
+        WHERE t.project_id = ? AND ${filter} ORDER BY t.rowid`)
         .all(projectId, ...args);
     const groups = new Map<string, PhaseTaskArtifact>();
     for (const row of rows) {
@@ -405,26 +405,26 @@ function publishArtifact(
     const {slug} = parsePlanRef(planPath);
     readPlanRow(paraxStateRoot(), slug, plan);
     const stagedTasks = sourcePath === planPath ? null : tasksFromSource(readText(sourcePath, "Plan"), phase);
-    return writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
+    return writePlanning(paraxStateRoot(), slug, (db, projectId, user) => {
         const current = planRow(db, projectId, plan);
         const tasks = stagedTasks ?? tasksFromSource(storedSnapshot(slug, current), phase);
         const [latest] = batches(db, projectId, `t.run_id = (
             SELECT run_id FROM parax_phase_tasks WHERE project_id = ? AND plan_id = ? AND phase = ?
-            AND deleted_at IS NULL ORDER BY rowid DESC LIMIT 1)`, [projectId, current.id, phase]);
+            ORDER BY rowid DESC LIMIT 1)`, [projectId, current.id, phase]);
         if (latest && artifactMatches(latest, phase, plan, commit, branch, tasks)) {
             return latest.path;
         }
         const path = newId();
         const now = utcNow();
         const values = (tasks.length ? tasks : [null]).map((task, i) => [
-            newId(), user, now, user, now, machine, projectId, path, task ? "task" : "empty-run", task ? i + 1 : 0,
+            newId(), user, now, user, now, projectId, path, task ? "task" : "empty-run", task ? i + 1 : 0,
             phase, current.id, branch, commit, task?.priority ?? null, task?.component ?? "", JSON.stringify(task?.files ?? []),
             task?.effortHuman ?? "", task?.effortCc ?? "", task?.title ?? "", task?.sourceFinding ?? "", task?.verify ?? "",
         ]);
         insertPlanningRows(db, `INSERT INTO parax_phase_tasks
-            (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, run_id, record_kind, task_order,
+            (id, created_by, created_at, updated_by, updated_at, project_id, run_id, record_kind, task_order,
              phase, plan_id, branch, commit_sha, priority, component, files_json, effort_human, effort_cc, title, source_finding, verify)`,
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values);
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values);
         return path;
     });
 }
