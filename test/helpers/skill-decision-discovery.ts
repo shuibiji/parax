@@ -146,7 +146,9 @@ export function discoverProductionDecisionKeys(root = ROOT): string[] {
         discoverRenderedDecisionMarkers(root, hostName).map(markerDecisionKey)
     );
     const taxonomyKeys = [
-        ...Object.values(PLANNING_VOICE_SOURCE).map((source) => `planning-source:${source}`),
+        ...PLANNING_HOSTS.flatMap((agent) => [`planning-source:${agent}+subagent`, `planning-source:${agent}-only`]),
+        `planning-source:${PLANNING_VOICE_SOURCE.SUBAGENT}`,
+        `planning-source:${PLANNING_VOICE_SOURCE.UNAVAILABLE}`,
         ...Object.values(CAREFUL_VERDICT).map((verdict) => `careful:${verdict}`),
         ...CODEX_SUBCOMMANDS.map((command) => `codex-subcommand:${command}`),
         ...Object.values(CODEX_RUN_STATUS).map((status) => `codex-status:${status}`),

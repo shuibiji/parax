@@ -45,9 +45,7 @@ export type PlanningVoicePhase = (typeof PLANNING_VOICE_PHASES)[number];
 
 // 独立复核结果来源
 export const PLANNING_VOICE_SOURCE = {
-    DUAL: "codex+subagent",
     SUBAGENT: "subagent-only",
-    CODEX: "codex-only",
     UNAVAILABLE: "unavailable",
 } as const;
 

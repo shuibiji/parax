@@ -6,7 +6,7 @@ import {mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
-import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, PLANNING_VOICE_SOURCE, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
 const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
@@ -33,6 +33,8 @@ describe("planning voice protocol", () => {
             expect(pass).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
             expect(pass).toContain(`host: ${hostName}`);
             expect(pass).toContain("agent: <agent>");
+            expect(pass).toContain("source: <agent>-only");
+            expect(pass.includes("source: <agent>+subagent")).toBe(skillName === "autoplan" || skillName === "plan-case-review");
         }
     });
 
@@ -163,7 +165,7 @@ ${command}`], {
         expect(output).toContain("source: <agent>+subagent");
         expect(output).toContain("source: <agent>-only");
         const codexOutput = output.replaceAll("<agent>", "codex");
-        for (const source of Object.values(PLANNING_VOICE_SOURCE)) {
+        for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable"]) {
             expect(codexOutput).toContain(`source: ${source}`);
         }
         expect(output).toContain("Do not include the blind reviewer's output");

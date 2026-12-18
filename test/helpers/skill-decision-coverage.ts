@@ -538,13 +538,10 @@ function testNameArgumentMatches(
 }
 
 /**
- * 检查测试源码中是否存在可启用的指定测试
+ * 收集可启用测试的名称表达式
  * @param source 测试源码
- * @param testName 目标测试名称
- * @param decision 生产决策标识
- * @returns 是否找到目标测试
  */
-function testNameExists(source: string, testName: string, decision: string): boolean {
+function testNameArguments(source: string): ts.Expression[] {
     const file = ts.createSourceFile(
         "decision-evidence.test.ts",
         source,
@@ -553,27 +550,24 @@ function testNameExists(source: string, testName: string, decision: string): boo
         ts.ScriptKind.TS,
     );
     const aliases = gatedTestAliases(file);
-    let found = false;
+    const names: ts.Expression[] = [];
     /**
-     * 递归查找目标测试调用
+     * 递归收集测试调用的首个参数
      * @param node 当前语法节点
      */
     const visit = (node: ts.Node): void => {
         if (
-            !found &&
             ts.isCallExpression(node) &&
             enabledTestTarget(node.expression, aliases) &&
             !hasDirectlyDisabledSuite(node) &&
-            node.arguments[0] !== undefined &&
-            testNameArgumentMatches(node.arguments[0], testName, decision)
+            node.arguments[0] !== undefined
         ) {
-            found = true;
-            return;
+            names.push(node.arguments[0]);
         }
         ts.forEachChild(node, visit);
     };
     visit(file);
-    return found;
+    return names;
 }
 
 /**
@@ -581,12 +575,14 @@ function testNameExists(source: string, testName: string, decision: string): boo
  * @param root 仓库根目录
  * @param productionDecisions 生产代码声明的决策标识
  * @param registry 决策覆盖登记表
+ * @param testNames 本轮按文件路径复用的测试名称表达式
  * @returns 校验错误列表
  */
 export function validateDecisionCoverage(
     root: string = ROOT,
     productionDecisions: readonly string[] = discoverProductionDecisionKeys(root),
     registry: readonly DecisionCoverage[] = SKILL_DECISION_COVERAGE,
+    testNames = new Map<string, ts.Expression[]>(),
 ): string[] {
     const errors: string[] = [];
     const production = new Set<string>();
@@ -628,13 +624,16 @@ export function validateDecisionCoverage(
             errors.push(`covered decision is not registered behavioral evidence: ${entry.decision}`);
         }
         const absoluteTest = resolve(root, entry.testFile);
-        const displayPath = relative(root, absoluteTest);
-        if (displayPath.startsWith("..") || !existsSync(absoluteTest)) {
-            errors.push(`covered decision test file is missing: ${entry.decision} -> ${entry.testFile}`);
-            continue;
+        let names = testNames.get(absoluteTest);
+        if (!names) {
+            if (relative(root, absoluteTest).startsWith("..") || !existsSync(absoluteTest)) {
+                errors.push(`covered decision test file is missing: ${entry.decision} -> ${entry.testFile}`);
+                continue;
+            }
+            names = testNameArguments(readFileSync(absoluteTest, "utf8"));
+            testNames.set(absoluteTest, names);
         }
-        const source = readFileSync(absoluteTest, "utf8");
-        if (!testNameExists(source, entry.testName, entry.decision)) {
+        if (!names.some((name) => testNameArgumentMatches(name, entry.testName, entry.decision))) {
             errors.push(
                 `covered decision test is missing: ${entry.decision} -> ${entry.testFile} :: ${entry.testName}`,
             );

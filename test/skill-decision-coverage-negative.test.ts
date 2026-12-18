@@ -78,9 +78,10 @@ describe("production decision coverage guard", () => {
 
     test("removing any one classification is rejected", () => {
         const decisions = discoverProductionDecisionKeys();
+        const testNames = new Map();
         for (const removed of SKILL_DECISION_COVERAGE) {
             const mutated = SKILL_DECISION_COVERAGE.filter((entry) => entry !== removed);
-            expect(validateDecisionCoverage(ROOT, decisions, mutated)).toContain(
+            expect(validateDecisionCoverage(ROOT, decisions, mutated, testNames)).toContain(
                 `production decision missing coverage classification: ${removed.decision}`,
             );
         }

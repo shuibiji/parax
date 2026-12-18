@@ -163,10 +163,10 @@ function probeModel(model?: string): AgentCheck {
  * 解析 Codex 的逐行事件输出和错误输出
  * @param stdout 标准输出内容
  * @param stderrContent 错误输出内容
- * @param exitCode 实际退出码，仅解析图片标记时省略
+ * @param exitCode 实际退出码
  * @returns 标准化的输出分析
  */
-function analyzeCodexStreams(stdout: string, stderrContent: string, exitCode?: number | null) {
+function analyzeCodexStreams(stdout: string, stderrContent: string, exitCode: number) {
     const lines = stdout.split("\n").filter((line) => line.trim() !== "");
     let completed = false;
     let terminal_failed = false;
@@ -275,20 +275,6 @@ function analyzeCodexStreams(stdout: string, stderrContent: string, exitCode?: n
         error_reason: auth_reason ?? errors.find(modelRejected) ?? errors[0] ?? null,
         auth_reason,
     };
-}
-
-/**
- * 从 Codex 事件流中提取唯一的图片输出路径
- * @param stdout 标准输出内容
- * @param outputDir 允许写入的输出目录
- * @returns 图片真实路径和无法解析的行数
- */
-export function parseCodexImagegenOutput(
-    stdout: string,
-    outputDir: string,
-): {imagePath: string; malformedLines: number} {
-    const analysis = analyzeCodexStreams(stdout, "");
-    return {imagePath: imageFromAnswer(analysis.agent_text, realpathSync(outputDir)), malformedLines: analysis.malformed_lines};
 }
 
 /**

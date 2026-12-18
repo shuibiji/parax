@@ -15,7 +15,8 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join, win32} from "node:path";
-import {VERSION_RE, classifyState} from "../bin/parax-version-bump.ts";
+import {classifyState} from "../bin/parax-version-bump.ts";
+import {VERSION_PATTERN} from "../lib/version-artifact.ts";
 import {
     bumpVersion,
     cmpVersion,
@@ -52,14 +53,14 @@ describe("version-bump state classification", () => {
             .toBe("DRIFT_STALE_PKG");
     });
 
-    test("VERSION_RE accepts canonical three-part SemVer only", () => {
-        expect(VERSION_RE.test("1.2.3")).toBe(true);
-        expect(VERSION_RE.test("0.0.0")).toBe(true);
-        expect(VERSION_RE.test("1.2.3.4")).toBe(false);
-        expect(VERSION_RE.test("v1.2.3")).toBe(false);
-        expect(VERSION_RE.test("01.2.3")).toBe(false);
-        expect(VERSION_RE.test("1.02.3")).toBe(false);
-        expect(VERSION_RE.test("1.2.03")).toBe(false);
+    test("VERSION_PATTERN accepts canonical three-part SemVer only", () => {
+        expect(VERSION_PATTERN.test("1.2.3")).toBe(true);
+        expect(VERSION_PATTERN.test("0.0.0")).toBe(true);
+        expect(VERSION_PATTERN.test("1.2.3.4")).toBe(false);
+        expect(VERSION_PATTERN.test("v1.2.3")).toBe(false);
+        expect(VERSION_PATTERN.test("01.2.3")).toBe(false);
+        expect(VERSION_PATTERN.test("1.02.3")).toBe(false);
+        expect(VERSION_PATTERN.test("1.2.03")).toBe(false);
     });
 });
 
@@ -286,7 +287,7 @@ describe("version-bump write and repair CLI", () => {
         }
     });
 
-    test("classify reads the base and current versions from the same pinned path", () => {
+    test("classify reads the pinned path from exact remote or local branches", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-vb-pin-base-"));
         /**
          * 运行必须成功的夹具 Git 命令
@@ -318,22 +319,30 @@ describe("version-bump write and repair CLI", () => {
                 "-m",
                 "base",
             );
-            const head = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
-                cwd: dir,
-                stdout: "pipe",
-            }).stdout.toString().trim();
-            mkdirSync(join(dir, ".git", "refs", "remotes", "origin"), {recursive: true});
-            writeFileSync(join(dir, ".git", "refs", "remotes", "origin", "main"), `${head}\n`);
             writeFileSync(join(dir, "sub", "VERSION"), "1.2.4\n");
             writeFileSync(join(dir, "package.json"), `${JSON.stringify({version: "1.2.4"})}\n`);
 
-            const result = Bun.spawnSync([
-                "bun",
-                join(ROOT, "bin", "parax-version-bump.ts"),
-                "classify",
-                "--base",
-                "main",
+            git("-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qam", "next");
+            git("branch", "release/local");
+
+            /**
+             * 在夹具仓库按指定基线运行版本分类
+             * @param base 基线分支名
+             */
+            const classify = (base: string) => Bun.spawnSync([
+                "bun", join(ROOT, "bin", "parax-version-bump.ts"), "classify", "--base", base,
             ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+            git("update-ref", "refs/remotes/origin/main", "HEAD");
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+            for (const base of ["main~1", "HEAD"]) {
+                const rejected = classify(base);
+                expect(rejected.exitCode, base).toBe(2);
+                expect(rejected.stdout.toString()).toBe("");
+            }
+
+            git("update-ref", "refs/remotes/origin/main", "HEAD~1");
+            git("tag", "origin/main");
+            const result = classify("main");
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             expect(JSON.parse(result.stdout.toString())).toMatchObject({
                 state: "ALREADY_BUMPED",
@@ -341,15 +350,13 @@ describe("version-bump write and repair CLI", () => {
                 currentVersion: "1.2.4",
             });
 
+            const local = classify("release/local");
+            expect(local.exitCode, local.stderr.toString()).toBe(0);
+            expect(JSON.parse(local.stdout.toString())).toMatchObject({state: "FRESH", baseVersion: "1.2.4"});
+
             const invalidPackage = `${JSON.stringify({version: "01.2.4"})}\n`;
             writeFileSync(join(dir, "package.json"), invalidPackage);
-            const invalid = Bun.spawnSync([
-                "bun",
-                join(ROOT, "bin", "parax-version-bump.ts"),
-                "classify",
-                "--base",
-                "main",
-            ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
+            const invalid = classify("main");
             expect(invalid.exitCode).toBe(2);
             expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(invalidPackage);
         } finally {

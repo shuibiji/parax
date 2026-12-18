@@ -7,17 +7,15 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
+import {validateBranchName} from "../lib/branch-policy.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     containedPath,
     parseVersionContent,
     parseVersionValue,
     resolveVersionArtifactPath,
-    VERSION_PATTERN,
 } from "../lib/version-artifact.ts";
 
-// 三段式版本格式
-export const VERSION_RE = VERSION_PATTERN;
 // 缺少版本文件时使用的初始版本
 const DEFAULT = "0.0.0";
 
@@ -134,22 +132,22 @@ function packageWrites(manifest: string, version: string) {
  * @returns 基线版本或初始版本
  */
 function baseVersion(cwd: string, base: string, versionRel: string): string {
-    // 基线引用必须可解析才能进行版本分类
-    try {
-        execFileSync("git", ["rev-parse", "--verify", `origin/${base}`], {cwd, stdio: "ignore"});
-    } catch {
-        fail(`Unable to resolve origin/${base}. Run 'git fetch origin' or verify the base branch exists.`, 2);
+    const ref = [`refs/remotes/origin/${base}`, `refs/heads/${base}`].find((candidate) =>
+        spawnSync("git", ["show-ref", "--verify", "--quiet", candidate], {cwd}).status === 0
+    );
+    if (!ref) {
+        fail(`Unable to resolve base branch ${base}. Run 'git fetch origin' or verify the base branch exists.`);
     }
     let output: string;
     try {
-        output = execFileSync("git", ["show", `origin/${base}:${versionRel}`], {cwd}).toString();
+        output = execFileSync("git", ["show", `${ref}:${versionRel}`], {cwd}).toString();
     } catch {
         // 基线没有 VERSION 时按新仓库处理
         return DEFAULT;
     }
     const version = parseVersionContent(output);
     if (!version) {
-        fail(`origin/${base}:${versionRel} is not a canonical VERSION artifact`, 2);
+        fail(`${ref}:${versionRel} is not a canonical VERSION artifact`, 2);
     }
     return version;
 }
@@ -248,7 +246,7 @@ export function parseVersionBumpArgv(
     }
     if (
         subcommand === "classify"
-        && (base === undefined || (!(options.allowPlaceholders && isPlaceholder(base)) && !base))
+        && (!base || (!(options.allowPlaceholders && isPlaceholder(base)) && !validateBranchName(base).valid))
     ) {
         return {ok: false, error: "classify requires --base <branch>"};
     }

@@ -13,7 +13,6 @@ import {
 import {tmpdir} from "node:os";
 import {basename, delimiter, join} from "node:path";
 
-import {parseCodexImagegenOutput} from "../bin/parax-codex.ts";
 import {parseDesignArgv} from "../bin/parax-design.ts";
 import {readDesignApproval, writeDesignApproval} from "../lib/design-artifact.ts";
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
@@ -54,18 +53,6 @@ function fixture(): {
 }
 
 /**
- * 构造完成的 Codex 消息事件
- * @param text 消息正文
- * @returns NDJSON 事件行
- */
-function completedMessage(text: string): string {
-    return JSON.stringify({
-        type: "item.completed",
-        item: {id: "item-final", type: "agent_message", text},
-    });
-}
-
-/**
  * 写入生成图片并回传指定消息的假 Codex CLI
  * @param fx 图像生成夹具
  * @param finalMessages 最终消息正文
@@ -98,6 +85,7 @@ if (process.env.FAKE_CODEX_EXIT) {
 mkdirSync(process.env.FAKE_IMAGE_OUTPUT_DIR, {recursive: true});
 writeFileSync(process.env.FAKE_IMAGE_PATH, Buffer.from(process.env.FAKE_IMAGE_BYTES ?? ${JSON.stringify(TINY_PNG_BASE64)}, "base64"));
 process.stdout.write(JSON.stringify({type:"thread.started",thread_id:"11111111-1111-4111-8111-111111111111"}) + "\\n");
+process.stdout.write(process.env.FAKE_CODEX_NOISE ?? "");
 for (const text of ${JSON.stringify(finalMessages)}) {
   process.stdout.write(JSON.stringify({type:"item.completed",item:{id:"item-final",type:"agent_message",text}}) + "\\n");
 }
@@ -159,33 +147,36 @@ describe("Codex imagegen adapter", () => {
 
     test("parses one explicit marker from the final completed agent message", () => {
         const fx = fixture();
-        writeFileSync(fx.imagePath, Buffer.from(TINY_PNG_BASE64, "base64"));
-        const stdout = [
-            JSON.stringify({type: "thread.started", thread_id: "thread"}),
-            completedMessage("Working on it."),
-            completedMessage(`PARAX_IMAGE_SAVED=${fx.imagePath}`),
-        ].join("\n");
-
-        expect(parseCodexImagegenOutput(stdout, fx.outputDir)).toEqual({
-            imagePath: fx.imagePath,
-            malformedLines: 0,
-        });
+        writeFakeCodex(fx, ["Working on it.", `PARAX_IMAGE_SAVED=${fx.imagePath}`]);
+        for (const [noise, malformed] of [["", 0], ["not JSON\n", 1]] as const) {
+            const result = runCli(fx, {FAKE_CODEX_NOISE: noise});
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual({
+                status: "ok", image_path: fx.imagePath, malformed_lines: malformed, exit_code: 0,
+            });
+        }
     });
 
     test("rejects missing, multiple, relative, outside-directory, and nonexistent markers", () => {
         const fx = fixture();
-        writeFileSync(fx.imagePath, Buffer.from(TINY_PNG_BASE64, "base64"));
         const outside = join(fx.root, "outside.png");
         writeFileSync(outside, Buffer.from(TINY_PNG_BASE64, "base64"));
-
-        expect(() => parseCodexImagegenOutput(completedMessage("done"), fx.outputDir)).toThrow(/marker|path/i);
-        expect(() => parseCodexImagegenOutput([
-            completedMessage(`PARAX_IMAGE_SAVED=${fx.imagePath}`),
-            completedMessage(`PARAX_IMAGE_SAVED=${fx.imagePath}`),
-        ].join("\n"), fx.outputDir)).toThrow(/multiple|one|unique/i);
-        expect(() => parseCodexImagegenOutput(completedMessage("PARAX_IMAGE_SAVED=relative.png"), fx.outputDir)).toThrow(/absolute/i);
-        expect(() => parseCodexImagegenOutput(completedMessage(`PARAX_IMAGE_SAVED=${outside}`), fx.outputDir)).toThrow(/output|outside/i);
-        expect(() => parseCodexImagegenOutput(completedMessage(`PARAX_IMAGE_SAVED=${join(fx.outputDir, "missing.png")}`), fx.outputDir)).toThrow(/exist|missing/i);
+        const marker = `PARAX_IMAGE_SAVED=${fx.imagePath}`;
+        const cases: [string[], string][] = [
+            [["done"], "Codex imagegen did not return the PARAX_IMAGE_SAVED marker"],
+            [[marker, marker], "Codex imagegen returned multiple PARAX_IMAGE_SAVED markers"],
+            [["PARAX_IMAGE_SAVED=relative.png"], "Codex imagegen marker must contain an absolute path"],
+            [[`PARAX_IMAGE_SAVED=${outside}`], "Codex imagegen marker points outside the requested output directory"],
+            [[`PARAX_IMAGE_SAVED=${join(fx.outputDir, "missing.png")}`], "Codex imagegen marker points to a missing output file"],
+        ];
+        for (const [messages, reason] of cases) {
+            writeFakeCodex(fx, messages);
+            const result = runCli(fx);
+            expect(result.status, reason).toBe(1);
+            expect(JSON.parse(result.stdout)).toEqual({
+                status: "failed", image_path: null, reason, malformed_lines: 0, exit_code: 0,
+            });
+        }
     });
 
     test("uses the current Codex model, workspace write, and the marker contract without the review switch", () => {

@@ -6,7 +6,6 @@ import {runCodexImagegen} from "../lib/agents/codex.ts";
 import {agentMain} from "./parax-agent.ts";
 
 export {AGENT_RUN_STATUS as CODEX_RUN_STATUS};
-export {parseCodexImagegenOutput} from "../lib/agents/codex.ts";
 export {CODEX_SUBCOMMANDS, parseCodexArgv} from "./parax-agent.ts";
 
 /**
