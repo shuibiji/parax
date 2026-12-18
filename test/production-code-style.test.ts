@@ -1,5 +1,5 @@
 /**
- * @fileoverview 守住生产代码注释、文档标签和固定字符串的静态规范
+ * @fileoverview 检查生产代码的注释、文档标签、固定字符串和本地抛接
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
@@ -256,10 +256,21 @@ function auditSource(file: string, source: string): string[] {
     }
 
     /**
-     * 遍历语法树并检查函数文档与固定字符串
+     * 遍历语法树并检查本地抛接、函数文档与固定字符串
      * @param node 当前语法节点
      */
     function visit(node: ts.Node): void {
+        if (ts.isThrowStatement(node)) {
+            let child: ts.Node = node;
+            while (child.parent && !ts.isFunctionLike(child.parent)) {
+                const parent = child.parent;
+                if (ts.isTryStatement(parent) && parent.tryBlock === child && parent.catchClause) {
+                    issues.push(`local-throw-in-try:${file}:${lineOf(sourceFile, node)}`);
+                    break;
+                }
+                child = parent;
+            }
+        }
         if (
             (
                 ts.isStringLiteral(node)
@@ -345,6 +356,25 @@ describe("production code style", () => {
         expect(issues.filter((issue) => issue.startsWith("one-line-jsdoc:"))).toEqual([
             "one-line-jsdoc:bin/comments.ts:9",
             "one-line-jsdoc:bin/comments.ts:11",
+        ]);
+    });
+
+    test("reports only throws caught by a try in the same function", () => {
+        const issues = auditSource("bin/throws.ts", [
+            "function run() {",
+            "    try {",
+            "        throw new Error();",
+            "    } catch {}",
+            "    try { const f = () => { throw new Error(); }; f(); } catch {}",
+            "    try { function f() { throw new Error(); } f(); } catch {}",
+            "    try { class C { run() { throw new Error(); } } } catch {}",
+            "    try { throw new Error(); } finally {}",
+            "    try {} catch (error) { throw error; }",
+            "    throw new Error();",
+            "}",
+        ].join("\n"));
+        expect(issues.filter((issue) => issue.startsWith("local-throw-in-try:"))).toEqual([
+            "local-throw-in-try:bin/throws.ts:3",
         ]);
     });
 
