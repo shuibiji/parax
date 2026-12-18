@@ -90,6 +90,15 @@ test("workers share the requested base and stay until verification or confirmed 
     expect(readFileSync(freeze, "utf8")).toBe("shared\n");
 });
 
+test("cleanup keeps the registration of an unrelated missing worktree", () => {
+    createWorktree(worker());
+    const foreign = join(sandbox, "foreign");
+    git(repoRoot, "worktree", "add", "-q", "-b", "external", foreign, baseSha);
+    rmSync(foreign, {recursive: true});
+    cleanupWorktree(worker(), {merged: true, verified: true});
+    expect(git(repoRoot, "worktree", "list", "--porcelain")).toContain(`worktree ${foreign}`);
+});
+
 test("creation rejects the main tree and its physical descendants", () => {
     const alias = join(sandbox, "alias");
     symlinkSync(repoRoot, alias, "dir");

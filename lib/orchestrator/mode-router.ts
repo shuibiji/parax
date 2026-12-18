@@ -1,7 +1,7 @@
 /**
  * @fileoverview 按批锁定运行模式，把自动档的关口和实盘交付接到单路与并行调度
  */
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
 import {deriveSlug} from "../../bin/parax-slug";
@@ -13,12 +13,14 @@ import {
 import {readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow} from "../plan-artifact";
 import {paraxStateRoot} from "../project-settings";
-import {applyJobGuard, type Guard, type GuardEvent} from "./circuit-breaker";
+import {applyJobGuard, type Guard} from "./circuit-breaker";
 import {branchReviews} from "./evidence-query";
 import {freezeAnchor} from "./goal-anchor";
 import {handleParallel, type Dispatch} from "./batch-runner";
 import {runAuto} from "./auto-policy";
-import {applyAutopilot, type AutopilotEvent} from "./autopilot-policy";
+import {
+    applyAutopilot, checkManagedReceipt, hasShipGate, shipHeader, type AutopilotEvent, type ManagedEvent as Event,
+} from "./autopilot-policy";
 import {isProcessAlive} from "./process-manager";
 import {
     countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
@@ -32,8 +34,6 @@ const slug = deriveSlug();
 const single = join(import.meta.dir, "job-runner.ts");
 const cli = join(import.meta.dir, "../../bin/parax.ts");
 type Selection = Extract<AutopilotEvent, {type: "prepare_pr"}>;
-type Event = Exclude<GuardEvent, {type: "approve" | "lock" | "resume"}>
-    | {type: "decision"; reason: string; proposal?: Partial<Guard["anchor"]>};
 type PlanScope = {goals: string[]; exclusions: string[]; acceptanceCriteria: string[]};
 type ManagedDispatch = Pick<Dispatch, "planKey" | "phases" | "tasks">;
 type StepResult = {
@@ -44,7 +44,7 @@ type StepResult = {
         ui?: boolean;
         body?: string;
     };
-    planPath?: string; url?: string; qaBase?: string; reason?: string; stderrPath?: string;
+    planPath?: string; url?: string; qaBase?: string; reason?: string;
 };
 const delivery: JobSkill[] = ["implement", "review", "qa", "ship"];
 interface State {
@@ -58,6 +58,7 @@ interface State {
     parallelBatch?: string;
     workerPid?: number;
     awaitingRevision?: boolean;
+    remainingEvents?: Event[];
     pending: JobSkill[];
     step?: string;
     lastRun?: string;
@@ -99,6 +100,7 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
             const guard = state.guard!;
             const assignment = JSON.stringify({mode: job.workflow_mode, anchor: guard.anchor, lane: state.lane,
                 reviews: state.reviews, prHeader: state.prHeader,
+                prHeaderCommand: state.prHeader ? [process.execPath, import.meta.path, job.id] : undefined,
                 policy: "Execute this stage only. Never ask for assignments. Use auto_policy for in-scope review choices. "
                     + "Stop for changed goals, missing permission, unknown dirty tree, risk acceptance or weaker assertions."
                     + (skill === "qa" && guard.crossStageReworks >= 2 ? " QA is read-only. Verify only; do not modify code." : ""),
@@ -106,7 +108,10 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
                     + "hard_stop {reason}, plan_revision {gateVersion}, "
                     + "repair_failed {caseKey,failureKind,title,patch,failureLog} or cross_stage_rework. "
                     + "Return at each repair or rework. Plan: include change {files,changedLines,ui,architecture,schema,publicApi}. "
-                    + "Plan Review: include ui. Publish each selected phase and its review. Ship: prepend prHeader verbatim."});
+                    + "Plan Review: include ui. Publish each selected phase and its review."
+                    + (state.prHeader ? " Ship: before creating or updating the PR, save all assumptions and events to receiptPath. "
+                        + "Run prHeaderCommand with receiptPath as the last argument. Prepend its stdout verbatim to Summary. "
+                        + "Use that same body for checks, submission and platform readback." : "")});
             enqueueManagedStage(db, job, state.step, skill, assignment, JSON.stringify({planPath: state.planPath}));
         }
         const text = JSON.stringify(state);
@@ -219,6 +224,45 @@ function record(job: JobRow, state: State, stage: JobSkill, event: Event) {
 }
 
 /**
+ * 优先处理硬停，修订关口后的事件留到签字续跑时处理
+ * @param job 批首任务
+ * @param state 本轮决定与计数
+ * @param skill 回执所属阶段
+ * @param events 本次待处理的事件
+ */
+function recordEvents(job: JobRow, state: State, skill: JobSkill, events: Event[]): JobStatus | undefined {
+    const stop = events.find(event => event.type === "hard_stop");
+    if (stop) {
+        applyJobGuard(root, job.id, stop);
+        return "blocked";
+    }
+    // 返工和其他决定等本版获批后再执行，保留它们的相对顺序
+    const revision = events.find(event => event.type === "plan_revision");
+    const ordered = revision ? [revision, ...events.filter(event => event !== revision)] : events;
+    for (const [index, event] of ordered.entries()) {
+        if (!record(job, state, skill, event)) {
+            if (findJob(root, job.id)!.status === "blocked") {
+                return "blocked";
+            }
+            state.awaitingRevision = true;
+            state.remainingEvents = ordered.slice(index + 1);
+            return "gate_pending";
+        }
+    }
+}
+
+// Ship 在发送前用当前回执生成正文前言，不写平台
+if (import.meta.main) {
+    const job = findJob(root, process.argv[2]!)!;
+    const receipt = JSON.parse(readFileSync(process.argv[3]!, "utf8"));
+    const state = stateOf(job);
+    if (hasShipGate(state, receipt)) {
+        throw new Error("Ship requires a gate decision before delivery");
+    }
+    await Bun.write(Bun.stdout, shipHeader(root, job.id, state, receipt));
+}
+
+/**
  * 运行原调度命令，保留并行集成端的进程归属供停派与续接
  * @param entry 入口路径
  * @param args 动作和参数
@@ -232,7 +276,7 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
     }
     const [out, error] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     if (!out) {
-        throw new Error(error.trim());
+        throw new Error(error.startsWith('{"error":') ? JSON.parse(error).error : error.trim());
     }
     return JSON.parse(out) as {jobs: JobRow[]; runs: JobRunRow[]; action?: string};
 }
@@ -263,21 +307,24 @@ async function advanceParallel(job: JobRow, state: State, dispatchPath: string):
 
 /**
  * 按上次处理的调用位置收集新事件和技术重试
+ * @param job 批首任务
  * @param state 上次处理的调用记录
  * @param calls 当前步骤的历次调用
  * @param result 当前步骤的回执和错误信息
  */
-function collectRunEvents(state: State, calls: JobRunRow[], result: StepResult) {
-    const {receipt = {}, reason, stderrPath} = result;
+function collectRunEvents(job: JobRow, state: State, calls: JobRunRow[], result: StepResult) {
+    const {receipt = {}} = result;
     const last = calls.at(-1);
     const events: Event[] = last?.id === state.lastRun ? [] : receipt.events ?? [];
-    // 排队时没有日志，受管调用结清为 failed 时已登记错误日志路径
+    // 同一步骤恢复成功后，最终回执只保留末次日志
     for (const call of calls.slice(calls.findIndex(r => r.id === state.lastRun) + 1)) {
         if (call.status === "network_error" || call.status === "rate_limited") {
-            events.push({type: "technical_retry", reason: call.status});
-        } else if (call.status === "failed" && reason === "failed"
-            && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(stderrPath!, "utf8"))) {
-            events.push({type: "technical_retry", reason: "5xx"});
+            applyJobGuard(root, job.id, {type: "technical_retry", reason: call.status});
+        } else if (call.status === "failed") {
+            const log = join(projectStateDir(root, slug), "logs", `${call.id}.stderr.log`);
+            if (existsSync(log) && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(log, "utf8"))) {
+                applyJobGuard(root, job.id, {type: "technical_retry", reason: "5xx"});
+            }
         }
     }
     state.lastRun = last?.id;
@@ -322,6 +369,9 @@ function finishStage(job: JobRow, state: State, skill: JobSkill, result: StepRes
             record(job, state, skill, {type: "decision", reason: decision.reason});
         }
     } else if (skill === "ship") {
+        if (pilot) {
+            state.prHeader = shipHeader(root, job.id, state);
+        }
         if (!url || (pilot && !receipt.body?.startsWith(state.prHeader!))) {
             throw new Error("Missing verified PR or disclosure");
         }
@@ -337,6 +387,19 @@ function finishStage(job: JobRow, state: State, skill: JobSkill, result: StepRes
 }
 
 /**
+ * 按返工来源回到上一个交付阶段
+ * @param state 本批待办
+ * @param skill 交回返工的阶段
+ */
+function routeRework(state: State, skill: JobSkill) {
+    if (skill !== "qa" && skill !== "review") {
+        throw new Error("Rework requires a Review or QA return");
+    }
+    state.pending = delivery.slice(skill === "qa" ? 1 : 0);
+    return "running" as const;
+}
+
+/**
  * 主步退出后先处理停手事件，再按已核实的产物交接
  * @param job 批首任务
  * @param state 本轮决定与计数
@@ -344,21 +407,30 @@ function finishStage(job: JobRow, state: State, skill: JobSkill, result: StepRes
  */
 async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobStatus> {
     const pilot = job.workflow_mode === "autopilot";
+    if (state.remainingEvents) {
+        const remaining = state.remainingEvents;
+        delete state.remainingEvents;
+        const stopped = recordEvents(job, state, skill, remaining);
+        if (stopped) {
+            return stopped;
+        }
+        if (remaining.some(event => event.type === "cross_stage_rework")) {
+            return routeRework(state, skill);
+        }
+    }
     if (skill === "implement" && state.parallel) {
         return advanceParallel(job, state, state.parallel);
     }
     if (!state.step) {
         if (pilot && skill === "ship") {
-            const prepared = applyAutopilot(root, job.id, {
-                type: "prepare_pr", lane: state.lane, reviews: state.reviews, prunedReviews: state.prunedReviews,
-                assumptions: state.assumptions, autoDecisions: state.audit.map(d => d.reason), prBody: "",
-            });
-            if (!("prBody" in prepared)) {
-                return "blocked";
-            }
-            state.prHeader = prepared.prBody;
+            state.prHeader = shipHeader(root, job.id, state);
         }
         save(job, state, "running", skill);
+    } else if (pilot && skill === "ship") {
+        const gate = checkManagedReceipt(root, state.step);
+        if (gate) {
+            return recordEvents(job, state, skill, gate)!;
+        }
     }
     const {jobs, runs} = await invoke(single, ["resume", state.step!]);
     const step = jobs.find(row => row.id === state.step)!;
@@ -368,7 +440,7 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
         return "blocked";
     }
     const calls = runs.filter(r => r.job_id === step.id);
-    const {events, last} = collectRunEvents(state, calls, result);
+    const {events, last} = collectRunEvents(job, state, calls, result);
     if (skill === "qa" && step.status === "completed" && qaBase !== git(job.worktree_path!, "rev-parse", "HEAD").trim()
         && !events.some(e => e.type === "cross_stage_rework")) {
         events.push({type: "cross_stage_rework"});
@@ -379,11 +451,12 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
         state.planScope ??= scope(plan);
         state.planVersion = plan.updated_at;
     }
-    for (const event of events) {
-        if (!record(job, state, skill, event)) {
-            state.awaitingRevision = true;
-            return findJob(root, job.id)!.status === "blocked" ? "blocked" : "gate_pending";
+    const stopped = recordEvents(job, state, skill, events);
+    if (stopped) {
+        if (stopped === "gate_pending" && skill !== "plan") {
+            state.assumptions.push(...receipt.assumptions ?? []);
         }
+        return stopped;
     }
     const rework = events.some(e => e.type === "cross_stage_rework");
     const repair = events.some(e => e.type === "repair_failed");
@@ -395,7 +468,8 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
     state.assumptions.push(...receipt.assumptions ?? []);
     if (skill.startsWith("plan-") && state.planPath) {
         const plan = readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey);
-        if (state.planScope && (state.planScope.exclusions.some(item => !plan.non_goals?.includes(item))
+        if (state.planScope && ((pilot && state.planScope.goals.some(goal => !scope(plan).goals.includes(goal)))
+            || state.planScope.exclusions.some(item => !plan.non_goals?.includes(item))
             || state.planScope.acceptanceCriteria.some(item => !plan.success_criteria?.includes(item)))) {
             applyJobGuard(root, job.id, {type: "hard_stop", reason: "goal_conflict"});
             return "blocked";
@@ -407,11 +481,7 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
         state.planVersion = plan.updated_at;
     }
     if (rework) {
-        if (skill !== "qa" && skill !== "review") {
-            throw new Error("Rework requires a Review or QA return");
-        }
-        state.pending = delivery.slice(skill === "qa" ? 1 : 0);
-        return "running";
+        return routeRework(state, skill);
     }
     if (repair) {
         return "running";
@@ -507,6 +577,9 @@ async function drive(job: JobRow, command: string) {
             return;
         }
         state.planVersion = plan.updated_at;
+        if (state.planScope) {
+            state.planScope.goals = scope(plan).goals;
+        }
         if (job.status === "blocked") {
             withParaxDb(root, db => transitionJobStatus(db, job.id, "blocked", "queued"));
         }

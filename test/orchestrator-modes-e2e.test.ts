@@ -5,9 +5,9 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
+import {withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/decision-log";
-import {readBatchSnapshot} from "../lib/orchestrator/job-store";
+import {readBatchSnapshot, replaceJobSummary} from "../lib/orchestrator/job-store";
 import {replaceImplementationTasks} from "../lib/plan-artifact";
 import {planBody, seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -58,14 +58,16 @@ if (skill==='plan') {
     const project=stateRoot+'/projects/app';
     seedPlan(project,'${key}',${JSON.stringify(scoped)},'feature');
     seedCase(project,'${ref}',${JSON.stringify(sample)});
-    save({planPath:'${ref}',change:JSON.parse(process.env.CHANGE),assumptions:['Use case-sensitive search'],events:scenario==='revise' ? [{type:'plan_revision',gateVersion:1}] : [decide]});
+    const events = process.env.PLAN_EVENTS ? JSON.parse(process.env.PLAN_EVENTS) : [decide];
+    save({planPath:'${ref}',change:JSON.parse(process.env.CHANGE),assumptions:['Use case-sensitive search'],events:scenario==='revise' ? [{type:'plan_revision',gateVersion:1}] : events});
 } else if (skill.startsWith('plan-')) {
     if (process.env.STOP_EVENT) {
         save({gate:'Return to user',events:[JSON.parse(process.env.STOP_EVENT)]});
     } else {
-        if (scenario==='drop') {
+        if (scenario==='drop' || scenario==='redirect') {
             const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
-            seedPlan(stateRoot+'/projects/app','${key}',${JSON.stringify(body)},'feature');
+            const replacement = scenario==='drop' ? ${JSON.stringify(body)} : ${JSON.stringify(scoped.replace("Search", "Publish ads"))};
+            seedPlan(stateRoot+'/projects/app','${key}',replacement,'feature');
         }
         writer('phase-tasks',['publish',skill,plan,plan]);
         const point=withParaxDbReadOnly(stateRoot,db=>db.query('SELECT plan_id AS planId,run_id AS runId FROM parax_phase_tasks WHERE phase=? ORDER BY rowid DESC').get(skill));
@@ -87,22 +89,61 @@ if (skill==='plan') {
         writeFileSync(h+'/live',process.env.PARAX_SUPERVISED_JOB_ID);
         await Bun.sleep(20000);
     }
+    if (scenario?.startsWith('recover') && !input.handoff) {
+        const events = scenario==='recover-gate' ? [{type:'plan_revision',gateVersion:1},{type:'hard_stop',reason:'missing_permission'}] : [];
+        save({checkpoint,events});
+        console.error('HTTP 503');
+        process.exit(1);
+    }
     if (scenario==='offline') {
         save({checkpoint,events:[failure]});
         console.error('network_error');
         process.exit(1);
     }
     writer('evidence',['run','--label','unit','--','bun','test','feature.test.ts']);
-    save({checkpoint,events:scenario==='again' ? [{...failure,failureKind:'exact-match',title:'Renamed',patch:'two.patch',failureLog:'two.log'}] : []});
+    if (scenario==='recover-stop') {
+        save({checkpoint,events:[{type:'hard_stop',reason:'missing_permission'}]});
+    } else {
+        save({checkpoint,events:scenario==='again' ? [{...failure,failureKind:'exact-match',title:'Renamed',patch:'two.patch',failureLog:'two.log'}] : []});
+    }
 } else if (skill==='review') {
     writer('review-log',['write'],{type:'review',status:'clean',plan:'${key}',issues_found:0,critical:0,informational:0,quality_score:10});
     const twice=scenario==='twice' && withParaxDbReadOnly(stateRoot,db=>db.query("SELECT count(*) AS n FROM parax_jobs WHERE skill_name='review'").get().n)<=2;
-    save({events:scenario==='bounce' || twice ? [{type:'cross_stage_rework'}] : []});
+    const events = scenario==='bounce' || twice ? [{type:'cross_stage_rework'}] : [];
+    save({events:process.env.REVIEW_EVENTS ? JSON.parse(process.env.REVIEW_EVENTS) : events});
 } else if (skill==='ship' && input.qa?.action==='reuse') {
-    const body=(config.prHeader || '')+'## Summary\\nSearch';
+    const notes = {assumptions:['Existing branch is ready'],events:[{type:'decision',reason:'Keep the PR title'}]};
+    let header = config.prHeader || '';
+    if (scenario==='ship-revise') {
+        save({...notes,events:[{type:'plan_revision',gateVersion:1},...notes.events]});
+        emit({type:'result',subtype:'success',session_id:'session',result:'Saved'});
+        process.exit(0);
+    }
+    if (scenario==='ship-drift') {
+        notes.events[0].proposal = {goals:['Publish ads']};
+    }
+    if (scenario==='ship-notes' || scenario==='ship-drift') {
+        save(notes);
+        const generated = Bun.spawnSync([...config.prHeaderCommand,receiptPath]);
+        if (generated.exitCode!==0) {
+            emit({type:'result',subtype:'success',session_id:'session',result:'Stopped'});
+            process.exit(0);
+        }
+        header = generated.stdout.toString();
+    }
+    const body=header+'## Summary\\nSearch';
     writeFileSync(h+'/pr',body);
-    save({checkpoint:{kind:'pr',commit,remote:'origin'},platform:'github',title:'Search',base:'main',body,targetRevision:'v1',
+    const extra = scenario==='ship-notes' || scenario==='ship-drift' || scenario?.startsWith('stale-header') ? notes : {};
+    if (scenario==='ship-stop') {
+        extra.events=[{type:'plan_revision',gateVersion:1},{type:'hard_stop',reason:'missing_permission'}];
+    }
+    const kind = scenario==='stale-header-push-503' ? 'push' : 'pr';
+    save({...extra,checkpoint:{kind,commit,remote:'origin'},platform:'github',title:'Search',base:'main',body,targetRevision:'v1',
         ledger:{coverage_pct:-1,plan_items_total:0,plan_items_done:0,version:'none',verification_result:'skipped',qa_run_id:input.qa.runId}});
+    if (scenario?.endsWith('-503')) {
+        console.error('HTTP 503');
+        process.exit(1);
+    }
 } else {
     const {run,runDir}=createQaRun({stateRoot,slug:'app',owner:skill,plan:{path:plan,basename:'${key}'},
         caseEvidence:{status:'VALID',path:'parax-case://app/${key}'},designEvidence:{paths:[]},source:{commit,dirty:false,targetRevision:'v1'},
@@ -382,6 +423,182 @@ test("QA verifies read-only after two reworks and still reaches delivery", () =>
     expect(summary.guard.crossStageReworks).toBe(2);
     expect(JSON.parse(jobs.find(j => j.skill_name === "qa")!.assignment).policy).toContain("Verify only; do not modify code");
     expect(summary.url).toBe(url);
+}, 15000);
+
+test("a recovered 503 counts the failed call once despite a clean final log", () => {
+    publish();
+    env.SCENARIO = "recover";
+    const {first, jobs, runs, summary} = run(0, "run", "--mode", "auto", "--accept", accept());
+    const step = jobs.find(job => job.skill_name === "implement")!;
+    expect(runs.filter(call => call.job_id === step.id).map(call => call.status)).toEqual(["failed", "ok"]);
+    expect(readFileSync(JSON.parse(step.result_summary_json!).stderrPath, "utf8")).toBe("");
+    expect(summary.guard.technicalRetries).toBe(1);
+    expect(run(0, "resume", first.id).summary.guard.technicalRetries).toBe(1);
+}, 15000);
+
+/**
+ * 用小修触发全自动工审，按需指定 Plan 回执事件
+ * @param events 首步上报的事件
+ */
+function pilot(events?: object[]) {
+    env.CHANGE = JSON.stringify({files: 1, changedLines: 10, ui: false});
+    if (events) {
+        env.PLAN_EVENTS = JSON.stringify(events);
+    }
+    return ["run", "--mode", "autopilot", "--assignment", prompt];
+}
+
+const revision = {type: "plan_revision", gateVersion: 1};
+
+test("autopilot blocks a rewritten formal goal even when exclusions and criteria stay intact", () => {
+    env.SCENARIO = "redirect";
+    const {jobs, summary} = run(1, ...pilot());
+    expect(summary.guard.stop).toEqual({type: "hard_stop", reason: "goal_conflict"});
+    expect(jobs.at(-1)!.skill_name).toBe("plan-eng-review");
+});
+
+test("a missing permission after a revision overrides a later signature", () => {
+    const stop = {type: "hard_stop", reason: "missing_permission"};
+    const {first, summary} = run(1, ...pilot([revision, stop]));
+    expect(summary.guard.stop).toEqual(stop);
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    const resumed = run(1, "resume", first.id);
+    expect(resumed.summary.guard.stop).toEqual(stop);
+    expect(resumed.runs).toHaveLength(1);
+});
+
+test("signed changes update the formal goal and disclose the signature and remaining decision once", () => {
+    const reason = "Use a stable ranking";
+    const {first} = run(0, ...pilot([revision, {type: "decision", reason}]));
+    seedPlan(join(state, "projects/app"), key, scoped.replace("Search", "Rank results"), "feature");
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    const {summary} = run(0, "resume", first.id);
+    expect(summary.planScope.goals).toEqual(["Rank results"]);
+    expect(summary.guard.anchor.rawPrompt).toBe(prompt);
+    expect(summary.audit.map((entry: {reason: string}) => entry.reason)).toEqual([reason]);
+    const pr = readFileSync(join(home, "pr"), "utf8");
+    expect(pr).toStartWith("## Autopilot (auto_policy, human_signed: plan_accept v2)\n");
+    expect(pr).toContain(`- ${reason}\n`);
+    expect(summary.url).toBe(url);
+}, 15000);
+
+test.each(["before", "after"])("a rework %s a signed review revision routes back to Implement", order => {
+    const rework = {type: "cross_stage_rework"};
+    env.REVIEW_EVENTS = JSON.stringify(order === "before" ? [rework, revision] : [revision, rework]);
+    const waiting = run(0, ...pilot());
+    appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    delete env.REVIEW_EVENTS;
+    const {jobs, summary} = run(0, "resume", waiting.first.id);
+    expect(jobs.slice(waiting.jobs.length).map(job => job.skill_name)).toEqual(delivery);
+    expect(summary.guard.crossStageReworks).toBe(1);
+}, 15000);
+
+test("a hard stop after 503 recovery still counts the earlier technical retry", () => {
+    env.SCENARIO = "recover-stop";
+    const {summary} = run(1, ...pilot());
+    expect(summary.guard.stop.reason).toBe("missing_permission");
+    expect(summary.guard.technicalRetries).toBe(1);
+}, 15000);
+
+test("a 503 with a hard stop never launches a replacement call", () => {
+    env.SCENARIO = "recover-gate";
+    const {summary, jobs, runs} = run(1, ...pilot());
+    expect(summary.guard.stop.reason).toBe("missing_permission");
+    expect(summary.guard.technicalRetries).toBe(1);
+    const step = jobs.at(-1)!;
+    expect(step.skill_name).toBe("implement");
+    expect(runs.filter(call => call.job_id === step.id).map(call => call.status)).toEqual(["failed"]);
+}, 15000);
+
+test("a signed Ship revision retains both the assumption and decision", () => {
+    env.SCENARIO = "ship-revise";
+    const {first} = run(0, ...pilot());
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    delete env.SCENARIO;
+    const {summary} = run(0, "resume", first.id);
+    expect(summary.prHeader).toContain("- Existing branch is ready\n");
+    expect(summary.prHeader).toContain("- Keep the PR title\n");
+    expect(summary.url).toBe(url);
+}, 15000);
+
+test("a conflicting Ship decision blocks the body before submission", () => {
+    env.SCENARIO = "ship-drift";
+    const {summary} = run(1, ...pilot());
+    expect(summary.guard.stop.type).toBe("drift_blocked");
+    expect(existsSync(join(home, "pr"))).toBeFalse();
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
+}, 15000);
+
+test("Ship uses its latest assumptions and decisions in the sent and verified body", () => {
+    env.SCENARIO = "ship-notes";
+    const {summary, jobs} = run(0, ...pilot());
+    const sent = readFileSync(join(home, "pr"), "utf8");
+    expect(sent).toBe(`${summary.prHeader}## Summary\nSearch`);
+    expect(sent).toContain("- Existing branch is ready\n### Automatic decisions");
+    expect(sent).toContain("- Keep the PR title\n");
+    expect(JSON.parse(jobs.at(-1)!.result_summary_json!).receipt.body).toBe(sent);
+    expect(summary.url).toBe(url);
+}, 15000);
+
+test("Ship honors a hard stop in the PR receipt before recording delivery", () => {
+    env.SCENARIO = "ship-stop";
+    const {summary, first} = run(1, ...pilot());
+    expect(summary.guard.stop.reason).toBe("missing_permission");
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    expect(run(1, "resume", first.id).summary.guard.stop).toEqual(summary.guard.stop);
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
+}, 15000);
+
+test.each(["stale-header", "stale-header-503", "stale-header-push-503"])("a platform match with the old header fails when Ship reports new decisions: %s", scenario => {
+    env.SCENARIO = scenario;
+    const {summary, first, jobs} = run(1, ...pilot());
+    expect(summary.reason).toBe("Missing verified PR or disclosure");
+    expect(summary.url).toBeUndefined();
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
+    expect(summary.pending).toEqual(["ship"]);
+    expect(summary.step).toBe(jobs.at(-1)!.id);
+    expect(run(1, "resume", first.id).summary.reason).toBe(summary.reason);
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
+    const ship = jobs.at(-1)!;
+    const path = JSON.parse(ship.result_summary_json!).receiptPath;
+    const receipt = JSON.parse(readFileSync(path, "utf8"));
+    const command: string[] = JSON.parse(ship.assignment).prHeaderCommand;
+    const header = execFileSync(command[0]!, [...command.slice(1), path], {cwd: repo, env, encoding: "utf8"});
+    receipt.body = `${header}## Summary\nSearch`;
+    writeFileSync(path, JSON.stringify(receipt));
+    writeFileSync(join(home, "pr"), receipt.body);
+    const resumed = run(0, "resume", first.id);
+    expect(resumed.summary.url).toBe(url);
+    expect(resumed.jobs).toHaveLength(jobs.length);
+    expect(resumed.summary.guard.technicalRetries).toBe(scenario.endsWith("-503") ? 1 : 0);
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([{status: "shipped"}]);
+}, 15000);
+
+test("resume checks the archived Ship body after timeout before backfilling the ledger", () => {
+    env.SCENARIO = "stale-header";
+    const {first, jobs, runs, summary} = run(1, ...pilot());
+    const ship = jobs.at(-1)!;
+    const {receiptPath, ...saved} = JSON.parse(ship.result_summary_json!);
+    const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+    const command: string[] = JSON.parse(ship.assignment).prHeaderCommand;
+    const header = execFileSync(command[0]!, [...command.slice(1), receiptPath], {cwd: repo, env, encoding: "utf8"});
+    // 超时结清后单路已归档回执，父控已登记本次决定
+    summary.lastRun = runs.at(-1)!.id;
+    summary.audit.push({stage: "ship", reason: receipt.events[0].reason, source: "auto_policy", timestamp: ship.updated_at});
+    withParaxDb(state, db => {
+        replaceJobSummary(db, first, JSON.stringify(summary));
+        replaceJobSummary(db, ship, JSON.stringify({...saved, reason: "timeout", receipt}));
+    });
+    const blocked = run(1, "resume", first.id);
+    expect(blocked.summary.reason).toBe("Missing verified PR or disclosure");
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
+    receipt.body = `${header}## Summary\nSearch`;
+    writeFileSync(join(home, "pr"), receipt.body);
+    withParaxDb(state, db => replaceJobSummary(db, blocked.jobs.at(-1)!, JSON.stringify({...saved, reason: "timeout", receipt})));
+    const resumed = run(0, "resume", first.id);
+    expect(resumed.summary.prHeader).toBe(header);
+    expect(resumed.summary.url).toBe(url);
+    expect(resumed.runs).toHaveLength(runs.length);
 }, 15000);
 
 test("autopilot resumes a signed first Plan revision and blocks loss of its formal scope", () => {

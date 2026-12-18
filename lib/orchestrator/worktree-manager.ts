@@ -140,6 +140,5 @@ export function cleanupWorktree(tree: Worktree, result: Cleanup): void {
     const {repoRoot, branchName} = tree;
     // Git 要求用两次 force 显式移除带锁的工作树
     git(repoRoot, "worktree", "remove", "--force", "--force", path);
-    git(repoRoot, "worktree", "prune");
     git(repoRoot, "branch", "-D", "--", branchName);
 }

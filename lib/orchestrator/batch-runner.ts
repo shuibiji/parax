@@ -52,6 +52,7 @@ interface State extends Pick<Dispatch, "planKey" | "build" | "regression">, Pick
     stderrPath?: string;
     pid?: number | null;
     pgid?: number | null;
+    check?: {pid: number; pgid: number | null} | null;
     escapedDescendants?: number[];
     stepSessionId?: string;
     reviewPath?: string;
@@ -189,12 +190,13 @@ function treeOf(job: JobRow) {
  * 保存失败现场，停派时沿用已登记的阻塞状态
  * @param job 原任务
  * @param error 失败原因
- * @param state 带现场证据的回执
+ * @param evidence 带现场证据的回执
  */
-function block(job: JobRow, error: unknown, state = summary(job)) {
-    state.reason = (error as Error).message;
+function block(job: JobRow, error: unknown, evidence?: State) {
     write(db => {
         const current = findJob(db, job.id)!;
+        const state = evidence ?? summary(current);
+        state.reason = (error as Error).message;
         if (current.status === "blocked") {
             record(db, current, state);
         } else {
@@ -432,11 +434,35 @@ async function integrate(job: JobRow) {
     const tip = state.commit!;
     git(repoRoot, "merge", "--no-ff", "--no-edit", tip);
     for (const command of [...build ? [build] : [], unit!, regression]) {
-        if (findJob(stateRoot, job.id)!.status !== "merge_pending") {
+        // 停派与启动复验共用写锁，停派时能拿到正在执行的进程组
+        const check = write(db => {
+            if (findJob(db, job.id)!.status !== "merge_pending") {
+                return;
+            }
+            const detached = process.platform !== "win32";
+            const child = Bun.spawn(command, {cwd: repoRoot, stdout: 2, stderr: "inherit", detached,
+                env: {...process.env, [SUPERVISED_JOB_ID_ENV]: job.id}});
+            record(db, job, {check: {pid: child.pid, pgid: detached ? child.pid : null}});
+            return child;
+        });
+        if (!check) {
             return;
         }
-        const check = Bun.spawn(command, {cwd: repoRoot, stdout: 2, stderr: "inherit"});
         const code = await check.exited;
+        // 组长先退出时，先回收同组后代再交给下一项复验
+        const group = process.platform === "win32" ? null : check.pid;
+        const result = await terminateProcessTree(check.pid, group, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        const status = write(db => {
+            const current = findJob(db, job.id)!;
+            record(db, current, {check: null, ...result});
+            return current.status;
+        });
+        if (status === "blocked") {
+            return;
+        }
+        if (result.escapedDescendants.length) {
+            throw new Error("Supervised descendants still active");
+        }
         if (code !== 0) {
             throw new Error(`${command.join(" ")} exited ${code}`);
         }
@@ -555,7 +581,10 @@ function workersExited(db: Database, jobs: JobRow[], runs: JobRunRow[]) {
         }
         finishJobRun(db, run, {status: "interrupted", exit_code: null});
     }
-    return !jobs.some(job => summary(job).escapedDescendants?.some(pid => isProcessAlive(pid)));
+    return !jobs.some(job => {
+        const {check, escapedDescendants} = summary(job);
+        return (check && isProcessAlive(check.pid, check.pgid)) || escapedDescendants?.some(pid => isProcessAlive(pid));
+    });
 }
 
 /**
@@ -580,11 +609,19 @@ async function stopBatch(batchId: string, cancel: boolean) {
         return batch.jobs.some(job => job.status === "failed") ? "failed" : "completed";
     }
     let stillRunning = false;
-    for (const run of batch.runs.filter(r => r.status === "running")) {
-        const job = batch.jobs.find(item => item.id === run.job_id)!;
-        const {pid, pgid} = summary(job);
+    for (const job of batch.jobs) {
+        const state = summary(job);
+        if (!state.check && !batch.runs.some(run => run.job_id === job.id && run.status === "running")) {
+            continue;
+        }
+        const {pid, pgid} = state.check ?? state;
         if (pid) {
-            const result = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${run.job_id}`);
+            const result = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+            if (state.check) {
+                for (const child of result.escapedDescendants) {
+                    await terminateProcessTree(child);
+                }
+            }
             if (result.escapedDescendants.length) {
                 write(db => record(db, {id: job.id, status: "blocked"}, result));
             }

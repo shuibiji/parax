@@ -126,6 +126,21 @@ beforeEach(() => {
 import {appendFileSync,existsSync,readFileSync} from 'node:fs';
 const step = process.argv[2];
 appendFileSync(process.env.HOME+'/checks',step+'\\n');
+if (step === 'build' && process.env.BACKGROUND_BUILD) {
+    const child = Bun.spawn([process.execPath,'-e','await Bun.sleep(15000)'],{stdio:['ignore','ignore','ignore'],detached:process.env.BACKGROUND_BUILD==='detached'});
+    appendFileSync(process.env.HOME+'/background',String(child.pid));
+    child.unref();
+}
+if (step === process.env.HOLD_CHECK) {
+    const child = Bun.spawn([process.execPath,'-e','await Bun.sleep(15000)']);
+    const pids = [process.pid,child.pid];
+    if (step === 'regression') {
+        const detached = Bun.spawn([process.execPath,'-e','await Bun.sleep(15000)'],{detached:true,stdio:['ignore','ignore','ignore']});
+        pids.push(detached.pid);
+    }
+    appendFileSync(process.env.HOME+'/checking',JSON.stringify(pids));
+    await child.exited;
+}
 if (step.startsWith('unit')) {
     const n = Number(step.slice(4));
     const path = n === 1 ? 'src/one' : 'file'+(n-1);
@@ -344,6 +359,69 @@ test("stop interrupts a live worker without cleanup or dispatching another wave"
     expect(result.action).toBe("cancelled");
     expect(result.jobs.map(item => item.status)).toEqual(["cancelled", "cancelled"]);
     expect(run(0, "stop", job.id).action).toBe("cancelled");
+    cleaned();
+});
+
+test.each(["build", "unit1", "regression"])("stop reaps the %s process tree and preserves merged work", async step => {
+    prepare();
+    if (step === "unit1") {
+        env.BACKGROUND_BUILD = "1";
+    }
+    const child = Bun.spawn([...cli, "run", "--parallel", file, "--approve"],
+        {cwd: repo, env: {...env, HOLD_CHECK: step}, stdout: "pipe"});
+    const checking = join(box, "checking");
+    while (!existsSync(checking) && child.exitCode === null) {
+        await Bun.sleep(10);
+    }
+    const pids: number[] = JSON.parse(readFileSync(checking, "utf8"));
+    const job = listProjectJobs(state, projectId)[0]!;
+    try {
+        expect(job.status).toBe("merge_pending");
+        expect(pids.every(pid => isProcessAlive(pid))).toBeTrue();
+        const stopped = run(0, "stop", job.batch_id);
+        expect(pids.map(pid => isProcessAlive(pid))).toEqual(step === "regression" ? [false, false, false] : [false, false]);
+        if (step === "unit1") {
+            const background = Number(readFileSync(join(box, "background"), "utf8"));
+            pids.push(background);
+            expect(isProcessAlive(background)).toBeFalse();
+        }
+        expect(await child.exited).toBe(1);
+        expect(stopped.action).toBe("blocked");
+        const saved = JSON.parse(stopped.jobs[0]!.result_summary_json!);
+        expect(saved.reason).toBe("Stopped");
+        expect(existsSync(saved.stdoutPath)).toBeTrue();
+        expect(existsSync(job.worktree_path!)).toBeTrue();
+        expect(readFileSync(join(box, "checks"), "utf8").trim().split("\n").at(-1)).toBe(step);
+        expect(run(0, "resume", job.id).action).toBe("completed");
+        expect(calls()).toHaveLength(1);
+        cleaned();
+    } finally {
+        for (const pid of pids) {
+            if (isProcessAlive(pid)) {
+                process.kill(pid, "SIGKILL");
+            }
+        }
+        await child.exited;
+    }
+}, 15000);
+
+test("a detached build child blocks resume and cancellation until it exits", () => {
+    prepare();
+    env.BACKGROUND_BUILD = "detached";
+    const job = run(1, "run", "--parallel", file, "--approve").jobs[0]!;
+    const pid = Number(readFileSync(join(box, "background"), "utf8"));
+    try {
+        expect(isProcessAlive(pid)).toBeTrue();
+        expect(JSON.parse(job.result_summary_json!).escapedDescendants).toContain(pid);
+        expect(run(0, "resume", job.id).action).toBe("observe_live");
+        expect(run(0, "stop", job.id, "--cancel").action).toBe("blocked");
+        expect(existsSync(job.worktree_path!)).toBeTrue();
+    } finally {
+        if (isProcessAlive(pid)) {
+            process.kill(pid, "SIGKILL");
+        }
+    }
+    expect(run(0, "stop", job.id, "--cancel").action).toBe("cancelled");
     cleaned();
 });
 

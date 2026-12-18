@@ -2,8 +2,8 @@
  * @fileoverview 用本地假命令验证受管调用、看门狗、进程树回收和管道排空
  */
 import {Database} from "bun:sqlite";
-import {afterEach, beforeEach, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
+import {closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {drainStreamWithTimeout, isProcessAlive} from "../lib/orchestrator/process-manager";
@@ -50,6 +50,23 @@ test("streams private logs, closes stdin and records only disclosed settings", a
     expect(JSON.parse(readFileSync(result.stderrPath, "utf8"))).toEqual(["Read to EOF",
         ["exec", "-", "--json", "-c", 'web_search="cached"'], "job-7", "spawned"]);
     expect(existsSync(join(root, "parax.db"))).toBe(false);
+});
+
+test("a failed stderr open closes the already open stdout log", async () => {
+    const id = crypto.randomUUID();
+    const dir = join(root, "projects/project/logs");
+    mkdirSync(dir, {recursive: true});
+    // 预留错误日志路径，释放的描述符会交给紧接着打开的输出日志
+    const out = openSync(join(dir, `${id}.stderr.log`), "wx");
+    closeSync(out);
+    const uuid = spyOn(crypto, "randomUUID").mockReturnValue(id);
+    try {
+        await expect(run(success)).rejects.toThrow("EEXIST");
+        expect(existsSync(join(dir, `${id}.stdout.log`))).toBeTrue();
+        expect(() => fstatSync(out)).toThrow("EBADF");
+    } finally {
+        uuid.mockRestore();
+    }
 });
 
 test("resumes Codex by exact ID without attributing requested settings to the CLI", async () => {

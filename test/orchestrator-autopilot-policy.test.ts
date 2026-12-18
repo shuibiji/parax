@@ -130,6 +130,20 @@ test("PR header puts every assumption, decision, gate reason and skipped review 
     expect(send(verified)).toMatchObject({action: "stop", verifiedPrUrl: verified.url});
 });
 
+test("PR disclosure distinguishes a signed revision from automatic approval", () => {
+    send(start);
+    applyJobGuard(root, jobId, {type: "approve", decision: {gate: "plan_accept", gateVersion: 1, source: "human_signed"}});
+    send(approval);
+    const result = send({type: "prepare_pr", lane: "single", reviews: minimum, prunedReviews: [],
+        assumptions: [], autoDecisions: [], prBody: "## Summary"});
+    if (!("prBody" in result)) {
+        throw new Error(`Missing PR body: ${result.outcome}`);
+    }
+    expect(result.prBody).toStartWith("## Autopilot (auto_policy, human_signed: plan_accept v1)\n");
+    expect(result.prBody).toContain(`autoplan_final_approve (v1): ${approval.reason}`);
+    expect(result.prBody).toEndWith("\n\n## Summary");
+});
+
 test.each(["goal_conflict", "missing_permission", "unknown_dirty_tree", "accept_risk", "infeasible", "weaken_assertions"] as const)(
     "hard stop %s blocks automatic approval and delivery", reason => {
         send(start);

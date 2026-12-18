@@ -8,6 +8,8 @@ import {type AgentName, authFailureReason, runtimeBinEnv} from "../agents";
 import {codexChildEnv} from "../agents/codex";
 import {newId, projectStateDir, utcNow} from "../db";
 import {collectDescendants, drainStreamWithTimeout, isProcessAlive, terminateProcessTree} from "./process-manager";
+import {checkManagedReceipt} from "./autopilot-policy";
+import {listJobRuns} from "./job-store";
 import type {RunStatus} from "./job-types";
 
 export const SUPERVISED_JOB_ID_ENV = "PARAX_SUPERVISED_JOB_ID";
@@ -473,12 +475,15 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
     const initialStop = checkWatchdog(state, Date.now(), idleMs, signal, gateSignal);
     const dir = join(projectStateDir(stateRoot, slug), "logs");
     mkdirSync(dir, {recursive: true});
-    const prefix = join(dir, newId());
+    // 用已认领的调用编号保留每次错误日志，续跑后仍能逐次核对
+    const run = listJobRuns(stateRoot, options.jobId).findLast(row => row.status === "starting");
+    const prefix = join(dir, run?.id ?? newId());
     const stdoutPath = `${prefix}.stdout.log`;
     const stderrPath = `${prefix}.stderr.log`;
     const out = openSync(stdoutPath, "wx", 0o600);
-    const err = openSync(stderrPath, "wx", 0o600);
+    let err: number | undefined;
     try {
+        err = openSync(stderrPath, "wx", 0o600);
         const child = spawnTool(options, initialStop, err);
         if (!child) {
             let startStatus: EndStatus = "unavailable";
@@ -500,7 +505,7 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         }, options.drainTimeoutMs, exited);
         const stderrPump = drainStreamWithTimeout(child.stderr, (chunk) => {
             state.lastOutputAt = Date.now();
-            writeSync(err, chunk);
+            writeSync(err!, chunk);
             output.receiveError(chunk);
         }, options.drainTimeoutMs, exited);
         let cleanup;
@@ -513,10 +518,15 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         }
         const status = output.finish(child.exitCode, options.resumeSessionId);
         const {stop} = watch;
-        return {status: stop === "gate_pending" ? "interrupted" : stop ?? status, jobStatus: stop === "gate_pending" ? stop : null,
+        // 失败调用也可能直接补账，先把当前回执的关口交还父控
+        const managedGate = !stop && run?.run_kind === "step" && checkManagedReceipt(stateRoot, options.jobId);
+        return {status: stop === "gate_pending" ? "interrupted" : stop ?? status,
+            jobStatus: stop === "gate_pending" || managedGate ? "gate_pending" : null,
             pid, pgid, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...cleanup};
     } finally {
         closeSync(out);
-        closeSync(err);
+        if (err !== undefined) {
+            closeSync(err);
+        }
     }
 }

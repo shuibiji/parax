@@ -4,6 +4,8 @@
 
 Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确认最终结果。本入口编排 Plan Review、适用的 Plan Design Review、Plan Case Review 和 Plan Eng Review；不另建 Plan，不实现应用，不运行可选 Case Review、Design HTML、实际页面 Review、QA 或 Ship。
 
+下文的四阶段流程、Case 主审及其交接要求适用于常规 Autoplan。通过[受管自动档](orchestration-doc.md#m4-automatic-modes)派发时，只有 `autopilot` 按小修规则明确裁剪 Case 才走例外分支；`auto` 和显式调用的完整 Autoplan 仍须执行 Case。
+
 本入口使用现有 TS 保证严格读写，保留已定业务并引用 ParaX 自有动态构建。Case 主审维护采用 BDD 表达的产品／业务行为用例，按自己的合同作为独立行为评审接入四阶段编排。
 
 公共能力沿用现有接口并引用自己的独立合同；本合同只规定它们在 Autoplan 中的输入、调用位置和消费责任。现有接口缺少所需能力时，先确认必要的既有能力修订，不用模板里的相反说明掩盖冲突。
@@ -15,7 +17,7 @@ Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确�
 | [Plan](plan-doc.md#formal-plan) | 选择一个准确正式路径，取得完整快照和修订 | 同一 Plan 从入口贯穿到最终交付；不创建替代 Plan |
 | [Plan Review](plan-review-doc.md) | 完整需求、范围、方案及十一项检查 | 已接受修改进入工作稿；七列 Failure Modes 不改成工程表 |
 | [Plan Design Review](plan-deisgn-review-doc.md) | 核对受影响的原图片引用；有 UI 时执行完整设计流程和七项检查 | 引用与设计语义进入同一工作稿；无 UI 只做必要的原引用更新，不产生设计任务或主审结果 |
-| [Plan Case Review](plan-case-review-doc.md) | 每轮包含完整 BDD 主审 | 同一 Plan 的已保存并读回复查的独立 CASE、需求变化、任务和真实主审结果；不要求先有工程结果 |
+| [Plan Case Review](plan-case-review-doc.md) | 常规四阶段每轮包含完整 BDD 主审 | 同一 Plan 的已保存并读回复查的独立 CASE、需求变化、任务和真实主审结果；不要求先有工程结果 |
 | [Plan Eng Review](plan-eng-review-doc.md) | 最后评审最新工作稿及本轮准确实际 CASE | 五列工程失败模式、工程任务及独立 Test Plan Artifact |
 | [Case Review](case-review-doc.md) | 不自动调用 | 用户可单独选用，Autoplan 无此前置要求 |
 | Consultation / Shotgun | 仅使用 Plan 和 PDR 已实际采用的产物 | 不因引用设计合同而嵌套运行两个独立 Skill |
@@ -26,6 +28,8 @@ Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确�
 ## Flow and Branches
 
 ```text
+Managed autopilot small fix with Case pruned → applicable design review → engineering on the current Plan → QA remains required
+Regular Autoplan:
 Same-run return → Same-run Continuation → parent resumes the first unfinished step
 New review → Entry → required Plan Selection → exact formal Plan
   NO_PLAN (no candidate / default candidate does not match the goal) → Benefits From → user accepts Plan → take exact returned path
@@ -99,6 +103,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
+| Managed autopilot small fix | 父控按[小修裁剪规则](orchestration-doc.md#m4-automatic-modes)略过需求审和用例审 | 按 UI 范围决定是否设计评审，保留工审和 QA | 记录裁剪理由，不补造 Case 任务、主审记录或本轮 CASE |
 | No Plan | 使用 required 选择结果 | 仅 NO_PLAN（无候选或自动候选目标不符）进入 Benefits From | 实际返回的准确 Plan 严格读回后继续，不重新扫描替换 |
 | Bad required input | 保留错误与指定目标 | 枚举失败、候选全不可读或选定路径读取失败，报告原错 | 列候选时按公共规则保留其余可读项；不另挑文件代替读坏的指定 Plan |
 | Restore | 首次修改前保存原 Plan | 首次用既有 capture 和 set-restore-point；同轮已成功则沿原路径补未完元数据或读回 | 原正文、项目、分支、路径及回读吻合；不重建备份、不自动恢复 |
@@ -116,7 +121,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | Existing CASE | 准确路径读取全文并检查当前适用性 | 未变且适用时以原文件作 savePlanCase 输入；获准修正时提交新正文；两者均读回原路径复查 | 两条路径都做反证、独立复核和完整主审；不重写未变正文或用旧结论代替本轮检查 |
 | Missing CASE | 准确文件与原报告引用均无时从确认行为起草 | 准备阶段完整检查、同路径保存并读回复查后再反证与独立复核 | 没有明确行为不造空文件；有引用却缺文件按断链报错 |
 | Bad CASE | 区分内容问题和 I/O/归属问题 | 可读格式错误先处理准备阶段的保存阻塞，再进入完整主审；错引用或不可读停止 | 不把错误文件当不存在 |
-| Case completion | 必须完成主审，不用可选复审或文件存在代替 | 先产物准备及反证、独立复核，再完整主审结构、来源、覆盖、语义及视觉关联；交准确实际 CASE，无本轮合法且完成应做检查的文件就停依赖工程和发布 | 不用旧文件顶替；另取测试实现、覆盖及运行凭证 |
+| Case completion | 常规四阶段必须完成主审，不用可选复审或文件存在代替 | 先产物准备及反证、独立复核，再完整主审结构、来源、覆盖、语义及视觉关联；交准确实际 CASE，无本轮合法且完成应做检查的文件就停依赖工程和发布 | 不用旧文件顶替；另取测试实现、覆盖及运行凭证 |
 | Engineering changes behavior | 不让旧 CASE 充当修改后的行为约定 | 受影响内容交回 Case；涉及范围或设计时从更早阶段处理；工程再次最后执行 | Plan、CASE 和最后清单描述同一最终要求 |
 | Test Plan Artifact | Tests 段生成，后续变化更新受影响部分 | 工程合同既定 write/read | 非 UI、无测试框架也不省略；最后交准确成功路径 |
 | Zero tasks | 零工作也是实际阶段结果 | 保留零任务输入用于预览，最终批准后照常发布该阶段文件 | 不为场景、图片、日志或报告本身制造实施任务 |
@@ -210,7 +215,9 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 ### Plan Eng Review
 
-工程始终最后执行，重新取得最新严格工作稿并消费本轮主审已核对并交付的准确实际 CASE。依[工程 Scope Challenge](plan-eng-review-doc.md#4-scope-challenge) 完成复杂度检查，保留用户已定范围；本阶段提出的缩减只在父级关口由用户决定，接受并完成相应重评才记 `SCOPE_REDUCED`，保留范围记 `FULL_REVIEW`。再执行 Autoplan 既有盲审与带上下文复核，然后依次执行 Architecture、Code Quality、Tests、Performance。外部结果进入对应检查，代码与测试仍需实查。CASE 是产品／业务行为用例，定义实现与验收目标；测试实现、实际覆盖和执行结果仍需各自的真实证据。
+工程始终最后执行。常规四阶段先重新取得最新严格工作稿和本轮 Case 主审核对并交付的实际 CASE，缺少必需的 CASE 时停在工程前。受管 `autopilot` 已按[小修规则](orchestration-doc.md#m4-automatic-modes)裁剪 Case 时，工审依据当前正式 Plan、验收条件及适用设计开展，不要求本轮 Case 交接，也不把历史 CASE 当作本轮主审结果。
+
+依[工程 Scope Challenge](plan-eng-review-doc.md#4-scope-challenge) 完成复杂度检查，保留用户已定范围；本阶段提出的缩减只在父级关口由用户决定，接受并完成相应重评才记 `SCOPE_REDUCED`，保留范围记 `FULL_REVIEW`。再执行 Autoplan 既有盲审与带上下文复核，然后依次执行 Architecture、Code Quality、Tests、Performance。外部结果进入对应检查，代码与测试仍需实查。CASE 是产品／业务行为用例，定义实现与验收目标；测试实现、实际覆盖和执行结果仍需各自的真实证据。
 
 Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在覆盖分析和测试要求处理后调用 `parax-test-plan.ts write --source eng-review`，由 writer 在写前校验四节内容并原子保存，从返回快照的 `path` 取得 `TEST_PLAN_FILE`；最后成功的路径供 QA／QA-only 用 `read` 读取。后面的 Performance、外部意见或已接受变更影响检查范围时，回到受影响部分并更新清单；最终交最后一次成功的结果。工程失败模式使用自己的五列表，无新代码路径时由原 writer 移除该节，不覆盖需求七列表。
 
