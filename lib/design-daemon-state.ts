@@ -69,18 +69,19 @@ function isState(value: unknown): value is DesignDaemonState {
  * @returns 有效状态或空值
  */
 export function readDesignDaemonState(stateFile: string): DesignDaemonState | null {
+    let parsed: unknown;
     try {
-        const parsed = JSON.parse(readFileSync(stateFile, "utf8")) as unknown;
-        if (!isState(parsed)) {
-            throw new Error(`invalid design daemon state: ${stateFile}`);
-        }
-        return parsed;
+        parsed = JSON.parse(readFileSync(stateFile, "utf8"));
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return null;
         }
         throw error;
     }
+    if (!isState(parsed)) {
+        throw new Error(`invalid design daemon state: ${stateFile}`);
+    }
+    return parsed;
 }
 
 /**

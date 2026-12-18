@@ -213,9 +213,13 @@ export function saveDesign(db: Database, projectId: string, userId: string, row:
             board_id = excluded.board_id, branch = excluded.branch,
             screen = excluded.screen, plan_id = excluded.plan_id, content = excluded.content, meta_json = excluded.meta_json
         WHERE project_id = ?4 RETURNING id`).get(newId(), userId, now, projectId, row.kind, row.runKey, row.boardId ?? null,
-        row.domain ?? null, row.screen ?? null, row.branch ?? null, row.planKey ?? null, row.content ?? "", JSON.stringify(row.meta ?? {}))!;
+        row.domain ?? null, row.screen ?? null, row.branch ?? null, row.planKey ?? null,
+        row.content ?? "", JSON.stringify(row.meta ?? {}))!;
     if (row.content) {
-        refreshFts(db, {project_id: projectId, source_table: "parax_designs", source_id: id, title: row.domain ?? row.runKey!, content: row.content, tags: row.kind});
+        refreshFts(db, {
+            project_id: projectId, source_table: "parax_designs", source_id: id,
+            title: row.domain ?? row.runKey!, content: row.content, tags: row.kind,
+        });
     }
     if (row.images && row.project) {
         const project = row.project;
@@ -345,7 +349,10 @@ function parseApproval(designDir: string, value: unknown): StoredDesignApproval 
         throw new Error(`invalid design approval in ${designDir}`);
     }
     const input = parseApprovalInput({approved_variant: value.approved_variant, feedback: value.feedback, screen: value.screen});
-    const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: value.date, screen: input.screen, branch: value.branch};
+    const approval = {
+        approved_variant: input.approved_variant, feedback: input.feedback,
+        date: value.date, screen: input.screen, branch: value.branch,
+    };
     validateApprovedImage(designDir, approval.approved_variant);
     return approval;
 }
@@ -396,21 +403,20 @@ export function listDesignArtifacts<T extends object>(root: string, slug: string
     let lastError: Error | undefined;
     for (const record of records) {
         const dir = join(projectStateDir(root, slug), "designs", record.run_key!);
+        let message: string;
         try {
             const {row, file} = parse(dir, JSON.parse(record.meta_json));
-            let mtimeMs = Date.parse(record.updated_at);
-            if (file) {
-                const stat = lstatSync(file);
-                if (!stat.isFile() || stat.size === 0) {
-                    throw new Error(`expected a nonempty regular file: ${file}`);
-                }
-                mtimeMs = stat.mtimeMs;
+            const stat = file ? lstatSync(file) : null;
+            if (!stat || (stat.isFile() && stat.size !== 0)) {
+                rows.push({row, dir, mtimeMs: stat?.mtimeMs ?? Date.parse(record.updated_at)});
+                continue;
             }
-            rows.push({row, dir, mtimeMs});
+            message = `expected a nonempty regular file: ${file}`;
         } catch (error) {
-            lastError = new Error(`${dir}: ${(error as Error).message}`);
-            console.warn(lastError.message);
+            message = (error as Error).message;
         }
+        lastError = new Error(`${dir}: ${message}`);
+        console.warn(lastError.message);
     }
     if (lastError && rows.length === 0) {
         throw lastError;
@@ -425,5 +431,7 @@ export function listDesignArtifacts<T extends object>(root: string, slug: string
  * @param slug 项目标识
  */
 export function listDesignApprovals(root: string, slug: string) {
-    return listDesignArtifacts(root, slug, "approval", (designDir, value) => ({row: {designDir, approval: parseApproval(designDir, value)}}));
+    return listDesignArtifacts(root, slug, "approval", (designDir, value) => ({
+        row: {designDir, approval: parseApproval(designDir, value)},
+    }));
 }

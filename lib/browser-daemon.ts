@@ -247,8 +247,6 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
 } {
     const controlToken = randomBytes(24).toString("base64url");
     let publishedState: BrowserDaemonState | null = null;
-    let server: ReturnType<typeof Bun.serve>;
-    let interval: ReturnType<typeof setInterval>;
     let stopPromise: Promise<void> | null = null;
 
     /**
@@ -318,7 +316,7 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
          */
         onShutdown: () => stop(0),
     });
-    server = Bun.serve({hostname: LOOPBACK, port: options.port ?? 0, fetch: runtime.fetch});
+    const server = Bun.serve({hostname: LOOPBACK, port: options.port ?? 0, fetch: runtime.fetch});
     const port = server.port;
     if (typeof port !== "number") {
         server.stop(true);
@@ -342,7 +340,7 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
         throw error;
     }
 
-    interval = setInterval(() => runtime.idleCheck(), 1000);
+    const interval = setInterval(() => runtime.idleCheck(), 1000);
     interval.unref();
     for (const signal of ["SIGTERM", "SIGINT"] as const) {
         /**

@@ -634,7 +634,7 @@ export class BrowserManager {
                     } else {
                         await validateBrowserNavigationUrl(saved.url);
                     }
-                    await using preload = await page.addInitScript(({origin, path, local, session}) => {
+                    const preload = await page.addInitScript(({origin, path, local, session}) => {
                         if (window !== window.top || location.origin !== origin || (path && location.pathname !== path)) {
                             return;
                         }
@@ -650,11 +650,15 @@ export class BrowserManager {
                         }
                     }, {origin: url.origin, path: url.protocol === "file:" ? url.pathname : "",
                         local: saved.localStorage, session: saved.sessionStorage});
-                    const response = await page.goto(url.href, {waitUntil: "domcontentloaded"});
-                    if (response && response.status() >= 400) {
-                        await page.close();
-                        this.removePage(id, page);
-                        continue;
+                    try {
+                        const response = await page.goto(url.href, {waitUntil: "domcontentloaded"});
+                        if (response && response.status() >= 400) {
+                            await page.close();
+                            this.removePage(id, page);
+                            continue;
+                        }
+                    } finally {
+                        await preload.dispose();
                     }
                 } catch {
                     await page.close();
@@ -1243,17 +1247,17 @@ export class BrowserManager {
         const scale = MAX_SCREENSHOT_DIMENSION / longest;
         const width = Math.max(1, Math.round(originalWidth * scale));
         const height = Math.max(1, Math.round(originalHeight * scale));
-        const encoded = await page.evaluate(async ({base64, width, height}) => {
+        const encoded = await page.evaluate(async ({base64, width: targetWidth, height: targetHeight}) => {
             const bytes = Uint8Array.from(atob(base64), (value) => value.charCodeAt(0));
             const image = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
             const canvas = document.createElement("canvas");
-            canvas.width = width;
-            canvas.height = height;
+            canvas.width = targetWidth;
+            canvas.height = targetHeight;
             const context = canvas.getContext("2d");
             if (!context) {
                 throw new Error("Canvas 2D context is unavailable");
             }
-            context.drawImage(image, 0, 0, width, height);
+            context.drawImage(image, 0, 0, targetWidth, targetHeight);
             image.close();
             return canvas.toDataURL("image/png").slice("data:image/png;base64,".length);
         }, {base64: input.toString("base64"), width, height});

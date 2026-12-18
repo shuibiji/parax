@@ -328,7 +328,12 @@ export function validateBrowserUrl(input: string): string {
     nonEmptyString(input, "url");
     const localWithoutScheme = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(input);
     const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(input) && !/^[\w.-]+\.[\w-]+:\d+(?:[/?#]|$)/.test(input);
-    const candidate = localWithoutScheme ? `http://${input}` : hasScheme ? input : `https://${input}`;
+    let candidate = input;
+    if (localWithoutScheme) {
+        candidate = `http://${input}`;
+    } else if (!hasScheme) {
+        candidate = `https://${input}`;
+    }
     let url: URL;
     try {
         url = new URL(candidate);
@@ -361,19 +366,19 @@ export async function validateBrowserNavigationUrl(input: string): Promise<strin
     if (isLoopback || isPrivate) {
         return href;
     }
+    let blocked: boolean;
     try {
         const {resolve4, resolve6} = await import("node:dns/promises");
         const [ipv4, ipv6] = await Promise.all([
             resolve4(hostname).catch(() => []),
             resolve6(hostname).catch(() => []),
         ]);
-        if ([...ipv4, ...ipv6].some(blockedMetadataHost)) {
-            throw new Error(`Blocked cloud metadata endpoint resolved from: ${url.hostname}`);
-        }
-    } catch (error) {
-        if ((error as Error).message.startsWith("Blocked cloud metadata endpoint")) {
-            throw error;
-        }
+        blocked = [...ipv4, ...ipv6].some(blockedMetadataHost);
+    } catch {
+        return href;
+    }
+    if (blocked) {
+        throw new Error(`Blocked cloud metadata endpoint resolved from: ${url.hostname}`);
     }
     return href;
 }

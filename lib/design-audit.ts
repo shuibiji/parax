@@ -388,7 +388,7 @@ function parseReportFinding(id: string, content: string, reportPath: string): Re
     const headings = reportHeadings(content).filter((heading) => heading.level <= 4);
     const data = reportFields(lines.slice(0, headings[0]?.start ?? lines.length).join("\n"), FINDING_LABELS, FINDING_LISTS);
     for (const heading of headings) {
-        const key = Object.keys(FINDING_BODIES).find((key) => FINDING_BODIES[key as keyof typeof FINDING_BODIES] === heading.title);
+        const key = Object.keys(FINDING_BODIES).find((field) => FINDING_BODIES[field as keyof typeof FINDING_BODIES] === heading.title);
         if (heading.level !== 4 || !key || Object.hasOwn(data, key)) {
             throw new Error("unknown or duplicate design report finding body");
         }
@@ -473,8 +473,12 @@ function renderReportScores(scores: NonNullable<ReportSnapshot["scores"]>): stri
         `| Design Score | ${scores.baseline.designScore} | ${scores.final?.designScore ?? ""} |`,
         `| AI Slop Score | ${scores.baseline.aiSlopScore} | ${scores.final?.aiSlopScore ?? ""} |`, "",
         "### Category Grades", "", "| Category | Weight | Baseline | Final |", "| --- | --- | --- | --- |",
-        ...Object.entries(REPORT_CATEGORIES).map(([key, [label, weight]]) =>
-            `| ${label} | ${weight}% | ${scores.baseline.categoryGrades[key as keyof typeof REPORT_CATEGORIES]} | ${scores.final?.categoryGrades[key as keyof typeof REPORT_CATEGORIES] ?? ""} |`),
+        ...Object.entries(REPORT_CATEGORIES).map(([key, [label, weight]]) => {
+            const category = key as keyof typeof REPORT_CATEGORIES;
+            const baseline = scores.baseline.categoryGrades[category];
+            const final = scores.final?.categoryGrades[category] ?? "";
+            return `| ${label} | ${weight}% | ${baseline} | ${final} |`;
+        }),
         "", scores.rationale,
     ].join("\n");
 }
@@ -602,7 +606,9 @@ function replaceReportSection(content: string, title: string, body: string): str
     if (order < 0) {
         throw new Error("unknown design report section");
     }
-    const start = found?.start ?? headings.find((heading) => REPORT_SECTIONS.indexOf(heading.title as typeof REPORT_SECTIONS[number]) > order)?.start ?? lines.length;
+    const start = found?.start ?? headings.find((heading) =>
+        REPORT_SECTIONS.indexOf(heading.title as typeof REPORT_SECTIONS[number]) > order,
+    )?.start ?? lines.length;
     const end = found?.end ?? start;
     return [...lines.slice(0, start), `## ${title}`, "", body.trim(), "", ...lines.slice(end)].join("\n");
 }
@@ -659,7 +665,8 @@ function updateDesignReport(reportPath: string, update: (report: ReportSnapshot,
         });
         if (index) {
             saveDesign(db, project, user, {
-                kind: "audit_index", runKey: basename(index.indexPath), planKey, branch: index.branch, meta: {reportPath, indexPath: index.indexPath},
+                kind: "audit_index", runKey: basename(index.indexPath), planKey, branch: index.branch,
+                meta: {reportPath, indexPath: index.indexPath},
                 content: `${report.sections["PR Summary"]}\n\nReport: ${reportPath}\n`,
             });
         }
@@ -707,7 +714,9 @@ export function writeDesignReportSection(reportPath: string, section: string, in
     if (section === "Scope") {
         location = reportLocation(reportPath);
         body = renderReportFields(reportScope(input, location.slug), SCOPE_LABELS, ["pages", "references"]);
-    } else if (["First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins"].includes(section)) {
+    } else if ([
+        "First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins",
+    ].includes(section)) {
         body = reportBody(reportObject(input, ["body"]).body, 2);
     } else if (section === "Regression") {
         const data = reportObject(input, ["categories", "newFindings", "resolvedFindings"]);
@@ -717,7 +726,8 @@ export function writeDesignReportSection(reportPath: string, section: string, in
                 const row = reportObject(categories[key], ["previous", "current", "change"]);
                 return `| ${label} | ${reportInline(row.previous)} | ${reportInline(row.current)} | ${reportInline(row.change)} |`;
             }).join("\n")
-            + `\n\n### New Findings\n\n${reportBody(data.newFindings, 3)}\n\n### Resolved Findings\n\n${reportBody(data.resolvedFindings, 3)}`;
+            + `\n\n### New Findings\n\n${reportBody(data.newFindings, 3)}`
+            + `\n\n### Resolved Findings\n\n${reportBody(data.resolvedFindings, 3)}`;
     } else {
         throw new Error("use the finding, scores, or finalize operation for this design report section");
     }
@@ -739,9 +749,15 @@ export function writeDesignReportFinding(reportPath: string, id: string, input: 
         const body = report.sections.Findings ?? "";
         const lines = body.split("\n");
         const heading = reportHeadings(body).find((item) => item.level === 3 && item.title === id);
-        const updated = heading
-            ? [...lines.slice(0, heading.start), renderReportFinding(finding).trimEnd(), "", ...lines.slice(heading.end)].join("\n")
-            : `${body}${body ? "\n\n" : ""}${renderReportFinding(finding)}`;
+        const rendered = renderReportFinding(finding);
+        let updated: string;
+        if (heading) {
+            updated = [...lines.slice(0, heading.start), rendered.trimEnd(), "", ...lines.slice(heading.end)].join("\n");
+        } else if (body) {
+            updated = `${body}\n\n${rendered}`;
+        } else {
+            updated = rendered;
+        }
         return replaceReportSection(report.content, "Findings", updated);
     });
 }
@@ -888,8 +904,19 @@ function designReportSummary(report: ReportSnapshot): {body: string; line: strin
     const scores = report.scores;
     const design = scores ? `${scores.baseline.designScore} → ${scores.final?.designScore ?? "not assessed"}` : "not assessed";
     const slop = scores ? `${scores.baseline.aiSlopScore} → ${scores.final?.aiSlopScore ?? "not assessed"}` : "not assessed";
-    const line = `${report.findings.length} findings; ${counts.verified} verified, ${counts["best-effort"]} best-effort, ${counts.reverted} reverted; ${counts.deferred} deferred; Design ${design}; AI Slop ${slop}`;
-    const body = `- Total findings: ${report.findings.length}\n- Fixes applied:\n  - verified: ${counts.verified}\n  - best-effort: ${counts["best-effort"]}\n  - reverted: ${counts.reverted}\n- Deferred findings: ${counts.deferred}\n- Design score delta: ${design}\n- AI slop score delta: ${slop}`;
+    const line = `${report.findings.length} findings; ${counts.verified} verified, `
+        + `${counts["best-effort"]} best-effort, ${counts.reverted} reverted; `
+        + `${counts.deferred} deferred; Design ${design}; AI Slop ${slop}`;
+    const body = [
+        `- Total findings: ${report.findings.length}`,
+        "- Fixes applied:",
+        `  - verified: ${counts.verified}`,
+        `  - best-effort: ${counts["best-effort"]}`,
+        `  - reverted: ${counts.reverted}`,
+        `- Deferred findings: ${counts.deferred}`,
+        `- Design score delta: ${design}`,
+        `- AI slop score delta: ${slop}`,
+    ].join("\n");
     return {body, line};
 }
 
@@ -902,7 +929,10 @@ function designReportSummary(report: ReportSnapshot): {body: string; line: strin
 export function finalizeDesignReport(reportPath: string, user: string, branch: string): ReportSnapshot & {indexPath: string} {
     const date = new Date().toLocaleString("sv-SE", {hour12: false}).replaceAll("-", "").replaceAll(":", "").replace(" ", "-");
     const location = reportLocation(reportPath);
-    const indexPath = join(projectStateDir(location.root, location.slug), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
+    const indexPath = join(
+        projectStateDir(location.root, location.slug),
+        `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`,
+    );
     const report = updateDesignReport(reportPath, (current, baseline) => {
         const scope = reportFields(current.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
         const required = ["First Impression", "Inferred Design System", "Scores", "Quick Wins"];
@@ -919,8 +949,10 @@ export function finalizeDesignReport(reportPath: string, user: string, branch: s
         const scores = current.scores!.baseline;
         if (!baseline || baseline.url !== scope.url || baseline.designScore !== scores.designScore
             || baseline.aiSlopScore !== scores.aiSlopScore
-            || Object.keys(REPORT_CATEGORIES).some((key) =>
-                baseline.categoryGrades[key as keyof typeof REPORT_CATEGORIES] !== scores.categoryGrades[key as keyof typeof REPORT_CATEGORIES])) {
+            || Object.keys(REPORT_CATEGORIES).some((key) => {
+                const category = key as keyof typeof REPORT_CATEGORIES;
+                return baseline.categoryGrades[category] !== scores.categoryGrades[category];
+            })) {
             throw new Error("design report baseline does not match the persisted Phase 6 baseline");
         }
         const summary = designReportSummary(current);

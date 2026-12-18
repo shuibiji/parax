@@ -364,6 +364,7 @@ function processCommand(pid: number): string {
     if (!isProcessAlive(pid)) {
         return "";
     }
+    let command: string | undefined;
     try {
         if (process.platform === "linux") {
             return readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
@@ -376,7 +377,6 @@ function processCommand(pid: number): string {
         }
         if (process.platform === "win32") {
             const options = {encoding: "utf8" as const, stdio: "pipe" as const};
-            let command: string;
             try {
                 command = childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
                     `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
@@ -385,17 +385,16 @@ function processCommand(pid: number): string {
                 command = childProcess.execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
                     options).trim().replace(/^CommandLine=/i, "");
             }
-            if (command) {
-                return command;
-            }
-            throw new Error(`Could not read command line for process ${pid}`);
         }
     } catch (error) {
         if (isProcessAlive(pid)) {
             throw error;
         }
     }
-    return "";
+    if (command === "" && isProcessAlive(pid)) {
+        throw new Error(`Could not read command line for process ${pid}`);
+    }
+    return command ?? "";
 }
 
 /**

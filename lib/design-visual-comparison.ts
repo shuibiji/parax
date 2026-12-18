@@ -425,7 +425,10 @@ type VisualRow = Pick<QaRunRow, "state" | "visual_comparison_json">;
  * @param scope 已核对的项目和运行位置
  * @param update 根据最新正文生成新结果
  */
-function updateVisual(scope: ReturnType<typeof location>, update: (content: string | null) => VisualComparisonArtifact): VisualComparisonArtifact {
+function updateVisual(
+    scope: ReturnType<typeof location>,
+    update: (content: string | null) => VisualComparisonArtifact,
+): VisualComparisonArtifact {
     const {root, slug, id} = scope;
     if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`missing QA run: ${id}`);
@@ -924,7 +927,9 @@ export function readVisualComparisonArtifact(runDir: string): VisualComparisonAr
  */
 function readVisualContent(runDir: string): string | null {
     const {root, slug, id} = location(runDir);
-    return readPlanning(root, slug, (db, project) => db.query<VisualRow, [string, string]>(VISUAL_SQL).get(project, id)?.visual_comparison_json ?? null);
+    return readPlanning(root, slug, (db, project) =>
+        db.query<VisualRow, [string, string]>(VISUAL_SQL).get(project, id)?.visual_comparison_json ?? null,
+    );
 }
 
 /**
@@ -964,13 +969,16 @@ function inspectVisualComparisonScreenshot(runDir: string, artifact: VisualCompa
     } catch {
         throw new Error("visual comparison run directory is missing");
     }
+    const invalid = "visual comparison screenshot is invalid: ";
+    let validPath: boolean;
     try {
         const actualPath = realpathSync(input.screenshotPath);
-        if (!inside(join(root, "screenshots"), actualPath) || actualPath !== realpathSync(expectedScreenshotPath)) {
-            throw new Error("visual comparison screenshot must be inside the run screenshots directory");
-        }
+        validPath = inside(join(root, "screenshots"), actualPath) && actualPath === realpathSync(expectedScreenshotPath);
     } catch (error) {
-        throw new Error(`visual comparison screenshot is invalid: ${(error as Error).message}`);
+        throw new Error(`${invalid}${(error as Error).message}`);
+    }
+    if (!validPath) {
+        throw new Error(`${invalid}visual comparison screenshot must be inside the run screenshots directory`);
     }
     const screenshot = readImageMetadata(expectedScreenshotPath);
     if (
@@ -980,8 +988,14 @@ function inspectVisualComparisonScreenshot(runDir: string, artifact: VisualCompa
         throw new Error("visual comparison screenshot must be a bounded PNG");
     }
     const sameViewport = screenshot.width === requirement.width && screenshot.height === requirement.height;
-    return {path: expectedScreenshotPath, targetPath: requirement.targetPath, width: screenshot.width, height: screenshot.height, sameViewport,
-        identical: sameViewport && readFileSync(expectedScreenshotPath).equals(readFileSync(requirement.targetPath))};
+    return {
+        path: expectedScreenshotPath,
+        targetPath: requirement.targetPath,
+        width: screenshot.width,
+        height: screenshot.height,
+        sameViewport,
+        identical: sameViewport && readFileSync(expectedScreenshotPath).equals(readFileSync(requirement.targetPath)),
+    };
 }
 
 /**

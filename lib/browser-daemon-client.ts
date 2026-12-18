@@ -61,11 +61,11 @@ function isHealth(value: unknown): value is BrowserHealth {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
         return false;
     }
-    const health = value as Record<string, unknown>;
-    return health.ok === true
-        && typeof health.runtimeVersion === "string"
-        && typeof health.active === "boolean"
-        && typeof health.stopping === "boolean";
+    const status = value as Record<string, unknown>;
+    return status.ok === true
+        && typeof status.runtimeVersion === "string"
+        && typeof status.active === "boolean"
+        && typeof status.stopping === "boolean";
 }
 
 /**
@@ -282,7 +282,12 @@ export async function ensureBrowserDaemon(
         const descriptor = openSync(startupLog, "a");
         let child: ChildProcess;
         try {
-            const env: NodeJS.ProcessEnv = {...process.env, ...options.daemonEnv, PARAX_STATE_ROOT: options.stateRoot, PARAX_PROJECT_SLUG: options.slug};
+            const env: NodeJS.ProcessEnv = {
+                ...process.env,
+                ...options.daemonEnv,
+                PARAX_STATE_ROOT: options.stateRoot,
+                PARAX_PROJECT_SLUG: options.slug,
+            };
             if (!env.PARAX_BROWSER_CDP_ENDPOINT) {
                 delete env.PARAX_BROWSER_CDP_ENDPOINT;
             }
@@ -343,16 +348,16 @@ async function call(
         body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(path === "/stop" ? STOP_TIMEOUT_MS : 310_000),
     });
-    let value: Record<string, unknown>;
+    let parsed: unknown;
     try {
-        const parsed = await response.json() as unknown;
-        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-            throw new Error();
-        }
-        value = parsed as Record<string, unknown>;
+        parsed = await response.json();
     } catch {
+        parsed = null;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         throw new Error(`Browser daemon returned invalid JSON with HTTP ${response.status}`);
     }
+    const value = parsed as Record<string, unknown>;
     if (!response.ok) {
         throw new Error(typeof value.error === "string" ? value.error : `Browser daemon HTTP ${response.status}`);
     }

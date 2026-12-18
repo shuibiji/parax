@@ -93,7 +93,7 @@ export async function cleanBrowserText(page: Page | Frame, target?: Locator): Pr
         }
         const clone = element.cloneNode(true) as HTMLElement;
         clone.querySelectorAll(selected ? "[data-parax-hidden]" : "script, style, noscript, svg, [data-parax-hidden]")
-            .forEach((element) => element.remove());
+            .forEach((node) => node.remove());
         if (selected) {
             return clone.textContent ?? "";
         }
