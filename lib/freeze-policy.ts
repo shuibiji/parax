@@ -161,14 +161,18 @@ function canonicalFreezeBoundary(requested: string, cwd: string): string {
     if (requested.trim() === "") {
         throw new Error("Freeze directory path cannot be empty");
     }
-    let physical: string;
+    const prefix = `Freeze directory cannot be resolved: ${requested}: `;
+    let physical: string | undefined;
     try {
-        if (!statSync(isAbsolute(requested) ? requested : `${cwd}${sep}${requested}`).isDirectory()) {
-            throw new Error(`Freeze path is not a directory: ${requested}`);
+        const path = isAbsolute(requested) ? requested : `${cwd}${sep}${requested}`;
+        if (statSync(path).isDirectory()) {
+            physical = physicalPath(requested, cwd);
         }
-        physical = physicalPath(requested, cwd);
     } catch (error) {
-        throw new Error(`Freeze directory cannot be resolved: ${requested}: ${(error as Error).message}`);
+        throw new Error(`${prefix}${(error as Error).message}`);
+    }
+    if (physical === undefined) {
+        throw new Error(`${prefix}Freeze path is not a directory: ${requested}`);
     }
     if (physical === parse(physical).root) {
         throw new Error("Freeze directory cannot be the filesystem root");
@@ -296,12 +300,14 @@ export function checkFreezeBoundary(
     cwd: string,
 ): string | null {
     const directory = boundary.slice(0, -1);
+    let confirmed: boolean;
     try {
-        if (realpathSync(directory) !== directory || !statSync(directory).isDirectory()) {
-            throw new Error("saved physical directory has changed");
-        }
+        confirmed = realpathSync(directory) === directory && statSync(directory).isDirectory();
     } catch (error) {
         throw new Error(`Freeze boundary cannot be confirmed: ${(error as Error).message}`);
+    }
+    if (!confirmed) {
+        throw new Error("Freeze boundary cannot be confirmed: saved physical directory has changed");
     }
     for (const target of targets) {
         const location = physicalPath(target.path, cwd, target.followFinal);

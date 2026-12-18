@@ -73,7 +73,12 @@ function highRisk(command: string, cwd: string): string | null {
         return null;
     }
     const tokens = command.trim().split(/\s+/).map((token) => token.replace(/^(["'])(.*)\1$/, "$2"));
-    const rmStart = tokens[0] === "rm" ? 1 : tokens[0] === "sudo" && tokens[1] === "rm" ? 2 : 0;
+    let rmStart: 0 | 1 | 2 = 0;
+    if (tokens[0] === "rm") {
+        rmStart = 1;
+    } else if (tokens[0] === "sudo" && tokens[1] === "rm") {
+        rmStart = 2;
+    }
     if (rmStart) {
         const targets = recursiveTargets(tokens.slice(rmStart));
         const roots = ["/", "//", "/*", "~", "~/", "$HOME", "$HOME/", "${HOME}", "${HOME}/"];

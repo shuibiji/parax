@@ -156,9 +156,20 @@ const COMMIT_ID = /^[a-f0-9]{40}$/;
 // 证据文件名格式
 const EVIDENCE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // 通用敏感字段名格式
-const SENSITIVE_KEY = /(?:^|[-_])(?:authorization|cookie|credentials?|password|secret|session|signature|token|api[-_]?key|private[-_]?key)(?:$|[-_])/i;
+const SENSITIVE_KEY = new RegExp(
+    "(?:^|[-_])(?:authorization|cookie|credentials?|password|secret|session|signature|token"
+    + "|api[-_]?key|private[-_]?key)(?:$|[-_])",
+    "i",
+);
 // 授权码类敏感字段名格式
 const SENSITIVE_CODE_KEY = /^(?:code|auth[-_]?code|authorization[-_]?code|oauth[-_]?code)$/i;
+// 完整匹配网址或请求头，避免把凭据里的键值误当作外层字段
+const SENSITIVE_FIELDS = new RegExp(
+    String.raw`\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/?#]*@)?[^\s'"<>]+`
+    + String.raw`|\b((?:set-)?cookie|authorization)[ \t]*:[^\r\n]*`
+    + String.raw`|\b(authorization|cookie|password|secret|session|token)\b\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?[^\s,;&#]+`,
+    "gi",
+);
 // 报告必须依次包含的标题
 const QA_REPORT_HEADINGS = [
     "# QA Report",
@@ -221,7 +232,10 @@ function qaLocation(runDir: string) {
  */
 function details(run: QaRun): string {
     const {version, plan, caseEvidence, designEvidence, target, scopeLabels, executions, issues, fixes, regressions, todos, commits} = run;
-    return JSON.stringify({version, plan, caseEvidence, designEvidence, target, scopeLabels, executions, issues, fixes, regressions, todos, commits});
+    return JSON.stringify({
+        version, plan, caseEvidence, designEvidence, target, scopeLabels,
+        executions, issues, fixes, regressions, todos, commits,
+    });
 }
 
 /**
@@ -241,9 +255,13 @@ function withQaRunTransaction<T>(runDir: string, action: (run: QaRun, save: () =
             const report = run.report?.body ?? null;
             db.run(`UPDATE parax_qa_runs SET updated_by = ?, updated_at = ?, state = ?, result = ?, commit_sha = ?,
                 source_dirty = ?, finalized_at = ?, report = ?, details_json = ? WHERE project_id = ? AND id = ?`,
-            [user, utcNow(), run.state, run.overall, run.source.commit, Number(run.source.dirty), run.finalizedAt, report, details(run), project, id]);
+            [user, utcNow(), run.state, run.overall, run.source.commit, Number(run.source.dirty),
+                run.finalizedAt, report, details(run), project, id]);
             if (report !== null) {
-                refreshFts(db, {project_id: project, source_table: "parax_qa_runs", source_id: id, title: `QA Report: ${id}`, content: report, tags: run.owner});
+                refreshFts(db, {
+                    project_id: project, source_table: "parax_qa_runs", source_id: id,
+                    title: `QA Report: ${id}`, content: report, tags: run.owner,
+                });
             }
         }, row!.visual_comparison_json);
     });
@@ -313,9 +331,7 @@ export function redactText(value: string, key = ""): string {
     const result = value.replace(/("([\w-]+)"\s*:\s*)"(?:\\.|[^"\\])*(?:"|$)/g,
         (field, prefix: string, name: string) => sensitiveKey(name) ? `${prefix}"[REDACTED]"` : field,
     );
-    // 完整匹配网址或请求头，避免把凭据里的键值误当作外层字段
-    const fields = /\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/?#]*@)?[^\s'"<>]+|\b((?:set-)?cookie|authorization)[ \t]*:[^\r\n]*|\b(authorization|cookie|password|secret|session|token)\b\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?[^\s,;&#]+/gi;
-    return result.replace(fields, (address, header: string | undefined, field: string | undefined) => {
+    return result.replace(SENSITIVE_FIELDS, (address, header: string | undefined, field: string | undefined) => {
         if (header || field) {
             return `${header ?? field}=[REDACTED]`;
         }
@@ -330,19 +346,19 @@ export function redactText(value: string, key = ""): string {
         if (url.password) {
             url.password = "[REDACTED]";
         }
-        for (const key of [...url.searchParams.keys()]) {
-            if (sensitiveKey(key)) {
-                url.searchParams.set(key, "[REDACTED]");
+        for (const param of [...url.searchParams.keys()]) {
+            if (sensitiveKey(param)) {
+                url.searchParams.set(param, "[REDACTED]");
                 changed = true;
             }
         }
         const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
         let fragmentChanged = false;
-        for (const key of [...fragment.keys()]) {
-            if (!sensitiveKey(key)) {
+        for (const param of [...fragment.keys()]) {
+            if (!sensitiveKey(param)) {
                 continue;
             }
-            fragment.set(key, "[REDACTED]");
+            fragment.set(param, "[REDACTED]");
             fragmentChanged = true;
         }
         if (fragmentChanged) {
@@ -664,7 +680,8 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
         || !exactFields(value.caseEvidence, QA_CASE_FIELDS)
         || !["VALID", "NOT_PROVIDED"].includes(value.caseEvidence.status as string)
         || (value.caseEvidence.status === "VALID"
-            ? typeof value.caseEvidence.path !== "string" || !value.plan || value.caseEvidence.path !== value.plan.path.replace("parax-plan:", "parax-case:")
+            ? typeof value.caseEvidence.path !== "string" || !value.plan
+                || value.caseEvidence.path !== value.plan.path.replace("parax-plan:", "parax-case:")
             : value.caseEvidence.path !== null)
     ) {
         return null;
@@ -837,7 +854,8 @@ export function createQaRun(options: {
         throw new Error("invalid QA source or checkout identity");
     }
     if (options.caseEvidence.status === "VALID"
-        ? !options.caseEvidence.path || !options.plan || options.caseEvidence.path !== options.plan.path.replace("parax-plan:", "parax-case:")
+        ? !options.caseEvidence.path || !options.plan
+            || options.caseEvidence.path !== options.plan.path.replace("parax-plan:", "parax-case:")
         : options.caseEvidence.path !== null) {
         throw new Error("invalid QA CASE path");
     }
@@ -1007,7 +1025,14 @@ export function writeQaEvidence(
  * @param save 保存运行变更
  * @param visual 同行的视觉比较正文
  */
-function appendExecution(runDir: string, record: QaExecutionRecord, dirty: boolean, run: QaRun, save: () => void, visual: string | null): QaRun {
+function appendExecution(
+    runDir: string,
+    record: QaExecutionRecord,
+    dirty: boolean,
+    run: QaRun,
+    save: () => void,
+    visual: string | null,
+): QaRun {
     const recordId = record.id;
     if (!validExecution(record, runDir, run.scopeLabels, visual)) {
         throw new Error(`invalid QA execution record: ${recordId}`);
@@ -1404,7 +1429,9 @@ export function checkQaRunSnapshot(run: QaRun, expected: QaCurrentExpectation): 
     const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(target) ? URL.parse(target) : null;
     const path = url?.protocol === "file:" && !url.host ? fileURLToPath(url) : target;
     const externalTarget = isAbsolute(path)
-        ? spawnSync("git", ["-C", expected.repoRoot, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path], {stdio: "ignore"}).status !== 0
+        ? spawnSync("git", [
+            "-C", expected.repoRoot, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path,
+        ], {stdio: "ignore"}).status !== 0
         : url !== null;
     if ((externalTarget || run.executions.some((item) => item.kind !== "command" && item.required)) && !expected.targetRevision) {
         reasons.push("Current target revision is unknown");

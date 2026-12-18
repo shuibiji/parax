@@ -182,17 +182,17 @@ function requireCodexJson(
             `Codex plugin command failed: codex ${args.join(" ")}\n${details}\nUpdate Codex CLI and retry setup.`,
         );
     }
+    const prefix = `Codex plugin command returned invalid JSON: codex ${args.join(" ")}\n`;
+    let parsed: unknown;
     try {
-        const parsed = JSON.parse(result.stdout) as unknown;
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            throw new Error("JSON root is not an object");
-        }
-        return parsed as Record<string, unknown>;
+        parsed = JSON.parse(result.stdout);
     } catch (error) {
-        throw new Error(
-            `Codex plugin command returned invalid JSON: codex ${args.join(" ")}\n${(error as Error).message}`,
-        );
+        throw new Error(`${prefix}${(error as Error).message}`);
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`${prefix}JSON root is not an object`);
+    }
+    return parsed as Record<string, unknown>;
 }
 
 /**

@@ -139,7 +139,7 @@ interface ProjectInput {
 export function ensureProject(db: Database, input: ProjectInput): ProjectRow {
     const {slug} = input;
     assertProjectSlug(slug);
-    if (input.localPath != null && !isAbsolute(input.localPath)) {
+    if (input.localPath !== null && input.localPath !== undefined && !isAbsolute(input.localPath)) {
         throw new Error("Project local path must be absolute");
     }
     return withTransaction(db, () => {
@@ -148,7 +148,8 @@ export function ensureProject(db: Database, input: ProjectInput): ProjectRow {
         const remote = input.gitRemote === undefined ? existing?.git_remote ?? null : normalizeGitRemote(input.gitRemote ?? "") || null;
         const mirrors = input.mirrorRemotes?.map(normalizeGitRemote).filter(Boolean);
         const mirrorJson = mirrors ? JSON.stringify(mirrors) : existing?.mirror_remotes_json ?? "[]";
-        if (existing && existing.local_path === localPath && existing.git_remote === remote && existing.mirror_remotes_json === mirrorJson) {
+        if (existing && existing.local_path === localPath
+            && existing.git_remote === remote && existing.mirror_remotes_json === mirrorJson) {
             return existing;
         }
         const addresses = [...new Set([remote, ...(mirrors ?? JSON.parse(mirrorJson))].filter(Boolean))];

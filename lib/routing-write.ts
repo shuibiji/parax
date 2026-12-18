@@ -46,11 +46,14 @@ export function routingInstructionPath(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): string {
     const home = env.HOME ?? homedir();
-    const root = host === "agy"
-        ? env.GEMINI_HOME?.trim() || join(home, ".gemini")
-        : host === "codex"
-        ? env.CODEX_HOME?.trim() || join(home, ".codex")
-        : env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
+    let root: string;
+    if (host === "agy") {
+        root = env.GEMINI_HOME?.trim() || join(home, ".gemini");
+    } else if (host === "codex") {
+        root = env.CODEX_HOME?.trim() || join(home, ".codex");
+    } else {
+        root = env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
+    }
     if (!isAbsolute(root)) {
         throw new Error(`routing instruction root must be an absolute path: ${root}`);
     }

@@ -6,7 +6,10 @@ import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, runtimeBinEnv, spawnWithTimeout, type AgentName} from "./agents";
-import {ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction, type AgentRow, type AgentModelRow, type AgentModelEffortRow} from "./db";
+import {
+    ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction,
+    type AgentRow, type AgentModelRow, type AgentModelEffortRow,
+} from "./db";
 
 const displayNames = {claude: "Claude Code", codex: "Codex", agy: "Antigravity (AGY)"};
 const effortOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
@@ -47,8 +50,12 @@ function queryCli(agent: AgentName, command: "--version" | "models", env: NodeJS
     }
     const timeoutMs = command === "--version" ? 5_000 : 15_000;
     const child = spawnWithTimeout([agent, command], {repoRoot: process.cwd(), prompt: "", timeoutMs}, childEnv);
-    const error = child.timedOut ? `${agent} ${command} timed out after ${timeoutMs}ms`
-        : child.unavailable || child.exitCode !== 0 ? child.stderr.trim() || `${agent} ${command} exited with code ${child.exitCode}` : null;
+    let error: string | null = null;
+    if (child.timedOut) {
+        error = `${agent} ${command} timed out after ${timeoutMs}ms`;
+    } else if (child.unavailable || child.exitCode !== 0) {
+        error = child.stderr.trim() || `${agent} ${command} exited with code ${child.exitCode}`;
+    }
     return {stdout: child.stdout, error};
 }
 
@@ -113,7 +120,8 @@ function codexModels(env: NodeJS.ProcessEnv): Model[] {
     }
     return candidates.sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity)).map(model => ({
         code: model.slug.trim(), display_name: model.display_name?.trim() || model.slug.trim(),
-        efforts: model.supported_reasoning_levels.map(level => level.effort.trim()), defaultEffort: key(model.default_reasoning_level ?? ""),
+        efforts: model.supported_reasoning_levels.map(level => level.effort.trim()),
+        defaultEffort: key(model.default_reasoning_level ?? ""),
     }));
 }
 
@@ -132,7 +140,10 @@ function agyModels(env: NodeJS.ProcessEnv): Model[] {
         const code = raw!.trim();
         if (code) {
             const fixed = /(?:^|-)orchestrator(?:$|-)/i.test(code) || /-(none|minimal|low|medium|high|xhigh|max)$/i.test(code);
-            models.push({code, display_name: display?.trim() || code, efforts: fixed ? [] : ["none", "low", "medium", "high", "xhigh", "max"]});
+            models.push({
+                code, display_name: display?.trim() || code,
+                efforts: fixed ? [] : ["none", "low", "medium", "high", "xhigh", "max"],
+            });
         }
     }
     return models;
@@ -162,17 +173,31 @@ function checkedKeys(names: string[], agent: AgentName, group: string) {
  * @param allowFallback 首播时允许缺来源的工具使用随包清单
  */
 function loadCatalog(agent: AgentName, env: NodeJS.ProcessEnv, allowFallback: boolean) {
-    let models: Model[];
-    try {
-        models = agent === "codex" ? codexModels(env) : agent === "agy" ? agyModels(env) : bundled.claude;
-        if (!models.length) {
-            throw new Error("Empty model list");
-        }
-    } catch (error) {
+    /**
+     * 首播时按来源决定是否改用随包清单
+     * @param error 读取失败或清单为空的原因
+     */
+    function fallback(error: unknown): Model[] {
         if (!allowFallback || (agent === "codex" && (error as NodeJS.ErrnoException).code !== "ENOENT")) {
             throw new Error(`${agent}: ${(error as Error).message}`, {cause: error});
         }
-        models = bundled[agent];
+        return bundled[agent];
+    }
+
+    let models: Model[];
+    try {
+        if (agent === "codex") {
+            models = codexModels(env);
+        } else if (agent === "agy") {
+            models = agyModels(env);
+        } else {
+            models = bundled.claude;
+        }
+    } catch (error) {
+        models = fallback(error);
+    }
+    if (!models.length) {
+        models = fallback(new Error("Empty model list"));
     }
     checkedKeys(models.map(model => model.code), agent, "model code");
     return {agent, models: models.map((model, i) => {
@@ -215,10 +240,15 @@ export function readAgentCatalog(db: Database) {
     const models = db.query<AgentModelRow & {agent: AgentName}, []>(`SELECT a.code AS agent, m.id, m.code, m.display_name, m.is_default
         FROM parax_agent_models m JOIN parax_agents a ON a.id = m.agent_id ORDER BY m.is_default DESC, m.code`).all();
     const efforts = db.query<AgentModelEffortRow, []>("SELECT id, agent_model_id, effort, is_default FROM parax_agent_model_efforts").all();
-    return AGENT_NAMES.map(agent => ({agent, models: models.filter(row => row.agent === agent).map(({id, code, display_name, is_default}) => ({
-        id, code, display_name, is_default, efforts: efforts.filter(row => row.agent_model_id === id)
-            .map(({id, effort, is_default}) => ({id, effort, is_default})).sort((a, b) => compareEfforts(a.effort, b.effort)),
-    }))})).filter(list => list.models.length);
+    return AGENT_NAMES.map(agent => ({
+        agent,
+        models: models.filter(row => row.agent === agent).map(({id, code, display_name, is_default}) => ({
+            id, code, display_name, is_default,
+            efforts: efforts.filter(row => row.agent_model_id === id)
+                .map(level => ({id: level.id, effort: level.effort, is_default: level.is_default}))
+                .sort((a, b) => compareEfforts(a.effort, b.effort)),
+        })),
+    })).filter(list => list.models.length);
 }
 
 /**
@@ -245,9 +275,19 @@ function matchCatalog(db: Database | null, catalog: AgentCatalog, id: string) {
     const efforts = models.flatMap(model => model.efforts);
     const removedModels = previous.filter(row => !models.some(model => model.id === row.id));
     const removedEfforts = levels.filter(row => !efforts.some(level => level.id === row.id));
-    return {agent: catalog.agent, id, previous, levels, models, removedModels, removedEfforts,
-        modelCounts: {added: models.filter(row => !row.old).length, updated: models.filter(row => row.updated).length, deleted: removedModels.length},
-        effortCounts: {added: efforts.filter(row => !row.old).length, updated: efforts.filter(row => row.updated).length, deleted: removedEfforts.length}};
+    return {
+        agent: catalog.agent, id, previous, levels, models, removedModels, removedEfforts,
+        modelCounts: {
+            added: models.filter(row => !row.old).length,
+            updated: models.filter(row => row.updated).length,
+            deleted: removedModels.length,
+        },
+        effortCounts: {
+            added: efforts.filter(row => !row.old).length,
+            updated: efforts.filter(row => row.updated).length,
+            deleted: removedEfforts.length,
+        },
+    };
 }
 
 type Group = ReturnType<typeof matchCatalog>;
@@ -327,9 +367,14 @@ function migrateRoutes(group: Group, hosts: AgentRow[], write?: {db: Database; u
         write?.db.run(`UPDATE parax_agents SET review_model_id = ?, review_effort_id = ?, review_model_manual = ?,
             review_effort_manual = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
         [model.id, effortId, modelManual, effortManual, write.userId, write.now, host.id]);
-        migrations.push({host: host.code,
-            from: {model: old.code, effort: oldEffort?.effort ?? null, modelManual: host.review_model_manual, effortManual: host.review_effort_manual},
-            to: {model: model.code, effort: effort?.effort ?? null, modelManual, effortManual}});
+        migrations.push({
+            host: host.code,
+            from: {
+                model: old.code, effort: oldEffort?.effort ?? null,
+                modelManual: host.review_model_manual, effortManual: host.review_effort_manual,
+            },
+            to: {model: model.code, effort: effort?.effort ?? null, modelManual, effortManual},
+        });
     }
     return migrations;
 }

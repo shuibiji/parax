@@ -329,6 +329,18 @@ function nearestComponent(
 }
 
 /**
+ * 按字符串原有顺序比较待办字段
+ * @param left 左侧字符串
+ * @param right 右侧字符串
+ */
+function compare(left: string, right: string): number {
+    if (left === right) {
+        return 0;
+    }
+    return left < right ? -1 : 1;
+}
+
+/**
  * 解析并校验待办文档结构
  * @param content 文档内容
  * @returns 解析后的文档模型及错误列表
@@ -376,9 +388,7 @@ function parseContent(content: string): ParsedDocument {
         componentHeadings.push({name});
     }
     const orderedComponents = componentHeadings.map((component) => component.name);
-    const sortedComponents = [...orderedComponents].sort((left, right) =>
-        left === right ? 0 : left < right ? -1 : 1
-    );
+    const sortedComponents = [...orderedComponents].sort(compare);
     if (orderedComponents.some((name, index) => name !== sortedComponents[index])) {
         errors.push("component headings are out of order");
     }
@@ -538,8 +548,8 @@ function parseContent(content: string): ParsedDocument {
                 right.fields.get("Priority")?.value as TodoPriority,
             ) ?? Number.POSITIVE_INFINITY;
             return leftPriority - rightPriority
-                || (left.title === right.title ? 0 : left.title < right.title ? -1 : 1)
-                || (left.id === right.id ? 0 : left.id < right.id ? -1 : 1);
+                || compare(left.title, right.title)
+                || compare(left.id, right.id);
         });
         if (current.some((item, index) => item.id !== sorted[index]?.id)) {
             errors.push(`TODO items in component '${component.name}' are out of order`);
@@ -549,9 +559,9 @@ function parseContent(content: string): ParsedDocument {
     const sortedCompleted = [...completedItems].sort((left, right) => {
         const leftCompleted = left.fields.get("Completed")?.value ?? "";
         const rightCompleted = right.fields.get("Completed")?.value ?? "";
-        return (leftCompleted === rightCompleted ? 0 : leftCompleted < rightCompleted ? -1 : 1)
-            || (left.title === right.title ? 0 : left.title < right.title ? -1 : 1)
-            || (left.id === right.id ? 0 : left.id < right.id ? -1 : 1);
+        return compare(leftCompleted, rightCompleted)
+            || compare(left.title, right.title)
+            || compare(left.id, right.id);
     });
     if (completedItems.some((item, index) => item.id !== sortedCompleted[index]?.id)) {
         errors.push("completed TODO items are out of order");
@@ -797,8 +807,8 @@ function sortComponent(lines: string[], component: string): string[] {
         const leftPriority = left.item.fields.get("Priority")!.value as TodoPriority;
         const rightPriority = right.item.fields.get("Priority")!.value as TodoPriority;
         return PRIORITY_RANK.get(leftPriority)! - PRIORITY_RANK.get(rightPriority)!
-            || (left.item.title === right.item.title ? 0 : left.item.title < right.item.title ? -1 : 1)
-            || (left.item.id === right.item.id ? 0 : left.item.id < right.item.id ? -1 : 1);
+            || compare(left.item.title, right.item.title)
+            || compare(left.item.id, right.item.id);
     });
     if (sorted.every((block, index) => block.item.id === blocks[index]!.item.id)) {
         return lines;
@@ -832,9 +842,7 @@ function sortComponents(lines: string[]): string[] {
             starts[index + 1]?.index ?? parsed.completedLine,
         ),
     }));
-    const sorted = [...blocks].sort((left, right) =>
-        left.name === right.name ? 0 : left.name < right.name ? -1 : 1
-    );
+    const sorted = [...blocks].sort((left, right) => compare(left.name, right.name));
     if (sorted.every((block, index) => block.name === blocks[index]!.name)) {
         return lines;
     }
@@ -863,9 +871,9 @@ function sortCompletedItems(lines: string[]): string[] {
     const sorted = [...blocks].sort((left, right) => {
         const leftCompleted = left.item.fields.get("Completed")!.value;
         const rightCompleted = right.item.fields.get("Completed")!.value;
-        return (leftCompleted === rightCompleted ? 0 : leftCompleted < rightCompleted ? -1 : 1)
-            || (left.item.title === right.item.title ? 0 : left.item.title < right.item.title ? -1 : 1)
-            || (left.item.id === right.item.id ? 0 : left.item.id < right.item.id ? -1 : 1);
+        return compare(leftCompleted, rightCompleted)
+            || compare(left.item.title, right.item.title)
+            || compare(left.item.id, right.item.id);
     });
     if (sorted.every((block, index) => block.item.id === blocks[index]!.item.id)) {
         return lines;
@@ -1294,7 +1302,9 @@ export function reorganizeTodos(
         const {id, input} = reorganizeItem(item);
         const lines = itemLines(id, input);
         if (item.fixed) {
-            const fixed = `${validateText(item.fixed.skill, "fixed skill")} on ${validateText(item.fixed.branch, "fixed branch")} (${validateDate(item.fixed.date)}), pending ship`;
+            const skill = validateText(item.fixed.skill, "fixed skill");
+            const branch = validateText(item.fixed.branch, "fixed branch");
+            const fixed = `${skill} on ${branch} (${validateDate(item.fixed.date)}), pending ship`;
             if (!isValidFixedValue(fixed)) {
                 throw new Error(`invalid Fixed value for TODO '${id}'`);
             }
@@ -1311,13 +1321,6 @@ export function reorganizeTodos(
         const value = `v${version} (${validateDate(item.date)})`;
         return {id, input, value, lines: [...itemLines(id, input), `**Completed:** ${value}`]};
     });
-    /**
-     * 按码点顺序比较两个字符串
-     * @param left 左侧字符串
-     * @param right 右侧字符串
-     * @returns 排序结果
-     */
-    const compare = (left: string, right: string): number => (left === right ? 0 : left < right ? -1 : 1);
     open.sort((left, right) => compare(left.input.component, right.input.component)
         || PRIORITY_RANK.get(left.input.priority)! - PRIORITY_RANK.get(right.input.priority)!
         || compare(left.input.title, right.input.title)

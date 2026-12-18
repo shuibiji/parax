@@ -705,6 +705,7 @@ function spawnRecoveryWorker(
     }
     let descriptor: number | null = null;
     let childPid: number | null = null;
+    let spawned = false;
     const workerEntry = join(import.meta.dirname, "..", "bin", "parax-claude-recovery.ts");
     try {
         descriptor = openSync(paths.logFile!, "a", 0o600);
@@ -726,7 +727,7 @@ function spawnRecoveryWorker(
             child.once("error", () => {
                 // 启动错误由当前函数写入恢复状态
             });
-            throw new Error("Claude recovery worker did not receive a process id");
+            return "failed";
         }
         childPid = child.pid;
         transferLaunchLock(paths.lockFile!, token, childPid);
@@ -736,6 +737,7 @@ function spawnRecoveryWorker(
             updatedAt: nowIso(),
         }, env);
         child.unref();
+        spawned = true;
         return "spawned";
     } catch {
         if (childPid !== null) {
@@ -753,11 +755,16 @@ function spawnRecoveryWorker(
                 }
             }
         }
-        releaseLaunchLock(paths.lockFile!, token);
         return "failed";
     } finally {
-        if (descriptor !== null) {
-            closeSync(descriptor);
+        try {
+            if (!spawned) {
+                releaseLaunchLock(paths.lockFile!, token);
+            }
+        } finally {
+            if (descriptor !== null) {
+                closeSync(descriptor);
+            }
         }
     }
 }
@@ -784,7 +791,8 @@ function disableRecoverySession(
         action: "blocked-disable-failure",
         output: {
             decision: "block",
-            reason: "ParaX recovery is disabled, but its running process could not be stopped safely. Check `parax recovery status` before retrying this message.",
+            reason: "ParaX recovery is disabled, but its running process could not be stopped safely. "
+                + "Check `parax recovery status` before retrying this message.",
         },
     };
 }
@@ -879,7 +887,8 @@ function handleUserPrompt(
             action: "blocked-concurrent-prompt",
             output: {
                 decision: "block",
-                reason: "ParaX is recovering this Claude session. Wait for recovery to finish or run `parax recovery cancel <session-id>`, then submit the message again.",
+                reason: "ParaX is recovering this Claude session. Wait for recovery to finish or "
+                    + "run `parax recovery cancel <session-id>`, then submit the message again.",
             },
         };
     }
@@ -890,7 +899,8 @@ function handleUserPrompt(
                 action: "blocked-cancel-failure",
                 output: {
                     decision: "block",
-                    reason: "ParaX could not safely stop the pending recovery process. Check `parax recovery status` before retrying this message.",
+                    reason: "ParaX could not safely stop the pending recovery process. "
+                        + "Check `parax recovery status` before retrying this message.",
                 },
             };
         }
@@ -1453,8 +1463,8 @@ export function stopAllClaudeRecoveryWorkers(
             continue;
         }
         if (!state.worker) {
-            const paths = recoveryPaths(env, sessionId);
-            if (launchLockActive(paths.lockFile!)) {
+            const sessionPaths = recoveryPaths(env, sessionId);
+            if (launchLockActive(sessionPaths.lockFile!)) {
                 result.refused++;
             } else if (state.status === "waiting" || state.status === "resuming") {
                 result.stale++;
