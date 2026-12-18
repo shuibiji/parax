@@ -78,14 +78,24 @@ export function applyJobGuard(stateRoot: string, jobId: string, event: GuardEven
             if (guard) {
                 throw new Error("Goal anchor already locked");
             }
-            guard = {anchor: freezeAnchor(event.anchor), approvals: [], failures: {}, planRevisions: 0, crossStageReworks: 0, technicalRetries: 0};
+            guard = {
+                anchor: freezeAnchor(event.anchor), approvals: [], failures: {},
+                planRevisions: 0, crossStageReworks: 0, technicalRetries: 0,
+            };
             outcome = "locked";
         } else {
             if (!guard) {
                 throw new Error("Goal anchor not locked");
             }
             guard.anchor = freezeAnchor(guard.anchor);
-            const reply = event.type === "approve" ? event.decision : event.type === "outside_review" ? event.proposal : event;
+            let reply;
+            if (event.type === "approve") {
+                reply = event.decision;
+            } else if (event.type === "outside_review") {
+                reply = event.proposal;
+            } else {
+                reply = event;
+            }
             if ("gateVersion" in reply && reply.gateVersion !== guard.anchor.gateVersion) {
                 return {...guard, status, outcome: "stale_gate_version"};
             }

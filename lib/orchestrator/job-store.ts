@@ -9,7 +9,8 @@ import {JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus} from "./j
 
 type Batch = Pick<JobRow, "project_id" | "batch_id" | "workflow_mode">;
 type JobSpec = Pick<JobRow, "skill_name" | "execution_mode" | "agent_code" | "assignment">
-    & Partial<Pick<JobRow, "model_override" | "effort_override" | "allowed_paths_json" | "worktree_branch" | "worktree_path" | "result_summary_json">>;
+    & Partial<Pick<JobRow, "model_override" | "effort_override" | "allowed_paths_json"
+        | "worktree_branch" | "worktree_path" | "result_summary_json">>;
 export type RunClaim = {status: "claimed"; run: JobRunRow} | {status: "full" | "conflict"};
 type RunKey = Pick<JobRunRow, "job_id" | "run_no">;
 export type RunReceipt = Pick<JobRunRow, "exit_code"> & Partial<Pick<JobRunRow, "reported_model" | "reported_effort" | "cli_session_id">>
@@ -146,7 +147,8 @@ function insertJob(db: Database, batch: Batch, jobNo: number, job: JobSpec, stat
         VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`,
     [newId(), userId, utcNow(), batch.project_id, batch.batch_id, jobNo, job.skill_name, batch.workflow_mode,
         job.assignment, job.execution_mode, job.agent_code, job.model_override ?? null, job.effort_override ?? null,
-        job.allowed_paths_json ?? null, job.worktree_branch ?? null, job.worktree_path ?? null, status, job.result_summary_json ?? null]).changes);
+        job.allowed_paths_json ?? null, job.worktree_branch ?? null, job.worktree_path ?? null,
+        status, job.result_summary_json ?? null]).changes);
 }
 
 /**
@@ -258,7 +260,8 @@ export function markJobRunRunning(db: Database, run: RunKey, sessionId?: string,
     withTransaction(db, () => {
         const {userId} = ensureLocalIdentity(db);
         checkWrite(db.run(`UPDATE parax_job_runs SET status = 'running', cli_session_id = ?, updated_by = ?, updated_at = ?
-            WHERE job_id = ? AND run_no = ? AND status = 'starting'`, [sessionId ?? null, userId, utcNow(), run.job_id, run.run_no]).changes);
+            WHERE job_id = ? AND run_no = ? AND status = 'starting'`,
+        [sessionId ?? null, userId, utcNow(), run.job_id, run.run_no]).changes);
         if (summary !== undefined && currentJob(db, run)) {
             saveSummary(db, run.job_id, summary, userId);
         }
@@ -314,7 +317,8 @@ export function completeJobAndEnqueueNext(db: Database, run: RunKey, receipt: Ru
         }
         checkWrite(changeJob(db, job.id, job.status, "completed", userId, receipt.result_summary_json));
         if (next) {
-            const {n} = db.query<{n: number}, [string]>("SELECT max(job_no) + 1 AS n FROM parax_jobs WHERE batch_id = ?").get(job.batch_id)!;
+            const {n} = db.query<{n: number}, [string]>(
+                "SELECT max(job_no) + 1 AS n FROM parax_jobs WHERE batch_id = ?").get(job.batch_id)!;
             insertJob(db, job, n, next, "queued", userId);
         }
         return true;
@@ -415,7 +419,8 @@ export function replaceJobSummary(db: Database, job: Pick<JobRow, "id" | "status
  * @param fields 本次补充的回执字段
  * @param tree 本次创建的工作树
  */
-export function patchJob(db: Database, job: Pick<JobRow, "id" | "status">, fields: string, tree?: {branchName: string; worktreePath: string}) {
+export function patchJob(db: Database, job: Pick<JobRow, "id" | "status">, fields: string,
+    tree?: {branchName: string; worktreePath: string}) {
     const {changes} = db.run(`UPDATE parax_jobs SET result_summary_json=json_patch(result_summary_json, ?), updated_at=?,
         worktree_branch=coalesce(?,worktree_branch), worktree_path=coalesce(?,worktree_path) WHERE id=? AND status=?`,
     [fields, utcNow(), tree?.branchName ?? null, tree?.worktreePath ?? null, job.id, job.status]);
@@ -452,7 +457,8 @@ export function enqueueRecoveredJob(db: Database, jobId: string, next: JobRow["s
  * @param assignment 阶段指令
  * @param summary 方案交接回执
  */
-export function enqueueManagedStage(db: Database, job: JobRow, step: string, skill: JobRow["skill_name"], assignment: string, summary: string) {
+export function enqueueManagedStage(db: Database, job: JobRow, step: string, skill: JobRow["skill_name"],
+    assignment: string, summary: string) {
     const added = db.run(`INSERT INTO parax_jobs (id,created_by,created_at,updated_by,updated_at,project_id,batch_id,job_no,skill_name,
         workflow_mode,assignment,execution_mode,agent_code,worktree_branch,worktree_path,status,result_summary_json)
         SELECT ?1,created_by,?2,updated_by,?2,project_id,batch_id,(SELECT max(job_no)+1 FROM parax_jobs WHERE batch_id=?3),

@@ -39,7 +39,8 @@ function selectReviews(change: Change) {
         && !change.architecture && !change.schema && !change.publicApi;
     const reviews: JobSkill[] = [];
     const prunedReviews: PrunedReview[] = [];
-    const reason = `Small fix (${change.files} files, ${change.changedLines} changed lines) without architecture, schema or public API changes`;
+    const reason = `Small fix (${change.files} files, ${change.changedLines} changed lines)`
+        + " without architecture, schema or public API changes";
     const candidates = [
         ["plan-review", small && reason],
         ["plan-design-review", !change.ui && "No UI changes"],
@@ -97,11 +98,11 @@ export function applyAutopilot(stateRoot: string, jobId: string, event: Autopilo
         if (event.mode !== "autopilot" || !rawPrompt?.trim()) {
             throw new Error("Explicit autopilot mode and a non-empty prompt are required");
         }
-        const guard = applyJobGuard(stateRoot, jobId, {type: "lock", anchor: {
+        const initialGuard = applyJobGuard(stateRoot, jobId, {type: "lock", anchor: {
             rawPrompt, goals: goals ?? [rawPrompt], exclusions, acceptanceCriteria, gateVersion: 1,
         }});
         const lane = event.explicitParallelDispatch === true ? "parallel" : "single";
-        return {...guard, source: "auto_policy", lane, promptForDispatch: false} as const;
+        return {...initialGuard, source: "auto_policy", lane, promptForDispatch: false};
     }
     if (event.type === "approve") {
         const {gate, gateVersion, reason} = event;
@@ -116,13 +117,13 @@ export function applyAutopilot(stateRoot: string, jobId: string, event: Autopilo
     }
     if (event.type === "reviews") {
         const {reviews, prunedReviews} = selectReviews(event.change);
-        return {...guard, source: "auto_policy", reviews, prunedReviews} as const;
+        return {...guard, source: "auto_policy", reviews, prunedReviews};
     }
     if (event.type === "verified_pr") {
         if (!event.url.trim()) {
             throw new Error("A verified PR URL is required");
         }
-        return {...guard, action: "stop", verifiedPrUrl: event.url} as const;
+        return {...guard, action: "stop", verifiedPrUrl: event.url};
     }
     const assumptions = event.assumptions.map(policyNote);
     const autoDecisions = [

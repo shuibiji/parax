@@ -6,7 +6,10 @@ import {join} from "node:path";
 import {parseArgs} from "node:util";
 import {deriveSlug} from "../../bin/parax-slug";
 import {AGENT_NAMES} from "../agents";
-import {ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PlanRow} from "../db";
+import {
+    ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
+    type JobRow, type JobRunRow, type PlanRow,
+} from "../db";
 import {readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow} from "../plan-artifact";
 import {paraxStateRoot} from "../project-settings";
@@ -18,7 +21,8 @@ import {runAuto} from "./auto-policy";
 import {applyAutopilot, type AutopilotEvent} from "./autopilot-policy";
 import {isProcessAlive} from "./process-manager";
 import {
-    countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot, replaceJobSummary, transitionJobStatus, workerBatch,
+    countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
+    replaceJobSummary, transitionJobStatus, workerBatch,
 } from "./job-store";
 import type {JobSkill, JobStatus} from "./job-types";
 import {git} from "./worktree-manager";
@@ -33,7 +37,13 @@ type Event = Exclude<GuardEvent, {type: "approve" | "lock" | "resume"}>
 type PlanScope = {goals: string[]; exclusions: string[]; acceptanceCriteria: string[]};
 type ManagedDispatch = Pick<Dispatch, "planKey" | "phases" | "tasks">;
 type StepResult = {
-    receipt?: {events?: Event[]; assumptions?: string[]; change?: Extract<AutopilotEvent, {type: "reviews"}>["change"]; ui?: boolean; body?: string};
+    receipt?: {
+        events?: Event[];
+        assumptions?: string[];
+        change?: Extract<AutopilotEvent, {type: "reviews"}>["change"];
+        ui?: boolean;
+        body?: string;
+    };
     planPath?: string; url?: string; qaBase?: string; reason?: string; stderrPath?: string;
 };
 const delivery: JobSkill[] = ["implement", "review", "qa", "ship"];
@@ -79,7 +89,8 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
     withParaxDb(root, db => withTransaction(db, () => {
         const current = findJob(db, job.id)!;
         const latest = stateOf(current);
-        if (target === "running" && (current.status === "blocked" || (latest.supervisorPid && latest.supervisorPid !== process.pid && isProcessAlive(latest.supervisorPid)))) {
+        if (target === "running" && (current.status === "blocked"
+            || (latest.supervisorPid && latest.supervisorPid !== process.pid && isProcessAlive(latest.supervisorPid)))) {
             throw new Error("Automatic batch stopped or already running");
         }
         state.guard = latest.guard;
@@ -92,7 +103,8 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
                     + "Stop for changed goals, missing permission, unknown dirty tree, risk acceptance or weaker assertions."
                     + (skill === "qa" && guard.crossStageReworks >= 2 ? " QA is read-only. Verify only; do not modify code." : ""),
                 receipt: "Include assumptions:string[] and events with type decision {reason,proposal?}, outside_review {proposal}, "
-                    + "hard_stop {reason}, plan_revision {gateVersion}, repair_failed {caseKey,failureKind,title,patch,failureLog} or cross_stage_rework. "
+                    + "hard_stop {reason}, plan_revision {gateVersion}, "
+                    + "repair_failed {caseKey,failureKind,title,patch,failureLog} or cross_stage_rework. "
                     + "Return at each repair or rework. Plan: include change {files,changedLines,ui,architecture,schema,publicApi}. "
                     + "Plan Review: include ui. Publish each selected phase and its review. Ship: prepend prHeader verbatim."});
             enqueueManagedStage(db, job, state.step, skill, assignment, JSON.stringify({planPath: state.planPath}));
@@ -179,7 +191,8 @@ function engineeringReady(job: JobRow, state: State) {
  * @param event 子步骤上报的事件
  */
 function record(job: JobRow, state: State, stage: JobSkill, event: Event) {
-    if (!["decision", "hard_stop", "outside_review", "repair_failed", "technical_retry", "cross_stage_rework", "plan_revision"].includes(event.type)) {
+    if (!["decision", "hard_stop", "outside_review", "repair_failed", "technical_retry", "cross_stage_rework", "plan_revision"]
+        .includes(event.type)) {
         throw new Error("Invalid managed event");
     }
     if (job.workflow_mode === "auto") {
@@ -191,7 +204,8 @@ function record(job: JobRow, state: State, stage: JobSkill, event: Event) {
         }
         return false;
     }
-    const outcome = applyJobGuard(root, job.id, event.type === "decision" ? {type: "outside_review", proposal: event.proposal ?? {}} : event);
+    const outcome = applyJobGuard(root, job.id, event.type === "decision"
+        ? {type: "outside_review", proposal: event.proposal ?? {}} : event);
     if (outcome.status !== "running" || outcome.outcome === "stale_gate_version") {
         return false;
     }
@@ -224,6 +238,105 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
 }
 
 /**
+ * 启动或续接已获批的并行实施，整批完成后再推进下一步
+ * @param job 批首任务
+ * @param state 并行分工和续接信息
+ * @param dispatchPath 本批获批的分工文件路径
+ */
+async function advanceParallel(job: JobRow, state: State, dispatchPath: string): Promise<JobStatus> {
+    const dispatch: ManagedDispatch = JSON.parse(readFileSync(dispatchPath, "utf8"));
+    if (dispatch.planKey !== projectPlanRef(state.planPath!, slug)!.planKey) {
+        throw new Error("Dispatch Plan changed");
+    }
+    const args = state.parallelBatch ? ["resume", state.parallelBatch] : ["run", "--parallel", dispatchPath, "--approve"];
+    const batch = await invoke(cli, args, {job, state});
+    delete state.workerPid;
+    state.parallelBatch = batch.jobs?.[0]?.batch_id;
+    if (batch.action !== "completed" || findJob(root, job.id)!.status === "blocked") {
+        state.reason = batch.action;
+        return "blocked";
+    }
+    state.pending.shift();
+    delete state.parallel;
+    return "running";
+}
+
+/**
+ * 按上次处理的调用位置收集新事件和技术重试
+ * @param state 上次处理的调用记录
+ * @param calls 当前步骤的历次调用
+ * @param result 当前步骤的回执和错误信息
+ */
+function collectRunEvents(state: State, calls: JobRunRow[], result: StepResult) {
+    const {receipt = {}, reason, stderrPath} = result;
+    const last = calls.at(-1);
+    const events: Event[] = last?.id === state.lastRun ? [] : receipt.events ?? [];
+    // 排队时没有日志，受管调用结清为 failed 时已登记错误日志路径
+    for (const call of calls.slice(calls.findIndex(r => r.id === state.lastRun) + 1)) {
+        if (call.status === "network_error" || call.status === "rate_limited") {
+            events.push({type: "technical_retry", reason: call.status});
+        } else if (call.status === "failed" && reason === "failed"
+            && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(stderrPath!, "utf8"))) {
+            events.push({type: "technical_retry", reason: "5xx"});
+        }
+    }
+    state.lastRun = last?.id;
+    return {events, last};
+}
+
+/**
+ * 验收通过后更新后续评审、批准记录或交付结果
+ * @param job 批首任务
+ * @param state 本轮关口与待执行步骤
+ * @param skill 已验收的步骤
+ * @param result 步骤回执与交付地址
+ */
+function finishStage(job: JobRow, state: State, skill: JobSkill, result: StepResult): JobStatus {
+    const {receipt = {}, url} = result;
+    const pilot = job.workflow_mode === "autopilot";
+    if (skill === "plan-eng-review") {
+        engineeringReady(job, state);
+    }
+    state.pending.shift();
+    if (skill === "plan") {
+        const choice = applyAutopilot(root, job.id, {type: "reviews", change: receipt.change!});
+        if (!("reviews" in choice)) {
+            return "blocked";
+        }
+        state.reviews = choice.reviews;
+        state.prunedReviews = choice.prunedReviews;
+        state.pending = [...choice.reviews.filter(s => s !== "qa"), ...delivery];
+        if (state.guard!.anchor.gateVersion === 1) {
+            applyAutopilot(root, job.id, {type: "approve", gate: "plan_accept", gateVersion: 1, reason: "Plan within the locked request"});
+        }
+    } else if (skill === "plan-review" && !pilot && receipt.ui === false) {
+        state.reviews = state.reviews.filter(s => s !== "plan-design-review");
+        state.pending = state.pending.filter(s => s !== "plan-design-review");
+    } else if (skill === "plan-eng-review") {
+        const decision: Guard["approvals"][number] = {
+            gate: "autoplan_final_approve", gateVersion: state.guard!.anchor.gateVersion,
+            source: "auto_policy", reason: "Selected reviews published and engineering clean",
+        };
+        applyJobGuard(root, job.id, {type: "approve", decision});
+        if (!pilot) {
+            record(job, state, skill, {type: "decision", reason: decision.reason});
+        }
+    } else if (skill === "ship") {
+        if (!url || (pilot && !receipt.body?.startsWith(state.prHeader!))) {
+            throw new Error("Missing verified PR or disclosure");
+        }
+        const end = pilot ? applyAutopilot(root, job.id, {type: "verified_pr", url})
+            : runAuto(root, job.id, {events: [{type: "delivery", verified: true, prUrl: url}]});
+        if (!("verifiedPrUrl" in end || "prUrl" in end)) {
+            return "blocked";
+        }
+        state.url = url;
+        return "completed";
+    }
+    return "running";
+}
+
+/**
  * 主步退出后先处理停手事件，再按已核实的产物交接
  * @param job 批首任务
  * @param state 本轮决定与计数
@@ -232,26 +345,14 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
 async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobStatus> {
     const pilot = job.workflow_mode === "autopilot";
     if (skill === "implement" && state.parallel) {
-        const dispatch: ManagedDispatch = JSON.parse(readFileSync(state.parallel, "utf8"));
-        if (dispatch.planKey !== projectPlanRef(state.planPath!, slug)!.planKey) {
-            throw new Error("Dispatch Plan changed");
-        }
-        const args = state.parallelBatch ? ["resume", state.parallelBatch] : ["run", "--parallel", state.parallel, "--approve"];
-        const batch = await invoke(cli, args, {job, state});
-        delete state.workerPid;
-        state.parallelBatch = batch.jobs?.[0]?.batch_id;
-        if (batch.action !== "completed" || findJob(root, job.id)!.status === "blocked") {
-            state.reason = batch.action;
-            return "blocked";
-        }
-        state.pending.shift();
-        delete state.parallel;
-        return "running";
+        return advanceParallel(job, state, state.parallel);
     }
     if (!state.step) {
         if (pilot && skill === "ship") {
-            const prepared = applyAutopilot(root, job.id, {type: "prepare_pr", lane: state.lane, reviews: state.reviews,
-                prunedReviews: state.prunedReviews, assumptions: state.assumptions, autoDecisions: state.audit.map(d => d.reason), prBody: ""});
+            const prepared = applyAutopilot(root, job.id, {
+                type: "prepare_pr", lane: state.lane, reviews: state.reviews, prunedReviews: state.prunedReviews,
+                assumptions: state.assumptions, autoDecisions: state.audit.map(d => d.reason), prBody: "",
+            });
             if (!("prBody" in prepared)) {
                 return "blocked";
             }
@@ -261,22 +362,13 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
     }
     const {jobs, runs} = await invoke(single, ["resume", state.step!]);
     const step = jobs.find(row => row.id === state.step)!;
-    const {receipt = {}, planPath, url, qaBase, reason, stderrPath}: StepResult = JSON.parse(step.result_summary_json!);
+    const result: StepResult = JSON.parse(step.result_summary_json!);
+    const {receipt = {}, planPath, qaBase, reason} = result;
     if (findJob(root, job.id)!.status === "blocked") {
         return "blocked";
     }
     const calls = runs.filter(r => r.job_id === step.id);
-    const last = calls.at(-1);
-    const events: Event[] = last?.id === state.lastRun ? [] : receipt.events ?? [];
-    // 排队时没有日志，受管调用结清为 failed 时已登记错误日志路径
-    for (const call of calls.slice(calls.findIndex(r => r.id === state.lastRun) + 1)) {
-        if (call.status === "network_error" || call.status === "rate_limited") {
-            events.push({type: "technical_retry", reason: call.status});
-        } else if (call.status === "failed" && reason === "failed" && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(stderrPath!, "utf8"))) {
-            events.push({type: "technical_retry", reason: "5xx"});
-        }
-    }
-    state.lastRun = last?.id;
+    const {events, last} = collectRunEvents(state, calls, result);
     if (skill === "qa" && step.status === "completed" && qaBase !== git(job.worktree_path!, "rev-parse", "HEAD").trim()
         && !events.some(e => e.type === "cross_stage_rework")) {
         events.push({type: "cross_stage_rework"});
@@ -308,7 +400,8 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
             applyJobGuard(root, job.id, {type: "hard_stop", reason: "goal_conflict"});
             return "blocked";
         }
-        if (!pilot && state.planVersion !== plan.updated_at && !record(job, state, skill, {type: "outside_review", proposal: scope(plan)})) {
+        if (!pilot && state.planVersion !== plan.updated_at
+            && !record(job, state, skill, {type: "outside_review", proposal: scope(plan)})) {
             return "blocked";
         }
         state.planVersion = plan.updated_at;
@@ -323,44 +416,7 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
     if (repair) {
         return "running";
     }
-    if (skill === "plan-eng-review") {
-        engineeringReady(job, state);
-    }
-    state.pending.shift();
-    if (skill === "plan") {
-        const choice = applyAutopilot(root, job.id, {type: "reviews", change: receipt.change!});
-        if (!("reviews" in choice)) {
-            return "blocked";
-        }
-        state.reviews = choice.reviews;
-        state.prunedReviews = choice.prunedReviews;
-        state.pending = [...choice.reviews.filter(s => s !== "qa"), ...delivery];
-        if (state.guard!.anchor.gateVersion === 1) {
-            applyAutopilot(root, job.id, {type: "approve", gate: "plan_accept", gateVersion: 1, reason: "Plan within the locked request"});
-        }
-    } else if (skill === "plan-review" && !pilot && receipt.ui === false) {
-        state.reviews = state.reviews.filter(s => s !== "plan-design-review");
-        state.pending = state.pending.filter(s => s !== "plan-design-review");
-    } else if (skill === "plan-eng-review") {
-        const decision = {gate: "autoplan_final_approve", gateVersion: state.guard!.anchor.gateVersion,
-            source: "auto_policy", reason: "Selected reviews published and engineering clean"} as const;
-        applyJobGuard(root, job.id, {type: "approve", decision});
-        if (!pilot) {
-            record(job, state, skill, {type: "decision", reason: decision.reason});
-        }
-    } else if (skill === "ship") {
-        if (!url || (pilot && !receipt.body?.startsWith(state.prHeader!))) {
-            throw new Error("Missing verified PR or disclosure");
-        }
-        const end = pilot ? applyAutopilot(root, job.id, {type: "verified_pr", url})
-            : runAuto(root, job.id, {events: [{type: "delivery", verified: true, prUrl: url}]});
-        if (!("verifiedPrUrl" in end || "prUrl" in end)) {
-            return "blocked";
-        }
-        state.url = url;
-        return "completed";
-    }
-    return "running";
+    return finishStage(job, state, skill, result);
 }
 
 /**
@@ -390,9 +446,14 @@ function start(args: string[]) {
         state.parallel = join(logs, `${newId()}.json`);
         writeFileSync(state.parallel, input);
     }
-    const job = withParaxDb(root, db => createJobBatch(db, {project_id: ensureProject(db, {slug, localPath: cwd}).id,
-        workflow_mode: mode, jobs: [{skill_name: "plan", assignment, agent_code: agent, execution_mode: "current",
-            worktree_branch: branch, worktree_path: cwd, status: mode === "auto" ? "gate_pending" : "queued", result_summary_json: JSON.stringify(state)}]})[0]!);
+    const job = withParaxDb(root, db => createJobBatch(db, {
+        project_id: ensureProject(db, {slug, localPath: cwd}).id, workflow_mode: mode,
+        jobs: [{
+            skill_name: "plan", assignment, agent_code: agent, execution_mode: "current",
+            worktree_branch: branch, worktree_path: cwd, status: mode === "auto" ? "gate_pending" : "queued",
+            result_summary_json: JSON.stringify(state),
+        }],
+    })[0]!);
     if (mode === "autopilot") {
         applyAutopilot(root, job.id, {type: "start", mode, rawPrompt: assignment});
     } else if (accept && acceptPlan(job, state, accept)) {
@@ -470,8 +531,11 @@ async function drive(job: JobRow, command: string) {
         }
         while (result === "running") {
             const skill = state.pending[0]!;
-            if (state.planPath && state.planVersion && readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey).updated_at !== state.planVersion) {
-                throw new Error("Plan changed after approval");
+            if (state.planPath && state.planVersion
+                && readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey).updated_at !== state.planVersion) {
+                state.reason = "Plan changed after approval";
+                result = "blocked";
+                break;
             }
             if (skill === "implement" && state.parallel && !state.parallelBatch) {
                 engineeringReady(job, state);
@@ -493,7 +557,8 @@ async function drive(job: JobRow, command: string) {
  * @param args 命令参数
  */
 export async function handleMode(command: string, args: string[]) {
-    const mode = args.find(a => a.startsWith("--mode="))?.slice(7) ?? (args.includes("--mode") ? args[args.indexOf("--mode") + 1] : undefined);
+    const mode = args.find(a => a.startsWith("--mode="))?.slice(7)
+        ?? (args.includes("--mode") ? args[args.indexOf("--mode") + 1] : undefined);
     let job: JobRow | undefined;
     if (command === "run" && (mode === "auto" || mode === "autopilot")) {
         job = start(args);
@@ -503,7 +568,8 @@ export async function handleMode(command: string, args: string[]) {
     if (!job || (job.workflow_mode !== "auto" && job.workflow_mode !== "autopilot")) {
         return (command !== "run" || args.includes("--parallel")) && handleParallel(command, args);
     }
-    if (command !== "run" && (args.length !== 1 || job.project_id !== withParaxDbReadOnly(root, db => findProject(db, slug)?.id, "snapshot"))) {
+    if (command !== "run" && (args.length !== 1
+        || job.project_id !== withParaxDbReadOnly(root, db => findProject(db, slug)?.id, "snapshot"))) {
         throw new Error("Invalid job or batch");
     }
     await drive(job, command);
