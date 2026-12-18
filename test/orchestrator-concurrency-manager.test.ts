@@ -102,6 +102,24 @@ test("only a confirmed dead process releases capacity across projects", () => {
     });
 });
 
+test("only a live single-lane supervisor keeps the slot after its child exits", () => {
+    withParaxDb(root, db => {
+        setMaxConcurrency(db, 3);
+        const settling = claim(queue(db, "a", "current")).run;
+        const abandoned = claim(queue(db, "b", "current")).run;
+        const worker = claim(queue(db, "c")).run;
+        markJobRunRunning(db, settling, "settling", '{"pid":101,"supervisorPid":201}');
+        markJobRunRunning(db, abandoned, "abandoned", '{"pid":102,"supervisorPid":202}');
+        markJobRunRunning(db, worker, "worker", '{"pid":103,"supervisorPid":203,"wave":1}');
+        const {run, reclaimed} = claim(queue(db, "d"), pid => pid === 201 || pid === 203);
+        expect(reclaimed).toEqual([{job_id: abandoned.job_id, run_no: 1}, {job_id: worker.job_id, run_no: 1}]);
+        for (const dead of [abandoned, worker]) {
+            expect(listJobRuns(root, dead.job_id)).toMatchObject([{status: "interrupted", exit_code: null}]);
+        }
+        expect(listActiveJobRuns(root).map(row => [row.id, row.status])).toEqual([[settling.id, "running"], [run.id, "starting"]]);
+    });
+});
+
 test("one slot is released and contested again before both review and continuation", () => {
     withParaxDb(root, db => {
         setMaxConcurrency(db, 1);

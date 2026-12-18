@@ -17,6 +17,7 @@ import {readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../plan-artifact";
 import {paraxStateRoot, readUserConfig} from "../project-settings";
 import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../qa-artifact";
+import {reclaimDeadSlots} from "./concurrency-manager";
 import {caseUpdate, hasPhaseRun, hasQaReview, latestJobReview, latestPhase, latestTest, planReviews, shipQaStats} from "./evidence-query";
 import {isProcessAlive, terminateProcessTree} from "./process-manager";
 import {decideShipQaReuse, type ShipQaDecision} from "./qa-gate";
@@ -112,7 +113,7 @@ async function snapshot(id?: string) {
     const batch = id ?? (project && listProjectJobs(stateRoot, project.id).at(-1)?.batch_id);
     const data = batch && readBatchSnapshot(stateRoot, batch);
     const active = countActiveJobRuns(stateRoot);
-    if (!data) {
+    if (!data || !project || data.jobs.some(job => job.project_id !== project.id)) {
         return {active, jobs: [], runs: []};
     }
     const last = summary(data.jobs.at(-1)!);
@@ -511,6 +512,18 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
 }
 
 /**
+ * 在写锁内补记中断，保留其他认领方已结清的调用
+ * @param run 清理进程前读到的调用
+ */
+function interruptIfOpen(run: JobRunRow) {
+    withParaxDb(stateRoot, db => withTransaction(db, () => {
+        if (isRunOpen(db, run.id)) {
+            finishJobRun(db, run, {status: "interrupted", exit_code: null});
+        }
+    }));
+}
+
+/**
  * 停派后只回收当前调用，父控仍在时由它排空日志并写实际退出码
  * @param job 要停止的任务
  */
@@ -536,11 +549,7 @@ async function stop(job: JobRow) {
             }
             await Bun.sleep(25);
         }
-        withParaxDb(stateRoot, db => withTransaction(db, () => {
-            if (isRunOpen(db, last.id)) {
-                finishJobRun(db, last, {status: "interrupted", exit_code: null});
-            }
-        }));
+        interruptIfOpen(last);
     }
 }
 
@@ -606,6 +615,7 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
         if (current.status !== job.status || current.updated_at !== job.updated_at || hasOpenRun(db, job.id)) {
             return;
         }
+        reclaimDeadSlots(db, isProcessAlive, job.id);
         let from = job.status;
         if (from === (kind === "step" ? "running" : "reviewing")) {
             transitionJobStatus(db, job.id, from, "blocked");
@@ -944,7 +954,7 @@ async function resume(original: JobRow): Promise<string> {
             return "observe_live";
         }
         const {escapedDescendants} = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
-        withParaxDb(stateRoot, db => finishJobRun(db, last, {status: "interrupted", exit_code: null}));
+        interruptIfOpen(last);
         if (escapedDescendants.length) {
             save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
             return "blocked";

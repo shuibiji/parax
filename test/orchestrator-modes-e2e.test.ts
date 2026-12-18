@@ -167,6 +167,17 @@ function run(code: number, ...args: string[]) {
 }
 
 /**
+ * 核对自动档父批只向本项目返回任务、调用和日志尾部
+ * @param batch 已执行的自动档批次
+ */
+function checkBatchStatus({jobs, runs, active}: ReturnType<typeof run>) {
+    const args = [join(root, "bin/parax.ts"), "status", "--batch", jobs[0]!.batch_id, "--json"];
+    expect(JSON.parse(exec(process.execPath, ...args))).toEqual({jobs, runs, active, stdoutTail: expect.stringContaining("Saved"), stderrTail: ""});
+    const foreign = execFileSync(process.execPath, args, {cwd: repo, env: {...env, PARAX_PROJECT_SLUG: "other"}, encoding: "utf8"});
+    expect(JSON.parse(foreign)).toEqual({active, jobs: [], runs: []});
+}
+
+/**
  * 通过正式方案和用户决定交棒
  * @param session 目标批次
  * @param source 决定来源
@@ -232,7 +243,9 @@ test("auto consumes only a user Plan Accept, audits the single lane and stops at
     expect(run(0, "resume", id).first.status).toBe("gate_pending");
     expect(run(0, "status", "--batch", id).runs).toHaveLength(0);
     accept(id);
-    const {jobs, summary, runs, active} = run(0, "resume", id);
+    const result = run(0, "resume", id);
+    checkBatchStatus(result);
+    const {jobs, summary, runs, active} = result;
     expect(jobs.slice(1).map(j => j.skill_name)).toEqual([...phases, ...delivery]);
     expect(jobs.every(j => j.status === "completed" && j.workflow_mode === "auto")).toBeTrue();
     expect(summary).toMatchObject({lane: "single", url, guard: {anchor: {rawPrompt: prompt}}});
@@ -376,6 +389,7 @@ test("autopilot resumes a signed first Plan revision and blocks loss of its form
     env.CHANGE = JSON.stringify({files: 1, changedLines: 10, ui: false});
     const waiting = run(0, "run", "--mode", "autopilot", "--assignment", prompt);
     expect(waiting.summary.planPath).toBe(ref);
+    checkBatchStatus(waiting);
     appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
     env.SCENARIO = "drop";
     const result = run(1, "resume", waiting.first.id);

@@ -8,7 +8,9 @@ import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {isProcessAlive} from "../lib/orchestrator/process-manager";
-import {claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning} from "../lib/orchestrator/job-store";
+import {
+    claimJobForRun, completeJobAndEnqueueNext, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot,
+} from "../lib/orchestrator/job-store";
 import {readPlanRow} from "../lib/plan-artifact";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -213,7 +215,7 @@ afterEach(() => {
 function run(code: number, ...args: string[]) {
     const child = Bun.spawnSync([process.execPath, cli, ...args], {env, cwd: repo, timeout: 10000});
     expect(child.exitCode, `${args}: ${child.stderr} ${child.stdout}`).toBe(code);
-    return JSON.parse(child.stdout.toString()) as {jobs: JobRow[]; runs: JobRunRow[]; active: number; action?: string; stdoutTail?: string};
+    return JSON.parse(child.stdout.toString()) as {jobs: JobRow[]; runs: JobRunRow[]; active: number; action?: string; stdoutTail?: string; stderrTail?: string};
 }
 
 /**
@@ -270,13 +272,86 @@ function interrupted(skill: JobRow["skill_name"], receipt: object, kind: "review
     });
 }
 
+/**
+ * 让另一项目的单路调用在子进程退出后继续占用唯一槽位
+ * @param supervisorPid 负责验收和交接的父进程号
+ */
+function pendingSettlement(supervisorPid: number) {
+    return withParaxDb(state, db => {
+        setMaxConcurrency(db, 1);
+        const job = createJobBatch(db, {project_id: ensureProject(db, {slug: "other"}).id, workflow_mode: "guided", jobs: [
+            {skill_name: "implement", assignment: "Index", agent_code: "claude", execution_mode: "current", worktree_path: repo, worktree_branch: branch},
+        ]})[0]!;
+        const claim = claimJobForRun(db, job.id, "queued", "step", "claude");
+        if (claim.status !== "claimed") {
+            throw new Error(claim.status);
+        }
+        markJobRunRunning(db, claim.run, "other-session", JSON.stringify({pid: 2147483647, supervisorPid}));
+        return {job, run: claim.run};
+    });
+}
+
+test("a single-lane launch reclaims the only slot after another project's child and supervisor exit", () => {
+    const other = pendingSettlement(2147483646);
+    const result = run(0, "run", "--skill", "implement");
+    expect(result).toMatchObject({active: 0, jobs: [{status: "completed"}], runs: [{status: "ok"}]});
+    expect(readBatchSnapshot(state, other.job.batch_id)!.runs).toMatchObject([
+        {id: other.run.id, status: "interrupted", exit_code: null, finished_at: expect.any(String)},
+    ]);
+    expect(calls().map(call => call.active)).toEqual([1]);
+});
+
+test("resume continues when another launch reclaims the dead run after the snapshot", () => {
+    const other = pendingSettlement(2147483646);
+    // 在恢复方首次探活时让另一项目完成认领，固定快照与结清的先后顺序
+    const preload = join(box, "contender.js");
+    writeFileSync(preload, `import {execFileSync} from 'node:child_process';
+const kill = process.kill;
+process.kill = (pid, signal) => {
+    if (pid === 2147483647 && signal === 0) {
+        process.kill = kill;
+        execFileSync(process.execPath, ['${cli}', 'run'], {env: {...process.env, PARAX_PROJECT_SLUG: 'app', SCENARIO: 'gate'}});
+    }
+    return kill.call(process, pid, signal);
+};`);
+    const result = execFileSync(process.execPath, ["--preload", preload, join(root, "lib/orchestrator/job-runner.ts"), "resume", other.job.id],
+        {cwd: repo, env: {...env, PARAX_PROJECT_SLUG: "other"}, encoding: "utf8"});
+    expect(JSON.parse(result)).toMatchObject({action: "gate_pending", active: 0, jobs: [{id: other.job.id, status: "gate_pending"}],
+        runs: [{id: other.run.id, status: "interrupted", exit_code: null}]});
+    expect(calls().map(call => call.input.skill)).toEqual(["plan"]);
+});
+
+test("a single-lane launch waits for the live supervisor to settle and hand off once", () => {
+    const other = pendingSettlement(process.pid);
+    const waiting = run(0, "run", "--skill", "implement");
+    expect(waiting).toMatchObject({active: 1, jobs: [{status: "queued"}], runs: []});
+    expect(run(0, "status", "--batch", other.job.batch_id, "--json")).toEqual({active: 1, jobs: [], runs: []});
+    expect(readBatchSnapshot(state, other.job.batch_id)!.runs).toMatchObject([{id: other.run.id, status: "running"}]);
+    expect(withParaxDb(state, db => completeJobAndEnqueueNext(db, other.run, {exit_code: 0}, {
+        skill_name: "review", assignment: "Index", agent_code: "claude", execution_mode: "current",
+    }))).toBeTrue();
+    expect(run(0, "resume", waiting.jobs[0]!.id)).toMatchObject({active: 0, jobs: [{status: "completed"}], runs: [{status: "ok"}]});
+    expect(readBatchSnapshot(state, other.job.batch_id)).toMatchObject({
+        jobs: [{id: other.job.id, status: "completed"}, {skill_name: "review", status: "queued"}],
+        runs: [{id: other.run.id, status: "ok", exit_code: 0}],
+    });
+    expect(calls().map(call => call.job)).toEqual([waiting.jobs[0]!.id]);
+});
+
 test("cold status is read only and standard runs one verified step", () => {
     expect(run(0, "status", "--json")).toEqual({active: 0, jobs: [], runs: []});
     expect(existsSync(state)).toBeFalse();
     const first = run(0, "run", "--skill", "implement", "--agent", "agy", "--assignment", "Search");
     expect(first.jobs).toMatchObject([{workflow_mode: "standard", skill_name: "implement", status: "completed"}]);
     expect(first.runs).toMatchObject([{agent_code: "agy", cli_session_id: "agy-session", status: "ok"}]);
-    expect(run(0, "status", "--batch", first.jobs[0]!.batch_id, "--json").stdoutTail).toContain("Saved");
+    const args = ["status", "--batch", first.jobs[0]!.batch_id, "--json"];
+    writeFileSync(JSON.parse(first.jobs[0]!.result_summary_json!).stderrPath, "Private diagnostics");
+    const local = run(0, ...args);
+    expect(local).toEqual({...first, stderrTail: "Private diagnostics"});
+    expect(local.stdoutTail).toContain("Saved");
+    expect(run(0, "status", "--json")).toEqual(local);
+    env.PARAX_PROJECT_SLUG = "unregistered";
+    expect(run(0, ...args)).toEqual({active: 0, jobs: [], runs: []});
     expect(calls()).toHaveLength(1);
 });
 
@@ -311,6 +386,11 @@ test("guided waits for publication and chains through a single slot to the verif
     expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([{status: "shipped"}]);
     expect(run(0, "resume", result.jobs[3]!.id).action).toBe("backfill_only");
     expect(calls()).toHaveLength(7);
+    const args = ["status", "--batch", pending.jobs[0]!.batch_id, "--json"];
+    expect(run(0, ...args)).toEqual({active: 0, jobs: result.jobs, runs: result.runs, stdoutTail: expect.stringContaining("Saved"), stderrTail: ""});
+    withParaxDb(state, db => ensureProject(db, {slug: "other"}));
+    env.PARAX_PROJECT_SLUG = "other";
+    expect(run(0, ...args)).toEqual({active: 0, jobs: [], runs: []});
     expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='qa'").all())).toEqual([{status: "clean"}]);
 });
 
