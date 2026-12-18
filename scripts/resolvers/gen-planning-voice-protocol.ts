@@ -10,12 +10,28 @@ import type {BuildContext} from ".";
  * @param host 当前宿主
  */
 export function reviewParticipants(host = "claude") {
-    const local = host === "agy" ? "AGY" : host === "codex" ? "Codex" : "Claude";
-    const dispatch = host === "agy" ? "invoke_subagent in a fresh context; collect the matching final answer by subagent ID"
-        : host === "codex" ? 'spawn_agent with fork_turns: "none"; wait for its final answer with wait_agent'
-            : "Agent tool, foreground";
-    const ask = host === "agy" ? "ask_question" : host === "codex" ? "request_user_input or the preamble fallback" : "AskUserQuestion";
-    return {host, local, dispatch, ask};
+    if (host === "agy") {
+        return {
+            host,
+            local: "AGY",
+            dispatch: "invoke_subagent in a fresh context; collect the matching final answer by subagent ID",
+            ask: "ask_question",
+        };
+    } else if (host === "codex") {
+        return {
+            host,
+            local: "Codex",
+            dispatch: 'spawn_agent with fork_turns: "none"; wait for its final answer with wait_agent',
+            ask: "request_user_input or the preamble fallback",
+        };
+    } else {
+        return {
+            host,
+            local: "Claude",
+            dispatch: "Agent tool, foreground",
+            ask: "AskUserQuestion",
+        };
+    }
 }
 
 // 规划独立复核支持的阶段

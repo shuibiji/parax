@@ -199,14 +199,31 @@ export function agentResult(child: ReturnType<typeof spawnWithTimeout>, output: 
     const auth = failed && (output.auth_reason === undefined
         ? authFailureReason(output.error_reason ?? "") || authFailureReason(stderr) : output.auth_reason);
     const wrongSession = sessionId !== undefined && output.session_id !== sessionId;
-    const status = child.unavailable ? AGENT_RUN_STATUS.UNAVAILABLE
-        : child.timedOut ? AGENT_RUN_STATUS.TIMEOUT
-        : auth ? AGENT_RUN_STATUS.AUTH_FAILED
-        : exitCode !== 0 || output.terminal_failed || (output.completed && wrongSession) ? AGENT_RUN_STATUS.FAILED
-        : !output.agent_text.trim() ? AGENT_RUN_STATUS.NO_CONTENT
-        : !output.completed ? AGENT_RUN_STATUS.FAILED : AGENT_RUN_STATUS.OK;
+    let status: typeof AGENT_RUN_STATUS[keyof typeof AGENT_RUN_STATUS];
+    if (child.unavailable) {
+        status = AGENT_RUN_STATUS.UNAVAILABLE;
+    } else if (child.timedOut) {
+        status = AGENT_RUN_STATUS.TIMEOUT;
+    } else if (auth) {
+        status = AGENT_RUN_STATUS.AUTH_FAILED;
+    } else if (exitCode !== 0 || output.terminal_failed || (output.completed && wrongSession)) {
+        status = AGENT_RUN_STATUS.FAILED;
+    } else if (!output.agent_text.trim()) {
+        status = AGENT_RUN_STATUS.NO_CONTENT;
+    } else if (!output.completed) {
+        status = AGENT_RUN_STATUS.FAILED;
+    } else {
+        status = AGENT_RUN_STATUS.OK;
+    }
     const stderr_tail = stderr.trim().slice(-500) || null;
-    let reason: string = child.timedOut ? "timeout" : auth || (failed ? output.error_reason || stderr_tail || "incomplete response" : status);
+    let reason: string = status;
+    if (child.timedOut) {
+        reason = "timeout";
+    } else if (auth) {
+        reason = auth;
+    } else if (failed) {
+        reason = output.error_reason || stderr_tail || "incomplete response";
+    }
     if (child.signal && !child.timedOut) {
         reason = `${child.signal} (not a timeout): ${reason}`;
     }
@@ -239,12 +256,18 @@ export function jsonAgentResult(name: "claude" | "agy", child: ReturnType<typeof
     const id = claude ? data?.session_id : data?.conversation_id;
     const ok = claude ? data?.type === "result" && data.subtype === "success" && data.is_error !== true : data?.status === "SUCCESS";
     const usage = data?.usage;
+    let tokens: AgentTokens | null = null;
+    if (usage) {
+        tokens = {
+            input_tokens: usage.input_tokens, output_tokens: usage.output_tokens,
+            cached_input_tokens: claude ? usage.cache_read_input_tokens : usage.cache_read_tokens,
+            reasoning_output_tokens: usage.thinking_tokens,
+        };
+    }
     return agentResult(child, {
         completed: ok, terminal_failed: !ok, session_id: typeof id === "string" ? id : null,
         agent_text: ok && typeof text === "string" ? text : "",
         error_reason: ok ? null : String(data?.error || text || `${name} failed`),
-        tokens: usage ? {input_tokens: usage.input_tokens, output_tokens: usage.output_tokens,
-            cached_input_tokens: claude ? usage.cache_read_input_tokens : usage.cache_read_tokens,
-            reasoning_output_tokens: usage.thinking_tokens} : null,
+        tokens,
     }, sessionId);
 }

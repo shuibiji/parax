@@ -10,13 +10,16 @@ import type {BuildContext} from ".";
  * @returns 最多三轮的独立规格复核、结果摘要和统计写入规则
  */
 function specReview(hostName: string): string {
-    const dispatch = hostName === "agy"
-        ? `dispatch one read-only reviewer with \`invoke_subagent\` in a fresh context. Save its ID and wait for that reviewer's terminal result. On \`send_message\` or an event wake-up, check the ID and completion state. Progress and a wait timeout leave the same review pending; do not start another round`
-        : hostName === "codex"
-        ? `dispatch one reviewer with \`spawn_agent\`: pass the review prompt as \`message\` and set
+    let dispatch: string;
+    if (hostName === "agy") {
+        dispatch = `dispatch one read-only reviewer with \`invoke_subagent\` in a fresh context. Save its ID and wait for that reviewer's terminal result. On \`send_message\` or an event wake-up, check the ID and completion state. Progress and a wait timeout leave the same review pending; do not start another round`;
+    } else if (hostName === "codex") {
+        dispatch = `dispatch one reviewer with \`spawn_agent\`: pass the review prompt as \`message\` and set
 \`fork_turns: "none"\` so it starts with a fresh context, then collect its terminal result with
-\`wait_agent\``
-        : "dispatch one fresh Claude with the Agent tool";
+\`wait_agent\``;
+    } else {
+        dispatch = "dispatch one fresh Claude with the Agent tool";
+    }
     return `### Spec Review
 
 After the first strict readback, ${dispatch}. Give that reviewer only the exact \`PLAN_DIRECTION\`

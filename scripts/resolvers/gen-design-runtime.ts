@@ -47,39 +47,44 @@ bun "\${PARAX_ROOT}/bin/parax-design.ts" imagegen \\
 This command uses Codex \`$imagegen\`. Keep its exit status and stdout JSON for this attempt. On success, use the validated image path.`;
     const shotgun = ctx.skillName === "design-shotgun";
     const consultation = ctx.skillName === "design-consultation";
-    const failure = shotgun
-        ? `Only after explicit user agreement, remove an item whose retries are exhausted from the current
+    let failure: string;
+    if (shotgun) {
+        failure = `Only after explicit user agreement, remove an item whose retries are exhausted from the current
 list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
 existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still
-means variant-C.png.`
-        : `Generate A, B and C before publishing the Board. If ${consultation ? "generation or inspection" : "generation"} still fails
+means variant-C.png.`;
+    } else {
+        failure = `Generate A, B and C before publishing the Board. If ${consultation ? "generation or inspection" : "generation"} still fails
 after the allowed retries, report the unfinished item and offer to regenerate it. Do not publish a smaller comparison.`;
+    }
     const inspectionFailure = shotgun || consultation
         ? "regenerate that image"
         : "flag that image with its issue; in standalone PDR, offer to regenerate it and keep it for the Board if the user declines; inside Autoplan, follow the parent's decision rules";
     const inspectionRetry = shotgun || consultation
         ? "Apply the same retry and failed-item rules to generation and inspection failures."
         : "Apply the retry and failed-item rules to generation failures.";
-    const unavailable = shotgun
-        ? "Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection."
-        : consultation
-            ? "Return to the caller: when the user has not skipped previews, the caller writes the HTML preview; when the user skipped previews, go to text confirmation. Neither produces a new image approval."
-            : "Continue the complete text review without a new image approval.";
-    const generation = shotgun
-        ? `Generate the variants in parallel: dispatch one subagent per variant, each using this host's
+    let unavailable: string;
+    let generation: string;
+    if (shotgun) {
+        unavailable = "Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection.";
+        generation = `Generate the variants in parallel: dispatch one subagent per variant, each using this host's
 image entry above with its own complete brief and exact target path. Each subagent generates its
 image, inspects it as described below, and retries within these limits: when rate-limited, wait a few
 seconds and retry, at most 3 times; ${codex
         ? "when image generation succeeds but the output is missing or empty"
         : "when imagegen exits with code 1, its stdout JSON reports `exit_code:0`, and the exact target image is missing or empty"},
 retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
-variant failed, switch to generating them one by one in order and tell the user.`
-        : consultation
-            ? `Dispatch generation for all of the images together, each with its own complete brief and exact
+variant failed, switch to generating them one by one in order and tell the user.`;
+    } else if (consultation) {
+        unavailable = "Return to the caller: when the user has not skipped previews, the caller writes the HTML preview; when the user skipped previews, go to text confirmation. Neither produces a new image approval.";
+        generation = `Dispatch generation for all of the images together, each with its own complete brief and exact
 target path. When a call is rate-limited, wait a few seconds and retry it, at most 3 times. Then
-inspect every image; when inspection fails, regenerate once and inspect again.`
-            : `Generate the images one by one in order, finishing each output before the next. When a call is
+inspect every image; when inspection fails, regenerate once and inspect again.`;
+    } else {
+        unavailable = "Continue the complete text review without a new image approval.";
+        generation = `Generate the images one by one in order, finishing each output before the next. When a call is
 rate-limited, wait a few seconds and retry, at most 3 times. Inspect each image after it is generated.`;
+    }
     return `### Design Setup
 
 An explicit text-only choice skips this visual loop.${shotgun ? ` On Revisit, go directly to the Comparison Board
@@ -324,15 +329,27 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
         return "";
     }
     const host = ctx.hostName ?? "claude";
-    const local = host === "agy" ? "AGY" : host === "codex" ? "Codex" : "Claude";
-    const question = host === "agy" ? "ask_question" : host === "codex" ? "request_user_input" : "AskUserQuestion";
-    const native = host === "agy" ? "`invoke_subagent` in a fresh context; match the returned ID to its terminal `send_message` or event"
-        : host === "codex" ? '`spawn_agent` with `fork_turns: "none"`; collect the matching `FINAL_ANSWER` or use `wait_agent` for the same task'
-            : "the Agent tool";
+    let local: string;
+    let question: string;
+    let native: string;
+    if (host === "agy") {
+        local = "AGY";
+        question = "ask_question";
+        native = "`invoke_subagent` in a fresh context; match the returned ID to its terminal `send_message` or event";
+    } else if (host === "codex") {
+        local = "Codex";
+        question = "request_user_input";
+        native = '`spawn_agent` with `fork_turns: "none"`; collect the matching `FINAL_ANSWER` or use `wait_agent` for the same task';
+    } else {
+        local = "Claude";
+        question = "AskUserQuestion";
+        native = "the Agent tool";
+    }
     const cli = `bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host}`;
     // 各入口的时机和两路输入，PDR 按独立调用或 Autoplan 编排选择流程
-    const opening = review
-        ? `### Independent Frontend Source Check
+    let opening: string;
+    if (review) {
+        opening = `### Independent Frontend Source Check
 
 Immediately after the Phase 6 browser baseline and before triage, run a read-only check of
 relevant frontend source. This check cannot replace Browser evidence or the final report.
@@ -349,8 +366,9 @@ ${LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join("\n")}
 Check seven hard rejections separately: ${HARD_REJECTIONS.join("; ")}. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
-Use the standalone review preflight below first.`
-        : `### ${consultation ? "Optional Independent Design Suggestions" : "Independent Design Checks"}
+Use the standalone review preflight below first.`;
+    } else {
+        opening = `### ${consultation ? "Optional Independent Design Suggestions" : "Independent Design Checks"}
 
 ${consultation
         ? `After context and optional research, before the complete proposal, offer independent design
@@ -373,12 +391,15 @@ and correction.`}
 
 ${consultation ? "If declined, continue to the proposal" : `For standalone PDR, offer the check with one ${question} in the shared question format. If declined, continue to Phase 4`} without a call or a check log. If
 accepted, use the standalone review preflight below.${consultation ? "" : " PDR inside Autoplan instead uses the automatic branch below."}`;
+    }
     // 各入口的综合方式，PDR 和 Design Review 用同一张计分表
-    const synthesis = consultation
-        ? `Use actual agreements in the complete proposal. Present differing font, color, layout, and
+    let synthesis: string;
+    if (consultation) {
+        synthesis = `Use actual agreements in the complete proposal. Present differing font, color, layout, and
 other suggestions as concrete alternatives with the current recommendation and reasons. One usable
-output remains single-model evidence. With none, continue the proposal from existing evidence.`
-        : `Present usable findings under \`[<agent>]\` and \`[subagent]\`, and tag findings both voices raised
+output remains single-model evidence. With none, continue the proposal from existing evidence.`;
+    } else {
+        synthesis = `Present usable findings under \`[<agent>]\` and \`[subagent]\`, and tag findings both voices raised
 \`[cross-model]\`. Fill this scorecard from the actual outputs, using \`CONFIRMED\` for agreement,
 \`DISAGREE\` for different judgments, and \`NOT SPEC'D\` when the outputs lack enough information. A
 missing voice or an unanswered check is not consensus or a pass:
@@ -394,10 +415,31 @@ pass, show both actual judgments for disagreements, and put Hard Rejections firs
 checks neither replace the seven passes nor authorize a Plan edit. Present the completed scorecard
 and findings to the user before invoking the audit writer. A promise to summarize later is not this
 synthesis.`}`;
+    }
     // 只有 PDR 每次都带着准确 Plan 写记录
     const planOnly = !review && !consultation;
+    let mainTask: string;
+    let auditTiming: string;
+    let nextStep: string;
+    if (review) {
+        mainTask = "audit";
+        auditTiming = "After the source check,";
+        nextStep = "triage";
+    } else if (consultation) {
+        mainTask = "proposal";
+        auditTiming = "After an accepted attempt";
+        nextStep = "the complete proposal";
+    } else {
+        mainTask = "review";
+        auditTiming = "After the accepted standalone attempt or the automatic Autoplan attempt";
+        nextStep = "Phase 4";
+    }
     // 绑定和不绑定 Plan 的命令都直接传入本次审计结果
     const auditInput = '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}';
+    const foreground = host === "claude" ? " with `run_in_background:false`" : "";
+    const planIntro = review
+        ? "Use it for standalone review. Only if an exact formal Plan was read,"
+        : "The command above is for root output. In Plan-output mode,";
     return `${opening}
 
 Use a fresh ${local} subagent for the local check. Keep the preflight JSON's \`agent\` as \`REVIEW_AGENT\` for every external call.
@@ -410,7 +452,7 @@ Reuse the parent's retained \`codex_reviews\` switch and probe result, including
 question, binary check, or parallel dispatch. Both calls use this repository's read-only boundary and
 the same complete current Plan and design questions above.
 
-1. Dispatch a fresh ${local} blind review using ${native}${host === "claude" ? " with `run_in_background:false`" : ""}.
+1. Dispatch a fresh ${local} blind review using ${native}${foreground}.
    Give it the complete current Plan and the ${local} design questions above, without main-session
    analysis, preceding summaries, or another answer. Wait for its actual return or failure;
    only a complete, non-empty answer is usable.
@@ -449,7 +491,7 @@ On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason 
 error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
 inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
 report the reason and run only the local check. Only on \`exitCode === 0\`, dispatch both calls in parallel:
-submit the local call first and the external command in the same turn${host === "claude" ? " with `run_in_background:false`" : ""}.
+submit the local call first and the external command in the same turn${foreground}.
 For the local check use ${native}${host === "claude" ? " with `run_in_background:true`" : ""}.
 Set \`REVIEW_AGENT\` from preflight. Assign the fully serialized external input to \`DESIGN_CHECK_PROMPT\`, allow 300000ms for the adapter
 and set the outer Bash timeout to \`360000ms\`.
@@ -475,14 +517,14 @@ authentication failures, timeouts, and empty responses separately. Keep the exis
 and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. An external call that fails
 authentication, times out, or returns empty output is unavailable: keep a usable ${local} result and mark
-it as a single voice. Failures of these calls do not block the main ${review ? "audit" : consultation ? "proposal" : "review"}.
+it as a single voice. Failures of these calls do not block the main ${mainTask}.
 
 ### Synthesis and Audit
 
 ${synthesis}
 
 Use \`<agent>+subagent\` for two usable outputs, \`<agent>-only\` or \`subagent-only\` for one, and
-\`unavailable\` for none. ${review ? "After the source check," : consultation ? "After an accepted attempt" : "After the accepted standalone attempt or the automatic Autoplan attempt"} write exactly one
+\`unavailable\` for none. ${auditTiming} write exactly one
 audit row. Set \`issues_found\` when any usable output raised a design issue, otherwise \`clean\`:
 
 \`\`\`bash
@@ -490,7 +532,7 @@ printf '%s' '${auditInput}' |
   bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices${planOnly ? ' "$PLAN_FILE"' : ""} || exit $?
 \`\`\`
 ${planOnly ? "" : `
-${review ? "Use it for standalone review. Only if an exact formal Plan was read," : "The command above is for root output. In Plan-output mode,"} use this command instead:
+${planIntro} use this command instead:
 
 \`\`\`bash
 printf '%s' '${auditInput}' |
@@ -499,7 +541,7 @@ printf '%s' '${auditInput}' |
 `}
 Use the writer's returned \`ledgerPath\` and \`records\`. This ordinary audit row stays in the branch Review Log
 and stays outside the Dashboard, Report, and completion gate. Do not replay a successful or unconfirmed
-append. If the audit write fails or its result is unconfirmed, report the error and continue to ${review ? "triage" : consultation ? "the complete proposal" : "Phase 4"}
+append. If the audit write fails or its result is unconfirmed, report the error and continue to ${nextStep}
 with the available findings.`;
 }
 

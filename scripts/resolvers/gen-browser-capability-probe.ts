@@ -10,19 +10,26 @@
  */
 export function genBrowserCapabilityProbe(caller: "browse" | "design-html" | "design-review", hostName: string): string {
     const host = hostName === "codex" || hostName === "agy" ? hostName : "claude";
-    const introduction = caller === "browse"
-        ? `Before the first page action, check browser availability:
+    let introduction: string;
+    if (caller === "browse") {
+        introduction = `Before the first page action, check browser availability:
 
 If the user specified a test CDP endpoint or browser executable, use that same authorized value in the environment for both status checks and the first browser launch (PARAX_BROWSER_CDP_ENDPOINT or PARAX_BROWSER_EXECUTABLE_PATH). When a local executable was explicitly requested, omit any inherited CDP endpoint from those calls and from any authorized restart. For a current-tab request, if status reports running: false, report that no ParaX session is active and stop before setup or any page action.
 
-Run each line of the page example in a separate call. Take the snapshot only after navigation succeeds. If navigation fails, report its error and stop.`
-        : caller === "design-html" ? "Before the first preview browser command, check the browser once:"
-        : "Before creating a run or audit, and before the first browser command, check the browser once:";
-    const unavailable = caller === "browse"
-        ? "report BLOCKED, stop before any page command, and do not use another browser"
-        : caller === "design-review"
-        ? "stop; do not create or finalize a run or audit"
-        : "say that automatic viewport verification was not run, and continue the preview and feedback loop with the existing preview method";
+Run each line of the page example in a separate call. Take the snapshot only after navigation succeeds. If navigation fails, report its error and stop.`;
+    } else if (caller === "design-html") {
+        introduction = "Before the first preview browser command, check the browser once:";
+    } else {
+        introduction = "Before creating a run or audit, and before the first browser command, check the browser once:";
+    }
+    let unavailable: string;
+    if (caller === "browse") {
+        unavailable = "report BLOCKED, stop before any page command, and do not use another browser";
+    } else if (caller === "design-review") {
+        unavailable = "stop; do not create or finalize a run or audit";
+    } else {
+        unavailable = "say that automatic viewport verification was not run, and continue the preview and feedback loop with the existing preview method";
+    }
     return `### Browser capability gate
 
 ${introduction}

@@ -109,13 +109,14 @@ export function validateHostConfig(config: HostConfig): string[] {
     if (!(ALL_MODEL_NAMES as readonly string[]).includes(config.defaultModel)) {
         errors.push(`defaultModel '${config.defaultModel}' is not a known model`);
     }
-    for (const [field, value] of [
+    const paths: [string, string][] = [
         ["globalRoot", config.globalRoot],
         ["hostSubdir", config.hostSubdir],
-        ...(config.install.globalSkillRoot !== undefined
-            ? [["install.globalSkillRoot", config.install.globalSkillRoot] as const]
-            : []),
-    ] as const) {
+    ];
+    if (config.install.globalSkillRoot !== undefined) {
+        paths.push(["install.globalSkillRoot", config.install.globalSkillRoot]);
+    }
+    for (const [field, value] of paths) {
         if (!PATH_REGEX.test(value)) {
             errors.push(`${field} '${value}' contains invalid characters`);
         }
@@ -147,8 +148,9 @@ export function validateAllConfigs(configs: HostConfig[]): string[] {
         hostSubdir: new Map(),
         globalRoot: new Map(),
     };
+    const uniqueFields: (keyof typeof seen)[] = ["name", "hostSubdir", "globalRoot"];
     for (const config of configs) {
-        for (const key of ["name", "hostSubdir", "globalRoot"] as const) {
+        for (const key of uniqueFields) {
             const value = config[key];
             const prior = seen[key].get(value);
             if (prior !== undefined) {

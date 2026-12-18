@@ -39,7 +39,10 @@ function probe(): AgentCheck {
         const home = env.CODEX_HOME?.trim() || join(homedir(), ".codex");
         try {
             if (!statSync(join(home, "auth.json"), {throwIfNoEntry: false})?.isFile()) {
-                return {available: false, exitCode: AGENT_CHECK_EXIT.AUTH_FAILED, reason: "Run codex login or set OPENAI_API_KEY / CODEX_API_KEY"};
+                return {
+                    available: false, exitCode: AGENT_CHECK_EXIT.AUTH_FAILED,
+                    reason: "Run codex login or set OPENAI_API_KEY / CODEX_API_KEY",
+                };
             }
         } catch (error) {
             return {available: false, exitCode: AGENT_CHECK_EXIT.AUTH_FAILED, reason: (error as Error).message};
@@ -72,13 +75,27 @@ function modelFileTime(file: string): number {
     }
 }
 
+// 区分模型本身不可用和服务商、元数据或配置错误
+const MODEL_UNAVAILABLE = new RegExp(
+    /\bmodel(?:\s+(?:["'`][^"'`\r\n]+["'`]|(?!(?:metadata|provider|configuration)\b)[\w./:-]+))?/.source
+    + /\s+(?:(?:is|was)\s+)?(?:not supported|not found|does not exist|access denied)\b/.source,
+    "i",
+);
+
+// 权限错误需明确指向具体模型
+const MODEL_ACCESS_DENIED = new RegExp(
+    /\b(?:no access to|do not have access to|not permitted to use|permission denied for)\s+(?:the\s+)?/.source
+    + /model\s+(?:["'`][^"'`\r\n]+["'`]|[\w./:-]+)/.source,
+    "i",
+);
+
 /**
  * 判断错误是否明确指出模型不可用或无权访问
  * @param text Codex 返回的错误文本
  */
 function modelRejected(text: string): boolean {
-    return /\bunsupported model\b(?!\s+(?:provider|metadata|configuration)\b)|\bmodel(?:\s+(?:["'`][^"'`\r\n]+["'`]|(?!(?:metadata|provider|configuration)\b)[\w./:-]+))?\s+(?:(?:is|was)\s+)?(?:not supported|not found|does not exist|access denied)\b|\bmodel_not_found\b/i.test(text)
-        || /\b(?:no access to|do not have access to|not permitted to use|permission denied for)\s+(?:the\s+)?model\s+(?:["'`][^"'`\r\n]+["'`]|[\w./:-]+)/i.test(text);
+    return /\bunsupported model\b(?!\s+(?:provider|metadata|configuration)\b)|\bmodel_not_found\b/i.test(text)
+        || MODEL_UNAVAILABLE.test(text) || MODEL_ACCESS_DENIED.test(text);
 }
 
 /**
@@ -116,17 +133,30 @@ function probeModel(model?: string): AgentCheck {
         "-c", 'web_search="cached"', ...(model ? ["--model", model] : []),
     ], {repoRoot: process.cwd(), prompt: "Reply OK", timeoutMs: 30_000}, env);
     const output = `${result.stdout}\n${result.stderr}`.trim();
-    const rejected = modelRejected(output);
-    const model_status = result.exitCode === 0 ? "MODEL_OK" : rejected && !result.signal ? "MODEL_UNUSABLE" : "MODEL_PROBE_INCONCLUSIVE";
-    if (times && model_status !== "MODEL_PROBE_INCONCLUSIVE") {
+    let modelStatus: AgentCheck["model_status"];
+    if (result.exitCode === 0) {
+        modelStatus = "MODEL_OK";
+    } else if (modelRejected(output) && !result.signal) {
+        modelStatus = "MODEL_UNUSABLE";
+    } else {
+        modelStatus = "MODEL_PROBE_INCONCLUSIVE";
+    }
+    if (times && modelStatus !== "MODEL_PROBE_INCONCLUSIVE") {
         try {
-            writeFileAtomic(cache, `${model_status} ${now} ${times}\n`);
+            writeFileAtomic(cache, `${modelStatus} ${now} ${times}\n`);
         } catch (error) {
             warning += `; model cache not saved: ${(error as Error).message}`;
         }
     }
-    return {available: model_status !== "MODEL_UNUSABLE", exitCode: model_status === "MODEL_UNUSABLE" ? 1 : 0,
-        model_status, reason: `${model_status}${result.exitCode === 0 ? "" : ` (${result.timedOut ? "timeout after 30000ms" : result.signal || `exit ${result.exitCode}`}): ${capText(output, 500)}`}${warning}`};
+    let reason: string = modelStatus;
+    if (result.exitCode !== 0) {
+        const cause = result.timedOut ? "timeout after 30000ms" : result.signal || `exit ${result.exitCode}`;
+        reason += ` (${cause}): ${capText(output, 500)}`;
+    }
+    return {
+        available: modelStatus !== "MODEL_UNUSABLE", exitCode: modelStatus === "MODEL_UNUSABLE" ? 1 : 0,
+        model_status: modelStatus, reason: reason + warning,
+    };
 }
 
 /**
@@ -303,8 +333,8 @@ function parseUsage(raw: unknown): AgentTokens | null {
         return null;
     }
     const usage = raw as Record<string, unknown>;
-    const required = ["input_tokens", "output_tokens"] as const;
-    const optional = ["cached_input_tokens", "reasoning_output_tokens"] as const;
+    const required = ["input_tokens", "output_tokens"];
+    const optional = ["cached_input_tokens", "reasoning_output_tokens"];
     const keys = [...required, ...optional.filter((key) => usage[key] !== undefined)];
     if (keys.some((key) => typeof usage[key] !== "number" || !Number.isFinite(usage[key]) || (usage[key] as number) < 0)) {
         return null;
@@ -320,8 +350,14 @@ function parseUsage(raw: unknown): AgentTokens | null {
 function run(request: AgentRequest & {scope?: string[]}, sessionId?: string) {
     const {repoRoot, scope, model, effort} = request;
     const readOnly = ["-c", 'sandbox_mode="read-only"'];
-    const args = sessionId ? ["resume", sessionId, "-", ...readOnly]
-        : scope ? ["review", ...scope, ...readOnly] : ["-", "-C", repoRoot, "-s", "read-only"];
+    let args: string[];
+    if (sessionId) {
+        args = ["resume", sessionId, "-", ...readOnly];
+    } else if (scope) {
+        args = ["review", ...scope, ...readOnly];
+    } else {
+        args = ["-", "-C", repoRoot, "-s", "read-only"];
+    }
     const result = spawnWithTimeout([
         "codex", "exec", ...args, "-c", 'web_search="cached"', "--json",
         ...(effort ? ["-c", `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
@@ -349,18 +385,25 @@ export function runCodexImagegen(prompt: string, outputPath: string, repoRoot: s
     if (check.reason) {
         console.error(check.reason);
     }
-    let diagnostics;
+    let diagnostics: {malformed_lines: number; exit_code: number} | undefined;
+    /**
+     * 返回图片校验错误，保留已收到的进程诊断
+     * @param reason 失败原因
+     */
+    function failure(reason: string) {
+        return {status: AGENT_RUN_STATUS.FAILED, image_path: null, reason, ...diagnostics};
+    }
     try {
         const timeoutMs = Number(process.env.CODEX_TIMEOUT_MS ?? 300_000);
         if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-            throw new Error("CODEX_TIMEOUT_MS must be a positive finite number");
+            return failure("CODEX_TIMEOUT_MS must be a positive finite number");
         }
         if (!isAbsolute(outputPath) || outputPath !== resolve(outputPath) || !outputPath.endsWith(".png")) {
-            throw new Error("imagegen requires an absolute PNG output path");
+            return failure("imagegen requires an absolute PNG output path");
         }
         const resolvedOutput = realpathSync(dirname(outputPath));
         if (!statSync(resolvedOutput).isDirectory()) {
-            throw new Error("imagegen output parent is not a directory");
+            return failure("imagegen output parent is not a directory");
         }
         const exactOutput = join(resolvedOutput, basename(outputPath));
         const child = spawnWithTimeout([
@@ -371,21 +414,29 @@ export function runCodexImagegen(prompt: string, outputPath: string, repoRoot: s
         diagnostics = {malformed_lines: analysis.malformed_lines, exit_code: child.exitCode};
         if (child.exitCode !== 0 || analysis.terminal_failed || !analysis.completed) {
             const stderr_tail = child.stderr.trim().slice(-500) || null;
-            const status = child.unavailable ? AGENT_RUN_STATUS.UNAVAILABLE : child.timedOut ? AGENT_RUN_STATUS.TIMEOUT
-                : analysis.auth_reason ? AGENT_RUN_STATUS.AUTH_FAILED : AGENT_RUN_STATUS.FAILED;
+            let status: typeof AGENT_RUN_STATUS[keyof typeof AGENT_RUN_STATUS];
+            if (child.unavailable) {
+                status = AGENT_RUN_STATUS.UNAVAILABLE;
+            } else if (child.timedOut) {
+                status = AGENT_RUN_STATUS.TIMEOUT;
+            } else if (analysis.auth_reason) {
+                status = AGENT_RUN_STATUS.AUTH_FAILED;
+            } else {
+                status = AGENT_RUN_STATUS.FAILED;
+            }
             const reason = child.timedOut ? `Codex imagegen exceeded ${timeoutMs}ms`
                 : analysis.error_reason || stderr_tail || "Codex imagegen did not complete";
             return {status, reason, stderr_tail, image_path: null, ...diagnostics};
         }
         const imagePath = imageFromAnswer(analysis.agent_text, resolvedOutput);
         if (imagePath !== exactOutput) {
-            throw new Error("Codex imagegen did not save the exact requested output path");
+            return failure("Codex imagegen did not save the exact requested output path");
         }
         if (readImageMetadata(imagePath).mimeType !== "image/png") {
-            throw new Error("Codex imagegen output is not a PNG image");
+            return failure("Codex imagegen output is not a PNG image");
         }
         return {status: AGENT_RUN_STATUS.OK, image_path: imagePath, ...diagnostics};
     } catch (error) {
-        return {status: AGENT_RUN_STATUS.FAILED, image_path: null, reason: (error as Error).message, ...diagnostics};
+        return failure((error as Error).message);
     }
 }

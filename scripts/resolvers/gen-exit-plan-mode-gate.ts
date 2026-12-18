@@ -14,14 +14,22 @@ export function genExitPlanModeGate(skillName: string, host = "claude"): string 
     const reportCheck = planning || skillName === "autoplan"
         ? "Confirm the report has a Runs / Status / Findings table and VERDICT, MODE, and SCOPE lines."
         : "Confirm the report has a Runs / Status / Findings table and a VERDICT line (with CODEX / CROSS-MODEL when applicable). In-body prose about outside voice or Codex findings does not count.";
-    const ledgerCheck = skillName === "autoplan"
-        ? `Use the \`ledgerPath\` and \`records\` returned by \`parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"\` to confirm this Plan's batch was saved. \`ledgerPath\` identifies \`parax.db\` in the ParaX state root. Separately confirm the Case \`parax-review-log.ts write\` saved the \`plan-case-review\` record with \`via:"autoplan"\` and any applicable Case outside-voice record. If the Case record is missing, do not repeat the batch. Check the report's exact independent CASE link in the published snapshot.`
-        : planning
-            ? `Use this run's \`parax-review-log.ts ${writer}\` result or the ledger step's confirmation that all required records were saved.`
-            : `Confirm this run's \`parax-review-log.ts write\` succeeded and reuse the strict \`parax-review-log.ts read\` result obtained after that write. A validated empty array means no review history.`;
-    const scope = skillName === "plan-design-review"
-        ? "If the design review found no UI in scope, skip the checks below. Publish and read back any confirmed changes to design references as the review requires.\n\n"
-        : skillName === "codex" ? "For this skill, the checks apply only to an authorized report published to the selected Plan. Skip them when this invocation calls for no Plan report. If a required publication failed or its outcome is still unknown, follow the report's recovery instructions and leave the dependent exit pending.\n\n" : "";
+    let ledgerCheck: string;
+    if (skillName === "autoplan") {
+        ledgerCheck = `Use the \`ledgerPath\` and \`records\` returned by \`parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"\` to confirm this Plan's batch was saved. \`ledgerPath\` identifies \`parax.db\` in the ParaX state root. Separately confirm the Case \`parax-review-log.ts write\` saved the \`plan-case-review\` record with \`via:"autoplan"\` and any applicable Case outside-voice record. If the Case record is missing, do not repeat the batch. Check the report's exact independent CASE link in the published snapshot.`;
+    } else if (planning) {
+        ledgerCheck = `Use this run's \`parax-review-log.ts ${writer}\` result or the ledger step's confirmation that all required records were saved.`;
+    } else {
+        ledgerCheck = `Confirm this run's \`parax-review-log.ts write\` succeeded and reuse the strict \`parax-review-log.ts read\` result obtained after that write. A validated empty array means no review history.`;
+    }
+    let scope: string;
+    if (skillName === "plan-design-review") {
+        scope = "If the design review found no UI in scope, skip the checks below. Publish and read back any confirmed changes to design references as the review requires.\n\n";
+    } else if (skillName === "codex") {
+        scope = "For this skill, the checks apply only to an authorized report published to the selected Plan. Skip them when this invocation calls for no Plan report. If a required publication failed or its outcome is still unknown, follow the report's recovery instructions and leave the dependent exit pending.\n\n";
+    } else {
+        scope = "";
+    }
     return `## EXIT PLAN MODE GATE (BLOCKING)
 
 If no Plan is selected for this invocation, skip the checks below.

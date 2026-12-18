@@ -90,11 +90,14 @@ export function genShipSubagentProtocol(ctx: BuildContext, fragment?: string): s
     if (!fragment) {
         throw new Error("SHIP_SUBAGENT_PROTOCOL requires a fragment name");
     }
-    const fragments = ctx.hostName === "agy"
-        ? AGY_FRAGMENTS
-        : ctx.hostName === "codex"
-        ? CODEX_FRAGMENTS
-        : CLAUDE_FRAGMENTS;
+    let fragments: Record<string, string>;
+    if (ctx.hostName === "agy") {
+        fragments = AGY_FRAGMENTS;
+    } else if (ctx.hostName === "codex") {
+        fragments = CODEX_FRAGMENTS;
+    } else {
+        fragments = CLAUDE_FRAGMENTS;
+    }
     // 只查片段表自己的名字，防止原型链名字被当作合法片段
     const value = Object.hasOwn(fragments, fragment) ? fragments[fragment] : undefined;
     if (value === undefined) {

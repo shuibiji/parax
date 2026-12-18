@@ -15,15 +15,18 @@ export function genContextRecovery(runtimeRootVar: string, skillName: string): s
     const restore = skillName === "context-restore";
     const checkpointOption = restore ? " --skip-checkpoint" : "";
     const checkpointNote = restore ? "" : "If a checkpoint is listed, use two sentences to say where work stopped and name the checkpoint's branch, even if it differs from the current branch. Suggest `/parax-context-restore` to choose and restore a checkpoint.\n\n";
-    const decisionNote = skillName === "plan"
-        ? "For a durable decision, use this skill's Capture Decisions section (in `sections/plan-writing.md` when not inline) for the write or replacement command; ordinary Plan decisions wait for publication, while a question rule that requires immediate recording uses that command now and reuses the record and its ID."
-        : ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "design-consultation", "design-shotgun", "design-html", "design-review"].includes(skillName)
-            ? "For a durable decision, use this skill's Capture Decisions section for the write or replacement command and its timing. Reuse the record and its ID if this question already recorded the same decision in full."
-            : `Record a lasting architecture, scope, tool or vendor choice, or a reversal that should guide future work. Skip choices that matter only for this turn. If this question already recorded the decision in full, reuse the record and its ID.
+    let decisionNote: string;
+    if (skillName === "plan") {
+        decisionNote = "For a durable decision, use this skill's Capture Decisions section (in `sections/plan-writing.md` when not inline) for the write or replacement command; ordinary Plan decisions wait for publication, while a question rule that requires immediate recording uses that command now and reuses the record and its ID.";
+    } else if (["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "design-consultation", "design-shotgun", "design-html", "design-review"].includes(skillName)) {
+        decisionNote = "For a durable decision, use this skill's Capture Decisions section for the write or replacement command and its timing. Reuse the record and its ID if this question already recorded the same decision in full.";
+    } else {
+        decisionNote = `Record a lasting architecture, scope, tool or vendor choice, or a reversal that should guide future work. Skip choices that matter only for this turn. If this question already recorded the decision in full, reuse the record and its ID.
 
 ${DECISION_WRITE.replaceAll("${PARAX_ROOT}", runtimeRootVar)}
 
 If writing fails, report the error without claiming it was recorded and continue.`;
+    }
     return `## Context Recovery (soft directive)
 
 At the start of a session or after compaction, run the following command before starting this skill's work. Skip it if startup reported a missing runtime or failed to get the project slug. Reuse the printed slug when you have it. After compaction, if that value is no longer available, run the command without \`--slug\`. Do not rerun startup.

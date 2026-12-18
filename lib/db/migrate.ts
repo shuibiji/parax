@@ -39,10 +39,13 @@ function attach(db: Database, path: string, name: "account" | "legacy"): void {
 
 /**
  * 汇总待迁行的弃用字段、归属错误和跨库重键
- * @param account 账号库路径
+ * @param account 账号库路径，缺失时列出受影响的项目
  * @param projects 项目代号与旧库路径
  */
-function preflight(account: string, projects: Map<string, string>): void {
+function preflight(account: string | null, projects: Map<string, string>): asserts account is string {
+    if (!account) {
+        throw new Error(`Missing account.db for legacy project databases: ${[...projects.keys()].join(", ")}`);
+    }
     using db = new Database(":memory:", openFlags);
     attach(db, account, "account");
     const issues: string[] = [];
@@ -62,11 +65,15 @@ function preflight(account: string, projects: Map<string, string>): void {
     }
     for (const table of ["parax_machines", "parax_user_configs"]) {
         for (const row of db.query<{id: string; user_id: string}, []>(`SELECT id, user_id FROM account.${table} r
-            WHERE deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM account.parax_users u WHERE u.id = r.user_id AND u.deleted_at IS NULL)`).iterate()) {
+            WHERE deleted_at IS NULL AND NOT EXISTS (
+                SELECT 1 FROM account.parax_users u WHERE u.id = r.user_id AND u.deleted_at IS NULL)`).iterate()) {
             issues.push(`${table}.user_id: ${row.id} references missing user ${row.user_id}`);
         }
     }
-    for (const [table, column, expected] of [["parax_users", "email", ""], ["parax_machines", "agents_json", "[]"]] as const) {
+    const accountDefaults: [string, string, string][] = [
+        ["parax_users", "email", ""], ["parax_machines", "agents_json", "[]"],
+    ];
+    for (const [table, column, expected] of accountDefaults) {
         for (const {id, value} of db.query<{id: string; value: string}, []>(`SELECT id, ${column} AS value
             FROM account.${table} WHERE deleted_at IS NULL AND ${column} IS NOT NULL`).iterate()) {
             if ((column === "agents_json" ? value.trim() : value) !== expected) {
@@ -88,12 +95,19 @@ function preflight(account: string, projects: Map<string, string>): void {
             seen.set(key, slug);
         }
     }
+    const projectDefaults: [string, string, string][] = [
+        ["parax_test_plans", "plan_id", ""], ["parax_assets", "remote_key", ""], ["parax_assets", "local_state", "present"],
+    ];
     for (const [slug, path] of projects) {
         attach(db, path, "legacy");
-        const project = db.query<{id: string}, [string]>("SELECT id FROM account.parax_projects WHERE slug = ? AND deleted_at IS NULL").get(slug);
+        const project = db.query<{id: string}, [string]>(
+            "SELECT id FROM account.parax_projects WHERE slug = ? AND deleted_at IS NULL",
+        ).get(slug);
         for (const table of projectTables) {
             const where = table === "parax_decisions" ? decisions : "r.deleted_at IS NULL";
-            for (const row of db.query<{id: string; project_id: string}, []>(`SELECT id, project_id FROM legacy.${table} r WHERE ${where}`).iterate()) {
+            for (const row of db.query<{id: string; project_id: string}, []>(
+                `SELECT id, project_id FROM legacy.${table} r WHERE ${where}`,
+            ).iterate()) {
                 if (row.project_id !== project?.id) {
                     issues.push(`${slug}: ${table}.project_id: ${row.id} has no matching parax_projects row for ${row.project_id}`);
                 }
@@ -104,15 +118,15 @@ function preflight(account: string, projects: Map<string, string>): void {
             FROM legacy.parax_phase_tasks WHERE deleted_at IS NULL`).iterate()) {
             recordKey(`parax_phase_tasks.run_id, task_order: ${row.run_id}, ${row.task_order}`, slug);
         }
-        for (const [table, column, expected] of [["parax_test_plans", "plan_id", ""], ["parax_assets", "remote_key", ""],
-            ["parax_assets", "local_state", "present"]] as const) {
+        for (const [table, column, expected] of projectDefaults) {
             for (const {id} of db.query<{id: string}, [string]>(`SELECT id FROM legacy.${table}
                 WHERE deleted_at IS NULL AND ${column} <> ?`).iterate(expected)) {
                 issues.push(`${slug}: ${table}.${column}: non-default value at ${id}`);
             }
         }
         for (const {id, created_by} of db.query<{id: string; created_by: string}, []>(`SELECT id, created_by FROM legacy.parax_checkpoints r
-            WHERE deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM account.parax_users u WHERE u.id = r.created_by AND u.deleted_at IS NULL)`).iterate()) {
+            WHERE deleted_at IS NULL AND NOT EXISTS (
+                SELECT 1 FROM account.parax_users u WHERE u.id = r.created_by AND u.deleted_at IS NULL)`).iterate()) {
             issues.push(`${slug}: parax_checkpoints.created_by: ${id} references missing user ${created_by}`);
         }
         // 正式方案及还原点互相引用，校验时同时限定项目和目标行的存活状态
@@ -164,7 +178,9 @@ function copyAccount(db: Database): void {
     }
     db.run(`INSERT INTO parax_local_state (state_key, state_value, updated_at) SELECT state_key, state_value, updated_at
         FROM account.parax_sync_state WHERE state_key IN ('current_user_id','current_machine_id')`);
-    const switches = ["routing_declined", "branch_naming_default", "update_check", "api_recovery_enabled", "external_reviews", "skip_eng_review"];
+    const switches = [
+        "routing_declined", "branch_naming_default", "update_check", "api_recovery_enabled", "external_reviews", "skip_eng_review",
+    ];
     const fields = ["id", "created_by", "created_at", "updated_by", "updated_at", "user_id"];
     for (const row of db.query<Record<string, string | number | null>, []>(`SELECT ${fields.join()}, ${switches.join()}, careful_patterns
         FROM account.parax_user_configs WHERE deleted_at IS NULL`).iterate()) {
@@ -173,7 +189,10 @@ function copyAccount(db: Database): void {
         const columns = [...fields, ...explicit, "careful_patterns", "explicit_keys_json"];
         row.careful_patterns ??= "";
         row.explicit_keys_json = JSON.stringify(explicit);
-        db.run(`INSERT INTO parax_user_configs (${columns.join()}) VALUES (${columns.map(() => "?").join()})`, columns.map(key => row[key]!));
+        db.run(
+            `INSERT INTO parax_user_configs (${columns.join()}) VALUES (${columns.map(() => "?").join()})`,
+            columns.map(key => row[key]!),
+        );
     }
     const now = utcNow();
     for (const {id, user} of db.query<{id: string; user: string}, []>(`SELECT id, state_value AS user FROM parax_projects
@@ -188,8 +207,9 @@ function copyAccount(db: Database): void {
  * @param db 临时库连接
  */
 function rebuildSearch(db: Database): void {
-    for (const {slug, project_id, plan_key} of db.query<{slug: string; project_id: string; plan_key: string}, []>(`SELECT slug, project_id, plan_key
-        FROM parax_plans p JOIN parax_projects j ON j.id = p.project_id`).iterate()) {
+    for (const {slug, project_id, plan_key} of db.query<{slug: string; project_id: string; plan_key: string}, []>(
+        `SELECT slug, project_id, plan_key FROM parax_plans p JOIN parax_projects j ON j.id = p.project_id`,
+    ).iterate()) {
         // 仅迁入正式方案时才需要还原正文
         const {planRow, storedSnapshot} = require("../plan-artifact") as typeof import("../plan-artifact");
         const row = planRow(db, project_id, plan_key);
@@ -198,15 +218,18 @@ function rebuildSearch(db: Database): void {
     }
     db.run(`INSERT INTO parax_search_fts (project_id, source_table, source_id, title, content, tags)
         SELECT project_id, 'parax_context_checkpoints', id, title, content, branch FROM parax_context_checkpoints
-        UNION ALL SELECT project_id, 'parax_plan_directions', id, feature_name, content, branch FROM parax_plan_directions WHERE status = 'active'
+        UNION ALL SELECT project_id, 'parax_plan_directions', id, feature_name, content, branch
+            FROM parax_plan_directions WHERE status = 'active'
         UNION ALL SELECT c.project_id, 'parax_cases', c.id, p.title, c.content, p.plan_key FROM parax_cases c
             JOIN parax_plans p ON p.project_id = c.project_id AND p.id = c.plan_id
         UNION ALL SELECT project_id, 'parax_test_plans', id, 'Test Plan: ' || branch, content, source FROM parax_test_plans
-        UNION ALL SELECT project_id, 'parax_designs', id, coalesce(domain, run_key, ''), content, kind FROM parax_designs WHERE content <> ''
+        UNION ALL SELECT project_id, 'parax_designs', id, coalesce(domain, run_key, ''), content, kind
+            FROM parax_designs WHERE content <> ''
         UNION ALL SELECT project_id, 'parax_qa_runs', id, 'QA Report: ' || id, report, owner FROM parax_qa_runs WHERE report IS NOT NULL
         UNION ALL SELECT project_id, 'parax_learnings', id, topic_key, insight,
             concat_ws(' ', category, skill_name, (SELECT group_concat(value, ' ') FROM json_each(files_json)))
-            FROM (SELECT *, row_number() OVER (PARTITION BY project_id, category, topic_key ORDER BY created_at DESC, rowid DESC) AS position
+            FROM (SELECT *, row_number() OVER (PARTITION BY project_id, category, topic_key
+                ORDER BY created_at DESC, rowid DESC) AS position
                 FROM parax_learnings) WHERE position = 1
         UNION ALL SELECT project_id, 'parax_decisions', id, decision, concat_ws(char(10,10), decision, rationale, alternatives),
             concat_ws(' ', scope, branch, issue_ref) FROM parax_decisions d WHERE action = 'decide' AND archived_at IS NULL
@@ -338,9 +361,6 @@ export function migrateLegacyDatabasesIfNeeded(stateRoot: string): boolean {
         }
         for (const file of files) {
             rmSync(file, {force: true});
-        }
-        if (!account) {
-            throw new Error(`Missing account.db for legacy project databases: ${[...projects.keys()].join(", ")}`);
         }
         preflight(account, projects);
         buildDatabase(tmp, account, projects);

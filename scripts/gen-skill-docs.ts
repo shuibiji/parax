@@ -182,15 +182,15 @@ export function renderTemplate(
         /\{\{(\w+)(?::([\w-]+))?\}\}/g,
         (_match, name: string, arg: string | undefined) => {
             // 只查询注册表自有属性，防止原型链名称被当作合法占位符
-            const resolve = Object.prototype.hasOwnProperty.call(RESOLVERS, name)
+            const resolver = Object.prototype.hasOwnProperty.call(RESOLVERS, name)
                 ? RESOLVERS[name]
                 : undefined;
-            if (!resolve) {
+            if (!resolver) {
                 throw new Error(
                     `unknown placeholder {{${name}${arg ? `:${arg}` : ""}}} in skill "${skillName}"`,
                 );
             }
-            return resolve(context, arg);
+            return resolver(context, arg);
         },
     );
 
@@ -600,10 +600,10 @@ function agyDocuments(content: string, host: HostConfig, name: string): Record<s
     const bodyStart = content.indexOf("\n---\n") + 5;
     /**
      * 判断入口正文和完整文件是否都在上限内
-     * @param main 待写入的入口
+     * @param entry 待写入的入口
      */
-    const fits = (main: string) => Buffer.byteLength(main.slice(bodyStart)) <= bodyLimit
-        && Buffer.byteLength(main) <= fileLimit && main.split("\n").length - 1 <= 800;
+    const fits = (entry: string) => Buffer.byteLength(entry.slice(bodyStart)) <= bodyLimit
+        && Buffer.byteLength(entry) <= fileLimit && entry.split("\n").length - 1 <= 800;
     if (fits(content)) {
         return {"SKILL.md": content};
     }
@@ -812,10 +812,10 @@ function main(): void {
                 skillNames,
             );
             expectedDirs.add(generated.extName);
-            const main = generated.files[0]!;
-            recordSize(sizes, main.rel, canonicalGeneratedContent(main.content));
+            const mainFile = generated.files[0]!;
+            recordSize(sizes, mainFile.rel, canonicalGeneratedContent(mainFile.content));
             if (generated.symlinkLoop) {
-                console.log(`SKIPPED (symlink loop): ${main.rel}`);
+                console.log(`SKIPPED (symlink loop): ${mainFile.rel}`);
                 continue;
             }
             for (const file of generated.files) {
