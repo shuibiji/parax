@@ -8,7 +8,9 @@ import {parseArgs} from "node:util";
 import {readImplementationTaskDrafts} from "../../bin/parax-plan";
 import {deriveSlug} from "../../bin/parax-slug";
 import {resolveReviewRoute} from "../agent-config";
-import {findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
+import {
+    findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
+} from "../db";
 import {parsePlanArtifact, planRow, storedSnapshot} from "../plan-artifact";
 import {paraxStateRoot, readUserConfig} from "../project-settings";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
@@ -16,7 +18,7 @@ import {published} from "./evidence-query";
 import {checkIntegrationGate, type Violation} from "./merge-gate";
 import {isProcessAlive, terminateProcessTree} from "./process-manager";
 import {reconcileJob} from "./job-recovery";
-import {readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV} from "./agent-process";
+import {readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, type SupervisedResult} from "./agent-process";
 import {claimSlot, releaseSlotForNextStage} from "./concurrency-manager";
 import {
     countActiveJobRuns, findJob, finishJobRun, isRunOpen, listProjectJobs, markJobRunRunning, patchJob, readBatchSnapshot,
@@ -83,7 +85,8 @@ function summary(job: JobRow): State {
  * @param fields 本次补充的回执字段
  * @param tree 本次创建的工作树
  */
-function record(db: Database, job: Pick<JobRow, "id" | "status">, fields: Partial<State>, tree?: {branchName: string; worktreePath: string}) {
+function record(db: Database, job: Pick<JobRow, "id" | "status">, fields: Partial<State>,
+    tree?: {branchName: string; worktreePath: string}) {
     patchJob(db, job, JSON.stringify(fields), tree);
 }
 
@@ -157,9 +160,9 @@ function dispatch(file: string, approved: boolean) {
         }
         const batch = confirmAndPersistDispatch(db, {projectId, preview, approved, readBackApproved: connection =>
             row.branch === branch && storedSnapshot(slug, row).body === draft && required.every(phase => batches[phase])
-            && phases.every(({phase, runId, input}) => {
+            && phases.every(({phase, runId, input: phaseInput}) => {
                 const rows = published(connection, projectId, row.id, branch, phase);
-                return rows[0]?.run_id === runId && rows[0].commit_sha === baseSha && matchesInput(rows, input);
+                return rows[0]?.run_id === runId && rows[0].commit_sha === baseSha && matchesInput(rows, phaseInput);
             })});
         if (!batch) {
             return null;
@@ -247,12 +250,93 @@ function finishActive(run: JobRunRow, end: RunEnd) {
 }
 
 /**
+ * 验收当前会话提交的证据，直做任务无需占槽
+ * @param job 直做任务
+ * @param state 本次停点
+ */
+function completeCurrent(job: JobRow, state: State) {
+    try {
+        if (state.evidencePath && readFileSync(state.evidencePath, "utf8").trim()) {
+            write(db => {
+                transitionJobStatus(db, job.id, "queued", "running");
+                transitionJobStatus(db, job.id, "running", "completed");
+            });
+            return;
+        }
+    } catch (error) {
+        return block(job, error, state);
+    }
+    block(job, new Error("Missing current session evidence"), state);
+}
+
+/**
+ * 按本阶段的权限和续接信息启动工具，登记进程归属
+ * @param job 已认领的任务
+ * @param state 本次停点
+ * @param run 本次占槽记录
+ * @param external 只读复核的工具和模型选择，主步为空
+ */
+function startWorker(job: JobRow, state: State, run: JobRunRow, external: ReturnType<typeof resolveReviewRoute> | null) {
+    const {taskKey, baseSha, repoRoot, reviewPath, reviewLog} = state;
+    const agent = run.agent_code;
+    const readonly = job.execution_mode === "worker_readonly" || !!external;
+    const receiptPath = readonly ? undefined : join(directory, "logs", `${run.id}.json`);
+    const context = {taskKey, baseSha, planKey: state.planKey, assignment: job.assignment, allowedPaths: allowedPaths(job),
+        reviewPath, reviewLog, receiptPath};
+    const instruction = readonly ? "Read only. Return findings and evidence. Do not modify files."
+        : "Work only in this checkout within allowedPaths. Commit named changes here. Never merge, push or release. "
+        + "For external review write {reviewPath:absolutePath} to receiptPath and exit. Consume reviewLog on continuation.";
+    const stop = new AbortController();
+    const call = runSupervised({stateRoot, slug, repoRoot: job.worktree_path ?? repoRoot, jobId: job.id, agent,
+        command: readonly ? readonlyCommand(agent) : undefined, prompt: `${JSON.stringify(context)}\n${instruction}`,
+        modelOverride: external ? external.model : job.model_override, effortOverride: external ? external.effort : job.effort_override,
+        resumeSessionId: external ? undefined : state.stepSessionId, signal: stop.signal,
+        onStart: owner => {
+            Object.assign(state, owner);
+            withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
+            if (findJob(stateRoot, job.id)!.status === "blocked") {
+                stop.abort();
+            }
+        }});
+    return {call, readonly, receiptPath};
+}
+
+/**
+ * 保存工具日志和主步回执，申请外审时须保留主会话
+ * @param state 本次停点
+ * @param call 工具退出结果
+ * @param external 本次是否为外审
+ * @param receiptPath 隔离写任务的回执路径
+ */
+function readWorkerResult(state: State, call: SupervisedResult, external: boolean, receiptPath?: string) {
+    const {stdoutPath, stderrPath, escapedDescendants} = call;
+    Object.assign(state, {stdoutPath, stderrPath, escapedDescendants});
+    if (call.status !== "ok") {
+        return;
+    }
+    if (external) {
+        state.reviewLog = stdoutPath;
+        return;
+    }
+    state.stepSessionId = call.cliSessionId ?? state.stepSessionId;
+    if (receiptPath) {
+        const reply: Pick<State, "reviewPath"> = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, "utf8")) : {};
+        state.reviewPath = reply.reviewPath;
+        state.ready = !state.reviewPath;
+        delete state.reviewLog;
+        if (state.reviewPath && !state.stepSessionId) {
+            return new Error("Missing main session for external review");
+        }
+    }
+}
+
+/**
  * 认领一个阶段，主步和外声交接时先结清本次调用
  * @param job 当前排队任务
  */
 async function execute(job: JobRow) {
     const state = summary(job);
-    const {taskKey, baseSha, repoRoot, reviewPath, reviewLog} = state;
+    const {baseSha, repoRoot, reviewPath, reviewLog} = state;
     const mode = job.execution_mode;
     const external = reviewPath && !reviewLog ? resolveReviewRoute(stateRoot, job.agent_code) : null;
     if (external && (!state.stepSessionId || !existsSync(reviewPath!) || readUserConfig()?.external_reviews === "disabled")) {
@@ -262,24 +346,19 @@ async function execute(job: JobRow) {
     const agent = external?.target ?? job.agent_code;
     const claim = claimSlot(stateRoot, {jobId: job.id, executionMode: mode, spawnsManagedCli: mode !== "current",
         kind: external ? "review" : "step", agent});
-    if (claim.status !== "claimed" && claim.status !== "bypass_current") {
+    if (claim.status === "bypass_current") {
+        completeCurrent(job, state);
+        return true;
+    }
+    if (claim.status !== "claimed") {
         return false;
     }
-    let active = claim.status === "claimed" ? claim.run : null;
+    const run = claim.run;
+    const stage = external ? "reviewing" : "running";
     let receipt: RunReceipt = {exit_code: null};
+    let settled = false;
+    let failure: unknown;
     try {
-        if (claim.status === "bypass_current") {
-            if (!state.evidencePath || !readFileSync(state.evidencePath, "utf8").trim()) {
-                throw new Error("Missing current session evidence");
-            }
-            write(db => {
-                transitionJobStatus(db, job.id, "queued", "running");
-                transitionJobStatus(db, job.id, "running", "completed");
-            });
-            return true;
-        }
-        const run = claim.run;
-        const stage = external ? "reviewing" : "running";
         if (mode === "worker_worktree" && !job.worktree_path) {
             const tree = {repoRoot, branchName: `parax/${job.id}`, worktreePath: join(directory, "worktrees", job.id), baseSha};
             write(db => {
@@ -288,81 +367,54 @@ async function execute(job: JobRow) {
             });
             job = findJob(stateRoot, job.id)!;
         }
-        const readonly = mode === "worker_readonly" || !!external;
-        const receiptPath = readonly ? undefined : join(directory, "logs", `${run.id}.json`);
-        const context = {taskKey, baseSha, planKey: state.planKey, assignment: job.assignment, allowedPaths: allowedPaths(job),
-            reviewPath, reviewLog, receiptPath};
-        const instruction = readonly ? "Read only. Return findings and evidence. Do not modify files."
-            : "Work only in this checkout within allowedPaths. Commit named changes here. Never merge, push or release. For external review write {reviewPath:absolutePath} to receiptPath and exit. Consume reviewLog on continuation.";
-        const stop = new AbortController();
-        const call = await runSupervised({stateRoot, slug, repoRoot: job.worktree_path ?? repoRoot, jobId: job.id, agent,
-            command: readonly ? readonlyCommand(agent) : undefined, prompt: `${JSON.stringify(context)}\n${instruction}`,
-            modelOverride: external ? external.model : job.model_override, effortOverride: external ? external.effort : job.effort_override,
-            resumeSessionId: external ? undefined : state.stepSessionId, signal: stop.signal,
-            onStart: owner => {
-                Object.assign(state, owner);
-                withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
-                if (findJob(stateRoot, job.id)!.status === "blocked") {
-                    stop.abort();
-                }
-            }});
+        const worker = startWorker(job, state, run, external);
+        const call = await worker.call;
         receipt = {exit_code: call.exitCode, reported_model: call.reportedModel,
             reported_effort: call.reportedEffort, cli_session_id: call.cliSessionId};
-        const {stdoutPath, stderrPath, escapedDescendants} = call;
-        Object.assign(state, {stdoutPath, stderrPath, escapedDescendants});
-        if (external) {
-            if (call.status === "ok") {
-                state.reviewLog = stdoutPath;
+        failure = readWorkerResult(state, call, !!external, worker.receiptPath);
+        if (!failure) {
+            if (mode === "worker_readonly") {
+                state.evidencePath = call.stdoutPath;
             }
-        } else if (call.status === "ok") {
-            state.stepSessionId = call.cliSessionId ?? state.stepSessionId;
-            if (receiptPath) {
-                const reply: Pick<State, "reviewPath"> = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, "utf8")) : {};
-                state.reviewPath = reply.reviewPath;
-                state.ready = !state.reviewPath;
-                delete state.reviewLog;
-                if (state.reviewPath && !state.stepSessionId) {
-                    throw new Error("Missing main session for external review");
+            receipt.result_summary_json = JSON.stringify(state);
+            const stopped = findJob(stateRoot, job.id)!.status === "blocked";
+            const escaped = call.escapedDescendants.length;
+            const next = !stopped && call.status === "ok" && !escaped && (external || state.reviewPath);
+            const status = stopped ? "interrupted" : call.status;
+            const owned = next ? releaseSlotForNextStage(stateRoot, run, receipt) : finishActive(run, {...receipt, status});
+            settled = true;
+            if (job.worktree_path) {
+                gate(job, state);
+            }
+            if (!owned) {
+                if (stopped) {
+                    return true;
                 }
+                failure = new Error("Run already interrupted");
+            } else if (call.status !== "ok" || escaped) {
+                failure = new Error(escaped ? "Supervised descendants still active" : call.status);
+            } else {
+                if (!next) {
+                    withParaxDb(stateRoot, db => transitionJobStatus(db, job.id, stage,
+                        worker.readonly ? "completed" : "merge_pending", JSON.stringify(state)));
+                }
+                return true;
             }
-        }
-        if (mode === "worker_readonly") {
-            state.evidencePath = stdoutPath;
-        }
-        receipt.result_summary_json = JSON.stringify(state);
-        const stopped = findJob(stateRoot, job.id)!.status === "blocked";
-        const next = !stopped && call.status === "ok" && !escapedDescendants.length && (external || state.reviewPath);
-        const status = stopped ? "interrupted" : call.status as Exclude<JobRunRow["status"], "starting" | "running">;
-        const owned = next ? releaseSlotForNextStage(stateRoot, run, receipt) : finishActive(run, {...receipt, status});
-        active = null;
-        if (job.worktree_path) {
-            gate(job, state);
-        }
-        if (!owned) {
-            if (!stopped) {
-                throw new Error("Run already interrupted");
-            }
-            return true;
-        }
-        if (call.status !== "ok" || escapedDescendants.length) {
-            throw new Error(escapedDescendants.length ? "Supervised descendants still active" : call.status);
-        }
-        if (!next) {
-            withParaxDb(stateRoot, db => transitionJobStatus(db, job.id, stage, readonly ? "completed" : "merge_pending", JSON.stringify(state)));
         }
     } catch (error) {
-        if (active) {
-            finishActive(active, {...receipt, status: "failed"});
-            if (job.worktree_path) {
-                try {
-                    gate(job, state);
-                } catch (violation) {
-                    error = violation;
-                }
+        failure = error;
+    }
+    if (!settled) {
+        finishActive(run, {...receipt, status: "failed"});
+        if (job.worktree_path) {
+            try {
+                gate(job, state);
+            } catch (violation) {
+                failure = violation;
             }
         }
-        block(job, error, state);
     }
+    block(job, failure, state);
     return true;
 }
 
@@ -405,6 +457,7 @@ async function integrate(job: JobRow) {
  */
 async function restore(job: JobRow) {
     const state = summary(job);
+    let failure: unknown;
     try {
         if (job.worktree_path) {
             gate(job, state);
@@ -415,27 +468,31 @@ async function restore(job: JobRow) {
                 const result = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
                     checkpoint: {kind: "commit", commit: state.baseSha}});
                 if (result.action !== "backfill_only") {
-                    throw new Error(result.action === "blocked" ? result.reason : result.action);
+                    failure = new Error(result.action === "blocked" ? result.reason : result.action);
                 }
             }
         }
-        if (job.status === "queued") {
+        if (!failure) {
+            if (job.status === "queued") {
+                return;
+            }
+            delete state.reason;
+            write(db => {
+                if (job.status !== "blocked") {
+                    transitionJobStatus(db, job.id, job.status, "blocked");
+                }
+                transitionJobStatus(db, job.id, "blocked", "queued", JSON.stringify(state));
+                if (state.ready) {
+                    transitionJobStatus(db, job.id, "queued", "running");
+                    transitionJobStatus(db, job.id, "running", "merge_pending");
+                }
+            });
             return;
         }
-        delete state.reason;
-        write(db => {
-            if (job.status !== "blocked") {
-                transitionJobStatus(db, job.id, job.status, "blocked");
-            }
-            transitionJobStatus(db, job.id, "blocked", "queued", JSON.stringify(state));
-            if (state.ready) {
-                transitionJobStatus(db, job.id, "queued", "running");
-                transitionJobStatus(db, job.id, "running", "merge_pending");
-            }
-        });
     } catch (error) {
-        block(job, error, state);
+        failure = error;
     }
+    block(job, failure, state);
 }
 
 /**
@@ -517,8 +574,10 @@ async function stopBatch(batchId: string, cancel: boolean) {
         return snapshot;
     });
     if (batch.jobs.every(job => ["completed", "failed", "cancelled"].includes(job.status))) {
-        return batch.jobs.some(job => job.status === "cancelled") ? "cancelled"
-            : batch.jobs.some(job => job.status === "failed") ? "failed" : "completed";
+        if (batch.jobs.some(job => job.status === "cancelled")) {
+            return "cancelled";
+        }
+        return batch.jobs.some(job => job.status === "failed") ? "failed" : "completed";
     }
     let stillRunning = false;
     for (const run of batch.runs.filter(r => r.status === "running")) {
@@ -660,10 +719,17 @@ export async function handleParallel(command: string, args: string[]) {
         }
         batchId = job.batch_id;
     }
-    const action = command === "stop" ? await stopBatch(batchId, args[1] === "--cancel")
-        : command === "resume" ? await resumeBatch(batchId) : await drive(batchId);
+    let action;
+    if (command === "stop") {
+        action = await stopBatch(batchId, args[1] === "--cancel");
+    } else if (command === "resume") {
+        action = await resumeBatch(batchId);
+    } else {
+        action = await drive(batchId);
+    }
     const handoff = action === "completed" ? ["review", "qa", "ship"] : undefined;
-    await Bun.write(Bun.stdout, JSON.stringify({action, handoff, active: countActiveJobRuns(stateRoot), ...readBatchSnapshot(stateRoot, batchId)}) + "\n");
+    const response = {action, handoff, active: countActiveJobRuns(stateRoot), ...readBatchSnapshot(stateRoot, batchId)};
+    await Bun.write(Bun.stdout, JSON.stringify(response) + "\n");
     if (action === "blocked" && command !== "stop") {
         process.exitCode = 1;
     }

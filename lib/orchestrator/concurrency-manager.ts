@@ -57,7 +57,7 @@ export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isP
  */
 export function claimSlot(stateRoot: string, request: SlotRequest, probe?: ProcessLivenessProbe): SlotResult {
     if (request.executionMode === "current" && request.spawnsManagedCli === false) {
-        return {status: "bypass_current"} as const;
+        return {status: "bypass_current"};
     }
     // 持有写锁核对进程归属，避免两个派发方同时结清同一槽位
     return withParaxDb(stateRoot, db => withTransaction(db, () => {

@@ -117,10 +117,11 @@ export function planExecutionWaves(tasks: readonly WaveTaskInput[]): PlannedWave
  */
 export function buildGuidedDispatchPreview(draftTasks: readonly WaveTaskInput[], retainedInputs: readonly string[],
     baseSha: string): DispatchPreview {
-    const tasks = planExecutionWaves(draftTasks).flatMap(({wave, tasks}) => tasks.map(task => {
+    const tasks = planExecutionWaves(draftTasks).flatMap(({wave, tasks: waveTasks}) => waveTasks.map(task => {
         const modelOverride = task.modelOverride?.trim() || null;
         const effortOverride = task.effortOverride?.trim() || null;
-        return {...task, wave, modelOverride, effortOverride, modelLabel: modelOverride ?? "Follow", effortLabel: effortOverride ?? "Follow"};
+        return {...task, wave, modelOverride, effortOverride,
+            modelLabel: modelOverride ?? "Follow", effortLabel: effortOverride ?? "Follow"};
     }));
     return {workflowMode: "guided", baseSha, retainedInputs: [...retainedInputs], tasks};
 }

@@ -84,7 +84,8 @@ interface WatchdogState {
  * @param signal 外部停止信号
  * @param gateSignal 人工关口信号
  */
-export function checkWatchdog(state: WatchdogState, now: number, idleMs: number, signal?: AbortSignal, gateSignal?: AbortSignal): WatchdogStop {
+export function checkWatchdog(state: WatchdogState, now: number, idleMs: number,
+    signal?: AbortSignal, gateSignal?: AbortSignal): WatchdogStop {
     if (signal?.aborted) {
         return "interrupted";
     }
@@ -151,23 +152,53 @@ export async function withSqliteBusyRetry<T>(write: () => T): Promise<T> {
     }
 }
 
+const NETWORK_ERROR =
+    /network[ _-]error|fetch failed|connection (?:reset|refused)|\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT)\b/i;
+
+type Reported = Pick<SupervisedResult, "reportedModel" | "reportedEffort" | "cliSessionId">;
+
+/**
+ * 从有效事件中提取工具披露的会话、模型和档位
+ * @param agent 工作命令
+ * @param data 已识别的原生事件
+ * @param reported 本次调用已收到的实报值
+ */
+function recordMetadata(agent: AgentName, data: NativeEvent, reported: Reported) {
+    let session;
+    if (agent === "codex") {
+        session = data.thread_id;
+    } else if (agent === "claude") {
+        session = data.session_id;
+    } else {
+        session = data.conversation_id;
+    }
+    const messageBody = typeof data.message === "object" ? data.message : undefined;
+    const model = data.model ?? (data.type === "assistant" ? messageBody?.model : null);
+    const effort = data.effort ?? data.model_reasoning_effort ?? data.reasoning_effort;
+    if (typeof session === "string" && session.trim()) {
+        reported.cliSessionId = session;
+    }
+    if (typeof model === "string" && model.trim()) {
+        reported.reportedModel = model;
+    }
+    if (typeof effort === "string" && effort.trim()) {
+        reported.reportedEffort = effort;
+    }
+}
+
 /**
  * 跟踪原生事件中的进展和终态，命令输出与普通正文不参与元数据推断
  * @param agent 工作命令
  * @param state 看门狗的活动记录
  */
-function observeOutput(agent: AgentName, state: WatchdogState) {
+function trackEvents(agent: AgentName, state: WatchdogState) {
     const commands = new Set<string>();
-    const reported = {reportedModel: null as string | null, reportedEffort: null as string | null, cliSessionId: null as string | null};
+    const reported: Reported = {reportedModel: null, reportedEffort: null, cliSessionId: null};
     let completed = false;
     let failed = false;
     let hasContent = false;
     let diagnostic: EndStatus | null = null;
     let awaitingRecovery = false;
-    let pending = "";
-    const decoder = new TextDecoder();
-    const stderrDecoder = new TextDecoder();
-    let stderrLine = "";
 
     /**
      * 按相同顺序归并原生错误与错误流诊断，保留已识别的高优先级类别
@@ -176,11 +207,12 @@ function observeOutput(agent: AgentName, state: WatchdogState) {
     function noteError(error: string) {
         if (diagnostic === "auth_failed" || authFailureReason(error) || /authentication_error|auth_failed/i.test(error)) {
             diagnostic = "auth_failed";
-        } else if (diagnostic === "quota_exceeded" || /insufficient_quota|quota[ _-]exceeded|exceeded your (?:current )?quota|usage limit reached/i.test(error)) {
+        } else if (diagnostic === "quota_exceeded"
+            || /insufficient_quota|quota[ _-]exceeded|exceeded your (?:current )?quota|usage limit reached/i.test(error)) {
             diagnostic = "quota_exceeded";
         } else if (diagnostic === "rate_limited" || /rate[ _-]limit|too many requests|\b429\b/i.test(error)) {
             diagnostic = "rate_limited";
-        } else if (/network[ _-]error|fetch failed|connection (?:reset|refused)|\b(?:ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT)\b/i.test(error)) {
+        } else if (NETWORK_ERROR.test(error)) {
             diagnostic = "network_error";
         }
     }
@@ -200,7 +232,6 @@ function observeOutput(agent: AgentName, state: WatchdogState) {
             return;
         }
         const {type} = data;
-        const messageBody = typeof data.message === "object" ? data.message : undefined;
         const error = typeof data.error === "object" ? data.error?.message ?? data.error : data.error;
         if (agent === "codex") {
             if (type === "item.started" || type === "item.completed") {
@@ -211,7 +242,8 @@ function observeOutput(agent: AgentName, state: WatchdogState) {
                     } else {
                         commands.delete(item.id);
                     }
-                } else if (type === "item.completed" && item?.type === "agent_message" && typeof item.text === "string" && item.text.trim()) {
+                } else if (type === "item.completed" && item?.type === "agent_message"
+                    && typeof item.text === "string" && item.text.trim()) {
                     hasContent = true;
                     awaitingRecovery = false;
                 }
@@ -227,7 +259,7 @@ function observeOutput(agent: AgentName, state: WatchdogState) {
                 return;
             }
         } else if (agent === "claude" && (type === "assistant" || type === "user")) {
-            const content = messageBody?.content;
+            const content = typeof data.message === "object" ? data.message?.content : undefined;
             if (Array.isArray(content)) {
                 for (const block of content) {
                     if (block.type === "tool_use" && block.name === "Bash") {
@@ -252,57 +284,17 @@ function observeOutput(agent: AgentName, state: WatchdogState) {
         }
         state.hasActiveChildCommand = commands.size > 0;
         state.lastValidEventAt = Date.now();
-        const session = agent === "codex" ? data.thread_id : agent === "claude" ? data.session_id : data.conversation_id;
-        const model = data.model ?? (type === "assistant" ? messageBody?.model : null);
-        const effort = data.effort ?? data.model_reasoning_effort ?? data.reasoning_effort;
-        if (typeof session === "string" && session.trim()) {
-            reported.cliSessionId = session;
-        }
-        if (typeof model === "string" && model.trim()) {
-            reported.reportedModel = model;
-        }
-        if (typeof effort === "string" && effort.trim()) {
-            reported.reportedEffort = effort;
-        }
+        recordMetadata(agent, data, reported);
     }
 
     return {
-        reported,
-        /**
-         * 保留跨块的字符和未结束的事件行
-         * @param chunk 标准输出字节
-         */
-        receive(chunk: Uint8Array) {
-            pending += decoder.decode(chunk, {stream: true});
-            if (agent !== "agy" && pending.includes("\n")) {
-                const lines = pending.split("\n");
-                pending = lines.pop()!;
-                for (const line of lines) {
-                    event(line);
-                }
-            }
-        },
-        /**
-         * 按完整行处理诊断，让分块写入和一次写入得到相同结果
-         * @param chunk 标准错误字节
-         */
-        receiveError(chunk: Uint8Array) {
-            const lines = (stderrLine + stderrDecoder.decode(chunk, {stream: true})).split("\n");
-            stderrLine = lines.pop()!;
-            for (const line of lines) {
-                noteError(line);
-            }
-        },
+        reported, event, noteError,
         /**
          * 核对原生终态、退出码和续接会话
          * @param exitCode 真实退出码
          * @param resumeId 指定续接的会话标识
          */
         finish(exitCode: number | null, resumeId?: string): EndStatus {
-            noteError(stderrLine + stderrDecoder.decode());
-            if (pending) {
-                event(pending + decoder.decode());
-            }
             if (exitCode !== 0 || failed || awaitingRecovery || !completed) {
                 const empty = agent === "codex" && exitCode === 0 && !failed && !awaitingRecovery && !hasContent;
                 return diagnostic ?? (empty ? "no_content" : "failed");
@@ -316,6 +308,160 @@ function observeOutput(agent: AgentName, state: WatchdogState) {
 }
 
 /**
+ * 分别解码标准输出和错误流，结束时处理两边的尾行
+ * @param agent 工作命令
+ * @param state 看门狗的活动记录
+ */
+function observeOutput(agent: AgentName, state: WatchdogState) {
+    const events = trackEvents(agent, state);
+    let pending = "";
+    const decoder = new TextDecoder();
+    const stderrDecoder = new TextDecoder();
+    let stderrLine = "";
+
+    return {
+        reported: events.reported,
+        /**
+         * 保留跨块的字符和未结束的事件行
+         * @param chunk 标准输出字节
+         */
+        receive(chunk: Uint8Array) {
+            pending += decoder.decode(chunk, {stream: true});
+            if (agent !== "agy" && pending.includes("\n")) {
+                const lines = pending.split("\n");
+                pending = lines.pop()!;
+                for (const line of lines) {
+                    events.event(line);
+                }
+            }
+        },
+        /**
+         * 按完整行处理诊断，让分块写入和一次写入得到相同结果
+         * @param chunk 标准错误字节
+         */
+        receiveError(chunk: Uint8Array) {
+            const lines = (stderrLine + stderrDecoder.decode(chunk, {stream: true})).split("\n");
+            stderrLine = lines.pop()!;
+            for (const line of lines) {
+                events.noteError(line);
+            }
+        },
+        /**
+         * 处理尾行后判定本次调用的结果
+         * @param exitCode 真实退出码
+         * @param resumeId 指定续接的会话标识
+         */
+        finish(exitCode: number | null, resumeId?: string): EndStatus {
+            events.noteError(stderrLine + stderrDecoder.decode());
+            if (pending) {
+                events.event(pending + decoder.decode());
+            }
+            return events.finish(exitCode, resumeId);
+        },
+    };
+}
+
+/**
+ * 设置受管进程的环境和输入，启动失败时写入错误日志
+ * @param options 调用参数
+ * @param stop 启动前已收到的停止原因
+ * @param err 错误日志描述符
+ */
+function spawnTool(options: RunOptions, stop: WatchdogStop, err: number) {
+    const {agent} = options;
+    const env = agent === "codex" ? codexChildEnv() : runtimeBinEnv();
+    if (agent === "claude") {
+        delete env.CLAUDECODE;
+        delete env.CLAUDE_CODE_ENTRYPOINT;
+    }
+    env[SUPERVISED_JOB_ID_ENV] = options.jobId;
+    env[SESSION_KIND_ENV] = "spawned";
+    if (stop) {
+        return;
+    }
+    try {
+        return Bun.spawn(argv(options), {cwd: options.repoRoot, env, detached: process.platform !== "win32",
+            stdin: Buffer.from(agent === "agy" ? "" : options.prompt), stdout: "pipe", stderr: "pipe"});
+    } catch (error) {
+        writeSync(err, String(error));
+    }
+}
+
+/**
+ * 监听停止信号和超时，进程退出后撤销计时并等候回收
+ * @param child 受管进程
+ * @param options 调用参数和父控信号
+ * @param state 看门狗的活动记录
+ * @param idleMs 空闲时限
+ * @param timeoutMs 本次调用的总时限
+ */
+function watchChild(child: Bun.Subprocess, options: RunOptions, state: WatchdogState, idleMs: number, timeoutMs: number) {
+    const {agent, signal, gateSignal} = options;
+    let stop: WatchdogStop = null;
+    const pid = child.pid;
+    const pgid = process.platform === "win32" ? null : pid;
+    const marker = `${SUPERVISED_JOB_ID_ENV}=${options.jobId}`;
+    /**
+     * 回收本次调用的进程组和脱组后代
+     */
+    const terminate = () => terminateProcessTree(pid, pgid, options.graceMs, marker);
+    let cleanup: ReturnType<typeof terminate> | undefined;
+    /**
+     * 按首次停步原因启动一次回收
+     */
+    const tick = () => {
+        stop ??= checkWatchdog(state, Date.now(), idleMs, signal, gateSignal);
+        if (stop) {
+            cleanup ??= terminate();
+        }
+    };
+    const deadline = setTimeout(() => {
+        stop ??= "timeout";
+        tick();
+    }, state.hardDeadlineAt - Date.now());
+    /**
+     * AGY 退出时才交回 JSON，空闲时从进程树确认仍在运行的命令
+     */
+    const checkIdle = async () => {
+        if (agent === "agy" && Date.now() - state.lastOutputAt >= idleMs) {
+            const active = new Set<number>();
+            await collectDescendants(pid, active);
+            state.hasActiveChildCommand = [...active].some(id => isProcessAlive(id));
+        }
+        if (child.exitCode === null && !stop) {
+            tick();
+            idle = setTimeout(checkIdle, Math.min(100, idleMs));
+        }
+    };
+    let idle = idleMs < timeoutMs ? setTimeout(checkIdle, idleMs) : undefined;
+    signal?.addEventListener("abort", tick);
+    gateSignal?.addEventListener("abort", tick);
+    const exited = child.exited.then(() => {
+        clearTimeout(deadline);
+        clearTimeout(idle);
+        return utcNow();
+    });
+    return {
+        pid, pgid, exited,
+        /**
+         * 组长退出后仍可能有后代持管，回收完成再撤销监听
+         */
+        reap() {
+            return (cleanup ??= terminate()).finally(() => {
+                signal?.removeEventListener("abort", tick);
+                gateSignal?.removeEventListener("abort", tick);
+            });
+        },
+        /**
+         * 读取排空期间仍可收到的停止原因
+         */
+        get stop() {
+            return stop;
+        },
+    };
+}
+
+/**
  * 拉起一个受管调用，退出后交回进程归属、日志位置和原生回执
  * @param options 调用参数和父控信号
  */
@@ -324,15 +470,7 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
     const start = Date.now();
     const state = {lastOutputAt: start, lastValidEventAt: start, hasActiveChildCommand: false, hardDeadlineAt: start + timeoutMs};
     const output = observeOutput(agent, state);
-    /**
-     * 检查本次调用是否需要停步
-     */
-    const check = () => checkWatchdog(state, Date.now(), idleMs, signal, gateSignal);
-    let stop: WatchdogStop = check();
-    /**
-     * 仅在等待人工答复时返回关口状态
-     */
-    const gate = () => stop === "gate_pending" ? "gate_pending" as const : null;
+    const initialStop = checkWatchdog(state, Date.now(), idleMs, signal, gateSignal);
     const dir = join(projectStateDir(stateRoot, slug), "logs");
     mkdirSync(dir, {recursive: true});
     const prefix = join(dir, newId());
@@ -341,71 +479,20 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
     const out = openSync(stdoutPath, "wx", 0o600);
     const err = openSync(stderrPath, "wx", 0o600);
     try {
-        const env = agent === "codex" ? codexChildEnv() : runtimeBinEnv();
-        if (agent === "claude") {
-            delete env.CLAUDECODE;
-            delete env.CLAUDE_CODE_ENTRYPOINT;
-        }
-        env[SUPERVISED_JOB_ID_ENV] = options.jobId;
-        env[SESSION_KIND_ENV] = "spawned";
-        let child;
-        if (!stop) {
-            try {
-                child = Bun.spawn(argv(options), {cwd: options.repoRoot, env, detached: process.platform !== "win32",
-                    stdin: Buffer.from(agent === "agy" ? "" : options.prompt), stdout: "pipe", stderr: "pipe"});
-            } catch (error) {
-                writeSync(err, String(error));
-            }
-        }
+        const child = spawnTool(options, initialStop, err);
         if (!child) {
-            const status: EndStatus = !stop ? "unavailable" : stop === "timeout" ? "timeout" : "interrupted";
-            return {status, jobStatus: gate(), pid: null, pgid: null, exitCode: null, finishedAt: utcNow(),
+            let startStatus: EndStatus = "unavailable";
+            if (initialStop === "timeout") {
+                startStatus = "timeout";
+            } else if (initialStop) {
+                startStatus = "interrupted";
+            }
+            const jobStatus = initialStop === "gate_pending" ? initialStop : null;
+            return {status: startStatus, jobStatus, pid: null, pgid: null, exitCode: null, finishedAt: utcNow(),
                 stdoutPath, stderrPath, ...output.reported, escapedDescendants: []};
         }
-        const pid = child.pid;
-        const pgid = process.platform === "win32" ? null : pid;
-        const marker = `${SUPERVISED_JOB_ID_ENV}=${options.jobId}`;
-        /**
-         * 回收本次调用的进程组和脱组后代
-         */
-        const terminate = () => terminateProcessTree(pid, pgid, options.graceMs, marker);
-        let cleanup: ReturnType<typeof terminate> | undefined;
-        /**
-         * 按首次停步原因启动一次回收
-         */
-        const tick = () => {
-            stop ??= check();
-            if (stop) {
-                cleanup ??= terminate();
-            }
-        };
-        const deadline = setTimeout(() => {
-            stop ??= "timeout";
-            tick();
-        }, state.hardDeadlineAt - Date.now());
-        // AGY 退出时才交回 JSON，空闲时从进程树确认仍在运行的命令
-        /**
-         * 结合仍在执行的子命令判断空闲超时
-         */
-        const checkIdle = async () => {
-            if (agent === "agy" && Date.now() - state.lastOutputAt >= idleMs) {
-                const active = new Set<number>();
-                await collectDescendants(pid, active);
-                state.hasActiveChildCommand = [...active].some(id => isProcessAlive(id));
-            }
-            if (child.exitCode === null && !stop) {
-                tick();
-                idle = setTimeout(checkIdle, Math.min(100, idleMs));
-            }
-        };
-        let idle = idleMs < timeoutMs ? setTimeout(checkIdle, idleMs) : undefined;
-        signal?.addEventListener("abort", tick);
-        gateSignal?.addEventListener("abort", tick);
-        const exited = child.exited.then(() => {
-            clearTimeout(deadline);
-            clearTimeout(idle);
-            return utcNow();
-        });
+        const watch = watchChild(child, options, state, idleMs, timeoutMs);
+        const {pid, pgid, exited} = watch;
         const stdoutPump = drainStreamWithTimeout(child.stdout, (chunk) => {
             state.lastOutputAt = Date.now();
             writeSync(out, chunk);
@@ -416,20 +503,18 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
             writeSync(err, chunk);
             output.receiveError(chunk);
         }, options.drainTimeoutMs, exited);
+        let cleanup;
         try {
             await Promise.all([exited, stdoutPump, stderrPump,
                 withSqliteBusyRetry(() => options.onStart?.({pid, pgid, stdoutPath, stderrPath}))]);
         } finally {
-            // 组长退出后仍可能有后代持管，回收完成再撤销监听
-            await (cleanup ??= terminate()).finally(() => {
-                signal?.removeEventListener("abort", tick);
-                gateSignal?.removeEventListener("abort", tick);
-            });
+            cleanup = await watch.reap();
             await Promise.allSettled([exited, stdoutPump, stderrPump]);
         }
         const status = output.finish(child.exitCode, options.resumeSessionId);
-        return {status: stop === "gate_pending" ? "interrupted" : stop ?? status, jobStatus: gate(),
-            pid, pgid, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...await cleanup};
+        const {stop} = watch;
+        return {status: stop === "gate_pending" ? "interrupted" : stop ?? status, jobStatus: stop === "gate_pending" ? stop : null,
+            pid, pgid, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...cleanup};
     } finally {
         closeSync(out);
         closeSync(err);
