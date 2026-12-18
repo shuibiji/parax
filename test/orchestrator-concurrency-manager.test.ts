@@ -7,12 +7,12 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
-import {ensureProject, withParaxDb} from "../lib/db";
-import {claimSlot, releaseSlotForNextStage} from "../lib/orchestrator/slot-pool";
+import {ensureProject, withParaxDb, withTransaction} from "../lib/db";
+import {claimSlot, releaseSlotForNextStage} from "../lib/orchestrator/concurrency-manager";
 import {
-    createJobBatch, findJob, finishJobRun, listActiveJobRuns, listJobRuns, markJobRunRunning, transitionJobStatus,
-} from "../lib/orchestrator/store";
-import type {ExecutionMode, ProcessLivenessProbe} from "../lib/orchestrator/types";
+    createJobBatch, findJob, finishJobRun, listActiveJobRuns, listJobRuns, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
+} from "../lib/orchestrator/job-store";
+import type {ExecutionMode, ProcessLivenessProbe} from "../lib/orchestrator/job-types";
 
 let root: string;
 
@@ -157,5 +157,26 @@ test.each(["pool", "store"])("a job requeued after %s interruption never inherit
         expect(claimSlot(root, queue(db, "b"), () => false).status).toBe("full");
         expect(listActiveJobRuns(root).map(row => row.id)).toEqual([retry.id]);
         expect(findJob(root, task.jobId)?.result_summary_json).toBe('{"artifact":"plan"}');
+    });
+});
+
+test("transaction reads see uncommitted ownership while path snapshots see the previous run", () => {
+    withParaxDb(root, db => {
+        const task = queue(db, "app");
+        const {run} = claim(task);
+        const before = findJob(root, task.jobId)!;
+        const owner = '{"pid":101,"pgid":100}';
+        withTransaction(db, () => {
+            markJobRunRunning(db, run, "session", owner);
+            expect(findJob(db, task.jobId)?.result_summary_json).toBe(owner);
+            expect(listActiveJobRuns(db)).toMatchObject([{id: run.id, status: "running"}]);
+            expect(readBatchSnapshot(db, before.batch_id)).toMatchObject({
+                jobs: [{id: task.jobId, result_summary_json: owner}], runs: [{id: run.id, cli_session_id: "session"}],
+            });
+            expect(findJob(root, task.jobId)).toEqual(before);
+            expect(listActiveJobRuns(root)).toEqual([run]);
+            expect(readBatchSnapshot(root, before.batch_id)).toEqual({jobs: [before], runs: [run]});
+        });
+        expect(findJob(root, task.jobId)?.result_summary_json).toBe(owner);
     });
 });

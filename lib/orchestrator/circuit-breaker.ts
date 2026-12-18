@@ -1,14 +1,15 @@
 /**
  * @fileoverview 在作业回执中保存目标关口，分别限制同缺陷修复、规划修订和跨阶段返工
  */
-import {ensureLocalIdentity, utcNow, withParaxDb, withTransaction} from "../db";
+import {ensureLocalIdentity, withParaxDb, withTransaction} from "../db";
 import {applyGate, freezeAnchor, type GateEvent, type GoalGate} from "./goal-anchor";
-import {findJob, transitionJobStatus} from "./store";
+import {findJob, saveSummary, transitionJobStatus} from "./job-store";
+import type {JobStatus} from "./job-types";
 
 const planRevisionLimit = 3;
 
 type Repair = {patch: string; failureLog: string};
-type Guard = GoalGate & {
+export type Guard = GoalGate & {
     failures: Record<string, Repair[]>;
     planRevisions: number;
     crossStageReworks: number;
@@ -17,7 +18,8 @@ type Guard = GoalGate & {
 };
 type RoundEvent = GateEvent | ({type: "repair_failed"; caseKey: string; failureKind: string; title: string} & Repair)
     | {type: "cross_stage_rework"} | {type: "technical_retry"; reason: "rate_limited" | "5xx" | "network_error"};
-type GuardEvent = RoundEvent | {type: "lock"; anchor: GoalGate["anchor"]} | {type: "resume"};
+export type GuardResult = Guard & {status: JobStatus; outcome: string};
+export type GuardEvent = RoundEvent | {type: "lock"; anchor: GoalGate["anchor"]} | {type: "resume"};
 
 /**
  * 复验失败按已修轮次计，跨阶段返工在动手前扣预算
@@ -62,9 +64,9 @@ function advance(guard: Guard, event: RoundEvent) {
  * @param jobId 当前任务标识
  * @param event 首次锁定、续跑或本轮事件
  */
-export function applyJobGuard(stateRoot: string, jobId: string, event: GuardEvent) {
+export function applyJobGuard(stateRoot: string, jobId: string, event: GuardEvent): GuardResult {
     return withParaxDb(stateRoot, db => withTransaction(db, () => {
-        const job = findJob(stateRoot, jobId);
+        const job = findJob(db, jobId);
         if (!job) {
             throw new Error(`Job not found: ${jobId}`);
         }
@@ -107,8 +109,7 @@ export function applyJobGuard(stateRoot: string, jobId: string, event: GuardEven
             transitionJobStatus(db, jobId, job.status, status, json);
         } else {
             // 状态表没有原地流转，单纯记账时沿用当前事务的写锁
-            db.run("UPDATE parax_jobs SET result_summary_json = ?, updated_by = ?, updated_at = ? WHERE id = ?",
-                [json, ensureLocalIdentity(db).userId, utcNow(), jobId]);
+            saveSummary(db, jobId, json, ensureLocalIdentity(db).userId);
         }
         return {...guard, status, outcome: guard.tripped ? "tripped" : outcome};
     }));

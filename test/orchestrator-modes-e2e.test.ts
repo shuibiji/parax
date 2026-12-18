@@ -7,7 +7,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {join} from "node:path";
 import {withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/decision-log";
-import {readBatchSnapshot} from "../lib/orchestrator/store";
+import {readBatchSnapshot} from "../lib/orchestrator/job-store";
 import {replaceImplementationTasks} from "../lib/plan-artifact";
 import {planBody, seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -242,7 +242,7 @@ test("auto consumes only a user Plan Accept, audits the single lane and stops at
     expect(run(0, "resume", id).runs).toHaveLength(runs.length);
 }, 15000);
 
-test("auto hands an explicit approved dispatch to the parallel integrator before Review", () => {
+test("auto hands an explicit approved dispatch to the batch runner before Review", () => {
     publish(true);
     const result = run(0, "run", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve");
     expect(result.summary).toMatchObject({lane: "parallel", url});

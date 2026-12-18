@@ -6,36 +6,43 @@ import {join} from "node:path";
 import {parseArgs} from "node:util";
 import {deriveSlug} from "../../bin/parax-slug";
 import {AGENT_NAMES} from "../agents";
-import {ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow} from "../db";
+import {ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PlanRow} from "../db";
 import {readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow} from "../plan-artifact";
 import {paraxStateRoot} from "../project-settings";
-import {applyJobGuard} from "./circuit-breaker";
+import {applyJobGuard, type Guard, type GuardEvent} from "./circuit-breaker";
+import {branchReviews} from "./evidence-query";
 import {freezeAnchor} from "./goal-anchor";
-import {handleParallel} from "./integrator";
-import {runAuto} from "./mode-auto";
-import {applyAutopilot} from "./mode-autopilot";
-import {isProcessAlive} from "./process-tree";
-import {countActiveJobRuns, createJobBatch, findJob, readBatchSnapshot, transitionJobStatus} from "./store";
-import type {JobSkill, JobStatus} from "./types";
-import {git} from "./worktree-mgr";
+import {handleParallel, type Dispatch} from "./batch-runner";
+import {runAuto} from "./auto-policy";
+import {applyAutopilot, type AutopilotEvent} from "./autopilot-policy";
+import {isProcessAlive} from "./process-manager";
+import {
+    countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot, replaceJobSummary, transitionJobStatus, workerBatch,
+} from "./job-store";
+import type {JobSkill, JobStatus} from "./job-types";
+import {git} from "./worktree-manager";
 
 const root = paraxStateRoot();
 const slug = deriveSlug();
-const single = join(import.meta.dir, "single-lane.ts");
+const single = join(import.meta.dir, "job-runner.ts");
 const cli = join(import.meta.dir, "../../bin/parax.ts");
-type Pilot = Parameters<typeof applyAutopilot>[2];
-type Selection = Extract<Pilot, {type: "prepare_pr"}>;
-type Event = Exclude<Parameters<typeof applyJobGuard>[2], {type: "approve" | "lock" | "resume"}>
+type Selection = Extract<AutopilotEvent, {type: "prepare_pr"}>;
+type Event = Exclude<GuardEvent, {type: "approve" | "lock" | "resume"}>
     | {type: "decision"; reason: string; proposal?: Partial<Guard["anchor"]>};
-type Guard = Omit<ReturnType<typeof applyJobGuard>, "status" | "outcome">;
+type PlanScope = {goals: string[]; exclusions: string[]; acceptanceCriteria: string[]};
+type ManagedDispatch = Pick<Dispatch, "planKey" | "phases" | "tasks">;
+type StepResult = {
+    receipt?: {events?: Event[]; assumptions?: string[]; change?: Extract<AutopilotEvent, {type: "reviews"}>["change"]; ui?: boolean; body?: string};
+    planPath?: string; url?: string; qaBase?: string; reason?: string; stderrPath?: string;
+};
 const delivery: JobSkill[] = ["implement", "review", "qa", "ship"];
 interface State {
     guard?: Guard;
     supervisorPid?: number;
     planPath?: string;
     planVersion?: string;
-    planScope?: ReturnType<typeof scope>;
+    planScope?: PlanScope;
     lane: Selection["lane"];
     parallel?: string;
     parallelBatch?: string;
@@ -70,7 +77,7 @@ function stateOf(job: JobRow): State {
  */
 function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
     withParaxDb(root, db => withTransaction(db, () => {
-        const current = db.query<JobRow, string[]>("SELECT * FROM parax_jobs WHERE id=?").get(job.id)!;
+        const current = findJob(db, job.id)!;
         const latest = stateOf(current);
         if (target === "running" && (current.status === "blocked" || (latest.supervisorPid && latest.supervisorPid !== process.pid && isProcessAlive(latest.supervisorPid)))) {
             throw new Error("Automatic batch stopped or already running");
@@ -78,30 +85,23 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
         state.guard = latest.guard;
         if (skill) {
             state.step = newId();
-            const assignment = JSON.stringify({mode: job.workflow_mode, anchor: state.guard!.anchor, lane: state.lane,
+            const guard = state.guard!;
+            const assignment = JSON.stringify({mode: job.workflow_mode, anchor: guard.anchor, lane: state.lane,
                 reviews: state.reviews, prHeader: state.prHeader,
                 policy: "Execute this stage only. Never ask for assignments. Use auto_policy for in-scope review choices. "
                     + "Stop for changed goals, missing permission, unknown dirty tree, risk acceptance or weaker assertions."
-                    + (skill === "qa" && state.guard!.crossStageReworks >= 2 ? " QA is read-only. Verify only; do not modify code." : ""),
+                    + (skill === "qa" && guard.crossStageReworks >= 2 ? " QA is read-only. Verify only; do not modify code." : ""),
                 receipt: "Include assumptions:string[] and events with type decision {reason,proposal?}, outside_review {proposal}, "
                     + "hard_stop {reason}, plan_revision {gateVersion}, repair_failed {caseKey,failureKind,title,patch,failureLog} or cross_stage_rework. "
                     + "Return at each repair or rework. Plan: include change {files,changedLines,ui,architecture,schema,publicApi}. "
                     + "Plan Review: include ui. Publish each selected phase and its review. Ship: prepend prHeader verbatim."});
-            const added = db.run(`INSERT INTO parax_jobs (id,created_by,created_at,updated_by,updated_at,project_id,batch_id,job_no,skill_name,
-                workflow_mode,assignment,execution_mode,agent_code,worktree_branch,worktree_path,status,result_summary_json)
-                SELECT ?1,created_by,?2,updated_by,?2,project_id,batch_id,(SELECT max(job_no)+1 FROM parax_jobs WHERE batch_id=?3),
-                    ?4,workflow_mode,?5,'current',agent_code,worktree_branch,worktree_path,'queued',?6 FROM parax_jobs WHERE id=?7`,
-            [state.step, utcNow(), job.batch_id, skill, assignment, JSON.stringify({planPath: state.planPath}), job.id]);
-            if (added.changes !== 1) {
-                throw new Error("Failed to enqueue managed stage");
-            }
+            enqueueManagedStage(db, job, state.step, skill, assignment, JSON.stringify({planPath: state.planPath}));
         }
         const text = JSON.stringify(state);
         if (current.status !== target) {
             transitionJobStatus(db, job.id, current.status, target, text);
-        } else if (db.run("UPDATE parax_jobs SET result_summary_json=?,updated_at=? WHERE id=? AND status=?",
-            [text, utcNow(), job.id, target]).changes !== 1) {
-            throw new Error("Job state changed");
+        } else {
+            replaceJobSummary(db, current, text);
         }
     }));
 }
@@ -110,7 +110,7 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
  * 提取正式方案中不得由评审删改的约定
  * @param plan 正式方案记录
  */
-function scope(plan: ReturnType<typeof readPlanRow>) {
+function scope(plan: PlanRow): PlanScope {
     return {goals: [plan.problem_statement || plan.title], exclusions: plan.non_goals ? [plan.non_goals] : [],
         acceptanceCriteria: plan.success_criteria ? [plan.success_criteria] : []};
 }
@@ -138,15 +138,15 @@ function acceptPlan(job: JobRow, state: State, accept?: string) {
     const anchor = freezeAnchor({rawPrompt: answer.rationale, ...scope(plan), gateVersion: 1});
     applyJobGuard(root, job.id, {type: "lock", anchor});
     applyJobGuard(root, job.id, {type: "approve", decision: {gate: "plan_accept", gateVersion: 1, source: "human_signed"}});
-    const dispatch = state.parallel && JSON.parse(readFileSync(state.parallel, "utf8"));
+    const dispatch: ManagedDispatch | undefined = state.parallel ? JSON.parse(readFileSync(state.parallel, "utf8")) : undefined;
     const tasks = dispatch?.tasks;
     const route = runAuto(root, job.id, {explicitParallelDispatch: !!tasks,
-        assignments: tasks?.map((t: {agentCode: string; taskKey: string}) => ({agent_code: t.agentCode, assignment: t.taskKey}))});
+        assignments: tasks?.map(t => ({agent_code: t.agentCode, assignment: t.taskKey}))});
     if (route.status !== "running" || (state.parallel && route.lane !== "parallel")) {
         throw new Error("Missing approved assignments");
     }
     state.lane = route.lane;
-    state.reviews = dispatch ? dispatch.phases.map((p: {phase: JobSkill}) => p.phase)
+    state.reviews = dispatch ? dispatch.phases.map(p => p.phase)
         : ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"];
     state.pending = route.lane === "parallel" ? [...delivery] : [...state.reviews, ...delivery];
     return true;
@@ -159,9 +159,7 @@ function acceptPlan(job: JobRow, state: State, accept?: string) {
  */
 function engineeringReady(job: JobRow, state: State) {
     const plan = readPlanRow(root, slug, projectPlanRef(state.planPath!, slug)!.planKey);
-    const rows = withParaxDbReadOnly(root, db => db.query<{kind: string; status: string; created_at: string; commit_sha: string}, string[]>(
-        `SELECT kind,status,created_at,commit_sha FROM parax_reviews WHERE project_id=? AND plan_id=? AND branch=?
-         AND created_at>=? ORDER BY created_at DESC,rowid DESC`).all(job.project_id, plan.id, job.worktree_branch!, state.parallel ? "" : job.created_at))!;
+    const rows = withParaxDbReadOnly(root, db => branchReviews(db, job, plan.id, state.parallel ? "" : job.created_at))!;
     const row = rows.find(r => r.kind === "plan-eng-review");
     if (state.reviews.some(phase => phase !== "qa" && !rows.some(r => r.kind === phase))) {
         throw new Error("Missing selected phase review");
@@ -234,7 +232,7 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
 async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobStatus> {
     const pilot = job.workflow_mode === "autopilot";
     if (skill === "implement" && state.parallel) {
-        const dispatch = JSON.parse(readFileSync(state.parallel, "utf8"));
+        const dispatch: ManagedDispatch = JSON.parse(readFileSync(state.parallel, "utf8"));
         if (dispatch.planKey !== projectPlanRef(state.planPath!, slug)!.planKey) {
             throw new Error("Dispatch Plan changed");
         }
@@ -263,17 +261,18 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
     }
     const {jobs, runs} = await invoke(single, ["resume", state.step!]);
     const step = jobs.find(row => row.id === state.step)!;
-    const {receipt = {}, planPath, url, qaBase, reason, stderrPath} = JSON.parse(step.result_summary_json!);
+    const {receipt = {}, planPath, url, qaBase, reason, stderrPath}: StepResult = JSON.parse(step.result_summary_json!);
     if (findJob(root, job.id)!.status === "blocked") {
         return "blocked";
     }
     const calls = runs.filter(r => r.job_id === step.id);
     const last = calls.at(-1);
     const events: Event[] = last?.id === state.lastRun ? [] : receipt.events ?? [];
+    // 排队时没有日志，受管调用结清为 failed 时已登记错误日志路径
     for (const call of calls.slice(calls.findIndex(r => r.id === state.lastRun) + 1)) {
         if (call.status === "network_error" || call.status === "rate_limited") {
             events.push({type: "technical_retry", reason: call.status});
-        } else if (call.status === "failed" && reason === "failed" && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(stderrPath, "utf8"))) {
+        } else if (call.status === "failed" && reason === "failed" && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(stderrPath!, "utf8"))) {
             events.push({type: "technical_retry", reason: "5xx"});
         }
     }
@@ -329,7 +328,7 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
     }
     state.pending.shift();
     if (skill === "plan") {
-        const choice = applyAutopilot(root, job.id, {type: "reviews", change: receipt.change});
+        const choice = applyAutopilot(root, job.id, {type: "reviews", change: receipt.change!});
         if (!("reviews" in choice)) {
             return "blocked";
         }
@@ -350,7 +349,7 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
             record(job, state, skill, {type: "decision", reason: decision.reason});
         }
     } else if (skill === "ship") {
-        if (!url || (pilot && !receipt.body?.startsWith(state.prHeader))) {
+        if (!url || (pilot && !receipt.body?.startsWith(state.prHeader!))) {
             throw new Error("Missing verified PR or disclosure");
         }
         const end = pilot ? applyAutopilot(root, job.id, {type: "verified_pr", url})
@@ -382,7 +381,8 @@ function start(args: string[]) {
     const state: State = {lane: "single", pending: ["plan"], reviews: [], prunedReviews: [], assumptions: [], audit: []};
     if (parallel) {
         const input = readFileSync(parallel, "utf8");
-        if (!JSON.parse(input).tasks?.length) {
+        const dispatch: ManagedDispatch = JSON.parse(input);
+        if (!dispatch.tasks?.length) {
             throw new Error("Missing approved assignments");
         }
         const logs = join(projectStateDir(root, slug), "logs");
@@ -411,10 +411,9 @@ async function drive(job: JobRow, command: string) {
     if (job.status === "completed" || state.guard?.stop || state.guard?.tripped) {
         return;
     }
-    if (state.workerPid && !state.parallelBatch) {
-        state.parallelBatch = withParaxDbReadOnly(root, db => db.query<{batch_id: string}, [string, number]>(
-            `SELECT batch_id FROM parax_jobs WHERE project_id=? AND job_no=1 AND result_summary_json->>'wave'=1
-             AND result_summary_json->>'supervisorPid'=? ORDER BY rowid DESC LIMIT 1`).get(job.project_id, state.workerPid!)?.batch_id) ?? undefined;
+    const {workerPid} = state;
+    if (workerPid && !state.parallelBatch) {
+        state.parallelBatch = withParaxDbReadOnly(root, db => workerBatch(db, job.project_id, workerPid)) ?? undefined;
     }
     if (command === "stop") {
         save(job, {...state, reason: "Stopped"}, "blocked");

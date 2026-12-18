@@ -7,8 +7,8 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {applyJobGuard} from "../lib/orchestrator/circuit-breaker";
-import {applyAutopilot, AUTOPILOT_PRUNE_THRESHOLDS, formatAutopilotPrHeader} from "../lib/orchestrator/mode-autopilot";
-import {createJobBatch, findJob} from "../lib/orchestrator/store";
+import {applyAutopilot, AUTOPILOT_PRUNE_THRESHOLDS, formatAutopilotPrHeader} from "../lib/orchestrator/autopilot-policy";
+import {createJobBatch, findJob} from "../lib/orchestrator/job-store";
 
 const root = mkdtempSync(join(tmpdir(), "pilot-"));
 const start = {type: "start", mode: "autopilot", rawPrompt: "  Fix empty search results.  "} as const;

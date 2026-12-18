@@ -1,10 +1,10 @@
 /**
  * @fileoverview 按用户原话直启全自动作业，裁剪评审并在 PR 顶部披露自动决定
  */
-import {applyJobGuard} from "./circuit-breaker";
+import {applyJobGuard, type GuardEvent, type GuardResult} from "./circuit-breaker";
 import type {GoalGate} from "./goal-anchor";
-import {findJob} from "./store";
-import type {JobSkill, WorkflowMode} from "./types";
+import {findJob} from "./job-store";
+import type {JobSkill, WorkflowMode} from "./job-types";
 
 // 文件数和变更行数都在上限内才算小修
 export const AUTOPILOT_PRUNE_THRESHOLDS = {maxFiles: 3, maxChangedLines: 120} as const;
@@ -15,8 +15,12 @@ type Change = {
 };
 type PolicyNote = {source: "auto_policy"; text: string};
 type PrunedReview = {source: "auto_policy"; review: JobSkill; reason: string};
-type GuardEvent = Parameters<typeof applyJobGuard>[2];
-type AutopilotEvent = Exclude<GuardEvent, {type: "lock" | "approve"}>
+type AutopilotResult = GuardResult
+    | (GuardResult & {source: "auto_policy"; lane: "single" | "parallel"; promptForDispatch: false})
+    | (GuardResult & {source: "auto_policy"; reviews: JobSkill[]; prunedReviews: PrunedReview[]})
+    | (GuardResult & {action: "stop"; verifiedPrUrl: string})
+    | (GuardResult & {assumptions: PolicyNote[]; autoDecisions: PolicyNote[]; prBody: string});
+export type AutopilotEvent = Exclude<GuardEvent, {type: "lock" | "approve"}>
     | ({type: "start"; mode?: WorkflowMode; explicitParallelDispatch?: boolean}
         & Partial<Omit<GoalGate["anchor"], "gateVersion">>)
     | {type: "approve"; gate: GoalGate["approvals"][number]["gate"]; gateVersion: number; reason: string}
@@ -84,7 +88,7 @@ function policyNote(text: string): PolicyNote {
  * @param jobId 当前作业标识
  * @param event 启动请求、实际改动、关口事件或交付回执
  */
-export function applyAutopilot(stateRoot: string, jobId: string, event: AutopilotEvent) {
+export function applyAutopilot(stateRoot: string, jobId: string, event: AutopilotEvent): AutopilotResult {
     if (findJob(stateRoot, jobId)?.workflow_mode !== "autopilot") {
         throw new Error("Autopilot requires an autopilot job");
     }

@@ -7,14 +7,47 @@ import {join} from "node:path";
 import {type AgentName, authFailureReason, runtimeBinEnv} from "../agents";
 import {codexChildEnv} from "../agents/codex";
 import {newId, projectStateDir, utcNow} from "../db";
-import {collectDescendants, drainStreamWithTimeout, isProcessAlive, terminateProcessTree} from "./process-tree";
-import type {RunStatus} from "./types";
-import {checkWatchdog} from "./watchdog";
+import {collectDescendants, drainStreamWithTimeout, isProcessAlive, terminateProcessTree} from "./process-manager";
+import type {RunStatus} from "./job-types";
 
 export const SUPERVISED_JOB_ID_ENV = "PARAX_SUPERVISED_JOB_ID";
-export const SESSION_KIND_ENV = "PARAX_SESSION_KIND";
+const SESSION_KIND_ENV = "PARAX_SESSION_KIND";
 
 type EndStatus = Exclude<RunStatus, "starting" | "running">;
+export type ProcessOwner = Partial<Pick<SupervisedResult, "pid" | "pgid">>;
+export interface SupervisedResult {
+    status: EndStatus;
+    jobStatus: "gate_pending" | null;
+    pid: number | null;
+    pgid: number | null;
+    exitCode: number | null;
+    finishedAt: string;
+    stdoutPath: string;
+    stderrPath: string;
+    reportedModel: string | null;
+    reportedEffort: string | null;
+    cliSessionId: string | null;
+    escapedDescendants: number[];
+}
+type ToolBlock = {type: "tool_use"; name: string; id: string} | {type: "tool_result"; tool_use_id: string};
+interface NativeEvent {
+    type?: string;
+    subtype?: string;
+    item?: {type: "command_execution"; id: string} | {type: "agent_message"; text?: unknown};
+    message?: string | {content?: ToolBlock[]; model?: unknown};
+    error?: string | {message?: unknown};
+    is_error?: boolean;
+    status?: string;
+    result?: unknown;
+    response?: unknown;
+    thread_id?: unknown;
+    session_id?: unknown;
+    conversation_id?: unknown;
+    model?: unknown;
+    effort?: unknown;
+    model_reasoning_effort?: unknown;
+    reasoning_effort?: unknown;
+}
 interface RunOptions {
     jobId: string;
     agent: AgentName;
@@ -33,6 +66,52 @@ interface RunOptions {
     signal?: AbortSignal;
     gateSignal?: AbortSignal;
     onStart?: (ownership: {pid: number; pgid: number | null; stdoutPath: string; stderrPath: string}) => void;
+}
+
+type WatchdogStop = "interrupted" | "gate_pending" | "timeout" | null;
+interface WatchdogState {
+    lastOutputAt: number;
+    lastValidEventAt: number;
+    hasActiveChildCommand: boolean;
+    hardDeadlineAt: number;
+}
+
+/**
+ * 判断停止原因，活跃命令只豁免空闲检查
+ * @param state 本步的活动记录和固定截止时间
+ * @param now 当前时间，单位为毫秒
+ * @param idleMs 两类活动都停止后允许等待的毫秒数
+ * @param signal 外部停止信号
+ * @param gateSignal 人工关口信号
+ */
+export function checkWatchdog(state: WatchdogState, now: number, idleMs: number, signal?: AbortSignal, gateSignal?: AbortSignal): WatchdogStop {
+    if (signal?.aborted) {
+        return "interrupted";
+    }
+    if (gateSignal?.aborted) {
+        return "gate_pending";
+    }
+    const idle = now - Math.max(state.lastOutputAt, state.lastValidEventAt) >= idleMs;
+    if (now >= state.hardDeadlineAt || (idle && !state.hasActiveChildCommand)) {
+        return "timeout";
+    }
+    return null;
+}
+
+/**
+ * 按三家原生权限约束外审进程
+ * @param agent 本次只读工具
+ */
+export function readonlyCommand(agent: AgentName) {
+    if (agent === "codex") {
+        return [agent, "-c", 'sandbox_mode="read-only"'];
+    }
+    if (agent === "claude") {
+        return [agent, "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep",
+            "--strict-mcp-config", "--disable-slash-commands"];
+    }
+    return [agent, "--mode", "plan", "--sandbox", "--disable-slash-commands", "--settings",
+        JSON.stringify({permissions: {deny: ["write_file(*)", "command(*)"]}})];
 }
 
 /**
@@ -77,7 +156,7 @@ export async function withSqliteBusyRetry<T>(write: () => T): Promise<T> {
  * @param agent 工作命令
  * @param state 看门狗的活动记录
  */
-function observeOutput(agent: AgentName, state: Parameters<typeof checkWatchdog>[0]) {
+function observeOutput(agent: AgentName, state: WatchdogState) {
     const commands = new Set<string>();
     const reported = {reportedModel: null as string | null, reportedEffort: null as string | null, cliSessionId: null as string | null};
     let completed = false;
@@ -111,13 +190,18 @@ function observeOutput(agent: AgentName, state: Parameters<typeof checkWatchdog>
      * @param line 原生 JSON 记录
      */
     function event(line: string) {
-        let data;
+        let data: NativeEvent | null;
         try {
             data = JSON.parse(line);
         } catch {
             return;
         }
-        const type = data?.type;
+        if (!data) {
+            return;
+        }
+        const {type} = data;
+        const messageBody = typeof data.message === "object" ? data.message : undefined;
+        const error = typeof data.error === "object" ? data.error?.message ?? data.error : data.error;
         if (agent === "codex") {
             if (type === "item.started" || type === "item.completed") {
                 const item = data.item;
@@ -135,7 +219,7 @@ function observeOutput(agent: AgentName, state: Parameters<typeof checkWatchdog>
                 failed ||= type === "turn.failed";
                 completed = false;
                 awaitingRecovery = true;
-                const message = data.message ?? data.error?.message ?? data.error;
+                const message = data.message ?? error;
                 noteError(typeof message === "string" ? message : JSON.stringify(message ?? ""));
             } else if (type === "turn.completed") {
                 completed = true;
@@ -143,7 +227,7 @@ function observeOutput(agent: AgentName, state: Parameters<typeof checkWatchdog>
                 return;
             }
         } else if (agent === "claude" && (type === "assistant" || type === "user")) {
-            const content = data.message?.content;
+            const content = messageBody?.content;
             if (Array.isArray(content)) {
                 for (const block of content) {
                     if (block.type === "tool_use" && block.name === "Bash") {
@@ -153,12 +237,12 @@ function observeOutput(agent: AgentName, state: Parameters<typeof checkWatchdog>
                     }
                 }
             }
-        } else if ((agent === "claude" && type === "result") || (agent === "agy" && data)) {
+        } else if ((agent === "claude" && type === "result") || agent === "agy") {
             completed = agent === "claude" ? data.subtype === "success" && data.is_error !== true : data.status === "SUCCESS";
             failed = !completed;
             const answer = agent === "claude" ? data.result : data.response;
             if (failed) {
-                const message = data.error?.message ?? data.error ?? answer ?? data.status;
+                const message = error ?? answer ?? data.status;
                 noteError(typeof message === "string" ? message : JSON.stringify(message ?? ""));
             } else if (typeof answer === "string") {
                 hasContent = !!answer.trim();
@@ -169,7 +253,7 @@ function observeOutput(agent: AgentName, state: Parameters<typeof checkWatchdog>
         state.hasActiveChildCommand = commands.size > 0;
         state.lastValidEventAt = Date.now();
         const session = agent === "codex" ? data.thread_id : agent === "claude" ? data.session_id : data.conversation_id;
-        const model = data.model ?? (type === "assistant" ? data.message?.model : null);
+        const model = data.model ?? (type === "assistant" ? messageBody?.model : null);
         const effort = data.effort ?? data.model_reasoning_effort ?? data.reasoning_effort;
         if (typeof session === "string" && session.trim()) {
             reported.cliSessionId = session;
@@ -235,7 +319,7 @@ function observeOutput(agent: AgentName, state: Parameters<typeof checkWatchdog>
  * 拉起一个受管调用，退出后交回进程归属、日志位置和原生回执
  * @param options 调用参数和父控信号
  */
-export async function runSupervised(options: RunOptions) {
+export async function runSupervised(options: RunOptions): Promise<SupervisedResult> {
     const {agent, stateRoot, slug, signal, gateSignal, timeoutMs = 300_000, idleMs = timeoutMs} = options;
     const start = Date.now();
     const state = {lastOutputAt: start, lastValidEventAt: start, hasActiveChildCommand: false, hardDeadlineAt: start + timeoutMs};
@@ -244,7 +328,7 @@ export async function runSupervised(options: RunOptions) {
      * 检查本次调用是否需要停步
      */
     const check = () => checkWatchdog(state, Date.now(), idleMs, signal, gateSignal);
-    let stop = check();
+    let stop: WatchdogStop = check();
     /**
      * 仅在等待人工答复时返回关口状态
      */
@@ -276,7 +360,7 @@ export async function runSupervised(options: RunOptions) {
         if (!child) {
             const status: EndStatus = !stop ? "unavailable" : stop === "timeout" ? "timeout" : "interrupted";
             return {status, jobStatus: gate(), pid: null, pgid: null, exitCode: null, finishedAt: utcNow(),
-                stdoutPath, stderrPath, ...output.reported, escapedDescendants: [] as number[]};
+                stdoutPath, stderrPath, ...output.reported, escapedDescendants: []};
         }
         const pid = child.pid;
         const pgid = process.platform === "win32" ? null : pid;

@@ -5,7 +5,11 @@ import {join} from "node:path";
 import {checkPlanCaseBody, readPlanCase} from "../case-artifact";
 import {projectStateDir} from "../db";
 import {mockupPaths, projectPlanRef, readPlanning, readPlanRow, storedSnapshot} from "../plan-artifact";
-import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun} from "../qa-artifact";
+import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../qa-artifact";
+import {caseUpdate} from "./evidence-query";
+
+export type ShipQaDecision = {action: "exempt_no_run"} | {action: "stop_error"; error: string}
+    | {action: "reuse" | "start_readonly_run" | "backfill_only"; runId: string; rawCurrent: boolean; reasons: string[]; overall: QaRun["overall"]};
 
 /**
  * 判断本轮封存结果能否复用，保留原运行的当前性和结论
@@ -14,7 +18,7 @@ import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun} from "../q
 export function decideShipQaReuse(input: {
     stateRoot: string; slug: string; repoRoot: string; planPath: string | null;
     sameRoundRunId: string | null; targetRevision: string | null; needsCurrent: boolean;
-}) {
+}): ShipQaDecision {
     const {stateRoot, slug, repoRoot, planPath, sameRoundRunId, targetRevision, needsCurrent} = input;
     if (planPath === null) {
         return {action: "exempt_no_run"} as const;
@@ -39,8 +43,7 @@ export function decideShipQaReuse(input: {
         if (run.owner !== "ship" || run.state !== "finalized") {
             throw new Error(`Expected a finalized Ship QA run: ${sameRoundRunId}`);
         }
-        const row = readPlanning(stateRoot, slug, (db, project) => db.query<{updated_at: string}, string[]>(
-            "SELECT updated_at FROM parax_cases WHERE project_id = ? AND plan_id = ?").get(project, plan.id));
+        const row = readPlanning(stateRoot, slug, (db, project) => caseUpdate(db, project, plan.id));
         if (!row || new Date(plan.updated_at).toISOString() !== plan.updated_at || new Date(row.updated_at).toISOString() !== row.updated_at) {
             throw new Error("Invalid Plan or CASE update time");
         }

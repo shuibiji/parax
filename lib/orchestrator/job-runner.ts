@@ -7,33 +7,41 @@ import {join} from "node:path";
 import {parseArgs} from "node:util";
 import {deriveSlug} from "../../bin/parax-slug";
 import {resolveReviewRoute} from "../agent-config";
-import {AGENT_NAMES, type AgentName} from "../agents";
+import {AGENT_NAMES} from "../agents";
 import {checkPlanCaseBody, readPlanCase} from "../case-artifact";
 import {
-    ensureLocalIdentity, ensureProject, findProject, newId, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
-    type JobRow, type JobRunRow, type ReviewRow, type TestEvidenceRow,
+    ensureProject, findProject, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
+    type JobRow, type JobRunRow,
 } from "../db";
 import {readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../plan-artifact";
 import {paraxStateRoot, readUserConfig} from "../project-settings";
 import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../qa-artifact";
-import {isProcessAlive, terminateProcessTree} from "./process-tree";
-import {decideShipQaReuse} from "./qa-reuse";
-import {reconcileJob} from "./reconcile";
-import {runSupervised, SUPERVISED_JOB_ID_ENV, withSqliteBusyRetry} from "./runner";
+import {caseUpdate, hasPhaseRun, hasQaReview, latestJobReview, latestPhase, latestTest, planReviews, shipQaStats} from "./evidence-query";
+import {isProcessAlive, terminateProcessTree} from "./process-manager";
+import {decideShipQaReuse, type ShipQaDecision} from "./qa-gate";
+import {reconcileJob, type Checkpoint as Point, type Continuation} from "./job-recovery";
+import {readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, withSqliteBusyRetry, type SupervisedResult as Call} from "./agent-process";
 import {
-    claimJobForRun, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, findJob, finishJobRun, listJobRuns,
-    listProjectJobs, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
-} from "./store";
-import type {JobSkill, RunKind, RunStatus} from "./types";
+    claimJobForRun, claimJobLedger, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, enqueueRecoveredJob,
+    findJob, finishJobRun, hasOpenRun, isJobBlocked, isRunOpen, listJobRuns, listProjectJobs, markJobRunRunning,
+    readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
+} from "./job-store";
+import type {JobSkill, RunKind, RunStatus} from "./job-types";
 
 const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
 const directory = projectStateDir(stateRoot, slug);
 const skills: JobSkill[] = ["plan", "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "implement", "review", "qa", "ship"];
-type Input = Parameters<typeof reconcileJob>[0];
-type Point = Input["checkpoint"];
-type Call = Awaited<ReturnType<typeof runSupervised>>;
+type ReviewDetails = {plan?: string; qa_run_id?: string};
+type PlatformRow = {
+    title: string;
+    source_branch?: string; target_branch?: string; source_project_id?: number; target_project_id?: number;
+    headRefName?: string; baseRefName?: string; isCrossRepository?: boolean;
+    headRepositoryOwner?: {login: string}; headRepository?: {name: string};
+    web_url?: string; url?: string; sha?: string; headRefOid?: string; description?: string; body?: string;
+};
+type Launched = {run: JobRunRow; call: Call; resumeSessionId?: string};
 
 // 主步在执行有外部影响的操作前保存停点，批准和进程归属由父控掌握
 interface Receipt {
@@ -50,7 +58,7 @@ interface Receipt {
     title?: string;
     body?: string;
     planPath?: string;
-    confirmedRepair?: NonNullable<Input["authorized"]>["confirmedRepair"];
+    confirmedRepair?: Continuation["confirmedRepair"];
     targetRevision?: string | null;
     ledger?: Record<string, unknown>;
 }
@@ -73,7 +81,7 @@ interface State extends Pick<Partial<Call>, "pid" | "pgid" | "stdoutPath" | "std
     reviewLog?: string;
     reason?: string;
     evidence?: object;
-    qa?: ReturnType<typeof decideShipQaReuse>;
+    qa?: ShipQaDecision;
     url?: string;
 }
 
@@ -148,8 +156,7 @@ function guidedReady(job: JobRow, state: State) {
     if (!plan.review_report || (state.planVersion && state.planVersion !== plan.updated_at)) {
         return false;
     }
-    const records = withParaxDbReadOnly(stateRoot, db => db.query<ReviewRow, string[]>(`SELECT * FROM parax_reviews
-        WHERE project_id = ? AND plan_id = ? ORDER BY created_at DESC, rowid DESC`).all(job.project_id, plan.id))!;
+    const records = withParaxDbReadOnly(stateRoot, db => planReviews(db, job.project_id, plan.id))!;
     const engineering = records.find(row => row.kind === "plan-eng-review");
     if (!engineering?.commit_sha || engineering.status !== "clean" || Date.now() - Date.parse(engineering.created_at) > 7 * 86400000) {
         return false;
@@ -165,16 +172,13 @@ function guidedReady(job: JobRow, state: State) {
         if (record?.via !== "autoplan" || record.commit_sha !== engineering.commit_sha) {
             return false;
         }
-        const row = withParaxDbReadOnly(stateRoot, db => db.query<{run_id: string; commit_sha: string}, string[]>(`SELECT run_id, commit_sha
-            FROM parax_phase_tasks WHERE project_id = ? AND plan_id = ? AND phase = ? AND branch = ? ORDER BY rowid DESC LIMIT 1`)
-            .get(job.project_id, plan.id, phase, record.branch!));
+        const row = withParaxDbReadOnly(stateRoot, db => latestPhase(db, job.project_id, plan.id, phase, record.branch));
         if (!row?.commit_sha.startsWith(engineering.commit_sha) || (state.batches && state.batches[phase] !== row.run_id)) {
             return false;
         }
         batches[phase] = row.run_id;
     }
-    const version = withParaxDbReadOnly(stateRoot, db => db.query<{updated_at: string}, string[]>(
-        "SELECT updated_at FROM parax_cases WHERE project_id = ? AND plan_id = ?").get(job.project_id, plan.id)?.updated_at ?? null);
+    const version = withParaxDbReadOnly(stateRoot, db => caseUpdate(db, job.project_id, plan.id)?.updated_at ?? null);
     if (state.planVersion && state.caseVersion !== version) {
         return false;
     }
@@ -217,15 +221,14 @@ function platform(job: JobRow, point: Point, state: State): Point {
         const repo = targetRepo ?? source;
         const fork = source !== repo;
         const gitlab = platform === "gitlab";
-        const rows = JSON.parse(gitlab
+        const rows: PlatformRow[] = JSON.parse(gitlab
             ? query(cwd, "glab", "mr", "list", "--repo", repo, "--source-branch", branch, "--target-branch", base, "--output", "json")
             : query(cwd, "gh", "pr", "list", "--repo", repo, "--state", "open", "--head", branch, "--base", base,
                 "--json", "url,headRefName,baseRefName,headRefOid,isCrossRepository,headRepositoryOwner,headRepository,title,body"));
         if (gitlab && fork && !sourceProjectId) {
             throw new Error("Missing GitLab source project");
         }
-        const row = rows.find((pr: {source_branch: string; target_branch: string; source_project_id: number; target_project_id: number;
-            headRefName: string; baseRefName: string; isCrossRepository: boolean; headRepositoryOwner?: {login: string}; headRepository?: {name: string}}) => gitlab
+        const row = rows.find(pr => gitlab
             ? pr.source_branch === branch && pr.target_branch === base && pr.source_project_id === (fork ? sourceProjectId : pr.target_project_id)
             : pr.headRefName === branch && pr.baseRefName === base && pr.isCrossRepository === fork
                 && (!fork || source.endsWith(`/${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`)));
@@ -233,7 +236,7 @@ function platform(job: JobRow, point: Point, state: State): Point {
             return null;
         }
         const url = gitlab ? row.web_url : row.url;
-        if ((gitlab ? row.sha : row.headRefOid) !== point.commit || !/^https?:\/\//.test(url)) {
+        if ((gitlab ? row.sha : row.headRefOid) !== point.commit || !url || !/^https?:\/\//.test(url)) {
             throw new Error("Open PR does not match the target commit or URL");
         }
         state.url = url;
@@ -249,9 +252,7 @@ function platform(job: JobRow, point: Point, state: State): Point {
  * @param job 当前步骤
  */
 function latestReview(job: JobRow) {
-    return withParaxDbReadOnly(stateRoot, db => db.query<ReviewRow, string[]>(`SELECT * FROM parax_reviews
-        WHERE project_id = ? AND branch = ? AND kind = ? AND created_at >= ? ORDER BY rowid DESC LIMIT 1`)
-        .get(job.project_id, job.worktree_branch!, job.skill_name, job.created_at));
+    return withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job));
 }
 
 /**
@@ -277,10 +278,7 @@ function checkShipQa(job: JobRow, state: State) {
         return result;
     }
     // 仅投影复用决策未携带的本轮归属和终态计数
-    const stats = withParaxDbReadOnly(stateRoot, db => db.query<{unverified: number}, string[]>(`SELECT
-        (SELECT count(*) FROM json_each(details_json, '$.executions') WHERE value->>'required' AND value->>'terminal'
-            AND value->>'status' = 'UNVERIFIED') AS unverified FROM parax_qa_runs
-        WHERE project_id = ? AND id = ? AND created_at >= ?`).get(job.project_id, result.runId, job.created_at));
+    const stats = withParaxDbReadOnly(stateRoot, db => shipQaStats(db, job, result.runId));
     if (!stats) {
         throw new Error("Ship QA is from another round");
     }
@@ -306,9 +304,8 @@ function claimLedger(job: JobRow, state: State) {
         || (current.status === "blocked" && job.status !== "blocked")) {
         throw new Error("Ledger ownership changed");
     }
-    const claimed = withParaxDb(stateRoot, db => withTransaction(db, () => db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_at = ?
-        WHERE id = ? AND status = ? AND result_summary_json IS ?`, [JSON.stringify({...state, ledgerPid: process.pid}),
-        utcNow(), job.id, current.status, current.result_summary_json]).changes));
+    const claimed = withParaxDb(stateRoot, db => withTransaction(db, () =>
+        claimJobLedger(db, current, JSON.stringify({...state, ledgerPid: process.pid}))));
     if (claimed !== 1) {
         throw new Error("Ledger ownership changed");
     }
@@ -332,8 +329,7 @@ function writeLedger(cwd: string, input: object) {
  */
 function recordQa(job: JobRow, state: State, run: QaRun) {
     claimLedger(job, state);
-    const exists = withParaxDbReadOnly(stateRoot, db => db.query(`SELECT 1 FROM parax_reviews WHERE project_id = ?
-        AND branch = ? AND kind = 'qa' AND details_json->>'run_id' = ?`).get(job.project_id, job.worktree_branch, run.runId));
+    const exists = withParaxDbReadOnly(stateRoot, db => hasQaReview(db, job, run.runId));
     if (exists) {
         return;
     }
@@ -360,7 +356,7 @@ function recordShip(job: JobRow, state: State) {
     claimLedger(job, state);
     const old = latestReview(job);
     if (old?.status === "shipped" && old.commit_sha === query(cwd, "git", "rev-parse", "--short", "HEAD")) {
-        const record = JSON.parse(old.details_json);
+        const record: ReviewDetails = JSON.parse(old.details_json);
         if (record.plan === key && record.qa_run_id === ledger.qa_run_id) {
             return;
         }
@@ -387,9 +383,7 @@ function currentBranch(job: JobRow) {
             throw new Error("Worktree branch changed");
         }
         const updated = utcNow();
-        if (withParaxDb(stateRoot, db => withTransaction(db, () => db.run(`UPDATE parax_jobs SET worktree_branch = ?, updated_at = ?
-            WHERE id = ? AND worktree_branch = ? AND status = ? AND updated_at = ?`,
-        [branch, updated, job.id, job.worktree_branch, job.status, job.updated_at]).changes)) !== 1) {
+        if (withParaxDb(stateRoot, db => withTransaction(db, () => updateJobBranch(db, job, branch, updated))) !== 1) {
             throw new Error("Job state changed");
         }
         job.worktree_branch = branch;
@@ -406,7 +400,8 @@ function currentBranch(job: JobRow) {
  */
 async function verify(job: JobRow, state: State, resuming = false): Promise<JobSkill | undefined> {
     const cwd = job.worktree_path!;
-    const point = state.receipt?.checkpoint;
+    const receipt = state.receipt;
+    const point = receipt?.checkpoint;
     const guided = job.workflow_mode === "guided";
     const branch = currentBranch(job);
     const skill = job.skill_name;
@@ -418,14 +413,12 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         }
         state.planPath = storedSnapshot(slug, plan).planPath;
     } else if (skill.startsWith("plan-")) {
-        if (point?.kind !== "phase" || point.phase !== skill || !withParaxDbReadOnly(stateRoot, db => db.query(`SELECT 1 FROM parax_phase_tasks
-            WHERE project_id = ? AND plan_id = ? AND phase = ? AND run_id = ?`)
-            .get(job.project_id, point.planId, skill, point.runId))) {
+        if (point?.kind !== "phase" || point.phase !== skill
+            || !withParaxDbReadOnly(stateRoot, db => hasPhaseRun(db, job.project_id, point.planId, skill, point.runId))) {
             throw new Error("Missing published phase batch");
         }
     } else if (skill === "implement") {
-        const test = point?.kind === "implement" && withParaxDbReadOnly(stateRoot, db => db.query<TestEvidenceRow, string[]>(`SELECT * FROM parax_test_evidence
-            WHERE project_id = ? AND branch = ? AND label = ? ORDER BY rowid DESC LIMIT 1`).get(job.project_id, branch, point.label));
+        const test = point?.kind === "implement" && withParaxDbReadOnly(stateRoot, db => latestTest(db, job.project_id, branch, point.label));
         if (!test || test.created_at < job.created_at || !test.commit_sha || test.exit_code !== 0 || test.is_redacted
             || test.command !== point.command || test.is_dirty === null) {
             throw new Error("Missing current unit test evidence");
@@ -452,7 +445,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
     } else if (skill === "review") {
         const row = latestReview(job);
         if (row?.status !== "clean" || row.commit_sha !== query(cwd, "git", "rev-parse", "--short", "HEAD")
-            || (state.planPath && JSON.parse(row.details_json).plan !== projectPlanRef(state.planPath, slug)!.planKey)) {
+            || (state.planPath && (JSON.parse(row.details_json) as ReviewDetails).plan !== projectPlanRef(state.planPath, slug)!.planKey)) {
             throw new Error("Missing clean review of this revision");
         }
         state.evidence = {reviewId: row.id};
@@ -474,7 +467,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         }
         return guided ? run.commits.length || run.source.commit !== state.qaBase ? "review" : "ship" : undefined;
     } else if (skill === "ship") {
-        if (point?.kind !== "pr" && point?.kind !== "ledger") {
+        if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger")) {
             throw new Error("Missing PR checkpoint");
         }
         const ref = `refs/heads/${branch}`;
@@ -487,25 +480,9 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             throw new Error("Missing open PR");
         }
         state.url = url;
-        state.receipt!.checkpoint = {...point, kind: "ledger"};
+        receipt.checkpoint = {...point, kind: "ledger"};
         recordShip(job, state);
     }
-}
-
-/**
- * 按三家原生权限约束外审进程
- * @param agent 本次只读工具
- */
-function readonlyCommand(agent: AgentName) {
-    if (agent === "codex") {
-        return [agent, "-c", 'sandbox_mode="read-only"'];
-    }
-    if (agent === "claude") {
-        return [agent, "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep",
-            "--strict-mcp-config", "--disable-slash-commands"];
-    }
-    return [agent, "--mode", "plan", "--sandbox", "--disable-slash-commands", "--settings",
-        JSON.stringify({permissions: {deny: ["write_file(*)", "command(*)"]}})];
 }
 
 /**
@@ -560,7 +537,7 @@ async function stop(job: JobRow) {
             await Bun.sleep(25);
         }
         withParaxDb(stateRoot, db => withTransaction(db, () => {
-            if (db.query("SELECT 1 FROM parax_job_runs WHERE id = ? AND finished_at IS NULL").get(last.id)) {
+            if (isRunOpen(db, last.id)) {
                 finishJobRun(db, last, {status: "interrupted", exit_code: null});
             }
         }));
@@ -579,10 +556,7 @@ function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "c
         const text = JSON.stringify(state);
         let from = job.status;
         if (from === target) {
-            if (db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_at = ? WHERE id = ? AND status = ?`,
-                [text, utcNow(), job.id, from]).changes !== 1) {
-                throw new Error("Job state changed");
-            }
+            replaceJobSummary(db, job, text);
             return;
         }
         if (from === "blocked") {
@@ -595,16 +569,7 @@ function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "c
         }
         transitionJobStatus(db, job.id, from, target, text);
         if (next) {
-            // 恢复时调用已结清，仅原子补任务状态和后继行
-            const {userId} = ensureLocalIdentity(db);
-            const changes = db.run(`INSERT INTO parax_jobs (id,created_by,created_at,updated_by,updated_at,project_id,batch_id,
-                job_no,skill_name,workflow_mode,assignment,execution_mode,agent_code,worktree_branch,worktree_path,status,result_summary_json)
-                SELECT ?1,?2,?3,?2,?3,project_id,batch_id,job_no+1,?4,workflow_mode,assignment,execution_mode,agent_code,
-                    worktree_branch,worktree_path,'queued',?5 FROM parax_jobs WHERE id=?6`,
-            [newId(), userId, utcNow(), next, planContext(state), job.id]).changes;
-            if (changes !== 1) {
-                throw new Error("Failed to enqueue next job");
-            }
+            enqueueRecoveredJob(db, job.id, next, planContext(state));
         }
     }));
 }
@@ -625,7 +590,7 @@ function planContext(state: State) {
  * @param resumeSessionId 原生精确线程
  * @param handoff 新会话最小交接包
  */
-async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?: string, handoff?: object) {
+async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?: string, handoff?: object): Promise<Launched | undefined> {
     if (job.skill_name === "qa") {
         state.qaBase ??= qaSourceCommit(job.worktree_path!);
     }
@@ -637,9 +602,8 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
     const previous = external && resumeSessionId ? listJobRuns(stateRoot, job.id).findLast(row => row.run_kind === "review") : null;
     const agent = previous?.agent_code ?? external?.target ?? job.agent_code;
     const claim = await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
-        const current = db.query<JobRow, string[]>("SELECT * FROM parax_jobs WHERE id = ?").get(job.id)!;
-        if (current.status !== job.status || current.updated_at !== job.updated_at
-            || db.query("SELECT 1 FROM parax_job_runs WHERE job_id = ? AND finished_at IS NULL").get(job.id)) {
+        const current = findJob(db, job.id)!;
+        if (current.status !== job.status || current.updated_at !== job.updated_at || hasOpenRun(db, job.id)) {
             return;
         }
         let from = job.status;
@@ -789,9 +753,8 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             }
             delete state.reviewLog;
         } else {
-            const point = state.receipt?.checkpoint;
-            if (point) {
-                state.receipt!.checkpoint = platform(job, point, state);
+            if (state.receipt?.checkpoint) {
+                state.receipt.checkpoint = platform(job, state.receipt.checkpoint, state);
             }
             const active = locate(job.id);
             next = await verify(active, state);
@@ -811,8 +774,8 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
     const receipt = {exit_code: call.exitCode, cli_session_id: call.cliSessionId, reported_model: call.reportedModel,
         reported_effort: call.reportedEffort, result_summary_json: JSON.stringify(state)};
     const owned = await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
-        const stopped = db.query("SELECT 1 FROM parax_jobs WHERE id = ? AND status = 'blocked'").get(job.id);
-        if (stopped && !db.query("SELECT 1 FROM parax_job_runs WHERE id = ? AND finished_at IS NULL").get(run.id)) {
+        const stopped = isJobBlocked(db, job.id);
+        if (stopped && !isRunOpen(db, run.id)) {
             return false;
         }
         if (!stopped && target === "completed") {
@@ -926,16 +889,17 @@ async function backfill(job: JobRow, state: State) {
     let next: JobSkill | undefined;
     try {
         if (job.skill_name === "ship") {
-            const point = state.receipt!.checkpoint!;
-            if (point.kind === "qa") {
+            const receipt = state.receipt;
+            const point = receipt?.checkpoint;
+            if (point?.kind === "qa") {
                 checkShipQa(job, state);
                 await drive(job, state);
                 return "backfill_only";
             }
-            if ((point.kind !== "pr" && point.kind !== "ledger") || !state.url) {
+            if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger") || !state.url) {
                 throw new Error("Missing verified delivery");
             }
-            state.receipt!.checkpoint = {...point, kind: "ledger"};
+            receipt.checkpoint = {...point, kind: "ledger"};
             recordShip(job, state);
         } else if (state.receipt?.checkpoint?.kind !== "phase") {
             next = await verify(job, state, true);
@@ -967,18 +931,19 @@ async function resume(original: JobRow): Promise<string> {
     let job = jobs.find(row => row.id === original.id)!;
     const state = summary(job);
     const last = runs.findLast(row => row.job_id === job.id);
-    if (last?.status === "starting" || (last?.status === "running" && !state.pid)) {
+    const {pid, pgid} = state;
+    if (last?.status === "starting" || (last?.status === "running" && !pid)) {
         return "blocked";
     }
     if (state.ledgerPid && isProcessAlive(state.ledgerPid)) {
         return "observe_live";
     }
     delete state.ledgerPid;
-    if (last?.status === "running") {
-        if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(state.pid!, state.pgid)) {
+    if (last?.status === "running" && pid) {
+        if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, pgid)) {
             return "observe_live";
         }
-        const {escapedDescendants} = await terminateProcessTree(state.pid!, state.pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        const {escapedDescendants} = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         withParaxDb(stateRoot, db => finishJobRun(db, last, {status: "interrupted", exit_code: null}));
         if (escapedDescendants.length) {
             save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
@@ -997,15 +962,15 @@ async function resume(original: JobRow): Promise<string> {
     }
     const receipt = state.receipt;
     let point = receipt?.checkpoint;
-    if (point?.kind === "gate" || receipt?.gate) {
+    if (receipt && (point?.kind === "gate" || receipt.gate)) {
         const version = point?.kind === "gate" ? point.version : state.gateVersion;
         const decision = `Approve gate ${version}`;
         const answered = !!version && approved(job, decision);
         if (point?.kind === "gate") {
             const gate = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
-                checkpoint: {...point, approvedVersion: answered ? version! : point.approvedVersion}});
+                checkpoint: {...point, approvedVersion: answered ? version : point.approvedVersion}});
             if (gate.action === "gate_pending") {
-                receipt!.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
+                receipt.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
                 save(job, state, "gate_pending");
                 return "gate_pending";
             }
@@ -1019,7 +984,7 @@ async function resume(original: JobRow): Promise<string> {
         }
         state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
         state.gateVersion = version;
-        delete receipt!.gate;
+        delete receipt.gate;
         await drive(job, state);
         return locate(job.id).status;
     }
@@ -1055,10 +1020,10 @@ async function resume(original: JobRow): Promise<string> {
     if (point.kind === "implement" && receipt.testedPatch) {
         return backfill(job, state);
     }
-    let native: Awaited<ReturnType<typeof launch>>;
+    let native: Launched | undefined;
     let attempted = false;
     let renewalError: string | undefined;
-    const authorized: NonNullable<Input["authorized"]> = {
+    const authorized: Continuation = {
         kind: "step", requireSameThread: false, sameMachine: true, remainingScope: job.skill_name,
         approvedDecisions: state.approvedDecisions ?? (state.planVersion ? [state.planPath!, state.planVersion] : []),
         confirmedRepair: receipt.confirmedRepair,

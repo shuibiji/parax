@@ -5,9 +5,9 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ensureProject, withParaxDb} from "../lib/db";
+import {ensureLocalIdentity, ensureProject, withParaxDb, withTransaction} from "../lib/db";
 import {applyJobGuard} from "../lib/orchestrator/circuit-breaker";
-import {claimJobForRun, completeJobAndEnqueueNext, createJobBatch, findJob, readBatchSnapshot} from "../lib/orchestrator/store";
+import {claimJobForRun, completeJobAndEnqueueNext, createJobBatch, findJob, readBatchSnapshot, saveSummary} from "../lib/orchestrator/job-store";
 
 const anchor = {
     rawPrompt: "  Fix search without changing the API.  ", goals: ["Fix search"], exclusions: ["API changes"],
@@ -157,4 +157,18 @@ test("QA to Review and Review to Implement use both reworks even when the defect
     expect(Object.keys(resumed.failures)).toEqual(["CASE-7::missing_rows", "CASE-8::missing_rows"]);
     expect(send({type: "cross_stage_rework"})).toMatchObject({tripped: "cross_stage_rework_limit", crossStageReworks: 2});
     expect(findJob(root, jobId)?.status).toBe("blocked");
+});
+
+test("a zero-row guard summary write rolls back the entire transaction", () => {
+    send({type: "lock", anchor});
+    const before = findJob(root, jobId);
+    withParaxDb(root, db => {
+        const {userId} = ensureLocalIdentity(db);
+        expect(() => withTransaction(db, () => {
+            saveSummary(db, jobId, "{}", userId);
+            expect(findJob(db, jobId)?.result_summary_json).toBe("{}");
+            saveSummary(db, "missing-job", "{}", userId);
+        })).toThrow("Job or run state changed");
+    });
+    expect(findJob(root, jobId)).toEqual(before);
 });

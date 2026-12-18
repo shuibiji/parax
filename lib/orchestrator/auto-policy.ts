@@ -1,10 +1,10 @@
 /**
  * @fileoverview 在用户接受计划后选择执行路线，记录范围内的自动决定并在关口或已核实的 PR 停手
  */
-import {applyJobGuard} from "./circuit-breaker";
+import {applyJobGuard, type Guard, type GuardEvent} from "./circuit-breaker";
 import {freezeAnchor, type GoalGate} from "./goal-anchor";
-import {findJob} from "./store";
-import type {JobSkill} from "./types";
+import {findJob} from "./job-store";
+import type {JobSkill} from "./job-types";
 
 type DecisionAuditEntry = {
     source: "auto_policy";
@@ -12,9 +12,12 @@ type DecisionAuditEntry = {
     reason: string;
     timestamp: string;
 };
-type AutoEvent = Exclude<Parameters<typeof applyJobGuard>[2], {type: "lock" | "resume" | "approve"}>
+type AutoEvent = Exclude<GuardEvent, {type: "lock" | "resume" | "approve"}>
     | {type: "decision"; stage: DecisionAuditEntry["stage"]; reason: string; proposal?: Partial<GoalGate["anchor"]>}
     | {type: "delivery"; verified: boolean; prUrl: string};
+type AutoRoute = {lane: "single" | "parallel"; audit: DecisionAuditEntry[]};
+type AutoResult = {status: "blocked" | "gate_pending"}
+    | (AutoRoute & ({status: "running" | "blocked" | "gate_pending"} | {status: "completed"; prUrl: string}));
 type AutoLaunch = {
     explicitParallelDispatch?: boolean;
     assignments?: readonly {agent_code: string; assignment: string}[];
@@ -27,9 +30,9 @@ type AutoLaunch = {
  * @param jobId 持有目标关口的作业标识
  * @param launch 启动时的分工约定和本次推进的事件
  */
-export function runAuto(stateRoot: string, jobId: string, launch: AutoLaunch = {}) {
+export function runAuto(stateRoot: string, jobId: string, launch: AutoLaunch = {}): AutoResult {
     const job = findJob(stateRoot, jobId);
-    const {guard}: {guard?: Omit<ReturnType<typeof applyJobGuard>, "status" | "outcome">} = JSON.parse(job?.result_summary_json ?? "{}");
+    const {guard}: {guard?: Guard} = JSON.parse(job?.result_summary_json ?? "{}");
     if (job?.status === "blocked" || guard?.stop || guard?.tripped) {
         return {status: "blocked"} as const;
     }

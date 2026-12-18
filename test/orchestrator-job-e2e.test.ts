@@ -7,8 +7,8 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
-import {isProcessAlive} from "../lib/orchestrator/process-tree";
-import {claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning} from "../lib/orchestrator/store";
+import {isProcessAlive} from "../lib/orchestrator/process-manager";
+import {claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning} from "../lib/orchestrator/job-store";
 import {readPlanRow} from "../lib/plan-artifact";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -44,7 +44,7 @@ function fake() {
 import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {basename} from 'node:path';
-import {countActiveJobRuns} from '${root}/lib/orchestrator/store.ts';
+import {countActiveJobRuns} from '${root}/lib/orchestrator/job-store.ts';
 import {annotateQaRun, createQaRun, recordQaExecution, finalizeQaRun} from '${root}/lib/qa-artifact.ts';
 const args = process.argv.slice(2);
 const tool = basename(process.argv[1]);

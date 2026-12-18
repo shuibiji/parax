@@ -8,26 +8,28 @@ import {parseArgs} from "node:util";
 import {readImplementationTaskDrafts} from "../../bin/parax-plan";
 import {deriveSlug} from "../../bin/parax-slug";
 import {resolveReviewRoute} from "../agent-config";
-import type {AgentName} from "../agents";
-import {findProject, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
+import {findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
 import {parsePlanArtifact, planRow, storedSnapshot} from "../plan-artifact";
 import {paraxStateRoot, readUserConfig} from "../project-settings";
-import {buildGuidedDispatchPreview, confirmAndPersistDispatch} from "./dispatch-confirm";
-import {checkIntegrationGate} from "./integration-gate";
-import type {WaveTaskInput} from "./parallel-types";
-import {isProcessAlive, terminateProcessTree} from "./process-tree";
-import {reconcileJob} from "./reconcile";
-import {runSupervised, SUPERVISED_JOB_ID_ENV} from "./runner";
-import {claimSlot, releaseSlotForNextStage} from "./slot-pool";
-import {countActiveJobRuns, findJob, finishJobRun, listProjectJobs, markJobRunRunning, readBatchSnapshot, transitionJobStatus} from "./store";
-import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./worktree-mgr";
+import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
+import {published} from "./evidence-query";
+import {checkIntegrationGate, type Violation} from "./merge-gate";
+import {isProcessAlive, terminateProcessTree} from "./process-manager";
+import {reconcileJob} from "./job-recovery";
+import {readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV} from "./agent-process";
+import {claimSlot, releaseSlotForNextStage} from "./concurrency-manager";
+import {
+    countActiveJobRuns, findJob, finishJobRun, isRunOpen, listProjectJobs, markJobRunRunning, patchJob, readBatchSnapshot,
+    transitionJobStatus, type RunEnd, type RunReceipt,
+} from "./job-store";
+import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./worktree-manager";
 
 const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
 const directory = projectStateDir(stateRoot, slug);
 
 type Lane = Omit<WaveTaskInput, "skillName" | "assignment" | "allowedPaths"> & {unit?: string[]; evidencePath?: string};
-interface Dispatch {
+export interface Dispatch {
     planKey: string;
     draftPath: string;
     phases: {phase: PhaseTaskRow["phase"]; input: string; runId: string}[];
@@ -55,7 +57,7 @@ interface State extends Pick<Dispatch, "planKey" | "build" | "regression">, Pick
     ready?: boolean;
     commit?: string;
     reason?: string;
-    violations?: ReturnType<typeof checkIntegrationGate>["violations"];
+    violations?: Violation[];
 }
 
 /**
@@ -82,26 +84,7 @@ function summary(job: JobRow): State {
  * @param tree 本次创建的工作树
  */
 function record(db: Database, job: Pick<JobRow, "id" | "status">, fields: Partial<State>, tree?: {branchName: string; worktreePath: string}) {
-    const {changes} = db.run(`UPDATE parax_jobs SET result_summary_json=json_patch(result_summary_json, ?), updated_at=?,
-        worktree_branch=coalesce(?,worktree_branch), worktree_path=coalesce(?,worktree_path) WHERE id=? AND status=?`,
-    [JSON.stringify(fields), utcNow(), tree?.branchName ?? null, tree?.worktreePath ?? null, job.id, job.status]);
-    if (changes !== 1) {
-        throw new Error("Job state changed");
-    }
-}
-
-/**
- * 只取本项目、本方案和目标分支下各阶段最后发布的批次
- * @param db 当前连接
- * @param projectId 项目标识
- * @param planId 正式方案标识
- * @param branch 开发分支
- * @param phase 评审阶段
- */
-function published(db: Database, projectId: string, planId: string, branch: string, phase: string) {
-    return db.query<PhaseTaskRow, string[]>(`SELECT * FROM parax_phase_tasks WHERE project_id=?1 AND plan_id=?2 AND branch=?3
-        AND phase=?4 AND run_id=(SELECT run_id FROM parax_phase_tasks WHERE project_id=?1 AND plan_id=?2 AND branch=?3
-        AND phase=?4 ORDER BY rowid DESC LIMIT 1) ORDER BY task_order`).all(projectId, planId, branch, phase);
+    patchJob(db, job, JSON.stringify(fields), tree);
 }
 
 /**
@@ -200,22 +183,6 @@ function treeOf(job: JobRow) {
 }
 
 /**
- * 按原生权限限制只读任务和跨家复核
- * @param agent 本次调用的工具
- */
-function readonlyCommand(agent: AgentName) {
-    if (agent === "codex") {
-        return [agent, "-c", 'sandbox_mode="read-only"'];
-    }
-    if (agent === "claude") {
-        return [agent, "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep",
-            "--strict-mcp-config", "--disable-slash-commands"];
-    }
-    return [agent, "--mode", "plan", "--sandbox", "--disable-slash-commands", "--settings",
-        JSON.stringify({permissions: {deny: ["write_file(*)", "command(*)"]}})];
-}
-
-/**
  * 保存失败现场，停派时沿用已登记的阻塞状态
  * @param job 原任务
  * @param error 失败原因
@@ -224,13 +191,21 @@ function readonlyCommand(agent: AgentName) {
 function block(job: JobRow, error: unknown, state = summary(job)) {
     state.reason = (error as Error).message;
     write(db => {
-        const current = findJob(stateRoot, job.id)!;
+        const current = findJob(db, job.id)!;
         if (current.status === "blocked") {
             record(db, current, state);
         } else {
             transitionJobStatus(db, job.id, current.status, "blocked", JSON.stringify(state));
         }
     });
+}
+
+/**
+ * 读取已确认分工中保留目录尾斜杠的授权路径
+ * @param job 本次派发的任务
+ */
+function allowedPaths(job: JobRow): WaveTaskInput["allowedPaths"] {
+    return JSON.parse(job.allowed_paths_json!);
 }
 
 /**
@@ -243,7 +218,7 @@ function gate(job: JobRow, state: State) {
     if (!worktreePath) {
         throw new Error("Worktree or branch changed");
     }
-    const result = checkIntegrationGate({worktreePath, baseSha: state.baseSha, allowedPaths: JSON.parse(job.allowed_paths_json!)});
+    const result = checkIntegrationGate({worktreePath, baseSha: state.baseSha, allowedPaths: allowedPaths(job)});
     state.violations = result.violations;
     if (!result.ok) {
         throw new Error("Integration gate rejected changes");
@@ -265,10 +240,9 @@ function gate(job: JobRow, state: State) {
  * @param run 本次受管调用
  * @param end 退出回执
  */
-function finishActive(run: JobRunRow, end: Parameters<typeof finishJobRun>[2]) {
+function finishActive(run: JobRunRow, end: RunEnd) {
     return write(db => {
-        const active = db.query("SELECT 1 FROM parax_job_runs WHERE id=? AND finished_at IS NULL").get(run.id);
-        return !!active && finishJobRun(db, run, end);
+        return isRunOpen(db, run.id) && finishJobRun(db, run, end);
     });
 }
 
@@ -292,7 +266,7 @@ async function execute(job: JobRow) {
         return false;
     }
     let active = claim.status === "claimed" ? claim.run : null;
-    let receipt: Omit<Parameters<typeof finishJobRun>[2], "status"> = {exit_code: null};
+    let receipt: RunReceipt = {exit_code: null};
     try {
         if (claim.status === "bypass_current") {
             if (!state.evidencePath || !readFileSync(state.evidencePath, "utf8").trim()) {
@@ -316,7 +290,7 @@ async function execute(job: JobRow) {
         }
         const readonly = mode === "worker_readonly" || !!external;
         const receiptPath = readonly ? undefined : join(directory, "logs", `${run.id}.json`);
-        const context = {taskKey, baseSha, planKey: state.planKey, assignment: job.assignment, allowedPaths: JSON.parse(job.allowed_paths_json!),
+        const context = {taskKey, baseSha, planKey: state.planKey, assignment: job.assignment, allowedPaths: allowedPaths(job),
             reviewPath, reviewLog, receiptPath};
         const instruction = readonly ? "Read only. Return findings and evidence. Do not modify files."
             : "Work only in this checkout within allowedPaths. Commit named changes here. Never merge, push or release. For external review write {reviewPath:absolutePath} to receiptPath and exit. Consume reviewLog on continuation.";
@@ -343,7 +317,8 @@ async function execute(job: JobRow) {
         } else if (call.status === "ok") {
             state.stepSessionId = call.cliSessionId ?? state.stepSessionId;
             if (receiptPath) {
-                state.reviewPath = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, "utf8")).reviewPath : undefined;
+                const reply: Pick<State, "reviewPath"> = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, "utf8")) : {};
+                state.reviewPath = reply.reviewPath;
                 state.ready = !state.reviewPath;
                 delete state.reviewLog;
                 if (state.reviewPath && !state.stepSessionId) {
@@ -404,7 +379,7 @@ async function integrate(job: JobRow) {
     }
     const tip = state.commit!;
     git(repoRoot, "merge", "--no-ff", "--no-edit", tip);
-    for (const command of build ? [build, unit!, regression] : [unit!, regression]) {
+    for (const command of [...build ? [build] : [], unit!, regression]) {
         if (findJob(stateRoot, job.id)!.status !== "merge_pending") {
             return;
         }
@@ -470,10 +445,10 @@ async function restore(job: JobRow) {
 async function drive(batchId: string) {
     while (true) {
         const jobs = readBatchSnapshot(stateRoot, batchId)!.jobs.filter(job => job.status !== "completed");
-        if (!jobs.length) {
+        const first = jobs[0];
+        if (!first) {
             return "completed";
         }
-        const first = jobs[0]!;
         const state = summary(first);
         const wave = jobs.filter(job => summary(job).wave === state.wave);
         if (wave.some(job => job.status === "blocked")) {
@@ -533,7 +508,7 @@ function workersExited(db: Database, jobs: JobRow[], runs: JobRunRow[]) {
  */
 async function stopBatch(batchId: string, cancel: boolean) {
     const batch = write(db => {
-        const snapshot = readBatchSnapshot(stateRoot, batchId)!;
+        const snapshot = readBatchSnapshot(db, batchId)!;
         for (const job of snapshot.jobs) {
             if (!["completed", "blocked", "failed", "cancelled"].includes(job.status)) {
                 transitionJobStatus(db, job.id, job.status, "blocked", JSON.stringify({...summary(job), reason: "Stopped"}));
@@ -563,7 +538,7 @@ async function stopBatch(batchId: string, cancel: boolean) {
         await Bun.sleep(25);
     }
     return write(db => {
-        const {jobs, runs} = readBatchSnapshot(stateRoot, batchId)!;
+        const {jobs, runs} = readBatchSnapshot(db, batchId)!;
         if (stillRunning || !workersExited(db, jobs, runs) || !cancel) {
             return "blocked";
         }
@@ -587,7 +562,7 @@ async function stopBatch(batchId: string, cancel: boolean) {
  */
 async function resumeBatch(batchId: string) {
     const action = write(db => {
-        const {jobs, runs} = readBatchSnapshot(stateRoot, batchId)!;
+        const {jobs, runs} = readBatchSnapshot(db, batchId)!;
         const first = jobs[0]!;
         const state = summary(first);
         if (jobs.some(job => job.status === "cancelled")) {
@@ -627,10 +602,11 @@ async function parallelStatus(args: string[]) {
     const project = withParaxDbReadOnly(stateRoot, db => findProject(db, slug), "snapshot");
     const id = values.batch ?? (project && listProjectJobs(stateRoot, project.id).at(-1)?.batch_id);
     const batch = id && readBatchSnapshot(stateRoot, id);
-    if (!batch || !summary(batch.jobs[0]!).wave) {
+    const first = batch && batch.jobs[0];
+    if (!batch || !first || !summary(first).wave) {
         return false;
     }
-    if (values.batch && batch.jobs[0]!.project_id !== project?.id) {
+    if (values.batch && first.project_id !== project?.id) {
         throw new Error("Unknown job or batch");
     }
     const live = batch.runs.filter(r => !r.finished_at);

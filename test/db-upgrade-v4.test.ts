@@ -11,7 +11,7 @@ import {ensureProject, PARAX_DDL, PARAX_V3_DDL, PARAX_V4_DDL, paraxDbPath, withP
 import {
     claimJobForRun, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, findJob, finishJobRun,
     listActiveJobRuns, listJobRuns, listProjectJobs, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
-} from "../lib/orchestrator/store";
+} from "../lib/orchestrator/job-store";
 
 let root: string;
 
@@ -135,7 +135,7 @@ test.each(["same job", "last slot"])("two processes race for the %s", async scen
     });
     const code = `
         import {withParaxDb} from "./lib/db";
-        import {claimJobForRun} from "./lib/orchestrator/store";
+        import {claimJobForRun} from "./lib/orchestrator/job-store";
         console.log("ready");
         await Bun.stdin.text();
         console.log(withParaxDb(process.env.DB_ROOT, db => claimJobForRun(db, process.env.JOB_ID, "queued", "step", "claude").status));

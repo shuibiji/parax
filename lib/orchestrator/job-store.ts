@@ -5,23 +5,27 @@ import type {Database} from "bun:sqlite";
 import {
     ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type UserConfigRow,
 } from "../db";
-import {JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus} from "./types";
+import {JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus} from "./job-types";
 
 type Batch = Pick<JobRow, "project_id" | "batch_id" | "workflow_mode">;
 type JobSpec = Pick<JobRow, "skill_name" | "execution_mode" | "agent_code" | "assignment">
     & Partial<Pick<JobRow, "model_override" | "effort_override" | "allowed_paths_json" | "worktree_branch" | "worktree_path" | "result_summary_json">>;
+export type RunClaim = {status: "claimed"; run: JobRunRow} | {status: "full" | "conflict"};
 type RunKey = Pick<JobRunRow, "job_id" | "run_no">;
-type Receipt = Pick<JobRunRow, "exit_code"> & Partial<Pick<JobRunRow, "reported_model" | "reported_effort" | "cli_session_id">>
+export type RunReceipt = Pick<JobRunRow, "exit_code"> & Partial<Pick<JobRunRow, "reported_model" | "reported_effort" | "cli_session_id">>
     & {result_summary_json?: string};
-type RunEnd = Receipt & {status: Exclude<RunStatus, "starting" | "running">};
+export type RunEnd = RunReceipt & {status: Exclude<RunStatus, "starting" | "running">};
 
 /**
- * 在已有运行表上读取快照，缺库或低版本时跳过查询
- * @param stateRoot 状态根目录
+ * 复用当前连接，传入目录时只读已有运行表的快照
+ * @param source 状态根目录或事务连接
  * @param read 运行表查询
  */
-function readRuntime<T>(stateRoot: string, read: (db: Database) => T) {
-    return withParaxDbReadOnly(stateRoot, (db, version) => version < 4 ? null : read(db), "snapshot");
+function readRuntime<T>(source: string | Database, read: (db: Database) => T) {
+    if (typeof source !== "string") {
+        return read(source);
+    }
+    return withParaxDbReadOnly(source, (db, version) => version < 4 ? null : read(db), "snapshot");
 }
 
 /**
@@ -34,29 +38,39 @@ function batchJobs(db: Database, batchId: string) {
 }
 
 /**
- * 在同一只读快照中读取批次任务和历次调用
- * @param stateRoot 状态根目录
+ * 在同一连接读取批次任务和历次调用
+ * @param db 当前连接
  * @param batchId 批次标识
  */
-export function readBatchSnapshot(stateRoot: string, batchId: string) {
-    return readRuntime(stateRoot, db => db.transaction(() => {
-        const jobs = batchJobs(db, batchId);
-        if (!jobs.length) {
-            return null;
-        }
-        const runs = db.query<JobRunRow, [string]>(`SELECT r.* FROM parax_job_runs r JOIN parax_jobs j ON j.id = r.job_id
-            WHERE j.batch_id = ? ORDER BY j.job_no, r.run_no`).all(batchId);
-        return {jobs, runs};
-    }).deferred());
+function batchSnapshot(db: Database, batchId: string) {
+    const jobs = batchJobs(db, batchId);
+    if (!jobs.length) {
+        return null;
+    }
+    const runs = db.query<JobRunRow, [string]>(`SELECT r.* FROM parax_job_runs r JOIN parax_jobs j ON j.id = r.job_id
+        WHERE j.batch_id = ? ORDER BY j.job_no, r.run_no`).all(batchId);
+    return {jobs, runs};
+}
+
+/**
+ * 写事务内沿用当前连接，按目录查询时在同一只读快照中读取整批
+ * @param source 状态根目录或事务连接
+ * @param batchId 批次标识
+ */
+export function readBatchSnapshot(source: string | Database, batchId: string) {
+    if (typeof source !== "string") {
+        return batchSnapshot(source, batchId);
+    }
+    return readRuntime(source, db => db.transaction(() => batchSnapshot(db, batchId)).deferred());
 }
 
 /**
  * 按主键读取任务
- * @param stateRoot 状态根目录
+ * @param source 状态根目录或事务连接
  * @param jobId 任务标识
  */
-export function findJob(stateRoot: string, jobId: string) {
-    return readRuntime(stateRoot, db => db.query<JobRow, [string]>("SELECT * FROM parax_jobs WHERE id = ?").get(jobId));
+export function findJob(source: string | Database, jobId: string) {
+    return readRuntime(source, db => db.query<JobRow, [string]>("SELECT * FROM parax_jobs WHERE id = ?").get(jobId));
 }
 
 /**
@@ -100,10 +114,10 @@ export function countActiveJobRuns(stateRoot: string) {
 
 /**
  * 列出全机待核实进程存活情况的占位记录
- * @param stateRoot 状态根目录
+ * @param source 状态根目录或事务连接
  */
-export function listActiveJobRuns(stateRoot: string) {
-    return readRuntime(stateRoot, db => db.query<JobRunRow, []>(`SELECT * FROM parax_job_runs WHERE ${ACTIVE} ORDER BY rowid`).all()) ?? [];
+export function listActiveJobRuns(source: string | Database) {
+    return readRuntime(source, db => db.query<JobRunRow, []>(`SELECT * FROM parax_job_runs WHERE ${ACTIVE} ORDER BY rowid`).all()) ?? [];
 }
 
 /**
@@ -189,8 +203,7 @@ export function transitionJobStatus(db: Database, jobId: string, from: JobStatus
  * @param kind 主步或只读复核
  * @param agent 实际执行工具
  */
-export function claimJobForRun(db: Database, jobId: string, from: JobStatus, kind: RunKind, agent: JobRunRow["agent_code"]):
-    {status: "claimed"; run: JobRunRow} | {status: "full" | "conflict"} {
+export function claimJobForRun(db: Database, jobId: string, from: JobStatus, kind: RunKind, agent: JobRunRow["agent_code"]): RunClaim {
     return withTransaction(db, () => {
         const {userId} = ensureLocalIdentity(db);
         const limit = db.query<Pick<UserConfigRow, "max_concurrency">, [string]>(
@@ -229,7 +242,7 @@ function currentJob(db: Database, run: RunKey) {
  * @param summary 结构化回执
  * @param userId 操作人标识
  */
-function saveSummary(db: Database, jobId: string, summary: string, userId: string) {
+export function saveSummary(db: Database, jobId: string, summary: string, userId: string) {
     checkWrite(db.run("UPDATE parax_jobs SET result_summary_json = ?, updated_by = ?, updated_at = ? WHERE id = ?",
         [summary, userId, utcNow(), jobId]).changes);
 }
@@ -292,7 +305,7 @@ export function finishJobRun(db: Database, run: RunKey, end: RunEnd) {
  * @param receipt 已核实的成功回执
  * @param next 下一步执行约定，末步省略
  */
-export function completeJobAndEnqueueNext(db: Database, run: RunKey, receipt: Receipt, next?: JobSpec) {
+export function completeJobAndEnqueueNext(db: Database, run: RunKey, receipt: RunReceipt, next?: JobSpec) {
     return withTransaction(db, () => {
         const {userId} = ensureLocalIdentity(db);
         const job = endRun(db, run, {...receipt, status: "ok"}, userId);
@@ -306,4 +319,146 @@ export function completeJobAndEnqueueNext(db: Database, run: RunKey, receipt: Re
         }
         return true;
     });
+}
+
+/**
+ * 认领新槽位后清除上一轮的进程归属
+ * @param db 当前写连接
+ * @param jobId 已认领任务
+ */
+export function clearProcessOwner(db: Database, jobId: string) {
+    checkWrite(db.run(`UPDATE parax_jobs SET result_summary_json = json_remove(result_summary_json, '$.pid', '$.pgid')
+        WHERE id = ?`, [jobId]).changes);
+}
+
+/**
+ * 按调用标识核对是否仍待结清
+ * @param db 当前连接
+ * @param runId 调用标识
+ */
+export function isRunOpen(db: Database, runId: string) {
+    return !!db.query("SELECT 1 FROM parax_job_runs WHERE id = ? AND finished_at IS NULL").get(runId);
+}
+
+/**
+ * 核对任务是否还有未结清的调用
+ * @param db 当前连接
+ * @param jobId 任务标识
+ */
+export function hasOpenRun(db: Database, jobId: string) {
+    return !!db.query("SELECT 1 FROM parax_job_runs WHERE job_id = ? AND finished_at IS NULL").get(jobId);
+}
+
+/**
+ * 核对当前任务是否已停派
+ * @param db 当前连接
+ * @param jobId 任务标识
+ */
+export function isJobBlocked(db: Database, jobId: string) {
+    return !!db.query("SELECT 1 FROM parax_jobs WHERE id = ? AND status = 'blocked'").get(jobId);
+}
+
+/**
+ * 按集成进程定位项目内最近一次并行派发
+ * @param db 当前连接
+ * @param projectId 项目标识
+ * @param workerPid 集成进程号
+ */
+export function workerBatch(db: Database, projectId: string, workerPid: number) {
+    return db.query<{batch_id: string}, [string, number]>(
+        `SELECT batch_id FROM parax_jobs WHERE project_id=? AND job_no=1 AND result_summary_json->>'wave'=1
+         AND result_summary_json->>'supervisorPid'=? ORDER BY rowid DESC LIMIT 1`).get(projectId, workerPid)?.batch_id;
+}
+
+/**
+ * 按原回执和状态认领补账权
+ * @param db 当前写连接
+ * @param job 补账前的任务快照
+ * @param summary 带补账进程号的回执
+ */
+export function claimJobLedger(db: Database, job: JobRow, summary: string) {
+    return db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_at = ?
+        WHERE id = ? AND status = ? AND result_summary_json IS ?`,
+    [summary, utcNow(), job.id, job.status, job.result_summary_json]).changes;
+}
+
+/**
+ * 按原分支、状态和更新时间登记获批切支
+ * @param db 当前写连接
+ * @param job 切支前的任务快照
+ * @param branch 目标分支
+ * @param updated 本次更新时间
+ */
+export function updateJobBranch(db: Database, job: JobRow, branch: string, updated: string) {
+    return db.run(`UPDATE parax_jobs SET worktree_branch = ?, updated_at = ?
+        WHERE id = ? AND worktree_branch = ? AND status = ? AND updated_at = ?`,
+    [branch, updated, job.id, job.worktree_branch, job.status, job.updated_at]).changes;
+}
+
+/**
+ * 任务仍处于预期状态时替换回执
+ * @param db 当前写连接
+ * @param job 任务标识和预期状态
+ * @param summary 新回执
+ */
+export function replaceJobSummary(db: Database, job: Pick<JobRow, "id" | "status">, summary: string) {
+    if (db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_at = ? WHERE id = ? AND status = ?`,
+        [summary, utcNow(), job.id, job.status]).changes !== 1) {
+        throw new Error("Job state changed");
+    }
+}
+
+/**
+ * 在原状态下登记本波基线、监督进程或自建树
+ * @param db 当前写连接
+ * @param job 任务快照
+ * @param fields 本次补充的回执字段
+ * @param tree 本次创建的工作树
+ */
+export function patchJob(db: Database, job: Pick<JobRow, "id" | "status">, fields: string, tree?: {branchName: string; worktreePath: string}) {
+    const {changes} = db.run(`UPDATE parax_jobs SET result_summary_json=json_patch(result_summary_json, ?), updated_at=?,
+        worktree_branch=coalesce(?,worktree_branch), worktree_path=coalesce(?,worktree_path) WHERE id=? AND status=?`,
+    [fields, utcNow(), tree?.branchName ?? null, tree?.worktreePath ?? null, job.id, job.status]);
+    if (changes !== 1) {
+        throw new Error("Job state changed");
+    }
+}
+
+/**
+ * 在已结清的单路任务之后补排下一步
+ * @param db 当前写连接
+ * @param jobId 已验收任务标识
+ * @param next 后继步骤
+ * @param summary 方案交接回执
+ */
+export function enqueueRecoveredJob(db: Database, jobId: string, next: JobRow["skill_name"], summary: string) {
+    const {userId} = ensureLocalIdentity(db);
+    const changes = db.run(`INSERT INTO parax_jobs (id,created_by,created_at,updated_by,updated_at,project_id,batch_id,
+        job_no,skill_name,workflow_mode,assignment,execution_mode,agent_code,worktree_branch,worktree_path,status,result_summary_json)
+        SELECT ?1,?2,?3,?2,?3,project_id,batch_id,job_no+1,?4,workflow_mode,assignment,execution_mode,agent_code,
+            worktree_branch,worktree_path,'queued',?5 FROM parax_jobs WHERE id=?6`,
+    [newId(), userId, utcNow(), next, summary, jobId]).changes;
+    if (changes !== 1) {
+        throw new Error("Failed to enqueue next job");
+    }
+}
+
+/**
+ * 在自动批次末尾追加由父任务派发的阶段
+ * @param db 当前写连接
+ * @param job 父任务
+ * @param step 子任务标识
+ * @param skill 阶段名称
+ * @param assignment 阶段指令
+ * @param summary 方案交接回执
+ */
+export function enqueueManagedStage(db: Database, job: JobRow, step: string, skill: JobRow["skill_name"], assignment: string, summary: string) {
+    const added = db.run(`INSERT INTO parax_jobs (id,created_by,created_at,updated_by,updated_at,project_id,batch_id,job_no,skill_name,
+        workflow_mode,assignment,execution_mode,agent_code,worktree_branch,worktree_path,status,result_summary_json)
+        SELECT ?1,created_by,?2,updated_by,?2,project_id,batch_id,(SELECT max(job_no)+1 FROM parax_jobs WHERE batch_id=?3),
+            ?4,workflow_mode,?5,'current',agent_code,worktree_branch,worktree_path,'queued',?6 FROM parax_jobs WHERE id=?7`,
+    [step, utcNow(), job.batch_id, skill, assignment, summary, job.id]);
+    if (added.changes !== 1) {
+        throw new Error("Failed to enqueue managed stage");
+    }
 }

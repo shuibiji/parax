@@ -4,10 +4,10 @@
 import {Database} from "bun:sqlite";
 import {expect, test} from "bun:test";
 import {ensureProject, PARAX_DDL} from "../lib/db";
-import {buildGuidedDispatchPreview, confirmAndPersistDispatch} from "../lib/orchestrator/dispatch-confirm";
-import type {DispatchPreview, WaveTaskInput} from "../lib/orchestrator/parallel-types";
-import {createJobBatch} from "../lib/orchestrator/store";
-import {planExecutionWaves} from "../lib/orchestrator/wave-planner";
+import {
+    buildGuidedDispatchPreview, confirmAndPersistDispatch, planExecutionWaves, type DispatchPreview, type WaveTaskInput,
+} from "../lib/orchestrator/batch-planner";
+import {createJobBatch} from "../lib/orchestrator/job-store";
 
 /**
  * 构造指定写路径和前置任务的分工
@@ -148,8 +148,7 @@ test.each(["cancel", "mismatch"])("%s keeps all saved business rows and writes n
 test("a failed second insert rolls back the first job", () => {
     using db = new Database(":memory:");
     const input = gate(db);
-    db.run(`CREATE TEMP TRIGGER reject_second BEFORE INSERT ON parax_jobs WHEN NEW.job_no = 2
-        BEGIN SELECT RAISE(ABORT, 'second job failed'); END`);
-    expect(() => confirmAndPersistDispatch(db, input)).toThrow("second job failed");
+    db.run("CREATE UNIQUE INDEX one_job_per_batch ON parax_jobs(batch_id)");
+    expect(() => confirmAndPersistDispatch(db, input)).toThrow("UNIQUE constraint failed: parax_jobs.batch_id");
     expect(db.query("SELECT * FROM parax_jobs").all()).toEqual([]);
 });

@@ -4,13 +4,15 @@
 import {execFileSync} from "node:child_process";
 import {readFileSync, realpathSync} from "node:fs";
 import {join} from "node:path";
-import {projectStateDir, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow, type PhaseTaskRow, type TestEvidenceRow} from "../db";
+import {projectStateDir, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
 import {parsePlanArtifact} from "../plan-artifact";
 import {qaSourceDirty, readQaRun, type QaRun} from "../qa-artifact";
-import {finishJobRun, readBatchSnapshot} from "./store";
-import type {ProcessLivenessProbe, RunKind} from "./types";
+import {latestTest, planPhaseRun, qaProject} from "./evidence-query";
+import type {ProcessOwner} from "./agent-process";
+import {finishJobRun, readBatchSnapshot} from "./job-store";
+import type {ProcessLivenessProbe, RunKind} from "./job-types";
 
-type Checkpoint =
+export type Checkpoint =
     | {kind: "gate"; draftPath: string; draft: string; version: number; approvedVersion: number | null}
     | {kind: "phase"; planId: string; phase: PhaseTaskRow["phase"]; runId: string}
     | {kind: "implement"; label: string; command: string}
@@ -19,7 +21,7 @@ type Checkpoint =
     | {kind: "push"; commit: string; remote: string}
     | {kind: "pr" | "ledger"; commit: string; remote: string; queryOpenPr: (branch: string) => Promise<string | null>};
 
-type Continuation = {
+export type Continuation = {
     kind: RunKind;
     sameMachine: boolean;
     requireSameThread: boolean;
@@ -30,6 +32,20 @@ type Continuation = {
     remainingScope: string;
     resumeNative: (argv: string[]) => Promise<{session_id: string | null} | null>;
 };
+
+type Checkout = {path: string; branch: string; commit: string};
+type QaEvidence = Pick<QaRun, "runId" | "state" | "overall"> & {openIssues: string[]};
+type PushEvidence = {commit: string; remote: string; ref: string};
+type BackfillEvidence = {approvedVersion: number} | {phaseRunId: string} | QaEvidence | {tree: Checkout; testId: string}
+    | {commit: string} | PushEvidence | (PushEvidence & {url: string});
+type RecoveryResult =
+    | {action: "observe_live"; pid: number}
+    | {action: "blocked"; reason: string; firstStep?: string; evidence?: object}
+    | {action: "gate_pending"; version: number; draft: string; rejected: boolean}
+    | {action: "backfill_only"; evidence: BackfillEvidence}
+    | {action: "resume_native"; session_id: string; firstStep: string; evidence: object}
+    | {action: "new_session"; handoff: {goal: string; approvedDecisions: string[]; worktree: Checkout;
+        evidence: object; remainingScope: string; firstStep: string}};
 
 /**
  * 在任务原工作树中读取 Git 证据
@@ -46,7 +62,7 @@ function git(path: string, ...args: string[]) {
  * @param run 开放的 QA 运行
  * @param repair 本轮已确认归属的修复差异或撤回回执
  */
-function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepair"]) {
+function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepair"]): Checkout {
     const {worktree_path: path, worktree_branch: branch} = job;
     if (!path || !branch) {
         throw new Error("Missing worktree or branch");
@@ -100,7 +116,7 @@ function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepa
  * @param evidence 已核实的停点证据
  */
 async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation | undefined,
-    tree: ReturnType<typeof checkout>, firstStep: string, evidence: object) {
+    tree: Checkout, firstStep: string, evidence: object) {
     if (!next || job.status === "completed") {
         return {action: "blocked", reason: "Continuation not authorized", firstStep, evidence} as const;
     }
@@ -128,7 +144,7 @@ async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation |
 export async function reconcileJob(input: {
     stateRoot: string; batchId: string; jobId: string; checkpoint: Checkpoint;
     isAlive: ProcessLivenessProbe; authorized?: Continuation;
-}) {
+}): Promise<RecoveryResult> {
     const {stateRoot, batchId, jobId, checkpoint: point, isAlive, authorized} = input;
     try {
         const batch = readBatchSnapshot(stateRoot, batchId);
@@ -139,7 +155,7 @@ export async function reconcileJob(input: {
         const runs = batch.runs.filter(item => item.job_id === jobId);
         const last = runs.at(-1);
         if (last?.status === "starting" || last?.status === "running") {
-            const {pid, pgid} = JSON.parse(job.result_summary_json ?? "{}");
+            const {pid, pgid}: ProcessOwner = JSON.parse(job.result_summary_json ?? "{}");
             if (last.status === "starting" || !pid) {
                 throw new Error("Process ownership unknown");
             }
@@ -165,10 +181,7 @@ export async function reconcileJob(input: {
         }
         const project = job.project_id;
         if (point.kind === "phase") {
-            const published = withParaxDbReadOnly(stateRoot, db => db.query<{run_id: string | null}, string[]>(`
-                SELECT t.run_id FROM parax_plans p LEFT JOIN parax_phase_tasks t ON t.project_id = p.project_id
-                    AND t.plan_id = p.id AND t.phase = ? AND t.run_id = ? WHERE p.project_id = ? AND p.id = ?`)
-                .get(point.phase, point.runId, project, point.planId));
+            const published = withParaxDbReadOnly(stateRoot, db => planPhaseRun(db, project, point.planId, point.phase, point.runId));
             if (!published) {
                 throw new Error("Missing phase Plan");
             }
@@ -178,8 +191,7 @@ export async function reconcileJob(input: {
             return await continueStep(job, runs, authorized, checkout(job), "phase", {planId: point.planId, phase: point.phase, runId: point.runId});
         }
         if (point.kind === "qa") {
-            const row = withParaxDbReadOnly(stateRoot, db => db.query<{slug: string}, string[]>(
-                "SELECT slug FROM parax_projects WHERE id = ?").get(project));
+            const row = withParaxDbReadOnly(stateRoot, db => qaProject(db, project));
             if (!row) {
                 throw new Error("Missing QA project");
             }
@@ -199,9 +211,7 @@ export async function reconcileJob(input: {
         const tree = checkout(job);
         const {path, branch, commit} = tree;
         if (point.kind === "implement") {
-            const test = withParaxDbReadOnly(stateRoot, db => db.query<TestEvidenceRow, string[]>(`
-                SELECT * FROM parax_test_evidence WHERE project_id = ? AND branch = ? AND label = ? ORDER BY rowid DESC LIMIT 1`)
-                .get(project, branch, point.label));
+            const test = withParaxDbReadOnly(stateRoot, db => latestTest(db, project, branch, point.label));
             if (test && test.command === point.command && !test.is_redacted && test.commit_sha === commit && test.is_dirty === 0 && test.exit_code === 0) {
                 return {action: "backfill_only", evidence: {tree, testId: test.id}} as const;
             }

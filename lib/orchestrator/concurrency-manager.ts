@@ -2,10 +2,14 @@
  * @fileoverview 为受管调用回收死亡进程的槽位，跨项目认领和交接容量
  */
 import {withParaxDb, withTransaction, type JobRunRow} from "../db";
-import {isProcessAlive} from "./process-tree";
-import {claimJobForRun, findJob, finishJobRun, listActiveJobRuns, transitionJobStatus} from "./store";
-import type {ExecutionMode, ProcessLivenessProbe, RunKind} from "./types";
+import {isProcessAlive} from "./process-manager";
+import type {ProcessOwner} from "./agent-process";
+import {
+    claimJobForRun, clearProcessOwner, findJob, finishJobRun, listActiveJobRuns, transitionJobStatus, type RunClaim, type RunReceipt,
+} from "./job-store";
+import type {ExecutionMode, ProcessLivenessProbe, RunKind} from "./job-types";
 
+type SlotResult = {status: "bypass_current"} | (RunClaim & {reclaimed: Pick<JobRunRow, "job_id" | "run_no">[]});
 interface SlotRequest {
     jobId: string;
     executionMode: ExecutionMode;
@@ -20,20 +24,20 @@ interface SlotRequest {
  * @param request 本次派发的任务和调用方式
  * @param probe 判断进程或进程组是否存活
  */
-export function claimSlot(stateRoot: string, request: SlotRequest, probe: ProcessLivenessProbe = isProcessAlive) {
+export function claimSlot(stateRoot: string, request: SlotRequest, probe: ProcessLivenessProbe = isProcessAlive): SlotResult {
     if (request.executionMode === "current" && request.spawnsManagedCli === false) {
         return {status: "bypass_current"} as const;
     }
     // 持有写锁核对进程归属，避免两个派发方同时结清同一槽位
     return withParaxDb(stateRoot, db => withTransaction(db, () => {
         const reclaimed: Pick<JobRunRow, "job_id" | "run_no">[] = [];
-        for (const run of listActiveJobRuns(stateRoot)) {
+        for (const run of listActiveJobRuns(db)) {
             // 启动占位尚未登记本次进程，任务回执可能来自上一轮
             if (run.status === "starting") {
                 continue;
             }
-            const {pid, pgid} = JSON.parse(findJob(stateRoot, run.job_id)?.result_summary_json ?? "{}");
-            if (!Number.isInteger(pid) || pid <= 0 || probe(pid, pgid)) {
+            const {pid, pgid}: ProcessOwner = JSON.parse(findJob(db, run.job_id)?.result_summary_json ?? "{}");
+            if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || probe(pid, pgid)) {
                 continue;
             }
             finishJobRun(db, run, {status: "interrupted", exit_code: null});
@@ -41,12 +45,7 @@ export function claimSlot(stateRoot: string, request: SlotRequest, probe: Proces
         }
         const result = claimJobForRun(db, request.jobId, "queued", request.kind, request.agent);
         if (result.status === "claimed") {
-            // 认领会沿用任务回执，新调用登记进程前先清除上一轮的归属
-            const {changes} = db.run(`UPDATE parax_jobs SET result_summary_json = json_remove(result_summary_json, '$.pid', '$.pgid')
-                WHERE id = ?`, [request.jobId]);
-            if (changes !== 1) {
-                throw new Error("Job or run state changed");
-            }
+            clearProcessOwner(db, request.jobId);
         }
         return {...result, reclaimed};
     }));
@@ -58,7 +57,7 @@ export function claimSlot(stateRoot: string, request: SlotRequest, probe: Proces
  * @param run 刚退出的主步或只读复核
  * @param receipt 已核实的成功回执
  */
-export function releaseSlotForNextStage(stateRoot: string, run: JobRunRow, receipt: Omit<Parameters<typeof finishJobRun>[2], "status">) {
+export function releaseSlotForNextStage(stateRoot: string, run: JobRunRow, receipt: RunReceipt) {
     return withParaxDb(stateRoot, db => withTransaction(db, () => {
         if (!finishJobRun(db, run, {...receipt, status: "ok"})) {
             return false;

@@ -9,8 +9,8 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {checkIntegrationGate} from "../lib/orchestrator/integration-gate.ts";
-import {cleanupWorktree, createWorktree, inspectWorktree} from "../lib/orchestrator/worktree-mgr.ts";
+import {checkIntegrationGate} from "../lib/orchestrator/merge-gate";
+import {cleanupWorktree, createWorktree, inspectWorktree} from "../lib/orchestrator/worktree-manager";
 
 let sandbox: string;
 let repoRoot: string;
@@ -42,7 +42,7 @@ function gate(...allowedPaths: string[]) {
 }
 
 beforeEach(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "orchestrator-gate-"));
+    sandbox = mkdtempSync(join(tmpdir(), "orchestrator-merge-gate-"));
     repoRoot = join(sandbox, "repo");
     worktreePath = join(sandbox, "worker one");
     git(sandbox, "init", "-q", "-b", "main", repoRoot);

@@ -7,8 +7,8 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {applyJobGuard} from "../lib/orchestrator/circuit-breaker";
-import {runAuto} from "../lib/orchestrator/mode-auto";
-import {createJobBatch, findJob} from "../lib/orchestrator/store";
+import {runAuto} from "../lib/orchestrator/auto-policy";
+import {createJobBatch, findJob} from "../lib/orchestrator/job-store";
 
 const anchor = {
     rawPrompt: "Fix search without changing the API", goals: ["Fix search"], exclusions: ["API changes"],

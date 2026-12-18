@@ -2,7 +2,7 @@
  * @fileoverview 探测受管进程、回收进程树并限时排空输出管道
  */
 import {readdirSync, readFileSync} from "node:fs";
-import type {ProcessLivenessProbe} from "./types";
+import type {ProcessLivenessProbe} from "./job-types";
 
 /**
  * 读取 Linux 进程状态和组号，跳过带空格或括号的进程名

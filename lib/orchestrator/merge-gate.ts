@@ -4,7 +4,7 @@
 
 import {realpathSync} from "node:fs";
 import {isAbsolute, join, posix, relative, sep} from "node:path";
-import {git, physicalPath} from "./worktree-mgr.ts";
+import {git, physicalPath} from "./worktree-manager";
 
 interface GateInput {
     worktreePath: string;
@@ -12,7 +12,7 @@ interface GateInput {
     allowedPaths: readonly string[];
 }
 
-interface Violation {
+export interface Violation {
     source: "committed" | "staged" | "unstaged" | "untracked";
     path: string;
     reason: "path_escape" | "symlink_escape" | "symlink_loop" | "locked_paid_test" | "outside_allowed_paths";

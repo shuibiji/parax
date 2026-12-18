@@ -61,7 +61,7 @@ if (command === "--version" || command === "-v") {
     process.exit(0);
 }
 const managed = ["run", "status", "stop", "resume"].includes(command);
-const modes = join(ROOT, "lib", "orchestrator", "mode-runner.ts");
+const modes = join(ROOT, "lib", "orchestrator", "mode-router.ts");
 if (managed && existsSync(modes)) {
     try {
         const {handleMode} = await import(modes);
@@ -73,7 +73,7 @@ if (managed && existsSync(modes)) {
         process.exit(1);
     }
 }
-const entry = managed ? join(ROOT, "lib", "orchestrator", "single-lane.ts") : COMMAND_ENTRIES[command];
+const entry = managed ? join(ROOT, "lib", "orchestrator", "job-runner.ts") : COMMAND_ENTRIES[command];
 if (!entry) {
     usage(2);
 }
