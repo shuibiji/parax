@@ -379,6 +379,8 @@ Revise、Restart、没有 Accept 的草稿和发布前中断都不执行这一�
 
 ### Phase 6: Handoff
 
+用户 Accept 并核实正式发布后，可以明确选择[本批交棒模式](orchestration-doc.md#m4-automatic-modes)。`standard` 每步交还用户，`guided` 再由本人批准 Autoplan 最终版，`auto` 用本次用户决定的编号交棒。仅选 Accept 保留原权限。`autopilot` 由用户另行点名，从原话直接启动。未选受管流程时沿用下列手动选择。
+
 独立调用返回 `PLAN_FILE` 和 `PLAN_SNAPSHOT`，然后问用户要不要现在就跑下一个评审。父流程借用跳过本节，按 Invocation Boundaries 返回：
 
 - spawned 会话不问，用一行推荐 `/parax:autoplan` 后结束。

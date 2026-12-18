@@ -41,7 +41,8 @@ function usage(exitCode: number): never {
         "  uninstall [--host agy] [--force] [--keep-state]\n" +
         "  search <query>\n" +
         "  export <source_table> <source_id>\n" +
-        "  run [--mode standard|guided] [--agent claude|codex|agy] [--skill <skill>] [--assignment <text>]\n" +
+        "  run [--mode standard|guided|auto|autopilot] [--agent claude|codex|agy] [--skill <skill>] [--assignment <text>]\n" +
+        "  run --mode auto [--accept <decision-id>] [--parallel <dispatch.json> --approve]\n" +
         "  run --parallel <dispatch.json> [--approve]\n" +
         "  status [--batch <id>] [--json]\n" +
         "  stop <job-or-batch-id> [--cancel]\n" +
@@ -59,11 +60,12 @@ if (command === "--version" || command === "-v") {
     console.log(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
     process.exit(0);
 }
-const parallel = join(ROOT, "lib", "orchestrator", "integrator.ts");
-if (((command === "run" && args.includes("--parallel")) || ["status", "resume", "stop"].includes(command)) && existsSync(parallel)) {
+const managed = ["run", "status", "stop", "resume"].includes(command);
+const modes = join(ROOT, "lib", "orchestrator", "mode-runner.ts");
+if (managed && existsSync(modes)) {
     try {
-        const {handleParallel} = await import(parallel);
-        if (await handleParallel(command, args)) {
+        const {handleMode} = await import(modes);
+        if (await handleMode(command, args)) {
             process.exit(process.exitCode ?? 0);
         }
     } catch (error) {
@@ -71,7 +73,6 @@ if (((command === "run" && args.includes("--parallel")) || ["status", "resume", 
         process.exit(1);
     }
 }
-const managed = ["run", "status", "stop", "resume"].includes(command);
 const entry = managed ? join(ROOT, "lib", "orchestrator", "single-lane.ts") : COMMAND_ENTRIES[command];
 if (!entry) {
     usage(2);

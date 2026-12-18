@@ -1,6 +1,8 @@
 <!-- AUTO-GENERATED from plan/sections/plan-writing.md.tmpl — do not edit directly -->
 ## Phase 5: Formal Plan
 
+Only for an explicitly managed `autopilot` request, keep the locked goal. Use `auto_policy` for in-scope draft choices and publication in place of the manual question below. Return the published Plan, change scope, assumptions and decisions to the parent without asking about dispatch. Stop for any change of direction or missing permission. Never claim human approval.
+
 **Spec Review.** Before showing the first draft, dispatch an independent reviewer with fresh context.
 Give it only the complete draft, with all populated sections in final order. Put the draft in the prompt;
 a new Plan is not published before Accept. For each dimension below, request PASS or numbered issues
@@ -118,6 +120,8 @@ Continue with any remaining decisions. Keep the published Plan. For a standalone
 ---
 
 ## Phase 6: Handoff
+
+For an explicit managed handoff after Accept, keep `standard` for one step or choose `guided` for a second human gate at Autoplan. For `auto`, save the user's actual `Plan Accept <PLAN_FILE>` decision with the original request as rationale, then pass its ID to `parax run --mode auto --accept <decision-id>`. Accept alone grants no dispatch permission. Explicit `autopilot` starts from the request instead. See [managed modes](../../../notes/orchestration-doc.md#m4-automatic-modes). Otherwise keep the manual choices below.
 
 Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`. When a parent requested a new Plan, skip this
 handoff, finish the applicable self-check and learning capture, and return those exact values to it.

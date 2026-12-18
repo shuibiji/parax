@@ -406,6 +406,8 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 ### Documentation and PR
 
+[受管自动档](orchestration-doc.md#m4-automatic-modes)沿用原交付授权。`autopilot` 创建和更新时都在 Summary 前原样插入父控的 `prHeader`，以 `auto_policy` 标明自推前提、自动决定与略过的评审及理由。检查、发送、平台回读使用同一份完整正文。父控核实 PR/MR 并记账后停手，不合主干、不强推、不发版。独立 Ship 权限不变。
+
 文档同步在 push 后、PR 创建前，已授权且有完整入口才执行；不可用或失败报实际限制并继续。有文档改动时，父流程按回执的 `files_updated` 报告实际改动的文档，使用 `commit_sha` 对应的新提交核对受影响的验证和 QA。依 `pushed` 衔接既有推送：已推到目标远端就沿用结果，不重复推送；尚未推送则完成必要验证及普通 push，确认远端后再交付 PR。无改动的回执为 `files_updated=[]`、`commit_sha=null`、`pushed=false`、`documentation_section=null`，直接继续 PR，不为文档另行提交、推送或生成文档节。
 
 Step 19 沿用 Step 1 的平台和基线。按目标仓库、目标基线及来源仓库和分支筛选开放条目。查询成功且无匹配时才创建，已有则更新；认证、网络、命令或 JSON 失败停平台写入，不变成 NO_PR。正文不加固定署名，以本轮结果重建，覆盖所有实质提交，按适用性保留 Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确 Ship 清单 ID 在交接中提供，私有本地路径不伪装成可公开访问的附件。适用时一并列出设计、项目评测、TODO 汇总，以及文档同步返回的 `documentation_section` 原文；无变化省略对应文档节。

@@ -232,6 +232,8 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 
 ## Final Approval and Revisions
 
+仅在[受管自动两档](orchestration-doc.md#m4-automatic-modes)中，由父控按锚点指定适用阶段。各阶段交回真实发布回执，范围内评审取舍及最终批准按 `auto_policy` 留理由，越界、缺权或需本人接受风险时交人。中途不弹分工表。裁剪后只发布本轮实际执行的阶段和记录，保留工审。普通手动与 `guided` 仍按下表由用户决定。
+
 最终展示 Plan 摘要、全部 User Challenges、Taste 与影响、自动决定及审计位置、各阶段结果和复核来源、至少两个阶段的外审独立指出的共同问题及来源（转述前序意见不重复计入）、当前实际保存的完整 CASE 及已保存产物的影响、工程清单、汇总任务、延期 TODO 和实际未决。展示后按前言的 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md#flow) 提问，等待用户明确决定；未答停在同一关口，不推定批准。零挑战或零偏好时不造条目；一至七项平铺，八项以上按阶段分组并提醒歧义较多。
 
 | Choice | Handling | Execution | Verification |

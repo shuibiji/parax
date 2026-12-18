@@ -1,0 +1,409 @@
+/**
+ * @fileoverview 用隔离仓库、受管命令和真实产物验证四档交付、审批与熔断
+ */
+import {afterEach, beforeEach, expect, test} from "bun:test";
+import {execFileSync} from "node:child_process";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
+import {withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
+import {appendEvent, createDecision} from "../lib/decision-log";
+import {readBatchSnapshot} from "../lib/orchestrator/store";
+import {replaceImplementationTasks} from "../lib/plan-artifact";
+import {planBody, seedCase, seedPlan} from "./helpers/artifact-handoff";
+
+const root = join(import.meta.dir, "..");
+const key = "app--feature-plan-20261010-123000.md";
+const ref = `parax-plan://app/${key}`;
+const url = "https://example.test/app/pull/7";
+const prompt = "Keep exact search results first";
+const phases: JobRow["skill_name"][] = ["plan-review", "plan-case-review", "plan-eng-review"];
+const delivery: JobRow["skill_name"][] = ["implement", "review", "qa", "ship"];
+const body = "# Plan: Search\n\n## Implementation Tasks\n\n_No tasks_\n\n## PARAX REVIEW REPORT\n\n| Plan Eng Review | clean |\n";
+const scoped = body.replace("## Implementation Tasks", "## Non-goals\nNo API changes\n\n## Success Criteria\nExact matches first\n\n## Implementation Tasks");
+const sample = "### S1: Search\nGiven a book exists\nWhen I search by title\nThen the book is listed\n";
+let home: string;
+let repo: string;
+let state: string;
+let env: NodeJS.ProcessEnv;
+
+/**
+ * 模拟宿主和平台命令，方案、阶段、单测、QA 和账本走正式读写接口
+ */
+function agent() {
+    return `#!${process.execPath}
+import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {basename} from 'node:path';
+import {withParaxDbReadOnly} from '${root}/lib/db';
+import {createQaRun, recordQaExecution, finalizeQaRun} from '${root}/lib/qa-artifact';
+const {HOME:h, PARAX_STATE_ROOT:stateRoot, SCENARIO:scenario}=process.env;
+const git = (...args) => execFileSync('git',args,{encoding:'utf8',stdio:'pipe'}).trim();
+const commit=git('rev-parse','HEAD');
+const emit = v => console.log(JSON.stringify(v));
+if (basename(process.argv[1])==='gh') {
+    const body=readFileSync(h+'/pr','utf8');
+    emit([{headRefName:'feature',baseRefName:'main',headRefOid:commit,isCrossRepository:false,title:'Search',body,url:'${url}'}]);
+    process.exit(0);
+}
+const input=JSON.parse((await Bun.stdin.text()).split('\\n')[0]);
+const {skill, plan, assignment, receiptPath}=input;
+const config=assignment.startsWith('{') ? JSON.parse(assignment) : {};
+appendFileSync(h+'/calls', JSON.stringify({skill,config})+'\\n');
+const save = data => writeFileSync(receiptPath,JSON.stringify(data));
+const writer = (name,args,v) => execFileSync(process.execPath,['${root}/bin/parax-'+name+'.ts',...args],{input:JSON.stringify(v),stdio:'pipe'});
+const decide={type:'decision',reason:'Use the existing search index'};
+const failure={type:'repair_failed',caseKey:'S1',failureKind:'Exact match',title:'Search',patch:'one.patch',failureLog:'one.log'};
+if (skill==='plan') {
+    const {seedPlan,seedCase}=await import('${root}/test/helpers/artifact-handoff.ts');
+    const project=stateRoot+'/projects/app';
+    seedPlan(project,'${key}',${JSON.stringify(scoped)},'feature');
+    seedCase(project,'${ref}',${JSON.stringify(sample)});
+    save({planPath:'${ref}',change:JSON.parse(process.env.CHANGE),assumptions:['Use case-sensitive search'],events:scenario==='revise' ? [{type:'plan_revision',gateVersion:1}] : [decide]});
+} else if (skill.startsWith('plan-')) {
+    if (process.env.STOP_EVENT) {
+        save({gate:'Return to user',events:[JSON.parse(process.env.STOP_EVENT)]});
+    } else {
+        if (scenario==='drop') {
+            const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
+            seedPlan(stateRoot+'/projects/app','${key}',${JSON.stringify(body)},'feature');
+        }
+        writer('phase-tasks',['publish',skill,plan,plan]);
+        const point=withParaxDbReadOnly(stateRoot,db=>db.query('SELECT plan_id AS planId,run_id AS runId FROM parax_phase_tasks WHERE phase=? ORDER BY rowid DESC').get(skill));
+        const open=skill==='plan-eng-review' && scenario==='open' ? 1 : 0;
+        const details={
+            'plan-review':{mode:'HOLD_SCOPE',critical_gaps:0,scope_proposed:0,scope_accepted:0,scope_deferred:0},
+            'plan-design-review':{visual_status:'pass'},
+            'plan-eng-review':{mode:'FULL_REVIEW',critical_gaps:0},
+        };
+        if (skill!==process.env.OMIT) {
+            writer('review-log',['write'],{type:skill,via:'autoplan',status:open ? 'issues_open' : 'clean',plan:'${key}',unresolved:open,issues_found:open,...details[skill]});
+        }
+        save({checkpoint:{kind:'phase',phase:skill,...point},ui:false,events:skill==='plan-review' ? [decide] : []});
+    }
+} else if (skill==='implement') {
+    const checkpoint={kind:'implement',label:'unit',command:'bun test feature.test.ts'};
+    if (scenario==='hold') {
+        save({checkpoint});
+        writeFileSync(h+'/live',process.env.PARAX_SUPERVISED_JOB_ID);
+        await Bun.sleep(20000);
+    }
+    if (scenario==='offline') {
+        save({checkpoint,events:[failure]});
+        console.error('network_error');
+        process.exit(1);
+    }
+    writer('evidence',['run','--label','unit','--','bun','test','feature.test.ts']);
+    save({checkpoint,events:scenario==='again' ? [{...failure,failureKind:'exact-match',title:'Renamed',patch:'two.patch',failureLog:'two.log'}] : []});
+} else if (skill==='review') {
+    writer('review-log',['write'],{type:'review',status:'clean',plan:'${key}',issues_found:0,critical:0,informational:0,quality_score:10});
+    const twice=scenario==='twice' && withParaxDbReadOnly(stateRoot,db=>db.query("SELECT count(*) AS n FROM parax_jobs WHERE skill_name='review'").get().n)<=2;
+    save({events:scenario==='bounce' || twice ? [{type:'cross_stage_rework'}] : []});
+} else if (skill==='ship' && input.qa?.action==='reuse') {
+    const body=(config.prHeader || '')+'## Summary\\nSearch';
+    writeFileSync(h+'/pr',body);
+    save({checkpoint:{kind:'pr',commit,remote:'origin'},platform:'github',title:'Search',base:'main',body,targetRevision:'v1',
+        ledger:{coverage_pct:-1,plan_items_total:0,plan_items_done:0,version:'none',verification_result:'skipped',qa_run_id:input.qa.runId}});
+} else {
+    const {run,runDir}=createQaRun({stateRoot,slug:'app',owner:skill,plan:{path:plan,basename:'${key}'},
+        caseEvidence:{status:'VALID',path:'parax-case://app/${key}'},designEvidence:{paths:[]},source:{commit,dirty:false,targetRevision:'v1'},
+        requestedTarget:'Search',scopeLabels:['search'],baselineRunId:null});
+    recordQaExecution(runDir,{id:'test',kind:'command',scope:'search',required:true,terminal:true,status:'PASS',startedAt:run.createdAt,
+        finishedAt:run.createdAt,exitCode:0,unverifiedReason:null,evidence:[],assertions:[{name:'match',passed:true,expected:'1',actual:'1'}]});
+    const stagedReportPath=h+'/qa.md';
+    writeFileSync(stagedReportPath,['# QA Report','## Run Identity',run.runId,'## Requested Behavior and Scope','Search',
+        '## Scenario Coverage','S1','## Executions','test','## Findings','None','## Fixes and Regression','None',
+        '## Deferred Work','None','## Final Status','PASS',''].join('\\n'));
+    finalizeQaRun(runDir,{stagedReportPath,endCommit:commit,endDirty:false});
+    save({checkpoint:{kind:'qa',runId:run.runId},targetRevision:'v1'});
+}
+emit({type:'result',subtype:'success',session_id:'session',result:'Saved'});`;
+}
+
+/**
+ * 在独立检出目录运行正式命令
+ * @param command 可执行文件
+ * @param args 参数列表
+ */
+function exec(command: string, ...args: string[]) {
+    return execFileSync(command, args, {cwd: repo, env, stdio: "pipe", encoding: "utf8"}).trim();
+}
+
+beforeEach(() => {
+    home = mkdtempSync("/tmp/p");
+    repo = join(home, "repo");
+    state = join(home, "state");
+    env = {HOME: home, TMPDIR: home, PATH: `${home}:${process.env.PATH}`, PARAX_PROJECT_SLUG: "app", PARAX_STATE_ROOT: state};
+    mkdirSync(repo);
+    exec("git", "init", "-q", "-b", "feature");
+    writeFileSync(join(repo, "feature.test.ts"), 'import {test,expect} from "bun:test"; test("match",()=>expect("Search".startsWith("S")).toBeTrue());');
+    exec("git", "add", "feature.test.ts");
+    exec("git", "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Initial");
+    exec("git", "clone", "--bare", "-q", repo, join(home, "origin.git"));
+    exec("git", "remote", "add", "origin", join(home, "origin.git"));
+    for (const name of ["claude", "gh"]) {
+        writeFileSync(join(home, name), agent(), {mode: 0o755});
+    }
+});
+
+afterEach(() => {
+    rmSync(home, {recursive: true});
+});
+
+/**
+ * 从公共入口读取实际调用、任务状态和批首关口
+ * @param code 预期退出码
+ * @param args 本次请求
+ */
+function run(code: number, ...args: string[]) {
+    const child = Bun.spawnSync([process.execPath, join(root, "bin/parax.ts"), ...args], {env, cwd: repo, timeout: 15000});
+    const data = JSON.parse(child.stdout.toString() || "{}") as {jobs: JobRow[]; runs: JobRunRow[]; active: number};
+    if (child.exitCode !== code) {
+        const last = JSON.parse(data.jobs?.at(-1)?.result_summary_json ?? "{}");
+        const log = last.stderrPath ? readFileSync(last.stderrPath, "utf8") : "";
+        throw new Error(`${args}: expected ${code}, got ${child.exitCode}: ${child.stderr} ${data.jobs?.map(j => JSON.parse(j.result_summary_json!).reason)} ${log}`);
+    }
+    const first = data.jobs[0]!;
+    return {...data, first, summary: JSON.parse(first.result_summary_json!)};
+}
+
+/**
+ * 通过正式方案和用户决定交棒
+ * @param session 目标批次
+ * @param source 决定来源
+ */
+function accept(session?: string, source: "user" | "agent" = "user") {
+    const event = createDecision({decision: `Plan Accept ${ref}`, rationale: prompt, source, session}, {});
+    appendEvent(state, "app", event);
+    return event.id;
+}
+
+/**
+ * 发布本轮计划与适用阶段输入
+ * @param reviewed 同时登记完整评审和分工材料
+ */
+function publish(reviewed = false) {
+    const project = join(state, "projects/app");
+    const task = {checked: false, priority: "P1", component: "app", title: "Search", surfacedBy: "plan-eng-review \u2014 issue",
+        effortHuman: "~1h", effortCc: "~1min", files: ["src/"], verify: "Check results"} as const;
+    seedPlan(project, key, reviewed ? replaceImplementationTasks(body, [{...task, files: [...task.files]}], null) : body, "feature");
+    seedCase(project, ref, sample);
+    if (!reviewed) {
+        return;
+    }
+    const draftPath = join(home, "draft");
+    writeFileSync(draftPath, planBody(project, ref));
+    const inputs = phases.map(phase => {
+        const input = join(home, phase);
+        writeFileSync(input, JSON.stringify(phase === "plan-eng-review" ? {tasks: [task], placeholder: null} : {tasks: [], placeholder: "Empty"}));
+        exec(process.execPath, join(root, "bin/parax-phase-tasks.ts"), "publish", phase, ref, ref);
+        const runId = withParaxDbReadOnly(state, db => db.query<{run_id: string}, string[]>("SELECT run_id FROM parax_phase_tasks WHERE phase=?").get(phase)!.run_id);
+        return {phase, runId, input};
+    });
+    const voice = {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0};
+    const batch = join(home, "batch");
+    writeFileSync(batch, JSON.stringify({planReview: {unresolved: 0, critical_gaps: 0, issues_found: 0, mode: "HOLD_SCOPE",
+        scope_proposed: 0, scope_accepted: 0, scope_deferred: 0}, planReviewVoice: voice, engineeringReviewVoice: voice, designReview: null,
+        engineeringReview: {status: "clean", unresolved: 0, issuesFound: 0, criticalGaps: 0, mode: "FULL_REVIEW"}}));
+    const log = join(root, "bin/parax-review-log.ts");
+    exec(process.execPath, log, "write-autoplan", ref, batch);
+    execFileSync(process.execPath, [log, "write"], {cwd: repo, env, stdio: "pipe", input: JSON.stringify({type: "plan-case-review", plan: key,
+        via: "autoplan", status: "clean", unresolved: 0, issues_found: 0})});
+    writeFileSync(join(home, "dispatch"), JSON.stringify({planKey: key, draftPath, phases: inputs, tasks: [{taskKey: "T1", executionMode: "current",
+        agentCode: "claude", dependsOn: [], evidencePath: draftPath}]}));
+}
+
+test("standard stops after one step and guided waits for both gates before delivery", () => {
+    const single = run(0, "run", "--mode", "standard", "--skill", "implement");
+    expect(single.jobs.map(j => j.status)).toEqual(["completed"]);
+    const id = run(0, "run", "--mode", "guided").first.batch_id;
+    expect(run(0, "resume", id).runs).toHaveLength(0);
+    publish(true);
+    expect(run(0, "resume", id).runs).toHaveLength(0);
+    appendEvent(state, "app", createDecision({decision: ref, session: id, source: "user"}, {}));
+    const result = run(0, "resume", id);
+    expect(result.jobs.map(j => j.skill_name)).toEqual(delivery);
+    expect(JSON.parse(result.jobs.at(-1)!.result_summary_json!).url).toBe(url);
+}, 15000);
+
+test("auto consumes only a user Plan Accept, audits the single lane and stops at the verified PR", () => {
+    publish();
+    const id = run(0, "run", "--mode", "auto").first.batch_id;
+    accept(id, "agent");
+    expect(run(0, "resume", id).first.status).toBe("gate_pending");
+    expect(run(0, "status", "--batch", id).runs).toHaveLength(0);
+    accept(id);
+    const {jobs, summary, runs, active} = run(0, "resume", id);
+    expect(jobs.slice(1).map(j => j.skill_name)).toEqual([...phases, ...delivery]);
+    expect(jobs.every(j => j.status === "completed" && j.workflow_mode === "auto")).toBeTrue();
+    expect(summary).toMatchObject({lane: "single", url, guard: {anchor: {rawPrompt: prompt}}});
+    expect(summary.guard.approvals.map((a: {source: string}) => a.source)).toEqual(["human_signed", "auto_policy"]);
+    expect(summary.audit[0]).toMatchObject({stage: "autoplan", source: "auto_policy", reason: "Use the existing search index"});
+    expect(active).toBe(0);
+    expect(run(0, "resume", id).runs).toHaveLength(runs.length);
+}, 15000);
+
+test("auto hands an explicit approved dispatch to the parallel integrator before Review", () => {
+    publish(true);
+    const result = run(0, "run", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve");
+    expect(result.summary).toMatchObject({lane: "parallel", url});
+    const batch = readBatchSnapshot(state, result.summary.parallelBatch)!;
+    expect(batch.jobs[0]).toMatchObject({execution_mode: "current", status: "completed"});
+    expect(JSON.parse(batch.jobs[0]!.result_summary_json!)).toMatchObject({taskKey: "T1", wave: 1});
+    expect(result.jobs.slice(1).map(j => j.skill_name)).toEqual(["review", "qa", "ship"]);
+}, 15000);
+
+for (const event of [{type: "outside_review", proposal: {goals: ["Change API"]}}, {type: "hard_stop", reason: "goal_conflict"},
+    {type: "hard_stop", reason: "accept_risk"}, {type: "hard_stop", reason: "missing_permission"}]) {
+    test(`auto returns ${JSON.stringify(event)} to the user without a second invocation`, () => {
+        publish();
+        env.STOP_EVENT = JSON.stringify(event);
+        const result = run(1, "run", "--mode", "auto", "--accept", accept());
+        expect(result.summary.guard.stop.type).toBe(event.type === "outside_review" ? "drift_blocked" : "hard_stop");
+        expect(run(1, "resume", result.first.batch_id).runs).toHaveLength(1);
+    });
+}
+
+test("auto rejects stale Accept and ignores worker attempts to sign", () => {
+    publish();
+    const missing = createDecision({source: "user", decision: `Plan Accept ${ref}`}, {});
+    appendEvent(state, "app", missing);
+    const waiting = run(0, "run", "--mode", "auto", "--accept", missing.id, "--assignment", prompt);
+    expect(waiting.first.status).toBe("gate_pending");
+    expect(waiting.summary.guard).toBeUndefined();
+    const old = accept();
+    seedPlan(join(state, "projects/app"), key, body.replace("Search", "Changed"), "feature");
+    expect(run(0, "run", "--mode", "auto", "--accept", old).first.status).toBe("gate_pending");
+    env.STOP_EVENT = JSON.stringify({type: "approve", decision: {source: "human_signed", gate: "autoplan_final_approve", gateVersion: 1}});
+    const {summary} = run(1, "run", "--mode", "auto", "--accept", accept());
+    expect(summary.reason).toBe("Invalid managed event");
+    expect(summary.guard.approvals).toEqual([{source: "human_signed", gate: "plan_accept", gateVersion: 1}]);
+});
+
+test("stop and resume cannot bypass an open engineering review or a missing Case review", () => {
+    publish();
+    env.SCENARIO = "open";
+    const result = run(1, "run", "--mode", "auto", "--accept", accept());
+    expect(result.summary.reason).toBe("Current clean engineering review required");
+    run(0, "stop", result.first.id);
+    const retry = run(1, "resume", result.first.id);
+    expect(retry.summary.pending[0]).toBe("plan-eng-review");
+    expect(retry.jobs.some(j => j.skill_name === "implement")).toBeFalse();
+    delete env.SCENARIO;
+    env.OMIT = "plan-case-review";
+    const missing = run(1, "run", "--mode", "auto", "--accept", accept());
+    expect(missing.summary.reason).toBe("Missing selected phase review");
+    expect(missing.summary.guard.approvals).toHaveLength(1);
+});
+
+test("stop releases the active worker and resume reconciles the saved unit checkpoint", async () => {
+    publish();
+    const child = Bun.spawn([process.execPath, join(root, "bin/parax.ts"), "run", "--mode", "auto", "--accept", accept()],
+        {env: {...env, SCENARIO: "hold"}, cwd: repo, stdout: "pipe"});
+    const live = join(home, "live");
+    while (!existsSync(live) && child.exitCode === null) {
+        await Bun.sleep(10);
+    }
+    const step = readFileSync(live, "utf8");
+    expect(run(0, "status").active).toBe(1);
+    const stopped = run(0, "stop", step);
+    expect(stopped.first.status).toBe("blocked");
+    expect(stopped.active).toBe(0);
+    expect(await child.exited).toBe(1);
+    const resumed = run(0, "resume", stopped.first.batch_id);
+    expect(resumed.summary.url).toBe(url);
+    expect(resumed.runs.filter(r => r.job_id === step).map(r => r.run_no)).toEqual([1, 2]);
+}, 15000);
+
+test("an unanswered revision keeps its version and adds no approval on resume", () => {
+    publish();
+    env.STOP_EVENT = JSON.stringify({type: "plan_revision", gateVersion: 1});
+    const {first} = run(0, "run", "--mode", "auto", "--accept", accept());
+    expect(first.status).toBe("gate_pending");
+    const resumed = run(0, "resume", first.id);
+    expect(resumed.summary.guard.anchor.gateVersion).toBe(2);
+    expect(resumed.summary.guard.approvals).toHaveLength(1);
+    expect(resumed.runs).toHaveLength(1);
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v1 ${ref}`}, {}));
+    expect(run(0, "resume", first.id).runs).toHaveLength(1);
+    run(0, "stop", first.id);
+    seedPlan(join(state, "projects/app"), key, body.replace("Search", "Revised search"), "feature");
+    for (const version of [2, 3]) {
+        appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v${version} ${ref}`}, {}));
+        env.STOP_EVENT = JSON.stringify({type: "plan_revision", gateVersion: version});
+        const result = run(version === 3 ? 1 : 0, "resume", first.id);
+        expect(result.summary.guard.planRevisions).toBe(version);
+        if (version === 3) {
+            expect(result.summary.guard.tripped).toBe("plan_revision_limit");
+        }
+    }
+});
+
+test("a network interruption preserves the first repair and renamed failure trips on the second", () => {
+    publish();
+    env.SCENARIO = "offline";
+    const stopped = run(1, "run", "--mode", "auto", "--accept", accept());
+    expect(stopped.summary.guard).toMatchObject({technicalRetries: 1, crossStageReworks: 0});
+    expect(stopped.summary.guard.failures["S1::exact_match"]).toHaveLength(1);
+    expect(run(0, "status", "--batch", stopped.first.batch_id).summary.guard).toEqual(stopped.summary.guard);
+    env.SCENARIO = "again";
+    const {summary, first} = run(1, "resume", stopped.first.batch_id);
+    expect(first.status).toBe("blocked");
+    expect(summary.guard.tripped).toBe("same_defect_limit");
+    expect(summary.guard.failures["S1::exact_match"].map((r: {patch: string}) => r.patch)).toEqual(["one.patch", "two.patch"]);
+    expect(summary.guard.technicalRetries).toBe(1);
+}, 15000);
+
+test("two returns from Review to Implement exhaust the shared rework budget", () => {
+    publish();
+    env.SCENARIO = "bounce";
+    const {summary, jobs} = run(1, "run", "--mode", "auto", "--accept", accept());
+    expect(summary.guard).toMatchObject({tripped: "cross_stage_rework_limit", crossStageReworks: 2});
+    expect(jobs.filter(j => j.skill_name === "implement")).toHaveLength(3);
+    expect(jobs.some(j => j.skill_name === "ship")).toBeFalse();
+}, 15000);
+
+test("QA verifies read-only after two reworks and still reaches delivery", () => {
+    publish();
+    env.SCENARIO = "twice";
+    const {jobs, summary} = run(0, "run", "--mode", "auto", "--accept", accept());
+    expect(summary.guard.crossStageReworks).toBe(2);
+    expect(JSON.parse(jobs.find(j => j.skill_name === "qa")!.assignment).policy).toContain("Verify only; do not modify code");
+    expect(summary.url).toBe(url);
+}, 15000);
+
+test("autopilot resumes a signed first Plan revision and blocks loss of its formal scope", () => {
+    env.SCENARIO = "revise";
+    env.CHANGE = JSON.stringify({files: 1, changedLines: 10, ui: false});
+    const waiting = run(0, "run", "--mode", "autopilot", "--assignment", prompt);
+    expect(waiting.summary.planPath).toBe(ref);
+    appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    env.SCENARIO = "drop";
+    const result = run(1, "resume", waiting.first.id);
+    expect(result.summary.guard.anchor.rawPrompt).toBe(prompt);
+    expect(result.summary.planScope).toMatchObject({exclusions: ["No API changes"], acceptanceCriteria: ["Exact matches first"]});
+    expect(result.summary.guard.stop.reason).toBe("goal_conflict");
+    expect(result.jobs.at(-1)!.skill_name).toBe("plan-eng-review");
+});
+
+for (const change of [{files: 3, changedLines: 120, ui: false}, {files: 2, changedLines: 12, ui: true},
+    {files: 4, changedLines: 30, ui: false}, {files: 2, changedLines: 121, ui: true}, {files: 1, changedLines: 1, ui: false, schema: true}]) {
+    test(`autopilot locks the request, selects real stages and discloses decisions for ${JSON.stringify(change)}`, () => {
+        env.CHANGE = JSON.stringify(change);
+        const {first, jobs, summary} = run(0, "run", "--mode", "autopilot", "--assignment", prompt);
+        const large = change.files > 3 || change.changedLines > 120 || change.schema;
+        expect(jobs.slice(1).map(j => j.skill_name)).toEqual(["plan", ...large ? ["plan-review" as const] : [], ...change.ui ? ["plan-design-review" as const] : [],
+            ...large ? ["plan-case-review" as const] : [], "plan-eng-review", ...delivery]);
+        const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+        expect(calls[0].config.anchor.rawPrompt).toBe(prompt);
+        expect(calls.every(c => c.config.lane === "single")).toBeTrue();
+        expect(summary.guard.approvals.map((a: {source: string}) => a.source)).toEqual(["auto_policy", "auto_policy"]);
+        const pr = readFileSync(join(home, "pr"), "utf8");
+        expect(pr.startsWith("## Autopilot (auto_policy, no human sign-off)\n### Assumptions\n- Use case-sensitive search")).toBeTrue();
+        expect(pr).toContain("Use the existing search index");
+        expect(pr).toEndWith("## Summary\nSearch");
+        expect(summary.url).toBe(url);
+        expect(first.status).toBe("completed");
+        expect(exec("git", "rev-list", "--count", "HEAD")).toBe("1");
+        expect(exec("git", "tag")).toBe("");
+    }, 15000);
+}

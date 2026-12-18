@@ -118,6 +118,8 @@ writeFileSync(path, body);
 ' "$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_SUMMARY_FILE:-}" || exit $?
 ```
 
+For managed `autopilot`, prepend the exact parent `prHeader` before Summary on create and update. It lists assumptions, automatic decisions and skipped reviews with reasons under `auto_policy`. Keep it in the inspected file and verify it on readback. Managed delivery stops at the verified PR/MR and parent ledger: never merge, force push or release. Standalone Ship retains its existing permissions.
+
 **If GitHub:**
 
 ```bash
