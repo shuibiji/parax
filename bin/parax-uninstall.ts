@@ -167,6 +167,7 @@ interface DaemonShutdown {
      * @returns 停止操作完成后的 Promise
      */
     stop(): Promise<void>;
+    removeState?(): void;
 }
 
 /**
@@ -269,9 +270,20 @@ function ownedCodexSkills(): string[] {
         return [];
     }
     return readdirSync(directory)
-        .filter((entry) => entry.startsWith("parax-") && entry !== "parax")
+        .filter((entry) => entry.startsWith("parax-"))
         .map((entry) => join(directory, entry))
         .filter(isOwnedCodexSkill);
+}
+
+// 旧设置可单独引用运行时根目录，也可引用完整命令路径
+const CLAUDE_HOOK_COMMAND = new RegExp(`^["']?${RegExp.escape(CLAUDE_RUNTIME)}["']?/hosts/claude/hooks/`);
+
+/**
+ * 判断命令是否指向 ParaX 的 Claude 钩子
+ * @param hook 组内的单条钩子
+ */
+function isOwnedHook(hook: {command?: unknown}): boolean {
+    return typeof hook.command === "string" && CLAUDE_HOOK_COMMAND.test(hook.command);
 }
 
 /**
@@ -287,13 +299,8 @@ function ownedHookCount(): number {
         const settings = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as ClaudeSettings;
         return Object.values(settings.hooks ?? {})
             .flat()
-            .filter((entry) => {
-                return (entry?.hooks ?? []).some((hook) => (
-                    typeof hook.command === "string"
-                    && hook.command.includes(CLAUDE_RUNTIME)
-                    && hook.command.includes("/hosts/claude/hooks/")
-                ));
-            })
+            .flatMap((entry) => entry?.hooks ?? [])
+            .filter(isOwnedHook)
             .length;
     } catch {
         return 0;
@@ -323,14 +330,14 @@ function removeOwnedHooks(): number {
         for (const event of Object.keys(hooks)) {
             const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
             const kept = entries.filter((entry) => {
-                const ownedByCommand = (entry?.hooks ?? []).some((hook) => (
-                    typeof hook.command === "string"
-                    && hook.command.includes(CLAUDE_RUNTIME)
-                    && hook.command.includes("/hosts/claude/hooks/")
-                ));
-                return !ownedByCommand;
+                if (!entry?.hooks?.length) {
+                    return true;
+                }
+                const before = entry.hooks.length;
+                entry.hooks = entry.hooks.filter((hook) => !isOwnedHook(hook));
+                removed += before - entry.hooks.length;
+                return entry.hooks.length > 0;
             });
-            removed += entries.length - kept.length;
             if (kept.length > 0) {
                 hooks[event] = kept;
             } else {
@@ -433,15 +440,8 @@ function collectDaemons(): DaemonShutdown[] {
                     daemons.push({
                         label: `Browser daemon for ${entry.name}`,
                         stateFile: browserStateFile,
-                        /**
-                         * 停止浏览器后台服务并移除状态文件
-                         *
-                         * @returns 停止操作完成后的 Promise
-                         */
-                        async stop(): Promise<void> {
-                            await stopBrowserDaemon(state, true);
-                            removeBrowserState(browserStateFile, state);
-                        },
+                        stop: () => stopBrowserDaemon(state, true),
+                        removeState: () => removeBrowserState(browserStateFile, state),
                     });
                 } else if (state && isBrowserProcessAlive(state.pid)) {
                     console.error(`  warning: skipped unverified Browser daemon state ${browserStateFile}`);
@@ -506,19 +506,31 @@ function regularDirectory(path: string): boolean {
  * 依次停止已验证的后台服务
  *
  * @param daemons 待停止的后台服务
- * @returns 停止失败数量
+ * @returns 停机和清理是否全部成功
  */
-async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<number> {
+async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<boolean> {
+    let stopped = 0;
     let failed = 0;
     for (const daemon of daemons) {
+        let action = "stop";
         try {
             await daemon.stop();
+            stopped++;
+            action = "clean up state for";
+            daemon.removeState?.();
         } catch (error) {
             failed++;
-            console.error(`  warning: could not stop ${daemon.label}: ${(error as Error).message}`);
+            console.error(`  warning: could not ${action} ${daemon.label}: ${(error as Error).message}`);
         }
     }
-    return failed;
+    if (failed > 0) {
+        const removed = daemons.filter(daemon => !existsSync(daemon.stateFile)).length;
+        console.error(
+            `Stopped: ${stopped} daemon(s). Removed: ${removed} daemon state file(s). `
+            + `Skipping the rest of uninstall because ${failed} daemon operation(s) failed.`,
+        );
+    }
+    return failed === 0;
 }
 
 /**
@@ -690,9 +702,7 @@ async function main(): Promise<void> {
         process.exitCode = 1;
         return;
     }
-    const daemonFailures = await stopDaemons(daemons);
-    if (daemonFailures > 0) {
-        console.error(`No files were removed because ${daemonFailures} verified daemon(s) did not stop.`);
+    if (!await stopDaemons(daemons)) {
         process.exitCode = 1;
         return;
     }

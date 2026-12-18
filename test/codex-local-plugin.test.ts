@@ -12,7 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join, relative} from "node:path";
+import {delimiter, join, relative} from "node:path";
 
 import {
     codexPluginPaths,
@@ -27,6 +27,8 @@ import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecyc
 
 const ROOT = join(import.meta.dir, "..");
 const UNINSTALL = join(ROOT, "bin", "parax-uninstall.ts");
+const PATH_WITHOUT_CODEX = (process.env.PATH ?? "").split(delimiter)
+    .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
 const PACKAGE_VERSION = (JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as {version: string}).version;
@@ -180,6 +182,51 @@ describe("legacy Codex local plugin lifecycle", () => {
                 .some((row) => row.name === IDENTITY.marketplace)).toBe(true);
         } finally {
             rmSync(value.root, {recursive: true, force: true});
+        }
+    }, 30_000);
+
+    test("explicit setup without Codex preserves the registered legacy marketplace", () => {
+        const {root, env} = sandbox("parax-codex-missing-cli-");
+        try {
+            const runtime = join(env.HOME, ".codex", "skills", "parax");
+            const paths = codexPluginPaths(runtime, IDENTITY, env);
+            writeMarketplace(paths.marketplaceRoot, "parax");
+            codex(["plugin", "marketplace", "add", paths.marketplaceRoot, "--json"], root, env);
+            codex(["plugin", "add", "parax@parax-local", "--json"], root, env);
+            writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
+                package: "parax-skills", version: PACKAGE_VERSION, host: "codex",
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
+            }));
+            const setup = run([process.execPath, join(ROOT, "setup.ts"), "--host", "codex", "--quiet"], root, {...env, PATH: PATH_WITHOUT_CODEX});
+            expect(setup.exitCode, setup.stderr).toBe(0);
+            expect(setup.stdout).toContain("integration installed; host CLI not detected");
+            expect(existsSync(join(env.CODEX_HOME, "skills", "parax-plan", "SKILL.md"))).toBe(true);
+            expect(existsSync(join(paths.sourceRoot, ".codex-plugin", "plugin.json"))).toBe(true);
+            expect(setup.stderr).toContain(`Preserved legacy Codex runtime at ${runtime}`);
+            expect(setup.stderr).toContain("parax setup --repair");
+            expect(listInstalledCodexPlugins(root, pluginEnvironment(env))
+                .some(row => pluginMatches(row, paths, IDENTITY))).toBe(true);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    }, 30_000);
+
+    test("repair without Codex migrates an owned legacy runtime with no marketplace", () => {
+        const {root, env} = sandbox("parax-codex-no-market-");
+        try {
+            const runtime = join(env.HOME, ".codex", "skills", "parax");
+            mkdirSync(runtime, {recursive: true});
+            writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
+                package: "parax-skills", version: PACKAGE_VERSION, host: "codex",
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
+            }));
+            const result = run([process.execPath, join(ROOT, "setup.ts"), "--repair", "--quiet"], root,
+                {...env, PATH: PATH_WITHOUT_CODEX});
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(existsSync(join(env.CODEX_HOME, "parax", ".parax-owned.json"))).toBe(true);
+            expect(existsSync(runtime)).toBe(false);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
         }
     }, 30_000);
 

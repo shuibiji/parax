@@ -34,6 +34,12 @@ export function indexedDocuments(query: string | [string, string]): Document[] {
                     WHERE d.project_id = f.project_id AND d.id = f.source_id AND ${ACTIVE_DECISION})
                 WHEN 'parax_learnings' THEN EXISTS (SELECT 1 FROM parax_learnings WHERE project_id = f.project_id AND id = f.source_id)
                 WHEN 'parax_cases' THEN EXISTS (SELECT 1 FROM parax_cases WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_qa_runs' THEN EXISTS (SELECT 1 FROM parax_qa_runs
+                    WHERE project_id = f.project_id AND id = f.source_id AND report IS NOT NULL)
+                WHEN 'parax_designs' THEN EXISTS (SELECT 1 FROM parax_designs
+                    WHERE project_id = f.project_id AND id = f.source_id AND content <> '')
+                WHEN 'parax_test_plans' THEN EXISTS (SELECT 1 FROM parax_test_plans
+                    WHERE project_id = f.project_id AND id = f.source_id)
                 WHEN 'parax_context_checkpoints' THEN EXISTS (SELECT 1 FROM parax_context_checkpoints
                     WHERE project_id = f.project_id AND id = f.source_id AND user_id = ?)
             END ORDER BY rank`)

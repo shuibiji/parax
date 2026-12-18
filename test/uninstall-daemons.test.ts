@@ -3,6 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -170,10 +171,12 @@ function cleanupProcesses(pids: readonly number[]): void {
 /**
  * 写入支持 Browser 和 Design 停机协议的测试脚本
  * @param sandbox 生命周期临时根目录
+ * @param invalidate 浏览器退出时覆盖的设计服务状态文件
  */
-function writeControlledDaemonScript(sandbox: string): string {
+function writeControlledDaemonScript(sandbox: string, invalidate?: string): string {
     const script = join(sandbox, "controlled-daemon.ts");
     writeFileSync(script, `
+import {writeFileSync} from "node:fs";
 const [kind, ready, marker] = process.argv.slice(2);
 const server = Bun.serve({
     port: 0,
@@ -187,6 +190,7 @@ const server = Bun.serve({
         const stopping = (kind === "browser" && path === "/stop")
             || (kind !== "browser" && path === "/shutdown");
         if (stopping) {
+            ${invalidate ? `writeFileSync(${JSON.stringify(invalidate)}, "{}");` : ""}
             setTimeout(() => {
                 server.stop(true);
                 process.exit(0);
@@ -279,6 +283,49 @@ describe("uninstall daemon shutdown", () => {
                 expect(readFileSync(badDesign, "utf8")).toBe("{\n");
             }
         } finally {
+            cleanupProcesses(pids);
+            rmSync(sandbox, {recursive: true, force: true});
+        }
+    }, 30_000);
+
+    test.each([false, true])("reports completed shutdowns on failure with read-only browser state: %s", async (readOnly) => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-partial-"));
+        const {PARAX_STATE_ROOT: root} = lifecycleEnvironment(sandbox);
+        const project = join(root, "projects", "browser-project");
+        const browserState = join(project, "browser", "daemon.json");
+        const designState = join(project, "design.json");
+        const script = writeControlledDaemonScript(sandbox, designState);
+        const pids: number[] = [];
+        try {
+            const browser = await startControlledProcess(sandbox, script, "browser", "parax-browser-daemon");
+            pids.push(browser.pid);
+            const design = await startControlledProcess(sandbox, script, "design", "parax-design-daemon");
+            pids.push(design.pid);
+            writeBrowserState(browserState, browser);
+            writeDesignState(designState, design);
+            if (readOnly) {
+                chmodSync(dirname(browserState), 0o555);
+            }
+
+            const result = uninstall(sandbox);
+            expect(result.exitCode).toBe(1);
+            expect(isAlive(browser.pid)).toBe(false);
+            expect(existsSync(browserState)).toBe(readOnly);
+            if (readOnly) {
+                expect(result.stderr).toContain("could not clean up state for Browser daemon");
+                expect(result.stderr).not.toContain("could not stop Browser daemon");
+            }
+            expect(isAlive(design.pid)).toBe(true);
+            expect(existsSync(designState)).toBe(true);
+            expect(result.stderr).toContain("could not stop Design daemon");
+            expect(result.stderr).toContain("Stopped: 1 daemon(s)");
+            expect(result.stderr).toContain(`Removed: ${readOnly ? 0 : 1} daemon state file(s)`);
+            expect(result.stderr).toContain("Skipping the rest of uninstall");
+            expect(result.stderr).not.toContain("No files were removed");
+        } finally {
+            if (readOnly && existsSync(browserState)) {
+                chmodSync(dirname(browserState), 0o755);
+            }
             cleanupProcesses(pids);
             rmSync(sandbox, {recursive: true, force: true});
         }

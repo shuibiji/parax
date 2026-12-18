@@ -17,6 +17,7 @@ import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
+import {codexMarketplaceRoot} from "../lib/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     agyPluginRoot,
@@ -29,8 +30,9 @@ import {
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录
+const configuredRoot = process.env["PARAX_STATE_ROOT"];
 const STATE_ROOT = resolve(
-    process.env["PARAX_STATE_ROOT"] ?? join(process.env.HOME ?? homedir(), ".parax"),
+    configuredRoot?.trim() ? configuredRoot : join(process.env.HOME ?? homedir(), ".parax"),
 );
 // Setup Repair 支持的旧 Codex 安装目录
 const LEGACY_CODEX_RUNTIME_ROOT = join(homedir(), ".codex", "skills", "parax");
@@ -425,6 +427,11 @@ function recordSuccess(oldVersion: string, version: string): void {
  * @param action 升级与运行时更新动作
  */
 async function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => void | Promise<void>): Promise<RuntimeBackup[]> {
+    // 升级必须迁走旧目录，缺少注销市场的命令时先停下
+    if (hosts.some(({root}) => root === LEGACY_CODEX_RUNTIME_ROOT)
+        && existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME_ROOT)) && !Bun.which("codex")) {
+        throw new Error("Install Codex CLI before upgrading so setup can remove the legacy marketplace registration.");
+    }
     const backups = backupRuntimes(hosts);
     try {
         await action();

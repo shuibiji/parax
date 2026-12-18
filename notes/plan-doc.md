@@ -449,7 +449,7 @@ parax-plan://<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
 
 正式方案只取 [项目库](db-storage-doc.md#storage-layout) 的 `parax_plans` 未删行。`plan_key` 是可读编号，内部用 `id` 关联。`list` 只展示摘要；[选择规则](scripts/resolvers/gen-plan-selection-policy.md) 确定目标后取完整快照。工作稿、导出文件和工程清单都不参与发现。
 
-正文第一行是 `# Plan: <title>`，接着是可选的 `Supersedes:`。40 列包含 11 个公共字段、编号、原分支、标题、前件和恢复点主键、任务占位说明及 23 个结构段。四个结构化数组分别存批准图、两类失败模式和任务；末段单存 `review_report`，不另存 Markdown 副本。
+正文第一行是 `# Plan: <title>`，接着是可选的 `Supersedes:`。35 列包含 6 个公共字段、编号、原分支、标题、前件和恢复点主键、任务占位说明及 23 个结构段。四个结构化数组分别存批准图、两类失败模式和任务；末段单存 `review_report`，不另存 Markdown 副本。
 
 发布（`publish`）：
 
@@ -481,7 +481,7 @@ parax-plan://<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
 字节和结构规则：
 
 - UTF-8，只用 LF，不含 NUL，恰好一个结尾换行。
-- 只允许上表中的二级标题；未知标题、重复节点、顺序错误都被拒绝。文本段缺席用 `NULL`，显式空正文用空串，结构化节点按各自语法校验；正文中的代码围栏必须闭合，围栏内的标题式文本按代码保留，围栏外的一级或二级标题被拒绝。
+- 只允许上表中的二级标题；未知标题、重复节点、顺序错误都被拒绝。基础文本段缺席用 `NULL`，显式空正文保留标题并存为 `""`，拒绝只含空格、制表符等空白的非空字符串。结构化节点按各自语法校验；正文中的代码围栏必须闭合，围栏内的标题式文本按代码保留，围栏外的一级或二级标题被拒绝。
 - 扩展节点的列、字段、取值、空结果和整节更新规则按上表链接执行；本 Plan reader 按这些既有结构校验，不另立第二份 schema。
 - `## PARAX REVIEW REPORT` 须有正文，存在时是最后一节。独立 CASE 的位置和归属引用 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication)；用例评审结果和准确产物链接由统一 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md) 表达。
 
@@ -548,10 +548,10 @@ approvedMockups, proposedDesign, approvedDesignDirection
 |---|---|
 | 模板与生成 | 阶段顺序（Phase 2 在 Phase 2.5 之前）；Prior Decisions 在 HARD GATE 之后、Phase 1 之前；Learning 读取在 Phase 1 列出已有 Plan 之后；Capture Decisions 在发布之后、Phase 6 之前；分段边界及 Claude 指针读取、Codex 和 AGY 内联执行；Section self-check 按本宿主方式核对完整正文；Section self-check、Capture Learnings 和 Important Rules 的位置；frontmatter 不含 Edit、前言等级为 2；生成文件与模板同步，没有未解析的占位 |
 | Business branches | 第二节每个业务分支与正文一致；独立调用、借用新 Plan、仅借用重梳的确认、发布、记录、自检和返回边界一致；公共内部行为使用其独立合同的测试 |
-| Plan 字段 | 发布接口校验 title 的非空单行及无首尾空白要求、reviewerConcerns 的内容或 null，并拒绝缺字段、未知字段和空字符串；已接受的各字段内容与其严格回读结果逐项一致，正文不串入其他节点。公共十五字段的标题、顺序与空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md#tests) |
+| Plan 字段 | 发布接口要求 `title` 为非空单行且首尾无空白，拒绝缺字段和未知字段。十六个正文字段（含 `reviewerConcerns`）区分 `null` 与 `""`，拒绝纯空白的非空字符串；已接受的各字段内容与其严格回读结果逐项一致，正文不串入其他节点。公共十五字段的标题、顺序与空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md#tests) |
 | 发布 | 目录和文件名（登录名、`head`）；选中上一版后严格读取；同秒顺延与分配耗尽；原子写入后返回准确路径与来自本次正文的快照；回执不全按 Publication Recovery 处理 |
 | Plan 发现与相关搜索 | 历史列表、相关搜索和公共候选使用同一正式 Plan 命名边界；同目录工程清单不混入，正式 Plan 坏正文不被跳过；关键词校验、全部正式 Plan 严格解析、匹配范围含标题和 `reviewerConcerns`、输出形状保持各自合同 |
-| 严格读取与修订 | 快照字段顺序；`planBase` 含 `title` 和 `reviewerConcerns`；未知标题、重复、乱序、空语义节点和表格格式错误被拒绝；闭合代码围栏中的标题式文本保留，未闭合围栏被拒绝；扩展节点按各自产物合同校验；`update-base` 的局部替换和固定位置插入；按两份生产者合同校验失败模式，并验证通用修订不破坏其他节点 |
+| 严格读取与修订 | 快照字段顺序；`planBase` 含 `title` 和 `reviewerConcerns`；基础文本段严格回读时区分缺席和显式空正文，拒绝纯空白正文、未知标题、重复、乱序和表格格式错误；`publish-revision` 拒绝更改正式标题，保留工作稿和原正式记录；闭合代码围栏中的标题式文本保留，未闭合围栏被拒绝；扩展节点按各自产物合同校验；`update-base` 的局部替换和固定位置插入；按两份生产者合同校验失败模式，并验证通用修订不破坏其他节点 |
 | Independent review integration | Phase 3 后、Phase 4 前调用；实际证据进入 independentReviewEvidence 和方案比较；工具内部行为见独立合同 |
 | Spec Review | 三家宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；新 Plan 至少一轮有效结果且发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写新 Plan 的统计；借用重梳的统计归属按其公共合同，不由父流程重复写 |
 | Handoff | 四个选项、推荐 `/parax:autoplan`、spawned 只推荐不提问；手动链的适用性、Case 用户选择及工程收尾不改成硬前置；Autoplan 选项准确说明需求、适用设计、Case、工程四阶段，不在本 Skill 执行下游验证 |

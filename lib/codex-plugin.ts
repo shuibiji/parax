@@ -115,6 +115,14 @@ function codexHome(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 /**
+ * 定位安装和升级时需要注销的旧市场目录
+ * @param runtimeRoot Codex 运行时目录
+ */
+export function codexMarketplaceRoot(runtimeRoot: string): string {
+    return join(resolve(runtimeRoot), "codex-marketplace");
+}
+
+/**
  * 返回 ParaX Codex 插件使用的全部路径
  * @param runtimeRoot Codex 持久运行时目录
  * @param identity 插件身份
@@ -128,8 +136,7 @@ export function codexPluginPaths(
 ): CodexPluginPaths {
     validateCodexPluginIdentity(identity);
     const home = codexHome(env);
-    const canonicalRuntimeRoot = resolve(runtimeRoot);
-    const marketplaceRoot = join(canonicalRuntimeRoot, "codex-marketplace");
+    const marketplaceRoot = codexMarketplaceRoot(runtimeRoot);
     return {
         configFile: join(home, "config.toml"),
         marketplaceRoot,

@@ -43,6 +43,7 @@ import {
     installCodexHooks,
 } from "./lib/codex-hooks.ts";
 import {
+    codexMarketplaceRoot,
     codexPluginId,
     codexPluginPaths,
     listCodexMarketplaces,
@@ -1084,6 +1085,8 @@ function installGeneratedHost(host: HostConfig): void {
             linked++;
         }
 
+        let removeLegacy = resolve(LEGACY_CODEX_RUNTIME_ROOT) !== resolve(root)
+            && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex");
         if (cliOnPath("codex")) {
             const removed = removeCodexPlugin(
                 LEGACY_CODEX_RUNTIME_ROOT,
@@ -1094,11 +1097,12 @@ function installGeneratedHost(host: HostConfig): void {
             if (removed.foreignRegistration) {
                 throw new Error("refusing to remove a foreign Codex plugin registration");
             }
+        } else if (removeLegacy && existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME_ROOT))) {
+            removeLegacy = false;
+            console.warn(`Preserved legacy Codex runtime at ${LEGACY_CODEX_RUNTIME_ROOT}: `
+                + "Codex CLI is unavailable to remove plugin registrations. Install Codex and run parax setup --repair.");
         }
-        if (
-            resolve(LEGACY_CODEX_RUNTIME_ROOT) !== resolve(root)
-            && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex")
-        ) {
+        if (removeLegacy) {
             rmSync(LEGACY_CODEX_RUNTIME_ROOT, {recursive: true, force: true});
         }
         removeOwnedCodexBuildOutput(host);

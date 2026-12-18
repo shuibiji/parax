@@ -211,6 +211,21 @@ test("a model with no effort omits the argument and reports null", () => {
     expectOverrides("agy", "agy-model", "ultra");
 });
 
+test("a one-time model without efforts drops inherited and explicit levels for the effective target", () => {
+    const root = seedRoutes();
+    const args = ["--host", "claude", "--model", "flat-model"];
+    expect(call(["preflight", ...args])).toMatchObject({agent: "agy", model: "flat-model", effort: null});
+    call(["review", ...args]);
+    expectOverrides("agy", "flat-model", null);
+    call(["consult", ...args, "--resume", id, "--effort", "max"]);
+    expectOverrides("agy", "flat-model", null);
+    withParaxDb(root, db => setReviewRoute(db, "codex", "claude"));
+    call(["--host", "agy", "--agent", "codex", "review", "-m", "flat-model", "--xhigh"]);
+    expectOverrides("codex", "flat-model", "xhigh");
+    call(["--host", "codex", "--agent", "agy", "review", "-m", "flat-model", "--xhigh"]);
+    expectOverrides("agy", "flat-model", null);
+});
+
 test("one-time overrides take precedence independently for preflight, run and resume", () => {
     seedRoutes();
     const host = ["--host", "claude"];

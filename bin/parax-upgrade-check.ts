@@ -15,11 +15,10 @@ import {getConfigValue} from "./parax-config.ts";
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 // 本地包清单路径
 const PKG_PATH = join(SCRIPT_DIR, "..", "package.json");
-// 更新检查使用的状态目录
-const STATE_DIR = resolve(
-    process.env["PARAX_STATE_ROOT"]
-        || join(process.env.HOME ?? homedir(), ".parax"),
-);
+// 升级通知和自动检查开关共用同一状态根目录
+const configuredRoot = process.env["PARAX_STATE_ROOT"];
+const stateRoot = configuredRoot?.trim() ? configuredRoot : join(process.env.HOME ?? homedir(), ".parax");
+const STATE_DIR = resolve(stateRoot);
 // 最近一次检查的缓存文件
 const CACHE_FILE = join(STATE_DIR, "last-update-check");
 // 升级前版本标记文件
@@ -390,7 +389,7 @@ function cacheMinutesOld(entry: CacheEntry): number {
  */
 function updateCheckEnabled(): boolean {
     try {
-        return getConfigValue("update_check") === "true";
+        return getConfigValue("update_check", {PARAX_STATE_ROOT: stateRoot}) === "true";
     } catch {
         return false;
     }

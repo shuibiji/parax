@@ -281,6 +281,20 @@ describe("plan artifact CLI", () => {
         expect(durableBody(plan)).toBe(revised);
     });
 
+    test("rejects a renamed revision and keeps the draft, published Plan and index intact", () => {
+        const {dir, plan} = fixture();
+        const original = durableBody(plan);
+        const renamed = original.replace("# Plan: Build it", "# Plan: Rename it");
+        const {body} = stageRevision(plan, renamed);
+        expect(run("publish-revision", plan, body)).toEqual({
+            status: 2, stdout: "", stderr: "PLAN: BASE_METADATA_MISMATCH\n",
+        });
+        expect(readFileSync(body, "utf8")).toBe(renamed);
+        expect(durableBody(plan)).toBe(original);
+        expect(projectRows(dir, "SELECT title, content FROM parax_search_fts WHERE source_table = 'parax_plans'"))
+            .toEqual([{title: "Build it", content: original}]);
+    });
+
     test("rejects a revision paired with another Plan and preserves both copies", () => {
         const {dir, plan} = fixture();
         const other = `parax-plan://${basename(dir)}/other--main-plan-20260101-120000.md`;

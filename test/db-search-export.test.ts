@@ -135,6 +135,43 @@ test("search and export follow replacement, withdrawal and pruning in the index"
     expect(search("quartz")).toEqual([]);
 });
 
+test("search and export require live QA, design and test plan sources in the indexed project", () => {
+    const tables = ["parax_designs", "parax_qa_runs", "parax_test_plans"];
+    withParaxDb(root, db => {
+        const project = ensureProject(db, {slug: "fixture"}).id;
+        const other = ensureProject(db, {slug: "other"}).id;
+        const columns = "id, created_by, created_at, updated_by, updated_at, project_id";
+        const values = "'doc', 'u', 't', 'u', 't', ?";
+        db.run(`INSERT INTO parax_qa_runs (${columns}, owner, commit_sha, source_dirty, report)
+            VALUES (${values}, 'qa', 'rev', 0, 'Quartz report')`, [project]);
+        db.run(`INSERT INTO parax_designs (${columns}, kind, run_key, content)
+            VALUES (${values}, 'approval', 'r', 'Quartz design')`, [project]);
+        db.run(`INSERT INTO parax_test_plans (${columns}, source, branch, repo, generated_on, content)
+            VALUES (${values}, 'review', 'main', 'fixture', 't', 'Quartz tests')`, [project]);
+        for (const table of tables) {
+            const column = table === "parax_qa_runs" ? "report" : "content";
+            const {content} = db.query<{content: string}, []>(`SELECT ${column} AS content FROM ${table}`).get()!;
+            for (const projectId of [project, other]) {
+                refreshFts(db, {project_id: projectId, source_table: table, source_id: "doc", title: table, content, tags: ""});
+            }
+        }
+    });
+    const hits = search("Quartz");
+    expect(hits.map(row => row.source_table).sort()).toEqual(tables);
+    expect(search("Quartz", "other")).toEqual([]);
+    for (const hit of hits) {
+        const args = ["parax.ts", "export", hit.source_table, "doc"];
+        expect(run(args)).toEqual({code: 0, out: hit.content, err: ""});
+        expect(run(args, undefined, "other").code).toBe(1);
+    }
+    withParaxDb(root, db => db.run(`UPDATE parax_qa_runs SET report = NULL;
+        UPDATE parax_designs SET content = ''; DELETE FROM parax_test_plans`));
+    expect(search("Quartz")).toEqual([]);
+    for (const table of tables) {
+        expect(run(["parax.ts", "export", table, "doc"])).toEqual({code: 1, out: "", err: "Document not found\n"});
+    }
+});
+
 test("only the owner can list, read, recover, search or export a checkpoint", () => {
     const saved = writeContextCheckpoint("fixture", {title: "Private", branch: "main", files_modified: [],
         summary: "Confidential progress", decisions_made: "None", remaining_work: "Review", notes: "None"},

@@ -163,9 +163,8 @@ function legacyRegistrations(cwd: string): {plugin: boolean; marketplace: boolea
         cwd,
         isolatedEnv(),
     );
-    if (plugins.exitCode !== 0 || marketplaces.exitCode !== 0) {
-        return {plugin: false, marketplace: false};
-    }
+    expect(plugins.exitCode, plugins.stderr).toBe(0);
+    expect(marketplaces.exitCode, marketplaces.stderr).toBe(0);
     const installed = (JSON.parse(plugins.stdout) as {
         installed?: Array<{pluginId?: unknown}>;
     }).installed ?? [];

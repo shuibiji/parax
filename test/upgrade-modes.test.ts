@@ -377,6 +377,34 @@ describe("installation-mode preserving upgrade", () => {
         }
     });
 
+    test.each([["", false], ["   ", false], ["   ", true]] as const)("blank state root %j uses home for upgrade notices (force: %s)", (blank, force) => {
+        const fx = fixture("pu-state-");
+        try {
+            writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
+            prepareRelease(fx);
+            fx.env.PARAX_STATE_ROOT = blank;
+            const root = join(fx.env.HOME, ".parax");
+            writeFileSync(join(root, "last-update-check"), "old");
+            writeFileSync(join(fx.sandbox, "last-update-check"), "keep");
+            const result = run(fx, [process.execPath, UPGRADE, "--version", REMOTE_VERSION]);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(existsSync(join(fx.sandbox, blank, "just-upgraded-from"))).toBe(false);
+            expect(readFileSync(join(fx.sandbox, "last-update-check"), "utf8")).toBe("keep");
+            expect(readFileSync(join(root, "just-upgraded-from"), "utf8")).toBe(`${PACKAGE.version}\n`);
+            expect(existsSync(join(root, "last-update-check"))).toBe(false);
+
+            fx.env.PARAX_RELEASE_BASE_URL = site.baseUrl;
+            const check = run(fx, [process.execPath, join(ROOT, "bin", "parax-upgrade-check.ts"), ...(force ? ["--force"] : [])]);
+            expect(check.exitCode, check.stderr).toBe(0);
+            expect(check.stdout).toContain(`JUST_UPGRADED ${PACKAGE.version} ${PACKAGE.version}\n`);
+            expect(existsSync(join(root, "just-upgraded-from"))).toBe(false);
+            expect(existsSync(join(root, "last-update-check"))).toBe(true);
+            expect(readFileSync(join(fx.sandbox, "last-update-check"), "utf8")).toBe("keep");
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
     test("a release source switch persists the mirror used by Repair and subsequent upgrades", () => {
         const fx = fixture("pu-mirror-");
         try {
@@ -705,6 +733,20 @@ describe("installation-mode preserving upgrade", () => {
                 expect(readFileSync(join(fx.runtime, "runtime-sentinel"), "utf8")).toBe("old\n");
             }
             expect(backups(fx)).toEqual([]);
+
+            if (failure === "retained-legacy") {
+                // 重试时旧市场仍需注销，缺少 CLI 应在再次修复前停下
+                mkdirSync(join(legacy, "codex-marketplace"));
+                const retry = Bun.spawnSync([process.execPath, UPGRADE, "--version", REMOTE_VERSION], {
+                    cwd: fx.sandbox,
+                    env: {...fx.env, PATH: fx.fakeBin, TMPDIR: fx.sandbox},
+                });
+                expect(retry.exitCode).toBe(1);
+                expect(retry.stderr.toString()).toContain("Install Codex CLI before upgrading");
+                expect(existsSync(join(fx.sandbox, "REPAIR_APPLIED"))).toBe(false);
+                expect(existsSync(join(legacy, "codex-marketplace"))).toBe(true);
+                expect(existsSync(current)).toBe(false);
+            }
         } finally {
             rmSync(fx.sandbox, {recursive: true, force: true});
         }

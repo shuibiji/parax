@@ -5,10 +5,12 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {readReviewRoutes, resolveReviewRoute} from "../lib/agent-config";
+import {readAgentCatalog} from "../lib/agent-models-refresh";
 import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents";
 import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
 import {codexDriver} from "../lib/agents/codex.ts";
+import {withParaxDbReadOnly} from "../lib/db";
 import {expandTilde, writeJson} from "../lib/jsonl-store.ts";
 import {paraxStateRoot} from "../lib/project-settings";
 import {getConfigValue} from "./parax-config.ts";
@@ -243,8 +245,19 @@ function reviewRoute(host: string, request?: CodexArgs) {
     if (!row) {
         return;
     }
-    const noEffort = row.model && row.effort === null && (!request.model || request.model === row.model);
+    const noEffort = !request.model && row.model && row.effort === null;
     return {target: row.target, model: row.modelManual ? row.model : undefined, effort: noEffort ? undefined : request.effort};
+}
+
+/**
+ * 只对目标工具清单中明确无档位的模型省略档位
+ * @param agent 本次复核工具
+ * @param model 本次指定的模型
+ */
+function hasNoEffort(agent: AgentName, model: string): boolean {
+    const catalog = withParaxDbReadOnly(paraxStateRoot(), (db, version) => version < 3 ? [] : readAgentCatalog(db), "snapshot");
+    return catalog?.find(list => list.agent === agent)?.models
+        .find(row => row.code.trim().toLowerCase() === model.trim().toLowerCase())?.efforts.length === 0;
 }
 
 /**
@@ -372,6 +385,9 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         const selected = route?.target === agent ? route : undefined;
         model = request.model ?? selected?.model ?? undefined;
         effort = selected ? selected.effort : request.effort;
+        if (route && request.model && effort && hasNoEffort(agent, request.model)) {
+            effort = undefined;
+        }
         const driver = drivers[agent];
         const check = driver.probe();
         if (request.cmd === "probe") {

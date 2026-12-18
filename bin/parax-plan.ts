@@ -711,7 +711,7 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
                 return;
             }
             const base = fields.planBase;
-            if (base.supersedes !== row.prior) {
+            if (base.title !== row.title || base.supersedes !== row.prior) {
                 throw new Error("PLAN: BASE_METADATA_MISMATCH");
             }
             if (base.restorePoint !== row.restore_point_id && !db.query(`SELECT id FROM parax_plan_restores

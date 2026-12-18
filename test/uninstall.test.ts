@@ -259,6 +259,28 @@ describe("parax-uninstall", () => {
         }
     });
 
+    test("counts managed commands and keeps third-party hooks in the same matcher", () => {
+        const settings = join(configDir, "settings.json");
+        const runtime = join(home, ".parax", "runtime");
+        const foreign = {type: "command", command: "/company/hook", timeout: 3};
+        const neighbor = {command: `"${runtime}-custom"/hosts/claude/hooks/company-hook`};
+        const hooks = [
+            neighbor,
+            {command: `"${runtime}"/hosts/claude/hooks/freeze-hook`},
+            foreign,
+            {command: `"${runtime}"/hosts/claude/hooks/careful-hook`},
+        ];
+        writeFileSync(settings, JSON.stringify({hooks: {PreToolUse: [{matcher: "Bash", hooks}]}}));
+
+        const result = run(["--force"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("2 ParaX-managed host hook entries");
+        expect(result.stdout).toContain("Removed: 2 owned entries");
+        expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({
+            hooks: {PreToolUse: [{matcher: "Bash", hooks: [neighbor, foreign]}]},
+        });
+    });
+
     test("--force removes only owned runtime, links, hooks, and state", () => {
         const paths = createLayout();
         const result = run(["--force"]);
