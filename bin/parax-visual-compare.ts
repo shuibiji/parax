@@ -203,7 +203,8 @@ export function codexAnalysis(
         "Compare the first attached image, the approved UI target, with the second attached image, the current implementation.",
         "Judge layout, typography, colors, spacing, content, and UI state.",
         "Ignore anti-aliasing and sub-pixel rendering differences.",
-        "Use high severity for a difference immediately noticeable to a user, medium for a clear close-inspection difference, and low for minor pixel-level drift.",
+        "Use high severity for a difference immediately noticeable to a user,"
+        + " medium for a clear close-inspection difference, and low for minor pixel-level drift.",
         "Return only the JSON required by the supplied schema. Do not inspect source code or use repository files.",
     ].join("\n");
     try {
@@ -245,7 +246,10 @@ export function codexAnalysis(
  * @returns 进程退出码
  */
 function exitFor(status: VisualComparisonStatus): number {
-    return status === "PASS" ? 0 : status === "FAIL" ? 2 : 3;
+    if (status === "PASS") {
+        return 0;
+    }
+    return status === "FAIL" ? 2 : 3;
 }
 
 /**
@@ -258,7 +262,10 @@ function compare(): number {
     if (batch) {
         const results = recordVisualComparisons(runDir, JSON.parse(batch), codexAnalysis);
         process.stdout.write(`${JSON.stringify(results)}\n`);
-        return results.some((item) => item.status === "FAIL") ? 2 : results.some((item) => item.status === "UNVERIFIED") ? 3 : 0;
+        if (results.some((item) => item.status === "FAIL")) {
+            return 2;
+        }
+        return results.some((item) => item.status === "UNVERIFIED") ? 3 : 0;
     }
     const scenarioId = requiredEnv("VISUAL_COMPARISON_SCENARIO_ID").toUpperCase();
     const sourcePath = requiredEnv("VISUAL_COMPARISON_TARGET_PATH");

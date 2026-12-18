@@ -556,7 +556,8 @@ function collectTargets(): string[] {
     const windows = process.platform === "win32";
     const launcher = windows ? join(process.env.LOCALAPPDATA ?? join(HOME, "AppData", "Local"), "parax", "bin", "parax.cmd")
         : join(HOME, ".local", "bin", "parax");
-    if (regularFile(launcher) && readFileSync(launcher, "utf8").split(/\r?\n/).includes(windows ? "@rem parax-managed-launcher" : "# parax-managed-launcher")) {
+    const marker = windows ? "@rem parax-managed-launcher" : "# parax-managed-launcher";
+    if (regularFile(launcher) && readFileSync(launcher, "utf8").split(/\r?\n/).includes(marker)) {
         targets.push(launcher);
     }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
@@ -582,7 +583,10 @@ function collectTargets(): string[] {
 function stopRecoveryWorkers(): boolean {
     const currentRecovery = inspectClaudeRecovery();
     if (currentRecovery.stale > 0 || currentRecovery.malformed > 0) {
-        console.error(`Claude recovery state is malformed or points to an unverified process (stale: ${currentRecovery.stale}, malformed: ${currentRecovery.malformed}). Nothing was removed.`);
+        console.error(
+            "Claude recovery state is malformed or points to an unverified process"
+            + ` (stale: ${currentRecovery.stale}, malformed: ${currentRecovery.malformed}). Nothing was removed.`,
+        );
         return false;
     }
     const recoveryStop = stopAllClaudeRecoveryWorkers();
@@ -597,7 +601,10 @@ function stopRecoveryWorkers(): boolean {
     ) {
         const unsafe = recoveryStop.stale + remainingRecovery.waiting + remainingRecovery.resuming
             + remainingRecovery.stale + remainingRecovery.malformed;
-        console.error(`Claude recovery workers could not be stopped safely (refused processes: ${recoveryStop.refused}, unsafe states: ${unsafe}). Nothing was removed.`);
+        console.error(
+            "Claude recovery workers could not be stopped safely"
+            + ` (refused processes: ${recoveryStop.refused}, unsafe states: ${unsafe}). Nothing was removed.`,
+        );
         return false;
     }
 
@@ -638,8 +645,9 @@ async function main(): Promise<void> {
 
     const preview = daemons.map((daemon) => `Stop ${daemon.label} (${daemon.stateFile})`);
     preview.push(...targets);
-    if (legacyCodexOwned) {
-        preview.push(`Codex plugin registration ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)}`);
+    const pluginId = legacyCodexOwned ? codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY) : null;
+    if (pluginId) {
+        preview.push(`Codex plugin registration ${pluginId}`);
     }
     if (hookCount > 0) {
         preview.push(`${hookCount} ParaX-managed host hook entries`);
@@ -691,25 +699,29 @@ async function main(): Promise<void> {
 
     let removed = 0;
     let failed = 0;
-    if (legacyCodexOwned) {
-        try {
-            const result = removeCodexPlugin(
-                LEGACY_CODEX_RUNTIME,
-                LEGACY_CODEX_PLUGIN_IDENTITY,
-                ROOT,
+    if (pluginId) {
+        /**
+         * 报告旧插件清理失败并终止卸载
+         * @param message 失败原因
+         */
+        function failPluginRemoval(message: string): void {
+            console.error(`  warning: could not remove Codex plugin ${pluginId}: ${message}`);
+            console.error(
+                `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries.`
+                + " ParaX uninstall incomplete: 1 operation(s) failed.",
             );
-            if (result.foreignRegistration) {
-                throw new Error(
-                    `Codex registration ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)} is foreign and was preserved`,
-                );
-            }
-            removed += Number(result.pluginRemoved) + Number(result.marketplaceRemoved);
-        } catch (error) {
-            console.error(`  warning: could not remove Codex plugin ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)}: ${(error as Error).message}`);
-            console.error(`Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX uninstall incomplete: 1 operation(s) failed.`);
             process.exitCode = 1;
-            return;
         }
+        let result;
+        try {
+            result = removeCodexPlugin(LEGACY_CODEX_RUNTIME, LEGACY_CODEX_PLUGIN_IDENTITY, ROOT);
+        } catch (error) {
+            return failPluginRemoval((error as Error).message);
+        }
+        if (result.foreignRegistration) {
+            return failPluginRemoval(`Codex registration ${pluginId} is foreign and was preserved`);
+        }
+        removed += Number(result.pluginRemoved) + Number(result.marketplaceRemoved);
     }
     if (!AGY_ONLY) {
         try {
@@ -738,7 +750,10 @@ async function main(): Promise<void> {
         }
     }
     if (failed > 0) {
-        console.error(`Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX uninstall incomplete: ${failed} operation(s) failed.`);
+        console.error(
+            `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries.`
+            + ` ParaX uninstall incomplete: ${failed} operation(s) failed.`,
+        );
         process.exitCode = 1;
         return;
     }

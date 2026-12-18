@@ -60,7 +60,7 @@ const CACHE_TOKENS = new Set<CacheEntry["token"]>([
     "CHECK_FAILED",
 ]);
 // 各暂缓级别的持续秒数
-const SNOOZE_DURATIONS = {1: 86400, 2: 172800, 3: 604800} as const;
+const SNOOZE_DURATIONS = {1: 86400, 2: 172800, 3: 604800};
 
 // 已是最新状态的缓存分钟数
 const CACHE_TTL_UP_TO_DATE = 60;
@@ -74,16 +74,18 @@ const CACHE_TTL_UPGRADE = 720;
  * @param warn 主动检查的错误提示
  */
 function localVersion(warn: (message: string) => void): string {
+    let pkg: {name?: unknown; version?: unknown} | null;
     try {
-        const pkg = JSON.parse(readFileSync(PKG_PATH, "utf8"));
-        if (pkg?.name !== "parax-skills" || typeof pkg.version !== "string" || !looksLikeVersion(pkg.version)) {
-            throw new Error(`invalid ParaX package identity at ${PKG_PATH}`);
-        }
-        return pkg.version;
+        pkg = JSON.parse(readFileSync(PKG_PATH, "utf8"));
     } catch (error) {
         warn(`parax-upgrade-check: local package: ${(error as Error).message}`);
         return "";
     }
+    if (pkg?.name !== "parax-skills" || typeof pkg.version !== "string" || !looksLikeVersion(pkg.version)) {
+        warn(`parax-upgrade-check: local package: invalid ParaX package identity at ${PKG_PATH}`);
+        return "";
+    }
+    return pkg.version;
 }
 
 /**
@@ -93,20 +95,23 @@ function localVersion(warn: (message: string) => void): string {
  * @returns 远端版本，查询失败时返回空串
  */
 async function remoteVersion(baseUrl: string, warn: (message: string) => void): Promise<string> {
+    let failure: string;
     try {
         const response = await fetch(`${baseUrl}/latest/download/VERSION`, {signal: AbortSignal.timeout(10_000)});
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+        if (response.ok) {
+            const version = (await response.text()).trim();
+            if (looksLikeVersion(version)) {
+                return version;
+            }
+            failure = "invalid release version";
+        } else {
+            failure = `HTTP ${response.status}`;
         }
-        const version = (await response.text()).trim();
-        if (!looksLikeVersion(version)) {
-            throw new Error("invalid release version");
-        }
-        return version;
     } catch (error) {
-        warn(`parax-upgrade-check: ${(error as Error).message}`);
-        return "";
+        failure = (error as Error).message;
     }
+    warn(`parax-upgrade-check: ${failure}`);
+    return "";
 }
 
 /**

@@ -156,17 +156,17 @@ function commonInstallation(hosts: readonly OwnedHost[]): RuntimeInstallation {
 /**
  * 执行外部命令并收集退出码和输出
  *
- * @param command 命令及参数
+ * @param argv 命令及参数
  * @param cwd 工作目录
  * @param env 环境变量增量
  * @returns 命令退出码、标准输出和错误输出
  */
 function command(
-    command: string[],
+    argv: string[],
     cwd: string,
     env: Readonly<Record<string, string>> = {},
 ): CommandResult {
-    const result = Bun.spawnSync(command, {
+    const result = Bun.spawnSync(argv, {
         cwd,
         env: {...process.env, ...env},
         stdin: "ignore",
@@ -244,8 +244,13 @@ function reportAlreadyCurrent(localVersion: string, remoteVersion: string): void
 function reportUpgradeSuccess(source: string, oldVersion: string, newVersion: string): void {
     if (HUMAN_TUI) {
         const change = compareVersions(newVersion, oldVersion);
-        const outcome = change === 0 ? `repaired at ${newVersion}`
-            : `${change < 0 ? "downgraded" : "upgraded"} from ${oldVersion} to ${newVersion}`;
+        let outcome: string;
+        if (change === 0) {
+            outcome = `repaired at ${newVersion}`;
+        } else {
+            const action = change < 0 ? "downgraded" : "upgraded";
+            outcome = `${action} from ${oldVersion} to ${newVersion}`;
+        }
         outro(`ParaX ${outcome} using ${source}`);
         return;
     }
@@ -367,7 +372,7 @@ function verifyRepairedRuntimes(
     installation: RuntimeInstallation,
 ): void {
     const expected = sourceKey(installation);
-    for (const host of new Set(hosts.map(({host}) => host))) {
+    for (const host of new Set(hosts.map((entry) => entry.host))) {
         const repaired = ownedHost(host);
         if (!repaired || repaired.version !== version) {
             throw new Error(`${host.name} runtime did not reach the verified version ${version}`);
@@ -459,13 +464,17 @@ function upgradeRequired(hosts: readonly OwnedHost[], local: string, target: str
  */
 function retireOldBrowser(root: string, version: string): void {
     const cli = [process.execPath, join(root, "bin", "parax-browser.ts")];
+    const warning = "parax upgrade: browser check or stop was not completed: ";
     try {
         const status = JSON.parse(requireCommand("browser status", [...cli, "status"], process.cwd()));
         if (!status || status.ok !== true || typeof status.running !== "boolean") {
-            throw new Error("browser status is unknown");
+            return console.warn(`${warning}browser status is unknown`);
         }
         if (status.staleRecovered === true) {
-            console.warn("parax upgrade: browser registration was cleared; the original process may still be running. status/stop cannot identify it, and the next command is not proof of a version switch.");
+            console.warn(
+                "parax upgrade: browser registration was cleared; the original process may still be running."
+                + " status/stop cannot identify it, and the next command is not proof of a version switch.",
+            );
             return;
         }
         if (!status.running || status.runtimeVersion === version) {
@@ -473,23 +482,26 @@ function retireOldBrowser(root: string, version: string): void {
         }
         if (typeof status.runtimeVersion !== "string" || !VERSION_PATTERN.test(status.runtimeVersion)
             || typeof status.active !== "boolean" || typeof status.stopping !== "boolean") {
-            throw new Error("browser status is unknown");
+            return console.warn(`${warning}browser status is unknown`);
         }
         if (status.stopping) {
             console.warn("parax upgrade: the old browser is stopping; its version switch is not yet confirmed.");
             return;
         }
         if (status.active) {
-            console.warn(`parax upgrade: the registered browser still runs v${status.runtimeVersion}; run the ordinary browser stop command after the current work finishes.`);
+            console.warn(
+                `parax upgrade: the registered browser still runs v${status.runtimeVersion};`
+                + " run the ordinary browser stop command after the current work finishes.",
+            );
             return;
         }
         const stopped = JSON.parse(requireCommand("browser stop", [...cli, "stop"], process.cwd()));
         if (!stopped || stopped.ok !== true || stopped.stopped !== true) {
-            throw new Error("browser stop did not confirm shutdown");
+            return console.warn(`${warning}browser stop did not confirm shutdown`);
         }
         console.log(`Stopped the old browser v${status.runtimeVersion}; the next browser command will start v${version}.`);
     } catch (error) {
-        console.warn(`parax upgrade: browser check or stop was not completed: ${(error as Error).message}`);
+        console.warn(`${warning}${(error as Error).message}`);
     }
 }
 
@@ -501,7 +513,13 @@ function retireOldBrowser(root: string, version: string): void {
  * @param version 已安装的新版本
  * @param backups 本次运行时备份
  */
-function finishUpgrade(hosts: readonly OwnedHost[], source: string, oldVersion: string, version: string, backups: readonly RuntimeBackup[]): void {
+function finishUpgrade(
+    hosts: readonly OwnedHost[],
+    source: string,
+    oldVersion: string,
+    version: string,
+    backups: readonly RuntimeBackup[],
+): void {
     retireOldBrowser(runtimeRoot(hosts[0]!.host), version);
     try {
         recordSuccess(oldVersion, version);
@@ -560,7 +578,9 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
             try {
                 const archive = join(stage, `parax-${version}.tar.gz`);
                 await Bun.write(archive, await download(`${baseUrl}/download/v${version}/parax-${version}.tar.gz`));
-                const tar = process.platform === "win32" && process.env.SystemRoot ? join(process.env.SystemRoot, "System32", "tar.exe") : "tar";
+                const tar = process.platform === "win32" && process.env.SystemRoot
+                    ? join(process.env.SystemRoot, "System32", "tar.exe")
+                    : "tar";
                 requireCommand("release extraction", [tar, "-xzf", archive], stage);
                 rmSync(archive);
                 if (readManifest(join(stage, "package.json")).version !== version) {
@@ -574,8 +594,12 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
         } else if (readManifest(manifest).version !== version) {
             throw new Error("cached release does not match the requested version");
         }
-        requireCommand("host repair", [process.execPath, join(target, "setup.ts"), "--repair", "--quiet", ...(explicit ? ["--allow-downgrade"] : [])], target,
-            {PARAX_INSTALL_METHOD: "release", PARAX_INSTALL_SOURCE: baseUrl});
+        requireCommand(
+            "host repair",
+            [process.execPath, join(target, "setup.ts"), "--repair", "--quiet", ...(explicit ? ["--allow-downgrade"] : [])],
+            target,
+            {PARAX_INSTALL_METHOD: "release", PARAX_INSTALL_SOURCE: baseUrl},
+        );
         verifyRepairedRuntimes(hosts, version, {method: "release", baseUrl});
         writeFileAtomic(pointer, `${version}\n`);
     });

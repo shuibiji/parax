@@ -350,26 +350,24 @@ function dispatch(args: BranchArgs): number {
         }
         const remote = remoteBranches(args.projectRoot);
         const configuredPattern = settings.naming.pattern;
-        const suggestion = configuredPattern
-            ? {
-                name: suggestBranchName({
-                    type: args.type!,
-                    slug: args.text!,
-                    ...(args.ticket ? {ticket: args.ticket} : {}),
-                    pattern: configuredPattern,
-                }),
+        const options = {
+            type: args.type!,
+            slug: args.text!,
+            ...(args.ticket ? {ticket: args.ticket} : {}),
+        };
+        let suggestion;
+        if (configuredPattern) {
+            suggestion = {
+                name: suggestBranchName({...options, pattern: configuredPattern}),
                 pattern: configuredPattern,
                 source: "configured" as const,
-            }
-            : suggestSmartBranchName({
-                type: args.type!,
-                slug: args.text!,
-                ...(args.ticket ? {ticket: args.ticket} : {}),
-                observedBranches: [
-                    ...localBranches(args.projectRoot),
-                    ...remote.names,
-                ],
+            };
+        } else {
+            suggestion = suggestSmartBranchName({
+                ...options,
+                observedBranches: [...localBranches(args.projectRoot), ...remote.names],
             });
+        }
         const candidate = candidateStatus(args.projectRoot, suggestion.name, remote, settings);
         process.stdout.write(`${JSON.stringify({
             mode: "smart",

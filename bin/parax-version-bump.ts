@@ -303,8 +303,12 @@ function cmdClassify(
     } catch (error) {
         fail((error as Error).message, 2);
     }
-    const state = lockDrift ? (current === base ? "DRIFT_UNEXPECTED" : "DRIFT_STALE_PKG")
-        : classifyState(current, base, pkg.exists, pkg.version);
+    let state: State;
+    if (lockDrift) {
+        state = current === base ? "DRIFT_UNEXPECTED" : "DRIFT_STALE_PKG";
+    } else {
+        state = classifyState(current, base, pkg.exists, pkg.version);
+    }
     process.stdout.write(
         JSON.stringify({
             state,

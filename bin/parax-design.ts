@@ -7,7 +7,13 @@ import {lstatSync, readFileSync, realpathSync} from "node:fs";
 import {userInfo} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
-import {collaborationPaths, paraxStateRoot, readProjectNoTestBootstrap, safeSlug, setProjectNoTestBootstrap} from "../lib/project-settings.ts";
+import {
+    collaborationPaths,
+    paraxStateRoot,
+    readProjectNoTestBootstrap,
+    safeSlug,
+    setProjectNoTestBootstrap,
+} from "../lib/project-settings.ts";
 
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
@@ -212,11 +218,17 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         if (action === "write" && argv.length === 5 && argv[2] && argv[3] && argv[4]) {
             return {ok: true, value: {cmd, action, designDir: argv[2], input: argv[3], stagedPath: argv[4]}};
         }
-        return {ok: false, error: "finalized requires list, prepare <screen>, read <design-dir>, or write <design-dir> <input.json> <staged-output>"};
+        return {
+            ok: false,
+            error: "finalized requires list, prepare <screen>, read <design-dir>, or write <design-dir> <input.json> <staged-output>",
+        };
     }
     if (cmd === "audit") {
         const action = argv[1] ?? "";
-        if ((action === "bootstrap-status" || action === "bootstrap-decline" || action === "bootstrap-clear" || action === "baseline-list") && argv.length === 2) {
+        if (
+            (action === "bootstrap-status" || action === "bootstrap-decline" || action === "bootstrap-clear" || action === "baseline-list")
+            && argv.length === 2
+        ) {
             return {ok: true, value: {cmd, action}};
         }
         if (action === "report-create" && argv.length === 3 && argv[2]) {
@@ -232,7 +244,11 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
             && argv.length === 5 && argv[2] && argv[3] && argv[4]) {
             return {ok: true, value: {cmd, action, reportPath: argv[2], target: argv[3], input: argv[4]}};
         }
-        return {ok: false, error: "audit requires report-create|read|section|finding|scores|finalize or baseline-list|read|write or bootstrap-status|decline|clear with exact arguments"};
+        return {
+            ok: false,
+            error: "audit requires report-create|read|section|finding|scores|finalize or baseline-list|read|write"
+                + " or bootstrap-status|decline|clear with exact arguments",
+        };
     }
     if (cmd === "taste") {
         const action = argv[1];
@@ -251,17 +267,20 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     if (cmd === "daemon") {
         const action = argv[1] ?? "status";
-        if ((action !== "status" && action !== "stop") || (argv.length > 2 && !(action === "stop" && argv.length === 3 && argv[2] === "--force"))) {
+        if (
+            (action !== "status" && action !== "stop")
+            || (argv.length > 2 && !(action === "stop" && argv.length === 3 && argv[2] === "--force"))
+        ) {
             return {ok: false, error: "daemon requires status or stop"};
         }
         return {ok: true, value: {cmd, action, force: argv.includes("--force")}};
     }
     const stateFile = flag(argv, "--state-file");
-    const runtimeVersion = flag(argv, "--runtime-version");
-    if (!stateFile || !runtimeVersion) {
+    const version = flag(argv, "--runtime-version");
+    if (!stateFile || !version) {
         return {ok: false, error: "daemon-run requires --state-file and --runtime-version"};
     }
-    return {ok: true, value: {cmd: "daemon-run", stateFile, runtimeVersion}};
+    return {ok: true, value: {cmd: "daemon-run", stateFile, runtimeVersion: version}};
 }
 
 /**
@@ -417,8 +436,13 @@ async function daemonForProject() {
  */
 async function openDesignBoard(url: string): Promise<void> {
     try {
-        await new Promise<void>((resolve, reject) => {
-            const opener = process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open";
+        await new Promise<void>((done, reject) => {
+            let opener = "xdg-open";
+            if (process.platform === "win32") {
+                opener = "cmd";
+            } else if (process.platform === "darwin") {
+                opener = "open";
+            }
             const args = process.platform === "win32" ? ["/c", "start", '""', url] : [url];
             const child = spawn(opener, args, {stdio: ["ignore", "ignore", "pipe"], detached: true,
                 windowsVerbatimArguments: process.platform === "win32"});
@@ -430,7 +454,7 @@ async function openDesignBoard(url: string): Promise<void> {
             child.once("exit", (code, signal) => {
                 child.stderr.destroy();
                 if (code === 0) {
-                    resolve();
+                    done();
                 } else {
                     reject(new Error(`${opener} exited with ${signal ?? code}: ${diagnostic.trim()}`));
                 }
@@ -489,7 +513,13 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         if (args.action === "show") {
             process.stdout.write(`${JSON.stringify(readDesignTasteProfile(stateRoot(), slug()))}\n`);
         } else {
-            const result = recordDesignTaste({stateRoot: stateRoot(), slug: slug(), action: args.action, variant: args.variant, reason: args.reason});
+            const result = recordDesignTaste({
+                stateRoot: stateRoot(),
+                slug: slug(),
+                action: args.action,
+                variant: args.variant,
+                reason: args.reason,
+            });
             for (const conflict of result.conflicts) {
                 process.stderr.write(`NOTE: ${conflict}\n`);
             }
@@ -541,7 +571,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             target,
             input,
             ...(approvalRunDir ? {approvalRunDir} : {}),
-            ...(textApproved === "true" ? {textApproved: true as const} : {}),
+            ...(textApproved === "true" ? {textApproved: true} : {}),
         });
         process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
@@ -565,7 +595,12 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         if (branch.exitCode !== 0) {
             throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
         }
-        const written = writeFinalizedDesign({designDir: args.designDir, input, stagedPath: resolve(args.stagedPath), branch: branch.stdout.toString().trim() || "HEAD"});
+        const written = writeFinalizedDesign({
+            designDir: args.designDir,
+            input,
+            stagedPath: resolve(args.stagedPath),
+            branch: branch.stdout.toString().trim() || "HEAD",
+        });
         process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
     }
@@ -615,7 +650,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     }
     if (args.cmd === "feedback") {
         checkProjectDesignDir(argv[2]!);
-        const result = args.action === "read" ? readDesignFeedback(argv[2]!, argv[3]!) : {cleared: clearPendingFeedback(argv[2]!, argv[3]!)};
+        const result = args.action === "read"
+            ? readDesignFeedback(argv[2]!, argv[3]!)
+            : {cleared: clearPendingFeedback(argv[2]!, argv[3]!)};
         process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;
     }
@@ -650,9 +687,13 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         process.stdout.write(`${JSON.stringify({outputPath: args.output, variants: args.images.length})}\n`);
         if (args.serve) {
             const daemon = await daemonForProject();
-            process.stderr.write(`${daemon.spawned ? "DAEMON_STARTED" : "DAEMON_ATTACHED"} port=${daemon.port} version=${daemon.version}\n`);
+            process.stderr.write(
+                `${daemon.spawned ? "DAEMON_STARTED" : "DAEMON_ATTACHED"} port=${daemon.port} version=${daemon.version}\n`,
+            );
             const board = await publishDesignBoard({daemon, html: args.output});
-            process.stderr.write(`BOARD_PUBLISHED: ${board.url}\nBOARD_URL: ${board.url}\nSERVE_STARTED: port=${daemon.port} html=${args.output}\n`);
+            process.stderr.write(
+                `BOARD_PUBLISHED: ${board.url}\nBOARD_URL: ${board.url}\nSERVE_STARTED: port=${daemon.port} html=${args.output}\n`,
+            );
             process.stdout.write(`${JSON.stringify(board)}\n`);
             await openDesignBoard(board.url);
         }

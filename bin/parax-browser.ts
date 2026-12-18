@@ -458,7 +458,7 @@ export function parseBrowserArgv(
             requireCount(command, parsed.positionals, 0);
             const marker = parsed.flags.get("--marker");
             if (marker !== BROWSER_DAEMON_MARKER) {
-                throw new Error("daemon-run requires the browser daemon marker");
+                return {ok: false, error: "daemon-run requires the browser daemon marker"};
             }
             return {ok: true, command, launch, marker};
         }
