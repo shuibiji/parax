@@ -223,6 +223,35 @@ describe("Careful command policy", () => {
         expect(commandResult("rm old.txt & date -r README.md")).toEqual({});
     });
 
+    test("asks before a force push with a quoted short flag", () => {
+        const result = commandResult('git push "-f"').hookSpecificOutput;
+        expect(result?.permissionDecision).toBe("ask");
+        expect(result?.permissionDecisionReason).toContain("force-push");
+    });
+
+    test("recognizes quoted push arguments on a feature branch", () => {
+        repository();
+        expect(commandResult('git "push" "-f" origin feature').hookSpecificOutput?.permissionDecision).toBe("ask");
+    });
+
+    test.each([
+        'git push 2>&1 "--force-with-lease" origin feature',
+        'git push -o "message=a&b" "-f" origin feature',
+        'git push $(git remote | head -n 1) "+HEAD:feature"',
+    ])("keeps force arguments after a redirect or shell operand: %s", (command) => {
+        const result = commandResult(command).hookSpecificOutput;
+        expect(result?.permissionDecision).toBe("ask");
+        expect(result?.permissionDecisionReason).toContain("force-push");
+    });
+
+    test("ignores a quoted force flag in a trailing comment", () => {
+        expect(commandResult('git push origin feature # avoid "-f"')).toEqual({});
+    });
+
+    test("does not borrow a quoted short flag from the next command", () => {
+        expect(commandResult('git push origin feature && test "-f" README.md')).toEqual({});
+    });
+
     test("asks for a plus refspec with either quote placement", () => {
         for (const command of ['git push origin +"feature"', 'git push origin "+feature"']) {
             const result = commandResult(command).hookSpecificOutput;

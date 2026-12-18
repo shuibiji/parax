@@ -960,20 +960,12 @@ function handleFailure(
         return {action: "worker-already-running"};
     }
     if (state.status === "waiting") {
-        return {action: "worker-already-running"};
+        return workerOwned || launchLockActive(recoveryPaths(env, state.sessionId).lockFile!)
+            ? {action: "worker-already-running"}
+            : markFailed(state, "stale_worker", env);
     }
-    if (
-        state.status === "resuming"
-        && (
-            !state.worker
-            || !workerOwned
-            || env.PARAX_RECOVERY_WORKER_TOKEN !== state.worker.token
-        )
-    ) {
+    if (state.status === "resuming" && !workerOwned) {
         return markFailed(state, "stale_worker", env);
-    }
-    if (state.status !== "active" && state.status !== "resuming") {
-        return markFailed(state, "invalid_recovery_state", env);
     }
     if (state.failures >= MAX_RECOVERY_FAILURES) {
         return markFailed(state, error, env);
@@ -1473,7 +1465,9 @@ export function stopAllClaudeRecoveryWorkers(
         }
         const cancelled = cancelClaudeRecovery(sessionId, env);
         if (cancelled.cancelled) {
-            result.stopped++;
+            if (cancelled.reason === "worker stopped") {
+                result.stopped++;
+            }
         } else if (cancelled.reason === "worker identity mismatch") {
             result.refused++;
         } else {

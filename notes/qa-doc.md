@@ -57,7 +57,7 @@ QA 与 QA-only 在各自的既有分段中完整承接下表的检查正文，�
 |---|---|---|
 | 直接需求、目标和权限 | 当前请求及本轮已明确的决定 | 必需；说明验证什么、预期结果、环境和允许的副作用 |
 | 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 的规范路径及文件名 | 可选；沿用本轮准确 PLAN_FILE 与完整 PLAN_SNAPSHOT，尚无快照才 `parax-plan.ts read-published <PLAN_FILE>` |
-| CASE | `projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`；命名各部分取自准确 Plan | 可选；与 Plan 报告的普通链接核对，完整校验并映射实际断言 |
+| CASE | `parax.db:parax_cases`，按项目和正式 Plan 读取，引用为 `parax-case://<slug>/<plan_key>` | 可选；与 Plan 报告的普通链接核对，完整校验并映射实际断言 |
 | 工程 QA 清单 | `parax.db:parax_test_plans`，`source=eng-review` | 可选；按生产者的 `parax-test-plan.ts read <id>` 消费，与正式 Plan 分开选择 |
 | Ship QA 清单 | `parax.db:parax_test_plans`，`source=ship` | 可选；同一 reader 读取准确来源的完整内容，不当工程清单或执行结果 |
 | 设计材料 | 根 DESIGN.md、同一 Plan 的设计节点、选定图片或成品 | 只读适用内容；有批准图时按每屏最终采用行的路径、方向和约束使用 |
@@ -66,7 +66,7 @@ QA 与 QA-only 在各自的既有分段中完整承接下表的检查正文，�
 | 本轮运行 | `parax.db:parax_qa_runs` | 由 `parax-qa-run.ts` 创建、记录、注释、封存和读回；owner 为 `qa` |
 | 本轮 QA 报告 | 运行目录内的 `report.md` 工作稿与同行 `report` 正文 | 初始化时按模板建立，观察及处置发生时更新；使用写入回执，编辑、恢复或展示缺少所需正文时才读原报告，finalize 校验并保存同一报告，后续使用 `report.body` |
 | 执行与视觉证据 | 同一 run 的 `evidence/executions/<record-id>/`、`evidence/visual/` | 消费执行回执与实际证据；Browser、HTTP、项目命令和正式视觉结果分别记录 |
-| QA Ledger | `parax.db:parax_reviews` | 封存并取得合法 currentness 后，`parax-review-log.ts write` 保存并严格读回 `type:"qa"` 行，供 Review 定位运行 |
+| QA Ledger | `parax.db:parax_reviews` | 封存并取得合法 currentness 后，`parax-review-log.ts write` 在事务中保存 `type:"qa"` 行并返回正式回执，供 Review 定位运行 |
 | 待办、经验、初始化标记 | 根 TODOS.md；既有经验库；项目配置 `no_test_bootstrap`，恢复提示用 `parax-design.ts audit bootstrap-clear` | 各用既有接口，不建 QA 专用版本、索引或配置项 |
 
 QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行器保存实际命令、退出、断言和证据；Browser 结果单独记录。`parax.db:parax_test_evidence` 与 `logs/` 属 [Ship Test Run Records](ship-doc.md#test-run-records)：Ship 在自己的项目测试阶段用 `parax-evidence.ts run` 执行并登记，最终验证用 `check` 消费。QA 不读写这份账本；两种记录互不代替。
@@ -105,9 +105,9 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
        ├─ 工程或 Ship 测试清单 → 用 list 发现候选，按 ID 用 read 校验来源和四节 → 真缺席继续，坏记录停依赖，不自动执行生产者
        ├─ Plan 尚需用户选择／测试清单有多个适用候选 → 按所属规则取得决定；未决定停选择依赖，不覆盖公共 Plan 选择
        ├─ 有准确 Plan → 沿用完整快照 → 独立 CASE／测试清单／每屏最终采用图及文字约束
-       │    ├─ CASE 文件和引用都无 → NOT_PROVIDED，按已有要求检查
-       │    ├─ CASE 文件存在 → 沿用或取得准确全文及链接、图片关联核对；报告未收尾也不忽略
-       │    └─ CASE 错引／缺文件／不可读／结构或关联错误 → 停 CASE 依赖，不当缺席
+       │    ├─ CASE 记录和引用都无 → NOT_PROVIDED，按已有要求检查
+       │    ├─ CASE 记录存在 → 沿用或取得准确全文及链接、图片关联核对；报告未收尾也不忽略
+       │    └─ CASE 错引／引用的记录缺失／不可读／结构或关联错误 → 停 CASE 依赖，不当缺席
        ├─ 可选材料真正缺席 → 按已有要求检查；只说明实际受影响的覆盖
        ├─ 只有候选／工作稿／所需正式结果尚未发布 → 不当正式交付，停所需依赖；已存 CASE 仍按存在分支读取
        ├─ 材料错指／损坏／冲突／必需预期未定 → 停相关依赖，交回所属方
@@ -264,9 +264,9 @@ Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-p
 
 ### Independent CASE
 
-按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确正式 Plan 得出同一项目的独立 CASE 路径，核对 Plan 报告 Plan Case Review 行的普通链接。沿用本轮该准确路径仍适用的完整正文及已完成的核对，缺少时读全；结构校验用 `parax-case-validate.ts "$PLAN_FILE"`，图片关联用完整批准图集合。
+依照 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication)，`readPlanCase` 按当前项目和正式 Plan 的 `plan_key` 从单库 `parax_cases` 读取关联正文。核对 Plan 报告中 Plan Case Review 行的链接是否指向 `parax-case://<slug>/<plan_key>`。沿用本轮该引用仍适用的完整正文及已完成的核对，缺少时读全；结构校验用 `parax-case-validate.ts "$PLAN_FILE"`，图片关联用完整批准图集合。
 
-文件与引用都无才是真正缺席。文件存在就完整读取，报告未收尾也要使用现有文件；错指、目标丢失、不可读或结构错误均按错误处理。使用 Case 合同已有接口和检查，不在 QA 新建 parser 或备用字段。
+记录与引用都无才是真正缺席。已有记录就完整读取，报告未收尾也要使用现有正文；错指、目标丢失、不可读或结构错误均按错误处理。使用 Case 合同已有接口和检查，不在 QA 新建 parser 或备用字段。
 
 结构与视觉关联分别核对；`checkCaseVisualTargets(caseBody, approvedPaths)` 使用同一严格 Plan 的全部 approvedMockups 路径，不先筛选。
 
@@ -446,7 +446,7 @@ current=false 保留原因，不作为当前通过；代码或输入改变后重
 
 通过现有 `parax-review-log.ts write` 写真实 type=qa 行：owner=qa，run_id 来自本轮命令，qa_result 为实际终态，status 按 PASS→clean、FAIL→issues、UNVERIFIED→unverified 映射；unverified 从必需且仍为终态的 UNVERIFIED 记录计算，current 用实际结果。有 Plan 只给准确 basename，没有 Plan 省略整个 plan 字段，不写 plan:none。时间和提交由 writer 取得，不让模型编写正式评审记录。
 
-writer 在写入时严格读回，QA 沿用回执核对准确 run_id 与实际业务字段。保存未明且后续需要时，依 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 在原分支用 `parax-review-log.ts read --branch` 核对本次运行、原提交、Plan（如有）及完整字段；保留原错和正式产物，只补确认未完成的消费。经验保存错误按 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) 报错，跳过该条并继续交接。
+writer 在事务提交成功后返回正式回执 `ledgerPath` 和 `records`，QA 直接用回执核对单库路径、准确 `run_id` 与实际业务字段。保存未明且后续需要时，依 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 在原分支用 `parax-review-log.ts read --branch` 核对本次运行、原提交、Plan（如有）及完整字段；保留原错和正式产物，只补确认未完成的消费。经验保存错误按 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) 报错，跳过该条并继续交接。
 
 ## Handoff
 
@@ -480,8 +480,8 @@ Ship 自己发起 owner=ship 的有界验证，不把本轮 owner=qa 改名复�
 | Plan 待选／测试清单多候选 | 先按所属规则确定准确输入 | Plan 仅在公共规则要求选择时提问；测试清单有多个适用候选由用户选定，未决定停选择依赖 | 不覆盖公共 Plan 默认选择，不以时间或分支证明测试清单相关 |
 | 只有候选／工作稿 | 不当正式交付 | 等待所需生产者发布 | 候选、恢复点不冒充批准 |
 | 材料损坏／冲突／预期未定 | 停相关依赖 | 报准确错误，交回所属方或等待决定 | 不当缺席、不换最新、不造 reader |
-| CASE 真缺席 | 继续已有要求 | 文件及引用都无，NOT_PROVIDED | 不声称正式 CASE 覆盖 |
-| CASE 存在／报告未收尾／引用错误 | 文件存在就读取，坏引用或内容停止 | 独立文件、准确链接、完整批准图集合；报告未收尾不忽略已存文件 | 每场景每个 Then 对应实际断言，不把读取错误当缺席 |
+| CASE 真缺席 | 继续已有要求 | 记录及引用都无，NOT_PROVIDED | 不声称正式 CASE 覆盖 |
+| CASE 存在／报告未收尾／引用错误 | 已有记录就读取，坏引用或内容停止 | 单库正文、准确的 `parax-case://` 引用、完整批准图集合；报告未收尾也使用已存正文 | 每场景每个 Then 对应实际断言，不把读取错误当缺席 |
 | 工程或 Ship 测试清单缺席／存在／坏记录或来源不符 | 从已有要求检查／消费／停依赖 | 同一 read 校验准确来源、ID、四节内容并核对相关性 | 不误当 Plan 或执行结果，不代写、改名、加绑定字段或强制执行生产者 |
 | 测试清单需要修订 | 按generatedBy交实际生产者 | 工程来源交工程评审；Ship来源先交接，完整Ship另需明确请求 | 返回准确新路径后核对输入并按运行规则恢复 |
 | 每屏有多组批准图／设计缺席／缺图 | 用正式 Plan 每屏最终采用行，保留准确 PNG、方向与备注 | 选定图缺失只影响依赖图片的检查，不用同屏其他组替代 | 不造批准、截图或视觉通过 |

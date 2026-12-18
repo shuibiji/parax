@@ -118,6 +118,37 @@ describe("Design report structural contract", () => {
         expect(() => writeDesignReportSection(other.reportPath, "Scope", {...fx.scope, references: [`parax-plan://other/${key}`]})).toThrow("current project");
     });
 
+    test("preserves a moved optional reference on read and unrelated edits but rejects new registration", () => {
+        const fx = fixture();
+        const input = {...fx.scope, references: [fx.image]};
+        const created = createDesignReport(fx.root, "fixture", input);
+        rmSync(fx.image);
+        expect(readDesignReport(fx.reportPath)).toEqual(created);
+        const edited = writeDesignReportSection(fx.reportPath, "First Impression", {body: "Queue layout"});
+        expect(edited.sections.Scope).toBe(created.sections.Scope);
+        expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow("ENOENT");
+        expect(() => createDesignReport(fx.root, "fixture", input)).toThrow("ENOENT");
+        expect(createDesignReport(fx.root, "fixture", fx.scope).sections.Scope).not.toContain(fx.image);
+    });
+
+    test("publishes under HEAD only when Git succeeds with an empty branch", () => {
+        const fx = fixture();
+        completeBaseline(fx, "Quick");
+        const git = join(fx.root, "git");
+        const args = [process.execPath, join(import.meta.dir, "../bin/parax-design.ts"), "audit", "report-finalize", fx.reportPath];
+        const env = {...process.env, PARAX_STATE_ROOT: fx.root, PARAX_PROJECT_SLUG: "fixture", PATH: `${fx.root}:${process.env.PATH}`};
+        writeFileSync(git, '#!/bin/sh\nif [ "$1" = rev-parse ]; then pwd; else echo "branch lookup failed" >&2; exit 1; fi\n', {mode: 0o755});
+        const failed = Bun.spawnSync(args, {cwd: fx.root, env});
+        expect(failed.exitCode).toBe(1);
+        expect(failed.stderr.toString()).toContain("branch lookup failed");
+        expect(fx.content("audit_index")).toBeUndefined();
+        writeFileSync(git, '#!/bin/sh\nif [ "$1" = rev-parse ]; then pwd; fi\n');
+        const detached = Bun.spawnSync(args, {cwd: fx.root, env});
+        expect(detached.exitCode, detached.stderr.toString()).toBe(0);
+        expect(projectRows(fx.project, "SELECT branch FROM parax_designs WHERE kind = 'audit_index'"))
+            .toEqual([{branch: "HEAD"}]);
+    });
+
     test("preserves page descriptions and URLs through creation, updates, and strict readback", () => {
         const fx = fixture();
         const pages = [

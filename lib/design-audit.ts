@@ -487,8 +487,9 @@ function renderReportScores(scores: NonNullable<ReportSnapshot["scores"]>): stri
  * 校验 Scope 的范围和实际来源
  * @param value Scope 字段
  * @param slug 当前项目代号
+ * @param checkFiles 登记引用时检查文件，读取历史记录时只检查路径格式
  */
-function reportScope(value: unknown, slug: string): Record<string, unknown> {
+function reportScope(value: unknown, slug: string, checkFiles = true): Record<string, unknown> {
     const scope = reportObject(value, ["url", "mode", "pages", "references", "limitations"]);
     scope.url = redactUrl(reportText(scope.url));
     if (!["Full", "Quick", "Deep", "Diff-aware", "Regression"].includes(scope.mode as string)) {
@@ -510,7 +511,7 @@ function reportScope(value: unknown, slug: string): Record<string, unknown> {
             if (projectPlanRef(text, slug)) {
                 return text;
             }
-            if (!isAbsolute(text) || text !== resolve(text) || !lstatSync(text).isFile()) {
+            if (!isAbsolute(text) || text !== resolve(text) || (checkFiles && !lstatSync(text).isFile())) {
                 throw new Error("design report references must name actual files or a formal Plan in the current project");
             }
             return text;
@@ -557,7 +558,7 @@ function parseDesignReport(reportPath: string, content: string, slug: string): R
         last = order;
         sections[heading.title] = lines.slice(heading.body, heading.end).join("\n").trim();
     }
-    const scope = reportScope(reportFields(sections.Scope ?? "", SCOPE_LABELS, ["pages", "references"]), slug);
+    const scope = reportScope(reportFields(sections.Scope ?? "", SCOPE_LABELS, ["pages", "references"]), slug, false);
     const domain = new URL(scope.url as string).hostname.replace(/[^a-zA-Z0-9._-]/g, "-");
     if (basename(reportPath) !== `design-audit-${domain}.md`) {
         throw new Error("design report filename does not match its target URL");

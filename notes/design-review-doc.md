@@ -229,7 +229,7 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/design-audit-YYYYMMDD/
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>-<branch>-design-audit-<datetime>.md
 ```
 
-索引是一行审查摘要加完整报告逻辑路径。`audit` 按运行键和域名区分；同日同域新审查先严格读旧记录，再用本轮 Scope 整份覆盖。同轮续做沿用已有报告。不同域名共用日期目录下的截图目录，截图靠唯一路径区分。`baseline`、`audit_index` 各按运行键覆盖，当日各一条。索引逻辑路径保留 slugify 处理的登录名、sanitizeBranch 处理的分支及本地 `YYYYMMDD-HHMMSS`，detached HEAD 的分支段写作 `head`。发布时报告和索引在同一事务提交。
+索引是一行审查摘要加完整报告逻辑路径。`audit` 按运行键和域名区分；同日同域新审查先严格读旧记录，再用本轮 Scope 整份覆盖。同轮续做沿用已有报告。不同域名共用日期目录下的截图目录，截图靠唯一路径区分。`baseline` 用日期目录名作运行键，每个项目每天一条。`audit_index` 用索引文件名作运行键，同键覆盖，不同键在同一天也分别保留。索引逻辑路径保留 slugify 处理的登录名、sanitizeBranch 处理的分支及本地 `YYYYMMDD-HHMMSS`，detached HEAD 的分支段写作 `head`。发布时报告和索引在同一事务提交。
 
 主报告和截图目录使用上述项目状态目录中的 designs 位置。报告中的 domain 从实际目标 URL 取得，文件名的 domain 段仅取主机名。
 

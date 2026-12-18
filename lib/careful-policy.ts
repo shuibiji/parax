@@ -19,16 +19,28 @@ type CarefulVerdict = (typeof CAREFUL_VERDICT)[keyof typeof CAREFUL_VERDICT];
 const CLEANUP_TARGET = "(?:[^\\s;&|#()`<>]*/)?(?:node_modules|\\.next|dist|__pycache__|\\.cache|build|\\.turbo|coverage)";
 const SAFE_CLEANUP = new RegExp(`^\\s*rm\\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\\s+${CLEANUP_TARGET}(?:\\s+${CLEANUP_TARGET})*\\s*$`);
 
+// 强推选项只匹配当前命令中的参数
+const FORCE_PUSH = /\bgit[ \t]+push(?=[ \t]).*[ \t](?:-f\b|--force|\+\S)/;
+
 // 按顺序检查普通危险命令
 const MEDIUM_RULES: readonly [RegExp, string][] = [
     [/\bdrop\s+(?:table|database)\b/i, "Destructive: SQL DROP permanently deletes database objects."],
     [/\btruncate\b/i, "Destructive: SQL TRUNCATE deletes all rows from a table."],
-    [/\bgit\s+push(?=\s)[\s\S]*(?:\s-f\b|--force|\s["']?\+\S)/, "Destructive: git force-push rewrites remote history."],
+    [FORCE_PUSH, "Destructive: git force-push rewrites remote history."],
     [/\bgit\s+reset\s+--hard\b/, "Destructive: git reset --hard discards uncommitted changes."],
     [/\bgit\s+(?:checkout|restore)\s+\.(?=\s|[;&|]|$)/, "Destructive: discards uncommitted changes in the working tree."],
     [/\bkubectl\s+delete\b/, "Destructive: kubectl delete removes cluster resources."],
     [/\bdocker\s+(?:rm\s+-f\b|system\s+prune\b)/, "Destructive: Docker force-remove or prune deletes containers, images or caches."],
 ];
+
+/**
+ * 去掉强推参数的外层引号，保留引号、命令替换和重定向里的分隔符
+ * @param command 完整 Bash 命令
+ */
+function pushCommandText(command: string): string {
+    return command.replace(/\\\r?\n/g, "").replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^)]*\)|[<>]&|&>|>\||[;&|]/g,
+        (part) => part.length === 1 ? "\n" : part.replace(/^(["'])(.*)\1$/, "$2"));
+}
 
 /**
  * 读取本地 Git 引用，缺少上下文时返回空值
@@ -184,17 +196,18 @@ export function checkCareful(command: string | null, cwd = process.cwd()): {verd
             return {verdict: CAREFUL_VERDICT.PASS, reason: ""};
         }
         // 跳过行尾注释，保留引号和转义字符里的井号
-        const rmText = command.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|(^|[ \t;&|])#[^\n]*/gm,
+        const commandText = command.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|(^|[ \t;&|])#[^\n]*/gm,
             (part, separator) => separator ?? part);
-        for (const match of rmText.matchAll(/\brm["']?\s+/g)) {
-            const args = rmText.slice(match.index + match[0].length).split(/[;&|\n]/, 1)[0]!;
+        for (const match of commandText.matchAll(/\brm["']?\s+/g)) {
+            const args = commandText.slice(match.index + match[0].length).split(/[;&|\n]/, 1)[0]!;
             const tokens = args.match(/"(?:[^"\\]|\\.)*"|'[^']*'|\S+/g) ?? [];
             if (recursiveTargets(tokens.map((token) => token.replace(/^(["'])(.*)\1$/, "$2")))) {
                 return {verdict: CAREFUL_VERDICT.MEDIUM, reason: "Destructive: recursive delete permanently removes files."};
             }
         }
         for (const [pattern, reason] of MEDIUM_RULES) {
-            if (pattern.test(command)) {
+            const text = pattern === FORCE_PUSH ? pushCommandText(commandText) : command;
+            if (pattern.test(text)) {
                 return {verdict: CAREFUL_VERDICT.MEDIUM, reason};
             }
         }

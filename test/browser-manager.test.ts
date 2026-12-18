@@ -585,7 +585,7 @@ describe("browser manager", () => {
         const paths = browserPaths(fx.stateRoot, "owner-repo");
         try {
             await browser.start();
-            await browser.execute({command: "goto", url: `${origin}/page`});
+            await browser.execute({command: "goto", url: `${origin}/page?view=grid&code=ref-secret`});
             await browser.execute({command: "wait", ms: 50});
             await browser.execute({command: "dialog-dismiss"});
             await browser.execute({command: "click", target: "#prompt"});
@@ -602,6 +602,11 @@ describe("browser manager", () => {
             const networkLog = readFileSync(paths.networkLog, "utf8");
             expect(networkLog).toContain("token=%5BREDACTED%5D");
             expect(networkLog).not.toContain("network-secret");
+            const network = await browser.execute({command: "network"}) as {entries: Array<{url: string; headers: {referer?: string}}>};
+            const referer = `${origin}/page?view=grid&code=%5BREDACTED%5D`;
+            expectUntrusted(network.entries.find((entry) => entry.url.includes("/asset"))!.headers.referer, referer);
+            expect(networkLog).toContain(`"referer":"${referer}"`);
+            expect(networkLog).not.toContain("ref-secret");
             expect(readFileSync(paths.dialogLog, "utf8")).toContain("Fixture prompt");
             const audit = readFileSync(paths.auditLog, "utf8").trim().split("\n")
                 .map((line) => JSON.parse(line) as {command: string; status: string});
@@ -898,7 +903,33 @@ describe("browser manager", () => {
         }
     }, 60_000);
 
-    test.skipIf(!executablePath)("restores headless control when headed handoff launch fails", async () => {
+    const handoffTest = test.skipIf(!executablePath);
+    handoffTest.each([true, false])("reports a failed handoff target with a surviving side tab: %j", async (sideTab) => {
+        const {origin} = serve();
+        const browser = manager(fixture());
+        try {
+            await browser.start();
+            if (sideTab) {
+                await browser.execute({command: "goto", url: `${origin}/second`});
+                await browser.execute({command: "tab-new"});
+            }
+            // 当前登录页可用，交接时重新打开该地址才返回 404
+            await browser.execute({command: "goto", url: `${origin}/login`});
+            await browser.execute({command: "js", script: "history.replaceState(null, '', '/missing-preview')"});
+            await expect(browser.execute({command: "handoff"})).rejects.toThrow(/handoff.*404/i);
+            expect(browser.isActive()).toBe(false);
+            if (sideTab) {
+                expect(await browser.execute({command: "state"})).toMatchObject({url: `${origin}/second`, tabs: 1});
+                expectUntrusted((await browser.execute({command: "text"}) as {text: string}).text, "Second body");
+            } else {
+                await expect(browser.execute({command: "state"})).rejects.toThrow("No active browser session");
+            }
+        } finally {
+            await browser.stop();
+        }
+    }, 60_000);
+
+    handoffTest("restores headless control when headed handoff launch fails", async () => {
         const fx = fixture();
         const {origin} = serve();
         const browser = manager(fx);
@@ -1031,6 +1062,11 @@ describe("browser manager", () => {
             expect((await browser.execute({command: "tabs"}) as {tabs: unknown[]}).tabs.length).toBe(beforeNew.tabs.length + 1);
             await browser.execute({command: "tab-select", id: beforeNew.tabs[0]!.id});
             await browser.execute({command: "tab-close", id: created.id});
+
+            const {context} = browser as unknown as {context: BrowserContext};
+            await context.pages()[0]!.close();
+            await expect(browser.execute({command: "state"})).rejects.toThrow("No active browser session");
+            expect(context.pages()).toHaveLength(0);
         } finally {
             await browser.stop();
         }
@@ -1049,6 +1085,8 @@ describe("browser manager", () => {
             const internal = browser as unknown as {context: {browser(): {close(): Promise<void>} | null}};
             await internal.context.browser()!.close();
             expect(browser.isActive()).toBe(false);
+            await expect(browser.execute({command: "state"})).rejects.toThrow("No active browser session");
+            expect(internal.context).toBeNull();
             await browser.execute({command: "goto", url: `${origin}/page`});
             expect(await browser.execute({command: "storage", area: "local", valueAccessAuthorized: true}))
                 .toMatchObject({entries: [expect.objectContaining({name: "after-crash", value: "preserved"})]});

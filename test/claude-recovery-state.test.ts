@@ -10,12 +10,14 @@ import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs";
 
 import {
     cancelClaudeRecovery,
+    handleClaudeRecoveryHook,
     inspectClaudeRecovery,
     isRetryableClaudeRecoveryError,
     isSafeClaudeRecoveryPermission,
     readClaudeRecoverySession,
     recoveryPaths,
     runClaudeRecoveryWorker,
+    stopAllClaudeRecoveryWorkers,
     writeClaudeRecoverySession,
     type ClaudeRecoverySession,
 } from "../lib/claude-recovery.ts";
@@ -227,6 +229,34 @@ describe("Claude recovery state", () => {
             stale: 1,
             malformed: 0,
         });
+    });
+
+    test("keeps a pending launch but fails an abandoned wait without replaying it", () => {
+        const value = session({status: "waiting", failures: 1, lastError: "server_error"});
+        writeClaudeRecoverySession(value, env);
+        const failure = {
+            hook_event_name: "StopFailure", error: "server_error", session_id: value.sessionId,
+            cwd: value.cwd, transcript_path: value.transcriptPath, permission_mode: value.permissionMode,
+        };
+        const lock = recoveryPaths(env, value.sessionId).lockFile!;
+        writeFileSync(lock, JSON.stringify({pid: process.pid, token: "active-launch-lock-token"}));
+        expect(handleClaudeRecoveryHook(failure, env).action).toBe("worker-already-running");
+        expect(readClaudeRecoverySession(value.sessionId, env)).toEqual(value);
+        rmSync(lock);
+        expect(handleClaudeRecoveryHook(failure, env).action).toBe("skipped:stale_worker");
+        expect(readClaudeRecoverySession(value.sessionId, env)).toMatchObject({
+            status: "failed", lastError: "stale_worker", failures: 1, worker: null,
+        });
+    });
+
+    test("cleans a dead worker without counting it as stopped or stale", () => {
+        const value = session({
+            status: "waiting",
+            worker: {pid: 2_147_483_647, token: "dead-worker-token-0001", startedAt: "2026-08-28T00:00:00.000Z"},
+        });
+        writeClaudeRecoverySession(value, env);
+        expect(stopAllClaudeRecoveryWorkers(env)).toEqual({stopped: 0, refused: 0, stale: 0});
+        expect(readClaudeRecoverySession(value.sessionId, env)).toBeNull();
     });
 
     test("does not signal a foreign process from an unverified state record", () => {

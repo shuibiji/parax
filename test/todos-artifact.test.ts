@@ -181,6 +181,15 @@ describe("TODOS artifact", () => {
         expect(statSync(fx.target).mode & 0o777).toBe(0o640);
     });
 
+    test("rejects an open ID collision across components without changing the backlog", () => {
+        const {target} = fixture();
+        addTodo(target, input({component: "Plan Review"}));
+        const before = text(target);
+        expect(() => addTodo(target, input({component: "Plan-Review", title: "Another item"})))
+            .toThrow("component 'Plan Review'");
+        expect(text(target)).toBe(before);
+    });
+
     test("updates the same source item and reorders it without dropping user prose", () => {
         const fx = fixture();
         const first = addTodo(fx.target, input({priority: "P3"}));

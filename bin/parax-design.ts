@@ -330,6 +330,19 @@ function repositoryRoot(): string {
 }
 
 /**
+ * 读取当前分支，分离头指针时使用 HEAD
+ */
+function currentBranch(): string {
+    const branch = Bun.spawnSync(["git", "branch", "--show-current"], {
+        cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe",
+    });
+    if (branch.exitCode !== 0) {
+        throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
+    }
+    return branch.stdout.toString().trim() || "HEAD";
+}
+
+/**
  * 返回当前设计系统产物路径
  * @returns 当前项目根目录的设计系统路径
  */
@@ -499,13 +512,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             throw new Error("approval input must be a JSON file in the managed temporary directory");
         }
         const value: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(input)));
-        const branch = Bun.spawnSync(["git", "branch", "--show-current"], {
-            cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe",
-        });
-        if (branch.exitCode !== 0) {
-            throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
-        }
-        const approval = writeDesignApproval(args.designDir, value, branch.stdout.toString().trim() || "HEAD");
+        const approval = writeDesignApproval(args.designDir, value, currentBranch());
         process.stdout.write(`${JSON.stringify(approval)}\n`);
         return 0;
     }
@@ -591,15 +598,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             return 0;
         }
         const input: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(args.input))));
-        const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
-        if (branch.exitCode !== 0) {
-            throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
-        }
         const written = writeFinalizedDesign({
             designDir: args.designDir,
             input,
             stagedPath: resolve(args.stagedPath),
-            branch: branch.stdout.toString().trim() || "HEAD",
+            branch: currentBranch(),
         });
         process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
@@ -642,8 +645,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         } else if (args.action === "baseline-write") {
             result = writeDesignBaseline(args.reportPath);
         } else {
-            const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
-            result = finalizeDesignReport(args.reportPath, userInfo().username, branch.stdout.toString().trim() || "HEAD");
+            result = finalizeDesignReport(args.reportPath, userInfo().username, currentBranch());
         }
         process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;

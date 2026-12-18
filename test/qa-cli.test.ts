@@ -170,6 +170,51 @@ describe("QA run CLI", () => {
         expect(readFileSync(join(fx.root, "tracked.txt"), "utf8")).toBe("initial\n");
     });
 
+    test("redacts plain API and private key assignments in the stored target", () => {
+        const fx = fixture();
+        const result = cli(fx, ["init"], {
+            owner: "qa", scopeLabels: ["cli"], requestedTarget: "api_key=one private-key: two apiKey=three private_key=four",
+        });
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(result.stdout!.toString());
+        expect(readQaRun(runDir).target.requested).toBe(
+            "api_key=[REDACTED] private-key=[REDACTED] apiKey=[REDACTED] private_key=[REDACTED]",
+        );
+    });
+
+    test("redacts the entire quoted key value and preserves surrounding text", () => {
+        const fx = fixture();
+        const result = cli(fx, ["init"], {
+            owner: "qa", scopeLabels: ["cli"],
+            requestedTarget: `api-key='first part' private_key="header line\nfixture\nfooter line" ready`,
+        });
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(result.stdout!.toString());
+        expect(readQaRun(runDir).target.requested).toBe("api-key=[REDACTED] private_key=[REDACTED] ready");
+    });
+
+    test("does not consume the next authorization header as an empty key value", () => {
+        const fx = fixture();
+        const result = cli(fx, ["init"], {
+            owner: "qa", scopeLabels: ["cli"], requestedTarget: "api_key=\nAuthorization: Bearer demo",
+        });
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(result.stdout!.toString());
+        expect(readQaRun(runDir).target.requested).toBe("api_key=\nAuthorization=[REDACTED]");
+    });
+
+    test("uses the database project slug for init, read and list without relaxing run IDs", () => {
+        const fx = fixture();
+        fx.env.SLUG = "_demo";
+        const result = cli(fx, ["init"], {owner: "qa", scopeLabels: ["cli"], requestedTarget: "check"});
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const created = JSON.parse(result.stdout!.toString());
+        expect(created.runDir).toBe(join(fx.stateRoot, "projects", "_demo", "qa-runs", created.run.runId));
+        expect(readQaRun(created.runDir)).toEqual(created.run);
+        expect(JSON.parse(cli(fx, ["list"]).stdout!.toString()).runs).toEqual([created]);
+        expect(() => readQaRun(join(dirname(created.runDir), "_demo"))).toThrow("invalid QA run directory");
+    });
+
     test("initializes, executes, finalizes, reads, and checks a standalone run", () => {
         const fx = fixture();
         const initialized = cli(fx, ["init"], {

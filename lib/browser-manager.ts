@@ -373,10 +373,14 @@ export class BrowserManager {
 
         const requests = new WeakMap<Request, NetworkEntry>();
         page.on("request", (request) => {
+            const headers = request.headers();
+            if (headers.referer) {
+                headers.referer = redactUrl(headers.referer);
+            }
             const entry = redactBrowserValue({
                 method: request.method(),
                 url: redactUrl(request.url()),
-                headers: request.headers(),
+                headers,
             }) as NetworkEntry;
             requests.set(request, entry);
             boundedPush(this.networkEntries, entry);
@@ -400,16 +404,21 @@ export class BrowserManager {
     }
 
     /**
-     * 移除已关闭页面并在必要时创建新的活动页
-     *
-     * @returns 页面集合完成整理后的异步结果
+     * 整理活动标签页，只读查询保留现有会话
+     * @param existingOnly 是否只使用现有上下文和页面
      */
-    private async pruneClosedPages(): Promise<void> {
+    private async preparePages(existingOnly: boolean): Promise<void> {
+        if (!existingOnly) {
+            await this.ensureContext();
+        }
         for (const [id, page] of [...this.pages]) {
             if (!page.isClosed()) {
                 continue;
             }
             this.removePage(id, page);
+        }
+        if (existingOnly && (!this.context || this.pages.size === 0)) {
+            throw new Error("No active browser session");
         }
         if (this.pages.size === 0 && this.context) {
             this.activeId = this.trackPage(await this.context.newPage());
@@ -613,9 +622,9 @@ export class BrowserManager {
      * 在新浏览器上下文中恢复交接前的页面与存储状态
      *
      * @param state 先前捕获的浏览器交接状态
-     * @returns 页面和会话状态恢复完成后的异步结果
+     * @returns 交接目标页的恢复错误，旁页失败时继续恢复其余页面
      */
-    private async restoreHandoffState(state: HandoffState): Promise<void> {
+    private async restoreHandoffState(state: HandoffState): Promise<Error | undefined> {
         await this.context!.addCookies(state.cookies);
         const initialPages = this.context!.pages();
         this.pages.clear();
@@ -623,10 +632,12 @@ export class BrowserManager {
         this.refs.clear();
         this.activeId = null;
         let active: string | null = null;
+        let targetError: Error | undefined;
         for (const saved of state.pages) {
             const page = await this.context!.newPage();
             const id = this.trackPage(page);
             if (saved.url !== "about:blank") {
+                let failure: Error | undefined;
                 try {
                     const url = new URL(saved.url);
                     if (url.protocol === "file:") {
@@ -653,14 +664,18 @@ export class BrowserManager {
                     try {
                         const response = await page.goto(url.href, {waitUntil: "domcontentloaded"});
                         if (response && response.status() >= 400) {
-                            await page.close();
-                            this.removePage(id, page);
-                            continue;
+                            failure = new Error(`HTTP ${response.status()}`);
                         }
                     } finally {
                         await preload.dispose();
                     }
-                } catch {
+                } catch (error) {
+                    failure = error as Error;
+                }
+                if (failure) {
+                    if (saved.active) {
+                        targetError = new Error(`Browser handoff failed to restore the active tab: ${failure.message}`);
+                    }
                     await page.close();
                     this.removePage(id, page);
                     continue;
@@ -670,14 +685,16 @@ export class BrowserManager {
                 active = id;
             }
         }
-        this.activeId = active ?? this.pages.keys().next().value ?? null;
         if (this.pages.size === 0) {
-            this.activeId = this.trackPage(await this.context!.newPage());
+            await this.context!.close();
+            return targetError;
         }
+        this.activeId = active ?? this.pages.keys().next().value ?? null;
         for (const page of initialPages) {
             await page.close().catch(() => undefined);
         }
         await this.page().bringToFront();
+        return targetError;
     }
 
     /**
@@ -705,9 +722,10 @@ export class BrowserManager {
         this.context = null;
         this.connectedBrowser = null;
         cleanBrowserSingletonLocks(this.options.paths.profileDir, this.options.paths.profileDir);
+        let targetError: Error | undefined;
         try {
             await this.launch(false);
-            await this.restoreHandoffState(state);
+            targetError = await this.restoreHandoffState(state);
         } catch (error) {
             let restoreError: unknown;
             for (let attempt = 0; attempt < 2; attempt++) {
@@ -722,8 +740,7 @@ export class BrowserManager {
                 cleanBrowserSingletonLocks(this.options.paths.profileDir, this.options.paths.profileDir);
                 try {
                     await this.launch(true);
-                    await this.restoreHandoffState(state);
-                    restoreError = undefined;
+                    restoreError = await this.restoreHandoffState(state);
                     break;
                 } catch (currentError) {
                     restoreError = currentError;
@@ -740,6 +757,9 @@ export class BrowserManager {
             throw new Error(
                 `Cannot open headed browser; headless Browser was restored: ${launchMessage}`,
             );
+        }
+        if (targetError) {
+            throw targetError;
         }
         this.handoffActive = true;
         const result: Record<string, unknown> = {
@@ -778,8 +798,7 @@ export class BrowserManager {
         const startedAt = Date.now();
         this.activeCommands++;
         try {
-            await this.ensureContext();
-            await this.pruneClosedPages();
+            await this.preparePages(request.command === "state");
             const result = await this.executeReady(request);
             recordLog(this.options.paths.auditLog, {
                 timestamp: new Date().toISOString(),

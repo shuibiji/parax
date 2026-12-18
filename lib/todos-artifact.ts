@@ -1094,6 +1094,9 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
 
         let lines = [...parsed.lines];
         if (existing) {
+            if (existing.component !== input.component) {
+                throw new Error(`TODO '${id}' already belongs to component '${existing.component}'`);
+            }
             lines = updateExisting(lines, existing, input);
         } else {
             const bounds = componentBounds(parsed, input.component);

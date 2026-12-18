@@ -3,7 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {
-    deleteFts, findProject, findProjectRowById, parsePlanRef, projectStateDir, refreshFts, utcNow,
+    assertProjectSlug, deleteFts, findProject, findProjectRowById, parsePlanRef, projectStateDir, refreshFts, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
 } from "./db";
 import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
@@ -167,7 +167,8 @@ const SENSITIVE_CODE_KEY = /^(?:code|auth[-_]?code|authorization[-_]?code|oauth[
 const SENSITIVE_FIELDS = new RegExp(
     String.raw`\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/?#]*@)?[^\s'"<>]+`
     + String.raw`|\b((?:set-)?cookie|authorization)[ \t]*:[^\r\n]*`
-    + String.raw`|\b(authorization|cookie|password|secret|session|token)\b\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?[^\s,;&#]+`,
+    + String.raw`|\b(authorization|cookie|password|secret|session|token|api[-_]?key|private[-_]?key)\b[ \t]*[:=][ \t]*(?:(?:Bearer|Basic)[ \t]+)?`
+    + String.raw`(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;&#]+)`,
     "gi",
 );
 // 报告必须依次包含的标题
@@ -215,15 +216,16 @@ function qaLocation(runDir: string) {
     const target = resolve(runDir);
     const runsDir = dirname(target);
     const slugDir = dirname(runsDir);
+    const slug = basename(slugDir);
     if (
         !UUID.test(basename(target))
         || basename(runsDir) !== "qa-runs"
-        || !ID.test(basename(slugDir))
         || basename(dirname(slugDir)) !== "projects"
     ) {
         throw new Error(`invalid QA run directory: ${runDir}`);
     }
-    return {dir: target, root: dirname(dirname(slugDir)), slug: basename(slugDir), id: basename(target)};
+    assertProjectSlug(slug);
+    return {dir: target, root: dirname(dirname(slugDir)), slug, id: basename(target)};
 }
 
 /**
@@ -833,9 +835,6 @@ export function createQaRun(options: {
     runId?: string;
     now?: Date;
 }): {runDir: string; run: QaRun} {
-    if (!ID.test(options.slug)) {
-        throw new Error("invalid QA project slug");
-    }
     const runId = options.runId ?? randomUUID();
     if (!UUID.test(runId)) {
         throw new Error("invalid QA run ID");
@@ -1454,9 +1453,6 @@ export function checkQaRunSnapshot(run: QaRun, expected: QaCurrentExpectation): 
  * @returns 按创建时间排序的运行列表
  */
 export function listQaRuns(stateRoot: string, slug: string): ListedQaRun[] {
-    if (!ID.test(slug)) {
-        throw new Error("invalid QA project slug");
-    }
     const root = join(projectStateDir(stateRoot, slug), "qa-runs");
     const rows = readPlanning(stateRoot, slug, (db, project) => db.query<QaRunRow, [string]>(
         "SELECT * FROM parax_qa_runs WHERE project_id = ? ORDER BY created_at, id",
