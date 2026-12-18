@@ -85,7 +85,8 @@ function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepa
         if (dirty || repair?.state === "pending") {
             const files = git(path, "ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
             if (!confirmed || repair.state !== "pending" || files.length !== Object.keys(repair.newFiles).length
-                || files.some(file => !Object.hasOwn(repair.newFiles, file) || readFileSync(join(path, file), "utf8") !== repair.newFiles[file])
+                || files.some(file => !Object.hasOwn(repair.newFiles, file)
+                    || readFileSync(join(path, file), "utf8") !== repair.newFiles[file])
                 || git(path, "diff", "--binary", "--cached") !== repair.staged || git(path, "diff", "--binary") !== repair.unstaged) {
                 throw new Error("Unconfirmed QA worktree changes");
             }
@@ -116,9 +117,9 @@ function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepa
  * @param evidence 已核实的停点证据
  */
 async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation | undefined,
-    tree: Checkout, firstStep: string, evidence: object) {
+    tree: Checkout, firstStep: string, evidence: object): Promise<RecoveryResult> {
     if (!next || job.status === "completed") {
-        return {action: "blocked", reason: "Continuation not authorized", firstStep, evidence} as const;
+        return {action: "blocked", reason: "Continuation not authorized", firstStep, evidence};
     }
     const run = runs.findLast(item => item.run_kind === next.kind);
     const id = run?.cli_session_id;
@@ -127,14 +128,80 @@ async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation |
         const argv = agent === "codex" ? [agent, "exec", "resume", id] : [agent, "--resume", id];
         const result = await next.resumeNative(argv).catch(() => null);
         if (result?.session_id === id) {
-            return {action: "resume_native", session_id: id, firstStep, evidence} as const;
+            return {action: "resume_native", session_id: id, firstStep, evidence};
         }
     }
     if (next.requireSameThread) {
-        return {action: "blocked", reason: "Required review thread unavailable"} as const;
+        return {action: "blocked", reason: "Required review thread unavailable"};
     }
     return {action: "new_session", handoff: {goal: job.assignment, approvedDecisions: next.approvedDecisions,
-        worktree: tree, evidence, remainingScope: next.remainingScope, firstStep}} as const;
+        worktree: tree, evidence, remainingScope: next.remainingScope, firstStep}};
+}
+
+/**
+ * 核对最后一次调用的进程归属，确认进程已退出才释放槽位
+ * @param stateRoot 状态根目录
+ * @param job 原任务
+ * @param last 最后一次调用
+ * @param isAlive 进程探活接口
+ */
+function reconcileProcess(stateRoot: string, job: JobRow, last: JobRunRow | undefined,
+    isAlive: ProcessLivenessProbe): RecoveryResult | undefined {
+    if (last?.status !== "starting" && last?.status !== "running") {
+        return;
+    }
+    const {pid, pgid}: ProcessOwner = JSON.parse(job.result_summary_json ?? "{}");
+    if (last.status === "starting" || !pid) {
+        return {action: "blocked", reason: "Process ownership unknown"};
+    }
+    if (isAlive(pid, pgid)) {
+        return {action: "observe_live", pid};
+    }
+    if (!withParaxDb(stateRoot, db => finishJobRun(db, last, {status: "interrupted", exit_code: null}))) {
+        return {action: "blocked", reason: "Job no longer owns the interrupted run"};
+    }
+}
+
+/**
+ * 依次核对本地提交、远端分支和开放的交付请求
+ * @param job 原任务
+ * @param runs 当前任务的历次调用
+ * @param authorized 本次续接授权
+ * @param tree 已核对的工作树
+ * @param point 交付停点
+ */
+async function reconcileDelivery(job: JobRow, runs: JobRunRow[], authorized: Continuation | undefined,
+    tree: Checkout, point: Extract<Checkpoint, {commit: string}>): Promise<RecoveryResult> {
+    const {path, branch, commit} = tree;
+    if (point.kind === "commit") {
+        if (commit !== point.commit && git(path, "merge-base", "--", point.commit, commit) !== point.commit) {
+            return {action: "blocked", reason: "Target commit is outside the current branch"};
+        }
+        return {action: "backfill_only", evidence: {commit: point.commit}};
+    }
+    if (commit !== point.commit) {
+        return {action: "blocked", reason: "Local HEAD differs from the target commit"};
+    }
+    const ref = `refs/heads/${branch}`;
+    const remote = git(path, "ls-remote", "--refs", "--", point.remote, ref);
+    if (!remote && point.kind === "push") {
+        return continueStep(job, runs, authorized, tree, "push", {commit, remote: point.remote});
+    }
+    if (remote !== `${commit}\t${ref}`) {
+        return {action: "blocked", reason: "Remote branch differs from the target commit"};
+    }
+    const pushed = {commit, remote: point.remote, ref};
+    if (point.kind === "push") {
+        return {action: "backfill_only", evidence: pushed};
+    }
+    const url = await point.queryOpenPr(branch);
+    if (url === null && point.kind === "pr") {
+        return continueStep(job, runs, authorized, tree, "pr", pushed);
+    }
+    if (!url?.trim()) {
+        return {action: "blocked", reason: "Missing open PR URL"};
+    }
+    return {action: "backfill_only", evidence: {...pushed, url}};
 }
 
 /**
@@ -150,21 +217,12 @@ export async function reconcileJob(input: {
         const batch = readBatchSnapshot(stateRoot, batchId);
         const job = batch?.jobs.find(item => item.id === jobId);
         if (!batch || !job) {
-            throw new Error("Missing job context");
+            return {action: "blocked", reason: "Missing job context"};
         }
         const runs = batch.runs.filter(item => item.job_id === jobId);
-        const last = runs.at(-1);
-        if (last?.status === "starting" || last?.status === "running") {
-            const {pid, pgid}: ProcessOwner = JSON.parse(job.result_summary_json ?? "{}");
-            if (last.status === "starting" || !pid) {
-                throw new Error("Process ownership unknown");
-            }
-            if (isAlive(pid, pgid)) {
-                return {action: "observe_live", pid} as const;
-            }
-            if (!withParaxDb(stateRoot, db => finishJobRun(db, last, {status: "interrupted", exit_code: null}))) {
-                throw new Error("Job no longer owns the interrupted run");
-            }
+        const processResult = reconcileProcess(stateRoot, job, runs.at(-1), isAlive);
+        if (processResult) {
+            return processResult;
         }
         if (point.kind === "gate") {
             const draft = readFileSync(point.draftPath, "utf8");
@@ -172,81 +230,55 @@ export async function reconcileJob(input: {
             const changed = draft !== point.draft;
             if (changed || point.approvedVersion !== point.version) {
                 return {action: "gate_pending", version: point.version + Number(changed), draft,
-                    rejected: point.approvedVersion !== null} as const;
+                    rejected: point.approvedVersion !== null};
             }
-            return {action: "backfill_only", evidence: {approvedVersion: point.approvedVersion}} as const;
+            return {action: "backfill_only", evidence: {approvedVersion: point.approvedVersion}};
         }
         if (job.status === "gate_pending" || job.status === "merge_pending" || job.status === "failed" || job.status === "cancelled") {
-            throw new Error(`Job is ${job.status}`);
+            return {action: "blocked", reason: `Job is ${job.status}`};
         }
         const project = job.project_id;
         if (point.kind === "phase") {
             const published = withParaxDbReadOnly(stateRoot, db => planPhaseRun(db, project, point.planId, point.phase, point.runId));
             if (!published) {
-                throw new Error("Missing phase Plan");
+                return {action: "blocked", reason: "Missing phase Plan"};
             }
             if (published.run_id) {
-                return {action: "backfill_only", evidence: {phaseRunId: published.run_id}} as const;
+                return {action: "backfill_only", evidence: {phaseRunId: published.run_id}};
             }
-            return await continueStep(job, runs, authorized, checkout(job), "phase", {planId: point.planId, phase: point.phase, runId: point.runId});
+            return await continueStep(job, runs, authorized, checkout(job), "phase", {
+                planId: point.planId, phase: point.phase, runId: point.runId,
+            });
         }
         if (point.kind === "qa") {
             const row = withParaxDbReadOnly(stateRoot, db => qaProject(db, project));
             if (!row) {
-                throw new Error("Missing QA project");
+                return {action: "blocked", reason: "Missing QA project"};
             }
             const run = readQaRun(join(projectStateDir(stateRoot, row.slug), "qa-runs", point.runId));
             if (run.owner !== job.skill_name) {
-                throw new Error("QA owner mismatch");
+                return {action: "blocked", reason: "QA owner mismatch"};
             }
             const openIssues = run.issues.filter(issue => issue.disposition === "open").map(issue => issue.id);
             const evidence = {runId: run.runId, state: run.state, overall: run.overall, openIssues};
             if (run.state === "finalized") {
-                return openIssues.length ? {action: "blocked", reason: "Open QA issues", evidence} as const
-                    : {action: "backfill_only", evidence} as const;
+                return openIssues.length ? {action: "blocked", reason: "Open QA issues", evidence}
+                    : {action: "backfill_only", evidence};
             }
-            const tree = checkout(job, run, authorized?.confirmedRepair);
-            return await continueStep(job, runs, authorized, tree, "qa", evidence);
+            const qaTree = checkout(job, run, authorized?.confirmedRepair);
+            return await continueStep(job, runs, authorized, qaTree, "qa", evidence);
         }
         const tree = checkout(job);
-        const {path, branch, commit} = tree;
         if (point.kind === "implement") {
-            const test = withParaxDbReadOnly(stateRoot, db => latestTest(db, project, branch, point.label));
-            if (test && test.command === point.command && !test.is_redacted && test.commit_sha === commit && test.is_dirty === 0 && test.exit_code === 0) {
-                return {action: "backfill_only", evidence: {tree, testId: test.id}} as const;
+            const test = withParaxDbReadOnly(stateRoot, db => latestTest(db, project, tree.branch, point.label));
+            if (test && test.command === point.command && !test.is_redacted
+                && test.commit_sha === tree.commit && test.is_dirty === 0 && test.exit_code === 0) {
+                return {action: "backfill_only", evidence: {tree, testId: test.id}};
             }
             return await continueStep(job, runs, authorized, tree, "unit_tests", {label: point.label, command: point.command});
         }
-        if (point.kind === "commit") {
-            if (commit !== point.commit && git(path, "merge-base", "--", point.commit, commit) !== point.commit) {
-                throw new Error("Target commit is outside the current branch");
-            }
-            return {action: "backfill_only", evidence: {commit: point.commit}} as const;
-        }
-        if (commit !== point.commit) {
-            throw new Error("Local HEAD differs from the target commit");
-        }
-        const ref = `refs/heads/${branch}`;
-        const remote = git(path, "ls-remote", "--refs", "--", point.remote, ref);
-        if (!remote && point.kind === "push") {
-            return await continueStep(job, runs, authorized, tree, "push", {commit, remote: point.remote});
-        }
-        if (remote !== `${commit}\t${ref}`) {
-            throw new Error("Remote branch differs from the target commit");
-        }
-        const pushed = {commit, remote: point.remote, ref};
-        if (point.kind === "push") {
-            return {action: "backfill_only", evidence: pushed} as const;
-        }
-        const url = await point.queryOpenPr(branch);
-        if (url === null && point.kind === "pr") {
-            return await continueStep(job, runs, authorized, tree, "pr", pushed);
-        }
-        if (!url?.trim()) {
-            throw new Error("Missing open PR URL");
-        }
-        return {action: "backfill_only", evidence: {...pushed, url}} as const;
+        return await reconcileDelivery(job, runs, authorized, tree, point);
     } catch (error) {
-        return {action: "blocked", reason: (error as Error).message} as const;
+        return {action: "blocked", reason: (error as Error).message};
     }
 }

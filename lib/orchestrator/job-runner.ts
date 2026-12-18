@@ -33,7 +33,9 @@ import type {JobSkill, RunKind, RunStatus} from "./job-types";
 const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
 const directory = projectStateDir(stateRoot, slug);
-const skills: JobSkill[] = ["plan", "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "implement", "review", "qa", "ship"];
+const skills: JobSkill[] = [
+    "plan", "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "implement", "review", "qa", "ship",
+];
 type ReviewDetails = {plan?: string; qa_run_id?: string};
 type PlatformRow = {
     title: string;
@@ -169,7 +171,7 @@ function guidedReady(job: JobRow, state: State) {
     }
     const batches: Record<string, string> = {};
     for (const phase of phases) {
-        const record = records.find(row => row.kind === phase);
+        const record = records.find(item => item.kind === phase);
         if (record?.via !== "autoplan" || record.commit_sha !== engineering.commit_sha) {
             return false;
         }
@@ -213,15 +215,15 @@ function platform(job: JobRow, point: Point, state: State): Point {
         return point;
     }
     return {...point, queryOpenPr: async branch => {
-        const {base, platform, title, body, sourceRepo, targetRepo, sourceProjectId} = state.receipt!;
-        if (!base || !title || !body || (platform !== "github" && platform !== "gitlab")) {
+        const {base, platform: provider, title, body, sourceRepo, targetRepo, sourceProjectId} = state.receipt!;
+        if (!base || !title || !body || (provider !== "github" && provider !== "gitlab")) {
             throw new Error("Missing delivery context");
         }
         const cwd = job.worktree_path!;
         const source = sourceRepo ?? normalizeGitRemote(query(cwd, "git", "remote", "get-url", point.remote));
         const repo = targetRepo ?? source;
         const fork = source !== repo;
-        const gitlab = platform === "gitlab";
+        const gitlab = provider === "gitlab";
         const rows: PlatformRow[] = JSON.parse(gitlab
             ? query(cwd, "glab", "mr", "list", "--repo", repo, "--source-branch", branch, "--target-branch", base, "--output", "json")
             : query(cwd, "gh", "pr", "list", "--repo", repo, "--state", "open", "--head", branch, "--base", base,
@@ -229,10 +231,14 @@ function platform(job: JobRow, point: Point, state: State): Point {
         if (gitlab && fork && !sourceProjectId) {
             throw new Error("Missing GitLab source project");
         }
-        const row = rows.find(pr => gitlab
-            ? pr.source_branch === branch && pr.target_branch === base && pr.source_project_id === (fork ? sourceProjectId : pr.target_project_id)
-            : pr.headRefName === branch && pr.baseRefName === base && pr.isCrossRepository === fork
-                && (!fork || source.endsWith(`/${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`)));
+        const row = rows.find(pr => {
+            if (gitlab) {
+                return pr.source_branch === branch && pr.target_branch === base
+                    && pr.source_project_id === (fork ? sourceProjectId : pr.target_project_id);
+            }
+            return pr.headRefName === branch && pr.baseRefName === base && pr.isCrossRepository === fork
+                && (!fork || source.endsWith(`/${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`));
+        });
         if (!row) {
             return null;
         }
@@ -338,8 +344,14 @@ function recordQa(job: JobRow, state: State, run: QaRun) {
     const {current} = checkQaRunSnapshot(run, {repoRoot: cwd, casePath: run.caseEvidence.path, designPaths: run.designEvidence.paths,
         commit: run.source.commit, dirty: false, targetRevision: state.receipt?.targetRevision ?? null});
     const unverified = run.executions.filter(item => item.required && item.terminal && item.status === "UNVERIFIED").length;
+    let status = "unverified";
+    if (run.overall === "PASS") {
+        status = "clean";
+    } else if (run.overall === "FAIL") {
+        status = "issues";
+    }
     writeLedger(cwd, {type: "qa", owner: "qa", run_id: run.runId, qa_result: run.overall, plan: run.plan?.basename,
-        status: run.overall === "PASS" ? "clean" : run.overall === "FAIL" ? "issues" : "unverified", unverified, current});
+        status, unverified, current});
 }
 
 /**
@@ -419,7 +431,8 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             throw new Error("Missing published phase batch");
         }
     } else if (skill === "implement") {
-        const test = point?.kind === "implement" && withParaxDbReadOnly(stateRoot, db => latestTest(db, job.project_id, branch, point.label));
+        const test = point?.kind === "implement"
+            && withParaxDbReadOnly(stateRoot, db => latestTest(db, job.project_id, branch, point.label));
         if (!test || test.created_at < job.created_at || !test.commit_sha || test.exit_code !== 0 || test.is_redacted
             || test.command !== point.command || test.is_dirty === null) {
             throw new Error("Missing current unit test evidence");
@@ -466,7 +479,10 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         if (run.overall !== "PASS" || run.issues.some(issue => issue.disposition === "open")) {
             throw new Error("QA not cleared");
         }
-        return guided ? run.commits.length || run.source.commit !== state.qaBase ? "review" : "ship" : undefined;
+        if (!guided) {
+            return;
+        }
+        return run.commits.length || run.source.commit !== state.qaBase ? "review" : "ship";
     } else if (skill === "ship") {
         if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger")) {
             throw new Error("Missing PR checkpoint");
@@ -500,14 +516,23 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
     const context = {skill: job.skill_name, assignment: job.assignment, plan: state.planPath, checkpoint: state.receipt?.checkpoint,
         approvedDecisions: state.approvedDecisions, gateVersion: state.gateVersion, receipt: state.receipt,
         reviewLog: state.reviewLog, qa: state.qa, handoff, receiptPath: state.receiptPath};
-    return [JSON.stringify(context), `Execute only /parax:${job.skill_name} under the existing authorizations. Never merge, force push or release.`,
-        "Save a JSON object at receiptPath before side effects and at exit. Return a native final answer. Stop for human decisions: {gate:question}.",
-        "For a Plan draft gate use {checkpoint:{kind:'gate',draftPath}}. Never approve. For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog. Set requireSameThread only for a mandatory follow-up.",
-        "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence; qa needs runId. Publish Plan and review via the normal writers and save the exact published planPath.",
-        "For tests before commit, save git diff --binary HEAD to a private file before testing and pass its absolute testedPatch path. Include new files in the tested diff.",
+    return [
+        JSON.stringify(context),
+        `Execute only /parax:${job.skill_name} under the existing authorizations. Never merge, force push or release.`,
+        "Save a JSON object at receiptPath before side effects and at exit."
+            + " Return a native final answer. Stop for human decisions: {gate:question}.",
+        "For a Plan draft gate use {checkpoint:{kind:'gate',draftPath}}. Never approve."
+            + " For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog."
+            + " Set requireSameThread only for a mandatory follow-up.",
+        "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence;"
+            + " qa needs runId. Publish Plan and review via the normal writers and save the exact published planPath.",
+        "For tests before commit, save git diff --binary HEAD to a private file before testing"
+            + " and pass its absolute testedPatch path. Include new files in the tested diff.",
         "For forks, pass host/owner/repo as targetRepo and sourceRepo, plus GitLab sourceProjectId.",
-        "Ship: include frozen planPath, Step 1 platform (github/gitlab), base and targetRevision. Before commit/push/pr record kind, commit, remote name and exact title/body when ready. Leave Step 20 to the parent.",
-        "Before PR, exit with a qa checkpoint after applicable read-only owner=ship QA. On start_readonly_run create a new read-only run. On reuse proceed to delivery without repeating QA. Save ledger inputs including qa_run_id.",
+        "Ship: include frozen planPath, Step 1 platform (github/gitlab), base and targetRevision."
+            + " Before commit/push/pr record kind, commit, remote name and exact title/body when ready. Leave Step 20 to the parent.",
+        "Before PR, exit with a qa checkpoint after applicable read-only owner=ship QA. On start_readonly_run create a new read-only run."
+            + " On reuse proceed to delivery without repeating QA. Save ledger inputs including qa_run_id.",
     ].join("\n");
 }
 
@@ -588,7 +613,9 @@ function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "c
  * @param state 当前任务回执
  */
 function planContext(state: State) {
-    return JSON.stringify({planPath: state.planPath, planVersion: state.planVersion, caseVersion: state.caseVersion, batches: state.batches});
+    return JSON.stringify({
+        planPath: state.planPath, planVersion: state.planVersion, caseVersion: state.caseVersion, batches: state.batches,
+    });
 }
 
 /**
@@ -604,7 +631,8 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
         state.qaBase ??= qaSourceCommit(job.worktree_path!);
     }
     const external = kind === "review" ? resolveReviewRoute(stateRoot, job.agent_code) : null;
-    if (external && (readUserConfig()?.external_reviews === "disabled" || !state.receipt?.reviewPath || !existsSync(state.receipt.reviewPath))) {
+    if (external && (readUserConfig()?.external_reviews === "disabled" || !state.receipt?.reviewPath
+        || !existsSync(state.receipt.reviewPath))) {
         save(job, {...state, reason: "External review unavailable"}, "blocked");
         return;
     }
@@ -687,7 +715,8 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
 function loadReceipt(state: State) {
     readReceipt(state);
     const point = state.receipt?.checkpoint;
-    if (point?.kind === "phase" && state.planPath && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id !== point.planId) {
+    if (point?.kind === "phase" && state.planPath
+        && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id !== point.planId) {
         throw new Error("Selected Plan changed");
     }
 }
@@ -729,39 +758,43 @@ function readReceipt(state: State) {
  * @param expected 精确续接时的原线程标识
  */
 async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, expected?: string) {
-    const main = run.run_kind === "step";
-    const stage = main ? "running" : "reviewing";
+    const isMain = run.run_kind === "step";
+    const stage = isMain ? "running" : "reviewing";
     const {pid, pgid, stdoutPath, stderrPath, escapedDescendants} = call;
     Object.assign(state, {pid, pgid, stdoutPath, stderrPath, escapedDescendants});
     let next: JobSkill | undefined;
     let target: "gate_pending" | "blocked" | "completed" | undefined;
     try {
-        if (main) {
+        if (isMain) {
             loadReceipt(state);
         }
         if (findJob(stateRoot, job.id)?.status === "blocked") {
-            throw new Error("Stopped");
-        }
-        if ((call.status !== "ok" && !call.jobStatus) || escapedDescendants.length) {
-            throw new Error(escapedDescendants.length ? "Supervised descendants still active" : call.status);
-        }
-        if (call.jobStatus === "gate_pending") {
+            target = "blocked";
+            state.reason = "Stopped";
+        } else if ((call.status !== "ok" && !call.jobStatus) || escapedDescendants.length) {
+            target = "blocked";
+            state.reason = escapedDescendants.length ? "Supervised descendants still active" : call.status;
+        } else if (call.jobStatus === "gate_pending") {
             target = "gate_pending";
-        } else if (!main) {
+        } else if (!isMain) {
             state.reviewLog = stdoutPath;
         } else if (state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate") {
             target = "gate_pending";
         } else if (job.skill_name === "ship" && state.receipt?.checkpoint?.kind === "qa") {
             const prior = state.qa;
             if (state.receiptPath || (prior && "runId" in prior && prior.runId === state.receipt.checkpoint.runId)) {
-                throw new Error("Missing new Ship QA receipt or session");
+                target = "blocked";
+                state.reason = "Missing new Ship QA receipt or session";
+            } else {
+                checkShipQa(job, state);
             }
-            checkShipQa(job, state);
         } else if (state.receipt?.reviewPath) {
             if (state.receiptPath || !existsSync(state.receipt.reviewPath)) {
-                throw new Error("External review unavailable");
+                target = "blocked";
+                state.reason = "External review unavailable";
+            } else {
+                delete state.reviewLog;
             }
-            delete state.reviewLog;
         } else {
             if (state.receipt?.checkpoint) {
                 state.receipt.checkpoint = platform(job, state.receipt.checkpoint, state);
@@ -776,7 +809,7 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
         state.reason = (error as Error).message;
     }
     delete state.supervisorPid;
-    if (main) {
+    if (isMain) {
         state.stepSessionId = expected ?? call.cliSessionId ?? undefined;
     } else {
         state.reviewSessionId = expected ?? call.cliSessionId ?? undefined;
@@ -790,7 +823,8 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
         }
         if (!stopped && target === "completed") {
             return completeJobAndEnqueueNext(db, run, receipt, next && {skill_name: next, agent_code: job.agent_code,
-                assignment: job.assignment, worktree_path: job.worktree_path, worktree_branch: job.worktree_branch, execution_mode: "current",
+                assignment: job.assignment, worktree_path: job.worktree_path, worktree_branch: job.worktree_branch,
+                execution_mode: "current",
                 result_summary_json: planContext(state)});
         }
         const status = stopped ? "interrupted" : call.status as Exclude<RunStatus, "starting" | "running">;
@@ -815,10 +849,16 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
  */
 function handoffFor(job: JobRow, state: State) {
     const path = job.worktree_path!;
+    let firstStep: string = job.skill_name;
+    if (state.reviewLog) {
+        firstStep = "consume_review";
+    } else if (state.qa) {
+        firstStep = "ship_qa";
+    }
     return {goal: job.assignment, approvedDecisions: state.approvedDecisions ?? [], remainingScope: job.skill_name,
         worktree: {path, branch: job.worktree_branch, commit: qaSourceCommit(path)},
         evidence: {reviewLog: state.reviewLog, qa: state.qa, plan: state.planPath, batches: state.batches},
-        firstStep: state.reviewLog ? "consume_review" : state.qa ? "ship_qa" : job.skill_name};
+        firstStep};
 }
 
 /**
@@ -844,7 +884,9 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         const strict = kind === "review" && state.receipt?.requireSameThread;
         const continuing = kind === "review" ? strict || resumeReview : state.reviewLog || state.qa || state.approvedDecisions;
         const original = kind === "review" ? state.reviewSessionId : state.stepSessionId;
-        const session = continuing && !handoff ? original ?? listJobRuns(stateRoot, job.id).findLast(run => run.run_kind === kind)?.cli_session_id : undefined;
+        const session = continuing && !handoff
+            ? original ?? listJobRuns(stateRoot, job.id).findLast(item => item.run_kind === kind)?.cli_session_id
+            : undefined;
         if (strict && !session) {
             save(job, {...state, reason: "Required review thread unavailable"}, "blocked");
             return;
@@ -897,6 +939,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
 async function backfill(job: JobRow, state: State) {
     delete state.reason;
     let next: JobSkill | undefined;
+    let failure: State | undefined;
     try {
         if (job.skill_name === "ship") {
             const receipt = state.receipt;
@@ -907,10 +950,11 @@ async function backfill(job: JobRow, state: State) {
                 return "backfill_only";
             }
             if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger") || !state.url) {
-                throw new Error("Missing verified delivery");
+                failure = {...state, reason: "Missing verified delivery"};
+            } else {
+                receipt.checkpoint = {...point, kind: "ledger"};
+                recordShip(job, state);
             }
-            receipt.checkpoint = {...point, kind: "ledger"};
-            recordShip(job, state);
         } else if (state.receipt?.checkpoint?.kind !== "phase") {
             next = await verify(job, state, true);
         }
@@ -919,7 +963,10 @@ async function backfill(job: JobRow, state: State) {
         if (reason === "Ledger ownership changed") {
             return "conflict";
         }
-        save(job, {...state, reason}, "blocked");
+        failure = {...state, reason};
+    }
+    if (failure) {
+        save(job, failure, "blocked");
         return "blocked";
     }
     save(job, state, "completed", next);
@@ -933,103 +980,66 @@ async function backfill(job: JobRow, state: State) {
 }
 
 /**
- * 先核实原进程和业务停点，精确续接失败后才交接已核实的材料
- * @param original 待恢复的任务
+ * 核对关口版次和本人答复，获批后续接原任务
+ * @param job 待恢复的任务
+ * @param state 原任务上下文
+ * @param receipt 含关口的主步回执
  */
-async function resume(original: JobRow): Promise<string> {
-    const {jobs, runs} = readBatchSnapshot(stateRoot, original.batch_id)!;
-    let job = jobs.find(row => row.id === original.id)!;
-    const state = summary(job);
-    const last = runs.findLast(row => row.job_id === job.id);
-    const {pid, pgid} = state;
-    if (last?.status === "starting" || (last?.status === "running" && !pid)) {
-        return "blocked";
-    }
-    if (state.ledgerPid && isProcessAlive(state.ledgerPid)) {
-        return "observe_live";
-    }
-    delete state.ledgerPid;
-    if (last?.status === "running" && pid) {
-        if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, pgid)) {
-            return "observe_live";
-        }
-        const {escapedDescendants} = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
-        interruptIfOpen(last);
-        if (escapedDescendants.length) {
-            save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
-            return "blocked";
-        }
-    }
-    if (state.escapedDescendants?.some(pid => isProcessAlive(pid))) {
-        return "blocked";
-    }
-    try {
-        currentBranch(job);
-        loadReceipt(state);
-    } catch (error) {
-        save(job, {...state, reason: (error as Error).message}, "blocked");
-        return "blocked";
-    }
-    const receipt = state.receipt;
-    let point = receipt?.checkpoint;
-    if (receipt && (point?.kind === "gate" || receipt.gate)) {
-        const version = point?.kind === "gate" ? point.version : state.gateVersion;
-        const decision = `Approve gate ${version}`;
-        const answered = !!version && approved(job, decision);
-        if (point?.kind === "gate") {
-            const gate = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
-                checkpoint: {...point, approvedVersion: answered ? version : point.approvedVersion}});
-            if (gate.action === "gate_pending") {
-                receipt.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
-                save(job, state, "gate_pending");
-                return "gate_pending";
-            }
-            if (gate.action !== "backfill_only") {
-                save(job, {...state, reason: gate.action === "blocked" ? gate.reason : gate.action}, "blocked");
-                return "blocked";
-            }
-        } else if (!answered) {
+async function resumeGate(job: JobRow, state: State, receipt: Receipt) {
+    const point = receipt.checkpoint;
+    const version = point?.kind === "gate" ? point.version : state.gateVersion;
+    const decision = `Approve gate ${version}`;
+    const answered = !!version && approved(job, decision);
+    if (point?.kind === "gate") {
+        const gate = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
+            checkpoint: {...point, approvedVersion: answered ? version : point.approvedVersion}});
+        if (gate.action === "gate_pending") {
+            receipt.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
             save(job, state, "gate_pending");
             return "gate_pending";
         }
-        state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
-        state.gateVersion = version;
-        delete receipt.gate;
-        await drive(job, state);
-        return locate(job.id).status;
-    }
-    if (job.workflow_mode === "guided" && last && !guidedReady(job, state)) {
-        save(job, {...state, reason: "Plan approval required"}, "gate_pending");
+        if (gate.action !== "backfill_only") {
+            save(job, {...state, reason: gate.action === "blocked" ? gate.reason : gate.action}, "blocked");
+            return "blocked";
+        }
+    } else if (!answered) {
+        save(job, state, "gate_pending");
         return "gate_pending";
     }
-    if (receipt?.reviewPath) {
-        if (state.reviewLog && job.skill_name === "review" && latestReview(job)) {
-            return backfill(job, state);
-        }
-        await drive(job, state, undefined, last?.run_kind === "review");
-        return locate(job.id).status;
+    state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
+    state.gateVersion = version;
+    delete receipt.gate;
+    await drive(job, state);
+    return locate(job.id).status;
+}
+
+/**
+ * 核对停点所属的业务步骤
+ * @param point 业务停点
+ * @param skill 当前任务的技能
+ */
+function matchesSkill(point: Point, skill: JobSkill) {
+    if (point.kind === "phase") {
+        return point.phase === skill;
     }
-    if (!point || !receipt) {
-        if (job.status === "queued" || (!last && (job.status === "blocked" || job.status === "gate_pending"))) {
-            await drive(job, state);
-            return locate(job.id).status;
-        }
-        if (job.skill_name === "plan" || job.skill_name === "review") {
-            return backfill(job, state);
-        }
-        save(job, {...state, reason: state.reason ?? "Missing checkpoint"}, "blocked");
-        return "blocked";
+    if (point.kind === "qa") {
+        return skill === "qa" || skill === "ship";
     }
+    if (point.kind === "implement") {
+        return skill === "implement";
+    }
+    return skill === "ship";
+}
+
+/**
+ * 从业务停点对账，原线程失效时交接已核实的材料
+ * @param job 待恢复的任务
+ * @param state 原任务上下文
+ * @param receipt 已读取的主步回执
+ * @param point 当前业务停点
+ */
+async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, point: NonNullable<Receipt["checkpoint"]>): Promise<string> {
     const skill = job.skill_name;
-    const matches = point.kind === "phase" ? point.phase === skill : point.kind === "qa" ? skill === "qa" || skill === "ship"
-        : point.kind === "implement" ? skill === "implement" : skill === "ship";
-    if (!matches) {
-        save(job, {...state, reason: "Checkpoint does not belong to job"}, "blocked");
-        return "blocked";
-    }
-    if (point.kind === "implement" && receipt.testedPatch) {
-        return backfill(job, state);
-    }
     let native: Launched | undefined;
     let attempted = false;
     let renewalError: string | undefined;
@@ -1038,7 +1048,7 @@ async function resume(original: JobRow): Promise<string> {
         approvedDecisions: state.approvedDecisions ?? (state.planVersion ? [state.planPath!, state.planVersion] : []),
         confirmedRepair: receipt.confirmedRepair,
         resumeNative: async argv => {
-            if (job.skill_name === "ship" && (point?.kind === "pr" || point?.kind === "push")) {
+            if (job.skill_name === "ship" && (point.kind === "pr" || point.kind === "push")) {
                 try {
                     checkShipQa(job, state);
                 } catch (error) {
@@ -1069,7 +1079,10 @@ async function resume(original: JobRow): Promise<string> {
             const latest = locate(job.id);
             if (result.action === "resume_native" || native.call.status !== "failed" || native.call.escapedDescendants.length
                 || summary(latest).reason !== "failed") {
-                return native.call.status === "ok" ? result.action : latest.status === "gate_pending" ? "gate_pending" : "blocked";
+                if (native.call.status === "ok") {
+                    return result.action;
+                }
+                return latest.status === "gate_pending" ? "gate_pending" : "blocked";
             }
             job = latest;
             authorized.sameMachine = false;
@@ -1100,7 +1113,9 @@ async function resume(original: JobRow): Promise<string> {
                     save(job, {...state, reason: "Missing remaining delivery context"}, "blocked");
                     return "blocked";
                 }
-                point = {kind: point.kind === "commit" ? "push" : "pr", commit: point.commit, remote: point.remote} as Point & {remote: string};
+                point = {
+                    kind: point.kind === "commit" ? "push" : "pr", commit: point.commit, remote: point.remote,
+                } as Point & {remote: string};
                 receipt.checkpoint = point;
                 continue;
             }
@@ -1108,6 +1123,81 @@ async function resume(original: JobRow): Promise<string> {
         }
         return result.action;
     }
+}
+
+/**
+ * 先核实原进程和业务停点，精确续接失败后才交接已核实的材料
+ * @param original 待恢复的任务
+ */
+async function resume(original: JobRow): Promise<string> {
+    const {jobs, runs} = readBatchSnapshot(stateRoot, original.batch_id)!;
+    const job = jobs.find(row => row.id === original.id)!;
+    const state = summary(job);
+    const last = runs.findLast(row => row.job_id === job.id);
+    const {pid, pgid} = state;
+    if (last?.status === "starting" || (last?.status === "running" && !pid)) {
+        return "blocked";
+    }
+    if (state.ledgerPid && isProcessAlive(state.ledgerPid)) {
+        return "observe_live";
+    }
+    delete state.ledgerPid;
+    if (last?.status === "running" && pid) {
+        if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, pgid)) {
+            return "observe_live";
+        }
+        const {escapedDescendants} = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        interruptIfOpen(last);
+        if (escapedDescendants.length) {
+            save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
+            return "blocked";
+        }
+    }
+    if (state.escapedDescendants?.some(childPid => isProcessAlive(childPid))) {
+        return "blocked";
+    }
+    try {
+        currentBranch(job);
+        loadReceipt(state);
+    } catch (error) {
+        save(job, {...state, reason: (error as Error).message}, "blocked");
+        return "blocked";
+    }
+    const receipt = state.receipt;
+    const point = receipt?.checkpoint;
+    if (receipt && (point?.kind === "gate" || receipt.gate)) {
+        return resumeGate(job, state, receipt);
+    }
+    if (job.workflow_mode === "guided" && last && !guidedReady(job, state)) {
+        save(job, {...state, reason: "Plan approval required"}, "gate_pending");
+        return "gate_pending";
+    }
+    if (receipt?.reviewPath) {
+        if (state.reviewLog && job.skill_name === "review" && latestReview(job)) {
+            return backfill(job, state);
+        }
+        await drive(job, state, undefined, last?.run_kind === "review");
+        return locate(job.id).status;
+    }
+    if (!point || !receipt) {
+        if (job.status === "queued" || (!last && (job.status === "blocked" || job.status === "gate_pending"))) {
+            await drive(job, state);
+            return locate(job.id).status;
+        }
+        if (job.skill_name === "plan" || job.skill_name === "review") {
+            return backfill(job, state);
+        }
+        save(job, {...state, reason: state.reason ?? "Missing checkpoint"}, "blocked");
+        return "blocked";
+    }
+    if (!matchesSkill(point, job.skill_name)) {
+        save(job, {...state, reason: "Checkpoint does not belong to job"}, "blocked");
+        return "blocked";
+    }
+    if (point.kind === "implement" && receipt.testedPatch) {
+        return backfill(job, state);
+    }
+    return resumeCheckpoint(job, state, receipt, point);
 }
 
 /**
