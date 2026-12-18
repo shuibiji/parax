@@ -315,26 +315,34 @@ function slug(): string {
 }
 
 /**
- * 返回当前仓库最上层目录
- * @returns 仓库最上层目录或当前目录
+ * 定位仓库根目录，回退到当前目录时保留 Git 错误
  */
-function repositoryRoot(): string {
+function repositoryRoot() {
     const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
         stdout: "pipe",
         stderr: "pipe",
+        env: {...process.env, LC_ALL: "C"},
     });
     if (result.exitCode === 0) {
-        return resolve(result.stdout.toString().trim());
+        return {cwd: resolve(result.stdout.toString().trim()), error: null};
     }
-    return resolve(process.cwd());
+    return {cwd: resolve(process.cwd()), error: result.stderr.toString().trim()};
 }
 
 /**
  * 读取当前分支，分离头指针时使用 HEAD
+ * @param allowNonGit 是否允许在非 Git 目录用 HEAD 发布审计索引
  */
-function currentBranch(): string {
+function currentBranch(allowNonGit = false): string {
+    const {cwd, error} = repositoryRoot();
+    if (error !== null) {
+        if (allowNonGit && /^(?:fatal: )?not a git repository(?: \(|$)/.test(error)) {
+            return "HEAD";
+        }
+        throw new Error(`cannot read current branch: ${error}`);
+    }
     const branch = Bun.spawnSync(["git", "branch", "--show-current"], {
-        cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe",
+        cwd, stdout: "pipe", stderr: "pipe",
     });
     if (branch.exitCode !== 0) {
         throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
@@ -347,7 +355,7 @@ function currentBranch(): string {
  * @returns 当前项目根目录的设计系统路径
  */
 function designSystemTarget(): string {
-    return collaborationPaths(repositoryRoot(), slug()).designSystem;
+    return collaborationPaths(repositoryRoot().cwd, slug()).designSystem;
 }
 
 /**
@@ -645,7 +653,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         } else if (args.action === "baseline-write") {
             result = writeDesignBaseline(args.reportPath);
         } else {
-            result = finalizeDesignReport(args.reportPath, userInfo().username, currentBranch());
+            result = finalizeDesignReport(args.reportPath, userInfo().username, currentBranch(true));
         }
         process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;
@@ -659,7 +667,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "imagegen") {
-        return execCodexImagegenToStdout(args.brief, args.output, repositoryRoot());
+        return execCodexImagegenToStdout(args.brief, args.output, repositoryRoot().cwd);
     }
     if (args.cmd === "verify") {
         const mockup = resolve(args.mockup);

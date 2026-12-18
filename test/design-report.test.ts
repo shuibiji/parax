@@ -71,6 +71,18 @@ function completeBaseline(fx: ReturnType<typeof fixture>, mode = "Full") {
     return writeDesignBaseline(fx.reportPath);
 }
 
+/**
+ * 准备可发布的报告和审计收尾命令
+ */
+function finalizeFixture() {
+    const fx = fixture();
+    completeBaseline(fx, "Quick");
+    const git = join(fx.root, "git");
+    const args = [process.execPath, join(import.meta.dir, "../bin/parax-design.ts"), "audit", "report-finalize", fx.reportPath];
+    const env = {...process.env, PARAX_STATE_ROOT: fx.root, PARAX_PROJECT_SLUG: "fixture", PATH: `${fx.root}:${process.env.PATH}`};
+    return {fx, git, args, env};
+}
+
 afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
@@ -131,12 +143,25 @@ describe("Design report structural contract", () => {
         expect(createDesignReport(fx.root, "fixture", fx.scope).sections.Scope).not.toContain(fx.image);
     });
 
-    test("publishes under HEAD only when Git succeeds with an empty branch", () => {
-        const fx = fixture();
-        completeBaseline(fx, "Quick");
-        const git = join(fx.root, "git");
-        const args = [process.execPath, join(import.meta.dir, "../bin/parax-design.ts"), "audit", "report-finalize", fx.reportPath];
-        const env = {...process.env, PARAX_STATE_ROOT: fx.root, PARAX_PROJECT_SLUG: "fixture", PATH: `${fx.root}:${process.env.PATH}`};
+    test("publishes the audit index under HEAD outside a Git repository", () => {
+        const {fx, args, env} = finalizeFixture();
+        const result = Bun.spawnSync(args, {cwd: fx.root, env});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(projectRows(fx.project, "SELECT branch FROM parax_designs WHERE kind = 'audit_index'"))
+            .toEqual([{branch: "HEAD"}]);
+    });
+
+    test("rejects a rev-parse error without publishing the audit index", () => {
+        const {fx, git, args, env} = finalizeFixture();
+        writeFileSync(git, '#!/bin/sh\nif [ "$1" = rev-parse ]; then echo "permission denied" >&2; exit 128; fi\n', {mode: 0o755});
+        const failed = Bun.spawnSync(args, {cwd: fx.root, env});
+        expect(failed.exitCode).toBe(1);
+        expect(failed.stderr.toString()).toContain("permission denied");
+        expect(fx.content("audit_index")).toBeUndefined();
+    });
+
+    test("rejects a branch lookup error and publishes under HEAD for a detached checkout", () => {
+        const {fx, git, args, env} = finalizeFixture();
         writeFileSync(git, '#!/bin/sh\nif [ "$1" = rev-parse ]; then pwd; else echo "branch lookup failed" >&2; exit 1; fi\n', {mode: 0o755});
         const failed = Bun.spawnSync(args, {cwd: fx.root, env});
         expect(failed.exitCode).toBe(1);
