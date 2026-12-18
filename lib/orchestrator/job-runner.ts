@@ -67,7 +67,7 @@ interface Receipt {
     targetRevision?: string | null;
     ledger?: Record<string, unknown>;
 }
-interface State extends Pick<Partial<Call>, "pid" | "pgid" | "stdoutPath" | "stderrPath" | "escapedDescendants"> {
+interface State extends Pick<Partial<Call>, "pid" | "processGroupId" | "stdoutPath" | "stderrPath" | "escapedDescendants"> {
     planPath?: string;
     planVersion?: string;
     caseVersion?: string | null;
@@ -589,13 +589,13 @@ function interruptIfOpen(run: JobRunRow) {
 async function stop(job: JobRow) {
     save(job, {...summary(job), reason: "Stopped"}, "blocked");
     const last = listJobRuns(stateRoot, job.id).at(-1);
-    const {pid, pgid} = summary(locate(job.id));
+    const {pid, processGroupId} = summary(locate(job.id));
     if (last?.status === "running" && pid) {
-        const {escapedDescendants} = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
-        if (escapedDescendants.length || isProcessAlive(pid, pgid)) {
+        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        if (escapedDescendants.length || isProcessAlive(pid, processGroupId)) {
             const stopped = locate(job.id);
             save(stopped, {...summary(stopped), escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
-            if (isProcessAlive(pid, pgid)) {
+            if (isProcessAlive(pid, processGroupId)) {
                 throw new Error("Supervised process still active");
             }
         }
@@ -798,8 +798,8 @@ function readReceipt(state: State) {
 async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, expected?: string) {
     const isMain = run.run_kind === "step";
     const stage = isMain ? "running" : "reviewing";
-    const {pid, pgid, stdoutPath, stderrPath, escapedDescendants} = call;
-    Object.assign(state, {pid, pgid, stdoutPath, stderrPath, escapedDescendants});
+    const {pid, processGroupId, stdoutPath, stderrPath, escapedDescendants} = call;
+    Object.assign(state, {pid, processGroupId, stdoutPath, stderrPath, escapedDescendants});
     let next: JobSkill | undefined;
     let target: "gate_pending" | "blocked" | "completed" | undefined;
     try {
@@ -1202,7 +1202,7 @@ async function resume(original: JobRow): Promise<string> {
     const job = jobs.find(row => row.id === original.id)!;
     const state = summary(job);
     const last = runs.findLast(row => row.job_id === job.id);
-    const {pid, pgid} = state;
+    const {pid, processGroupId} = state;
     if (last?.status === "starting" || (last?.status === "running" && !pid)) {
         return "blocked";
     }
@@ -1211,10 +1211,10 @@ async function resume(original: JobRow): Promise<string> {
     }
     delete state.ledgerPid;
     if (last?.status === "running" && pid) {
-        if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, pgid)) {
+        if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, processGroupId)) {
             return "observe_live";
         }
-        const {escapedDescendants} = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         interruptIfOpen(last);
         if (escapedDescendants.length) {
             save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");

@@ -125,7 +125,7 @@ test("a silent stalled CLI and a noisy CLI both time out", async () => {
     const noisy = await run(`setInterval(() => console.error('busy'), 10);`, {timeoutMs: 300, idleMs: 200});
     expect(noisy.status).toBe("timeout");
     expect(readFileSync(noisy.stderrPath, "utf8")).toContain("busy");
-    expect(isProcessAlive(noisy.pid!, noisy.pgid)).toBe(false);
+    expect(isProcessAlive(noisy.pid!, noisy.processGroupId)).toBe(false);
 });
 
 test("cancels a reader that never reaches EOF after exit", async () => {
@@ -150,7 +150,7 @@ test("a grandchild holding stdout cannot block exit or leave a live process grou
     const pid = Number(readFileSync(result.stderrPath, "utf8"));
     expect(pid).toBeGreaterThan(0);
     expect(isProcessAlive(pid)).toBe(false);
-    expect(isProcessAlive(result.pid!, result.pgid)).toBe(false);
+    expect(isProcessAlive(result.pid!, result.processGroupId)).toBe(false);
 });
 
 test("stop escalates TERM to KILL for the surviving group after its leader exits", async () => {

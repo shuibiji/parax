@@ -82,7 +82,7 @@ function start(jobId: string, sessionId?: string, kind: "step" | "review" = "ste
             throw new Error(claim.status);
         }
         if (sessionId) {
-            markJobRunRunning(db, claim.run, sessionId, '{"pid":42,"pgid":41}');
+            markJobRunRunning(db, claim.run, sessionId, '{"pid":42,"processGroupId":41}');
         }
     });
 }

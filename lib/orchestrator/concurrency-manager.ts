@@ -32,7 +32,7 @@ export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isP
         if (run.status === "starting" || run.job_id === skipJobId) {
             continue;
         }
-        const {pid, pgid, supervisorPid, wave}: ProcessOwner & {supervisorPid?: number; wave?: number} =
+        const {pid, processGroupId, supervisorPid, wave}: ProcessOwner & {supervisorPid?: number; wave?: number} =
             JSON.parse(findJob(db, run.job_id)?.result_summary_json ?? "{}");
         if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) {
             continue;
@@ -41,7 +41,7 @@ export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isP
         if (!wave && typeof supervisorPid === "number" && Number.isInteger(supervisorPid) && supervisorPid > 0 && probe(supervisorPid)) {
             continue;
         }
-        if (!probe(pid, pgid)) {
+        if (!probe(pid, processGroupId)) {
             finishJobRun(db, run, {status: "interrupted", exit_code: null});
             reclaimed.push({job_id: run.job_id, run_no: run.run_no});
         }

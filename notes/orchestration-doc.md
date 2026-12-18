@@ -93,7 +93,7 @@ flowchart TD
 
 等待、审批、退避、终端视图、已有会话直做和手动外审均不占受管槽位。即使 `max_concurrency = 1`，主步也先保存待审产物与会话 ID，退出释槽后再认领只读复核；外声退出释槽后再以新序号续主步。每次认领都重新检查容量。单路与并行在认领事务内回收全机已确认死亡的调用；非波次单路的父控 `supervisorPid` 仍活时留给它验收结清，波次任务只看各自的进程和进程组。
 
-`ProcessLivenessProbe = (pid: number, pgid?: number | null) => boolean` 由 M2-2 实现、M2-4 注入、M3-3 复用，各路共用类型，不互相导入调度实现。
+`ProcessLivenessProbe = (pid: number, processGroupId?: number | null) => boolean` 由 M2-2 实现、M2-4 注入、M3-3 复用，各路共用类型，不互相导入调度实现。
 
 ## M3 parallel dispatch
 

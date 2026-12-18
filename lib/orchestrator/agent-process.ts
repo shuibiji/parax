@@ -16,12 +16,12 @@ export const SUPERVISED_JOB_ID_ENV = "PARAX_SUPERVISED_JOB_ID";
 const SESSION_KIND_ENV = "PARAX_SESSION_KIND";
 
 type EndStatus = Exclude<RunStatus, "starting" | "running">;
-export type ProcessOwner = Partial<Pick<SupervisedResult, "pid" | "pgid">>;
+export type ProcessOwner = Partial<Pick<SupervisedResult, "pid" | "processGroupId">>;
 export interface SupervisedResult {
     status: EndStatus;
     jobStatus: "gate_pending" | null;
     pid: number | null;
-    pgid: number | null;
+    processGroupId: number | null;
     exitCode: number | null;
     finishedAt: string;
     stdoutPath: string;
@@ -67,7 +67,7 @@ interface RunOptions {
     drainTimeoutMs?: number;
     signal?: AbortSignal;
     gateSignal?: AbortSignal;
-    onStart?: (ownership: {pid: number; pgid: number | null; stdoutPath: string; stderrPath: string}) => void;
+    onStart?: (ownership: {pid: number; processGroupId: number | null; stdoutPath: string; stderrPath: string}) => void;
 }
 
 type WatchdogStop = "interrupted" | "gate_pending" | "timeout" | null;
@@ -401,12 +401,12 @@ function watchChild(child: Bun.Subprocess, options: RunOptions, state: WatchdogS
     const {agent, signal, gateSignal} = options;
     let stop: WatchdogStop = null;
     const pid = child.pid;
-    const pgid = process.platform === "win32" ? null : pid;
+    const processGroupId = process.platform === "win32" ? null : pid;
     const marker = `${SUPERVISED_JOB_ID_ENV}=${options.jobId}`;
     /**
      * 回收本次调用的进程组和脱组后代
      */
-    const terminate = () => terminateProcessTree(pid, pgid, options.graceMs, marker);
+    const terminate = () => terminateProcessTree(pid, processGroupId, options.graceMs, marker);
     let cleanup: ReturnType<typeof terminate> | undefined;
     /**
      * 按首次停步原因启动一次回收
@@ -444,15 +444,17 @@ function watchChild(child: Bun.Subprocess, options: RunOptions, state: WatchdogS
         return utcNow();
     });
     return {
-        pid, pgid, exited,
+        pid, processGroupId, exited,
         /**
          * 组长退出后仍可能有后代持管，回收完成再撤销监听
          */
-        reap() {
-            return (cleanup ??= terminate()).finally(() => {
+        async reap() {
+            try {
+                return await (cleanup ??= terminate());
+            } finally {
                 signal?.removeEventListener("abort", tick);
                 gateSignal?.removeEventListener("abort", tick);
-            });
+            }
         },
         /**
          * 读取排空期间仍可收到的停止原因
@@ -493,11 +495,11 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
                 startStatus = "interrupted";
             }
             const jobStatus = initialStop === "gate_pending" ? initialStop : null;
-            return {status: startStatus, jobStatus, pid: null, pgid: null, exitCode: null, finishedAt: utcNow(),
+            return {status: startStatus, jobStatus, pid: null, processGroupId: null, exitCode: null, finishedAt: utcNow(),
                 stdoutPath, stderrPath, ...output.reported, escapedDescendants: []};
         }
         const watch = watchChild(child, options, state, idleMs, timeoutMs);
-        const {pid, pgid, exited} = watch;
+        const {pid, processGroupId, exited} = watch;
         const stdoutPump = drainStreamWithTimeout(child.stdout, (chunk) => {
             state.lastOutputAt = Date.now();
             writeSync(out, chunk);
@@ -511,7 +513,7 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         let cleanup;
         try {
             await Promise.all([exited, stdoutPump, stderrPump,
-                withSqliteBusyRetry(() => options.onStart?.({pid, pgid, stdoutPath, stderrPath}))]);
+                withSqliteBusyRetry(() => options.onStart?.({pid, processGroupId, stdoutPath, stderrPath}))]);
         } finally {
             cleanup = await watch.reap();
             await Promise.allSettled([exited, stdoutPump, stderrPump]);
@@ -522,7 +524,7 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         const managedGate = !stop && run?.run_kind === "step" && checkManagedReceipt(stateRoot, options.jobId);
         return {status: stop === "gate_pending" ? "interrupted" : stop ?? status,
             jobStatus: stop === "gate_pending" || managedGate ? "gate_pending" : null,
-            pid, pgid, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...cleanup};
+            pid, processGroupId, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...cleanup};
     } finally {
         closeSync(out);
         if (err !== undefined) {

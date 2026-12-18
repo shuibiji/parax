@@ -331,7 +331,7 @@ export function completeJobAndEnqueueNext(db: Database, run: RunKey, receipt: Ru
  * @param jobId 已认领任务
  */
 export function clearProcessOwner(db: Database, jobId: string) {
-    checkWrite(db.run(`UPDATE parax_jobs SET result_summary_json = json_remove(result_summary_json, '$.pid', '$.pgid')
+    checkWrite(db.run(`UPDATE parax_jobs SET result_summary_json = json_remove(result_summary_json, '$.pid', '$.processGroupId')
         WHERE id = ?`, [jobId]).changes);
 }
 

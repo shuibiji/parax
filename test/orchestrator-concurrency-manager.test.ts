@@ -88,12 +88,12 @@ test("only a confirmed dead process releases capacity across projects", () => {
         setMaxConcurrency(db, 2);
         const dead = claim(queue(db, "a")).run;
         const live = claim(queue(db, "b")).run;
-        markJobRunRunning(db, dead, "dead", '{"pid":101,"pgid":100}');
-        markJobRunRunning(db, live, "live", '{"pid":202,"pgid":200}');
+        markJobRunRunning(db, dead, "dead", '{"pid":101,"processGroupId":100}');
+        markJobRunRunning(db, live, "live", '{"pid":202,"processGroupId":200}');
         const seen: number[][] = [];
-        const {run, reclaimed} = claim(queue(db, "c"), (pid, pgid) => {
-            seen.push([pid, pgid!]);
-            return pgid === 200;
+        const {run, reclaimed} = claim(queue(db, "c"), (pid, processGroupId) => {
+            seen.push([pid, processGroupId!]);
+            return processGroupId === 200;
         });
         expect(seen).toEqual([[101, 100], [202, 200]]);
         expect(reclaimed).toEqual([{job_id: dead.job_id, run_no: dead.run_no}]);
@@ -161,7 +161,7 @@ test.each(["pool", "store"])("a job requeued after %s interruption never inherit
         setMaxConcurrency(db, 1);
         const task = queue(db, "a");
         const first = claim(task).run;
-        markJobRunRunning(db, first, "dead", '{"pid":101,"pgid":100,"artifact":"plan"}');
+        markJobRunRunning(db, first, "dead", '{"pid":101,"processGroupId":100,"artifact":"plan"}');
         if (source === "pool") {
             const other = claim(queue(db, "b"), () => false).run;
             finishJobRun(db, other, {status: "ok", exit_code: 0});
@@ -183,7 +183,7 @@ test("transaction reads see uncommitted ownership while path snapshots see the p
         const task = queue(db, "app");
         const {run} = claim(task);
         const before = findJob(root, task.jobId)!;
-        const owner = '{"pid":101,"pgid":100}';
+        const owner = '{"pid":101,"processGroupId":100}';
         withTransaction(db, () => {
             markJobRunRunning(db, run, "session", owner);
             expect(findJob(db, task.jobId)?.result_summary_json).toBe(owner);

@@ -57,7 +57,7 @@ export async function markHiddenBrowserElements(page: Page | Frame): Promise<str
             if (
                 !reason
                 && (style.clipPath === "inset(100%)"
-                    || style.clip === "rect(0px, 0px, 0px, 0px)")
+                    || style.getPropertyValue("clip") === "rect(0px, 0px, 0px, 0px)")
             ) {
                 reason = "clip hiding";
             }

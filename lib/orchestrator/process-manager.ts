@@ -39,20 +39,20 @@ function send(target: number, signal: NodeJS.Signals | 0) {
 /**
  * 判断进程或同组成员是否仍在运行
  * @param pid 受管进程号
- * @param pgid 独立进程组号
+ * @param processGroupId 独立进程组号
  */
-export const isProcessAlive: ProcessLivenessProbe = (pid, pgid) => {
+export const isProcessAlive: ProcessLivenessProbe = (pid, processGroupId) => {
     const linux = process.platform === "linux";
     if (pid > 0 && send(pid, 0) && (!linux || linuxStat(pid)?.alive !== false)) {
         return true;
     }
-    if (!pgid || process.platform === "win32" || !send(-pgid, 0)) {
+    if (!processGroupId || process.platform === "win32" || !send(-processGroupId, 0)) {
         return false;
     }
     // 组长已退，排除只剩僵尸的进程组
     return !linux || readdirSync("/proc").some((name) => {
         const stat = Number(name) ? linuxStat(Number(name)) : null;
-        return stat?.group === pgid && stat.alive;
+        return stat?.group === processGroupId && stat.alive;
     });
 };
 
@@ -147,11 +147,11 @@ async function collectDetached(pid: number, marker: string, known: Set<number>) 
 /**
  * 回收受管进程树，返回仍存活的后代供父控阻止并发重写
  * @param pid 受管进程号
- * @param pgid 独立进程组号
+ * @param processGroupId 独立进程组号
  * @param graceMs 允许进程自行退出的毫秒数
  * @param marker 受管任务环境变量的完整键值对
  */
-export async function terminateProcessTree(pid: number, pgid?: number | null, graceMs = 5000, marker?: string) {
+export async function terminateProcessTree(pid: number, processGroupId?: number | null, graceMs = 5000, marker?: string) {
     const descendants = new Set<number>();
     if (process.platform === "win32") {
         // Windows 保留父进程号，组长先退出时仍可逐棵回收子树
@@ -161,12 +161,12 @@ export async function terminateProcessTree(pid: number, pgid?: number | null, gr
                 await Bun.spawn(["taskkill", "/PID", String(id), "/T", "/F"], {stdout: "ignore", stderr: "ignore"}).exited;
             }
         }
-    } else if (isProcessAlive(pid, pgid)) {
+    } else if (isProcessAlive(pid, processGroupId)) {
         await collectDescendants(pid, descendants);
-        const target = pgid ? -pgid : pid;
+        const target = processGroupId ? -processGroupId : pid;
         send(target, "SIGTERM");
         const deadline = Date.now() + graceMs;
-        while (isProcessAlive(pid, pgid)) {
+        while (isProcessAlive(pid, processGroupId)) {
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
                 send(target, "SIGKILL");

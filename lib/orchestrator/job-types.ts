@@ -27,6 +27,6 @@ export const JOB_TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
 /**
  * 判断受管进程或进程组是否仍在运行
  * @param pid 进程号
- * @param pgid 进程组号
+ * @param processGroupId 进程组号
  */
-export type ProcessLivenessProbe = (pid: number, pgid?: number | null) => boolean;
+export type ProcessLivenessProbe = (pid: number, processGroupId?: number | null) => boolean;

@@ -153,11 +153,11 @@ function reconcileProcess(stateRoot: string, job: JobRow, last: JobRunRow | unde
     if (last?.status !== "starting" && last?.status !== "running") {
         return;
     }
-    const {pid, pgid}: ProcessOwner = JSON.parse(job.result_summary_json ?? "{}");
+    const {pid, processGroupId}: ProcessOwner = JSON.parse(job.result_summary_json ?? "{}");
     if (last.status === "starting" || !pid) {
         return {action: "blocked", reason: "Process ownership unknown"};
     }
-    if (isAlive(pid, pgid)) {
+    if (isAlive(pid, processGroupId)) {
         return {action: "observe_live", pid};
     }
     if (!withParaxDb(stateRoot, db => finishJobRun(db, last, {status: "interrupted", exit_code: null}))) {

@@ -51,8 +51,8 @@ interface State extends Pick<Dispatch, "planKey" | "build" | "regression">, Pick
     stdoutPath?: string;
     stderrPath?: string;
     pid?: number | null;
-    pgid?: number | null;
-    check?: {pid: number; pgid: number | null} | null;
+    processGroupId?: number | null;
+    check?: {pid: number; processGroupId: number | null} | null;
     escapedDescendants?: number[];
     stepSessionId?: string;
     reviewPath?: string;
@@ -442,7 +442,7 @@ async function integrate(job: JobRow) {
             const detached = process.platform !== "win32";
             const child = Bun.spawn(command, {cwd: repoRoot, stdout: 2, stderr: "inherit", detached,
                 env: {...process.env, [SUPERVISED_JOB_ID_ENV]: job.id}});
-            record(db, job, {check: {pid: child.pid, pgid: detached ? child.pid : null}});
+            record(db, job, {check: {pid: child.pid, processGroupId: detached ? child.pid : null}});
             return child;
         });
         if (!check) {
@@ -575,15 +575,15 @@ function workersExited(db: Database, jobs: JobRow[], runs: JobRunRow[]) {
         return false;
     }
     for (const run of runs.filter(r => !r.finished_at)) {
-        const {pid, pgid} = summary(jobs.find(job => job.id === run.job_id)!);
-        if (run.status === "starting" || !pid || isProcessAlive(pid, pgid)) {
+        const {pid, processGroupId} = summary(jobs.find(job => job.id === run.job_id)!);
+        if (run.status === "starting" || !pid || isProcessAlive(pid, processGroupId)) {
             return false;
         }
         finishJobRun(db, run, {status: "interrupted", exit_code: null});
     }
     return !jobs.some(job => {
         const {check, escapedDescendants} = summary(job);
-        return (check && isProcessAlive(check.pid, check.pgid)) || escapedDescendants?.some(pid => isProcessAlive(pid));
+        return (check && isProcessAlive(check.pid, check.processGroupId)) || escapedDescendants?.some(pid => isProcessAlive(pid));
     });
 }
 
@@ -614,9 +614,9 @@ async function stopBatch(batchId: string, cancel: boolean) {
         if (!state.check && !batch.runs.some(run => run.job_id === job.id && run.status === "running")) {
             continue;
         }
-        const {pid, pgid} = state.check ?? state;
+        const {pid, processGroupId} = state.check ?? state;
         if (pid) {
-            const result = await terminateProcessTree(pid, pgid, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+            const result = await terminateProcessTree(pid, processGroupId, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
             if (state.check) {
                 for (const child of result.escapedDescendants) {
                     await terminateProcessTree(child);
@@ -625,7 +625,7 @@ async function stopBatch(batchId: string, cancel: boolean) {
             if (result.escapedDescendants.length) {
                 write(db => record(db, {id: job.id, status: "blocked"}, result));
             }
-            stillRunning ||= isProcessAlive(pid, pgid);
+            stillRunning ||= isProcessAlive(pid, processGroupId);
         }
     }
     const owner = summary(batch.jobs[0]!).supervisorPid;
