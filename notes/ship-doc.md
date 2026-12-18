@@ -219,7 +219,7 @@
 
 Step 1 首项运行 `parax-branch-policy.ts status`。detached、策略基线未知或策略命令错误就停止；项目禁止的分支操作不改用 worktree 绕过。当前分支允许交付就留在原处。受保护时，`ask` 只接受用户给出的完整名称并校验；`smart` 可给出建议，用户另给的名称仍须校验。
 
-Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校验结果。仅在候选名称有效且远端状态已知时，回执中的 `protected` 表示该名称是否命中 `status` 所用的有效策略基线或保护模式；基线未知时返回 `null`。名称是否合法、是否已存在仍看各自字段。只有 `protected: false` 才可请用户确认创建，或在已重名时明确确认复用；获准后才创建并切换或切到已有分支。其余候选沿用换名或停止的选择。无效名称（退出 2）须换名才可继续，远端未知（退出 3）停止。只有 Ship 使用候选的 `protected`；Implement 不读取它。
+Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校验结果。仅在候选名称有效且远端状态已知时，回执中的 `protected` 表示该名称是否命中 `status` 所用的有效策略基线或保护模式；基线未知时，命中已知保护模式返回 `true`，其余返回 `null`。名称是否合法、是否已存在仍看各自字段。只有 `protected: false` 才可请用户确认创建，或在已重名时明确确认复用；获准后才创建并切换或切到已有分支。其余候选沿用换名或停止的选择。无效名称（退出 2）须换名才可继续，远端未知（退出 3）停止。只有 Ship 使用候选的 `protected`；Implement 不读取它。
 
 原分支已获准，或获准切换且实际成功后，在同一步的 `### Detect platform and base branch` 中展开一次 `BASE_BRANCH_DETECT`。按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)用 `--fallback-base` 传入入口已校验的 `status.base`，直接使用输出的 `PLATFORM` 和 `BASE_BRANCH`。
 
@@ -422,7 +422,7 @@ Step 19 沿用 Step 1 的平台和基线。按目标仓库、目标基线及来�
 
 ### Ship Record
 
-Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，按 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的通用 `write` 保存 shipped。消费该 writer 严格读回的 `ledgerPath/records`；失败及结果未明按公共规则处理，不额外重复读取。只有 push 或平台未核实时交接部分成功。正式时间、commit、目录和序列化归 CLI。
+Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，按 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的通用 `write` 保存 shipped。消费该 writer 在写入事务内返回的正式回执 `ledgerPath/records`；失败及结果未明按公共规则处理，不额外重复读取。只有 push 或平台未核实时交接部分成功。正式时间、commit、目录和序列化归 CLI。
 
 | Field | Source |
 |---|---|

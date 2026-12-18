@@ -443,3 +443,19 @@ test("a confirmed withdrawal resumes ordinary QA without clearing the historical
     expect(await reconcileJob(withdrawn)).toMatchObject({action: "new_session", handoff: {evidence: {runId: run.runId}}});
     expect(readQaRun(runDir).source.dirty).toBe(true);
 });
+
+test("a pending push requires the recorded remote tip to remain an ancestor of the target", async () => {
+    const ctx = job();
+    const remote = join(root, "bare.git");
+    git("clone", "--bare", "-q", repoRoot, remote);
+    git("commit", "--allow-empty", "-qm", "Search");
+    const target = git("rev-parse", "HEAD");
+    const checkpoint = {kind: "push", remote, commit: target, pendingTip: commit} as const;
+    const grant = {...authorized, canPush: () => true};
+    expect(await reconcileJob({...ctx, checkpoint, authorized: grant})).toMatchObject({action: "new_session", handoff: {firstStep: "push"}});
+    const sibling = git("-C", remote, "commit-tree", "HEAD^{tree}", "-p", commit, "-m", "Other work");
+    git("-C", remote, "update-ref", "HEAD", sibling);
+    git("fetch", "-q", remote, branch);
+    expect((await reconcileJob({...ctx, checkpoint, authorized: grant})).action).toBe("blocked");
+    expect((await reconcileJob({...ctx, checkpoint: {...checkpoint, pendingTip: sibling}, authorized: grant})).action).toBe("blocked");
+});

@@ -18,8 +18,10 @@ export type Checkpoint =
     | {kind: "implement"; label: string; command: string}
     | {kind: "qa"; runId: string}
     | {kind: "commit"; commit: string}
-    | {kind: "push"; commit: string; remote: string}
-    | {kind: "pr" | "ledger"; commit: string; remote: string; queryOpenPr: (branch: string) => Promise<string | null>};
+    | {kind: "push"; commit: string; remote: string; pendingTip?: string}
+    | {kind: "documentation" | "pr_body"; commit: string; remote: string; url?: string}
+    | {kind: "pr" | "ledger"; commit: string; remote: string; url?: string; pendingUpdate?: boolean;
+        queryOpenPr: (branch: string) => Promise<string | {update: string} | null>};
 
 export type Continuation = {
     kind: RunKind;
@@ -30,6 +32,7 @@ export type Continuation = {
         {state: "pending"; staged: string; unstaged: string; newFiles: Record<string, string>} | {state: "withdrawn"}
     );
     remainingScope: string;
+    canPush?: () => boolean;
     resumeNative: (argv: string[]) => Promise<{session_id: string | null} | null>;
 };
 
@@ -184,17 +187,28 @@ async function reconcileDelivery(job: JobRow, runs: JobRunRow[], authorized: Con
     }
     const ref = `refs/heads/${branch}`;
     const remote = git(path, "ls-remote", "--refs", "--", point.remote, ref);
-    if (!remote && point.kind === "push") {
-        return continueStep(job, runs, authorized, tree, "push", {commit, remote: point.remote});
-    }
     if (remote !== `${commit}\t${ref}`) {
+        if (point.kind === "push") {
+            const tip = point.pendingTip;
+            const pending = tip ? remote === `${tip}\t${ref}` && authorized?.canPush?.()
+                && git(path, "merge-base", "--", tip, commit) === tip : !remote;
+            if (pending) {
+                return continueStep(job, runs, authorized, tree, "push", {commit, remote: point.remote});
+            }
+        }
         return {action: "blocked", reason: "Remote branch differs from the target commit"};
     }
     const pushed = {commit, remote: point.remote, ref};
     if (point.kind === "push") {
         return {action: "backfill_only", evidence: pushed};
     }
+    if (point.kind !== "pr" && point.kind !== "ledger") {
+        return continueStep(job, runs, authorized, tree, point.kind, pushed);
+    }
     const url = await point.queryOpenPr(branch);
+    if (url && typeof url !== "string") {
+        return continueStep(job, runs, authorized, tree, "update_pr", {...pushed, url: url.update});
+    }
     if (url === null && point.kind === "pr") {
         return continueStep(job, runs, authorized, tree, "pr", pushed);
     }

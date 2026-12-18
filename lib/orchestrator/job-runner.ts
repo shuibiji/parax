@@ -53,11 +53,13 @@ interface Receipt {
     reviewPath?: string;
     requireSameThread?: boolean;
     base?: string;
+    policyBase?: string;
     platform?: "github" | "gitlab";
     targetRepo?: string;
     sourceRepo?: string;
     sourceProjectId?: number;
     testedPatch?: string;
+    docsDone?: boolean;
     title?: string;
     body?: string;
     planPath?: string;
@@ -82,6 +84,7 @@ interface State extends Pick<Partial<Call>, "pid" | "pgid" | "stdoutPath" | "std
     receiptPath?: string;
     receipt?: Receipt;
     reviewLog?: string;
+    priorReviewId?: string;
     reason?: string;
     evidence?: object;
     qa?: ShipQaDecision;
@@ -240,14 +243,21 @@ function platform(job: JobRow, point: Point, state: State): Point {
                 && (!fork || source.endsWith(`/${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`));
         });
         if (!row) {
+            if (point.pendingUpdate || state.url) {
+                throw new Error("Missing existing open PR");
+            }
             return null;
         }
         const url = gitlab ? row.web_url : row.url;
-        if ((gitlab ? row.sha : row.headRefOid) !== point.commit || !url || !/^https?:\/\//.test(url)) {
+        if ((gitlab ? row.sha : row.headRefOid) !== point.commit || !url || !/^https?:\/\//.test(url)
+            || (state.url && state.url !== url)) {
             throw new Error("Open PR does not match the target commit or URL");
         }
         state.url = url;
         if (row.title !== title || (gitlab ? row.description : row.body) !== body) {
+            if (point.kind === "pr" && point.pendingUpdate && point.url === url) {
+                return {update: url};
+            }
             throw new Error("Open PR title or body still needs updating");
         }
         return url;
@@ -263,25 +273,39 @@ function latestReview(job: JobRow) {
 }
 
 /**
+ * 判断主步是否已在最新外审交接后发布评审记录
+ * @param job 当前任务
+ * @param state 外审交接上下文
+ */
+function reviewPublished(job: JobRow, state: State) {
+    if (job.skill_name !== "review" || !state.reviewLog) {
+        return false;
+    }
+    const row = latestReview(job);
+    return row && row.id !== state.priorReviewId;
+}
+
+/**
  * 回读同轮封存结果，不把普通 QA 当成交付验证
  * @param job 交付任务
  * @param state 本轮交付输入
  */
 function checkShipQa(job: JobRow, state: State) {
     const receipt = state.receipt!;
-    const id = receipt.checkpoint?.kind === "qa" ? receipt.checkpoint.runId : receipt.ledger?.qa_run_id;
+    const selected = state.qa && "runId" in state.qa ? state.qa.runId : receipt.ledger?.qa_run_id;
+    const id = receipt.checkpoint?.kind === "qa" ? receipt.checkpoint.runId : selected;
     const sameRoundRunId = typeof id === "string" && id !== "none" ? id : null;
     const needsCurrent = receipt.checkpoint?.kind !== "ledger";
     const result = decideShipQaReuse({stateRoot, slug, repoRoot: job.worktree_path!, planPath: state.planPath ?? null,
         sameRoundRunId, targetRevision: receipt.targetRevision ?? null, needsCurrent});
-    state.qa = result;
     if (result.action === "stop_error") {
         throw new Error(result.error);
     }
+    if (result.action === "exempt_no_run" && sameRoundRunId) {
+        throw new Error("Unexpected Ship QA without an applicable Plan CASE");
+    }
+    state.qa = result;
     if (result.action === "exempt_no_run") {
-        if (sameRoundRunId) {
-            throw new Error("Unexpected Ship QA without an applicable Plan CASE");
-        }
         return result;
     }
     // 仅投影复用决策未携带的本轮归属和终态计数
@@ -366,17 +390,18 @@ function recordShip(job: JobRow, state: State) {
     if (!ledger) {
         throw new Error("Missing Ship ledger inputs");
     }
+    const qa = checkShipQa(job, state);
+    const exempt = qa.action === "exempt_no_run";
+    const runId = exempt ? "none" : qa.runId;
     claimLedger(job, state);
     const old = latestReview(job);
     if (old?.status === "shipped" && old.commit_sha === query(cwd, "git", "rev-parse", "--short", "HEAD")) {
         const record: ReviewDetails = JSON.parse(old.details_json);
-        if (record.plan === key && record.qa_run_id === ledger.qa_run_id) {
+        if (record.plan === key && record.qa_run_id === runId) {
             return;
         }
     }
-    const qa = checkShipQa(job, state);
-    const exempt = qa.action === "exempt_no_run";
-    const input = {...ledger, type: "ship", status: "shipped", plan: key, qa_run_id: exempt ? "none" : qa.runId,
+    const input = {...ledger, type: "ship", status: "shipped", plan: key, qa_run_id: runId,
         qa_result: exempt ? "NOT_APPLICABLE" : qa.overall, qa_unverified: exempt ? 0 : state.qaUnverified};
     writeLedger(cwd, input);
 }
@@ -458,7 +483,8 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         return guided ? "review" : undefined;
     } else if (skill === "review") {
         const row = latestReview(job);
-        if (row?.status !== "clean" || row.commit_sha !== query(cwd, "git", "rev-parse", "--short", "HEAD")
+        if (row?.status !== "clean" || row.id === state.priorReviewId
+            || row.commit_sha !== query(cwd, "git", "rev-parse", "--short", "HEAD")
             || (state.planPath && (JSON.parse(row.details_json) as ReviewDetails).plan !== projectPlanRef(state.planPath, slug)!.planKey)) {
             throw new Error("Missing clean review of this revision");
         }
@@ -493,7 +519,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             throw new Error("Remote or checkout differs from delivery");
         }
         const url = await point.queryOpenPr(branch);
-        if (!url) {
+        if (!url || typeof url !== "string") {
             throw new Error("Missing open PR");
         }
         state.url = url;
@@ -531,6 +557,14 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
         "For forks, pass host/owner/repo as targetRepo and sourceRepo, plus GitLab sourceProjectId.",
         "Ship: include frozen planPath, Step 1 platform (github/gitlab), base and targetRevision."
             + " Before commit/push/pr record kind, commit, remote name and exact title/body when ready. Leave Step 20 to the parent.",
+        "For an authorized, unattempted fast-forward save checkpoint.pendingTip with the original remote tip"
+            + " and policyBase with Step 17 status.base, separate from the PR base."
+            + " Recovery requires an existing user decision 'Push <commit> to <remote>/<branch>'. Never grant it."
+            + " Recheck Step 17 before an ordinary push.",
+        "After verified push resume documentation, then mark docsDone and assemble pr_body. Never replay a verified push."
+            + " Keep the existing PR URL in checkpoint.url. Set checkpoint.pendingUpdate=true only before its first update."
+            + " Update that PR, never recreate it."
+            + " Remove pendingTip or pendingUpdate from the saved checkpoint before attempting the corresponding write.",
         "Before PR, exit with a qa checkpoint after applicable read-only owner=ship QA. On start_readonly_run create a new read-only run."
             + " On reuse proceed to delivery without repeating QA. Save ledger inputs including qa_run_id.",
     ].join("\n");
@@ -715,6 +749,9 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
 function loadReceipt(state: State) {
     readReceipt(state);
     const point = state.receipt?.checkpoint;
+    if (point && "url" in point) {
+        state.url ??= point.url;
+    }
     if (point?.kind === "phase" && state.planPath
         && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id !== point.planId) {
         throw new Error("Selected Plan changed");
@@ -739,7 +776,8 @@ function readReceipt(state: State) {
     }
     if (point?.kind === "gate") {
         const old = state.receipt?.checkpoint;
-        receipt.checkpoint = old?.kind === "gate" ? old : {kind: "gate", draftPath: point.draftPath,
+        receipt.checkpoint = old?.kind === "gate" && old.draftPath === point.draftPath ? old : {
+            kind: "gate", draftPath: point.draftPath,
             draft: readFileSync(point.draftPath, "utf8"), version: (state.gateVersion ?? 0) + 1, approvedVersion: null};
     }
     if (receipt.gate && receipt.gate !== state.receipt?.gate) {
@@ -778,6 +816,10 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             target = "gate_pending";
         } else if (!isMain) {
             state.reviewLog = stdoutPath;
+            if (job.skill_name === "review") {
+                // 主步消费外审后发布的记录须晚于这次交接
+                state.priorReviewId = latestReview(job)?.id;
+            }
         } else if (state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate") {
             target = "gate_pending";
         } else if (job.skill_name === "ship" && state.receipt?.checkpoint?.kind === "qa") {
@@ -862,6 +904,15 @@ function handoffFor(job: JobRow, state: State) {
 }
 
 /**
+ * 判断本次主步是否已交回新的交付停点
+ * @param state 当前调用的回执
+ */
+function savedDelivery(state: State) {
+    const point = state.receipt?.checkpoint;
+    return !state.receiptPath && point && "commit" in point;
+}
+
+/**
  * 单路依次认领，主步与只读外声均在上一段释槽后启动
  * @param job 本轮要调度的任务
  * @param state 已核实的续接信息
@@ -916,6 +967,9 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
                         await resume(current);
                     }
                 } else if (session && !strict && !transient && call.status === "failed" && call.cliSessionId !== session) {
+                    if (kind === "step" && (reviewPublished(current, saved) || savedDelivery(saved))) {
+                        return;
+                    }
                     job = current;
                     state = saved;
                     handoff = handoffFor(job, state);
@@ -1047,8 +1101,16 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
         kind: "step", requireSameThread: false, sameMachine: true, remainingScope: job.skill_name,
         approvedDecisions: state.approvedDecisions ?? (state.planVersion ? [state.planPath!, state.planVersion] : []),
         confirmedRepair: receipt.confirmedRepair,
+        canPush: () => {
+            if (point.kind !== "push" || !approved(job, `Push ${point.commit} to ${point.remote}/${job.worktree_branch}`)) {
+                return false;
+            }
+            const policy = JSON.parse(query(job.worktree_path!, process.execPath,
+                join(import.meta.dir, "../../bin/parax-branch-policy.ts"), "status"));
+            return policy.current === job.worktree_branch && policy.base === receipt.policyBase && policy.protected === false;
+        },
         resumeNative: async argv => {
-            if (job.skill_name === "ship" && (point.kind === "pr" || point.kind === "push")) {
+            if (skill === "ship" && point.kind !== "qa") {
                 try {
                     checkShipQa(job, state);
                 } catch (error) {
@@ -1062,6 +1124,11 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
         },
     };
     while (true) {
+        if (point.kind === "pr" && !point.pendingUpdate && receipt.ledger && receipt.base
+            && (receipt.platform === "github" || receipt.platform === "gitlab") && (!receipt.title || !receipt.body)) {
+            point = {kind: receipt.docsDone ? "pr_body" : "documentation", commit: point.commit, remote: point.remote, url: state.url};
+            receipt.checkpoint = point;
+        }
         const result = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
             checkpoint: platform(job, point, state), authorized});
         if (renewalError) {
@@ -1077,8 +1144,9 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
                 await drive(next);
             }
             const latest = locate(job.id);
-            if (result.action === "resume_native" || native.call.status !== "failed" || native.call.escapedDescendants.length
-                || summary(latest).reason !== "failed") {
+            // 已收到交付回执时保留实际停点，避免新会话按写前状态重试
+            if (savedDelivery(state) || result.action === "resume_native" || native.call.status !== "failed"
+                || native.call.escapedDescendants.length || summary(latest).reason !== "failed") {
                 if (native.call.status === "ok") {
                     return result.action;
                 }
@@ -1090,14 +1158,14 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
             continue;
         }
         if (result.action === "blocked") {
-            if (skill === "ship" && point.kind === "qa" && result.reason === "Open QA issues"
+            if (point.kind === "qa" && result.reason === "Open QA issues"
                 && "evidence" in result && result.evidence && "overall" in result.evidence && result.evidence.overall === "FAIL") {
                 state.evidence = result.evidence;
                 return backfill(job, state);
             }
             save(job, {...state, reason: result.reason}, "blocked");
         } else if (result.action === "new_session") {
-            if (skill === "ship" && (point.kind === "pr" || point.kind === "push")) {
+            if (skill === "ship" && point.kind !== "qa") {
                 try {
                     checkShipQa(job, state);
                 } catch (error) {
@@ -1173,7 +1241,7 @@ async function resume(original: JobRow): Promise<string> {
         return "gate_pending";
     }
     if (receipt?.reviewPath) {
-        if (state.reviewLog && job.skill_name === "review" && latestReview(job)) {
+        if (last?.run_kind === "step" && reviewPublished(job, state)) {
             return backfill(job, state);
         }
         await drive(job, state, undefined, last?.run_kind === "review");
