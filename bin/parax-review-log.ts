@@ -572,7 +572,8 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
     }
     for (const field of ["initial_score", "overall_score"]) {
-        if (record[field] !== undefined && (!Number.isInteger(record[field]) || (record[field] as number) < 0 || (record[field] as number) > 10)) {
+        if (record[field] !== undefined
+            && (!Number.isInteger(record[field]) || (record[field] as number) < 0 || (record[field] as number) > 10)) {
             return `${field} must be an integer in [0, 10]`;
         }
     }
@@ -665,8 +666,8 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
     }
     if (record["visual_status"] !== undefined) {
-        const statuses = ["pass", "fail", "unchecked", "unavailable"];
-        const error = enumFieldError(record, "visual_status", statuses);
+        const visualStatuses = ["pass", "fail", "unchecked", "unavailable"];
+        const error = enumFieldError(record, "visual_status", visualStatuses);
         if (error) {
             return error;
         }
@@ -865,11 +866,10 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return "codex-review findings_fixed must not exceed findings";
         }
         const gate = record["gate"];
-        const expected = gate === "pass"
-            ? "clean"
-            : gate === "fail" || findings > 0
-                ? "issues_found"
-                : "clean";
+        let expected = "clean";
+        if (gate !== "pass" && (gate === "fail" || findings > 0)) {
+            expected = "issues_found";
+        }
         if (record["status"] !== expected) {
             return `codex-review status must be ${expected} for its gate and findings`;
         }
@@ -972,7 +972,12 @@ function qaShapeError(record: Record<string, unknown>): string {
     if (!("PASS" === result || "FAIL" === result || "UNVERIFIED" === result)) {
         return "QA record qa_result must be PASS, FAIL, or UNVERIFIED";
     }
-    const expectedStatus = result === "PASS" ? "clean" : result === "FAIL" ? "issues" : "unverified";
+    let expectedStatus = "unverified";
+    if (result === "PASS") {
+        expectedStatus = "clean";
+    } else if (result === "FAIL") {
+        expectedStatus = "issues";
+    }
     if (record["status"] !== expectedStatus) {
         return `QA record status must be ${expectedStatus} when qa_result is ${result}`;
     }
@@ -1058,19 +1063,18 @@ function canonicalReviewRecord(record: Record<string, unknown>): Record<string, 
     const contract = type === "plan-design-review" && record["via"] === "autoplan"
         ? AUTOPLAN_DESIGN_REVIEW_CONTRACT
         : REVIEW_CONTRACTS[type]!;
-    const fields = (type === "plan-design-review" && record["via"] !== "autoplan") || type === "design-outside-voices"
-        ? ["type", "ts", "status", ...contract.required, ...(contract.optional ?? []), "commit"]
-        : type === "outside-voice"
-        ? [
+    let fields: string[];
+    if ((type === "plan-design-review" && record["via"] !== "autoplan") || type === "design-outside-voices") {
+        fields = ["type", "ts", "status", ...contract.required, ...(contract.optional ?? []), "commit"];
+    } else if (type === "outside-voice") {
+        fields = [
             ...COMMON_REVIEW_FIELDS,
             "plan", "phase", "source", "findings", ...VOICE_FIELDS,
             "consensus_confirmed", "consensus_disagree",
-        ]
-        : [
-            ...COMMON_REVIEW_FIELDS,
-            ...contract.required,
-            ...(contract.optional ?? []),
         ];
+    } else {
+        fields = [...COMMON_REVIEW_FIELDS, ...contract.required, ...(contract.optional ?? [])];
+    }
     return Object.fromEntries(fields
         .filter((field) => Object.hasOwn(record, field))
         .map((field) => {
@@ -1159,7 +1163,8 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
         ) {
             return {
                 ok: false,
-                error: `render-report requires <plan.md> --review <${PLAN_REPORT_REVIEWS.join("|")}> --cross-model <line> [--unresolved <item>]...`,
+                error: `render-report requires <plan.md> --review <${PLAN_REPORT_REVIEWS.join("|")}>`
+                    + " --cross-model <line> [--unresolved <item>]...",
             };
         }
         if (/[\r\n]/.test(crossModel)) {
@@ -1241,8 +1246,11 @@ function strictInputObject(
     label: string,
 ): Record<string, unknown> {
     const allowed = fields.includes("source") ? [...fields, ...VOICE_FIELDS] : fields;
-    if (!isRecord(value) || Object.keys(value).some((field) => !allowed.includes(field)) || fields.some((field) => !Object.hasOwn(value, field))) {
-        throw new Error(`${label} requires exactly these fields: ${fields.join(", ")}${allowed === fields ? "" : "; optional: host, agent"}`);
+    if (!isRecord(value)
+        || Object.keys(value).some((field) => !allowed.includes(field))
+        || fields.some((field) => !Object.hasOwn(value, field))) {
+        const optional = allowed === fields ? "" : "; optional: host, agent";
+        throw new Error(`${label} requires exactly these fields: ${fields.join(", ")}${optional}`);
     }
     return value;
 }
@@ -1282,7 +1290,7 @@ function readPlanReviewInput(): {
         fields,
         "Plan Review input planReview",
     );
-    for (const field of fields.filter((field) => field !== "mode")) {
+    for (const field of fields.filter((key) => key !== "mode")) {
         if (!Number.isInteger(planReview[field]) || (planReview[field] as number) < 0) {
             throw new Error(`Plan Review input ${field} must be a non-negative integer`);
         }
@@ -1315,7 +1323,7 @@ function readPlanReviewInput(): {
     if (sourceError) {
         throw new Error(`Plan Review input outsideVoice ${sourceError}`);
     }
-    for (const field of outsideVoiceFields.filter((field) => field !== "source")) {
+    for (const field of outsideVoiceFields.filter((key) => key !== "source")) {
         if (!Number.isInteger(outsideVoice[field]) || (outsideVoice[field] as number) < 0) {
             throw new Error(`Plan Review input outsideVoice ${field} must be a non-negative integer`);
         }
@@ -1578,10 +1586,12 @@ function renderReviewDashboard(
         ));
         const latest = latestReviewRecord(matching);
         const outside = type === "outside-voice" && latest !== null
-            ? ` (${String(latest["source"])}${voiceLabel(latest)}; ${String(latest["findings"])} findings; ${String(latest["consensus_confirmed"])} confirmed; ${String(latest["consensus_disagree"])} disagree)`
+            ? ` (${String(latest["source"])}${voiceLabel(latest)}; ${String(latest["findings"])} findings`
+                + `; ${String(latest["consensus_confirmed"])} confirmed; ${String(latest["consensus_disagree"])} disagree)`
             : "";
         const design = type === "plan-design-review" && latest !== null && latest["via"] !== "autoplan"
-            ? `; score ${latest["initial_score"]} → ${latest["overall_score"]}; ${latest["unresolved"]} unresolved; ${latest["decisions_made"]} decisions`
+            ? `; score ${latest["initial_score"]} → ${latest["overall_score"]}`
+                + `; ${latest["unresolved"]} unresolved; ${latest["decisions_made"]} decisions`
             : "";
         const caseReview = type === "plan-case-review" && latest !== null
             ? `; ${latest["issues_found"]} issues; ${latest["unresolved"]} unresolved`
@@ -1590,9 +1600,9 @@ function renderReviewDashboard(
         const status = latest === null
             ? "not run"
             : `${String(latest["status"])}${outside}${design}${caseReview}${via}`;
-        lines.push(
-            `| ${label} | ${matching.length} | ${latest ? reviewDisplayTime(latest["ts"]) : "—"} | ${status} | ${latest ? reviewCommitDrift(latest["commit"], head) : "—"} |`,
-        );
+        const lastRun = latest ? reviewDisplayTime(latest["ts"]) : "—";
+        const drift = latest ? reviewCommitDrift(latest["commit"], head) : "—";
+        lines.push(`| ${label} | ${matching.length} | ${lastRun} | ${status} | ${drift} |`);
     }
     const planReview = latestReviewRecord(
         records.filter((record) => record["type"] === "plan-review"),
@@ -1627,7 +1637,8 @@ function reportRow(
     if (latest === null) {
         return `| ${label} | ${trigger} | ${why} | 0 | not run | ${reference || "—"} |`;
     }
-    return `| ${label} | ${trigger} | ${why} | ${records.length} | ${latest["status"]} | ${findings(latest)}${reference ? ` · ${reference}` : ""} |`;
+    const summary = `${findings(latest)}${reference ? ` · ${reference}` : ""}`;
+    return `| ${label} | ${trigger} | ${why} | ${records.length} | ${latest["status"]} | ${summary} |`;
 }
 
 /**
@@ -1698,7 +1709,8 @@ function renderReviewReport(
             "Independent plan challenge",
             outsideReviews,
             (record) => (
-                `${record["findings"]} findings · ${record["consensus_confirmed"]} confirmed · ${record["consensus_disagree"]} disagree · ${record.source}${voiceLabel(record)}`
+                `${record["findings"]} findings · ${record["consensus_confirmed"]} confirmed`
+                + ` · ${record["consensus_disagree"]} disagree · ${record.source}${voiceLabel(record)}`
             ),
         ),
         reportRow(
@@ -1732,13 +1744,15 @@ function renderReviewReport(
             "/parax:codex review",
             "Independent second opinion, this branch",
             codexReviews,
-            (record) => `${record["findings"]} findings · ${record["findings_fixed"]}/${record["findings"]} fixed · gate ${record["gate"]}${voiceLabel(record)}`,
+            (record) => `${record["findings"]} findings · ${record["findings_fixed"]}/${record["findings"]} fixed`
+                + ` · gate ${record["gate"]}${voiceLabel(record)}`,
         ),
         "",
     ];
     if (latestCodex !== null) {
         lines.push(
-            `**${label.toUpperCase()}:** this branch · gate ${latestCodex["gate"]} · ${latestCodex["findings"]} findings · ${latestCodex["findings_fixed"]}/${latestCodex["findings"]} fixed`,
+            `**${label.toUpperCase()}:** this branch · gate ${latestCodex["gate"]}`
+            + ` · ${latestCodex["findings"]} findings · ${latestCodex["findings_fixed"]}/${latestCodex["findings"]} fixed`,
             "",
         );
     }
@@ -1746,14 +1760,14 @@ function renderReviewReport(
         lines.push(`**CROSS-MODEL:** ${crossModel}`, "");
     }
     const verdict: string[] = [];
-    for (const [label, record] of [
+    for (const [reviewLabel, record] of [
         ["Plan Review", latestPlan],
         ["Plan Design Review", latestDesign],
         ["Plan Case Review", latestCase],
         ["Plan Eng Review", latestEngineering],
     ] as const) {
         if (record?.["status"] === "clean") {
-            verdict.push(`${label} clean`);
+            verdict.push(`${reviewLabel} clean`);
         }
     }
     if (latestEngineering?.["status"] !== "clean" && !skipEngReview) {
@@ -1762,7 +1776,8 @@ function renderReviewReport(
     lines.push(
         `**VERDICT:** ${verdict.join("; ") || "No clean reviews"}`,
         `**MODE:** ${latestPlan?.["mode"] ?? "not run"}`,
-        `**SCOPE:** proposed ${latestPlan?.["scope_proposed"] ?? 0} · accepted ${latestPlan?.["scope_accepted"] ?? 0} · deferred ${latestPlan?.["scope_deferred"] ?? 0}`,
+        `**SCOPE:** proposed ${latestPlan?.["scope_proposed"] ?? 0}`
+        + ` · accepted ${latestPlan?.["scope_accepted"] ?? 0} · deferred ${latestPlan?.["scope_deferred"] ?? 0}`,
         "",
     );
     // 当前评审这一类由本次逐项列出，不再计入此前评审的未决数
@@ -1907,9 +1922,10 @@ function dispatch(argv: readonly string[]): number {
         try {
             const type = cmd === "write-plan-design-review" ? "plan-design-review" : "design-outside-voices";
             const input = readDesignReviewInput(type);
-            const status = type === "plan-design-review"
-                ? (input["overall_score"] as number) >= 8 && input["unresolved"] === 0 ? "clean" : "issues_open"
-                : input["status"];
+            let status = input["status"];
+            if (type === "plan-design-review") {
+                status = (input["overall_score"] as number) >= 8 && input["unresolved"] === 0 ? "clean" : "issues_open";
+            }
             const record = {type, ...input, status};
             const planPath = parsed.value.planPath;
             const written = planPath === undefined

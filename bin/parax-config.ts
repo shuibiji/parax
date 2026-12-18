@@ -10,7 +10,9 @@ import {
     type AgentCatalog,
 } from "../lib/agent-models-refresh";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents";
-import {ensureLocalIdentity, newId, paraxDbPath, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type UserConfigRow} from "../lib/db";
+import {
+    ensureLocalIdentity, newId, paraxDbPath, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type UserConfigRow,
+} from "../lib/db";
 import type {
     InteractiveConfigChange,
     InteractiveConfigSpec,
@@ -78,7 +80,13 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
  * @param key 用户输入的键名
  */
 function publicKey(key: string): string {
-    return key === "api_recovery_enabled" ? "claude_api_recovery" : key === "external_reviews" ? "codex_reviews" : key;
+    if (key === "api_recovery_enabled") {
+        return "claude_api_recovery";
+    }
+    if (key === "external_reviews") {
+        return "codex_reviews";
+    }
+    return key;
 }
 
 /**
@@ -88,7 +96,10 @@ function publicKey(key: string): string {
  */
 function explicitValue(stored: Record<string, string>, key: string) {
     const column = CONFIG_KEYS[key]!.column;
-    return Object.hasOwn(stored, key) ? stored[key] : Object.hasOwn(stored, column) ? stored[column] : undefined;
+    if (Object.hasOwn(stored, key)) {
+        return stored[key];
+    }
+    return Object.hasOwn(stored, column) ? stored[column] : undefined;
 }
 
 /**
@@ -290,11 +301,15 @@ function storedCatalog(root: string) {
  */
 function selection(catalogs: AgentCatalog[], choice: ReviewChoice) {
     const models = catalogs.find(list => list.agent === choice.target)!.models;
-    const model = models.find(row => choice.model === undefined ? row.is_default : row.code.trim().toLowerCase() === choice.model.trim().toLowerCase());
+    const model = models.find(row => choice.model === undefined
+        ? row.is_default
+        : row.code.trim().toLowerCase() === choice.model.trim().toLowerCase());
     if (!model) {
         throw new Error(`Unknown model for ${choice.target}: ${choice.model}`);
     }
-    const level = model.efforts.find(row => choice.effort === undefined ? row.is_default : row.effort.trim().toLowerCase() === choice.effort.trim().toLowerCase());
+    const level = model.efforts.find(row => choice.effort === undefined
+        ? row.is_default
+        : row.effort.trim().toLowerCase() === choice.effort.trim().toLowerCase());
     if (!level && choice.effort !== undefined) {
         throw new Error(`Unknown effort for ${model.code}: ${choice.effort}`);
     }
@@ -526,10 +541,12 @@ export function parseConfigArgv(
     if (rawCommand === "review") {
         const [h, t, model, effort] = placeholder ? ["<H>", "<T>"] : args;
         const host = options.allowPlaceholders && h === "<H>" ? AGENT_NAMES.find(name => name !== t) : agentName(h);
-        const target = host && (t === "--reset" || (options.allowPlaceholders && t === "<T>")) ? DEFAULT_EXTERNAL_AGENT[host] : agentName(t);
+        const target = host && (t === "--reset" || (options.allowPlaceholders && t === "<T>"))
+            ? DEFAULT_EXTERNAL_AGENT[host] : agentName(t);
         const effortOnly = model === "--effort";
         if (!host || !target || target === host || args.length > 4 || (t === "--reset" && args.length !== 2)
-            || (effortOnly && !effort) || args.slice(2).some((arg, index) => !arg.trim() || (arg.startsWith("-") && !(index === 0 && effortOnly)))) {
+            || (effortOnly && !effort)
+            || args.slice(2).some((arg, index) => !arg.trim() || (arg.startsWith("-") && !(index === 0 && effortOnly)))) {
             return {ok: false, error: "expected review H --reset | H T [M [E]] | H T --effort E (distinct agents)"};
         }
         return {ok: true, value: {cmd: rawCommand, choice: {host, target, model: effortOnly ? undefined : model, effort}, ignoredArgs: []}};
@@ -604,7 +621,9 @@ function overview(root: string, agent?: AgentName, env = process.env) {
         })),
     }));
     const reviews = readReviewRoutes(root).filter(row => !agent || row.host === agent).map(row => ({
-        host: row.host, target: row.target, model: row.modelManual ? row.model! : undefined, effort: row.effortManual ? row.effort! : undefined,
+        host: row.host, target: row.target,
+        model: row.modelManual ? row.model! : undefined,
+        effort: row.effortManual ? row.effort! : undefined,
     }));
     const stored = validatedSettings(readUserConfig(env)).stored;
     return {catalogs, tools, reviews, stored, concurrency: readMaxConcurrency(root)};
@@ -629,7 +648,9 @@ function toolSummary(tools: ReturnType<typeof overview>["tools"]) {
  * @param row 宿主复核设置
  */
 function reviewSummary(row: ReviewChoice) {
-    return `${row.host} → ${row.target}: model ${row.model ? `manual ${row.model}` : "follow"}, effort ${row.effort ? `manual ${row.effort}` : "follow"}`;
+    const model = row.model ? `manual ${row.model}` : "follow";
+    const effort = row.effort ? `manual ${row.effort}` : "follow";
+    return `${row.host} → ${row.target}: model ${model}, effort ${effort}`;
 }
 
 /**
@@ -680,11 +701,23 @@ function dispatch(argv: readonly string[]): number {
             const {tools, reviews, stored, concurrency} = overview(paraxStateRoot(), args.agent);
             const settings = resolveList(stored);
             if (args.json) {
-                console.log(JSON.stringify({tools, reviews: reviews.map(row => ({...row,
-                    model: row.model ? {manual: row.model} : "follow", effort: row.effort ? {manual: row.effort} : "follow"})), settings, concurrency}));
+                console.log(JSON.stringify({
+                    tools,
+                    reviews: reviews.map(row => ({
+                        ...row,
+                        model: row.model ? {manual: row.model} : "follow",
+                        effort: row.effort ? {manual: row.effort} : "follow",
+                    })),
+                    settings,
+                    concurrency,
+                }));
             } else {
-                console.log(["Local tools", toolSummary(tools), "Cross-host review", ...reviews.map(reviewSummary),
-                    "Global settings", ...settings.map(row => `${row.key}: ${row.value} (${row.source})`), `Concurrency: ${concurrency}`].join("\n"));
+                console.log([
+                    "Local tools", toolSummary(tools),
+                    "Cross-host review", ...reviews.map(reviewSummary),
+                    "Global settings", ...settings.map(row => `${row.key}: ${row.value} (${row.source})`),
+                    `Concurrency: ${concurrency}`,
+                ].join("\n"));
             }
             return 0;
         }
@@ -767,7 +800,8 @@ async function main(): Promise<void> {
 
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
         process.stderr.write(
-            "parax config: no interactive terminal; use parax config list|get|set|reset|defaults|is-set|careful-patterns|show|review|refresh|concurrency\n",
+            "parax config: no interactive terminal; use parax config "
+            + "list|get|set|reset|defaults|is-set|careful-patterns|show|review|refresh|concurrency\n",
         );
         process.exitCode = 1;
         return;

@@ -156,7 +156,8 @@ const QA_RUN_HELP = {
     notes: [
         "Use init.runDir as QA_RUN_DIR.",
         "spec.scope must equal one value from init.scopeLabels.",
-        "Set spec.required=false for an advisory execution; its result and evidence are retained without determining overall status or authorizing repair.",
+        "Set spec.required=false for an advisory execution; its result and evidence are retained"
+        + " without determining overall status or authorizing repair.",
         "Every execute expected object needs at least one explicit assertion.",
         "Write effects require mutationApproved=true.",
     ],
@@ -468,7 +469,10 @@ async function dispatch(argv: readonly string[]): Promise<number> {
                 endDirty: qaSourceDirty(repoRoot),
             });
             process.stdout.write(`${JSON.stringify(finalized)}\n`);
-            return finalized.overall === "PASS" ? 0 : finalized.overall === "FAIL" ? 2 : 3;
+            if (finalized.overall === "PASS") {
+                return 0;
+            }
+            return finalized.overall === "FAIL" ? 2 : 3;
         }
         case "read":
             process.stdout.write(`${JSON.stringify(readQaRun(requiredEnv("QA_RUN_DIR")))}\n`);

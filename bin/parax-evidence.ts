@@ -53,7 +53,10 @@ function warn(error: unknown) {
  * @param args 程序及其参数
  */
 function displayCommand(args: string[]): string {
-    return args.length === 1 ? args[0]! : args.map((arg) => /^[\w./:@%+=,-]+$/.test(arg) ? arg
+    if (args.length === 1) {
+        return args[0]!;
+    }
+    return args.map((arg) => /^[\w./:@%+=,-]+$/.test(arg) ? arg
         : `'${arg.replaceAll("'", "'\\''")}'`).join(" ");
 }
 
@@ -209,7 +212,11 @@ function changed(commit: string, allow: string[]): boolean {
         }
         try {
             const base = manifestContent(git("-C", repo, "show", `${commit}:package.json`));
-            for (const text of [git("-C", repo, "show", "HEAD:package.json"), git("-C", repo, "show", ":package.json"), readFileSync(join(repo, name), "utf8")]) {
+            for (const text of [
+                git("-C", repo, "show", "HEAD:package.json"),
+                git("-C", repo, "show", ":package.json"),
+                readFileSync(join(repo, name), "utf8"),
+            ]) {
                 if (base !== manifestContent(text)) {
                     return true;
                 }
@@ -285,10 +292,26 @@ function check(argv: string[]) {
     for (const [key, expected] of pairs) {
         const row = latest.get(key);
         const age = row ? (Date.now() - Date.parse(row.created_at)) / 3600000 : 0;
-        const reason = !row ? "no run" : row.exit_code !== 0 ? `test exited ${row.exit_code}` : row.is_redacted ? "command redacted"
-            : expected !== undefined && expected !== row.command ? "command changed" : age < 0 || age > maxAge ? "outside time window"
-            : !row.commit_sha || row.is_dirty !== 0 ? "tested content is unverified" : changed(row.commit_sha, allow) ? "content changed" : "";
-        const status = !row ? "MISSING" : reason ? "STALE" : "FRESH";
+        let reason = "";
+        if (!row) {
+            reason = "no run";
+        } else if (row.exit_code !== 0) {
+            reason = `test exited ${row.exit_code}`;
+        } else if (row.is_redacted) {
+            reason = "command redacted";
+        } else if (expected !== undefined && expected !== row.command) {
+            reason = "command changed";
+        } else if (age < 0 || age > maxAge) {
+            reason = "outside time window";
+        } else if (!row.commit_sha || row.is_dirty !== 0) {
+            reason = "tested content is unverified";
+        } else if (changed(row.commit_sha, allow)) {
+            reason = "content changed";
+        }
+        let status = "MISSING";
+        if (row) {
+            status = reason ? "STALE" : "FRESH";
+        }
         console.log(JSON.stringify({label: key, status, reason, exit: row?.exit_code ?? null, ts: row?.created_at ?? null,
             log_path: row?.log_rel_path ? join(directory, row.log_rel_path) : null}));
         if (reason) {
@@ -302,14 +325,21 @@ function check(argv: string[]) {
  * 输出运行和检查命令的合法参数
  */
 function usage() {
-    console.error("usage: parax-evidence run --label <label> -- <command...> | check (--label <label> [--expect-cmd <command>] ... | --all) [--max-age <hours>] [--allow-paths <csv>]");
+    console.error("usage: parax-evidence run --label <label> -- <command...>"
+        + " | check (--label <label> [--expect-cmd <command>] ... | --all) [--max-age <hours>] [--allow-paths <csv>]");
     return 2;
 }
 
 const [cmd, ...args] = process.argv.slice(2);
 try {
-    process.exitCode = cmd === "check" ? check(args) : cmd === "run" && args[0] === "--label" && args[1]
-        && args[2] === "--" && args.slice(3).join(" ").trim().length > 0 ? await run(args[1], args.slice(3)) : usage();
+    if (cmd === "check") {
+        process.exitCode = check(args);
+    } else if (cmd === "run" && args[0] === "--label" && args[1]
+        && args[2] === "--" && args.slice(3).join(" ").trim().length > 0) {
+        process.exitCode = await run(args[1], args.slice(3));
+    } else {
+        process.exitCode = usage();
+    }
 } catch (error) {
     console.error(`parax-evidence: ${(error as Error).message}`);
     process.exitCode = 1;

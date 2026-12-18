@@ -28,7 +28,8 @@ export function indexedDocuments(query: string | [string, string]): Document[] {
             FROM parax_search_fts f WHERE f.project_id = ? AND ${where}
             AND CASE source_table
                 WHEN 'parax_plans' THEN EXISTS (SELECT 1 FROM parax_plans WHERE project_id = f.project_id AND id = f.source_id)
-                WHEN 'parax_plan_directions' THEN EXISTS (SELECT 1 FROM parax_plan_directions WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_plan_directions' THEN EXISTS (SELECT 1 FROM parax_plan_directions
+                    WHERE project_id = f.project_id AND id = f.source_id)
                 WHEN 'parax_decisions' THEN EXISTS (SELECT 1 FROM parax_decisions d
                     WHERE d.project_id = f.project_id AND d.id = f.source_id AND ${ACTIVE_DECISION})
                 WHEN 'parax_learnings' THEN EXISTS (SELECT 1 FROM parax_learnings WHERE project_id = f.project_id AND id = f.source_id)
@@ -69,14 +70,16 @@ function worktreeDocuments(query: string): Document[] {
 }
 
 if (import.meta.main) {
-    try {
-        const [query, ...extra] = process.argv.slice(2);
-        if (!query?.trim() || extra.length) {
-            throw new Error("Usage: parax search <query>");
-        }
-        console.log(JSON.stringify([...indexedDocuments(query), ...worktreeDocuments(query)]));
-    } catch (error) {
-        console.error((error as Error).message);
+    const [query, ...extra] = process.argv.slice(2);
+    if (!query?.trim() || extra.length) {
+        console.error("Usage: parax search <query>");
         process.exitCode = 1;
+    } else {
+        try {
+            console.log(JSON.stringify([...indexedDocuments(query), ...worktreeDocuments(query)]));
+        } catch (error) {
+            console.error((error as Error).message);
+            process.exitCode = 1;
+        }
     }
 }

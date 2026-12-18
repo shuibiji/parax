@@ -153,7 +153,8 @@ function dispatchDecision(args: readonly string[]): number {
             case "search": {
                 const query = (args[1] ?? "").trim().toLowerCase();
                 if (!query) {
-                    throw new Error("search query is required");
+                    process.stderr.write("parax-decision: search query is required\n");
+                    return 1;
                 }
                 const rows = filterByScope(readActive(root, slug), readContext(args.slice(2)))
                     .filter((decision) => [
@@ -173,9 +174,10 @@ function dispatchDecision(args: readonly string[]): number {
                 output(compactDecisions(root, slug));
                 return 0;
             default:
-                throw new Error(
-                    "usage: parax-decision.ts <write|supersede|redact|recent|search|read-active|compact>",
+                process.stderr.write(
+                    "parax-decision: usage: parax-decision.ts <write|supersede|redact|recent|search|read-active|compact>\n",
                 );
+                return 1;
         }
     } catch (error) {
         process.stderr.write(`parax-decision: ${(error as Error).message}\n`);

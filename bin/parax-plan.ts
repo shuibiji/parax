@@ -563,8 +563,13 @@ function validatedFields(body: string) {
  * @param body 完整计划正文
  */
 function planSnapshotFromBody(planPath: string, body: string): PlanSnapshot {
-    const {planBase, failureModes, engFailureModes, implementationTasks, approvedMockups, proposedDesign, approvedDesignDirection} = validatedFields(body);
-    return {planPath, body, planBase, failureModes, engFailureModes, implementationTasks, approvedMockups, proposedDesign, approvedDesignDirection};
+    const {
+        planBase, failureModes, engFailureModes, implementationTasks, approvedMockups, proposedDesign, approvedDesignDirection,
+    } = validatedFields(body);
+    return {
+        planPath, body, planBase, failureModes, engFailureModes, implementationTasks,
+        approvedMockups, proposedDesign, approvedDesignDirection,
+    };
 }
 
 /**
@@ -637,9 +642,9 @@ function relatedPlans(values: readonly string[]): PlanSnapshot[] {
         WHERE p.project_id = ? ORDER BY p.plan_key`).all(id)
         .map((row) => storedSnapshot(slug, row))) ?? [];
     return plans.filter(({planBase}) => {
-        const values = [planBase.title, ...Object.values(planBase.sections),
+        const fields = [planBase.title, ...Object.values(planBase.sections),
             planBase.independentReviewEvidence, planBase.reviewerConcerns];
-        return values.some((value) => value !== null && patterns.some((pattern) => pattern.test(value)));
+        return fields.some((value) => value !== null && patterns.some((pattern) => pattern.test(value)));
     });
 }
 
@@ -730,7 +735,8 @@ async function main(): Promise<number> {
     const command = process.argv[2] ?? "";
     // 列表只给摘要，默认选定后读完整快照
     if (command === "list" || command === "select-default") {
-        const branch = command === "list" ? undefined : process.argv[3] || gitOutput(["branch", "--show-current"], repositoryRoot()) || "HEAD";
+        const branch = command === "list" ? undefined
+            : process.argv[3] || gitOutput(["branch", "--show-current"], repositoryRoot()) || "HEAD";
         const rows = candidates(branch);
         if (rows.length === 0) {
             console.log("NO_PLAN");
@@ -780,7 +786,10 @@ async function main(): Promise<number> {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan-ref> [input-file]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...]"
+            + " | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|"
+            + "update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-review-report|"
+            + "replace-design-proposal|replace-design-direction|replace-mockups> <plan-ref> [input-file]",
         );
     }
     // 读取并校验已发布计划

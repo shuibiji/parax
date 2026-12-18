@@ -52,7 +52,8 @@ function dispatch(argv: readonly string[]): number {
             const plan = validateExistingPlanPath(argv[1]!);
             const branch = gitOutput(["branch", "--show-current"], root);
             if (!branch) {
-                throw new Error("AUTOPLAN_RESTORE: DETACHED_HEAD");
+                process.stderr.write("parax-plan-restore: AUTOPLAN_RESTORE: DETACHED_HEAD\n");
+                return 1;
             }
             const commit = gitOutput(["rev-parse", "--verify", "HEAD"], root) || "unknown";
             process.stdout.write(`RESTORE_FILE=${captureRestore(paraxStateRoot(), plan, branch, commit)}\n`);

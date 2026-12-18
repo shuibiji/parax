@@ -108,7 +108,12 @@ export function parseCodexArgv(
         };
     }
     const command = rawCommand as CodexSubcommand;
-    const positional = command === "probe" ? args[0] : command === "detect" ? undefined : args[1];
+    let positional: string | undefined;
+    if (command === "probe") {
+        positional = args[0];
+    } else if (command !== "detect") {
+        positional = args[1];
+    }
     if (positional !== undefined) {
         efforts.push(positional);
     }
@@ -165,8 +170,12 @@ function detect(): number {
     }
     try {
         const requested = process.env.BASE_BRANCH?.trim();
-        const origin = requested ? "" : git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], true).replace(/^refs\/remotes\/origin\//, "");
-        const candidates = requested ? [`origin/${requested}`, requested] : [...(origin ? [`origin/${origin}`, origin] : []), "origin/main", "origin/master", "main", "master"];
+        const preferred = requested || git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], true)
+            .replace(/^refs\/remotes\/origin\//, "");
+        const candidates = preferred ? [`origin/${preferred}`, preferred] : [];
+        if (!requested) {
+            candidates.push("origin/main", "origin/master", "main", "master");
+        }
         const base = candidates.find((ref) => ref && git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], true));
         const ancestor = git(["merge-base", base ?? requested ?? "main", "HEAD"]);
         const committed = git(["diff", "--name-only", ancestor, "HEAD", "--"]);
@@ -208,7 +217,9 @@ function sessionFile(repoRoot: string, agent: AgentName): string {
  */
 function saveSession(repoRoot: string, agent: AgentName, sessionId: string): boolean {
     try {
-        const branch = execFileSync("git", ["branch", "--show-current"], {cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}).trim() || "HEAD";
+        const branch = execFileSync("git", ["branch", "--show-current"], {
+            cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+        }).trim() || "HEAD";
         const file = sessionFile(repoRoot, agent);
         const record = {session_id: sessionId, branch, saved_at: new Date().toISOString()};
         writeJson(file, record);
@@ -259,6 +270,22 @@ export function agentMain(argv: readonly string[], legacy = false): number {
             malformed_lines: 0, auth_failed: false, exit_code: exit, reason: "ok",
             ...(mode === "preflight" || mode === "probe" ? {model: model ?? null, effort: effort ?? null} : {}), ...fields}));
         return exit;
+    }
+    /**
+     * 按调用模式返回路由或执行异常
+     * @param error 捕获的异常
+     */
+    function fail(error: unknown): number {
+        const reason = (error as Error).message;
+        if (mode === "preflight" || mode === "probe") {
+            const failure = {available: false, exitCode: AGENT_CHECK_EXIT.PROBE_ERROR, reason};
+            if (legacy) {
+                process.stdout.write(JSON.stringify(failure));
+                return failure.exitCode;
+            }
+            return send(failure, failure.exitCode);
+        }
+        return send({reason});
     }
     try {
         if (process.env.HOME === "") {
@@ -314,7 +341,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         } catch (error) {
             // 旧入口的显式咨询已锁定 Codex，配置读取失败时仍可使用本次参数
             if (!legacy || !explicit || mode !== "consult") {
-                throw error;
+                return fail(error);
             }
             process.stderr.write(`Review routing: ${(error as Error).message}\n`);
         }
@@ -330,7 +357,10 @@ export function agentMain(argv: readonly string[], legacy = false): number {
             return send({status: "ok"}, 0);
         }
         if (disabled) {
-            return send({reason: 'codex_reviews disabled; re-enable: bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled (explicit /codex bypasses)'});
+            return send({
+                reason: 'codex_reviews disabled; re-enable: bun "${PARAX_ROOT}/bin/parax-config.ts"'
+                    + ' set codex_reviews enabled (explicit /codex bypasses)',
+            });
         }
         if (!parsed.ok) {
             return send({reason: parsed.error});
@@ -392,16 +422,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         }
         return send({...result, session_saved}, ok ? 0 : 1);
     } catch (error) {
-        const reason = (error as Error).message;
-        if (mode === "preflight" || mode === "probe") {
-            const failure = {available: false, exitCode: AGENT_CHECK_EXIT.PROBE_ERROR, reason};
-            if (legacy) {
-                process.stdout.write(JSON.stringify(failure));
-                return failure.exitCode;
-            }
-            return send(failure, failure.exitCode);
-        }
-        return send({reason});
+        return fail(error);
     }
 }
 

@@ -523,13 +523,18 @@ function aggregateArtifacts(
             if (!path) {
                 throw new Error(`missing current phase input for ${phase}`);
             }
-            const {tasks, placeholder} = readImplementationTaskDrafts(path);
-            const rows = extractImplementationTasks(replaceImplementationTasks("", tasks, placeholder))!.tasks;
+            const {tasks: drafts, placeholder} = readImplementationTaskDrafts(path);
+            const rows = extractImplementationTasks(replaceImplementationTasks("", drafts, placeholder))!.tasks;
             if (rows.some((task) => task.checked || !task.surfacedBy.startsWith(`${phase} — `)
                 || !task.surfacedBy.slice(`${phase} — `.length).trim())) {
                 throw new Error(`invalid planning review source or checked task for ${phase}`);
             }
-            groups.push({phase, tasks: rows.map(({id, ...task}) => task)});
+            groups.push({
+                phase,
+                tasks: rows.map(({checked, priority, component, title, surfacedBy, effortHuman, effortCc, files, verify}) => ({
+                    checked, priority, component, title, surfacedBy, effortHuman, effortCc, files, verify,
+                })),
+            });
         }
         tasks = mergeTasks(groups);
     } else {
@@ -633,13 +638,15 @@ function dispatch(argv: readonly string[]): number {
             const artifact = readPlanning(paraxStateRoot(), deriveSlug(root, false), (db, id) =>
                 batches(db, id, "t.run_id = ?", [argv[1]!])[0]);
             if (!artifact) {
-                throw new Error("Unknown phase task run");
+                process.stderr.write("phase-tasks: Unknown phase task run\n");
+                return 1;
             }
             process.stdout.write(`${JSON.stringify(artifact)}\n`);
             return 0;
         }
         process.stderr.write(
-            "Usage: parax-phase-tasks <publish <phase> <plan-ref> <task-source> | aggregate-staged <plan-ref> <staged-plan.md> [phase ... | phase input.json ...] | read <run-id>>\n",
+            "Usage: parax-phase-tasks <publish <phase> <plan-ref> <task-source>"
+            + " | aggregate-staged <plan-ref> <staged-plan.md> [phase ... | phase input.json ...] | read <run-id>>\n",
         );
         return 1;
     } catch (error) {
