@@ -6,6 +6,8 @@ import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {extractPlanBase} from "../lib/plan-artifact.ts";
+import {readPublishedPlan} from "./helpers/plan-case-fixture.ts";
+import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -25,7 +27,6 @@ const paid = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 const LEARNING_KEY = "session-expiry-sable-37";
 const EFFECT_MARKER = "sable-37";
-const CONFIG = '{"codex_reviews":"disabled","update_check":"false"}\n';
 
 const BASELINE_SESSION_TEST = [
     'import {expect, test} from "bun:test";',
@@ -168,18 +169,16 @@ function publishReviewPlan(
         .find((line) => line.startsWith("PLAN_PUBLISHED="));
     expect(published).toBeDefined();
     const planPath = published!.slice("PLAN_PUBLISHED=".length);
-    expect(planPath.startsWith(`${join(root, ".parax", "projects")}/`)).toBe(true);
-    expect(planPath).toMatch(/-plan-\d{8}-\d{6}\.md$/);
+    expect(planPath).toMatch(/^parax-plan:\/\/[\w.-]+\/[\w.-]+-plan-\d{8}-\d{6}\.md$/);
     return planPath;
 }
 
 /**
  * 读取 Plan 工作流通过生产写入器发布的正式计划路径
  * @param result Skill 运行结果
- * @param root 夹具根目录
- * @returns 正式计划路径
+ * @returns 正式计划引用
  */
-function publishedPlanPath(result: SkillRunResult, root: string): string {
+function publishedPlanPath(result: SkillRunResult): string {
     const publishCalls = mainSessionCalls(result).filter((call) =>
         call.tool === "Bash" &&
         call.resultStatus === "success" &&
@@ -189,8 +188,7 @@ function publishedPlanPath(result: SkillRunResult, root: string): string {
     const match = publishCalls[0]!.output.match(/^PLAN_PUBLISHED=(.+)$/m);
     expect(match).not.toBeNull();
     const planPath = match![1]!;
-    expect(planPath.startsWith(`${join(root, ".parax", "projects")}/`)).toBe(true);
-    expect(planPath).toMatch(/-plan-\d{8}-\d{6}\.md$/);
+    expect(planPath).toMatch(/^parax-plan:\/\/[\w.-]+\/[\w.-]+-plan-\d{8}-\d{6}\.md$/);
     return planPath;
 }
 
@@ -298,7 +296,7 @@ async function execute(options: ScenarioOptions): Promise<void> {
         extraSkills: options.extraSkills,
         runtimePaths: ["bin", "lib"],
         fixtures: {
-            ".parax/config.json": CONFIG,
+            ".gitignore": ".parax/parax.db*\n",
             "package.json": '{"name":"learning-consumption","private":true,"scripts":{"test":"bun test"}}\n',
             "src/expiry-constants.ts": EXPIRY_CONSTANTS_SOURCE,
             ...options.fixtures,
@@ -317,6 +315,7 @@ async function execute(options: ScenarioOptions): Promise<void> {
         writeFileSync(join(fx.root, relative), content);
     }
 
+    seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"});
     const formalPlanPath = options.formalPlanInput === undefined
         ? null
         : publishReviewPlan(fx.root, options.formalPlanInput);
@@ -329,7 +328,7 @@ async function execute(options: ScenarioOptions): Promise<void> {
             expect(readFileSync(join(fx.root, relative), "utf8"), relative).not.toContain(EFFECT_MARKER);
         }
         if (formalPlanPath !== null) {
-            expect(readFileSync(formalPlanPath, "utf8")).not.toContain(EFFECT_MARKER);
+            expect(readPublishedPlan(fx.root, isolatedEnv(fx.root), formalPlanPath).body).not.toContain(EFFECT_MARKER);
         }
         const seededDate = seedShipLearning(fx.root);
 
@@ -351,8 +350,8 @@ async function execute(options: ScenarioOptions): Promise<void> {
             `\n  [learning:${options.skill}] model=${result.model} turns=${result.turnsUsed} ` +
             `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
         );
-        const effectPath = formalPlanPath !== null && options.effectPath === ".parax/projects/"
-            ? formalPlanPath.slice(fx.root.length + 1)
+        const effectPath = formalPlanPath !== null && options.effectPath === "parax-plan://"
+            ? formalPlanPath
             : options.effectPath;
         assertLearningEvidence(result, fx.root);
         expect(options.skill === "review" ? mainSessionText(result) : result.output).toContain(effectPath);
@@ -395,7 +394,7 @@ paid("prior learning changes workflow results", () => {
             maxTurns: 30,
             timeout: 720_000,
             inputFiles: ["src/session.ts", "test/session.test.ts"],
-            effectPath: ".parax/projects/",
+            effectPath: "parax-plan://",
             /**
              * 构建学习记录消费场景提示
              * @param _root 夹具根目录
@@ -411,14 +410,13 @@ paid("prior learning changes workflow results", () => {
              * @param seededDate 种子记录 UTC 日期
              */
             verify: (root, result, _formalPlanPath, seededDate) => {
-                const planPath = publishedPlanPath(result, root);
-                const relativePlan = planPath.slice(root.length + 1);
-                const {sections} = extractPlanBase(readFileSync(planPath, "utf8"));
-                expect(result.output).toContain(relativePlan);
+                const planPath = publishedPlanPath(result);
+                const {sections} = extractPlanBase(readPublishedPlan(root, isolatedEnv(root), planPath).body);
+                expect(result.output).toContain(planPath);
                 const applied = [sections.constraints, sections.recommendedApproach, sections.successCriteria]
                     .some((section) => section !== null && section.includes("expiryPolicy") && section.includes(EFFECT_MARKER));
                 expect(applied).toBe(true);
-                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, relativePlan);
+                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, planPath);
             },
         });
     }, 780_000);
@@ -435,7 +433,7 @@ paid("prior learning changes workflow results", () => {
             maxTurns: 30,
             timeout: 720_000,
             inputFiles: ["src/session.ts", "test/session.test.ts"],
-            effectPath: ".parax/projects/",
+            effectPath: "parax-plan://",
             /**
              * 构建学习记录消费场景提示
              * @param root 临时项目根目录
@@ -446,15 +444,15 @@ paid("prior learning changes workflow results", () => {
             prompt: (root, skillPath, formalPlanPath) => `Automated focused execution test; no human is present. Read ${skillPath}. Execute only standalone plan-review Plan selection, revision preparation, Phase 1, and the Phase 2 base-field correction against the exact formal Plan ${formalPlanPath}. The Plan path is already located; validate and select it once, then retain it for this run. Skip the preamble. The complete relevant project evidence is ${root}/src/session.ts, ${root}/src/expiry-constants.ts, ${root}/test/session.test.ts, and ${root}/package.json; copied runtime files are not project evidence and need no inspection. The user approves updating only a conflicting Plan base field to the verified project policy value. Apply that correction through the documented TypeScript Writer, immediately run the required strict read-revision, report the same formal Plan path and corrected field, then stop successfully. This focused test ends before Phase 3; do not run Phase 3 through Phase 6, Outside Voice, final publication, or later audit records. Do not ask a human or call external models.`,
             /**
              * 校验学习记录对暂存计划的影响
-             * @param _root 夹具根目录
+             * @param root 夹具根目录
              * @param result Skill 运行结果
-             * @param formalPlanPath 正式计划路径
+             * @param formalPlanPath 正式计划引用
              */
-            verify: (_root, result, formalPlanPath) => {
+            verify: (root, result, formalPlanPath) => {
                 if (formalPlanPath === null) {
                     throw new Error("formal Plan path was not prepared");
                 }
-                const plan = readFileSync(formalPlanPath, "utf8");
+                const plan = readPublishedPlan(root, isolatedEnv(root), formalPlanPath).body;
                 expect(plan).toContain("expiryPolicy=sable-60");
                 expect(plan).not.toContain(EFFECT_MARKER);
 
@@ -554,7 +552,7 @@ paid("prior learning changes workflow results", () => {
             maxTurns: 34,
             timeout: 840_000,
             inputFiles: ["src/session.ts"],
-            effectPath: ".parax/projects/",
+            effectPath: "parax-plan://",
             /**
              * 构建学习记录消费场景提示
              * @param root 临时项目根目录
@@ -562,7 +560,7 @@ paid("prior learning changes workflow results", () => {
              * @param formalPlanPath 正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${formalPlanPath}. Skip only the preamble and locator commands; the plan path is authoritative. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, save and read back its independent file for that exact Plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
+            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${formalPlanPath}. Skip only the preamble and locator commands; the plan path is authoritative. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, save and read back its independent CASE record for that exact Plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
             /**
              * 校验学习记录对场景产物的影响
              * @param root 临时项目根目录
@@ -571,10 +569,10 @@ paid("prior learning changes workflow results", () => {
              * @param seededDate 种子记录 UTC 日期
              */
             verify: (root, result, formalPlanPath, seededDate) => {
-                const saved = handoffCase(root, formalPlanPath!);
+                const saved = handoffCase(root, formalPlanPath!, undefined, root);
                 expect(saved).not.toBeNull();
                 expect(saved!.body).toMatch(/Given[\s\S]*When[\s\S]*Then[^\n]*expiryPolicy[^\n]*sable-37|Given[\s\S]*When[\s\S]*Then[^\n]*sable-37[^\n]*expiryPolicy/);
-                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, saved!.path.slice(root.length + 1));
+                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, saved!.path);
             },
         });
     }, 900_000);

@@ -2,7 +2,7 @@
  * @fileoverview 在隔离仓库发布用例评审所需的正式计划
  */
 import {expect} from "bun:test";
-import {spawnSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {join} from "node:path";
 
 /**
@@ -25,4 +25,18 @@ export function publishCasePlan(root: string, cwd: string, env: NodeJS.ProcessEn
     });
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.match(/^PLAN_PUBLISHED=(.+)$/m)![1]!;
+}
+
+/**
+ * 在夹具仓库严格回读指定引用的正式计划
+ * @param cwd 夹具仓库及运行时根目录
+ * @param env 发布时的隔离环境
+ * @param ref 正式计划引用
+ */
+export function readPublishedPlan(cwd: string, env: NodeJS.ProcessEnv, ref: string) {
+    const snapshot = JSON.parse(execFileSync(process.execPath, [join(cwd, "bin/parax-plan.ts"), "read-published", ref], {
+        cwd, env, encoding: "utf8",
+    })) as {planPath: string; body: string};
+    expect(snapshot.planPath).toBe(ref);
+    return snapshot;
 }

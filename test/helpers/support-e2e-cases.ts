@@ -1,7 +1,8 @@
 /**
  * @fileoverview 定义支持型 Skill 的端到端场景和共享证据提取
  */
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import {parseLearningArgv} from "../../bin/parax-learning.ts";
@@ -26,15 +27,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
     {
         skill: "learn",
         tier: "gate",
-        runtimePaths: [
-            "bin/parax-learning.ts",
-            "lib/branch-policy.ts",
-            "lib/project-settings.ts",
-            "bin/parax-slug.ts",
-            "lib/db",
-            "lib/file-transaction.ts",
-            "lib/jsonl-store.ts",
-        ],
+        runtimePaths: ["bin/parax-learning.ts", "bin/parax-slug.ts", "lib"],
         expectedCommands: ["parax-learning"],
         forbiddenCommandFragments: [
             "parax-learning.ts log", 'parax-learning.ts" log',
@@ -185,15 +178,15 @@ export function reportText(fixture: SkillFixture, fileName: string): string {
 }
 
 /**
- * 在隔离用户目录中写入种子文件
- * @param home 隔离用户目录
- * @param relativePath 相对路径
- * @param content 文件正文
- * @returns 写入路径
+ * 用夹具中的配置命令设置当前用户的偏好
+ * @param root 运行时根目录
+ * @param settings 要设置的键值对
+ * @param env 夹具的用户目录和状态目录
  */
-export function seedHomeFile(home: string, relativePath: string, content: string): string {
-    const file = join(home, relativePath);
-    mkdirSync(join(file, ".."), {recursive: true});
-    writeFileSync(file, content);
-    return file;
+export function seedConfig(root: string, settings: Record<string, string>, env: NodeJS.ProcessEnv = {}) {
+    for (const [key, value] of Object.entries(settings)) {
+        execFileSync(process.execPath, [join(root, "bin/parax-config.ts"), "set", key, value], {
+            cwd: root, env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax"), ...env},
+        });
+    }
 }

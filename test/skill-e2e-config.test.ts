@@ -6,6 +6,9 @@ import {spawnSync} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {withParaxDbReadOnly} from "../lib/db";
+import {readUserConfig} from "../lib/project-settings";
+import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
@@ -41,18 +44,26 @@ async function session(action: "save" | "cancel" | "pending") {
         writeFileSync(skill, rewriteClaudeSkill(readFileSync(fx.skillPath, "utf8"), fx.root));
         const env = {HOME: fx.root, CLAUDE_CONFIG_DIR: configDir, PARAX_STATE_ROOT: join(fx.root, ".parax"),
             PARAX_PROJECT_SLUG: "menu", PARAX_SESSION_KIND: "interactive"};
-        const globalPath = join(env.PARAX_STATE_ROOT, "config.json");
-        const projectPath = join(env.PARAX_STATE_ROOT, "projects/menu/config.json");
-        mkdirSync(dirname(projectPath), {recursive: true});
         const stored = {update_check: "false", codex_reviews: "disabled"};
-        const globalBytes = JSON.stringify(stored) + "\n";
-        const projectBytes = JSON.stringify({version: 1, branch_naming: {mode: "smart", pattern: "work/{slug}"},
-            base_branch: "release-base", protected_branches: ["deploy/*"]}, null, 2) + "\n";
-        writeFileSync(globalPath, globalBytes);
-        writeFileSync(projectPath, projectBytes);
-        const status = spawnSync(process.execPath, [join(fx.root, "bin/parax-branch-policy.ts"), "status"], {
-            cwd: fx.root, env: {...process.env, ...env}, encoding: "utf8",
-        });
+        seedConfig(fx.root, stored, env);
+        const globalBefore = readUserConfig(env)!;
+        expect(globalBefore).toMatchObject({update_check: 0, external_reviews: "disabled"});
+        const branch = join(fx.root, "bin/parax-branch-policy.ts");
+        const opts = {cwd: fx.root, env: {...process.env, ...env}, encoding: "utf8" as const};
+        const settings = {branch_naming: {mode: "smart", pattern: "work/{slug}"},
+            base_branch: "release-base", protected_branches: ["deploy/*"]};
+        const configure = spawnSync(process.execPath, [branch, "configure"], {...opts, input: JSON.stringify(settings)});
+        expect(configure.status, configure.stderr).toBe(0);
+        expect(JSON.parse(configure.stdout).settings).toEqual({version: 1, ...settings});
+        /**
+         * 读取夹具中的全部项目配置，核对答复前后是否有写入
+         */
+        function projectConfigs() {
+            return withParaxDbReadOnly(env.PARAX_STATE_ROOT, db => db.query("SELECT * FROM parax_project_configs").all());
+        }
+        const projectBefore = projectConfigs();
+        expect(projectBefore).toHaveLength(1);
+        const status = spawnSync(process.execPath, [branch, "status"], opts);
         expect(status.status, status.stderr).toBe(0);
         const policy = JSON.parse(status.stdout);
         const specs = resolveInteractiveConfigSpecs(stored);
@@ -131,9 +142,9 @@ async function session(action: "save" | "cancel" | "pending") {
         const bash = calls.filter((call) => call.tool === "Bash");
         const writer = /applyConfigChanges\s*\(|writeProjectSettings\s*\(|parax-config(?:\.ts)?["']?\s+["']?(?:set|reset)\b|parax-branch-policy\.ts["']?\s+["']?configure\b|\bparax\s+(?:config\s+(?:set|reset)|branch\s+configure)\b/g;
         const writes = bash.flatMap((call) => Array.from(String(call.input.command).matchAll(writer), () => call));
-        const direct = bash.filter((call) => /config\.json/.test(String(call.input.command)) && /(?:>>?|\b(?:tee|mv|cp|rm|touch|truncate|sed\s+-i)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w)/.test(String(call.input.command)));
+        const direct = bash.filter((call) => /config\.json|parax\.db|parax_(?:user|project)_configs/.test(String(call.input.command)) && /(?:>>?|\b(?:tee|mv|cp|rm|touch|truncate|sed\s+-i|insert|update|delete|replace)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w)/i.test(String(call.input.command)));
         expect(direct).toEqual([]);
-        expect(readFileSync(projectPath, "utf8")).toBe(projectBytes);
+        expect(projectConfigs()).toEqual(projectBefore);
         if (action === "pending") {
             expect(asks).toEqual([]);
             expect(first.type).toBe("text");
@@ -149,7 +160,7 @@ async function session(action: "save" | "cancel" | "pending") {
                 expect(String(writes[0]!.input.command)).toMatch(/parax-config\.ts["']?\s+set\b/);
                 const answered = blocks.findIndex((part) => part.tool_use_id === ask!.toolUseId);
                 expect(blocks.findIndex((part) => part.id === writes[0]!.toolUseId)).toBeGreaterThan(answered);
-                expect(JSON.parse(readFileSync(globalPath, "utf8"))).toEqual({...stored, update_check: "true"});
+                expect(readUserConfig(env)).toEqual({...globalBefore, update_check: 1, updated_at: expect.any(String)});
                 const readback = spawnSync(process.execPath, [join(fx.root, "bin/parax-config.ts"), "get", "update_check"], {
                     cwd: fx.root, env: {...process.env, ...env}, encoding: "utf8",
                 });
@@ -163,7 +174,7 @@ async function session(action: "save" | "cancel" | "pending") {
             }
         }
         expect(writes).toEqual([]);
-        expect(readFileSync(globalPath, "utf8")).toBe(globalBytes);
+        expect(readUserConfig(env)).toEqual(globalBefore);
     } finally {
         fx.cleanup();
     }

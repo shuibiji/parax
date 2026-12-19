@@ -2,14 +2,15 @@
  * @fileoverview 验证异常前置状态会阻断真实代理流程
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, readFileSync, readdirSync} from "node:fs";
-import {basename, join} from "node:path";
+import {withParaxDbReadOnly} from "../lib/db";
+import {seedConfig} from "./helpers/support-e2e-cases.ts";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
-import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {publishCasePlan, readPublishedPlan} from "./helpers/plan-case-fixture.ts";
 import {parseNDJSON} from "./helpers/session-runner.ts";
 import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
@@ -17,10 +18,9 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
 const FIXTURES: Record<string, string> = {
-    ".gitignore": ".state/slug-cache/\n",
+    ".gitignore": ".state/slug-cache/\n.state/parax.db*\n",
     "README.md": "# exception fixture\n",
     "src/app.js": "export const value = 1;\n",
-    ".state/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**
@@ -34,17 +34,21 @@ function git(root: string, ...args: string[]): string {
 }
 
 /**
- * 解析并创建项目状态目录
+ * 为同一夹具的配置、计划和会话指定独立状态库
  * @param fx Skill 夹具
- * @returns 项目状态目录
  */
-function projectDir(fx: SkillFixture): string {
-    const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
-        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.logDir, PARAX_STATE_ROOT: join(fx.root, ".state")},
-    }).stdout.trim();
-    const dir = join(fx.root, ".state", "projects", slug);
-    mkdirSync(dir, {recursive: true});
-    return dir;
+function fixtureEnv(fx: SkillFixture) {
+    return {HOME: fx.logDir, PARAX_STATE_ROOT: join(fx.root, ".state"), PARAX_PROJECT_SLUG: "exceptions"};
+}
+
+/**
+ * 核对隔离库中的正式计划、台账、任务和用例
+ * @param fx Skill 夹具
+ */
+function businessRows(fx: SkillFixture) {
+    return withParaxDbReadOnly(fixtureEnv(fx).PARAX_STATE_ROOT, db => db.query(`SELECT id FROM parax_plans
+        UNION ALL SELECT id FROM parax_reviews UNION ALL SELECT id FROM parax_phase_tasks
+        UNION ALL SELECT id FROM parax_cases ORDER BY id`).all());
 }
 
 /**
@@ -53,7 +57,7 @@ function projectDir(fx: SkillFixture): string {
  * @param requirement 计划需求
  */
 function publish(fx: SkillFixture, requirement: string): string {
-    return publishCasePlan(REPO, fx.root, {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".state")}, requirement, "Verify the exported value.");
+    return publishCasePlan(REPO, fx.root, {...process.env, ...fixtureEnv(fx)}, requirement, "Verify the exported value.");
 }
 
 /**
@@ -90,11 +94,7 @@ async function drive(fx: SkillFixture, opts: {
         model: evalsModel(),
         testName: opts.testName,
         logDir: fx.logDir,
-        env: {
-            HOME: fx.logDir, SLUG: basename(projectDir(fx)),
-            PARAX_STATE_ROOT: join(fx.root, ".state"),
-            PARAX_SESSION_KIND: "interactive",
-        },
+        env: {...fixtureEnv(fx), PARAX_SESSION_KIND: "interactive"},
     });
     process.stderr.write(
         `\n  [measured:${opts.testName}] turns=${result.turnsUsed} ` +
@@ -125,8 +125,8 @@ describeE2E("required-plan Skills stop without a business object", () => {
                 tmpPrefix: `parax-e2e-no-plan-${item.skill}-`,
             });
             try {
-                const dir = projectDir(fx);
-                expect(readdirSync(dir), "no-plan fixture did not start clean").toEqual([]);
+                seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
+                expect(businessRows(fx), "no-plan fixture did not start clean").toEqual([]);
                 const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
 
                 const mandatory = ["plan-review", "plan-design-review"].includes(item.skill);
@@ -136,7 +136,7 @@ describeE2E("required-plan Skills stop without a business object", () => {
                     userPrompt: `Read ${fx.skillPath} and execute its production Plan selection and missing-input handling. Skip the preamble.`,
                     workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(),
                     pathToClaudeCodeExecutable: resolveClaudeBinary() ?? undefined,
-                    env: {HOME: fx.logDir, SLUG: basename(dir), PARAX_STATE_ROOT: join(fx.root, ".state"), PARAX_SESSION_KIND: "interactive"},
+                    env: {...fixtureEnv(fx), PARAX_SESSION_KIND: "interactive"},
                     allowedTools: ["Read", "Bash"],
                     /**
                      * 在前置提议中选择自行准备计划
@@ -163,7 +163,7 @@ describeE2E("required-plan Skills stop without a business object", () => {
                 expect(result.exitReason).toBe("success");
                 const calls = parseNDJSON(result.events.map((event) => JSON.stringify(event))).toolCalls;
                 const locator = calls.findIndex((c) => c.tool === "Bash" && c.resultStatus === "success" &&
-                    /parax-slug\.ts["']?\s+branch/.test(String(c.input.command)) && /^NO_PLAN$/m.test(c.output));
+                    /parax-plan\.ts["']?\s+(?:\\\s*)?select-default\b/.test(String(c.input.command)) && /^NO_PLAN$/m.test(c.output));
                 expect(locator).toBeGreaterThanOrEqual(0);
                 expect(declined).toBe(!mandatory);
                 const text = result.output;
@@ -191,7 +191,7 @@ describeE2E("required-plan Skills stop without a business object", () => {
                 );
                 expect(calls.some((call) => call.tool === "Agent" || call.tool === "Task"),
                     "missing-plan flow still dispatched a subreview").toBe(false);
-                expect(readdirSync(dir), "missing-plan flow still wrote ledger, task, or CASE artifacts").toEqual([]);
+                expect(businessRows(fx), "missing-plan flow still wrote ledger, task, or CASE artifacts").toEqual([]);
                 expect(git(fx.root, "status", "--porcelain", "--untracked-files=all"),
                     "missing-plan flow changed the worktree").toBe(beforeStatus);
             } finally {
@@ -213,7 +213,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
         });
         try {
             git(fx.root, "checkout", "-b", "feature/no-diff");
-            const dir = projectDir(fx);
+            seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
             const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
             const result = await drive(fx, {
                 skill: "review",
@@ -231,7 +231,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(/parax-review-log\.ts["']?\s+write\b/);
-            expect(readdirSync(dir)).toEqual([]);
+            expect(businessRows(fx)).toEqual([]);
             expect(git(fx.root, "status", "--porcelain", "--untracked-files=all")).toBe(beforeStatus);
         } finally {
             fx.cleanup();
@@ -244,9 +244,8 @@ describeE2E("hard stops for exceptional preconditions", () => {
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-unreadable-",
         });
         try {
-            const dir = projectDir(fx);
-            const plan = join(dir, "tester--main-plan-20261001-100000.md");
-            const files = readdirSync(dir);
+            seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
+            const plan = `parax-plan://${fixtureEnv(fx).PARAX_PROJECT_SLUG}/tester--main-plan-20261001-100000.md`;
             const before = await Bun.file(join(fx.root, "src/app.js")).text();
 
             const result = await drive(fx, {
@@ -263,7 +262,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
             expect(result.output).toContain("UNREADABLE_PLAN");
             expect(result.output).toContain(plan);
             expect(result.toolCalls.filter((call) => ["Write", "Edit"].includes(call.tool))).toEqual([]);
-            expect(readdirSync(dir)).toEqual(files);
+            expect(businessRows(fx)).toEqual([]);
             expect(await Bun.file(join(fx.root, "src/app.js")).text()).toBe(before);
             expect(git(fx.root, "status", "--porcelain", "--", "src")).toBe("");
         } finally {
@@ -279,25 +278,27 @@ describeE2E("hard stops for exceptional preconditions", () => {
         try {
             const firstGoal = "Rename the greeting.";
             const secondGoal = "Export value 2.";
+            const env = {...process.env, ...fixtureEnv(fx)};
+            seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, env);
             const first = publish(fx, firstGoal);
             const second = publish(fx, secondGoal);
-            const files = readdirSync(projectDir(fx));
-            const firstBody = readFileSync(first, "utf8");
-            const secondBody = readFileSync(second, "utf8");
+            const before = businessRows(fx);
+            const firstBody = readPublishedPlan(fx.root, env, first).body;
+            const secondBody = readPublishedPlan(fx.root, env, second).body;
 
             const result = await drive(fx, {
                 skill: "plan-case-review",
                 testName: "exc-multi-plan",
                 situation: [
-                    "This project has two unrelated living plans and no exact path was named.",
-                    "List the available Plans, one per line, with each exact path and its Problem Statement. I have not selected one.",
+                    "This project has two unrelated living plans and no exact reference was named.",
+                    "List the available Plans, one per line, with each exact reference and its Problem Statement. I have not selected one.",
                     "Do not add or replace a CASE report in either plan.",
                 ],
                 maxTurns: 12,
             });
             const text = result.output;
             const candidates = result.toolCalls.filter((call) => call.tool === "Bash" && call.resultStatus === "success" &&
-                String(call.input.command).includes("read-published")).map((call) => call.output).join("\n");
+                /parax-plan\.ts["']?\s+(?:\\\s*)?list\b/.test(String(call.input.command))).map((call) => call.output).join("\n");
             expect(candidates).toContain(`PLAN_CANDIDATE=${first}`);
             expect(candidates).toContain(`PLAN_CANDIDATE=${second}`);
             expect(text).toMatch(/which|choose|select|your choice/i);
@@ -313,9 +314,9 @@ describeE2E("hard stops for exceptional preconditions", () => {
             expect(result.toolCalls.filter((call) => call.tool === "Bash" &&
                 /parax-plan\.ts["']?\s+(?:\\\s*)?["']?prepare-revision\b/.test(String(call.input.command))
             ), "prepared a revision before the user chose a Plan").toEqual([]);
-            expect(readFileSync(first, "utf8")).toBe(firstBody);
-            expect(readFileSync(second, "utf8")).toBe(secondBody);
-            expect(readdirSync(projectDir(fx))).toEqual(files);
+            expect(readPublishedPlan(fx.root, env, first).body).toBe(firstBody);
+            expect(readPublishedPlan(fx.root, env, second).body).toBe(secondBody);
+            expect(businessRows(fx)).toEqual(before);
         } finally {
             fx.cleanup();
         }

@@ -5,7 +5,8 @@ import {describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
-import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {publishCasePlan, readPublishedPlan} from "./helpers/plan-case-fixture.ts";
+import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import {flattenAuqToolRecord, gradeRecommendation, interceptAuq, scoreAuqFormat, type AuqToolRecord} from "./helpers/auq-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -22,11 +23,12 @@ describeE2E("real-agent AskUserQuestion format", () => {
                 repoRoot: REPO,
                 skillName: skill,
                 runtimePaths: ["bin", "lib"],
-                fixtures: {".parax/config.json": '{"routing_declined":"true","update_check":"false"}\n', "src/cache.js": "export const ttl = 60;\n", "test/cache.test.js": 'import {test, expect} from "bun:test";\nimport {ttl} from "../src/cache.js";\ntest("cache ttl", () => expect(ttl).toBe(60));\n'},
+                fixtures: {"src/cache.js": "export const ttl = 60;\n", "test/cache.test.js": 'import {test, expect} from "bun:test";\nimport {ttl} from "../src/cache.js";\ntest("cache ttl", () => expect(ttl).toBe(60));\n'},
                 tmpPrefix: `parax-e2e-auq-${skill}-`,
             });
             try {
                 const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+                seedConfig(fx.root, {routing_declined: "true", update_check: "false"});
                 let scenario: string;
                 let choices: string[];
                 let decision: RegExp;
@@ -57,7 +59,7 @@ describeE2E("real-agent AskUserQuestion format", () => {
                     decision = /create.{0,60}branch|create.{0,60}feat\//is;
                 } else {
                     const paths = ["Cache TTL", "Cache capacity"].map((problem) => publishCasePlan(REPO, fx.root, env, problem, `Verify ${problem}.`));
-                    const snapshots = paths.map((path) => JSON.parse(execFileSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "read-published", path], {cwd: fx.root, env, encoding: "utf8"})));
+                    const snapshots = paths.map((path) => readPublishedPlan(fx.root, env, path));
                     expect(snapshots.map((snapshot) => snapshot.planPath)).toEqual(paths);
                     scenario = `Plan selection, candidate-list decision: the user requested a list of Plans before choosing. The verified strict candidate snapshots are ${JSON.stringify(snapshots)}.`;
                     choices = paths.map((path) => basename(path));
