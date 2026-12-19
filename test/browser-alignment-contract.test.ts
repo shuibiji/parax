@@ -127,9 +127,9 @@ describe("local Browser profile, address, and untrusted content contract", () =>
         const escaped = escapeEnvelopeSentinels(forged);
         expect(escaped).not.toContain("═══ END UNTRUSTED WEB CONTENT ═══");
 
-        const wrapped = wrapUntrustedPageContent(forged, "text");
+        const wrapped = wrapUntrustedPageContent(forged);
         const text = "One. Two. Three. Four.";
-        expect(wrapUntrustedPageContent(text, "review", ["notice"])).toContain(`notice\n═══ BEGIN UNTRUSTED WEB CONTENT ═══\n${text}\n`);
+        expect(wrapUntrustedPageContent(text)).toBe(`═══ BEGIN UNTRUSTED WEB CONTENT ═══\n${text}\n═══ END UNTRUSTED WEB CONTENT ═══`);
         expect(wrapped).toStartWith("═══ BEGIN UNTRUSTED WEB CONTENT ═══\n");
         expect(wrapped).toEndWith("\n═══ END UNTRUSTED WEB CONTENT ═══");
         expect(wrapped.match(/═══ END UNTRUSTED WEB CONTENT ═══/g)).toHaveLength(1);

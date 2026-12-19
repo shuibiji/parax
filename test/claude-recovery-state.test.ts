@@ -2,13 +2,15 @@
  * @fileoverview 验证 Claude API 中断恢复的状态、分类和进程所有权合同
  */
 
-import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {afterEach, beforeEach, describe, expect, spyOn, test} from "bun:test";
+import * as childProcess from "node:child_process";
 import {existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs";
 
 import {
+    CLAUDE_RECOVERY_WORKER_MARKER,
     cancelClaudeRecovery,
     handleClaudeRecoveryHook,
     inspectClaudeRecovery,
@@ -257,6 +259,33 @@ describe("Claude recovery state", () => {
         writeClaudeRecoverySession(value, env);
         expect(stopAllClaudeRecoveryWorkers(env)).toEqual({stopped: 0, refused: 0, stale: 0});
         expect(readClaudeRecoverySession(value.sessionId, env)).toBeNull();
+    });
+
+    test("recognizes a Windows worker through CIM and falls back to WMIC on query failure", () => {
+        const worker = {pid: process.pid, token: "worker-token-value-001", startedAt: "2026-08-28T00:00:00.000Z"};
+        const value = session({status: "resuming", worker});
+        writeClaudeRecoverySession(value, env);
+        const command = `bun worker ${value.sessionId} ${worker.token} ${CLAUDE_RECOVERY_WORKER_MARKER}`;
+        const platform = process.platform;
+        const query = spyOn(childProcess, "execFileSync");
+        try {
+            Object.defineProperty(process, "platform", {value: "win32"});
+            query.mockReturnValueOnce(command);
+            expect(inspectClaudeRecovery(env)).toMatchObject({resuming: 1, stale: 0});
+            expect(query.mock.calls[0]?.[0]).toBe("powershell.exe");
+            expect(query.mock.calls[0]?.[1]).toContainEqual(expect.stringContaining(`Get-CimInstance Win32_Process -Filter 'ProcessId=${worker.pid}'`));
+            query.mockImplementationOnce(() => {
+                throw new Error("CIM unavailable");
+            });
+            query.mockReturnValueOnce(`CommandLine=${command}`);
+            expect(inspectClaudeRecovery(env).stale).toBe(0);
+            expect(query.mock.calls[2]?.[0]).toBe("wmic");
+            query.mockReturnValueOnce(command.replace(worker.token, "foreign-worker-token"));
+            expect(inspectClaudeRecovery(env).stale).toBe(1);
+        } finally {
+            Object.defineProperty(process, "platform", {value: platform});
+            query.mockRestore();
+        }
     });
 
     test("does not signal a foreign process from an unverified state record", () => {

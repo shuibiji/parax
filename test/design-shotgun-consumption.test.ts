@@ -34,6 +34,20 @@ function ordered(text: string, ...steps: string[]): void {
     }
 }
 
+test.each(["claude", "codex"])("reads optional Plan references, direction IDs and mapped mockups on %s", (host) => {
+    const intake = renderTemplate(readFileSync(join(DIR, "../design-consultation/sections/intake-and-system.md.tmpl"), "utf8"),
+        "design-consultation", getHostConfig(host), 2);
+    const background = intake.slice(0, intake.indexOf("**Plan output requested"));
+    ordered(background, "skip Plan discovery", 'parax-plan.ts" list', "PLAN_CANDIDATE", 'parax-plan.ts" read-published', "relevance");
+    expect(background).not.toContain("{user}--{branch}-plan-");
+    const html = renderTemplate(readFileSync(join(DIR, "../design-html/sections/source-and-generation.md.tmpl"), "utf8"),
+        "design-html", getHostConfig(host), 2);
+    ordered(html, 'parax-plan-direction.ts" read "<id>"', 'parax-plan-direction.ts" latest', "PLAN_DIRECTION=<id>", 'read "<id>"', "PLAN_DIRECTION=none");
+    for (const text of [html, render("sections/exploration.md.tmpl", host)]) {
+        ordered(text, "`approvedMockups`", "mockupPaths(", "[row.path]", "PNG");
+    }
+});
+
 describe("Design Shotgun entry consumption", () => {
     test.each(["claude", "codex"])("wires entry, source confirmation, Revisit and the two handoffs on %s", (host) => {
         const main = render("SKILL.md.tmpl", host);

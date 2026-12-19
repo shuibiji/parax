@@ -8,6 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {clearPendingFeedback, readDesignFeedback} from "../lib/design-artifact.ts";
+import {ensureDesignDaemon, stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
 
 let root = "";
@@ -77,6 +78,19 @@ beforeEach(() => {
 afterEach(() => {
     rmSync(root, {recursive: true, force: true});
 });
+
+test("starts the design daemon with the running Bun executable when PATH is empty", async () => {
+    const daemon = await ensureDesignDaemon({
+        stateRoot: root, slug: "owner-repo", runtimeRoot: join(import.meta.dir, ".."),
+        runtimeVersion: "test-version", daemonEnv: {PATH: root},
+    });
+    try {
+        expect(daemon.spawned).toBe(true);
+        expect(await (await fetch(`http://127.0.0.1:${daemon.port}/health`)).json()).toMatchObject({ok: true, version: "test-version"});
+    } finally {
+        await stopDesignDaemon({daemon});
+    }
+}, 15_000);
 
 describe("design daemon endpoints", () => {
     test("hosts independent boards and derives sourceDir from the HTML realpath", async () => {

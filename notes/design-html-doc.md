@@ -13,7 +13,7 @@
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
 | [/plan](plan-doc.md#formal-plan)、[PDR](plan-deisgn-review-doc.md#pdr-15)、经批准写回的 [Shotgun](design-shotgun-doc.md#shotgun-publication) | /design-html | 正式 Plan 完整快照及 Approved Mockups 准确 PNG；`read-published` 后另读图 | 仅实际采用的 Plan/图进入来源字段，不改 Plan |
-| [/plan-review](plan-review-doc.md#plan-direction) | /design-html | [Plan Direction](scripts/resolvers/gen-plan-direction.md)：已有准确路径直接 `read`，否则先 `latest` | 仅在采用正式 Plan 时读取适用方向；none 略过，报错只影响该方向 |
+| [/plan-review](plan-review-doc.md#plan-direction) | /design-html | [Plan Direction](scripts/resolvers/gen-plan-direction.md)：已有方向 ID 直接 `read`，否则先 `latest` | 仅在采用正式 Plan 时读取适用方向；none 略过，报错只影响该方向 |
 | [Consultation](design-consultation-doc.md#consultation-visuals)、[Shotgun](design-shotgun-doc.md#shotgun-visuals) 或 [PDR](plan-deisgn-review-doc.md#pdr-15) 设计目录 | /design-html | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准列表行或准确目录 reader，另读 PNG | 与 Plan 行是不同来源；已有取舍直接沿用，未定才问，不互相替换 |
 | [Consultation](design-consultation-doc.md#consultation-system) 或获准导出的入口 | /design-html | 项目最上层的 DESIGN.md；`system check` | Setup 读全文；Plan 提案仅作本页输入，根 DESIGN.md 由设计系统入口发布；已有系统不提出导出 |
 | /design-html | evolve 或用户选作参考的 [/design-review](design-review-doc.md#review-3-1) | [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md) 的成品与元数据；`finalized read` | 元数据与实际源码一起读；组件源码只作参考，运行页面与批准图分别核实 |
@@ -40,7 +40,7 @@
 | [gen-design-html-policy](scripts/resolvers/gen-design-html-policy.md) | 无参数；当前页面及准确来源 | 输入识别至生成、预览和交付 | 实际成品、来源记录及交付选择 |
 | [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | html；成品中实际提取的设计值 | 输入读取与 Save 阶段 | 系统约束及适用的项目文件导出 |
 | [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | standalone；指定、带入的 Plan 或默认发现 | 来源选择 | 保留选定的准确路径及完整快照；明确按非 Plan 来源独立运行时跳过 |
-| [gen-plan-direction](scripts/resolvers/gen-plan-direction.md) | 本次采用的正式 Plan 和适用方向路径 | 页面分析前 | 按 [Source Readers](#html-3-1) 取得方向正文 |
+| [gen-plan-direction](scripts/resolvers/gen-plan-direction.md) | 本次采用的正式 Plan 和适用方向 ID | 页面分析前 | 按 [Source Readers](#html-3-1) 取得方向正文 |
 | [gen-browser-capability-probe](scripts/resolvers/gen-browser-capability-probe.md) | 由 HTML Policy 内嵌 | 公共合同规定的浏览器操作前 | 真实可用结果及公共失败出口 |
 | [gen-prior-learnings](scripts/resolvers/gen-prior-learnings.md)、[gen-prior-decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目和本页任务 | 入口 | 核实后适用于本页的经验及既有决定 |
 | [gen-capture-decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions) | 适用长期决定 | 入口载入规则；长期决定形成时立即执行 | 实际记录结果，随后继续原业务步骤 |
@@ -110,11 +110,11 @@ Restricted project write → retain approved input and target; resume when writa
 
 PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Handoff and Exit](plan-deisgn-review-doc.md#pdr-24)。
 
-正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的准确图片路径和文字约束。
+正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的图片关联键和文字约束。
 
 采用正式 Plan 时复用[计划选择](scripts/resolvers/gen-plan-selection-policy.md#branches)返回的 `PLAN_FILE` 与完整 `PLAN_SNAPSHOT`。本入口只读 Plan：从正文取本页需求与流程，分别使用适用的工程失败模式、`proposedDesign`、`approvedDesignDirection` 和 `approvedMockups`；任务清单不代替需求，不创建修订。
 
-目录批准和 Plan 行分别按[来源读取](#html-3-1)处理。目录当前批准为另一张图时仍保留 Plan 记录的准确路径；同屏同日的同路径可能已覆盖。读图失败或像素与记录冲突时说明实际情况，停止使用该视觉参考，保留有效的 Plan 文字和独立工作。
+目录批准和 Plan 行分别按[来源读取](#html-3-1)处理。目录当前批准为另一张图时仍保留 Plan 记录的原键；同屏同日的同路径可能已覆盖。读图失败或像素与记录冲突时说明实际情况，停止使用该视觉参考，保留有效的 Plan 文字和独立工作。
 
 `DESIGN.md` 和 `TODOS.md` 固定在项目最上层目录；批准和成品元数据保存在项目库 `parax_designs`，图片和页面源码使用 slug 状态目录。`designs/` 是当前工作区，同日写入覆盖原路径。正式 Plan 的结构沿用其生产者合同。
 
@@ -132,7 +132,7 @@ PDR、Consultation 或 Shotgun 可推荐本入口；用户明确选做时沿用�
 **Plan Direction**
 
 - **产物：** 生产时机见 [Plan Review](plan-review-doc.md#plan-direction)，格式、命令及读取结果直接引用 [Plan Direction](scripts/resolvers/gen-plan-direction.md)。
-- **读取：** 采用正式 Plan 且已有准确方向路径时直接 `parax-plan-direction.ts read <path>`；没有指定才 `latest`，返回路径后读该路径，none 时继续。
+- **读取：** 采用正式 Plan 且已有方向 ID 时直接 `parax-plan-direction.ts read <id>`；没有指定才用 `latest`。返回 `PLAN_DIRECTION=<id>` 时将该 ID 交给 `read <id>` 读取正文，返回 `PLAN_DIRECTION=none` 时略过。
 - **消费：** 核对方向与当前 Plan、页面和已有决定是否相符。与本页无关的方向直接略过，不提问。只将适用的 Vision、Accepted Scope 和理由用于本页；Deferred、Skipped 不纳入批准范围，Reviewer Concerns 只作风险提示。读取失败报告原错，保留有效 Plan 与独立工作。
 
 **正式 Plan 与 PDR 批准图**
@@ -140,7 +140,7 @@ PDR、Consultation 或 Shotgun 可推荐本入口；用户明确选做时沿用�
 - **来源：** `/plan` 发布正式 Plan；
   `/plan-design-review` 或经批准的 `/design-shotgun` 写入 Approved Mockups
 - **正式读取的结果：** 默认发现已取得完整快照就复用；其余选定的准确路径由 Plan Selection 用 `parax-plan.ts read-published` 严格读取一次。快照见 [Formal Plan](plan-doc.md#formal-plan)，节点见 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。
-- **生成前怎样使用：** 选取本页适用的 `screen`、`path`、`direction`、`notes`，另读该 `path` 的真实 PNG，结合文字约束分析布局、颜色和字体。PDR 同屏多组选图时，以正式 Plan 最终采用的该屏一行为准。无适用图片仍可按 Plan 生成；只记录实际采用的 Plan 和 PNG。
+- **生成前怎样使用：** 选取本页适用的 `screen`、`path`、`direction`、`notes`。保留 `path` 原键，用 `lib/plan-artifact.ts` 的 `mockupPaths(stateRoot, slug, [row.path])` 取得当前项目的本地路径，再读真实 PNG，结合文字约束分析布局、颜色和字体。PDR 同屏多组选图时，以正式 Plan 最终采用的该屏一行为准。无适用图片仍可按 Plan 生成；只记录实际采用的 Plan 和 PNG。
 
 **目录批准图**
 
@@ -313,7 +313,7 @@ TypeScript 负责结构、字段和更新位置。设计判断由实际页面核
 
 ## Scenario Verification
 
-覆盖独立 PNG 与默认发现、主 Plan 后补图仍保留其约束、已有选择不重问、可选读取失败继续及必需 Plan 失败只停依赖项、复用完整快照、方向准确路径与 latest、批准列表与目录读取、适用 Plan 行的真实 PNG、普通原型与正式成品的全文。核对入口经验和决定确实进入页面、长期决定即时记录、根规范与已确认偏离、实际 Pretext 排版与四宽度；首次截图、每轮准确参考图、局部修改简报、Iterate 留用当前预览与最终服务清理。
+覆盖独立 PNG 与默认发现、主 Plan 后补图仍保留其约束、已有选择不重问、可选读取失败继续及必需 Plan 失败只停依赖项、复用完整快照、方向 ID 与 latest、批准列表与目录读取、适用 Plan 行经 `mockupPaths` 解析的真实 PNG、普通原型与正式成品的全文。核对入口经验和决定确实进入页面、长期决定即时记录、根规范与已确认偏离、实际 Pretext 排版与四宽度；首次截图、每轮准确参考图、局部修改简报、Iterate 留用当前预览与最终服务清理。
 
 测试验证 writer 返回的目录、十字段及全文对应获批工作稿；业务交付消费本次回执中的 `metadata.html_file`，再处理去向；未明只核实、失败不交旧稿。覆盖导出 Skip、真错、成功导出后页面保存失败、受限项目写入待实际退出与同轮只续首个未完步骤；核对 Copy 的单独授权及其待写状态、Done 不改源码、Review 仅消费选定参考，并检查 HTML 在结束前按公共合同记录经验。
 

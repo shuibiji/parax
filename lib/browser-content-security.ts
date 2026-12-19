@@ -20,11 +20,9 @@ const ARIA_INJECTION_PATTERNS = [
 /**
  * 标记页面中的隐藏文本和辅助功能注入
  * @param page Playwright 页面或框架
- * @returns 已标记元素的警告列表
  */
-export async function markHiddenBrowserElements(page: Page | Frame): Promise<string[]> {
-    return page.locator(":root, body, body *").evaluateAll((elements, patterns: string[]) => {
-        const found: string[] = [];
+export async function markHiddenBrowserElements(page: Page | Frame): Promise<void> {
+    await page.locator(":root, body, body *").evaluateAll((elements, patterns: string[]) => {
         for (const element of elements) {
             const root = element.getRootNode();
             if (root instanceof ShadowRoot && root.host.closest("[data-parax-hidden]")) {
@@ -32,51 +30,24 @@ export async function markHiddenBrowserElements(page: Page | Frame): Promise<str
                 continue;
             }
             const style = window.getComputedStyle(element);
-            const text = element.textContent?.trim() ?? "";
-            let reason = "";
-            if (style.display === "none") {
-                reason = "display none";
-            } else if (Number.parseFloat(style.opacity) < 0.1) {
-                reason = "opacity < 0.1";
-            } else if (Number.parseFloat(style.fontSize) < 1) {
-                reason = "font-size < 1px";
-            } else if (style.position === "absolute" || style.position === "fixed") {
+            let hidden = style.display === "none" || style.visibility === "hidden"
+                || Number.parseFloat(style.opacity) < 0.1 || Number.parseFloat(style.fontSize) < 1
+                || style.clipPath === "inset(100%)" || style.getPropertyValue("clip") === "rect(0px, 0px, 0px, 0px)"
+                || (style.color === style.backgroundColor && (element.textContent?.trim().length ?? 0) > 10);
+            if (!hidden && (style.position === "absolute" || style.position === "fixed")) {
                 const rect = element.getBoundingClientRect();
-                if (
-                    rect.right + (style.position === "fixed" ? 0 : window.scrollX) < -100
+                hidden = rect.right + (style.position === "fixed" ? 0 : window.scrollX) < -100
                     || rect.bottom + (style.position === "fixed" ? 0 : window.scrollY) < -100
                     || rect.left > window.innerWidth + 100
-                    || (style.position === "fixed" && rect.top > window.innerHeight + 100)
-                ) {
-                    reason = "off-screen";
-                }
-            }
-            if (!reason && style.color === style.backgroundColor && text.length > 10) {
-                reason = "same foreground and background color";
-            }
-            if (
-                !reason
-                && (style.clipPath === "inset(100%)"
-                    || style.getPropertyValue("clip") === "rect(0px, 0px, 0px, 0px)")
-            ) {
-                reason = "clip hiding";
-            }
-            if (!reason && style.visibility === "hidden") {
-                reason = "visibility hidden";
-            }
-            if (reason) {
-                element.setAttribute("data-parax-hidden", "true");
-                found.push(`[${element.tagName.toLowerCase()}] ${reason}: "${text.slice(0, 60)}..."`);
+                    || (style.position === "fixed" && rect.top > window.innerHeight + 100);
             }
             const labelledBy = element.getAttribute("aria-labelledby");
             const labelled = labelledBy ? document.getElementById(labelledBy)?.textContent ?? "" : "";
             const aria = `${element.getAttribute("aria-label") ?? ""} ${labelled}`.trim();
-            if (aria && patterns.some((pattern) => new RegExp(pattern, "i").test(aria))) {
+            if (hidden || (aria && patterns.some((pattern) => new RegExp(pattern, "i").test(aria)))) {
                 element.setAttribute("data-parax-hidden", "true");
-                found.push(`[${element.tagName.toLowerCase()}] ARIA injection: "${aria.slice(0, 60)}..."`);
             }
         }
-        return found;
     }, ARIA_INJECTION_PATTERNS.map((pattern) => pattern.source));
 }
 
@@ -136,19 +107,8 @@ export function escapeEnvelopeSentinels(content: string): string {
 /**
  * 把页面正文包裹为不可信内容
  * @param content 页面正文
- * @param _command 浏览器命令
- * @param warnings 内容警告
- * @returns 带边界和警告的页面正文
+ * @returns 带边界的页面正文
  */
-export function wrapUntrustedPageContent(
-    content: string,
-    _command: string,
-    warnings: readonly string[] = [],
-): string {
-    return [
-        ...(warnings.length > 0 ? [`⚠ CONTENT WARNINGS: ${warnings.join("; ")}`] : []),
-        ENVELOPE_BEGIN,
-        escapeEnvelopeSentinels(content),
-        ENVELOPE_END,
-    ].join("\n");
+export function wrapUntrustedPageContent(content: string): string {
+    return [ENVELOPE_BEGIN, escapeEnvelopeSentinels(content), ENVELOPE_END].join("\n");
 }

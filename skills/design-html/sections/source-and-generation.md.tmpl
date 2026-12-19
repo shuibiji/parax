@@ -9,13 +9,16 @@ Use the HTML Prototype Policy readers. For a selected Plan use the same complete
 extract this page's requirements and normal flows from the body, and applicable error and recovery
 constraints from `engFailureModes`. Tasks alone do not describe the page. Apply `proposedDesign`
 as a proposal and `approvedDesignDirection` as the agreed direction. For the applicable final
-`approvedMockups` row, read the PNG at its recorded path and use its direction and notes. If reading
+`approvedMockups` row, keep `path` as the original key. In Bun call `mockupPaths(stateRoot, slug, [row.path])`
+from `${PARAX_ROOT}/lib/plan-artifact.ts` with the current state root and project slug. Read the PNG
+at the returned local path, never the asset ID, and use the row's direction and notes. If resolution or reading
 fails or the pixels conflict with the record, explain the discrepancy, drop that visual reference
 and continue with the valid Plan text. Do not substitute the directory's current approval or edit the Plan.
 
 Look up a direction only for a selected formal Plan:
-- With an exact direction path, run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact-path>"`.
-- Without one, run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest`; read the returned path or skip `PLAN_DIRECTION=none`.
+- With a direction ID, run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<id>"` directly.
+- Without one, run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest`. For `PLAN_DIRECTION=<id>`,
+  run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<id>"` with that ID. Skip `PLAN_DIRECTION=none`.
 
 Report a read or lookup error and continue work independent of that direction.
 Skip an unrelated direction without asking. Apply relevant Vision, Accepted Scope and reasons;

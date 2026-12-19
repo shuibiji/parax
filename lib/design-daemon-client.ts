@@ -194,7 +194,7 @@ export async function ensureDesignDaemon(options: {
         const startupLog = join(paths.projectDir, "design-daemon-startup.log");
         writeFileSync(startupLog, "", {encoding: "utf8", mode: 0o600});
         const logFd = openSync(startupLog, "a");
-        const child = spawn("bun", [
+        const child = spawn(process.execPath, [
             join(options.runtimeRoot, "bin", "parax-design.ts"),
             "daemon-run", "--state-file", paths.stateFile,
             "--runtime-version", options.runtimeVersion,
