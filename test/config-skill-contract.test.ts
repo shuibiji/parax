@@ -1,5 +1,5 @@
 /**
- * @fileoverview 从两种宿主的配置入口提取命令，核对真实读写和工作树边界
+ * @fileoverview 从三种宿主的配置入口提取命令，核对真实读写和工作树边界
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
@@ -7,12 +7,35 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {withParaxDbReadOnly} from "../lib/db";
-import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {localBranches} from "../bin/parax-branch-policy.ts";
+import type {InteractiveConfigSpec} from "../lib/interactive-prompts.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
+
+const HOSTS = ["claude", "codex", "agy"] as const;
+// 预期顺序独立于运行时清单
+const ITEMS = [
+    ["routing_declined", "global", "set", "false", "true|false"],
+    ["branch_naming_default", "global", "set", "ask", "ask|smart"],
+    ["update_check", "global", "set", "true", "true|false"],
+    ["claude_api_recovery", "global", "set", "true", "true|false"],
+    ["codex_reviews", "global", "set", "enabled", "enabled|disabled"],
+    ["skip_eng_review", "global", "set", "false", "true|false"],
+    ["global.careful_patterns", "global", "careful-patterns", "0", "replace|clear"],
+    ["max_concurrency", "global", "concurrency", "4", "1|2|4|8"],
+    ["review codex", "routes", "review", "codex → claude: model follow, effort follow", "claude|agy|--reset"],
+    ["review claude", "routes", "review", "claude → codex: model follow, effort follow", "codex|agy|--reset"],
+    ["review agy", "routes", "review", "agy → codex: model follow, effort follow", "codex|claude|--reset"],
+    ["base_branch", "project", "branch configure", "auto", "local|custom|auto"],
+    ["branch_naming_mode", "project", "branch configure", "ask", "ask|smart|inherit"],
+    ["branch_naming_pattern", "project", "branch configure", "none", "replace|clear"],
+    ["protected_branches", "project", "branch configure", "[]", "names/globs|clear"],
+    ["no_test_bootstrap", "project", "audit", "false", "true|false"],
+    ["project.careful_patterns", "project", "careful-patterns", "0", "replace|clear"],
+];
 
 /**
  * 找出包含指定调用的完整命令块
@@ -29,33 +52,42 @@ function block(product: string, marker: string): string {
  * 准备带空格的安装目录，并记录项目命令收到的参数和输入
  * @param host 被测宿主
  */
-function fixture(host: "claude" | "codex") {
+function fixture(host: typeof HOSTS[number]) {
     const root = mkdtempSync(join(tmpdir(), "parax config "));
     roots.push(root);
-    const runtime = join(root, ".codex", "parax");
+    const runtime = host === "agy" ? join(root, ".parax", "agy-runtime") : join(root, ".codex", "parax");
     const calls = join(root, "branch.jsonl");
     const repo = join(root, "project");
     const cwd = join(repo, "src");
-    const state = join(root, ".parax");
+    const state = join(root, "state");
     mkdirSync(cwd, {recursive: true});
     mkdirSync(join(runtime, "bin"), {recursive: true});
     symlinkSync(join(ROOT, "bin/parax-config.ts"), join(runtime, "bin/parax-config.ts"));
     writeFileSync(join(runtime, "bin/parax-branch-policy.ts"), `
 import {appendFileSync, readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
-const args = process.argv.slice(2);
-const input = readFileSync(0, "utf8");
-appendFileSync(${JSON.stringify(calls)}, JSON.stringify({cwd: process.cwd(), args, input}) + "\\n");
-const proc = spawnSync(process.execPath, [${JSON.stringify(join(ROOT, "bin/parax-branch-policy.ts"))}, ...args], {input, stdio: ["pipe", "inherit", "inherit"]});
-process.exit(proc.status ?? 1);
+export {localBranches} from ${JSON.stringify(join(ROOT, "bin/parax-branch-policy.ts"))};
+if (import.meta.main) {
+    const args = process.argv.slice(2);
+    const input = readFileSync(0, "utf8");
+    appendFileSync(${JSON.stringify(calls)}, JSON.stringify({cwd: process.cwd(), args, input}) + "\\n");
+    const proc = spawnSync(process.execPath, [${JSON.stringify(join(ROOT, "bin/parax-branch-policy.ts"))}, ...args], {input, stdio: ["pipe", "inherit", "inherit"]});
+    process.exit(proc.status ?? 1);
+}
 `);
-    const product = host === "claude"
-        ? rewriteClaudeSkill(readFileSync(join(ROOT, "skills/config/SKILL.md"), "utf8"), runtime)
-        : readFileSync(codexSkillPath("config"), "utf8");
+    symlinkSync(join(ROOT, "bin/parax-design.ts"), join(runtime, "bin/parax-design.ts"));
+    let product;
+    if (host === "claude") {
+        product = rewriteClaudeSkill(readFileSync(join(ROOT, "skills/config/SKILL.md"), "utf8"), runtime);
+    } else if (host === "codex") {
+        product = readFileSync(codexSkillPath("config"), "utf8");
+    } else {
+        product = agySkillText("config");
+    }
     // 宿主命令只用夹具提供的版本和模型清单
     writeFileSync(join(root, "agy"), '#!/bin/sh\n[ "$1" = models ] || exit 1\necho orchestrator\n', {mode: 0o755});
     writeFileSync(join(root, "codex"), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho 1.2.3\n', {mode: 0o755});
-    const env = {HOME: root, TMPDIR: root, PATH: `${root}:${process.env.PATH}`, LC_ALL: "C", GIT_CEILING_DIRECTORIES: root};
+    const env = {HOME: root, PARAX_STATE_ROOT: state, SLUG: "stale", TMPDIR: root, PATH: `${root}:${process.env.PATH}`, LC_ALL: "C", GIT_CEILING_DIRECTORIES: root};
     const init = spawnSync("git", ["init", "-q", "-b", "topic"], {cwd: repo, env, encoding: "utf8"});
     expect(init.status, init.stderr).toBe(0);
     const origin = spawnSync("git", ["remote", "add", "origin", join(root, "fixtures", "project.git")], {cwd: repo, env, encoding: "utf8"});
@@ -69,7 +101,7 @@ process.exit(proc.status ?? 1);
      */
     function run(script: string, directory = cwd, args: string[] = [], patch = "") {
         return spawnSync("bash", ["-c", script, "config", ...args], {
-            cwd: directory, env: {...env, PATCH: patch}, encoding: "utf8", input: "",
+            cwd: directory, env: {...env, PATCH: patch, ACTION: args[0], PROJECT: args[1]}, encoding: "utf8", input: "",
         });
     }
     return {root, cwd, state, calls, product, run};
@@ -82,25 +114,35 @@ afterEach(() => {
 });
 
 describe("session configuration entry", () => {
-    test("both hosts render the native question, text fallback and no-write rules without a preamble", () => {
+    test("all hosts distinguish direct, single-question and display-only requests without a preamble", () => {
         const template = readFileSync(join(ROOT, "skills/config/SKILL.md.tmpl"), "utf8");
         expect(template.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
-        expect(template).toContain("on AGY use `ask_question`");
-        for (const host of ["claude", "codex"] as const) {
+        const entries = {claude: "/parax:config", codex: "$parax-config", agy: "/parax-config"};
+        for (const host of HOSTS) {
             const {product} = fixture(host);
             expect(product).not.toContain("## Preamble");
-            expect(product).toContain(host === "claude" ? "AskUserQuestion" : "request_user_input");
-            expect(product).toContain("In an interactive session, if the tool is absent or its call failed before showing the question, present the same choices in text and wait for the user's reply.");
-            const stop = product.indexOf("If `PARAX_SESSION_KIND=spawned`, stop after displaying the settings.");
-            expect(stop).toBeGreaterThan(-1);
-            expect(product.indexOf("Otherwise, ask which setting and action")).toBeGreaterThan(stop);
-            expect(product).toContain("In a spawned session, leave any missing choice pending without asking in chat or changing any settings.");
-            expect(product).toMatch(/delivery is uncertain, leave it pending/i);
-            expect(product).toMatch(/Cancellation, no answer, view-only, or an incomplete choice makes no change/i);
+            expect(product).toContain(`# ${entries[host]}`);
+            for (const phrase of ["Full command: run directly, no popup", "exactly one unambiguous allowed action", "Never eval user text",
+                "Write once, never retry", "ask exactly one native question", "AskUserQuestion (including MCP, max four options) on Claude",
+                "`request_user_input` on Codex", "`ask_question` on AGY", "1/2/4/8 plus built-in Other", "no follow-up",
+                "absent, over capacity, unsupported or definitely not shown, list all choices once in text and wait",
+                "delivery is uncertain, wait without repeating", "No arguments: zero popups", "Show all 17 rows in order",
+                "Reply with `<number|key> <value>`", "or just `<number|key>`", "`PARAX_SESSION_KIND=spawned` or view-only sessions, display only",
+                "Never write on cancellation, ambiguity, no answer, incomplete input or prohibited writes", "never infer scope",
+                "preserve the other field", "never built-ins or status", "Autoplan still runs engineering review."]) {
+                expect(product).toContain(phrase);
+            }
         }
     });
 
-    test.each(["claude", "codex"] as const)(
+    test("a failed local branch query reports Git's error instead of returning an empty list", () => {
+        const {root} = fixture("claude");
+        const git = spawnSync("git", ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], {cwd: root, encoding: "utf8"});
+        expect(git.status).toBe(128);
+        expect(() => localBranches(root)).toThrow(git.stderr.trimEnd());
+    });
+
+    test.each([...HOSTS])(
         "%s displays read-only menu inputs and preserves global command results", (host) => {
             const fx = fixture(host);
             const menu = block(fx.product, "currentInteractiveConfigSpecs");
@@ -120,17 +162,23 @@ describe("session configuration entry", () => {
             }
             const cold = fx.run(menu);
             expect(cold.status, cold.stderr).toBe(0);
-            const specs = resolveInteractiveConfigSpecs({});
-            expect(specs).toHaveLength(5);
-            expect(JSON.parse(cold.stdout)).toEqual(specs);
+            const specs: InteractiveConfigSpec[] = JSON.parse(cold.stdout);
+            expect(specs.map(spec => [spec.number, spec.key, spec.scope, spec.action, spec.current, spec.values.join("|")]))
+                .toEqual(ITEMS.map((row, index) => [index + 1, ...row]));
+            expect(specs.slice(0, 6).map(spec => spec.source)).toEqual(Array(6).fill("default"));
+            expect(specs.slice(11).map(spec => spec.source)).toEqual(["auto", "follow global", "unset",
+                "built-in (main, master, develop, developer, uat, test) + extra", "default", "built-in + global + project"]);
+            const outside: InteractiveConfigSpec[] = JSON.parse(fx.run(menu, fx.root).stdout);
+            expect(outside.slice(0, 11)).toEqual(specs.slice(0, 11));
+            expect(outside.slice(11).map(spec => spec.source)).toEqual(Array(6).fill("requires a Git working tree"));
             const listed = JSON.parse(global("list").stdout) as Array<{key: string; value: string; source: string}>;
             expect(listed).toHaveLength(6);
             expect(listed.map(({source}) => source)).toEqual(Array(6).fill("default"));
             expect(JSON.parse(global("defaults").stdout)).toEqual(listed.map(({key, value}) => ({key, value})));
-            const hidden = "routing_declined";
-            expect(specs.some(({key}) => key === hidden)).toBe(false);
-            expect(global("get", [hidden]).stdout).toBe("false");
-            expect(global("is-set", [hidden]).stdout).toBe("false");
+            const routing = "routing_declined";
+            expect(specs[0]?.key).toBe(routing);
+            expect(global("get", [routing]).stdout).toBe("false");
+            expect(global("is-set", [routing]).stdout).toBe("false");
             expect(existsSync(fx.state)).toBe(false);
 
             expect(global("careful-patterns", ["get", "--global"]).stdout).toBe("");
@@ -152,28 +200,70 @@ describe("session configuration entry", () => {
             const original = account();
             const read = fx.run(menu);
             expect(read.status, read.stderr).toBe(0);
-            expect(JSON.parse(read.stdout)).toEqual(resolveInteractiveConfigSpecs({update_check: "false"}));
+            specs[2] = {...specs[2]!, current: "false", source: "set"};
+            specs[7] = {...specs[7]!, current: "5", source: "custom"};
+            specs[9] = {...specs[9]!, current: "claude → agy: model follow, effort follow", source: "custom target"};
+            expect(JSON.parse(read.stdout)).toEqual(specs);
             expect(account()).toEqual(original);
             const bad = `invalid 'quoted' * $(touch unexpected)`;
             expect(global("get", [bad], 1).stderr).toContain(`unknown key "${bad}"`);
-            expect(global("set", [hidden, bad], 1).stderr).toContain(`illegal value "${bad}"`);
+            expect(global("set", [routing, bad], 1).stderr).toContain(`illegal value "${bad}"`);
             expect(account()).toEqual(original);
             expect(existsSync(join(fx.root, "unexpected"))).toBe(false);
-            expect(global("set", [hidden, "true", "ignored extra"]).stdout).toBe("");
-            expect(global("get", [hidden]).stdout).toBe("true");
-            expect(global("is-set", [hidden]).stdout).toBe("true");
+            expect(global("set", [routing, "true", "ignored extra"]).stdout).toBe("");
+            expect(global("get", [routing]).stdout).toBe("true");
+            expect(global("is-set", [routing]).stdout).toBe("true");
             expect(account(`routing_declined, branch_naming_default, update_check, api_recovery_enabled,
                 external_reviews, skip_eng_review, careful_patterns`)).toEqual({
                 routing_declined: 1, branch_naming_default: "ask", update_check: 0, api_recovery_enabled: 1,
                 external_reviews: "enabled", skip_eng_review: 0, careful_patterns: "",
             });
-            expect(global("reset", [hidden]).stdout).toBe("");
-            expect(global("get", [hidden]).stdout).toBe("false");
-            expect(global("is-set", [hidden]).stdout).toBe("false");
+            expect(global("reset", [routing]).stdout).toBe("");
+            expect(global("get", [routing]).stdout).toBe("false");
+            expect(global("is-set", [routing]).stdout).toBe("false");
         },
     );
 
-    test.each(["claude", "codex"] as const)(
+    test("a broken GIT_DIR reports the Git error and preserves non-project rows", () => {
+        const fx = fixture("claude");
+        const menu = block(fx.product, "currentInteractiveConfigSpecs");
+        const rows: InteractiveConfigSpec[] = JSON.parse(fx.run(`export GIT_DIR="$HOME/missing"\n${menu}`).stdout);
+        expect(rows.slice(0, 11)).toEqual(JSON.parse(fx.run(menu).stdout).slice(0, 11));
+        expect(rows.slice(11).map(item => item.source)).toEqual(Array(6).fill(`fatal: not a git repository: '${fx.root}/missing'`));
+    });
+
+    test.each([...HOSTS])("%s uses the configuration default root for bootstrap when the state root is empty", host => {
+        const fx = fixture(host);
+        const menu = `export PARAX_STATE_ROOT=""\n${block(fx.product, "currentInteractiveConfigSpecs")}`;
+        const audit = `export PARAX_STATE_ROOT=""\n${block(fx.product, "parax-design.ts")}`;
+        const {slug} = JSON.parse(fx.run(menu).stdout)[15];
+        const result = fx.run(audit, fx.cwd, ["bootstrap-decline", slug]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(fx.run(menu).stdout)[15]).toMatchObject({slug, current: "true"});
+        expect(existsSync(join(fx.root, ".parax/parax.db"))).toBe(true);
+        expect(existsSync(fx.state)).toBe(false);
+    });
+
+    test.each([...HOSTS])("%s uses the menu slug for bootstrap and loads branches only on demand", (host) => {
+        const fx = fixture(host);
+        const menu = block(fx.product, "currentInteractiveConfigSpecs");
+        const audit = block(fx.product, "parax-design.ts");
+        const branches = block(fx.product, "localBranches");
+        const slug = JSON.parse(fx.run(menu).stdout)[15].slug;
+        expect(slug).toBe("fixtures-project");
+        expect(fx.run(audit, fx.root, ["bootstrap-decline", slug]).status).toBe(128);
+        expect(fx.run(branches, fx.root).status).toBe(128);
+        expect(JSON.parse(fx.run(branches).stdout)).toEqual([]);
+        expect(existsSync(fx.state)).toBe(false);
+        for (const [action, current] of [["bootstrap-decline", "true"], ["bootstrap-clear", "false"]] as const) {
+            const result = fx.run(audit, fx.cwd, [action, slug]);
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual({declined: current === "true"});
+            expect(JSON.parse(fx.run(menu).stdout)[15]).toMatchObject({slug, current});
+        }
+    });
+
+    test.each([...HOSTS])(
         "%s guards the project writer and returns the applied patch", (host) => {
             const fx = fixture(host);
             const configure = block(fx.product, 'parax-branch-policy.ts" configure');

@@ -143,7 +143,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:careful` | 运行破坏性 Bash 前要求确认 |
 | `/parax:freeze` | 把 Write 和 Edit 限制在一个目录内 |
 | `/parax:unfreeze` | 解除当前目录写入限制 |
-| `/parax:config` | 查看或修改全局设置和当前项目的分支策略 |
+| `/parax:config` | 管理全局偏好、复核路由、并发上限和项目设置 |
 | `/parax:upgrade` | 保持原安装方式升级 ParaX |
 <!-- skills:zh:end -->
 
@@ -157,9 +157,13 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | Codex | 29 个 Skill | 用 `$parax-<name>`，如 `$parax-plan`，通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 |
 | Antigravity | 29 个 Skill | 用 `/parax-<name>`，如 `/parax-plan`，从 `~/.gemini/config/plugins/parax/skills/parax-*` 加载 |
 
-在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`，在 Antigravity（AGY）会话里用 `/parax-config`。不带参数时，先显示五项公开全局设置的当前值和来源；如果在 Git 仓库里，还会显示当前项目的分支策略。选好要改的内容后才会保存。在终端里用 `parax config` 管理全局设置。
+在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`，在 Antigravity（AGY）会话里用 `/parax-config`。三家都支持以下用法：
 
-三个宿主都可以直接带参数调用，跳过菜单。例如，`/parax:config list` 列出全部六项全局设置，`$parax-config branch configure {"base_branch":"trunk"}` 把当前项目的基础分支设为 `trunk`。
+- 不带参数时，一次列出 17 项的编号、现值、来源和选项，不弹窗。第 12 至 17 项需要 Git 工作树。
+- 只发编号或键名，如 `3`、`update_check` 或 `review claude`，只问这一项。宿主放不下全部选项时，改用文字一次列全。
+- 发 `3 false`、`max_concurrency 8`、意思明确的自然语言或完整命令，直接执行。例如，`/parax:config list` 列出六个全局键，`$parax-config branch configure {"base_branch":"trunk"}` 把当前项目的基础分支设为 `trunk`。
+
+终端 `parax config` 展示本机工具、复核路由、全局偏好，在工作树里还会展示当前项目。按 Global、Routes、Project、Refresh 分组选改。并发上限可选 1、2、4、8 或 Custom，基础分支从本地分支中单选，附加保护可多选分支或填写通配模式。在 Changes 确认一次即可整批保存，按 Esc 放弃整批。
 
 需要独立意见时，Claude Code 的 `/parax:codex` 和 Antigravity 的 `/parax-codex` 默认请 Codex 复核，Codex 的 `$parax-codex` 默认请 Claude 复核。目标不可用时，这个 Skill 会说明原因并停止，不再尝试第三家。
 
@@ -217,10 +221,11 @@ parax setup --host all
 
 加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。宿主 CLI 由你单独安装，Setup 只检查是否装好。
 
-五项公开设置都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
+六个全局键都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
 
 | 设置 | 默认值 |
 |---|---|
+| 拒绝添加 Skill 路由（`routing_declined`） | 关闭 |
 | 分支创建方式 | 每次询问完整分支名 |
 | 自动检查更新 | 开启 |
 | 自动外部复核（`codex_reviews`） | 启用 |

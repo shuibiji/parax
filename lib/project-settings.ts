@@ -87,10 +87,12 @@ export function paraxStateRoot(env: Readonly<NodeJS.ProcessEnv> = process.env): 
 /**
  * 读取目录所在仓库的 origin 地址
  * @param dir 仓库目录
+ * @param env 本次 Git 查询的环境
  * @returns origin 地址，没有时为空字符串
  */
-export function originUrl(dir: string): string {
+export function originUrl(dir: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
     const result = Bun.spawnSync(["git", "-C", dir, "remote", "get-url", "origin"], {
+        env,
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -100,14 +102,15 @@ export function originUrl(dir: string): string {
 /**
  * 取最外层带 origin 的仓库，均无远端时取最外层 Git 仓库
  * @param start 开始的目录
+ * @param env 本次 Git 查询的环境
  * @returns 仓库目录和 origin 地址，找不到时都为空字符串
  */
-export function outermostRemoteRepo(start: string): {root: string; url: string} {
+export function outermostRemoteRepo(start: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {root: string; url: string} {
     let found = {root: "", url: ""};
     let dir = start;
     for (let depth = 0; dir !== "" && dir !== "/" && depth < 64; depth += 1) {
         if (existsSync(join(dir, ".git"))) {
-            const url = originUrl(dir);
+            const url = originUrl(dir, env);
             if (url || !found.url) {
                 found = {root: dir, url};
             }
@@ -258,7 +261,7 @@ function readProjectConfig(slug: string, env: Readonly<NodeJS.ProcessEnv>): Proj
     return withParaxDbReadOnly(paraxStateRoot(env), (db) => {
         const project = findProject(db, slug);
         return project ? projectConfig(db, project.id) : null;
-    });
+    }, "snapshot");
 }
 
 /**
@@ -266,8 +269,9 @@ function readProjectConfig(slug: string, env: Readonly<NodeJS.ProcessEnv>): Proj
  * @param root 状态根目录
  * @param cwd 原始调用目录
  * @param repo 已识别的仓库目录
+ * @param env 本次 Git 查询的环境
  */
-function mainWorktree(root: string, cwd: string, repo: string): string | undefined {
+function mainWorktree(root: string, cwd: string, repo: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string | undefined {
     const managed = join(root, "worktrees");
     if (existsSync(managed)) {
         const path = relative(realpathSync(managed), realpathSync(cwd));
@@ -275,7 +279,7 @@ function mainWorktree(root: string, cwd: string, repo: string): string | undefin
             return undefined;
         }
     }
-    const result = Bun.spawnSync(["git", "-C", repo, "worktree", "list", "--porcelain", "-z"], {stdout: "pipe", stderr: "pipe"});
+    const result = Bun.spawnSync(["git", "-C", repo, "worktree", "list", "--porcelain", "-z"], {env, stdout: "pipe", stderr: "pipe"});
     if (result.exitCode !== 0) {
         throw new Error(result.stderr.toString().trimEnd());
     }
@@ -287,45 +291,80 @@ function mainWorktree(root: string, cwd: string, repo: string): string | undefin
     }
 }
 
+// 同一次确认选中的项目字段
+export interface ProjectConfigChange {
+    slug: string;
+    cwd?: string;
+    branch?: ProjectSettings;
+    carefulPatterns?: string;
+    noTestBootstrap?: boolean;
+}
+
 /**
- * 在同一事务内登记主仓路径并更新项目配置
- * @param slug 项目代号
- * @param env 路径环境变量
- * @param cwd 用于识别仓库的工作目录
- * @param update 本次写入操作
+ * 在调用方的事务中登记项目并合并选中的列
+ * @param db 当前写连接
+ * @param change 项目标识和选中的字段
+ * @param env 本次 Git 和状态目录环境
+ * @param checkedBase 建库前已校验的基线
  */
-function updateProjectConfig<T>(
-    slug: string,
-    env: Readonly<NodeJS.ProcessEnv>,
-    cwd: string | undefined,
-    update: (row: ProjectConfigRow | null, save: (patch: Partial<ProjectConfigRow>) => void) => T,
-): T {
+export function mergeProjectConfig(db: Database, change: ProjectConfigChange, env: Readonly<NodeJS.ProcessEnv> = process.env, checkedBase?: string) {
+    const {slug, cwd, branch, carefulPatterns, noTestBootstrap} = change;
     const root = paraxStateRoot(env);
-    const remote = cwd ? outermostRemoteRepo(cwd) : undefined;
-    return withParaxDb(root, (db) => withTransaction(db, () => {
-        const existing = findProject(db, slug);
-        const remotes = existing ? [existing.git_remote, ...JSON.parse(existing.mirror_remotes_json)].filter(Boolean) : [];
-        const matches = !remote?.url || !remotes.length || remotes.includes(normalizeGitRemote(remote.url));
-        const localPath = !existing?.local_path && matches && cwd && remote?.root
-            ? mainWorktree(root, cwd, remote.root) : undefined;
-        const project = ensureProject(db, {slug, gitRemote: existing ? undefined : remote?.url, localPath});
-        const {userId} = ensureLocalIdentity(db);
-        const row = projectConfig(db, project.id);
-        return update(row, (patch) => {
-            const columns = Object.keys(patch);
-            const values = Object.values(patch);
-            const now = utcNow();
-            if (row === null) {
-                db.run(`INSERT INTO parax_project_configs (id, created_by, created_at, updated_by, updated_at, project_id, ${columns.join(", ")})
-                    VALUES (?1, ?2, ?3, ?2, ?3, ?4, ${columns.map(() => "?").join(", ")})`,
-                [newId(), userId, now, project.id, ...values]);
-            } else {
-                const assignments = columns.map((column) => `${column} = ?`).join(", ");
-                db.run(`UPDATE parax_project_configs SET ${assignments}, updated_by = ?, updated_at = ? WHERE project_id = ?`,
-                    [...values, userId, now, project.id]);
-            }
-        });
-    }));
+    const path = paraxDbPath(root);
+    const remote = cwd ? outermostRemoteRepo(cwd, env) : undefined;
+    const existing = findProject(db, slug);
+    const remotes = existing ? [existing.git_remote, ...JSON.parse(existing.mirror_remotes_json)].filter(Boolean) : [];
+    const matches = !remote?.url || !remotes.length || remotes.includes(normalizeGitRemote(remote.url));
+    const localPath = !existing?.local_path && matches && cwd && remote?.root
+        ? mainWorktree(root, cwd, remote.root, env) : undefined;
+    const project = ensureProject(db, {slug, gitRemote: existing ? undefined : remote?.url, localPath});
+    const {userId} = ensureLocalIdentity(db);
+    const row = projectConfig(db, project.id);
+    const patch: Partial<ProjectConfigRow> = {};
+    let settings: ProjectSettings = {version: 1};
+    if (branch) {
+        const current = branchSettings(row, path);
+        settings = parseProjectSettings({...current, ...branch, version: 1}, path, checkedBase ?? current.base_branch);
+        if (!isDeepStrictEqual(current, settings)) {
+            patch.base_branch = settings.base_branch ?? null;
+            patch.branch_naming_mode = settings.branch_naming?.mode ?? null;
+            patch.branch_naming_pattern = settings.branch_naming?.pattern ?? null;
+            patch.protected_branches_json = JSON.stringify(settings.protected_branches ?? []);
+        }
+    }
+    if (carefulPatterns !== undefined && (row?.careful_patterns ?? "") !== carefulPatterns) {
+        patch.careful_patterns = carefulPatterns;
+    }
+    if (noTestBootstrap !== undefined && (row?.no_test_bootstrap ?? 0) !== Number(noTestBootstrap)) {
+        patch.no_test_bootstrap = noTestBootstrap ? 1 : 0;
+    }
+    const columns = Object.keys(patch);
+    if (columns.length) {
+        const values = Object.values(patch);
+        const now = utcNow();
+        if (row === null) {
+            db.run(`INSERT INTO parax_project_configs (id, created_by, created_at, updated_by, updated_at, project_id, ${columns.join(", ")})
+                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ${columns.map(() => "?").join(", ")})`,
+            [newId(), userId, now, project.id, ...values]);
+        } else {
+            const assignments = columns.map((column) => `${column} = ?`).join(", ");
+            db.run(`UPDATE parax_project_configs SET ${assignments}, updated_by = ?, updated_at = ? WHERE project_id = ?`,
+                [...values, userId, now, project.id]);
+        }
+    }
+    return {changed: columns.length > 0, path, settings};
+}
+
+/**
+ * 为独立项目命令打开写事务
+ * @param change 项目标识和本次修改
+ * @param env 状态目录环境
+ */
+function updateProjectConfig(change: ProjectConfigChange, env: Readonly<NodeJS.ProcessEnv>) {
+    const path = projectConfigPath(change.slug, env);
+    const checkedBase = change.branch && !existsSync(path)
+        ? parseProjectSettings({...change.branch, version: 1}, path).base_branch : undefined;
+    return withParaxDb(paraxStateRoot(env), db => withTransaction(db, () => mergeProjectConfig(db, change, env, checkedBase)));
 }
 
 /**
@@ -360,24 +399,7 @@ export function writeProjectSettings(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
     cwd?: string,
 ): {changed: boolean; path: string; settings: ProjectSettings} {
-    const path = projectConfigPath(slug, env);
-    const precheckedBase = existsSync(path)
-        ? undefined
-        : parseProjectSettings({...patch, version: 1}, path).base_branch;
-    return updateProjectConfig(slug, env, cwd, (row, save) => {
-        const current = branchSettings(row, path);
-        const next = parseProjectSettings({...current, ...patch, version: 1}, path, precheckedBase ?? current.base_branch);
-        const changed = !isDeepStrictEqual(current, next);
-        if (changed) {
-            save({
-                base_branch: next.base_branch ?? null,
-                branch_naming_mode: next.branch_naming?.mode ?? null,
-                branch_naming_pattern: next.branch_naming?.pattern ?? null,
-                protected_branches_json: JSON.stringify(next.protected_branches ?? []),
-            });
-        }
-        return {changed, path, settings: next};
-    });
+    return updateProjectConfig({slug, cwd, branch: patch}, env);
 }
 
 /**
@@ -397,11 +419,7 @@ export function readProjectCarefulPatterns(slug: string, env: Readonly<NodeJS.Pr
  * @param cwd 选定的工作目录
  */
 export function writeProjectCarefulPatterns(slug: string, text: string, env: Readonly<NodeJS.ProcessEnv> = process.env, cwd?: string): void {
-    updateProjectConfig(slug, env, cwd, (row, save) => {
-        if ((row?.careful_patterns ?? "") !== text) {
-            save({careful_patterns: text});
-        }
-    });
+    updateProjectConfig({slug, cwd, carefulPatterns: text}, env);
 }
 
 /**
@@ -421,12 +439,7 @@ export function readProjectNoTestBootstrap(slug: string, env: Readonly<NodeJS.Pr
  * @param cwd 选定的工作目录
  */
 export function setProjectNoTestBootstrap(slug: string, declined: boolean, env: Readonly<NodeJS.ProcessEnv> = process.env, cwd = process.cwd()): void {
-    updateProjectConfig(slug, env, cwd, (row, save) => {
-        const value = declined ? 1 : 0;
-        if ((row?.no_test_bootstrap ?? 0) !== value) {
-            save({no_test_bootstrap: value});
-        }
-    });
+    updateProjectConfig({slug, cwd, noTestBootstrap: declined}, env);
 }
 
 /**
@@ -451,8 +464,22 @@ export function resolveBranchSettings(
     slug: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ResolvedBranchSettings {
-    const project = branchSettings(readProjectConfig(slug, env), projectConfigPath(slug, env));
+    const {naming, baseBranch, protectedBranches} = readProjectSnapshot(slug, env);
+    return {naming, ...(baseBranch ? {baseBranch} : {}), protectedBranches};
+}
+
+/**
+ * 从同一行读取原始覆盖、实际生效的策略及项目偏好
+ * @param slug 项目标识
+ * @param env 本次配置的路径环境
+ */
+export function readProjectSnapshot(slug: string, env: Readonly<NodeJS.ProcessEnv>) {
+    const row = readProjectConfig(slug, env);
+    const project = branchSettings(row, paraxDbPath(paraxStateRoot(env)));
     return {
+        settings: project,
+        noTestBootstrap: row?.no_test_bootstrap === 1,
+        carefulPatterns: row?.careful_patterns ?? "",
         naming: project.branch_naming ?? {mode: inheritedNamingMode(env)},
         ...(project.base_branch ? {baseBranch: project.base_branch} : {}),
         protectedBranches: [...new Set([

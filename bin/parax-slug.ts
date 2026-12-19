@@ -86,7 +86,7 @@ function registeredSlug(root: string, url: string): string | undefined {
         const remote = normalizeGitRemote(url);
         return withParaxDbReadOnly(root, (db) => db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
             WHERE git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json))`)
-            .get(remote))?.slug;
+            .get(remote), "snapshot")?.slug;
     } catch {
         return undefined;
     }
@@ -167,13 +167,14 @@ export function sanitizeBranch(raw: string): string {
  * 算出当前目录的项目代号：环境变量、当前目录的记录、最外层带 origin 的仓库、项目最外层目录名、当前目录名，最后用 unknown
  * @param cwd 推导所在的目录
  * @param persistCache 是否把算出的项目代号写入缓存
+ * @param env 本次调用的项目代号和状态根目录
  * @returns 当前项目代号
  */
-export function deriveSlug(cwd: string = process.cwd(), persistCache = false): string {
-    const fromEnv = (process.env.PARAX_PROJECT_SLUG ?? "") !== "";
-    let slug = keepSlugCharacters(process.env.PARAX_PROJECT_SLUG ?? "");
+export function deriveSlug(cwd: string = process.cwd(), persistCache = false, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
+    const fromEnv = (env.PARAX_PROJECT_SLUG ?? "") !== "";
+    let slug = keepSlugCharacters(env.PARAX_PROJECT_SLUG ?? "");
     const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
-    const root = paraxStateRoot();
+    const root = paraxStateRoot(env);
     // Windows 盘符和共享目录统一大小写与分隔符，保留 POSIX 路径的大小写
     const cacheKey = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(cwd)
         ? encodeURIComponent(win32.resolve(cwd).toLowerCase())
@@ -192,9 +193,9 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false): s
                 && projectRoot !== ""
                 && cached === keepSlugCharacters(basename(projectRoot))
                 && existsSync(join(projectRoot, ".git"))
-                && originUrl(projectRoot) === ""
+                && originUrl(projectRoot, env) === ""
             ) {
-                const remote = outermostRemoteRepo(cwd);
+                const remote = outermostRemoteRepo(cwd, env);
                 strayRepoShape = remote.url !== "" && remote.root !== projectRoot;
             }
             if (!subdirShape && !strayRepoShape) {
@@ -203,7 +204,7 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false): s
         }
     }
     if (slug === "") {
-        const remote = outermostRemoteRepo(cwd);
+        const remote = outermostRemoteRepo(cwd, env);
         slug = remote.url ? registeredSlug(root, remote.url) ?? remoteSlug(remote.url) : "";
     }
     if (slug === "" && projectRoot !== "") {

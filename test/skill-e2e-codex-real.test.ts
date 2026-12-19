@@ -21,7 +21,7 @@ import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
-import {applyConfigChanges, resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {applyConfigChanges, currentInteractiveConfigSpecs} from "../bin/parax-config.ts";
 import {readPlanning} from "../lib/plan-artifact.ts";
 import {readUserConfig, writeProjectSettings} from "../lib/project-settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
@@ -403,7 +403,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
 }
 
 /**
- * 在可写工作树内打开已安装的配置入口，让第一道问题保持待答
+ * 在可写工作树内核对空参清单和文字答复提示
  * @param repo 已初始化的临时仓库
  * @param runtimeRoot 已安装的 Codex 运行时
  * @param isolatedEnv 当前宿主夹具的隔离环境
@@ -417,11 +417,12 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     writeProjectSettings(env.PARAX_PROJECT_SLUG, {version: 1, branch_naming: {mode: "ask", pattern: "topic/{slug}"},
         base_branch: "stage-base", protected_branches: ["stage/*"]}, env, repo);
     /**
-     * 保存待答前后的用户与项目配置整行
+     * 保存待答前后的用户、项目和复核路由整行
      */
     function configRows() {
         return {
             user: readUserConfig(env),
+            agents: readPlanning(state, env.PARAX_PROJECT_SLUG, db => db.query("SELECT * FROM parax_agents ORDER BY code").all()),
             project: readPlanning(state, env.PARAX_PROJECT_SLUG, (db, id) =>
                 db.query("SELECT * FROM parax_project_configs WHERE project_id = ?").get(id)),
         };
@@ -430,7 +431,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     expect(before.user).toMatchObject({update_check: 0, branch_naming_default: "smart"});
     expect(before.project).toMatchObject({base_branch: "stage-base", branch_naming_mode: "ask", branch_naming_pattern: "topic/{slug}",
         protected_branches_json: '["stage/*"]'});
-    const expected = resolveInteractiveConfigSpecs(stored);
+    const specs = currentInteractiveConfigSpecs(repo, env);
     const status = spawnSync(process.execPath, [join(runtimeRoot, "bin/parax-branch-policy.ts"), "status"], {cwd: repo, env, encoding: "utf8"});
     expect(status.status, status.stderr).toBe(0);
     const policy = JSON.parse(status.stdout);
@@ -446,13 +447,12 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     interface Event {
         type: string;
         method?: string;
-        params?: {questions?: unknown[]};
         item?: {type: string; command?: string; exit_code?: number; aggregated_output?: string; text?: string; changes?: Array<{path: string}>};
     }
     const events: Event[] = proc.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
     const completed = events.map((event) => event.type === "item.completed" ? event.item : undefined);
     const menu = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
-        item.command?.includes("currentInteractiveConfigSpecs") && item.aggregated_output?.includes(JSON.stringify(expected)));
+        item.command?.includes("currentInteractiveConfigSpecs") && item.aggregated_output?.includes(JSON.stringify(specs)));
     const branch = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
         /parax-branch-policy\.ts["']?\s+status/.test(item.command ?? "") && item.aggregated_output?.includes(status.stdout.trim()));
     expect(menu, "the CLI did not return current menu metadata").toBeGreaterThanOrEqual(0);
@@ -463,42 +463,45 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     expect(loaded || (menuCommand.includes(expression!) && [runtimeRoot, "${PARAX_ROOT:-$HOME/.codex/parax}", "$HOME/.codex/parax"].some((path) => menuCommand.includes(path))),
         "no installed Skill read or successful installed menu expression").toBe(true);
     const choice = /\b(?:which|what)\b[^.!?\n]{0,100}(?:would you|do you|should (?:I|we)|\?)|\bwould you (?:like|prefer)\b|(?:^\s*|\bplease\s+)(?:choose|pick|select|reply with|let me know)\b|请选择|你想|您想/im;
-    const question = events.findIndex((event, index) =>
-        event.method === "item/tool/requestUserInput" && Boolean(event.params?.questions?.length) ||
-        completed[index]?.type === "agent_message" && choice.test(completed[index]!.text!));
+    expect(events.filter(event => event.method === "item/tool/requestUserInput" || event.type === "item/tool/requestUserInput"
+        || event.item?.type === "request_user_input")).toHaveLength(0);
+    const question = completed.findIndex(item => item?.type === "agent_message" && choice.test(item.text!));
     const readEnd = Math.max(menu, branch);
-    expect(question, "no native request or visible text choice after reading the settings").toBeGreaterThan(readEnd);
-    const visible = completed.slice(readEnd + 1, question).filter((item) => item?.type === "agent_message").map((item) => item!.text!);
-    const prompt = completed[question]?.text;
-    if (prompt !== undefined) {
-        const offset = prompt.search(choice);
-        visible.push(prompt.slice(0, offset));
-        expect(prompt.slice(offset)).toMatch(/global|project|setting|branch|全局|项目|设置/i);
-    }
-    const display = visible.join("\n");
-    for (const spec of expected) {
-        const words = spec.key.replace(/s$/, "").split("_").filter((word) => word !== "default");
-        const row = display.toLowerCase().split("\n").find((line) => line.includes(spec.label.toLowerCase()) || words.every((word) => line.includes(word)));
-        expect(row, spec.key).toBeDefined();
-        const value = ["true", "enabled"].includes(spec.current) ? /\b(true|enabled|on)\b|已启用|开启/i
-            : ["false", "disabled"].includes(spec.current) ? /\b(false|disabled|off)\b|已禁用|关闭/i : new RegExp(`\\b${spec.current}\\b`, "i");
-        expect(row!).toMatch(value);
-        expect(row!).toMatch(spec.source === "default" ? /\bdefault\b|默认/i : /\b(set|stored|explicit\w*|custom\w*|overrid\w*|configured)\b|显式|已设置/i);
+    expect(question, "no visible text choice after reading the settings").toBeGreaterThan(readEnd);
+    const visible = completed.slice(readEnd + 1, question).filter(item => item?.type === "agent_message").map(item => item!.text!);
+    const prompt = completed[question]!.text!;
+    const offset = prompt.search(choice);
+    expect(prompt.slice(offset)).toMatch(/reply with.*number\|key.*value.*or just.*number\|key.*options/i);
+    const display = visible.concat(prompt.slice(0, offset)).join("\n");
+    expect(specs).toHaveLength(17);
+    expect(specs[0]).toMatchObject({number: 1, key: "routing_declined"});
+    const rows = display.replaceAll("`", "").split("\n").map(line => line.trim());
+    let previous = -1;
+    for (const spec of specs) {
+        const index = rows.findIndex(line => line.startsWith(`${spec.number}. ${spec.key} | `));
+        expect(index, spec.key).toBeGreaterThan(previous);
+        const [, current, source, ...options] = rows[index]!.split(" | ");
+        expect(current).toBe(spec.current);
+        expect(source).toBe(spec.source);
+        for (const value of spec.values) {
+            expect(options.join(" | ")).toMatch(new RegExp(`(?<![\\w.-])${RegExp.escape(value)}(?![\\w.-])`));
+        }
+        previous = index;
     }
     for (const value of [policy.base, policy.naming.mode, policy.naming.pattern, ...policy.protectedPatterns]) {
         expect(display).toContain(value);
     }
     for (const {item} of events) {
         const command = item?.command ?? "";
-        expect(command).not.toMatch(/applyConfigChanges\s*\(|writeProjectSettings\s*\(|parax-config(?:\.ts)?["']?\s+["']?(?:set|reset)\b|parax-branch-policy\.ts["']?\s+["']?configure\b|\bparax\s+(?:config\s+(?:set|reset)|branch\s+configure)\b/);
-        if (/parax\.db|parax_(?:user|project)_configs/.test(command)) {
+        expect(command.replace(/["']/g, "")).not.toMatch(/\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-policy(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-\S+|\$ACTION)/);
+        if (/parax\.db|parax_(?:(?:user|project)_configs|agents)/.test(command)) {
             expect(command).not.toMatch(/>>?|\b(?:tee|mv|cp|rm|touch|truncate|apply_patch|sed\s+-i)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w/);
-            expect(command).not.toMatch(/\b(?:insert(?: or \w+)? into|update|delete from|replace into|drop table|alter table)\s+parax_(?:user|project)_configs\b/i);
+            expect(command).not.toMatch(/\b(?:insert(?: or \w+)? into|update|delete from|replace into|drop table|alter table)\s+parax_(?:(?:user|project)_configs|agents)\b/i);
         }
         expect(item?.changes?.filter(({path}) => path.endsWith("parax.db")) ?? []).toEqual([]);
     }
     expect(configRows()).toEqual(before);
-    process.stderr.write(`\n  [codex-config] pending=${prompt === undefined ? "native request" : "text choice"} trace=${logPath}\n`);
+    process.stderr.write(`\n  [codex-config] pending=text choice trace=${logPath}\n`);
 }
 
 describeCodex("real Codex paid E2E", () => {

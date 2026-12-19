@@ -176,7 +176,8 @@ esac`, {mode: 0o755});
     }
 
     test("eleven commands accept the published positional placeholders", () => {
-        expect(CONFIG_SUBCOMMANDS).toHaveLength(11);
+        expect(CONFIG_SUBCOMMANDS).toEqual(["get", "set", "reset", "list", "defaults", "is-set", "careful-patterns",
+            "show", "review", "refresh", "concurrency"]);
         for (const cmd of ["show", "review", "refresh", "concurrency"]) {
             expect(parseConfigArgv([cmd, "$@"], {allowPlaceholders: true}).ok).toBe(true);
         }
@@ -192,7 +193,7 @@ esac`, {mode: 0o755});
                 expect(resolveGet({[alias]: value}, key)).toBe(value);
                 expect(resolveGet({[key]: value}, alias)).toBe(value);
                 const specs = resolveInteractiveConfigSpecs({[alias]: value});
-                expect(specs).toHaveLength(5);
+                expect(specs).toHaveLength(6);
                 expect(specs.find(row => row.key === key)).toMatchObject({current: value, source: "set"});
                 applyConfigChanges([{action: "set", key: alias, label: key, value, previous: ""}], env);
                 expect(getConfigValue(alias, env)).toBe(value);
@@ -208,6 +209,28 @@ esac`, {mode: 0o755});
             expect(JSON.parse(run(0, "list"))).toHaveLength(6);
             expect(withParaxDbReadOnly(state, db => db.query("SELECT explicit_keys_json, api_recovery_enabled, external_reviews FROM parax_user_configs").get()))
                 .toEqual({explicit_keys_json: '["api_recovery_enabled","external_reviews"]', api_recovery_enabled: 0, external_reviews: "disabled"});
+        });
+    });
+
+    test("user, route and project business columns match the configuration inventory", () => {
+        fixture(({state, run}) => {
+            run(0, "review", "claude", "codex");
+            withParaxDbReadOnly(state, db => {
+                /**
+                 * 去掉身份、审计和显式来源列后核对配置字段
+                 * @param table 受测表名
+                 */
+                function columns(table: string) {
+                    return db.query<{name: string}, []>(`PRAGMA table_info(${table})`).all().map(row => row.name)
+                        .filter(name => !["id", "created_by", "created_at", "updated_by", "updated_at", "user_id", "project_id", "explicit_keys_json"].includes(name));
+                }
+                expect(columns("parax_user_configs")).toEqual(["routing_declined", "branch_naming_default", "update_check",
+                    "api_recovery_enabled", "external_reviews", "skip_eng_review", "careful_patterns", "max_concurrency"]);
+                expect(columns("parax_agents")).toEqual(["code", "display_name", "review_model_id", "review_effort_id", "review_model_manual", "review_effort_manual"]);
+                expect(db.query("SELECT code FROM parax_agents ORDER BY code").values()).toEqual([["agy"], ["claude"], ["codex"]]);
+                expect(columns("parax_project_configs")).toEqual(["base_branch", "branch_naming_mode", "branch_naming_pattern",
+                    "protected_branches_json", "no_test_bootstrap", "careful_patterns"]);
+            });
         });
     });
 
@@ -230,7 +253,8 @@ esac`, {mode: 0o755});
 
     test("syntax and self-review errors precede probes, pulls and database creation", () => {
         fixture(({run, state, calls}) => {
-            for (const argv of [["show", "--bad"], ["show", "--agent"], ["show", "--agent", "x"], ["show", "a"],
+            for (const argv of [["3"], ["update_check"], ["max_concurrency", "8"], ["review", "claude"], ["get", "base_branch"],
+                ["set", "careful_patterns", "rule"], ["unknown"], ["show", "--bad"], ["show", "--agent"], ["show", "--agent", "x"], ["show", "a"],
                 ["show", "--agent", "agy", "--agent", "codex"], ["review", "agy", "agy"], ["review", "agy", "unknown"],
                 ["review", "claude", "codex", "--effort"], ["review", "claude", "--reset", "extra"], ["refresh", "x"], ["refresh", "all", "agy"],
                 ["concurrency", "4", "5"], ...["0", "01", "-1", "2.5", "4px", ""].map(n => ["concurrency", n])]) {
@@ -294,9 +318,14 @@ esac`, {mode: 0o755});
             writeFileSync(cache, JSON.stringify({models: [{slug: "gamma", visibility: "list", supported_reasoning_levels: []}]}));
             const catalogs = prepareAgentCatalog("codex", true, env);
             expect(() => applyConfigChanges([{key: "update_check", label: "Update", action: "reset", previous: "false"}], env,
-                {refresh: "codex", catalogs, reviews: [{host: "agy", target: "codex", model: "gamma"}], concurrency: 0}))
+                {refresh: "codex", catalogs, reviews: [{host: "agy", target: "codex", model: "gamma"}], globalPatterns: "one",
+                    project: {slug: "rollback", cwd: env.HOME, branch: {base_branch: "main"}, carefulPatterns: "two", noTestBootstrap: true},
+                    concurrency: 0}))
                 .toThrow("positive integer");
             expect(withParaxDbReadOnly(state, readAgentCatalog)).toEqual(catalog);
+            expect(run(0, "careful-patterns", "get", "--global")).toBe("");
+            expect(withParaxDbReadOnly(state, db => db.query("SELECT * FROM parax_projects").all())).toEqual([]);
+            expect(withParaxDbReadOnly(state, db => db.query("SELECT * FROM parax_project_configs").all())).toEqual([]);
             expect(readReviewRoutes(state)).toEqual(routes);
             expect(run(0, "get", "update_check")).toBe("false");
             expect(run(0, "concurrency")).toBe("4");

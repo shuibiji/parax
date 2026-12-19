@@ -62,13 +62,14 @@ const USAGE = [
  * 执行 Git 命令并保留退出状态
  * @param args Git 参数
  * @param cwd 工作目录
+ * @param env 本次 Git 查询的环境
  * @returns 退出码、标准输出和错误输出
  */
-function gitResult(args: string[], cwd: string): {exitCode: number; stdout: string; stderr: string} {
+function gitResult(args: string[], cwd: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {exitCode: number; stdout: string; stderr: string} {
     const result = Bun.spawnSync(["git", ...args], {
         cwd,
         env: {
-            ...process.env,
+            ...env,
             GIT_TERMINAL_PROMPT: "0",
         },
         stdout: "pipe",
@@ -198,11 +199,15 @@ function detectBase(root: string, configured?: string): string | null {
 /**
  * 读取本地分支名称
  * @param root 仓库根目录
+ * @param env 本次 Git 查询的环境
  * @returns 本地分支名称
  */
-function localBranches(root: string): string[] {
-    const output = git(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], root);
-    return output ? output.split("\n").filter(Boolean) : [];
+export function localBranches(root: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string[] {
+    const result = gitResult(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], root, env);
+    if (result.exitCode !== 0) {
+        throw new Error(result.stderr.trimEnd());
+    }
+    return result.stdout ? result.stdout.split("\n") : [];
 }
 
 /**

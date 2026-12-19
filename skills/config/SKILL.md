@@ -1,31 +1,42 @@
 ---
 name: config
 description: |
-  Use this to view or change global ParaX settings and the current project's branch policy in this session.
-argument-hint: "[list|get|set|reset|defaults|is-set … | branch status | branch configure <json>]"
+  View or change ParaX preferences, review routes, concurrency and current project settings in chat.
+argument-hint: "[number|key [value] | command | branch status | branch configure <json>]"
 allowed-tools:
   - Bash
   - AskUserQuestion
 when_to_use: |
-  Use when the user wants to inspect, change, or reset ParaX settings or the current project's branch policy.
+  Use for ParaX settings, review routing or branch policy.
 metadata:
   version: "1.0.0"
 ---
 <!-- AUTO-GENERATED from config/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: Run PARAX_HOST=claude bun run build with the original build options, omitting --dry-run. -->
 
-
 # /parax:config
 
-Run explicit `/parax:config` requests directly without a menu or reconfirmation. With no arguments, show settings and ask in chat. Never launch the terminal editor. Keep the caller's working directory, state root and project slug. Never write during inspection or when writes are prohibited.
+Keep cwd, state root and project identity. Never launch the terminal editor. In `PARAX_SESSION_KIND=spawned` or view-only sessions, display only: no questions or writes. Never write on cancellation, ambiguity, no answer, incomplete input or prohibited writes.
 
-## Global commands
+## Choose one path
 
-Use `list`, `defaults`, `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY`, `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E`, `refresh [H|all]` or `concurrency [N]` (omit N to read). H and T are distinct hosts. Aliases: `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`.
+- Full command: run directly, no popup. Preserve argv including errors, help, unknown commands and extra arguments. Exception: `review H` alone for a known host is a bare key. For clear natural language or `<number|key> <value>`, use the inventory to map exactly one unambiguous allowed action. No confirmation. Quote operands as data in argv (`"$@"`) or stdin. Never eval user text. Write once, never retry. Relay stdout, stderr and exit code.
+- Bare number or key: read the inventory and ask exactly one native question for that item only. Include key, current value, source and choices. Use AskUserQuestion (including MCP, max four options) on Claude, `request_user_input` on Codex, `ask_question` on AGY. Offer concurrency 1/2/4/8 plus built-in Other, not a fifth option. For review offer either other host (follow) or reset; accept a complete model/effort choice, no follow-up. If absent, over capacity, unsupported or definitely not shown, list all choices once in text and wait. If shown or delivery is uncertain, wait without repeating.
+- No arguments: zero popups. Show all 17 rows in order in your reply, one line each: `number. key | current | source | values` (literal fields; list all options). Include rules as counts. In a worktree also run status and show effective base, naming and protected patterns. Outside, show 1..11 normally and mark 12..17 as requiring a Git working tree. If interactive and writable, end with: Reply with `<number|key> <value>` to change it directly, or just `<number|key>` for that item's options.
 
-Run only the matching line. Bind operands as `"$@"`, quoting each as data. Never evaluate user text. Preserve exact argv, including missing or extra arguments. Pass help and unknown commands unchanged to the same CLI. No Git required.
+## Inventory
 
-For `careful-patterns <get|set|clear> <--global|--project>`, replace the example `get --global` with the user's exact operands. Never infer a scope. The CLI requires one: `--global` (current user) or `--project` (project in the working directory). `get` prints rules, `set` replaces them from stdin through EOF including newlines, and `clear` empties them. These rules are outside the six keys and menu.
+```bash
+bun -e 'const { currentInteractiveConfigSpecs } = await import(process.argv.at(-1)); console.log(JSON.stringify(currentInteractiveConfigSpecs()))' "${PARAX_ROOT}/bin/parax-config.ts"
+```
+
+Use the returned scope, action and values. For set items also offer reset. Map auto or inherit to null, and clear only the selected rules, pattern or extra list. Never send a bare key to the CLI. `skip_eng_review` skips prompts and the Dashboard gate. Autoplan still runs engineering review.
+
+## Commands
+
+`list` and `defaults` cover six keys. `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY` (remove override); aliases `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`. False or silent output can succeed on exit 0. `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E` (distinct hosts), `refresh [H|all]`, `concurrency [N]` (positive integer, omit to read).
+
+Run only the matching line. For `careful-patterns` replace `get --global` with the exact `get|set|clear` and `--global|--project`; never infer scope. Pass replacement rules verbatim on stdin through EOF. Global commands need no Git. For `--project` prefix the command with the same worktree guard as item 16.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-config.ts" list "$@"
@@ -41,11 +52,9 @@ bun "${PARAX_ROOT}/bin/parax-config.ts" refresh "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" concurrency "$@"
 ```
 
-Relay output, errors and exit codes. Never retry writes. `list` shows all six effective values and sources; `defaults` shows defaults. Direct commands include `routing_declined`. `is-set` may return `false` successfully. A silent set or reset succeeds on exit 0. Reset removes the override.
-
 ## Current project
 
-Accept `/parax:config branch status` or `/parax:config branch configure <JSON object>`. For other branch syntax, show these two forms and stop. Do not forward project selectors or other actions. Use these same blocks for direct commands and menu choices.
+Require a Git working tree for every project operation including project rules. Outside or bare, explain and stop that operation. Report other Git or read errors; retain valid results. Accept only `branch status` or `branch configure <JSON object>` without selectors. Status returns JSON; exit 3 means unknown base, keep known fields.
 
 ```bash
 tree=$(LC_ALL=C git rev-parse --is-inside-work-tree) || exit $?
@@ -57,9 +66,15 @@ else
 fi
 ```
 
-Outside a Git working tree, omit project choices; on a direct project request explain where to run it. Report any other Git error as returned. For `status`, return the JSON: exit 0 means the base is known; exit 3 with JSON means the base is unknown. Keep the known policy fields in either case.
+For bare 12 or 15 only, load local choices even on detached HEAD:
 
-For `configure`, include at least one project field. Bind the complete JSON text after the action as one shell-quoted data value, `PATCH`. Send it to stdin and close the pipe. For example, `branch configure {"base_branch":"trunk"}` sets the base; `branch configure {"base_branch":null}` clears the override. Do not pass the JSON as an argument or a filename.
+```bash
+tree=$(LC_ALL=C git rev-parse --is-inside-work-tree) || exit $?
+[ "$tree" = true ] || exit 1
+bun -e 'const {localBranches}=await import(process.argv.at(-1)); console.log(JSON.stringify(localBranches(process.cwd())))' "${PARAX_ROOT}/bin/parax-branch-policy.ts"
+```
+
+Single base or multiple additional protections. Allow typed names or clearing even if empty. Include stored extras and globs. Write only the complete additional list, never built-ins or status. For 13/14 replace `branch_naming` as `{mode,pattern?}`: preserve the other field, use effective mode for pattern alone, omit cleared pattern. Top-level `null` clears a whole override. Bind at least one selected field or the exact direct JSON as quoted PATCH; send only via stdin. Report `changed`, `path`, `settings`; on failure make no claim about saved state.
 
 ```bash
 tree=$(LC_ALL=C git rev-parse --is-inside-work-tree) || exit $?
@@ -71,21 +86,10 @@ else
 fi
 ```
 
-Use the returned `path` and the `settings` saved by this operation; `changed: false` means no change. On failure, report the actual error and exit code, without claiming the write took effect or the old state was preserved.
-
-## No arguments
-
-Show the current settings before asking a question. Read the five public global settings from the installed module:
+For 16 bind PROJECT to the returned slug and ACTION to `bootstrap-decline` (true) or `bootstrap-clear` (false):
 
 ```bash
-bun -e 'const { currentInteractiveConfigSpecs } = await import(process.argv.at(-1)); console.log(JSON.stringify(currentInteractiveConfigSpecs()))' "${PARAX_ROOT}/bin/parax-config.ts"
+tree=$(LC_ALL=C git rev-parse --is-inside-work-tree) || exit $?
+[ "$tree" = true ] || exit 1
+PARAX_STATE_ROOT="${PARAX_STATE_ROOT:-$HOME/.parax}" PARAX_PROJECT_SLUG="$PROJECT" bun "${PARAX_ROOT}/bin/parax-design.ts" audit "$ACTION"
 ```
-
-Run the project status block as well. **Tell the user** each returned global label or key, its current value and source (`set` or `default`). In a working tree also show the effective naming mode and pattern if present, base, and protection policy. These are effective values, not a list of stored overrides. Tool output alone does not show the settings to the user. If one read fails, report its error and continue with the other scope. If the user only wants to inspect or writes are prohibited, stop after the display without opening a menu.
-
-If `PARAX_SESSION_KIND=spawned`, stop after displaying the settings. In a spawned session, leave any missing choice pending without asking in chat or changing any settings. Otherwise, ask which setting and action the user wants. Group choices by scope or setting to fit the host. On Claude use the available AskUserQuestion tool (including its host-exposed MCP form); on Codex use `request_user_input`; on AGY use `ask_question`. In an interactive session, if the tool is absent or its call failed before showing the question, present the same choices in text and wait for the user's reply. If it showed the question or delivery is uncertain, leave it pending. Text replies can supply a value or a complete list. Cancellation, no answer, view-only, or an incomplete choice makes no change.
-
-After an explicit, complete choice, run the corresponding command **once**:
-
-- Global: use the selected key and one of its returned `values`, or reset that key to its default. Do not offer hidden keys in the menu.
-- Project: send only the chosen top-level field. `base_branch` takes a branch name; `branch_naming` takes `{mode,pattern?}` with `ask` or `smart`; `protected_branches` takes the complete additional list. A naming object or list replaces the whole item. Carry forward the current pattern when changing only the mode and the user wants to keep it. Use top-level `null` to remove an override. Omitted fields stay in place. Never write back the status object or use its built-in protection patterns as the user's list.

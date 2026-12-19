@@ -1,5 +1,5 @@
 /**
- * @fileoverview 读写并校验全局用户配置
+ * @fileoverview 管理全局偏好、跨家复核和当前项目的配置
  */
 import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync} from "node:fs";
@@ -20,7 +20,8 @@ import type {
     PromptApi,
     ReviewChoice,
 } from "../lib/interactive-prompts.ts";
-import {paraxStateRoot, readProjectCarefulPatterns, readUserConfig, writeProjectCarefulPatterns} from "../lib/project-settings.ts";
+import {DEFAULT_PROTECTED_BRANCHES} from "../lib/branch-policy.ts";
+import {mergeProjectConfig, paraxStateRoot, readProjectCarefulPatterns, readProjectSnapshot, readUserConfig, writeProjectCarefulPatterns} from "../lib/project-settings.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 /**
@@ -28,65 +29,41 @@ import {deriveSlug} from "./parax-slug.ts";
  */
 const loadEditor = () => import("../lib/interactive-prompts.ts");
 
-// 单个配置键的默认值、取值范围和菜单标签
+// 清单顺序决定聊天编号，只有带列名的六项接受 get、set 和 reset
+const CONFIG_ITEMS = [
+    {key: "routing_declined", column: "routing_declined", label: "Routing declined", default: "false", values: ["true", "false"]},
+    {key: "branch_naming_default", column: "branch_naming_default", label: "Branch creation", default: "ask", values: ["ask", "smart"]},
+    {key: "update_check", column: "update_check", label: "Automatic update checks", default: "true", values: ["true", "false"]},
+    {key: "claude_api_recovery", column: "api_recovery_enabled", label: "API failure recovery", default: "true", values: ["true", "false"]},
+    {key: "codex_reviews", column: "external_reviews", label: "External reviews", default: "enabled", values: ["enabled", "disabled"]},
+    {key: "skip_eng_review", column: "skip_eng_review", label: "Skip engineering review prompts & Dashboard gate", default: "false", values: ["true", "false"]},
+    {key: "global.careful_patterns", scope: "global", action: "careful-patterns", label: "Global rules", values: ["replace", "clear"]},
+    {key: "max_concurrency", scope: "global", action: "concurrency", label: "Concurrency", values: ["1", "2", "4", "8"]},
+    ...AGENT_NAMES.map(host => ({key: `review ${host}`, scope: "routes", action: "review", host, label: `Review for ${host}`,
+        values: [...AGENT_NAMES.filter(name => name !== host), "--reset"]} as const)),
+    {key: "base_branch", scope: "project", action: "branch configure", label: "Base branch", values: ["local", "custom", "auto"]},
+    {key: "branch_naming_mode", scope: "project", action: "branch configure", label: "Naming mode", values: ["ask", "smart", "inherit"]},
+    {key: "branch_naming_pattern", scope: "project", action: "branch configure", label: "Naming pattern", values: ["replace", "clear"]},
+    {key: "protected_branches", scope: "project", action: "branch configure", label: "Additional protection", values: ["names/globs", "clear"]},
+    {key: "no_test_bootstrap", scope: "project", action: "audit", label: "Test bootstrap declined", values: ["true", "false"]},
+    {key: "project.careful_patterns", scope: "project", action: "careful-patterns", label: "Project rules", values: ["replace", "clear"]},
+] as const;
+
 interface KeySpec {
     column: keyof UserConfigRow;
     default: string;
     values: readonly string[];
-    label?: string;
+    label: string;
 }
 
-// 配置键及其默认值、闭集和菜单标签
-const CONFIG_KEYS: Record<string, KeySpec> = {
-    routing_declined: {
-        column: "routing_declined",
-        default: "false",
-        values: ["true", "false"],
-    },
-    branch_naming_default: {
-        column: "branch_naming_default",
-        default: "ask",
-        values: ["ask", "smart"],
-        label: "Branch creation",
-    },
-    update_check: {
-        column: "update_check",
-        default: "true",
-        values: ["true", "false"],
-        label: "Automatic update checks",
-    },
-    claude_api_recovery: {
-        column: "api_recovery_enabled",
-        default: "true",
-        values: ["true", "false"],
-        label: "API failure recovery",
-    },
-    codex_reviews: {
-        column: "external_reviews",
-        default: "enabled",
-        values: ["enabled", "disabled"],
-        label: "External reviews",
-    },
-    skip_eng_review: {
-        column: "skip_eng_review",
-        default: "false",
-        values: ["true", "false"],
-        label: "Skip manual engineering review recommendations and waive the Dashboard engineering review requirement",
-    },
-};
+const CONFIG_KEYS: Record<string, KeySpec> = Object.fromEntries(CONFIG_ITEMS.filter(item => "column" in item).map(item => [item.key, item]));
 
 /**
- * 将列名别名还原成菜单使用的公开键
+ * 将列名别名还原成公开键
  * @param key 用户输入的键名
  */
 function publicKey(key: string): string {
-    if (key === "api_recovery_enabled") {
-        return "claude_api_recovery";
-    }
-    if (key === "external_reviews") {
-        return "codex_reviews";
-    }
-    return key;
+    return Object.keys(CONFIG_KEYS).find(name => CONFIG_KEYS[name]!.column === key) ?? key;
 }
 
 /**
@@ -205,33 +182,125 @@ function resolveList(
 }
 
 /**
- * 生成交互配置菜单使用的配置规范
- *
+ * 解析六个枚举键的值和显式来源
  * @param stored 已存配置
- * @returns 带交互标签的配置规范列表
  */
-export function resolveInteractiveConfigSpecs(
-    stored: Record<string, string>,
-): InteractiveConfigSpec[] {
-    return Object.entries(CONFIG_KEYS)
-        .filter(([, spec]) => spec.label !== undefined)
-        .map(([key, spec]) => ({
-            key,
-            label: spec.label!,
-            current: resolveGet(stored, key)!,
-            defaultValue: spec.default,
-            source: explicitValue(stored, key) !== undefined ? "set" : "default",
-            values: spec.values,
-        }));
+export function resolveInteractiveConfigSpecs(stored: Record<string, string>): InteractiveConfigSpec[] {
+    return Object.entries(CONFIG_KEYS).map(([key, spec], index) => ({
+        number: index + 1, key, scope: "global", action: "set", label: spec.label,
+        current: resolveGet(stored, key)!, defaultValue: spec.default,
+        source: explicitValue(stored, key) !== undefined ? "set" : "default", values: spec.values,
+    }));
 }
 
 /**
- * 生成当前已存配置对应的交互配置规范
- *
- * @returns 当前配置规范列表
+ * 按 Careful 的匹配规则统计有效行
+ * @param text 附加规则原文
  */
-export function currentInteractiveConfigSpecs(): InteractiveConfigSpec[] {
-    return resolveInteractiveConfigSpecs(validatedSettings(readUserConfig()).stored);
+function ruleCount(text: string) {
+    return String(text.split(/\r?\n/).filter(line => line.trim() && !line.startsWith("#")).length);
+}
+
+/**
+ * 为项目配置和附加规则确定同一项目代号
+ * @param cwd 调用目录
+ * @param env 本次项目和状态目录环境
+ */
+function configProjectSlug(cwd: string, env: NodeJS.ProcessEnv) {
+    const slug = deriveSlug(cwd, false, env);
+    if (slug === "unknown") {
+        throw new Error("config: cannot identify the current project");
+    }
+    return slug;
+}
+
+/**
+ * 读取工作树中的项目设置，仓外和裸仓保留全局选项
+ * @param cwd 调用目录
+ * @param env 当前项目与状态目录环境
+ */
+function currentProject(cwd: string, env: NodeJS.ProcessEnv) {
+    const tree = Bun.spawnSync(["git", "rev-parse", "--is-inside-work-tree"], {cwd, env: {...env, LC_ALL: "C"}});
+    if (tree.exitCode !== 0) {
+        const error = tree.stderr.toString();
+        if (tree.exitCode === 128 && /^fatal: not a git repository \(/m.test(error)) {
+            return;
+        }
+        throw new Error(error.trimEnd());
+    }
+    if (tree.stdout.toString().trim() === "true") {
+        const slug = configProjectSlug(cwd, env);
+        return {slug, cwd, ...readProjectSnapshot(slug, env)};
+    }
+}
+
+/**
+ * 给聊天和终端生成同一份配置快照，不探测工具或拉取清单
+ * @param cwd 本次工作目录
+ * @param env 当前配置环境
+ */
+function configSnapshot(cwd: string, env: NodeJS.ProcessEnv) {
+    const user = readUserConfig(env);
+    const specs = resolveInteractiveConfigSpecs(validatedSettings(user).stored);
+    const globalPatterns = user?.careful_patterns ?? "";
+    const reviews = reviewChoices(paraxStateRoot(env));
+    let project;
+    let projectError;
+    try {
+        project = currentProject(cwd, env);
+    } catch (error) {
+        projectError = (error as Error).message;
+    }
+    for (const item of CONFIG_ITEMS) {
+        if ("column" in item) {
+            continue;
+        }
+        const spec = {...item, number: specs.length + 1};
+        if (item.action === "review") {
+            const route = reviews.find(row => row.host === item.host)!;
+            const source = route.target === DEFAULT_EXTERNAL_AGENT[item.host] ? "default target" : "custom target";
+            specs.push({...spec, current: reviewSummary(route), source});
+        } else if (item.action === "concurrency") {
+            const limit = user?.max_concurrency ?? 4;
+            specs.push({...spec, current: String(limit), source: limit === 4 ? "default" : "custom"});
+        } else if (item.scope === "global") {
+            specs.push({...spec, current: ruleCount(globalPatterns), source: "built-in + global"});
+        } else if (!project) {
+            specs.push({...spec, current: "unavailable", source: projectError ?? "requires a Git working tree"});
+        } else {
+            const {settings, naming, noTestBootstrap, carefulPatterns, slug} = project;
+            switch (item.key) {
+                case "base_branch":
+                    specs.push({...spec, current: settings.base_branch ?? "auto", source: settings.base_branch ? "override" : "auto"});
+                    break;
+                case "branch_naming_mode":
+                    specs.push({...spec, current: naming.mode, source: settings.branch_naming ? "override" : "follow global"});
+                    break;
+                case "branch_naming_pattern":
+                    specs.push({...spec, current: naming.pattern ?? "none", source: naming.pattern ? "override" : "unset"});
+                    break;
+                case "protected_branches":
+                    specs.push({...spec, current: JSON.stringify(settings.protected_branches ?? []), source: `built-in (${DEFAULT_PROTECTED_BRANCHES.join(", ")}) + extra`});
+                    break;
+                case "no_test_bootstrap":
+                    specs.push({...spec, slug, current: String(noTestBootstrap), source: noTestBootstrap ? "declined" : "default"});
+                    break;
+                case "project.careful_patterns":
+                    specs.push({...spec, current: ruleCount(carefulPatterns), source: "built-in + global + project"});
+                    break;
+            }
+        }
+    }
+    return {specs, reviews, globalPatterns, project, projectError};
+}
+
+/**
+ * 返回当前会话可展示的固定编号清单
+ * @param cwd 调用目录
+ * @param env 当前配置环境
+ */
+export function currentInteractiveConfigSpecs(cwd = process.cwd(), env = process.env) {
+    return configSnapshot(cwd, env).specs;
 }
 
 /**
@@ -325,7 +394,7 @@ type SettingChange = {key: string; action: "reset"} | {key: string; action: "set
 
 /**
  * 事务外备齐候选，确认后整批写入字典、路由和偏好
- * @param changes 已校验的配置变更或附加规则原文
+ * @param changes 已校验的枚举配置变更
  * @param env 路径环境变量
  * @param batch 同批确认的其他配置
  */
@@ -357,8 +426,11 @@ function saveChanges(changes: readonly SettingChange[], env = process.env, batch
                 setReviewRoute(db, choice.host, choice.target, selection(catalogs, choice));
             }
         }
-        if (changes.length) {
-            writeSettings(db, changes);
+        if (changes.length || batch?.globalPatterns !== undefined) {
+            writeSettings(db, changes, batch?.globalPatterns);
+        }
+        if (batch?.project) {
+            mergeProjectConfig(db, batch.project, env);
         }
         if (batch?.concurrency !== undefined) {
             setMaxConcurrency(db, batch.concurrency);
@@ -371,18 +443,18 @@ function saveChanges(changes: readonly SettingChange[], env = process.env, batch
  * 合并选中列及显式键
  * @param db 批量写入连接
  * @param changes 本次设置或重置的列
+ * @param globalPatterns 本次替换的全局附加规则
  */
-function writeSettings(db: Database, changes: readonly SettingChange[]) {
+function writeSettings(db: Database, changes: readonly SettingChange[], globalPatterns?: string) {
     const {userId} = ensureLocalIdentity(db);
     const now = utcNow();
     const row = db.query<UserConfigRow, [string]>("SELECT * FROM parax_user_configs WHERE user_id = ?").get(userId);
     const {explicit} = validatedSettings(row);
     const patch = new Map<keyof UserConfigRow, string | number>();
+    if (globalPatterns !== undefined) {
+        patch.set("careful_patterns", globalPatterns);
+    }
     for (const change of changes) {
-        if (change.key === "careful_patterns" && change.action === "set") {
-            patch.set("careful_patterns", change.value);
-            continue;
-        }
         const spec = CONFIG_KEYS[publicKey(change.key)]!;
         if (change.action === "reset") {
             explicit.delete(spec.column);
@@ -611,7 +683,7 @@ export function parseConfigArgv(
  * @param agent 可选的工具和宿主过滤条件
  * @param env 工具运行环境
  */
-function overview(root: string, agent?: AgentName, env = process.env) {
+function localTools(root: string, agent?: AgentName, env = process.env) {
     const catalogs = storedCatalog(root);
     const tools = AGENT_NAMES.filter(name => !agent || agent === name).map(name => ({
         ...probeAgentVersion(name, env),
@@ -620,23 +692,31 @@ function overview(root: string, agent?: AgentName, env = process.env) {
             efforts: efforts.map(level => ({effort: level.effort, recommended: !!level.is_default})),
         })),
     }));
-    const reviews = readReviewRoutes(root).filter(row => !agent || row.host === agent).map(row => ({
+    return {catalogs, tools};
+}
+
+/**
+ * 只将手选的模型和档位作为覆盖值展示
+ * @param root 状态根目录
+ * @param agent 仅查看指定宿主
+ */
+function reviewChoices(root: string, agent?: AgentName) {
+    return readReviewRoutes(root).filter(row => !agent || row.host === agent).map(row => ({
         host: row.host, target: row.target,
         model: row.modelManual ? row.model! : undefined,
         effort: row.effortManual ? row.effort! : undefined,
     }));
-    const stored = validatedSettings(readUserConfig(env)).stored;
-    return {catalogs, tools, reviews, stored, concurrency: readMaxConcurrency(root)};
 }
 
 /**
  * 列出工具的实时版本和清单推荐项
  * @param tools 本次查询的工具
+ * @param compact 终端概览只列安装状态和版本
  */
-function toolSummary(tools: ReturnType<typeof overview>["tools"]) {
+function toolSummary(tools: ReturnType<typeof localTools>["tools"], compact = false) {
     return tools.map(tool => [
         `${tool.agent}: ${tool.error ?? tool.version ?? "not installed"}`,
-        ...tool.models.map(model => {
+        ...(compact ? [] : tool.models).map(model => {
             const levels = model.efforts.map(level => level.effort + (level.recommended ? " (recommended)" : ""));
             return `  ${model.code}${model.recommended ? " (recommended)" : ""}: ${levels.join(", ") || "no efforts"}`;
         }),
@@ -657,13 +737,15 @@ function reviewSummary(row: ReviewChoice) {
  * 展示配置快照并一次保存终端确认的全部选择
  * @param api 可注入的终端提示接口
  * @param env 配置和工具的运行环境
+ * @param cwd 项目工作目录
  */
-export async function editConfig(api?: PromptApi, env = process.env) {
+export async function editConfig(api?: PromptApi, env = process.env, cwd = process.cwd()) {
     const {promptForConfigChanges, showRefreshResult} = await loadEditor();
     const root = paraxStateRoot(env);
-    const {tools, catalogs, stored, reviews, concurrency} = overview(root, undefined, env);
+    const {tools, catalogs} = localTools(root, undefined, env);
     const batch = await promptForConfigChanges({
-        specs: resolveInteractiveConfigSpecs(stored), tools: toolSummary(tools), catalogs, reviews, concurrency, reviewSummary,
+        ...configSnapshot(cwd, env), tools: toolSummary(tools, true), catalogs, reviewSummary,
+        branches: async () => (await import("./parax-branch-policy.ts")).localBranches(cwd, env),
         seed: () => prepareAgentCatalog(undefined, false, env),
         /**
          * 用同一份候选预览并提交刷新
@@ -698,8 +780,11 @@ function dispatch(argv: readonly string[]): number {
     const args = parsed.value;
     switch (args.cmd) {
         case "show": {
-            const {tools, reviews, stored, concurrency} = overview(paraxStateRoot(), args.agent);
-            const settings = resolveList(stored);
+            const root = paraxStateRoot();
+            const {tools} = localTools(root, args.agent);
+            const reviews = reviewChoices(root, args.agent);
+            const settings = resolveList(validatedSettings(readUserConfig()).stored);
+            const concurrency = readMaxConcurrency(root);
             if (args.json) {
                 console.log(JSON.stringify({
                     tools,
@@ -738,10 +823,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "careful-patterns": {
-            const slug = args.scope === "--project" ? deriveSlug() : null;
-            if (slug === "unknown") {
-                throw new Error("config: cannot identify the current project");
-            }
+            const slug = args.scope === "--project" ? configProjectSlug(process.cwd(), process.env) : null;
             if (args.action === "get") {
                 process.stdout.write(slug ? readProjectCarefulPatterns(slug) : readUserConfig()?.careful_patterns ?? "");
                 return 0;
@@ -750,7 +832,7 @@ function dispatch(argv: readonly string[]): number {
             if (slug) {
                 writeProjectCarefulPatterns(slug, text, process.env, process.cwd());
             } else {
-                saveChanges([{action: "set", key: "careful_patterns", value: text}]);
+                saveChanges([], process.env, {globalPatterns: text});
             }
             return 0;
         }

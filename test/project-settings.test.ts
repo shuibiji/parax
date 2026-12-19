@@ -15,9 +15,11 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {ensureProject, findProject, withParaxDb, withParaxDbReadOnly, type ProjectConfigRow} from "../lib/db";
+import {ensureProject, findProject, withParaxDb, withParaxDbReadOnly, withTransaction, type ProjectConfigRow} from "../lib/db";
 import {
     collaborationPaths,
+    mergeProjectConfig,
+    readProjectSnapshot,
     readProjectCarefulPatterns,
     writeProjectCarefulPatterns,
     readProjectNoTestBootstrap,
@@ -134,6 +136,28 @@ describe("project settings storage", () => {
             base_branch: null, protected_branches_json: '["release/*"]'});
     });
 
+    test("a snapshot distinguishes overrides from inherited naming and merges only selected fields", () => {
+        setGlobal("branch_naming_default", "smart");
+        const slug = "owner-repo";
+        expect(readProjectSnapshot(slug, env)).toMatchObject({settings: {version: 1}, naming: {mode: "smart"},
+            noTestBootstrap: false, carefulPatterns: ""});
+        expect(stored()).toBeNull();
+        writeProjectSettings(slug, {base_branch: "trunk", protected_branches: ["ship/*"]}, env);
+        withParaxDb(paraxStateRoot(env), db => withTransaction(db, () => mergeProjectConfig(db, {
+            slug, cwd: projectRoot, branch: {branch_naming: {mode: "smart", pattern: "test/{slug}"}},
+            carefulPatterns: "# group\nrule\n", noTestBootstrap: true,
+        }, env)));
+        const snapshot = readProjectSnapshot(slug, env);
+        expect(snapshot.settings).toEqual({version: 1, base_branch: "trunk", protected_branches: ["ship/*"],
+            branch_naming: {mode: "smart", pattern: "test/{slug}"}});
+        expect(snapshot.protectedBranches).toEqual(["main", "master", "develop", "developer", "uat", "test", "ship/*"]);
+        expect(snapshot.carefulPatterns).toBe("# group\nrule\n");
+        expect(snapshot.noTestBootstrap).toBe(true);
+        writeProjectSettings(slug, {branch_naming: undefined}, env);
+        expect(readProjectSnapshot(slug, env).settings.branch_naming).toBeUndefined();
+        expect(stored()).toMatchObject({no_test_bootstrap: 1, careful_patterns: "# group\nrule\n", base_branch: "trunk"});
+    });
+
     test("normalizes empty protections and leaves equivalent patches untouched", () => {
         const first = writeProjectSettings("owner-repo", {base_branch: "trunk"}, env);
         const before = stored();
@@ -188,6 +212,11 @@ writeProjectSettings("owner-repo", patch, process.env);
         expect(exits).toEqual([0, 0, 0]);
         expect(stored()).toMatchObject({branch_naming_mode: "smart", branch_naming_pattern: "{type}/{slug}",
             base_branch: "trunk", protected_branches_json: '["release/*"]'});
+    });
+
+    test("an invalid explicit slug is rejected before opening the project database", () => {
+        expect(() => writeProjectSettings("../other", {base_branch: "main"}, env, projectRoot)).toThrow("invalid project slug");
+        expect(existsSync(paraxStateRoot(env))).toBe(false);
     });
 
     test("rejects an invalid first base before registering the project or creating the database", () => {

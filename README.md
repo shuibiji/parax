@@ -143,7 +143,7 @@ Not sure where to start?
 | `/parax:careful` | Requires confirmation before destructive Bash operations |
 | `/parax:freeze` | Restricts Write and Edit operations to one directory |
 | `/parax:unfreeze` | Removes the active directory write limit |
-| `/parax:config` | Views or changes global settings and the current project's branch policy |
+| `/parax:config` | Manages preferences, review routes, concurrency, and project settings |
 | `/parax:upgrade` | Upgrades ParaX while preserving its installation mode |
 <!-- skills:en:end -->
 
@@ -157,9 +157,13 @@ Not sure where to start?
 | Codex | 29 Skills | `$parax-<name>`, e.g. `$parax-plan`, via links in `$CODEX_HOME/skills/parax-*` |
 | Antigravity | 29 Skills | `/parax-<name>`, e.g. `/parax-plan`, via `~/.gemini/config/plugins/parax/skills/parax-*` |
 
-Use `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity (AGY). With no arguments, the Skill shows the five public global settings and their sources, plus the branch policy if you're in a Git repository. It waits for your choice before changing anything. In a terminal, use `parax config` for global settings.
+Use `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity (AGY). All three hosts accept the same input:
 
-To skip the menu, pass arguments in the session: `/parax:config list` shows all six global settings, and `$parax-config branch configure {"base_branch":"trunk"}` sets the base branch for the current project. All three hosts accept the same arguments.
+- No arguments: see all 17 numbered settings with values, sources and options. Items 12 through 17 require a Git working tree. No popup opens.
+- Send a number or key, such as `3`, `update_check` or `review claude`, for one question about that setting. If the host cannot show all choices, they appear in text.
+- Send `3 false`, `max_concurrency 8`, a clear request in your own words, or a complete command to apply it directly. `/parax:config list` shows the six global keys. `$parax-config branch configure {"base_branch":"trunk"}` sets the project's base branch.
+
+In a terminal, `parax config` shows local tools, review routes, global settings and, inside a working tree, the current project. Choose Global, Routes, Project or Refresh. Pick concurrency 1/2/4/8 or Custom. Choose a local base branch and additional protected names or globs. Confirm the Changes summary once to save everything, or press Esc to discard the batch.
 
 For an explicit second opinion, `/parax:codex` and `/parax-codex` ask Codex by default. In Codex, `$parax-codex` asks Claude. If the reviewer is unavailable, the Skill reports the reason and stops. It never tries a third provider.
 
@@ -217,10 +221,11 @@ parax setup --host all
 
 Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed. Install host CLIs separately; Setup checks for them without downloading them.
 
-The five public settings have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
+The six global keys have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
 
 | Setting | Default |
 |---|---|
+| Decline Skill routing (`routing_declined`) | Off |
 | Branch creation | Ask for the complete name each time |
 | Automatic update checks | On |
 | Automatic external reviews (`codex_reviews`) | Enabled |

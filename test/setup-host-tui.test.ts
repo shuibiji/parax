@@ -3,13 +3,15 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync,
+    existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
 import {editConfig, getConfigValue, resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
 import {readReviewRoutes, readMaxConcurrency} from "../lib/agent-config";
+import {findProject, withParaxDbReadOnly} from "../lib/db";
+import {readProjectSnapshot, readUserConfig, writeProjectSettings} from "../lib/project-settings";
 import {promptForConfigChanges, type PromptApi} from "../lib/interactive-prompts.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -27,6 +29,12 @@ type Result = {exitCode: number; stdout: string; stderr: string};
 const BASE_PROMPT_API: PromptApi = {
     /**
      * 拒绝意外的输入提示
+     */
+    async multiline() {
+        throw new Error("multiline prompt was not expected");
+    },
+    /**
+     * 拒绝意外的单行输入提示
      */
     async text() {
         throw new Error("text prompt was not expected");
@@ -180,13 +188,13 @@ describe("production setup host behavior", () => {
 });
 
 /**
- * 单独编辑全局设置，其他两块保持只读
+ * 单独编辑全局设置
  * @param specs 公开设置及当前值
  * @param api 题目应答
  */
 async function settings(specs: ReturnType<typeof resolveInteractiveConfigSpecs>, api: PromptApi) {
     let menu = true;
-    const result = await promptForConfigChanges({specs, tools: "", reviews: [], concurrency: 4, catalogs: [],
+    const result = await promptForConfigChanges({specs, tools: "", reviews: [], globalPatterns: "", branches: async () => [], catalogs: [],
         seed: () => [], reviewSummary: () => "", refresh: () => ({candidates: [], preview: []})}, {
         ...api,
         async multiselect(options) {
@@ -201,9 +209,10 @@ async function settings(specs: ReturnType<typeof resolveInteractiveConfigSpecs>,
 }
 
 describe("public config prompt", () => {
-    test("offers user settings but omits routing_declined internal state", () => {
+    test("offers all six public enums including routing_declined", () => {
         const specs = resolveInteractiveConfigSpecs({});
         expect(specs.map((spec) => spec.key)).toEqual([
+            "routing_declined",
             "branch_naming_default",
             "update_check",
             "claude_api_recovery",
@@ -212,6 +221,7 @@ describe("public config prompt", () => {
         ]);
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
         const label = specs.find((spec) => spec.key === "skip_eng_review")!.label;
+        expect(label).toBe("Skip engineering review prompts & Dashboard gate");
         expect(label).toMatch(/engineering review/i);
         expect(label).toMatch(/dashboard/i);
     });
@@ -226,15 +236,9 @@ describe("public config prompt", () => {
         expect(result.exitCode, result.stderr).toBe(0);
         const specs = JSON.parse(result.stdout) as ReturnType<typeof resolveInteractiveConfigSpecs>;
         expect(specs.find(({key}) => key === "update_check")).toMatchObject({current: "false", source: "set"});
-        const keys = specs.map(({key}) => key);
-        expect(keys).toEqual([
-            "branch_naming_default",
-            "update_check",
-            "claude_api_recovery",
-            "codex_reviews",
-            "skip_eng_review",
-        ]);
-        expect(keys).not.toContain("routing_declined");
+        expect(specs).toHaveLength(17);
+        expect(specs[0]).toMatchObject({key: "routing_declined", number: 1});
+        expect(specs.slice(11).map(item => item.source)).toEqual(Array(6).fill("requires a Git working tree"));
     });
 
     test("returns a confirmed closed-value change", async () => {
@@ -260,19 +264,10 @@ describe("public config prompt", () => {
             },
         };
 
-        const changes = await settings([
-            {
-                key: "update_check",
-                label: "Update checks",
-                current: "true",
-                defaultValue: "true",
-                source: "default",
-                values: ["true", "false"],
-            },
-        ], api);
+        const changes = await settings(resolveInteractiveConfigSpecs({}), api);
         expect(changes).toEqual([{
             key: "update_check",
-            label: "Update checks",
+            label: "Automatic update checks",
             action: "set",
             value: "false",
             previous: "true",
@@ -357,7 +352,7 @@ describe("public config prompt", () => {
     });
 });
 
-describe("three-block configuration editor", () => {
+describe("four-block configuration editor", () => {
     const stop = Symbol("stop");
 
     /**
@@ -367,7 +362,8 @@ describe("three-block configuration editor", () => {
     function editor(...replies: unknown[]) {
         const home = mkdtempSync(join(sandbox, "editor-"));
         const root = join(home, "state");
-        const env = {HOME: home, PARAX_STATE_ROOT: root, CODEX_HOME: home, PATH: home};
+        const env = {HOME: home, PARAX_STATE_ROOT: root, PARAX_PROJECT_SLUG: "selected", CODEX_HOME: home, PATH: home};
+        symlinkSync(Bun.which("git")!, join(home, "git"));
         const calls = join(home, "calls");
         writeFileSync(join(home, "agy"), `#!/bin/sh
 case "$1" in
@@ -384,6 +380,9 @@ esac`, {mode: 0o755});
         publish("alpha");
         const notes: string[] = [];
         const picks: string[][] = [];
+        const groups: string[][] = [];
+        const multi: string[][] = [];
+        const hints = new Map<string, string | undefined>();
         const api: PromptApi = {
             ...BASE_PROMPT_API,
             isCancel: value => value === stop,
@@ -394,8 +393,19 @@ esac`, {mode: 0o755});
                 picks.push(options.map(row => row.value));
                 return replies.shift();
             },
-            multiselect: async () => replies.shift(),
-            async text({validate}) {
+            async multiselect({options}) {
+                groups.push(options.map(row => row.label));
+                multi.push(options.map(row => row.value));
+                for (const row of options) {
+                    hints.set(row.value, row.hint);
+                }
+                return replies.shift();
+            },
+            multiline: async () => replies.shift(),
+            async text({message, validate}) {
+                if (message !== "Concurrency") {
+                    return replies.shift();
+                }
                 for (const value of ["", "0", "-2", "3.5", "4px"]) {
                     expect(validate(value)).toBeTruthy();
                 }
@@ -408,20 +418,24 @@ esac`, {mode: 0o755});
                 return replies.shift();
             },
         };
-        return {home, root, env, calls, notes, picks, replies, publish, open: () => editConfig(api, env)};
+        return {home, root, env, calls, notes, picks, groups, multi, hints, replies, publish, open: (cwd = home) => editConfig(api, env, cwd)};
     }
 
     test("a confirmed cold batch loads once, excludes self, sorts levels, skips absent levels and saves all three choices", async () => {
         const fx = editor(["settings", "review"], ["claude", "agy"], "agy", "orchestrator", "codex", "", "high",
-            ["update_check", "max_concurrency"], "false", "7", true);
+            ["update_check", "max_concurrency"], "false", "Custom", "7", true);
         await fx.open();
         expect(fx.notes[0]).toContain("Local tools: codex: not installed");
         expect(fx.notes[0]).toContain("agy: 1.2.3");
         expect(fx.notes[1]).toContain("Cross-host review: codex → claude: model follow, effort follow");
-        expect(fx.notes[2]).toContain("Global settings: Branch creation: Ask each time · default");
-        expect(fx.notes[2]).not.toContain("routing_declined");
+        expect(fx.notes[2]).toContain("Global settings: Routing declined: Off · default");
+        expect(fx.notes[2]).toContain("Branch creation: Ask each time · default");
+        expect(fx.notes[2]).toContain("Global rules: 0 rules");
+        expect(fx.notes[2]).toContain("Autoplan still runs engineering review.");
+        expect(fx.groups[0]).toEqual(["Global", "Routes", "Refresh"]);
+        expect(fx.notes[3]).toStartWith("Changes:");
         expect(fx.picks).toEqual([["codex", "agy"], ["", "orchestrator"], ["codex", "claude"], ["", "alpha"],
-            ["", "low", "medium", "high"], ["true", "false"]]);
+            ["", "low", "medium", "high"], ["true", "false"], ["1", "2", "4", "8", "Custom"]]);
         expect(readFileSync(fx.calls, "utf8")).toBe("models\n");
         expect(readReviewRoutes(fx.root).slice(1)).toMatchObject([{target: "agy", modelManual: 1, effort: null},
             {target: "codex", modelManual: 0, effortManual: 1, effort: "high"}]);
@@ -442,12 +456,149 @@ esac`, {mode: 0o755});
     });
 
     test("saving settings alone skips catalog loading", async () => {
-        const fx = editor(["settings"], ["update_check", "max_concurrency"], "false", "7", true);
+        const fx = editor(["settings"], ["update_check", "max_concurrency"], "false", "Custom", "7", true);
         await fx.open();
         expect(existsSync(fx.calls)).toBe(false);
         expect(readReviewRoutes(fx.root).map(row => row.model)).toEqual([null, null, null]);
         expect(getConfigValue("update_check", fx.env)).toBe("false");
         expect(readMaxConcurrency(fx.root)).toBe(7);
+    });
+
+    test("one confirmation saves routes, rules, a preset and six project fields for the supplied environment", async () => {
+        const rule = "# comment\n\n  # literal\nfoo\n";
+        const fx = editor(["settings", "review", "project"], ["claude"], "agy", "",
+            ["routing_declined", "global.careful_patterns", "max_concurrency"], "true", rule, "8",
+            ["base_branch", "branch_naming_mode", "branch_naming_pattern", "protected_branches", "no_test_bootstrap", "project.careful_patterns"],
+            "topic", "smart", "work/{slug}", ["release/*", "topic", ""], "ship/*", "true", rule, true);
+        for (const args of [["init", "-q", "-b", "main"], ["fetch", "-q", ROOT, "HEAD:refs/heads/topic"], ["update-ref", "--no-deref", "HEAD", "topic"]]) {
+            const result = Bun.spawnSync(["git", ...args], {cwd: fx.home});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+        }
+        writeProjectSettings("selected", {protected_branches: ["release/*"]}, fx.env);
+        const old = process.env.PARAX_PROJECT_SLUG;
+        process.env.PARAX_PROJECT_SLUG = "stale";
+        try {
+            await fx.open();
+        } finally {
+            if (old === undefined) {
+                delete process.env.PARAX_PROJECT_SLUG;
+            } else {
+                process.env.PARAX_PROJECT_SLUG = old;
+            }
+        }
+        expect(fx.groups[0]).toEqual(["Global", "Routes", "Project", "Refresh"]);
+        expect(fx.notes[3]).toStartWith("Current project: Base branch: auto · auto");
+        expect(fx.notes[3]).toContain("Naming mode: Ask each time · follow global");
+        expect(fx.notes[3]!.split("\n")).toHaveLength(6);
+        expect(fx.notes[3]).toContain("main, master, develop, developer, uat, test");
+        expect(fx.picks).toContainEqual(["", "topic", "custom branch"]);
+        expect(fx.multi.at(-1)).toEqual(["release/*", "topic", ""]);
+        expect(fx.notes[4]).toContain("Test bootstrap declined: false → true");
+        expect(readReviewRoutes(fx.root)[1]?.target).toBe("agy");
+        expect(readUserConfig(fx.env)).toMatchObject({routing_declined: 1, careful_patterns: rule, max_concurrency: 8});
+        expect(readProjectSnapshot("selected", fx.env)).toMatchObject({carefulPatterns: rule, noTestBootstrap: true,
+            settings: {base_branch: "topic", branch_naming: {mode: "smart", pattern: "work/{slug}"}, protected_branches: ["release/*", "topic", "ship/*"]}});
+        expect(readProjectSnapshot("stale", fx.env).settings).toEqual({version: 1});
+        fx.replies.push(["project"], ["branch_naming_mode"], "ask", true);
+        await fx.open();
+        expect(fx.notes.at(-3)).toContain("Global rules: 2 rules");
+        expect(fx.notes.at(-2)).toContain("Project rules: 2 rules");
+        expect(readProjectSnapshot("selected", fx.env).naming).toEqual({mode: "ask", pattern: "work/{slug}"});
+    });
+
+    test("empty worktrees accept a typed base and pattern, clear overrides and discard the entire batch on Esc", async () => {
+        const fx = editor(["settings", "project"], ["update_check"], "false", ["base_branch", "project.careful_patterns"], "custom branch", "trunk", stop);
+        expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
+        await fx.open();
+        expect(fx.picks.at(-1)).toEqual(["", "custom branch"]);
+        expect(existsSync(fx.root)).toBe(false);
+        fx.replies.push(["project"], ["base_branch", "branch_naming_pattern"], "custom branch", "trunk", "feat/{slug}", true);
+        await fx.open();
+        expect(readProjectSnapshot("selected", fx.env).settings).toEqual({version: 1, base_branch: "trunk",
+            branch_naming: {mode: "ask", pattern: "feat/{slug}"}});
+        fx.replies.push(["project"], ["base_branch", "branch_naming_mode"], "", "inherit", true);
+        await fx.open();
+        expect(readProjectSnapshot("selected", fx.env).settings).toEqual({version: 1});
+        expect(existsSync(fx.calls)).toBe(false);
+    });
+
+    test("the supplied Git environment determines the slug, candidates, remote and main worktree", async () => {
+        const fx = editor(["project"], ["base_branch"], "topic", true);
+        fx.env.PARAX_PROJECT_SLUG = "";
+        const stale = join(fx.home, "stale");
+        for (const args of [["init", "-q", fx.home], ["init", "-q", stale],
+            ["-C", stale, "remote", "add", "origin", "https://example.test/team/stale.git"],
+            ["remote", "add", "origin", "https://example.test/team/current.git"], ["fetch", "-q", ROOT, "HEAD:refs/heads/topic"]]) {
+            const result = Bun.spawnSync(["git", ...args], {cwd: fx.home});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+        }
+        const old = process.env.GIT_DIR;
+        process.env.GIT_DIR = join(stale, ".git");
+        try {
+            await fx.open();
+        } finally {
+            if (old === undefined) {
+                delete process.env.GIT_DIR;
+            } else {
+                process.env.GIT_DIR = old;
+            }
+        }
+        expect(fx.picks).toEqual([["", "topic", "custom branch"]]);
+        expect(withParaxDbReadOnly(fx.root, db => findProject(db, "team-current")))
+            .toMatchObject({git_remote: "example.test/team/current", local_path: fx.home});
+        expect(readProjectSnapshot("team-current", fx.env).settings.base_branch).toBe("topic");
+    });
+
+    test("an unknown slug hides project editing and still allows global changes", async () => {
+        const fx = editor(["settings"], ["update_check"], "false", true);
+        fx.env.PARAX_PROJECT_SLUG = "";
+        const cwd = join(fx.home, "项目");
+        expect(Bun.spawnSync(["git", "init", "-q", cwd]).exitCode).toBe(0);
+        await fx.open(cwd);
+        expect(fx.groups[0]).toEqual(["Global", "Routes", "Refresh"]);
+        expect(fx.notes[3]).toBe("Project unavailable: config: cannot identify the current project");
+        expect(getConfigValue("update_check", fx.env)).toBe("false");
+        expect(withParaxDbReadOnly(fx.root, db => findProject(db, "unknown"))).toBeNull();
+    });
+
+    test.each(["smart", "__reset__", "override"])("a pattern uses the effective naming mode in the same batch: %s", async action => {
+        const fx = editor(["settings", "project"], ["branch_naming_default"], action === "override" ? "smart" : action,
+            ["branch_naming_pattern"], "work/{slug}", true);
+        expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
+        if (action === "__reset__") {
+            expect(run([process.execPath, CLI, "config", "set", "branch_naming_default", "smart"], fx.home,
+                {PARAX_STATE_ROOT: fx.root}).exitCode).toBe(0);
+        }
+        if (action === "override") {
+            writeProjectSettings("selected", {branch_naming: {mode: "ask"}}, fx.env);
+        }
+        await fx.open();
+        expect(getConfigValue("branch_naming_default", fx.env)).toBe(action === "__reset__" ? "ask" : "smart");
+        expect(readProjectSnapshot("selected", fx.env).settings.branch_naming)
+            .toEqual({mode: action === "smart" ? "smart" : "ask", pattern: "work/{slug}"});
+    });
+
+    test("project names and patterns that look like enum values stay literal in the overview and hints", async () => {
+        const fx = editor(["project"], []);
+        expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
+        writeProjectSettings("selected", {base_branch: "ask", branch_naming: {mode: "smart", pattern: "true"},
+            protected_branches: ["enabled"]}, fx.env);
+        await fx.open();
+        expect(fx.notes[3]).toContain("Base branch: ask · override");
+        expect(fx.notes[3]).toContain("Naming mode: Smart suggestions · override");
+        expect(fx.notes[3]).toContain("Naming pattern: true · override");
+        expect(fx.hints.get("base_branch")).toBe("ask · override");
+        expect(fx.hints.get("branch_naming_pattern")).toBe("true · override");
+        expect(fx.hints.get("protected_branches")).toStartWith('["enabled"] · built-in');
+    });
+
+    test("bare repositories hide the project group", async () => {
+        const fx = editor([]);
+        expect(Bun.spawnSync(["git", "init", "--bare", "-q", fx.home]).exitCode).toBe(0);
+        await fx.open();
+        expect(fx.groups[0]).toEqual(["Global", "Routes", "Refresh"]);
+        expect(fx.notes).toHaveLength(3);
+        expect(existsSync(fx.root)).toBe(false);
     });
 
     test("one refresh supplies a new choice to the same review and settings batch", async () => {
@@ -457,10 +608,10 @@ esac`, {mode: 0o755});
         fx.publish("beta");
         for (const confirm of [false, true]) {
             fx.replies.push(["refresh", "review", "settings"], "all", ["claude"], "codex", "beta", "high",
-                ["update_check", "max_concurrency"], "false", "7", confirm);
+                ["update_check", "max_concurrency"], "false", "Custom", "7", confirm);
             await fx.open();
             expect(fx.replies).toHaveLength(0);
-            expect(fx.picks.at(-3)).toEqual(["", "beta"]);
+            expect(fx.picks.at(-4)).toEqual(["", "beta"]);
             expect(readFileSync(fx.calls, "utf8")).toBe("models\n".repeat(confirm ? 3 : 2));
             expect(getConfigValue("update_check", fx.env)).toBe(confirm ? "false" : "true");
             expect(readMaxConcurrency(fx.root)).toBe(confirm ? 7 : 4);
