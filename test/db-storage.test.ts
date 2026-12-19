@@ -88,38 +88,6 @@ test("cold reads return null only for missing files and leave the directory unto
     expect(() => withParaxDbReadOnly(root, schema)).toThrow(/ENOTDIR/);
 });
 
-test("the first write migrates an account before invoking the callback", () => {
-    mkdirSync(root);
-    const account = new Database(join(root, "account.db"));
-    const audit = "id, created_by, created_at, updated_by, updated_at, deleted_at";
-    account.run(`PRAGMA user_version = 1;
-        CREATE TABLE parax_users (${audit}, username, email);
-        CREATE TABLE parax_machines (${audit}, user_id, label, kind, hostname, os_type, arch, parax_version, agents_json);
-        CREATE TABLE parax_user_configs (${audit}, user_id, routing_declined, branch_naming_default, update_check,
-            api_recovery_enabled, external_reviews, skip_eng_review, careful_patterns);
-        CREATE TABLE parax_projects (${audit}, slug, name, description, git_remote, mirror_remotes_json);
-        CREATE TABLE parax_sync_state (state_key, state_value, updated_at);
-        INSERT INTO parax_users VALUES ('me','me','t','me','t',NULL,'Local',NULL);
-        INSERT INTO parax_machines VALUES ('device','me','t','me','t',NULL,'me','Laptop','local','host','linux','x64','1','[]');
-        INSERT INTO parax_sync_state VALUES ('current_user_id','me','t'), ('current_machine_id','device','t');`);
-    account.close();
-    expect(() => withParaxDbReadOnly(root, () => true)).toThrow(/authorized write.*migrate/i);
-    expect(readdirSync(root)).toEqual(["account.db"]);
-    expect(withParaxDb(root, ensureLocalIdentity)).toEqual({userId: "me", machineId: "device"});
-    expect(readdirSync(root).sort()).toEqual(["account.db", "parax.db"]);
-});
-
-test("a lone project database blocks reads and failed migration leaves no target", () => {
-    const project = projectStateDir(root, "demo");
-    mkdirSync(project, {recursive: true});
-    writeFileSync(join(project, "index.db"), "");
-    expect(() => withParaxDbReadOnly(root, () => true)).toThrow(/authorized write.*migrate/i);
-    expect(readdirSync(root)).toEqual(["projects"]);
-    expect(() => withParaxDb(root, () => true)).toThrow("Missing account.db for legacy project databases: demo");
-    expect(readdirSync(root)).toEqual(["projects"]);
-    expect(readdirSync(project)).toEqual(["index.db"]);
-});
-
 test("writes reject an unknown version without overlaying the v4 schema", () => {
     mkdirSync(root);
     using db = new Database(paraxDbPath(root));

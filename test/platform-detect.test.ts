@@ -124,11 +124,11 @@ function installCodexPluginFixture(fx: Fixture): void {
 /**
  * 安装平台探测使用的 Codex 扁平 Skill 夹具
  * @param fx 隔离夹具
+ * @param exposedRoot 技能发现目录
  */
-function installCodexSkillFixture(fx: Fixture): void {
+function installCodexSkillFixture(fx: Fixture, exposedRoot = join(fx.home, ".codex", "skills")): void {
     const runtime = join(fx.home, ".codex", "parax");
     const canonical = join(runtime, "codex-skills", "parax-plan");
-    const exposedRoot = join(fx.home, ".codex", "skills");
     mkdirSync(canonical, {recursive: true});
     mkdirSync(exposedRoot, {recursive: true});
     writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
@@ -241,6 +241,24 @@ describe("parax-platform-detect", () => {
         expect(rows).toHaveLength(1);
         expect(rows[0]).toContain("codex");
         expect(rows[0]).toContain("NOT INSTALLED");
+    });
+
+    test("Codex uses the explicit skills root before the custom configuration home", () => {
+        const fx = fixture();
+        const home = join(fx.root, "custom codex");
+        const skills = join(home, "skills");
+        installCodexSkillFixture(fx, skills);
+        for (const env of [
+            {CODEX_HOME: home, PARAX_SKILLS_ROOT: ""},
+            {CODEX_HOME: "", PARAX_SKILLS_ROOT: skills},
+            {CODEX_HOME: "relative", PARAX_SKILLS_ROOT: skills},
+        ]) {
+            const result = run(fx, env);
+            expect(result.exitCode, result.stderr).toBe(0);
+            const rows = dataRows(result.stdout);
+            expect(rows[0]).toContain(skills);
+            expect(rows[0]).toMatch(/skills +INSTALLED$/);
+        }
     });
 
     test("Codex recognizes the owned runtime and prefixed global Skill", () => {

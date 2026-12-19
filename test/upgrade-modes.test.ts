@@ -74,7 +74,6 @@ function run(fixture: Fixture, command: string[], cwd = fixture.sandbox): Result
     const child = Bun.spawnSync(command, {
         cwd,
         env: {
-            ...process.env,
             ...fixture.env,
             PATH: `${fixture.fakeBin}:${process.env.PATH ?? ""}`,
         },

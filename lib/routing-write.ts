@@ -3,7 +3,7 @@
  */
 import {appendFileSync, mkdirSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, isAbsolute, join} from "node:path";
+import {dirname, isAbsolute, join, resolve} from "node:path";
 
 import {missingRoutingInvocations, type RoutingHost} from "./routing-rules.ts";
 
@@ -36,15 +36,11 @@ export interface RoutingStatusResult {
 }
 
 /**
- * 返回宿主全局指令文件路径
+ * 解析宿主配置根目录，空值使用默认目录
  * @param host 目标宿主
  * @param env 路径环境变量
- * @returns 全局指令文件路径
  */
-export function routingInstructionPath(
-    host: RoutingHost,
-    env: Readonly<NodeJS.ProcessEnv> = process.env,
-): string {
+export function hostConfigRoot(host: RoutingHost, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
     const home = env.HOME ?? homedir();
     let root: string;
     if (host === "agy") {
@@ -55,8 +51,22 @@ export function routingInstructionPath(
         root = env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
     }
     if (!isAbsolute(root)) {
-        throw new Error(`routing instruction root must be an absolute path: ${root}`);
+        throw new Error(`host configuration root must be an absolute path: ${root}`);
     }
+    return resolve(root);
+}
+
+/**
+ * 返回宿主全局指令文件路径
+ * @param host 目标宿主
+ * @param env 路径环境变量
+ * @returns 全局指令文件路径
+ */
+export function routingInstructionPath(
+    host: RoutingHost,
+    env: Readonly<NodeJS.ProcessEnv> = process.env,
+): string {
+    const root = hostConfigRoot(host, env);
     if (host === "agy") {
         return join(root, "config/plugins/parax/rules/AGENTS.md");
     }
@@ -150,11 +160,12 @@ export function writeRoutingInstructions(
     if (missing !== null) {
         return {changed: false, path, ...(missing.length ? {missing} : {})};
     }
-    mkdirSync(dirname(path), {recursive: true, mode: 0o700});
-    appendFileSync(path, `${existing ? "\n" : ""}${content}\n`, {mode: 0o600});
-    if (readRoutingInstructions(path, host).routing !== "valid") {
-        throw new Error(`routing instructions failed readback at ${path}`);
+    const addition = `${existing ? "\n" : ""}${content}\n`;
+    if (routingSection(host, (existing ?? "") + addition) === null) {
+        throw new Error(`routing instructions would not be visible at ${path}`);
     }
+    mkdirSync(dirname(path), {recursive: true, mode: 0o700});
+    appendFileSync(path, addition, {mode: 0o600});
     return {changed: true, path};
 }
 

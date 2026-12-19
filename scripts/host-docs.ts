@@ -193,13 +193,10 @@ function replaceRequired(
  * @returns 按宿主改写后的 Skill 内容
  */
 export function rewriteCodexSafetySkill(content: string, skillName: string): string {
+    if (["careful", "freeze", "unfreeze"].includes(skillName) && content.includes(" Claude Code only.")) {
+        content = replaceRequired(content, " Claude Code only.", "", skillName);
+    }
     if (skillName === "careful") {
-        content = replaceRequired(
-            content,
-            " Use for extra command safety. Claude Code only.",
-            " Use for extra command safety.",
-            skillName,
-        );
         content = replaceRequired(
             content,
             "The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current\n" +
@@ -259,7 +256,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         content = replaceRequired(
             content,
             "  Restricts later Write and Edit operations to one directory until unfreeze removes\n" +
-            "  the boundary. Use to prevent out-of-scope file changes. Claude Code only.",
+            "  the boundary. Use to prevent out-of-scope file changes.",
             "  Restricts apply_patch edits to one directory for the current conversation.\n" +
             "  Use to prevent out-of-scope file changes.",
             skillName,
@@ -322,12 +319,6 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         return content;
     }
     if (skillName === "unfreeze") {
-        content = replaceRequired(
-            content,
-            "  Remove the current project's Freeze edit boundary without ending the conversation. Claude Code only.",
-            "  Remove the current project's Freeze edit boundary without ending the conversation.",
-            skillName,
-        );
         content = replaceRequired(
             content,
             "Normal Write/Edit checks add no directory restriction while the boundary is absent.",
@@ -449,6 +440,12 @@ export function applyPathRewrites(content: string, hostConfig: HostConfig): stri
     for (const rewrite of hostConfig.pathRewrites) {
         const from = rewrite.from === ".claude/skills" ? CLAUDE_SKILL_INSTALL_PATH : rewrite.from;
         result = result.replaceAll(from, () => rewrite.to);
+    }
+    // 宿主规则只改模板路径，最后再填入实际安装目录
+    const installed = hostConfig.name === "codex" && process.env.PARAX_CODEX_INSTALL_SKILLS_ROOT;
+    if (installed) {
+        result = result.replaceAll(`\${PARAX_SKILLS_ROOT:-$HOME/${hostConfig.install.globalSkillRoot}}`,
+            () => `\${PARAX_SKILLS_ROOT:-${installed}}`);
     }
     return result;
 }

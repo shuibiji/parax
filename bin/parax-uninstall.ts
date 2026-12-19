@@ -16,6 +16,8 @@ import {homedir} from "node:os";
 import {basename, dirname, join, resolve, sep} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
+import {codexSkillsRoot} from "../hosts/codex.ts";
+import {hostConfigRoot} from "../lib/routing-write.ts";
 import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
 import {
     isProcessAlive as isBrowserProcessAlive,
@@ -103,7 +105,7 @@ const HOME = homedir();
 // ParaX 状态目录
 const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(HOME, ".parax");
 // Claude 配置目录
-const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(HOME, ".claude");
+const CLAUDE_CONFIG_DIR = hostConfigRoot("claude", AGY_ONLY ? {} : process.env);
 // Claude 技能目录
 const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
 // Claude 设置文件路径
@@ -113,7 +115,7 @@ const CLAUDE_HOST = getHostConfig("claude");
 // Codex 宿主配置
 const CODEX_HOST = getHostConfig("codex");
 // Codex 配置目录
-const CODEX_HOME = resolve(process.env["CODEX_HOME"] ?? join(HOME, ".codex"));
+const CODEX_HOME = hostConfigRoot("codex", AGY_ONLY ? {} : process.env);
 // Claude 自管运行时目录
 const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
 // Codex 自管运行时目录
@@ -126,18 +128,6 @@ const LEGACY_CODEX_PLUGIN_IDENTITY: CodexPluginIdentity = {
     marketplace: "parax-local",
     version: PACKAGE_VERSION,
 };
-
-/**
- * 返回 Codex 全局 Skill 发现目录
- * @returns 全局 Skill 目录
- */
-function codexSkillsDirectory(): string {
-    const root = CODEX_HOST.install.globalSkillRoot;
-    if (!root) {
-        throw new Error("Codex host does not declare a global Skill root");
-    }
-    return join(CODEX_HOME, "skills");
-}
 
 /**
  * 描述 Claude 设置中的钩子条目
@@ -261,11 +251,10 @@ function ownedClaudeSkills(): string[] {
 
 /**
  * 收集归 ParaX 所有的 Codex 技能路径
- *
+ * @param directory 生效的技能发现目录
  * @returns 可安全删除的 Codex 技能路径
  */
-function ownedCodexSkills(): string[] {
-    const directory = codexSkillsDirectory();
+function ownedCodexSkills(directory: string): string[] {
     if (!existsSync(directory)) {
         return [];
     }
@@ -383,7 +372,8 @@ function assertSafeStateRoot(): void {
     const paraxNamed = /^\.?parax(?:$|[-_.])/.test(basename(target));
     const protectedPaths = [
         resolve(HOME),
-        resolve(CLAUDE_CONFIG_DIR),
+        CLAUDE_CONFIG_DIR,
+        CODEX_HOME,
         agyPluginRoot(),
         resolve(process.cwd()),
     ];
@@ -551,7 +541,8 @@ function collectTargets(): string[] {
     if (AGY_ONLY) {
         return targets;
     }
-    targets.push(...ownedClaudeSkills(), ...ownedCodexSkills());
+    const skills = codexSkillsRoot(CODEX_HOME);
+    targets.push(...ownedClaudeSkills(), ...ownedCodexSkills(skills));
     if (isOwnedRuntime(CLAUDE_HOST)) {
         targets.push(CLAUDE_RUNTIME);
     }
@@ -561,25 +552,56 @@ function collectTargets(): string[] {
     if (isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME, "codex")) {
         targets.push(LEGACY_CODEX_RUNTIME);
     }
-    const installRoot = join(HOME, ".parax", "install");
-    if (existsSync(installRoot)) {
-        targets.push(installRoot);
-    }
     const windows = process.platform === "win32";
+    const defaultRoot = join(HOME, ".parax", "install");
+    const installRoot = !windows && process.env.PARAX_INSTALL_ROOT ? resolve(process.env.PARAX_INSTALL_ROOT) : defaultRoot;
+    if (installRoot === defaultRoot && existsSync(installRoot)) {
+        targets.push(installRoot);
+    } else if (ROOT === join(installRoot, "releases", PACKAGE_VERSION)) {
+        // 自定义目录可能还放着其他程序，只删除受管版本和指针
+        const releases = join(installRoot, "releases");
+        const versions = readdirSync(releases).map(name => join(releases, name));
+        const owned = versions.filter(path => {
+            const version = basename(path);
+            if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) || existsSync(join(path, ".git"))) {
+                return false;
+            }
+            try {
+                const pkg = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+                return pkg?.name === "parax-skills" && pkg.version === version;
+            } catch {
+                return false;
+            }
+        });
+        if (owned.length === versions.length && readdirSync(installRoot).every(name => name === "releases" || name === "current-version")) {
+            targets.push(installRoot);
+        } else {
+            targets.push(...owned, join(installRoot, "current-version"));
+        }
+    }
     const launcher = windows ? join(process.env.LOCALAPPDATA ?? join(HOME, "AppData", "Local"), "parax", "bin", "parax.cmd")
-        : join(HOME, ".local", "bin", "parax");
+        : resolve(process.env.PARAX_BIN_DIR || join(HOME, ".local", "bin"), "parax");
     const marker = windows ? "@rem parax-managed-launcher" : "# parax-managed-launcher";
     if (regularFile(launcher) && readFileSync(launcher, "utf8").split(/\r?\n/).includes(marker)) {
         targets.push(launcher);
     }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
         assertSafeStateRoot();
-        // 整体删除状态目录时也要保留其中的外来运行时
-        const foreign = [CLAUDE_RUNTIME, runtimeRoot(agy)].filter(root =>
-            dirname(root) === resolve(STATE_DIR) && pathEntryExists(root) && !targets.includes(root)
+        // 清理状态时保留外来运行时、混用的安装目录和第三方入口所在的子树
+        const state = resolve(STATE_DIR);
+        const foreign = [CLAUDE_RUNTIME, runtimeRoot(agy), installRoot, dirname(launcher), skills].filter(root =>
+            pathContains(state, root) && pathEntryExists(root) && !targets.includes(root)
         );
         if (foreign.length) {
-            targets.push(...readdirSync(STATE_DIR).map(name => resolve(STATE_DIR, name)).filter(path => !foreign.includes(path)));
+            // 安装或技能目录与状态根重合时，只清理已知的业务数据和运行记录
+            const shared = foreign.includes(state);
+            const entries = shared ? [
+                "parax.db", "parax.db-wal", "parax.db-shm", "projects", "tmp", "claude-recovery", "codex-recovery",
+                "slug-cache", "codex-hooks", "hook-errors.log", "chromium-profile",
+                "agy-hooks", "design-daemon.log", ".codex-model-probe", "last-update-check", "just-upgraded-from", "update-snoozed",
+            ].filter(name => pathEntryExists(join(state, name))) : readdirSync(state);
+            targets.push(...entries.map(name => join(state, name))
+                .filter(path => !foreign.some(root => pathContains(path, root))));
         } else {
             targets.push(STATE_DIR);
         }

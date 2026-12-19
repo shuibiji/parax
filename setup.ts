@@ -38,6 +38,8 @@ import {
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";
+import {codexSkillsRoot} from "./hosts/codex.ts";
+import {hostConfigRoot} from "./lib/routing-write.ts";
 import {externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
 import {
     installCodexHooks,
@@ -67,17 +69,13 @@ const PACKAGE_VERSION = JSON.parse(
 const CLAUDE_HOST = getHostConfig("claude");
 // Claude 持久运行时根目录
 const CLAUDE_RUNTIME_ROOT = join(homedir(), CLAUDE_HOST.globalRoot);
-// Claude Code 技能目录
-const CLAUDE_SKILLS_DIR = join(
-    process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
-    "skills",
-);
-// Claude Code 插件链接
-const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
+// 只为本次选中的宿主解析写入路径
+let CLAUDE_SKILLS_DIR: string;
+let CLAUDE_PLUGIN_ROOT: string;
+let CLAUDE_SETTINGS: string;
+let CODEX_HOME: string;
 // Claude 插件规范源目录
 const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, "claude-plugin");
-// Codex 配置根目录
-const CODEX_HOME = resolve(process.env["CODEX_HOME"] ?? join(homedir(), ".codex"));
 // 旧版 Codex marketplace 运行时目录
 const LEGACY_CODEX_RUNTIME_ROOT = join(homedir(), ".codex", "skills", "parax");
 // 旧版 Codex marketplace 插件身份
@@ -86,11 +84,6 @@ const LEGACY_CODEX_PLUGIN_IDENTITY: CodexPluginIdentity = {
     marketplace: "parax-local",
     version: PACKAGE_VERSION,
 };
-// Claude Code 设置文件
-const CLAUDE_SETTINGS = join(
-    process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
-    "settings.json",
-);
 // Setup 安装事务的锁定目标
 const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
 // 完整 Setup 安装事务的等待上限
@@ -157,29 +150,10 @@ let allowDowngrade = false;
 // auto 模式用于识别 Windows 盘命令的工具
 let wslpath: string | null = null;
 
-/**
- * 返回 Codex 全局 Skill 发现目录
- * @param host Codex 宿主配置
- * @returns 全局 Skill 目录
- */
-function codexSkillsRoot(host: HostConfig): string {
-    const root = host.install.globalSkillRoot;
-    if (host.install.linkingStrategy !== "symlink-generated" || !root) {
-        throw new Error("Codex host is missing a global Skill root");
-    }
-    return join(CODEX_HOME, "skills");
-}
-
-// Claude Hook 命令
-interface HookCommand {
-    type: string;
-    command: string;
-    timeout?: number;
-}
 // Claude Hook 事件条目
 interface HookEntry {
     matcher?: string;
-    hooks?: HookCommand[];
+    hooks?: Array<{command?: unknown}>;
     [key: string]: unknown;
 }
 // Claude 设置中参与迁移的字段
@@ -233,11 +207,11 @@ function selectCodexModel(modelArg: string | null): CodexModelChoice {
         console.error(`parax setup: ${reason}; Codex skills use the gpt model rules.`);
         return fallback;
     };
-    const home = process.env["CODEX_HOME"];
+    const home = process.env["CODEX_HOME"]?.trim();
     if (home !== undefined && !isAbsolute(home)) {
         return warn(`CODEX_HOME '${printable(home)}' is not an absolute path`);
     }
-    const configPath = join(CODEX_HOME, "config.toml");
+    const configPath = join(hostConfigRoot("codex"), "config.toml");
     let text: string;
     try {
         text = readFileSync(configPath, "utf8");
@@ -328,6 +302,11 @@ function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
                 copyForce(source, join(targetDir, file));
             }
         }
+    }
+    // Skill 直接调用运行时升级脚本时也要使用安装器的版本目录
+    const installRoot = dirname(dirname(REPO_ROOT));
+    if (process.platform !== "win32" && INSTALLATION?.method !== "git" && REPO_ROOT === join(installRoot, "releases", PACKAGE_VERSION)) {
+        writeFileAtomic(join(targetRoot, "bin", ".parax-install-root"), installRoot);
     }
 }
 
@@ -741,6 +720,7 @@ function assertSkillsAvailable(host: HostConfig): void {
         return;
     }
 
+    const hostSkills = codexSkillsRoot(CODEX_HOME);
     if (cliOnPath("codex")) {
         const legacyPaths = codexPluginPaths(
             LEGACY_CODEX_RUNTIME_ROOT,
@@ -764,7 +744,6 @@ function assertSkillsAvailable(host: HostConfig): void {
         }
     }
 
-    const hostSkills = codexSkillsRoot(host);
     for (const {externalName} of installableCodexSkills(host)) {
         const target = join(hostSkills, externalName);
         if (
@@ -911,18 +890,18 @@ function removeLegacyClaudeHooks(): void {
     withFileLock(CLAUDE_SETTINGS, "parax setup", () => {
         const settings = readSettings();
         const hooks = settings.hooks ?? {};
+        const command = new RegExp(`^["']?${RegExp.escape(CLAUDE_RUNTIME_ROOT)}["']?/hosts/claude/hooks/`);
         let changed = false;
         for (const event of Object.keys(hooks)) {
             const entries = hooks[event] ?? [];
             hooks[event] = entries.filter((entry) => {
-                const owned = (entry.hooks ?? []).some(
-                    (hook) => (
-                        hook.command.includes(CLAUDE_RUNTIME_ROOT)
-                        && hook.command.includes("/hosts/claude/hooks/")
-                    ),
-                );
-                changed ||= owned;
-                return !owned;
+                if (!entry?.hooks?.length) {
+                    return true;
+                }
+                const before = entry.hooks.length;
+                entry.hooks = entry.hooks.filter(hook => typeof hook.command !== "string" || !command.test(hook.command));
+                changed ||= entry.hooks.length !== before;
+                return entry.hooks.length > 0;
             });
             if (hooks[event]!.length === 0) {
                 delete hooks[event];
@@ -1010,6 +989,7 @@ function installGeneratedHost(host: HostConfig): void {
     const installation = installationForHost(host);
     const root = runtimeRoot(host);
     const agy = host.name === "agy";
+    const hostSkills = agy ? join(agyPluginRoot(), "skills") : codexSkillsRoot(CODEX_HOME);
     const buildRoot = mkdtempSync(join(tmpdir(), `parax-${host.name}-build-`));
     try {
         log(`parax: building ${host.name} skills...`);
@@ -1019,10 +999,10 @@ function installGeneratedHost(host: HostConfig): void {
                 ...process.env,
                 PARAX_GENERATED_ROOT: buildRoot,
                 PARAX_HOST: host.name,
-                ...(agy && {
+                ...(agy ? {
                     PARAX_AGY_INSTALL_RUNTIME_ROOT: root,
-                    PARAX_AGY_INSTALL_SKILLS_ROOT: join(agyPluginRoot(), "skills"),
-                }),
+                    PARAX_AGY_INSTALL_SKILLS_ROOT: hostSkills,
+                } : {PARAX_CODEX_INSTALL_SKILLS_ROOT: hostSkills}),
             },
             encoding: "utf8",
             stdio: QUIET ? ["ignore", "pipe", "pipe"] : "inherit",
@@ -1060,7 +1040,6 @@ function installGeneratedHost(host: HostConfig): void {
         const canonicalRoot = join(root, "codex-skills");
         rmSync(canonicalRoot, {recursive: true, force: true});
         mkdirSync(canonicalRoot, {recursive: true});
-        const hostSkills = codexSkillsRoot(host);
         mkdirSync(hostSkills, {recursive: true});
 
         for (const entry of readdirSync(hostSkills)) {
@@ -1147,6 +1126,15 @@ function hostCliAvailable(host: HostConfig): boolean {
  * @param repair 是否离线修复已有安装
  */
 async function installTargets(targets: readonly HostConfig[], repair: boolean): Promise<void> {
+    if (targets.includes(CLAUDE_HOST)) {
+        const root = hostConfigRoot("claude");
+        CLAUDE_SKILLS_DIR = join(root, "skills");
+        CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
+        CLAUDE_SETTINGS = join(root, "settings.json");
+    }
+    if (targets.some(host => host.name === "codex")) {
+        CODEX_HOME = hostConfigRoot("codex");
+    }
     await withFileLockAsync(SETUP_TRANSACTION_TARGET, "parax setup", async () => {
         const chromium = repair ? "skipped" : ensureBrowserChromium(REPO_ROOT);
         console.log(`Playwright Chromium: ${chromium}`);

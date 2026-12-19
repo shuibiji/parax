@@ -629,6 +629,7 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/preamble/gen-context-recovery.ts",
         "bin/parax-slug.ts", "bin/parax-context-checkpoint.ts",
         "lib/context-checkpoint.ts", "lib/file-transaction.ts", "lib/project-settings.ts",
+        "lib/db/**", "lib/plan-artifact.ts",
         "test/helpers/command-file-operands.ts",
     ],
 

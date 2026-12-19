@@ -49,7 +49,7 @@ export function packRelease(outDir = "dist", root = join(import.meta.dir, ".."),
         // 安装时使用完整清单，归档里只留运行时字段
         delete manifest.devDependencies;
         writeFileSync(join(stage, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-        const files = manifest.files.filter(file => file !== "setup" && file !== "setup.ps1");
+        const files = manifest.files;
         for (const file of files) {
             cpSync(join(root, file), join(stage, file), {recursive: true, dereference: true});
         }

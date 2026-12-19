@@ -2,6 +2,8 @@
  * @fileoverview 定义 OpenAI Codex CLI 宿主配置
  */
 
+import {isAbsolute, join, resolve} from "node:path";
+import {hostConfigRoot} from "../lib/routing-write.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // Codex Skill 生成安装和运行时配置
@@ -48,5 +50,17 @@ const codex: HostConfig = {
 
     coAuthorTrailer: "Co-Authored-By: OpenAI Codex <noreply@openai.com>",
 };
+
+/**
+ * 优先使用显式技能目录，否则在 Codex 配置目录下发现技能
+ * @param home 已解析的 Codex 配置目录，探测时按需读取
+ */
+export function codexSkillsRoot(home?: string): string {
+    const root = process.env.PARAX_SKILLS_ROOT?.trim() || join(home ?? hostConfigRoot("codex"), "skills");
+    if (!isAbsolute(root)) {
+        throw new Error(`PARAX_SKILLS_ROOT must be an absolute path: ${root}`);
+    }
+    return resolve(root);
+}
 
 export default codex;

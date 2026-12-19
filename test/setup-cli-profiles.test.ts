@@ -12,6 +12,7 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -71,7 +72,6 @@ function runSetup(
     const child = Bun.spawnSync([process.execPath, SETUP, ...args], {
         cwd: ROOT,
         env: {
-            ...process.env,
             ...lifecycleEnvironment(fx.sandbox, {
                 HOME: fx.home,
                 CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
@@ -146,6 +146,39 @@ afterEach(() => {
 });
 
 describe("non-interactive Setup", () => {
+    test("Setup and Repair keep unrelated Claude hooks and private settings", () => {
+        const fx = fixture();
+        const dir = join(fx.home, ".claude");
+        const file = join(dir, "settings.json");
+        const runtime = join(fx.home, ".parax", "runtime");
+        const keep = [
+            {type: "prompt", prompt: "Review"},
+            {command: `"${runtime}-other"/hosts/claude/hooks/check`},
+            {command: "/company/hook"},
+        ];
+        const owned = {command: `"${runtime}"/hosts/claude/hooks/freeze-hook`};
+        mkdirSync(dir);
+        for (const args of [["--host", "claude"], ["--repair"]]) {
+            writeFileSync(file, JSON.stringify({hooks: {
+                PreToolUse: [{matcher: "Edit", hooks: [...keep, owned]}], Stop: [{hooks: [owned]}],
+            }}), {mode: 0o600});
+            const result = runSetup(args, BROWSER_EXECUTABLE, {CLAUDE_CONFIG_DIR: ""}, fx);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({hooks: {PreToolUse: [{matcher: "Edit", hooks: keep}]}});
+            if (process.platform !== "win32") {
+                expect(statSync(file).mode & 0o777).toBe(0o600);
+            }
+        }
+    });
+
+    test("refuses a relative Claude configuration root before writing", () => {
+        const dir = codexHome();
+        const result = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {CLAUDE_CONFIG_DIR: relative(ROOT, dir)});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("absolute path");
+        expect(existsSync(join(dir, "skills"))).toBe(false);
+    });
+
     test("rejects an explicit host in repair mode before installing", () => {
         const result = runSetup(["--host", "claude", "--repair"]);
         expect(result.exitCode).toBe(1);
@@ -439,11 +472,21 @@ describe("Codex model selection", () => {
         expect(readFileSync(join(home, "config.toml"), "utf8")).toBe(config);
     }, 30_000);
 
+    test("a relative CODEX_HOME warns about model fallback but blocks installation", () => {
+        const dir = codexHome();
+        const result = runCodexSetup(CODEX_ONLY, relative(ROOT, dir));
+        expect(result.stderr).toContain("is not an absolute path");
+        expect(result.stderr).toContain("Codex skills use the gpt model rules");
+        expect(result.exitCode).toBe(1);
+        expect(existsSync(join(dir, "hooks.json"))).toBe(false);
+        expect(existsSync(join(dir, "skills"))).toBe(false);
+    });
+
     test("warns and uses gpt for each Codex config problem", () => {
         const unreadable = codexHome();
         mkdirSync(join(unreadable, "config.toml"));
         for (const [home, warning] of [
-            [relative(ROOT, codexHome()), "is not an absolute path"],
+            ["", "is not an absolute path"],
             [unreadable, "cannot read"],
             [codexHome("model = ["), "is not valid TOML"],
             [codexHome('model = ["gpt-5.6-sol"]'), "is not text"],

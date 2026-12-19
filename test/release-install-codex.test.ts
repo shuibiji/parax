@@ -4,6 +4,8 @@
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     appendFileSync,
+    chmodSync,
+    cpSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -12,6 +14,7 @@ import {
     readdirSync,
     realpathSync,
     rmSync,
+    statSync,
     symlinkSync,
     writeFileSync,
 } from "node:fs";
@@ -72,7 +75,7 @@ function run(
 ): RunResult {
     const process = Bun.spawnSync(command, {
         cwd,
-        env: {...globalThis.process.env, ...environment},
+        env: {PATH: globalThis.process.env.PATH, ...environment},
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -141,10 +144,12 @@ function brokenCrossSkillReferences(
             failures.push(`${skill} still points to the legacy Codex marketplace`);
         }
         for (const match of prose.matchAll(
-            /\$\{PARAX_SKILLS_ROOT:-\$HOME\/\.codex\/skills\}\/(parax-[^/\s`]+)\/SKILL\.md/g,
+            /\$\{PARAX_SKILLS_ROOT:-([^`\n]+?)\}\/(parax-[^/\s`]+)\/SKILL\.md/g,
         )) {
-            if (!existsSync(join(exposedRoot, match[1]!, "SKILL.md"))) {
-                failures.push(`${skill} points to missing Codex Skill ${match[1]}`);
+            if (match[1] !== exposedRoot) {
+                failures.push(`${skill} uses the wrong Codex Skill root: ${match[1]}`);
+            } else if (!existsSync(join(match[1], match[2]!, "SKILL.md"))) {
+                failures.push(`${skill} points to missing Codex Skill ${match[2]}`);
             }
         }
     }
@@ -186,7 +191,7 @@ beforeAll(() => {
     const cwd = join(sandbox, "cwd");
     env = lifecycleEnvironment(sandbox, {
         HOME: home,
-        CODEX_HOME: join(home, "custom codex"),
+        CODEX_HOME: join(home, "custom codex", ".claude"),
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: join(sandbox, "parax-state"),
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
@@ -229,6 +234,7 @@ beforeAll(() => {
                 throw new Error("Codex Hook repair fixture did not find one PreToolUse entry");
             }
             preToolUse.pop();
+            chmodSync(hooksFile, 0o600);
             writeFileSync(hooksFile, JSON.stringify(damagedHooks, null, 2) + "\n");
             if ((readFileSync(hooksFile, "utf8").match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length !== 1) {
                 throw new Error("Codex Hook repair mutation did not remove one entry");
@@ -337,6 +343,9 @@ describe("release archive installation selects Codex", () => {
         expect(canonicalPlanRestored).toBe(true);
         expect(reviewLinkRestored).toBe(true);
         expect(codexHooksRestored).toBe(true);
+        if (process.platform !== "win32") {
+            expect(statSync(join(env.CODEX_HOME, "hooks.json")).mode & 0o777).toBe(0o600);
+        }
         expect(namesAfterRepair).toEqual(namesBeforeRepair);
         expect(repairDoctorResult.exitCode, `${repairDoctorResult.stdout}\n${repairDoctorResult.stderr}`)
             .toBe(0);
@@ -408,7 +417,7 @@ describe("release archive installation selects Codex", () => {
         const canonicalRoot = join(home, ".codex", "parax", "codex-skills");
         const skillPath = join(canonicalRoot, "parax-autoplan", "SKILL.md");
         const source = readFileSync(skillPath, "utf8");
-        const current = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan-review/SKILL.md";
+        const current = `\${PARAX_SKILLS_ROOT:-${join(env.CODEX_HOME, "skills")}}/parax-plan-review/SKILL.md`;
         const former = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills/parax/codex-marketplace/plugins/parax/skills}/plan-review/SKILL.md";
         expect(source).toContain(current);
         writeFileSync(skillPath, source.replace(current, former));
@@ -420,6 +429,9 @@ describe("release archive installation selects Codex", () => {
                 ["parax-autoplan"],
                 join(env.CODEX_HOME, "skills"),
             )).toEqual(["parax-autoplan still points to the legacy Codex marketplace"]);
+            writeFileSync(skillPath, source.replace(current, "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan-review/SKILL.md"));
+            expect(brokenCrossSkillReferences(canonicalRoot, ["parax-autoplan"], join(env.CODEX_HOME, "skills")))
+                .toEqual(["parax-autoplan uses the wrong Codex Skill root: $HOME/.codex/skills"]);
         } finally {
             writeFileSync(skillPath, source);
         }
@@ -430,6 +442,70 @@ describe("release archive installation selects Codex", () => {
         expect(existsSync(join(home, ".claude", "skills"))).toBe(false);
         expect(existsSync(join(configDir, "settings.json"))).toBe(false);
     });
+
+    test.each(["cli", "rt", "nested", "same", "bin"])("a custom POSIX launcher upgrades and uninstalls in a new shell: %s", (entry) => {
+        const box = join(sandbox, entry);
+        const paths = lifecycleEnvironment(box, {PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE});
+        const cleanState = entry !== "cli" && entry !== "rt";
+        const parent = entry === "nested" || entry === "same" ? paths.PARAX_STATE_ROOT : box;
+        const root = entry === "same" ? parent : join(parent, "user's releases");
+        const bin = join(entry === "bin" ? paths.PARAX_STATE_ROOT : box, "custom bin");
+        const version = JSON.parse(readFileSync(join(installRoot, "package.json"), "utf8")).version;
+        cpSync(installRoot, join(root, "releases", version), {recursive: true});
+        const installed = run([join(ROOT, "install.sh"), "--version", version, "--host", "claude", "--quiet"], box,
+            {...paths, PARAX_INSTALL_ROOT: root, PARAX_BIN_DIR: bin});
+        expect(installed.exitCode, installed.stderr).toBe(0);
+        const launcher = join(bin, "parax");
+        const sibling = join(bin, "other-tool");
+        writeFileSync(sibling, "external", {mode: 0o755});
+        const other = join(paths.HOME, ".local/bin/parax");
+        mkdirSync(dirname(other), {recursive: true});
+        writeFileSync(other, "third party\n");
+        const next = join(root, "releases", "1.0.1");
+        cpSync(installRoot, next, {recursive: true});
+        const manifest = join(next, "package.json");
+        writeFileSync(manifest, JSON.stringify({...JSON.parse(readFileSync(manifest, "utf8")), version: "1.0.1"}));
+        const command = entry !== "rt" ? [launcher, "upgrade"]
+            : [process.execPath, join(paths.HOME, ".parax/runtime/bin/parax-upgrade.ts")];
+        const upgrade = run([...command, "--version", "1.0.1", "--base-url", "http://127.0.0.1:1"], paths.HOME, paths);
+        expect(upgrade.exitCode, upgrade.stderr).toBe(0);
+        expect(run([launcher, "--version"], paths.HOME, paths).stdout).toBe("1.0.1\n");
+        expect(existsSync(join(paths.HOME, ".parax/install"))).toBe(false);
+        const checkout = join(root, "releases", "2.0.0");
+        if (entry !== "rt") {
+            mkdirSync(join(checkout, ".git"), {recursive: true});
+            writeFileSync(join(checkout, "package.json"), JSON.stringify({name: "parax-skills", version: "2.0.0"}));
+        }
+        const state = join(paths.PARAX_STATE_ROOT, "parax.db");
+        const projects = join(paths.PARAX_STATE_ROOT, "projects");
+        writeFileSync(state, "data");
+        mkdirSync(projects, {recursive: true});
+        const records = ["slug-cache", "codex-hooks", "chromium-profile"].map(name => join(paths.PARAX_STATE_ROOT, name));
+        for (const dir of records) {
+            mkdirSync(dir, {recursive: true});
+        }
+        const hookLog = join(paths.PARAX_STATE_ROOT, "hook-errors.log");
+        writeFileSync(hookLog, "failure");
+        const profile = join(box, "external-profile");
+        mkdirSync(profile);
+        const uninstall = run([launcher, "uninstall", "--force", ...(cleanState ? [] : ["--keep-state"])], paths.HOME,
+            {...paths, PARAX_CHROMIUM_PROFILE: profile});
+        expect(uninstall.exitCode, uninstall.stderr).toBe(0);
+        expect(existsSync(launcher)).toBe(false);
+        expect(readFileSync(sibling, "utf8")).toBe("external");
+        expect(existsSync(state)).toBe(!cleanState);
+        expect(existsSync(projects)).toBe(!cleanState);
+        expect(existsSync(profile)).toBe(true);
+        expect([...records, hookLog].filter(path => existsSync(path))).toEqual(cleanState ? [] : [...records, hookLog]);
+        if (entry !== "rt") {
+            expect(existsSync(join(checkout, ".git"))).toBe(true);
+            expect(existsSync(join(root, "current-version"))).toBe(false);
+            expect(readdirSync(join(root, "releases"))).toEqual(["2.0.0"]);
+        } else {
+            expect(existsSync(root)).toBe(false);
+        }
+        expect(readFileSync(other, "utf8")).toBe("third party\n");
+    }, PACK_INSTALL_TIMEOUT_MS);
 
     test("the packaged Codex lifecycle never mutates the real repository", () => {
         expect(afterHead).toBe(beforeHead);

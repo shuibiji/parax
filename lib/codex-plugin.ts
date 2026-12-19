@@ -3,9 +3,8 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {homedir} from "node:os";
 import {isAbsolute, join, resolve} from "node:path";
-
+import {hostConfigRoot} from "./routing-write.ts";
 
 /**
  * Codex 插件身份
@@ -106,15 +105,6 @@ function isCanonicalAbsolutePath(value: string): boolean {
 }
 
 /**
- * 返回 Codex 配置目录
- * @param env 进程环境
- * @returns Codex 配置目录
- */
-function codexHome(env: NodeJS.ProcessEnv = process.env): string {
-    return resolve(env.CODEX_HOME ?? join(homedir(), ".codex"));
-}
-
-/**
  * 定位安装和升级时需要注销的旧市场目录
  * @param runtimeRoot Codex 运行时目录
  */
@@ -135,7 +125,7 @@ export function codexPluginPaths(
     env: NodeJS.ProcessEnv = process.env,
 ): CodexPluginPaths {
     validateCodexPluginIdentity(identity);
-    const home = codexHome(env);
+    const home = hostConfigRoot("codex", env);
     const marketplaceRoot = codexMarketplaceRoot(runtimeRoot);
     return {
         configFile: join(home, "config.toml"),
@@ -158,7 +148,7 @@ function runCodex(
 ): CodexCommandResult {
     const result = spawnSync("codex", [...args], {
         cwd,
-        env,
+        env: {...env, CODEX_HOME: hostConfigRoot("codex", env)},
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
         timeout: 60_000,

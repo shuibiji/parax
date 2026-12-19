@@ -141,7 +141,7 @@ function uninstall(sandbox: string, args: string[] = []): CommandResult {
     const env = lifecycleEnvironment(sandbox);
     const child = Bun.spawnSync([process.execPath, UNINSTALL, "--force", ...args], {
         cwd: sandbox,
-        env: {...process.env, ...env},
+        env: {PATH: process.env.PATH, ...env},
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",

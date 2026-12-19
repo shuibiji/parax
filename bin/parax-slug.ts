@@ -5,8 +5,7 @@
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, win32} from "node:path";
 
-import {normalizeGitRemote, paraxDbPath, withParaxDbReadOnly} from "../lib/db";
-import {legacyProjectSlug} from "../lib/db/migrate";
+import {normalizeGitRemote, withParaxDbReadOnly} from "../lib/db";
 import {originUrl, outermostRemoteRepo, paraxStateRoot} from "../lib/project-settings.ts";
 
 // ParaX 默认数据根目录
@@ -78,16 +77,13 @@ function remoteSlug(url: string): string {
 }
 
 /**
- * 按主仓和镜像匹配已登记的项目，正式库缺席时查迁入前的归属
+ * 按主仓和镜像匹配已登记的项目
  * @param root 状态根目录
  * @param url 最外层仓库的远端地址
  */
 function registeredSlug(root: string, url: string): string | undefined {
     try {
         const remote = normalizeGitRemote(url);
-        if (!statSync(paraxDbPath(root), {throwIfNoEntry: false})) {
-            return legacyProjectSlug(root, remote);
-        }
         return withParaxDbReadOnly(root, (db) => db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
             WHERE git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json))`)
             .get(remote))?.slug;
