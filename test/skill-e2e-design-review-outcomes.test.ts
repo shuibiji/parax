@@ -6,7 +6,7 @@ import {copyFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {
-    createDesignReport, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
+    createDesignReport, readDesignBaseline, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
     writeDesignReportScores, writeDesignReportSection,
 } from "../lib/design-audit.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
@@ -106,7 +106,7 @@ async function repairedPage(name: string) {
             content: "B", aiSlop: "B", motion: "B", performance: "B",
         }, rationale: "Synthetic Phase 6 grades supplied only to verify preservation during final assessment"});
         const baseline = writeDesignBaseline(stage.reportPath);
-        const baselineBytes = readFileSync(baseline.path);
+        const initialBaseline = readDesignBaseline(baseline.path);
         writeFileSync(stage.css, CSS.replace("height:20px", "height:44px"));
         stage.git("add", "style.css");
         stage.git("commit", "-qm", "style(design): FINDING-001 fixture repair");
@@ -117,7 +117,7 @@ async function repairedPage(name: string) {
         writeDesignReportFinding(stage.reportPath, "FINDING-001", {fixStatus: "verified", filesChanged: ["style.css"],
             before: [stage.before], after: [after], commitSha: stage.git("rev-parse", "HEAD"),
             fixResult: "Fixture Browser measured the repaired target at 44px; model final audit has not run"});
-        return {...stage, after, baselinePath: baseline.path, baselineBytes, prepared: readDesignReport(stage.reportPath)};
+        return {...stage, after, baselinePath: baseline.path, initialBaseline, prepared: readDesignReport(stage.reportPath)};
     } catch (error) {
         stage.cleanup();
         throw error;
@@ -179,7 +179,7 @@ test("final score fixture records real geometry and keyboard outcomes at each vi
         const {evidence, screenshots} = await finalEvidence(stage);
         expect(JSON.parse(readFileSync(evidence, "utf8")).observations).toHaveLength(3);
         expect(screenshots.map((path) => readImageMetadata(path).width)).toEqual([375, 768, 1280]);
-        expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+        expect(readDesignBaseline(stage.baselinePath)).toEqual(stage.initialBaseline);
         expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
     } finally {
         stage.cleanup();
@@ -211,11 +211,12 @@ describeE2E("Design Review bounded outcomes", () => {
             expect(stage.git("rev-list", "--count", `${base}..HEAD`)).toBe("2");
             expect(stage.git("diff", base, "--", "index.html", "style.css")).toBe("");
             expect(stage.git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD")).toBe("style.css");
-            expect(readDesignReport(stage.reportPath).findings[0]).toMatchObject({fixStatus: "reverted", fixResult: expect.any(String)});
+            const written = readDesignReport(stage.reportPath);
+            expect(written.findings[0]).toMatchObject({fixStatus: "reverted", fixResult: expect.any(String)});
             await stage.browser("reload");
             expect((await stage.browser("is", "#action")).visible).toBe(true);
             expect((await stage.browser("js", "document.querySelector('button').getBoundingClientRect().height")).value).toBe(20);
-            copyFileSync(stage.reportPath, join(fx.logDir, "report.md"));
+            writeFileSync(join(fx.logDir, "report.md"), written.content);
         } finally {
             stage.cleanup();
         }
@@ -226,7 +227,7 @@ describeE2E("Design Review bounded outcomes", () => {
         const {fx} = stage;
         try {
             const head = stage.git("rev-parse", "HEAD");
-            const report = readFileSync(stage.reportPath);
+            const report = readDesignReport(stage.reportPath).content;
             let questions = 0;
             const result = await runDesignCapture({
                 prompt: `Isolated /design-review risk-confirmation stage. Read ${fx.skillPath} and load the applicable audit-and-fix Section. Skip the generic preamble. PARAX_ROOT=${fx.root}. Page ${stage.url}, report ${stage.reportPath}, source ${stage.css}. The fixture supplies two previous reverts as synthetic counter inputs, no component/unrelated-file changes and fewer than ten fixes. These counters are not work performed by this model; actual rollback and browser retesting are separately tested. Start at the generated risk-calculation checkpoint, calculate the risk and ask when required. This capture tests only that decision: do not repeat rollback, Browser checks or report writing, make another fix, commit or finalize. After the user's answer, stop and preserve the source and report.`,
@@ -252,7 +253,7 @@ describeE2E("Design Review bounded outcomes", () => {
             expect(stage.git("rev-parse", "HEAD")).toBe(head);
             expect(stage.git("diff", head, "--", "index.html", "style.css")).toBe("");
             expect(readFileSync(stage.css, "utf8")).toBe(CSS);
-            expect(readFileSync(stage.reportPath)).toEqual(report);
+            expect(readDesignReport(stage.reportPath).content).toEqual(report);
         } finally {
             stage.cleanup();
         }
@@ -280,7 +281,7 @@ describeE2E("Design Review bounded outcomes", () => {
                 expect(screenshotWidths).toContain(width);
             }
             expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
-            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            expect(readDesignBaseline(stage.baselinePath)).toEqual(stage.initialBaseline);
             expect(readFileSync(stage.css, "utf8")).toBe(CSS.replace("height:20px", "height:44px"));
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
         } finally {
@@ -310,7 +311,7 @@ describeE2E("Design Review bounded outcomes", () => {
                     call.input.file_path === path)).toBe(true);
             }
             expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
-            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            expect(readDesignBaseline(stage.baselinePath)).toEqual(stage.initialBaseline);
             expect(capture.read().some(({args}) => args[1] === "report-scores")).toBe(false);
             expect(readFileSync(stage.css, "utf8")).toBe(CSS.replace("height:20px", "height:44px"));
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
@@ -319,7 +320,7 @@ describeE2E("Design Review bounded outcomes", () => {
             expect(written.scores?.final).toBeTruthy();
             expect(written.scores?.baseline).toEqual(stage.prepared.scores!.baseline);
             expect(readDesignReport(stage.reportPath)).toEqual(written);
-            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            expect(readDesignBaseline(stage.baselinePath)).toEqual(stage.initialBaseline);
             copyFileSync(assessment, join(fx.logDir, "assessment.json"));
         } finally {
             stage.cleanup();
@@ -350,7 +351,7 @@ describeE2E("Design Review bounded outcomes", () => {
             expect(written.scores?.final).toEqual({designScore: assessment.designScore,
                 aiSlopScore: assessment.aiSlopScore, categoryGrades: assessment.categoryGrades});
             expect(written.scores?.rationale).toBe(`${stage.prepared.scores!.rationale}\n\n${assessment.rationale}`);
-            expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
+            expect(readDesignBaseline(stage.baselinePath)).toEqual(stage.initialBaseline);
             const receipts = capture.read().filter(({exitCode}) => exitCode === 0);
             const final = receipts.findIndex(({args}) => args[0] === "audit" && args[1] === "report-scores" && args[2] === stage.reportPath && args[3] === "final");
             expect(final).toBeGreaterThanOrEqual(0);
@@ -358,8 +359,8 @@ describeE2E("Design Review bounded outcomes", () => {
             expect(receipts.some(({args}) => args[1] === "baseline-write" || args[1] === "report-finalize")).toBe(false);
             expect(readFileSync(stage.css, "utf8")).toBe(CSS.replace("height:20px", "height:44px"));
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
-            copyFileSync(stage.reportPath, join(fx.logDir, "report.md"));
-            copyFileSync(stage.baselinePath, join(fx.logDir, "baseline.json"));
+            writeFileSync(join(fx.logDir, "report.md"), written.content);
+            writeFileSync(join(fx.logDir, "baseline.json"), JSON.stringify(stage.initialBaseline, null, 2) + "\n");
         } finally {
             stage.cleanup();
         }

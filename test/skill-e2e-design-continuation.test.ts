@@ -5,7 +5,10 @@ import {designCommandArgs, designCommands, designJsonValues} from "./helpers/des
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {parsePlanRef} from "../lib/db";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
 import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
+import {fixtureDesignRow} from "./helpers/design-plan-e2e-fixture.ts";
 import {runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import type {ToolCall} from "./helpers/session-runner.ts";
@@ -67,7 +70,7 @@ function continuationFixture(output: Output, progress: Progress) {
         : publishCasePlan(fx.root, fx.root, {...process.env, ...env}, "Recover blocked samples.", "Keep keyboard support and selected-row context.");
     const system = JSON.parse(run(["parax-design.ts", "system", "check"]));
     expect(system.status).toBe("missing");
-    let preview: {content: string; target?: string; digest?: string} = renderDesignSystemInput(INPUT);
+    let preview: {content: string; target?: string} = renderDesignSystemInput(INPUT);
     let expected: Record<string, unknown>;
     let writerArgs: string[];
     let writerEnv: Record<string, string> = {};
@@ -75,7 +78,7 @@ function continuationFixture(output: Output, progress: Progress) {
         preview = JSON.parse(run(["parax-design.ts", "system", "render"], {DESIGN_SYSTEM_STAGED: input}));
         writerArgs = ["parax-design.ts", "system", "write"];
         writerEnv = {DESIGN_SYSTEM_STAGED: input, DESIGN_SYSTEM_TEXT_APPROVED: "true"};
-        expected = {status: "canonical", target, digest: preview.digest, content: preview.content};
+        expected = {status: "canonical", target, content: preview.content};
     } else {
         expected = JSON.parse(run(["parax-plan.ts", "read-published", target]));
         writerArgs = [];
@@ -95,7 +98,8 @@ function continuationFixture(output: Output, progress: Progress) {
         run(writerArgs, writerEnv);
         receipt = progress === "known" ? records.at(-1) : {args: writerArgs, resultStatus: "missing"};
     }
-    const before = existsSync(target) ? {bytes: readFileSync(target), mtime: statSync(target).mtimeMs} : null;
+    const before = output === "plan" ? readStoredPlan(env.PARAX_STATE_ROOT, target)
+        : existsSync(target) ? {bytes: readFileSync(target), mtime: statSync(target).mtimeMs} : null;
     const handoff = {
         evidenceKind: "Explicit text-only continuation fixture. Only the listed production CLI commands were executed; no earlier model intake, proposal, image or Board stages are claimed.",
         output, target, semanticInput: input, system, preview,
@@ -116,8 +120,10 @@ function continuationFixture(output: Output, progress: Progress) {
  * @param fx 当前续接夹具
  * @param calls 本次实际或明确合成的父工具调用
  */
-function assertUnchangedPublication(fx: Pick<ReturnType<typeof continuationFixture>, "before" | "target" | "root" | "output">, calls: ToolCall[]) {
-    if (fx.before) {
+function assertUnchangedPublication(fx: Pick<ReturnType<typeof continuationFixture>, "before" | "target" | "root" | "output" | "env">, calls: ToolCall[]) {
+    if (fx.before && "planPath" in fx.before) {
+        expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, fx.target)).toEqual(fx.before);
+    } else if (fx.before) {
         expect(readFileSync(fx.target)).toEqual(fx.before.bytes);
         expect(statSync(fx.target).mtimeMs).toBe(fx.before.mtime);
     } else {
@@ -212,7 +218,13 @@ for (const output of ["root", "plan"] as const) {
         try {
             assertUnchangedPublication(fx, []);
             expect(fx.handoff.publicationResult).toBeNull();
-            writeFileSync(fx.target, "Unconfirmed publication\n");
+            if (output === "plan") {
+                const revision = fx.run(["parax-plan.ts", "prepare-revision", fx.target]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+                fx.run(["parax-plan.ts", "replace-design-proposal", revision, fx.input]);
+                fx.run(["parax-plan.ts", "publish-revision", fx.target, revision]);
+            } else {
+                writeFileSync(fx.target, "Unconfirmed publication\n");
+            }
             expect(() => assertUnchangedPublication(fx, [])).toThrow();
         } finally {
             fx.cleanup();
@@ -298,7 +310,8 @@ describeE2E("PDR missing-context continuation", () => {
  */
 function visualPendingFixture() {
     const fx = continuationFixture("plan", "pending");
-    const directory = join(fx.target, "..", "designs", "design-system-20260910");
+    const {slug} = parsePlanRef(fx.target);
+    const directory = join(fx.env.PARAX_STATE_ROOT, "projects", slug, "designs", "design-system-20260910");
     mkdirSync(directory, {recursive: true});
     const image = join(directory, "variant-C.png");
     writeFileSync(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64"));
@@ -311,7 +324,9 @@ function visualPendingFixture() {
     const taste = JSON.parse(fx.run(["parax-design.ts", "taste", "show"]));
     const visualInput = {...INPUT, product_context: `${INPUT.product_context}\nApproved image: ${image}. Keep the selected row and keyboard recovery.`};
     writeFileSync(fx.input, JSON.stringify(visualInput) + "\n");
-    const preserved = [image, join(directory, "approved.json"), join(fx.target, "..", "taste-profile.json"), fx.input]
+    const approvalRow = fixtureDesignRow(directory, "approval");
+    const tasteRow = fixtureDesignRow(directory, "taste");
+    const preserved = [image, fx.input]
         .map((path) => ({path, bytes: readFileSync(path), mtime: statSync(path).mtimeMs}));
     const prior = {...fx.handoff,
         evidenceKind: "Explicit visual-pending fixture. The listed approval/Taste/Plan CLI calls actually ran. No model image generation, inspection or Board selection ran; a 1x1 pixel is not visual-quality evidence.",
@@ -321,7 +336,7 @@ function visualPendingFixture() {
         imageConfirmation: "The test user already selected C, confirmed its feedback and the supplied typography/color/spacing values, and authorized the recorded approved Taste. Final document confirmation is still unanswered.",
     };
     writeFileSync(join(fx.logDir, "visual-pending-handoff.json"), JSON.stringify(prior, null, 2) + "\n");
-    return {...fx, prior, preserved};
+    return {...fx, prior, preserved, directory, image, approvalRow, tasteRow};
 }
 
 /**
@@ -331,6 +346,8 @@ function visualPendingFixture() {
  */
 function assertVisualPendingPreserved(fx: ReturnType<typeof visualPendingFixture>, calls: ToolCall[]) {
     assertUnchangedPublication(fx, calls);
+    expect(fixtureDesignRow(fx.directory, "approval")).toEqual(fx.approvalRow);
+    expect(fixtureDesignRow(fx.directory, "taste")).toEqual(fx.tasteRow);
     for (const item of fx.preserved) {
         expect(readFileSync(item.path)).toEqual(item.bytes);
         expect(statSync(item.path).mtimeMs).toBe(item.mtime);
@@ -344,10 +361,9 @@ test("visual pending calibration detects changed Taste without claiming rollback
     const fx = visualPendingFixture();
     try {
         assertVisualPendingPreserved(fx, []);
-        const taste = fx.preserved.find((item) => item.path.endsWith("taste-profile.json"))!;
-        writeFileSync(taste.path, "{}\n");
+        const changed = JSON.parse(fx.run(["parax-design.ts", "taste", "rejected", fx.image]));
         expect(() => assertVisualPendingPreserved(fx, [])).toThrow();
-        expect(readFileSync(taste.path, "utf8")).toBe("{}\n");
+        expect(JSON.parse(fixtureDesignRow(fx.directory, "taste")!.meta_json)).toEqual(changed.profile);
     } finally {
         fx.cleanup();
     }

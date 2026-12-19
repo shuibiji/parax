@@ -296,7 +296,7 @@ periodic("real Codex production continuity", () => {
 
                 const captured = jsonLines(callsPath) as unknown as CapturedCall[];
                 expect(captured).toHaveLength(2);
-                expect(captured[0]!.args).toEqual(["exec", "-", "-C", repo, "-s", "read-only", "-c", 'model_reasoning_effort="low"', "-c", 'web_search="cached"', "--json"]);
+                expect(captured[0]!.args).toEqual(["exec", "-", "-C", repo, "-s", "read-only", "-c", 'web_search="cached"', "--json", "-c", 'model_reasoning_effort="low"']);
                 expect(captured[0]!.stdin).toBe(newPrompt);
                 expect(captured[1]!.stdin).toBe(followUp);
                 expect(captured[1]!.stdin).not.toContain(marker);

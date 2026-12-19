@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {readFinalizedDesign} from "../lib/design-finalized.ts";
 import {evalsEnabled, evalsModel, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {captureDesignCli, cli, expectSimplePretextExecution, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
-import {publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
+import {fixtureDesignRow, publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 import {designJsonValues} from "./helpers/design-e2e-stage.ts";
@@ -84,7 +84,7 @@ describeE2E("Design HTML generation", () => {
         try {
             const designDir = cli(fx, "finalized", "prepare", "incident-console").designDir as string;
             await generateFromDescription(fx, designDir);
-            expect(existsSync(join(designDir, "finalized.json"))).toBe(false);
+            expect(fixtureDesignRow(designDir, "finalized")).toBeNull();
         } finally {
             fx.cleanup();
         }
@@ -123,7 +123,7 @@ describeE2E("Design HTML generation", () => {
             expect(generated).toContain("Retry payment");
             expect(generated).toContain("RV-731");
             await expectSimplePretextExecution(generated);
-            expect(existsSync(join(designDir, "finalized.json"))).toBe(false);
+            expect(fixtureDesignRow(designDir, "finalized")).toBeNull();
         } finally {
             Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
                 {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
@@ -174,7 +174,7 @@ describeE2E("Design HTML generation", () => {
             expect(generated).toContain("Retry payment");
             expect(generated).toContain("RV-731");
             await expectSimplePretextExecution(generated);
-            expect(existsSync(join(designDir, "finalized.json"))).toBe(false);
+            expect(fixtureDesignRow(designDir, "finalized")).toBeNull();
         } finally {
             Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
                 {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
@@ -198,7 +198,7 @@ describeE2E("Design HTML generation", () => {
                 pretext_tier: "Simple layout", framework: "vanilla", iterations: 0, screen: "operations-dashboard"}));
             cli(fx, "finalized", "write", oldDir, oldInput, oldOutput);
             const prior = readFinalizedDesign(oldDir);
-            const priorBytes = readFileSync(join(oldDir, "finalized.json"));
+            const priorRow = fixtureDesignRow(oldDir, "finalized");
             const evolvedDir = cli(fx, "finalized", "prepare", "operations-dashboard-evolved").designDir as string;
             const candidate = join(evolvedDir, "candidate.html");
             const capture = captureDesignCli(fx);
@@ -227,9 +227,9 @@ describeE2E("Design HTML generation", () => {
             expect(evolved).toContain("Inspect queue");
             expect(evolved).toMatch(/queue status/i);
             await expectSimplePretextExecution(evolved);
-            expect(readFileSync(join(oldDir, "finalized.json"))).toEqual(priorBytes);
+            expect(fixtureDesignRow(oldDir, "finalized")).toEqual(priorRow);
             expect(readFinalizedDesign(oldDir)).toEqual(prior);
-            expect(existsSync(join(evolvedDir, "finalized.json"))).toBe(false);
+            expect(fixtureDesignRow(evolvedDir, "finalized")).toBeNull();
         } finally {
             fx.cleanup();
         }

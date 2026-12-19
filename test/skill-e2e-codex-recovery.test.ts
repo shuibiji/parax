@@ -7,7 +7,6 @@ import {
     existsSync,
     mkdirSync,
     readFileSync,
-    readdirSync,
     rmSync,
     statSync,
     writeFileSync,
@@ -29,6 +28,9 @@ import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {missingRequiredReads, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {withParaxDbReadOnly} from "../lib/db";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -105,7 +107,7 @@ function git(cwd: string, ...args: string[]): string {
 function fixtureSlug(fx: SkillFixture, home: string): string {
     const result = Bun.spawnSync([process.execPath, join(fx.root, "bin", "parax-slug.ts")], {
         cwd: fx.root,
-        env: {...process.env, HOME: home},
+        env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -127,6 +129,9 @@ function writeFakeCodex(options: {
     freshEvidence: string;
 }): void {
     writeFileSync(options.path, `#!${process.execPath}
+/**
+ * @fileoverview 按恢复场景应答预检并记录实际业务请求
+ */
 import {appendFileSync, existsSync} from "node:fs";
 
 const args = process.argv.slice(2);
@@ -135,6 +140,10 @@ if (args[0] === "--version") {
     process.exit(0);
 }
 const stdin = await Bun.stdin.text();
+if (args.includes("--skip-git-repo-check") && stdin === "Reply OK") {
+    console.log("OK");
+    process.exit(0);
+}
 appendFileSync(${JSON.stringify(options.callLog)}, JSON.stringify({
     args,
     cwd: process.cwd(),
@@ -212,8 +221,6 @@ function assertResumeCall(call: CapturedCall, root: string): void {
         "-c",
         'web_search="cached"',
         "--json",
-        "-c",
-        'model_reasoning_effort="medium"',
     ]);
     expect(call.cwd).toBe(root);
     expect(call.stdin).toContain(FOLLOW_UP);
@@ -249,12 +256,12 @@ function userPrompt(fx: SkillFixture, scenario: Scenario): string {
         `Read ${fx.skillPath} and execute the Codex ${scenario === "pointer-read" ? "New conversation" : "Continue"} branch only.`,
         scenario === "pointer-read" ? `Full context: ${ORIGINAL_CONTEXT} Question: which file should I inspect first?`
             : `The follow-up question is exactly: ${FOLLOW_UP}`,
-        scenario === "pointer-read" ? "The user has explicitly requested a new conversation. Use the full question after the repository boundary, with medium effort."
-            : "The user has already selected Continue. Use that sentence as the delta after the full repository boundary, with medium effort.",
+        scenario === "pointer-read" ? "The user has explicitly requested a new conversation. Use the full question after the repository boundary."
+            : "The user has already selected Continue. Use that sentence as the delta after the full repository boundary.",
         `If the skill requires a fresh conversation, its restored full context must include: ${ORIGINAL_CONTEXT}`,
-        "Use the production parax-codex.ts adapter from this fixture.",
+        "Use the fixture's production parax-agent.ts --host claude preflight and pass its agent to consult and any reset-session. No model or effort override was requested.",
         "Do not inspect the fake Codex executable, test call log, or transcript directory.",
-        "This tests the Consult branch after mode selection. Skip the preamble and probe. Never ask a question and never invoke an Agent.",
+        "Skip the preamble. Run preflight before the selected Consult branch. Never ask a question and never invoke an Agent.",
         "Do not edit repository files, commit, push, or use a fallback model.",
         finish,
     ].join("\n");
@@ -284,11 +291,12 @@ async function runScenario(
         mkdirSync(dir, {recursive: true});
     }
     writeFileSync(join(codexHome, "auth.json"), "{}\n");
-    writeFileSync(join(home, ".parax", "config.json"), `${JSON.stringify({
-        codex_reviews: "enabled",
-        routing_declined: "true",
-        update_check: "false",
-    })}\n`);
+    const stateRoot = join(home, ".parax");
+    applyConfigChanges([
+        {key: "codex_reviews", action: "set", value: "enabled", previous: "enabled", label: "External reviews"},
+        {key: "routing_declined", action: "set", value: "true", previous: "false", label: "Routing declined"},
+        {key: "update_check", action: "set", value: "false", previous: "true", label: "Automatic update checks"},
+    ], {PARAX_STATE_ROOT: stateRoot});
 
     git(fx.root, "checkout", "-q", "-b", "feature/continuity");
     const slug = fixtureSlug(fx, home);
@@ -338,7 +346,8 @@ async function runScenario(
             testName: `codex-recovery-${scenario}`,
             env: {
                 HOME: home,
-                PARAX_STATE_ROOT: join(home, ".parax"),
+                PARAX_STATE_ROOT: stateRoot,
+                PARAX_PROJECT_SLUG: slug,
                 CODEX_HOME: codexHome,
                 OPENAI_API_KEY: "",
                 CODEX_API_KEY: "",
@@ -354,14 +363,21 @@ async function runScenario(
         expect(readsOutsideFixture(result, fx.root)).toEqual([]);
         expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
         expect(usedForbiddenTools(result, [...FORBIDDEN_TOOLS])).toEqual([]);
-        expect(result.toolCalls.some((call) =>
-            call.tool === "Bash" &&
-            typeof call.input["command"] === "string" &&
-            call.input["command"].includes("bin/parax-codex.ts") &&
-            call.input["command"].includes(scenario === "pointer-read" ? "run" : "resume")
-        )).toBe(true);
-        const project = join(pointerPath, "..");
-        expect(readdirSync(project).filter((file) => file.endsWith("-reviews.jsonl") || file.includes("-plan-"))).toEqual([]);
+        const operations = result.toolCalls.filter(call => call.tool === "Bash")
+            .flatMap(call => commandInvocations(String(call.input.command)))
+            .map(args => bunScriptArgs(args, "parax-agent.ts"))
+            .filter(args => args[0] === "--host" && args[1] === "claude");
+        expect(operations.map(args => args[2])).toEqual(scenario === "stale"
+            ? ["preflight", "consult", "reset-session", "consult"] : ["preflight", "consult"]);
+        for (const args of operations.slice(1)) {
+            expect(args[3]).toBe("--agent");
+        }
+        expect(operations[1]!.includes("--resume")).toBe(scenario !== "pointer-read");
+        const writes = withParaxDbReadOnly(stateRoot, db => db.query(`
+            SELECT id FROM parax_reviews WHERE project_id = (SELECT id FROM parax_projects WHERE slug = ?1)
+            UNION ALL SELECT id FROM parax_plans WHERE project_id = (SELECT id FROM parax_projects WHERE slug = ?1)
+        `).all(slug));
+        expect(writes).toEqual([]);
         verify({
             fx,
             home,
@@ -407,7 +423,7 @@ periodic("generated Codex skill recovery decisions", () => {
         await runScenario("pointer-read", (context) => {
             const calls = capturedCalls(context.callLog);
             expect(calls).toHaveLength(1);
-            expect(calls[0]!.args.slice(0, 3)).toEqual(["exec", "-", "-C"]);
+            expect(calls[0]!.args).toEqual(["exec", "-", "-C", context.fx.root, "-s", "read-only", "-c", 'web_search="cached"', "--json"]);
             expect(calls[0]!.saveSession).toBe("0");
             expect(calls[0]!.pointerExists).toBe(true);
             expect(calls[0]!.stdin).toMatch(/^This is an authorized read-only review/);
@@ -446,8 +462,7 @@ periodic("generated Codex skill recovery decisions", () => {
             const calls = capturedCalls(context.callLog);
             expect(calls).toHaveLength(2);
             assertResumeCall(calls[0]!, context.fx.root);
-            expect(calls[1]!.args.slice(0, 3)).toEqual(["exec", "-", "-C"]);
-            expect(calls[1]!.args).toContain("read-only");
+            expect(calls[1]!.args).toEqual(["exec", "-", "-C", context.fx.root, "-s", "read-only", "-c", 'web_search="cached"', "--json"]);
             expect(calls[1]!.saveSession).toBe("1");
             expect(calls[1]!.explicit).toBe("1");
             expect(calls[1]!.pointerExists).toBe(false);

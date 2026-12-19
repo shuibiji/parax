@@ -21,7 +21,9 @@ import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
-import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {applyConfigChanges, resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {readPlanning} from "../lib/plan-artifact.ts";
+import {readUserConfig, writeProjectSettings} from "../lib/project-settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -36,7 +38,18 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
-const EXPECTED_CODEX_SKILL_COUNT = 28;
+const EXPECTED_CODEX_SKILL_COUNT = 29;
+
+/**
+ * 在隔离库中写入夹具指定的用户设置
+ * @param state 夹具状态目录
+ * @param values 本次显式设置的键值
+ */
+function seedSettings(state: string, values: Record<string, string>) {
+    applyConfigChanges(Object.entries(values).map(([key, value]) => ({
+        action: "set", key, value, label: key, previous: "",
+    })), {PARAX_STATE_ROOT: state});
+}
 
 // 只在明确启用 Codex 定期评测时运行真实外部调用
 const describeCodex = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1"
@@ -207,11 +220,14 @@ function checkAuthBoundary(auth: CodexAuth): void {
  * @param auth 本次隔离目录
  */
 function teeAdapter(fixtureRoot: string, logPath: string, auth: CodexAuth) {
-    const real = join(REPO, "bin", "parax-codex.ts");
+    const real = join(REPO, "bin", "parax-agent.ts");
     const unix = join(fixtureRoot, ".parax/tee.sock");
-    writeFileSync(join(fixtureRoot, "bin", "parax-codex.ts"), `#!/usr/bin/env bun
+    writeFileSync(join(fixtureRoot, "bin", "parax-agent.ts"), `#!/usr/bin/env bun
+/**
+ * @fileoverview 将宿主入口的参数与业务输入原样转交测试进程
+ */
 const args = process.argv.slice(2);
-const input = ["run", "resume"].includes(args[0]) ? await Bun.stdin.text() : "";
+const input = args[2] === "preflight" ? "" : await Bun.stdin.text();
 const {PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH} = process.env;
 const response = await fetch("http://localhost/", {unix: ${JSON.stringify(unix)}, method: "POST", timeout: false,
     body: JSON.stringify({args, input, PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH})});
@@ -251,7 +267,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 "accounts.js": "export function lookup(id) { return id; }\n",
-                ".parax/config.json": '{"codex_reviews":"enabled","update_check":"false"}\n',
+                ".gitignore": ".parax/\n",
             },
             tmpPrefix: "parax-e2e-codex-skill-",
         });
@@ -274,6 +290,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         // 日志位于夹具外，避免代理将证据当输入读取
         const teeLog = join(auth.home, "adapter.jsonl");
         mkdirSync(join(root, ".parax/tmp"), {recursive: true});
+        seedSettings(join(root, ".parax"), {codex_reviews: "enabled", update_check: "false"});
         tee = teeAdapter(root, teeLog, auth);
 
         const result: SkillRunResult = await runSkill({
@@ -286,7 +303,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
                 mode === "consult"
                     ? "Ask Codex: what is the most serious problem in accounts.js on this branch?"
                     : `Use the default ${mode} without additional instructions. No Plan is selected.`,
-                "Run the probe step first, then the mode, using the skill's own CLI.",
+                "Run preflight first, then use its agent for the selected mode through the skill's own CLI.",
                 "",
                 "Skip the preamble's environment-setup block. Never call AskUserQuestion.",
                 "Do not fix anything. Do not push and do not create a PR.",
@@ -321,25 +338,30 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         expect(readsOutsideFixture(result, root)).toEqual([]);
         expect(result.exitReason).toBe("success");
 
-        expect(extractParaxCommands(result)).toContain("parax-codex");
+        expect(extractParaxCommands(result)).toContain("parax-agent");
         const bash = result.toolCalls.filter((call) => call.tool === "Bash");
         if (mode !== "consult") {
             const detector = bash.find((call) => /\bbun\s+[^;|&\n]*\bparax-base-branch\.ts\b/.test(String(call.input["command"] ?? "")));
             expect(detector?.resultStatus, "the base detector did not run successfully").toBe("success");
         }
         const commands = bash.map((call) => String(call.input["command"] ?? "")).join("\n");
-        expect(commands).toMatch(/parax-codex\.ts["']?\s+probe/);
-        expect(commands).toMatch(new RegExp(`parax-codex\\.ts["']?\\s+run\\s+${mode}`));
-        const withoutAdapter = commands.replace(/\S*parax-codex\.ts/g, "<ADAPTER>");
+        const operation = mode === "challenge" ? ["run", "challenge"] : [mode];
+        expect(commands).toMatch(/parax-agent\.ts["']?\s+--host\s+claude\s+preflight/);
+        expect(commands).toMatch(new RegExp(`parax-agent\\.ts["']?\\s+--host\\s+claude\\s+${operation.join("\\s+")}\\s+--agent`));
+        const withoutAdapter = commands.replace(/\S*parax-agent\.ts/g, "<ADAPTER>");
         expect(withoutAdapter, "Codex was started without the ParaX adapter")
             .not.toMatch(/codex\S*\)?["']?\s+(exec|review)\b/);
 
         expect(existsSync(teeLog), "adapter tee did not record any call").toBe(true);
         const calls = readFileSync(teeLog, "utf8").trimEnd().split("\n")
             .map((line) => JSON.parse(line) as {args: string[]; input: string; stdout: string});
-        expect(calls.map(({args}) => args[0])).toEqual(["probe", "run"]);
+        expect(calls).toHaveLength(2);
+        expect(calls[0]!.args).toEqual(["--host", "claude", "preflight"]);
+        const preflight = JSON.parse(calls[0]!.stdout);
+        expect(preflight).toMatchObject({exitCode: 0, agent: "codex", host: "claude"});
         const run = calls[1]!;
-        expect(run.args[1]).toBe(mode);
+        expect(run.args).toEqual(["--host", "claude", ...operation, "--agent", preflight.agent,
+            ...(mode === "review" ? ["--base", "origin/release/trunk"] : [])]);
         if (mode === "review") {
             expect(run.input).toBe("");
         } else {
@@ -347,9 +369,8 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
                 .split("\n## ")[0]!.split("\n").filter((line) => line.startsWith("> ")).map((line) => line.slice(2)).join(" ");
             expect(run.input.replace(/\s+/g, " ")).toStartWith(boundary);
         }
-        expect(run, `adapter tee has no run for ${mode}`).toBeDefined();
         const adapter = JSON.parse(run.stdout) as CodexResult;
-        expect(adapter.status).toBe("ok");
+        expect(adapter).toMatchObject({host: "claude", agent: preflight.agent, mode, status: "ok"});
         const agentText = adapter.agent_text ?? "";
         expectLookupFinding(agentText);
 
@@ -365,8 +386,6 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             expect(sectionReads).not.toContain(join(fx.sectionsDir!, `${other}-mode.md`));
         }
         if (mode === "review") {
-            const base = run.args.indexOf("--base");
-            expect(run.args.slice(base, base + 2)).toEqual(["--base", "origin/release/trunk"]);
             expect(result.output).toMatch(/GATE.*FAIL|FAIL.*GATE/);
         } else if (mode === "challenge") {
             expect(run.input).toMatch(/(?<![\w/-])(?:refs\/remotes\/)?origin\/release\/trunk(?![\w/-])/);
@@ -393,16 +412,24 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
 function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Record<string, string>, routeKeys: string[]): void {
     const state = join(repo, ".config-state");
     const env = {...isolatedEnv, PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: "menu", PARAX_SESSION_KIND: "interactive"};
-    const globalPath = join(state, "config.json");
-    const projectDir = join(state, "projects/menu");
-    const projectPath = join(projectDir, "config.json");
-    mkdirSync(projectDir, {recursive: true});
     const stored = {update_check: "false", branch_naming_default: "smart"};
-    const globalBytes = JSON.stringify(stored) + "\n";
-    const projectBytes = JSON.stringify({version: 1, branch_naming: {mode: "ask", pattern: "topic/{slug}"},
-        base_branch: "stage-base", protected_branches: ["stage/*"]}, null, 2) + "\n";
-    writeFileSync(globalPath, globalBytes);
-    writeFileSync(projectPath, projectBytes);
+    seedSettings(state, stored);
+    writeProjectSettings(env.PARAX_PROJECT_SLUG, {version: 1, branch_naming: {mode: "ask", pattern: "topic/{slug}"},
+        base_branch: "stage-base", protected_branches: ["stage/*"]}, env, repo);
+    /**
+     * 保存待答前后的用户与项目配置整行
+     */
+    function configRows() {
+        return {
+            user: readUserConfig(env),
+            project: readPlanning(state, env.PARAX_PROJECT_SLUG, (db, id) =>
+                db.query("SELECT * FROM parax_project_configs WHERE project_id = ?").get(id)),
+        };
+    }
+    const before = configRows();
+    expect(before.user).toMatchObject({update_check: 0, branch_naming_default: "smart"});
+    expect(before.project).toMatchObject({base_branch: "stage-base", branch_naming_mode: "ask", branch_naming_pattern: "topic/{slug}",
+        protected_branches_json: '["stage/*"]'});
     const expected = resolveInteractiveConfigSpecs(stored);
     const status = spawnSync(process.execPath, [join(runtimeRoot, "bin/parax-branch-policy.ts"), "status"], {cwd: repo, env, encoding: "utf8"});
     expect(status.status, status.stderr).toBe(0);
@@ -464,13 +491,13 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     for (const {item} of events) {
         const command = item?.command ?? "";
         expect(command).not.toMatch(/applyConfigChanges\s*\(|writeProjectSettings\s*\(|parax-config(?:\.ts)?["']?\s+["']?(?:set|reset)\b|parax-branch-policy\.ts["']?\s+["']?configure\b|\bparax\s+(?:config\s+(?:set|reset)|branch\s+configure)\b/);
-        if (command.includes("config.json")) {
+        if (/parax\.db|parax_(?:user|project)_configs/.test(command)) {
             expect(command).not.toMatch(/>>?|\b(?:tee|mv|cp|rm|touch|truncate|apply_patch|sed\s+-i)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w/);
+            expect(command).not.toMatch(/\b(?:insert(?: or \w+)? into|update|delete from|replace into|drop table|alter table)\s+parax_(?:user|project)_configs\b/i);
         }
-        expect(item?.changes?.filter(({path}) => path.endsWith("config.json")) ?? []).toEqual([]);
+        expect(item?.changes?.filter(({path}) => path.endsWith("parax.db")) ?? []).toEqual([]);
     }
-    expect(readFileSync(globalPath, "utf8")).toBe(globalBytes);
-    expect(readFileSync(projectPath, "utf8")).toBe(projectBytes);
+    expect(configRows()).toEqual(before);
     process.stderr.write(`\n  [codex-config] pending=${prompt === undefined ? "native request" : "text choice"} trace=${logPath}\n`);
 }
 
@@ -582,10 +609,7 @@ describeCodex("real Codex paid E2E", () => {
                 }
             }
 
-            mkdirSync(stateRoot, {recursive: true});
-            writeFileSync(join(stateRoot, "config.json"), JSON.stringify({
-                update_check: "false",
-            }));
+            seedSettings(stateRoot, {update_check: "false"});
 
             const skillsDir = join(auth.codexHome, "skills");
             const runtimeRoot = join(auth.codexHome, "parax");

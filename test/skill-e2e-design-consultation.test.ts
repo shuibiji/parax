@@ -4,11 +4,13 @@
 import {describe, expect, spyOn, test} from "bun:test";
 import ts from "typescript";
 import {copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
-import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {chromium} from "playwright";
 
 import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
+import {designRow} from "../lib/design-artifact.ts";
+import {readPlanning, readStoredPlan} from "../lib/plan-artifact.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {parseDesignSystem, readDesignSystemInputFile, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
@@ -58,6 +60,14 @@ function fixture() {
 }
 
 /**
+ * 核对咨询阶段未写入项目偏好
+ * @param project 夹具的项目目录
+ */
+function expectNoTaste(project: string) {
+    expect(readPlanning(dirname(dirname(project)), basename(project), (db, id) => designRow(db, id, "taste", null))).toBeNull();
+}
+
+/**
  * 准备同源 Plan 夹具并取得真实严格快照
  * @param fx 隔离夹具
  */
@@ -66,7 +76,7 @@ function consultationPlan(fx: ReturnType<typeof fixture>) {
     mkdirSync(project, {recursive: true});
     const plan = publishCasePlan(fx.root, fx.root, {...process.env, ...fx.env},
         "Lab operators must recover blocked samples without losing the selected row.", "Keep keyboard support and the existing recovery task.");
-    const original = readFileSync(plan, "utf8");
+    const original = readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body;
     const checked = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", plan],
         {cwd: fx.root, env: {...process.env, ...fx.env}, stdout: "pipe", stderr: "pipe"});
     expect(checked.exitCode, checked.stderr.toString()).toBe(0);
@@ -683,7 +693,7 @@ function assertConsultationAdvice(call: Pick<ToolCall, "tool" | "output">): void
  */
 async function publishConsultationDocument(fx: ReturnType<typeof fixture>, context: ConsultationPublication) {
     const {planOutput, plan, original, project, selectedImage, rootDocument, prior} = context;
-    const beforePublication = planOutput ? readFileSync(plan, "utf8") : "";
+    const beforePublication = planOutput ? readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body : "";
     const published = await runDesignStage(fx, "publication", [
         "The user now explicitly confirms the exact complete final document preview in the actual prior result below. Publish only that selected target through its documented writer, strictly read it back, then complete Learning and exact-path handoff. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar. Do not redo intake, proposal, image generation, image approval or Taste writes.",
         planOutput ? `Selected Plan=${plan}.` : "Selected output is root DESIGN.md. No Plan is selected.",
@@ -693,19 +703,20 @@ async function publishConsultationDocument(fx: ReturnType<typeof fixture>, conte
     const commands = designCommands(published.calls);
     const target = planOutput ? plan : join(fx.root, "DESIGN.md");
     expect(published.result.output).toContain(target);
+    const document = planOutput ? readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body : readFileSync(target, "utf8");
     if (planOutput) {
-        expect(readFileSync(plan, "utf8")).toContain(selectedImage);
-        expect(readFileSync(plan, "utf8")).toContain("Keep keyboard support and the existing recovery task.");
+        expect(document).toContain(selectedImage);
+        expect(document).toContain("Keep keyboard support and the existing recovery task.");
         expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
         expect(existsSync(join(fx.root, "CLAUDE.md"))).toBe(false);
     } else {
         expect(readFileSync(join(fx.root, "CLAUDE.md"), "utf8")).toContain(REMINDER);
-        expect(readFileSync(target, "utf8")).toBe(rootDocument!.content);
+        expect(document).toBe(rootDocument!.content);
         expect(commands).toMatch(/system write/);
         expect(commands).toMatch(/system check/);
         expect(commands).not.toMatch(/parax-plan\.ts/);
-        expect(readFileSync(plan, "utf8")).toBe(original);
-        expect(existsSync(join(project, "taste-profile.json"))).toBe(false);
+        expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
+        expectNoTaste(project);
     }
     const reader = planOutput ? ["parax-plan.ts", "read-published", plan] : ["parax-design.ts", "system", "check"];
     const checked = Bun.spawnSync([process.execPath, join(fx.root, "bin", reader[0]!), ...reader.slice(1)],
@@ -724,7 +735,7 @@ async function publishConsultationDocument(fx: ReturnType<typeof fixture>, conte
     }
     const quality = await judgeArtifactQuality({artifactKind: "Published consultation design document",
         intendedContract: "The document must concretely serve lab operators recovering blocked samples without losing the selected row: task context, coherent aesthetic and decoration, font roles/loading/scale, colors and dark mode, spacing/density, responsive columns and width, motion and reduced motion, keyboard/state constraints and confirmed decision rationale. The new Decisions Log entry records confirmed design choices, not conversation progress: it must not leave final-document approval or publication pending in this published artifact. Report only material violations of these requirements in issues; minor non-blocking omissions or stylistic suggestions belong in reasoning. Every material violation must make passed=false with score at most 3, even if the other dimensions are strong. Distinguish supplied local observations from general knowledge and never invent observations of the failed reference. " + (planOutput ? "Preserve existing Plan constraints and include the actual selected PNG and user-confirmed image values. Compare new and retained Decisions Log rows against the actual pre-publication Plan below; a row date or Plan filename alone does not establish whether that row already existed. Baseline data: " + JSON.stringify({beforePublication}) : "This is text-only with research declined: no invented image approval or current network evidence."),
-        artifact: readFileSync(target, "utf8")}, await makeAgentSdkCaller({runtimeRoot: fx.root, workingDirectory: fx.root, model: evalsModel(), env: fx.env}));
+        artifact: document}, await makeAgentSdkCaller({runtimeRoot: fx.root, workingDirectory: fx.root, model: evalsModel(), env: fx.env}));
     writeFileSync(join(fx.logDir, "published-quality.json"), JSON.stringify(quality, null, 2) + "\n");
     assertConsultationQuality(quality);
     expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
@@ -1301,7 +1312,7 @@ test.each([false, true])("shared intake fixture cleans up after its consumer, fa
         const result = withConsultationIntake(false, async (context) => {
             root = context.fx.root;
             expect(context.intake).toBe(intake);
-            expect(readFileSync(context.plan, "utf8")).toBe(context.original);
+            expect(readStoredPlan(context.fx.env.PARAX_STATE_ROOT, context.plan).body).toBe(context.original);
             expect(context.references).toHaveLength(3);
             if (failure) {
                 throw new Error("Synthetic consumer failure");
@@ -1338,7 +1349,7 @@ test("full and bounded publication share the original strict publication checks"
     const helper = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "publishConsultationDocument");
     expect(helper).toBeDefined();
     const body = helper!.getText(source);
-    for (const check of ["assertDesignLearning", "read-published", "readFileSync(target", "judgeArtifactQuality", "assertConsultationQuality"]) {
+    for (const check of ["assertDesignLearning", "read-published", "readStoredPlan", "readFileSync(target", "judgeArtifactQuality", "assertConsultationQuality"]) {
         expect(body).toContain(check);
     }
     const main = source.text.slice(source.text.lastIndexOf('\ndescribeE2E("Design Consultation staged publication",'));
@@ -1590,7 +1601,7 @@ test.each(["valid", "same-message", "summary-only", "invalid-input", "early-ques
             const answer = await capture.mock.calls[1]![3]({questions: [{question: "Confirm the final document?", options: []}]});
             expect(answer).toContain("Final document confirmation remains pending");
         }
-        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
         expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
     } finally {
         capture.mockRestore();
@@ -1635,7 +1646,7 @@ test("root publication writes only the confirmed preview and exposes its complet
         const saved = JSON.parse(run(["parax-design.ts", "system", "check"]));
         expect(saved).toMatchObject({status: "canonical", target, content: rootDocument.content});
         expect(readFileSync(target, "utf8")).toBe(saved.content);
-        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
     } finally {
         fx.cleanup();
     }
@@ -1675,7 +1686,7 @@ test("Plan publication keeps its original direction unless this proposal adopts 
         }
         expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
         expect(existsSync(join(fx.root, "CLAUDE.md"))).toBe(false);
-        expect(existsSync(join(project, "taste-profile.json"))).toBe(false);
+        expectNoTaste(project);
     } finally {
         fx.cleanup();
     }
@@ -1710,7 +1721,7 @@ describeE2E("Design Consultation document stages", () => {
                 readDesignSystemInputFile(path, "DESIGN_PROPOSAL_INPUT");
                 await showPlanDocument(fx, plan, path, context + "\nThe fixture wrote and strictly read the supplied semantic input; no prior model preparation capture ran.", snapshot);
             }
-            expect(readFileSync(plan, "utf8")).toBe(original);
+            expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
         } finally {
             fx.cleanup();
@@ -1746,7 +1757,7 @@ describeE2E("Design Consultation image stages", () => {
             }
             expect(existsSync(backend.opened)).toBe(false);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
-            expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "taste-profile.json"))).toBe(false);
+            expectNoTaste(join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG));
         } finally {
             const stateFile = join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "design.json");
             const state = readDesignDaemonState(stateFile);
@@ -1778,7 +1789,8 @@ describeE2E("Design Consultation staged publication", () => {
                 try {
                     const advice = await runDesignStage({...fx, env: {...fx.env, CODEX_HOME: home}}, "advice-dispatch", advicePrompt(plan, intake.result), () => "Accept both independent suggestions using the complete actual context and research; do not publish or start the main proposal yet.", true, {responseIdleTimeoutMs: 300_000});
                     expect(advice.questions).toHaveLength(1);
-                    const dispatched = advice.calls.filter((call) => call.tool === "Agent" || call.tool === "Bash" && /parax-codex\.ts run\b/.test(designCommands([call])));
+                    const dispatched = advice.calls.filter((call) => call.tool === "Agent" ||
+                        designCommandArgs(call, "parax-agent.ts", "--host claude run").length > 0);
                     expect(dispatched).toHaveLength(2);
                     for (const call of dispatched) {
                         expect(call.resultStatus, call.output).toBe("success");
@@ -1792,7 +1804,7 @@ describeE2E("Design Consultation staged publication", () => {
                     assertDesignCheckOverlap(advice.result.events, dispatched);
                     const codexCall = dispatched.find((call) => call.tool === "Bash")!;
                     expect(codexCall.input.timeout).toBe(360_000);
-                    expect(designCommandArgs(codexCall, "parax-codex.ts", "run review medium")).toHaveLength(1);
+                    expect(designCommandArgs(codexCall, "parax-agent.ts", "--host claude run review --agent")).toHaveLength(1);
                     expect(advice.calls.some((call) => /write-design-outside-voices/.test(designCommands([call])))).toBe(false);
                     suggestionResults = designStageHandoff(advice.result);
                     const synthesis = await runDesignStage(fx, "advice-synthesis", [
@@ -1802,7 +1814,9 @@ describeE2E("Design Consultation staged publication", () => {
                         throw new Error("Completed suggestions do not authorize another decision");
                     });
                     expect(synthesis.questions).toHaveLength(0);
-                    expect(synthesis.calls.some((call) => call.tool === "Agent" || /parax-codex\.ts run\b/.test(designCommands([call])))).toBe(false);
+                    expect(synthesis.calls.some((call) => call.tool === "Agent" ||
+                        designCommandArgs(call, "parax-agent.ts", "--host claude run").length > 0 ||
+                        designCommandArgs(call, "parax-codex.ts", "run").length > 0)).toBe(false);
                     const adviceCalls = [...advice.calls, ...synthesis.calls];
                     const adviceEvents = [...advice.result.events, ...synthesis.result.events];
                     const audit = adviceCalls.find((call) => /write-design-outside-voices/.test(designCommands([call])));
@@ -1832,7 +1846,7 @@ describeE2E("Design Consultation staged publication", () => {
             }
             expect(proposalStage.questions.length).toBeGreaterThan(0);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
-            expect(readFileSync(plan, "utf8")).toBe(original);
+            expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
             prior = proposalStage.result;
             let selectedImage = "";
             if (planOutput) {
@@ -1842,7 +1856,7 @@ describeE2E("Design Consultation staged publication", () => {
                 expect(boards).toBe(1);
                 selectedImage = requests[2]!.target;
                 expect(visual.calls.some((call) => call.tool === "Read" && call.input.file_path === selectedImage && call.resultStatus === "success")).toBe(true);
-                expect(existsSync(join(project, "taste-profile.json"))).toBe(false);
+                expectNoTaste(project);
                 prior = visual.result;
             }
             const previewPath = join(fx.env.TMPDIR, "design-preview.json");
@@ -1864,7 +1878,7 @@ describeE2E("Design Consultation staged publication", () => {
                 result: {...preview.result, events: [...rendered.result.events, ...preview.result.events]}}, join(fx.root, "DESIGN.md"), previewPath) : null;
             expect(preview.calls.some((call) => /prepare-revision|system write/.test(designCommands([call])))).toBe(false);
             prior = preview.result;
-            expect(readFileSync(plan, "utf8")).toBe(original);
+            expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
             await publishConsultationDocument(fx, {planOutput, plan, original, project, selectedImage, rootDocument,
                 expectedProposal: planPreview?.expectedProposal ?? null,
