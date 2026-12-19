@@ -237,7 +237,7 @@ ParaX terminal messages and menus are always in English. This applies only to th
 
 The default `ask` mode does not invent a name. When Implement or Ship needs to leave a protected branch, ParaX asks for the complete branch name and validates it before creating anything.
 
-For branch name suggestions, choose `smart` in `parax config` or run `parax config set branch_naming_default smart`. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. A project can still define an explicit `branch_naming.pattern` in `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/config.json`.
+For branch name suggestions, choose `smart` in `parax config` or run `parax config set branch_naming_default smart`. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. To set a project-specific pattern, pass a `branch_naming` object to `parax branch configure` via stdin, for example: `printf '%s' '{"branch_naming":{"mode":"smart","pattern":"{type}/{slug}"}}' | parax branch configure`.
 
 `main`, `master`, `develop`, `developer`, `uat`, and `test` are protected by exact name. The detected base branch and project-configured protection entries are added to that set. For example, protecting `test` does not also protect `test/login`. Before reporting a candidate as available, ParaX queries the real remote. A failed remote query is reported as unknown and blocks automatic branch creation or shipping.
 

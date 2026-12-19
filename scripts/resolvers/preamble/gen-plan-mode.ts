@@ -23,7 +23,7 @@ export function genPlanMode(tier: number, hostName = "claude"): string {
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run ${commands}, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`), the host's own plan file, or temporary files the skill specifies outside the project repository. ${routing} Do not write anywhere else. The formal ParaX Plan belongs in \`projects/<slug>/\` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`), the host's own plan file, or temporary files the skill specifies outside the project repository. ${routing} Do not write anywhere else. Store the formal ParaX Plan in \`parax.db\` and refer to it as \`parax-plan://<slug>/<plan_key>\`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 

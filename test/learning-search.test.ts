@@ -3,7 +3,7 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {chmodSync, mkdtempSync, rmSync} from "node:fs";
-import {writePlanning} from "../lib/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/plan-artifact";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -178,4 +178,19 @@ test("selects before filtering, breaks ties by insertion order and clamps decay"
     expect(scores).toMatchObject({future: 8, "unknown-source": 8, floor: 0, "before-period": 7});
     expect(search("--limit", "2")).toEqual(hits.slice(0, 2));
     expect(search()).toEqual(hits.slice(0, 10));
+});
+
+test("logging after a clock rollback indexes the visible learning and its tags", () => {
+    const topic = {type: "tool", key: "clock", confidence: 8};
+    seed([{...topic, insight: "visible", skill: "plan", files: ["source.ts"], ts: daysAgo(-1)}]);
+    const child = Bun.spawnSync([process.execPath, "bin/parax-learning.ts", "log"], {
+        cwd: ROOT,
+        env: {...process.env, HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: DIR},
+        stdin: Buffer.from(JSON.stringify({...topic, insight: "hidden", skill: "review"})),
+    });
+    expect(child.exitCode, child.stderr.toString()).toBe(0);
+    expect(search("--query", "clock")[0]?.insight).toBe("visible");
+    expect(readPlanning(DIR, SLUG, (db, project) => db.query(`SELECT source_id, content, tags
+        FROM parax_search_fts WHERE project_id = ? AND source_table = 'parax_learnings' AND title = 'clock'`)
+        .values(project))).toEqual([["clock0", "visible", "tool plan source.ts"]]);
 });

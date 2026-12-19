@@ -133,6 +133,7 @@ describe("session configuration entry", () => {
             expect(global("is-set", [hidden]).stdout).toBe("false");
             expect(existsSync(fx.state)).toBe(false);
 
+            expect(global("careful-patterns", ["get", "--global"]).stdout).toBe("");
             expect(global("concurrency").stdout).toBe("4");
             expect(JSON.parse(global("show", ["--agent", "codex", "--json"]).stdout).settings).toEqual(listed);
             expect(existsSync(fx.state)).toBe(false);

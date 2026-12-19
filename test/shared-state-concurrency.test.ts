@@ -39,8 +39,10 @@ interface RunResult {
  */
 function childEnv(): Record<string, string> {
   return {
-    ...process.env,
+    PATH: process.env.PATH,
+    PARAX_BROWSER_EXECUTABLE_PATH: process.env.PARAX_BROWSER_EXECUTABLE_PATH,
     HOME: home,
+    TMPDIR: sandbox,
     PARAX_STATE_ROOT: stateRoot,
     CLAUDE_CONFIG_DIR: configDir,
   } as Record<string, string>;
@@ -185,6 +187,26 @@ describe("shared file transaction", () => {
       );
     });
     expect(existsSync(lockDir)).toBe(true);
+  });
+
+  test("atomic replacement creates the temporary file with the private target mode", () => {
+    const target = join(sandbox, "private.json");
+    writeFileSync(target, "old", {mode: 0o600});
+    const result = Bun.spawnSync([process.execPath, "-e", `
+      import {mock} from "bun:test";
+      import * as fs from "node:fs";
+      const original = {...fs};
+      mock.module("node:fs", () => ({...original, writeFileSync(path, ...args) {
+        original.writeFileSync(path, ...args);
+        console.log((original.statSync(path).mode & 0o777).toString(8));
+      }}));
+      process.umask(0o022);
+      const {writeFileAtomic} = await import("./lib/file-transaction.ts");
+      writeFileAtomic(process.argv[1], "new");
+    `, target], {cwd: ROOT, env: childEnv()});
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toBe("600\n");
+    expect(readFileSync(target, "utf8")).toBe("new");
   });
 
   test("atomic replacement never consumes another writer's fixed .tmp path", () => {

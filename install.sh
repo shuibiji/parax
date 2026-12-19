@@ -72,6 +72,8 @@ if [ "$probe" = 1 ] && ! find_native_cmd claude >/dev/null && ! find_native_cmd 
 fi
 INSTALL_ROOT=${PARAX_INSTALL_ROOT:-$HOME/.parax/install}
 BIN_DIR=${PARAX_BIN_DIR:-$HOME/.local/bin}
+case $INSTALL_ROOT in /*) ;; *) INSTALL_ROOT=$PWD/$INSTALL_ROOT ;; esac
+case $BIN_DIR in /*) ;; *) BIN_DIR=$PWD/$BIN_DIR ;; esac
 launcher=$BIN_DIR/parax
 if [ -e "$launcher" ] || [ -L "$launcher" ]; then
     grep -Fxq '# parax-managed-launcher' "$launcher" || fail "Refusing to overwrite unmanaged $launcher"
@@ -125,8 +127,8 @@ mkdir -p "$BIN_DIR"
 cat >"$launcher.$$" <<LAUNCHER
 #!/bin/sh
 # parax-managed-launcher
-export PATH=$(shell_quote "${BUN_BIN%/*}"):"\${BUN_INSTALL:-\$HOME/.bun}/bin:\$PATH"; root=$(shell_quote "$INSTALL_ROOT"); IFS= read -r v <"\$root/current-version" || exit 1
-exec bun "\$root/releases/\$v/bin/parax.ts" "\$@"
+export PATH=$(shell_quote "${BUN_BIN%/*}"):"\${BUN_INSTALL:-\$HOME/.bun}/bin:\$PATH" PARAX_INSTALL_ROOT=$(shell_quote "$INSTALL_ROOT") PARAX_BIN_DIR=$(shell_quote "$BIN_DIR"); IFS= read -r v <"\$PARAX_INSTALL_ROOT/current-version" || exit 1
+exec bun "\$PARAX_INSTALL_ROOT/releases/\$v/bin/parax.ts" "\$@"
 LAUNCHER
 chmod +x "$launcher.$$"
 mv -f "$launcher.$$" "$launcher"

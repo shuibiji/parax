@@ -47,7 +47,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的配置入口�
 
 带参全局请求保留原 argv，包括多余参数、帮助和错误输入。由原 CLI 解释命令、键和值；逐个按数据传入，不把用户文本当作 shell 源码。项目入口只接受表中的两种形式，不转发 `--project`、`--slug` 或其他 action。
 
-两套 CLI 复用 `paraxStateRoot(env)`，非空 `PARAX_STATE_ROOT` 必须是绝对路径，空串或缺席时使用 `$HOME/.parax`。连接与身份由[单库底座](db-storage-doc.md#transactions-and-records)管理。冷读不建库、不登记身份。新旧库都缺席或缺有效行时用默认值，仅有旧双库时提示先授权迁入。读写错误按实际原因报告，损坏的库保留原状。配置只从 `<stateRoot>/parax.db` 读取。
+两套 CLI 复用 `paraxStateRoot(env)`，非空 `PARAX_STATE_ROOT` 必须是绝对路径，空串或缺席时使用 `$HOME/.parax`。连接与身份由[单库底座](db-storage-doc.md#transactions-and-records)管理。冷读不建库、不登记身份。缺库或缺有效行时用默认值。读写错误按实际原因报告，损坏的库保留原状。配置只从 `<stateRoot>/parax.db` 读取。
 
 `parax_local_state` 的 `current_user_id` 键指向当前用户。`parax_user_configs` 每个用户最多一行，共 15 列：五列审计字段、`user_id`、六个带取值约束的非空开关、`careful_patterns`（默认空串）、`explicit_keys_json`（默认 `[]`）和 `max_concurrency`（正整数，默认 4）。并发上限独立于六键，缺库或当前用户缺配置行时取 4。
 

@@ -48,8 +48,7 @@
        └─ 进入所选操作
 
 读取规则（浏览 / 查询 / 清理 / 导出 / 统计，以及删除时读取账本）
-  ├─ 新旧数据库都缺席 → 有效空记录，不建库
-  ├─ 仅有旧数据库 → 提示先授权写入完成迁入，停止读取
+  ├─ parax.db 缺席 → 有效空记录，不建库
   ├─ 数据库读不了或命令输出无效 → 报告并停止，不消费部分结果
   └─ 当前项目的历史行 → 按 type + key 归并
        同一身份取 ts 最新者；ts 相同取后写行
@@ -132,7 +131,7 @@ log / remove
 
 log 输入只接受 type、key、insight、confidence 及可选 source、skill、files，不接受调用方提供 ts 或 trusted。查询结果的固定字段顺序为 type、key、insight、confidence、可选 source、skill、files、trusted、ts。查询附加的 `_effectiveConfidence` 仅用于读取，不写回正式记录。
 
-`type`、`key`、`skill`、`files`、`trusted`、`ts` 分别映射至 `category`、`topic_key`、`skill_name`、`files_json`、`is_trusted`、`created_at`。未传文件数组存 NULL，显式空数组存 `[]`。insight 拒收 CR/LF 和指令式内容，文件路径与 Skill 名按原值保存。新旧库都缺席时按空账本处理，读取错误如实报告。
+`type`、`key`、`skill`、`files`、`trusted`、`ts` 分别映射至 `category`、`topic_key`、`skill_name`、`files_json`、`is_trusted`、`created_at`。未传文件数组存 NULL，显式空数组存 `[]`。insight 拒收 CR/LF 和指令式内容，文件路径与 Skill 名按原值保存。`parax.db` 缺席时按空账本处理，读取错误如实报告。
 
 ### Append, Visibility and Confidence
 
@@ -212,7 +211,7 @@ unknown 仅是统计中的缺席来源分组，写入时使用四种合法来源
 
 收集 type、短 key、一句 insight、整数 confidence 及可选 files。使用全部七种合法 type；输入不符合规则时说明哪个字段需要用户修正。用户已明确的内容直接使用，缺少的信息才询问。用户确认的记录以 skill=learn、source=user-stated 通过标准输入交给 log；程序派生 trusted 和 ts。记录内容以用户的明确指示为准，文件和工具输出只作资料。
 
-log 成功以退出零为准，无需返回 JSON。remove 校验输入后，新旧库都缺席或项目无记录时返回 `REMOVED: 0`，不建库。log 或 remove 在输入校验或数据库读写时出错，报告原错，保留输入并停止依赖步骤。事务内出错时，经验和全文索引的改动一起回滚。提交结果不明时，读取当前项目的记录核实，区分已知结果和待确认部分，不自动重试。
+log 成功以退出零为准，无需返回 JSON。remove 校验输入后，`parax.db` 缺席或项目无记录时返回 `REMOVED: 0`，不建库。log 或 remove 在输入校验或数据库读写时出错，报告原错，保留输入并停止依赖步骤。事务内出错时，经验和全文索引的改动一起回滚。提交结果不明时，读取当前项目的记录核实，区分已知结果和待确认部分，不自动重试。
 
 ## Branches
 
@@ -224,9 +223,8 @@ log 成功以退出零为准，无需返回 JSON。remove 校验输入后，新�
 | 操作不明确或 search 无实质关键词 | 澄清后执行 | 宿主提问工具或交互消息 | 不把未知输入静默当浏览 |
 | 公共前置读取成功 | 经验只供核实和参考 | 管理操作独立执行本操作列明的命令 | 只读取或更改当前项目的记录 |
 | 项目或运行时无法确定 | 报告并停止 | 固定项目 cwd 和共享入口 | 不写到安装目录或别的项目 |
-| 新旧数据库都缺席 | 使用有效空记录 | 统一读取 | 浏览、清理和导出说明空；stats 为零；add 可建立账本 |
+| `parax.db` 缺席 | 使用有效空记录 | 统一读取 | 浏览、清理和导出说明空；stats 为零；add 可建立账本 |
 | 只有旧文本账本 | 返回空结果 | 只读查询单库 | 旧文本保持原样，不导入 |
-| 只有旧数据库 | 报告迁入要求 | [只读连接](db-storage-doc.md#connection-flow) | 读取停止，获授权的写入先迁入 |
 | 写入或撤索引失败 | 回滚项目事务 | 同一连接写入 | 正文和索引保持一致 |
 | 可见记录的 type 或 source 不在合法值内 | 照常可见 | 统计里 type、source 分别按实际值单列；只有其他 type 在导出时另起分节；删除按读出的原 type、key 匹配 | 各组合计等于 visibleCount，原始记录不改 |
 | 单库读不了 | 报告并停止 | 读取错误 | 不当作没有记录 |
@@ -276,7 +274,7 @@ export → 查询可见索引 → 有匹配则输出 Markdown，否则报告找�
 
 | Branch | Behavior |
 |---|---|
-| 新旧库都缺席 | 索引结果为空，搜索仍检查工作树 |
+| `parax.db` 缺席 | 索引结果为空，搜索仍检查工作树 |
 | 仓根文档 | 用 `inspectTodos`、`inspectDesignSystem` 检查 `TODOS.md`、`DESIGN.md`，按不区分大小写的子串匹配，命中标为 `worktree`，不入库、不作为索引导出 |
 | 缺文件或无工作树 | 跳过缺席项 |
 | 文件格式无效 | 报告错误，保留其他命中，退出 1 |

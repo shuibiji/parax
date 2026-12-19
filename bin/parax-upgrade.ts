@@ -564,7 +564,11 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
     if (!explicit && !upgradeRequired(hosts, local, version)) {
         return;
     }
-    const install = join(homedir(), ".parax", "install");
+    let install = join(homedir(), ".parax", "install");
+    if (process.platform !== "win32") {
+        const location = join(import.meta.dir, ".parax-install-root");
+        install = existsSync(location) ? readFileSync(location, "utf8") : resolve(process.env.PARAX_INSTALL_ROOT || install);
+    }
     const pointer = join(install, "current-version");
     let old = local;
     if (explicit && existsSync(pointer)) {

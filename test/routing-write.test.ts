@@ -185,6 +185,16 @@ describe("routing instruction writer", () => {
         expect(inspectRoutingInstructions("claude", root, env).project).toEqual({path, routing: "valid"});
     });
 
+    test.each(["claude", "codex"] as const)("an open fence leaves %s instructions untouched", (host) => {
+        const {env} = fixture();
+        const path = routingInstructionPath(host, env);
+        const original = "# Examples\n\n```sh\necho example\n";
+        mkdirSync(dirname(path));
+        writeFileSync(path, original);
+        expect(() => writeRoutingInstructions(host, routingBlockForHost(host), env)).toThrow("routing instructions");
+        expect(readFileSync(path, "utf8")).toBe(original);
+    });
+
     test("a fenced routing example leaves room for a real section", () => {
         const {root, env} = fixture();
         const path = routingInstructionPath("claude", env);

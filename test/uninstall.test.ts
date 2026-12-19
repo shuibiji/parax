@@ -5,9 +5,11 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
     mkdirSync,
+    readdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
     symlinkSync,
     writeFileSync,
 } from "node:fs";
@@ -72,7 +74,7 @@ function run(
     assertLifecycleIsolation(guardRoot, childEnv);
     const result = Bun.spawnSync([process.execPath, BIN, ...args], {
         cwd: ROOT,
-        env: {...process.env, ...childEnv},
+        env: {PATH: process.env.PATH, ...childEnv},
         stdin: input === undefined ? undefined : Buffer.from(input),
         stdout: "pipe",
         stderr: "pipe",
@@ -180,7 +182,7 @@ function createLayout() {
             ],
             SessionEnd: [{hooks: [{type: "command", command: codexHookCommand}]}],
         },
-    }, null, 2) + "\n");
+    }, null, 2) + "\n", {mode: 0o600});
 
     mkdirSync(stateRoot, {recursive: true});
     writeFileSync(join(stateRoot, "sentinel"), "state\n");
@@ -195,7 +197,7 @@ function createLayout() {
             ],
             Stop: [{hooks: [{type: "command", command: "/company/stop"}]}],
         },
-    }, null, 2) + "\n");
+    }, null, 2) + "\n", {mode: 0o600});
 
     return {
         runtime,
@@ -314,6 +316,12 @@ describe("parax-uninstall", () => {
         expect(codexConfig.hooks?.PreToolUse?.[0]?.hooks?.[0]?.command).toBe("/company/hook");
         expect(codexConfig.hooks?.SessionEnd).toBeUndefined();
 
+        if (process.platform !== "win32") {
+            for (const file of [paths.settings, paths.codexHooks]) {
+                expect(statSync(file).mode & 0o777).toBe(0o600);
+            }
+        }
+
         const repeated = run(["--force"]);
         expect(repeated.exitCode, repeated.stderr).toBe(0);
         expect(repeated.stdout).toContain("Nothing to remove");
@@ -330,6 +338,28 @@ describe("parax-uninstall", () => {
         expect(readFileSync(paths.codexHooks, "utf8")).toBe("{broken\n");
         expect(existsSync(paths.runtime)).toBe(false);
         expect(existsSync(paths.codexRuntime)).toBe(false);
+    });
+
+    test("full uninstall keeps third-party skills inside the state tree", () => {
+        const paths = createLayout();
+        const skills = join(stateRoot, "skills");
+        symlinkDirectory(join(paths.codexRuntime, "codex-skills", "parax-ship"), join(skills, "parax-ship"));
+        mkdirSync(join(skills, "parax-private"));
+        const result = run(["--force"], undefined, stateRoot, {PARAX_SKILLS_ROOT: skills});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(join(stateRoot, "sentinel"))).toBe(false);
+        expect(readdirSync(skills)).toEqual(["parax-private"]);
+    });
+
+    test("refuses to delete a state directory containing the active Codex home", () => {
+        const paths = createLayout();
+        const codex = join(stateRoot, "custom codex");
+        mkdirSync(codex);
+        const result = run(["--force"], undefined, stateRoot, {CODEX_HOME: codex});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("unsafe PARAX_STATE_ROOT");
+        expect(existsSync(codex)).toBe(true);
+        expect(existsSync(paths.runtime)).toBe(true);
     });
 
     test("rejects a state root that contains HOME before deleting anything", () => {

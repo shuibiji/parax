@@ -26,7 +26,7 @@ async function download(url: string): Promise<Response> {
  * @param dist 发布附件目录
  * @param baseUrl 可选的发布站点基址
  */
-export async function verifyRelease(dist = "dist", baseUrl?: string): Promise<void> {
+async function verifyRelease(dist = "dist", baseUrl?: string): Promise<void> {
     const repo = join(import.meta.dir, "..");
     const {name, version} = readReleaseManifest(repo);
     const archive = `parax-${version}.tar.gz`;

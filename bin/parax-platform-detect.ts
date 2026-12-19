@@ -5,9 +5,10 @@
 
 import {spawnSync} from "node:child_process";
 import {existsSync} from "node:fs";
-import {homedir} from "node:os";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
+import {codexSkillsRoot} from "../hosts/codex.ts";
+import {hostConfigRoot} from "../lib/routing-write.ts";
 import {agyPluginRoot, isOwnedRuntime, isOwnedRuntimeRoot} from "../lib/runtime-ownership.ts";
 import {validateAllConfigs, type HostConfig} from "../scripts/host-config.ts";
 import {generatedSkillName} from "../scripts/host-docs.ts";
@@ -33,30 +34,27 @@ function cliVersion(cmd: string): string | null {
  */
 function skillPath(host: HostConfig): string {
     if (host.name === "claude") {
-        return join(process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"), "skills");
+        return join(hostConfigRoot("claude"), "skills");
     }
     if (host.name === "agy") {
         return join(agyPluginRoot(), "skills");
     }
-    const root = host.install.globalSkillRoot;
-    if (!root) {
-        throw new Error(`${host.displayName} does not declare a global Skill root`);
-    }
-    return join(homedir(), root);
+    return codexSkillsRoot();
 }
 
 /**
  * 检查宿主是否已经安装 ParaX Skills
  * @param host 宿主配置
+ * @param directory 技能发现目录
  * @returns 是否存在有效 ParaX 安装
  */
-function paraxInstalled(host: HostConfig): boolean {
+function paraxInstalled(host: HostConfig, directory: string): boolean {
     if (host.name === "claude") {
-        return existsSync(join(skillPath(host), "parax", ".claude-plugin", "plugin.json"));
+        return existsSync(join(directory, "parax", ".claude-plugin", "plugin.json"));
     }
     return isOwnedRuntime(host)
         && (host.name !== "agy" || isOwnedRuntimeRoot(agyPluginRoot(), "agy"))
-        && existsSync(join(skillPath(host), generatedSkillName("plan", host), "SKILL.md"));
+        && existsSync(join(directory, generatedSkillName("plan", host), "SKILL.md"));
 }
 
 /**
@@ -93,7 +91,7 @@ function main(): void {
             continue;
         }
         const installedPath = skillPath(host);
-        const installed = paraxInstalled(host) ? "INSTALLED" : "NOT INSTALLED";
+        const installed = paraxInstalled(host, installedPath) ? "INSTALLED" : "NOT INSTALLED";
         console.log(`${column(host.name, 10)}${column(version ?? "unknown", 24)}${column(installedPath, 40)} ${installed}`);
     }
 }

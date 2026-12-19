@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`genPlanMode(tier, hostName)` 为两级前言生成 `Plan Mode Safe Operations` 和 `Skill Invocation During Plan Mode`。只有当前 Skill 要求且用户已授权时，才可执行下列操作。三家宿主都可运行 `parax-browser.ts`、`parax-design.ts` 和 `parax-agent.ts`，也可按 Skill 指引查看或打开生成物；Claude 和 AGY 可运行 `parax-codex.ts` 或 `codex review`。可写 ParaX 状态目录 `${PARAX_STATE_ROOT:-$HOME/.parax}/`、宿主计划文件和 Skill 指定的仓外临时文件。AGY 保留插件规则和用户说明原文。Claude 与 Codex 的全局路由说明文件只由[路由设置](gen-routing-injection.md#flow)在用户明确同意后更新。其余位置一律禁写。正式 ParaX Plan 存在状态目录下的 `projects/<slug>/`；计划模式下不改项目仓库文件。
+`genPlanMode(tier, hostName)` 为两级前言生成 `Plan Mode Safe Operations` 和 `Skill Invocation During Plan Mode`。只有当前 Skill 要求且用户已授权时，才可执行下列操作。三家宿主都可运行 `parax-browser.ts`、`parax-design.ts` 和 `parax-agent.ts`，也可按 Skill 指引查看或打开生成物；Claude 和 AGY 可运行 `parax-codex.ts` 或 `codex review`。可写 ParaX 状态目录 `${PARAX_STATE_ROOT:-$HOME/.parax}/`、宿主计划文件和 Skill 指定的仓外临时文件。AGY 保留插件规则和用户说明原文。Claude 与 Codex 的全局路由说明文件只由[路由设置](gen-routing-injection.md#flow)在用户明确同意后更新。其余位置一律禁写。正式 ParaX Plan 存在 `parax.db`，用 `parax-plan://<slug>/<plan_key>` 引用，工作稿和附件另存；计划模式下不改项目仓库文件。
 
 ## Flow
 
@@ -14,7 +14,7 @@ Plan Mode Safe Operations：当前 Skill 要求且用户已授权
   Claude 和 AGY 可运行 parax-codex.ts 或 codex review
   可写状态目录、宿主计划文件、Skill 指定的仓外临时文件
   Claude、Codex 用户明确同意 → Routing Setup 可更新全局路由说明；AGY 不改插件和全局说明
-  其余位置禁写。正式 ParaX Plan 存在状态目录下的 projects/<slug>/，不改项目仓库文件
+  其余位置禁写。正式 ParaX Plan 存在 parax.db，用 parax-plan://<slug>/<plan_key> 引用，工作稿和附件另存，不改项目仓库文件
 Skill Invocation During Plan Mode：用户调用 Skill → 按文档顺序执行
   ├─ Skill 明确允许自行决定且条件成立 → 按该步骤处理
   ├─ 其余问题按等级处理；实际向用户提问即结束当前回合

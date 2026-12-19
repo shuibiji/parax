@@ -2,7 +2,7 @@
  * @fileoverview 管理项目经验记录的写入、删除与检索
  */
 import {readFileSync} from "node:fs";
-import {newId, refreshFts, utcNow, type LearningRow} from "../lib/db";
+import {newId, utcNow, type LearningRow} from "../lib/db";
 import {hasInjection} from "../lib/decision-log";
 import {readPlanning, writePlanning} from "../lib/plan-artifact";
 import {paraxStateRoot} from "../lib/project-settings";
@@ -110,16 +110,19 @@ const DELETE_TOPIC_FTS = `DELETE FROM parax_search_fts WHERE project_id = ?1 AND
 function logLearning(slug: string, record: LearningInput): void {
     validateLearning(record);
     writePlanning(paraxStateRoot(), slug, (db, projectId, user) => {
-        const id = newId();
         db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
             project_id, category, topic_key, insight, confidence, source, skill_name, files_json, is_trusted)
             VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
-        [id, user, utcNow(), projectId, record.type, record.key, record.insight, record.confidence,
+        [newId(), user, utcNow(), projectId, record.type, record.key, record.insight, record.confidence,
             record.source ?? null, record.skill ?? null, record.files ? JSON.stringify(record.files) : null,
             Number(record.source === "user-stated")]);
-        db.run(DELETE_TOPIC_FTS, [projectId, record.type, record.key]);
-        refreshFts(db, {project_id: projectId, source_table: "parax_learnings", source_id: id, title: record.key, content: record.insight,
-            tags: [record.type, record.skill, ...record.files ?? []].join(" ")});
+        const topic = [projectId, record.type, record.key];
+        db.run(DELETE_TOPIC_FTS, topic);
+        db.run(`INSERT INTO parax_search_fts (project_id, source_table, source_id, title, content, tags)
+            SELECT project_id, 'parax_learnings', id, topic_key, insight,
+                concat_ws(' ', category, skill_name, (SELECT group_concat(value, ' ') FROM json_each(files_json)))
+            FROM parax_learnings WHERE project_id = ? AND category = ? AND topic_key = ?
+            ORDER BY created_at DESC, rowid DESC LIMIT 1`, topic);
     });
 }
 

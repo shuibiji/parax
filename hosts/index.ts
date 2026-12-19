@@ -11,7 +11,7 @@ import agy from "./agy.ts";
 export const ALL_HOST_CONFIGS: HostConfig[] = [claude, codex, agy];
 
 // 宿主名称到配置的映射
-export const HOST_CONFIG_MAP: Record<string, HostConfig> = Object.fromEntries(
+const HOST_CONFIG_MAP: Record<string, HostConfig> = Object.fromEntries(
     ALL_HOST_CONFIGS.map((config) => [config.name, config]),
 );
 

@@ -50,7 +50,7 @@ type Result = {exitCode: number; stdout: string; stderr: string};
 function run(command: string[], cwd: string, env: LifecycleEnvironment): Result {
     const child = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...env},
+        env: {PATH: process.env.PATH, ...env},
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
