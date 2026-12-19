@@ -12,7 +12,8 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
-import {spawnSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
+import {applyConfigChanges} from "../../bin/parax-config.ts";
 import {countTools, EvalCollector, type EvalTier} from "./eval-store.ts";
 
 /**
@@ -142,6 +143,30 @@ export function setupSkillFixture(options: {
          */
         cleanup: () => rmSync(root, {recursive: true, force: true}),
     };
+}
+
+/**
+ * 在隔离库中设置规划外审和更新检查
+ * @param state 隔离状态根目录
+ * @param reviews 外审开关
+ */
+export function configurePlanning(state: string, reviews: "enabled" | "disabled"): void {
+    applyConfigChanges([
+        {action: "set", key: "codex_reviews", value: reviews, label: "Reviews", previous: "enabled"},
+        {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+    ], {PARAX_STATE_ROOT: state});
+}
+
+/**
+ * 从正式列表提取当前仓库的方案引用
+ * @param cwd 夹具仓库
+ * @param state 隔离状态根目录
+ */
+export function publishedPlans(cwd: string, state = join(cwd, ".parax")): string[] {
+    const output = execFileSync(process.execPath, [join(import.meta.dir, "../../bin/parax-plan.ts"), "list"], {
+        cwd, env: {...process.env, HOME: dirname(state), PARAX_STATE_ROOT: state}, encoding: "utf8",
+    });
+    return [...output.matchAll(/^PLAN_CANDIDATE=(.+)$/gm)].map((match) => match[1]!);
 }
 
 export type EvalsTier = "gate" | "periodic";

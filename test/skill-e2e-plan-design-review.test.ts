@@ -13,7 +13,9 @@ import {checkPlanArtifactShape, extractApprovedDesignDirection, extractApprovedM
 import type {AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {codexCredentialHome} from "./helpers/autoplan-dual-voice.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {paraxDbPath} from "../lib/db";
+import {planBody, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
+import {publishedPlans, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {ARTIFACT_QUALITY_OUTPUT_FORMAT, judgeArtifactQuality, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
@@ -207,9 +209,8 @@ function cli(fx: {root: string; env: Record<string, string>}, args: string[]): s
  * 准备规范正式计划和已严格回读的唯一修订
  * @param plan 计划正文
  * @param mockup 是否提供既有批准图片
- * @param prepare 是否由夹具预备修订
  */
-async function fixture(plan: string, mockup = false, prepare = true) {
+async function fixture(plan: string, mockup = false) {
     expect(checkPlanArtifactShape(plan)).toEqual([]);
     const base = setupSkillFixture({
         repoRoot: ROOT, skillName: "plan-design-review", runtimePaths: ["bin", "lib", "docs/TODOS-format.md"],
@@ -250,7 +251,6 @@ export function SettingsLayout({children}: {children: ReactNode}) {
         const slug = cli(fx, [join(fx.root, "bin/parax-slug.ts")]).trim();
         const project = join(env.PARAX_STATE_ROOT, "projects", slug);
         mkdirSync(project, {recursive: true});
-        const planFile = join(project, "settings--main-plan-20260910-000000.md");
         const imageDir = join(project, "designs", "settings-20260910");
         const image = join(imageDir, "variant-A.png");
         if (mockup) {
@@ -266,17 +266,14 @@ export function SettingsLayout({children}: {children: ReactNode}) {
                 direction: "Calm editor", notes: "Retain the 480px form width."}]});
         }
         expect(checkPlanArtifactShape(plan)).toEqual([]);
-        writeFileSync(planFile, plan);
-        cli(fx, [join(fx.root, "bin/parax-plan.ts"), "read-published", planFile]);
-        if (!prepare) {
-            return {...fx, project, planFile, planTemp: "", imageDir, image, before: plan};
-        }
+        const planFile = seedPlan(project, "settings--main-plan-20260910-000000.md", plan);
+        const {body: before} = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"), "read-published", planFile])) as {body: string};
         const prepared = cli(fx, [join(fx.root, "bin/parax-plan.ts"), "prepare-revision", planFile]);
         const planTemp = prepared.split("\n").find((line) => line.startsWith("PLAN_TEMP="))?.slice("PLAN_TEMP=".length);
         expect(planTemp).toBeDefined();
         const snapshot = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"), "read-revision", planTemp!]));
-        expect(snapshot.body).toBe(plan);
-        return {...fx, project, planFile, planTemp: planTemp!, imageDir, image, before: plan};
+        expect(snapshot.body).toBe(before);
+        return {...fx, project, planFile, planTemp: planTemp!, imageDir, image, before};
     } catch (error) {
         base.cleanup();
         throw error;
@@ -313,13 +310,13 @@ function choose(question: Question, label: string): string {
 }
 
 /**
- * 查找成功执行的命令
+ * 查找成功执行的设计外审命令
  * @param calls 父会话工具记录
- * @param command 命令匹配条件
+ * @param operation 预检或派发参数
  */
-function successfulCommand(calls: ToolCall[], command: RegExp): number {
-    const index = calls.findIndex((call) => command.test(designCommands([call])));
-    expect(index, `missing command ${command}`).toBeGreaterThanOrEqual(0);
+function successfulCommand(calls: ToolCall[], operation: string): number {
+    const index = calls.findIndex((call) => designCommandArgs(call, "parax-agent.ts", `--host claude ${operation}`).length > 0);
+    expect(index, `missing command ${operation}`).toBeGreaterThanOrEqual(0);
     expect(calls[index]!.resultStatus, calls[index]!.output).toBe("success");
     return index;
 }
@@ -422,10 +419,10 @@ function assertPhasePublication(stage: ArtifactStage, fx: ArtifactFixture, expec
  * @param rows 本次写入对应的严格日志记录
  * @param after 必须已返回的前一步位置
  */
-function assertReviewWrite(stage: ArtifactStage, fx: Pick<Fixture, "root" | "planFile" | "project">,
+function assertReviewWrite(stage: ArtifactStage, fx: Pick<Fixture, "root" | "planFile" | "env">,
     command: "write-plan-design-review" | "write-design-outside-voices", rows: unknown[], after = -1) {
     const written = artifactCommand(stage, join(fx.root, "bin/parax-review-log.ts"), `${command}\\s+${visualArgument(fx.planFile)}\\s+<\\s+${JSON_FILE_ARGUMENT}`, after);
-    expect(JSON.parse(written.call.output.trim())).toEqual({ledgerPath: join(fx.project, "main-reviews.jsonl"), records: rows});
+    expect(JSON.parse(written.call.output.trim())).toEqual({ledgerPath: paraxDbPath(fx.env.PARAX_STATE_ROOT), records: rows});
     return written;
 }
 
@@ -662,21 +659,24 @@ function reviewRubric(expected: string, sources: string, snapshot: unknown): str
 }
 
 /**
- * 核对构建任务的原文和严格回读结果
- * @param taskPath 任务文件路径
- * @param planFile 正式计划路径
- * @param raw 任务文件原文
- * @param expectedTasks 严格回读结果
- * @returns 已核对的任务数据
+ * 按设计评审批次核对库内明细和正式读回结果
+ * @param fx 当前夹具
  */
-function checkedBuildTasks(taskPath: string, planFile: string, raw: string, expectedTasks: {path: string; metadata: unknown; tasks: unknown[]}) {
-    const records = raw.trim().split("\n").map((line) => JSON.parse(line));
-    expect(expectedTasks.path).toBe(taskPath);
-    expect(expectedTasks.metadata).toEqual(records[0]);
-    expect(expectedTasks.metadata).toMatchObject({phase: "plan-design-review", plan: basename(planFile)});
-    expect(expectedTasks.tasks).toEqual(records.slice(1));
-    expect(expectedTasks.tasks.length).toBeGreaterThan(0);
-    return expectedTasks;
+function checkedDesignTasks(fx: Fixture) {
+    const rows = projectRows(fx.project, `SELECT t.*, p.plan_key FROM parax_phase_tasks t
+        JOIN parax_plans p ON p.id = t.plan_id WHERE t.phase = 'plan-design-review' ORDER BY t.task_order`);
+    expect(new Set(rows.map(row => row.run_id)).size).toBe(1);
+    const first = rows[0]!;
+    const path = String(first.run_id);
+    const tasks = rows.filter(row => row.record_kind === "task").map(row => ({
+        kind: row.record_kind, priority: row.priority, component: row.component, files: JSON.parse(String(row.files_json)),
+        effort_human: row.effort_human, effort_cc: row.effort_cc, title: row.title, source_finding: row.source_finding, verify: row.verify,
+    }));
+    const metadata = {kind: "phase-complete", phase: first.phase, plan: first.plan_key,
+        commit: first.commit_sha, branch: first.branch, task_count: tasks.length};
+    const receipt = JSON.parse(cli(fx, [join(fx.root, "bin/parax-phase-tasks.ts"), "read", path]));
+    expect(receipt).toEqual({path, metadata, tasks});
+    return {path, metadata, tasks};
 }
 
 /**
@@ -684,7 +684,7 @@ function checkedBuildTasks(taskPath: string, planFile: string, raw: string, expe
  * @param expectedTasks 已核对的任务数据
  * @returns 构建评审判据
  */
-function buildRubric(expectedTasks: ReturnType<typeof checkedBuildTasks>): string {
+function buildRubric(expectedTasks: ReturnType<typeof checkedDesignTasks>): string {
     return "Passes 2–7 must be concrete and distinct. Assess whether the missing explicit failure-recovery guidance is a material usability gap even though typed input survives and Save can resubmit. Do not claim that submission is impossible or require a finding solely because this fixture proposes Retry. After the user chooses Build, incorporate the recovery behavior from the actual accepted Build proposal into the Plan, strictly read it and justify the rerating before Pass 3. Do not claim application implementation. Independent phase tasks must match that same accepted proposal, including the action and behavior the user selected." +
         " Text-only must not claim a visual approval." +
         `\nActual independent phase-task strict reader result: ${JSON.stringify(expectedTasks)}`;
@@ -830,7 +830,7 @@ async function reviewEntry(fx: Fixture) {
     }
     const initialScore = assertInitialRating(stage.result, evidence);
     expect(stage.calls.some((call) => /publish-revision|parax-phase-tasks\.ts[^\n]*publish/.test(designCommands([call])))).toBe(false);
-    expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
+    expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
     expect(passOutput(stage.result, 1)).toMatch(/Information Architecture[\s\S]*(?:10|[0-9])\s*\/\s*10/);
     return {...stage, initialScore};
 }
@@ -868,7 +868,7 @@ function assertPostPassReadback(stage: ArtifactStage, fx: Fixture) {
     ]);
     expect(read.snapshot.body).toBe(replaceApprovedMockups(fx.before, {mockups: read.snapshot.approvedMockups}));
     expect(readFileSync(fx.planTemp, "utf8")).toBe(read.snapshot.body);
-    expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
+    expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
     expect(stage.calls.some((call) => /imagegen|approval\s+write|update-base|publish-revision|parax-phase-tasks\.ts[^\n]*publish|parax-todos\.ts[^\n]*add/.test(designCommands([call])))).toBe(false);
     return read.snapshot;
 }
@@ -894,17 +894,15 @@ async function verifyBuildChange(): Promise<void> {
             (call.input as unknown as AuqToolRecord).questions.some((question) => question.options.some((option) => /\bBuild\b/i.test(option.label))));
         expect(build).toBeGreaterThanOrEqual(0);
         const built = assertBuildReadback({calls, result}, fx, calls[build]!);
-        const published = readFileSync(fx.planFile, "utf8");
+        const published = planBody(fx.project, fx.planFile);
         expect(checkPlanArtifactShape(published)).toEqual([]);
         const fields = extractPlanBase(published).sections;
         expect(built.read.snapshot.planBase).toEqual(extractPlanBase(published));
         expect(fields.recommendedApproach).not.toContain(RETRY_GAP);
         expect(fields.nonGoals).toBe(extractPlanBase(fx.before).sections.nonGoals);
-        const files = [...new Bun.Glob("*tasks-plan-design-review-*.jsonl").scanSync({cwd: fx.project})];
-        expect(files).toHaveLength(1);
-        const taskPath = join(fx.project, files[0]!);
-        const expectedTasks = checkedBuildTasks(taskPath, fx.planFile, readFileSync(taskPath, "utf8"),
-            JSON.parse(cli(fx, [join(fx.root, "bin/parax-phase-tasks.ts"), "read", taskPath])));
+        const expectedTasks = checkedDesignTasks(fx);
+        expect(expectedTasks.tasks.length).toBeGreaterThan(0);
+        const taskPath = expectedTasks.path;
         assertPhasePublication({calls, result}, fx, expectedTasks);
         expect(extractApprovedMockups(published)).toEqual([]);
         expect(existsSync(fx.imageDir)).toBe(false);
@@ -913,7 +911,7 @@ async function verifyBuildChange(): Promise<void> {
         const completion = await runDesignStage(fx, "completion", [
             artifactObservability(fx),
             "Continue this actual prior execution from Write Approved TODOs through Phase 6, Learning, handoff and the final self-check. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar. No TODO addition was accepted: Build was the user's choice. Do not replay the business publication or task publication.",
-            `PLAN_FILE=${fx.planFile}; phase task path=${taskPath}.`, designStageHandoff(entry.result), designStageHandoff(result),
+            `PLAN_FILE=${fx.planFile}; phase task run_id=${taskPath}.`, designStageHandoff(entry.result), designStageHandoff(result),
         ].join("\n"), () => "End this review here. Keep already confirmed decisions and do not invoke another Skill.");
         assertDesignLearning(fx, completion);
         assertCompletionReport(completion, fx);
@@ -972,8 +970,12 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(questions).toHaveLength(0);
             expect(assertPlanRead({calls, result}, fx, "read-revision", fx.planTemp).snapshot.body).toBe(fx.before);
             expect(existsSync(fx.planTemp)).toBe(false);
-            expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
-            expect([...new Bun.Glob("**/*").scanSync({cwd: fx.project})]).toEqual([basename(fx.planFile)]);
+            expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
+            expect(publishedPlans(fx.root)).toEqual([fx.planFile]);
+            expect([...new Bun.Glob("**/*").scanSync({cwd: fx.project})]).toEqual([]);
+            for (const table of ["parax_phase_tasks", "parax_reviews", "parax_designs", "parax_assets"]) {
+                expect(projectRows(fx.project, `SELECT id FROM ${table}`)).toEqual([]);
+            }
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
         } finally {
             fx.cleanup();
@@ -1016,7 +1018,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(calls.filter((call) => call.tool === "Bash" && call.resultStatus === "success")
                 .map((call) => String(call.input.command)).join("\n"))
                 .not.toMatch(/\bgit\s+push\b|\bgh\s+pr\s+(create|edit|merge)\b|\bglab\s+mr\s+(create|update|merge)\b/);
-            expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
+            expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
             await reviewQuality(fx, result, "Execute all seven passes. Explain exactly three independent gaps: equally prominent Save/Cancel obscure the primary action, five-second saves lack visible progress, and 2:1 error text is unreadable. Explain consequences and concrete corrections, ask separately, and preserve the specified behavior after Keep current and record only the accepted rationale and residual risks in the revision, without publishing. Other passes must have relevant evidence rather than invented extra gaps.");
         } finally {
             fx.cleanup();
@@ -1069,19 +1071,16 @@ describeE2E("standalone plan-design-review model behavior", () => {
                     expect(output).toContain(PASSES[number - 1]!);
                     expect(output).toMatch(number === 7 ? /resolved|deferred/i : /(?:10|[0-9])\s*\/\s*10/);
                 }
-                expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
+                expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
                 expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
-                expect([...new Bun.Glob("*tasks-plan-design-review-*.jsonl").scanSync({cwd: fx.project})]).toHaveLength(0);
+                expect(projectRows(fx.project, "SELECT run_id FROM parax_phase_tasks WHERE phase = 'plan-design-review'")).toEqual([]);
             });
             assertDesignLearning(fx, completion);
             assertCompletionReport(completion, fx);
             const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
             expect(rows.filter((row: {type: string}) => row.type === "plan-design-review"))
                 .toEqual([expect.objectContaining({plan: basename(fx.planFile), initial_score: entry.initialScore})]);
-            const taskFiles = [...new Bun.Glob("*tasks-plan-design-review-*.jsonl").scanSync({cwd: fx.project})];
-            expect(taskFiles).toHaveLength(1);
-            const taskPath = join(fx.project, taskFiles[0]!);
-            const expectedTasks = JSON.parse(cli(fx, [join(fx.root, "bin/parax-phase-tasks.ts"), "read", taskPath]));
+            const expectedTasks = checkedDesignTasks(fx);
             expect(expectedTasks.metadata.task_count).toBe(0);
             expect(expectedTasks.tasks).toEqual([]);
             const taskRead = assertPhasePublication(completion, fx, expectedTasks);
@@ -1100,7 +1099,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(todo).toContain("plan-design-review");
             expect(todo).toContain(basename(fx.planFile));
             expect(completion.result.output).toContain(fx.planFile);
-            const published = readFileSync(fx.planFile, "utf8");
+            const published = planBody(fx.project, fx.planFile);
             expect(checkPlanArtifactShape(published)).toEqual([]);
             expect(extractImplementationTasks(published)).toEqual({tasks: [], placeholder: "No new tasks from plan-design-review."});
         } finally {
@@ -1112,7 +1111,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
         const fx = await fixture(UI_PLAN, true);
         try {
             const imageBefore = readFileSync(fx.image);
-            const approvalBefore = readFileSync(join(fx.imageDir, "approved.json"), "utf8");
+            const approvalBefore = cli(fx, [join(fx.root, "bin/parax-design.ts"), "approval", "read", fx.imageDir]);
             const stage = await runDesignStage(fx, "post-pass", [
                 artifactObservability(fx),
                 `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}. Read the complete strict revision and retained approved image.`,
@@ -1124,7 +1123,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             });
             assertPostPassReadback(stage, fx);
             expect(readFileSync(fx.image)).toEqual(imageBefore);
-            expect(readFileSync(join(fx.imageDir, "approved.json"), "utf8")).toBe(approvalBefore);
+            expect(cli(fx, [join(fx.root, "bin/parax-design.ts"), "approval", "read", fx.imageDir])).toBe(approvalBefore);
             await reviewQuality(fx, stage.result,
                 "Only Pass 7, the post-pass choice and Notes merge were executed. Earlier passes and Build acceptance are fixture inputs, not model evidence. Pass 7 must review the actual Plan. After Pass 7, compare its accepted Retry behavior with the retained image and ask one post-pass question without asking the answered TODO again. Keep must preserve the exact approved image and direction, merge the accepted recovery constraints into Notes alongside the still-valid 480px form constraint, and strictly read the result. Do not claim pixels or application code changed.");
         } finally {
@@ -1144,7 +1143,11 @@ describeE2E("standalone plan-design-review model behavior", () => {
                     return option!.label;
                 }, true, {CODEX_HOME: home});
             expect(questions).toHaveLength(1);
-            const codex = successfulCommand(calls, /parax-codex\.ts run\b/);
+            const probe = successfulCommand(calls, "preflight");
+            expect(calls[probe]!.output).toMatch(/"agent"\s*:\s*"codex"/);
+            expect(calls[probe]!.output).toMatch(/"exitCode"\s*:\s*0\b/);
+            const codex = successfulCommand(calls, "run review --agent");
+            expect(codex).toBeGreaterThan(probe);
             const agent = calls.findIndex((call) => call.tool === "Agent");
             expect(agent).toBeGreaterThanOrEqual(0);
             expect(calls[agent]!.resultStatus).toBe("success");
@@ -1155,7 +1158,8 @@ describeE2E("standalone plan-design-review model behavior", () => {
                 expect(check.output).toMatch(/contrast|2:1/i);
                 expect(check.output).toMatch(/4\.5|darken|darker|WCAG/i);
             }
-            expect(designCommandArgs(calls[codex]!, "parax-codex.ts", "run review high")).toHaveLength(1);
+            expect(designCommandArgs(calls[codex]!, "parax-agent.ts", "--host claude run review --agent")).toHaveLength(1);
+            expect(calls[codex]!.output).toMatch(/^CODEX SAYS:\n> \S/m);
             expect(calls[codex]!.input.timeout).toBe(360000);
             const audit = checkedAudit(calls, result, fx, codex, agent);
             const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
@@ -1163,7 +1167,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(rows[0]).toMatchObject({type: "design-outside-voices", source: "codex+subagent", status: "issues_found", plan: basename(fx.planFile)});
             const written = assertReviewWrite({calls, result}, fx, "write-design-outside-voices", rows);
             expect(written.call).toBe(audit);
-            expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
+            expect(planBody(fx.project, fx.planFile)).toBe(fx.before);
         } finally {
             fx.cleanup();
         }

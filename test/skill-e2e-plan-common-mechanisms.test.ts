@@ -2,13 +2,13 @@
  * @fileoverview 验证 Plan 选取调查证据、用独立复核比较方案以及收到首轮草稿复核结果
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
-import {basename, join} from "node:path";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {addTodo} from "../lib/todos-artifact.ts";
-import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
+import {CODEX_REVIEW, credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
-import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, publishedPlans, recordEval, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {type AgentSdkResult, passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {parseNDJSON, runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
@@ -18,8 +18,6 @@ const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 // 这个约束只出现在仓库证据中，父会话的输入没有提示具体结论
 const PARTITION = /tenant|cross.account|account.isolation/i;
-// 父会话通过适配器发起独立复核的命令
-const CODEX_REVIEW = /parax-codex\.ts["']?\s+run review high\b/;
 
 /**
  * 查找包含仓库约束的实际复核结果
@@ -41,8 +39,8 @@ function hasReviewerEvidence(call: ToolCall): boolean {
         return false;
     }
     try {
-        const {status, agent_text} = JSON.parse(terminal);
-        return status === "ok" && typeof agent_text === "string" && PARTITION.test(agent_text.trim());
+        const {agent, status, agent_text} = JSON.parse(terminal);
+        return agent === "codex" && status === "ok" && typeof agent_text === "string" && PARTITION.test(agent_text.trim());
     } catch {
         return false;
     }
@@ -193,32 +191,6 @@ async function exercise(stage: "comparison" | "unavailable" | "spec-review"): Pr
     if (failure !== undefined) {
         throw failure;
     }
-}
-
-/**
- * 递归列出目录内容
- * @param root 起始目录
- * @returns 子路径
- */
-function pathsBelow(root: string): string[] {
-    if (!existsSync(root)) {
-        return [];
-    }
-    return readdirSync(root).flatMap((entry) => {
-        const path = join(root, entry);
-        return lstatSync(path).isDirectory() ? [path, ...pathsBelow(path)] : [path];
-    });
-}
-
-/**
- * 返回夹具中的正式计划
- * @param root 夹具根目录
- * @returns 正式计划路径
- */
-function publishedPlans(root: string): string[] {
-    return pathsBelow(join(root, ".parax", "projects")).filter((path) => (
-        lstatSync(path).isFile() && /-plan-\d{8}-\d{6}\.md$/.test(basename(path))
-    ));
 }
 
 /**

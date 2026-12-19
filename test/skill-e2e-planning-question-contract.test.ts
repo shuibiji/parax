@@ -4,6 +4,7 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {join} from "node:path";
@@ -325,7 +326,7 @@ periodic("planning question contracts", () => {
             const staged = execFileSync(process.execPath, [cli, "prepare-revision", absolutePlan], opts).match(/^PLAN_TEMP=(.+)$/m)![1]!;
             execFileSync(process.execPath, [cli, "update-base", staged], {...opts, input: JSON.stringify({recommendedApproach: proposed})});
             execFileSync(process.execPath, [cli, "publish-revision", absolutePlan, staged], opts);
-            const before = readFileSync(absolutePlan, "utf8");
+            const before = readStoredPlan(opts.env.PARAX_STATE_ROOT, absolutePlan).body;
             const binary = resolveClaudeBinary();
             result = await runAgentSdkTest({
                 systemPrompt: {type: "preset", preset: "claude_code"},
@@ -430,7 +431,7 @@ periodic("planning question contracts", () => {
             expect(changed.recommendedApproach).toMatch(/formatDate/);
             expect(changed.recommendedApproach).not.toMatch(/date-format-kit|DateFormatterService/i);
             expect(changed.problemStatement).toBe(productOutcome);
-            expect(readFileSync(absolutePlan, "utf8")).toBe(before);
+            expect(readStoredPlan(opts.env.PARAX_STATE_ROOT, absolutePlan).body).toBe(before);
         } catch (error) {
             failure = error;
         } finally {

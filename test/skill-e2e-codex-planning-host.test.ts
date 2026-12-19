@@ -5,8 +5,6 @@ import {
     cpSync,
     existsSync,
     mkdirSync,
-    readFileSync,
-    readdirSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -22,9 +20,12 @@ import {
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
 import {
     createEvalCollector,
     evalsEnabled,
+    evalsModel,
+    publishedPlans,
     finalizeEvalCollector,
     recordEval,
 } from "./helpers/e2e-fixture.ts";
@@ -200,6 +201,7 @@ periodic("generated Codex planning host", () => {
 
         const fixtureBefore = checkoutStateSnapshot(auth.root);
         const checkoutBefore = checkoutStateSnapshot(ROOT);
+        const model = evalsModel();
         const codex = Bun.which("codex");
         expect(codex, "codex executable is required for this periodic test").not.toBeNull();
         const codexEnv = buildHermeticEnv(
@@ -252,7 +254,8 @@ periodic("generated Codex planning host", () => {
             process.stderr.write("\n  [codex-plan-host] starting real Codex turn\n");
             const result = spawnSync(
                 codex!,
-                ["exec", "-C", auth.root, "-s", "workspace-write", "--json", prompt],
+                ["exec", "-C", auth.root, "-s", "workspace-write", "-c", 'web_search="cached"',
+                    ...(model ? ["--model", model] : []), "--json", prompt],
                 {
                     cwd: auth.root,
                     stdio: ["ignore", "pipe", "pipe"],
@@ -294,23 +297,10 @@ periodic("generated Codex planning host", () => {
             expect(publishOutput).toContain("PLAN_SNAPSHOT=");
             expect(finalMessage).toMatch(/Plan|published|snapshot/i);
 
-            const slugResult = spawnSync(
-                process.execPath,
-                [join(runtimeRoot, "bin", "parax-slug.ts")],
-                {cwd: auth.root, env: codexEnv, encoding: "utf8", timeout: 20_000},
-            );
-            expect(slugResult.status, slugResult.stderr).toBe(0);
-            const planDir = join(
-                auth.root,
-                ".parax",
-                "projects",
-                (slugResult.stdout ?? "").trim(),
-            );
-            const plans = readdirSync(planDir)
-                .filter((name) => /-plan-\d{8}-\d{6}\.md$/.test(name));
+            const plans = publishedPlans(auth.root);
             expect(plans).toHaveLength(1);
-            const planPath = join(planDir, plans[0]!);
-            const body = readFileSync(planPath, "utf8");
+            const planPath = plans[0]!;
+            const body = readStoredPlan(codexEnv.PARAX_STATE_ROOT!, planPath).body;
             expect(body).toContain(
                 "## Problem Statement\n\nRepeated API queries perform the same network request.",
             );
@@ -359,7 +349,7 @@ periodic("generated Codex planning host", () => {
                     turnsUsed: stream.length > 0 ? 1 : 0,
                     usageReported: stream.some(({type}) => type === "turn.completed"),
                     exitReason: failure === undefined ? "success" : "assertion_failed",
-                    model: "local-codex-cli",
+                    model: model ?? "local-codex-cli",
                     toolCalls: completedItems(stream)
                         .filter(({type}) => type === "command_execution")
                         .map(() => ({tool: "command_execution"})),

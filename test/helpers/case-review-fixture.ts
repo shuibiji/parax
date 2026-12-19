@@ -6,7 +6,21 @@ import {spawnSync} from "node:child_process";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {readPlanCase} from "../../lib/case-artifact.ts";
+import {parsePlanRef} from "../../lib/db";
+import {readStoredPlan} from "../../lib/plan-artifact.ts";
+
 const ROOT = join(import.meta.dir, "../..");
+
+/**
+ * 按正式方案的当前快照读取关联用例
+ * @param state 隔离状态根目录
+ * @param plan 正式方案引用
+ */
+export function storedCase(state: string, plan: string) {
+    const {slug, planKey} = parsePlanRef(plan);
+    return readPlanCase(planKey, readStoredPlan(state, plan).body, slug, state);
+}
 
 /**
  * 从真实宿主产物中取出待执行的命令块

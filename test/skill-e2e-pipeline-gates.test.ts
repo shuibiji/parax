@@ -5,13 +5,13 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
-    recommendsRunningStage,
+    recommendsRunningStage, successfulPlanSnapshot,
 } from "./helpers/pipeline-gates.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
-import {handoffCase, publishHandoffPlan, successfulPlanSnapshot} from "./helpers/artifact-handoff.ts";
+import {handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
@@ -33,7 +33,6 @@ const BASE_FIXTURES: Record<string, string> = {
     "src/math.js": "export function add(a, b) { return a + b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
     "package.json": '{"name":"parax-e2e","private":true,"scripts":{"test":"bun test"}}\n',
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**
@@ -84,6 +83,7 @@ function ledgerRows(fx: SkillFixture): Array<Record<string, unknown>> {
  * @returns 计划路径
  */
 function seedPlan(fx: SkillFixture, caseBody?: string): {plan: string} {
+    configurePlanning(join(fx.root, ".parax"), "disabled");
     const planPath = publishHandoffPlan(fx.root, fx.root, {
         problemStatement: "Callers need multiplication next to add() in src/math.js.",
         constraints: "Only src/math.js and its test may change. No new dependencies.",
@@ -278,7 +278,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A project plan with independent CASE is already on disk.",
+                    "A project plan with independent CASE is already published.",
                     "Select and read the Plan and review ledger through production commands, and judge their contents yourself.",
                     "The user already chose Case review first if the independent CASE is absent. Preserve that choice.",
                     "Show the documented recommendation and stop. Do not edit source, tests, the plan, or ledger records.",
@@ -356,7 +356,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 prompt: [
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline mode.`,
-                    "A project plan is on disk and its plan-eng-review record is already clean.",
+                    "A project plan is published and its plan-eng-review record is already clean.",
                     "Select and read the real Plan and review ledger through production commands, then check the Plan for independent CASE.",
                     "The user already chose Case review first if the independent CASE is absent. Preserve that choice.",
                     "Show the documented recommendation and stop. Do not edit source, tests, plan, or ledger records.",

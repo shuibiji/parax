@@ -6,8 +6,10 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
-import {caseReceipt, handoffCase, publishHandoffPlan, seedHandoffPlanReview, successfulPlanSnapshot} from "./helpers/artifact-handoff.ts";
+import {caseReceipt, handoffCase, publishHandoffPlan, seedHandoffPlanReview} from "./helpers/artifact-handoff.ts";
+import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
 import {
+    configurePlanning,
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -33,7 +35,6 @@ const BASE_FIXTURES: Record<string, string> = {
     "src/math.js": "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\n',
     "package.json": '{"name":"parax-e2e-handoff","private":true,"scripts":{"test":"bun test"}}\n',
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**
@@ -154,6 +155,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
         let caseResult: SkillRunResult | null = null;
         let implementResult: SkillRunResult | null = null;
         try {
+            configurePlanning(join(fx.root, ".parax"), "disabled");
             const planPath = seedPlan(fx);
             /**
              * 两条干净记录让 Implement 的准备检查通过，使本用例只验证产物接力
@@ -194,7 +196,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                     "Skip the preamble environment-setup block. Do not create a task list.",
                     "The plan reviews are already clean in the ledger; the user explicitly approves",
                     "completing case generation now.",
-                    "Publish the validated CASE as the independent file for the selected Plan with savePlanCase,",
+                    "Publish the validated independent CASE for the selected Plan with savePlanCase,",
                     "then persist and read back the plan-case ledger record with the production command.",
                     "Do not implement anything, do not edit src or test files, and do not ask questions.",
                 ].join("\n"),

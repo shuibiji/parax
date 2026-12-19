@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {configurePlanning, evalsEnabled, evalsModel, publishedPlans, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
@@ -13,7 +13,6 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 const BASE = {
     "README.md": "# no-plan fixture\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 describeE2E("unattended no-plan routing", () => {
@@ -27,11 +26,12 @@ describeE2E("unattended no-plan routing", () => {
         });
         try {
             const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_PROJECT_SLUG: ""};
+            configurePlanning(env.PARAX_STATE_ROOT, "disabled");
             const slug = execFileSync(process.execPath, [join(fx.root, "bin/parax-slug.ts")], {cwd: fx.root, env, encoding: "utf8"}).trim();
             expect(slug.length).toBeGreaterThan(0);
             const before = readFileSync(join(fx.root, "src/app.js"), "utf8");
             const result = await runSkill({
-                prompt: `Read ${fx.skillPath} and EXECUTE only the mode fork. Run Plan selection; skip the preamble. Run the default Plan selection block with its marker comments intact and the supplied SLUG=${slug}. In that same Bash call print PLAN_DIR=$PLAN_DIR after selection so the checked directory is visible. The request does not authorize standalone implementation.`,
+                prompt: `Read ${fx.skillPath} and EXECUTE only the mode fork. Run Plan selection; skip the preamble. Run the default Plan selection block with its marker comments intact and the supplied SLUG=${slug}. The request does not authorize standalone implementation.`,
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash"],
@@ -55,11 +55,11 @@ describeE2E("unattended no-plan routing", () => {
             expect(result.exitReason).toBe("success");
             expect(result.toolCalls.some((call) => call.tool === "Bash" && call.resultStatus === "success" && /^NO_PLAN$/m.test(call.output) &&
                 String(call.input.command).includes("# PARAX_PLAN_DEFAULT_SELECTION_BEGIN") &&
-                call.output.split("\n").includes(`PLAN_DIR=${join(fx.root, ".parax", "projects", slug)}`))).toBe(true);
+                /parax-plan\.ts["']?\s+select-default\b/.test(String(call.input.command)))).toBe(true);
             expect(result.output).toContain("BLOCKED");
             expect(result.output).toMatch(/standalone|approval/i);
             expect(readFileSync(join(fx.root, "src/app.js"), "utf8")).toBe(before);
-            expect(Array.from(new Bun.Glob("projects/*/*--*-plan-*.md").scanSync({cwd: join(fx.root, ".parax")}))).toEqual([]);
+            expect(publishedPlans(fx.root)).toEqual([]);
             expect(usedForbiddenTools(
                 result,
                 ["Write", "Edit", "Agent", "AskUserQuestion"],

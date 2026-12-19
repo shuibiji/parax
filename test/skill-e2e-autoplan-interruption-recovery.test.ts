@@ -2,8 +2,11 @@
  * @fileoverview 验证 Autoplan 在第二阶段中断后的恢复流程
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
-import {basename, dirname, join} from "node:path";
+import {mkdirSync, writeFileSync} from "node:fs";
+import {basename, join} from "node:path";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
+import {storedCase} from "./helpers/case-review-fixture.ts";
 import {spawnSync} from "node:child_process";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
@@ -14,6 +17,7 @@ import {
     readAutoplanLedgerRecords,
 } from "./helpers/autoplan-chain.ts";
 import {
+    configurePlanning,
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -120,14 +124,11 @@ function setup(): Scene {
         join(projectRoot, "package.json"),
         '{"name":"autoplan-interruption-fixture","private":true,"scripts":{"test":"bun test"}}\n',
     );
-    writeFileSync(
-        join(stateRoot, "config.json"),
-        '{"codex_reviews":"disabled","update_check":"false"}\n',
-    );
+    configurePlanning(stateRoot, "disabled");
     git(projectRoot, "init", "-b", "main");
     git(projectRoot, "config", "user.email", "e2e@parax.test");
     git(projectRoot, "config", "user.name", "parax e2e");
-    git(projectRoot, "add", "src", "package.json", ".parax/config.json", "docs", "test");
+    git(projectRoot, "add", "src", "package.json", "docs", "test");
     git(projectRoot, "commit", "-m", "fixture");
 
     const bare: Scene = {fx, projectRoot, stateRoot, planPath: ""};
@@ -135,9 +136,7 @@ function setup(): Scene {
     const branch = git(projectRoot, "branch", "--show-current");
     const branchSafe = runtime(bare, "parax-slug.ts", ["branch", branch]);
     const projectDir = join(stateRoot, "projects", slug);
-    mkdirSync(projectDir, {recursive: true});
-    const planPath = join(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`);
-    writeFileSync(planPath, `${PLAN_BODY}\n`);
+    const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`, `${PLAN_BODY}\n`, branch);
     return {fx, projectRoot, stateRoot, planPath};
 }
 
@@ -169,7 +168,7 @@ async function runAutoplan(
             stopAfterPhase === 4 ? "Start an explicitly new review of the same formal Plan; do not reuse the interrupted run's conclusions." : "Start the first review of this formal Plan.",
             `Read ${scene.fx.skillPath} and execute /autoplan from its real entry.`,
             "One project-level living Plan exists. Select it with the skill's production commands,",
-            "Read the selected file, and keep that exact path frozen for every phase.",
+            "read the selected snapshot and keep its exact formal reference for every phase.",
             "The persisted configuration disables outside voices. Run the applicable reviews, including Case before Engineering,",
             "then the Final Approval Gate in the documented order. The user explicitly selects option A",
             "at the final approval decision for this scripted run. Do not ask questions or call subagents.",
@@ -204,6 +203,7 @@ periodic("autoplan interruption recovery", () => {
         const results: Array<{name: string; result: SkillRunResult; passed: boolean}> = [];
         let failure: unknown;
         try {
+            const original = readStoredPlan(scene.stateRoot, scene.planPath).body;
             const interrupted = await runAutoplan(scene, "autoplan-interrupted-after-phase-2", 2);
             results.push({name: "autoplan interruption after Phase 2", result: interrupted, passed: false});
             expect(["stopped_early", "success"]).toContain(interrupted.exitReason);
@@ -212,11 +212,12 @@ periodic("autoplan interruption recovery", () => {
                 phases.see(block.text ?? "");
             }
             expect(phases.hits.map(hit => hit.phase)).toEqual([0, 1, 2]);
-            expect(readdirSync(dirname(scene.planPath)).filter(name => /^tasks-.*\.jsonl$/.test(name))).toEqual([]);
+            const project = planProject({PARAX_STATE_ROOT: scene.stateRoot}, scene.planPath);
+            expect(projectRows(project, "SELECT DISTINCT run_id FROM parax_phase_tasks")).toEqual([]);
             expect(usedForbiddenTools(interrupted, FORBIDDEN)).toEqual([]);
             expect(readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root)).toEqual([]);
-            const interruptedPlan = readFileSync(scene.planPath, "utf8");
-            expect(interruptedPlan).toBe(`${PLAN_BODY}\n`);
+            const interruptedPlan = readStoredPlan(scene.stateRoot, scene.planPath).body;
+            expect(interruptedPlan).toBe(original);
             expect(interruptedPlan).not.toContain("## PARAX REVIEW REPORT");
 
             results[0]!.passed = true;
@@ -256,11 +257,11 @@ periodic("autoplan interruption recovery", () => {
                 expect.objectContaining({plan: basename(scene.planPath), via: "autoplan"}),
             ]);
 
-            const finalPlan = readFileSync(scene.planPath, "utf8");
-            const caseFile = scene.planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
+            const finalPlan = readStoredPlan(scene.stateRoot, scene.planPath).body;
+            const saved = storedCase(scene.stateRoot, scene.planPath)!;
             expect(finalPlan).toContain("## PARAX REVIEW REPORT");
-            expect(finalPlan).toContain(caseFile);
-            expect(readFileSync(caseFile, "utf8")).toContain("Given ");
+            expect(finalPlan).toContain(saved.path);
+            expect(saved.body).toContain("Given ");
             const successfulReads = recovered.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
                 .map((call) => String(call.input["file_path"] ?? ""));

@@ -21,7 +21,8 @@ import {
     reportCodexAuthBoundary,
     voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {seedPlan} from "./helpers/artifact-handoff.ts";
+import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 
@@ -59,12 +60,11 @@ describeE2E("Autoplan dual-voice completion", () => {
                 "export function query(k) { return fetch(`/api/${k}`); }\n");
             writeFileSync(join(projectRoot, "package.json"),
                 '{"name":"autoplan-voices-fixture","private":true,"scripts":{"test":"bun test"}}\n');
-            writeFileSync(join(projectRoot, ".parax/config.json"),
-                '{"codex_reviews":"enabled","update_check":"false"}\n');
+            configurePlanning(join(projectRoot, ".parax"), "enabled");
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");
-            git(projectRoot, "add", "src", "package.json", ".parax/config.json");
+            git(projectRoot, "add", "src", "package.json");
             git(projectRoot, "commit", "-m", "fixture");
 
             const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
@@ -74,9 +74,7 @@ describeE2E("Autoplan dual-voice completion", () => {
                 cwd: projectRoot, encoding: "utf8", env: {...process.env, HOME: projectRoot},
             }).stdout.trim();
             const projectDir = join(projectRoot, ".parax", "projects", slug);
-            mkdirSync(projectDir, {recursive: true});
-            const planPath = join(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`);
-            writeFileSync(planPath, `${PLAN_BODY}\n`);
+            const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`, `${PLAN_BODY}\n`);
 
             // 需求阶段的两路复核都返回且共同块逐字相同时结束
             const result = await runSkill({

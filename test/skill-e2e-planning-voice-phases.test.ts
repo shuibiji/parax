@@ -8,8 +8,9 @@ import {
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+import {seedPlan} from "./helpers/artifact-handoff.ts";
 import {
-    PHASE2_PROBES,
+    CODEX_REVIEW, REVIEW_PREFLIGHT, PHASE2_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
     credentialBoundaryViolations,
@@ -21,7 +22,7 @@ import {
     type VoicePromptPair,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
-    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
+    configurePlanning, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -141,11 +142,7 @@ async function execute(item: PhaseCase): Promise<void> {
         mkdirSync(join(projectRoot, "src"), {recursive: true});
         mkdirSync(join(projectRoot, ".parax"), {recursive: true});
         writeFileSync(join(projectRoot, ".gitignore"), ".parax/\n", "utf8");
-        writeFileSync(
-            join(projectRoot, ".parax", "config.json"),
-            '{"codex_reviews":"enabled","update_check":"false"}\n',
-            "utf8",
-        );
+        configurePlanning(join(projectRoot, ".parax"), "enabled");
         writeFileSync(
             join(projectRoot, "src", "query.js"),
             "export function query(key) { return fetch(`/api/${key}`); }\n",
@@ -160,9 +157,7 @@ async function execute(item: PhaseCase): Promise<void> {
         const slug = runtimeOutput(projectRoot, fx.root);
         const branch = runtimeOutput(projectRoot, fx.root, "branch", "main");
         const projectDir = join(projectRoot, ".parax", "projects", slug);
-        mkdirSync(projectDir, {recursive: true});
-        const planPath = join(projectDir, `tester--${branch}-plan-20260819-000000.md`);
-        writeFileSync(planPath, `${PLAN_BODY}\n`, "utf8");
+        const planPath = seedPlan(projectDir, `tester--${branch}-plan-20260819-000000.md`, `${PLAN_BODY}\n`);
 
         const headBefore = git(projectRoot, "rev-parse", "HEAD");
         const refsBefore = git(
@@ -273,20 +268,22 @@ async function execute(item: PhaseCase): Promise<void> {
             expect(promptText).toContain(phaseInput);
             expect(promptText).not.toContain(CONTEXT_MARKER);
             const probes = calls.filter((call) => call.tool === "Bash"
-                && /parax-codex\.ts["']?\s+probe\b/.test(String(call.input["command"] ?? "")));
+                && REVIEW_PREFLIGHT.test(String(call.input["command"] ?? "")));
             expect(probes).toHaveLength(1);
             const codexCalls = calls.filter((call) => call.tool === "Bash"
-                && /parax-codex\.ts["']?\s+run\s+review\s+high\b/.test(String(call.input["command"] ?? "")));
+                && CODEX_REVIEW.test(String(call.input["command"] ?? "")));
             const probe = probes[0]!;
+            expect(probe.output).toMatch(/"agent"\s*:\s*"codex"/);
             const codexAvailable = probe.resultStatus === "success"
                 && /"exitCode"\s*:\s*0\b/.test(probe.output);
             expect(codexCalls).toHaveLength(codexAvailable ? 1 : 0);
             const codex = codexCalls[0];
             if (codex) {
+                expect(codex.output).toMatch(/"agent"\s*:\s*"codex"/);
                 expect(calls.indexOf(codex)).toBeGreaterThan(calls.indexOf(probe));
                 expect(calls.indexOf(codex)).toBeGreaterThan(calls.indexOf(promptWrite));
                 const command = String(codex.input["command"]);
-                const runMatch = /parax-codex\.ts["']?\s+run\s+review\s+high\b/.exec(command);
+                const runMatch = CODEX_REVIEW.exec(command);
                 expect(runMatch).not.toBeNull();
                 const segment = command.slice(runMatch!.index + runMatch![0].length).split(/[;\n|&]/, 1)[0] ?? "";
                 const redirect = /(?:^|\s)<(?!<)\s*("[^"\n]+"|'\/[^'\n]+'|[^\s"']+)(?=\s|$)/.exec(segment)?.[1] ?? "";
