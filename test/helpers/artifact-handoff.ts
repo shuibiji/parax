@@ -101,13 +101,14 @@ export function handoffCase(cwd: string, planPath: string, body?: string, home?:
     const fixtureHome = home ?? handoffHomes.get(`${resolve(cwd)}\0${planPath}`);
     const state = fixtureHome ? join(fixtureHome, ".parax") : process.env.PARAX_STATE_ROOT ?? join(process.env.HOME!, ".parax");
     const script = `
-        import {basename, dirname} from "node:path";
+        import {parsePlanRef} from "${ROOT}/lib/db";
         import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
         import {readPlanCase} from "${ROOT}/bin/parax-review-log.ts";
         import {savePlanCase} from "${ROOT}/lib/case-artifact.ts";
         const [path, body] = await Bun.stdin.json();
         const snapshot = snapshotDurablePlan(path);
-        console.log(JSON.stringify(body === null ? readPlanCase(basename(path), snapshot.body, basename(dirname(path))) : savePlanCase(path, snapshot.body, body)));
+        const {planKey, slug} = parsePlanRef(path);
+        console.log(JSON.stringify(body === null ? readPlanCase(planKey, snapshot.body, slug) : savePlanCase(path, snapshot.body, body)));
     `;
     return JSON.parse(execFileSync(process.execPath, ["-e", script], {cwd, encoding: "utf8",
         env: {...process.env, HOME: dirname(state), PARAX_STATE_ROOT: state}, input: JSON.stringify([planPath, body ?? null])}));

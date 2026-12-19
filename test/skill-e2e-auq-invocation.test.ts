@@ -2,7 +2,8 @@
  * @fileoverview 验证交互 Skill 会在真实决策点调用提问工具
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
+import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {join} from "node:path";
 import {
     passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
@@ -36,8 +37,7 @@ async function driveWithInterception(opts: {
     const asks: AuqToolRecord[] = [];
     const tools: string[] = [];
     const bin = resolveClaudeBinary();
-    mkdirSync(join(opts.fx.root, ".parax"), {recursive: true});
-    writeFileSync(join(opts.fx.root, ".parax/config.json"), JSON.stringify({update_check: "false"}));
+    seedConfig(opts.fx.root, {update_check: "false"});
     const r = await runAgentSdkTest({
         systemPrompt: {type: "preset", preset: "claude_code"},
         userPrompt: opts.userPrompt,

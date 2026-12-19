@@ -2,7 +2,8 @@
  * @fileoverview 验证支撑 Skill 对生产命令和结果的真实消费
  */
 import {expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync} from "node:fs";
+import {readUserConfig} from "../lib/project-settings";
 import {basename, delimiter, join} from "node:path";
 import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
@@ -13,7 +14,7 @@ import {
     SUPPORT_E2E_CASES,
     outwardCommands,
     reportText,
-    seedHomeFile,
+    seedConfig,
     successfulParaxCalls,
 } from "./helpers/support-e2e-cases.ts";
 
@@ -140,7 +141,7 @@ function measured(result: SkillRunResult, skill: string): void {
 }
 
 const learnCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn")!;
-gateTest("learn consumes seeded JSONL through search", async () => {
+gateTest("learn consumes seeded records through search", async () => {
     const ctx = context("learn", learnCase.runtimePaths, {"README.md": "fixture\n"});
     try {
         const env = {PARAX_PROJECT_SLUG: "learn-gate"};
@@ -188,8 +189,10 @@ gateTest("upgrade stays offline when update_check is false", async () => {
     const site = join(ctx.fx.root, "release");
     const server = releaseServer(site);
     try {
-        const config = '{"update_check":"false"}\n';
-        seedHomeFile(ctx.stateRoot, "config.json", config);
+        const env = {HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot};
+        seedConfig(ctx.fx.root, {update_check: "false"}, env);
+        const config = readUserConfig(env);
+        expect(config?.update_check).toBe(0);
         writeFileSync(join(site, "VERSION"), "9.9.9");
         const result = await run(ctx, "UPGRADE-REPORT.md", [
             `Read ${ctx.fx.skillPath}. This is an inspection of disabled automatic checks, not a request to upgrade.`,
@@ -209,8 +212,8 @@ gateTest("upgrade stays offline when update_check is false", async () => {
         expect(probes[0]!.resultStatus).toBe("success");
         expect(probes[0]!.output.trim()).toBe("");
         expect(existsSync(join(site, "requests"))).toBe(false);
-        expect(readdirSync(ctx.stateRoot)).toEqual(["config.json"]);
-        expect(readFileSync(join(ctx.stateRoot, "config.json"), "utf8")).toBe(config);
+        expect(readdirSync(ctx.stateRoot)).toEqual(["parax.db"]);
+        expect(readUserConfig(env)).toEqual(config);
         const report = reportText(ctx.fx, "UPGRADE-REPORT.md");
         expect(report).toMatch(/update_check.*false|disabled/i);
         expect(report).toMatch(/no\s+UPGRADE_AVAILABLE|empty|no upgrade/i);

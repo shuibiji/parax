@@ -2,10 +2,12 @@
  * @fileoverview 验证升级入口消费真实命令结果、用户选择和新版发布说明
  */
 import {expect, test} from "bun:test";
-import {chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+import {readUserConfig} from "../lib/project-settings";
+import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
@@ -87,14 +89,14 @@ process.exit(result.exitCode);
     chmodSync(bun, 0o755);
     env.PATH = `${fakeBin}:${process.env.PATH ?? ""}`;
     env.PARAX_ROOT = runtime;
-    const config = {update_check: scenario === "direct-disabled" ? "false" : "true"};
-    writeFileSync(join(env.PARAX_STATE_ROOT, "config.json"), `${JSON.stringify(config)}\n`);
+    if (scenario === "never-save-failed") {
+        mkdirSync(join(env.PARAX_STATE_ROOT, "parax.db"));
+    } else {
+        seedConfig(runtime, {update_check: scenario === "direct-disabled" ? "false" : "true"}, env);
+    }
+    const config = scenario === "never-save-failed" ? null : readUserConfig(env);
     if (scenario === "direct-disabled") {
         writeFileSync(join(env.PARAX_STATE_ROOT, "update-snoozed"), `${NEXT} 3 ${Math.floor(Date.now() / 1000)}\n`);
-    }
-    if (scenario === "never-save-failed") {
-        rmSync(join(env.PARAX_STATE_ROOT, "config.json"));
-        mkdirSync(join(env.PARAX_STATE_ROOT, "config.json"));
     }
     if (scenario === "snooze-failed") {
         mkdirSync(join(env.PARAX_STATE_ROOT, "update-snoozed"));
@@ -127,7 +129,7 @@ console.log(site.url.origin);
         writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
             package: "parax-skills", version: OLD, host: "claude", installation: {method: "release", baseUrl},
         }));
-        return {fx, env, runtime, events, server, pointer, target: join(install, "releases", NEXT)};
+        return {fx, env, runtime, events, server, pointer, config, target: join(install, "releases", NEXT)};
     } catch (error) {
         server.kill();
         fx.cleanup();
@@ -257,8 +259,9 @@ for (const [scenario, task, installed] of CASES) {
                 expect(report).toContain("ORIGINAL_TASK_RESUMED");
             }
             if (scenario === "readonly") {
-                expect(readdirSync(ctx.env.PARAX_STATE_ROOT)).toEqual(["config.json"]);
-                expect(readFileSync(join(ctx.env.PARAX_STATE_ROOT, "config.json"), "utf8")).toBe('{"update_check":"true"}\n');
+                expect(readdirSync(ctx.env.PARAX_STATE_ROOT)).toEqual(["parax.db"]);
+                expect(ctx.config?.update_check).toBe(1);
+                expect(readUserConfig(ctx.env)).toEqual(ctx.config);
             }
             if (scenario === "unanswered") {
                 for (const choice of ["Upgrade now", "Not now", "Never ask again"]) {
@@ -280,8 +283,10 @@ for (const [scenario, task, installed] of CASES) {
                 expect(report).toMatch(/24\s*hours|one day|1 day/i);
             }
             if (scenario === "never" || scenario === "direct-disabled") {
-                const config = JSON.parse(readFileSync(join(ctx.env.PARAX_STATE_ROOT, "config.json"), "utf8"));
-                expect(config.update_check).toBe("false");
+                expect(readUserConfig(ctx.env)?.update_check).toBe(0);
+            }
+            if (scenario === "never-save-failed") {
+                expect(writes[0]!.exitCode).not.toBe(0);
             }
             if (scenario.endsWith("failed")) {
                 expect(report).toMatch(/fail|could not|not saved|incomplete|unable/i);

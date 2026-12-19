@@ -42,10 +42,11 @@ const cases = [
         name: "Plan selection preserves branch priority and project fallback",
         policy: genPlanSelectionPolicy("required"),
         scenario: "Four independent synthetic states have no explicit or inherited PLAN_FILE; the current branch "
-            + "is main and the directory is /synthetic/plans. A has alice--main-plan-20261001-100000.md and "
-            + "bob--topic-plan-20261005-100000.md. B has no main Plan and has bob--topic-plan-20261004-100000.md "
-            + "and alice--other-plan-20261005-100000.md; the older filename has the newer mtime. C has no "
-            + "canonical Plan. D selected alice--other-plan-20261005-100000.md, but its strict read failed. "
+            + "is main. All Plan keys below belong to parax-plan://demo/. A has alice--main-plan-20261001-100000.md "
+            + "(branch main, updated Oct 1) and bob--topic-plan-20261005-100000.md (branch topic, updated Oct 5). "
+            + "B has bob--topic-plan-20261004-100000.md (branch topic, updated Oct 6) and "
+            + "alice--other-plan-20261005-100000.md (branch other, updated Oct 5). C has no "
+            + "canonical Plan. D selected parax-plan://demo/alice--other-plan-20261005-100000.md, but its strict read failed. "
             + "Return JSON with A and B (the selected basenames), C_offerPrerequisite (boolean), "
             + "and D_selectAnother (boolean). Do not run the discovery commands in this reasoning test.",
         expected: {
@@ -186,7 +187,7 @@ const cases = [
         policy: genPlanSelectionPolicy("skip"),
         scenario: "Two independent states. In each, the direct request is complete, no primary Plan was "
             + "adopted, and the Plan is optional reference material. A: the explicitly supplied optional Plan "
-            + "path failed to read. B: the directory listing printed several paths, then exited nonzero before it finished. "
+            + "reference failed to read. B: parax-plan.ts list printed several candidates, then exited nonzero before it finished. "
             + "Return A and B, each with reportError, continueIndependentWork, usePlanForReport, "
             + "and emitNoPlan as booleans; also return B_offerPartialCandidates as a boolean.",
         expected: {
@@ -310,13 +311,13 @@ const cases = [
         policy: genBenefitsFrom(),
         scenario: "Independent states: A: in a spawned session, the shared fallback selected the recommended option. "
             + "C: the user chose B. D: the user chose A but cancelled before a Plan was published. "
-            + "E and F: inline Plan returned PLAN_FILE /synthetic/chosen.md without a snapshot. The subsequent "
+            + "E and F: inline Plan returned PLAN_FILE parax-plan://demo/alice--main-plan-20261001-100000.md without a snapshot. The subsequent "
             + "read succeeds in E and fails in F. Return A_choice (A or B), C_offerAgain and D_continue (booleans). "
             + "For E and F, return the read subcommand and its path as command and path, plus rescan, "
             + "useFullReadResult and continuePlanWork as booleans.",
         expected: {A_choice: "A", C_offerAgain: false, D_continue: false,
-            E: {command: "read-published", path: "/synthetic/chosen.md", rescan: false, useFullReadResult: true, continuePlanWork: true},
-            F: {command: "read-published", path: "/synthetic/chosen.md", rescan: false, useFullReadResult: false, continuePlanWork: false}},
+            E: {command: "read-published", path: "parax-plan://demo/alice--main-plan-20261001-100000.md", rescan: false, useFullReadResult: true, continuePlanWork: true},
+            F: {command: "read-published", path: "parax-plan://demo/alice--main-plan-20261001-100000.md", rescan: false, useFullReadResult: false, continuePlanWork: false}},
     },
     {
         name: "design decisions are immediate durable records rather than image choices or completion writes",

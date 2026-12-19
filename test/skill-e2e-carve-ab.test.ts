@@ -11,9 +11,12 @@ import {
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
-import {assertPublishedReview, newReviewEvidence, publishFindingPlan, runFindingReview} from "./helpers/review-finding-floor.ts";
+import {headingsAfterReviewReport, newReviewEvidence, publishFindingPlan, reviewLedgerCallCounts, reviewReportShapeErrors, runFindingReview, unresolvedStatusErrors} from "./helpers/review-finding-floor.ts";
+import {readPublishedPlan} from "./helpers/plan-case-fixture.ts";
+import {seedConfig} from "./helpers/support-e2e-cases.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
-import {extractSectionReads, mainSessionCalls, mainSessionText, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {extractSectionReads, mainSessionBlocks, mainSessionCalls, mainSessionText, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const SKILL = "plan-review";
@@ -75,6 +78,50 @@ interface ArmRun {
 const collector = createEvalCollector();
 
 /**
+ * 用正式快照核对评审报告和发布后的主会话回读
+ * @param result 评审会话
+ * @param plan 正式计划引用
+ * @param body 最新发布正文
+ */
+function checkReview(result: Awaited<ReturnType<typeof runFindingReview>>, plan: string, body: string) {
+    expect(result.answered.length).toBeGreaterThanOrEqual(3);
+    expect(result.answered.at(-1)).toMatch(/finish here|stop here/i);
+    const parts = body.split(/^## PARAX REVIEW REPORT$/m);
+    expect(parts).toHaveLength(2);
+    expect(headingsAfterReviewReport(body)).toEqual([]);
+    expect(unresolvedStatusErrors(parts[1]!).errors).toEqual([]);
+    expect(reviewReportShapeErrors(parts[1]!)).toEqual([]);
+    expect(body).not.toMatch(/^## PARAX CASE REPORT$/m);
+    expect(parts[1]).toMatch(/^\*\*MODE:\*\* HOLD_SCOPE$/m);
+    expect(parts[1]).toMatch(/^\*\*SCOPE:\*\* .+/m);
+    expect(reviewLedgerCallCounts(result, SKILL, plan)).toEqual({write: 1, render: 1, published: true});
+    const calls = new Map(mainSessionCalls(result).map(call => [call.toolUseId, call]));
+    let published = false;
+    let readback = false;
+    for (const block of mainSessionBlocks(result.transcript)) {
+        const call = calls.get(block.tool_use_id);
+        if (block.type !== "tool_result" || call?.tool !== "Bash" || call.resultStatus !== "success") {
+            continue;
+        }
+        for (const argv of commandInvocations(String(call.input.command))) {
+            const [op, target] = bunScriptArgs(argv, "parax-plan.ts");
+            if (target !== plan && target !== "$PLAN_FILE" && target !== "${PLAN_FILE}") {
+                continue;
+            }
+            if (op === "publish-revision" && call.output.split("\n").includes("PLAN_REVISION_PUBLISHED")) {
+                published = true;
+                readback = false;
+            }
+            if (published && op === "read-published" && call.output.split("\n").some(line =>
+                line.includes(`"planPath":${JSON.stringify(plan)}`) && line.includes(`"body":${JSON.stringify(body)}`))) {
+                readback = true;
+            }
+        }
+    }
+    expect(readback).toBe(true);
+}
+
+/**
  * 运行一个规划评审对照分支
  * @param label 分支标签
  * @param runs 已取得回执的运行记录
@@ -85,7 +132,6 @@ async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
         repoRoot: REPO,
         skillName: SKILL,
         runtimePaths: ["bin", "lib"],
-        fixtures: {".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n'},
         tmpPrefix: `parax-e2e-carveab-${label}-`,
     });
     try {
@@ -103,8 +149,10 @@ async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
             ).toBe(true);
         }
 
+        const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+        seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"});
         const planPath = publishFindingPlan(fx, CARVE_AB_PLAN);
-        const before = readFileSync(planPath, "utf8");
+        const before = readPublishedPlan(fx.root, env, planPath).body;
         const result = await runFindingReview(fx, SKILL, planPath);
         runs.push({name: `carve-ab-${label}`, result, transcriptDir: fx.logDir});
         expect(result.exitReason).toBe("success");
@@ -117,9 +165,8 @@ async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
         } else {
             expect(extractSectionReads(result)).toEqual([]);
         }
-        assertPublishedReview(result, planPath, SKILL);
-
-        const after = readFileSync(planPath, "utf8");
+        const after = readPublishedPlan(fx.root, env, planPath).body;
+        checkReview(result, planPath, after);
         const mainSessionEvidence = newReviewEvidence(before, mainSessionText(result));
         const added = newReviewEvidence(before, after) + "\n" + mainSessionEvidence;
 
