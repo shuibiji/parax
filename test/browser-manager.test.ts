@@ -1,7 +1,8 @@
 /**
  * @fileoverview 验证浏览器管理器的持久状态、安全边界和完整命令流程
  */
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
+import * as dns from "node:dns/promises";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
@@ -134,6 +135,12 @@ for (const element of document.querySelectorAll('[data-action]')) {
             }
             if (url.pathname === "/asset") {
                 return new Response("asset-body");
+            }
+            if (url.pathname === "/jump") {
+                return new Response(null, {status: 302, headers: {location: "next-hop"}});
+            }
+            if (url.pathname === "/next-hop") {
+                return Response.redirect(`http://127.0.0.2:${url.port}/download`, 307);
             }
             if (url.pathname === "/download") {
                 return new Response("download-body");
@@ -431,6 +438,109 @@ describe("browser manager", () => {
             await browser.execute({command: "goto", url: `${origin}/second`});
             expect(await browser.execute({command: "snapshot"})).toEqual({items: []});
         } finally {
+            await browser.stop();
+        }
+    }, 60_000);
+
+    test("excludes hidden descendants from label and button names without changing refs", async () => {
+        const browser = manager(fixture());
+        try {
+            await browser.start();
+            const markup = '<label for="name">First <span style="opacity:0"><b>secret</b></span>name</label>'
+                + '<input id="name"><button>Save<span hidden>secret</span> changes</button>';
+            await browser.execute({command: "js", script: `document.body.innerHTML = ${JSON.stringify(markup)}`});
+            const snapshot = await browser.execute({command: "snapshot"}) as {items: Array<{ref: string; name: string}>};
+            expect(snapshot.items).toHaveLength(2);
+            expectUntrusted(snapshot.items[0]!.name, "First name");
+            expectUntrusted(snapshot.items[1]!.name, "Save changes");
+            expect(JSON.stringify(snapshot)).not.toContain("secret");
+            await browser.execute({command: "fill", target: snapshot.items[0]!.ref, value: "Ada"});
+            expect(await browser.execute({command: "js", script: "[document.querySelector('input').value, document.querySelectorAll('[data-parax-hidden]').length]"}))
+                .toEqual({value: ["Ada", 0]});
+        } finally {
+            await browser.stop();
+        }
+    }, 60_000);
+
+    test("uses the destination host and drops authorization after a cross-origin download redirect", async () => {
+        const fx = fixture();
+        const browser = manager(fx);
+        const path = join(fx.repo, "redirect.json");
+        let initialAgent: string | null = null;
+        let firstCookie = "";
+        const target = Bun.serve({
+            hostname: "127.0.0.1", port: 0,
+            /**
+             * 返回跳转后实际收到的请求头
+             * @param request 下载请求
+             */
+            fetch(request) {
+                const pathname = new URL(request.url).pathname;
+                if (pathname === "/") {
+                    firstCookie = request.headers.get("cookie") ?? "";
+                    const headers = new Headers({location: Buffer.from("/files/café").toString("latin1")});
+                    headers.append("set-cookie", "session=; Max-Age=0; Path=/");
+                    headers.append("set-cookie", "download=; Max-Age=0; Path=/files");
+                    return new Response(null, {status: 302, headers});
+                }
+                return Response.json({host: request.headers.get("host"), auth: request.headers.has("authorization"),
+                    agent: request.headers.get("user-agent"), pathname, cookie: request.headers.get("cookie")},
+                {headers: {"set-cookie": "received=yes; Path=/"}});
+            },
+        });
+        const start = Bun.serve({
+            hostname: "127.0.0.1", port: 0,
+            /**
+             * 先在原站跳转，再转到另一个端口
+             * @param request 下载请求
+             */
+            fetch(request) {
+                if (!request.headers.has("authorization")) {
+                    return new Response(null, {status: 401});
+                }
+                initialAgent = request.headers.get("user-agent");
+                const location = new URL(request.url).pathname === "/" ? "next" : target.url.href;
+                const headers = new Headers({location});
+                headers.append("set-cookie", "session=local; Path=/");
+                headers.append("set-cookie", "download=old; Path=/files");
+                return new Response(null, {status: 302, headers});
+            },
+        });
+        servers.push(target, start);
+        try {
+            await browser.start();
+            await browser.execute({command: "header", name: "host", value: "fixture.local"});
+            await browser.execute({command: "header", name: "authorization", value: "fixture", valueAccessAuthorized: true});
+            expect(await browser.execute({command: "download", url: start.url.href, path})).toMatchObject({path});
+            expect(firstCookie).toBe("session=local");
+            expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+                host: target.url.host, auth: false, agent: initialAgent, pathname: "/files/caf%C3%A9", cookie: null,
+            });
+            const {cookies} = await browser.execute({command: "cookies"}) as {cookies: Array<{name: string}>};
+            expect(cookies.map(({name}) => name)).toEqual(["received"]);
+        } finally {
+            await browser.stop();
+        }
+    }, 60_000);
+
+    test.each(["goto", "tab-new", "download", "handoff"] as const)("blocks a second redirect to a forbidden DNS result during %s", async (command) => {
+        const fx = fixture();
+        const {origin} = serve();
+        const browser = manager(fx);
+        const url = `${origin}/jump`;
+        const path = join(fx.repo, "blocked.txt");
+        const query = spyOn(dns, "resolve4").mockResolvedValue(["169.254.169.254"]);
+        try {
+            await browser.start();
+            if (command === "handoff") {
+                await browser.execute({command: "goto", url: `${origin}/second`});
+                await browser.execute({command: "js", script: "history.replaceState(null, '', '/jump')"});
+            }
+            const request = {command, ...command !== "handoff" && {url}, ...command === "download" && {path}};
+            await expect(browser.execute(request)).rejects.toThrow("Blocked cloud metadata endpoint resolved from: 127.0.0.2");
+            expect(existsSync(path)).toBe(false);
+        } finally {
+            query.mockRestore();
             await browser.stop();
         }
     }, 60_000);

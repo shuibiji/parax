@@ -399,7 +399,7 @@ export function readClaudeRecoverySession(
  * @param sessionId Claude 会话编号
  * @param env 路径环境变量
  */
-export function removeClaudeRecoverySession(
+function removeClaudeRecoverySession(
     sessionId: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): void {
@@ -453,11 +453,15 @@ function processCommand(pid: number): string {
             }).trim();
         }
         if (process.platform === "win32") {
-            return execFileSync(
-                "wmic",
-                ["process", "where", `processid=${pid}`, "get", "commandline"],
-                {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]},
-            ).trim();
+            const options = {encoding: "utf8" as const, stdio: "pipe" as const};
+            try {
+                return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+                    `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
+                ], options).trim();
+            } catch {
+                return execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
+                    options).trim().replace(/^CommandLine=/i, "");
+            }
         }
     } catch {
         // 命令行不可读时按身份不明处理

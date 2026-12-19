@@ -5,8 +5,11 @@
 import {mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
+import {isDeepStrictEqual} from "node:util";
 import {
     chromium,
+    request as playwrightRequest,
+    type APIRequestContext,
     type Browser,
     type BrowserContext,
     type Dialog,
@@ -184,6 +187,37 @@ function recordLog(path: string, record: Record<string, unknown>): void {
         appendBrowserLog(path, record);
     } catch {
         // 磁盘日志失败时仍可读取内存记录
+    }
+}
+
+/**
+ * 仅在显式导航期间检查主文档的每次重定向
+ * @param page 当前标签页
+ * @param navigate 本次导航操作
+ */
+async function checkedNavigation(page: Page, navigate: () => ReturnType<Page["goto"]>) {
+    const session = await page.context().newCDPSession(page);
+    let blocked: unknown;
+    try {
+        const {frameTree} = await session.send("Page.getFrameTree");
+        session.on("Fetch.requestPaused", async ({requestId, frameId, redirectedRequestId, request}) => {
+            if (redirectedRequestId && frameId === frameTree.frame.id) {
+                try {
+                    await validateBrowserNavigationUrl(request.url);
+                } catch (error) {
+                    blocked = error;
+                    await session.send("Fetch.failRequest", {requestId, errorReason: "BlockedByClient"});
+                    return;
+                }
+            }
+            await session.send("Fetch.continueRequest", {requestId});
+        });
+        await session.send("Fetch.enable", {patterns: [{resourceType: "Document"}]});
+        return await navigate();
+    } catch (error) {
+        throw blocked ?? error;
+    } finally {
+        await session.detach();
     }
 }
 
@@ -490,13 +524,11 @@ export class BrowserManager {
      * 递归处理记录中的页面文本，同时保留指定可信字段
      *
      * @param value 待处理的记录
-     * @param command 产生记录的浏览器命令
      * @param trustedKeys 无需包装的可信字段名
      * @returns 递归完成安全处理的新记录
      */
     private secureRecordValues(
         value: Record<string, unknown>,
-        command: string,
         trustedKeys: ReadonlySet<string> = new Set(),
     ): Record<string, unknown> {
         return Object.fromEntries(Object.entries(value).map(([key, item]) => {
@@ -504,19 +536,18 @@ export class BrowserManager {
                 return [key, item];
             }
             if (typeof item === "string") {
-                return [key, wrapUntrustedPageContent(item, command)];
+                return [key, wrapUntrustedPageContent(item)];
             }
             if (Array.isArray(item)) {
                 const entries = item.map((entry) => {
                     if (typeof entry === "object" && entry !== null) {
                         return this.secureRecordValues(
                             entry as Record<string, unknown>,
-                            command,
                             trustedKeys,
                         );
                     }
                     if (typeof entry === "string") {
-                        return wrapUntrustedPageContent(entry, command);
+                        return wrapUntrustedPageContent(entry);
                     }
                     return entry;
                 });
@@ -527,7 +558,6 @@ export class BrowserManager {
                     key,
                     this.secureRecordValues(
                         item as Record<string, unknown>,
-                        command,
                         trustedKeys,
                     ),
                 ];
@@ -662,7 +692,7 @@ export class BrowserManager {
                     }, {origin: url.origin, path: url.protocol === "file:" ? url.pathname : "",
                         local: saved.localStorage, session: saved.sessionStorage});
                     try {
-                        const response = await page.goto(url.href, {waitUntil: "domcontentloaded"});
+                        const response = await checkedNavigation(page, () => page.goto(url.href, {waitUntil: "domcontentloaded"}));
                         if (response && response.status() >= 400) {
                             failure = new Error(`HTTP ${response.status()}`);
                         }
@@ -833,17 +863,17 @@ export class BrowserManager {
             case "open":
             case "goto": {
                 const url = await validateBrowserNavigationUrl(request.url as string);
-                await page.goto(url, {waitUntil: "domcontentloaded"});
+                await checkedNavigation(page, () => page.goto(url, {waitUntil: "domcontentloaded"}));
                 return {url: redactUrl(page.url())};
             }
             case "back":
-                await page.goBack({waitUntil: "domcontentloaded"});
+                await checkedNavigation(page, () => page.goBack({waitUntil: "domcontentloaded"}));
                 return {url: redactUrl(page.url())};
             case "forward":
-                await page.goForward({waitUntil: "domcontentloaded"});
+                await checkedNavigation(page, () => page.goForward({waitUntil: "domcontentloaded"}));
                 return {url: redactUrl(page.url())};
             case "reload":
-                await page.reload({waitUntil: "domcontentloaded"});
+                await checkedNavigation(page, () => page.reload({waitUntil: "domcontentloaded"}));
                 return {url: redactUrl(page.url())};
             case "load-html": {
                 const path = validateBrowserPath(
@@ -861,28 +891,28 @@ export class BrowserManager {
                 await markHiddenBrowserElements(page);
                 try {
                     const content = await cleanBrowserText(page, request.target ? this.target(request.target) : undefined);
-                    return {text: wrapUntrustedPageContent(content, "text")};
+                    return {text: wrapUntrustedPageContent(content)};
                 } finally {
                     await cleanupHiddenBrowserElements(page);
                 }
             }
             case "html": {
                 const content = request.target ? await this.target(request.target).innerHTML() : await page.content();
-                return {html: wrapUntrustedPageContent(content, "html")};
+                return {html: wrapUntrustedPageContent(content)};
             }
             case "links": {
                 const links = await page.locator("a").evaluateAll((items) => items.map((item) => ({
                     text: item.textContent?.trim() ?? "",
                     href: (item as unknown as {href: string}).href,
                 })));
-                return {links: links.map((link) => this.secureRecordValues(link, "links"))};
+                return {links: links.map((link) => this.secureRecordValues(link))};
             }
             case "forms": {
                 const forms = await page.locator("form").evaluateAll((items) => items.map((item) => ({
                     action: item.getAttribute("action") ?? "",
                     method: item.getAttribute("method") ?? "get",
                 })));
-                return {forms: forms.map((form) => this.secureRecordValues(form, "forms"))};
+                return {forms: forms.map((form) => this.secureRecordValues(form))};
             }
             case "snapshot":
             case "accessibility":
@@ -906,7 +936,7 @@ export class BrowserManager {
                         ),
                     ),
                 );
-                return {attributes: this.secureRecordValues(attributes, "attrs")};
+                return {attributes: this.secureRecordValues(attributes)};
             }
             case "is": {
                 const target = this.target(request.target);
@@ -954,7 +984,7 @@ export class BrowserManager {
                     const record = entry as Record<string, unknown>;
                     const secured = {...record};
                     if (typeof record.text === "string") {
-                        secured.text = wrapUntrustedPageContent(record.text, "console");
+                        secured.text = wrapUntrustedPageContent(record.text);
                     }
                     return secured;
                 });
@@ -967,11 +997,11 @@ export class BrowserManager {
                 const entries = this.networkEntries.map((entry) => {
                     const secured = {
                         ...entry,
-                        url: wrapUntrustedPageContent(entry.url, "network"),
-                        headers: this.secureRecordValues(entry.headers, "network"),
+                        url: wrapUntrustedPageContent(entry.url),
+                        headers: this.secureRecordValues(entry.headers),
                     };
                     if (entry.failure !== undefined) {
-                        secured.failure = wrapUntrustedPageContent(entry.failure, "network");
+                        secured.failure = wrapUntrustedPageContent(entry.failure);
                     }
                     return secured;
                 });
@@ -1021,7 +1051,7 @@ export class BrowserManager {
                 if (this.lastDialog) {
                     last = {
                         ...this.lastDialog,
-                        message: wrapUntrustedPageContent(this.lastDialog.message, "dialog"),
+                        message: wrapUntrustedPageContent(this.lastDialog.message),
                     };
                 }
                 return {
@@ -1057,7 +1087,7 @@ export class BrowserManager {
                 this.activeId = id;
                 if (request.url) {
                     const url = await validateBrowserNavigationUrl(request.url as string);
-                    await created.goto(url, {waitUntil: "domcontentloaded"});
+                    await checkedNavigation(created, () => created.goto(url, {waitUntil: "domcontentloaded"}));
                 }
                 await created.bringToFront();
                 return {id};
@@ -1205,22 +1235,24 @@ export class BrowserManager {
             for (let index = 0; index < locators.length; index++) {
                 const item = locators[index]!;
                 const details = await item.evaluate((element) => {
-                    const labels = (element as unknown as {
-                        labels?: ArrayLike<{textContent: string | null}>;
-                    }).labels;
+                    const label = (element as HTMLInputElement).labels?.[0];
+                    let name = element.getAttribute("aria-label");
+                    if (name === null) {
+                        const source = label && !label.closest("[data-parax-hidden]") ? label : element;
+                        const clone = source.cloneNode(true) as Element;
+                        clone.querySelectorAll("[data-parax-hidden]").forEach((node) => node.remove());
+                        name = clone.textContent?.trim() ?? "";
+                    }
                     return {
                         tag: element.tagName.toLowerCase(),
                         role: element.getAttribute("role"),
-                        name: element.getAttribute("aria-label")
-                            ?? labels?.[0]?.textContent?.trim()
-                            ?? element.textContent?.trim()
-                            ?? "",
+                        name,
                         type: element.getAttribute("type"),
                     };
                 });
                 const ref = `@e${index + 1}`;
                 refs.set(ref, item);
-                items.push(this.secureRecordValues({ref, ...details}, "snapshot", TRUSTED_SNAPSHOT_FIELDS));
+                items.push(this.secureRecordValues({ref, ...details}, TRUSTED_SNAPSHOT_FIELDS));
             }
         } finally {
             await cleanupHiddenBrowserElements(page);
@@ -1426,19 +1458,75 @@ export class BrowserManager {
         urlInput: string,
         pathInput: string,
     ): Promise<{path: string; bytes: number}> {
-        const url = await validateBrowserNavigationUrl(urlInput);
+        let url = await validateBrowserNavigationUrl(urlInput);
         const path = validateBrowserPath(pathInput, this.options.allowedDirectories);
-        const response = await this.context!.request.get(url);
-        if (!response.ok()) {
-            throw new Error(`Download failed with HTTP ${response.status()}`);
-        }
-        const declared = Number(response.headers()["content-length"] ?? 0);
-        if (declared > MAX_DOWNLOAD_BYTES) {
-            throw new Error("Download exceeds the output size limit");
-        }
-        const bytes = await response.body();
-        if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {
-            throw new Error("Download exceeds the output size limit");
+        const context = this.context!;
+        const headers = {...this.headers};
+        let needsSeparateClient = Boolean(headers.cookie);
+        let redirected: APIRequestContext | undefined;
+        let bytes: Buffer;
+        try {
+            let response = await context.request.get(url, {maxRedirects: 0});
+            // 沿用 Playwright 的跳转上限和跨站请求头规则
+            for (let hops = 0; [301, 302, 303, 307, 308].includes(response.status()) && response.headers().location; hops++) {
+                const location = Buffer.from(response.headers().location!, "latin1").toString("utf8");
+                await response.dispose();
+                await redirected?.dispose();
+                redirected = undefined;
+                if (hops === 20) {
+                    throw new Error("Max redirect count exceeded");
+                }
+                const next = new URL(location, url);
+                const crossOrigin = next.origin !== new URL(url).origin;
+                url = await validateBrowserNavigationUrl(next.href);
+                headers.host = next.host;
+                delete headers.cookie;
+                if (crossOrigin && headers.authorization) {
+                    delete headers.authorization;
+                    needsSeparateClient = true;
+                }
+                // 共享客户端会补回默认头，只有需要去掉默认头时才隔离本次请求
+                if (!needsSeparateClient) {
+                    response = await context.request.get(url, {maxRedirects: 0, headers});
+                    continue;
+                }
+                if (!headers["user-agent"]) {
+                    const session = await context.browser()!.newBrowserCDPSession();
+                    try {
+                        headers["user-agent"] = (await session.send("Browser.getVersion")).userAgent;
+                    } finally {
+                        await session.detach();
+                    }
+                }
+                // 响应可以删除同域其他路径的 Cookie，实际发送仍由 Playwright 按网址筛选
+                const previous = (await context.cookies()).filter(({domain}) =>
+                    next.hostname === domain || (domain.startsWith(".") && `.${next.hostname}`.endsWith(domain)),
+                );
+                redirected = await playwrightRequest.newContext({storageState: {cookies: previous, origins: []}});
+                response = await redirected.get(url, {maxRedirects: 0, headers});
+                if (response.headers()["set-cookie"]) {
+                    const {cookies} = await redirected.storageState();
+                    for (const {name, domain, path: cookiePath} of previous) {
+                        if (!cookies.some((c) => c.name === name && c.domain === domain && c.path === cookiePath)) {
+                            await context.clearCookies({name, domain, path: cookiePath});
+                        }
+                    }
+                    await context.addCookies(cookies.filter((cookie) => !previous.some((prior) => isDeepStrictEqual(prior, cookie))));
+                }
+            }
+            if (!response.ok()) {
+                throw new Error(`Download failed with HTTP ${response.status()}`);
+            }
+            const declared = Number(response.headers()["content-length"] ?? 0);
+            if (declared > MAX_DOWNLOAD_BYTES) {
+                throw new Error("Download exceeds the output size limit");
+            }
+            bytes = await response.body();
+            if (bytes.byteLength > MAX_DOWNLOAD_BYTES) {
+                throw new Error("Download exceeds the output size limit");
+            }
+        } finally {
+            await redirected?.dispose();
         }
         mkdirSync(dirname(path), {recursive: true, mode: 0o700});
         writeFileSync(path, bytes, {mode: 0o600});

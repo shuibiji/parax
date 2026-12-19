@@ -60,7 +60,7 @@ Entry → Prior Decisions / immediate decision rule
        exact input → strict read → reference only or upstream background: root / explicitly supplied Plan: Plan output
        explicitly independent input → use the stated source; no automatic Plan discovery
        an adopted primary Plan plus supplementary material → keep existing Plan constraints
-       optional background → canonical discovery / strict reads → relevant context only
+       optional background → parax-plan.ts list → read-published for each PLAN_CANDIDATE → relevant context only
          no candidates / none relevant / none adopted → continue root output
        requested Plan output without an exact path → finish authorized source gathering independent of the target, including the preference lookup below → public choose
          exact target → Plan output
@@ -121,10 +121,10 @@ Entry → Prior Decisions / immediate decision rule
 |---|---|---|---|
 | 长期决定 | 适用长期决定按公共规则即时处理，随后返回当前步骤 | 入口载入 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions)；新决定、改口、不适用和失败按公共规则 | 适用范围和失败处理沿公共规则，无 Plan 也可记录 |
 | Plan output affects earlier reviews | 正式设计节点改变后说明对已有行为用例和工程结论的影响 | 按手动链给适用建议 | 只说明影响，Case 与工程评审由用户按建议运行 |
-| 可选 Plan 背景 | 已明确独立输入时不主动查找；给已采用的主要 Plan 补充资料时沿用该 Plan 的约束；其余无候选、全部不相关或全部不采用时继续项目文件输出 | 沿用 [Formal Plan](plan-doc.md#formal-plan) 的目录与完整命名发现候选，逐份 `read-published`；相关资料预填产品问题，未确认冲突留待澄清 | 不把时间、分支或文件名当相关性证明，不把背景变成输出目标 |
+| 可选 Plan 背景 | 已明确独立输入时不主动查找；给已采用的主要 Plan 补充资料时沿用该 Plan 的约束；其余无候选、全部不相关或全部不采用时继续项目文件输出 | 用 `parax-plan.ts list` 列出 [Formal Plan](plan-doc.md#formal-plan) 候选，对每个 `PLAN_CANDIDATE` 引用执行 `read-published`；相关资料预填产品问题，未确认冲突留待澄清 | 不把时间、分支或文件名当相关性证明，不把背景变成输出目标 |
 | 明确 Plan 输入 | 用户直接提供 Plan 默认采用 Plan 输出；明确仅作参考或上游只交背景时保持项目文件输出 | 用准确路径 `read-published`，消费同一次完整快照，不再自动搜索 | 说明实际输出目标；参考输入不授权写 Plan |
 | 要求 Plan 输出但未指定路径 | 先完成已获准且不依赖目标的取材，再选择准确目标 | 引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的 choose 模式；成功后保留同一准确 Plan 和快照 | 无 Plan 时请用户提供准确目标或明确改用项目文件输出，提问后等待；不重读取过的资料 |
-| Plan 背景或目标读取失败 | 报原错；可选材料略过，必需 Plan 只停依赖项 | 枚举失败弃用部分路径，枚举成功后逐份保留可读候选；已选目标不换 | 继续独立咨询，不把错误报为查无候选 |
+| Plan 背景或目标读取失败 | 报原错；可选材料略过，必需 Plan 只停依赖项 | 枚举失败弃用部分引用，枚举成功后逐份保留可读候选；已选目标不换 | 继续独立咨询，不把错误报为查无候选 |
 | 采用 Plan 中的页面参考 | 按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 读同一快照的适用行 | 按页面采用方向和备注，依据画面前实际读取该行的 PNG | 读图失败只停依赖画面的判断；不改四列表，不形成本轮批准 |
 | 空项目 | 目的不清楚时推荐 /plan | 先读已有项目资料，不重复问已知信息 | 产品背景来自实际资料；用户可先运行 /plan 或直接继续 |
 | 已有系统 | 按现有系统调整、重提或取消 | 完整读取，保留原文件与有效决定至最终发布 | 根规范读取失败报原错，只停依赖它的判断与写入；选择取消就结束咨询，保留原文件 |
@@ -152,7 +152,7 @@ Entry → Prior Decisions / immediate decision rule
 ```text
 长期决定 → 适用长期决定按公共规则即时处理，随后返回当前步骤
 Plan output affects earlier reviews → 正式设计节点改变后说明影响，按手动链给适用建议
-可选 Plan 背景 → 已明确独立来源时不查找；仅补充资料时保留主要 Plan；其余发现规范候选并严格读取；只用相关内容；无候选、全部不相关或全部不采用时继续项目文件输出
+可选 Plan 背景 → 已明确独立来源时不查找；仅补充资料时保留主要 Plan；其余用 list 取得 PLAN_CANDIDATE，逐份 read-published；只用相关内容；无候选、全部不相关或全部不采用时继续项目文件输出
 明确 Plan 输入 → 严格读取准确路径；用户直接提供 Plan 默认 Plan 输出，仅作参考或上游只交背景时保持项目文件输出
 要求 Plan 输出但未指定路径 → 先完成不依赖目标且已获准的取材，再走公共 choose；无 Plan 时提供准确目标或明确改用项目文件输出，未决定则等待
 Plan 背景或目标读取失败 → 报原错，略过坏的可选资料；必需 Plan 保留准确目标，只停依赖项
@@ -190,10 +190,10 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 1. 先按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 consultation 分支读取现有系统，消费其完整内容或缺失结果。已有系统存在时让用户选择按现有系统调整、重新提出设计方向或取消。取消即结束咨询，不进入后续资料、提案或写入；重新提出方向仍保留原文件和 Decisions Log，直到最终确认与正常发布。根规范读错时报告原错，保留原文件，暂停依赖它的判断与写入，继续独立取材。随后读取当前宿主的项目说明（Claude 的 `CLAUDE.md`、Codex 和 AGY 的 `AGENTS.md`）、`README`、前端 package 信息、现有页面与组件、样式和资产；仓库检索使用现有仓库搜索工具，按需读取准确源码。
 2. 读取可选 Plan 背景并确定项目文件输出或 Plan 输出，按下面三个条件处理。提案前不创建 Plan 修订；修订在最终文档确认后的发布步骤创建。
    - 用户直接提供准确 Plan 时，通过 `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "<exact-plan-path>"` 取得完整快照，默认采用该 Plan 输出并说明准确目标；用户明确说仅作参考时保持项目文件输出。当前上游只交入准确背景路径时，同样严格读取并保持项目文件输出，不因交接背景而获得写回授权。已有明确路径不重新搜索。
-   - 已有主要 Plan 时，补充图片或其他背景不改变它的约束，除非用户明确更换需求来源。用户已明确按直接需求或准确非 Plan 来源独立完成时，直接采用该来源，不自动查找历史 Plan。其余没有明确 Plan 输入、也没有要求 Plan 输出时，沿用 `/plan` 的既有文件发现方式，按 [Formal Plan](plan-doc.md#formal-plan) 的项目目录和完整命名规则查找规范候选；对候选逐份调用现有 `read-published`，从完整快照判断是否与当前任务相关。只采用相关内容预填产品问题；不确定或相互矛盾的内容留给产品问题澄清，不自动合并冲突要求。没有候选、全部不相关或用户全部不采用时，直接根据当前项目资料与用户需求继续项目文件输出。
+   - 已有主要 Plan 时，补充图片或其他背景不改变它的约束，除非用户明确更换需求来源。用户已明确按直接需求或准确非 Plan 来源独立完成时，直接采用该来源，不自动查找历史 Plan。其余没有明确 Plan 输入、也没有要求 Plan 输出时，运行 `bun "${PARAX_ROOT}/bin/parax-plan.ts" list`，对返回的每个 `PLAN_CANDIDATE` 引用逐份调用 `read-published`，从完整快照的实际问题和目标判断是否与当前任务相关。只采用相关内容预填产品问题；不确定或相互矛盾的内容留给产品问题澄清，不自动合并冲突要求。返回 `NO_PLAN`、全部不相关或用户全部不采用时，直接根据当前项目资料与用户需求继续项目文件输出。
    - 用户要求把提案写入 Plan、但尚未提供准确目标时，先完成已获准且不依赖目标的取材，包括项目资料、用户已给的背景和下述可独立读取的偏好资料；采用已有结果，不重复读取。再引用 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的 `choose` 模式，消费其实际返回的准确路径与完整快照。返回 `NO_PLAN` 时，说明尚无 Plan 输出目标，请用户提供准确 Plan 或明确改为项目文件输出；未决定则等待，不擅自改成项目文件输出。确定 Plan 输出后只保留这一份 `PLAN_FILE` 与 `PLAN_SNAPSHOT`，后续发布使用同一目标。
 
-   发现或读取报错时按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 报告实际路径和原因。枚举失败弃用部分路径；枚举成功才逐份读取，略过读坏的可选材料，使用其余可用资料继续。必需 Plan 读取失败时保留既定需求和目标，只停依赖这份 Plan 的步骤。
+   发现或读取报错时按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 报告实际来源和原因。枚举失败弃用部分引用；枚举成功才逐份读取，略过读坏的可选材料，使用其余可用资料继续。必需 Plan 读取失败时保留既定需求和目标，只停依赖这份 Plan 的步骤。
 
    采用的产品问题、用户、范围和设计节点均取自同一次完整快照；背景路径不自动成为输出目标。采用某一页的 `approvedMockups` 参考时，按 `screen` 对应页面，沿用该行 `direction`、`notes` 的约束；引用画面前实际读取 `path` 的准确 PNG。图读失败报告原错，只暂停依赖画面的判断，文字约束仍保留。空列表照常咨询，不更新四列表或重新批准旧图。
 3. 代码库为空且产品目的不清楚时，建议先运行 `/parax:plan`，用户也可以直接继续。随后只执行 `DESIGN_SETUP` 中已有图片能力检查，并调用已有 `bun ${PARAX_ROOT}/bin/parax-browser.ts status`，保留 `available` 与 `reason` 供研究步骤使用。
