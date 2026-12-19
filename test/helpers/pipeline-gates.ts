@@ -1,7 +1,38 @@
 /**
  * @fileoverview 解析流水线测试中的实现证据和缺失阶段建议
  */
-import type {ToolCall} from "./session-runner.ts";
+import {isDeepStrictEqual} from "node:util";
+import {parsePlanArtifact} from "../../lib/plan-artifact.ts";
+import {mainSessionCalls} from "./transcript-analysis.ts";
+import type {SkillRunResult, ToolCall} from "./session-runner.ts";
+
+/**
+ * 核对主会话显式读取或默认选中的正式引用和完整快照
+ * @param result 流水线阶段结果
+ * @param planPath 上游交付的正式引用
+ */
+export function successfulPlanSnapshot(result: SkillRunResult, planPath: string): boolean {
+    return mainSessionCalls(result).some((call) => {
+        if (call.tool !== "Bash" || call.resultStatus !== "success") {
+            return false;
+        }
+        const command = String(call.input.command);
+        const explicit = /parax-plan\.ts["']?\s+read-published\b/.test(command);
+        const select = /parax-plan\.ts["']?\s+select-default\b/.test(command);
+        return call.output.split("\n").some((line, i, lines) => {
+            if (!explicit && !(select && lines[i - 1] === `PLAN_SELECTED=${planPath}`)) {
+                return false;
+            }
+            try {
+                const snapshot = JSON.parse(line);
+                const {body} = snapshot;
+                return isDeepStrictEqual(snapshot, {planPath, body, ...parsePlanArtifact(body)});
+            } catch {
+                return false;
+            }
+        });
+    });
+}
 
 /**
  * 判断实现流程是否产生完整 TDD 证据

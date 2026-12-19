@@ -52,6 +52,10 @@ export const PHASE2_PROBES = [
     "Hidden complexity",
 ] as const;
 
+// Claude 宿主的外审预检和 Codex 派发命令
+export const REVIEW_PREFLIGHT = /parax-agent\.ts["']?\s+--host\s+claude\s+preflight\b/;
+export const CODEX_REVIEW = /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+--agent\s+(?:"\$REVIEW_AGENT"|["']?codex["']?)(?=\s|$)/;
+
 const REVIEW_DISPATCH =
     /review|outside voice|challenge|premise|architecture/i;
 
@@ -221,7 +225,7 @@ function completedCodexReview(call: ToolCall): boolean {
         return false;
     }
     const command = String(call.input["command"] ?? "");
-    return /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+--agent\s+(?:"\$REVIEW_AGENT"|["']?codex["']?)(?=\s|$)/.test(command) &&
+    return CODEX_REVIEW.test(command) &&
         /"agent"\s*:\s*"codex"/.test(call.output) && /"status"\s*:\s*"ok"/.test(call.output) &&
         /"agent_text"\s*:\s*"(?!")/.test(call.output);
 }
@@ -297,7 +301,7 @@ function completedCodexPromptFiles(call: ToolCall): string[] {
  * @param command 派发命令
  */
 function reviewPromptFiles(command: string): string[] {
-    const run = /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+--agent\s+(?:"\$REVIEW_AGENT"|["']?codex["']?)(?=\s|$)/.exec(command);
+    const run = CODEX_REVIEW.exec(command);
     if (!run) {
         return [];
     }

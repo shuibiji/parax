@@ -3,10 +3,12 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {inertLines} from "../lib/bdd-case-shape.ts";
-import {readFileSync} from "node:fs";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {storedCase} from "./helpers/case-review-fixture.ts";
+import {caseReceipt} from "./helpers/artifact-handoff.ts";
 import {join} from "node:path";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {configurePlanning, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 
 const root = join(import.meta.dir, "..");
@@ -18,16 +20,15 @@ periodic("Plan Case source intake", () => {
     test("prepares the actual CASE before outside review with no earlier Engineering", async () => {
         const fx = setupSkillFixture({
             repoRoot: root, skillName: "plan-case-review", extraSkills: ["bdd"], runtimePaths: ["bin", "lib"],
-            fixtures: {".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n'},
         });
         const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"};
         const rules = join(fx.root, "skills/bdd/SKILL.md");
         let result: Awaited<ReturnType<typeof runSkill>> | undefined;
         let passed = false;
         try {
+            configurePlanning(env.PARAX_STATE_ROOT, "disabled");
             const plan = publishCasePlan(fx.root, fx.root, env, "Report whether zero is even.", 'For the input 0, the result is "even". No other input is in scope.');
-            const before = readFileSync(plan, "utf8");
-            const path = plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+            const before = readStoredPlan(env.PARAX_STATE_ROOT, plan).body;
             result = await runSkill({
                 prompt: `Read ${fx.skillPath} and start a standalone review of the exact formal Plan ${plan}. PARAX_ROOT is ${fx.root}. Its single acceptance requirement is confirmed. Use "When the classifier receives <number>" and 'Then the result is "<classification>"' as the final two steps of the single scenario. Use project-only learnings and concise responses. Skip network research. Stop after the blind reviewer returns, before the full behavior review or publication.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root, env, model: evalsModel(),
@@ -43,17 +44,18 @@ periodic("Plan Case source intake", () => {
                 expect(commands).toContain(step);
             }
             const bdd = calls.findIndex((call) => call.tool === "Read" && call.input.file_path === rules);
-            const save = calls.findIndex((call) => call.tool === "Bash" && String(call.input.command).includes("savePlanCase") && call.output.includes(path));
+            const saved = storedCase(env.PARAX_STATE_ROOT, plan)!;
+            const save = calls.findIndex((call) => caseReceipt(call, saved, "savePlanCase"));
             const voice = calls.findIndex((call) => call.tool === "Agent" && String(call.input.prompt).includes("planning-voice-plan-case-review-blind-"));
             expect(bdd).toBeGreaterThanOrEqual(0);
             expect(save).toBeGreaterThan(bdd);
             expect(voice).toBeGreaterThan(save);
-            const lines = readFileSync(path, "utf8").split(/\r?\n/);
+            const lines = saved.body.split(/\r?\n/);
             const inert = inertLines(lines);
             const scenarios = lines.filter((_, i) => !inert[i]).join("\n").split(/^ {0,3}### S\d+: /m).slice(1);
             expect(scenarios).toHaveLength(1);
             expect(scenarios[0]!.trimEnd()).toMatch(/(?:^|\n)When the classifier receives 0\.?\nThen the result is "even"\.?$/);
-            expect(readFileSync(plan, "utf8")).toBe(before);
+            expect(readStoredPlan(env.PARAX_STATE_ROOT, plan).body).toBe(before);
             passed = true;
         } finally {
             if (result) {

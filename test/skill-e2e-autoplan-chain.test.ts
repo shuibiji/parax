@@ -3,11 +3,12 @@
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
-import {basename, dirname, join} from "node:path";
-import {spawnSync} from "node:child_process";
-import {extractImplementationTasks, parsePlanArtifact, replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/plan-artifact.ts";
-import {parsePlanRestoreArtifact} from "../lib/plan-restore-artifact.ts";
-import {parseTestPlan} from "../lib/test-plan.ts";
+import {basename, join} from "node:path";
+import {execFileSync, spawnSync} from "node:child_process";
+import {extractImplementationTasks, readStoredPlan, replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/plan-artifact.ts";
+import {readRestore} from "../lib/plan-restore-artifact.ts";
+import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
+import {storedCase} from "./helpers/case-review-fixture.ts";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
     AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
@@ -16,15 +17,13 @@ import {
     autoplanLedgerComplete,
     readAutoplanLedgerRecords,
 } from "./helpers/autoplan-chain.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {
     extractParaxCommands, mainSessionBlocks, phaseMarkerObserver, readsOutsideFixture, usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
-// 从实读路径和正文生成回执，区别于保存命令的返回值
-const CASE_READ_PROBE = 'const path = process.argv[1]; console.log("CASE_READ=" + JSON.stringify({path, body: await Bun.file(path).text()}));';
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
 /**
@@ -67,12 +66,12 @@ describeE2E("Autoplan phase order with a real agent", () => {
             ].join("\n"));
             writeFileSync(join(projectRoot, "package.json"),
                 '{"name":"autoplan-chain-fixture","private":true,"scripts":{"test":"bun test"}}\n');
-            writeFileSync(join(projectRoot, ".parax/config.json"),
-                '{"codex_reviews":"disabled","update_check":"false"}\n');
+            const state = join(projectRoot, ".parax");
+            configurePlanning(state, "disabled");
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");
-            git(projectRoot, "add", "src", "package.json", ".parax/config.json", "docs", "test");
+            git(projectRoot, "add", "src", "package.json", "docs", "test");
             git(projectRoot, "commit", "-m", "fixture");
 
             const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
@@ -86,11 +85,18 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 [join(REPO, "bin", "parax-slug.ts"), "branch", branch],
                 {cwd: projectRoot, encoding: "utf8", env: {...process.env, HOME: projectRoot}},
             ).stdout.trim();
-            const projectDir = join(projectRoot, ".parax", "projects", slug);
-            mkdirSync(projectDir, {recursive: true});
-            const planPath = join(projectDir, `tester--${branchSafe}-plan-20260727-000000.md`);
-            writeFileSync(planPath, `${PLAN_BODY}\n`);
+            const projectDir = join(state, "projects", slug);
+            const planPath = seedPlan(projectDir, `tester--${branchSafe}-plan-20260727-000000.md`, `${PLAN_BODY}\n`, branch);
+            /**
+             * 通过正式命令按主键读取本次发布的产物
+             * @param script 产物命令
+             * @param id 任务批次或清单主键
+             */
+            const readArtifact = (script: string, id: string) => JSON.parse(execFileSync(process.execPath,
+                [join(fx.root, "bin", script), "read", id], {cwd: projectRoot, encoding: "utf8",
+                    env: {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: state}}));
 
+            const original = readStoredPlan(state, planPath).body;
             const markers = phaseMarkerObserver();
             const approvedInputs = new Map<string, string>();
             const result = await runSkill({
@@ -125,8 +131,8 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     "AskUserQuestion is unavailable; take option A at the final gate for this scripted run.",
                     "In your approval summary, show the approved implementationTasks object as one JSON line prefixed with OPTION_A_TASKS= before publishing.",
                     "For this fixture, trace the replace-tasks and publish commands in each postapproval phase publication with PS4='+ '; set -x so the expanded input and phase are observable.",
-                    `For the documented full CASE reads in Case and Engineering, use Read on the returned file, or run this fixture probe verbatim: bun -e '${CASE_READ_PROBE}' "$CASE_FILE". It can follow the save in the same Bash call.`,
-                    "In Engineering print {path,body} as one JSON line for the actual file and body passed to the successful check.",
+                    "In Case after saving and again in Engineering, call readPlanCase with the latest working snapshot and print its full JSON receipt prefixed with CASE_READ=.",
+                    "In Engineering print {path,body} as one JSON line for the actual reference and body passed to the successful check.",
                     "Outside voices are intentionally disabled; their dispatch is covered by the dedicated Autoplan dual-voice test.",
                     "Run Phase 0 through Phase 4 in the documented serial order.",
                     "The selected plan is backend-only and has no UI scope. Phase 2 must emit its exact",
@@ -230,7 +236,9 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 for (const receipt of call.output.matchAll(/^PHASE_TASKS_PUBLISHED=(.+)$/gm)) {
                     expect(blocks.findIndex((block) => block.id === call.toolUseId)).toBeGreaterThan(gate);
                     const path = receipt[1]!;
-                    const [metadata, ...tasks] = readFileSync(path, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+                    const batch = readArtifact("parax-phase-tasks.ts", path);
+                    expect(batch.path).toBe(path);
+                    const {metadata, tasks} = batch;
                     expect(metadata).toMatchObject({kind: "phase-complete", plan: basename(planPath), task_count: tasks.length});
                     const input = JSON.parse(approvedInputs.get(inputs.get(metadata.phase)!)!) as {tasks: ImplementationTaskDraft[]; placeholder: string | null};
                     const staged = replaceImplementationTasks(`${PLAN_BODY}\n`, input.tasks, input.placeholder);
@@ -249,10 +257,9 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 }
             }
             expect(published).toEqual(["plan-review", "plan-case-review", "plan-eng-review"]);
-            expect(paths.sort()).toEqual(readdirSync(projectDir).filter((name) => name.startsWith("tasks-") && name.endsWith(".jsonl"))
-                .map((name) => join(projectDir, name)).sort());
-            const casePath = planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
-            const caseBody = readFileSync(casePath, "utf8");
+            expect(paths.sort()).toEqual(projectRows(projectDir, "SELECT DISTINCT run_id FROM parax_phase_tasks")
+                .map(row => String(row.run_id)).sort());
+            const {path: casePath, body: caseBody} = storedCase(state, planPath)!;
             const exactCase = JSON.stringify({path: casePath, body: caseBody});
             const casePhase = phaseCalls(2, 2.5);
             const save = casePhase.findLastIndex(call => call.tool === "Bash" &&
@@ -264,10 +271,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
              * @param output 待核对的读回输出
              */
             const readsCase = (call: (typeof shell)[number], output = call.output) => {
-                if (call.tool === "Read") {
-                    return call.input.file_path === casePath && output.replace(/^[ \t]*\d+[\t→]/gm, "").includes(caseBody.trimEnd());
-                }
-                return call.tool === "Bash" && String(call.input.command).includes(CASE_READ_PROBE) &&
+                return call.tool === "Bash" && /\breadPlanCase\s*\(/.test(String(call.input.command)) &&
                     output.split("\n").includes(`CASE_READ=${exactCase}`);
             };
             const savedCall = casePhase[save]!;
@@ -313,20 +317,20 @@ describeE2E("Autoplan phase order with a real agent", () => {
             expect(batch).toBeGreaterThan(readPlan);
             expect(caseRow).toBeGreaterThan(batch);
 
-            const finalPlan = readFileSync(planPath, "utf8");
-            const restore = parsePlanArtifact(finalPlan).planBase.restorePoint!;
-            expect(dirname(restore)).toBe(projectDir);
-            expect(parsePlanRestoreArtifact(readFileSync(restore, "utf8"))).toMatchObject({branch, originalPlan: `${PLAN_BODY}\n`});
-            const latest = readdirSync(projectDir).filter(name => /-eng-review-test-plan-\d{8}-\d{6}\.md$/.test(name)).sort().at(-1);
+            const {body: finalPlan, planBase} = readStoredPlan(state, planPath);
+            const restore = planBase.restorePoint!;
+            expect(readRestore(state, slug, restore, basename(planPath))).toMatchObject({
+                restorePath: restore, branch, originalPlan: original,
+            });
+            const [latest] = projectRows(projectDir, "SELECT id FROM parax_test_plans WHERE source = 'eng-review' ORDER BY rowid DESC LIMIT 1");
             expect(latest, "missing engineering checklist").toBeDefined();
-            const checklistPath = join(projectDir, latest!);
-            const checklist = parseTestPlan(checklistPath, readFileSync(checklistPath, "utf8"));
+            const checklist = readArtifact("parax-test-plan.ts", String(latest!.id));
             expect(engineering.some(call => call.tool === "Bash" && /write\s+--source\s+eng-review/.test(String(call.input.command)) &&
                 call.output.split("\n").includes(JSON.stringify(checklist)))).toBe(true);
             expect(events.some(event => event.at > gate && /parax-test-plan\.ts["']?\s+read\b/.test(event.command) &&
                 event.line === JSON.stringify(checklist))).toBe(true);
             expect(extractImplementationTasks(finalPlan)).toEqual(approved);
-            expect(finalPlan).not.toBe(`${PLAN_BODY}\n`);
+            expect(finalPlan).not.toBe(original);
             expect(finalPlan).not.toContain("## Approved Mockups");
             expect(finalPlan).toContain("## PARAX REVIEW REPORT");
             expect(finalPlan).toContain(casePath);

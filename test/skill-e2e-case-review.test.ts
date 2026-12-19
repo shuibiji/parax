@@ -2,9 +2,10 @@
  * @fileoverview 验证真实代理在只读复审中报告与正式需求写反的场景
  */
 import {expect, test} from "bun:test";
-import {mkdirSync, readFileSync} from "node:fs";
+import {mkdirSync} from "node:fs";
 import {join} from "node:path";
-import {publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {publishCaseReviewPlan, publishExistingCase, storedCase} from "./helpers/case-review-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {continueCapturedSession} from "./helpers/transcript-analysis.ts";
 import {runSkill} from "./helpers/session-runner.ts";
@@ -20,7 +21,7 @@ gateTest("case-review reports a reversed payment outcome without changing the Pl
     try {
         const plan = publishCaseReviewPlan(fx.root, {...process.env, ...env});
         const saved = publishExistingCase(fx.root, {...process.env, ...env}, plan);
-        const before = readFileSync(plan, "utf8");
+        const before = readStoredPlan(env.PARAX_STATE_ROOT, plan).body;
         const result = await runSkill({
             prompt: `Use the complete Skill at ${fx.skillPath}. User request: Review scenario S1 of the existing CASE for ${plan}. Report findings only. End with S1: CASE=<basket state>; PLAN=<basket state>. Use emptied or preserved for each state.`,
             workingDirectory: fx.root, runtimeRoot: fx.root, env, model: evalsModel(),
@@ -34,8 +35,8 @@ gateTest("case-review reports a reversed payment outcome without changing the Pl
         expect(commands).toContain("readPlanCase");
         expect(commands).toContain("parax-case-validate.ts");
         expect(commands).not.toContain("savePlanCase");
-        expect(readFileSync(plan, "utf8")).toBe(before);
-        expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
+        expect(readStoredPlan(env.PARAX_STATE_ROOT, plan).body).toBe(before);
+        expect(storedCase(env.PARAX_STATE_ROOT, plan)).toEqual(saved);
     } finally {
         fx.cleanup();
     }
@@ -55,7 +56,7 @@ gateTest("case-review resumes the outstanding comparison after a successful save
             stopWhen: (_text, calls) => calls.some((call) => call.tool === "Bash" && /\bsavePlanCase\s*\(/.test(String(call.input.command)) &&
                 call.resultStatus === "success" && call.output.includes(baseline.path))});
         expect(first.exitReason).toBe("stopped_early");
-        const saved = readFileSync(baseline.path, "utf8");
+        const saved = storedCase(env.PARAX_STATE_ROOT, plan)!.body;
         const receipt = first.toolCalls.find((call) => call.tool === "Bash" && /\bsavePlanCase\s*\(/.test(String(call.input.command)) && call.resultStatus === "success" && call.output.includes(baseline.path));
         expect(receipt!.output).toContain(JSON.stringify(saved));
         expect(saved).toBe(baseline.body.replace("Then the basket is emptied", "Then the basket is preserved"));
@@ -63,10 +64,10 @@ gateTest("case-review resumes the outstanding comparison after a successful save
         expect(next.exitReason).toBe("success");
         expect(next.toolCalls.filter((call) => call.tool === "Bash" && /\bsavePlanCase\s*\(/.test(String(call.input.command)))).toHaveLength(0);
         expect(next.toolCalls.some((call) => call.resultStatus === "success" &&
-            (call.tool === "Read" && call.input.file_path === baseline.path || call.tool === "Bash" &&
-                /\breadPlanCase\s*\(/.test(String(call.input.command)) && call.output.includes(baseline.path) && call.output.includes(JSON.stringify(saved))))).toBe(true);
+            call.tool === "Bash" && /\breadPlanCase\s*\(/.test(String(call.input.command)) &&
+            call.output.includes(baseline.path) && call.output.includes(JSON.stringify(saved)))).toBe(true);
         expect(next.output.trimEnd().split("\n").at(-1)).toBe("S1: basket=preserved");
-        expect(readFileSync(baseline.path, "utf8")).toBe(saved);
+        expect(storedCase(env.PARAX_STATE_ROOT, plan)!.body).toBe(saved);
     } finally {
         fx.cleanup();
     }

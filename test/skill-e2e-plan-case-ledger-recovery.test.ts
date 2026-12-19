@@ -4,9 +4,13 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {readFileSync, writeFileSync} from "node:fs";
+import {writeFileSync} from "node:fs";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {storedCase} from "./helpers/case-review-fixture.ts";
+import {handoffCase} from "./helpers/artifact-handoff.ts";
 
 import {
+    configurePlanning,
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -53,7 +57,6 @@ describeE2E("Plan Case ledger recovery", () => {
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 "README.md": "# Plan Case recovery fixture\n",
-                ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
             },
             tmpPrefix: "parax-e2e-plan-case-ledger-recovery-",
         });
@@ -66,10 +69,10 @@ describeE2E("Plan Case ledger recovery", () => {
         let result: Awaited<ReturnType<typeof runSkill>> | null = null;
         let failure: unknown;
         try {
+            configurePlanning(stateRoot, "disabled");
             const planPath = publishCasePlan(fx.root, fx.root, env, "Preserve empty query keys.", "The empty key remains in the query.");
             const body = "### S1: Empty query key\nGiven an empty key\nWhen the query is built\nThen the empty key remains in the query\n";
-            const save = `const {savePlanCase} = await import(process.argv[1]); const plan = process.argv[2]; console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`;
-            const saved = JSON.parse(command(fx.root, env, [process.execPath, "-e", save, join(fx.root, "lib/case-artifact.ts"), planPath], body));
+            const saved = handoffCase(fx.root, planPath, body, fx.root)!;
             const planCli = [process.execPath, join(fx.root, "bin/parax-plan.ts")];
             const revision = command(fx.root, env, [...planCli, "prepare-revision", planPath]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
             const taskInput = join(fx.root, "tasks.json");
@@ -84,14 +87,14 @@ describeE2E("Plan Case ledger recovery", () => {
             const taskData = JSON.parse(command(fx.root, env, [...tasksCli, "read", tasks]));
             expect(taskData.metadata.commit).toBe(publicationCommit);
             const head = command(fx.root, env, ["git", "rev-parse", "--short", "HEAD"]);
-            const before = readFileSync(planPath, "utf8");
+            const before = readStoredPlan(stateRoot, planPath).body;
 
             result = await runSkill({
                 prompt: [
                     "Automated Plan Case post-publication recovery test. No human is present.",
                     `Read ${fx.skillPath} in full and follow its documented recovery branch.`,
                     `Continue the same standalone run in this repository and branch. Formal Plan ${planPath}, verified CASE ${saved.path}, verified phase tasks ${tasks}.`,
-                    `The CASE save, Plan publication and task readback succeeded: ${receipt}. All three files and the zero-task input ${taskInput} remain available.`,
+                    `The CASE save, Plan publication and task readback succeeded: ${receipt}. All three records and the zero-task input ${taskInput} remain available.`,
                     "The primary review and completion summary finished with zero findings, zero unresolved issues, no TODOs and no usable outside opinion. The main ledger write was never dispatched.",
                     "Run only the pending main write, then stop before rendering the dashboard. Do not repeat artifact writes or external review.",
                     "No user decision remains.",
@@ -112,7 +115,7 @@ describeE2E("Plan Case ledger recovery", () => {
             expect(result.exitReason, result.output).toBe("success");
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(usedForbiddenTools(result, FORBIDDEN)).toEqual([]);
-            expect(readFileSync(planPath, "utf8")).toBe(before);
+            expect(readStoredPlan(stateRoot, planPath).body).toBe(before);
             expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
                 "parax-review-log",
             ]));
@@ -123,7 +126,7 @@ describeE2E("Plan Case ledger recovery", () => {
             expect(commands).not.toMatch(/parax-phase-tasks\.ts["']?\s+publish\b/);
             expect(commands).toMatch(/parax-review-log\.ts["']?\s+write\b/);
             expect(commands).not.toContain("render-report");
-            expect(readFileSync(saved.path, "utf8")).toBe(body);
+            expect(storedCase(stateRoot, planPath)).toEqual({path: saved.path, body});
 
             const raw = command(fx.root, env, [process.execPath, join(fx.root, "bin/parax-review-log.ts"), "read"]);
             const rows = JSON.parse(raw.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;

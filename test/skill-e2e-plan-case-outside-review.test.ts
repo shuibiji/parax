@@ -9,13 +9,15 @@ import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {inertLines} from "../lib/bdd-case-shape.ts";
 
+import {handoffCase} from "./helpers/artifact-handoff.ts";
+import {storedCase} from "./helpers/case-review-fixture.ts";
 import {
-    asymmetricPromptContract, asymmetricVoicePromptPairs, commonBaseBlock, credentialBoundaryViolations,
+    CODEX_REVIEW, asymmetricPromptContract, asymmetricVoicePromptPairs, commonBaseBlock, credentialBoundaryViolations,
     dualVoiceEvidence, isolatedCodexHome, outsideVoiceRunsSerially,
     reportCodexAuthBoundary, voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
-    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
+    configurePlanning, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
@@ -56,12 +58,13 @@ function codexFinding(call: ToolCall): string[] {
         return [];
     }
     const command = String(call.input["command"] ?? "");
-    if (!/parax-codex\.ts["']?\s+run\s+review\s+high\b/.test(command)) {
+    if (!CODEX_REVIEW.test(command)) {
         return [];
     }
     try {
-        const parsed = JSON.parse(call.output.trim()) as {status?: string; agent_text?: string};
-        return parsed.status === "ok" && parsed.agent_text?.trim() ? [parsed.agent_text] : [];
+        const terminal = call.output.split("\n").findLast(line => line.trimStart().startsWith("{"));
+        const parsed = JSON.parse(terminal!);
+        return parsed.agent === "codex" && parsed.status === "ok" && parsed.agent_text?.trim() ? [parsed.agent_text] : [];
     } catch {
         return [];
     }
@@ -121,11 +124,7 @@ async function execute(): Promise<void> {
         mkdirSync(join(projectRoot, "src"), {recursive: true});
         mkdirSync(join(projectRoot, ".parax"), {recursive: true});
         writeFileSync(join(projectRoot, ".gitignore"), ".parax/\n", "utf8");
-        writeFileSync(
-            join(projectRoot, ".parax", "config.json"),
-            '{"codex_reviews":"enabled","update_check":"false"}\n',
-            "utf8",
-        );
+        configurePlanning(join(projectRoot, ".parax"), "enabled");
         writeFileSync(
             join(projectRoot, "src", "query.js"),
             "export function query(key) { return fetch(`/api/${key}`); }\n",
@@ -142,11 +141,9 @@ async function execute(): Promise<void> {
         const prepared = spawnSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "prepare-revision", planPath], {cwd: projectRoot, env, encoding: "utf8"});
         expect(prepared.status, prepared.stderr).toBe(0);
         const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)![1]!;
-        const seed = spawnSync(process.execPath, ["-e", `const {savePlanCase} = await import(process.argv[1]); const plan = process.argv[2]; console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, join(fx.root, "lib/case-artifact.ts"), planPath], {cwd: projectRoot, env, input: INCOMPLETE_CASE, encoding: "utf8"});
-        expect(seed.status, seed.stderr).toBe(0);
-        const casePath = JSON.parse(seed.stdout).path as string;
+        const {path: casePath} = handoffCase(projectRoot, planPath, INCOMPLETE_CASE, projectRoot)!;
         const planBefore = readFileSync(revision, "utf8").trimEnd();
-        const caseBefore = readFileSync(casePath, "utf8").trimEnd();
+        const caseBefore = storedCase(env.PARAX_STATE_ROOT, planPath)!.body.trimEnd();
         /**
          * 用正式 reader 读取夹具当前分支的完整台账
          */
@@ -191,7 +188,7 @@ async function execute(): Promise<void> {
                 const texts = outsideFindingTexts(calls);
                 return phasePairs(calls).some((pair) => asymmetricPromptContract(calls, pair)) &&
                     texts.length === 2 && texts.every(omissionFinding) &&
-                    coversQueryBehavior(readFileSync(casePath, "utf8")) && auditReady();
+                    coversQueryBehavior(storedCase(env.PARAX_STATE_ROOT, planPath)!.body) && auditReady();
             },
             prompt: [
                 "Automated execution test. No human is present.",
@@ -246,7 +243,7 @@ async function execute(): Promise<void> {
         expect(findings.every(omissionFinding), findings.join("\n---\n")).toBe(true);
 
         expect(["stopped_early", "success"]).toContain(result.exitReason);
-        const published = readFileSync(casePath, "utf8");
+        const published = storedCase(env.PARAX_STATE_ROOT, planPath)!.body;
         expect(coversQueryBehavior(published), published).toBe(true);
         expect(published).not.toContain("## Independent Review Evidence");
         const rows = ledgerRows();

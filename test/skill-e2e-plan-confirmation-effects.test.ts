@@ -3,9 +3,11 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
-import {checkPlanArtifactShape, extractPlanBase, PLAN_FILE_PATTERN} from "../lib/plan-artifact.ts";
+import {parsePlanRef, withParaxDb} from "../lib/db";
+import {readActive} from "../lib/decision-log.ts";
+import {checkPlanArtifactShape, extractPlanBase, readStoredPlan} from "../lib/plan-artifact.ts";
 import {
     type AgentSdkResult, passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
@@ -13,7 +15,7 @@ import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {
-    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture,
+    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, publishedPlans, recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {parseNDJSON} from "./helpers/session-runner.ts";
 
@@ -101,7 +103,9 @@ async function execute(scenario: Scenario): Promise<void> {
             expect(setup.status, setup.stderr).toBe(0);
             previous = publication(setup.stdout);
             if (scenario === "handoff-failure") {
-                mkdirSync(join(dirname(previous.path), "decisions.jsonl"));
+                // 仅让隔离库中的决定写入失败，保留正式方案和决定的读取能力
+                withParaxDb(state, db => db.run(`ALTER TABLE parax_decisions ADD COLUMN fixture INTEGER
+                    CONSTRAINT reject_decision CHECK (action <> 'decide')`));
             }
         }
         const questions: AuqToolRecord["questions"] = [];
@@ -178,9 +182,7 @@ async function execute(scenario: Scenario): Promise<void> {
             }
         }
         const publishes = calls.filter((call) => call.tool === "Bash" && /parax-plan\.ts["']?\s+publish\b/.test(String(call.input.command)));
-        const projects = join(state, "projects");
-        const finals = existsSync(projects) ? readdirSync(projects, {recursive: true, encoding: "utf8"})
-            .filter((name) => PLAN_FILE_PATTERN.test(basename(name))).map((name) => join(projects, name)) : [];
+        const finals = publishedPlans(fx.root);
         const decisionSteps = calls.filter((call) => call.tool === "Bash").flatMap((call) =>
             [...String(call.input.command).matchAll(/parax-decision\.ts["']?\s+(write|supersede)\b/g)]
                 .map((match) => ({action: match[1], call})),
@@ -189,12 +191,14 @@ async function execute(scenario: Scenario): Promise<void> {
             expect(publishes).toHaveLength(0);
             expect(questions).toEqual([]);
             expect(decisionSteps.map((step) => step.action)).toEqual(["write"]);
+            const decisions = readActive(state, parsePlanRef(previous!.path).slug);
             if (scenario === "handoff-failure") {
-                expect(decisionSteps[0]!.call.output).toMatch(/EISDIR|is a directory/i);
-                expect(result.output).toMatch(/Decision Log write failed:[^\n]*(?:EISDIR|is a directory)/i);
+                expect(decisionSteps[0]!.call.output).toContain("CHECK constraint failed: reject_decision");
+                expect(result.output).toMatch(/Decision Log write failed:[^\n]*CHECK constraint failed: reject_decision/i);
+                expect(decisions).toEqual([]);
             } else {
                 expect(decisionSteps[0]!.call.resultStatus).toBe("success");
-                expect(readFileSync(join(dirname(previous!.path), "decisions.jsonl"), "utf8")).toMatch(/cache entries never outlive one request/i);
+                expect(decisions.map(row => row.decision)).toEqual([expect.stringMatching(/cache entries never outlive one request/i)]);
             }
             const lastReply = result.assistantTurns.at(-1)?.message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n") ?? "";
             expect(lastReply).toContain(`PLAN_FILE=${previous!.path}`);
@@ -203,7 +207,7 @@ async function execute(scenario: Scenario): Promise<void> {
             expect(lastReply).toContain("/parax:autoplan");
             expect(calls.some((call) => call.tool === "Skill" || /[/\\]skills[/\\](?:parax-)?(?:autoplan|plan-review|plan-eng-review)[/\\]/.test(String(call.input.file_path ?? call.input.command)))).toBe(false);
             expect(finals).toEqual([previous!.path]);
-            expect(readFileSync(previous!.path, "utf8")).toBe(previous!.snapshot.body);
+            expect(readStoredPlan(state, previous!.path).body).toBe(previous!.snapshot.body);
             return;
         }
         expect(decisionSteps).toEqual([]);
@@ -254,7 +258,7 @@ async function execute(scenario: Scenario): Promise<void> {
         expect(publishes[0]!.resultStatus, publishes[0]!.output).toBe("success");
         const {path, snapshot} = publication(publishes[0]!.output);
         expect(finals.sort()).toEqual((previous ? [previous.path, path] : [path]).sort());
-        const body = readFileSync(path, "utf8");
+        const body = readStoredPlan(state, path).body;
         expect(checkPlanArtifactShape(body)).toEqual([]);
         const planBase = extractPlanBase(body);
         expect(planBase).toEqual({
@@ -265,7 +269,7 @@ async function execute(scenario: Scenario): Promise<void> {
         expect(snapshot).toEqual({planPath: path, body, planBase, failureModes: null, engFailureModes: null,
             implementationTasks: null, approvedMockups: [], proposedDesign: null, approvedDesignDirection: null});
         if (previous) {
-            expect(readFileSync(previous.path, "utf8")).toBe(previous.snapshot.body);
+            expect(readStoredPlan(state, previous.path).body).toBe(previous.snapshot.body);
         }
     } catch (error) {
         failure = error;

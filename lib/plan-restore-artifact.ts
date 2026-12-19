@@ -2,7 +2,7 @@
  * @fileoverview 保存和读取绑定正式方案的自动规划恢复点
  */
 import {newId, parsePlanRef, utcNow, type PlanRestoreRow} from "./db";
-import {checkPlanArtifactShape, parsePlanArtifact, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "./plan-artifact.ts";
+import {parsePlanArtifact, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "./plan-artifact.ts";
 
 /**
  * 在同一事务内捕获当前正式正文
@@ -46,104 +46,4 @@ export function readRestore(root: string, slug: string, id: string, key?: string
     parsePlanArtifact(row.original_plan);
     return {restorePath: id, captured: row.captured_at.replace(/\.\d{3}Z$/, "Z"), branch: row.branch,
         commit: row.commit_sha, originalPlan: row.original_plan};
-}
-
-// 恢复点固定重跑说明
-const RERUN_INSTRUCTIONS = [
-    "## Re-run Instructions",
-    '1. Copy "Original Plan State" below back to your plan file',
-    "2. Invoke /autoplan",
-].join("\n");
-// 秒级 UTC 时间
-const CAPTURED_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
-
-/**
- * Autoplan 恢复点内容
- */
-export interface PlanRestoreArtifact {
-    captured: string;
-    branch: string;
-    commit: string;
-    originalPlan: string;
-}
-
-/**
- * 校验单行元数据值
- * @param value 待检查值
- * @param field 字段名
- * @returns 已收窄的字符串
- */
-function metadataValue(value: unknown, field: string): string {
-    if (
-        typeof value !== "string"
-        || value.trim() === ""
-        || /[\r\n]/.test(value)
-    ) {
-        throw new Error(`Plan restore ${field} must be a non-empty metadata value`);
-    }
-    return value;
-}
-
-/**
- * 校验恢复点捕获时间
- * @param value 待检查值
- * @returns 规范 UTC 时间
- */
-function capturedTimestamp(value: unknown): string {
-    if (typeof value !== "string" || !CAPTURED_TIMESTAMP.test(value)) {
-        throw new Error("Plan restore captured must use UTC second precision");
-    }
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().replace(/\.000Z$/, "Z") !== value) {
-        throw new Error("Plan restore captured must be a real UTC timestamp");
-    }
-    return value;
-}
-
-/**
- * 校验恢复点内的原始计划
- * @param body 原始计划正文
- */
-function checkOriginalPlan(body: string): void {
-    const problems = checkPlanArtifactShape(body);
-    if (problems.length > 0) {
-        throw new Error(`Plan restore original Plan is invalid: ${problems.join("; ")}`);
-    }
-}
-
-/**
- * 严格解析 Autoplan 恢复点
- * @param text 完整恢复点 Markdown
- * @returns 捕获元数据和原始计划
- */
-export function parsePlanRestoreArtifact(text: string): PlanRestoreArtifact {
-    if (
-        text.length === 0
-        || text.includes("\r")
-        || !text.endsWith("\n")
-        || text.endsWith("\n\n")
-    ) {
-        throw new Error("Plan restore must use LF and exactly one final newline");
-    }
-    const [title, metadataLine] = text.split("\n", 2);
-    if (title !== "# /autoplan Restore Point") {
-        throw new Error("Plan restore title metadata is invalid");
-    }
-    const metadata = /^Captured: ([^|]+) \| Branch: (.+) \| Commit: ([a-f0-9]{40}|unknown)$/.exec(metadataLine ?? "");
-    if (!metadata) {
-        throw new Error("Plan restore metadata line is invalid");
-    }
-    const offset = title.length + 1 + metadata[0].length;
-    const nodes = `\n\n${RERUN_INSTRUCTIONS}\n\n## Original Plan State\n`;
-    if (!text.startsWith(nodes, offset)) {
-        throw new Error("Plan restore fixed nodes are invalid");
-    }
-    const originalPlan = text.slice(offset + nodes.length);
-    checkOriginalPlan(originalPlan);
-    return {
-        captured: capturedTimestamp(metadata[1]),
-        branch: metadataValue(metadata[2], "branch"),
-        commit: metadata[3]!,
-        originalPlan,
-    };
 }

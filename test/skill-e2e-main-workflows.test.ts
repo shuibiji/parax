@@ -5,7 +5,8 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {configurePlanning, setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
 import {runSkill, type RunSkillOptions, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionText, extractSectionReads, missingRequiredReads, readsOutsideFixture}
     from "./helpers/transcript-analysis.ts";
@@ -54,7 +55,6 @@ const BASE_FIXTURES: Record<string, string> = {
     "src/math.js": "export function add(a, b) { return a - b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
     "package.json": '{"name":"parax-e2e","private":true,"scripts":{"test":"bun test"}}\n',
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**
@@ -201,6 +201,7 @@ async function execute(opts: {
     for (const [rel, content] of Object.entries(opts.mutations ?? {})) {
         writeFileSync(join(fx.root, rel), content);
     }
+    configurePlanning(join(fx.root, ".parax"), "disabled");
     const planPath = opts.skill === "plan-case-review" || opts.skill === "autoplan" ? seedMathPlan(fx) : null;
     const availableTools = [
         "Read", "Grep", "Glob", "Write", "Edit",
@@ -321,7 +322,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             expect(shape, `CASE output violates the BDD format contract:\n${JSON.stringify(shape, null, 2)}`)
                 .toEqual([]);
             const record = ledgerRecords(fx.root).find((row) => row["type"] === "plan-case-review");
-            expect(record, "direct plan-case-review did not write its production JSONL record").toBeDefined();
+            expect(record, "direct plan-case-review did not write its production ledger record").toBeDefined();
             expect(record?.["status"]).toBe("clean");
             expect(record?.["via"], "direct run must not claim Autoplan ownership").toBeUndefined();
             const outside = ledgerRecords(fx.root).find((r) =>
@@ -371,7 +372,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
             const delivered = handoffCase(fx.root, planPath!);
             expect(delivered).not.toBeNull();
             expect(engineeringReceivedCase(result, delivered!)).toBe(true);
-            const finalPlan = readFileSync(planPath!, "utf8");
+            const finalPlan = readStoredPlan(join(fx.root, ".parax"), planPath!).body;
             expect(finalPlan).not.toContain("## PARAX CASE REPORT");
             const records = ledgerRecords(fx.root);
             const phases = ["plan-review", "plan-eng-review"];

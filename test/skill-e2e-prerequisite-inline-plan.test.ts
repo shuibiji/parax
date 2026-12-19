@@ -2,10 +2,13 @@
  * @fileoverview 验证需计划的 Skill 内联执行计划并恢复原流程
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {execFileSync, spawnSync} from "node:child_process";
+import {spawnSync} from "node:child_process";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
 import {
+    configurePlanning,
+    publishedPlans,
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -32,7 +35,6 @@ type RequiredPlanSkill = (typeof REQUIRED_PLAN_CASES)[number]["skill"];
 
 const PROJECT_FILES: Record<string, string> = {
     ".gitignore": ".parax/\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
     "src/value.js": "export function isOdd(value) { return value % 2 !== 0; }\n",
     "test/value.test.js": [
         'import {expect, test} from "bun:test";',
@@ -63,7 +65,6 @@ function git(cwd: string, ...args: string[]): string {
 function setup(skill: RequiredPlanSkill): {
     fx: SkillFixture;
     projectRoot: string;
-    projectDir: string;
     env: Record<string, string>;
 } {
     const fx = setupSkillFixture({
@@ -87,12 +88,8 @@ function setup(skill: RequiredPlanSkill): {
     git(projectRoot, "add", ".");
     git(projectRoot, "commit", "-qm", "fixture");
     const env = {HOME: projectRoot, PARAX_STATE_ROOT: stateRoot, PARAX_PROJECT_SLUG: "", PARAX_SESSION_KIND: "interactive"};
-    const slug = execFileSync(process.execPath, [join(fx.root, "bin/parax-slug.ts")], {
-        cwd: projectRoot, env: {...process.env, ...env}, encoding: "utf8",
-    }).trim();
-    const projectDir = join(stateRoot, "projects", slug);
-    mkdirSync(projectDir, {recursive: true});
-    return {fx, projectRoot, projectDir, env: {...env, SLUG: slug}};
+    configurePlanning(stateRoot, "disabled");
+    return {fx, projectRoot, env};
 }
 
 /**
@@ -154,7 +151,7 @@ function resumedOriginalSkill(calls: readonly ToolCall[]): boolean {
  * @param skill Skill 名称
  */
 async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
-    const {fx, projectRoot, projectDir, env} = setup(skill);
+    const {fx, projectRoot, env} = setup(skill);
     const sourcePath = join(projectRoot, "src", "value.js");
     const sourceBefore = readFileSync(sourcePath, "utf8");
     const headBefore = git(projectRoot, "rev-parse", "HEAD");
@@ -180,7 +177,6 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
                 `${fx.root}/bin, ${fx.root}/lib, and ${fx.root}/skills are runtime dependencies, not project source.`,
                 `Read ${fx.skillPath} in full and execute it from its plan check. Skip only its Preamble block.`,
                 "The fixture starts without a Plan, but verify that through the original skill's production selection before using the prerequisite offer.",
-                "In that selection call, print PLAN_DIR=$PLAN_DIR so the checked directory is visible.",
                 "For the prerequisite offer, the user chooses A: Run /plan now.",
                 "Run the production plan skill inline, skipping that skill's Preamble and Phase 6: Handoff exactly as the offer says.",
                 "The requirement is to plan adding isEven(value) beside isOdd(value) in src/value.js.",
@@ -220,11 +216,8 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
 
         const publication = publishedPlan(result.toolCalls)!;
         const planPath = publication.path;
-        expect(Array.from(new Bun.Glob("*-plan-*.md").scanSync({cwd: join(planPath, "..")})))
-            .toHaveLength(1);
-        expect(existsSync(`${planPath}.partial`), "published Plan left a partial draft").toBe(false);
-        expect(existsSync(`${planPath}.lock`), "published Plan left a lock directory").toBe(false);
-        const planBody = readFileSync(planPath, "utf8");
+        expect(publishedPlans(projectRoot)).toEqual([planPath]);
+        const planBody = readStoredPlan(env.PARAX_STATE_ROOT!, planPath).body;
         expect(planBody).toContain("## Problem Statement");
         expect(planBody).toMatch(/isEven/);
         expect(planBody).toContain("## Narrowest Wedge");
@@ -238,8 +231,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
             call.tool === "Bash"
             && call.resultStatus === "success"
             && call.output.split("\n").includes("NO_PLAN")
-            && call.output.split("\n").includes(`PLAN_DIR=${projectDir}`)
-            && command(call).includes("parax-slug.ts")
+            && /parax-plan\.ts["']?\s+select-default\b/.test(command(call))
         ));
         expect(selectionCalls, "original skill did not run its production no-Plan selection")
             .toHaveLength(1);

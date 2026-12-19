@@ -2,12 +2,13 @@
  * @fileoverview 用真实模型验证需求评审的外部意见、方向产物和需求重梳
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync} from "node:fs";
+import {planBody, seedPlan} from "./helpers/artifact-handoff.ts";
 import {join} from "node:path";
-import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {configurePlanning, createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionBlocks, mainSessionCalls, mainSessionText} from "./helpers/transcript-analysis.ts";
-import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
+import {CODEX_REVIEW, REVIEW_PREFLIGHT, credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
@@ -55,7 +56,7 @@ periodic("standalone Plan Review production scenarios", () => {
                 mkdirSync(tmp);
                 const outside = scenario.endsWith("opinion");
                 const env = {HOME: home, TMPDIR: tmp, PARAX_STATE_ROOT: state, PARAX_SESSION_KIND: "spawned"};
-                writeFileSync(join(state, "config.json"), JSON.stringify({codex_reviews: outside ? "enabled" : "disabled", update_check: "false"}));
+                configurePlanning(state, outside ? "enabled" : "disabled");
                 /**
                  * 在场景工作目录运行生产命令
                  * @param script 命令文件名
@@ -67,10 +68,8 @@ periodic("standalone Plan Review production scenarios", () => {
                     return run.stdout.toString().trim();
                 }
                 const project = join(state, "projects", cli("parax-slug.ts"));
-                mkdirSync(project, {recursive: true});
-                const plan = join(project, "fixture--main-plan-20260905-100000.md");
                 const original = `# Plan: Cache lookup\n\n## Problem Statement\n\n${outside ? "Reject empty cache keys before lookup." : scenario === "expansion" ? "Show cache recovery status in the UI." : "Clarify the cache behavior."}\n`;
-                writeFileSync(plan, original);
+                const plan = seedPlan(project, "fixture--main-plan-20260905-100000.md", original);
                 const revision = receipt(cli("parax-plan.ts", "prepare-revision", plan), "PLAN_TEMP");
                 cli("parax-plan.ts", "read-revision", revision);
                 const confirmedProblem = "readCache returns a visible validation error for an empty key and leaves all other keys unchanged.";
@@ -111,15 +110,16 @@ periodic("standalone Plan Review production scenarios", () => {
                 const calls = mainSessionCalls(result);
                 const commands = calls.filter((c) => c.tool === "Bash" && c.resultStatus === "success");
                 const agents = calls.filter((c) => c.tool === "Agent");
-                expect(readFileSync(plan, "utf8")).toBe(original);
+                expect(planBody(project, plan)).toBe(original);
                 expect(commands.some((c) => /parax-plan\.ts["']?\s+publish/.test(String(c.input.command)))).toBe(false);
                 if (outside) {
                     expect(result.exitReason).toBe("success");
                     const bash = calls.filter((c) => c.tool === "Bash");
-                    const probes = bash.filter((c) => /parax-codex\.ts["']?\s+probe\b/.test(String(c.input.command)));
-                    const codex = bash.filter((c) => /parax-codex\.ts["']?\s+run review high\b/.test(String(c.input.command)));
+                    const probes = bash.filter((c) => REVIEW_PREFLIGHT.test(String(c.input.command)));
+                    const codex = bash.filter((c) => CODEX_REVIEW.test(String(c.input.command)));
                     expect(probes).toHaveLength(1);
                     const probe = terminalJson(probes[0]!.output);
+                    expect(probe.agent).toBe("codex");
                     const prompt = calls.find((c) => c.tool === "Write" && /planning-voice-plan-review-closed-/.test(String(c.input.file_path)));
                     expect(prompt).toBeDefined();
                     expect(String(prompt!.input.content)).toContain(original.trim());
@@ -134,7 +134,7 @@ periodic("standalone Plan Review production scenarios", () => {
                         expect(codex[0]!.resultStatus).toBe("success");
                         expect(shown.source).toBe("codex-only");
                         const terminal = terminalJson(codex[0]!.output);
-                        expect(terminal.status).toBe("ok");
+                        expect(terminal).toMatchObject({agent: "codex", status: "ok"});
                         answer = terminal.agent_text;
                     } else {
                         expect(probe.exitCode).toEqual(expect.any(Number));
@@ -143,6 +143,7 @@ periodic("standalone Plan Review production scenarios", () => {
                             expect(codex).toHaveLength(1);
                             expect(calls.indexOf(codex[0]!)).toBeGreaterThan(calls.indexOf(probes[0]!));
                             const terminal = terminalJson(codex[0]!.output);
+                            expect(terminal.agent).toBe("codex");
                             expect(terminal.status === "ok" && Boolean(terminal.agent_text?.trim())).toBe(false);
                             reason = terminal.status === "ok" ? "empty_output" : terminal.reason;
                         } else {
