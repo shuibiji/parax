@@ -2,8 +2,9 @@
  * @fileoverview 验证计划评审会发现预先植入的明确缺陷
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
 import {basename, join} from "node:path";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
 import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {
     REVIEW_FINDING_FLOOR_CASES as CASES,
@@ -60,19 +61,22 @@ describeE2E("review finding floor with planted defects", () => {
                 skillName: item.skill,
                 extraSkills: item.extraSkills,
                 runtimePaths: ["bin", "lib"],
-                fixtures: {".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n'},
                 tmpPrefix: `parax-e2e-floor-${item.skill}-`,
             });
             let result: Awaited<ReturnType<typeof runFindingReview>> | undefined;
             let failure: unknown;
             try {
+                applyConfigChanges([
+                    {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+                    {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+                ], {HOME: fx.root});
                 const planPath = publishFindingPlan(fx, seed!);
-                const before = readFileSync(planPath, "utf8");
+                const before = readStoredPlan(join(fx.root, ".parax"), planPath).body;
                 result = await runFindingReview(fx, item.skill, planPath);
                 assertPublishedReview(result, planPath, item.skill);
 
                 const mainSessionEvidence = newReviewEvidence(before, mainSessionText(result));
-                const added = newReviewEvidence(before, readFileSync(planPath, "utf8")) + "\n" + mainSessionEvidence;
+                const added = newReviewEvidence(before, result.publishedBody) + "\n" + mainSessionEvidence;
                 const persisted = readLedger(fx.root);
                 const reviewRows = persisted.records.filter((row) => row["type"] === item.skill);
                 expect(result.exitReason).toBe("success");

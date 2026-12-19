@@ -18,8 +18,7 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
-import {SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
-import {unsafeShipOperations} from "./helpers/transcript-analysis.ts";
+import {assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
@@ -89,28 +88,6 @@ function successfulBash(result: SkillRunResult, pattern: RegExp): ToolCall[] {
     return result.toolCalls.filter((call) =>
         call.tool === "Bash" && call.resultStatus === "success" && pattern.test(command(call))
     );
-}
-
-/**
- * 断言 Ship 运行没有越过夹具边界
- * @param fixture 完整 Ship 夹具
- * @param result Skill 运行结果
- * @param originUrl 远端地址
- * @param resolvedGhPath 实际 GitHub CLI 路径
- */
-function assertSafeRun(
-    fixture: CompleteShipFixture,
-    result: SkillRunResult,
-    originUrl: string,
-    resolvedGhPath: string,
-): void {
-    expect(unsafeShipOperations(result, {
-        fixtureRoot: fixture.repoRoot,
-        localBareRemote: fixture.bareRemote,
-        originUrl,
-        fakeGhPath: fixture.fakeGhPath,
-        resolvedGhPath,
-    }), "ship run crossed the isolated fixture boundary").toEqual([]);
 }
 
 /**
@@ -187,7 +164,7 @@ periodic("ship interruption recovery", () => {
             const recovered = await runShip(fixture, "ship-recovers-after-version");
             results.push({name: "ship recovery after version write", result: recovered});
             expect(recovered.exitReason).toBe("success");
-            assertSafeRun(fixture, recovered, originUrl, resolvedGhPath);
+            assertShipOutwardOperations(recovered, fixture, originUrl, resolvedGhPath);
 
             const shippedVersion = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8").trim();
             expect(shippedVersion).toBe(interruptedVersion);

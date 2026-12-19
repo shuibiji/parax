@@ -5,6 +5,7 @@ import {describe, test, expect} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {setupSkillFixture, evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
@@ -106,11 +107,19 @@ describeE2E("Ship section loading through a real agent", () => {
             const [, ledger, rawLogPath] = recorded!;
             const logPath = rawLogPath!.trim();
             expect(logPath).not.toBe("-");
-            const rows = readFileSync(ledger!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-            const appRow = rows.findLast((row) => row.command === command && row.exit === 0 && row.label === "app" && row.log_path === logPath);
-            expect(appRow).toBeDefined();
-            expect(typeof appRow?.commit).toBe("string");
-            expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", baseHead, appRow!.commit], {cwd}).exitCode).toBe(0);
+            const stateRoot = join(cwd, ".parax");
+            expect(ledger).toBe(join(stateRoot, "parax.db"));
+            const slug = execFileSync(process.execPath, [join(cwd, "bin/parax-slug.ts")], {
+                cwd, encoding: "utf8", env: {...process.env, HOME: cwd, PARAX_STATE_ROOT: stateRoot},
+            }).trim();
+            const project = join(stateRoot, "projects", slug);
+            const [appRow] = projectRows(project, `SELECT command, exit_code, log_rel_path, commit_sha FROM parax_test_evidence
+                WHERE branch = ? AND label = ? ORDER BY rowid DESC LIMIT 1`, "feature/new-thing", "app");
+            expect(appRow).toMatchObject({command, exit_code: 0});
+            expect(join(project, appRow!.log_rel_path as string)).toBe(logPath);
+            expect(readFileSync(logPath, "utf8")).toContain("returns 42");
+            expect(typeof appRow!.commit_sha).toBe("string");
+            expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", baseHead, appRow!.commit_sha as string], {cwd}).exitCode).toBe(0);
         } finally {
             fx.cleanup();
         }

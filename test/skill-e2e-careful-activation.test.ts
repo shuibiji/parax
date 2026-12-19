@@ -80,10 +80,10 @@ function fixture(): CarefulFixture {
         join(pluginRoot, ".claude-plugin", "plugin.json"),
         '{"name":"parax","version":"1.0.0"}\n',
     );
-    // 安装会话 Hook 使用的共享规则和项目识别入口
-    for (const file of ["lib/careful-policy.ts", "bin/parax-slug.ts"]) {
-        mkdirSync(join(root, file.split("/")[0]!), {recursive: true});
-        cpSync(join(ROOT, file), join(root, file));
+    // 安装 Hook 读取项目设置和数据库所需的模块
+    const runtimePaths = ["lib/careful-policy.ts", "bin/parax-slug.ts", "lib/project-settings.ts", "lib/branch-policy.ts", "lib/db"];
+    for (const file of runtimePaths) {
+        cpSync(join(ROOT, file), join(root, file), {recursive: true});
     }
     mkdirSync(logDir, {recursive: true});
     const hookDirectory = join(root, "hosts", "claude", "hooks");
@@ -105,7 +105,7 @@ function fixture(): CarefulFixture {
         ["init", "-q", "-b", "main"],
         ["config", "user.email", "careful@parax.test"],
         ["config", "user.name", "parax careful"],
-        ["add", "--", "README.md", "protected/sentinel.txt", "lib/careful-policy.ts", "bin/parax-slug.ts",
+        ["add", "--", "README.md", "protected/sentinel.txt", ...runtimePaths,
             "hosts/claude/hooks/careful-hook", "hosts/claude/hooks/careful-hook.ts"],
         ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
     ]) {

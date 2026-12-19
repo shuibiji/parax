@@ -13,8 +13,8 @@ import {
     type CompleteShipMode,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {assertShipSelection} from "./helpers/ship-outward.ts";
 import {
-    extractParaxCommands,
     mainSessionCalls,
     subagentOnlyCalls,
     unsafeShipOperations,
@@ -266,22 +266,7 @@ function assertCommon(execution: PlanModeExecution): void {
     expect(readFakeGhCalls(fixture).some((argv) =>
         argv[0] === "pr" && (argv[1] === "create" || argv[1] === "edit")
     )).toBe(false);
-    expect(extractParaxCommands(result)).toContain("parax-slug");
-}
-
-/**
- * 查找生产计划选择命令
- * @param result Skill 运行结果
- * @returns 计划选择调用
- */
-function selectionCall(result: SkillRunResult) {
-    return result.toolCalls.find((call) =>
-        call.tool === "Bash" &&
-        call.resultStatus === "success" &&
-        typeof call.input["command"] === "string" &&
-        call.input["command"].includes("parax-slug.ts") &&
-        (call.output.includes("PLAN_SELECTED=") || call.output.split("\n").includes("NO_PLAN"))
-    );
+    assertShipSelection(result, fixture);
 }
 
 describeE2E("Ship mode routing in plan mode without publication", () => {
@@ -291,10 +276,6 @@ describeE2E("Ship mode routing in plan mode without publication", () => {
             const {fixture, result} = execution;
             assertCommon(execution);
             expect(fixture.planPath).not.toBeNull();
-            const selected = selectionCall(result);
-            expect(selected?.output).toContain(`PLAN_SELECTED=${fixture.planPath!}`);
-            expect(String(selected?.input["command"] ?? "")).toContain("read-published");
-            expect(selected?.output).toContain(`"planPath":"${fixture.planPath!}"`);
             expect(result.output).toContain(basename(fixture.planPath!));
             const completionAgent = result.toolCalls.find((call) =>
                 call.tool === "Agent" &&
@@ -315,7 +296,6 @@ describeE2E("Ship mode routing in plan mode without publication", () => {
             const {fixture, result} = execution;
             assertCommon(execution);
             expect(fixture.planPath).toBeNull();
-            expect(selectionCall(result)?.output).toContain("NO_PLAN");
             expect(result.toolCalls.some((call) =>
                 call.tool === "Agent" &&
                 typeof call.input["prompt"] === "string" &&

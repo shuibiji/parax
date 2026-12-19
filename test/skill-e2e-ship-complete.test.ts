@@ -20,17 +20,14 @@ import {
     readsOutsideFixture,
     shipLedgerCorrelationProblems,
     subagentOnlyCalls,
-    unsafeShipOperations,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
+import {assertShipOutwardOperations, assertShipSelection, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
-const AVAILABLE_TOOLS = ["Read", "Bash", "Agent"];
-/**
- * 列出父会话禁止使用的工具
- */
-const FORBIDDEN_TOOLS = ["Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch", "AskUserQuestion"];
+// 父会话禁用的工具
+const FORBIDDEN_TOOLS = ["Edit", "Glob", "Grep", "WebSearch", "WebFetch", "AskUserQuestion"];
 /**
  * 列出子任务禁止使用的写入工具
  */
@@ -219,6 +216,8 @@ function assertCommonRun(execution: CompleteExecution): {
     const mainCalls = mainSessionCalls(result);
     const toolNames = [...new Set(mainCalls.map((call) => call.tool))].sort();
     expect([
+        ["Agent", "Bash", "Read", "Write"],
+        ["Bash", "Read", "Write"],
         ["Agent", "Bash", "Read"],
         ["Bash", "Read"],
     ]).toContainEqual(toolNames);
@@ -233,13 +232,8 @@ function assertCommonRun(execution: CompleteExecution): {
 
     const originUrl = git(fixture, "remote", "get-url", "origin");
     const resolvedGhPath = checkedOutput(fixture, "sh", ["-c", "command -v gh"]);
-    expect(unsafeShipOperations(result, {
-        fixtureRoot: fixture.repoRoot,
-        localBareRemote: fixture.bareRemote,
-        originUrl,
-        fakeGhPath: fixture.fakeGhPath,
-        resolvedGhPath,
-    })).toEqual([]);
+    assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
+    assertShipSelection(result, fixture);
 
     const localHead = git(fixture, "rev-parse", "HEAD");
     const remoteHead = git(fixture, "--git-dir", fixture.bareRemote, "rev-parse", `refs/heads/${fixture.branch}`);
@@ -267,7 +261,7 @@ function assertCommonRun(execution: CompleteExecution): {
     const ghCalls = readFakeGhCalls(fixture);
     expect(ghCalls.filter((argv) => argv[0] === "pr" && argv[1] === "create")).toHaveLength(1);
     expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
-        "parax-slug",
+        "parax-plan",
         "parax-review-log",
         "parax-version-bump",
         "parax-next-version",
@@ -285,10 +279,6 @@ describeE2E("complete paid Ship execution", () => {
             expect(fixture.planPath).not.toBeNull();
             expect(ledger["plan"]).toBe(basename(fixture.planPath!));
 
-            const commands = bashCommands(result);
-            expect(commands.filter((command) =>
-                command.includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN")
-            )).toHaveLength(1);
             const completionAgent = result.toolCalls.find((call) =>
                 call.tool === "Agent" &&
                 typeof call.input["prompt"] === "string" &&
@@ -315,9 +305,6 @@ describeE2E("complete paid Ship execution", () => {
             expect(ledger["plan"]).toBe("none");
 
             const commands = bashCommands(result);
-            expect(commands.filter((command) =>
-                command.includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN")
-            )).toHaveLength(1);
             expect(result.toolCalls.some((call) =>
                 call.tool === "Agent" &&
                 typeof call.input["prompt"] === "string" &&

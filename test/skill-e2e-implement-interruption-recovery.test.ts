@@ -2,10 +2,11 @@
  * @fileoverview 验证 Implement 在 TDD 中断后从首个未完成单元恢复
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {spawnSync} from "node:child_process";
+import {applyConfigChanges} from "../bin/parax-config.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {
     createEvalCollector,
@@ -181,8 +182,10 @@ periodic("implement interruption recovery", () => {
         const results: Array<{name: string; result: SkillRunResult}> = [];
         let failure: unknown;
         try {
-            mkdirSync(join(home, ".parax"));
-            writeFileSync(join(home, ".parax/config.json"), '{"codex_reviews":"disabled","update_check":"false"}\n');
+            applyConfigChanges([
+                {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+                {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+            ], {HOME: home});
             git(fx.root, "checkout", "-b", "feature/implement-recovery");
             const headBefore = git(fx.root, "rev-parse", "HEAD");
             for (const unit of ["isEven", "isPositive"] as const) {

@@ -4,7 +4,9 @@
 import {Database} from "bun:sqlite";
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {join, relative, resolve} from "node:path";
+import {basename, join, relative, resolve} from "node:path";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {reviewDetails} from "./helpers/artifact-handoff.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -40,7 +42,6 @@ const DOMAIN_REFERENCES = [
 const BASE_CONFIG = {
     "package.json": '{"name":"checklist-e2e","private":true,"scripts":{"test":"bun test"}}\n',
     ".gitignore": ".cache/\n.claude/\n.parax/*\nIMPLEMENT.md\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 const IMPLEMENT_WORK = `# Work
@@ -161,11 +162,15 @@ function safeRunProblems(result: SkillRunResult, root: string): string[] {
 }
 
 /**
- * 切换到功能分支
+ * 关闭夹具的外审和更新检查，切换到功能分支
  * @param root 仓库目录
  * @param branch 分支名称
  */
 function switchToFeatureBranch(root: string, branch: string): void {
+    applyConfigChanges([
+        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+    ], {HOME: root});
     const run = Bun.spawnSync(["git", "switch", "-c", branch], {
         cwd: root,
         stdout: "pipe",
@@ -668,9 +673,10 @@ describeE2E("checklist rule effects in production workflows", () => {
                 try {
                     const receipt = JSON.parse(writer.output);
                     const row = receipt.records?.[0];
-                    if (typeof receipt.ledgerPath === "string" && receipt.ledgerPath.startsWith(join(fx.root, ".parax/projects/")) &&
-                        receipt.ledgerPath.endsWith("/feature-checklist-review-reviews.jsonl") &&
-                        Array.isArray(receipt.records) && receipt.records.length === 1 && row?.type === "review" && row.plan === "none" && row.via === undefined) {
+                    const project = join(fx.root, ".parax/projects", basename(fx.root));
+                    if (receipt.ledgerPath === join(fx.root, ".parax/parax.db") &&
+                        Array.isArray(receipt.records) && receipt.records.length === 1 && row?.type === "review" && row.plan === "none" && row.via === undefined &&
+                        reviewDetails(project, "feature/checklist-review").split("\n").includes(JSON.stringify(row))) {
                         record = row;
                     }
                 } catch (error) {
