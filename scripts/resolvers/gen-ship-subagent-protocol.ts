@@ -74,7 +74,7 @@ const AGY_FRAGMENTS: Record<string, string> = {
     "coverage-dispatch": `**Dispatch the coverage audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Use the current workspace so generated tests stay with the parent for commit. Save the returned subagent ID. If same-workspace dispatch is unavailable, use the inline fallback.`,
     "coverage-collect": AGY_COLLECT,
     "completion-standalone": "do **not** call `invoke_subagent` for Step 8",
-    "completion-dispatch": `**Dispatch the pipeline audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Read the plan and referenced code in the current workspace. Save the returned subagent ID. If same-workspace dispatch is unavailable, use the inline fallback.`,
+    "completion-dispatch": `**Dispatch the pipeline audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Use the supplied Plan snapshot and read the referenced code in the current workspace. Save the returned subagent ID. If same-workspace dispatch is unavailable, use the inline fallback.`,
     "completion-collect": AGY_COLLECT,
 };
 

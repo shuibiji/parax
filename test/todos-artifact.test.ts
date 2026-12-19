@@ -107,6 +107,7 @@ describe("TODOS artifact", () => {
             "",
             `<!-- parax-todo-id: ${added.id} -->`,
             "### Handle stale sessions",
+            "<!-- parax-todo-source: Review:review%3Aplan-a%3AT1 -->",
             "",
             "**What:** Reject stale session state before review resumes.",
             "",
@@ -187,6 +188,41 @@ describe("TODOS artifact", () => {
         const before = text(target);
         expect(() => addTodo(target, input({component: "Plan-Review", title: "Another item"})))
             .toThrow("component 'Plan Review'");
+        expect(text(target)).toBe(before);
+    });
+
+    test.each([
+        ["api/users", "api-users"],
+        ["a".repeat(40) + "x" + "b".repeat(40), "a".repeat(40) + "y" + "b".repeat(40)],
+    ])("rejects a different source that shares the ID of %s", (sourceKey, other) => {
+        const {target} = fixture();
+        const {id} = addTodo(target, input({sourceKey}));
+        annotateTodoFixed(target, {id, skill: "review", branch: "main", date: "2026-08-24"});
+        const before = text(target);
+        expect(() => addTodo(target, input({sourceKey: other, title: "Another finding"}))).toThrow("different source");
+        expect(text(target)).toBe(before);
+        expect(addTodo(target, input({sourceKey, title: "Updated finding"}))).toEqual({id, changed: true, state: "open"});
+        expect(readTodosSnapshot(target).open[0]?.fixed).toBe("review on main (2026-08-24), pending ship");
+    });
+
+    test("keeps an open item with no recorded source intact", () => {
+        const {target} = fixture();
+        addTodo(target, input());
+        const before = text(target).replace(/^<!-- parax-todo-source: .* -->\n/m, "");
+        writeFileSync(target, before);
+        expect(() => addTodo(target, input({title: "Another finding"}))).toThrow("no recorded source key");
+        expect(text(target)).toBe(before);
+    });
+
+    test("does not claim a completed item for a different source with identical content", () => {
+        const {target} = fixture();
+        const source = input({sourceKey: "api/users"});
+        const {id} = addTodo(target, source);
+        completeTodo(target, {id, version: "1.2.3", date: "2026-08-25"});
+        const before = text(target);
+        expect(() => addTodo(target, input({sourceKey: "api-users"}))).toThrow("different source");
+        expect(() => addTodo(target, {...source, component: "review"})).toThrow("different source");
+        expect(addTodo(target, source)).toEqual({id, changed: false, state: "completed"});
         expect(text(target)).toBe(before);
     });
 
@@ -439,6 +475,7 @@ describe("TODOS artifact", () => {
         const canonical = text(fx.target);
         for (const body of [
             canonical.replaceAll("\n", "\r\n"),
+            canonical.replace("<!-- parax-todo-source:", "\n<!-- parax-todo-source:"),
             canonical.replace("# TODOS\n\n", "# TODOS\n"),
             canonical.slice(0, -1),
             `${canonical}\n`,

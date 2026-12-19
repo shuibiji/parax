@@ -244,7 +244,7 @@ Update the scope drift output with the completion context. The \`Source\` line n
 Scope Check: [CLEAN / DRIFT DETECTED / REQUIREMENTS MISSING]
 Source: [plan | fallback (commits/TODOS/PR) — lower confidence]
 Intent: <the governing requirement from Scope Drift>
-Plan: <plan file path>          ← only when Source is plan
+Plan: <Plan reference>          ← only when Source is plan
 Delivered: <1-line summary of what the diff actually does>
 Items: N DONE, M PARTIAL, K NOT DONE
 [If PARTIAL or NOT DONE: list each item, its source tag, what is missing and what the investigation found; for a HIGH-impact gap, explain what breaks or degrades]
@@ -260,10 +260,11 @@ item in the output and in the scope check. For each UNVERIFIABLE item, name the 
 check the user must perform; do not confirm UNVERIFIABLE items one by one in review.`;
 
 // 定义发布阶段的计划读取与条目提取说明
-const SHIP_HEAD = `**Use the frozen plan from the parent workflow.** The parent selected
-\`PLAN_PATH\` before Step 1 and passed that exact path in this prompt. Read only that file.
-Do not rescan for Plans or substitute a different path — Step 1 already scoped review clearance to
-\`PLAN_BASE\`, so changing Plans here would make the clearance check and completion audit disagree.
+const SHIP_HEAD = `**Use the frozen plan from the parent workflow.**
+Use \`PLAN_SNAPSHOT.body\` from the same strict read as the frozen \`parax-plan://\` reference in \`PLAN_PATH\`.
+Only if this context lacks the snapshot, run \`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_PATH"\`
+and use the returned snapshot. Never open the reference as a file, rescan for Plans or substitute another Plan.
+Step 1 scoped review clearance to this same \`PLAN_BASE\`.
 
 **Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.
 Report the failure and its reason; the parent handles the \`audit_failed\` path. Emitting
@@ -294,7 +295,7 @@ Reuse a decision or manual confirmation that still applies to the same item and 
 1. **Any NOT DONE items** (highest priority). AskUserQuestion with the checklist:
    A) Stop — implement the missing items before shipping.
    B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add
-      policy below, with "Deferred from plan: {plan file path}" in its \`Context\`, and list
+      policy below, with "Deferred from plan: {Plan reference}" in its \`Context\`, and list
       each deferred item in the PR body under \`## Plan Completion\`.
    C) Intentionally dropped — note in PR body: "Plan items intentionally dropped:
       {list}."

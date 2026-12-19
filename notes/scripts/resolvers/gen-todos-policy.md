@@ -10,7 +10,7 @@
 
 - `{{TODOS_POLICY:<模式>}}`：read 用于 autoplan、plan、plan-design-review、plan-eng-review、plan-review、qa-only；add 用于 autoplan、plan-design-review、plan-eng-review、plan-review；review 用于 qa、review；ship 用于 ship。Case 的 read/add 调用时机由 [Case 模板接线](../../plan-case-review-doc.md#template-and-host-wiring)规定。
 - [测试失败分流](gen-test-failure-triage.md#flow)为 implement、review、ship 引用 failure；[完成度审计](gen-review-completion-audit.md#flow)为 review、ship 引用 add。
-- `genTodosFormat` 由[文档构建入口](../gen-skill-docs.md#flow)写成 `docs/TODOS-format.md`，供两宿主查阅，不注入 Skill。
+- `genTodosFormat` 由[文档构建入口](../gen-skill-docs.md#flow)写成 `docs/TODOS-format.md`，供Claude、Codex 和 AGY 查阅，不注入 Skill。
 
 `review` 模式交叉核对待办时，若准备阶段已为本项目做过仍适用的 `check`，就沿用当次的退出状态、诊断和已有输出，即便没有 JSON 也不重读。交叉核对只报告相关条目，在调用方已有的待办处置步骤执行获准的写入。
 
@@ -45,7 +45,7 @@
 
 - check：不存在返回退出 3 和 `{status,target}`；格式正确返回退出 0 和 `{status,target,content,open,completed}`；已有文件格式错返回退出 2 和 `{status,target,content}`（content 是未解析的原文），错误说明写到标准错误；读取失败时也返回退出 2，只在标准错误里说明原因，例如权限不足、目标为链接或目录、内容含无效 UTF-8。
 - init：文件不存在时建空的正式结构；已有正式文件时不动；已有文件格式错就拒绝。
-- add：按 component 和 sourceKey 算出编号，新建一条未完成条目，或更新同一编号的未完成条目，已有的 Fixed 保留；文件不存在时直接建出含这一条的正式文件。完全相同的重试不改动；条目已完成时保留原有内容，拒绝字段发生变化的写入。
+- add：按 component 和 sourceKey 算出编号，新建未完成条目时用 `parax-todo-source` 注释保留可逆编码的完整组件名和来源键，文件不存在时直接建出含这一条的正式文件。同编号条目按组件名和来源键核对，来源不同或缺少来源记录时报错并保留原文。同源同内容重试不改动；同源开放项可更新并保留 Fixed，已完成项拒绝字段发生变化的写入。
 - annotate-fixed：给一条准确编号的未完成条目写上或更新 Fixed；完全相同的重试不改动；这个编号已完成时不动。
 - complete：只由 Ship 调用；把条目移到 `## Completed`，有 Fixed 就去掉，追加 Completed；原来的组件里不再有条目、也没有说明文字时，连组件标题一起去掉。完全相同的重试不改动；同一编号换了版本或日期就拒绝。
 - reorganize：只由 Ship 在已有文件格式错时调用。输入上面的 reorganize JSON，命令按正式结构重写整个文件；带 id 的条目沿用原编号，其余按 component 和 sourceKey 算出编号；命令只写输入里的条目；输入无法无损表达的原文不交给它重写；文件已经是正式结构时不动，文件不存在时拒绝。
@@ -56,7 +56,7 @@
 ## Flow
 
 ```text
-genTodosFormat() ─▶ 返回格式说明 ─▶ 文档构建入口写入 docs/TODOS-format.md ─▶ 两宿主查阅
+genTodosFormat() ─▶ 返回格式说明 ─▶ 文档构建入口写入 docs/TODOS-format.md ─▶ Claude、Codex 和 AGY 查阅
 ```
 
 读取（read 和 ship 运行 check；review 按相同规则处理准备阶段已有的适用结果，没有做过适用检查才运行）：
@@ -125,7 +125,7 @@ ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
 | Ship 正式文件 | 发布证据完整才 complete；单项冲突不阻断独立项。摘要按实际处置区分本轮变更、当前状态及未明项；剩余总数和分级数均取同一 stats | SHIP、complete、stats | 完成回执和统计用例 |
 | Ship 写入或统计出错 | 没有规范文件的依据就略过统计；保留原错及已确认结果，发布继续 | SHIP、WRITE_FAILURE | 保存未明与缺少统计的生成规则 |
 | 未知或缺少模式 | 构建报错 | `genTodosPolicy` | 无参及未知模式用例 |
-| 格式说明 | 两宿主共用固定格式、临时输入和七个命令的说明 | `genTodosFormat` | 字段、正式文档全文与安装目录声明 |
+| 格式说明 | 三种宿主共用固定格式、临时输入和七个命令的说明 | `genTodosFormat` | 字段、正式文档全文与安装目录声明 |
 
 ## Dependencies
 

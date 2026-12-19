@@ -4,7 +4,7 @@
  */
 import {mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join, resolve} from "node:path";
-import {agyActive, agySessionDir, cleanAgySessions} from "../../../bin/parax-agy-safety.ts";
+import {agyActive, agySessionDir} from "../../../bin/parax-agy-safety.ts";
 import {deriveSlug} from "../../../bin/parax-slug.ts";
 import {CAREFUL_VERDICT, checkCareful} from "../../../lib/careful-policy.ts";
 import {writeFileAtomic} from "../../../lib/file-transaction.ts";
@@ -111,26 +111,15 @@ function checkTool(input: SafetyEvent) {
 }
 
 /**
- * 工具检查失败时拒绝执行，启动清理失败只报告错误
+ * 工具检查失败时拒绝执行
  */
 async function main(): Promise<void> {
-    let input: SafetyEvent | undefined;
     try {
-        input = JSON.parse(await Bun.stdin.text()) as SafetyEvent;
-        if (input.hookEventName === "SessionStart") {
-            cleanAgySessions(input.conversationId);
-            console.log("{}");
-        } else {
-            console.log(JSON.stringify(checkTool(input)));
-        }
+        const input = JSON.parse(await Bun.stdin.text()) as SafetyEvent;
+        console.log(JSON.stringify(checkTool(input)));
     } catch (error) {
         const reason = `[parax] AGY safety check failed: ${(error as Error).message}`;
-        if (input?.hookEventName === "SessionStart") {
-            console.error(reason);
-            console.log("{}");
-        } else {
-            console.log(JSON.stringify({decision: "deny", reason}));
-        }
+        console.log(JSON.stringify({decision: "deny", reason}));
     }
 }
 

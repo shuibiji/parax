@@ -10,7 +10,7 @@
 - `{{SHIP_COMPLETION_AUDIT}}`：ship 用，`genCompletionAudit("ship")`；
 - `{{SHIP_PLAN_VERIFICATION}}`：ship 用，`genShipPlanVerification`，用只读 QA 实际执行 Plan 里的验证内容。
 
-两个阶段共用四段：条目提取、验证方式、对照差异、分组输出。按当前目标已有的证据核实条目。当前文件内容已经能回答要求时，直接据此判断。Review 按父流程是否选定正式 Plan 选择意图来源；Ship 用父流程给定的 Plan 路径。输出汇总的分母是实际列出的条目总数，各状态数量与逐项标记一致；Review 示例为 4/11 DONE，Ship 示例为 4/10 DONE。
+两个阶段共用四段：条目提取、验证方式、对照差异、分组输出。按当前目标已有的证据核实条目。当前文件内容已经能回答要求时，直接据此判断。Review 按父流程是否选定正式 Plan 选择意图来源；Ship 沿用父流程选定的正式 Plan 引用与同次快照。输出汇总的分母是实际列出的条目总数，各状态数量与逐项标记一致；Review 示例为 4/11 DONE，Ship 示例为 4/10 DONE。
 
 ## Flow
 
@@ -65,7 +65,8 @@ PARTIAL、NOT DONE 的条目沿用已读的日志和代码，缺证据才查相�
 ship：
 
 ```text
-用父流程已经确定、本次一直使用的 PLAN_PATH，只读这个文件，不重新找 Plan
+沿用父流程冻结的 PLAN_PATH（parax-plan:// 正式引用）和同次严格快照的 PLAN_SNAPSHOT.body
+独立上下文缺少快照时，用 parax-plan.ts read-published "$PLAN_PATH" 读取同一引用；不按文件读取，不重新选 Plan
 Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_failed
 提取条目后记下文本和类别，再用这个工作树已有的补丁和文件内容判断。仍缺证据时，Plan 写明路径就查该路径；没写路径就找对应的实现或测试，包括未跟踪文件。读取补丁或目标文件出错时保留原错，可读的工作树证据能判定的项照常判定；只有仍依赖缺失证据的项记 UNVERIFIABLE
 准确 Plan 对应的独立 CASE 场景由 Step 9 单独检查，这里不读取嵌入 CASE，也不重复计数
@@ -121,7 +122,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 | 来源是 plan 的差异 | 记一条 pitfall，记录结果按 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 处理，用于审计汇报 | REVIEW_TAIL 及 `parax-learning.ts log` | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；记录失败时核对 log 的非零退出码、原错误、旧记录和测试 Shell 的后续输出 |
 | Review 正式 Plan 的高影响缺口选 B | B 即所列条目的 Add 决定；按调用方写权限使用[共享 add 规则](gen-todos-policy.md#flow)，在 Scope Check 汇报结果 | `REVIEW_TAIL` | `test/gen-review-completion-audit.test.ts`：推迟时嵌入 add 规则 |
 | review 关卡 | 只作信息展示；只有正式 Plan 的高影响缺口已经核实且仍需新决定才问 A/B/C，选 C 时在 Scope Check 注明有意放弃的条目；后备来源的高影响缺口在 Scope Check 写明影响后继续，不为此提问或登记 P1 待办；Scope Check 沿用直接需求主导的 Intent，按条目标来源，逐项写明 PARTIAL、NOT DONE 的来源、缺口及调查结果；UNVERIFIABLE 写明来源及手工检查，不逐条确认；越界改动列出证据 | `REVIEW_GATE` | `test/gen-review-completion-audit.test.ts`：review 关卡 |
-| ship 读父流程确定的 Plan | 只读 PLAN_PATH，Plan 读不了不输出计数；已有补丁和文件内容仍答不出才补读，读取失败保留原错和可判定的结果 | `SHIP_HEAD` | `test/gen-review-completion-audit.test.ts`：ship 只读父流程确定的 Plan |
+| ship 读父流程确定的 Plan | 优先用父流程的严格快照，缺快照才按同一引用读，Plan 读不了不输出计数；已有补丁和文件内容仍答不出才补读，读取失败保留原错和可判定的结果 | `SHIP_HEAD` | `test/gen-review-completion-audit.test.ts`：ship 只读父流程确定的 Plan |
 | Ship 的 CASE 场景 | 交 Step 9 读取并检查这份 Plan 对应的独立 CASE，本审计不重复计数 | 按独立 CASE 的来源和职责分工 | 不要求嵌入 PARAX CASE REPORT，不将同一场景重复计入完成度 |
 | ship 关卡四级 | 按优先级处理，沿用仍适用的同项选择和手工确认；B 推迟的逐条记 P1 待办并列进 PR，C、D 有意去掉的写进 PR；尚待手工确认的 UNVERIFIABLE 项默认逐条问，剩余超过 5 条时先列出这些项再选确认方式；任何 N 按 NOT DONE 停下；有 PARTIAL 且没有 NOT DONE 或 UNVERIFIABLE 时，在 PR 注明缺口并继续 | `SHIP_GATE` | `test/gen-review-completion-audit.test.ts`：ship 关卡顺序 |
 | Ship 计划验证 | 从冻结的 Plan 收集本轮 Success Criteria、P1/P2 Verify 和验证或测试检查；其他小节只收用于验证的内容，排除推迟项、Non-goals 和 P3 | `genShipPlanVerification` 生成 Step 8.1 及五个小节；无验证项直接说明原因 | 核对生成文本的标题层级、顺序和验证范围 |

@@ -160,26 +160,24 @@ describe("AGY native safety", () => {
         expect(hook("freeze-hook", {}, {PATH: home}).decision).toBe("deny");
     });
 
-    for (const entry of ["careful-hook", "recovery-hook"]) {
-        test(`${entry} prunes only stale sessions on SessionStart`, () => {
-            const old = new Date(Date.now() - 8 * 86400000);
-            for (const name of ["session-one", "session-old", "session-new", "unrelated"]) {
-                const path = join(sessions, name);
-                mkdirSync(path, {recursive: true});
-                if (name !== "session-new") {
-                    utimesSync(path, old, old);
-                }
+    test("the recovery hook prunes only stale sessions on SessionStart", () => {
+        const old = new Date(Date.now() - 8 * 86400000);
+        for (const name of ["session-one", "session-old", "session-new", "unrelated"]) {
+            const path = join(sessions, name);
+            mkdirSync(path, {recursive: true});
+            if (name !== "session-new") {
+                utimesSync(path, old, old);
             }
-            const boundary = cli([FREEZE, "set", home]).path;
-            expect(hook(entry, {hookEventName: "SessionStart", conversationId: "one"})).toEqual({});
-            expect(existsSync(join(sessions, "session-old"))).toBe(false);
-            expect(hook(entry, {hookEventName: "SessionStart", conversationId: "two"})).toEqual({});
-            for (const name of ["session-one", "session-new", "unrelated"]) {
-                expect(existsSync(join(sessions, name))).toBe(true);
-            }
-            expect(existsSync(boundary)).toBe(true);
-        });
-    }
+        }
+        const boundary = cli([FREEZE, "set", home]).path;
+        expect(hook("recovery-hook", {hookEventName: "SessionStart", conversationId: "one"})).toEqual({});
+        expect(existsSync(join(sessions, "session-old"))).toBe(false);
+        expect(hook("recovery-hook", {hookEventName: "SessionStart", conversationId: "two"})).toEqual({});
+        for (const name of ["session-one", "session-new", "unrelated"]) {
+            expect(existsSync(join(sessions, name))).toBe(true);
+        }
+        expect(existsSync(boundary)).toBe(true);
+    });
 
     test("the recovery hook skips startup cleanup only for supervised jobs", () => {
         const stale = join(sessions, "session-old");

@@ -16,7 +16,7 @@
 
 Ship 恢复同次调用，已有仍适用的封存结果时，直接按 [Report Lifecycle](#report-lifecycle) 处理结果和交付，不重查 CASE。新检查，或确实缺少 CASE 信息来判断结果是否仍适用时，才核对所需输入。
 
-有 Plan 时，沿用 [Plan Selection Policy](gen-plan-selection-policy.md) 已为准确 `PLAN_FILE` 返回的完整 `PLAN_SNAPSHOT`；只有已选路径还没读过时才调用正式 reader。按 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 根据这份 Plan 的正式文件名取得对应的独立 CASE 路径。本次已有该路径仍适用的完整 CASE 就直接使用；缺少完整内容时，文件存在就读全，报告未收尾也照常读取。沿用准备阶段的校验结果；尚待校验的 CASE 交给 `parax-case-validate.ts` 检查所选 Plan，或使用 `parax-qa-run.ts init` 的校验。只有文件和引用都缺席才记 NOT_PROVIDED。错引、缺少被引用的文件、读取或校验出错时保留原诊断，init 不创建运行目录。保留所选 Plan，不回退到内嵌 CASE 或 standalone，只报告无需该目录的独立结果。无 Plan 时使用直接需求及 null 分支，不伪造正式 CASE 身份。
+有 Plan 时，沿用 [Plan Selection Policy](gen-plan-selection-policy.md) 已为准确 `PLAN_FILE` 返回的完整 `PLAN_SNAPSHOT`；缺快照时才按原引用调用正式 reader。按 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 复用同一快照的 `readPlanCase` 回执，缺回执时才调用该接口。命中时使用原 `path` 和完整 `body`，报告未收尾也照常读取。沿用准备阶段的校验结果；尚待校验的 CASE 交给 `parax-case-validate.ts` 检查所选 Plan，或使用 `parax-qa-run.ts init` 的校验。只有记录和报告链接都缺席，回执为 `null`，才记 NOT_PROVIDED。错链、缺少链接指向的记录、读取或校验出错时保留原诊断，init 不创建运行目录。保留所选 Plan，不回退到内嵌 CASE 或 standalone，只报告无需该目录的独立结果。无 Plan 时使用直接需求及 null 分支，不伪造正式 CASE 身份。
 
 直接 QA 和 QA-only 沿用准备阶段已选好的本次 open run 和当前记录。尚未选定时，用本次已有的有效列表；没有当前列表才调用 list。退出零且返回合法空列表时可以新建；列表读取失败保留原诊断，停下依赖列表的选择与初始化，不把错误当成空列表。只恢复同一 owner、需求、Plan/CASE/Design、目标及版本、基线和范围都匹配的 open run。没有匹配项就新建；多个可恢复候选且尚未选定时才选择，不按时间代选。用选中条目的 `runDir` 和 `run.runId` 分别设置 `QA_RUN_DIR` 和 `QA_RUN_ID`，直接使用当前 run 和执行记录；中断后需要当前状态时才按准确 run 用 read。
 
@@ -64,7 +64,7 @@ baseline 和 Ship 都只对正式 CASE 的必需批准图映射做比对。无�
 
 封存前 `report` 为 `NULL`，封存时同一事务写入正文、最终来源、结果和时间，回读用 `report.body`。补齐同一报告八节，必需更新已保存才封存。若某项必需更新未保存或结果仍未明确，保留原诊断和可用结果，只暂停封存及依赖该正文的交付，继续独立检查。正常保存沿用已有回执。每个选定 scope 需要终态记录，整轮至少有一条必需终态。用必需且仍为终态的执行记录准备 Final Status 首个正文值：有 FAIL 取 FAIL，其次 UNVERIFIED，其余 PASS。finalize 在同一路径校验报告并封存 run。只消费准确 run ID、`state:"finalized"` 且 `overall` 与退出码相符的回执：0/PASS、2/FAIL、3/UNVERIFIED。参数或必需记录等问题已明确在写入前被拒时，保留诊断和已有结果，不为核对这次拒绝而回读，不推断现有 run 一定 open。回执缺失、无效、不匹配或异常退出后，保留本次运行目录、报告路径、原报告、证据和诊断。封存结果未明且交付或重试需要时，用 read 核实准确 run：已封存就交付实际结果，open 才补未完成步骤，状态未明确只停依赖交付。不凭错误推断回滚，不另建报告。
 
-Ship 的 `qa_run_id` 和 `qa_result` 取已封存 run 的 `runId`、`overall`；`qa_unverified` 只数必需且仍为终态的 UNVERIFIED 记录，总体 FAIL 也保留条数和各原因。`verification_result` 沿用 Plan Verify。standalone 或合法 Plan 的独立 CASE 文件与引用确实都无时不创建 run，交 `none / NOT_APPLICABLE / 0`。有有效 CASE 的新 Ship 创建新运行，init 的 `targetRevision` 填已知目标版本，未知填 `null`；恢复同次调用沿用准确目录、ID 和已有的当前状态。状态未知且后续要用时，给 `read` 的 `QA_RUN_DIR` 传入本次 `SHIP_QA_RUN_DIR`。读取失败时保留原诊断、已知目录和 ID 以及已有结果；只暂停依赖运行状态的续做或交付，独立工作继续。仍适用的封存结果直接进入结果处置，不再执行 QA；open 且工作区未变才续做。工作区已变且要验证当前代码时，另建只读运行。同一次调用对同一封存 FAIL 已有发布决定时直接沿用；尚未决定才展示失败和证据，询问先修或披露后继续发布。功能、安全或数据完整性问题建议先修；失败项全部是外观问题时，建议披露后继续发布。选先修就保留封存结果，暂停发布及其账本和 PR 交付；选继续就披露已知问题。PASS 正常继续；UNVERIFIED 继续并披露原状态、数量和原因。只有继续发布时，才在既有账本和 PR 步骤写入三个字段，PR 还列出每项未验证原因。写入结果未明时先核实，只补已确认缺少的消费。
+Ship 的 `qa_run_id` 和 `qa_result` 取已封存 run 的 `runId`、`overall`；`qa_unverified` 只数必需且仍为终态的 UNVERIFIED 记录，总体 FAIL 也保留条数和各原因。`verification_result` 沿用 Plan Verify。standalone 或合法 Plan 的独立 CASE 记录与报告链接确实都无时不创建 run，交 `none / NOT_APPLICABLE / 0`。有有效 CASE 的新 Ship 创建新运行，init 的 `targetRevision` 填已知目标版本，未知填 `null`；恢复同次调用沿用准确目录、ID 和已有的当前状态。状态未知且后续要用时，给 `read` 的 `QA_RUN_DIR` 传入本次 `SHIP_QA_RUN_DIR`。读取失败时保留原诊断、已知目录和 ID 以及已有结果；只暂停依赖运行状态的续做或交付，独立工作继续。仍适用的封存结果直接进入结果处置，不再执行 QA；open 且工作区未变才续做。工作区已变且要验证当前代码时，另建只读运行。同一次调用对同一封存 FAIL 已有发布决定时直接沿用；尚未决定才展示失败和证据，询问先修或披露后继续发布。功能、安全或数据完整性问题建议先修；失败项全部是外观问题时，建议披露后继续发布。选先修就保留封存结果，暂停发布及其账本和 PR 交付；选继续就披露已知问题。PASS 正常继续；UNVERIFIED 继续并披露原状态、数量和原因。只有继续发布时，才在既有账本和 PR 步骤写入三个字段，PR 还列出每项未验证原因。写入结果未明时先核实，只补已确认缺少的消费。
 
 ## Flow
 
@@ -72,10 +72,10 @@ Ship 的 `qa_run_id` 和 `qa_result` 取已封存 run 的 `runId`、`overall`；
 模式非法 → 拒绝
 Ship 恢复同次调用且已确认封存结果仍适用 → 直接处理封存结果，不重查 CASE
 需要准备输入时 → 准确 Plan 或直接需求
-  ├─ 有 Plan → 沿用选定的完整快照；已选路径还没读过才读 → 取对应的独立 CASE
-  │    ├─ 文件与引用都无 → NOT_PROVIDED
-  │    ├─ 文件存在 → 沿用该路径当前的完整 CASE，缺少完整内容才读全；沿用准备阶段的校验结果，尚待校验时用 parax-case-validate.ts 检查所选 Plan 或用 init 校验
-  │    └─ 错引／缺文件／不可读／结构或关联错误 → 停止依赖这份材料的后续步骤，不当缺席
+  ├─ 有 Plan → 沿用选定的完整快照，缺快照才按原引用读 → 复用 readPlanCase 回执，缺回执才调用
+  │    ├─ null（记录与报告链接都无）→ 直接 QA 和 QA-only 记 NOT_PROVIDED；Ship 按下方分支处理
+  │    ├─ 有记录 → 使用回执的 path 和完整 body；沿用准备阶段的校验结果，尚待校验时用 parax-case-validate.ts 检查所选 Plan 或用 init 校验
+  │    └─ 错链／缺少链接指向的记录／不可读／结构或关联错误 → 停止依赖这份材料的后续步骤，不当缺席
   └─ 无 Plan → 直接需求，null 分支
 baseline → 明确本地／测试或指定外部目标的范围 → 冻结目标与权限
   ├─ 生产或不确定目标 → 默认只读
@@ -127,7 +127,7 @@ repair → owner=qa 的已复现必需 FAIL；未确认复现保留原 FAIL 不�
   │    └─ 最终证据确认本轮完全修好既有 TODO → 标为等待 Ship；部分修复或结果未明 → TODO 保持原状
   └─ 全部延期且被测代码未变 → 沿用原 FAIL 和证据，不重跑
 问题处置确定 → 一次写入准确 issue，再记适用注记；commit 取实际成功的问题专属提交
-ship → standalone 或合法 Plan 的独立 CASE 文件与引用都无 → 不建 run，交 none / NOT_APPLICABLE / 0；CASE 真错停依赖
+ship → standalone 或合法 Plan 的独立 CASE 记录与报告链接都无 → 不建 run，交 none / NOT_APPLICABLE / 0；CASE 真错停依赖
   ├─ 新一次 Ship 有 CASE → Plan Verify 后用 init 新建 owner=ship 只读运行，targetRevision 取已知目标版本，未知填 null
   │    ├─ 创建成功且回执可用 → 取 runDir 和 run.runId，在本次目录按模板建 report.md，填入已知身份、需求与范围 → 沿用目标、命令和认证限制，按依赖顺序执行 CASE 映射和各 Then 的断言，每项取得观察结果和证据就写入同一报告；工具启动或传输失败沿用上方工具失败分支，前项未就绪只影响依赖项，仅取映射页面和批准图所需证据，需写或超限留 UNVERIFIED → 进入下方统一封存
   │    └─ 创建结果未明 → 沿上方 init 回执分支，仅在后续需要身份时核实；找到本次运行就转入下方同次恢复
@@ -167,7 +167,7 @@ Ship 取得真实封存结果 → 从同一 run 取三个 QA 字段，先按结�
 |---|---|---|---|
 | 模式非法 | 拒绝 | 按模式解析 | 不生成其他模式正文 |
 | 无 Plan／有 Plan | 直接需求／沿用准确 Plan 的完整快照 | null 分支；只给了尚未读取的准确路径时才用所属 reader | 不补造正式 CASE |
-| 独立 CASE 存在／真缺席／错误 | 沿用仍适用的完整 CASE，缺少完整内容才读全／NOT_PROVIDED／停止依赖它的步骤 | 按准确 Plan 找独立 CASE；复用准备阶段的结果，尚需校验时用 parax-case-validate.ts 检查所选 Plan 或用 init 校验 | 未收尾也读全；错引、读取或校验错误保留原诊断，init 不建目录，不回退到内嵌 CASE 或 standalone，只报告独立结果 |
+| 独立 CASE 存在／真缺席／错误 | 沿用 `readPlanCase` 回执的完整正文／直接检查记 NOT_PROVIDED，Ship 记 NOT_APPLICABLE／停止依赖它的步骤 | 按所选 Plan 核对记录和报告链接；复用准备阶段的结果，尚需校验时用 parax-case-validate.ts 检查所选 Plan 或用 init 校验 | 未收尾也读全；错引、读取或校验错误保留原诊断，init 不建目录，不回退到内嵌 CASE 或 standalone，只报告独立结果 |
 | baseline | 按实际边界选执行方式，同时涉及网页、接口或命令时逐个验证 | 页面用 Browser，接口用有界真实请求，服务、模块、命令行、构建等用 argv 命令或测试，批准图片的比对用 visual；纯后端范围的 Browser 和 visual 记 NOT_APPLICABLE；目标授权 | 执行类型与权限 |
 | 首次执行与复现权限 | 本地／测试发现及指定外部范围；生产或不确定目标默认只读，有副作用先取得准确目标许可 | 已有决定不重复问；许可不足不执行副作用，必需检查记 UNVERIFIED；QA-only/Ship 仍只读 | 生成正文保留默认值与目标许可；不运行负载或 DoS 测试，凭证沿共享认证边界；只有依赖受阻会话的页面检查等待 |
 | 执行与视觉证据 | 同一 run 的执行证据；准确 CASE、批准图和对应状态截图交已有视觉执行器 | 复用执行回执，额外日志仅保留断言需要的脱敏片段；页面取证、截图命名、sourcePath 和证据消费沿 [Execution Evidence](#execution-evidence)；仅展示失败时保留比对结果；无正式 CASE 或无需映射时略过比较；完整映射正常完成才引用封存结果；缺必需映射保留截图，不单交子集 | 核对固定路径和映射；按 [Execution Evidence](#execution-evidence) 区分未启动和已启动的比对，保留实际结果、证据和诊断，不替换批准图或借用 Design Review PASS |
@@ -193,7 +193,7 @@ parax-qa-run.ts；Browser 运行时；Plan、独立 CASE 与视觉比较；共�
 
 ## Tests
 
-`test/gen-qa-methodology.test.ts` 核对三模式的输入、回执、复现、修复、报告和封存分支，以及四处片段在两种宿主的实际产物。按正文顺序运行提取的命令，用替身检查含空格路径、argv、stdin 和环境。`test/qa-skill-contract.test.ts` 核对生成器源码及三种输出的用词、两宿主的 QA 分段与权限，以及 Ship 先 Plan Verify 后执行 QA 的模板顺序。
+`test/gen-qa-methodology.test.ts` 核对三模式的输入、回执、复现、修复、报告和封存分支，以及四处片段在两种宿主的实际产物。按正文顺序运行提取的命令，用替身检查含空格路径、argv、stdin 和环境。`test/qa-skill-contract.test.ts` 核对生成器源码及三种输出的用词、三种宿主的 QA 分段与权限，以及 Ship 先 Plan Verify 后执行 QA 的模板顺序。
 
 以下付费场景须另行批准：
 

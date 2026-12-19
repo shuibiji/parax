@@ -98,18 +98,19 @@ if uncertain and needed for recovery or delivery, follow the original record; do
 }
 
 // 基线检查和发布验证共用的独立用例读取与核对规则
-const CASE_INPUTS = `Derive the independent CASE path from the exact canonical Plan filename. Reuse the full CASE and any validation result already available for those inputs.
-If you lack the full text, read the entire existing CASE even if the report is unfinished. For outstanding validation, use
+const CASE_INPUTS = `Reuse the \`readPlanCase\` receipt for that snapshot and any applicable validation result. If the receipt is missing, call the intake reader for this same Plan, even if the report is unfinished.
+For a hit, use its exact \`path\` and full \`body\`. Only \`null\` means both the CASE record and the report link are absent.
+For outstanding validation, use
 \`parax-case-validate.ts\` on the selected Plan or the validation in \`parax-qa-run.ts init\`; keep the original diagnostic.`;
 
 // QA 与 QA-only 共用的执行和证据基线
 const BASELINE = `## Shared QA Baseline
 
-Freeze the requested behavior, environment, target, mutation permission, exact Plan path, and source
+Freeze the requested behavior, environment, target, mutation permission, exact Plan reference, and source
 checkout before execution. A missing Plan is valid for direct QA and uses the existing null identity.
 When a Plan is selected, reuse the complete \`PLAN_SNAPSHOT\` for its exact \`PLAN_FILE\`.
-If the selected path has not yet been read, get its snapshot once through the formal reader. ${CASE_INPUTS}
-Only absence of both the file and its reference means NOT_PROVIDED. A bad link, missing referenced file, read error or invalid CASE stops init before it creates a run directory.
+If the selected reference has not yet been read, get its snapshot once through the formal reader. ${CASE_INPUTS}
+For \`null\`, record NOT_PROVIDED. A bad link, missing linked record, read error or invalid CASE stops init before it creates a run directory.
 Report the diagnostic and results of independent checks that need no formal run. Keep the selected Plan; never fall back to an embedded CASE, another Plan or standalone QA.
 
 Classify the real observable boundary before starting an executor. Record the business scope separately,
@@ -355,9 +356,8 @@ If the checkout has changed and the current code needs verification, start a new
 still applies, skip repeated QA and go straight to result handling and handoff below.
 
 For a new check, or if CASE details are needed to assess an earlier result, reuse the complete snapshot for the frozen \`PLAN_PATH\`.
-If that path has not yet been read, get its snapshot once through the formal reader. ${CASE_INPUTS}
-Only when both the independent CASE file and its reference are absent is a Plan-bound check NOT_APPLICABLE.
-Use the no-run handoff in that case. On a bad link, missing referenced file, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims.
+If that reference has not yet been read, get its snapshot once through the formal reader. ${CASE_INPUTS}
+For \`null\`, the Plan-bound check is NOT_APPLICABLE. Use the no-run handoff in that case. On a bad link, missing linked record, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims.
 
 For a valid CASE, each new Ship invocation creates a fresh owner=ship report-only run after Plan Verify.
 For an open run on the unchanged checkout, resume only unfinished work:

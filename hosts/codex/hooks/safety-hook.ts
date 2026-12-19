@@ -64,6 +64,7 @@ function sessionStateDir(sessionId: unknown): string {
     if (typeof sessionId !== "string" || !sessionId) {
         throw new Error("current session identity is unavailable");
     }
+    assertAbsoluteStateRoot();
     return join(stateRoot(), "codex-hooks", "sessions", `session-${encodeURIComponent(sessionId)}`);
 }
 
@@ -205,15 +206,6 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
 }
 
 /**
- * 返回当前 Freeze 会话目录并校验固定状态位置
- * @param sessionId 原生会话编号
- */
-function freezeSessionDir(sessionId: unknown): string {
-    assertAbsoluteStateRoot();
-    return sessionStateDir(sessionId);
-}
-
-/**
  * 严格读取本会话的 Freeze 开启记录
  * @param dir 当前会话目录
  */
@@ -245,7 +237,7 @@ function handleFreezeControl(input: CodexHookInput, command: string): boolean {
     if (command.includes("\n") || !control || (control[1] ?? control[2] ?? control[3]) !== entry) {
         return false;
     }
-    const dir = freezeSessionDir(input.session_id);
+    const dir = sessionStateDir(input.session_id);
     if (typeof input.cwd !== "string" || !isAbsolute(input.cwd) || !statSync(input.cwd).isDirectory()) {
         throw new Error("Freeze activation requires the native request cwd");
     }
@@ -318,7 +310,7 @@ function enforceFreeze(input: CodexHookInput, command: string): boolean {
     if (input.tool_name !== "apply_patch") {
         return false;
     }
-    if (!freezeActive(freezeSessionDir(input.session_id))) {
+    if (!freezeActive(sessionStateDir(input.session_id))) {
         return false;
     }
     const cwd = input.cwd === undefined ? process.cwd() : input.cwd;

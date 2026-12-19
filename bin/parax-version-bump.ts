@@ -20,7 +20,7 @@ import {
 const DEFAULT = "0.0.0";
 
 // 版本文件和 package.json 的相对状态
-export type State = "FRESH" | "ALREADY_BUMPED" | "DRIFT_STALE_PKG" | "DRIFT_UNEXPECTED";
+type State = "FRESH" | "ALREADY_BUMPED" | "DRIFT_STALE_PKG" | "DRIFT_UNEXPECTED";
 
 /**
  * 输出版本命令错误并退出
@@ -77,7 +77,7 @@ function readPkgVersion(pkgPath: string): {exists: boolean; version: string} {
     try {
         parsed = JSON.parse(raw);
     } catch {
-        throw new Error("package.json is not valid JSON. Fix the file before re-running /ship.");
+        throw new Error("package.json is not valid JSON. Fix the file before running Ship again.");
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         throw new Error("package.json root must be an object");
@@ -186,7 +186,7 @@ type VersionBumpArgs =
     | {subcommand: "repair"; versionPath?: string; manifest?: string; ignoredArgs: string[]};
 
 // 版本 CLI 参数解析结果
-export type VersionBumpArgvParseResult =
+type VersionBumpArgvParseResult =
     | {ok: true; value: VersionBumpArgs}
     | {ok: false; error: string};
 

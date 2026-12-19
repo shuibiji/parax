@@ -111,7 +111,6 @@ type ProcessRunner = (
 interface QaExecutionDependencies {
     runProcess?: ProcessRunner;
     fetch?: typeof fetch;
-    now?: () => Date;
 }
 
 // 单条执行输出的最大保留字符数
@@ -490,15 +489,6 @@ function processUnverifiedReason(result: QaProcessResult): string | null {
 }
 
 /**
- * 生成当前时间戳
- * @param now 时间来源
- * @returns 标准时间文本
- */
-function timestamp(now: () => Date): string {
-    return now().toISOString();
-}
-
-/**
  * 执行命令或浏览器规格并生成证据记录
  * @param spec 命令或浏览器执行规格
  * @param context 执行上下文
@@ -513,7 +503,7 @@ async function processRecord(
     if (!spec.argv[0]) {
         throw new Error("QA process argv is required");
     }
-    const startedAt = timestamp(deps.now ?? (() => new Date()));
+    const startedAt = new Date().toISOString();
     let argv: string[];
     let options: ProcessOptions;
     if (spec.kind === "command") {
@@ -532,7 +522,7 @@ async function processRecord(
         };
     }
     const result = await (deps.runProcess ?? defaultRunProcess)(argv, options);
-    const finishedAt = timestamp(deps.now ?? (() => new Date()));
+    const finishedAt = new Date().toISOString();
     const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
         argv,
         cwd: options.cwd,
@@ -656,7 +646,7 @@ async function visualRecord(
         steps.push({command, result});
         return result;
     };
-    const startedAt = timestamp(deps.now ?? (() => new Date()));
+    const startedAt = new Date().toISOString();
     const artifactPath = visualReference(run.runId);
     let artifact = readOptionalVisualComparisonArtifact(visualDir);
     if (artifact?.status === "finalized" && !existsSync(join(context.runDir, "evidence", "executions", spec.id, "result.json"))) {
@@ -666,7 +656,7 @@ async function visualRecord(
         const initialized = await invoke("init");
         const unavailable = processUnverifiedReason(initialized);
         if (unavailable || initialized.exitCode !== 0) {
-            const finishedAt = timestamp(deps.now ?? (() => new Date()));
+            const finishedAt = new Date().toISOString();
             const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
             return {
                 id: spec.id,
@@ -712,7 +702,7 @@ async function visualRecord(
             }, pending.length * timeoutMs + 5_000);
             const unavailable = processUnverifiedReason(compared);
             if (unavailable || ![0, 2, 3].includes(compared.exitCode ?? -1) || (compared.exitCode === 3 && !compared.stdout.trim())) {
-                const finishedAt = timestamp(deps.now ?? (() => new Date()));
+                const finishedAt = new Date().toISOString();
                 const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
                 return {
                     id: spec.id,
@@ -733,7 +723,7 @@ async function visualRecord(
         const finalized = await invoke("finalize");
         const unavailable = processUnverifiedReason(finalized);
         if (unavailable || ![0, 2, 3].includes(finalized.exitCode ?? -1) || (finalized.exitCode === 3 && !finalized.stdout.trim())) {
-            const finishedAt = timestamp(deps.now ?? (() => new Date()));
+            const finishedAt = new Date().toISOString();
             const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
             return {
                 id: spec.id,
@@ -755,7 +745,7 @@ async function visualRecord(
     if (artifact.status !== "finalized" || artifact.overall === null) {
         throw new Error("QA visual artifact did not finalize");
     }
-    const finishedAt = timestamp(deps.now ?? (() => new Date()));
+    const finishedAt = new Date().toISOString();
     const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
         overall: artifact.overall,
         visualArtifact: artifactPath,
@@ -815,7 +805,7 @@ async function httpRecord(
 ): Promise<QaExecutionRecord> {
     const method = (spec.method ?? "GET").toUpperCase();
     const url = await validateBrowserNavigationUrl(spec.url);
-    const startedAt = timestamp(deps.now ?? (() => new Date()));
+    const startedAt = new Date().toISOString();
     let response: Response;
     let body: string;
     try {
@@ -828,7 +818,7 @@ async function httpRecord(
         });
         body = await response.text();
     } catch (error) {
-        const finishedAt = timestamp(deps.now ?? (() => new Date()));
+        const finishedAt = new Date().toISOString();
         const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
             url, method, error: (error as Error).message,
         });
@@ -847,7 +837,7 @@ async function httpRecord(
             unverifiedReason: `QA HTTP request failed: ${redactText((error as Error).message)}`,
         };
     }
-    const finishedAt = timestamp(deps.now ?? (() => new Date()));
+    const finishedAt = new Date().toISOString();
     const headers = Object.fromEntries(response.headers.entries());
     const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
         url, method, status: response.status, headers, body: bounded(redactText(body)),

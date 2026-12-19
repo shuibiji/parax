@@ -121,7 +121,7 @@ function highRisk(command: string, cwd: string): string | null {
     }
     const refs = args.filter((arg) => !arg.startsWith("-"));
     const targetsDefault = refs.slice(1).some((arg) => (explicitForce || arg.startsWith("+"))
-        && arg.replace(/^\+/, "").split(":").at(-1) === defaultBranch);
+        && arg.replace(/^\+/, "").split(":").at(-1)?.replace(/^refs\/heads\//, "") === defaultBranch);
     const bareDefault = args.length > 0 && args.every((arg) => arg === "-f" || arg === "--force")
         && gitOutput(cwd, ["branch", "--show-current"]) === defaultBranch;
     return targetsDefault || bareDefault

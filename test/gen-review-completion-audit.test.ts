@@ -217,7 +217,7 @@ describe("review audit", () => {
         expect(output).toContain("Keep an explicit direct requirement selected by the parent as the governing intent");
         expect(scopeCheck).toContain("Intent: <the governing requirement from Scope Drift>");
         expect(scopeCheck).toContain("Source: [plan | fallback");
-        expect(scopeCheck).toContain("Plan: <plan file path>");
+        expect(scopeCheck).toContain("Plan: <Plan reference>");
         expect(scopeCheck).toContain("[If PARTIAL or NOT DONE: list each item, its source tag, what is missing and what the investigation found; for a HIGH-impact gap, explain what breaks or degrades]");
         expect(scopeCheck).toContain("[If UNVERIFIABLE: list each item, its source tag and the specific manual check it needs]");
         expect(scopeCheck).toContain("[If scope creep: name each change and cite the evidence that places it outside the known scope]");
@@ -230,6 +230,9 @@ describe("ship audit", () => {
     test("reads only the frozen Plan", () => {
         expect(SHIP).toContain("**Use the frozen plan from the parent workflow.**");
         expect(SHIP).toContain("**Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.");
+        expect(SHIP).toContain("Use `PLAN_SNAPSHOT.body`");
+        expect(SHIP).toContain('parax-plan.ts" read-published "$PLAN_PATH"');
+        expect(SHIP).not.toContain("Read only that file");
         expect(SHIP).not.toContain("Extract from fallback sources");
     });
 
@@ -241,7 +244,7 @@ describe("ship audit", () => {
 
     test("defers NOT DONE items as P1 TODOs through the shared add policy and lists them in the PR", () => {
         const output = SHIP.replace(/\s+/g, " ");
-        expect(output).toContain("B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add policy below, with \"Deferred from plan: {plan file path}\" in its `Context`, and list each deferred item in the PR body under `## Plan Completion`.");
+        expect(output).toContain("B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add policy below, with \"Deferred from plan: {Plan reference}\" in its `Context`, and list each deferred item in the PR body under `## Plan Completion`.");
         expect(SHIP).toContain(genTodosPolicy("add"));
         expect(output).toContain("Any N → STOP and list the items that were not done.");
         expect(output).toContain("with each Y's evidence and each D as intentionally dropped.");

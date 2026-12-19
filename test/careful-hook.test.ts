@@ -302,7 +302,7 @@ describe("Careful command policy", () => {
 
 describe("Careful default-branch force pushes", () => {
     test.each([
-        "git push --force origin main", "git push -f origin HEAD:main",
+        "git push --force origin main", "git push -f origin HEAD:main", "git push -f origin HEAD:refs/heads/main",
         "git push origin +main", "git push origin +HEAD:main", 'git push -f origin "main"',
         "git push --force-with-lease --force origin main", "git push --force-with-lease origin +main",
     ])("denies an explicit force push to the default branch: %s", (command) => {
@@ -315,6 +315,8 @@ describe("Careful default-branch force pushes", () => {
         const result = commandResult("git push -f origin release/2.0").hookSpecificOutput!;
         expect(result.permissionDecision).toBe("deny");
         expect(result.permissionDecisionReason).toContain("release/2.0");
+        expect(commandResult("git push origin +HEAD:refs/heads/release/2.0").hookSpecificOutput?.permissionDecision).toBe("deny");
+        expect(commandResult("git push -f origin HEAD:refs/tags/release/2.0").hookSpecificOutput?.permissionDecision).toBe("ask");
         expect(commandResult("git push -f origin release/2x0").hookSpecificOutput?.permissionDecision)
             .toBe("ask");
     });
