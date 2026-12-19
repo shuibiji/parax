@@ -144,9 +144,9 @@ fields for this run. If an optional field is `null`, it has no content. Do not r
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining stage and downstream handoff.
 
-Use the exact `PLAN_FILE` and its full `PLAN_SNAPSHOT`; if the selected path lacks a snapshot use `parax-plan.ts read-published` on it. Read the requirements, scope, acceptance, non-goals, constraints and applicable reviews. Keep `failureModes` and `engFailureModes` distinct. `implementationTasks` and delivered phase files are location hints; don't scan task files for requirements. Use partial formal results without requiring upstream reviews, and never substitute a candidate, draft or restore point. An unresolved expectation stops only dependent work.
+Use the exact `PLAN_FILE` and its full `PLAN_SNAPSHOT`; if the selected path lacks a snapshot use `parax-plan.ts read-published` on it. Read the requirements, scope, acceptance, non-goals, constraints and applicable reviews. Keep `failureModes` and `engFailureModes` distinct. `implementationTasks` and delivered phase run IDs are location hints; don't scan task records for requirements. Use partial formal results without requiring upstream reviews, and never substitute a candidate, draft or restore point. An unresolved expectation stops only dependent work.
 
-For that Plan, keep a current full independent CASE result or obtain it from the producer:
+Reuse the `readPlanCase` receipt for this snapshot, including `null`. Only if the receipt is missing, call the reader below, even if the report has no link yet:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
@@ -158,7 +158,7 @@ const snapshot = await Bun.stdin.json();
 console.log(JSON.stringify(readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)))));' "${PARAX_ROOT}" "$PLAN_FILE"
 ```
 
-Use its exact `path` and full `body`, even if the report is unfinished. For a present CASE, if not yet validated, run `parax-case-validate.ts` on the **formal Plan** to check structure and visual references against all approved mockup paths. A wrong link, missing referenced file or invalid content stops CASE-dependent work. Only absence of both file and link yields NOT_PROVIDED. Without a Plan, user examples remain direct requirements.
+On a match, use the receipt's exact `path` and full `body`, even if the report is unfinished. Validate a found CASE only if validation for this snapshot is missing: run `parax-case-validate.ts` on the **formal Plan** to check structure and visual references against all approved mockup keys. A wrong link, missing linked record, read error or invalid content stops CASE-dependent work. Only `null` (no record and no link) yields NOT_PROVIDED. Without a Plan, user examples remain direct requirements.
 
 For an engineering or Ship checklist use the explicitly selected ID, otherwise this invocation’s delivered `path` ID. Only without either, discover both sources with `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" list`. Set `TEST_PLAN_FILE` to the selected `path`. Reuse a current complete readback or run:
 

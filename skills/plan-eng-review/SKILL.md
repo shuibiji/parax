@@ -46,7 +46,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. Store the formal ParaX Plan in `parax.db` and refer to it as `parax-plan://<slug>/<plan_key>`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -571,7 +571,7 @@ PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-Review the full snapshot, including `planBase`, prior `failureModes`, `engFailureModes`, `implementationTasks`, `approvedMockups`, `proposedDesign`, `approvedDesignDirection` and the report in `body`. A thin Plan can raise review questions. Optional prior reviews are not prerequisites. Use the design text and references in this Plan; do not open images, root DESIGN.md, Plan Direction or other phases' task files.
+Review the full snapshot, including `planBase`, prior `failureModes`, `engFailureModes`, `implementationTasks`, `approvedMockups`, `proposedDesign`, `approvedDesignDirection` and the report in `body`. A thin Plan can raise review questions. Optional prior reviews are not prerequisites. Use the design text and references in this Plan; do not open images, root DESIGN.md, Plan Direction or other phases' task batches.
 
 Read the independent CASE for this exact Plan, including when no Case report has been recorded. The existing reader binds the canonical sibling and the report link and returns the actual path and full body:
 
@@ -645,7 +645,7 @@ Use the evidence standards in Search Before Building. Run this check inside the 
 6. Compare the complete option (tests, boundaries, error paths) to shortcuts; recommend completeness when the actual difference in assisted effort is small.
 7. For a new distributable CLI, library, image or app, check build, CI/CD, target platforms, release, and how users obtain it. List explicitly deferred distribution under NOT in scope.
 
-Only if the complexity threshold triggers, stop and call AskUserQuestion: name the excess, show the minimum version and ask whether to reduce scope or proceed as planned. Wait before Section 1 or any proposed Plan change. On acceptance, send only the changed `narrowestWedge`, `nonGoals` or `recommendedApproach` fields with their complete revised text as JSON on stdin to `parax-plan.ts update-base "$PLAN_TEMP"`. Refresh and display `PLAN_SNAPSHOT` with `read-revision "$PLAN_TEMP"` before continuing; mode is `SCOPE_REDUCED`. Otherwise use `FULL_REVIEW`. Show the Step 0 conclusions, including search results or unavailability. Do not add a second scope gate, reargue the decision, silently cut components or withhold tasks based on complexity.
+Only if the complexity threshold triggers, stop and call AskUserQuestion on Claude, `ask_question` on AGY or `request_user_input` on Codex, following the preamble's fallback rules: name the excess, show the minimum version and ask whether to reduce scope or proceed as planned. Wait before Section 1 or any proposed Plan change. On acceptance, send only the changed `narrowestWedge`, `nonGoals` or `recommendedApproach` fields with their complete revised text as JSON on stdin to `parax-plan.ts update-base "$PLAN_TEMP"`. Refresh and display `PLAN_SNAPSHOT` with `read-revision "$PLAN_TEMP"` before continuing; mode is `SCOPE_REDUCED`. Otherwise use `FULL_REVIEW`. Show the Step 0 conclusions, including search results or unavailability. Do not add a second scope gate, reargue the decision, silently cut components or withhold tasks based on complexity.
 
 > **STOP.** Before running the four-section review, outside voice, required outputs, and review report (only after the Step 0 scope decision), Read `${PARAX_ROOT}/skills/plan-eng-review/sections/review-sections.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.

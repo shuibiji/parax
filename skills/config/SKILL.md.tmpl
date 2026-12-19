@@ -15,13 +15,15 @@ metadata:
 
 # /parax-config
 
-Read the arguments the user actually supplied after `/parax-config`. With arguments, run the requested operation directly, without a menu or a second confirmation. With no arguments, show the current settings and offer a choice in this conversation. Do not launch the terminal editor. Keep the caller's working directory, state root, and project slug. If the user requests inspection only or writes are prohibited, do not run a write command, even if it was named explicitly.
+Run explicit `/parax-config` requests directly without a menu or reconfirmation. With no arguments, show settings and ask in chat. Never launch the terminal editor. Keep the caller's working directory, state root and project slug. Never write during inspection or when writes are prohibited.
 
 ## Global commands
 
-Use `/parax-config list`, `defaults`, `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY`, `careful-patterns <get|set|clear> <--global|--project>`, `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E`, `refresh [H|all]`, or `concurrency [N]` (omit N to read). H and T are distinct hosts. Aliases: `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`. Run **only the matching line** below. Bind the operands after the subcommand as shell positional arguments (`"$@"`); shell-quote each supplied argument as data, preserving spaces, quotes, wildcards, missing operands and extra arguments. Never evaluate the user's command text. For help (`-h` or `--help`) or an unrecognized global command, pass the original argv to the same executable and relay its result. Global commands do not require Git.
+Use `list`, `defaults`, `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY`, `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E`, `refresh [H|all]` or `concurrency [N]` (omit N to read). H and T are distinct hosts. Aliases: `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`.
 
-For `careful-patterns`, choose exactly one scope: `--global` for the current user or `--project` for the project identified from the working directory. `get` prints the rules, `set` replaces them with the complete stdin text through EOF including line breaks, and `clear` empties them. These rules are separate from the six keys and the menu.
+Run only the matching line. Bind operands as `"$@"`, quoting each as data. Never evaluate user text. Preserve exact argv, including missing or extra arguments. Pass help and unknown commands unchanged to the same CLI. No Git required.
+
+For `careful-patterns <get|set|clear> <--global|--project>`, replace the example `get --global` with the user's exact operands. Never infer a scope. The CLI requires one: `--global` (current user) or `--project` (project in the working directory). `get` prints rules, `set` replaces them from stdin through EOF including newlines, and `clear` empties them. These rules are outside the six keys and menu.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-config.ts" list "$@"
@@ -30,14 +32,14 @@ bun "${PARAX_ROOT}/bin/parax-config.ts" get "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" is-set "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" set "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" reset "$@"
-bun "${PARAX_ROOT}/bin/parax-config.ts" careful-patterns "$@"
+bun "${PARAX_ROOT}/bin/parax-config.ts" careful-patterns get --global
 bun "${PARAX_ROOT}/bin/parax-config.ts" show "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" review "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" refresh "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" concurrency "$@"
 ```
 
-Return the CLI output. `list` includes all six keys with their effective values and sources; `defaults` gives their defaults. All keys, including `routing_declined`, work directly. `is-set` returning `false` is a successful read. A successful set or reset may print nothing; report completion from exit 0. Reset removes the override. Report actual errors and exit codes without retrying a write.
+Relay output, errors and exit codes. Never retry writes. `list` shows all six effective values and sources; `defaults` shows defaults. Direct commands include `routing_declined`. `is-set` may return `false` successfully. A silent set or reset succeeds on exit 0. Reset removes the override.
 
 ## Current project
 

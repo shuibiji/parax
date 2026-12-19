@@ -94,11 +94,10 @@ describe("Skill discovery descriptions", () => {
         expect(DESCRIPTION.upgrade).toContain("Upgrades ParaX while preserving its recorded");
     });
 
-    test("the external reviewer supports all hosts and safety templates retain their Claude boundary", () => {
+    test("the external reviewer and safety skills describe cross-host support", () => {
         expect(DESCRIPTION.codex).toContain("Available on Claude, Codex and AGY.");
-        expect(DESCRIPTION.codex).not.toContain("Claude Code only");
-        for (const name of ["careful", "freeze", "unfreeze"]) {
-            expect(DESCRIPTION[name], name).toContain("Claude Code only");
+        for (const name of ["codex", "careful", "freeze", "unfreeze"]) {
+            expect(DESCRIPTION[name], name).not.toContain("Claude Code only");
         }
     });
 });

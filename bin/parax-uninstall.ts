@@ -16,8 +16,7 @@ import {homedir} from "node:os";
 import {basename, dirname, join, resolve, sep} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
-import {codexSkillsRoot} from "../hosts/codex.ts";
-import {hostConfigRoot} from "../lib/routing-write.ts";
+import {codexSkillsRoot, hostConfigRoot} from "../lib/routing-write.ts";
 import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
 import {
     isProcessAlive as isBrowserProcessAlive,

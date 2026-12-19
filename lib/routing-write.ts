@@ -57,6 +57,18 @@ export function hostConfigRoot(host: RoutingHost, env: Readonly<NodeJS.ProcessEn
 }
 
 /**
+ * 优先使用显式技能目录，否则在 Codex 配置目录下发现技能
+ * @param home 已解析的 Codex 配置目录，探测时按需读取
+ */
+export function codexSkillsRoot(home?: string): string {
+    const root = process.env.PARAX_SKILLS_ROOT?.trim() || join(home ?? hostConfigRoot("codex"), "skills");
+    if (!isAbsolute(root)) {
+        throw new Error(`PARAX_SKILLS_ROOT must be an absolute path: ${root}`);
+    }
+    return resolve(root);
+}
+
+/**
  * 返回宿主全局指令文件路径
  * @param host 目标宿主
  * @param env 路径环境变量

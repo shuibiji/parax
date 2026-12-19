@@ -212,7 +212,7 @@ This Plan has no UI scope. Plan Design Review is not applicable.
 Inline: leave the shared draft intact, return `designReview=null` and `DESIGN_REVIEW_TASKS_INPUT=none` plus actual reference changes. Standalone with approved changes: show the final list, run only **Publish the Business Plan**, compare the published list, and show the exact Plan reference. Explain which CASE needs revision and which earlier engineering conclusions or QA checklist may be stale. Stop this path on publication/readback failure with its actual diagnostic. Standalone with no changes, discard only this entry’s unpublished business revision:
 
 ```bash
-rm -f -- "$PLAN_TEMP"
+rm -f -- "$PLAN_TEMP" "$PLAN_TEMP.original" || exit $?
 ```
 
 Both no-UI exits produce no visuals, scores, phase tasks (including zero tasks), TODOs, Review Log, Dashboard, or Review Report.

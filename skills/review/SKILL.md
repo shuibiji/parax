@@ -48,7 +48,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. Store the formal ParaX Plan in `parax.db` and refer to it as `parax-plan://<slug>/<plan_key>`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -608,11 +608,11 @@ Read the entire `${PARAX_ROOT}/skills/review/checklist.md`. If unreadable, repor
 Reuse the effective patch and untracked bodies; read the full changed files not already read (for deletions use the baseline). If the target changes, update only affected inputs, classification, scope and completion. From Implement, verify the exact target and committed/uncommitted changes against the handed-off commands, exits, key output, coverage and unfinished work; run only missing applicable verification.
 
 <!-- parax-decision:route:pipeline -->
-For a formal Plan use `PLAN_SNAPSHOT.body` in full, `failureModes` for requirement failures, `engFailureModes` for engineering failures and `implementationTasks` for implementation. Optional nodes can be absent. No list replaces full requirements. `TEST?=no` or a known failure does not make broken behavior desirable. Reuse applicable prior phase readbacks; only when task provenance matters read a delivered exact file with `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_FILE"`. Check `metadata.phase`, `metadata.plan`, complete `tasks`, and relevant `files` and `verify`; P3 follow-ups are outside current delivery. Do not publish or aggregate tasks here.
+For a formal Plan use `PLAN_SNAPSHOT.body` in full, `failureModes` for requirement failures, `engFailureModes` for engineering failures and `implementationTasks` for implementation. Optional nodes can be absent. No list replaces full requirements. `TEST?=no` or a known failure does not make broken behavior desirable. Reuse applicable prior phase readbacks; only when task provenance matters read the delivered run by its exact `path` ID with `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_FILE"`. Check `metadata.phase`, `metadata.plan`, complete `tasks`, and relevant `files` and `verify`; P3 follow-ups are outside current delivery. Do not publish or aggregate tasks here.
 
 Read `bun "${PARAX_ROOT}/bin/parax-review-log.ts" read` once; use the strict array and the same `---HEAD---` trailer. Exact Plan binding can span storage branches. Use engineering status `clean` or `issues_open` and mode `FULL_REVIEW` or `SCOPE_REDUCED` as context, never implementation proof. Missing optional records: skip. On a read error keep the original diagnostic and continue checks independent of that record.
 
-For the exact selected Plan, read the independent CASE through its producer; validate the complete body and all approved image paths before using any scenario. No report link is required if the file already exists:
+For the exact selected Plan, read the independent CASE through its producer; validate the complete body and all original approved image keys before using any scenario. No report link is required if the record already exists:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
@@ -628,7 +628,7 @@ if (found) {
 console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE"
 ```
 
-Only `null` means both file and link are absent. On wrong reference, linked missing file, read error, invalid structure or visual association, retain the diagnostic and stop scenario checks; continue independent checks. Do not search for another CASE.
+Only `null` means both CASE record and link are absent. On a wrong reference, missing linked record, read error, invalid structure or visual association, retain the diagnostic and stop scenario checks; continue independent checks. Do not search for another CASE.
 
 ## Design System Artifact Policy
 
@@ -658,7 +658,7 @@ directions within the user's constraints and those of any selected Plan.
 For a frontend design check, judge changes against the root system. Do not flag a pattern it endorses
 as a design deviation. If the root system is missing, review the changes against general design principles.
 
-Distinguish `proposedDesign`, `approvedDesignDirection` and `approvedMockups`. For each applicable screen open the exact PNG `path` from its final Plan row and compare the implementation with its `direction` and `notes`. With no applicable row, use the applicable text. Only for an independently selected design directory, reuse its approved result or run `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$DESIGN_DIR"` and open its actual approved PNG. For a selected standalone PNG read that exact file; for a chosen HTML/component use `finalized read "$DESIGN_DIR"` on the same CLI and read `metadata` and complete `content`.
+Distinguish `proposedDesign`, `approvedDesignDirection` and `approvedMockups`. Keep each approved row's original `path` as its CASE key. To view images, use `mockupPaths` from `${PARAX_ROOT}/lib/plan-artifact.ts` with the current `paraxStateRoot()`, the selected Plan's slug and `PLAN_SNAPSHOT.approvedMockups.map(row => row.path)`. For each applicable screen open the resolved PNG at its final row's index and compare the implementation with its `direction` and `notes`. With no applicable row, use the applicable text. Only for an independently selected design directory, reuse its approved result or run `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$DESIGN_DIR"` and open its actual approved PNG. For a selected standalone PNG read that exact file; for a chosen HTML/component use `finalized read "$DESIGN_DIR"` on the same CLI and read `metadata` and complete `content`.
 
 For a selected design audit use `bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-read "$REPORT"`, and `audit baseline-read "$BASELINE"` when needed. Inspect referenced screenshots and match URL, target, scope, page and dispositions (`verified`, `best-effort`, `reverted`, `deferred`). Same-day replacement, changed implementation, missing pixels or a different target limits applicability. Do not select by recency, require a browser run, or treat HTML as live verification. No optional material: skip; on a real read error retain other evidence and identify any required visual claim still unverified.
 

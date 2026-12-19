@@ -19,12 +19,11 @@ assets. Use repository search to find relevant sources. Establish the requiremen
   requests Plan publication. Do not rediscover an exact background path to read it again. Supplementary
   materials do not replace an adopted primary Plan unless the user changes the source.
 - For explicitly independent direct requirements or a non-Plan source, skip Plan discovery. Otherwise,
-  when no Plan output is requested and no exact Plan was given, look for formal Plans at the top of
-  `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`. Use the complete `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`
-  naming rule (canonical author and branch segments, each with single internal hyphens). Strictly read
-  every candidate with `read-published`. Use its actual problem and goal to establish relevance; keep
-  conflicts for clarification. No candidates, none relevant or none adopted: continue with root output.
-- Discard partial paths on enumeration failure. Report the exact source and error; skip unreadable
+  when no Plan output is requested and no exact Plan was given, run `bun "${PARAX_ROOT}/bin/parax-plan.ts" list`.
+  For each `PLAN_CANDIDATE` reference, run `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-background-reference>"`.
+  Use the problem and goal in each complete snapshot to establish relevance; keep conflicts for clarification.
+  On `NO_PLAN`, no relevant candidates or none adopted, continue with root output.
+- Discard partial references on enumeration failure. Report the exact source and error; skip unreadable
   optional material, retain other successful reads. For a required Plan failure keep its target and
   requirement; pause only the dependent steps.
 - Keep each adopted background snapshot with its source path. Bind `PLAN_FILE` and `PLAN_SNAPSHOT`

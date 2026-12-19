@@ -11,6 +11,7 @@ ParaX and the user share one formal backlog at `<repository-root>/TODOS.md`. The
 
 <!-- parax-todo-id: <stable generated ID> -->
 ### <Title>
+<!-- parax-todo-source: <encoded component>:<encoded sourceKey> -->
 
 **What:** One-line observable work
 
@@ -28,6 +29,7 @@ ParaX and the user share one formal backlog at `<repository-root>/TODOS.md`. The
 
 <!-- parax-todo-id: <same stable ID> -->
 ### <Title>
+<!-- parax-todo-source: <encoded component>:<encoded sourceKey> -->
 
 <the original item fields>
 **Completed:** vX.Y.Z (YYYY-MM-DD)
@@ -36,6 +38,8 @@ ParaX and the user share one formal backlog at `<repository-root>/TODOS.md`. The
 The document starts at byte zero with exactly one `# TODOS` heading. `## Completed` occurs exactly once and is the final H2 boundary. Every other H2 is a unique component whose name is non-empty and has no surrounding whitespace. Components are sorted by name in ascending UTF-16 code unit order. Open items use ascending priority, title, and ID order within a component. Completed items use ascending `Completed` value, title, and ID order.
 
 Every item has one `parax-todo-id` marker with a unique ID of 8 to 64 lowercase letters, digits, or hyphens that starts with a letter or digit, immediately followed by one non-empty H3 title without surrounding whitespace. `What`, `Why`, `Context`, `Effort`, and `Priority` are required in that order. `Depends on` and `Blocked by` are optional and retain that order. Each field appears at most once and has a non-empty value. `Fixed` is optional only for open items and follows the dependency fields. `Completed` is required only for completed items and is their final field; completed items never retain `Fixed`. Markdown fences must be closed, and headings or fields inside them are ignored as examples. Any H1 other than `# TODOS`, any H2 after `## Completed`, any H3 without its marker, and any unknown field inside an item are invalid. Other prose is preserved when a point update does not own it.
+
+For items created with a `sourceKey`, the CLI writes a `parax-todo-source` comment after the title. It encodes the full `component` and `sourceKey` separately with `encodeURIComponent` and joins them with a colon. The comment stays with the item when it moves to `## Completed`.
 
 Priority meanings:
 
@@ -131,13 +135,13 @@ The formal file must be a regular non-symlink file containing valid UTF-8 text. 
 }
 ```
 
-Every item carries the `add` fields. An item that already has an ID in the original file keeps it as `id` and omits `sourceKey`; an item without one carries `sourceKey` instead. An open item that already has a `Fixed` line carries `fixed`; every completed item carries `version` and `date`.
+Use the `add` fields with exactly one of `id` or `sourceKey`. Keep an existing ID as `id` and omit `sourceKey`; this writes no source comment. If that would lose a recorded source, leave the file untouched. For an item without an ID, supply `sourceKey` so the CLI generates the ID and source comment. An open item that already has a `Fixed` line carries `fixed`; every completed item carries `version` and `date`.
 
 ## Commands
 
 - `check`: strictly parse the fixed root file. Missing returns exit `3` with `{status,target}`. Canonical returns exit `0` with `{status,target,content,open,completed}`. An existing malformed candidate returns exit `2` with `{status,target,content}`, where `content` is the unparsed original text, and explains the error on stderr; a candidate that cannot be read as text returns exit `2` with the error on stderr only.
 - `init`: create the empty canonical document when the file is missing. A canonical existing file is preserved as an idempotent no-op. An invalid existing candidate is rejected.
-- `add <input-json-path>`: create one open item or point-update the open item with the same stable identity, keeping its `Fixed` field. A missing file is created with this item. The ID is derived from `component` and `sourceKey`. An identical retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content is rejected.
+- `add <input-json-path>`: create one open item or point-update the open item with the same stable identity, keeping its `Fixed` field. A missing file is created with this item. The ID is derived from `component` and `sourceKey`. If that ID already exists, `add` checks both values against the `parax-todo-source` comment on the open or completed item. If the source is missing or differs, `add` rejects the write and leaves the file unchanged. With a matching source, an identical retry is a no-op and any change to a completed item is rejected.
 - `annotate-fixed <input-json-path>`: upsert the `Fixed` field on one exact open ID. An identical retry is a no-op. A completed ID is left unchanged as a no-op.
 - `complete <input-json-path>`: remove the item from its open component, drop its `Fixed` field when present, and append `Completed` before deterministically sorting the completed section. A component left without items or notes is removed. An exact completed retry is a no-op. A different version or date for the same completed ID is rejected.
 - `reorganize <input-json-path>`: for a malformed existing file only. Rewrite the whole file in the canonical structure from the input. Items with `id` keep it; the others derive their ID from `component` and `sourceKey`. Only the listed items are written. Use the returned original text, including notes outside items: if the input cannot preserve it without inventing missing facts, leave the file untouched. A file that is already canonical is left unchanged, and a missing file is rejected.

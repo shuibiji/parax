@@ -23,13 +23,14 @@ At the end of Phase 6, before the shared finalize command, compare the available
 
 ## Shared QA Baseline
 
-Freeze the requested behavior, environment, target, mutation permission, exact Plan path, and source
+Freeze the requested behavior, environment, target, mutation permission, exact Plan reference, and source
 checkout before execution. A missing Plan is valid for direct QA and uses the existing null identity.
 When a Plan is selected, reuse the complete `PLAN_SNAPSHOT` for its exact `PLAN_FILE`.
-If the selected path has not yet been read, get its snapshot once through the formal reader. Derive the independent CASE path from the exact canonical Plan filename. Reuse the full CASE and any validation result already available for those inputs.
-If you lack the full text, read the entire existing CASE even if the report is unfinished. For outstanding validation, use
+If the selected reference has not yet been read, get its snapshot once through the formal reader. Reuse the `readPlanCase` receipt for that snapshot and any applicable validation result. If the receipt is missing, call the intake reader for this same Plan, even if the report is unfinished.
+For a hit, use its exact `path` and full `body`. Only `null` means both the CASE record and the report link are absent.
+For outstanding validation, use
 `parax-case-validate.ts` on the selected Plan or the validation in `parax-qa-run.ts init`; keep the original diagnostic.
-Only absence of both the file and its reference means NOT_PROVIDED. A bad link, missing referenced file, read error or invalid CASE stops init before it creates a run directory.
+For `null`, record NOT_PROVIDED. A bad link, missing linked record, read error or invalid CASE stops init before it creates a run directory.
 Report the diagnostic and results of independent checks that need no formal run. Keep the selected Plan; never fall back to an embedded CASE, another Plan or standalone QA.
 
 Classify the real observable boundary before starting an executor. Record the business scope separately,

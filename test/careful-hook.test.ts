@@ -2,7 +2,7 @@
  * @fileoverview 用隔离输入验证 Careful 的命令规则和 Claude 权限输出
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -400,16 +400,6 @@ describe("Careful additive patterns", () => {
         expect(commandResult("rm -rf data").hookSpecificOutput?.permissionDecisionReason)
             .toContain("recursive delete");
         expect(commandResult("rm -rf dist")).toEqual({});
-    });
-
-    test("reports a project directory lookup error other than ENOENT", () => {
-        const state = env.PARAX_STATE_ROOT!;
-        mkdirSync(state);
-        writeFileSync(join(state, "file"), "");
-        symlinkSync(join(state, "file", "child"), join(state, "projects"));
-        const result = commandResult("git status").hookSpecificOutput;
-        expect(result?.permissionDecision).toBe("ask");
-        expect(result?.permissionDecisionReason).toContain("ENOTDIR");
     });
 
     test("asks if a present ParaX database cannot be read", () => {

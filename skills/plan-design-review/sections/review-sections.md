@@ -374,7 +374,7 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
 The project stores one ordered batch in `parax_phase_tasks`. Use the returned run ID for new and reused batches. A zero-task run stores only `empty-run` at order 0 and returns `phase-complete` with `task_count:0`.
 
-The strict result supplies the task list and exact file path to show the user. Priorities describe
+Show the user the task list and exact run ID from the strict result's `path` field. Priorities describe
 implementation work: P1 before release, P2 in the same branch, and P3 later TODO. They do not turn
 this informational design review into a Ship gate.
 

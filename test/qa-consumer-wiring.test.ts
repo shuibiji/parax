@@ -74,7 +74,8 @@ describe("QA consumers", () => {
         const ship = [read("skills/ship/SKILL.md"), read("skills/ship/sections/plan-completion.md")].join("\n");
         expect(ship).toContain("owner=ship");
         expect(ship).toContain("Standalone Ship skips CASE QA and hands off `none / NOT_APPLICABLE / 0` without creating a run");
-        expect(ship).toContain("Only when both the independent CASE file and its reference are absent is a Plan-bound check NOT_APPLICABLE");
+        expect(ship).toContain("Only `null` means both the CASE record and the report link are absent.");
+        expect(ship).toContain("For `null`, the Plan-bound check is NOT_APPLICABLE. Use the no-run handoff in that case.");
         expect(ship).toContain("each new Ship invocation creates a fresh owner=ship report-only run after Plan Verify");
         expect(ship).toContain('parax-qa-run.ts" init < "$SHIP_QA_INIT_INPUT"');
         expect(ship).toContain("On exit 0 with a usable reply, take the directory from `init.runDir` and the ID from `init.run.runId`");

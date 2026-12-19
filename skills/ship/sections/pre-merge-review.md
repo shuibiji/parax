@@ -3,8 +3,8 @@
 
 Review the diff for structural issues that tests don't catch.
 
-1. Read `${PARAX_ROOT}/skills/review/checklist.md` (the inline pass — the same
-   file /review reads at its Step 2.3). If the file cannot be read, **STOP** and report
+1. Read `${PARAX_ROOT}/skills/review/checklist.md` for the same inline pass
+   used by Review. If the file cannot be read, **STOP** and report
    the error. Never skip the pre-landing review because the checklist is unreadable.
 
 **Suppressions — these are NOT findings. Do not report them.**
@@ -116,6 +116,8 @@ Plan-review example:
 
 > **STOP.** Before running the frontend-only Design Review Lite pass (Step 10), Read `${PARAX_ROOT}/skills/ship/sections/design-review-lite.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
+
+## Step 9 (continued): Combine findings and apply Fix-First
 
 ### Selection (rules, no script)
 
@@ -531,17 +533,17 @@ List simplification suggestions separately; they are not included in these count
 
 10. Persist the review result to the ledger. `plan` is the located plan's basename
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
-   standalone `/review` run:
+   standalone Review run:
 ```bash
 echo '{"type":"review","plan":"<basename|none>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"qa_run_id":"<run-id|not_attached>","qa_result":"PASS|FAIL|UNVERIFIED|NOT_APPLICABLE","qa_current":QA_CURRENT,"via":"ship"}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 Use actual unresolved counts. For a selected QA run reuse its applicable `check-current` receipt, or set `QA_RUN_DIR` to the selected receipt’s exact directory and run `bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` with the applicable target revision. Keep its ID, original overall, actual currentness (including false/3), and reasons for the PR and handoff. If a required read fails, omit all three QA fields and report the diagnostic and its effect. Use `not_attached/NOT_APPLICABLE/false` only when no run was selected. Preserve actual test results in the summary. Use the writer's strict ledgerPath/records receipt.
 - Use the checklist round’s actual `quality_score` and pass its complete `checklists` object unchanged. This includes forced checks run sequentially on a small diff.
 - Keep an `error` entry for each affected checklist if reading the target or checklist material fails, or if dispatch fails to create a task. Only when no checklist was attempted and there is no error to record should you use `10.0` and omit `checklists` entirely.
-- `cases` = this run's independent CASE check, using the same object shape as `/review`
+- `cases` = this run's independent CASE check, using the same object shape as Review
   (`{"id":"S1","implemented":true,"asserted":true}`), one entry per `### S<n>` block with no
   omissions. Omit the whole field when CASE is absent or ship is standalone. Do not copy a prior
-  `/review` row blindly: the pre-landing review must re-check current code and tests because this
+  Review row blindly: the pre-landing review must re-check current code and tests because this
   newer row supersedes the earlier review record. `cases` does not summarize full-plan completion;
   Step 8 and the findings/verdict carry obligations outside CASE.
 - `findings` = array of per-finding records. Include it only when there are actual actions to preserve.

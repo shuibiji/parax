@@ -45,7 +45,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. Store the formal ParaX Plan in `parax.db` and refer to it as `parax-plan://<slug>/<plan_key>`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -396,7 +396,7 @@ approved mockups and actual tasks. Risks and current failures do not prescribe a
 Read available approved images. When an image is unavailable, use confirmed textual constraints,
 report the missing visual evidence, and leave its path in the association check.
 
-For an exact phase-task run ID from the handoff, read its metadata and tasks. Compare `metadata.plan`
+Set `TASK_FILE` to the exact phase-task run ID from the handoff, if supplied, and read that batch's metadata and tasks. Compare `metadata.plan`
 with the exact `PLAN_FILE` basename; report a mismatch and stop using that input:
 
 ```bash
@@ -418,7 +418,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$SOURCE_PLAN_TEMP" || exit 
 Consume its aggregated tasks, then remove only this source view after successful consumption:
 
 ```bash
-rm -- "$SOURCE_PLAN_TEMP"
+rm -- "$SOURCE_PLAN_TEMP" "$SOURCE_PLAN_TEMP.original"
 ```
 
 On failure, keep diagnostics and stop dependent work. Do not publish the view or replace confirmed
@@ -479,8 +479,9 @@ CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
-Use the shared writer for the selected formal Plan. In one project transaction it checks the complete
-input and all approved image associations, saves atomically and returns the CASE path and body:
+The shared writer checks the complete CASE structure and all approved image associations before the
+transaction. Within it, the writer looks up the current CASE by project and Plan ID, checks the report
+link, and reuses identical content or saves the body and search index together. It returns `{path,body}`:
 
 ```bash
 bun -e '

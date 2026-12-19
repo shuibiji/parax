@@ -1,7 +1,7 @@
 ---
 name: unfreeze
 description: |
-  Remove the current project's Freeze edit boundary without ending the conversation. Claude Code only.
+  Remove the current project's Freeze edit boundary without ending the conversation.
 allowed-tools:
   - Bash
   - Read

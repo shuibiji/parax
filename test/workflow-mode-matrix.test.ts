@@ -70,7 +70,7 @@ describe("no-plan routing", () => {
     test("ship freezes the selected mode and records none for a standalone Plan", () => {
         const text = skill("ship");
         expect(text).toContain("NO_PLAN → continue in standalone mode; no plan-scoped checks apply");
-        expect(text).toContain("Pipeline: SHIP_MODE=pipeline, PLAN_PATH=<selected absolute path>");
+        expect(text).toContain("Pipeline: SHIP_MODE=pipeline, PLAN_PATH is the selected parax-plan://<slug>/<plan_key> reference from PLAN_FILE, PLAN_BASE is its plan key.");
         expect(text).toContain("Standalone: SHIP_MODE=standalone, PLAN_PATH is empty, PLAN_BASE=none");
         expect(text).toContain('plan is the located plan\'s basename (pipeline mode) or "none" (standalone)');
     });
@@ -101,7 +101,7 @@ describe("pipeline evidence", () => {
 
     test("CASE absence, read errors, validation failures and same-path changes have separate exits", () => {
         const text = skill("implement");
-        expect(text).toContain("On a reader error (wrong link, missing linked file, unreadable file), report the original diagnostic and stop dependent implementation");
+        expect(text).toContain("On a reader error (wrong link, missing linked record, unreadable CASE), report the original diagnostic and stop dependent implementation. Do not substitute another record or treat the error as absence.");
         expect(text).toContain("null means both CASE record and link are absent. If the user already chose Case first");
         expect(text).toContain("with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking");
         expect(text).toContain("Require exit 0 and VALID_CASE");

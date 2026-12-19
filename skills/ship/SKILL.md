@@ -46,7 +46,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. Store the formal ParaX Plan in `parax.db` and refer to it as `parax-plan://<slug>/<plan_key>`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -474,14 +474,14 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 
 Freeze these workflow values and reuse them through Step 20; later steps must not rerun
 the locator or select another plan:
-- Pipeline: `SHIP_MODE=pipeline`, `PLAN_PATH=<selected absolute path>`,
-  `PLAN_BASE=<basename of PLAN_PATH>`.
+- Pipeline: `SHIP_MODE=pipeline`, `PLAN_PATH` is the selected `parax-plan://<slug>/<plan_key>` reference
+  from `PLAN_FILE`, `PLAN_BASE` is its plan key. Keep the complete `PLAN_SNAPSHOT` from that same strict read.
 - Standalone: `SHIP_MODE=standalone`, `PLAN_PATH` is empty, `PLAN_BASE=none`.
 
 For a continuation resume at the first unfinished step, keeping successful receipts, current inputs and decisions. On an approved change of primary source, strictly read its actual delivered path and update mode, path, basename and snapshot together; recheck only affected work.
 
 **Re-run behavior (idempotency):**
-Re-running `/ship` means "run the whole checklist again." Every applicable verification step
+Re-running Ship means "run the whole checklist again." Every applicable verification step
 (tests, coverage audit, plan completion, pre-landing review, adversarial review on every host,
 VERSION/CHANGELOG check) runs on every invocation. Only outward actions are idempotent:
 - Step 12: If VERSION already bumped, skip the bump but still read the version
@@ -489,7 +489,7 @@ VERSION/CHANGELOG check) runs on every invocation. Only outward actions are idem
 - Step 19: If PR exists, update the body instead of creating a new PR
 Step 20 is append-only audit: every completed invocation writes one metrics row, including reruns.
 That row never decides whether an outward action should repeat.
-Never skip a verification step because a prior `/ship` run already performed it.
+Never skip a verification step because a prior Ship run already performed it.
 
 ---
 
@@ -566,7 +566,7 @@ substitute the printed `BASE_BRANCH` for `<base>`. For Git comparisons, use the 
 
 3. Run `git diff <base>...HEAD --stat` and `git log <base>..HEAD --oneline` to see the branch changes and commits.
    For local `diff`, `log` and `merge-base` comparisons, use `origin/<base>` when only the remote-tracking ref exists.
-   Use that resolved ref wherever a later step says `<comparison-ref>`.
+   Use that ref as `<comparison-ref>` until Step 3 merges the remote base.
    If neither ref is available, report the Git error without fetching ahead of Step 3. Keep the detected branch name for
    fetch, merge, version commands and the PR/MR target. If there are no changes to deliver, commits to push or PR updates to make, stop without manufacturing a release or ledger row.
 
@@ -679,9 +679,9 @@ Design, Case, external review and Outside Voice records are displayed only; none
 
 Use the relevant Review ledger results for this exact Plan (or the standalone branch). Disclose missing engineering review for a large change or design review for frontend work; prior clearance never replaces the current pre-landing review.
 
-In pipeline mode use the selected `parax-plan.ts read-published` snapshot: `planPath`, `body`, `planBase`, `failureModes`, `implementationTasks`, `engFailureModes`, `approvedMockups`, `proposedDesign`, `approvedDesignDirection`. Assess full requirements, acceptance and constraints; keep engineering failures distinct from requirement failures. Tasks only locate work. For handed-off phase paths, when needed run `parax-phase-tasks.ts read <exact-path>` and check metadata.plan, metadata.phase, tasks, files and Verify. Use published partial work as such.
+In pipeline mode use the selected `parax-plan.ts read-published` snapshot: `planPath`, `body`, `planBase`, `failureModes`, `implementationTasks`, `engFailureModes`, `approvedMockups`, `proposedDesign`, `approvedDesignDirection`. Assess full requirements, acceptance and constraints; keep engineering failures distinct from requirement failures. Tasks only locate work. For handed-off phase task run IDs, when needed run `parax-phase-tasks.ts read <run-id>` and check metadata.plan, metadata.phase, tasks, files and Verify. Use published partial work as such.
 
-Keep the Dashboard's full independent CASE and validation for this exact Plan. If the body is missing, use the official reader with the frozen snapshot:
+For the selected Plan, reuse the Dashboard's `readPlanCase` receipt (including `null`) and any validation for that snapshot. Only if the receipt is missing, use the official reader with the frozen snapshot:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
@@ -692,7 +692,7 @@ const snapshot = await Bun.stdin.json();
 console.log(JSON.stringify(readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)))));' "${PARAX_ROOT}" "$PLAN_PATH" || exit $?
 ```
 
-Only `null` means no file and no link. Retain the returned `path` and complete `body`; if association validation is missing, run `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_PATH"` against the full approved list and require `VALID_CASE`, exit 0. Wrong links, invalid or unreadable sources stop their dependents, not independent checks. Do not replace the exact file or require an upstream completion marker.
+Only `null` means no CASE record and no link. For a found CASE, retain the returned `path` and complete `body`; if association validation is missing, run `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_PATH"` against the full approved list and require `VALID_CASE`, exit 0. Wrong links, invalid or unreadable sources stop their dependents, not independent checks. Do not replace the selected CASE or require an upstream completion marker.
 
 For each relevant screen read the final approved row's exact PNG, direction and notes. A missing PNG leaves that item unverified; continue other requirements. Only for a selected design report run `parax-design.ts audit report-read <exact-report>` and inspect its actual screenshots; use `audit baseline-read <exact-baseline>` only when needed. For selected HTML use `parax-design.ts finalized read <exact-directory>` and read the actual source. Optional omissions do not gate release. An explicit visual acceptance requirement remains in completion and bounded QA.
 
@@ -754,7 +754,9 @@ that never saw the base. Report the failed fetch and preserve the checkout; test
 schema.rb, CHANGELOG ordering). If conflicts are complex or ambiguous, **STOP** and
 show them.
 
-**If already up to date:** Continue silently.
+After a successful merge, including an already up-to-date result or a completed conflict resolution,
+set `<comparison-ref>` to `origin/<base>`, the remote baseline just merged. Use it for all later diffs
+and logs. Keep `<base>` as the short branch name for version commands and the PR/MR target.
 
 ---
 
@@ -946,7 +948,7 @@ Run the authorized build separately. Follow the existing rules for Plan Verify, 
 before any push. Use its JSON only after exit 0, or after exit 3 with the command's closed status JSON.
 Any other non-zero exit is a parser or read failure: STOP and report it.
 If it exits 3 or reports `base: null`, STOP because the protection boundary is unknown. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the original
-`/ship` invocation as permission to push a protected branch. Use the exact current branch reported
+Ship invocation as permission to push a protected branch. Use the exact current branch reported
 by Git for every command below.
 
 **Idempotency check:** Check if the branch is already pushed and up to date.
@@ -1043,7 +1045,7 @@ Use `parax-version-bump` for deterministic version writes.
 - Apply Step 16 to the final content and disclose each unverified suite and its reason.
 - **Step 7 generates coverage tests.** They must pass before committing. Never commit
   failing tests.
-- **The goal is: user says `/ship`, next thing they see is the review + PR URL.**
+- **When the user requests Ship, deliver the review and PR URL.**
 
 _Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 

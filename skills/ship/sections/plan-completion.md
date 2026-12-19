@@ -33,14 +33,15 @@ audit reads the same current business branch as the parent's later checks.
 **Subagent prompt:** pass these instructions to the subagent:
 
 > You are running a ship-workflow plan completion audit. The base branch is `<base>`.
-> The parent workflow selected this exact plan before Step 1: `<PLAN_PATH>`
-> Read that plan; do not locate or substitute another one.
+> The parent selected this exact Plan reference before Step 1: `<PLAN_PATH>` (key: `<PLAN_BASE>`).
+> Here is the complete strict snapshot from that same read: `<PLAN_SNAPSHOT>`.
 > Do not commit, push, or edit anything — report only.
 >
-> **Use the frozen plan from the parent workflow.** The parent selected
-`PLAN_PATH` before Step 1 and passed that exact path in this prompt. Read only that file.
-Do not rescan for Plans or substitute a different path — Step 1 already scoped review clearance to
-`PLAN_BASE`, so changing Plans here would make the clearance check and completion audit disagree.
+> **Use the frozen plan from the parent workflow.**
+Use `PLAN_SNAPSHOT.body` from the same strict read as the frozen `parax-plan://` reference in `PLAN_PATH`.
+Only if this context lacks the snapshot, run `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_PATH"`
+and use the returned snapshot. Never open the reference as a file, rescan for Plans or substitute another Plan.
+Step 1 scoped review clearance to this same `PLAN_BASE`.
 
 **Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.
 Report the failure and its reason; the parent handles the `audit_failed` path. Emitting
@@ -178,7 +179,7 @@ Reuse a decision or manual confirmation that still applies to the same item and 
 1. **Any NOT DONE items** (highest priority). AskUserQuestion with the checklist:
    A) Stop — implement the missing items before shipping.
    B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add
-      policy below, with "Deferred from plan: {plan file path}" in its `Context`, and list
+      policy below, with "Deferred from plan: {Plan reference}" in its `Context`, and list
       each deferred item in the PR body under `## Plan Completion`.
    C) Intentionally dropped — note in PR body: "Plan items intentionally dropped:
       {list}."
@@ -374,11 +375,11 @@ If the checkout has changed and the current code needs verification, start a new
 still applies, skip repeated QA and go straight to result handling and handoff below.
 
 For a new check, or if CASE details are needed to assess an earlier result, reuse the complete snapshot for the frozen `PLAN_PATH`.
-If that path has not yet been read, get its snapshot once through the formal reader. Derive the independent CASE path from the exact canonical Plan filename. Reuse the full CASE and any validation result already available for those inputs.
-If you lack the full text, read the entire existing CASE even if the report is unfinished. For outstanding validation, use
+If that reference has not yet been read, get its snapshot once through the formal reader. Reuse the `readPlanCase` receipt for that snapshot and any applicable validation result. If the receipt is missing, call the intake reader for this same Plan, even if the report is unfinished.
+For a hit, use its exact `path` and full `body`. Only `null` means both the CASE record and the report link are absent.
+For outstanding validation, use
 `parax-case-validate.ts` on the selected Plan or the validation in `parax-qa-run.ts init`; keep the original diagnostic.
-Only when both the independent CASE file and its reference are absent is a Plan-bound check NOT_APPLICABLE.
-Use the no-run handoff in that case. On a bad link, missing referenced file, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims.
+For `null`, the Plan-bound check is NOT_APPLICABLE. Use the no-run handoff in that case. On a bad link, missing linked record, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims.
 
 For a valid CASE, each new Ship invocation creates a fresh owner=ship report-only run after Plan Verify.
 For an open run on the unchanged checkout, resume only unfinished work:

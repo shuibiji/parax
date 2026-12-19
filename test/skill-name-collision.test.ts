@@ -86,7 +86,7 @@ describe("host Skill name collision guard", () => {
 
         const setup = readFileSync(join(ROOT, "setup.ts"), "utf8");
         expect(setup, "Claude Setup does not expose the parax Skill namespace")
-            .toContain('const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax")');
+            .toContain('CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax")');
     });
 
     test("Codex prefixes generated Skills without a marketplace plugin", () => {

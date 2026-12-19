@@ -38,8 +38,7 @@ import {
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";
-import {codexSkillsRoot} from "./hosts/codex.ts";
-import {hostConfigRoot} from "./lib/routing-write.ts";
+import {codexSkillsRoot, hostConfigRoot} from "./lib/routing-write.ts";
 import {externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
 import {
     installCodexHooks,

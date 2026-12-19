@@ -47,7 +47,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. Store the formal ParaX Plan in `parax.db` and refer to it as `parax-plan://<slug>/<plan_key>`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -595,9 +595,21 @@ bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$SOU
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$SOURCE_PLAN_TEMP" || exit $?
 ```
 
-Consume the source view's tasks, then remove only that view. On failure retain diagnostics and stop. Under Autoplan consume the retained current-run inputs directly. Neither source supplies this phase's output tasks.
+Consume the source view's tasks, then remove only `SOURCE_PLAN_TEMP` and its `.original` baseline. On failure retain diagnostics and stop. Under Autoplan consume the retained current-run inputs directly. Neither source supplies this phase's output tasks.
 
-Read each available approved image, not just its path. If unavailable, retain confirmed semantics and disclose what was not visually checked. If scope and approved references conflict, do not omit a path or revive a cancelled feature. Hand the exact formal Plan, affected text, actual decision, publication state and any saved CASE differences to the requirement owner first if the scope is unpublished, then PDR for its references. End this standalone run; abandon the old revision for publication, including after source-owner handoff. Start a fresh review on the same formal Plan after source publication. Under Autoplan return to the responsible stage in the shared draft. Do not act on an unaccepted challenge.
+Resolve the approved keys from the latest working snapshot in order, then open each available image using its returned local path:
+
+```bash
+printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
+const [root, plan] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {mockupPaths} = await import(`${root}/lib/plan-artifact.ts`);
+const {paraxStateRoot} = await import(`${root}/lib/project-settings.ts`);
+const keys = (await Bun.stdin.json()).approvedMockups.map(row => row.path);
+console.log(JSON.stringify(mockupPaths(paraxStateRoot(), basename(dirname(plan)), keys)));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
+```
+
+Use these paths only to read the images. If unavailable, retain confirmed semantics and disclose what was not visually checked. If scope and approved references conflict, do not omit a path or revive a cancelled feature. Hand the exact formal Plan, affected text, actual decision, publication state and any saved CASE differences to the requirement owner first if the scope is unpublished, then PDR for its references. End this standalone run; abandon the old revision for publication, including after source-owner handoff. Start a fresh review on the same formal Plan after source publication. Under Autoplan return to the responsible stage in the shared draft. Do not act on an unaccepted challenge.
 
 Read the complete CASE using the formal Plan identity and the report in the latest complete Plan body:
 
@@ -613,7 +625,7 @@ The reader returns `{path,body}` or `null` only when the stored record and its r
 
 ## Prepare and save scenarios
 
-After successful intake, **read the complete `${PARAX_ROOT}/skills/bdd/SKILL.md`** before drafting. Express confirmed requirements at their actual abstraction level. Use its flat scenario format, titles, Given/When/Then, language and quality rules. Bind all currently approved paths with `<!-- parax-visual-target: <absolute-approved-image-path> -->` in the applicable scenarios. Fence and doc-string examples never count as scenarios or image associations. No applicable behavior: explain and stop publication, without an empty scenario, file deletion or completion record.
+After successful intake, **read the complete `${PARAX_ROOT}/skills/bdd/SKILL.md`** before drafting. Express confirmed requirements at their actual abstraction level. Use its flat scenario format, titles, Given/When/Then, language and quality rules. Copy each `approvedMockups[].path` verbatim into `<!-- parax-visual-target: <approved-key> -->` in an applicable scenario. Cover every approved key, whether an absolute path, a relative path or an asset ID. Never substitute the resolved local path. Fence and doc-string examples never count as scenarios or image associations. No applicable behavior: explain and stop publication, without an empty scenario, file deletion or completion record.
 
 For each actual save, first check the complete body, its sources, all image associations and authorization. For a blocking finding before the first legal save, ask one question with the affected text, source, consequence and recommended Apply / Keep / Defer choice. Wait for the answer; an outside-scope item also needs its own Add / Skip / Build choice. Respect source ownership, retain any deferral without guessing its outcome, and save only lawful confirmed behavior. This preparation decision does not start the full Review Section or replace its later coverage check. Use the following step for the initial save and for later authorized corrections.
 
@@ -638,7 +650,7 @@ CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
-Use the retained exact paths and latest complete strict snapshot. In one project transaction, the writer checks shape and all approved paths before saving atomically. It returns the CASE path and body:
+Use the formal Plan reference and latest complete strict working snapshot. The writer checks CASE structure and all approved keys before the transaction. In the transaction it loads the existing CASE by project and Plan ID, checks the report link, and reuses identical content or writes the body and search index together. It returns `{path,body}`:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
@@ -673,7 +685,7 @@ Use the evidence standards in Search Before Building. Run this check after the c
 
 Run this Case challenge after CASE preparation, save checks, and counter-evidence, before the
 complete behavioral primary review. Use the latest complete strict Plan revision and the same complete
-saved independent CASE from `readPlanCase`; do not use an embedded Plan CASE node. Pass `PLAN_TEMP` and the exact saved CASE body. If the reviewer needs a file, write that body once under this run's temporary directory and use the same absolute path for both reviews. Remove that temporary copy after both reads; keep `CASE_FILE` as the durable reference.
+saved independent CASE from `readPlanCase`; do not use an embedded Plan CASE node. Give both reviewers the complete saved CASE body and `PLAN_TEMP`. Only if a reviewer needs a file, write that body once under this run's temporary directory and use the same absolute path for both reviews. After both reads, remove the copy if created; keep `CASE_FILE` as the durable reference.
 
 Under Autoplan, reuse this run's preflight result and go directly to the phase challenge.
 For a standalone Case review, run the preflight below.
@@ -712,7 +724,7 @@ Both still receive one byte-identical complete common-base block.
    `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
    this filesystem boundary first: "Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
-at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision and the same saved independent CASE body, with absolute paths to the working revision and temporary CASE copy, and the repository root; never obtain CASE from an embedded Plan node.
+at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision, its absolute path, the repository root and the same saved independent CASE body in full; never obtain CASE from an embedded Plan node. Only if a CASE file is needed, include the same absolute path to one temporary copy in both prompts.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
    challenge: "Does every Then make a testable claim? Does every scenario faithfully express
 a requirement from the plan doc? Are there gaps a fresh reader would spot? Check the happy path and any applicable boundary,

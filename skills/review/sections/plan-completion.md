@@ -224,7 +224,7 @@ Update the scope drift output with the completion context. The `Source` line nam
 Scope Check: [CLEAN / DRIFT DETECTED / REQUIREMENTS MISSING]
 Source: [plan | fallback (commits/TODOS/PR) — lower confidence]
 Intent: <the governing requirement from Scope Drift>
-Plan: <plan file path>          ← only when Source is plan
+Plan: <Plan reference>          ← only when Source is plan
 Delivered: <1-line summary of what the diff actually does>
 Items: N DONE, M PARTIAL, K NOT DONE
 [If PARTIAL or NOT DONE: list each item, its source tag, what is missing and what the investigation found; for a HIGH-impact gap, explain what breaks or degrades]

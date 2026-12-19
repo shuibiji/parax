@@ -154,7 +154,7 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 
 With a Plan, use the entire strict `read-published` snapshot for `PLAN_FILE`: requirements, scope, acceptance, constraints, non-goals and applicable reviews, not just tasks. Consider `failureModes` and `engFailureModes` separately. Optional upstream work may be absent; work from published requirements and disclose coverage limits. Candidates, recovery points and drafts do not replace a required final delivery. Stop only dependent checks for a missing decision, unreadable selected material or conflicting requirements; preserve the original error and send the exact conflict to its producer.
 
-For this exact Plan, reuse the full independent CASE if already read and checked; otherwise use its production reader, including when the report has no link yet:
+Reuse the `readPlanCase` receipt for this snapshot, including `null`. Only if the receipt is missing, call the reader below, even if the report has no link yet:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
@@ -167,7 +167,7 @@ const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)
 console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
-Use the exact `path` and full `body`. Only `null` means both file and link are absent: record NOT_PROVIDED and check the requirements without formal CASE coverage. A wrong link, missing linked file or unreadable CASE stops its dependent checks. For a found CASE, use the Plan-bound validator unless already validated against this snapshot:
+On a match, use the receipt's exact `path` and full `body`. Only `null` means both record and link are absent: record NOT_PROVIDED and check the requirements without formal CASE coverage. A wrong link, missing linked record or unreadable CASE stops its dependent checks. Validate a found CASE only if validation for this snapshot is missing:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"

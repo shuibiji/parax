@@ -26,7 +26,7 @@ metadata:
 
 ## When to invoke this skill
 
-Use to prevent out-of-scope file changes. Claude Code only.
+Use to prevent out-of-scope file changes.
 
 
 Freeze restricts Edit and Write to the selected boundary in this conversation. Bash and
@@ -41,8 +41,7 @@ and run it alone. Only the Hook may append `--confirmed-session <conversationId>
 `active=true`, current `conversationId`, `slug` and absolute `state_root`. Stop before
 asking or setting if the Hook is missing, the receipt is absent or the context differs.
 `requested=true` alone is insufficient. Use the confirmed project and state root for
-set and read. Use `ask_question` for a missing directory and stop on cancellation,
-failure or no answer. Skip the other hosts' mount and slug instructions.
+set and read. Skip the other hosts' mount and slug instructions.
 
 AGY checks `write_file` and `edit_file` using `toolCall.args.Path` or `TargetFile`.
 `allow` preserves host permissions. Outside or unverifiable edits and wrapper failures
@@ -60,9 +59,15 @@ Set `STATE_ROOT` to the absolute startup `PARAX_STATE_ROOT`, or
 
 ### Choose the directory
 
-If no directory was supplied, use AskUserQuestion to obtain the user's exact path.
-If the question tool is unavailable, the user cancels, or no answer arrives, stop
-without changing the boundary. Never choose a default directory. Use the request's
+Use the directory the user supplied. If you need to ask, follow the rule for the question:
+
+- **Directory choices on AGY:** Use `ask_question` to collect the user's choice.
+- **Directory choices on other hosts:** If no directory was supplied, use AskUserQuestion to obtain the user's exact path.
+- **Open-ended path on any host:** In an interactive session, ask in plain text and wait for the exact path. In a spawned session, stop without asking in chat or changing the boundary.
+
+If the question tool is unavailable or fails when offering choices, stop without changing
+the boundary. Do the same if the user cancels or gives no answer to either kind of question.
+Never choose a default directory. Use the request's
 working directory and pass the selected path as one safely quoted literal argument.
 A directory outside the repository is allowed; the filesystem root is rejected.
 

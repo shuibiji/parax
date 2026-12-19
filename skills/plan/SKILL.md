@@ -46,7 +46,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. Store the formal ParaX Plan in `parax.db` and refer to it as `parax-plan://<slug>/<plan_key>`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -488,8 +488,10 @@ keep the parent's selected Plan and consider only the relevance of the overlap.
 
 ## Phase 2.75: External Practices
 
-Before any external search, use AskUserQuestion to ask whether the user permits a search using generalized
-category terms without the project name or internal identifiers, or wants to keep the session private.
+Before any external search, ask for permission using the preamble's choice and fallback rules.
+On Claude, use AskUserQuestion to ask whether the user permits a search using generalized category terms
+without the project name or internal identifiers, or wants to keep the session private.
+On AGY use `ask_question`; on Codex follow the preamble's `request_user_input` rules for the same choice.
 If declined, skip this phase entirely. If search is unavailable, say “Search unavailable — proceeding
 with in-distribution knowledge only.” and skip to Phase 3 without presenting external conclusions.
 
@@ -523,7 +525,7 @@ Before proposing solutions, challenge the current framing against the evidence:
 Turn the surviving conclusions into a concise set of engineering premises. Each premise states one
 condition that the approach comparison depends on and names its evidence. State the existing behaviors
 that must remain unchanged alongside those premises. Show a numbered `PREMISES:` list with each
-statement and its evidence. Use AskUserQuestion to confirm or correct it.
+statement and its evidence. In an interactive session, ask the user in plain text to confirm or correct the premises and wait for their answer. In a spawned session, follow the preamble's session rule.
 
 If the user disagrees, revise your understanding and repeat the affected investigation and clarification
 before showing revised premises. If the user stops, finish without publishing. Continue only after the
@@ -617,8 +619,8 @@ two or three pros and cons, reusable code, verification and how the change reach
 When the difference is meaningful, you may add one approach that frames the problem differently. When the
 independent review proposed a prototype or an approach, it can be the starting point for that approach.
 
-State `RECOMMENDATION: Choose [X] because [reason].` Ask one AskUserQuestion listing every approach as a
-numbered option. **STOP** here until the user chooses; do not start synthesis or publication.
+State `RECOMMENDATION: Choose [X] because [reason].` Use the host's choice tool and fallback rules to list every approach as a
+numbered option in one question. **STOP** here until the user chooses; do not start synthesis or publication.
 
 ---
 

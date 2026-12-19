@@ -46,7 +46,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. Store the formal ParaX Plan in `parax.db` and refer to it as `parax-plan://<slug>/<plan_key>`. Keep working drafts and attachments separate. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -619,13 +619,13 @@ when only the remote-tracking ref exists.
 
 1. **Formal Plan and task scope** (pipeline only). Read all of `PLAN_SNAPSHOT.body`, including requirements, scope, exclusions, constraints, acceptance, risks and applicable reviews. `PLAN_SNAPSHOT.failureModes` describes requirement failures; `PLAN_SNAPSHOT.engFailureModes` is the engineering evidence. Use `PLAN_SNAPSHOT.implementationTasks` with the full Plan, including agreed work outside the task list. Optional nodes are not presence gates; the report table is not the requirement. Carry applicable P1/P2 tasks into this run; set P3 aside for later.
 
-   Where source verification is needed, reuse valid strict readbacks of the exact phase files handed off, or run:
+   When checking task provenance, reuse valid strict readbacks of the handed-off phase task runs. For a missing readback, set `TASK_FILE` to the exact run ID from `path` and run:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$TASK_FILE"
 ```
 
-   Check the returned `path`, `metadata.phase`, `metadata.plan` (selected Plan basename), and complete `tasks`; use `files` and `verify` for scope and actual verification. Without a delivered optional source, skip it. On read error or mismatch, report the evidence and stop only dependent checks. Do not rediscover historical files, publish phases, aggregate tasks or edit Plan checkboxes. The engineering test plan belongs to QA; it is neither CASE nor an implementation prerequisite.
+   Check the returned `path`, `metadata.phase`, `metadata.plan` (selected Plan basename), and complete `tasks`; use `files` and `verify` for scope and actual verification. Without a delivered optional source, skip it. On read error or mismatch, report the evidence and stop only dependent checks. Do not rediscover historical runs, publish phases, aggregate tasks or edit Plan checkboxes. The engineering test plan belongs to QA; it is neither CASE nor an implementation prerequisite.
 
    For an explicit Autoplan handoff, verify that the formal Plan and this invocation's required final results were actually delivered. If only an intermediate CASE exists, still run the CASE read and validation below, report the actual partial results and stop dependent implementation. Do not infer completion from a file or working draft. Independent Implement has no Autoplan or Case-clean prerequisite.
 
@@ -652,7 +652,7 @@ const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)
 console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
-   - On a reader error (wrong link, missing linked file, unreadable file), report the original diagnostic and stop dependent implementation. Do not substitute another file or treat the error as absence.
+   - On a reader error (wrong link, missing linked record, unreadable CASE), report the original diagnostic and stop dependent implementation. Do not substitute another record or treat the error as absence.
    - `null` means both CASE record and link are absent. If the user already chose Case first, hand back to `/parax:plan-case-review`. Otherwise, with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking, including the first independent invocation with a selected Plan and no previous Case/TDD choice.
    - For a found CASE, run this single-argument validator on the **formal Plan**, so it checks the full CASE against every approved image in that Plan, including unavailable images:
 
@@ -692,7 +692,19 @@ directions within the user's constraints and those of any selected Plan.
 For a frontend design check, judge changes against the root system. Do not flag a pattern it endorses
 as a design deviation. If the root system is missing, review the changes against general design principles.
 
-   For each applicable `screen`, read the exact PNG at `path` in its final `PLAN_SNAPSHOT.approvedMockups` row. Use the image, `direction` and `notes` together. Do not choose another Board group, directory approval or newest image. On failure report `MISSING_MOCKUP <path>` and the actual reason; keep valid text and never revive canceled scope. For an explicitly selected independent Shotgun PNG, read its exact path with the delivered direction, feedback and applicable constraints; on failure report that exact PNG path and original read error, and stop only work relying on that image. Neither path changes Plan approval or Taste.
+   Keep each `PLAN_SNAPSHOT.approvedMockups` row's original `path` as its CASE key. For display, resolve the keys once in row order:
+
+```bash
+printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
+const [root, plan] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {paraxStateRoot} = await import(`${root}/lib/project-settings.ts`);
+const {mockupPaths} = await import(`${root}/lib/plan-artifact.ts`);
+const {approvedMockups} = await Bun.stdin.json();
+console.log(JSON.stringify(mockupPaths(paraxStateRoot(), basename(dirname(plan)), approvedMockups.map(row => row.path))));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
+```
+
+   For each applicable `screen`, open the resolved PNG for its final row and use the image, `direction` and `notes` together. Do not choose another Board group, directory approval or newest image. On failure report `MISSING_MOCKUP <path>` and the actual reason; keep valid text and never revive canceled scope. For an explicitly selected independent Shotgun PNG, read its exact path with the delivered direction, feedback and applicable constraints; on failure report that exact PNG path and original read error, and stop only work relying on that image. Neither path changes Plan approval or Taste.
 
    Only for an explicitly selected HTML/component artifact, read the exact directory:
 

@@ -121,7 +121,7 @@ Continue with any remaining decisions. Keep the published Plan. For a standalone
 
 ## Phase 6: Handoff
 
-For an explicit managed handoff after Accept, keep `standard` for one step or choose `guided` for a second human gate at Autoplan. For `auto`, save the user's actual `Plan Accept <PLAN_FILE>` decision with the original request as rationale, then pass its ID to `parax run --mode auto --accept <decision-id>`. Accept alone grants no dispatch permission. Explicit `autopilot` starts from the request instead. See [managed modes](../../../notes/orchestration-doc.md#m4-automatic-modes). Otherwise keep the manual choices below.
+For an explicit managed handoff after Accept, keep `standard` for one step or choose `guided` for a second human gate at Autoplan. For `auto`, save the user's actual `Plan Accept <PLAN_FILE>` decision with the original request as rationale, then pass its ID to `parax run --mode auto --accept <decision-id>`. Accept alone grants no dispatch permission. Explicit `autopilot` starts from the request instead. Otherwise keep the manual choices below.
 
 Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`. When a parent requested a new Plan, skip this
 handoff, finish the applicable self-check and learning capture, and return those exact values to it.

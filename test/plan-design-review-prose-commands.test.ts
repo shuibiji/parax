@@ -193,11 +193,14 @@ afterEach(() => {
 });
 
 describe("plan-design-review executable production prose", () => {
-    test("no-UI exit deletes only the unpublished business revision", () => {
+    test("no-UI exit deletes only the unpublished business revision and its original", () => {
         const fx = fixture();
         const staged = prepare(fx);
+        const original = `${staged}.original`;
+        expect(readFileSync(original, "utf8")).toBe(BASE_PLAN);
         ok(fx, block(MAIN, 'rm -f -- "$PLAN_TEMP"'));
         expect(existsSync(staged)).toBe(false);
+        expect(existsSync(original)).toBe(false);
         expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
     });
 

@@ -20,7 +20,7 @@ metadata:
 
 ## When to invoke this skill
 
-Ordinary risks require approval; clearly catastrophic simple commands are blocked. Use for extra command safety. Claude Code only.
+Ordinary risks require approval; clearly catastrophic simple commands are blocked. Use for extra command safety.
 
 
 

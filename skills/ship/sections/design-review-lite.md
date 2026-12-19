@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from ship/sections/design-review-lite.md.tmpl — do not edit directly -->
-## Step 10: Design Review Lite (frontend diffs only)
+### Step 10: Design Review Lite (frontend diffs only)
 
 Use Ship's existing diff and actual changed frontend paths, including untracked frontend sources.
 If the diff is unavailable, report the error and leave this pass unrecorded.

@@ -141,12 +141,13 @@ describe("gen-qa-methodology", () => {
     test("baseline requires the exact independent CASE and distinguishes absence from invalid input", () => {
         const text = genQaMethodology("baseline").replace(/\s+/g, " ");
         expect(text).toMatch(/(?:use|reuse)[^.]*`PLAN_SNAPSHOT`/i);
-        expect(text).toContain("independent CASE path from the exact canonical Plan filename");
-        expect(text).toContain("Reuse the full CASE and any validation result already available for those inputs");
-        expect(text).toContain("read the entire existing CASE even if the report is unfinished");
+        expect(text).toContain("reuse the complete `PLAN_SNAPSHOT` for its exact `PLAN_FILE`.");
+        expect(text).toContain("Reuse the `readPlanCase` receipt for that snapshot and any applicable validation result.");
+        expect(text).toContain("If the receipt is missing, call the intake reader for this same Plan, even if the report is unfinished.");
+        expect(text).toContain("For a hit, use its exact `path` and full `body`. Only `null` means both the CASE record and the report link are absent.");
         expect(text).toContain("`parax-case-validate.ts` on the selected Plan or the validation in `parax-qa-run.ts init`; keep the original diagnostic");
-        expect(text).toContain("Only absence of both the file and its reference means NOT_PROVIDED");
-        expect(text).toContain("A bad link, missing referenced file, read error or invalid CASE stops init before it creates a run directory");
+        expect(text).toContain("For `null`, record NOT_PROVIDED.");
+        expect(text).toContain("A bad link, missing linked record, read error or invalid CASE stops init before it creates a run directory");
         expect(text).toContain("results of independent checks that need no formal run");
         expect(text).toContain("never fall back to an embedded CASE, another Plan or standalone QA");
     });
@@ -382,11 +383,12 @@ describe("gen-qa-methodology", () => {
         const text = genQaMethodology("ship").replace(/\s+/g, " ");
         expect(text).toContain("none / NOT_APPLICABLE / 0");
         expect(text).toMatch(/known target revision as `targetRevision` or `null` if unknown/);
-        expect(text).toMatch(/both the independent CASE file and its reference are absent/);
-        expect(text).toMatch(/path has not (?:yet )?been read[^.]*snapshot[^.]*formal reader/i);
-        expect(text).toContain("Reuse the full CASE and any validation result already available for those inputs");
-        expect(text).toContain("read the entire existing CASE even if the report is unfinished");
-        expect(text).toContain("Use the no-run handoff in that case. On a bad link, missing referenced file, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims");
+        expect(text).toContain("If that reference has not yet been read, get its snapshot once through the formal reader.");
+        expect(text).toContain("Reuse the `readPlanCase` receipt for that snapshot and any applicable validation result.");
+        expect(text).toContain("If the receipt is missing, call the intake reader for this same Plan, even if the report is unfinished.");
+        expect(text).toContain("For a hit, use its exact `path` and full `body`. Only `null` means both the CASE record and the report link are absent.");
+        expect(text).toContain("For `null`, the Plan-bound check is NOT_APPLICABLE. Use the no-run handoff in that case.");
+        expect(text).toContain("On a bad link, missing linked record, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims");
         expect(text).toContain("requires mutation is UNVERIFIED");
         expect(text).toMatch(/`qa_run_id`[^.`]*`runId`/);
         expect(text).toMatch(/`qa_result`[^.`]*`overall`/);
