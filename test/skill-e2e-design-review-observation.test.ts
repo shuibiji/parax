@@ -2,7 +2,7 @@
  * @fileoverview 验证设计参考及前两阶段的真实页面观察与报告写入
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {readDesignReport} from "../lib/design-audit.ts";
@@ -81,7 +81,7 @@ describeE2E("standalone Design Review running-page observation", () => {
             }
             expect(report.scores).toBeNull();
             expect(readFileSync(join(fx.root, "README.md"), "utf8")).toBe(sourceBefore);
-            writeFileSync(join(fx.logDir, "report.md"), readFileSync(reportPath));
+            writeFileSync(join(fx.logDir, "report.md"), report.content);
         } finally {
             Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
                 {cwd: fx.root, env: {...process.env, HOME: fx.root,
@@ -142,8 +142,8 @@ describeE2E("standalone Design Review running-page observation", () => {
                 const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
                 const reportDir = join(fx.root, ".parax", "projects", "fixture", "designs", `design-audit-${date}`);
                 const reportPath = join(reportDir, "design-audit-127.0.0.1.md");
-                expect(existsSync(reportPath)).toBe(true);
                 const report = readDesignReport(reportPath);
+                expect(report.reportPath).toBe(reportPath);
                 expect(report.sections[stage.section]).toBeTruthy();
                 const otherSection = stage.section === "First Impression" ? "Inferred Design System" : "First Impression";
                 expect(report.sections[otherSection]).toBeUndefined();

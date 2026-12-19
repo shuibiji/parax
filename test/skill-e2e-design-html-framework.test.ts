@@ -9,6 +9,7 @@ import {extname, join, relative} from "node:path";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {cli} from "./helpers/design-html-e2e-fixture.ts";
+import {fixtureDesignRow} from "./helpers/design-plan-e2e-fixture.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
@@ -147,7 +148,7 @@ describeE2E("Design HTML framework selection and generation", () => {
                 expect(readFileSync(join(fx.root, "package.json"), "utf8")).toBe(packageBefore);
                 expect(readFileSync(join(fx.root, "bun.lock"), "utf8")).toBe(lockBefore);
                 expect(readFileSync(join(fx.root, "README.md"), "utf8")).toBe("# Deployment queue\nInspect the queue without losing operator annotations.\n");
-                expect(existsSync(join(directory, "finalized.json"))).toBe(false);
+                expect(fixtureDesignRow(directory, "finalized")).toBeNull();
                 expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
                 const componentPath = `./${relative(fx.root, candidate)}`;
                 const entry = format.framework === "react"

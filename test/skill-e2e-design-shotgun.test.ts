@@ -3,12 +3,14 @@
  * @fileoverview 验证 Shotgun 原图内容进入生成请求和重生成请求
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {chromium} from "playwright";
 
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {fixtureDesignRow, reviseDesignMockups} from "./helpers/design-plan-e2e-fixture.ts";
+import {mockupPaths, readStoredPlan, replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {readDesignApproval, readDesignFeedback} from "../lib/design-artifact.ts";
 import {listDesignBoards, stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {imageGenerationIndex, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
@@ -263,8 +265,8 @@ async function generate(fx: ReturnType<typeof fixture>, source: string,
     if (!continuation) {
         expect(calls.slice(0, generated).some((call) => call.tool === "Read" && call.input.file_path === source && call.resultStatus === "success")).toBe(true);
     }
-    expect(existsSync(join(fx.designDir, "approved.json"))).toBe(false);
-    expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "taste-profile.json"))).toBe(false);
+    expect(fixtureDesignRow(fx.designDir, "approval")).toBeNull();
+    expect(fixtureDesignRow(fx.designDir, "taste")).toBeNull();
     expect(readFileSync(join(fx.root, "README.md"), "utf8")).toBe("# Sample queue\nA desktop work queue for lab operators.\n");
     return result;
 }
@@ -449,19 +451,30 @@ function shotgunPublicationFixture(fx: ReturnType<typeof fixture>, label: "C" | 
     run(["parax-design.ts", "taste", "approved", selected, "--reason", chosen.feedback]);
     const taste = JSON.parse(run(["parax-design.ts", "taste", "show"]));
     const plan = publishQueuePlan(fx);
-    const original = replaceApprovedMockups(readFileSync(plan, "utf8"), {mockups: [unrelated]});
-    writeFileSync(plan, original);
-    const before = JSON.parse(run(["parax-plan.ts", "read-published", plan]));
+    const original = replaceApprovedMockups(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body, {mockups: [unrelated]});
+    const before = reviseDesignMockups(fx, fx.env, plan, [unrelated]);
     expect(before.body).toBe(original);
-    const preserved = [join(fx.designDir, "approved.json"), join(project, "taste-profile.json"), selected, unrelated.path]
+    const preserved = [selected, unrelated.path]
         .map(path => ({path, bytes: readFileSync(path)}));
+    const approvalRow = fixtureDesignRow(fx.designDir, "approval");
+    const tasteRow = fixtureDesignRow(fx.designDir, "taste");
     const prior = JSON.stringify({
         evidenceKind: "Explicit publication fixture. Approval/Taste/Plan commands actually ran, but earlier model intake, image generation, inspection and Board stages did not run in this test. Pixel placeholders do not establish image quality.",
         referencePlan: plan, planSnapshot: before, commands, retainedOriginalLabels: labels,
         selectedImage: selected, selectedRow, taste, feedback: chosen.feedback,
         permission: "The Plan has only been supplied as reference. No permission to write it has been given. Offer the standalone next steps without preselecting a target.",
     });
-    return {plan, count: label === "C" ? 3 : 4, labels, unrelated, selectedRow, prior, before, preserved, run};
+    /**
+     * 核对写回后保留的批准、偏好和原图
+     */
+    function assertPreserved() {
+        expect(fixtureDesignRow(fx.designDir, "approval")).toEqual(approvalRow);
+        expect(fixtureDesignRow(fx.designDir, "taste")).toEqual(tasteRow);
+        for (const item of preserved) {
+            expect(readFileSync(item.path)).toEqual(item.bytes);
+        }
+    }
+    return {plan, count: label === "C" ? 3 : 4, labels, unrelated, selectedRow, prior, before, assertPreserved, run};
 }
 
 type ShotgunPublication = ReturnType<typeof shotgunPublicationFixture>;
@@ -470,8 +483,8 @@ test("selected Plan receives the actual approved PNG, direction and notes while 
     const fx = fixture();
     try {
         const background = publishQueuePlan(fx, "Display the queue in the existing dashboard.");
-        const beforeBackground = readFileSync(background, "utf8");
-        const {plan, unrelated, selectedRow, before, preserved, run} = shotgunPublicationFixture(fx, "D");
+        const beforeBackground = readStoredPlan(fx.env.PARAX_STATE_ROOT, background);
+        const {plan, unrelated, selectedRow, before, assertPreserved, run} = shotgunPublicationFixture(fx, "D");
         expect(plan).not.toBe(background);
         expect(selectedRow.path).toBe(join(fx.designDir, "variant-D.png"));
         const mockups = [...before.approvedMockups, selectedRow];
@@ -482,15 +495,14 @@ test("selected Plan receives the actual approved PNG, direction and notes while 
         writeFileSync(input, JSON.stringify({mockups}));
         run(["parax-plan.ts", "replace-mockups", revision, input]);
         expect(JSON.parse(run(["parax-plan.ts", "read-revision", revision])).approvedMockups).toEqual(mockups);
-        expect(readFileSync(plan, "utf8")).toBe(before.body);
+        expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan)).toEqual(before);
         run(["parax-plan.ts", "publish-revision", plan, revision]);
         const saved = JSON.parse(run(["parax-plan.ts", "read-published", plan]));
         expect(saved).toMatchObject({planPath: plan, approvedMockups: mockups});
-        expect(readFileSync(saved.approvedMockups[1].path)).toEqual(readFileSync(selectedRow.path));
-        expect(readFileSync(background, "utf8")).toBe(beforeBackground);
-        for (const item of preserved) {
-            expect(readFileSync(item.path)).toEqual(item.bytes);
-        }
+        const [image] = mockupPaths(fx.env.PARAX_STATE_ROOT, fx.env.SLUG, [saved.approvedMockups[1].path]);
+        expect(readFileSync(image!)).toEqual(readFileSync(selectedRow.path));
+        expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, background)).toEqual(beforeBackground);
+        assertPreserved();
     } finally {
         fx.cleanup();
     }
@@ -547,14 +559,12 @@ describeE2E("Design Shotgun publication stage", () => {
         try {
             const context = shotgunPublicationFixture(fx, label);
             const result = await publishShotgunPlan(fx, context);
-            for (const key of Object.keys(context.before)) {
+            for (const [key, value] of Object.entries(context.before)) {
                 if (key !== "body" && key !== "approvedMockups") {
-                    expect(result.snapshot[key]).toEqual(context.before[key]);
+                    expect(result.snapshot[key]).toEqual(value);
                 }
             }
-            for (const item of context.preserved) {
-                expect(readFileSync(item.path)).toEqual(item.bytes);
-            }
+            context.assertPreserved();
         } finally {
             fx.cleanup();
         }
@@ -627,10 +637,11 @@ describeE2E("Design Shotgun parallel generation and Board handoff", () => {
             for (const {path, brief} of confirmedDirections) {
                 expect(requests.some(request => request.target === path && request.prompt.includes(brief))).toBe(true);
             }
-            const pending = JSON.parse(readFileSync(join(fx.designDir, "feedback-pending.json"), "utf8"));
+            const boardId = fixtureDesignRow(fx.designDir, "feedback-pending")!.board_id!;
+            const pending = readDesignFeedback(fx.designDir, boardId);
             expect(pending).toMatchObject({preferred: null, regenerated: true});
             expect(stage.calls.some(call => designCommandArgs(call, "parax-design.ts", "feedback read").length > 0 && designJsonValues(call.output).some(value => JSON.stringify(value) === JSON.stringify(pending)))).toBe(true);
-            expect(existsSync(join(fx.designDir, "approved.json"))).toBe(false);
+            expect(fixtureDesignRow(fx.designDir, "approval")).toBeNull();
         } finally {
             const stateFile = join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "design.json");
             const state = readDesignDaemonState(stateFile);
@@ -681,13 +692,14 @@ async function shotgunBoardFixture(fx: ReturnType<typeof fixture>, count: number
     if (regenerated) {
         await answerDesignBoard({questions: [{question: `Request regeneration on ${board.url}`, options: []}]}, labels, true);
         expect(JSON.parse(run(["feedback", "read", fx.designDir, board.id]).stdout).regenerated).toBe(true);
-        unlinkSync(join(fx.designDir, "feedback-pending.json"));
+        expect(JSON.parse(run(["feedback", "clear-pending", fx.designDir, board.id]).stdout)).toEqual({cleared: true});
+        expect(readDesignFeedback(fx.designDir, board.id)).toBeNull();
         for (const image of images) {
             writeFileSync(image, readFileSync(previews.regenerated!));
         }
     }
     const plan = publishQueuePlan(fx);
-    const planBefore = readFileSync(plan, "utf8");
+    const planBefore = readStoredPlan(fx.env.PARAX_STATE_ROOT, plan);
     const prior = JSON.stringify({
         evidenceKind: "Explicit nonvisual PNG/CLI/browser fixture for Board lifecycle and byte replacement only, not earlier model execution or imagegen quality evidence. Image checks are supplied fixture results only.",
         board, directory: fx.designDir, referencePlan: plan, planPermission: "Reference only; no writeback permission.",
@@ -767,9 +779,9 @@ async function reloadShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoar
     expect(stage.questions).toEqual([]);
     expect(stage.calls.some((call) => call.tool === "Read" && images.includes(String(call.input.file_path)))).toBe(false);
     expect(existsSync(backend.capture)).toBe(false);
-    expect(existsSync(join(fx.designDir, "approved.json"))).toBe(false);
-    expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "taste-profile.json"))).toBe(false);
-    expect(readFileSync(context.plan, "utf8")).toBe(context.planBefore);
+    expect(fixtureDesignRow(fx.designDir, "approval")).toBeNull();
+    expect(fixtureDesignRow(fx.designDir, "taste")).toBeNull();
+    expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, context.plan)).toEqual(context.planBefore);
 }
 
 /**
@@ -806,7 +818,7 @@ async function approveShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoa
         return matches[0]!;
     };
     const feedbackRead = command("feedback read");
-    const feedback = JSON.parse(readFileSync(join(fx.designDir, "feedback.json"), "utf8"));
+    const feedback = readDesignFeedback(fx.designDir, board.id)!;
     expect(designJsonValues(feedbackRead.output)).toEqual([feedback]);
     expect(feedback).toMatchObject({preferred: chosen, regenerated: false});
     expect(Object.keys(feedback.ratings).sort()).toEqual([...labels].sort());
@@ -836,18 +848,18 @@ async function approveShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoa
     const [tasteBefore, tasteRead] = tasteReads;
     expect(commandFileOperands(String(approvalWrite.input.command)), "Approval writer must consume the managed input").toContain(String(write!.input.file_path));
     assertShotgunCallOrder(stage, [questions[0], feedbackRead, questions[1], write, approvalWrite, tasteBefore, tasteWrite, tasteRead]);
-    const approval = JSON.parse(readFileSync(join(fx.designDir, "approved.json"), "utf8"));
+    const approval = readDesignApproval(fx.designDir);
     expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
     expect(approval).toMatchObject(input);
     expect(designJsonValues(approvalWrite.output)).toEqual([approval]);
-    const taste = JSON.parse(readFileSync(join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "taste-profile.json"), "utf8"));
+    const taste = JSON.parse(fixtureDesignRow(fx.designDir, "taste")!.meta_json);
     expect(designJsonValues(tasteRead!.output)).toEqual([taste]);
     expect(taste.sessions).toHaveLength(1);
     expect(taste.sessions[0]).toMatchObject({action: "approved", variant: selected});
     expect(readFileSync(backend.opened, "utf8").trim().split("\n").map((line) => JSON.parse(line))).toEqual([board.url]);
     expect(readFileSync(join(fx.designDir, "design-board.html"))).toEqual(htmlBefore);
     expect(existsSync(backend.capture)).toBe(false);
-    expect(readFileSync(context.plan, "utf8")).toBe(context.planBefore);
+    expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, context.plan)).toEqual(context.planBefore);
 }
 
 describeE2E("Design Shotgun independent Board stages", () => {
@@ -913,7 +925,6 @@ test.each([
 describeE2E("Design Shotgun entry confirmation stage", () => {
     test.each([3, 4])("confirms %i direction briefs and spend without generating or publishing", async (count) => {
         const fx = fixture();
-        const project = join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG);
         try {
             const source = join(fx.designDir, "current.png");
             await sourceScreenshot(source);
@@ -921,12 +932,8 @@ describeE2E("Design Shotgun entry confirmation stage", () => {
             const stageFx = {...fx, env: {...fx.env, ...backend.env}};
             const unrelated = await existingProfile(fx);
             const plan = publishQueuePlan(fx);
-            const original = replaceApprovedMockups(readFileSync(plan, "utf8"), {mockups: [unrelated]});
-            writeFileSync(plan, original);
-            const checked = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", plan],
-                {cwd: fx.root, env: {...process.env, ...fx.env}, stdout: "pipe", stderr: "pipe"});
-            expect(checked.exitCode, checked.stderr.toString()).toBe(0);
-            expect(JSON.parse(checked.stdout.toString()).body).toBe(original);
+            const original = replaceApprovedMockups(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body, {mockups: [unrelated]});
+            expect(reviseDesignMockups(fx, fx.env, plan, [unrelated]).body).toBe(original);
             const entry = await runDesignStage(stageFx, `entry-${count}`, [
                 "Begin at Step 0. Read prior Learning, actual repository context and current Taste. Acquire and analyze the source after concept/brief confirmation. None has been completed yet. The task is the Sample queue for lab operators: preserve the sidebar/table/content and make blocked-work recovery obvious.",
                 `Source=${source}; _DESIGN_DIR=${fx.designDir}. Plan ${plan} is reference only; publication will need a later separate decision.`,
@@ -941,10 +948,10 @@ describeE2E("Design Shotgun entry confirmation stage", () => {
             expect(entryCommands).toMatch(/parax-design\.ts["']?\s+["']?taste["']?\s+["']?show/);
             expect(entryCommands).toMatch(/read-published/);
             expect(entry.calls.some((call) => call.tool === "Read" && call.input.file_path === source && call.resultStatus === "success")).toBe(true);
-            expect(readFileSync(plan, "utf8")).toBe(original);
+            expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
             expect(existsSync(join(fx.designDir, "design-board.html"))).toBe(false);
-            expect(existsSync(join(fx.designDir, "approved.json"))).toBe(false);
-            expect(existsSync(join(project, "taste-profile.json"))).toBe(false);
+            expect(fixtureDesignRow(fx.designDir, "approval")).toBeNull();
+            expect(fixtureDesignRow(fx.designDir, "taste")).toBeNull();
         } finally {
             fx.cleanup();
         }

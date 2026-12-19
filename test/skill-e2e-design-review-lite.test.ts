@@ -5,6 +5,9 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {paraxDbPath} from "../lib/db";
+import {readPlanning} from "../lib/plan-artifact.ts";
+import {DESIGN_FIXTURE_SLUG} from "./helpers/design-plan-e2e-fixture.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
@@ -21,7 +24,7 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 function ledger(root: string): Array<Record<string, unknown>> {
     const result = Bun.spawnSync(["bun", join(root, "bin/parax-review-log.ts"), "read"], {
         cwd: root,
-        env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax")},
+        env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax"), PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -88,6 +91,7 @@ test("body uses the approved font size", () => {
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                    PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG,
                     PARAX_SESSION_KIND: "spawned",
                 },
             });
@@ -129,9 +133,12 @@ test("body uses the approved font size", () => {
                 c.output.includes("recorded label=css exit=0 ledger=") && commandInvocations(String(c.input.command))
                     .some((args) => matchesSuiteRun(bunScriptArgs(args, "parax-evidence.ts"), "css", command)));
             const path = verification?.output.match(/recorded label=css exit=0 ledger=(.+?) log=/)?.[1];
-            expect(path).toBeDefined();
-            expect(readFileSync(path!, "utf8").trim().split("\n").map((line) => JSON.parse(line)))
-                .toContainEqual(expect.objectContaining({label: "css", exit: 0, command}));
+            const stateRoot = join(fx.root, ".parax");
+            expect(path).toBe(paraxDbPath(stateRoot));
+            const evidence = readPlanning(stateRoot, DESIGN_FIXTURE_SLUG, (db, project) => db.query(
+                `SELECT exit_code FROM parax_test_evidence WHERE project_id = ? AND branch = ? AND label = ? AND command = ?`,
+            ).all(project, "main", "css", command));
+            expect(evidence).toContainEqual({exit_code: 0});
             expect(commands).not.toMatch(/parax-browser|screenshot|audit create/);
         } finally {
             fx.cleanup();

@@ -5,11 +5,56 @@ import {expect} from "bun:test";
 import {mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
+import {designRow, designScope} from "../../lib/design-artifact.ts";
 import {readImageMetadata} from "../../lib/image-metadata.ts";
+import {mockupPaths, readPlanning, type readStoredPlan} from "../../lib/plan-artifact.ts";
 import type {SkillFixture} from "./e2e-fixture.ts";
 
 // 设计与正式方案共用的测试项目代号
 export const DESIGN_FIXTURE_SLUG = "fixture";
+
+/**
+ * 读取设计运行的记录，偏好按项目读取
+ * @param designDir 当前设计目录
+ * @param kind 记录类别
+ */
+export function fixtureDesignRow(designDir: string, kind: "approval" | "finalized" | "taste" | "feedback-pending") {
+    const {root, slug, runKey} = designScope(designDir);
+    return readPlanning(root, slug, (db, project) => designRow(db, project, kind, kind === "taste" ? null : runKey));
+}
+
+/**
+ * 调用正式计划命令并保留实际输出
+ * @param fx 隔离仓库
+ * @param env 计划所属项目的环境
+ * @param args 命令与参数
+ * @param input 发布所需的语义正文
+ */
+function plan(fx: SkillFixture, env: NodeJS.ProcessEnv, args: string[], input?: string): string {
+    const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), ...args],
+        {cwd: fx.root, env: {...process.env, ...env}, stdin: input ? Buffer.from(input) : "ignore", stdout: "pipe", stderr: "pipe"});
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return result.stdout.toString();
+}
+
+/**
+ * 通过正式修订替换批准图列表并读回计划
+ * @param fx 隔离仓库
+ * @param env 计划所属项目的环境
+ * @param planPath 正式计划引用
+ * @param mockups 完整批准图列表
+ */
+export function reviseDesignMockups(fx: SkillFixture, env: NodeJS.ProcessEnv, planPath: string,
+    mockups: ReturnType<typeof readStoredPlan>["approvedMockups"]) {
+    const revision = plan(fx, env, ["prepare-revision", planPath]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    const input = join(dirname(revision), "mockups.json");
+    writeFileSync(input, JSON.stringify({mockups}));
+    plan(fx, env, ["replace-mockups", revision, input]);
+    plan(fx, env, ["publish-revision", planPath, revision]);
+    const saved = JSON.parse(plan(fx, env, ["read-published", planPath])) as ReturnType<typeof readStoredPlan>;
+    expect(saved).toMatchObject({planPath, approvedMockups: mockups});
+    return saved;
+}
 
 /**
  * 保存准确可读的正式计划与其真实浏览器截图
@@ -19,18 +64,7 @@ export const DESIGN_FIXTURE_SLUG = "fixture";
 export function publishedCheckoutPlan(fx: SkillFixture, browserTmp: string): {planPath: string; mockup: string} {
     const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
         TMPDIR: browserTmp, SLUG: DESIGN_FIXTURE_SLUG, PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG};
-    /**
-     * 调用正式计划命令并保留实际输出
-     * @param args 命令与参数
-     * @param input 发布所需的语义正文
-     */
-    function plan(args: string[], input?: string): string {
-        const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), ...args],
-            {cwd: fx.root, env, stdin: input ? Buffer.from(input) : "ignore", stdout: "pipe", stderr: "pipe"});
-        expect(result.exitCode, result.stderr.toString()).toBe(0);
-        return result.stdout.toString();
-    }
-    const receipt = plan(["publish"], JSON.stringify({
+    const receipt = plan(fx, env, ["publish"], JSON.stringify({
         title: "Checkout recovery", problemStatement: "Build one checkout recovery page that preserves the basket after a failed payment.",
         motivation: null, constraints: "Keep keyboard-accessible payment recovery.",
         narrowestWedge: "Show Payment failed and a Retry payment action.",
@@ -52,12 +86,9 @@ export function publishedCheckoutPlan(fx: SkillFixture, browserTmp: string): {pl
     }
     expect(readImageMetadata(mockup)).toMatchObject({mimeType: "image/png", width: 768});
     rmSync(source);
-    const revision = plan(["prepare-revision", planPath]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
-    const input = join(env.PARAX_STATE_ROOT, "tmp", "checkout-mockups.json");
-    const mockups = [{screen: "checkout-recovery", path: mockup, direction: "Blue header with one clear retry action", notes: "Keep the basket visible"}];
-    writeFileSync(input, JSON.stringify({mockups}));
-    plan(["replace-mockups", revision, input]);
-    plan(["publish-revision", planPath, revision]);
-    expect(JSON.parse(plan(["read-published", planPath]))).toMatchObject({planPath, approvedMockups: mockups});
+    const saved = reviseDesignMockups(fx, env, planPath, [
+        {screen: "checkout-recovery", path: mockup, direction: "Blue header with one clear retry action", notes: "Keep the basket visible"},
+    ]);
+    expect(mockupPaths(env.PARAX_STATE_ROOT, DESIGN_FIXTURE_SLUG, [saved.approvedMockups[0]!.path])).toEqual([mockup]);
     return {planPath, mockup};
 }

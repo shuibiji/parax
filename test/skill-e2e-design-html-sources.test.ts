@@ -2,16 +2,15 @@
  * @fileoverview 验证 HTML 自动发现、来源冲突和旧成品的首次选择
  */
 import {describe, expect, test} from "bun:test";
-import {copyFileSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from "node:fs";
+import {copyFileSync, mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {slugify} from "../bin/parax-slug.ts";
-import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {writePlanning} from "../lib/plan-artifact.ts";
 import {readFinalizedDesign} from "../lib/design-finalized.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {captureDesignCli, cli, fixture} from "./helpers/design-html-e2e-fixture.ts";
-import {publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
+import {DESIGN_FIXTURE_SLUG, publishedCheckoutPlan, reviseDesignMockups} from "./helpers/design-plan-e2e-fixture.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 
@@ -26,9 +25,10 @@ const scenarios = ["approval-mtime", "prototype-only", "different-tasks", "plan-
 function sources(fx: ReturnType<typeof fixture>, scenario: typeof scenarios[number]) {
     if (scenario === "plan-only") {
         const {planPath, mockup} = publishedCheckoutPlan(fx, fx.browserTmp);
-        writeFileSync(planPath, replaceApprovedMockups(readFileSync(planPath, "utf8"), {mockups: []}));
+        reviseDesignMockups(fx, {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+            TMPDIR: fx.browserTmp, PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG}, planPath, []);
         rmSync(mockup);
-        return {approvedDir: null, priorDir: null, prior: null, image: null, planPath, slug: slugify(fx.root)};
+        return {approvedDir: null, priorDir: null, prior: null, image: null, planPath, slug: DESIGN_FIXTURE_SLUG};
     }
     const designs = join(fx.root, ".parax", "projects", "fixture", "designs");
     let image: string | null = null;
@@ -73,12 +73,16 @@ function sources(fx: ReturnType<typeof fixture>, scenario: typeof scenarios[numb
             mkdirSync(older);
             copyFileSync(image, join(older, "variant-A.png"));
             cli(fx, "approval", "write", older, input);
-            utimesSync(join(older, "approved.json"), new Date("2026-09-22"), new Date("2026-09-22"));
-            utimesSync(join(referenceDir, "approved.json"), new Date("2026-09-23"), new Date("2026-09-23"));
+            // 让记录更新时间与目录日期和写入顺序相反
+            writePlanning(join(fx.root, ".parax"), DESIGN_FIXTURE_SLUG, (db, project) => {
+                db.run(`UPDATE parax_designs SET updated_at = CASE run_key
+                    WHEN 'checkout-20260925' THEN '2026-09-22T00:00:00.000Z' ELSE '2026-09-23T00:00:00.000Z' END
+                    WHERE project_id = ? AND kind = 'approval' AND run_key IN ('checkout-20260924', 'checkout-20260925')`, [project]);
+            });
         }
     }
     return {approvedDir, priorDir, prior: priorDir ? readFinalizedDesign(priorDir) : null,
-        image, planPath: null, slug: "fixture"};
+        image, planPath: null, slug: DESIGN_FIXTURE_SLUG};
 }
 
 /**
@@ -98,11 +102,12 @@ test("source routing fixtures are produced and consumed by real readers", () => 
         const fx = fixture(`source-preflight-${scenario}`);
         try {
             const prepared = sources(fx, scenario);
-            expect(cli(fx, "approval", "list").approvals).toHaveLength(scenario === "approval-mtime" ? 2 : prepared.approvedDir ? 1 : 0);
+            const approvals = cli(fx, "approval", "list").approvals as {designDir: string; mtimeMs: number}[];
+            expect(approvals).toHaveLength(scenario === "approval-mtime" ? 2 : prepared.approvedDir ? 1 : 0);
             expect(cli(fx, "finalized", "list").finalized).toHaveLength(prepared.priorDir ? 1 : 0);
             if (scenario === "approval-mtime") {
-                expect(statSync(join(prepared.approvedDir!, "approved.json")).mtimeMs).toBeGreaterThan(
-                    statSync(join(prepared.approvedDir!, "..", "checkout-20260925", "approved.json")).mtimeMs);
+                expect(approvals.map(row => row.designDir)).toEqual([prepared.approvedDir!, join(prepared.approvedDir!, "..", "checkout-20260925")]);
+                expect(approvals[0]!.mtimeMs).toBeGreaterThan(approvals[1]!.mtimeMs);
             }
             if (prepared.approvedDir) {
                 expect(cli(fx, "approval", "read", prepared.approvedDir)).toMatchObject({approved_variant: "A",
@@ -114,7 +119,7 @@ test("source routing fixtures are produced and consumed by real readers", () => 
             if (prepared.planPath) {
                 const read = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", prepared.planPath],
                     {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                        TMPDIR: fx.browserTmp, SLUG: prepared.slug}, stdout: "pipe", stderr: "pipe"});
+                        TMPDIR: fx.browserTmp, SLUG: prepared.slug, PARAX_PROJECT_SLUG: prepared.slug}, stdout: "pipe", stderr: "pipe"});
                 expect(read.exitCode, read.stderr.toString()).toBe(0);
                 expect(JSON.parse(read.stdout.toString())).toMatchObject({planPath: prepared.planPath, approvedMockups: []});
             }

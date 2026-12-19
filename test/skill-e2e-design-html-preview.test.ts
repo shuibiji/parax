@@ -2,10 +2,11 @@
  * @fileoverview 验证 HTML 预览阶段的真实浏览器和四宽检查
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, realpathSync, writeFileSync} from "node:fs";
+import {realpathSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
+import {fixtureDesignRow} from "./helpers/design-plan-e2e-fixture.ts";
 import {captureDesignCli, cli, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
@@ -66,7 +67,7 @@ describeE2E("Design HTML preview", () => {
                 expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
                     call.input.file_path === screenshot!.path)).toBe(true);
             }
-            expect(existsSync(join(designDir, "finalized.json"))).toBe(false);
+            expect(fixtureDesignRow(designDir, "finalized")).toBeNull();
         } finally {
             Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
                 {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "ignore"});
