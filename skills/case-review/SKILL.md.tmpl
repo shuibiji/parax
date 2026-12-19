@@ -56,7 +56,7 @@ approved mockups and actual tasks. Risks and current failures do not prescribe a
 Read available approved images. When an image is unavailable, use confirmed textual constraints,
 report the missing visual evidence, and leave its path in the association check.
 
-For an exact phase-task run ID from the handoff, read its metadata and tasks. Compare `metadata.plan`
+Set `TASK_FILE` to the exact phase-task run ID from the handoff, if supplied, and read that batch's metadata and tasks. Compare `metadata.plan`
 with the exact `PLAN_FILE` basename; report a mismatch and stop using that input:
 
 ```bash
@@ -78,7 +78,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$SOURCE_PLAN_TEMP" || exit 
 Consume its aggregated tasks, then remove only this source view after successful consumption:
 
 ```bash
-rm -- "$SOURCE_PLAN_TEMP"
+rm -- "$SOURCE_PLAN_TEMP" "$SOURCE_PLAN_TEMP.original"
 ```
 
 On failure, keep diagnostics and stop dependent work. Do not publish the view or replace confirmed
@@ -131,8 +131,9 @@ CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
-Use the shared writer for the selected formal Plan. In one project transaction it checks the complete
-input and all approved image associations, saves atomically and returns the CASE path and body:
+The shared writer checks the complete CASE structure and all approved image associations before the
+transaction. Within it, the writer looks up the current CASE by project and Plan ID, checks the report
+link, and reuses identical content or saves the body and search index together. It returns `{path,body}`:
 
 ```bash
 bun -e '

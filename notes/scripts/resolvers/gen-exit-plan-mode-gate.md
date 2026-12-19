@@ -1,6 +1,6 @@
 # gen-exit-plan-mode-gate
 
-评审回执中的 `ledgerPath` 指向项目库。以返回的 `records` 核对批次，见 [Review Log](gen-parax-review-log.md)。
+评审回执中的 `ledgerPath` 是状态根下 `parax.db` 的路径。以返回的 `records` 核对批次，见 [Review Log](gen-parax-review-log.md)。
 
 `scripts/resolvers/gen-exit-plan-mode-gate.ts`
 

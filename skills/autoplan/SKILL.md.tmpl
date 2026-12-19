@@ -32,7 +32,7 @@ Returning to this run? Start at **Same-run continuation**. Only an explicitly ne
 
 ## The 6 Decision Principles
 
-In managed `auto` or `autopilot` only, follow the [parent's selected phases and gates](../../notes/orchestration-doc.md#m4-automatic-modes). Return each selected phase's publication receipt. Resolve in-scope review choices, including final approval, under `auto_policy` with reasons. Stop for changed goals, missing permission or personal risk acceptance. Never sign for the user or ask for mid-run assignments. Manual approval and publication rules below remain in force outside these modes.
+In managed `auto` or `autopilot` only, follow the parent's selected phases and gates. Return each selected phase's publication receipt. Resolve in-scope review choices, including final approval, under `auto_policy` with reasons. Stop for changed goals, missing permission or personal risk acceptance. Never sign for the user or ask for mid-run assignments. Manual approval and publication rules below remain in force outside these modes.
 
 Follow the recommended answer to intermediate business questions. With no recommendation or a tie:
 
@@ -132,7 +132,7 @@ With UI, run Focus and PDR's visual workflow. Choose within each group from the 
 
 ## Phase 2.5 — plan-case-review (inline)
 
-Run the complete Plan Case Review in its inline mode, using the latest shared Plan and this run's retained requirement and applicable design inputs. Use their contents, not the standalone historical aggregation. Read the actual CASE for this exact formal Plan. Reuse unchanged, applicable text after checking it. Only a missing CASE record with no report link starts a new CASE; a broken link, wrong ownership or unreadable file stops dependent work. A readable malformed file goes through the preparation decisions. Use the complete BDD Skill. No defined behavior means no placeholder and no dependent Engineering or publication.
+Run the complete Plan Case Review in its inline mode, using the latest shared Plan and this run's retained requirement and applicable design inputs. Use their contents, not the standalone historical aggregation. Read the actual CASE for this exact formal Plan. Reuse unchanged, applicable text after checking it. Only a missing CASE record with no report link starts a new CASE; a broken link, wrong ownership or unreadable record stops dependent work. A readable malformed CASE goes through the preparation decisions. Use the complete BDD Skill. No defined behavior means no placeholder and no dependent Engineering or publication.
 
 Apply authorized changes to Case-owned Plan fields first and strictly read them back. Use `savePlanCase` for every applicable CASE, including unchanged text staged as `CASE_INPUT`. Reread the same record with `readPlanCase` and compare the returned body. Check the complete approved image list against its actual visual targets. Run counter-evidence and the Case independent review on that exact saved body, followed by the entire review Section, including Anti Shortcut, Learning, structure, coverage, semantics and all usable findings. Apply authorized corrections by the same save/readback path. Retain exact `CASE_FILE`, complete body, real review result/limitations and `PLAN_CASE_REVIEW_TASKS_INPUT`. No separate CASE candidate or independent closeout. Present the Case handoff before Engineering; an existing record by itself does not complete the phase.
 
@@ -176,7 +176,7 @@ Name concerns independently raised by outside voices in two or more phases and t
 On E only, discard the unapproved draft and end here:
 
 ```bash
-rm -f -- "$PLAN_TEMP" || exit $?
+rm -f -- "$PLAN_TEMP" "$PLAN_TEMP.original" || exit $?
 ```
 
 For goal, premise, scope or acceptance changes, return to Plan Review, then PDR's scope/reference check and applicable visual review, Case, and finally Engineering. For design changes, restart at PDR; for BDD changes restart at Case unless earlier scope is affected. For architecture, test scope or recovery changes restart at Engineering unless behavior changed. Use the same revision, CASE and counters; verify tasks and latest checklist again. For wording/format only, check the directly affected content and structure. At three revision cycles stop further automatic rework and let the user end or start a new review. Silence and “continue” leave an unanswered gate pending.
@@ -212,7 +212,7 @@ PHASE_TASKS_FILE=${PHASE_RECEIPT#PHASE_TASKS_PUBLISHED=}
 bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?
 ```
 
-Retain each exact receipt, compare returned path, Plan basename, phase, task count and ordered task values with that input. Preserve real zero-task files. Known successful publication with failed read: only reread its path. Stop dependent work on failed comparison/publication. After all reads succeed, use the same applicable phase names for the published-source merge:
+Retain each exact receipt. Compare the run ID in `path`, Plan key, phase, task count and ordered task values with the receipt and input. Preserve zero-task batches (`empty-run`). If publication succeeded but readback failed, reread only that run ID. Stop dependent work on failed comparison/publication. After all reads succeed, use the same applicable phase names for the published-source merge:
 
 ```bash
 AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)

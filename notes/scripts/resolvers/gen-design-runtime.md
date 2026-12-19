@@ -6,7 +6,7 @@
 
 `DESIGN_RUNTIME` 按传入的 `consultation` 或 `shotgun` 模式组合 `DESIGN_SETUP`（出图准备与检查）和 `DESIGN_SHOTGUN_LOOP`（Board 循环），保留原宿主；缺少模式或模式无效就报错。`DESIGN_OUTSIDE_VOICES` 生成独立意见流程，`UX_PRINCIPLES` 生成用户行为规则。图片后端固定 Codex `$imagegen`，沿用当前宿主已有的认证方式；视觉对比仍用 `bin/parax-visual-compare.ts`，与文字外审分开。Codex 命令行调用使用缓存搜索（`web_search="cached"`）。Claude 和 AGY 出图的 `--brief` 和 Shotgun 两种偏好命令的 `--reason` 都按一个 Bash 字面参数传入已确认的原文；没有确认理由时省略 `--reason`。
 
-设计目录为 `<stateRoot>/projects/<slug>/designs/<run_key>`。图片和 `design-board.html` 留在目录中，守护进程仍用 `design.json`。按[双库合同](../../db-storage-doc.md#storage-layout)，项目库 `parax_designs` 用运行键分别保存批准、正式反馈和待处理反馈；项目偏好为 `taste` 单例，运行键为空。`approval list` 一次读取本项目批准，返回 `approvals`，逐项含 `designDir`、五字段 `approval` 和更新时间 `mtimeMs`，按更新时间和目录降序排列。未批准的独立图片不创建记录。
+设计目录为 `<stateRoot>/projects/<slug>/designs/<run_key>`。图片和 `design-board.html` 留在目录中，守护进程仍用 `design.json`。按[存储合同](../../db-storage-doc.md#storage-layout)，`parax.db` 的 `parax_designs` 表按项目和运行键分别保存批准、正式反馈和待处理反馈；项目偏好为 `taste` 单例，运行键为空。`approval list` 一次读取本项目批准，返回 `approvals`，逐项含 `designDir`、五字段 `approval` 和更新时间 `mtimeMs`，按更新时间和目录降序排列。未批准的独立图片不创建记录。
 
 Shotgun、Consultation 和 Design Review 在入口用 `DESIGN_CAPABILITY` 检查图片能力并保留结果。[Design Review](../../design-review-doc.md) 只在获准修复时按需生成单张目标图，不进入多图生成和 Board 流程。
 

@@ -13,7 +13,7 @@
 
 `replace-tasks` 把输入写入工作稿的固定节点。编号、勾选框和六行 Markdown 由 Plan writer 按 [Implementation Tasks Format](../../plan-doc.md#implementation-tasks-format) 生成。保留输入供发布或预览时核对。
 
-独立评审发布完整 Plan 后，用同一正式引用作为归属与任务来源；编排允许同一方案的工作稿作来源。发布器检查来源、未勾选状态及各任务必填字段。`parax_phase_tasks` 按 `run_id` 分批，未删序号唯一；空批仅一行 `empty-run`，序号 0；其余均为 `task`，从 1 连续编号。批次按发布顺序选取，单事务多值写入，超过 32766 个参数分块。`read` 按批次号返回 `path`、`metadata` 和有序 `tasks`，数量取任务行数。
+独立评审发布完整 Plan 后，用同一正式引用作为归属与任务来源；编排允许同一方案的工作稿作来源。发布器检查来源、未勾选状态及各任务必填字段。`parax_phase_tasks` 按 `run_id` 分批，每批的 `task_order` 唯一；空批仅一行 `empty-run`，序号 0；其余均为 `task`，从 1 连续编号。批次按发布顺序选取，单事务多值写入，超过 32766 个参数分块。`read` 按批次号返回 `path`、`metadata` 和有序 `tasks`，数量取任务行数。
 
 发布成功即保留 `PHASE_TASKS_PUBLISHED=<run_id>`：同一 Plan、同一阶段的最新产物若与本次提交、分支和有序任务内容完全匹配，[发布器](../../../bin/parax-phase-tasks.ts)返回已有批次号；否则新建产物。两种情况都按回执中的批次号交付。独立设计评审和用例评审用发布回执核对读回的批次号，用当前阶段和所选正式 Plan 的编号核对归属。任务数和各行按本阶段的保留输入依次核对：优先级、组件、标题、具体发现、两类工作量、文件和验证方式。`Surfaced by` 的阶段对应批次元数据，具体发现对应 `source_finding`；编号和勾选状态只在 Plan 内。
 

@@ -1085,8 +1085,11 @@ export function extractReviewReport(text: string): string | null {
  * @returns 替换评审报告后的计划文本
  */
 export function replaceReviewReport(text: string, body: string): string {
+    if (body === "") {
+        throw new Error("PARAX REVIEW REPORT cannot be empty");
+    }
     const result = removeSection(text, REVIEW_REPORT_HEADING);
-    return appendSection(result, REVIEW_REPORT_HEADING, semanticSectionBody(body, "PARAX REVIEW REPORT").replace(/\n+$/, ""));
+    return appendSection(result, REVIEW_REPORT_HEADING, semanticSectionBody(body, "PARAX REVIEW REPORT"));
 }
 
 /**
@@ -1146,7 +1149,7 @@ export function parsePlanArtifact(text: string) {
         const body = text.slice(section.bodyStart, section.end);
         if (!knownHeadings.has(section.heading)) {
             problems.push(`unknown Plan section: ${section.heading}`);
-        } else if (!body.trim() && /[^\n]/.test(body)) {
+        } else if (!body.trim() && (section.heading === REVIEW_REPORT_HEADING || /[^\n]/.test(body))) {
             problems.push(`${section.heading.slice(3)} cannot be empty`);
         }
     }

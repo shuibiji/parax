@@ -28,6 +28,8 @@ describe("genPlanCaseAdversarialReview", () => {
             expect(entry).toContain("after CASE preparation, save checks, and counter-evidence, before the complete behavioral primary review");
             expect(entry).toContain("the latest complete strict Plan revision and the same complete saved independent CASE from `readPlanCase`");
             expect(entry).toContain("do not use an embedded Plan CASE node");
+            expect(entry).toContain("Give both reviewers the complete saved CASE body");
+            expect(entry).toContain("Only if a reviewer needs a file, write that body once");
             expect(entry).toContain("Under Autoplan, reuse this run's preflight result and go directly to the phase challenge.");
             expect(entry).toContain("For a standalone Case review, run the preflight below.");
             const challengeAt = output.indexOf(challenge, preflightAt + preflight.length);

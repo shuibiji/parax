@@ -6,7 +6,7 @@
 
 生成器按 `BuildContext` 为 [Plan Review](../../plan-review-doc.md#phase-3-scope-review) 生成规则。范围扩展和选择性扩展模式在用户决定各项提案后执行；`HOLD_SCOPE` 和 `SCOPE_REDUCTION` 在这一阶段跳过方向文档。
 
-Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_directions` 发布方向。`featureSlug` 用小写字母和数字，词间用短横线。同一项目、本地日期、功能代号和状态未删唯一。同日覆写活动行，正文不变时保留原更新时间，隔日另建。方向记录和全文索引同事务提交。
+Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_directions` 发布方向。`featureSlug` 用小写字母和数字，词间用短横线。仅活动行按项目、本地日期和功能代号唯一。同日同功能有活动行就更新，正文不变时保留原更新时间；隔日或原方向已归档时新建。方向记录和全文索引同事务提交。
 
 完整语义 JSON 只接受这些字段：`featureName`、`featureSlug`、`mode`、`vision`、`scopeDecisions`、`reviewerConcerns`。`mode` 为 `SCOPE_EXPANSION` 或 `SELECTIVE_EXPANSION`；`vision` 包含 `tenXCheck` 和 `platonicIdeal`，选择性扩展的 `platonicIdeal` 为 `null`。`scopeDecisions` 的每项包含 `proposal`、`effort`、`decision`、`reasoning`，工作量为 S/M/L，决定为 ACCEPTED／DEFERRED／SKIPPED。`reviewerConcerns` 初始为空数组，用来保存尚未解决的复核问题。功能名、功能标识、每项提案和理由、每条复核问题都必须是非空的一行；愿景的 10x 检查和范围扩展的理想形态必须非空，且不含 Markdown 标题。
 
@@ -20,7 +20,7 @@ Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_
 
 `write` 返回 `PLAN_DIRECTION=<id>`，用 `read <id>` 严格读取活动或已归档方向。`latest` 在当前 Repo、Branch 的活动记录中按日期、更新时间、功能代号倒序取第一条，缺席返回 `none`。恢复上下文按更新时间读取最近三条，含归档。
 
-`archive-candidates` 返回 `[{path,reasons}]`，`path` 为主键。超过 30 天或分支已合并、已删除时提议归档，逐项获准后用 `archive <id>` 设为 `archived` 并记录归档时间，返回 `PLAN_DIRECTION_ARCHIVED=<id>`。保留正文，归档键冲突时报错。
+`archive-candidates` 返回 `[{path,reasons}]`，`path` 为主键。超过 30 天或分支已合并、已删除时提议归档，逐项获准后用 `archive <id>` 设为 `archived` 并记录归档时间，返回 `PLAN_DIRECTION_ARCHIVED=<id>`。归档保留正文和索引，同一项目、日期和功能代号可有多条归档记录。
 
 方向查询、归档、写入或严格回读失败时，报告实际错误，停止依赖该结果的后续步骤，保留已有输入和诊断。
 
@@ -52,7 +52,7 @@ Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_
      → 有可用轮次且五项统计齐全（含有效整数评分）→ write plan-review 绑定当前 Plan，写入统计行并返回记录；缺数据不补派
           → 成功 → 展示 record；清理失败另报，仍按已保存处理
           → 准备失败 → 报原错并说明未写；写入命令失败 → 报原错、留输入，不自动重写，继续无关工作
-后续调用读取历史方向 → 已有方向编号（含归档路径）→ 直接 read 完整正文
+后续调用读取历史方向 → 已有方向 ID（含已归档方向）→ 用 read <id> 读取完整正文
                    → 未指定路径 → latest → 返回编号 → read 完整正文
                                        → none → 按无方向材料处理
 方向查询／归档／write／read 失败 → 报告错误，停止依赖步骤，保留输入和诊断

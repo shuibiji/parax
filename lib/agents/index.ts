@@ -36,7 +36,7 @@ export interface AgentTokens {
     reasoning_output_tokens?: number;
 }
 
-export interface AgentOutput {
+interface AgentOutput {
     agent_text: string;
     session_id: string | null;
     tokens: AgentTokens | null;
@@ -235,7 +235,7 @@ export function agentResult(child: ReturnType<typeof spawnWithTimeout>, output: 
         auth_failed: status === AGENT_RUN_STATUS.AUTH_FAILED, exit_code: exitCode, reason};
 }
 
-export type AgentResult = ReturnType<typeof agentResult>;
+type AgentResult = ReturnType<typeof agentResult>;
 
 /**
  * 解析单份原生 JSON 回执并统一令牌字段

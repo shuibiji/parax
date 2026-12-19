@@ -80,9 +80,21 @@ bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$SOU
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$SOURCE_PLAN_TEMP" || exit $?
 ```
 
-Consume the source view's tasks, then remove only that view. On failure retain diagnostics and stop. Under Autoplan consume the retained current-run inputs directly. Neither source supplies this phase's output tasks.
+Consume the source view's tasks, then remove only `SOURCE_PLAN_TEMP` and its `.original` baseline. On failure retain diagnostics and stop. Under Autoplan consume the retained current-run inputs directly. Neither source supplies this phase's output tasks.
 
-Read each available approved image, not just its path. If unavailable, retain confirmed semantics and disclose what was not visually checked. If scope and approved references conflict, do not omit a path or revive a cancelled feature. Hand the exact formal Plan, affected text, actual decision, publication state and any saved CASE differences to the requirement owner first if the scope is unpublished, then PDR for its references. End this standalone run; abandon the old revision for publication, including after source-owner handoff. Start a fresh review on the same formal Plan after source publication. Under Autoplan return to the responsible stage in the shared draft. Do not act on an unaccepted challenge.
+Resolve the approved keys from the latest working snapshot in order, then open each available image using its returned local path:
+
+```bash
+printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
+const [root, plan] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {mockupPaths} = await import(`${root}/lib/plan-artifact.ts`);
+const {paraxStateRoot} = await import(`${root}/lib/project-settings.ts`);
+const keys = (await Bun.stdin.json()).approvedMockups.map(row => row.path);
+console.log(JSON.stringify(mockupPaths(paraxStateRoot(), basename(dirname(plan)), keys)));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
+```
+
+Use these paths only to read the images. If unavailable, retain confirmed semantics and disclose what was not visually checked. If scope and approved references conflict, do not omit a path or revive a cancelled feature. Hand the exact formal Plan, affected text, actual decision, publication state and any saved CASE differences to the requirement owner first if the scope is unpublished, then PDR for its references. End this standalone run; abandon the old revision for publication, including after source-owner handoff. Start a fresh review on the same formal Plan after source publication. Under Autoplan return to the responsible stage in the shared draft. Do not act on an unaccepted challenge.
 
 Read the complete CASE using the formal Plan identity and the report in the latest complete Plan body:
 
@@ -98,7 +110,7 @@ The reader returns `{path,body}` or `null` only when the stored record and its r
 
 ## Prepare and save scenarios
 
-After successful intake, **read the complete `${PARAX_ROOT}/skills/bdd/SKILL.md`** before drafting. Express confirmed requirements at their actual abstraction level. Use its flat scenario format, titles, Given/When/Then, language and quality rules. Bind all currently approved paths with `<!-- parax-visual-target: <absolute-approved-image-path> -->` in the applicable scenarios. Fence and doc-string examples never count as scenarios or image associations. No applicable behavior: explain and stop publication, without an empty scenario, file deletion or completion record.
+After successful intake, **read the complete `${PARAX_ROOT}/skills/bdd/SKILL.md`** before drafting. Express confirmed requirements at their actual abstraction level. Use its flat scenario format, titles, Given/When/Then, language and quality rules. Copy each `approvedMockups[].path` verbatim into `<!-- parax-visual-target: <approved-key> -->` in an applicable scenario. Cover every approved key, whether an absolute path, a relative path or an asset ID. Never substitute the resolved local path. Fence and doc-string examples never count as scenarios or image associations. No applicable behavior: explain and stop publication, without an empty scenario, file deletion or completion record.
 
 For each actual save, first check the complete body, its sources, all image associations and authorization. For a blocking finding before the first legal save, ask one question with the affected text, source, consequence and recommended Apply / Keep / Defer choice. Wait for the answer; an outside-scope item also needs its own Add / Skip / Build choice. Respect source ownership, retain any deferral without guessing its outcome, and save only lawful confirmed behavior. This preparation decision does not start the full Review Section or replace its later coverage check. Use the following step for the initial save and for later authorized corrections.
 
@@ -123,7 +135,7 @@ CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
-Use the retained exact paths and latest complete strict snapshot. In one project transaction, the writer checks shape and all approved paths before saving atomically. It returns the CASE path and body:
+Use the formal Plan reference and latest complete strict working snapshot. The writer checks CASE structure and all approved keys before the transaction. In the transaction it loads the existing CASE by project and Plan ID, checks the report link, and reuses identical content or writes the body and search index together. It returns `{path,body}`:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '

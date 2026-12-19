@@ -281,6 +281,30 @@ describe("plan artifact CLI", () => {
         expect(durableBody(plan)).toBe(revised);
     });
 
+    test("rejects a stale report draft but accepts the same published body", () => {
+        const {plan, dir} = fixture();
+        const original = durableBody(plan);
+        const changed = original.replace("Build it.", "Build the revised requirement.");
+        const report = `${original}\n## PARAX REVIEW REPORT\n\nApproved.\n`;
+        const first = stageRevision(plan, changed);
+        const stale = stageRevision(plan, report);
+        const same = stageRevision(plan, changed);
+
+        expect(run("publish-revision", plan, first.body).status).toBe(0);
+        expect(run("publish-revision", plan, stale.body)).toEqual({
+            status: 2, stdout: "", stderr: "PLAN: STALE_REVISION\n",
+        });
+        expect(durableBody(plan)).toBe(changed);
+        expect(projectRows(dir, "SELECT content FROM parax_search_fts WHERE source_table = 'parax_plans'"))
+            .toEqual([{content: changed}]);
+        expect(readFileSync(stale.body, "utf8")).toBe(report);
+        expect(readFileSync(`${stale.body}.original`, "utf8")).toBe(original);
+        expect(statSync(`${stale.body}.original`).mode & 0o777).toBe(0o600);
+        expect(run("publish-revision", plan, same.body).status).toBe(0);
+        expect(existsSync(`${same.body}.original`)).toBe(false);
+        expect(existsSync(`${first.body}.original`)).toBe(false);
+    });
+
     test("rejects a renamed revision and keeps the draft, published Plan and index intact", () => {
         const {dir, plan} = fixture();
         const original = durableBody(plan);
@@ -1350,15 +1374,16 @@ describe("plan artifact CLI", () => {
     test("rejects an empty review report without changing the revision", () => {
         const {dir, plan} = fixture();
         const before = durableBody(plan);
-        const revision = stageRevision(plan, before);
+        const reviewed = `${before}\n## PARAX REVIEW REPORT\n\nExisting findings.\n`;
+        const revision = stageRevision(plan, reviewed);
         const report = join(dir, "empty-report.md");
-        writeFileSync(report, "  \n");
-
-        const result = run("replace-review-report", revision.body, report);
-
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain("PARAX REVIEW REPORT cannot be empty");
+        for (const content of ["", "  \n"]) {
+            writeFileSync(report, content);
+            const result = run("replace-review-report", revision.body, report);
+            expect(result.status).toBe(2);
+            expect(result.stderr).toContain("PARAX REVIEW REPORT cannot be empty");
+            expect(readFileSync(revision.body, "utf8")).toBe(reviewed);
+        }
         expect(durableBody(plan)).toBe(before);
-        expect(readFileSync(revision.body, "utf8")).toBe(before);
     });
 });

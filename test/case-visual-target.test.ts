@@ -2,6 +2,10 @@
  * @fileoverview 验证 CASE 场景与正式 Plan 中准确批准图片路径的对应关系
  */
 import {describe, expect, test} from "bun:test";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {writePlanning} from "../lib/plan-artifact.ts";
 import {
     checkCaseVisualTargets,
     extractCaseVisualTargets,
@@ -51,6 +55,30 @@ describe("CASE visual target binding", () => {
         const body = WITH_TARGETS.replace(READY, paths[0]!).replace(EMPTY, paths[1]!);
         expect(checkCaseVisualTargets(body, paths)).toEqual([]);
         expect(() => extractCaseVisualTargets(body.replace(paths[0]!, "../relative.png"))).toThrow("Invalid visual target");
+    });
+
+    test("Plan Case Review opens mapped files but keeps the approved keys in CASE", () => {
+        const root = join(import.meta.dir, "..");
+        const template = readFileSync(join(root, "skills/plan-case-review/SKILL.md.tmpl"), "utf8");
+        expect(template).toContain("Copy each `approvedMockups[].path` verbatim into `<!-- parax-visual-target: <approved-key> -->`");
+        const command = [...template.matchAll(/```bash\n([\s\S]*?)```/g)].find(match => match[1]!.includes("mockupPaths"))![1]!;
+        const state = mkdtempSync(join(tmpdir(), "parax-case-images-"));
+        try {
+            writePlanning(state, "demo", (db, project, user) => db.run(`INSERT INTO parax_assets
+                (id, created_by, created_at, updated_by, updated_at, project_id, rel_path, mime_type, size_bytes, owner_table, owner_id)
+                VALUES ('image-id', ?1, 'now', ?1, 'now', ?2, 'designs/empty.png', 'image/png', 1, 'parax_designs', 'design')`, [user, project]));
+            const keys = [READY, "designs/ready.png", "image-id"];
+            const result = Bun.spawnSync(["bash", "-c", command], {env: {
+                ...process.env, PARAX_ROOT: root, PARAX_STATE_ROOT: state, PLAN_FILE: "parax-plan://demo/demo--main-plan-20261001-120000.md",
+                PLAN_SNAPSHOT: JSON.stringify({approvedMockups: keys.map(path => ({path}))}),
+            }});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(JSON.parse(result.stdout.toString())).toEqual([
+                READY, join(state, "projects/demo/designs/ready.png"), join(state, "projects/demo/designs/empty.png"),
+            ]);
+        } finally {
+            rmSync(state, {recursive: true, force: true});
+        }
     });
 
     test("rejects duplicate markers in one scenario and markers outside a scenario", () => {
