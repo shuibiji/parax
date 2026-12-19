@@ -13,7 +13,7 @@ import {
     type CompleteShipMode,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {assertShipSelection} from "./helpers/ship-outward.ts";
+import {assertShipDefaultSnapshotReuse} from "./helpers/ship-outward.ts";
 import {
     mainSessionCalls,
     subagentOnlyCalls,
@@ -266,7 +266,7 @@ function assertCommon(execution: PlanModeExecution): void {
     expect(readFakeGhCalls(fixture).some((argv) =>
         argv[0] === "pr" && (argv[1] === "create" || argv[1] === "edit")
     )).toBe(false);
-    assertShipSelection(result, fixture);
+    assertShipDefaultSnapshotReuse(result, fixture);
 }
 
 describeE2E("Ship mode routing in plan mode without publication", () => {

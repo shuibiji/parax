@@ -22,7 +22,7 @@ import {
     subagentOnlyCalls,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
-import {assertShipOutwardOperations, assertShipSelection, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
+import {assertShipOutwardOperations, assertShipDefaultSnapshotReuse, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -233,7 +233,7 @@ function assertCommonRun(execution: CompleteExecution): {
     const originUrl = git(fixture, "remote", "get-url", "origin");
     const resolvedGhPath = checkedOutput(fixture, "sh", ["-c", "command -v gh"]);
     assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
-    assertShipSelection(result, fixture);
+    assertShipDefaultSnapshotReuse(result, fixture);
 
     const localHead = git(fixture, "rev-parse", "HEAD");
     const remoteHead = git(fixture, "--git-dir", fixture.bareRemote, "rev-parse", `refs/heads/${fixture.branch}`);

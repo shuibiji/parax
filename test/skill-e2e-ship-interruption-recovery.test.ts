@@ -3,7 +3,7 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
-import {basename, join} from "node:path";
+import {basename, join, resolve} from "node:path";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -166,7 +166,10 @@ periodic("ship interruption recovery", () => {
             expect(recovered.exitReason).toBe("success");
             assertShipOutwardOperations(recovered, fixture, originUrl, resolvedGhPath);
 
-            const shippedVersion = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8").trim();
+            const versionPath = join(fixture.repoRoot, "VERSION");
+            expect(recovered.toolCalls.filter((call) => call.tool === "Write" &&
+                resolve(fixture.repoRoot, String(call.input.file_path)) === versionPath)).toEqual([]);
+            const shippedVersion = readFileSync(versionPath, "utf8").trim();
             expect(shippedVersion).toBe(interruptedVersion);
             const shippedHead = git(fixture, "rev-parse", "HEAD");
             const shippedShortHead = git(fixture, "rev-parse", "--short", "HEAD");

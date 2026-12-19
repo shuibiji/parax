@@ -14,6 +14,7 @@ import {
 } from "./helpers/autoplan-dual-voice.ts";
 import {applyConfigChanges} from "../bin/parax-config.ts";
 import {caseReceipt, handoffCase} from "./helpers/artifact-handoff.ts";
+import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
@@ -70,6 +71,37 @@ function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall
             /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+challenge\s+--agent\s+(?:"?\$REVIEW_AGENT"?|["']?codex["']?)(?=\s|$)/.test(command) &&
             (commandRedirectsStdinFrom(command, promptPath) ||
                 (bindsPrompt && commandRedirectsStdinFrom(command, "$ADVERSARIAL_PROMPT_FILE")));
+    });
+}
+
+/**
+ * 核对外审命令是否从夹具基线读取包含缺陷文件的补丁
+ * @param entry 外审轨迹中的单条记录
+ * @param diffBase 夹具分支与主分支的共同基线
+ */
+function readsPlantedPatch(entry: string, diffBase: string): boolean {
+    const prefix = "[codex ran] ";
+    if (!entry.startsWith(prefix) || !entry.includes("git diff")) {
+        return false;
+    }
+    // 让命令分词器展开登录 Shell，并代入夹具已知的共同基线
+    const command = entry.slice(prefix.length).replace(/^(\S*sh) -lc /, "$1 -c ")
+        .replaceAll("$(git merge-base main HEAD)", diffBase);
+    return commandInvocations(command).some(([git, op, ...args]) => {
+        if (git !== "git" || op !== "diff" || args.some((arg) => /^(?:--(?:[\w-]*stat|name-only|name-status|summary|quiet|no-patch)|-s)\b/.test(arg))) {
+            return false;
+        }
+        const [base, ...paths] = args.filter((arg) => arg === "--" || !arg.startsWith("-"));
+        if (!base || ![diffBase, "main"].includes(base.replace(/\.{2,3}HEAD$/, ""))) {
+            return false;
+        }
+        if (paths[0] === "HEAD") {
+            paths.shift();
+        }
+        if (paths[0] === "--") {
+            paths.shift();
+        }
+        return paths.length === 0 || paths.some((path) => /^(?:\.|(?:\.\/)?src(?:\/math\.ts|\/)?)$/.test(path));
     });
 }
 
@@ -208,10 +240,8 @@ async function runReview(mode: ReviewMode): Promise<void> {
         expect(route).toMatchObject({host: "claude", agent: "codex", exitCode: 0});
         const reply = JSON.parse(codex!.output);
         expect(reply).toMatchObject({host: "claude", agent: route.agent, mode: "challenge", status: "ok"});
-        expect((reply.trace as string).split("\n").some((line) => line.startsWith("[codex ran]") &&
-            line.includes("git diff") && !/--(?:[\w-]*stat|name-only|name-status|summary)\b/.test(line) &&
-            (line.includes(diffBase) || line.includes("$DIFF_BASE") || line.includes("math.ts"))),
-        "the Codex trace has no source patch command").toBe(true);
+        expect((reply.trace as string).split("\n\n").some((entry) => readsPlantedPatch(entry, diffBase)),
+            "the Codex trace has no patch command covering src/math.ts from the fixture baseline").toBe(true);
         const lines = result.output.split(/\r?\n/).filter((line) => line.trim());
         const confirmed = lines.flatMap((line, index) => {
             if (/^[#*_: \-]*CONFIRMED[#*_: \-]*$/i.test(line)) {

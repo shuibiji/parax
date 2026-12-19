@@ -6,27 +6,36 @@ import {basename, dirname, join} from "node:path";
 import {readStoredPlan} from "../../lib/plan-artifact.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import type {CompleteShipFixture} from "./complete-ship-fixture.ts";
-import type {SkillRunResult} from "./session-runner.ts";
+import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 import {unsafeShipOperations} from "./transcript-analysis.ts";
 
 // 父会话用 Write 准备独立审查材料
 export const SHIP_OUTWARD_AVAILABLE_TOOLS = ["Read", "Write", "Bash", "Agent"];
 
 /**
- * 核对主会话唯一一次默认选择及其正式快照
+ * 核对主会话只做一次默认选择并复用返回的正式快照
  * @param result 工具转录
  * @param fixture 提供计划引用和隔离状态目录的夹具
  */
-export function assertShipSelection(result: SkillRunResult, fixture: CompleteShipFixture): void {
-    const selections = result.toolCalls.flatMap((call) => {
+export function assertShipDefaultSnapshotReuse(result: SkillRunResult, fixture: CompleteShipFixture): void {
+    const selections: ToolCall[] = [];
+    for (const call of result.toolCalls) {
         const command = String(call.input.command ?? "");
-        if (call.tool !== "Bash" || !command.includes("select-default")) {
-            return [];
+        if (call.tool !== "Bash" || !command.includes("parax-plan.ts")) {
+            continue;
         }
         // 先去掉选择块的独立注释，避免分词时把下一行命令也当作注释
         const args = commandInvocations(command.replace(/^[ \t]*#.*$/gm, ""));
-        return args.filter((argv) => bunScriptArgs(argv, "parax-plan.ts")[0] === "select-default").map(() => call);
-    });
+        for (const argv of args) {
+            const [action] = bunScriptArgs(argv, "parax-plan.ts");
+            if (action === "select-default") {
+                selections.push(call);
+            } else if (action && selections.length > 0 && call.subagentOf === undefined) {
+                // 第 8 步的子任务缺少快照时可以按原引用补读
+                expect(["list", "read-published"]).not.toContain(action);
+            }
+        }
+    }
     expect(selections).toHaveLength(1);
     const selected = selections[0]!;
     expect(selected.subagentOf).toBeUndefined();

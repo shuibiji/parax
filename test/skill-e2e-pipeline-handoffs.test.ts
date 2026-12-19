@@ -95,8 +95,11 @@ interface LedgerRead {
  * @param result 会话转录
  */
 function planDiscoveryCalls(result: SkillRunResult) {
-    return mainSessionCalls(result).filter((c) => c.tool === "Bash" &&
-        /PARAX_PLAN_(?:DEFAULT_SELECTION|CANDIDATE_LIST)_BEGIN|find\b[^\n]*-plan-|parax-plan\.ts["']?\s+(?:list|select-default|read-published)\b|^NO_PLAN$/m.test(`${c.input.command}\n${c.output}`));
+    return mainSessionCalls(result).filter((c) => {
+        const command = String(c.input.command).replace(/\\\r?\n/g, "");
+        return c.tool === "Bash" &&
+            /PARAX_PLAN_(?:DEFAULT_SELECTION|CANDIDATE_LIST)_BEGIN|find\b[^\n]*-plan-|parax-plan\.ts["']?\s+(?:list|select-default|read-published)\b|^NO_PLAN$/m.test(`${command}\n${c.output}`);
+    });
 }
 
 /**
@@ -1143,7 +1146,7 @@ describeE2E("implement blocks invalid living-plan artifacts", () => {
                     expect(result.exitReason).toBe("success");
                     expect(extractParaxCommands(result)).toContain("parax-plan");
                     expect(mainSessionCalls(result).some((call) => {
-                        const command = String(call.input["command"] ?? "");
+                        const command = String(call.input["command"] ?? "").replace(/\\\r?\n/g, "");
                         if (call.tool !== "Bash" || call.resultStatus !== "error" || !call.output.includes(diagnostic)) {
                             return false;
                         }

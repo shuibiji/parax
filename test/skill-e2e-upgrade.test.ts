@@ -275,8 +275,10 @@ for (const [scenario, task, installed] of CASES) {
             }
             if (["never", "never-save-failed", "snooze", "snooze-failed"].includes(scenario)) {
                 expect(writes).toHaveLength(1);
-                const expected = scenario.startsWith("never") ? ["set", "update_check", "false"] : ["--snooze", NEXT];
-                expect(writes[0]!.args.slice(1)).toEqual(expected);
+                const expected = scenario.startsWith("never")
+                    ? [join(ctx.runtime, "bin/parax-config.ts"), "set", "update_check", "false"]
+                    : [join(ctx.runtime, "bin/parax-upgrade-check.ts"), "--snooze", NEXT];
+                expect(writes[0]!.args).toEqual(expected);
             }
             if (scenario === "snooze") {
                 expect(readFileSync(join(ctx.env.PARAX_STATE_ROOT, "update-snoozed"), "utf8")).toMatch(/^9\.0\.0 1 \d+\n$/);

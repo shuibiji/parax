@@ -16,7 +16,7 @@ export function successfulPlanSnapshot(result: SkillRunResult, planPath: string)
         if (call.tool !== "Bash" || call.resultStatus !== "success") {
             return false;
         }
-        const command = String(call.input.command);
+        const command = String(call.input.command).replace(/\\\r?\n/g, "");
         const explicit = /parax-plan\.ts["']?\s+read-published\b/.test(command);
         const select = /parax-plan\.ts["']?\s+select-default\b/.test(command);
         return call.output.split("\n").some((line, i, lines) => {
