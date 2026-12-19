@@ -37,6 +37,7 @@ type Selection = Extract<AutopilotEvent, {type: "prepare_pr"}>;
 type PlanScope = {goals: string[]; exclusions: string[]; acceptanceCriteria: string[]};
 type ManagedDispatch = Pick<Dispatch, "planKey" | "phases" | "tasks">;
 type StepResult = {
+    eventRun?: string;
     receipt?: {
         events?: Event[];
         assumptions?: string[];
@@ -95,6 +96,11 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
             throw new Error("Automatic batch stopped or already running");
         }
         state.guard = latest.guard;
+        if (state.guard && state.planScope) {
+            const {anchor} = state.guard;
+            const goals = job.workflow_mode === "auto" ? state.planScope.goals : anchor.goals;
+            state.guard.anchor = freezeAnchor({...anchor, ...state.planScope, goals});
+        }
         if (skill) {
             state.step = newId();
             const guard = state.guard!;
@@ -115,7 +121,11 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
             enqueueManagedStage(db, job, state.step, skill, assignment, JSON.stringify({planPath: state.planPath}));
         }
         const text = JSON.stringify(state);
-        if (current.status !== target) {
+        if (target === "queued" && current.status === "running") {
+            // 满槽时在同一事务内回队，保留原步骤或并行批次
+            transitionJobStatus(db, job.id, "running", "blocked");
+            transitionJobStatus(db, job.id, "blocked", "queued", text);
+        } else if (current.status !== target) {
             transitionJobStatus(db, job.id, current.status, target, text);
         } else {
             replaceJobSummary(db, current, text);
@@ -152,7 +162,8 @@ function acceptPlan(job: JobRow, state: State, accept?: string) {
     }
     state.planPath = ref;
     state.planVersion = plan.updated_at;
-    const anchor = freezeAnchor({rawPrompt: answer.rationale, ...scope(plan), gateVersion: 1});
+    state.planScope = scope(plan);
+    const anchor = freezeAnchor({rawPrompt: answer.rationale, ...state.planScope, gateVersion: 1});
     applyJobGuard(root, job.id, {type: "lock", anchor});
     applyJobGuard(root, job.id, {type: "approve", decision: {gate: "plan_accept", gateVersion: 1, source: "human_signed"}});
     const dispatch: ManagedDispatch | undefined = state.parallel ? JSON.parse(readFileSync(state.parallel, "utf8")) : undefined;
@@ -296,7 +307,13 @@ async function advanceParallel(job: JobRow, state: State, dispatchPath: string):
     const batch = await invoke(cli, args, {job, state});
     delete state.workerPid;
     state.parallelBatch = batch.jobs?.[0]?.batch_id;
-    if (batch.action !== "completed" || findJob(root, job.id)!.status === "blocked") {
+    if (findJob(root, job.id)!.status === "blocked") {
+        return "blocked";
+    }
+    if (batch.action === "queued") {
+        return "queued";
+    }
+    if (batch.action !== "completed") {
         state.reason = batch.action;
         return "blocked";
     }
@@ -315,9 +332,10 @@ async function advanceParallel(job: JobRow, state: State, dispatchPath: string):
 function collectRunEvents(job: JobRow, state: State, calls: JobRunRow[], result: StepResult) {
     const {receipt = {}} = result;
     const last = calls.at(-1);
-    const events: Event[] = last?.id === state.lastRun ? [] : receipt.events ?? [];
+    const fresh = calls.slice(calls.findIndex(r => r.id === state.lastRun) + 1);
+    const events: Event[] = fresh.some(call => call.id === result.eventRun) ? receipt.events ?? [] : [];
     // 同一步骤恢复成功后，最终回执只保留末次日志
-    for (const call of calls.slice(calls.findIndex(r => r.id === state.lastRun) + 1)) {
+    for (const call of fresh) {
         if (call.status === "network_error" || call.status === "rate_limited") {
             applyJobGuard(root, job.id, {type: "technical_retry", reason: call.status});
         } else if (call.status === "failed") {
@@ -448,8 +466,12 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
     if (skill === "plan" && planPath) {
         state.planPath = planPath;
         const plan = readPlanRow(root, slug, projectPlanRef(planPath, slug)!.planKey);
-        state.planScope ??= scope(plan);
         state.planVersion = plan.updated_at;
+        if (!state.planScope) {
+            // 同一回执里的提案也要按正式方案的限制判断
+            state.planScope = scope(plan);
+            save(job, state, "running");
+        }
     }
     const stopped = recordEvents(job, state, skill, events);
     if (stopped) {
@@ -457,6 +479,9 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
             state.assumptions.push(...receipt.assumptions ?? []);
         }
         return stopped;
+    }
+    if (step.status === "queued") {
+        return "queued";
     }
     const rework = events.some(e => e.type === "cross_stage_rework");
     const repair = events.some(e => e.type === "repair_failed");
@@ -577,7 +602,9 @@ async function drive(job: JobRow, command: string) {
             return;
         }
         state.planVersion = plan.updated_at;
-        if (state.planScope) {
+        if (job.workflow_mode === "auto") {
+            state.planScope = scope(plan);
+        } else if (state.planScope) {
             state.planScope.goals = scope(plan).goals;
         }
         if (job.status === "blocked") {

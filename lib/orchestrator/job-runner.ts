@@ -3,7 +3,7 @@
  */
 import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {parseArgs} from "node:util";
 import {deriveSlug} from "../../bin/parax-slug";
 import {resolveReviewRoute} from "../agent-config";
@@ -17,6 +17,7 @@ import {readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../plan-artifact";
 import {paraxStateRoot, readUserConfig} from "../project-settings";
 import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../qa-artifact";
+import {checkManagedReceipt} from "./autopilot-policy";
 import {reclaimDeadSlots} from "./concurrency-manager";
 import {caseUpdate, hasPhaseRun, hasQaReview, latestJobReview, latestPhase, latestTest, planReviews, shipQaStats} from "./evidence-query";
 import {isProcessAlive, terminateProcessTree} from "./process-manager";
@@ -82,6 +83,7 @@ interface State extends Pick<Partial<Call>, "pid" | "processGroupId" | "stdoutPa
     retryUsed?: boolean;
     approvedDecisions?: string[];
     receiptPath?: string;
+    eventRun?: string;
     receipt?: Receipt;
     reviewLog?: string;
     priorReviewId?: string;
@@ -687,7 +689,13 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
             transitionJobStatus(db, job.id, from, "queued", JSON.stringify(state));
             from = "queued";
         }
-        return claimJobForRun(db, job.id, from, kind, agent);
+        const result = claimJobForRun(db, job.id, from, kind, agent);
+        // 主步和外审交接时，满槽会留下上一阶段的执行态
+        if (result.status === "full" && from !== "queued" && (job.workflow_mode === "auto" || job.workflow_mode === "autopilot")) {
+            transitionJobStatus(db, job.id, from, "blocked");
+            transitionJobStatus(db, job.id, "blocked", "queued", JSON.stringify(state));
+        }
+        return result;
     })));
     if (claim?.status !== "claimed") {
         return;
@@ -711,9 +719,10 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
             }
         }
     }, 100);
+    let call: Call | undefined;
     try {
         const route = external && agent === external.target ? external : null;
-        const call = await runSupervised({stateRoot, slug, repoRoot: job.worktree_path!, jobId: job.id, agent,
+        call = await runSupervised({stateRoot, slug, repoRoot: job.worktree_path!, jobId: job.id, agent,
             command: external ? readonlyCommand(agent) : undefined, signal: controller.signal, gateSignal: gate.signal, idleMs: 120000,
             modelOverride: external ? route?.model : job.model_override, effortOverride: external ? route?.effort : job.effort_override,
             prompt: instruction(job, state, kind, handoff), resumeSessionId,
@@ -725,12 +734,16 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
                 }
             },
         });
+        // 先拿到进程退出码，再检查回执，失败调用也要交回关口
+        if (kind === "step" && call.pid && call.status !== "interrupted" && call.status !== "timeout"
+            && checkManagedReceipt(stateRoot, job.id)) {
+            call.jobStatus = "gate_pending";
+        }
         return {run, call, resumeSessionId};
     } catch (error) {
-        // 监督器在抛出登记错误前已回收进程并排空双流
         state.reason = (error as Error).message;
         await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
-            if (finishJobRun(db, run, {status: "failed", exit_code: null, result_summary_json: JSON.stringify(state)})) {
+            if (finishJobRun(db, run, {status: "failed", exit_code: call?.exitCode ?? null, result_summary_json: JSON.stringify(state)})) {
                 transitionJobStatus(db, job.id, external ? "reviewing" : "running", "blocked");
             }
         })));
@@ -784,6 +797,8 @@ function readReceipt(state: State) {
         state.gateVersion = (state.gateVersion ?? 0) + 1;
     }
     state.receipt = receipt;
+    // 外审和续跑会沿用这份回执，保留交回事件的主步调用编号
+    state.eventRun = "events" in receipt ? basename(state.receiptPath, ".json") : undefined;
     delete state.receiptPath;
 }
 

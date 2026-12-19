@@ -33,7 +33,7 @@ flowchart TD
 |---|---|
 | `parax run` | 按本批确认的模式和分工建批。只有拉起受管 CLI 才认领槽位 |
 | `parax status` | 只读模式、进度、实报模型与档位、占槽、关口和日志尾部，直接返回，不认领、不回收。单路 `--batch` 仅在整批任务都归当前项目时读取日志并返回批次详情，否则只返回全机占槽数和空的任务、调用列表 |
-| `parax stop` | 先停派发，再回收进程树、排空输出，记录真实退出情况，置 `blocked` 并保留工作树和日志 |
+| `parax stop <job-or-batch-id>` | 四档均先停派发，再回收进程树、排空输出，记录真实退出情况，置 `blocked` 并保留工作树和日志。`--cancel` 仅用于[支持取消的并行批次](#baseline-and-cleanup) |
 | `parax resume` | 先核对进程、规划与关口版次、已发布阶段批次、实施树与测试、QA、提交、推送、PR 和账本。仍活只观察，确认死亡才补终态，已完成只补账。仅未完成且获准的步骤重新认领；恢复操作不产生批准 |
 
 ## Workflow modes
@@ -123,11 +123,11 @@ flowchart TD
 | `worker_readonly` | 只读取证，交回主控验收，不合码 |
 | `worker_worktree` | 从本波统一基线建独立工作树，按授权路径写入。通过集成门后进入 `merge_pending`，由唯一集成端按 `job_no` 串行合入并组合复验 |
 
-失败、越界、冲突、断网或 `parax stop` 都保留工作树、分支与证据供 `resume` 对账。仅在成果已合入目标分支且组合复验通过，或用户明确取消且子进程已全部退出时，清理本批自建的临时工作树和临时分支。
+失败、越界、冲突、断网或普通 `parax stop` 都保留工作树、分支与证据供 `resume` 对账。独立并行批次支持 `parax stop <parallel-job-or-batch-id> --cancel`，传入并行任务 ID 或批次 ID 都会取消整批。仅在成果已合入目标分支且组合复验通过，或用户明确取消且子进程已全部退出时，清理本批自建的临时工作树和临时分支。
 
 ## M4 automatic modes
 
-[四档入口](../lib/orchestrator/mode-router.ts)只锁本批。默认 `standard` 仍逐步交还用户，`guided` 仍需本人接受 Plan 和批准 Autoplan 最终版。两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行；`stop` 先停派再交原调度回收，`resume` 按原停点实盘对账。运行状态只写 v4 的两张运行表。
+[四档入口](../lib/orchestrator/mode-router.ts)只锁本批。默认 `standard` 仍逐步交还用户，`guided` 仍需本人接受 Plan 和批准 Autoplan 最终版。两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行。`standard`、`guided` 单路和两种自动档父控只接受普通 `stop <job-or-batch-id>`，停派后由原调度回收进程，保留工作树与证据供 `resume` 按原停点对账。运行状态只写 v4 的两张运行表。
 
 ```mermaid
 flowchart TD

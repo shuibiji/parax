@@ -381,9 +381,9 @@ export function workerBatch(db: Database, projectId: string, workerPid: number) 
  * @param summary 带补账进程号的回执
  */
 export function claimJobLedger(db: Database, job: JobRow, summary: string) {
-    return db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_at = ?
+    return db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_by = ?, updated_at = ?
         WHERE id = ? AND status = ? AND result_summary_json IS ?`,
-    [summary, utcNow(), job.id, job.status, job.result_summary_json]).changes;
+    [summary, ensureLocalIdentity(db).userId, utcNow(), job.id, job.status, job.result_summary_json]).changes;
 }
 
 /**
@@ -394,9 +394,9 @@ export function claimJobLedger(db: Database, job: JobRow, summary: string) {
  * @param updated 本次更新时间
  */
 export function updateJobBranch(db: Database, job: JobRow, branch: string, updated: string) {
-    return db.run(`UPDATE parax_jobs SET worktree_branch = ?, updated_at = ?
+    return db.run(`UPDATE parax_jobs SET worktree_branch = ?, updated_by = ?, updated_at = ?
         WHERE id = ? AND worktree_branch = ? AND status = ? AND updated_at = ?`,
-    [branch, updated, job.id, job.worktree_branch, job.status, job.updated_at]).changes;
+    [branch, ensureLocalIdentity(db).userId, updated, job.id, job.worktree_branch, job.status, job.updated_at]).changes;
 }
 
 /**
@@ -406,8 +406,8 @@ export function updateJobBranch(db: Database, job: JobRow, branch: string, updat
  * @param summary 新回执
  */
 export function replaceJobSummary(db: Database, job: Pick<JobRow, "id" | "status">, summary: string) {
-    if (db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_at = ? WHERE id = ? AND status = ?`,
-        [summary, utcNow(), job.id, job.status]).changes !== 1) {
+    if (db.run(`UPDATE parax_jobs SET result_summary_json = ?, updated_by = ?, updated_at = ? WHERE id = ? AND status = ?`,
+        [summary, ensureLocalIdentity(db).userId, utcNow(), job.id, job.status]).changes !== 1) {
         throw new Error("Job state changed");
     }
 }
@@ -421,9 +421,9 @@ export function replaceJobSummary(db: Database, job: Pick<JobRow, "id" | "status
  */
 export function patchJob(db: Database, job: Pick<JobRow, "id" | "status">, fields: string,
     tree?: {branchName: string; worktreePath: string}) {
-    const {changes} = db.run(`UPDATE parax_jobs SET result_summary_json=json_patch(result_summary_json, ?), updated_at=?,
+    const {changes} = db.run(`UPDATE parax_jobs SET result_summary_json=json_patch(result_summary_json, ?), updated_by=?, updated_at=?,
         worktree_branch=coalesce(?,worktree_branch), worktree_path=coalesce(?,worktree_path) WHERE id=? AND status=?`,
-    [fields, utcNow(), tree?.branchName ?? null, tree?.worktreePath ?? null, job.id, job.status]);
+    [fields, ensureLocalIdentity(db).userId, utcNow(), tree?.branchName ?? null, tree?.worktreePath ?? null, job.id, job.status]);
     if (changes !== 1) {
         throw new Error("Job state changed");
     }

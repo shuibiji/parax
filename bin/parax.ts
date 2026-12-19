@@ -45,7 +45,8 @@ function usage(exitCode: number): never {
         "  run --mode auto [--accept <decision-id>] [--parallel <dispatch.json> --approve]\n" +
         "  run --parallel <dispatch.json> [--approve]\n" +
         "  status [--batch <id>] [--json]\n" +
-        "  stop <job-or-batch-id> [--cancel]\n" +
+        "  stop <job-or-batch-id>                          Keep worktrees and evidence\n" +
+        "  stop <parallel-job-or-batch-id> --cancel        Cancel the entire batch (supported parallel batches only)\n" +
         "  resume <job-or-batch-id>\n" +
         "  recovery status [--host codex]\n" +
         "  recovery cancel <session-id> [--host codex]\n",

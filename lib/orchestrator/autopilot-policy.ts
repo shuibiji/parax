@@ -17,12 +17,12 @@ type Change = {
 type PolicyNote = {source: "auto_policy"; text: string};
 type PrunedReview = {source: "auto_policy"; review: JobSkill; reason: string};
 type AutopilotResult = GuardResult
-    | (GuardResult & {source: "auto_policy"; lane: "single" | "parallel"; promptForDispatch: false})
+    | (GuardResult & {source: "auto_policy"; lane: "single"; promptForDispatch: false})
     | (GuardResult & {source: "auto_policy"; reviews: JobSkill[]; prunedReviews: PrunedReview[]})
     | (GuardResult & {action: "stop"; verifiedPrUrl: string})
     | (GuardResult & {assumptions: PolicyNote[]; autoDecisions: PolicyNote[]; prBody: string});
 export type AutopilotEvent = Exclude<GuardEvent, {type: "lock" | "approve"}>
-    | ({type: "start"; mode?: WorkflowMode; explicitParallelDispatch?: boolean}
+    | ({type: "start"; mode?: WorkflowMode}
         & Partial<Omit<GoalGate["anchor"], "gateVersion">>)
     | {type: "approve"; gate: GoalGate["approvals"][number]["gate"]; gateVersion: number; reason: string}
     | {type: "reviews"; change: Change}
@@ -104,8 +104,7 @@ export function applyAutopilot(stateRoot: string, jobId: string, event: Autopilo
         const initialGuard = applyJobGuard(stateRoot, jobId, {type: "lock", anchor: {
             rawPrompt, goals: goals ?? [rawPrompt], exclusions, acceptanceCriteria, gateVersion: 1,
         }});
-        const lane = event.explicitParallelDispatch === true ? "parallel" : "single";
-        return {...initialGuard, source: "auto_policy", lane, promptForDispatch: false};
+        return {...initialGuard, source: "auto_policy", lane: "single", promptForDispatch: false};
     }
     if (event.type === "approve") {
         const {gate, gateVersion, reason} = event;

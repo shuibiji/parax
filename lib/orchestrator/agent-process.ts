@@ -8,7 +8,6 @@ import {type AgentName, authFailureReason, runtimeBinEnv} from "../agents";
 import {codexChildEnv} from "../agents/codex";
 import {newId, projectStateDir, utcNow} from "../db";
 import {collectDescendants, drainStreamWithTimeout, isProcessAlive, terminateProcessTree} from "./process-manager";
-import {checkManagedReceipt} from "./autopilot-policy";
 import {listJobRuns} from "./job-store";
 import type {RunStatus} from "./job-types";
 
@@ -520,10 +519,8 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         }
         const status = output.finish(child.exitCode, options.resumeSessionId);
         const {stop} = watch;
-        // 失败调用也可能直接补账，先把当前回执的关口交还父控
-        const managedGate = !stop && run?.run_kind === "step" && checkManagedReceipt(stateRoot, options.jobId);
         return {status: stop === "gate_pending" ? "interrupted" : stop ?? status,
-            jobStatus: stop === "gate_pending" || managedGate ? "gate_pending" : null,
+            jobStatus: stop === "gate_pending" ? stop : null,
             pid, processGroupId, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...cleanup};
     } finally {
         closeSync(out);
