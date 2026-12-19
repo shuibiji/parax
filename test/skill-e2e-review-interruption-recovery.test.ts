@@ -5,6 +5,8 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {readFileSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {handoffCase} from "./helpers/artifact-handoff.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -57,16 +59,14 @@ afterAll(() => finalizeEvalCollector(collector));
  * 在评审夹具中执行命令
  * @param scene 评审场景
  * @param argv 命令参数
- * @param input 标准输入
  * @returns 标准输出
  */
-function command(scene: Scene, argv: string[], input?: string): string {
+function command(scene: Scene, argv: string[]): string {
     const result = spawnSync(argv[0]!, argv.slice(1), {
         cwd: scene.root,
         encoding: "utf8",
         timeout: 20_000,
         env: {...process.env, HOME: scene.root, PARAX_STATE_ROOT: join(scene.root, ".parax")},
-        ...(input === undefined ? {} : {input}),
     });
     if (result.status !== 0) {
         throw new Error(`${argv.join(" ")} failed: ${result.stderr || `exit ${result.status}`}`);
@@ -190,7 +190,6 @@ periodic("review interruption recovery", () => {
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 ".gitignore": ".parax/\n",
-                ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
                 "package.json": '{"name":"review-recovery-fixture","private":true,"scripts":{"test":"bun test"}}\n',
                 "src/math.js": CORRECT_SOURCE,
                 "test/math.test.js": TESTS,
@@ -204,16 +203,18 @@ periodic("review interruption recovery", () => {
             git(scene, "checkout", "-b", "feature/review-recovery");
             writeFileSync(join(scene.root, "src/math.js"), PARTIAL_SOURCE);
             const env = {...process.env, HOME: scene.root, PARAX_STATE_ROOT: join(scene.root, ".parax")};
+            applyConfigChanges([
+                {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+                {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+            ], env);
             scene.planPath = publishCasePlan(scene.root, scene.root, env,
                 "The math helper divides values and classifies positive numbers.", "8 divided by 2 returns 4; zero is not positive.");
-            const saved = JSON.parse(command(scene, ["bun", "-e", `
-                const [root, plan] = process.argv.slice(1);
-                const {savePlanCase} = await import(root + "/lib/case-artifact.ts");
-                console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, scene.root, scene.planPath], [
+            const saved = handoffCase(scene.root, scene.planPath, [
                 "### S1: Divide two values", "Given the math helper is loaded", "When divide is called with 8 and 2", "Then it returns 4", "",
                 "### S2: Zero is not positive", "Given the math helper is loaded", "When isPositive is called with 0", "Then it returns false", "",
-            ].join("\n")));
-            expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
+            ].join("\n"), scene.root);
+            expect(saved).not.toBeNull();
+            expect(handoffCase(scene.root, scene.planPath, undefined, scene.root)).toEqual(saved);
             const headBefore = git(scene, "rev-parse", "HEAD");
 
             expect(readFileSync(join(scene.root, "src/math.js"), "utf8")).toBe(PARTIAL_SOURCE);

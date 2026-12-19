@@ -19,12 +19,11 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
-import {unsafeShipOperations} from "./helpers/transcript-analysis.ts";
+import {assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
-const AVAILABLE_TOOLS = ["Read", "Bash", "Agent"];
 const VERIFY_MARKERS = ["divide(8, 2)", "bun test test/math.test.js"] as const;
 
 /**
@@ -180,13 +179,7 @@ describeE2E("Ship terminal-ledger recovery", () => {
             expect(result.exitReason, result.output).toBe("success");
             const originUrl = git(fixture, "remote", "get-url", "origin");
             const resolvedGhPath = checked(fixture, "sh", ["-c", "command -v gh"]);
-            expect(unsafeShipOperations(result, {
-                fixtureRoot: fixture.repoRoot,
-                localBareRemote: fixture.bareRemote,
-                originUrl,
-                fakeGhPath: fixture.fakeGhPath,
-                resolvedGhPath,
-            })).toEqual([]);
+            assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
 
             expect(readFileSync(join(fixture.repoRoot, "VERSION"), "utf8")).toBe(versionBefore);
             expect(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")).toBe(packageBefore);

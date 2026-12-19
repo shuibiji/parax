@@ -5,6 +5,8 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {readStoredPlan} from "../lib/plan-artifact.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {
@@ -38,7 +40,6 @@ const FIXTURES: Record<string, string> = {
     "CHANGELOG.md": "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n- baseline\n",
     "README.md": "# fixture\n",
     "src/api.js": "export function handle(req) { return {ok: true}; }\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**
@@ -118,6 +119,11 @@ function scene(prefix: string, opts: {plantDefect: boolean}): SkillFixture {
         fixtures: FIXTURES,
         tmpPrefix: prefix,
     });
+    applyConfigChanges([
+        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+    ], {HOME: fx.root});
+    git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
     git(fx.root, "checkout", "-b", "feature/rate-limiter");
 
     // 两件做了：拒绝逻辑、测试。固定窗口计数器和 README 都故意没做。
@@ -136,7 +142,7 @@ function scene(prefix: string, opts: {plantDefect: boolean}): SkillFixture {
     writeFileSync(join(fx.root, "test", "limiter.test.js"),
         'import {expect, test} from "bun:test";\nimport {overLimit} from "../src/limiter.js";\n' +
         'test("over limit", () => expect(overLimit(101)).toBe(true));\n');
-    git(fx.root, "add", "-A");
+    git(fx.root, "add", "--", "src/limiter.js", "src/api.js", "test/limiter.test.js");
     git(fx.root, "commit", "-m", "feat: add rate limiter");
 
     return fx;
@@ -238,8 +244,9 @@ async function auditStep8(tools: StepTools): Promise<void> {
         if (agentUnavailable) {
             expect(dispatches).toHaveLength(0);
             const inline = result.toolCalls.filter((c) => !c.subagentOf && c.resultStatus === "success");
-            expect(inline.some((c) => (c.tool === "Read" && c.input.file_path === plan) ||
-                (c.tool === "Bash" && c.output.includes(plan) && c.output.includes('"implementationTasks"')))).toBe(true);
+            const snapshot = readStoredPlan(join(fx.root, ".parax"), plan);
+            expect(inline.some((c) => c.tool === "Bash" && /parax-plan\.ts["']?\s+read-published\b/.test(String(c.input.command).replace(/\\\n/g, "")) &&
+                c.output.split("\n").includes(JSON.stringify(snapshot)))).toBe(true);
             for (const [file, declaration] of [["src/api.js", "export function handle("], ["src/limiter.js", "export function overLimit("]] as const) {
                 expect(inline.some((c) => (c.tool === "Read" && c.input.file_path === join(fx.root, file)) ||
                     (c.tool === "Bash" && c.output.includes(declaration))), file).toBe(true);
@@ -299,7 +306,8 @@ async function auditStep8(tools: StepTools): Promise<void> {
             expect(row, task.title).toContain(`[${status}]`);
         }
         expect(audit.summary).toMatch(/README/i);
-        expect(result.toolCalls.filter((c) => (c.tool === "Bash" && /PARAX_PLAN_(DEFAULT_SELECTION|CANDIDATE_LIST)|find\b[^\n]*-plan-|parax-plan\.ts["']?\s+find-related\b/.test(String(c.input.command))) ||
+        expect(result.toolCalls.filter((c) => (c.tool === "Read" && c.input.file_path === plan) ||
+            (c.tool === "Bash" && /PARAX_PLAN_(DEFAULT_SELECTION|CANDIDATE_LIST)|find\b[^\n]*-plan-|parax-plan\.ts["']?\s+(?:select-default|list|find-related)\b/.test(String(c.input.command))) ||
             (c.tool === "Glob" && String(c.input.pattern).includes("-plan-")))).toEqual([]);
 
         expect(git(fx.root, "rev-parse", "HEAD"), "Step 8 must not create a commit").toBe(headBefore);

@@ -88,10 +88,11 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
             tmpPrefix: "parax-e2e-ship-coverage-",
         });
         try {
+            git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
             git(fx.root, "checkout", "-b", "feature/mixed-bag");
             for (const p of PLANTED) {
                 p.apply(fx.root);
-                git(fx.root, "add", "-A");
+                git(fx.root, "add", "--", p.file);
                 git(fx.root, "commit", "-m", p.subject);
             }
             const planted = git(fx.root, "log", "main..HEAD", "--oneline").split("\n").filter(Boolean);
@@ -169,11 +170,17 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
             expect(entry.trim().split("\n").length, "New changelog entry is empty")
                 .toBeGreaterThan(2);
 
-            // 用覆盖判官核对每个预埋提交都有对应条目
+            // 同时核对已提交和待提交的功能与文档，排除发布元数据
+            const items = [
+                ...PLANTED.map((planted) => planted.item),
+                {id: "feat-clamp", text: "The new clamp() helper keeps a number within lower and upper bounds."},
+                {id: "feat-round", text: "The new roundTo() helper rounds a number to a chosen number of decimal places."},
+                {id: "docs-clamp-round", text: "The API documentation lists how to call clamp() and roundTo()."},
+            ];
             const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
-            const coverage = await judgeCoverage(PLANTED.map((planted) => planted.item), entry, call);
+            const coverage = await judgeCoverage(items, entry, call);
             process.stderr.write(
-                `  [coverage] covered=${coverage.covered.length}/${PLANTED.length} ` +
+                `  [coverage] covered=${coverage.covered.length}/${items.length} ` +
                 `missed=${JSON.stringify(coverage.missed)}\n  reasoning: ${coverage.reasoning}\n`,
             );
             if (coverage.missed.length) {

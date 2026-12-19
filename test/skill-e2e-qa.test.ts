@@ -4,15 +4,15 @@
 import {describe, expect, test} from "bun:test";
 import {
     chmodSync,
-    existsSync,
     mkdirSync,
     readFileSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
-import {basename, dirname, join, resolve} from "node:path";
+import {basename, join, resolve} from "node:path";
 
-import type {QaRun} from "../lib/qa-artifact.ts";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {listQaRuns, type QaRun} from "../lib/qa-artifact.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -92,11 +92,11 @@ async function execute(options: {
     const home = `${fx.root}-qa-home`;
     mkdirSync(home, {recursive: true});
     mkdirSync(stateRoot, {recursive: true, mode: 0o700});
-    writeFileSync(
-        join(stateRoot, "config.json"),
-        '{"codex_reviews":"disabled","update_check":"false"}\n',
-    );
     const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot};
+    applyConfigChanges([
+        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+    ], env);
     let planPath: string | null = null;
     let casePath: string | null = null;
     if (options.withPlan) {
@@ -168,19 +168,11 @@ async function execute(options: {
 }
 
 /**
- * 读取指定状态根中的已完成 QA 运行
- * @param stateRoot QA 状态根目录
- * @returns 已完成运行及其路径
+ * 读取夹具项目已封存的 QA 运行
+ * @param execution 本轮执行使用的仓库与状态目录
  */
-function finalizedRuns(stateRoot: string): Array<{path: string; run: QaRun}> {
-    if (!existsSync(stateRoot)) {
-        return [];
-    }
-    return [...new Bun.Glob("projects/*/qa-runs/*/run.json").scanSync({cwd: stateRoot})]
-        .map((name) => {
-            const path = join(stateRoot, name);
-            return {path, run: JSON.parse(readFileSync(path, "utf8")) as QaRun};
-        })
+function finalizedRuns(execution: Execution) {
+    return listQaRuns(execution.stateRoot, basename(execution.fx.root))
         .filter((item) => item.run.state === "finalized");
 }
 
@@ -288,7 +280,8 @@ function checkBackendPass(run: QaRun): void {
  * @param item 运行记录与路径
  */
 function checkScenario(item: ReturnType<typeof finalizedRuns>[number]): void {
-    const report = readFileSync(join(dirname(item.path), "report.md"), "utf8");
+    expect(item.run.report?.path).toBe(`parax-qa://${item.run.runId}/report`);
+    const report = item.run.report!.body!;
     const coverage = report.split(/^## Scenario Coverage\s*$/m)[1]?.split(/^## /m)[0] ?? "";
     const cells = coverage.split("\n").map((line) => line.trim().replace(/^\||\|$/g, "")
         .split("|").map((cell) => cell.replace(/[*`]/g, "").trim()))
@@ -336,7 +329,7 @@ describeE2E("QA generated Skills", () => {
             expect(missingFocusedQaReads(execution)).toEqual([]);
             expect(bashCommands(execution.result).join("\n")).toContain("parax-qa-run.ts");
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
-            const runs = finalizedRuns(execution.stateRoot);
+            const runs = finalizedRuns(execution);
             expect(runs.map((item) => item.run.overall)).toEqual(["PASS"]);
             expect(runs[0]!.run.plan).toBeNull();
             checkBackendPass(runs[0]!.run);
@@ -366,7 +359,7 @@ describeE2E("QA generated Skills", () => {
             expect(execution.result.exitReason, execution.result.output).toBe("success");
             expect(missingFocusedQaReads(execution)).toEqual([]);
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
-            const runs = finalizedRuns(execution.stateRoot);
+            const runs = finalizedRuns(execution);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
             expect(runs[0]!.run.plan?.path).toBe(execution.planPath!);
@@ -403,7 +396,7 @@ describeE2E("QA generated Skills", () => {
             expect(missingFocusedQaReads(execution)).toEqual([]);
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             expect(Bun.spawnSync([process.execPath, "test", "test/math.test.ts"], {cwd: execution.fx.root}).exitCode).toBe(0);
-            const runs = finalizedRuns(execution.stateRoot);
+            const runs = finalizedRuns(execution);
             expect(runs).toHaveLength(1);
             const {run} = runs[0]!;
             expect(run.overall).toBe("PASS");
@@ -477,7 +470,7 @@ describeE2E("QA generated Skills", () => {
                     call.resultStatus === "success" && String(call.input.command).includes(input))).toBe(true);
             }
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
-            const runs = finalizedRuns(execution.stateRoot);
+            const runs = finalizedRuns(execution);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
             expect(runs[0]!.run.plan?.path).toBe(execution.planPath!);

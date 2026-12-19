@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
-import {replaceImplementationTasks} from "../lib/plan-artifact.ts";
+import {readStoredPlan, replaceImplementationTasks} from "../lib/plan-artifact.ts";
 
 import {
     addTodo, annotateTodoFixed, inspectTodos, readTodosSnapshot, todoId, todoStats,
@@ -183,7 +183,7 @@ function pdrTodoFixture() {
         const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
         const planFile = publishCasePlan(fx.root, fx.root, env, "Specify keyboard focus treatment for interactive cards.", "Focused cards have a visible outline.");
         const body = replaceImplementationTasks(
-            readFileSync(planFile, "utf8"),
+            readStoredPlan(env.PARAX_STATE_ROOT, planFile).body,
             [], "No new tasks from plan-design-review.",
         );
         const receipts: Array<{args: string[]; output: string}> = [];
@@ -211,10 +211,10 @@ function pdrTodoFixture() {
         run(["parax-plan.ts", "publish-revision", planFile, planTemp!]);
         expect(JSON.parse(run(["parax-plan.ts", "read-published", planFile])).body).toBe(body);
         const published = run(["parax-phase-tasks.ts", "publish", "plan-design-review", planFile, planFile]);
-        const tasksFile = published.trim().slice("PHASE_TASKS_PUBLISHED=".length);
-        run(["parax-phase-tasks.ts", "read", tasksFile]);
+        const runId = published.trim().slice("PHASE_TASKS_PUBLISHED=".length);
+        const tasks = JSON.parse(run(["parax-phase-tasks.ts", "read", runId]));
         writeFileSync(join(fx.logDir, "publication-fixture.json"), JSON.stringify(receipts, null, 2) + "\n");
-        return {...fx, planFile, tasksFile, receipts};
+        return {...fx, planFile, body, runId, tasks, receipts, run};
     } catch (error) {
         fx.cleanup();
         throw error;
@@ -227,9 +227,10 @@ test("PDR TODO fixture supplies actual Plan and phase-task publication readbacks
         expect(fx.receipts.map((receipt) => receipt.args[1])).toEqual([
             "prepare-revision", "replace-tasks", "read-revision", "publish-revision", "read-published", "publish", "read",
         ]);
-        expect(readFileSync(fx.tasksFile, "utf8").trim().split("\n")).toHaveLength(1);
-        expect(JSON.parse(readFileSync(fx.tasksFile, "utf8"))).toMatchObject({
-            kind: "phase-complete", phase: "plan-design-review", task_count: 0,
+        expect(fx.tasks).toMatchObject({
+            path: fx.runId,
+            metadata: {kind: "phase-complete", phase: "plan-design-review", plan: basename(fx.planFile), branch: "main", task_count: 0},
+            tasks: [],
         });
         expect(existsSync(target(fx))).toBe(false);
     } finally {
@@ -304,8 +305,6 @@ describeE2E("shared TODO workflow", () => {
         const sourceKey = `plan-design-review:${fx.planFile}:keyboard-focus`;
         const newId = todoId("Design", sourceKey);
         try {
-            const planBefore = readFileSync(fx.planFile, "utf8");
-            const tasksBefore = readFileSync(fx.tasksFile, "utf8");
             const result = await runTodoScenario(fx, "plan-design-review-add", [
                 "This is an isolated TODO consumer test. The fixture, not a prior model review, ran the following real publication commands and strict reads:",
                 JSON.stringify(fx.receipts),
@@ -322,8 +321,9 @@ describeE2E("shared TODO workflow", () => {
             expect(body).toContain(newId);
             expect(result.output).toContain(newId);
             expect(todoStats(target(fx)).open).toBe(2);
-            expect(readFileSync(fx.planFile, "utf8")).toBe(planBefore);
-            expect(readFileSync(fx.tasksFile, "utf8")).toBe(tasksBefore);
+            expect(body).toContain(`<!-- parax-todo-source: Design:${encodeURIComponent(sourceKey)} -->`);
+            expect(JSON.parse(fx.run(["parax-plan.ts", "read-published", fx.planFile])).body).toBe(fx.body);
+            expect(JSON.parse(fx.run(["parax-phase-tasks.ts", "read", fx.runId]))).toEqual(fx.tasks);
         } finally {
             fx.cleanup();
         }
@@ -348,7 +348,8 @@ describeE2E("shared TODO workflow", () => {
                 const steps = todoSteps(result).filter((step) => step !== "check");
                 if (decision === "continue") {
                     expect(steps).toEqual(["ask", "add"]);
-                    const {open, completed} = readTodosSnapshot(target(fx));
+                    const {content, open, completed} = readTodosSnapshot(target(fx));
+                    expect(content).toContain(`<!-- parax-todo-source: Review:${encodeURIComponent(sourceKey)} -->`);
                     expect(open).toHaveLength(1);
                     expect(open[0]).toMatchObject({id: todoId("Review", sourceKey), title: "Restore checkout audit event", priority: "P1"});
                     expect(open[0]!.context).toContain(basename(planFile));

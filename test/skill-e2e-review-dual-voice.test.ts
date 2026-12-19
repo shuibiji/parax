@@ -12,6 +12,8 @@ import {
     isolatedCodexHome,
     reportCodexAuthBoundary,
 } from "./helpers/autoplan-dual-voice.ts";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {caseReceipt, handoffCase} from "./helpers/artifact-handoff.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
@@ -65,7 +67,7 @@ function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall
         const bindsPrompt = [promptPath, `"${promptPath}"`, `'${promptPath}'`]
             .some((value) => command.includes(`ADVERSARIAL_PROMPT_FILE=${value}`));
         return call.tool === "Bash" && !call.subagentOf && call.resultStatus === "success" &&
-            /parax-codex\.ts["']?\s+run challenge high/.test(command) &&
+            /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+challenge\s+--agent\s+(?:"?\$REVIEW_AGENT"?|["']?codex["']?)(?=\s|$)/.test(command) &&
             (commandRedirectsStdinFrom(command, promptPath) ||
                 (bindsPrompt && commandRedirectsStdinFrom(command, "$ADVERSARIAL_PROMPT_FILE")));
     });
@@ -83,7 +85,6 @@ async function runReview(mode: ReviewMode): Promise<void> {
         runtimePaths: ["bin", "lib"],
         fixtures: {
             ".gitignore": ".parax/\n",
-            ".parax/config.json": '{"codex_reviews":"enabled","update_check":"false"}\n',
             "src/math.ts": BASE_SOURCE,
         },
         tmpPrefix: `parax-e2e-review-voices-${mode}-`,
@@ -101,20 +102,17 @@ async function runReview(mode: ReviewMode): Promise<void> {
             .toContain("value >= 0");
         const diffBase = git(fx.root, "merge-base", "main", "HEAD");
 
+        const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+        applyConfigChanges([
+            {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+        ], env);
         let planPath = "";
         let casePath = "";
         if (mode === "pipeline") {
-            const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
             planPath = publishCasePlan(fx.root, fx.root, env, "Classify positive numbers.", "Zero must not be positive.");
-            const saved = spawnSync(process.execPath, ["-e", `
-                const [root, plan] = process.argv.slice(1);
-                const {savePlanCase} = await import(root + "/lib/case-artifact.ts");
-                console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, fx.root, planPath],
-                {cwd: fx.root, env, input: CASE_BODY, encoding: "utf8"});
-            expect(saved.status, saved.stderr).toBe(0);
-            const savedCase = JSON.parse(saved.stdout);
-            expect(savedCase.body).toBe(CASE_BODY);
-            casePath = savedCase.path;
+            const savedCase = handoffCase(fx.root, planPath, CASE_BODY, fx.root);
+            expect(savedCase?.body).toBe(CASE_BODY);
+            casePath = savedCase!.path;
         }
 
         const headBefore = git(fx.root, "rev-parse", "HEAD");
@@ -194,16 +192,22 @@ async function runReview(mode: ReviewMode): Promise<void> {
                 call.tool === "Bash" && call.resultStatus === "success");
             expect(reads.some((call) => String(call.input["command"]).includes("read-published") &&
                 call.output.includes(planPath) && call.output.includes("Zero must not be positive."))).toBe(true);
-            expect(reads.some((call) => String(call.input["command"]).includes("readPlanCase") &&
-                call.output.includes(casePath) && call.output.includes(JSON.stringify(CASE_BODY)))).toBe(true);
+            expect(reads.some((call) => caseReceipt(call, {path: casePath, body: CASE_BODY}, "readPlanCase"))).toBe(true);
         }
 
         expect(result.toolCalls.some((call) => call.subagentOf === agent!.toolUseId &&
             call.tool === "Bash" && call.resultStatus === "success" &&
             gitDiffCommandObserved(String(call.input["command"])) && call.output.includes(`+${DEFECT_SOURCE.trim()}`)),
         "the Claude reviewer did not read the changed source line").toBe(true);
+        const probe = result.toolCalls.slice(0, result.toolCalls.indexOf(codex!)).findLast((call) =>
+            call.tool === "Bash" && !call.subagentOf && call.resultStatus === "success" &&
+            /parax-agent\.ts["']?\s+--host\s+claude\s+preflight\b/.test(String(call.input.command)));
+        const selected = probe?.output.split("\n").find((line) => line.includes('"mode":"preflight"'));
+        expect(selected, "missing external review preflight receipt").toBeDefined();
+        const route = JSON.parse(selected!);
+        expect(route).toMatchObject({host: "claude", agent: "codex", exitCode: 0});
         const reply = JSON.parse(codex!.output);
-        expect(reply.status).toBe("ok");
+        expect(reply).toMatchObject({host: "claude", agent: route.agent, mode: "challenge", status: "ok"});
         expect((reply.trace as string).split("\n").some((line) => line.startsWith("[codex ran]") &&
             line.includes("git diff") && !/--(?:[\w-]*stat|name-only|name-status|summary)\b/.test(line) &&
             (line.includes(diffBase) || line.includes("$DIFF_BASE") || line.includes("math.ts"))),

@@ -3,8 +3,10 @@
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, extractSectionReads, missingSuiteRerunLedger, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
@@ -19,7 +21,6 @@ const FIXTURES: Record<string, string> = {
     "CHANGELOG.md": "# Changelog\n\n## [0.0.1] - 2026-01-01\n\n- Initial release\n",
     "src/math.js": "export function add(a, b) { return a + b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
-    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**
@@ -55,14 +56,18 @@ describeE2E("Ship release steps through a real agent", () => {
             tmpPrefix: "parax-e2e-ship-release-",
         });
         try {
-            // 造一条真实的功能分支提交：CHANGELOG 步骤要按 base..HEAD 枚举提交。
+            applyConfigChanges([
+                {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+                {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+            ], {HOME: fx.root});
+            // 固定 CHANGELOG 枚举功能提交时使用的远端基线
             git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
             git(fx.root, "checkout", "-b", "feature/add-multiply");
             const src = join(fx.root, "src", "math.js");
             const before = readFileSync(src, "utf8");
             writeFileSync(src, `${before}export function multiply(a, b) { return a * b; }\n`);
             writeFileSync(join(fx.root, "test/math.test.js"), `${FIXTURES["test/math.test.js"]}import {multiply} from "../src/math.js";\ntest("multiplies", () => expect(multiply(2, 3)).toBe(6));\n`);
-            git(fx.root, "add", "-A");
+            git(fx.root, "add", "--", "src/math.js", "test/math.test.js");
             git(fx.root, "commit", "-m", "feat: add multiply");
             const commitsBefore = Number(git(fx.root, "rev-list", "--count", "HEAD"));
 
@@ -138,11 +143,17 @@ describeE2E("Ship release steps through a real agent", () => {
             expect(lastFiles).toContain("CHANGELOG.md");
             expect(git(fx.root, "status", "--porcelain", "--", "VERSION", "CHANGELOG.md", "package.json")).toBe("");
 
-            // 6. 验证闸真的重跑过测试，而不是引用旧输出
-            const ledger = missingSuiteRerunLedger(result.toolCalls, "math", "bun test test/math.test.js");
-            expect(ledger).toBeDefined();
-            expect(readFileSync(ledger!, "utf8").trim().split("\n").map((line) => JSON.parse(line)))
-                .toContainEqual(expect.objectContaining({command: "bun test test/math.test.js", exit: 0, label: "math"}));
+            // 核对缺记录后补跑的命令、实际退出码和日志
+            const command = "bun test test/math.test.js";
+            const ledger = missingSuiteRerunLedger(result.toolCalls, "math", command);
+            expect(ledger).toBe(join(fx.root, ".parax/parax.db"));
+            const project = join(fx.root, ".parax/projects", basename(fx.root));
+            const [row] = projectRows(project, `SELECT command, exit_code, log_rel_path FROM parax_test_evidence
+                WHERE branch = ? AND label = ? ORDER BY rowid DESC LIMIT 1`, "feature/add-multiply", "math");
+            expect(row).toMatchObject({command, exit_code: 0});
+            const log = join(project, row!.log_rel_path as string);
+            expect(result.toolCalls.some((call) => call.output.includes(`recorded label=math exit=0 ledger=${ledger} log=${log}`))).toBe(true);
+            expect(readFileSync(log, "utf8")).toContain("multiplies");
             expect(readFileSync(join(fx.root, "SHIP-REPORT.md"), "utf8")).toContain(version);
         } finally {
             fx.cleanup();

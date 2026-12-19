@@ -1,11 +1,10 @@
 /**
  * @fileoverview 提供评审发现底线的报告与台账检查函数
  */
-import {extractPlanBase} from "../../lib/plan-artifact.ts";
+import {extractPlanBase, readStoredPlan} from "../../lib/plan-artifact.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import {expect} from "bun:test";
 import {execFileSync} from "node:child_process";
-import {readFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {evalsModel, type SkillFixture} from "./e2e-fixture.ts";
 import {parseNDJSON, type ToolCall, type SkillRunResult} from "./session-runner.ts";
@@ -130,9 +129,9 @@ export function newReviewEvidence(before: string, after: string): string {
  * @param fx 评审夹具
  * @param skill 评审入口
  * @param plan 正式计划
- * @returns 主会话答复、评审选择、工具回执和实际用量
+ * @returns 主会话答复、评审选择、工具回执、实际用量与发布后的计划正文
  */
-export async function runFindingReview(fx: SkillFixture, skill: string, plan: string): Promise<SkillRunResult & {answered: string[]}> {
+export async function runFindingReview(fx: SkillFixture, skill: string, plan: string): Promise<SkillRunResult & {answered: string[]; publishedBody: string}> {
     const prompt = `Read ${fx.skillPath} and execute the full standalone review of ${plan}, including publication and strict readback. Skip the preamble. No push or commit. ${skill === "plan-review" ? "Use HOLD_SCOPE. The user will answer the business decisions." : "Use the interactive decisions so the user approves fixes and completes the review."}`;
     const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"};
     const options = {workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env,
@@ -164,7 +163,8 @@ export async function runFindingReview(fx: SkillFixture, skill: string, plan: st
     const usageReported = typeof parsed.resultLine?.total_cost_usd === "number" && Number.isFinite(parsed.resultLine.total_cost_usd) &&
         typeof parsed.resultLine?.num_turns === "number" && Number.isFinite(parsed.resultLine.num_turns);
     const output = typeof parsed.resultLine?.result === "string" ? parsed.resultLine.result : "";
-    return {...result, answered, output, duration: result.durationMs, toolCalls: parsed.toolCalls, transcript: parsed.transcript, usageReported};
+    const publishedBody = readStoredPlan(env.PARAX_STATE_ROOT, plan).body;
+    return {...result, answered, publishedBody, output, duration: result.durationMs, toolCalls: parsed.toolCalls, transcript: parsed.transcript, usageReported};
 }
 
 type ReviewCall = ToolCall & {startedIndex: number; shownBeforeStart: boolean; wroteBeforeStart: boolean};
@@ -345,7 +345,7 @@ export function assertPublishedReview(result: Awaited<ReturnType<typeof runFindi
     } else {
         expect(result.answered.length).toBeGreaterThanOrEqual(1);
     }
-    const body = readFileSync(plan, "utf8");
+    const body = result.publishedBody;
     const parts = body.split(/^## PARAX REVIEW REPORT$/m);
     expect(parts).toHaveLength(2);
     expect(headingsAfterReviewReport(body)).toEqual([]);
