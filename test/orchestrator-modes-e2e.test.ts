@@ -5,9 +5,10 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
+import {setMaxConcurrency} from "../lib/agent-config";
+import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/decision-log";
-import {readBatchSnapshot, replaceJobSummary} from "../lib/orchestrator/job-store";
+import {claimJobForRun, createJobBatch, finishJobRun, readBatchSnapshot, replaceJobSummary} from "../lib/orchestrator/job-store";
 import {replaceImplementationTasks} from "../lib/plan-artifact";
 import {planBody, seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -53,7 +54,29 @@ const save = data => writeFileSync(receiptPath,JSON.stringify(data));
 const writer = (name,args,v) => execFileSync(process.execPath,['${root}/bin/parax-'+name+'.ts',...args],{input:JSON.stringify(v),stdio:'pipe'});
 const decide={type:'decision',reason:'Use the existing search index'};
 const failure={type:'repair_failed',caseKey:'S1',failureKind:'Exact match',title:'Search',patch:'one.patch',failureLog:'one.log'};
-if (skill==='plan') {
+if (input.taskKey==='T1') {
+    emit({type:'result',subtype:'success',session_id:'worker',result:'Reviewed search'});
+    process.exit(0);
+}
+if (scenario==='unpublished') {
+    save({planPath:'${ref}'});
+    console.error('network_error');
+    process.exit(1);
+}
+if (scenario==='malformed') {
+    writeFileSync(receiptPath,'{');
+    process.exit(7);
+}
+if (scenario==='resume-offline' && input.reviewLog) {
+    console.error('network_error');
+    process.exit(1);
+}
+if (scenario==='wait-review' || scenario==='resume-offline') {
+    const {withParaxDb}=await import('${root}/lib/db');
+    const {setMaxConcurrency}=await import('${root}/lib/agent-config');
+    withParaxDb(stateRoot,db=>setMaxConcurrency(db,1));
+    save({reviewPath:h+'/calls',events:process.env.STOP_EVENT ? [JSON.parse(process.env.STOP_EVENT)] : [failure]});
+} else if (skill==='plan') {
     const {seedPlan,seedCase}=await import('${root}/test/helpers/artifact-handoff.ts');
     const project=stateRoot+'/projects/app';
     seedPlan(project,'${key}',${JSON.stringify(scoped)},'feature');
@@ -290,6 +313,7 @@ test("auto consumes only a user Plan Accept, audits the single lane and stops at
     expect(jobs.slice(1).map(j => j.skill_name)).toEqual([...phases, ...delivery]);
     expect(jobs.every(j => j.status === "completed" && j.workflow_mode === "auto")).toBeTrue();
     expect(summary).toMatchObject({lane: "single", url, guard: {anchor: {rawPrompt: prompt}}});
+    expect(summary.planScope).toEqual({goals: ["Search"], exclusions: [], acceptanceCriteria: []});
     expect(summary.guard.approvals.map((a: {source: string}) => a.source)).toEqual(["human_signed", "auto_policy"]);
     expect(summary.audit[0]).toMatchObject({stage: "autoplan", source: "auto_policy", reason: "Use the existing search index"});
     expect(active).toBe(0);
@@ -392,6 +416,97 @@ test("an unanswered revision keeps its version and adds no approval on resume", 
     }
 });
 
+test("auto judges proposals and dispatches the newly signed scope with the original request", () => {
+    publish();
+    env.STOP_EVENT = JSON.stringify({type: "plan_revision", gateVersion: 1});
+    const {first} = run(0, "run", "--mode", "auto", "--accept", accept());
+    seedPlan(join(state, "projects/app"), key, scoped.replace("Search", "Rank results"), "feature");
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    const scope = {goals: ["Rank results"], exclusions: ["No API changes"], acceptanceCriteria: ["Exact matches first"]};
+    const anchor = {rawPrompt: prompt, gateVersion: 2, ...scope};
+    env.STOP_EVENT = JSON.stringify({type: "outside_review", proposal: anchor});
+    const result = run(0, "resume", first.id);
+    expect(result.first.status).toBe("gate_pending");
+    expect(result.summary.planScope).toEqual(scope);
+    expect(result.summary.guard.anchor).toEqual(anchor);
+    expect(JSON.parse(result.jobs.at(-1)!.assignment).anchor).toEqual(anchor);
+});
+
+test.each(["auto", "autopilot", "parallel", "external", "drift", "offline", "same drive"])("full capacity respects the current gate: %s", lane => {
+    const external = lane === "external" || lane === "drift" || lane === "offline";
+    const occupied = withParaxDb(state, db => {
+        setMaxConcurrency(db, external ? 2 : 1);
+        const [job] = createJobBatch(db, {project_id: ensureProject(db, {slug: "other"}).id, workflow_mode: "standard",
+            jobs: [{skill_name: "review", execution_mode: "worker_readonly", agent_code: "codex", assignment: "Check"}]});
+        const claim = claimJobForRun(db, job!.id, "queued", "step", "codex");
+        if (claim.status !== "claimed") {
+            throw new Error(claim.status);
+        }
+        return claim.run;
+    });
+    let args: string[];
+    if (lane === "autopilot") {
+        args = pilot();
+    } else {
+        publish(lane === "parallel");
+        args = ["run", "--mode", "auto", "--accept", accept()];
+        if (lane === "parallel") {
+            const file = join(home, "dispatch");
+            const dispatch = JSON.parse(readFileSync(file, "utf8"));
+            dispatch.tasks[0].executionMode = "worker_readonly";
+            writeFileSync(file, JSON.stringify(dispatch));
+            args.push("--parallel", file, "--approve");
+        }
+    }
+    if (external || lane === "same drive") {
+        env.SCENARIO = "wait-review";
+        writeFileSync(join(home, "codex"), `#!${process.execPath}
+if (process.env.SCENARIO==='offline') {
+    console.error('network_error');
+    process.exit(1);
+}
+console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Reviewed'}}));
+console.log(JSON.stringify({type:'turn.completed'}));`, {mode: 0o755});
+    }
+    if (lane === "drift") {
+        env.STOP_EVENT = JSON.stringify({type: "outside_review", proposal: {goals: ["Change API"]}});
+        const blocked = run(1, ...args);
+        expect(blocked.summary.guard.stop).toEqual({type: "drift_blocked"});
+        expect(blocked.runs.map(r => r.run_kind)).toEqual(["step"]);
+        return;
+    }
+    const waiting = run(0, ...args);
+    expect(waiting).toMatchObject({action: "queued", active: 1, first: {status: "queued"}});
+    expect(waiting.runs.map(r => r.run_kind)).toEqual(external ? ["step"] : []);
+    expect(waiting.summary.reason).toBeUndefined();
+    const batch = waiting.summary.parallelBatch ?? waiting.first.batch_id;
+    const step = readBatchSnapshot(state, batch)!.jobs.at(-1)!;
+    expect(step.status).toBe("queued");
+    withParaxDb(state, db => finishJobRun(db, occupied, {exit_code: 0, status: "ok"}));
+    if (lane === "offline") {
+        env.SCENARIO = "offline";
+        const failed = run(1, "resume", waiting.first.id);
+        expect(failed.runs.at(-1)).toMatchObject({run_kind: "review", status: "network_error"});
+        expect(failed.summary.guard.failures["S1::exact_match"]).toHaveLength(1);
+        expect(failed.summary.guard.technicalRetries).toBe(1);
+        expect(failed.summary.guard.tripped).toBeUndefined();
+    }
+    if (lane === "offline" || lane === "same drive") {
+        env.SCENARIO = "resume-offline";
+        const continued = run(1, "resume", waiting.first.id);
+        expect(continued.runs.at(-1)).toMatchObject({run_kind: "step", status: "network_error"});
+        expect(continued.summary.guard.failures["S1::exact_match"]).toHaveLength(1);
+        expect(continued.summary.guard.technicalRetries).toBe(lane === "offline" ? 2 : 1);
+        return;
+    }
+    delete env.SCENARIO;
+    const resumed = run(0, "resume", waiting.first.id);
+    expect(resumed.summary.url).toBe(url);
+    const runs = readBatchSnapshot(state, batch)!.runs.filter(r => r.job_id === step.id);
+    expect(runs.map(r => r.run_kind)).toEqual(external ? ["step", "review", "step"] : ["step"]);
+    expect(runs.every(r => r.status === "ok")).toBeTrue();
+}, 15000);
+
 test("a network interruption preserves the first repair and renamed failure trips on the second", () => {
     publish();
     env.SCENARIO = "offline";
@@ -449,6 +564,32 @@ function pilot(events?: object[]) {
 }
 
 const revision = {type: "plan_revision", gateVersion: 1};
+
+test("autopilot records the network failure before reading an unpublished Plan", () => {
+    env.SCENARIO = "unpublished";
+    const {summary, runs} = run(1, ...pilot());
+    expect(runs).toMatchObject([{status: "network_error"}]);
+    expect(summary.reason).toBe(`UNREADABLE_PLAN: ${key}`);
+    expect(summary.guard.technicalRetries).toBe(1);
+});
+
+test.each(["exclusions", "acceptanceCriteria"])("autopilot rejects proposals dropping formal %s", field => {
+    const event = {type: "decision", reason: "Change scope", proposal: {[field]: []}};
+    const {jobs, summary} = run(1, ...pilot([event]));
+    expect(summary.guard.stop).toEqual({type: "drift_blocked"});
+    expect(summary.guard.anchor).toEqual({rawPrompt: prompt, goals: [prompt], gateVersion: 1,
+        exclusions: ["No API changes"], acceptanceCriteria: ["Exact matches first"]});
+    expect(jobs).toHaveLength(2);
+});
+
+test("auto retains the process exit code when the managed receipt is malformed", () => {
+    publish();
+    env.SCENARIO = "malformed";
+    const {jobs, runs, summary} = run(1, "run", "--mode", "auto", "--accept", accept());
+    expect(runs).toMatchObject([{status: "failed", exit_code: 7}]);
+    expect(summary.reason).toContain("JSON");
+    expect(JSON.parse(jobs.at(-1)!.result_summary_json!).reason).toBe(summary.reason);
+});
 
 test("autopilot blocks a rewritten formal goal even when exclusions and criteria stay intact", () => {
     env.SCENARIO = "redirect";
@@ -551,8 +692,9 @@ test("Ship honors a hard stop in the PR receipt before recording delivery", () =
 
 test.each(["stale-header", "stale-header-503", "stale-header-push-503"])("a platform match with the old header fails when Ship reports new decisions: %s", scenario => {
     env.SCENARIO = scenario;
-    const {summary, first, jobs} = run(1, ...pilot());
+    const {summary, first, jobs, runs} = run(1, ...pilot());
     expect(summary.reason).toBe("Missing verified PR or disclosure");
+    expect(runs.at(-1)).toMatchObject({status: "failed", exit_code: scenario.endsWith("-503") ? 1 : 0});
     expect(summary.url).toBeUndefined();
     expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
     expect(summary.pending).toEqual(["ship"]);

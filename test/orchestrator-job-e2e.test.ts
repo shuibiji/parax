@@ -9,7 +9,8 @@ import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {isProcessAlive} from "../lib/orchestrator/process-manager";
 import {
-    claimJobForRun, completeJobAndEnqueueNext, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot,
+    claimJobForRun, claimJobLedger, completeJobAndEnqueueNext, createJobBatch, findJob, finishJobRun, markJobRunRunning,
+    patchJob, readBatchSnapshot, replaceJobSummary, updateJobBranch,
 } from "../lib/orchestrator/job-store";
 import {readPlanRow} from "../lib/plan-artifact";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
@@ -334,6 +335,27 @@ function pendingSettlement(supervisorPid: number) {
         return {job, run: claim.run};
     });
 }
+
+test.each(["ledger", "branch", "summary", "patch"])("a %s update records the current job editor", operation => {
+    withParaxDb(state, db => {
+        const [job] = createJobBatch(db, {project_id: ensureProject(db, {slug}).id, workflow_mode: "standard",
+            jobs: [{skill_name: "implement", assignment: "Search", agent_code: "claude", execution_mode: "current",
+                worktree_branch: branch, result_summary_json: "{}"}]});
+        db.run("UPDATE parax_jobs SET created_by = 'previous', updated_by = 'previous' WHERE id = ?", [job!.id]);
+        const before = findJob(db, job!.id)!;
+        const summary = JSON.stringify({ledgerPid: process.pid});
+        if (operation === "ledger") {
+            expect(claimJobLedger(db, before, summary)).toBe(1);
+        } else if (operation === "branch") {
+            expect(updateJobBranch(db, before, "approved", new Date().toISOString())).toBe(1);
+        } else if (operation === "summary") {
+            replaceJobSummary(db, before, summary);
+        } else {
+            patchJob(db, before, summary);
+        }
+        expect(findJob(db, before.id)!.updated_by).toBe(job!.updated_by);
+    });
+});
 
 test("a single-lane launch reclaims the only slot after another project's child and supervisor exit", () => {
     const other = pendingSettlement(2147483646);

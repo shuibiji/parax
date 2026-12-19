@@ -62,10 +62,10 @@ test("one sentence locks the exact prompt before any approval and takes one lane
     expect(resumed.approvals).toEqual([]);
 });
 
-test("only explicit parallel dispatch selects multiple lanes and outside review cannot drop acceptance criteria", () => {
+test("outside review cannot drop locked acceptance criteria", () => {
     const acceptanceCriteria = ["Empty queries return all rows"];
-    const locked = send({...start, explicitParallelDispatch: true, goals: ["Fix search"], exclusions: ["API changes"], acceptanceCriteria});
-    expect(locked).toMatchObject({lane: "parallel", promptForDispatch: false, anchor: {goals: ["Fix search"], exclusions: ["API changes"]}});
+    const locked = send({...start, goals: ["Fix search"], exclusions: ["API changes"], acceptanceCriteria});
+    expect(locked).toMatchObject({lane: "single", promptForDispatch: false, anchor: {goals: ["Fix search"], exclusions: ["API changes"]}});
     acceptanceCriteria.length = 0;
     expect(locked.anchor.acceptanceCriteria).toEqual(["Empty queries return all rows"]);
     expect(send({type: "outside_review", proposal: {acceptanceCriteria}})).toMatchObject({outcome: "drift_blocked", status: "blocked"});

@@ -207,7 +207,7 @@ test("maps native failures, empty content, missing executables and incomplete tu
     expect((await run("")).status).toBe("no_content");
     expect((await run(`emit({type:'turn.completed'})`)).status).toBe("no_content");
     expect((await run(`emit({type:'item.completed',item:{type:'agent_message',text:'partial'}})`)).status).toBe("failed");
-    expect((await run("", {command: [join(root, "absent")]})).status).toBe("unavailable");
+    expect(await run("", {command: [join(root, "absent")]})).toMatchObject({status: "unavailable", exitCode: null});
 });
 
 test("real SQLITE_BUSY retries yield until both logs have advanced", async () => {
