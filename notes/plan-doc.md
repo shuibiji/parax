@@ -89,7 +89,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
 父流程借用新 Plan → 跳过已执行前言和 Phase 6，完成确认、发布和应做记录，返回父流程
 父流程仅借用需求重梳 → 按公共重梳合同完成复核、统计及候选决定，采用后更新同一工作稿，返回父评审
 借用未完成或失败 → 按所属调用合同返回或停止，保留真实产物和未完成状态
-项目目录含其他产物 → 按正式 Plan 的完整命名筛选，不把工程清单等文件送入 Plan reader
+发现正式 Plan → 查询当前项目的 parax_plans，按 plan_key 生成正式引用；工程清单不参与候选选择
 需求已写在请求中 → 在首个澄清问题前查相关 Plan
 需求由首个回答给出 → 取得需求后立即查相关 Plan
 需求澄清 → 引用 Plan Question Format，消费已确认内容与未决项
@@ -144,7 +144,7 @@ spawned 交接 → 只推荐 autoplan 后结束
 | 父流程借用新 Plan | 完成新 Plan 后返回原流程 | Invocation Boundaries；跳过已执行前言和 Phase 6，保留确认、发布、经过校验的快照及应做记录 | 返回实际路径与完整快照，不启动推荐链，不重新扫描替换来源 |
 | 父流程仅借用需求重梳 | 采用候选后返回原评审 | 公共重梳合同指定步骤及统计；同一 PLAN_FILE、PLAN_TEMP | 候选接纳不冒充发布；不补执行父流程接管的历史读取、发布和收尾；父流程不重复写重梳统计 |
 | 借用未完成或失败 | 按所属调用合同返回或停止 | 保留真实产物，说明失败步骤和未完成内容 | 不把加载失败、未采用候选、取消或缺交付说成完成 |
-| 项目目录含其他产物 | 只把正式 Plan 列为候选 | Phase 1、find-related 和公共选择统一使用 Formal Plan 的完整命名规则 | 工程清单不进入 Plan reader；正式 Plan 正文损坏仍报告错误，不作为其他产物跳过 |
+| 正式 Plan 候选 | 只查当前项目的 `parax_plans` | Phase 1、find-related 和公共选择均以 `plan_key` 标识方案 | 工程清单不参与查询；严格读取发现正文损坏时报告错误 |
 | 需求已写在请求中 | 在首个澄清问题前查相关 Plan | Phase 2.5 | find-related 先于首问 |
 | 需求由首个回答给出 | 取得需求后立即查相关 Plan | Phase 2.5 | find-related 在首答之后 |
 | 需求澄清 | 消费已确认内容、未决项及能否继续的结果 | [Plan Question Format](scripts/resolvers/gen-plan-question-format.md) | 未解除的阻塞不靠猜测继续；公共提问条件不另定义 |
@@ -356,7 +356,7 @@ Spec Review 在第一次展示草稿之前运行：
    ```
 
    输入是一个扁平的封闭对象，恰好包含 `title` 和十六个字段，不含 `supersedes` 和 `restorePoint`；不写中间文件。发布失败时报告原始错误，原因解决前不重试；中断或输出不完整时，按 [Publication Recovery](#publication-recovery) 核实实际写入结果。
-6. 正常调用只有同时返回 `PLAN_PUBLISHED=<ref>` 和从已校验正文生成的 `PLAN_SNAPSHOT=<json>` 才算发布成功。把这个引用保留为 `PLAN_FILE`，使用返回的快照；不另选 Plan，不从 Markdown 重建快照。发布时的目录、文件名、`Supersedes:`、同秒顺延和失败情况见第五节。
+6. 正常调用只有同时返回 `PLAN_PUBLISHED=<ref>` 和从已校验正文生成的 `PLAN_SNAPSHOT=<json>` 才算发布成功。把这个引用保留为 `PLAN_FILE`，使用返回的快照；不另选 Plan，不从 Markdown 重建快照。发布时的正式引用、`plan_key`、`Supersedes:`、同秒顺延和失败情况见第五节。
 7. 至少一轮 Spec Review 有可用结果时，使用上述返回的 `PLAN_FILE` 写一条统计。用 Write 把本轮真实的 `{"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}` 这样的封闭对象写进 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` 下的 `SPEC_REVIEW_INPUT`。输入键顺序不限；`iterations` 为 1 至 3，三个问题数是非负整数，`quality_score` 为 1 至 10。暂存失败时报告原错，跳过统计并继续交接；暂存成功后运行：
 
    ```bash
@@ -447,7 +447,7 @@ parax-plan://<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
 
 项目身份使用 [启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) 提供的 `$SLUG`。`{user}` 是清理后的系统登录名，取不到时为 `unknown`。`{branch}` 是清理后的当前分支名，不在任何分支上时为 `head`。作者与分支之间用 `--` 分隔；两段清理后均不含连续连字符，默认选择和 `Supersedes` 均按 `branch` 列匹配原分支名。显式选择按正式引用严格读取。时间戳用本地时间。不在 git 仓库中运行 `publish` 时报 `PLAN: NOT_GIT_REPOSITORY`。
 
-正式方案只取 [项目库](db-storage-doc.md#storage-layout) 的 `parax_plans` 未删行。`plan_key` 是可读编号，内部用 `id` 关联。`list` 只展示摘要；[选择规则](scripts/resolvers/gen-plan-selection-policy.md) 确定目标后取完整快照。工作稿、导出文件和工程清单都不参与发现。
+正式方案只从[单库](db-storage-doc.md#storage-layout)的 `parax_plans` 表按 `project_id` 查询。`plan_key` 是可读编号，内部用 `id` 关联。`list` 只展示摘要；[选择规则](scripts/resolvers/gen-plan-selection-policy.md) 确定目标后取完整快照。工作稿、导出文件和工程清单都不参与发现。
 
 正文第一行是 `# Plan: <title>`，接着是可选的 `Supersedes:`。35 列包含 6 个公共字段、编号、原分支、标题、前件和恢复点主键、任务占位说明及 23 个结构段。四个结构化数组分别存批准图、两类失败模式和任务；末段单存 `review_report`，不另存 Markdown 副本。
 
@@ -485,7 +485,7 @@ parax-plan://<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
 - 扩展节点的列、字段、取值、空结果和整节更新规则按上表链接执行；本 Plan reader 按这些既有结构校验，不另立第二份 schema。
 - `## PARAX REVIEW REPORT` 须有正文，存在时是最后一节。独立 CASE 的位置和归属引用 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication)；用例评审结果和准确产物链接由统一 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md) 表达。
 
-严格读取（`read-published <PLAN_FILE>`）只接受当前项目的正式引用，按项目主键和编号读取未删行，拼回完整正文并执行结构检查。独立 CASE 的正文和视觉目标由 Case 的消费与校验步骤检查；Plan 读取成功不代替读取外部文件。成功时输出一个 JSON 快照，字段顺序固定：
+严格读取（`read-published <PLAN_FILE>`）只接受当前项目的正式引用，按 `project_id` 和 `plan_key` 读取正式记录，拼回完整正文并执行结构检查。独立 CASE 的正文和视觉目标由 Case 的消费与校验步骤检查；Plan 读取成功不代替读取 CASE。成功时输出一个 JSON 快照，字段顺序固定：
 
 ```text
 planPath, body, planBase, failureModes, engFailureModes, implementationTasks,
@@ -496,10 +496,10 @@ approvedMockups, proposedDesign, approvedDesignDirection
 
 下游修改同一份 Plan 只能走修订流程：
 
-1. `prepare-revision <PLAN_FILE>`：检查结构后把正文复制到 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/plan-revisions/<slug>/<plan-basename>/<uuid>.md`（权限 0600），输出 `PLAN_PUBLICATION_MODE=revise`、`PLAN_FILE=` 和 `PLAN_TEMP=`。
+1. `prepare-revision <PLAN_FILE>`：严格读取正式正文，将同一份原文写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/plan-revisions/<slug>/<plan-basename>/<uuid>.md` 工作稿及同目录的 `<uuid>.md.original` 基线（均为 0600），输出 `PLAN_PUBLICATION_MODE=revise`、`PLAN_FILE=` 和 `PLAN_TEMP=`。
 2. 各节点写入命令只接受当前项目内符合上述命名的工作稿；在锁内检查原文和修订结果，随后原子写回。
 3. `read-revision <PLAN_TEMP>` 返回与 `read-published` 同样形状的快照。
-4. `publish-revision <PLAN_FILE> <PLAN_TEMP>`：先核对项目与源 Plan，错配即报错，保留正式记录和工作稿。配对后按原主键、编号、前件更新正式记录，事务成功再删除工作稿。阶段任务发布也核对这对引用与工作稿。
+4. `publish-revision <PLAN_FILE> <PLAN_TEMP>`：先核对项目与源 Plan，错配即报错。事务内若正式正文与工作稿相同，直接复用；否则将正式正文与制稿基线逐字比对，有差异时报 `PLAN: STALE_REVISION`，保留正式记录、工作稿和基线。一致时按原主键、编号、前件更新正式记录。事务成功后删除工作稿和基线。阶段任务发布也核对正式引用与工作稿的归属。
 
 `update-base <PLAN_TEMP>` 从标准输入读取局部修改：至少一个字段，只允许十四个基础字段、`independentReviewEvidence` 和 `reviewerConcerns`，每个值是非空字符串；给出的字段整体替换，缺失的节点插回固定位置，其他字段不变。`replace-base` 整节替换基础正文；输入的 `supersedes`、`restorePoint` 须与持锁工作稿一致，否则报错并保留原文。
 
@@ -550,7 +550,7 @@ approvedMockups, proposedDesign, approvedDesignDirection
 | Business branches | 第二节每个业务分支与正文一致；独立调用、借用新 Plan、仅借用重梳的确认、发布、记录、自检和返回边界一致；公共内部行为使用其独立合同的测试 |
 | Plan 字段 | 发布接口要求 `title` 为非空单行且首尾无空白，拒绝缺字段和未知字段。十六个正文字段（含 `reviewerConcerns`）区分 `null` 与 `""`，拒绝纯空白的非空字符串；已接受的各字段内容与其严格回读结果逐项一致，正文不串入其他节点。公共十五字段的标题、顺序与空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md#tests) |
 | 发布 | 目录和文件名（登录名、`head`）；选中上一版后严格读取；同秒顺延与分配耗尽；原子写入后返回准确路径与来自本次正文的快照；回执不全按 Publication Recovery 处理 |
-| Plan 发现与相关搜索 | 历史列表、相关搜索和公共候选使用同一正式 Plan 命名边界；同目录工程清单不混入，正式 Plan 坏正文不被跳过；关键词校验、全部正式 Plan 严格解析、匹配范围含标题和 `reviewerConcerns`、输出形状保持各自合同 |
+| Plan 发现与相关搜索 | 历史列表、相关搜索和公共候选只取当前项目 `parax_plans` 中的方案，按 `plan_key` 生成引用；工程清单不参与，严格解析遇到坏正文时报错；关键词校验、全部正式 Plan 严格解析、匹配范围含标题和 `reviewerConcerns`、输出形状保持各自合同 |
 | 严格读取与修订 | 快照字段顺序；`planBase` 含 `title` 和 `reviewerConcerns`；基础文本段严格回读时区分缺席和显式空正文，拒绝纯空白正文、未知标题、重复、乱序和表格格式错误；`publish-revision` 拒绝更改正式标题，保留工作稿和原正式记录；闭合代码围栏中的标题式文本保留，未闭合围栏被拒绝；扩展节点按各自产物合同校验；`update-base` 的局部替换和固定位置插入；按两份生产者合同校验失败模式，并验证通用修订不破坏其他节点 |
 | Independent review integration | Phase 3 后、Phase 4 前调用；实际证据进入 independentReviewEvidence 和方案比较；工具内部行为见独立合同 |
 | Spec Review | 三家宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；新 Plan 至少一轮有效结果且发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写新 Plan 的统计；借用重梳的统计归属按其公共合同，不由父流程重复写 |

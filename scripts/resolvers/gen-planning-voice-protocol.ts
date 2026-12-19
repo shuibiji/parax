@@ -84,7 +84,7 @@ Security threats covered? · Error paths handled? · Deployment risk manageable?
     },
     "plan-case-review": {
         label: "plan case review",
-        baseInputs: `the complete latest strict Plan revision and the same saved independent CASE body, with absolute paths to the working revision and temporary CASE copy, and the repository root; never obtain CASE from an embedded Plan node`,
+        baseInputs: `the complete latest strict Plan revision, its absolute path, the repository root and the same saved independent CASE body in full; never obtain CASE from an embedded Plan node. Only if a CASE file is needed, include the same absolute path to one temporary copy in both prompts`,
         contextualInputs: `only preparation observations, actual decisions, and open questions already available after CASE preparation, save checks, and counter-evidence;
 do not invent conclusions from the complete behavioral primary review that follows this pass`,
         challenge: `Does every Then make a testable claim? Does every scenario faithfully express

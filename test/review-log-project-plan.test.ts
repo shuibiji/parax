@@ -229,7 +229,7 @@ describe("standalone Plan Review records", () => {
         expect(projectRows(project, "SELECT DISTINCT plan_id FROM parax_reviews")).toHaveLength(2);
         const report = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(report.status, report.stderr).toBe(0);
-        expect(readFileSync(JSON.parse(report.stdout).reportPath, "utf8")).toContain("| Plan Review | /parax:plan-review | Scope and technical direction | 1 | clean |");
+        expect(readFileSync(JSON.parse(report.stdout).reportPath, "utf8")).toContain("| Plan Review | plan-review | Scope and technical direction | 1 | clean |");
     });
 
     test("atomically binds the main review and optional outside voice to one Plan", () => {
@@ -415,13 +415,15 @@ describe("standalone Plan Review records", () => {
             "| Review | Trigger | Why | Runs | Status | Findings |",
         );
         expect(body).toContain(
-            "| Plan Review | /parax:plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |",
+            "| Plan Review | plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |",
         );
         expect(body).toContain(
             "| Outside Voice | automatic | Independent plan challenge | 0 | not run | — |",
         );
         expect(body).not.toContain("**OUTSIDE VOICE:**");
-        expect(body).toContain("| Codex Review | /parax:codex review | Independent second opinion, this branch | 0 | not run | — |");
+        expect(body).toContain("| Plan Eng Review | plan-eng-review | Architecture and tests |");
+        expect(body).toContain("| Plan Design Review | plan-design-review | UI and UX gaps |");
+        expect(body).toContain("| Codex Review | codex review | Independent second opinion, this branch | 0 | not run | — |");
         expect(body).not.toContain("**CODEX:**");
         expect(body).not.toContain("**CROSS-MODEL:**");
         expect(body).toContain("**VERDICT:** Plan Review clean; eng review required");
@@ -482,7 +484,7 @@ describe("standalone Plan Review records", () => {
             "| Outside Voice | automatic | Independent plan challenge | 1 | issues_found | 2 findings · 0 confirmed · 0 disagree · codex-only |",
         );
         expect(body).not.toContain("**OUTSIDE VOICE:**");
-        expect(body).toContain("| Plan Review | /parax:plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |");
+        expect(body).toContain("| Plan Review | plan-review | Scope and technical direction | 1 | clean | 3 issues · 0 critical gaps |");
     });
 
     test("shows this branch's Codex review in the report row and the CODEX line", () => {
@@ -497,7 +499,7 @@ describe("standalone Plan Review records", () => {
         expect(report.status, report.stderr).toBe(0);
         const body = readFileSync(JSON.parse(report.stdout).reportPath, "utf8");
         expect(body).not.toContain("7 findings");
-        expect(body).toContain("| Codex Review | /parax:codex review | Independent second opinion, this branch | 1 | issues_found | 3 findings · 1/3 fixed · gate fail |");
+        expect(body).toContain("| Codex Review | codex review | Independent second opinion, this branch | 1 | issues_found | 3 findings · 1/3 fixed · gate fail |");
         expect(body).toContain("**CODEX:** this branch · gate fail · 3 findings · 1/3 fixed");
         expect(body.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
     });
@@ -624,7 +626,7 @@ describe("standalone Plan Review records", () => {
             expect(headings.at(-1)).toBe("## PARAX REVIEW REPORT");
             expect(snapshot.body).not.toContain("## PARAX CASE REPORT");
             expect(snapshot.body).toContain(
-                "| Plan Review | /parax:plan-review | Scope and technical direction | 1 | issues_open | 4 issues · 1 critical gaps |",
+                "| Plan Review | plan-review | Scope and technical direction | 1 | issues_open | 4 issues · 1 critical gaps |",
             );
             expect(snapshot.body).toContain(`[review-fixture--main-plan-20261010-100000.md](<${casePath}>)`);
             expect(snapshot.body).toContain("**MODE:** SELECTIVE_EXPANSION");
@@ -650,7 +652,7 @@ describe("standalone Plan Review records", () => {
         writeFileSync(reportTemp, [
             "| Review | Trigger | Why | Runs | Status | Findings |",
             "|--------|---------|-----|------|--------|----------|",
-            "| Codex Review | /parax:codex review | Independent second opinion, this branch | 0 | not run | — |",
+            "| Codex Review | codex review | Independent second opinion, this branch | 0 | not run | — |",
             "",
             "**VERDICT:** No clean reviews; eng review required",
             "",
@@ -1250,7 +1252,7 @@ describe("public planning review inputs", () => {
         expect(output.dashboard).toContain("issues_found; 2 issues; 1 unresolved");
         expect(output.dashboard).toContain("| Outside Voice | 0 |");
         const report = readFileSync(output.reportPath, "utf8");
-        expect(report).toContain("| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 1 | issues_found | 2 issues · 1 unresolved |");
+        expect(report).toContain("| Plan Case Review | plan-case-review | Confirmed business scenarios | 1 | issues_found | 2 issues · 1 unresolved |");
         expect(report).toContain("eng review required");
         expect(report).not.toContain("99 issues");
         expect(report.trimEnd().endsWith("**UNRESOLVED DECISIONS:**\n+ 1 unresolved from prior reviews")).toBe(true);
@@ -1328,14 +1330,14 @@ describe("public planning review inputs", () => {
         const absent = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(absent.status, absent.stderr).toBe(0);
         expect(readFileSync(JSON.parse(absent.stdout).reportPath, "utf8"))
-            .toContain("| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 0 | not run | — |");
+            .toContain("| Plan Case Review | plan-case-review | Confirmed business scenarios | 0 | not run | — |");
         const casePath = plan.replace("parax-plan:", "parax-case:");
         const caseBody = "### S1: Read a record\nGiven a record\nWhen it is read\nThen it is returned\n";
         seedCase(project, plan, caseBody);
         const first = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(first.status, first.stderr).toBe(0);
         const report = readFileSync(JSON.parse(first.stdout).reportPath, "utf8");
-        expect(report).toContain(`| Plan Case Review | /parax:plan-case-review | Confirmed business scenarios | 0 | not run | [${planName}](<${casePath}>) |`);
+        expect(report).toContain(`| Plan Case Review | plan-case-review | Confirmed business scenarios | 0 | not run | [${planName}](<${casePath}>) |`);
         expect(report).not.toContain(caseBody);
         seedPlan(project, plan, `${original}\n## PARAX REVIEW REPORT\n\n${report}`);
         const repeated = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);

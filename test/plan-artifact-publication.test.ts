@@ -15,6 +15,7 @@ import {tmpdir, userInfo} from "node:os";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+import {withParaxDb} from "../lib/db";
 import {slugify} from "../bin/parax-slug.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -239,11 +240,23 @@ describe("Plan confirmation and publication contract", () => {
             .replace(/\s+/g, " ");
         expect(text).toContain("Develop two or three genuinely different approaches");
         expect(text).toContain("until the user chooses; do not start synthesis or publication");
-        expect(text).toContain("Use AskUserQuestion to confirm or correct it");
+        expect(text).toContain("ask the user in plain text to confirm or correct the premises and wait for their answer");
+        expect(text).toContain("On AGY use `ask_question`; on Codex follow the preamble's `request_user_input` rules");
+        expect(text).toContain("Use the host's choice tool and fallback rules to list every approach");
+        const engineering = readFileSync(join(ROOT, "skills/plan-eng-review/SKILL.md.tmpl"), "utf8");
+        expect(engineering).toContain("AskUserQuestion on Claude, `ask_question` on AGY or `request_user_input` on Codex");
         expect(text).toContain("Complete Plan draft — Accept, Revise, or Restart?");
         expect(text).toContain("show the complete draft again, and repeat this decision");
         expect(text).toContain("return to Phase 2: Requirement Clarification");
         expect(text).toContain("Do not publish or enter Phase 6");
+    });
+
+    test("keeps managed handoff rules without repository-only links", () => {
+        const plan = readFileSync(WRITING_TEMPLATE, "utf8");
+        const autoplan = readFileSync(join(ROOT, "skills/autoplan/SKILL.md.tmpl"), "utf8");
+        expect(plan).toContain("Accept alone grants no dispatch permission");
+        expect(autoplan).toContain("follow the parent's selected phases and gates");
+        expect(plan + autoplan).not.toContain("notes/orchestration-doc.md");
     });
 
     test("rejects arguments for stdin-only publication", () => {
@@ -461,13 +474,17 @@ describe("formal Plan publication", () => {
         expect(snapshot(fx, published.planPath)).toEqual(published.snapshot);
     });
 
-    test("preserves empty direction and report bodies through a strict read", () => {
+    test("preserves an empty direction but rejects an empty stored review report", () => {
         const fx = fixture();
-        const body = "# Plan: Empty text\n\n## Approved Design Direction\n\n## PARAX REVIEW REPORT\n";
+        const body = "# Plan: Empty text\n\n## Approved Design Direction\n";
         const plan = seedPlan(fx.planDir, "tester--main-plan-20261001-120000.md", body);
         expect(projectRows(fx.planDir, "SELECT approved_design_direction, review_report FROM parax_plans"))
-            .toEqual([{approved_design_direction: "", review_report: ""}]);
+            .toEqual([{approved_design_direction: "", review_report: null}]);
         expect(snapshot(fx, plan)).toMatchObject({body, approvedDesignDirection: ""});
+        withParaxDb(fx.stateRoot, db => db.run("UPDATE parax_plans SET review_report = ''"));
+        const result = runPlanCli(fx, ["read-published", plan]);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("PARAX REVIEW REPORT cannot be empty");
     });
 
     test("rejects malformed semantic input before any formal path appears", () => {

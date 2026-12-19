@@ -1696,7 +1696,7 @@ function renderReviewReport(
         "|--------|---------|-----|------|--------|----------|",
         reportRow(
             "Plan Review",
-            "/parax:plan-review",
+            "plan-review",
             "Scope and technical direction",
             planReviews,
             (record) => (
@@ -1715,7 +1715,7 @@ function renderReviewReport(
         ),
         reportRow(
             "Plan Eng Review",
-            "/parax:plan-eng-review",
+            "plan-eng-review",
             "Architecture and tests",
             engineeringReviews,
             (record) => (
@@ -1724,7 +1724,7 @@ function renderReviewReport(
         ),
         reportRow(
             "Plan Design Review",
-            "/parax:plan-design-review",
+            "plan-design-review",
             "UI and UX gaps",
             designReviews,
             (record) => record["via"] === "autoplan"
@@ -1733,7 +1733,7 @@ function renderReviewReport(
         ),
         reportRow(
             "Plan Case Review",
-            "/parax:plan-case-review",
+            "plan-case-review",
             "Confirmed business scenarios",
             caseReviews,
             (record) => `${record["issues_found"]} issues · ${record["unresolved"]} unresolved`,
@@ -1741,7 +1741,7 @@ function renderReviewReport(
         ),
         reportRow(
             `${label} Review`,
-            "/parax:codex review",
+            "codex review",
             "Independent second opinion, this branch",
             codexReviews,
             (record) => `${record["findings"]} findings · ${record["findings_fixed"]}/${record["findings"]} fixed`

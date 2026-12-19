@@ -252,7 +252,7 @@ function listBody(items: readonly string[]): string {
  * @param context TypeScript 生成的仓库上下文
  * @returns 规范 Markdown
  */
-export function renderPlanDirection(
+function renderPlanDirection(
     input: PlanDirectionInput,
     context: {date: string; branch: string; repo: string},
 ): string {

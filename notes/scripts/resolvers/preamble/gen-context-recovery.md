@@ -33,11 +33,11 @@ bun "${PARAX_ROOT}/bin/parax-context-recovery.ts" ${SLUG:+--slug "$SLUG"}
 | 参数错误 | stderr 打印 `Usage: parax-context-recovery.ts [--slug <slug>] [--skip-checkpoint]`，退出 1 | 恢复命令 | 无资料输出 |
 | 有或没有 `--slug` | 都先检查状态根。传入单个项目名时直接使用；省略才调用 `deriveSlug()` 并在资料前打印 `SLUG: <slug>`。后续 Shell 用此值设置 `$SLUG` | `assertAbsoluteStateRoot`；项目名只允许英文字母、数字、点、下划线和短横线，拒绝全部由点组成的名称（如 `.`、`..`、`...`）。各资料沿用自己的读取规则 | 带与不带参数分别检查输入项目和输出行；状态根或项目名不可用时报原错并退出 1 |
 | 跳过检查点 | 不查存档，不输出这一项，也不推荐本入口 | `--skip-checkpoint` | 放入坏档后无该项诊断，另外四项照常输出 |
-| 检查点缺席、坏档或好档 | 只查本人未删存档，按存档键倒序解析。坏档报错后继续；首份好档输出 `Checkpoint: {"path":…, "checkpoint":…}`。无好档时无该行 | `listContextCheckpoints` | 较新坏档、有效存档、较旧坏档；核对引用、正文和停止顺序 |
+| 检查点缺席、坏档或好档 | 按项目和当前用户查询 `parax_context_checkpoints`，按 `checkpoint_key` 倒序解析。坏档报错后继续；首份好档输出 `Checkpoint: {"path":…, "checkpoint":…}`。无好档时无该行 | `listContextCheckpoints` | 较新坏档、有效存档、较旧坏档；核对引用、正文和停止顺序 |
 | 显示有效存档 | 用两句话说明上次做到哪里、存档属于哪个分支，即使与当前分支不同也说明。建议用 `/parax-context-restore` 选择恢复 | 普通二级入口的恢复说明 | 核对提示；恢复入口自行选档 |
-| 方向文档 | `parax_plan_directions` 按 `updated_at`、`rowid` 倒序取三条未删记录，含归档。输出 `Direction files: [...]`，值为方向 ID | `listRecentPlanDirections` | 按 ID 用 `parax-plan-direction.ts read` 读取最新有用的一份 |
+| 方向文档 | `parax_plan_directions` 按 `updated_at`、`rowid` 倒序取当前项目最近三条记录，含归档。输出 `Direction files: [...]`，值为方向 ID | `listRecentPlanDirections` | 按 ID 用 `parax-plan-direction.ts read` 读取最新有用的一份 |
 | 方向缺席或读错 | 缺席返回空数组；读取失败报告原错，保留其他项 | 同上 | 缺库、目录无权限 |
-| 分支评审 | `Review file lines: N` 表示当前项目具名分支的 `parax_reviews` 未删记录数，排除 `spec-review` 和已删除计划关联项。大于零时用用户语言报告一次记录数 | `git branch --show-current`、`countBranchReviews` | 具名分支按原名计数，游离时计零 |
+| 分支评审 | `Review file lines: N` 表示当前项目具名分支的 `parax_reviews` 记录数，排除 `spec-review` 及 `plan_id` 非空却找不到同项目 Plan 的记录。大于零时用用户语言报告一次记录数 | `git branch --show-current`、`countBranchReviews` | 具名分支按原名计数，游离时计零 |
 | 无分支、无记录或真实错误 | 游离 HEAD、普通非仓库和缺库计零。只给该 Git 子进程设 `LANGUAGE=C`；退出 128 且 stderr 有以 `fatal: not a git repository (` 开头的一行时按普通非仓库处理。其他 Git 失败保留原因和退出码；数据库读取失败保留原错。失败时不输出评审行数 | 同上 | 中英文环境下区分非仓库与坏 `GIT_DIR`；读取失败后仍处理决定和经验 |
 | 有效决定 | 独立输出 `Active decisions: [...]`；缺席返回空数组，读取失败报告原因 | [Decision Queries](#decision-queries) | 与 `recent` 比较记录和字段 |
 | 经验 | 输出 `Learnings: [...]`，缺席返回空数组，失败报告原因 | [项目经验检索](../../../learn-doc.md#append-visibility-and-confidence) | 使用指定项目，取前五条 |
@@ -45,7 +45,7 @@ bun "${PARAX_ROOT}/bin/parax-context-recovery.ts" ${SLUG:+--slug "$SLUG"}
 
 ## Decision Queries
 
-`readActive` 只读项目库 `parax_decisions` 中未删且未归档的 `decide` 行。`write` 和 `supersede` 在开写库前拒绝 `rationale`、`alternatives_considered`、`branch`、`issue`、`session` 中的对象或数组。`write` 将正文与索引同事务写入；`supersede` 一次插入新决定和引用事件，同事务更新全文索引、软删旧决定并撤下旧索引。`redact` 记录撤回事件，同事务撤下原决定和索引；`compact` 才清除已撤回的正文，归档被替代的决定，返回 `activeCount`、`archivedCount` 和实际清除正文数 `expungedCount`。
+`readActive` 在 `parax_decisions` 中查询当前项目未归档且未被同项目其他行的 `supersedes_id` 引用的 `decide` 行。`write` 和 `supersede` 在开写库前拒绝 `rationale`、`alternatives_considered`、`branch`、`issue`、`session` 中的对象或数组。`write` 将正文与索引同事务写入；`supersede` 在同一事务内插入新决定和引用事件、更新新索引并撤下旧索引。`redact` 追加撤回事件并在同一事务内撤下原决定的索引；两种操作都保留原决定行。`compact` 才清除已撤回的正文，归档被替代的决定，返回 `activeCount`、`archivedCount` 和实际清除正文数 `expungedCount`。
 
 `filterByScope` 保留项目级和当前分支的决定：具名分支用原名，游离时用 `HEAD`，无仓库时只取项目级。这里不传事项编号。按日期倒序取前五条，经 `datamarkRows` 输出与 `recent` 相同的字段和文本。
 

@@ -17,10 +17,10 @@
 | [Plan](plan-doc.md#formal-plan) | 正式 Plan 的生产者及结构规范 | 本 Skill 原地修订同一 Plan，不改 title、Supersedes 或恢复点 |
 | [Plan Eng Review](plan-eng-review-doc.md#3-entry-and-plan-revision) | 工程评审消费者 | 读取同一 Plan 已确认的范围、方案、约束、验收要求和七列 Failure Modes；不读 Plan Direction，也不要求本评审先运行。本 Skill 不改对方的五列 Eng Review Failure Modes |
 | [Plan Design Review](plan-deisgn-review-doc.md#pdr-03) | 设计评审消费者 | 从同一 Plan 严格快照取得已确认的需求、范围和验收条件，再做自己的 UI 判断与设计评审；本 Skill 保留已有设计节点，不另造设计输入文件 |
-| [Plan Case Review](plan-case-review-doc.md#upstream-consumption) | 手动可选的产品行为用例消费者 | 从同一最新版 Plan 读取目标行为和需求失败模式；准确阶段任务文件按其来源规则单独读取；手动链由用户选择，不作为独立工程评审前置；Autoplan 按自身合同包含 Case |
+| [Plan Case Review](plan-case-review-doc.md#upstream-consumption) | 手动可选的产品行为用例消费者 | 从同一最新版 Plan 读取目标行为和需求失败模式；按交接的 `run_id` 单独读取阶段任务批次；手动链由用户选择，不作为独立工程评审前置；Autoplan 按自身合同包含 Case |
 | [Design HTML](design-html-doc.md#html-3-1) | Plan Direction 消费者 | 按它自己的规则读取同一 Repo、Branch 的方向产物 |
 | [Design Review](design-review-doc.md#review-flow) | 实现后的页面审查 | 有 UI 范围时提醒实现后运行；不在本轮评审页面 |
-| [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 本轮实施任务的生产与后续读取 | 正式 Plan 内暂存本轮完整任务，Plan 发布回读后发布独立阶段文件并交准确路径；其他阶段不会通过改写当前任务节点删掉这份文件 |
+| [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 本轮实施任务的生产与后续读取 | 在 Plan 工作稿中暂存本轮完整任务，正式 Plan 发布读回后发布独立阶段批次，交接 `run_id`；其他阶段改写 Plan 任务节点时保留该批次 |
 | [Dashboard](scripts/resolvers/gen-review-dashboard.md)、[Plan Report](scripts/resolvers/gen-plan-file-review-report.md) | 评审结果的共同展示 | 发布与真实记录成功后消费同一次 render-report；后续评审按准确 Plan 汇总，保留其他评审及独立 CASE 的实际引用 |
 
 借用 `/parax:plan` 梳理需求及完成其适用独立复核、Spec Review，只引用 [Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md)；结果回到同一工作稿，正式发布和交接由父流程负责；重梳复核的实际统计在公共重梳步骤中记录，父流程不重复写。本轮只修订已有 Plan。交接时用户选中某评审后才启动它。
@@ -593,7 +593,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 
 | Artifact | Producer Contract | This Skill's Use |
 |---|---|---|
-| 阶段任务 | [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 正式 Plan 发布后产出 plan-review 阶段文件，保留真实路径 |
+| 阶段任务 | [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 正式 Plan 发布后发布 `plan-review` 任务批次，保留回执中的 `run_id` |
 | Plan Direction 和其 Spec Review 统计 | [Plan Direction](scripts/resolvers/gen-plan-direction.md) | 只在两种扩展模式提供愿景和范围决定 |
 | 需求重梳的复核证据及 Spec Review 统计 | [Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md)、[Plan](plan-doc.md#phase-5-formal-plan) | 同一 Plan 的已有证据节点；统计由公共重梳步骤按实际复核结果记录，父流程不重复写 |
 | TODO | [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 写入本轮已批准延期的工作 |

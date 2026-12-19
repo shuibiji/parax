@@ -183,6 +183,7 @@ function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
     const planPath = validateExistingPlanPath(rawPlanPath);
     const current = readStoredPlan(paraxStateRoot(), planPath).body;
     const bodyPath = join(revisionDirectory(planPath), `${randomUUID()}.md`);
+    writeFileAtomic(`${bodyPath}.original`, current, 0o600);
     writeFileAtomic(bodyPath, current, 0o600);
     return {planPath, bodyPath};
 }
@@ -700,6 +701,7 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
     const canonicalPlan = validateExistingPlanPath(planPath);
     const canonicalBody = validateStagedPlanPath(bodyPath, canonicalPlan);
     withFileLock(canonicalBody, "parax staged plan publication", () => {
+        const originalPath = `${canonicalBody}.original`;
         const revised = read(canonicalBody, "PLAN_REVISION");
         const fields = validatedFields(revised);
         const {slug, planKey} = parsePlanRef(canonicalPlan);
@@ -709,6 +711,9 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
             const current = storedSnapshot(slug, row);
             if (current.body === revised) {
                 return;
+            }
+            if (current.body !== readFileSync(originalPath, "utf8")) {
+                throw new Error("PLAN: STALE_REVISION");
             }
             const base = fields.planBase;
             if (base.title !== row.title || base.supersedes !== row.prior) {
@@ -724,6 +729,7 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
             });
         });
         rmSync(canonicalBody, {force: true});
+        rmSync(originalPath, {force: true});
     });
 }
 

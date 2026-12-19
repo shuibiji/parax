@@ -92,13 +92,19 @@ describe("formal Plan structure", () => {
     });
 
     test("distinguishes empty text nodes and rejects embedded CASE and invalid titles", () => {
-        for (const heading of ["## Open Questions", "## Independent Review Evidence", "## Reviewer Concerns", REVIEW_REPORT_HEADING]) {
+        for (const heading of ["## Open Questions", "## Independent Review Evidence", "## Reviewer Concerns"]) {
             expect(checkPlanArtifactShape(`# Plan: Read records\n\n${heading}\n`)).toEqual([]);
         }
         expect(checkPlanArtifactShape(`${PLAN}\n## PARAX CASE REPORT\n\nStandalone cases.\n`)).toContain("unknown Plan section: ## PARAX CASE REPORT");
         for (const heading of ["# Plan", "# Plan: ", "# Plan:  Leading", "# Plan: Trailing "]) {
             expect(checkPlanArtifactShape(`${heading}\n`).length).toBeGreaterThan(0);
         }
+    });
+
+    test("rejects a bare review report heading and a zero-byte replacement", () => {
+        expect(checkPlanArtifactShape(`# Plan: Read records\n\n${REVIEW_REPORT_HEADING}\n`))
+            .toEqual(["PARAX REVIEW REPORT cannot be empty"]);
+        expect(() => replaceReviewReport(PLAN, "")).toThrow("PARAX REVIEW REPORT cannot be empty");
     });
 
     test("reports duplicate and reordered Plan template sections", () => {
