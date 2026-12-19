@@ -10,7 +10,7 @@ the parent. If it requires worktree or remote isolation, same-workspace dispatch
 do not make an invalid call and do not create a worktree. Run the inline fallback instead so any
 generated tests land on the current business branch.
 
-**Subagent prompt:** Pass the following instructions, with the comparison ref from Step 1 substituted:
+**Subagent prompt:** Pass the following instructions, substituting the remote base merged in Step 3 for `<comparison-ref>`:
 
 > You are running a ship-workflow test coverage audit. Run `git diff <comparison-ref>...HEAD`
 > and include staged, unstaged and untracked in-scope changes. Write authorized tests only; never commit, edit production, push or create a PR. The parent owns named commits.
@@ -77,7 +77,7 @@ the compact object from that file:
 
 **If same-workspace dispatch is unavailable, or the subagent fails, times out, or returns
 invalid JSON:** run the audit inline in the parent, store its result in `STEP7_AUDIT_FILE`, and
-produce the same JSON object and `PARAX_STEP_7_AUDIT_JSON:` evidence line from that file. Do not block /ship on subagent failure — partial
+produce the same JSON object and `PARAX_STEP_7_AUDIT_JSON:` evidence line from that file. Do not block Ship on subagent failure. Partial
 results are better than none. Disclose unknowns without manufacturing a successful audit.
 
 After an actual audit and the coverage decision, prepare the Ship QA checklist even without a Plan, CASE, new tests or gaps. From the actual requirements, changed surfaces and observed tests write four nonempty arrays: `affectedPagesRoutes`, `keyInteractionsToVerify`, `edgeCases`, `criticalPaths`. Give the exact action and expected observation (including CLI/API for non-UI work); mark inapplicable items with reasons. The engineering checklist is input, not a substitute.

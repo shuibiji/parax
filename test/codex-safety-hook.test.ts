@@ -399,6 +399,22 @@ describe("Codex careful hook", () => {
         expect(existsSync(join(sessionDirectory(), "approved"))).toBe(false);
     });
 
+    test("rejects relative and empty state roots for Careful and session cleanup", () => {
+        enable();
+        for (const root of ["state", ""]) {
+            const env = {PARAX_STATE_ROOT: root};
+            for (const command of [`bun ${SAFETY_CLI} careful-enable`, "pwd"]) {
+                expect(output(preTool("session-a", "Bash", command), env)).toEqual({
+                    decision: "block", reason: "[parax] Codex safety Hook failed: ParaX state root must be absolute",
+                });
+            }
+            const end = runHook({session_id: "session-a", hook_event_name: "SessionEnd"}, env);
+            expect(end.status).toBe(1);
+            expect(end.stderr).toContain("ParaX state root must be absolute");
+            expect(existsSync(join(sessionDirectory(), "careful"))).toBe(true);
+        }
+    });
+
     test("ends only the current session and preserves project Freeze boundaries", () => {
         enable();
         enable("session-b");

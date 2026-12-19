@@ -14,7 +14,7 @@ QA 在实际运行边界验证本次需求，保存执行结果，并在授权�
 - 公共 QA 方法持有运行状态、证据、修复及封存规则；本合同定义检查范围、实际页面检查、修复分级和 QA 报告内容。
 - Plan、CASE、测试清单、批准图片及设计系统继续由各自生产者拥有。QA 不修改它们来迁就错误实现，不伪造批准，不把推荐上游变成必跑上游。
 - 只修复 [Repair](scripts/resolvers/gen-qa-methodology.md#repair) 允许且本轮已获准的问题。测试框架初始化另行取得授权；不随 QA 部署、推送、创建 PR 或改变认证。
-- DESIGN.md、TODOS.md 固定在项目根目录；其他 ParaX 项目产物使用 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/`。
+- DESIGN.md、TODOS.md 固定在项目根目录；Plan、CASE、清单、QA 运行及封存报告和评审账本按项目存入 `parax.db`；报告工作稿和证据附件保存在 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/qa-runs/<uuid>/`。
 - 结构、实际执行、语义覆盖和用户决定分别依据正式产物、执行断言和本轮授权核对。
 
 ## Contract Relations
@@ -56,7 +56,7 @@ QA 与 QA-only 在各自的既有分段中完整承接下表的检查正文，�
 | Material | Identity and location | Read, write and use |
 |---|---|---|
 | 直接需求、目标和权限 | 当前请求及本轮已明确的决定 | 必需；说明验证什么、预期结果、环境和允许的副作用 |
-| 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 的规范路径及文件名 | 可选；沿用本轮准确 PLAN_FILE 与完整 PLAN_SNAPSHOT，尚无快照才 `parax-plan.ts read-published <PLAN_FILE>` |
+| 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 的 `parax-plan://<slug>/<plan_key>` 引用 | 可选；沿用本轮准确 PLAN_FILE 与完整 PLAN_SNAPSHOT，尚无快照才 `parax-plan.ts read-published <PLAN_FILE>` |
 | CASE | `parax.db:parax_cases`，按项目和正式 Plan 读取，引用为 `parax-case://<slug>/<plan_key>` | 可选；与 Plan 报告的普通链接核对，完整校验并映射实际断言 |
 | 工程 QA 清单 | `parax.db:parax_test_plans`，`source=eng-review` | 可选；按生产者的 `parax-test-plan.ts read <id>` 消费，与正式 Plan 分开选择 |
 | Ship QA 清单 | `parax.db:parax_test_plans`，`source=ship` | 可选；同一 reader 读取准确来源的完整内容，不当工程清单或执行结果 |
@@ -245,7 +245,7 @@ Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-p
 
 用户明确只按直接需求或指定非 Plan 来源（如准确 Ship 清单）运行时，沿 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 的独立出口，不另发现 Plan，planPath=null。已采用的主 Plan 继续约束补充材料，明确更换来源时才改用新输入。恢复时先匹配指定 open run，再复用其 Plan 或 null。仅新运行使用 standalone 模式，复用准确 PLAN_FILE 和仍适用的完整快照；只有选定路径尚无快照才严格读取。可选材料读错报原错，只停依赖必需材料的步骤。
 
-正式快照沿 [Formal Plan](plan-doc.md#formal-plan)。完整需求、范围、验收、非目标、约束和适用评审内容共同决定检查。implementationTasks、任何已交付的阶段任务文件只作定位线索；不逐份扫描任务文件或用其取代完整需求。failureModes 与 engFailureModes 分别提供需求与工程失败模式；上游可选结果缺席不触发补跑。
+正式快照沿 [Formal Plan](plan-doc.md#formal-plan)。完整需求、范围、验收、非目标、约束和适用评审内容共同决定检查。`implementationTasks` 和已交付的阶段任务批次 ID 只作定位线索；不逐批扫描任务记录或用其取代完整需求。failureModes 与 engFailureModes 分别提供需求与工程失败模式；上游可选结果缺席不触发补跑。
 
 | Upstream state | QA action | Prohibited conclusion |
 |---|---|---|
@@ -391,7 +391,7 @@ Browser 使用执行回执指向的 `result.json`，断言还需额外日志时�
 
 只有用户明确选择现在运行对应上游时才调用，携带准确输入、问题、证据和停点。表中的Ship分支先交接准确清单与冲突；只有用户另行明确请求完整Ship、确认实际发布范围和权限后才进入其完整流程，返回时消费实际交付的新清单路径。其余上游按表中所属职责运行。对方自己完成确认、发布及严格回读；重复公共前言按已有会话规则处理，保留业务确认和正式交付。取消、失败或所需结果未交付时保留原缺口。
 
-返回后按实际交付核对：评审修订原 Plan 就重读原路径，Plan 发布了新文件就使用准确返回路径，不按 Supersedes 或目录最新代选。重新核对 CASE、测试清单、设计和完整范围。无 Plan 且没有新 Plan 交付时继续按直接需求，不因恢复强制补规划。
+返回后按实际交付核对：评审修订原 Plan 就按原引用重读，Plan 发布了新记录就使用返回的正式引用，不按 Supersedes 或时间代选。重新核对 CASE、测试清单、设计和完整范围。无 Plan 且没有新 Plan 交付时继续按直接需求，不因恢复强制补规划。
 
 需求、Plan、独立 CASE、Design、目标或选定范围变化时，保留旧报告和记录，新建匹配本次输入的运行，不复制旧 PASS。仅本轮获准修复及对应提交改变代码时，按 Initialize and Execute 核对已有记录后继续准确 open run，不因正常修复另开运行，也不改写初始身份。尚未确认的工作区变化先澄清，确认不属本轮获准修复则新建；成功外部写操作不自动重放，已经取消的要求不继续验证为当前范围。
 

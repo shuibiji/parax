@@ -6,7 +6,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -29,6 +29,15 @@ describe("QA generated contracts", () => {
         }
     });
 
+    test.each(["baseline", "ship"])("%s uses the independent CASE receipt even before the report is linked", (mode) => {
+        const text = genQaMethodology(mode);
+        expect(text).toContain("`readPlanCase` receipt");
+        expect(text).toContain("its exact `path` and full `body`");
+        expect(text).toContain("Only `null` means both the CASE record and the report link are absent");
+        expect(text).toContain(mode === "ship" ? "For `null`, the Plan-bound check is NOT_APPLICABLE" : "For `null`, record NOT_PROVIDED");
+        expect(text).not.toContain("canonical Plan filename");
+    });
+
     test("Ship loads bounded QA after Plan verification", () => {
         const ship = read("skills/ship/sections/plan-completion.md.tmpl");
         expect(ship.match(/\{\{QA_METHODOLOGY:ship\}\}/g)).toHaveLength(1);
@@ -44,7 +53,7 @@ describe("QA generated contracts", () => {
     });
 
     for (const skill of SKILLS) {
-        test(`${skill} wires its execution phases and TODO permissions on both hosts`, () => {
+        test(`${skill} wires its execution phases and TODO permissions on all three hosts`, () => {
             const dir = `skills/${skill}`;
             const manifest = JSON.parse(read(`${dir}/sections/manifest.json`)) as {
                 skill: string;
@@ -68,7 +77,7 @@ describe("QA generated contracts", () => {
             }
             const codex = codexSkillPath(skill);
             expect(existsSync(codex)).toBe(true);
-            for (const body of [claude.join("\n"), readFileSync(codex, "utf8")]) {
+            for (const body of [claude.join("\n"), readFileSync(codex, "utf8"), agySkillText(skill)]) {
                 const entry = body.indexOf(skill === "qa" ? "\n## Setup\n" : "\n## Report-only inspection\n");
                 expect(entry).toBeGreaterThan(-1);
                 const workflow = body.slice(entry);
@@ -90,6 +99,9 @@ describe("QA generated contracts", () => {
                 expect(todoCheck).toBeGreaterThan(-1);
                 expect(todoCheck).toBeLessThan(resume);
                 expect(resume).toBeLessThan(inputsStart);
+                expect(workflow.slice(resume, inputsStart)).toContain("Reuse the `readPlanCase` receipt for this snapshot, including `null`. Only if the receipt is missing");
+                const intake = workflow.slice(inputsStart, workflow.indexOf("## Shared QA Baseline"));
+                expect(intake).toContain("Validate a found CASE only if validation for this snapshot is missing");
                 if (skill === "qa") {
                     expect(workflow.match(/## Reproduced-failure Repair\n/g)).toHaveLength(1);
                     expect(workflow).toContain("Add or Skip");

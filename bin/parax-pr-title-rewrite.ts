@@ -3,12 +3,10 @@
  * @fileoverview 将拉取请求标题改写为当前版本前缀
  */
 
-import {parseVersionValue, VERSION_PATTERN} from "../lib/version-artifact.ts";
+import {parseVersionValue} from "../lib/version-artifact.ts";
 
 // 匹配已有的多段数字版本前缀
 const OLD_PREFIX_RE = /^v[0-9]+(\.[0-9]+)+ /;
-// 校验三段数字版本
-export const NEW_VERSION_RE = VERSION_PATTERN;
 
 /**
  * 将标题改写为指定版本前缀

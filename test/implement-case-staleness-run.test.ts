@@ -4,13 +4,13 @@
 import {planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {replaceApprovedMockups, replaceReviewReport} from "../lib/plan-artifact.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {caseReviewBlock, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -24,9 +24,11 @@ function fixture() {
     const env: NodeJS.ProcessEnv = {...process.env, HOME: join(repo, "home"), TMPDIR: join(repo, "tmp")};
     delete env.PARAX_STATE_ROOT;
     delete env.PARAX_ROOT;
-    mkdirSync(join(env.HOME!, ".codex"), {recursive: true});
     mkdirSync(env.TMPDIR!);
-    symlinkSync(ROOT, join(env.HOME!, ".codex/parax"), "dir");
+    for (const [dir, runtime] of [[".codex", "parax"], [".parax", "agy-runtime"]] as const) {
+        mkdirSync(join(env.HOME!, dir), {recursive: true});
+        symlinkSync(ROOT, join(env.HOME!, dir, runtime), "dir");
+    }
     for (const args of [["init", "-q", "-b", "main"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "fixture"]]) {
         const git = spawnSync("git", args, {cwd: repo, env, encoding: "utf8"});
         expect(git.status, git.stderr).toBe(0);
@@ -43,7 +45,13 @@ function fixture() {
  * @param marker 命令块的特征文本
  */
 function run(fx: ReturnType<typeof fixture>, host: string, marker: string) {
-    const file = host === "codex" ? codexSkillPath("implement") : join(ROOT, "skills/implement/SKILL.md");
+    let file = join(ROOT, "skills/implement/SKILL.md");
+    if (host === "codex") {
+        file = codexSkillPath("implement");
+    } else if (host === "agy") {
+        file = join(fx.env.TMPDIR!, "agy-implement.txt");
+        writeFileSync(file, agySkillText("implement"));
+    }
     const block = caseReviewBlock(file, marker);
     const snapshot = spawnSync(process.execPath, [join(ROOT, "bin/parax-plan.ts"), "read-published", fx.plan], {cwd: fx.repo, env: fx.env, encoding: "utf8"});
     expect(snapshot.status, snapshot.stderr).toBe(0);
@@ -58,7 +66,7 @@ afterEach(() => {
     }
 });
 
-for (const host of ["claude", "codex"] as const) {
+for (const host of ["claude", "codex", "agy"] as const) {
     test(`${host} consumes a saved CASE before its report and rechecks a correction against the full Plan`, () => {
         const fx = fixture();
         const lookup = () => run(fx, host, "const {readPlanCase}");
@@ -94,6 +102,21 @@ for (const host of ["claude", "codex"] as const) {
         expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(revisedPlan);
     });
 }
+
+test("resolves a relative mockup for display without changing its CASE key", () => {
+    const fx = fixture();
+    const key = "designs/checkout.png";
+    const body = replaceApprovedMockups(planBody(fx.project, fx.plan), {
+        mockups: [{screen: "Checkout", path: key, direction: "Keep Retry visible", notes: "Preserve both items"}],
+    });
+    seedPlan(fx.project, fx.plan, body);
+    seedCase(fx.project, fx.plan, `### S1: Retry\n<!-- parax-visual-target: ${key} -->\nGiven a basket\nWhen retrying\nThen both items remain\n`);
+    const validation = run(fx, "claude", 'parax-case-validate.ts" "$PLAN_FILE"');
+    expect(validation.status, validation.stderr).toBe(0);
+    const images = run(fx, "claude", "const {mockupPaths}");
+    expect(images.status, images.stderr).toBe(0);
+    expect(JSON.parse(images.stdout)).toEqual([join(fx.project, key)]);
+});
 
 test("a missing or wrong report target and an unreadable CASE stay errors", () => {
     const fx = fixture();

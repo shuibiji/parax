@@ -11,7 +11,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 - 与 [QA Contract](qa-doc.md#shared-inspection-duties) 共同承接检查模式、六阶段、页面检查、复现确认、报告和真实产物消费，各自保持自己的权限。
 - 固定结构和读写边界沿既有 TS、CLI 和严格 reader；语义要求、实际覆盖及用户批准分别核对。实际输入或返回结果不满足所属合同的完整要求时，报告具体错误并停止依赖。
 - 使用现有前言、占位、生成器和分段构建。公共动态构建保持封版；本合同规定业务阶段中的调用与消费。
-- DESIGN.md、TODOS.md 位于业务项目根目录；运行及其他项目产物使用 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/`。正式路径、运行身份和持久格式由既有命令确定。
+- DESIGN.md、TODOS.md 位于业务项目根目录；Plan、CASE、清单、QA 运行及封存报告和评审账本按项目存入 `parax.db`；报告工作稿和证据附件保存在 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/qa-runs/<uuid>/`。正式路径、运行身份和持久格式由既有命令确定。
 - 报告和运行记录按实际结果保存；工具退出、业务断言、结构校验和语义完整性分别判断。
 
 ## Contract Relations
@@ -35,8 +35,8 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | Material | Identity and location | Consumption |
 |---|---|---|
 | 直接需求、目标、范围和许可 | 当前请求与本轮准确决定 | 必需；确定实际预期、环境及副作用边界 |
-| 正式 Plan | 生产者的规范项目路径与文件名 | 可选；`parax-plan.ts read-published` 返回完整九字段 |
-| 独立 CASE | `projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md` | 从准确 Plan 文件名取得身份，核对普通链接及完整 approvedMockups |
+| 正式 Plan | `parax.db:parax_plans`，引用为 `parax-plan://<slug>/<plan_key>` | 可选；`parax-plan.ts read-published` 返回完整快照 |
+| 独立 CASE | `parax.db:parax_cases`，引用为 `parax-case://<slug>/<plan_key>` | 沿用同一 Plan 的 `readPlanCase` 回执，核对报告链接及全部 `approvedMockups` 原键 |
 | 工程 QA 清单 | `parax.db:parax_test_plans`，`source=eng-review` | 经生产者 `parax-test-plan.ts read <id>` 读取四节内容 |
 | Ship QA 清单 | `parax.db:parax_test_plans`，`source=ship` | 同一 read 校验来源、元数据及完整四节；实际结果取自本轮执行 |
 | 设计与选定历史材料 | 根 DESIGN.md、Plan 图片、成品、报告、旧 QA run | 各用所属 reader，按实际相关性消费 |
@@ -72,7 +72,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
        ├─ 工程或 Ship 清单 → 沿用指定或交接的准确路径和适用的四节 reader 结果；发现时坏候选报原错并继续，其余无相关候选略过，选定必需清单失败停依赖
        ├─ 新检查的 Plan 待选／测试清单多相关候选 → 按所属规则选择；未决定停选择依赖
        ├─ 准确 Plan → 使用本轮仍适用的完整快照、工程要求及对应独立 CASE；缺少所需输入才读
-       │    ├─ CASE 文件和引用都无 → NOT_PROVIDED，继续已有要求
+       │    ├─ CASE 记录和报告链接都无 → NOT_PROVIDED，继续已有要求
        │    ├─ CASE 存在 → 采用已核对完整正文或补读；核对普通链接、结构和全部批准图；每个场景及每个 Then 映射实际断言，报告未收尾也读取
        │    └─ 错链／引用目标丢失／不可读／校验失败 → init 报原错，不创建正式运行目录；主会话只报告无需该目录的独立检查结果
        ├─ 可选上游未做／产物真缺席 → 使用已有要求并说明限制
@@ -167,8 +167,8 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | 准确 Plan／只有部分评审 | 使用本次完整九字段正式快照，缺少时才读；核对适用需求、验收、工程约束及两类失败模式；任务列表仅供定位 |
 | 可选上游没有做／真正缺少产物 | 从已有 Plan 或直接需求继续，说明本次证据和覆盖限制 |
 | 必需预期未定／选定材料损坏或冲突／正式结果未发布 | 停止依赖该输入的检查，报告准确问题，不自行换源或当作缺席 |
-| 独立 CASE 文件与引用都无 | NOT_PROVIDED，继续验证已有要求，不声称正式 CASE 覆盖 |
-| 独立 CASE 存在／报告未收尾 | 从准确 Plan 推出对应 CASE 路径，使用已有完整正文和核对结果，缺少则读全；核对普通链接、结构和同一 Plan 的完整 approvedMockups，每个场景、每个 Then 对应真实断言 |
+| 独立 CASE 记录与报告链接都无 | `readPlanCase` 返回 `null`，记 NOT_PROVIDED，继续验证已有要求，不声称正式 CASE 覆盖 |
+| 独立 CASE 存在／报告未收尾 | 复用同一 Plan 的 `readPlanCase` 回执，缺回执时再读。使用原 `path` 和完整 `body`，核对报告链接、结构和同一 Plan 的全部 `approvedMockups` 原键，每个场景、每个 Then 对应真实断言 |
 | 绑定 Plan 的 CASE 错链、引用目标丢失、不可读或校验失败 | `parax-qa-run.ts init` 报告原错，不创建正式 QA 运行目录。保留所选 Plan；主会话只报告无需正式运行目录的独立检查结果。核对图片关联时使用完整批准图集合 |
 | 工程或 Ship 清单存在／多候选／缺席 | 指定 ID 或本轮交接优先，缺席才用 `parax-test-plan.ts list` 发现候选，沿用该清单有效完整 reader 结果。reader 核对来源列和 generatedBy，并核对实际相关性；发现中的坏候选报原错再看其余；多个相关候选尚未选定才问，选定必需清单读错只停依赖项；没有相关清单则继续 |
 | 根设计系统／Plan 设计 | `DESIGN_SYSTEM_POLICY:consumer` 只读适用根文件与同一 Plan 节点；根文件真缺席可继续，坏文件停相关依赖 |
@@ -251,7 +251,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | 无 Plan／部分上游／真缺席 | 从直接需求或已有正式材料检查 | null 分支或完整 strict read | 不强制补跑上游，不伪造覆盖 |
 | Plan 待选／清单多候选 | 按所属规则准确选择 | 显式或携带路径优先，清单核对内容 | 未决定停选择，不以 mtime 代选 |
 | 坏材料／冲突／必需预期未定／未发布 | 停相关依赖，交所属方 | 准确输入、错误和停点 | 不换源或当缺席，返回后重读，变化新建 |
-| CASE 文件与引用均缺席／存在／错链、引用目标丢失或校验失败 | 真缺席记 NOT_PROVIDED；有效时完整读取；错误时 `init` 报原错，不创建正式运行目录 | 按所选 Plan 核对文件、普通链接和完整批准图 | 有效 CASE 的每个 Then 对应实际断言；建档失败时只报告无需正式运行目录的独立检查结果 |
+| CASE 记录与报告链接均缺席／存在／错链、引用目标丢失或校验失败 | 真缺席记 NOT_PROVIDED；有效时完整读取；错误时 `init` 报原错，不创建正式运行目录 | 按所选 Plan 核对记录、报告链接和完整批准图 | 有效 CASE 的每个 Then 对应实际断言；建档失败时只报告无需正式运行目录的独立检查结果 |
 | 工程或 Ship 清单缺席／可选候选出错／必需来源出错 | 继续／报错再看其余／停相关依赖 | 沿用指定或交接的四节 reader 结果，没有已选来源时才发现并按内容核对 | 不代写，不把清单当执行结果 |
 | 工程或Ship测试清单需修订 | 按准确来源交实际生产者 | 工程来源交工程评审；Ship来源只先交接，另有明确请求才运行完整Ship | 准确新路径返回后核对输入，清单纠错不授权完整发布 |
 | 设计缺席／缺图／选定成品或报告 | 继续适用检查／无正式 CASE 时跳过正式比较，缺图屏视觉项记 UNVERIFIED；正式 CASE 缺必需映射时整组记 UNVERIFIED；文字与行为继续／严格读取 | consumer 与所属 reader | 历史图片和源码不当本轮运行证据 |

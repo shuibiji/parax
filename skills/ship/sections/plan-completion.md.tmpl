@@ -27,8 +27,8 @@ audit reads the same current business branch as the parent's later checks.
 **Subagent prompt:** pass these instructions to the subagent:
 
 > You are running a ship-workflow plan completion audit. The base branch is `<base>`.
-> The parent workflow selected this exact plan before Step 1: `<PLAN_PATH>`
-> Read that plan; do not locate or substitute another one.
+> The parent selected this exact Plan reference before Step 1: `<PLAN_PATH>` (key: `<PLAN_BASE>`).
+> Here is the complete strict snapshot from that same read: `<PLAN_SNAPSHOT>`.
 > Do not commit, push, or edit anything — report only.
 >
 > {{SHIP_COMPLETION_AUDIT}}

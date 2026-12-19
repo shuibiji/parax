@@ -52,7 +52,7 @@
 | Review and Ship records | `parax.db:parax_reviews` | `parax-review-log.ts write/read`，以严格写入和回读为准 |
 | Delivery | 远端实际提交及准确 PR/MR URL | 消费本次实际平台回执；仅在结果未明且需用时查询，不从 Ledger 推定 |
 
-根 DESIGN.md、TODOS.md 固定在项目根目录，其余 ParaX 正式产物按所属 slug 状态目录合同保存。私有审计、PR 正文、运行记录及日志不入库。版本文件、CHANGELOG 和根 TODO 的获准变更按具名提交处理。
+DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、测试与 QA 运行记录及评审账本按项目存入 `parax.db`。QA 报告工作稿、证据附件及测试日志保存在 `projects/<slug>/` 下；私有审计 JSON 和 PR 正文使用临时文件。版本文件、CHANGELOG 和根 TODO 的获准变更按具名提交处理。
 
 ## Execution Flow
 
@@ -184,7 +184,9 @@
       └─ 确无测试或初始化已拒绝 → 如实未测试，不虚构预期标签
       ├─ 有build → 按项目及本轮权限单独执行
       ├─ 必要验证失败或未完成 → 不push；记录保存失败本身不改写真实测试结果
-      ├─ 所需Ship QA已不current → 最终checkout新只读run，走相同结果分支
+      ├─ Ship QA 退出 3、current=false → 保留原因和原 overall
+      │    ├─ 输入、范围、工作区或目标确有变化且仍需验证 → 新开只读运行，按实际结果处置
+      │    └─ 输入未变，仅缺执行时的输入正文 → 保留未核实，不重跑
       └─ currentness错误 → 停止，不手改身份
     → 再次分支检查及普通push
       ├─ 远端指向同一提交 → 不重复 push
@@ -223,7 +225,7 @@ Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校
 
 原分支已获准，或获准切换且实际成功后，在同一步的 `### Detect platform and base branch` 中展开一次 `BASE_BRANCH_DETECT`。按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)用 `--fallback-base` 传入入口已校验的 `status.base`，直接使用输出的 `PLATFORM` 和 `BASE_BRANCH`。
 
-接着用 `git status` 列出已暂存、未暂存和未跟踪的文件；检查交付范围时按需读取未跟踪文件的实际内容。首次 `git diff <base>...HEAD --stat` 和 `git log <base>..HEAD --oneline` 分别查看本分支自分叉以来的改动概况和基线之外的提交。`diff`、`log`、`merge-base` 只有远端跟踪引用可用时，以 `origin/<base>` 比较；无可比较引用就报告 Git 原错，不提前 fetch。分发检查和覆盖审计使用该引用的三点差异，CHANGELOG 和 PR 摘要按同一引用枚举提交。Step 3 的 fetch/merge、后续版本和 Step 19 PR/MR 都沿用同一个基线分支名，平台参数不带 `origin/`。
+接着用 `git status` 列出已暂存、未暂存和未跟踪的文件；检查交付范围时按需读取未跟踪文件的实际内容。首次 `git diff <base>...HEAD --stat` 和 `git log <base>..HEAD --oneline` 分别查看本分支自分叉以来的改动概况和基线之外的提交。`diff`、`log`、`merge-base` 只有远端跟踪引用可用时，以 `origin/<base>` 比较；无可比较引用就报告 Git 原错，不提前 fetch。分发检查使用首次比较引用。Step 3 成功合入 `origin/<base>` 后，覆盖审计、CHANGELOG 和 PR 摘要都以这次合入的远端基线比较，排除上游提交。Step 3 的 fetch/merge、后续版本和 Step 19 PR/MR 都沿用同一个基线分支名，平台参数不带 `origin/`。
 
 用户改动不丢弃、不自动 stash。不把未知或无关改动加入交付。只有既无待交付差异、也无待推提交和 PR 更新时，才结束。按[通用 Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) 读取实际账本，仅以准确 Plan 或独立分支的结果作准备信息；保留本轮对同一 Plan 和 CASE 已取得的完整正文与关联校验结果，供下游直接使用。缺工程记录说明本轮仍做预审，大差异按实际范围提示工程评审；相关前端缺设计记录说明本轮静态检查及可选页面审查。不写规划 Dashboard 或改写 Plan Review Report，历史 clean 不代替本轮评审。
 
@@ -268,7 +270,7 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 
 `run` 在实际项目工作目录执行：单字符串按 `bash -c`，多参数按原argv；标准输入继承，标准输出及错误流实时转发，真实子进程退出码原样返回，启动失败为127。工具自身参数错误为2；运行后的退出2仍是被测命令退出，按子命令及真实输出区分。工具用 `--no-env-file` 启动，保留调用者显式环境，不自动注入、读取或复制真实认证文件，不替被测命令决定环境加载方式。
 
-`run` 在 `parax.db:parax_test_evidence` 中按 `project_id` 追加记录，分支保留原名。每次在 `projects/<slug>/logs/` 下单独保存日志，回执保留 `ledger=<paraxDbPath> log=<logPath>`。
+`run` 在 `parax.db:parax_test_evidence` 中按 `project_id` 追加测试记录，分支保留原名。每次的日志文件单独保存在 `projects/<slug>/logs/` 下，回执保留 `ledger=<paraxDbPath> log=<logPath>`。
 
 | Field | Source and meaning |
 |---|---|
@@ -326,7 +328,7 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/parax.db:parax_test_plans
 
 ## Completion, Verification and Bounded QA
 
-Step 8 的父流程沿用入口冻结的模式和 `PLAN_PATH`，用[派发协议](scripts/resolvers/gen-ship-subagent-protocol.md#flow)的 completion 三片段处理独立交付、派发和收集。pipeline 按[完成度审计](scripts/resolvers/gen-review-completion-audit.md#flow)核对完整 Plan，保留实际审计范围；独立 CASE 留给预审和有界 QA。`STEP8_AUDIT_FILE` 保留原审计回执，`STEP8_SUMMARY_FILE` 只向 Step 19 传成功回执的路径。
+Step 8 的父流程沿用入口冻结的模式，向审计传入正式引用 `PLAN_PATH`、`PLAN_BASE` 和同次严格快照 `PLAN_SNAPSHOT`，用[派发协议](scripts/resolvers/gen-ship-subagent-protocol.md#flow)的 completion 三片段处理独立交付、派发和收集。pipeline 按[完成度审计](scripts/resolvers/gen-review-completion-audit.md#flow)核对完整 Plan，保留实际审计范围；独立 CASE 留给预审和有界 QA。`STEP8_AUDIT_FILE` 保留原审计回执，`STEP8_SUMMARY_FILE` 只向 Step 19 传成功回执的路径。
 
 | Step 8 result | Handoff to Step 19 | Verify and ledger counts |
 |---|---|---|
@@ -513,7 +515,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | check 参数错误、记录不可读或无合法输出／确无套件或初始化拒绝 | 报原错、停依赖判断／保留未测试原因 | 区分工具错误、真实退出和正常缺席 | 不当 FRESH，不虚构执行授权 |
 | 仅发布元数据变化／包含行为变化 | 核实后准确文件例外／不列入例外 | 实际版本文件、CHANGELOG.md、根package.json | 不用整目录放宽，不改变QA currentness |
 | build 存在／必要验证失败或未完成 | 按原授权单独运行／不推送 | Verification Gate | 不覆盖既有FAIL，不把build、QA或Plan Verify冒充项目测试 |
-| Ship QA不current／currentness错误 | 新只读run／停止 | 既有检查 | 不改身份、不加版本豁免 |
+| Ship QA 退出 3、`current=false`／检查出错 | 输入、范围、工作区或目标确有变化且仍需验证才新开只读运行；输入未变但缺执行时的输入正文则保留未核实；检查出错停依赖判断 | `check-current` 保留原因和原 `overall` | 不改身份、不加版本豁免 |
 | 远端同一提交／不同／push失败或状态变 | 不重复／普通push／停止 | ref查询和成功回查 | 无force，真实远端 |
 | 文档入口可用／无变化／不可用失败 | 完整获准流程／省节／警告 | push后PR前 | 不冒充同步，新提交重核证据 |
 | 开放 PR 已有／确认无／查询失败 | 用同一份已检查的正文更新／创建／停写 | 沿用 Step 1 的平台和基线，正文无固定署名 | 不把错误当 NO_PR，Git 提交署名照旧 |

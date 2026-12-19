@@ -109,6 +109,7 @@ interface ParsedItem {
     start: number;
     end: number;
     titleLine: number;
+    sourceLine: string | undefined;
     title: string;
     component: string | null;
     state: "open" | "completed";
@@ -134,8 +135,6 @@ const PRIORITY_RANK = new Map(PRIORITIES.map((priority, index) => [priority, ind
 export const TODO_REQUIRED_FIELDS = ["What", "Why", "Context", "Effort", "Priority"] as const;
 // 每条待办可以包含的字段
 export const TODO_OPTIONAL_FIELDS = ["Depends on", "Blocked by"] as const;
-// 解析器内部使用的必填字段列表
-const REQUIRED_FIELDS = TODO_REQUIRED_FIELDS;
 // 全部受管待办字段
 const TODO_FIELDS = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS, "Fixed", "Completed"] as const;
 // 受管待办字段查找表
@@ -449,11 +448,17 @@ function parseContent(content: string): ParsedDocument {
         const state = marker.line > completedLine ? "completed" : "open";
         const fields = new Map<string, {line: number; value: string}>();
         const fieldOrder: string[] = [];
+        let sourceLine: string | undefined;
         for (let index = marker.line; index < end; index++) {
             if (!active[index]) {
                 continue;
             }
-            const field = lines[index]!.match(/^\*\*([^*:\r\n]+):\*\*\s*(.*)$/);
+            const line = lines[index]!;
+            if (line.startsWith("<!-- parax-todo-source: ")) {
+                sourceLine = line;
+                continue;
+            }
+            const field = line.match(/^\*\*([^*:\r\n]+):\*\*\s*(.*)$/);
             if (!field) {
                 continue;
             }
@@ -477,7 +482,7 @@ function parseContent(content: string): ParsedDocument {
             fields.set(name, {line: index, value});
             fieldOrder.push(name);
         }
-        for (const field of REQUIRED_FIELDS) {
+        for (const field of TODO_REQUIRED_FIELDS) {
             if (!fields.get(field)?.value) {
                 errors.push(`TODO '${marker.id}' is missing '${field}'`);
             }
@@ -529,6 +534,7 @@ function parseContent(content: string): ParsedDocument {
             start: marker.line,
             end,
             titleLine,
+            sourceLine,
             title: lines[titleLine]?.slice(4).trim() ?? "",
             component,
             state,
@@ -685,15 +691,25 @@ function validateDate(value: string): string {
 }
 
 /**
+ * 保留完整组件名和来源键，供开放项和完成项核对身份
+ * @param input 已校验的待办输入
+ */
+function todoSourceLine(input: TodoInput): string {
+    return `<!-- parax-todo-source: ${encodeURIComponent(input.component)}:${encodeURIComponent(input.sourceKey)} -->`;
+}
+
+/**
  * 生成单条开放待办的文档行
  * @param id 待办标识
  * @param input 待办字段
+ * @param hasSource 整理已有编号的条目时没有来源键
  * @returns 待办区块的行列表
  */
-function itemLines(id: string, input: TodoInput): string[] {
+function itemLines(id: string, input: TodoInput, hasSource = true): string[] {
     const lines = [
         `<!-- parax-todo-id: ${id} -->`,
         `### ${input.title}`,
+        ...(hasSource ? [todoSourceLine(input)] : []),
         "",
         `**What:** ${input.what}`,
         "",
@@ -723,12 +739,11 @@ function parsedStatus(parsed: ParsedDocument): Exclude<TodosStatus, "missing"> {
 }
 
 /**
- * 读取并确认待办文档采用规范结构
- * @param target 待办文档路径
+ * 确认已读取的待办文档采用规范结构
+ * @param file 待办文件及解析结果，文件缺席时为空
  * @returns 原始内容和解析模型
  */
-function ensureCanonical(target: string): TodosFile {
-    const file = readTodosFile(target);
+function ensureCanonical(file: TodosFile | null): TodosFile {
     if (file === null) {
         throw new Error("TODOS.md is missing");
     }
@@ -1024,7 +1039,7 @@ export function inspectTodos(target: string): TodosInspection {
  * @returns 规范正文及开放和已完成记录
  */
 export function readTodosSnapshot(target: string): TodosSnapshot {
-    const {content, parsed} = ensureCanonical(target);
+    const {content, parsed} = ensureCanonical(readTodosFile(target));
     return {
         content,
         open: parsed.items.filter((item) => item.state === "open").map(todoRecord),
@@ -1083,8 +1098,14 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
             return {id, changed: true, state: "open"};
         }
 
-        const {parsed, mode} = ensureCanonical(target);
+        const {parsed, mode} = ensureCanonical(file);
         const existing = parsed.items.find((item) => item.id === id);
+        if (existing?.state === "open" && existing.component !== input.component) {
+            throw new Error(`TODO '${id}' already belongs to component '${existing.component}'`);
+        }
+        if (existing && existing.sourceLine !== todoSourceLine(input)) {
+            throw new Error(`TODO '${id}' has a different source or no recorded source key`);
+        }
         if (existing?.state === "completed") {
             if (!immutableItemMatchesInput(existing, input)) {
                 throw new Error(`completed TODO '${id}' conflicts with the repeated source input`);
@@ -1094,9 +1115,6 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
 
         let lines = [...parsed.lines];
         if (existing) {
-            if (existing.component !== input.component) {
-                throw new Error(`TODO '${id}' already belongs to component '${existing.component}'`);
-            }
             lines = updateExisting(lines, existing, input);
         } else {
             const bounds = componentBounds(parsed, input.component);
@@ -1144,7 +1162,7 @@ export function annotateTodoFixed(
     const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
         cleanupTodosTemps(target);
-        const {parsed, mode} = ensureCanonical(target);
+        const {parsed, mode} = ensureCanonical(readTodosFile(target));
         const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
             throw new Error(`TODO '${id}' was not found`);
@@ -1219,7 +1237,7 @@ export function completeTodo(
     const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
         cleanupTodosTemps(target);
-        const {parsed, mode} = ensureCanonical(target);
+        const {parsed, mode} = ensureCanonical(readTodosFile(target));
         const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
             throw new Error(`TODO '${id}' was not found`);
@@ -1303,7 +1321,7 @@ export function reorganizeTodos(
 ): {changed: boolean; status: "canonical"} {
     const open = reorganize.open.map((item) => {
         const {id, input} = reorganizeItem(item);
-        const lines = itemLines(id, input);
+        const lines = itemLines(id, input, item.id === undefined);
         if (item.fixed) {
             const skill = validateText(item.fixed.skill, "fixed skill");
             const branch = validateText(item.fixed.branch, "fixed branch");
@@ -1322,7 +1340,7 @@ export function reorganizeTodos(
             throw new Error(`version must use canonical X.Y.Z (got '${version}')`);
         }
         const value = `v${version} (${validateDate(item.date)})`;
-        return {id, input, value, lines: [...itemLines(id, input), `**Completed:** ${value}`]};
+        return {id, input, value, lines: [...itemLines(id, input, item.id === undefined), `**Completed:** ${value}`]};
     });
     open.sort((left, right) => compare(left.input.component, right.input.component)
         || PRIORITY_RANK.get(left.input.priority)! - PRIORITY_RANK.get(right.input.priority)!
@@ -1369,7 +1387,7 @@ export function reorganizeTodos(
  * @returns 待办统计结果
  */
 export function todoStats(target: string): TodoStats {
-    const {parsed} = ensureCanonical(target);
+    const {parsed} = ensureCanonical(readTodosFile(target));
     const priorities: Record<TodoPriority, number> = {P0: 0, P1: 0, P2: 0, P3: 0, P4: 0};
     let open = 0;
     let completed = 0;

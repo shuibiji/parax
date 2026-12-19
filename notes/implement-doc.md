@@ -466,7 +466,7 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 
 ### Build and Host
 
-模板替换、注册表、前言等级、宿主产物、调用名和安装路径分别引用 [Skill Build](scripts/gen-skill-docs.md)、[Host Config](scripts/host-config.md)、[Host Documents](scripts/host-docs.md)。Claude 与 Codex 使用同一模板源，由公共构建处理宿主差异；不手改生成的 Skill，不新增 Implement 构建器、分段清单或宿主分支。
+模板替换、注册表、前言等级、宿主产物、调用名和安装路径分别引用 [Skill Build](scripts/gen-skill-docs.md)、[Host Config](scripts/host-config.md)、[Host Documents](scripts/host-docs.md)。Claude、Codex 和 AGY 使用同一模板源，由公共构建处理宿主差异；不手改生成的 Skill，不新增 Implement 构建器、分段清单或宿主分支。
 
 Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批准与错误规则。任务与设计交接引用的公共合同只提供已有产物接口，不表示 Implement 要运行任务发布、聚合、图片生成或成品发布流程。
 

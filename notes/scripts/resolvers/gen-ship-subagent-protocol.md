@@ -14,7 +14,7 @@
 Claude（未指定宿主时默认使用）：
   coverage-dispatch、completion-dispatch ─▶ Agent 工具支持在当前工作区前台运行（subagent_type: "general-purpose"）时派发；
       不使用工作区隔离或远程隔离；工具要求隔离时，由主流程直接执行同一审计
-      覆盖审计将生成的测试留在当前工作区，供主流程提交；完成度审计读取已选定的 Plan 文件，并在当前工作区读取它引用的代码
+      覆盖审计将生成的测试留在当前工作区，供主流程提交；完成度审计沿用父流程传入的正式 Plan 引用和同次严格快照，在当前工作区读取引用的代码
   coverage-collect、completion-collect ─▶ 空（Agent 前台运行直接返回结果）
   completion-standalone ─▶ do **not** call an Agent for Step 8
 Codex：
@@ -29,7 +29,7 @@ Codex：
   completion-standalone ─▶ do **not** call `spawn_agent` for Step 8
 AGY：
   coverage-dispatch、completion-dispatch → 当前工作区用 invoke_subagent 派发完整提示，使用全新上下文，记下返回的标识
-      覆盖审计把测试留给主流程提交；完成度审计读取计划和引用代码；不支持同工作区时走内联回退
+      覆盖审计把测试留给主流程提交；完成度审计沿用所选 Plan 的同次快照，读取引用的代码；不支持同工作区时走内联回退
   coverage-collect、completion-collect → 收到 send_message 或事件唤醒，按标识收取对应任务的最终答复
       进度、单次等待超时或无关消息 → 继续等待原任务，不轮询、不重派；优先处理用户暂停、停止或调整要求
       未建任务、任务失败、超时、取消或结束时缺少可用答复 → 报原因，用户仍需审计才走内联回退
