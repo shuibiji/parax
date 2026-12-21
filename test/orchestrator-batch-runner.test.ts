@@ -218,7 +218,7 @@ function cleaned() {
  * @param count 同波受管写路数
  */
 async function hold(count = 1) {
-    const child = Bun.spawn([...cli, "run", "--parallel", file, "--approve"], {cwd: repo, env: {...env, SCENARIO: "hold"}, stdout: "pipe"});
+    const child = Bun.spawn([...cli, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env: {...env, SCENARIO: "hold"}, stdout: "pipe"});
     for (let i = 1; i <= count; i++) {
         while (!existsSync(join(box, `startedT${i}`)) && child.exitCode === null) {
             await Bun.sleep(10);
@@ -228,15 +228,29 @@ async function hold(count = 1) {
     return child;
 }
 
+test("top-level help lists orchestrate and the old run command exits with usage", () => {
+    const help = Bun.spawnSync([...cli, "--help"], {cwd: repo, env});
+    expect(help.exitCode).toBe(0);
+    const usage = help.stdout.toString();
+    expect(usage).toContain("parax <orchestrate|status|stop|resume>");
+    expect(usage).toContain("  orchestrate [--mode standard|guided|auto|autopilot]");
+    expect(usage).toContain("  orchestrate --mode auto [--accept <decision-id>] [--parallel <dispatch.json> --approve]");
+    expect(usage).toContain("  orchestrate --parallel <dispatch.json> [--approve]");
+    expect(usage).not.toMatch(/^\s+run\b/m);
+    const retired = Bun.spawnSync([...cli, "run"], {cwd: repo, env});
+    expect(retired.exitCode).toBe(2);
+    expect(retired.stdout.toString()).toBe(usage);
+});
+
 test("preview and mismatched publication leave the saved Plan and jobs untouched", () => {
     const draft = prepare();
     const empty = JSON.parse(readFileSync(draft.phases[0]!.input, "utf8"));
     expect(replaceImplementationTasks("", empty.tasks, empty.placeholder)).toContain("_No tasks_");
-    const preview = run(0, "run", "--parallel", file);
+    const preview = run(0, "orchestrate", "--parallel", file);
     expect(preview).toMatchObject({tasks: [{jobNo: 1, modelLabel: "Follow", allowedPaths: ["src/"]}], baseSha: base});
     draft.phases[2]!.runId = "older";
     writeFileSync(file, JSON.stringify(draft));
-    expect(run(1, "run", "--parallel", file, "--approve").action).toBe("unmatched");
+    expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
     expect(listProjectJobs(state, projectId)).toEqual([]);
     expect(planBody(join(state, "projects/app"), `parax-plan://app/${planKey}`)).toBe(readFileSync(draft.draftPath, "utf8"));
     cleaned();
@@ -245,7 +259,7 @@ test("preview and mismatched publication leave the saved Plan and jobs untouched
 test("disjoint workers queue in completion order, merge by job number and refresh only after the wave", () => {
     env.SCENARIO = "waves";
     prepare(["worker_worktree", "worker_worktree", "worker_readonly", "current", "worker_worktree"]);
-    const result = run(0, "run", "--parallel", file, "--approve");
+    const result = run(0, "orchestrate", "--parallel", file, "--approve");
     const {jobs, runs} = result;
     expect(jobs.map(job => job.status)).toEqual(Array(5).fill("completed"));
     expect(runs.map(run => run.job_id)).toEqual([jobs[0]!.id, jobs[1]!.id, jobs[2]!.id, jobs[4]!.id]);
@@ -271,7 +285,7 @@ test("disjoint workers queue in completion order, merge by job number and refres
 test("the gate retains the exact violating path and explicit cancellation removes only the isolated work", () => {
     env.SCENARIO = "escape";
     prepare();
-    const {jobs: [job], active} = run(1, "run", "--parallel", file, "--approve");
+    const {jobs: [job], active} = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(active).toBe(0);
     expect(job!.status).toBe("blocked");
     expect(JSON.parse(job!.result_summary_json!).violations).toEqual([{source: "untracked", path: "other\nfile", reason: "outside_allowed_paths"}]);
@@ -286,7 +300,7 @@ test("a missing current receipt holds the whole wave until evidence arrives", ()
     const draft = prepare(["worker_worktree", "current"]);
     const evidence = draft.tasks[1]!.evidencePath;
     rmSync(evidence);
-    const result = run(1, "run", "--parallel", file, "--approve");
+    const result = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(result.jobs.map(job => job.status)).toEqual(["merge_pending", "blocked"]);
     expect(git("rev-parse", "HEAD")).toBe(base);
     writeFileSync(evidence, "Reviewed the scope");
@@ -298,7 +312,7 @@ test("a missing current receipt holds the whole wave until evidence arrives", ()
 test("uncommitted authorized work survives instead of being discarded after merging", () => {
     env.SCENARIO = "dirty";
     prepare();
-    const job = run(1, "run", "--parallel", file, "--approve").jobs[0]!;
+    const job = run(1, "orchestrate", "--parallel", file, "--approve").jobs[0]!;
     expect(job.status).toBe("blocked");
     expect(readFileSync(join(job.worktree_path!, "src/one"), "utf8")).toBe("pending");
     expect(git("rev-parse", "HEAD")).toBe(base);
@@ -330,7 +344,7 @@ test("a real conflict survives until manual resolution and resume only verifies 
 test("a failed combined regression retains both trees and resume verifies before the next merge", () => {
     prepare(["worker_worktree", "worker_worktree"]);
     writeFileSync(join(box, "fail"), "");
-    const {jobs} = run(1, "run", "--parallel", file, "--approve");
+    const {jobs} = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(jobs.map(job => job.status)).toEqual(["blocked", "merge_pending"]);
     expect(jobs.every(job => existsSync(job.worktree_path!))).toBe(true);
     expect(existsSync(join(repo, "file1"))).toBe(false);
@@ -367,7 +381,7 @@ test.each(["build", "unit1", "regression"])("stop reaps the %s process tree and 
     if (step === "unit1") {
         env.BACKGROUND_BUILD = "1";
     }
-    const child = Bun.spawn([...cli, "run", "--parallel", file, "--approve"],
+    const child = Bun.spawn([...cli, "orchestrate", "--parallel", file, "--approve"],
         {cwd: repo, env: {...env, HOLD_CHECK: step}, stdout: "pipe"});
     const checking = join(box, "checking");
     while (!existsSync(checking) && child.exitCode === null) {
@@ -408,7 +422,7 @@ test.each(["build", "unit1", "regression"])("stop reaps the %s process tree and 
 test("a detached build child blocks resume and cancellation until it exits", () => {
     prepare();
     env.BACKGROUND_BUILD = "detached";
-    const job = run(1, "run", "--parallel", file, "--approve").jobs[0]!;
+    const job = run(1, "orchestrate", "--parallel", file, "--approve").jobs[0]!;
     const pid = Number(readFileSync(join(box, "background"), "utf8"));
     try {
         expect(isProcessAlive(pid)).toBeTrue();
@@ -428,7 +442,7 @@ test("a detached build child blocks resume and cancellation until it exits", () 
 test("a network error keeps the same tree for resume", () => {
     prepare();
     env.SCENARIO = "offline";
-    const {jobs: [job], runs} = run(1, "run", "--parallel", file, "--approve");
+    const {jobs: [job], runs} = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(runs[0]).toMatchObject({status: "network_error", exit_code: 7});
     expect(job!.status).toBe("blocked");
     expect(existsSync(job!.worktree_path!)).toBe(true);
@@ -452,7 +466,7 @@ test("one shared slot queues behind another project then releases between main, 
         markJobRunRunning(db, claim.run, undefined, JSON.stringify({pid: process.pid}));
         return claim.run;
     });
-    const waiting = run(0, "run", "--parallel", file, "--approve");
+    const waiting = run(0, "orchestrate", "--parallel", file, "--approve");
     expect(waiting.jobs.map(job => job.status)).toEqual(["queued", "completed"]);
     expect(waiting.runs).toEqual([]);
     withParaxDb(state, db => finishJobRun(db, occupied, {exit_code: 0, status: "ok"}));
@@ -477,13 +491,13 @@ test("an empty approved dispatch returns before opening a database", () => {
     const draft = prepare();
     writeFileSync(file, JSON.stringify({...draft, tasks: []}));
     env.PARAX_STATE_ROOT = join(box, "unused");
-    expect(run(1, "run", "--parallel", file, "--approve").action).toBe("unmatched");
+    expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
     expect(existsSync(env.PARAX_STATE_ROOT)).toBe(false);
 });
 
 test("a selected P3 waits for the selected higher priorities even when listed first", () => {
     prepare(["worker_worktree", "current", "worker_readonly"], {priority: "P3"});
-    const result = run(0, "run", "--parallel", file, "--approve");
+    const result = run(0, "orchestrate", "--parallel", file, "--approve");
     const states = result.jobs.map(job => JSON.parse(job.result_summary_json!));
     expect(states.map(s => [s.taskKey, s.wave])).toEqual([["T2", 1], ["T3", 1], ["T1", 2]]);
     expect(states[2].dependsOn).toEqual(["T2", "T3"]);
@@ -492,7 +506,7 @@ test("a selected P3 waits for the selected higher priorities even when listed fi
 
 test.each([".", "./"])("a repository root allowance %s includes files in nested directories", path => {
     prepare(["worker_worktree"], {files: [path]});
-    expect(run(0, "run", "--parallel", file, "--approve").action).toBe("completed");
+    expect(run(0, "orchestrate", "--parallel", file, "--approve").action).toBe("completed");
     expect(readFileSync(join(repo, "src/one"), "utf8")).toBe("worker T1");
     cleaned();
 });
@@ -500,7 +514,7 @@ test.each([".", "./"])("a repository root allowance %s includes files in nested 
 test("a malformed worker receipt still preserves violations and native metadata", () => {
     env.SCENARIO = "broken";
     prepare();
-    const {jobs, runs, active} = run(1, "run", "--parallel", file, "--approve");
+    const {jobs, runs, active} = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(active).toBe(0);
     expect(runs[0]).toMatchObject({status: "failed", exit_code: 0, cli_session_id: "main-T1"});
     expect(jobs[0]!.status).toBe("blocked");
@@ -511,7 +525,7 @@ test("a malformed worker receipt still preserves violations and native metadata"
 test("external review waits for a main session ID and cannot silently start a new main thread", () => {
     env.SCENARIO = "no-session";
     prepare();
-    const result = run(1, "run", "--parallel", file, "--approve");
+    const result = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(result.active).toBe(0);
     expect(result.jobs[0]!.status).toBe("blocked");
     expect(result.runs[0]!.cli_session_id).toBeNull();
@@ -523,7 +537,7 @@ test("two resumes keep the original pending commit after the branch moves", () =
     const draft = prepare(["worker_worktree", "current"]);
     const evidence = draft.tasks[1]!.evidencePath;
     rmSync(evidence);
-    const job = run(1, "run", "--parallel", file, "--approve").jobs[0]!;
+    const job = run(1, "orchestrate", "--parallel", file, "--approve").jobs[0]!;
     expect(job.status).toBe("merge_pending");
     const original = JSON.parse(job.result_summary_json!).commit;
     git("-C", job.worktree_path!, "commit", "--allow-empty", "-qm", "Changed");
@@ -588,7 +602,7 @@ test("the job runner handles stop and resume without the mode router", () => {
 test.each(["cancelled", "failed"] as const)("stop preserves %s ahead of a completed last job", status => {
     env.SCENARIO = "offline";
     prepare(["worker_worktree", "current"]);
-    const [job, last] = run(1, "run", "--parallel", file, "--approve").jobs;
+    const [job, last] = run(1, "orchestrate", "--parallel", file, "--approve").jobs;
     expect(last!.status).toBe("completed");
     if (status === "cancelled") {
         run(0, "stop", job!.id, "--cancel");
@@ -603,7 +617,7 @@ test.each(["cancelled", "failed"] as const)("stop preserves %s ahead of a comple
 test("a mismatched continuation keeps the original main session for resume", () => {
     env.SCENARIO = "wrong-session";
     prepare();
-    const result = run(1, "run", "--parallel", file, "--approve");
+    const result = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(result.runs[2]).toMatchObject({status: "failed", cli_session_id: "other"});
     expect(JSON.parse(result.jobs[0]!.result_summary_json!).stepSessionId).toBe("main-T1");
     env.SCENARIO = "external";
@@ -614,7 +628,7 @@ test("a mismatched continuation keeps the original main session for resume", () 
 test("cancellation inspects every worktree before deleting the first one", () => {
     prepare(["worker_worktree", "worker_worktree"]);
     writeFileSync(join(box, "fail"), "");
-    const {jobs} = run(1, "run", "--parallel", file, "--approve");
+    const {jobs} = run(1, "orchestrate", "--parallel", file, "--approve");
     const second = jobs[1]!;
     git("-C", second.worktree_path!, "switch", "--detach");
     expect(run(0, "stop", second.batch_id, "--cancel").action).toBe("blocked");

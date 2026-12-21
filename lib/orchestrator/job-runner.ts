@@ -1320,7 +1320,7 @@ async function main(argv: string[]) {
     }
     let job: JobRow;
     let action: string | undefined;
-    if (command === "run") {
+    if (command === "orchestrate") {
         job = create(args);
         await drive(job);
     } else if ((command === "stop" || command === "resume") && args.length === 1) {
@@ -1333,7 +1333,7 @@ async function main(argv: string[]) {
             action = await resume(job);
         }
     } else {
-        throw new Error("Expected run, status, stop <id> or resume <id>");
+        throw new Error("Expected orchestrate, status, stop <id> or resume <id>");
     }
     const data = await snapshot(job.batch_id);
     await Bun.write(Bun.stdout, JSON.stringify({action, ...data}) + "\n");

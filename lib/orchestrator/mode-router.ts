@@ -303,7 +303,7 @@ async function advanceParallel(job: JobRow, state: State, dispatchPath: string):
     if (dispatch.planKey !== projectPlanRef(state.planPath!, slug)!.planKey) {
         throw new Error("Dispatch Plan changed");
     }
-    const args = state.parallelBatch ? ["resume", state.parallelBatch] : ["run", "--parallel", dispatchPath, "--approve"];
+    const args = state.parallelBatch ? ["resume", state.parallelBatch] : ["orchestrate", "--parallel", dispatchPath, "--approve"];
     const batch = await invoke(cli, args, {job, state});
     delete state.workerPid;
     state.parallelBatch = batch.jobs?.[0]?.batch_id;
@@ -660,15 +660,15 @@ export async function handleMode(command: string, args: string[]) {
     const mode = args.find(a => a.startsWith("--mode="))?.slice(7)
         ?? (args.includes("--mode") ? args[args.indexOf("--mode") + 1] : undefined);
     let job: JobRow | undefined;
-    if (command === "run" && (mode === "auto" || mode === "autopilot")) {
+    if (command === "orchestrate" && (mode === "auto" || mode === "autopilot")) {
         job = start(args);
     } else if ((command === "resume" || command === "stop") && args[0]) {
         job = readBatchSnapshot(root, findJob(root, args[0])?.batch_id ?? args[0])?.jobs[0];
     }
     if (!job || (job.workflow_mode !== "auto" && job.workflow_mode !== "autopilot")) {
-        return (command !== "run" || args.includes("--parallel")) && handleParallel(command, args);
+        return (command !== "orchestrate" || args.includes("--parallel")) && handleParallel(command, args);
     }
-    if (command !== "run" && (args.length !== 1
+    if (command !== "orchestrate" && (args.length !== 1
         || job.project_id !== withParaxDbReadOnly(root, db => findProject(db, slug)?.id, "snapshot"))) {
         throw new Error("Invalid job or batch");
     }

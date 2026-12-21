@@ -733,7 +733,7 @@ export async function handleParallel(command: string, args: string[]) {
         return parallelStatus(args);
     }
     let batchId: string;
-    if (command === "run") {
+    if (command === "orchestrate") {
         const {values} = parseArgs({args, options: {parallel: {type: "string"}, approve: {type: "boolean"}}});
         const result = dispatch(values.parallel!, values.approve === true);
         if (typeof result !== "string") {

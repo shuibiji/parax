@@ -288,9 +288,9 @@ function publish(reviewed = false) {
 }
 
 test("standard stops after one step and guided waits for both gates before delivery", () => {
-    const single = run(0, "run", "--mode", "standard", "--skill", "implement");
+    const single = run(0, "orchestrate", "--mode", "standard", "--skill", "implement");
     expect(single.jobs.map(j => j.status)).toEqual(["completed"]);
-    const id = run(0, "run", "--mode", "guided").first.batch_id;
+    const id = run(0, "orchestrate", "--mode", "guided").first.batch_id;
     expect(run(0, "resume", id).runs).toHaveLength(0);
     publish(true);
     expect(run(0, "resume", id).runs).toHaveLength(0);
@@ -302,7 +302,7 @@ test("standard stops after one step and guided waits for both gates before deliv
 
 test("auto consumes only a user Plan Accept, audits the single lane and stops at the verified PR", () => {
     publish();
-    const id = run(0, "run", "--mode", "auto").first.batch_id;
+    const id = run(0, "orchestrate", "--mode", "auto").first.batch_id;
     accept(id, "agent");
     expect(run(0, "resume", id).first.status).toBe("gate_pending");
     expect(run(0, "status", "--batch", id).runs).toHaveLength(0);
@@ -322,7 +322,7 @@ test("auto consumes only a user Plan Accept, audits the single lane and stops at
 
 test("auto hands an explicit approved dispatch to the batch runner before Review", () => {
     publish(true);
-    const result = run(0, "run", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve");
+    const result = run(0, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve");
     expect(result.summary).toMatchObject({lane: "parallel", url});
     const batch = readBatchSnapshot(state, result.summary.parallelBatch)!;
     expect(batch.jobs[0]).toMatchObject({execution_mode: "current", status: "completed"});
@@ -335,7 +335,7 @@ for (const event of [{type: "outside_review", proposal: {goals: ["Change API"]}}
     test(`auto returns ${JSON.stringify(event)} to the user without a second invocation`, () => {
         publish();
         env.STOP_EVENT = JSON.stringify(event);
-        const result = run(1, "run", "--mode", "auto", "--accept", accept());
+        const result = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
         expect(result.summary.guard.stop.type).toBe(event.type === "outside_review" ? "drift_blocked" : "hard_stop");
         expect(run(1, "resume", result.first.batch_id).runs).toHaveLength(1);
     });
@@ -345,14 +345,14 @@ test("auto rejects stale Accept and ignores worker attempts to sign", () => {
     publish();
     const missing = createDecision({source: "user", decision: `Plan Accept ${ref}`}, {});
     appendEvent(state, "app", missing);
-    const waiting = run(0, "run", "--mode", "auto", "--accept", missing.id, "--assignment", prompt);
+    const waiting = run(0, "orchestrate", "--mode", "auto", "--accept", missing.id, "--assignment", prompt);
     expect(waiting.first.status).toBe("gate_pending");
     expect(waiting.summary.guard).toBeUndefined();
     const old = accept();
     seedPlan(join(state, "projects/app"), key, body.replace("Search", "Changed"), "feature");
-    expect(run(0, "run", "--mode", "auto", "--accept", old).first.status).toBe("gate_pending");
+    expect(run(0, "orchestrate", "--mode", "auto", "--accept", old).first.status).toBe("gate_pending");
     env.STOP_EVENT = JSON.stringify({type: "approve", decision: {source: "human_signed", gate: "autoplan_final_approve", gateVersion: 1}});
-    const {summary} = run(1, "run", "--mode", "auto", "--accept", accept());
+    const {summary} = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(summary.reason).toBe("Invalid managed event");
     expect(summary.guard.approvals).toEqual([{source: "human_signed", gate: "plan_accept", gateVersion: 1}]);
 });
@@ -360,7 +360,7 @@ test("auto rejects stale Accept and ignores worker attempts to sign", () => {
 test("stop and resume cannot bypass an open engineering review or a missing Case review", () => {
     publish();
     env.SCENARIO = "open";
-    const result = run(1, "run", "--mode", "auto", "--accept", accept());
+    const result = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(result.summary.reason).toBe("Current clean engineering review required");
     run(0, "stop", result.first.id);
     const retry = run(1, "resume", result.first.id);
@@ -368,14 +368,14 @@ test("stop and resume cannot bypass an open engineering review or a missing Case
     expect(retry.jobs.some(j => j.skill_name === "implement")).toBeFalse();
     delete env.SCENARIO;
     env.OMIT = "plan-case-review";
-    const missing = run(1, "run", "--mode", "auto", "--accept", accept());
+    const missing = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(missing.summary.reason).toBe("Missing selected phase review");
     expect(missing.summary.guard.approvals).toHaveLength(1);
 });
 
 test("stop releases the active worker and resume reconciles the saved unit checkpoint", async () => {
     publish();
-    const child = Bun.spawn([process.execPath, join(root, "bin/parax.ts"), "run", "--mode", "auto", "--accept", accept()],
+    const child = Bun.spawn([process.execPath, join(root, "bin/parax.ts"), "orchestrate", "--mode", "auto", "--accept", accept()],
         {env: {...env, SCENARIO: "hold"}, cwd: repo, stdout: "pipe"});
     const live = join(home, "live");
     while (!existsSync(live) && child.exitCode === null) {
@@ -395,7 +395,7 @@ test("stop releases the active worker and resume reconciles the saved unit check
 test("an unanswered revision keeps its version and adds no approval on resume", () => {
     publish();
     env.STOP_EVENT = JSON.stringify({type: "plan_revision", gateVersion: 1});
-    const {first} = run(0, "run", "--mode", "auto", "--accept", accept());
+    const {first} = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(first.status).toBe("gate_pending");
     const resumed = run(0, "resume", first.id);
     expect(resumed.summary.guard.anchor.gateVersion).toBe(2);
@@ -419,7 +419,7 @@ test("an unanswered revision keeps its version and adds no approval on resume", 
 test("auto judges proposals and dispatches the newly signed scope with the original request", () => {
     publish();
     env.STOP_EVENT = JSON.stringify({type: "plan_revision", gateVersion: 1});
-    const {first} = run(0, "run", "--mode", "auto", "--accept", accept());
+    const {first} = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
     seedPlan(join(state, "projects/app"), key, scoped.replace("Search", "Rank results"), "feature");
     appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
     const scope = {goals: ["Rank results"], exclusions: ["No API changes"], acceptanceCriteria: ["Exact matches first"]};
@@ -449,7 +449,7 @@ test.each(["auto", "autopilot", "parallel", "external", "drift", "offline", "sam
         args = pilot();
     } else {
         publish(lane === "parallel");
-        args = ["run", "--mode", "auto", "--accept", accept()];
+        args = ["orchestrate", "--mode", "auto", "--accept", accept()];
         if (lane === "parallel") {
             const file = join(home, "dispatch");
             const dispatch = JSON.parse(readFileSync(file, "utf8"));
@@ -510,7 +510,7 @@ console.log(JSON.stringify({type:'turn.completed'}));`, {mode: 0o755});
 test("a network interruption preserves the first repair and renamed failure trips on the second", () => {
     publish();
     env.SCENARIO = "offline";
-    const stopped = run(1, "run", "--mode", "auto", "--accept", accept());
+    const stopped = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(stopped.summary.guard).toMatchObject({technicalRetries: 1, crossStageReworks: 0});
     expect(stopped.summary.guard.failures["S1::exact_match"]).toHaveLength(1);
     expect(run(0, "status", "--batch", stopped.first.batch_id).summary.guard).toEqual(stopped.summary.guard);
@@ -525,7 +525,7 @@ test("a network interruption preserves the first repair and renamed failure trip
 test("two returns from Review to Implement exhaust the shared rework budget", () => {
     publish();
     env.SCENARIO = "bounce";
-    const {summary, jobs} = run(1, "run", "--mode", "auto", "--accept", accept());
+    const {summary, jobs} = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(summary.guard).toMatchObject({tripped: "cross_stage_rework_limit", crossStageReworks: 2});
     expect(jobs.filter(j => j.skill_name === "implement")).toHaveLength(3);
     expect(jobs.some(j => j.skill_name === "ship")).toBeFalse();
@@ -534,7 +534,7 @@ test("two returns from Review to Implement exhaust the shared rework budget", ()
 test("QA verifies read-only after two reworks and still reaches delivery", () => {
     publish();
     env.SCENARIO = "twice";
-    const {jobs, summary} = run(0, "run", "--mode", "auto", "--accept", accept());
+    const {jobs, summary} = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(summary.guard.crossStageReworks).toBe(2);
     expect(JSON.parse(jobs.find(j => j.skill_name === "qa")!.assignment).policy).toContain("Verify only; do not modify code");
     expect(summary.url).toBe(url);
@@ -543,7 +543,7 @@ test("QA verifies read-only after two reworks and still reaches delivery", () =>
 test("a recovered 503 counts the failed call once despite a clean final log", () => {
     publish();
     env.SCENARIO = "recover";
-    const {first, jobs, runs, summary} = run(0, "run", "--mode", "auto", "--accept", accept());
+    const {first, jobs, runs, summary} = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
     const step = jobs.find(job => job.skill_name === "implement")!;
     expect(runs.filter(call => call.job_id === step.id).map(call => call.status)).toEqual(["failed", "ok"]);
     expect(readFileSync(JSON.parse(step.result_summary_json!).stderrPath, "utf8")).toBe("");
@@ -560,7 +560,7 @@ function pilot(events?: object[]) {
     if (events) {
         env.PLAN_EVENTS = JSON.stringify(events);
     }
-    return ["run", "--mode", "autopilot", "--assignment", prompt];
+    return ["orchestrate", "--mode", "autopilot", "--assignment", prompt];
 }
 
 const revision = {type: "plan_revision", gateVersion: 1};
@@ -585,7 +585,7 @@ test.each(["exclusions", "acceptanceCriteria"])("autopilot rejects proposals dro
 test("auto retains the process exit code when the managed receipt is malformed", () => {
     publish();
     env.SCENARIO = "malformed";
-    const {jobs, runs, summary} = run(1, "run", "--mode", "auto", "--accept", accept());
+    const {jobs, runs, summary} = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(runs).toMatchObject([{status: "failed", exit_code: 7}]);
     expect(summary.reason).toContain("JSON");
     expect(JSON.parse(jobs.at(-1)!.result_summary_json!).reason).toBe(summary.reason);
@@ -746,7 +746,7 @@ test("resume checks the archived Ship body after timeout before backfilling the 
 test("autopilot resumes a signed first Plan revision and blocks loss of its formal scope", () => {
     env.SCENARIO = "revise";
     env.CHANGE = JSON.stringify({files: 1, changedLines: 10, ui: false});
-    const waiting = run(0, "run", "--mode", "autopilot", "--assignment", prompt);
+    const waiting = run(0, "orchestrate", "--mode", "autopilot", "--assignment", prompt);
     expect(waiting.summary.planPath).toBe(ref);
     checkBatchStatus(waiting);
     appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
@@ -762,7 +762,7 @@ for (const change of [{files: 3, changedLines: 120, ui: false}, {files: 2, chang
     {files: 4, changedLines: 30, ui: false}, {files: 2, changedLines: 121, ui: true}, {files: 1, changedLines: 1, ui: false, schema: true}]) {
     test(`autopilot locks the request, selects real stages and discloses decisions for ${JSON.stringify(change)}`, () => {
         env.CHANGE = JSON.stringify(change);
-        const {first, jobs, summary} = run(0, "run", "--mode", "autopilot", "--assignment", prompt);
+        const {first, jobs, summary} = run(0, "orchestrate", "--mode", "autopilot", "--assignment", prompt);
         const large = change.files > 3 || change.changedLines > 120 || change.schema;
         expect(jobs.slice(1).map(j => j.skill_name)).toEqual(["plan", ...large ? ["plan-review" as const] : [], ...change.ui ? ["plan-design-review" as const] : [],
             ...large ? ["plan-case-review" as const] : [], "plan-eng-review", ...delivery]);

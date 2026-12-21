@@ -359,7 +359,7 @@ test.each(["ledger", "branch", "summary", "patch"])("a %s update records the cur
 
 test("a single-lane launch reclaims the only slot after another project's child and supervisor exit", () => {
     const other = pendingSettlement(2147483646);
-    const result = run(0, "run", "--skill", "implement");
+    const result = run(0, "orchestrate", "--skill", "implement");
     expect(result).toMatchObject({active: 0, jobs: [{status: "completed"}], runs: [{status: "ok"}]});
     expect(readBatchSnapshot(state, other.job.batch_id)!.runs).toMatchObject([
         {id: other.run.id, status: "interrupted", exit_code: null, finished_at: expect.any(String)},
@@ -376,7 +376,7 @@ const kill = process.kill;
 process.kill = (pid, signal) => {
     if (pid === 2147483647 && signal === 0) {
         process.kill = kill;
-        execFileSync(process.execPath, ['${cli}', 'run'], {env: {...process.env, PARAX_PROJECT_SLUG: 'app', SCENARIO: 'gate'}});
+        execFileSync(process.execPath, ['${cli}', 'orchestrate'], {env: {...process.env, PARAX_PROJECT_SLUG: 'app', SCENARIO: 'gate'}});
     }
     return kill.call(process, pid, signal);
 };`);
@@ -389,7 +389,7 @@ process.kill = (pid, signal) => {
 
 test("a single-lane launch waits for the live supervisor to settle and hand off once", () => {
     const other = pendingSettlement(process.pid);
-    const waiting = run(0, "run", "--skill", "implement");
+    const waiting = run(0, "orchestrate", "--skill", "implement");
     expect(waiting).toMatchObject({active: 1, jobs: [{status: "queued"}], runs: []});
     expect(run(0, "status", "--batch", other.job.batch_id, "--json")).toEqual({active: 1, jobs: [], runs: []});
     expect(readBatchSnapshot(state, other.job.batch_id)!.runs).toMatchObject([{id: other.run.id, status: "running"}]);
@@ -407,7 +407,7 @@ test("a single-lane launch waits for the live supervisor to settle and hand off 
 test("cold status is read only and standard runs one verified step", () => {
     expect(run(0, "status", "--json")).toEqual({active: 0, jobs: [], runs: []});
     expect(existsSync(state)).toBeFalse();
-    const first = run(0, "run", "--skill", "implement", "--agent", "agy", "--assignment", "Search");
+    const first = run(0, "orchestrate", "--skill", "implement", "--agent", "agy", "--assignment", "Search");
     expect(first.jobs).toMatchObject([{workflow_mode: "standard", skill_name: "implement", status: "completed"}]);
     expect(first.runs).toMatchObject([{agent_code: "agy", cli_session_id: "agy-session", status: "ok"}]);
     const args = ["status", "--batch", first.jobs[0]!.batch_id, "--json"];
@@ -422,7 +422,7 @@ test("cold status is read only and standard runs one verified step", () => {
 });
 
 test("guided waits for publication and chains through a single slot to the verified PR and shipped ledger", () => {
-    const pending = run(0, "run", "--mode", "guided");
+    const pending = run(0, "orchestrate", "--mode", "guided");
     expect(pending.jobs[0]?.status).toBe("gate_pending");
     expect(run(0, "resume", pending.jobs[0]!.id).runs).toEqual([]);
     publish();
@@ -463,7 +463,7 @@ test("guided waits for publication and chains through a single slot to the verif
 test("a changed Ship target starts a new read-only QA run and retains the original result", () => {
     publish();
     env.SCENARIO = "stale";
-    const result = run(0, "run", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
     const steps = calls().filter(call => call.input.skill === "ship");
     expect(steps.map(call => call.input.qa?.action)).toEqual([undefined, "start_readonly_run", "reuse"]);
     const old = steps[1].input.qa;
@@ -476,13 +476,13 @@ test("a changed Ship target starts a new read-only QA run and retains the origin
 
 test("a successful native result without new evidence cannot complete a job", () => {
     env.SCENARIO = "missing";
-    const result = run(1, "run", "--skill", "implement");
+    const result = run(1, "orchestrate", "--skill", "implement");
     expect(result.jobs[0]?.status).toBe("blocked");
     expect(result.active).toBe(0);
 });
 
 test("live resume only observes; stop reaps the tree and preserves logs and the worktree", async () => {
-    const child = Bun.spawn([process.execPath, cli, "run", "--skill", "implement"], {cwd: repo, env: {...env, SCENARIO: "wait"}, stdout: "pipe"});
+    const child = Bun.spawn([process.execPath, cli, "orchestrate", "--skill", "implement"], {cwd: repo, env: {...env, SCENARIO: "wait"}, stdout: "pipe"});
     const ready = join(box, "child");
     const until = Date.now() + 4000;
     while (!existsSync(ready) && Date.now() < until) {
@@ -508,7 +508,7 @@ test("live resume only observes; stop reaps the tree and preserves logs and the 
 
 test("resume never approves a draft, even if the worker supplies an approval", () => {
     env.SCENARIO = "gate";
-    const job = run(0, "run").jobs[0]!;
+    const job = run(0, "orchestrate").jobs[0]!;
     expect(job.status).toBe("gate_pending");
     expect(run(0, "resume", job.id).action).toBe("gate_pending");
     writeFileSync(join(box, "draft"), "# Plan: Revised\n");
@@ -582,7 +582,7 @@ test("a mandatory review thread failure stays blocked without fallback", () => {
 
 test("an unrelated assignment cannot inherit a previous guided approval", () => {
     publish();
-    const result = run(0, "run", "--mode", "guided", "--assignment", "New unrelated work");
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", "New unrelated work");
     expect(result.jobs[0]?.status).toBe("gate_pending");
     expect(result.runs).toEqual([]);
 });
@@ -592,12 +592,12 @@ test("the latest engineering result controls guided admission", () => {
     execFileSync(process.execPath, [join(root, "bin/parax-review-log.ts"), "write"], {cwd: repo, env, stdio: "pipe",
         input: JSON.stringify({type: "plan-eng-review", plan: key, via: "autoplan", mode: "FULL_REVIEW", status: "issues_open",
             unresolved: 1, issues_found: 1, critical_gaps: 0})});
-    expect(run(0, "run", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).runs).toEqual([]);
+    expect(run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).runs).toEqual([]);
 });
 
 test("a worker waiting on a human gate releases its slot and draft edits invalidate the old answer", () => {
     env.SCENARIO = "wait-gate";
-    const result = run(0, "run");
+    const result = run(0, "orchestrate");
     expect(result.jobs[0]?.status).toBe("gate_pending");
     expect(result.active).toBe(0);
     expect(result.runs[0]?.status).toBe("interrupted");
@@ -635,7 +635,7 @@ test("a stopped guided job releases its dead process before waiting for publicat
 test("an expired main session after review continues with the verified external log", () => {
     publish();
     env.SCENARIO = "expire-review";
-    const result = run(0, "run", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
     const steps = calls().filter(item => item.input.skill === "review");
     expect(steps[2].input.handoff.firstStep).toBe("consume_review");
     expect(steps[2].input.reviewLog).toBe(steps[1].input.reviewLog);
@@ -646,7 +646,7 @@ test("an expired main session after review continues with the verified external 
 test("a completed guided implementation interrupted before settlement backfills and continues exactly once", () => {
     publish();
     env.SCENARIO = "lost-implement";
-    const job = run(1, "run", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
+    const job = run(1, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
     const result = run(0, "resume", job.id);
     expect(result.jobs.map(row => row.skill_name)).toEqual(["implement", "review", "qa", "ship"]);
     expect(result.jobs.every(row => row.status === "completed")).toBeTrue();
@@ -656,7 +656,7 @@ test("a completed guided implementation interrupted before settlement backfills 
 test("the same QA receipt cannot be submitted again for a permanently unknown target", () => {
     publish();
     env.SCENARIO = "no-version";
-    const result = run(1, "run", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`);
+    const result = run(1, "orchestrate", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`);
     expect(result.jobs[0]?.status).toBe("blocked");
     expect(result.active).toBe(0);
     expect(result.runs).toHaveLength(1);
@@ -676,28 +676,28 @@ test("a mandatory review thread stays on its original agent and ID across mismat
 test("disabled external reviews stay disabled after resume", () => {
     publish();
     withParaxDb(state, db => db.run("UPDATE parax_user_configs SET external_reviews='disabled'"));
-    const job = run(1, "run", "--skill", "review").jobs[0]!;
+    const job = run(1, "orchestrate", "--skill", "review").jobs[0]!;
     expect(run(1, "resume", job.id).jobs[0]?.status).toBe("blocked");
     expect(calls()).toHaveLength(1);
 });
 
 test("a missing design batch keeps a UI plan pending", () => {
     publish(true);
-    const result = run(0, "run", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
     expect(result.jobs[0]?.status).toBe("gate_pending");
     expect(result.runs).toHaveLength(0);
 });
 
 test("a single transient failure releases the slot before resuming", () => {
     env.SCENARIO = "rate";
-    const result = run(0, "run", "--skill", "implement");
+    const result = run(0, "orchestrate", "--skill", "implement");
     expect(result.runs.map(row => row.status)).toEqual(["rate_limited", "ok"]);
     expect(calls().map(call => call.active)).toEqual([1, 1]);
     expect(result.active).toBe(0);
 });
 
 test("an older unit receipt cannot satisfy a new implementation", () => {
-    run(0, "run", "--skill", "implement");
+    run(0, "orchestrate", "--skill", "implement");
     const id = interrupted("implement", {checkpoint: unit});
     const result = run(1, "resume", id);
     expect(result.jobs[0]?.status).toBe("blocked");
@@ -707,7 +707,7 @@ test("an older unit receipt cannot satisfy a new implementation", () => {
 test("Ship resumes a finalized QA failure with open issues only after disclosure approval", () => {
     publish();
     env.SCENARIO = "ship-fail";
-    const job = run(1, "run", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
+    const job = run(1, "orchestrate", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
     const {runId} = JSON.parse(job.result_summary_json!).qa;
     expect(run(1, "resume", job.id).action).toBe("blocked");
     execFileSync(process.execPath, [join(root, "bin/parax-decision.ts"), "write"], {env, cwd: repo, stdio: "pipe",
@@ -722,7 +722,7 @@ test("Ship resumes a finalized QA failure with open issues only after disclosure
 test("Ship rechecks a repair without requesting disclosure of the stale QA failure", () => {
     publish();
     env.SCENARIO = "ship-fail";
-    const job = run(1, "run", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
+    const job = run(1, "orchestrate", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
     const {runId} = JSON.parse(job.result_summary_json!).qa;
     writeFileSync(join(repo, "search.ts"), "export const search = (books, title) => books.filter(book => book === title);");
     git("add", "search.ts");
@@ -737,7 +737,7 @@ test("Ship rechecks a repair without requesting disclosure of the stale QA failu
 test("a Ship-selected Plan preserves the disclosed unverified checks in the ledger", () => {
     publish();
     env.SCENARIO = "unverified";
-    const result = run(0, "run", "--skill", "ship", "--assignment", "Search");
+    const result = run(0, "orchestrate", "--skill", "ship", "--assignment", "Search");
     const saved = JSON.parse(result.jobs[0]!.result_summary_json!);
     expect(saved.qa).toMatchObject({action: "reuse", overall: "UNVERIFIED"});
     expect(saved.planPath).toBe(`parax-plan://${slug}/${key}`);
@@ -747,27 +747,27 @@ test("a Ship-selected Plan preserves the disclosed unverified checks in the ledg
 
 test("an unrelated published Plan does not complete the requested Plan", () => {
     env.SCENARIO = "wrong-plan";
-    expect(run(1, "run", "--skill", "plan").jobs[0]?.status).toBe("blocked");
+    expect(run(1, "orchestrate", "--skill", "plan").jobs[0]?.status).toBe("blocked");
 });
 
 test("a reused unchanged published phase is valid in normal execution", () => {
     const planId = publish();
     const runId = withParaxDbReadOnly(state, db => db.query<{run_id: string}, []>("SELECT run_id FROM parax_phase_tasks WHERE phase='plan-review'").get()!.run_id);
     env.PHASE = JSON.stringify({kind: "phase", phase: "plan-review", planId, runId});
-    expect(run(0, "run", "--skill", "plan-review").jobs[0]?.status).toBe("completed");
+    expect(run(0, "orchestrate", "--skill", "plan-review").jobs[0]?.status).toBe("completed");
 });
 
 test.each(["dirty", "drift"])("a tested working copy is accepted only while its actual changes match: %s", scenario => {
     env.SCENARIO = scenario;
     const changed = scenario === "drift";
-    const result = run(changed ? 1 : 0, "run", "--skill", "implement");
+    const result = run(changed ? 1 : 0, "orchestrate", "--skill", "implement");
     expect(result.jobs[0]?.status).toBe(changed ? "blocked" : "completed");
 });
 
 test("an updated CASE invalidates a locked guided handoff", () => {
     publish();
     env.SCENARIO = "lost-implement";
-    const job = run(1, "run", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
+    const job = run(1, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
     withParaxDb(state, db => db.run("UPDATE parax_cases SET content=replace(content, 'title', 'author'),updated_at=?", [new Date().toISOString()]));
     const result = run(0, "resume", job.id);
     expect(result.jobs[0]?.status).toBe("gate_pending");
@@ -785,7 +785,7 @@ test("an unapproved branch change blocks resumed review before any child starts"
 test("QA setup before initialization returns to review and each run gets one ledger entry", () => {
     publish();
     env.SCENARIO = "qa-setup";
-    const result = run(0, "run", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
     expect(result.jobs.map(job => job.skill_name)).toEqual(["implement", "review", "qa", "review", "qa", "ship"]);
     expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='qa'").all()))
         .toEqual([{status: "clean"}, {status: "clean"}]);
@@ -803,7 +803,7 @@ test("a fork delivery looks up the original target and checks the actual source"
 
 test("a replacement draft at a different path needs its own approval even with identical text", () => {
     env.SCENARIO = "gate";
-    const {id} = run(0, "run").jobs[0]!;
+    const {id} = run(0, "orchestrate").jobs[0]!;
     execFileSync(process.execPath, [join(root, "bin/parax-decision.ts"), "write"], {env, cwd: repo, stdio: "pipe",
         input: JSON.stringify({session: id, source: "user", decision: "Approve gate 1"})});
     const job = run(0, "resume", id).jobs[0]!;
@@ -816,7 +816,7 @@ test("a replacement draft at a different path needs its own approval even with i
 test.each(["pending-review", "consumed-review"])("resume distinguishes the latest external log from an earlier clean row: %s", scenario => {
     publish();
     env.SCENARIO = scenario;
-    const job = run(1, "run", "--skill", "review").jobs[0]!;
+    const job = run(1, "orchestrate", "--skill", "review").jobs[0]!;
     const {reviewLog} = JSON.parse(job.result_summary_json!);
     const before = calls().length;
     expect(readFileSync(reviewLog, "utf8")).toContain("External findings");
@@ -837,7 +837,7 @@ test.each(["empty", "old", "selected", "read-error"])("Ship uses the selected QA
     env.SCENARIO = "stale";
     env.OLD_LEDGER = prior;
     const content = withParaxDbReadOnly(state, db => db.query<{content: string}, []>("SELECT content FROM parax_cases").get()!.content)!;
-    let job = run(prior === "read-error" ? 1 : 0, "run", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
+    let job = run(prior === "read-error" ? 1 : 0, "orchestrate", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
     if (prior === "read-error") {
         expect(JSON.parse(job.result_summary_json!).receipt.checkpoint.kind).toBe("ledger");
         withParaxDb(state, db => db.run("UPDATE parax_cases SET content=?", [content]));
@@ -855,7 +855,7 @@ test.each(["empty", "old", "selected", "read-error"])("Ship uses the selected QA
 test("resume records finalized QA failure once before blocking on open issues", () => {
     publish();
     env.SCENARIO = "qa-fail";
-    const job = run(1, "run", "--skill", "qa").jobs[0]!;
+    const job = run(1, "orchestrate", "--skill", "qa").jobs[0]!;
     const {runId} = JSON.parse(job.result_summary_json!).receipt.checkpoint;
     for (let attempt = 0; attempt < 2; attempt++) {
         expect(run(1, "resume", job.id)).toMatchObject({action: "blocked", jobs: [{status: "blocked"}]});

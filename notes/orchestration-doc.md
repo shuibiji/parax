@@ -6,7 +6,7 @@
 
 ```mermaid
 flowchart TD
-    A[run] --> B[Create batch]
+    A[orchestrate] --> B[Create batch]
     B --> C{Claim and reserve}
     S[status] --> T[Read snapshot and return]
     P[stop] --> Q[Stop dispatch, reap process tree and retain work]
@@ -31,7 +31,7 @@ flowchart TD
 
 | Entry | Behavior |
 |---|---|
-| `parax run` | 按本批确认的模式和分工建批。只有拉起受管 CLI 才认领槽位 |
+| `parax orchestrate` | 按本批确认的模式和分工建批。只有拉起受管 CLI 才认领槽位 |
 | `parax status` | 只读模式、进度、实报模型与档位、占槽、关口和日志尾部，直接返回，不认领、不回收。单路 `--batch` 仅在整批任务都归当前项目时读取日志并返回批次详情，否则只返回全机占槽数和空的任务、调用列表 |
 | `parax stop <job-or-batch-id>` | 四档均先停派发，再回收进程树、排空输出，记录真实退出情况，置 `blocked` 并保留工作树和日志。`--cancel` 仅用于[支持取消的并行批次](#baseline-and-cleanup) |
 | `parax resume` | 先核对进程、规划与关口版次、已发布阶段批次、实施树与测试、QA、提交、推送、PR 和账本。仍活只观察，确认死亡才补终态，已完成只补账。仅未完成且获准的步骤重新认领；恢复操作不产生批准 |
@@ -152,10 +152,10 @@ flowchart TD
 
 | Entry or gate | Action |
 |---|---|
-| `parax run --mode auto --accept <decision-id>` | [Plan 交棒](plan-doc.md#phase-6-handoff)使用本项目有效的 `source=user`、`decision=Plan Accept <PLAN_FILE>`，`rationale` 保存用户原话。核对分支与决定时间，早于当前正式版的决定失效。缺少决定时保留 `gate_pending`，用户答复以批次 ID 为 `session` 写入同样的决定后再 `resume`。只有此项记作 `plan_accept` 的 `human_signed` |
+| `parax orchestrate --mode auto --accept <decision-id>` | [Plan 交棒](plan-doc.md#phase-6-handoff)使用本项目有效的 `source=user`、`decision=Plan Accept <PLAN_FILE>`，`rationale` 保存用户原话。核对分支与决定时间，早于当前正式版的决定失效。缺少决定时保留 `gate_pending`，用户答复以批次 ID 为 `session` 写入同样的决定后再 `resume`。只有此项记作 `plan_accept` 的 `human_signed` |
 | [Auto](../lib/orchestrator/auto-policy.ts) | 默认单路执行需求、适用设计、用例和工程评审。只替代锚点内的评审取舍及 [Autoplan 最终关口](autoplan-doc.md#final-approval-and-revisions)，逐项记 `auto_policy`、阶段、理由与时间。工审须为本分支当前提交、七天内的最新 clean 记录。两档均不在中途弹分工表 |
 | `auto --parallel <dispatch.json> --approve` | 仅启动时显式点名并确认分工，保留当次分工输入。对已发布且工审通过的同一 Plan，由 [M3](#m3-parallel-dispatch) 读回获批稿与各阶段批次并执行。并行完成后接 Review、QA、Ship |
-| `parax run --mode autopilot --assignment "<request>"` | [Autopilot](../lib/orchestrator/autopilot-policy.ts) 先锁用户原话再派发 Plan。范围内的 Plan 发布和最终评审批准均记 `auto_policy`，不记人工签字。按 Plan 回执的 `change` 选择实际步骤，收集 `assumptions` 和决定 |
+| `parax orchestrate --mode autopilot --assignment "<request>"` | [Autopilot](../lib/orchestrator/autopilot-policy.ts) 先锁用户原话再派发 Plan。范围内的 Plan 发布和最终评审批准均记 `auto_policy`，不记人工签字。按 Plan 回执的 `change` 选择实际步骤，收集 `assumptions` 和决定 |
 | `AUTOPILOT_PRUNE_THRESHOLDS` | 文件数至多 3 且变更行至多 120，且不涉及架构、schema 或公开接口，才略过需求审与用例审。其余保留两项。含 UI 保留设计审，无 UI 略过。逐项保留略过理由，始终执行 `plan-eng-review` 和 `qa` |
 | [目标关口](../lib/orchestrator/goal-anchor.ts) | 冻结原话、目标、排除项、验收与版次。子步骤在回执 `events` 返回决定或外审提案，无权批准、代签或宣告交付。外审改向、删减排除或验收、目标冲突、方向不可行、缺权、未知脏树、需本人接受风险或降低断言时，立即停在 `gate_pending` 或 `blocked`。修订递增版次，拒收旧版答复，未答保留关口。新答复须为同批用户在关口后给出的 `Plan Accept v<version> <PLAN_FILE>` |
 | [熔断](../lib/orchestrator/circuit-breaker.ts) | `repair_failed` 按原 CASE 或验收键与归一化失败特征归并，改名沿用计数；第二轮复验仍失败即停，保留两轮补丁、日志与工作树。`cross_stage_rework` 按全批累计，QA 改码回 Review、Review 打回 Implement 等合计最多两轮，第三次请求在改码前停。规划修订三轮封顶，任一先触限即停。限流、5xx、断网另记技术重试，续跑沿用原账 |
