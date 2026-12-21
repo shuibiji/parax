@@ -1,0 +1,372 @@
+/**
+ * @fileoverview 用临时单库、恢复记录和内存终端验证监视器的只读采样与浏览行为
+ */
+import {Database} from "bun:sqlite";
+import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
+import * as childProcess from "node:child_process";
+import {once} from "node:events";
+import {mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {PassThrough} from "node:stream";
+import {setMaxConcurrency} from "../lib/agent-config";
+import {writeClaudeRecoverySession} from "../lib/claude-recovery";
+import {ensureProject, paraxDbPath, projectStateDir, withParaxDb} from "../lib/db";
+import {createJobBatch} from "../lib/orchestrator/job-store";
+import type {JobStatus, RunKind, RunStatus} from "../lib/orchestrator/job-types";
+import {buildMonitorSnapshot, renderMonitorFrame, runMonitor, type MonitorViewState} from "../lib/orchestrator/monitor";
+
+const view: MonitorViewState = {mode: "dock", cols: 200, rows: 42, scroll: 0, selectedJobId: null};
+let root: string;
+
+beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "monitor-"));
+    process.env.PARAX_STATE_ROOT = root;
+    process.env.PARAX_PROJECT_SLUG = "local";
+    delete process.env.TMUX;
+    delete process.env.TMUX_PANE;
+});
+
+afterEach(() => {
+    rmSync(root, {recursive: true});
+});
+
+/**
+ * 按批内序号准备各个阶段的任务
+ * @param db 临时库
+ * @param batchId 批次编号
+ * @param statuses 各任务的当前状态
+ * @param slug 项目代号
+ */
+function batch(db: Database, batchId: string, statuses: JobStatus[], slug = "local") {
+    const jobs = createJobBatch(db, {
+        project_id: ensureProject(db, {slug}).id, batch_id: batchId, workflow_mode: "guided",
+        jobs: statuses.map((_, i) => ({
+            skill_name: "implement", agent_code: "claude", execution_mode: "worker_worktree",
+            assignment: `Task ${batchId}/${i + 1}`, worktree_branch: `feat/${i + 1}`,
+        })),
+    });
+    jobs.forEach((job, i) => db.run("UPDATE parax_jobs SET status = ? WHERE id = ?", [statuses[i]!, job.id]));
+    return jobs.map(job => job.id);
+}
+
+/**
+ * 记录一个耗时可核对的调用
+ * @param db 临时库
+ * @param jobId 所属任务
+ * @param no 调用序号
+ * @param status 调用状态
+ * @param kind 调用类型
+ */
+function addRun(db: Database, jobId: string, no: number, status: RunStatus, kind: RunKind = "review") {
+    const id = `${jobId}-${no}`;
+    const end = status === "starting" || status === "running" ? null : "2026-01-01T00:01:05.000Z";
+    db.run(`INSERT INTO parax_job_runs (id, created_by, created_at, updated_by, updated_at, job_id, run_no,
+        run_kind, agent_code, status, finished_at) VALUES (?1, 'user', ?2, 'user', ?2, ?3, ?4, ?5, 'codex', ?6, ?7)`,
+    [id, "2026-01-01T00:00:00.000Z", jobId, no, kind, status, end]);
+    return id;
+}
+
+test("missing and pre-v4 databases stay empty and untouched", async () => {
+    const empty = await buildMonitorSnapshot("local");
+    expect(empty).toMatchObject({activeSlots: 0, maxConcurrency: 4, jobs: [], recovery: []});
+    expect(renderMonitorFrame(empty, view)).toContain("No jobs found.");
+    expect(renderMonitorFrame(empty, {...view, mode: "zoom"})).not.toContain("recovery");
+    expect(readdirSync(root)).toEqual([]);
+    const db = new Database(paraxDbPath(root), {create: true});
+    db.run("PRAGMA user_version = 3");
+    db.close();
+    expect(await buildMonitorSnapshot("local")).toEqual(empty);
+    const check = new Database(paraxDbPath(root), {readonly: true});
+    expect(check.query("PRAGMA user_version").get()).toEqual({user_version: 3});
+    expect(check.query("SELECT name FROM sqlite_schema").all()).toEqual([]);
+    check.close();
+    expect(readdirSync(root)).toEqual(["parax.db"]);
+});
+
+test("project and batch filters keep machine-wide slots and priority order", async () => {
+    withParaxDb(root, db => {
+        setMaxConcurrency(db, 7);
+        const b = batch(db, "b", ["queued", "failed", "gate_pending", "reviewing", "completed", "blocked"]);
+        const a = batch(db, "a", ["cancelled", "running", "merge_pending", "blocked", "queued"]);
+        const other = batch(db, "foreign", ["running"], "other");
+        addRun(db, other[0]!, 1, "starting", "step");
+        addRun(db, a[1]!, 1, "running", "step");
+        addRun(db, b[4]!, 1, "ok");
+    });
+    const snap = await buildMonitorSnapshot("local");
+    expect(snap).toMatchObject({activeSlots: 2, maxConcurrency: 7});
+    expect(snap.jobs.map(j => `${j.batchId}${j.jobNo}:${j.status}`)).toEqual([
+        "a4:blocked", "b2:failed", "b6:blocked", "a3:merge_pending", "b3:gate_pending", "a2:running",
+        "b4:reviewing", "a5:queued", "b1:queued", "a1:cancelled", "b5:completed",
+    ]);
+    const dock = Bun.stripANSI(renderMonitorFrame(snap, view));
+    expect(dock).toContain("[1-6/11]");
+    expect(dock.match(/^[ ▌]#[0-9]+ /gm)).toHaveLength(6);
+    expect(dock).not.toContain("Task b/4");
+    expect(snap.jobs[5]).toMatchObject({reviewStatus: null, reviewHost: null, reviewElapsed: null});
+    expect(dock).toContain("review: -");
+    const filtered = await buildMonitorSnapshot("local", {batchId: "b"});
+    expect(filtered.jobs.map(j => j.jobNo)).toEqual([2, 6, 3, 4, 1, 5]);
+    expect(filtered.activeSlots).toBe(2);
+    expect(await buildMonitorSnapshot("local", {batchId: "foreign"})).toMatchObject({jobs: [], activeSlots: 2});
+});
+
+test("all nine job and twelve review states appear verbatim with live and finished durations", async () => {
+    const jobs: JobStatus[] = ["queued", "running", "reviewing", "gate_pending", "merge_pending", "blocked", "completed", "failed", "cancelled"];
+    const runs: RunStatus[] = ["starting", "running", "ok", "auth_failed", "quota_exceeded", "rate_limited", "network_error",
+        "timeout", "no_content", "unavailable", "failed", "interrupted"];
+    withParaxDb(root, db => {
+        const ids = batch(db, "all", [...jobs, "completed", "completed", "completed"]);
+        runs.forEach((status, i) => addRun(db, ids[i]!, 1, status));
+    });
+    const clock = spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:02:04.000Z"));
+    try {
+        const snap = await buildMonitorSnapshot("local");
+        expect(snap.maxConcurrency).toBe(4);
+        const zoom = Bun.stripANSI(renderMonitorFrame(snap, {...view, mode: "zoom"}));
+        for (const job of snap.jobs) {
+            expect(job.reviewStatus).toBe(runs[job.jobNo - 1]!);
+            expect(job.reviewElapsed).toBe(job.jobNo <= 2 ? "02:04" : "01:05");
+            expect(zoom).toContain(` ${job.reviewStatus}  0 panes`);
+        }
+        for (const status of jobs) {
+            expect(zoom).toContain(` ${status} `);
+        }
+    } finally {
+        clock.mockRestore();
+    }
+});
+
+test("only the selected job reads both 1024-byte tails from the latest run, independently of review order", async () => {
+    const [first, second] = withParaxDb(root, db => {
+        const ids = batch(db, "logs", ["running", "running"]);
+        for (const id of ids) {
+            addRun(db, id, 2, "interrupted");
+            addRun(db, id, 1, "failed");
+            addRun(db, id, 3, "running", "step");
+            db.run("UPDATE parax_jobs SET result_summary_json = ? WHERE id = ?", ['{"stdoutPath":"stale"}', id]);
+        }
+        return ids;
+    });
+    const dir = join(projectStateDir(root, "local"), "logs");
+    mkdirSync(dir, {recursive: true});
+    writeFileSync(join(dir, `${first}-3.stdout.log`), "first");
+    writeFileSync(join(dir, `${second}-2.stdout.log`), "old");
+    writeFileSync(join(dir, `${second}-3.stdout.log`), `discard${"é".repeat(512)}`);
+    writeFileSync(join(dir, `${second}-3.stderr.log`), `discard${"x".repeat(1024)}`);
+    const snap = await buildMonitorSnapshot("local", {selectedJobId: second});
+    expect(snap.jobs[0]?.stdoutTail).toBe("");
+    expect(snap.jobs[1]).toMatchObject({runId: `${second}-3`, reviewHost: "codex", reviewStatus: "interrupted",
+        reviewElapsed: "01:05", stdoutTail: "é".repeat(512), stderrTail: "x".repeat(1024)});
+    expect((await buildMonitorSnapshot("local")).jobs[0]).toMatchObject({stdoutTail: "first", stderrTail: ""});
+});
+
+/**
+ * 在临时目录写入宿主的真实会话格式
+ * @param failures 失败次数
+ */
+function sessions(failures: number) {
+    writeClaudeRecoverySession({version: 1, sessionId: "c1", skill: "plan", cwd: root, transcriptPath: join(root, "session"),
+        permissionMode: "default", status: "failed", failures, lastError: "overloaded", updatedAt: new Date().toISOString(), worker: null});
+    const dir = join(root, "codex-recovery", "sessions");
+    mkdirSync(dir, {recursive: true});
+    for (const status of ["active", "failed"]) {
+        writeFileSync(join(dir, `${status}.json`), JSON.stringify({sessionId: `x-${status}`, status, failures, lastError: "retry"}));
+    }
+}
+
+test("recovery totals include both hosts and only zoom displays their records", async () => {
+    sessions(2);
+    const snap = await buildMonitorSnapshot("local");
+    const dock = Bun.stripANSI(renderMonitorFrame(snap, view));
+    expect(dock).toContain("recovery: 3");
+    expect(dock).not.toContain("overloaded");
+    const zoom = Bun.stripANSI(renderMonitorFrame(snap, {...view, mode: "zoom"}));
+    expect(zoom).toContain("claude  c1  [failed]  failures: 2  lastError: overloaded");
+    expect(zoom).toContain("codex  x-active  [active]");
+    expect(zoom).toContain("codex  x-failed  [failed]  failures: 2  lastError: retry");
+});
+
+test.each(["darwin", "win32"])("%s refreshes Claude every five seconds and Codex every sample", async platform => {
+    const original = process.platform;
+    const clock = spyOn(Date, "now").mockReturnValue(10000);
+    try {
+        Object.defineProperty(process, "platform", {value: platform});
+        sessions(1);
+        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.failures)).toEqual([1, 1, 1]);
+        sessions(2);
+        clock.mockReturnValue(14999);
+        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.failures)).toEqual([1, 2, 2]);
+        clock.mockReturnValue(15000);
+        expect((await buildMonitorSnapshot("local")).recovery.map(r => r.failures)).toEqual([2, 2, 2]);
+    } finally {
+        clock.mockRestore();
+        Object.defineProperty(process, "platform", {value: original});
+    }
+});
+
+test("CLI rejects bad arguments before checking both terminal streams", () => {
+    for (const args of [["--batch"], ["--batch", ""], ["--batch", "--batch"], ["--batch", "x", "extra"], ["--other"]]) {
+        const result = Bun.spawnSync([process.execPath, "bin/parax-monitor.ts", ...args]);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr.toString().trim()).toBe("Usage: parax-monitor [--batch <id>]");
+    }
+    for (const stream of ["stdin", "stdout"]) {
+        const result = Bun.spawnSync([process.execPath, "-e", `Object.defineProperty(process.${stream}, 'isTTY', {value:true});
+            await import('./bin/parax-monitor.ts')`, "--", "bin/parax-monitor.ts", "--batch", "x"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("parax status --json");
+    }
+    expect(readdirSync(root)).toEqual([]);
+});
+
+/**
+ * 通过内存终端接收真实后台线程的首帧和后续按键画面
+ * @param batchId 限定批次
+ */
+function terminal(batchId?: string) {
+    const input = Object.assign(new PassThrough(), {
+        isRaw: false,
+        /**
+         * 记录终端输入模式
+         * @param value 是否按原始字节读取
+         */
+        setRawMode(value: boolean) {
+            this.isRaw = value;
+        },
+    });
+    const output = Object.assign(new PassThrough(), {columns: 200, rows: 30});
+    const frames: string[] = [];
+    output.on("data", chunk => frames.push(Bun.stripANSI(chunk.toString())));
+    const done = runMonitor(batchId, input, output);
+    return {input, output, frames, done};
+}
+
+test("the worker follows the selected id across refresh, scroll, mini, zoom, Esc and resize", async () => {
+    withParaxDb(root, db => {
+        batch(db, "keys", Array(9).fill("queued"));
+        batch(db, "hidden", ["blocked"]);
+    });
+    const {input, output, frames, done} = terminal("keys");
+    try {
+        await once(output, "data");
+        expect(frames.at(-1)).toContain("[1-6/9]");
+        const count = frames.length;
+        input.write("srql\tb");
+        expect(frames).toHaveLength(count);
+        input.write("\x1b[B".repeat(7) + "\x1b[A");
+        expect(frames.at(-1)).toContain("[3-8/9]");
+        expect(frames.at(-1)).toContain("▌#7");
+        input.write("m");
+        expect(frames.at(-1)).toContain("▸ ⤢");
+        expect(frames.at(-1)).not.toContain("\n");
+        input.write("mB");
+        expect(frames.at(-1)).toContain("⤡");
+        expect(frames.at(-1)).toContain("▌#7");
+        output.emit("resize");
+        input.write("\x1b");
+        await once(output, "data");
+        expect(frames.at(-1)).toContain("[3-8/9]");
+        expect(frames.at(-1)).toContain("▌#7");
+        input.write("BB");
+        expect(frames.at(-1)).toContain("[3-8/9]");
+        withParaxDb(root, db => db.run("UPDATE parax_jobs SET status = 'blocked' WHERE job_no = 7"));
+        await once(output, "data");
+        expect(frames.at(-1)).toContain("[1-6/9]");
+        expect(frames.at(-1)).toContain("▌#7");
+    } finally {
+        input.write("\x03");
+        await done;
+    }
+    expect(input.isRaw).toBe(false);
+    expect(output.listenerCount("resize")).toBe(0);
+});
+
+test("tmux zoom requires an active unzoomed pane and only undoes its own resize", async () => {
+    const platform = process.platform;
+    const exec = spyOn(childProcess, "execFileSync");
+    const {input, done} = terminal();
+    process.env.TMUX = join(root, "fake");
+    process.env.TMUX_PANE = "%42";
+    const probe = ["display-message", "-p", "-t", "%42", "#{window_zoomed_flag} #{pane_active}"];
+    const zoom = ["resize-pane", "-Z", "-t", "%42"];
+    try {
+        Object.defineProperty(process, "platform", {value: "win32"});
+        input.write("BB");
+        expect(exec).not.toHaveBeenCalled();
+        Object.defineProperty(process, "platform", {value: "linux"});
+        exec.mockReturnValueOnce("1 1").mockReturnValueOnce("0 0");
+        input.write("BBBB");
+        expect(exec.mock.calls.map(call => call[1])).toEqual([probe, probe]);
+        exec.mockReturnValueOnce("0 1\n").mockReturnValueOnce("").mockReturnValueOnce("1 1").mockReturnValueOnce("");
+        input.write("B\x03");
+        await done;
+        expect(exec.mock.calls.map(call => call[1])).toEqual([probe, probe, probe, zoom, probe, zoom]);
+    } finally {
+        Object.defineProperty(process, "platform", {value: platform});
+        exec.mockRestore();
+    }
+});
+
+test("a locked database leaves Ctrl+C responsive and never queues overlapping samples", async () => {
+    withParaxDb(root, db => batch(db, "busy", ["running"]));
+    const db = new Database(paraxDbPath(root));
+    db.run("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; PRAGMA user_version = 4");
+    const send = spyOn(Worker.prototype, "postMessage");
+    const {input, done} = terminal("busy");
+    try {
+        await Bun.sleep(1100);
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(input.isRaw).toBe(true);
+        input.write("\x03");
+        await done;
+        expect(input.isRaw).toBe(false);
+    } finally {
+        send.mockRestore();
+        db.close();
+    }
+});
+
+test("an in-flight sample for another job preserves both tails until the selected run is read again", async () => {
+    const [first, second] = withParaxDb(root, db => {
+        const jobs = batch(db, "logs", ["running", "running"]);
+        jobs.forEach(id => addRun(db, id, 1, "running", "step"));
+        return jobs;
+    });
+    const dir = join(projectStateDir(root, "local"), "logs");
+    mkdirSync(dir, {recursive: true});
+    const stdout = join(dir, `${first}-1.stdout.log`);
+    const stderr = join(dir, `${first}-1.stderr.log`);
+    writeFileSync(stdout, "first-out");
+    writeFileSync(stderr, "first-err");
+    const send = spyOn(Worker.prototype, "postMessage");
+    const {input, output, frames, done} = terminal("logs");
+    try {
+        await once(output, "data");
+        expect(frames.at(-1)).toContain("first-out");
+        const db = new Database(paraxDbPath(root));
+        try {
+            db.run("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; PRAGMA user_version = 4");
+            input.write("\x1b[B");
+            await Bun.sleep(1100);
+            expect(send).toHaveBeenLastCalledWith({batchId: "logs", selectedJobId: second});
+            input.write("\x1b[A");
+            expect(frames.at(-1)).toContain("first-err");
+        } finally {
+            db.close();
+        }
+        await once(output, "data");
+        expect(frames.at(-1)).toContain("▌#1");
+        expect(frames.at(-1)).toContain("first-out");
+        expect(frames.at(-1)).toContain("first-err");
+        writeFileSync(stdout, "");
+        writeFileSync(stderr, "");
+        await once(output, "data");
+        expect(frames.at(-1)).toContain("(no run log yet)");
+    } finally {
+        input.write("\x03");
+        await done;
+        send.mockRestore();
+    }
+});

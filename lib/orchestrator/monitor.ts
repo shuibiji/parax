@@ -1,0 +1,633 @@
+/**
+ * @fileoverview 在后台只读采样本机编排和恢复记录，按终端按键刷新监视器
+ */
+import {execFileSync} from "node:child_process";
+import {join} from "node:path";
+import {emitKeypressEvents, type Key} from "node:readline";
+import type {Readable, Writable} from "node:stream";
+import {deriveSlug} from "../../bin/parax-slug";
+import {inspectClaudeRecovery} from "../claude-recovery";
+import {inspectCodexRecovery} from "../codex-recovery";
+import {projectStateDir, withParaxDbReadOnly} from "../db";
+import {paraxStateRoot} from "../project-settings";
+
+export interface MonitorJobRow {
+    jobNo: number;
+    jobId: string;
+    batchId: string;
+    skill: string;
+    agent: string;
+    branch: string | null;
+    hasPane: boolean;
+    status: string;
+    elapsed: string;
+    reviewStatus: string | null;
+    reviewHost: string | null;
+    reviewElapsed: string | null;
+    detail: string;
+    runId: string | null;
+    stdoutTail: string;
+    stderrTail: string;
+}
+
+export interface MonitorRecoveryRow {
+    host: "claude" | "codex";
+    sessionId: string;
+    status: string;
+    failures: number;
+    lastError: string | null;
+    note: string;
+}
+
+export interface MonitorSnapshot {
+    activeSlots: number;
+    maxConcurrency: number;
+    jobs: MonitorJobRow[];
+    recovery: MonitorRecoveryRow[];
+    emptyNotice?: string;
+}
+
+export interface MonitorViewState {
+    mode: "dock" | "mini" | "zoom";
+    scroll: number;
+    selectedJobId: string | null;
+    cols: number;
+    rows: number;
+}
+
+interface MonitorRequest {
+    batchId?: string;
+    selectedJobId?: string | null;
+}
+
+type JobData = Pick<MonitorJobRow, "jobNo" | "jobId" | "batchId" | "skill" | "agent" | "branch" | "status"
+    | "detail" | "runId" | "reviewStatus" | "reviewHost"> & {
+    created: string;
+    finished: string | null;
+    reviewStart: string | null;
+    reviewEnd: string | null;
+};
+
+/**
+ * 按分秒显示任务或复核耗时
+ * @param start 创建时间
+ * @param end 结束时间，进行中时为空
+ * @param now 采样时间
+ */
+function elapsed(start: string, end: string | null, now: number): string {
+    const seconds = Math.floor(((end ? Date.parse(end) : now) - Date.parse(start)) / 1000);
+    return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/**
+ * 只读日志末尾的 1024 字节
+ * @param path 当前调用的日志路径
+ */
+async function logTail(path: string): Promise<string> {
+    const file = Bun.file(path);
+    const end = file.size;
+    if (!end) {
+        return "";
+    }
+    return Bun.stripANSI(await file.slice(Math.max(0, end - 1024), end).text());
+}
+
+// macOS 和 Windows 查询 Claude 进程时需要调用系统工具
+let claudeCache: {root: string; until: number; records: ReturnType<typeof inspectClaudeRecovery>["records"]} | undefined;
+
+/**
+ * 汇总两个宿主的恢复记录
+ * @param env 宿主状态目录环境
+ * @param root 状态根目录
+ */
+function recoveryRows(env: Readonly<NodeJS.ProcessEnv>, root: string): MonitorRecoveryRow[] {
+    const now = Date.now();
+    if (!claudeCache || claudeCache.root !== root || now >= claudeCache.until) {
+        const slow = process.platform === "darwin" || process.platform === "win32";
+        claudeCache = {root, until: now + (slow ? 5000 : 0), records: inspectClaudeRecovery(env).records};
+    }
+    const rows: MonitorRecoveryRow[] = [];
+    for (const [host, records] of [["claude", claudeCache.records], ["codex", inspectCodexRecovery(env).records]] as const) {
+        for (const {sessionId, status, failures, lastError} of records) {
+            const note = `failures: ${failures}  lastError: ${lastError ?? "-"}`;
+            rows.push({host, sessionId, status, failures, lastError, note: Bun.stripANSI(note)});
+        }
+    }
+    return rows;
+}
+
+/**
+ * 在同一只读事务中取得全机槽位和项目任务，离开事务后读取选中任务的日志
+ * @param slug 当前项目代号
+ * @param request 批次和选中任务
+ * @param env 本机状态目录环境
+ */
+export async function buildMonitorSnapshot(
+    slug: string, request: MonitorRequest = {}, env: Readonly<NodeJS.ProcessEnv> = process.env,
+): Promise<MonitorSnapshot> {
+    const root = paraxStateRoot(env);
+    const data = withParaxDbReadOnly(root, (db, version) => {
+        if (version < 4) {
+            return null;
+        }
+        return db.transaction(() => {
+            const slots = db.query<{activeSlots: number; maxConcurrency: number}, []>(`SELECT
+                (SELECT count(*) FROM parax_job_runs WHERE status IN ('starting','running')) AS activeSlots,
+                coalesce((SELECT max_concurrency FROM parax_user_configs WHERE user_id =
+                    (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')), 4) AS maxConcurrency`).get()!;
+            const jobs = db.query<JobData, [string, string | null]>(`SELECT j.id AS jobId, j.job_no AS jobNo,
+                j.batch_id AS batchId, j.skill_name AS skill, j.agent_code AS agent, j.worktree_branch AS branch,
+                j.status, j.assignment AS detail, j.created_at AS created,
+                CASE WHEN j.status IN ('completed','failed','cancelled') THEN j.updated_at END AS finished,
+                (SELECT id FROM parax_job_runs WHERE job_id = j.id ORDER BY run_no DESC LIMIT 1) AS runId,
+                r.status AS reviewStatus, r.agent_code AS reviewHost, r.created_at AS reviewStart, r.finished_at AS reviewEnd
+                FROM parax_jobs j JOIN parax_projects p ON p.id = j.project_id
+                LEFT JOIN parax_job_runs r ON r.id = (SELECT id FROM parax_job_runs
+                    WHERE job_id = j.id AND run_kind = 'review' ORDER BY run_no DESC LIMIT 1)
+                WHERE p.slug = ?1 AND (?2 IS NULL OR j.batch_id = ?2)
+                ORDER BY CASE WHEN j.status IN ('blocked','failed') THEN 0
+                    WHEN j.status IN ('gate_pending','merge_pending') THEN 1
+                    WHEN j.status IN ('running','reviewing') THEN 2 WHEN j.status = 'queued' THEN 3 ELSE 4 END,
+                    j.batch_id, j.job_no`).all(slug, request.batchId ?? null);
+            return {...slots, jobs};
+        }).deferred();
+    }, "snapshot") ?? {activeSlots: 0, maxConcurrency: 4, jobs: []};
+    const now = Date.now();
+    const jobs = data.jobs.map(({created, finished, reviewStart, reviewEnd, ...row}) => ({
+        ...row, hasPane: false, detail: Bun.stripANSI(row.detail), elapsed: elapsed(created, finished, now),
+        reviewElapsed: reviewStart ? elapsed(reviewStart, reviewEnd, now) : null, stdoutTail: "", stderrTail: "",
+    }));
+    const selected = jobs.find(job => job.jobId === request.selectedJobId) ?? jobs[0];
+    if (selected?.runId) {
+        const prefix = join(projectStateDir(root, slug), "logs", selected.runId);
+        selected.stdoutTail = await logTail(`${prefix}.stdout.log`);
+        selected.stderrTail = await logTail(`${prefix}.stderr.log`);
+    }
+    return {...data, jobs, recovery: recoveryRows(env, root), emptyNotice: "No jobs found."};
+}
+
+if (!Bun.isMainThread && Bun.main === import.meta.path) {
+    const slug = deriveSlug(process.cwd(), false);
+    addEventListener("message", async ({data}) => {
+        try {
+            postMessage(await buildMonitorSnapshot(slug, data));
+        } catch (error) {
+            postMessage(error);
+        }
+    });
+}
+
+// 严格对齐 v27 配色（256/TrueColor 均友好，禁用廉价高饱和纯色）
+const ANSI = {
+    reset: "\x1b[0m",
+    bold: "\x1b[1m",
+    dim: "\x1b[38;5;244m",
+    text: "\x1b[38;5;252m",
+    white: "\x1b[38;5;255m",
+    cyan: "\x1b[38;5;80m",
+    blue: "\x1b[38;5;75m",
+    green: "\x1b[38;5;78m",
+    amber: "\x1b[38;5;214m",
+    red: "\x1b[38;5;203m",
+    line: "\x1b[38;5;238m",
+    bgBar: "\x1b[48;5;235m",
+    bgSel: "\x1b[48;5;237m",
+    bgRedPill: "\x1b[48;5;52m\x1b[38;5;217m\x1b[1m",
+    bgAmberPill: "\x1b[48;5;58m\x1b[38;5;222m\x1b[1m",
+};
+
+const DOCK_ROWS = 6;
+const ANSI_RE = /\x1b\[[0-9;]*m/g;
+
+function visLen(s: string): number {
+    return s.replace(ANSI_RE, "").length;
+}
+
+function clip(s: string, width: number): string {
+    if (width <= 0) {
+        return "";
+    }
+    const plain = s.replace(/\r?\n/g, " ").replace(/\t/g, " ");
+    if (plain.length <= width) {
+        return plain;
+    }
+    if (width === 1) {
+        return "…";
+    }
+    return plain.slice(0, width - 1) + "…";
+}
+
+function padRight(s: string, width: number): string {
+    const gap = Math.max(0, width - visLen(s));
+    return s + " ".repeat(gap);
+}
+
+function padLine(left: string, right: string, width: number, bg = ""): string {
+    const l = left;
+    const r = right;
+    const gap = Math.max(1, width - visLen(l) - visLen(r));
+    return `${bg}${l}${" ".repeat(gap)}${r}${padRight("", Math.max(0, width - visLen(l) - gap - visLen(r)))}${ANSI.reset}`;
+}
+
+function statusColor(status: string): string {
+    if (status === "running" || status === "reviewing" || status === "starting") {
+        return ANSI.blue;
+    }
+    if (status === "blocked" || status === "failed" || status === "interrupted" || status === "auth_failed" || status === "quota_exceeded" || status === "network_error" || status === "unavailable") {
+        return ANSI.red;
+    }
+    if (status === "gate_pending" || status === "merge_pending" || status === "rate_limited" || status === "no_content" || status === "timeout") {
+        return ANSI.amber;
+    }
+    if (status === "completed" || status === "ok") {
+        return ANSI.green;
+    }
+    return ANSI.dim;
+}
+
+function agentBadge(agent: string): string {
+    const color = agent === "agy" ? ANSI.green : agent === "claude" ? ANSI.amber : ANSI.blue;
+    return `${color}${agent}${ANSI.reset}`;
+}
+
+function slotMeter(active: number, max: number): string {
+    const cells = Math.min(Math.max(max, 1), 8);
+    const filled = Math.min(cells, Math.round((active / Math.max(max, 1)) * cells));
+    const on = `${ANSI.blue}${"▪".repeat(filled)}${ANSI.reset}`;
+    const off = `${ANSI.line}${"▪".repeat(cells - filled)}${ANSI.reset}`;
+    return `${on}${off} ${ANSI.white}${ANSI.bold}${active}/${max}${ANSI.reset}`;
+}
+
+function summaryBadges(snap: MonitorSnapshot): string[] {
+    const count = (status: string) => snap.jobs.filter(j => j.status === status).length;
+    const blocked = count("blocked");
+    const gate = count("gate_pending");
+    const merge = count("merge_pending");
+    const failed = count("failed");
+    const parts: string[] = [];
+    if (blocked) parts.push(`${ANSI.bgRedPill} ${blocked} blocked ${ANSI.reset}`);
+    if (gate) parts.push(`${ANSI.bgAmberPill} ${gate} gate_pending ${ANSI.reset}`);
+    if (merge) parts.push(`${ANSI.bgAmberPill} ${merge} merge_pending ${ANSI.reset}`);
+    if (failed) parts.push(`${ANSI.bgRedPill} ${failed} failed ${ANSI.reset}`);
+    if (snap.recovery.length) parts.push(`${ANSI.dim}recovery: ${snap.recovery.length}${ANSI.reset}`);
+    return parts;
+}
+
+function reviewSummary(snap: MonitorSnapshot): string {
+    const r = snap.jobs.filter(j => j.reviewStatus === "running" || j.reviewStatus === "starting").length;
+    const o = snap.jobs.filter(j => j.reviewStatus === "ok").length;
+    const i = snap.jobs.filter(j => j.reviewStatus === "interrupted").length;
+    const parts: string[] = [];
+    if (r) parts.push(`${ANSI.blue}${r} running${ANSI.reset}`);
+    if (o) parts.push(`${ANSI.green}${o} ok${ANSI.reset}`);
+    if (i) parts.push(`${ANSI.red}${i} interrupted${ANSI.reset}`);
+    return `${ANSI.dim}review:${ANSI.reset} ${parts.length ? parts.join(`${ANSI.dim} · ${ANSI.reset}`) : `${ANSI.dim}0${ANSI.reset}`}`;
+}
+
+function renderJobRow(j: MonitorJobRow, selected: boolean, widths: number[]): string {
+    const [wNo, wPane, wSkill, wAgent, wBranch, wStatus, wTime, wRev, wDetail] = widths as [number, number, number, number, number, number, number, number, number];
+    const bg = selected ? ANSI.bgSel : "";
+    const bar = selected ? `${ANSI.blue}▌${ANSI.reset}` : " ";
+    const cols = [
+        `${ANSI.dim}${padRight(clip(`#${j.jobNo}`, wNo), wNo)}${ANSI.reset}`,
+        `${j.hasPane ? ANSI.cyan : ANSI.dim}${padRight(j.hasPane ? "live" : "-", wPane)}${ANSI.reset}`,
+        `${ANSI.text}${padRight(clip(j.skill, wSkill), wSkill)}${ANSI.reset}`,
+        padRight(agentBadge(clip(j.agent, wAgent)), wAgent),
+        `${ANSI.white}${padRight(clip(j.branch ?? "-", wBranch), wBranch)}${ANSI.reset}`,
+        `${statusColor(j.status)}${padRight(clip(j.status, wStatus), wStatus)}${ANSI.reset}`,
+        `${ANSI.dim}${padRight(clip(j.elapsed, wTime), wTime)}${ANSI.reset}`,
+        `${j.reviewStatus ? statusColor(j.reviewStatus) : ANSI.dim}${padRight(clip(j.reviewStatus ?? "-", wRev), wRev)}${ANSI.reset}`,
+        `${ANSI.dim}${padRight(clip(j.detail, wDetail), wDetail)}${ANSI.reset}`,
+    ];
+    return `${bg}${bar}${cols.join(" ")}${ANSI.reset}`;
+}
+
+function computeWidths(leftW: number): number[] {
+    const fixed = [4, 4, 11, 6, 16, 13, 5, 11];
+    const separators = 1 + fixed.length;
+    const detail = Math.max(8, leftW - fixed.reduce((a, b) => a + b, 0) - separators);
+    return [...fixed, detail];
+}
+
+function renderHeader(snap: MonitorSnapshot, state: MonitorViewState, rangeLabel: string): string {
+    const leftParts = [
+        `${ANSI.cyan}${ANSI.bold}parax monitor${ANSI.reset}`,
+        `${ANSI.text}slots ${slotMeter(snap.activeSlots, snap.maxConcurrency)}`,
+        `${ANSI.dim}jobs ${snap.jobs.length}${ANSI.reset}`,
+        rangeLabel ? `${ANSI.blue}[${rangeLabel}]${ANSI.reset}` : "",
+    ].filter(Boolean).join("  ");
+    const icons = state.mode === "mini"
+        ? `${ANSI.cyan}▸ ⤢${ANSI.reset}`
+        : state.mode === "zoom"
+            ? `${ANSI.cyan}⤡${ANSI.reset}`
+            : `${ANSI.cyan}▾ ⤢${ANSI.reset}`;
+    const rightParts = [
+        ...summaryBadges(snap),
+        reviewSummary(snap),
+        icons,
+    ].join("  ");
+    return padLine(` ${leftParts}`, `${rightParts} `, Math.max(40, state.cols), ANSI.bgBar);
+}
+
+function renderDetailLines(job: MonitorJobRow | undefined, width: number, height: number): string[] {
+    const lines: string[] = [];
+    if (!job) {
+        lines.push(`${ANSI.dim}${clip("No job selected.", width)}${ANSI.reset}`);
+    } else {
+        lines.push(`${ANSI.blue}${clip(`#${job.jobNo} · ${job.skill} · ${job.agent} · ${job.status}`, width)}${ANSI.reset}`);
+        const revText = job.reviewStatus
+            ? `${job.reviewStatus} (${job.reviewHost ?? "review"} silent, ${job.reviewElapsed ?? "-"})`
+            : "-";
+        lines.push(`${ANSI.text}${clip(`${job.branch ?? "-"} · ${job.detail}`, width)}${ANSI.reset}`);
+        lines.push(`${ANSI.dim}${clip(`review: ${revText}`, width)}${ANSI.reset}`);
+        lines.push(`${ANSI.line}${"─".repeat(Math.max(1, width))}${ANSI.reset}`);
+        const tailLines = [
+            ...(job.stderrTail ? [`[stderr]`, ...job.stderrTail.split(/\r?\n/)] : []),
+            ...(job.stdoutTail ? [`[stdout]`, ...job.stdoutTail.split(/\r?\n/)] : []),
+        ];
+        if (!tailLines.length) {
+            lines.push(`${ANSI.dim}(no run log yet)${ANSI.reset}`);
+        } else {
+            const avail = Math.max(1, height - lines.length);
+            for (const line of tailLines.slice(-avail)) {
+                lines.push(`${ANSI.dim}${clip(line, width)}${ANSI.reset}`);
+            }
+        }
+    }
+    while (lines.length < height) {
+        lines.push("");
+    }
+    return lines.slice(0, height).map(line => padRight(line, width));
+}
+
+function renderRecoveryLines(recs: MonitorRecoveryRow[], width: number, height: number): string[] {
+    const lines: string[] = [
+        `${ANSI.blue}${clip(`recovery status (${recs.length})`, width)}${ANSI.reset}`,
+    ];
+    for (const r of recs) {
+        const line = `${r.host}  ${r.sessionId}  [${r.status}]  ${r.note}`;
+        lines.push(`${ANSI.text}${clip(line, width)}${ANSI.reset}`);
+    }
+    while (lines.length < height) {
+        lines.push("");
+    }
+    return lines.slice(0, height).map(line => padRight(line, width));
+}
+
+/**
+ * 渲染纯英文、100% 纯只读的 parax monitor 单帧画面（零控制按钮、零筛选、零 Tab 切页）
+ */
+export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewState): string {
+    const cols = Math.max(40, state.cols);
+    const total = snap.jobs.length;
+    const selected = snap.jobs.find(j => j.jobId === state.selectedJobId) ?? snap.jobs[0];
+
+    if (state.mode === "mini") {
+        return renderHeader(snap, state, "");
+    }
+
+    if (state.mode === "zoom") {
+        const out: string[] = [renderHeader(snap, state, total ? `1-${total}/${total}` : "")];
+        const botHeight = Math.max(5, Math.min(8, Math.floor((state.rows - 3) * 0.3)));
+        const listHeight = Math.max(3, state.rows - 3 - botHeight);
+        const widths = computeWidths(cols - 2);
+        const headerRow = ` ${["NO", "PANE", "SKILL", "AGENT", "BRANCH", "STATUS", "TIME", "REVIEW", "DETAIL"]
+            .map((t, i) => `${ANSI.dim}${padRight(t, widths[i]!)}${ANSI.reset}`).join(" ")}`;
+        out.push(padRight(headerRow, cols));
+        out.push(`${ANSI.line}${"─".repeat(cols)}${ANSI.reset}`);
+
+        const visStart = Math.min(Math.max(0, state.scroll), Math.max(0, total - 1));
+        const bodyRows: string[] = [];
+        for (const j of snap.jobs.slice(visStart)) {
+            if (bodyRows.length >= listHeight) break;
+            bodyRows.push(renderJobRow(j, selected?.jobId === j.jobId, widths));
+            if (j.reviewStatus && bodyRows.length < listHeight) {
+                const child = `   ${ANSI.dim}└ run review  ${j.reviewHost ?? "-"}  silent  ${j.reviewElapsed ?? "-"}  ${ANSI.reset}${statusColor(j.reviewStatus)}${j.reviewStatus}${ANSI.reset}${ANSI.dim}  0 panes${ANSI.reset}`;
+                bodyRows.push(padRight(child, cols));
+            }
+        }
+        if (!total && snap.emptyNotice) {
+            bodyRows.push(padRight(` ${ANSI.dim}${clip(snap.emptyNotice, cols - 2)}${ANSI.reset}`, cols));
+        }
+        while (bodyRows.length < listHeight) bodyRows.push("");
+        out.push(...bodyRows);
+
+        out.push(`${ANSI.line}${"─".repeat(cols)}${ANSI.reset}`);
+        if (snap.recovery.length > 0) {
+            const leftW = Math.floor(cols * 0.56);
+            const rightW = cols - leftW - 3;
+            const dLines = renderDetailLines(selected, leftW, botHeight - 1);
+            const rLines = renderRecoveryLines(snap.recovery, rightW, botHeight - 1);
+            for (let i = 0; i < dLines.length; i++) {
+                out.push(`${dLines[i]} ${ANSI.line}│${ANSI.reset} ${rLines[i]}`);
+            }
+        } else {
+            out.push(...renderDetailLines(selected, cols - 1, botHeight - 1));
+        }
+        return out.join("\n");
+    }
+
+    // 默认 dock：固定 1 行标题 + 6 行 Jobs + 右侧详情尾日志
+    const leftW = Math.floor(cols * 0.66);
+    const rightW = Math.max(16, cols - leftW - 3);
+    const maxScroll = Math.max(0, total - DOCK_ROWS);
+    const scroll = Math.min(Math.max(0, state.scroll), maxScroll);
+    const vis = snap.jobs.slice(scroll, scroll + DOCK_ROWS);
+    const rangeLabel = total > DOCK_ROWS ? `${scroll + 1}-${Math.min(scroll + DOCK_ROWS, total)}/${total}` : "";
+    const out: string[] = [renderHeader(snap, state, rangeLabel)];
+    const widths = computeWidths(leftW);
+
+    const leftLines: string[] = [
+        ` ${["NO", "PANE", "SKILL", "AGENT", "BRANCH", "STATUS", "TIME", "REVIEW", "DETAIL"]
+            .map((t, i) => `${ANSI.dim}${padRight(clip(t, widths[i]!), widths[i]!)}${ANSI.reset}`).join(" ")}`,
+        ...vis.map(j => renderJobRow(j, selected?.jobId === j.jobId, widths)),
+    ];
+    if (!total && snap.emptyNotice) {
+        leftLines.push(` ${ANSI.dim}${clip(snap.emptyNotice, leftW - 2)}${ANSI.reset}`);
+    }
+    while (leftLines.length < 1 + DOCK_ROWS) {
+        leftLines.push("");
+    }
+    const rightLines = renderDetailLines(selected, rightW, 1 + DOCK_ROWS);
+    for (let i = 0; i < leftLines.length; i++) {
+        out.push(`${padRight(leftLines[i]!, leftW)} ${ANSI.line}│${ANSI.reset} ${rightLines[i]}`);
+    }
+    return out.join("\n");
+}
+
+/**
+ * 仅切换当前活动窗格，恢复时确认它仍处于放大状态
+ * @param restore 是否撤回本次监视器发起的放大
+ */
+function togglePane(restore: boolean): boolean {
+    const pane = process.env.TMUX_PANE;
+    if (process.platform === "win32" || !process.env.TMUX || !pane) {
+        return false;
+    }
+    const flags = execFileSync("tmux", ["display-message", "-p", "-t", pane, "#{window_zoomed_flag} #{pane_active}"],
+        {encoding: "utf8"}).trim();
+    if (flags !== (restore ? "1 1" : "0 1")) {
+        return false;
+    }
+    execFileSync("tmux", ["resize-pane", "-Z", "-t", pane]);
+    return true;
+}
+
+/**
+ * 让选中任务保持可见，铺满时另外计入每条复核占用的子行
+ * @param jobs 排好序的项目任务
+ * @param state 终端视图
+ * @param index 选中任务在列表中的位置
+ */
+function visibleStart(jobs: MonitorJobRow[], state: MonitorViewState, index: number): number {
+    const start = Math.min(state.scroll, index);
+    if (state.mode !== "zoom") {
+        return Math.max(0, index - DOCK_ROWS + 1, Math.min(start, jobs.length - DOCK_ROWS));
+    }
+    const bottom = Math.max(5, Math.min(8, Math.floor((state.rows - 3) * 0.3)));
+    let remaining = Math.max(3, state.rows - 3 - bottom) - 1;
+    for (let i = index - 1; i >= start; i--) {
+        remaining -= jobs[i]!.reviewStatus ? 2 : 1;
+        if (remaining < 0) {
+            return i + 1;
+        }
+    }
+    return start;
+}
+
+/**
+ * 在当前终端运行监视器，数据库等待和恢复检查由同一个后台线程处理
+ * @param batchId 限定批次，省略时查看当前项目所有批次
+ * @param input 终端按键输入
+ * @param output 终端画面输出
+ */
+export async function runMonitor(
+    batchId?: string,
+    input: Readable & {isRaw: boolean; setRawMode(raw: boolean): void} = process.stdin,
+    output: Writable & {columns: number; rows: number} = process.stdout,
+): Promise<void> {
+    const worker = new Worker(import.meta.path, {env: process.env as Record<string, string>});
+    const state: MonitorViewState = {mode: "dock", scroll: 0, selectedJobId: null, cols: output.columns, rows: output.rows};
+    const {promise, resolve, reject} = Promise.withResolvers<void>();
+    let snapshot: MonitorSnapshot;
+    let pending: MonitorRequest | undefined;
+    let beforeZoom: "dock" | "mini" = "dock";
+    let ownZoom = false;
+
+    /**
+     * 上次请求返回后才允许下一次采样
+     */
+    function sample() {
+        if (!pending) {
+            pending = {batchId, selectedJobId: state.selectedJobId};
+            worker.postMessage(pending);
+        }
+    }
+
+    /**
+     * 按任务标识跟随排序变化，移动时以当前选中行为起点
+     * @param move 方向键移动的行数
+     */
+    function draw(move = 0) {
+        if (!snapshot) {
+            return;
+        }
+        const {jobs} = snapshot;
+        const current = jobs.findIndex(job => job.jobId === state.selectedJobId);
+        const index = Math.max(0, Math.min(jobs.length - 1, current + move));
+        state.selectedJobId = jobs[index]?.jobId ?? null;
+        state.cols = output.columns;
+        state.rows = output.rows;
+        const scroll = visibleStart(jobs, state, index);
+        if (state.mode !== "zoom" || move) {
+            state.scroll = scroll;
+        }
+        output.write(`\x1b[H\x1b[2J${renderMonitorFrame(snapshot, {...state, scroll})}`);
+    }
+
+    /**
+     * 处理浏览按键和正常退出
+     * @param text 按键文本
+     * @param key 终端解析出的键名和序列
+     */
+    function onKey(text: string, key: Key) {
+        if (text === "\x03") {
+            resolve();
+            return;
+        }
+        if (key.name === "up" || key.name === "down") {
+            draw(key.name === "up" ? -1 : 1);
+            return;
+        }
+        try {
+            if (text === "m" && state.mode !== "zoom") {
+                state.mode = state.mode === "mini" ? "dock" : "mini";
+            } else if (text === "B" && state.mode !== "zoom") {
+                beforeZoom = state.mode;
+                ownZoom = togglePane(false);
+                state.mode = "zoom";
+            } else if (state.mode === "zoom" && (text === "B" || key.name === "escape")) {
+                state.mode = beforeZoom;
+                if (ownZoom) {
+                    ownZoom = false;
+                    togglePane(true);
+                }
+            } else {
+                return;
+            }
+            draw();
+        } catch (error) {
+            reject(error);
+        }
+    }
+
+    worker.onmessage = ({data}) => {
+        if (data instanceof Error) {
+            reject(data);
+            return;
+        }
+        const next: MonitorSnapshot = data;
+        // 采样期间切回原任务时，未读取的占位值要让位于同次调用已有的日志
+        if (pending?.selectedJobId !== state.selectedJobId) {
+            const sampled = next.jobs.find(job => job.jobId === pending?.selectedJobId) ?? next.jobs[0];
+            const current = next.jobs.find(job => job.jobId === state.selectedJobId);
+            const previous = snapshot.jobs.find(job => job.jobId === state.selectedJobId);
+            if (current?.runId && current !== sampled && current.runId === previous?.runId) {
+                current.stdoutTail = previous.stdoutTail;
+                current.stderrTail = previous.stderrTail;
+            }
+        }
+        pending = undefined;
+        snapshot = next;
+        draw();
+    };
+    worker.onerror = event => reject(new Error(event.message));
+    const raw = input.isRaw;
+    const timer = setInterval(sample, 1000);
+    try {
+        emitKeypressEvents(input);
+        input.setRawMode(true);
+        input.on("keypress", onKey);
+        input.on("end", resolve);
+        output.on("resize", draw);
+        process.on("SIGINT", resolve);
+        process.on("SIGTERM", resolve);
+        output.write("\x1b[?1049h\x1b[?25l");
+        sample();
+        await promise;
+    } finally {
+        clearInterval(timer);
+        worker.terminate();
+        process.off("SIGINT", resolve);
+        process.off("SIGTERM", resolve);
+        output.off("resize", draw);
+        input.off("keypress", onKey);
+        input.off("end", resolve);
+        input.setRawMode(raw);
+        input.pause();
+        output.write("\x1b[?25h\x1b[?1049l");
+        if (ownZoom) {
+            togglePane(true);
+        }
+    }
+}
