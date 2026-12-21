@@ -3,6 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {realpathSync} from "node:fs";
+import {readSessionKind} from "../lib/question-fallback.ts";
 import {inspectRoutingInstructions} from "../lib/routing-write.ts";
 import {getConfigValue} from "./parax-config.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
@@ -26,7 +27,7 @@ async function main(): Promise<number> {
         console.error("Usage: parax-preamble-start.ts --host claude|codex|agy");
         return 1;
     }
-    const kind = process.env["PARAX_SESSION_KIND"] === "spawned" ? "spawned" : "interactive";
+    const kind = readSessionKind();
     try {
         assertAbsoluteStateRoot();
         console.log(`SLUG: ${deriveSlug(process.cwd(), false)}`);

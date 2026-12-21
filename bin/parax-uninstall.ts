@@ -41,8 +41,8 @@ import {
 } from "../lib/codex-hooks.ts";
 import {
     codexPluginId,
+    legacyCodexPluginIdentity,
     removeCodexPlugin,
-    type CodexPluginIdentity,
 } from "../lib/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
@@ -122,11 +122,7 @@ const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
 // 旧版 Codex 递归运行时目录
 const LEGACY_CODEX_RUNTIME = join(HOME, ".codex", "skills", "parax");
 // 旧版 Codex 插件身份
-const LEGACY_CODEX_PLUGIN_IDENTITY: CodexPluginIdentity = {
-    name: "parax",
-    marketplace: "parax-local",
-    version: PACKAGE_VERSION,
-};
+const LEGACY_CODEX_PLUGIN_IDENTITY = legacyCodexPluginIdentity(PACKAGE_VERSION);
 
 /**
  * 描述 Claude 设置中的钩子条目

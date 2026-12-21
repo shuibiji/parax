@@ -5,7 +5,7 @@ import {existsSync, readdirSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 
 import codex from "../hosts/codex.ts";
-import {isApiRecoveryEnabled, isTransientApiErrorMessage, MAX_RECOVERY_FAILURES} from "./api-recovery-common.ts";
+import {isApiRecoveryEnabled, isSupervisedSession, isTransientApiErrorMessage, MAX_RECOVERY_FAILURES} from "./api-recovery-common.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {paraxStateRoot} from "./project-settings.ts";
 import {runtimeRoot} from "./runtime-ownership.ts";
@@ -88,7 +88,7 @@ export function cancelCodexRecovery(sessionId: string, env: Readonly<NodeJS.Proc
  * @param env 路径环境变量
  */
 export function handleCodexRecoveryHook(input: CodexEvent, env: Readonly<NodeJS.ProcessEnv> = process.env): void {
-    if (Boolean(env.PARAX_SUPERVISED_JOB_ID?.trim())) {
+    if (isSupervisedSession(env)) {
         return;
     }
     const {session_id: sessionId, turn_id: turnId, cwd, hook_event_name: event} = input;

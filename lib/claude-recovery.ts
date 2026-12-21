@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import {basename, isAbsolute, join, resolve} from "node:path";
 
-import {isApiRecoveryEnabled, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./api-recovery-common.ts";
+import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./api-recovery-common.ts";
 import {paraxDbPath} from "./db";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {paraxStateRoot} from "./project-settings.ts";
@@ -1007,7 +1007,7 @@ export function handleClaudeRecoveryHook(
     input: ClaudeRecoveryHookInput,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ClaudeRecoveryHookResult {
-    if (Boolean(env.PARAX_SUPERVISED_JOB_ID?.trim())) {
+    if (isSupervisedSession(env)) {
         return {action: "supervised-handoff"};
     }
     const event = typeof input.hook_event_name === "string" ? input.hook_event_name : "";
@@ -1182,7 +1182,7 @@ export async function runClaudeRecoveryWorker(
     token: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<number> {
-    if (Boolean(env.PARAX_SUPERVISED_JOB_ID?.trim())) {
+    if (isSupervisedSession(env)) {
         return 0;
     }
     if (!SESSION_ID.test(sessionId) || !WORKER_TOKEN.test(token)) {

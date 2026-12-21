@@ -26,7 +26,7 @@ import {
     countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
     replaceJobSummary, transitionJobStatus, workerBatch,
 } from "../runtime/store";
-import type {JobSkill, JobStatus} from "../runtime/types";
+import {TRANSIENT_FAILURE_PATTERN, type JobSkill, type JobStatus} from "../runtime/types";
 import {git} from "../batch/worktree";
 
 const root = paraxStateRoot();
@@ -341,7 +341,7 @@ function collectRunEvents(job: JobRow, state: State, calls: JobRunRow[], result:
             applyJobGuard(root, job.id, {type: "technical_retry", reason: call.status});
         } else if (call.status === "failed") {
             const log = join(projectStateDir(root, slug), "logs", `${call.id}.stderr.log`);
-            if (existsSync(log) && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(log, "utf8"))) {
+            if (existsSync(log) && TRANSIENT_FAILURE_PATTERN.test(readFileSync(log, "utf8"))) {
                 applyJobGuard(root, job.id, {type: "technical_retry", reason: "5xx"});
             }
         }

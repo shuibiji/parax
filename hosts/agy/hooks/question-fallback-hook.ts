@@ -2,7 +2,7 @@
 /**
  * @fileoverview 为 AGY 未能取得答案的原生提问返回公共降级指引
  */
-import {directiveFor, isErrorResponse} from "../../../lib/question-fallback.ts";
+import {directiveFor, isErrorResponse, readSessionKind} from "../../../lib/question-fallback.ts";
 
 /**
  * 判断原生编号答案是否完整，保留用户正文中的错误提示文字
@@ -29,7 +29,7 @@ async function fallback() {
     if (!error?.trim() && answered) {
         return {};
     }
-    return {overwriteResult: directiveFor(process.env.PARAX_SESSION_KIND === "spawned" ? "spawned" : "interactive")};
+    return {overwriteResult: directiveFor(readSessionKind())};
 }
 
 if (import.meta.main) {

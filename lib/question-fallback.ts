@@ -2,6 +2,17 @@
  * @fileoverview 判断提问失败和答案缺失并按会话类型给出回退指令
  */
 
+// 会话类型的环境变量名
+export const SESSION_KIND_ENV = "PARAX_SESSION_KIND";
+
+/**
+ * 读取会话类型，默认按交互会话处理
+ * @param env 进程环境变量
+ */
+export function readSessionKind(env: Readonly<NodeJS.ProcessEnv> = process.env): "spawned" | "interactive" {
+    return env[SESSION_KIND_ENV] === "spawned" ? "spawned" : "interactive";
+}
+
 /**
  * 判断工具响应是否缺少可用答案
  * @param response 工具响应

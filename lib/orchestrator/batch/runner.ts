@@ -19,13 +19,14 @@ import {checkIntegrationGate, type Violation} from "./merge-gate";
 import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "../monitor/tmux";
 import {reconcileJob} from "../runtime/recovery";
 import {
-    isProcessAlive, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, type SupervisedResult,
+    isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, type SupervisedResult,
 } from "../runtime/process";
 import {claimSlot, releaseSlotForNextStage} from "../runtime/slots";
 import {
     countActiveJobRuns, findJob, finishJobRun, isRunOpen, listProjectJobs, markJobRunRunning, patchJob, readBatchSnapshot,
     transitionJobStatus, type RunEnd, type RunReceipt,
 } from "../runtime/store";
+import {TERMINATE_GRACE_MS} from "../runtime/types";
 import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./worktree";
 
 const stateRoot = paraxStateRoot();
@@ -456,7 +457,7 @@ async function integrate(job: JobRow) {
         const code = await check.exited;
         // 组长先退出时，先回收同组后代再交给下一项复验
         const group = process.platform === "win32" ? null : check.pid;
-        const result = await terminateProcessTree(check.pid, group, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        const result = await terminateProcessTree(check.pid, group, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         const status = write(db => {
             const current = findJob(db, job.id)!;
             record(db, current, {check: null, ...result});
@@ -621,7 +622,7 @@ async function stopBatch(batchId: string, cancel: boolean) {
         }
         const {pid, processGroupId} = state.check ?? state;
         if (pid) {
-            const result = await terminateProcessTree(pid, processGroupId, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+            const result = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
             if (state.check) {
                 for (const child of result.escapedDescendants) {
                     await terminateProcessTree(child);
@@ -715,13 +716,7 @@ async function parallelStatus(args: string[]) {
     const recent = live.length ? live : batch.runs.toSorted((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 1);
     const tails = await Promise.all(recent.map(async run => {
         const {stdoutPath, stderrPath} = summary(batch.jobs.find(job => job.id === run.job_id)!);
-        return Promise.all([stdoutPath, stderrPath].map(async path => {
-            if (!path || !existsSync(path)) {
-                return "";
-            }
-            const file = Bun.file(path);
-            return file.slice(Math.max(0, file.size - 1024)).text();
-        }));
+        return Promise.all([readLogTail(stdoutPath), readLogTail(stderrPath)]);
     }));
     const result = {...batch, active: countActiveJobRuns(stateRoot), stdoutTail: tails.map(t => t[0]).join("\n"),
         stderrTail: tails.map(t => t[1]).join("\n")};

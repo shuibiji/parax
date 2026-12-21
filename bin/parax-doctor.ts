@@ -24,11 +24,11 @@ import {readRoutingInstructions, routingInstructionPath} from "../lib/routing-wr
 import {
     codexPluginId,
     codexPluginPaths,
+    legacyCodexPluginIdentity,
     listCodexMarketplaces,
     listInstalledCodexPlugins,
     marketplaceMatches,
     pluginMatches,
-    type CodexPluginIdentity,
 } from "../lib/codex-plugin.ts";
 import {
     agyPluginRoot,
@@ -256,18 +256,6 @@ function codexSkillsRoot(host: HostConfig): string {
 }
 
 /**
- * 返回旧版 Codex 插件身份
- * @returns 插件身份
- */
-function legacyCodexPluginIdentity(): CodexPluginIdentity {
-    return {
-        name: "parax",
-        marketplace: "parax-local",
-        version: packageVersion,
-    };
-}
-
-/**
  * 返回宿主的规范技能根目录
  *
  * @param state 宿主状态
@@ -438,7 +426,7 @@ function inspectClaudePlugin(state: HostState): boolean {
  * @returns 旧版安装是否完全清理
  */
 function inspectLegacyCodexInstallation(): boolean {
-    const identity = legacyCodexPluginIdentity();
+    const identity = legacyCodexPluginIdentity(packageVersion);
     const legacyRoot = join(homedir(), ".codex", "skills", "parax");
     const paths = codexPluginPaths(legacyRoot, identity);
     let healthy = true;
@@ -987,7 +975,7 @@ function inspectUnownedHost(state: HostState): void {
             }
         }
 
-        const identity = legacyCodexPluginIdentity();
+        const identity = legacyCodexPluginIdentity(packageVersion);
         const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
         const paths = codexPluginPaths(legacyRuntime, identity);
         if (state.rootExists || pathEntryExists(paths.configFile)) {

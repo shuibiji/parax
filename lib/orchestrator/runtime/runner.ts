@@ -9,8 +9,8 @@ import {deriveSlug} from "../../../bin/parax-slug";
 import {resolveReviewRoute} from "../../agent-config";
 import {AGENT_NAMES} from "../../agents";
 import {
-    ensureProject, findProject, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
-    type JobRow, type JobRunRow,
+    ensureProject, findProject, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
+    withSqliteBusyRetry, withTransaction, type JobRow, type JobRunRow,
 } from "../../db";
 import {readActive} from "../../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../../plan-artifact";
@@ -25,7 +25,7 @@ import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "../
 import {decideShipQaReuse, type ShipQaDecision} from "./qa-reuse";
 import {reconcileJob, type Checkpoint as Point, type Continuation} from "./recovery";
 import {
-    isProcessAlive, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, withSqliteBusyRetry,
+    isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree,
     type SupervisedResult as Call,
 } from "./process";
 import {
@@ -33,7 +33,7 @@ import {
     findJob, finishJobRun, hasOpenRun, isJobBlocked, isRunOpen, listJobRuns, listProjectJobs, markJobRunRunning,
     readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
 } from "./store";
-import type {JobSkill, RunKind, RunStatus} from "./types";
+import {TERMINATE_GRACE_MS, TRANSIENT_FAILURE_PATTERN, type JobSkill, type RunKind, type RunStatus} from "./types";
 
 const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
@@ -122,13 +122,7 @@ async function snapshot(id?: string) {
         return {active, jobs: [], runs: []};
     }
     const last = summary(data.jobs.at(-1)!);
-    const tails = await Promise.all([last.stdoutPath, last.stderrPath].map(async path => {
-        if (!path || !existsSync(path)) {
-            return "";
-        }
-        const file = Bun.file(path);
-        return file.slice(Math.max(0, file.size - 1024)).text();
-    }));
+    const tails = await Promise.all([readLogTail(last.stdoutPath), readLogTail(last.stderrPath)]);
     return {active, ...data, stdoutTail: tails[0], stderrTail: tails[1]};
 }
 
@@ -537,7 +531,7 @@ async function stop(job: JobRow) {
     const last = listJobRuns(stateRoot, job.id).at(-1);
     const {pid, processGroupId} = summary(locate(job.id));
     if (last?.status === "running" && pid) {
-        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         if (escapedDescendants.length || isProcessAlive(pid, processGroupId)) {
             const stopped = locate(job.id);
             save(stopped, {...summary(stopped), escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
@@ -903,7 +897,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         }
         const {run, call} = result;
         const transient = call.status === "rate_limited" || (call.status === "failed"
-            && /\b(?:50[0234]|overloaded|server_error)\b/.test(readFileSync(call.stderrPath, "utf8")));
+            && TRANSIENT_FAILURE_PATTERN.test(readFileSync(call.stderrPath, "utf8")));
         const retry = transient && !state.retryUsed && readUserConfig()?.api_recovery_enabled !== 0;
         if (retry) {
             state.retryUsed = true;
@@ -1166,7 +1160,7 @@ async function resume(original: JobRow): Promise<string> {
         if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, processGroupId)) {
             return "observe_live";
         }
-        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, 5000, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         interruptIfOpen(last);
         if (escapedDescendants.length) {
             save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");

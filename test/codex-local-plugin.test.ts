@@ -16,6 +16,7 @@ import {delimiter, join, relative} from "node:path";
 
 import {
     codexPluginPaths,
+    legacyCodexPluginIdentity,
     listCodexMarketplaces,
     listInstalledCodexPlugins,
     marketplaceMatches,
@@ -128,6 +129,10 @@ function codex(args: string[], root: string, env: LifecycleEnvironment): void {
 }
 
 describe("legacy Codex local plugin lifecycle", () => {
+    test("uses the supplied version for the legacy local plugin", () => {
+        expect(legacyCodexPluginIdentity("2.3.4")).toEqual({...IDENTITY, version: "2.3.4"});
+    });
+
     test("rejects unsafe identities and noncanonical registry paths", () => {
         const value = sandbox("parax-codex-plugin-paths-");
         try {

@@ -6,7 +6,7 @@
 import {appendFileSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
-import {directiveFor, isErrorResponse} from "../../../lib/question-fallback.ts";
+import {directiveFor, isErrorResponse, readSessionKind} from "../../../lib/question-fallback.ts";
 
 export {directiveFor, isErrorResponse};
 
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
     } else if (!isErrorResponse(stdin.tool_response)) {
         return defer(event);
     }
-    inject(event, directiveFor(process.env["PARAX_SESSION_KIND"] === "spawned" ? "spawned" : "interactive"));
+    inject(event, directiveFor(readSessionKind()));
 }
 
 if (import.meta.main) {

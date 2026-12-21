@@ -1,14 +1,17 @@
 /**
  * @fileoverview 监督受管命令，保存日志和回执，探测并回收进程树
  */
-import {SQLiteError} from "bun:sqlite";
-import {closeSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync} from "node:fs";
+import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync} from "node:fs";
 import {join} from "node:path";
 import {type AgentName, authFailureReason, runtimeBinEnv} from "../../agents";
 import {codexChildEnv} from "../../agents/codex";
-import {newId, projectStateDir, utcNow} from "../../db";
+import {SUPERVISED_JOB_ID_ENV} from "../../api-recovery-common";
+import {newId, projectStateDir, utcNow, withSqliteBusyRetry} from "../../db";
+import {SESSION_KIND_ENV} from "../../question-fallback";
 import {listJobRuns} from "./store";
-import type {ProcessLivenessProbe, RunStatus} from "./types";
+import {LOG_TAIL_BYTES, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus} from "./types";
+
+export {SUPERVISED_JOB_ID_ENV};
 
 /**
  * 读取 Linux 进程状态和组号，跳过带空格或括号的进程名
@@ -157,7 +160,7 @@ async function collectDetached(pid: number, marker: string, known: Set<number>) 
  * @param graceMs 允许进程自行退出的毫秒数
  * @param marker 受管任务环境变量的完整键值对
  */
-export async function terminateProcessTree(pid: number, processGroupId?: number | null, graceMs = 5000, marker?: string) {
+export async function terminateProcessTree(pid: number, processGroupId?: number | null, graceMs = TERMINATE_GRACE_MS, marker?: string) {
     const descendants = new Set<number>();
     if (process.platform === "win32") {
         // Windows 保留父进程号，组长先退出时仍可逐棵回收子树
@@ -211,9 +214,6 @@ export async function drainStreamWithTimeout(stream: ReadableStream<Uint8Array>,
         await reader.cancel();
     }
 }
-
-export const SUPERVISED_JOB_ID_ENV = "PARAX_SUPERVISED_JOB_ID";
-const SESSION_KIND_ENV = "PARAX_SESSION_KIND";
 
 type EndStatus = Exclude<RunStatus, "starting" | "running">;
 export type ProcessOwner = Partial<Pick<SupervisedResult, "pid" | "processGroupId">>;
@@ -337,21 +337,16 @@ function argv(options: RunOptions) {
 }
 
 /**
- * 数据库争锁时让出事件循环，保持双流可读
- * @param write 本次要提交的同步写操作
+ * 读取日志末尾指定字节，路径或文件缺失时返回空串
+ * @param path 日志路径
+ * @param maxBytes 最多读取的字节数
  */
-export async function withSqliteBusyRetry<T>(write: () => T): Promise<T> {
-    const deadline = Date.now() + 5000;
-    while (true) {
-        try {
-            return write();
-        } catch (error) {
-            if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY" || Date.now() >= deadline) {
-                throw error;
-            }
-            await Bun.sleep(10);
-        }
+export async function readLogTail(path?: string | null, maxBytes = LOG_TAIL_BYTES): Promise<string> {
+    if (!path || !existsSync(path)) {
+        return "";
     }
+    const file = Bun.file(path);
+    return file.slice(Math.max(0, file.size - maxBytes)).text();
 }
 
 const NETWORK_ERROR =

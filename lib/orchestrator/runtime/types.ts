@@ -11,6 +11,21 @@ export type RunKind = "step" | "review";
 export type RunStatus = "starting" | "running" | "ok" | "auth_failed" | "quota_exceeded" | "rate_limited"
     | "network_error" | "timeout" | "no_content" | "unavailable" | "failed" | "interrupted";
 
+// 标准档允许直接启动的技能
+export const JOB_SKILLS: readonly JobSkill[] = [
+    "plan", "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "implement", "review", "qa", "ship",
+];
+// 用户未配置时的全机并发上限
+export const DEFAULT_MAX_CONCURRENCY = 4;
+// 与活跃槽位部分索引共用相同条件
+export const ACTIVE_RUN_STATUS_SQL = "status IN ('starting','running')";
+// 从失败调用的错误日志中识别瞬时故障
+export const TRANSIENT_FAILURE_PATTERN = /\b(?:50[0234]|overloaded|server_error)\b/;
+// 每份日志默认读取的末尾字节数
+export const LOG_TAIL_BYTES = 1024;
+// 强制终止前等待进程自行退出的毫秒数
+export const TERMINATE_GRACE_MS = 5000;
+
 // 主步与复核交替占槽，关口和阻塞解除后重新排队
 export const JOB_TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
     queued: ["running", "reviewing", "gate_pending", "blocked", "cancelled"],

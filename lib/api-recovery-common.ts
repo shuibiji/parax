@@ -3,10 +3,20 @@
  */
 import {getConfigValue} from "../bin/parax-config.ts";
 
+// 编排器传给受管进程的任务标识变量名
+export const SUPERVISED_JOB_ID_ENV = "PARAX_SUPERVISED_JOB_ID";
 // 单个会话允许的失败次数
 export const MAX_RECOVERY_FAILURES = 3;
 // 恢复提示
 export const RECOVERY_PROMPT = "Continue the interrupted ParaX workflow after the transient API failure. Read the current repository, artifacts, transcript context, and external state before acting. Do not repeat completed commits, pushes, releases, upgrades, writes, or reports. Preserve every user decision and permission boundary. If a new user answer, approval, or permission is required, stop and report exactly what is needed.";
+
+/**
+ * 判断当前会话是否由编排器接管恢复
+ * @param env 进程环境变量
+ */
+export function isSupervisedSession(env: Readonly<NodeJS.ProcessEnv> = process.env): boolean {
+    return Boolean(env[SUPERVISED_JOB_ID_ENV]?.trim());
+}
 
 /**
  * 读取恢复功能开关

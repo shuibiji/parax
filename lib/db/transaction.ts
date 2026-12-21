@@ -1,7 +1,7 @@
 /**
  * @fileoverview 按连接管理同步写事务和嵌套保存点
  */
-import type {Database} from "bun:sqlite";
+import {type Database, SQLiteError} from "bun:sqlite";
 
 // 每个连接的事务嵌套层数决定保存点名称
 const depths = new WeakMap<Database, number>();
@@ -32,6 +32,24 @@ export function withTransaction<T>(db: Database, fn: (db: Database) => T): T {
             depths.delete(db);
         } else {
             depths.set(db, depth);
+        }
+    }
+}
+
+/**
+ * 数据库忙时让出事件循环，稍后重试同步写入
+ * @param write 本次要提交的同步写操作
+ */
+export async function withSqliteBusyRetry<T>(write: () => T): Promise<T> {
+    const deadline = Date.now() + 5000;
+    while (true) {
+        try {
+            return write();
+        } catch (error) {
+            if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY" || Date.now() >= deadline) {
+                throw error;
+            }
+            await Bun.sleep(10);
         }
     }
 }

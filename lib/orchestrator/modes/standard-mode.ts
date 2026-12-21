@@ -1,18 +1,14 @@
 /**
  * @fileoverview 选择标准档入口，判断当前步骤是否由单路执行器独立完成
  */
-import type {JobSkill, WorkflowMode} from "../runtime/types";
-
-const skills: JobSkill[] = [
-    "plan", "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "implement", "review", "qa", "ship",
-];
+import {JOB_SKILLS, type JobSkill, type WorkflowMode} from "../runtime/types";
 
 /**
  * 校验标准档入口，未指定技能时从规划开始
  * @param skill 命令行指定的技能名
  */
 export function standardSkill(skill = "plan"): JobSkill | undefined {
-    return skills.find(name => name === skill);
+    return JOB_SKILLS.find(name => name === skill);
 }
 
 /**

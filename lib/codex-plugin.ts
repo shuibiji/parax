@@ -15,6 +15,17 @@ export interface CodexPluginIdentity {
     version: string;
 }
 
+// 旧版 Codex 插件注册的本地市场
+export const LEGACY_CODEX_MARKETPLACE = "parax-local";
+
+/**
+ * 按包版本生成旧版 Codex 插件身份
+ * @param version 当前包版本
+ */
+export function legacyCodexPluginIdentity(version: string): CodexPluginIdentity {
+    return {name: "parax", marketplace: LEGACY_CODEX_MARKETPLACE, version};
+}
+
 /**
  * Codex 插件路径
  */

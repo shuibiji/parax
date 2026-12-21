@@ -47,12 +47,12 @@ import {
     codexMarketplaceRoot,
     codexPluginId,
     codexPluginPaths,
+    legacyCodexPluginIdentity,
     listCodexMarketplaces,
     listInstalledCodexPlugins,
     marketplaceMatches,
     pluginMatches,
     removeCodexPlugin,
-    type CodexPluginIdentity,
 } from "./lib/codex-plugin.ts";
 import {stopAllClaudeRecoveryWorkers} from "./lib/claude-recovery.ts";
 
@@ -78,11 +78,7 @@ const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, "claude-plugin");
 // 旧版 Codex marketplace 运行时目录
 const LEGACY_CODEX_RUNTIME_ROOT = join(homedir(), ".codex", "skills", "parax");
 // 旧版 Codex marketplace 插件身份
-const LEGACY_CODEX_PLUGIN_IDENTITY: CodexPluginIdentity = {
-    name: "parax",
-    marketplace: "parax-local",
-    version: PACKAGE_VERSION,
-};
+const LEGACY_CODEX_PLUGIN_IDENTITY = legacyCodexPluginIdentity(PACKAGE_VERSION);
 // Setup 安装事务的锁定目标
 const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
 // 完整 Setup 安装事务的等待上限

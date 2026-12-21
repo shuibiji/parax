@@ -5,7 +5,9 @@ import type {Database} from "bun:sqlite";
 import {
     ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type UserConfigRow,
 } from "../../db";
-import {JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus} from "./types";
+import {
+    ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus,
+} from "./types";
 
 type Batch = Pick<JobRow, "project_id" | "batch_id" | "workflow_mode">;
 type JobSpec = Pick<JobRow, "skill_name" | "execution_mode" | "agent_code" | "assignment">
@@ -94,15 +96,12 @@ export function listJobRuns(stateRoot: string, jobId: string) {
         "SELECT * FROM parax_job_runs WHERE job_id = ? ORDER BY run_no").all(jobId)) ?? [];
 }
 
-// 与活跃槽位部分索引共用相同条件
-const ACTIVE = "status IN ('starting','running')";
-
 /**
  * 在当前事务内统计全机占槽数
  * @param db 当前连接
  */
 function activeCount(db: Database) {
-    return db.query<{n: number}, []>(`SELECT count(*) AS n FROM parax_job_runs WHERE ${ACTIVE}`).get()!.n;
+    return db.query<{n: number}, []>(`SELECT count(*) AS n FROM parax_job_runs WHERE ${ACTIVE_RUN_STATUS_SQL}`).get()!.n;
 }
 
 /**
@@ -118,7 +117,7 @@ export function countActiveJobRuns(stateRoot: string) {
  * @param source 状态根目录或事务连接
  */
 export function listActiveJobRuns(source: string | Database) {
-    return readRuntime(source, db => db.query<JobRunRow, []>(`SELECT * FROM parax_job_runs WHERE ${ACTIVE} ORDER BY rowid`).all()) ?? [];
+    return readRuntime(source, db => db.query<JobRunRow, []>(`SELECT * FROM parax_job_runs WHERE ${ACTIVE_RUN_STATUS_SQL} ORDER BY rowid`).all()) ?? [];
 }
 
 /**
@@ -209,11 +208,11 @@ export function claimJobForRun(db: Database, jobId: string, from: JobStatus, kin
     return withTransaction(db, () => {
         const {userId} = ensureLocalIdentity(db);
         const limit = db.query<Pick<UserConfigRow, "max_concurrency">, [string]>(
-            "SELECT max_concurrency FROM parax_user_configs WHERE user_id = ?").get(userId)?.max_concurrency ?? 4;
+            "SELECT max_concurrency FROM parax_user_configs WHERE user_id = ?").get(userId)?.max_concurrency ?? DEFAULT_MAX_CONCURRENCY;
         if (activeCount(db) >= limit) {
             return {status: "full"};
         }
-        const busy = db.query(`SELECT 1 FROM parax_job_runs WHERE job_id = ? AND ${ACTIVE}`).get(jobId);
+        const busy = db.query(`SELECT 1 FROM parax_job_runs WHERE job_id = ? AND ${ACTIVE_RUN_STATUS_SQL}`).get(jobId);
         if (busy || changeJob(db, jobId, from, kind === "step" ? "running" : "reviewing", userId) !== 1) {
             return {status: "conflict"};
         }
@@ -278,7 +277,7 @@ export function markJobRunRunning(db: Database, run: RunKey, sessionId?: string,
 function endRun(db: Database, run: RunKey, end: RunEnd, userId: string) {
     checkWrite(db.run(`UPDATE parax_job_runs SET status = ?1, exit_code = ?2, reported_model = ?3, reported_effort = ?4,
         cli_session_id = coalesce(?5, cli_session_id), updated_by = ?6, updated_at = ?7, finished_at = ?7
-        WHERE job_id = ?8 AND run_no = ?9 AND (${ACTIVE} OR run_no < (SELECT max(run_no) FROM parax_job_runs WHERE job_id = ?8))`,
+        WHERE job_id = ?8 AND run_no = ?9 AND (${ACTIVE_RUN_STATUS_SQL} OR run_no < (SELECT max(run_no) FROM parax_job_runs WHERE job_id = ?8))`,
     [end.status, end.exit_code, end.reported_model ?? null, end.reported_effort ?? null, end.cli_session_id ?? null,
         userId, utcNow(), run.job_id, run.run_no]).changes);
     return currentJob(db, run);

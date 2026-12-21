@@ -11,6 +11,7 @@ import {inspectCodexRecovery} from "../../codex-recovery";
 import {projectStateDir, withParaxDbReadOnly} from "../../db";
 import {paraxStateRoot} from "../../project-settings";
 import {workerBatch} from "../runtime/store";
+import {ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, LOG_TAIL_BYTES} from "../runtime/types";
 import {listLiveViewerJobs} from "./tmux";
 
 export interface MonitorJobRow {
@@ -82,7 +83,7 @@ function elapsed(start: string, end: string | null, now: number): string {
 }
 
 /**
- * 只读日志末尾的 1024 字节
+ * 读取日志尾部并去除终端控制序列
  * @param path 当前调用的日志路径
  */
 async function logTail(path: string): Promise<string> {
@@ -91,7 +92,7 @@ async function logTail(path: string): Promise<string> {
     if (!end) {
         return "";
     }
-    return Bun.stripANSI(await file.slice(Math.max(0, end - 1024), end).text());
+    return Bun.stripANSI(await file.slice(Math.max(0, end - LOG_TAIL_BYTES), end).text());
 }
 
 // macOS 和 Windows 查询 Claude 进程时需要调用系统工具
@@ -134,9 +135,9 @@ export async function buildMonitorSnapshot(
         }
         return db.transaction(() => {
             const slots = db.query<{activeSlots: number; maxConcurrency: number}, []>(`SELECT
-                (SELECT count(*) FROM parax_job_runs WHERE status IN ('starting','running')) AS activeSlots,
+                (SELECT count(*) FROM parax_job_runs WHERE ${ACTIVE_RUN_STATUS_SQL}) AS activeSlots,
                 coalesce((SELECT max_concurrency FROM parax_user_configs WHERE user_id =
-                    (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')), 4) AS maxConcurrency`).get()!;
+                    (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')), ${DEFAULT_MAX_CONCURRENCY}) AS maxConcurrency`).get()!;
             // 自动父控在并行调用返回前只持有集成进程号
             let parallelBatch: string | null = null;
             if (request.batchId && env.PARAX_MONITOR_AUTO === "1") {
@@ -165,7 +166,7 @@ export async function buildMonitorSnapshot(
                     j.batch_id, j.job_no`).all(slug, request.batchId ?? null, parallelBatch);
             return {...slots, jobs, parallelBatch};
         }).deferred();
-    }, "snapshot") ?? {activeSlots: 0, maxConcurrency: 4, jobs: [], parallelBatch: null};
+    }, "snapshot") ?? {activeSlots: 0, maxConcurrency: DEFAULT_MAX_CONCURRENCY, jobs: [], parallelBatch: null};
     const live = await listLiveViewerJobs(linkedBatch ? undefined : request.batchId);
     const now = Date.now();
     const jobs = data.jobs.map(({created, finished, reviewStart, reviewEnd, ...row}) => ({

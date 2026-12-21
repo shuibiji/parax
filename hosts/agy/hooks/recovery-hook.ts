@@ -4,7 +4,7 @@
  */
 import {readFileSync} from "node:fs";
 import {cleanAgySessions} from "../../../bin/parax-agy-safety.ts";
-import {isApiRecoveryEnabled, isTransientApiErrorMessage, RECOVERY_PROMPT} from "../../../lib/api-recovery-common.ts";
+import {isApiRecoveryEnabled, isSupervisedSession, isTransientApiErrorMessage, RECOVERY_PROMPT} from "../../../lib/api-recovery-common.ts";
 import {hasAgyAnswers} from "./question-fallback-hook.ts";
 
 /**
@@ -43,7 +43,7 @@ function activeTurn(path: string, prompt: string): boolean {
  * 启动时清理过期会话，停止时仅对满足全部条件的原生事件请求续跑
  */
 async function recover() {
-    if (Boolean(process.env.PARAX_SUPERVISED_JOB_ID?.trim())) {
+    if (isSupervisedSession()) {
         return {};
     }
     const input = JSON.parse(await Bun.stdin.text());

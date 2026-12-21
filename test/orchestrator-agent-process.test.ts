@@ -6,7 +6,8 @@ import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
-import {checkWatchdog, drainStreamWithTimeout, isProcessAlive, runSupervised} from "../lib/orchestrator/runtime/process";
+import {withSqliteBusyRetry} from "../lib/db";
+import {checkWatchdog, drainStreamWithTimeout, isProcessAlive, readLogTail, runSupervised} from "../lib/orchestrator/runtime/process";
 
 let root: string;
 beforeEach(() => {
@@ -207,6 +208,25 @@ test("maps native failures, empty content, missing executables and incomplete tu
     expect((await run(`emit({type:'turn.completed'})`)).status).toBe("no_content");
     expect((await run(`emit({type:'item.completed',item:{type:'agent_message',text:'partial'}})`)).status).toBe("failed");
     expect(await run("", {command: [join(root, "absent")]})).toMatchObject({status: "unavailable", exitCode: null});
+});
+
+test("returns the log path after a busy write and reads only the requested tail", async () => {
+    const file = join(root, "runs.db");
+    using owner = new Database(file);
+    using writer = new Database(file);
+    owner.run("CREATE TABLE runs(log TEXT)");
+    writer.run("PRAGMA busy_timeout = 0");
+    owner.run("BEGIN IMMEDIATE");
+    setTimeout(() => owner.run("COMMIT"), 10);
+    const insert = writer.query<{log: string}, [string]>("INSERT INTO runs VALUES (?) RETURNING log");
+    const path = join(root, "run.log");
+    expect(await withSqliteBusyRetry(() => insert.get(path))).toEqual({log: path});
+    expect(await readLogTail()).toBe("");
+    expect(await readLogTail(path)).toBe("");
+    const tail = "x".repeat(1020) + "done";
+    writeFileSync(path, "prefix" + tail);
+    expect(await readLogTail(path)).toBe(tail);
+    expect(await readLogTail(path, 4)).toBe("done");
 });
 
 test("real SQLITE_BUSY retries yield until both logs have advanced", async () => {
