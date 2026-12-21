@@ -159,9 +159,9 @@ Not sure where to start?
 
 Use `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity (AGY). All three hosts accept the same input:
 
-- No arguments: see all 17 numbered settings with values, sources and options. Items 12 through 17 require a Git working tree. No popup opens.
+- No arguments: see all 18 numbered settings with values, sources and options under Global, Routes and Project. Items 12 through 17 require a Git working tree. No popup opens.
 - Send a number or key, such as `3`, `update_check` or `review claude`, for one question about that setting. If the host cannot show all choices, they appear in text.
-- Send `3 false`, `max_concurrency 8`, a clear request in your own words, or a complete command to apply it directly. `/parax:config list` shows the six global keys. `$parax-config branch configure {"base_branch":"trunk"}` sets the project's base branch.
+- Send `3 false`, `max_concurrency 8`, a clear request in your own words, or a complete command to apply it directly. `/parax:config list` shows the seven global keys. `$parax-config branch configure {"base_branch":"trunk"}` sets the project's base branch.
 
 In a terminal, `parax config` shows local tools, review routes, global settings and, inside a working tree, the current project. Choose Global, Routes, Project or Refresh. Pick concurrency 1/2/4/8 or Custom. Choose a local base branch and additional protected names or globs. Confirm the Changes summary once to save everything, or press Esc to discard the batch.
 
@@ -221,7 +221,7 @@ parax setup --host all
 
 Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed. Install host CLIs separately; Setup checks for them without downloading them.
 
-The six global keys have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
+The seven global keys have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
 
 | Setting | Default |
 |---|---|
@@ -231,6 +231,9 @@ The six global keys have built-in defaults. Setup does not write a ParaX prefere
 | Automatic external reviews (`codex_reviews`) | Enabled |
 | API recovery (`claude_api_recovery`) | On |
 | Skip manual engineering review recommendations (`skip_eng_review`) | Off |
+| Automatically open the task monitor (`monitor_enabled`) | Off |
+
+Item 18 (`monitor_enabled`) controls whether managed tasks open `parax monitor` automatically where supported. Turning it off leaves manual use available. Without a split-pane adapter, tasks keep running in the background.
 
 Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. This creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
 

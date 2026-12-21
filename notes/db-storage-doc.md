@@ -2,7 +2,7 @@
 
 <!-- @fileoverview 约定本机单库的结构、连接、事务和项目隔离规则 -->
 
-业务代码从 [lib/db](../lib/db/index.ts) 导入，向 `bun:sqlite` 同步入口传入绝对路径 `stateRoot`。状态根优先取 `PARAX_STATE_ROOT`，缺省为展开后的 `~/.parax`。[建表语句](../lib/db/schema.ts)定义 `PARAX_SCHEMA_VERSION = 4`。完整的 `PARAX_DDL` 末尾依次包含 `PARAX_V3_DDL` 和 `PARAX_V4_DDL`，共 27 表、355 列、26 个硬外键。复合外键计一条，统计排除 SQLite 内部表和 FTS5 影子表。
+业务代码从 [lib/db](../lib/db/index.ts) 导入，向 `bun:sqlite` 同步入口传入绝对路径 `stateRoot`。状态根优先取 `PARAX_STATE_ROOT`，缺省为展开后的 `~/.parax`。[建表语句](../lib/db/schema.ts)定义 `PARAX_SCHEMA_VERSION = 5`。完整的 `PARAX_DDL` 末尾依次包含 `PARAX_V3_DDL` 和 `PARAX_V4_DDL`，共 27 表、356 列、26 个硬外键。复合外键计一条，统计排除 SQLite 内部表和 FTS5 影子表。
 
 ## Storage layout
 
@@ -24,7 +24,7 @@
 | `parax_project_members` | 7 | `(project_id, user_id)` 唯一，反向按用户、项目查找 |
 | `parax_users` | 6 | 用户主键和用户名 |
 | `parax_machines` | 12 | 按 `user_id` 查本机设备及运行环境 |
-| `parax_user_configs` | 15 | 每用户一行。六项默认值依次为 `0`、`ask`、`1`、`1`、`enabled`、`0`，均非空；`careful_patterns` 默认空串，`explicit_keys_json` 默认 `[]` 且为数组，`max_concurrency` 为正整数，默认 4 |
+| `parax_user_configs` | 16 | 每用户一行。前六项偏好的默认值依次为 `0`、`ask`、`1`、`1`、`enabled`、`0`，均非空；`careful_patterns` 默认空串，`explicit_keys_json` 默认 `[]` 且为数组，`max_concurrency` 为正整数，默认 4；末列 `monitor_enabled` 为非空整数，只取 0 或 1，默认 0 |
 | `parax_local_state` | 3 | `state_key` 为主键，另存 `state_value`、`updated_at`，只登记当前用户和设备两个身份键 |
 | `parax_agents` | 11 | `code` 在 `claude`、`codex`、`agy` 中唯一，`display_name` 必填；每个宿主保存一组复核模型、档位及两位手选标记 |
 | `parax_agent_models` | 9 | `agent_id` 外键指向 `parax_agents.id`，延迟到提交时检查；`display_name` 必填，`idx_model_code` 保证 `(agent_id, lower(trim(code)))` 唯一 |
@@ -83,9 +83,11 @@ flowchart TD
     H -->|2| V[Add three dictionary tables and indexes]
     V --> J[Add two runtime tables and indexes]
     H -->|3| J
-    H -->|4| I[Commit and enable WAL, NORMAL, foreign keys]
-    K --> U[Set version 4]
-    J --> U
+    J --> M[Add monitor_enabled to parax_user_configs]
+    H -->|4| M
+    H -->|5| I[Commit and enable WAL, NORMAL, foreign keys]
+    K --> U[Set version 5]
+    M --> U
     U --> I
     I --> W[Write callback]
     E -->|Newer| X[Reject]
@@ -99,19 +101,20 @@ flowchart TD
 | Branch | Behavior |
 |---|---|
 | Cold read | `withParaxDbReadOnly(stateRoot, fn)` 遇 `parax.db` 缺席时返回 `null`，跳过回调，不建目录、数据库、身份或缓存。旧文本文件不读不删。其他文件错误原样抛出 |
-| Read | 只读回调接收连接与结构版本。v2、v3 和 v4 均可读，读取时不升级、不切换日志模式、不回填路径。默认 `live` 用 `readonly: true`、`busy_timeout=10000`、`foreign_keys=ON`，即使打开时没有日志，也按标准 WAL 规则读取后续提交 |
+| Read | 只读回调接收连接与结构版本。v2、v3、v4 和 v5 均可读，读取时不升级、不切换日志模式、不回填路径。默认 `live` 用 `readonly: true`、`busy_timeout=10000`、`foreign_keys=ON`，即使打开时没有日志，也按标准 WAL 规则读取后续提交 |
 | Snapshot | [路由和并发查询](../lib/agent-config.ts)与[编排查询](../lib/orchestrator/job-store.ts)传入 `snapshot`。无 `-wal` 时直接用 `immutable=1` 读取主文件，避免创建旁文件；有日志时用标准只读连接读取已提交内容。两种路径共用连接设置和版本检查 |
 | Read-only directory | 标准只读连接初始化时遇 `SQLITE_READONLY_DIRECTORY` 且没有 `-wal` 时，关闭原连接，用 `immutable=1` 文件 URI 重开，应用相同的只读设置和版本门。回调只执行一次 |
 | Write | `withParaxDb(stateRoot, fn)` 新目录 `0700`，新文件 `0600`。设置 `busy_timeout=10000`，在 `BEGIN IMMEDIATE` 取得写锁后检查版本，提交后启用 `journal_mode=WAL`、`synchronous=NORMAL` 和 `foreign_keys=ON`。切换 WAL 遇 `SQLITE_BUSY` 每隔 10 毫秒重试，预算 5 秒，其余错误原样抛出 |
-| Version | 读写均拒绝 `user_version > 4`。写连接按下表执行建表和升级，最后在同一事务设置 `PRAGMA user_version = 4`，失败整笔回滚。版本 4 跳过建表和升级，其余未知版本报 `Unsupported` |
+| Version | 读写均拒绝 `user_version > 5`。写连接按下表执行建表和升级，最后在同一事务设置 `PRAGMA user_version = 5`，失败整笔回滚。版本 5 跳过建表和升级，其余未知版本报 `Unsupported` |
 | Close | 连接仅在同步回调内有效，正常返回和异常退出都在 `finally` 关闭 |
 
 | Initial version | Tables / columns / foreign keys | Write path |
 |---|---|---|
-| 0 | 空库 | 直接执行 `PARAX_DDL` 建 v4 |
-| 2 | 22 / 292 / 20 | v2 → v3 → v4：先执行 `PARAX_V3_DDL` 再执行 `PARAX_V4_DDL`，保留原 22 表及数据，包括 15 列 `parax_user_configs` |
-| 3 | 25 / 320 / 24 | v3 → v4：只执行 `PARAX_V4_DDL`，保留三张复核字典及原有配置 |
-| 4 | 27 / 355 / 26 | 直接使用现有结构 |
+| 0 | 空库 | 直接执行 `PARAX_DDL` 建 v5 |
+| 2 | 22 / 292 / 20 | v2 → v3 → v4 → v5：先执行 `PARAX_V3_DDL` 增加复核字典，再走 v3 升级路径，保留原表及数据 |
+| 3 | 25 / 320 / 24 | v3 → v4 → v5：执行 `PARAX_V4_DDL` 增加两张运行表和索引，再走 v4 升级路径 |
+| 4 | 27 / 355 / 26 | v4 → v5：仅执行一次 `PARAX_V5_DDL`，用 `ALTER TABLE` 在 `parax_user_configs` 末尾追加 `monitor_enabled`，由 15 列增至 16 列，已有行取 0。保留 `parax_jobs` 和 `parax_job_runs` 的全部 21 个状态词和原 CHECK，不重建运行表 |
+| 5 | 27 / 356 / 26 | 直接使用现有结构 |
 
 ## Transactions and records
 

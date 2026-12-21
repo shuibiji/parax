@@ -209,7 +209,7 @@ async function settings(specs: ReturnType<typeof resolveInteractiveConfigSpecs>,
 }
 
 describe("public config prompt", () => {
-    test("offers all six public enums including routing_declined", () => {
+    test("keeps the original menu numbers for all seven public enums", () => {
         const specs = resolveInteractiveConfigSpecs({});
         expect(specs.map((spec) => spec.key)).toEqual([
             "routing_declined",
@@ -218,7 +218,9 @@ describe("public config prompt", () => {
             "claude_api_recovery",
             "codex_reviews",
             "skip_eng_review",
+            "monitor_enabled",
         ]);
+        expect(specs.map(spec => spec.number)).toEqual([1, 2, 3, 4, 5, 6, 18]);
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
         const label = specs.find((spec) => spec.key === "skip_eng_review")!.label;
         expect(label).toBe("Skip engineering review prompts & Dashboard gate");
@@ -236,9 +238,10 @@ describe("public config prompt", () => {
         expect(result.exitCode, result.stderr).toBe(0);
         const specs = JSON.parse(result.stdout) as ReturnType<typeof resolveInteractiveConfigSpecs>;
         expect(specs.find(({key}) => key === "update_check")).toMatchObject({current: "false", source: "set"});
-        expect(specs).toHaveLength(17);
+        expect(specs).toHaveLength(18);
+        expect(specs[17]).toMatchObject({number: 18, key: "monitor_enabled", scope: "global", action: "set", current: "false"});
         expect(specs[0]).toMatchObject({key: "routing_declined", number: 1});
-        expect(specs.slice(11).map(item => item.source)).toEqual(Array(6).fill("requires a Git working tree"));
+        expect(specs.slice(11, 17).map(item => item.source)).toEqual(Array(6).fill("requires a Git working tree"));
     });
 
     test("returns a confirmed closed-value change", async () => {
@@ -447,7 +450,7 @@ esac`, {mode: 0o755});
         for (const answers of [[stop], [[]], [["review"], stop], [["review"], ["claude"], stop], [["review"], ["claude"], "codex", stop],
             [["review"], ["claude"], "codex", "", stop], [["review"], ["claude"], "codex", "", ""],
             [["review"], ["claude"], "codex", "alpha", "low", false], [["settings"], ["update_check", "max_concurrency"], "false", stop],
-            [["settings"], ["max_concurrency"], "4"], [["refresh"], stop], [["refresh"], "all", false]]) {
+            [["settings"], ["monitor_enabled"], "true", false], [["settings"], ["max_concurrency"], "4"], [["refresh"], stop], [["refresh"], "all", false]]) {
             const fx = editor(...answers);
             await fx.open();
             expect(fx.replies).toHaveLength(0);
@@ -456,8 +459,11 @@ esac`, {mode: 0o755});
     });
 
     test("saving settings alone skips catalog loading", async () => {
-        const fx = editor(["settings"], ["update_check", "max_concurrency"], "false", "Custom", "7", true);
+        const fx = editor(["settings"], ["update_check", "max_concurrency", "monitor_enabled"], "false", "Custom", "7", "true", true);
         await fx.open();
+        expect(fx.multi[1]).toHaveLength(9);
+        expect(fx.multi[1]?.at(-1)).toBe("monitor_enabled");
+        expect(getConfigValue("monitor_enabled", fx.env)).toBe("true");
         expect(existsSync(fx.calls)).toBe(false);
         expect(readReviewRoutes(fx.root).map(row => row.model)).toEqual([null, null, null]);
         expect(getConfigValue("update_check", fx.env)).toBe("false");
@@ -667,6 +673,7 @@ describe("public parax config command", () => {
             {key: "claude_api_recovery", value: "true"},
             {key: "codex_reviews", value: "enabled"},
             {key: "skip_eng_review", value: "false"},
+            {key: "monitor_enabled", value: "false"},
         ]);
 
         expect(run([process.execPath, CLI, "config", "set", "update_check", "false"], home).exitCode).toBe(0);

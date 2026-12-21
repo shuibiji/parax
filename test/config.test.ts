@@ -193,7 +193,7 @@ esac`, {mode: 0o755});
                 expect(resolveGet({[alias]: value}, key)).toBe(value);
                 expect(resolveGet({[key]: value}, alias)).toBe(value);
                 const specs = resolveInteractiveConfigSpecs({[alias]: value});
-                expect(specs).toHaveLength(6);
+                expect(specs).toHaveLength(7);
                 expect(specs.find(row => row.key === key)).toMatchObject({current: value, source: "set"});
                 applyConfigChanges([{action: "set", key: alias, label: key, value, previous: ""}], env);
                 expect(getConfigValue(alias, env)).toBe(value);
@@ -206,7 +206,7 @@ esac`, {mode: 0o755});
             }
             run(0, "concurrency", "8");
             expect(run(0, "concurrency")).toBe("8");
-            expect(JSON.parse(run(0, "list"))).toHaveLength(6);
+            expect(JSON.parse(run(0, "list"))).toHaveLength(7);
             expect(withParaxDbReadOnly(state, db => db.query("SELECT explicit_keys_json, api_recovery_enabled, external_reviews FROM parax_user_configs").get()))
                 .toEqual({explicit_keys_json: '["api_recovery_enabled","external_reviews"]', api_recovery_enabled: 0, external_reviews: "disabled"});
         });
@@ -225,7 +225,7 @@ esac`, {mode: 0o755});
                         .filter(name => !["id", "created_by", "created_at", "updated_by", "updated_at", "user_id", "project_id", "explicit_keys_json"].includes(name));
                 }
                 expect(columns("parax_user_configs")).toEqual(["routing_declined", "branch_naming_default", "update_check",
-                    "api_recovery_enabled", "external_reviews", "skip_eng_review", "careful_patterns", "max_concurrency"]);
+                    "api_recovery_enabled", "external_reviews", "skip_eng_review", "careful_patterns", "max_concurrency", "monitor_enabled"]);
                 expect(columns("parax_agents")).toEqual(["code", "display_name", "review_model_id", "review_effort_id", "review_model_manual", "review_effort_manual"]);
                 expect(db.query("SELECT code FROM parax_agents ORDER BY code").values()).toEqual([["agy"], ["claude"], ["codex"]]);
                 expect(columns("parax_project_configs")).toEqual(["base_branch", "branch_naming_mode", "branch_naming_pattern",
@@ -274,7 +274,7 @@ esac`, {mode: 0o755});
             const cold = JSON.parse(run(0, "show", "--json", "--agent", "claude"));
             expect(cold.tools).toEqual([{agent: "claude", installed: true, version: "2.3.4", error: null, models: []}]);
             expect(cold.reviews).toEqual([{host: "claude", target: "codex", model: "follow", effort: "follow"}]);
-            expect(cold.settings).toHaveLength(6);
+            expect(cold.settings).toHaveLength(7);
             expect(cold.concurrency).toBe(4);
             expect(readFileSync(calls, "utf8")).toBe("claude --version\n");
             expect(existsSync(state)).toBe(false);
@@ -294,7 +294,9 @@ esac`, {mode: 0o755});
 
     test("v2 snapshots stay unseeded and a failed batch rolls back settings and route changes", () => {
         fixture(({state, run, env}) => {
-            withParaxDb(state, db => db.run("DROP TABLE parax_job_runs; DROP TABLE parax_jobs; DROP TABLE parax_agent_model_efforts; DROP TABLE parax_agent_models; DROP TABLE parax_agents; PRAGMA user_version = 2"));
+            withParaxDb(state, db => db.run(`DROP TABLE parax_job_runs; DROP TABLE parax_jobs;
+                DROP TABLE parax_agent_model_efforts; DROP TABLE parax_agent_models; DROP TABLE parax_agents;
+                ALTER TABLE parax_user_configs DROP COLUMN monitor_enabled; PRAGMA user_version = 2`));
             const cold = JSON.parse(run(0, "show", "--json"));
             expect(cold.tools.map((tool: {models: unknown[]}) => tool.models)).toEqual([[], [], []]);
             expect(cold.reviews).toHaveLength(3);

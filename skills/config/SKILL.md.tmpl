@@ -20,7 +20,11 @@ Keep cwd, state root and project identity. Never launch the terminal editor. In 
 
 - Full command: run directly, no popup. Preserve argv including errors, help, unknown commands and extra arguments. Exception: `review H` alone for a known host is a bare key. For clear natural language or `<number|key> <value>`, use the inventory to map exactly one unambiguous allowed action. No confirmation. Quote operands as data in argv (`"$@"`) or stdin. Never eval user text. Write once, never retry. Relay stdout, stderr and exit code.
 - Bare number or key: read the inventory and ask exactly one native question for that item only. Include key, current value, source and choices. Use AskUserQuestion (including MCP, max four options) on Claude, `request_user_input` on Codex, `ask_question` on AGY. Offer concurrency 1/2/4/8 plus built-in Other, not a fifth option. For review offer either other host (follow) or reset; accept a complete model/effort choice, no follow-up. If absent, over capacity, unsupported or definitely not shown, list all choices once in text and wait. If shown or delivery is uncertain, wait without repeating.
-- No arguments: zero popups. Show all 17 rows in order in your reply, one line each: `number. key | current | source | values` (literal fields; list all options). Include rules as counts. In a worktree also run status and show effective base, naming and protected patterns. Outside, show 1..11 normally and mark 12..17 as requiring a Git working tree. If interactive and writable, end with: Reply with `<number|key> <value>` to change it directly, or just `<number|key>` for that item's options.
+- No arguments: zero popups. Show all 18 rows in this order in your reply, one line each: `number. key | current | source | values` (literal fields; list all options). Include rules as counts. Use each bracketed heading on its own line:
+  [Global] 1..8, 18. monitor_enabled (default false; auto-open parax monitor for managed tasks where supported; manual use stays available)
+  [Routes] 9..11
+  [Project] 12..17
+  In a worktree also run status and show effective base, naming and protected patterns. Outside, show 1..11 and 18 normally and mark 12..17 as requiring a Git working tree. If interactive and writable, end with: Reply with `<number|key> <value>` to change it directly, or just `<number|key>` for that item's options.
 
 ## Inventory
 
@@ -32,7 +36,7 @@ Use the returned scope, action and values. For set items also offer reset. Map a
 
 ## Commands
 
-`list` and `defaults` cover six keys. `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY` (remove override); aliases `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`. False or silent output can succeed on exit 0. `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E` (distinct hosts), `refresh [H|all]`, `concurrency [N]` (positive integer, omit to read).
+`list` and `defaults` cover seven keys. `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY` (remove override); aliases `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`. False or silent output can succeed on exit 0. `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E` (distinct hosts), `refresh [H|all]`, `concurrency [N]` (positive integer, omit to read).
 
 Run only the matching line. For `careful-patterns` replace `get --global` with the exact `get|set|clear` and `--global|--project`; never infer scope. Pass replacement rules verbatim on stdin through EOF. Global commands need no Git. For `--project` prefix the command with the same worktree guard as item 16.
 

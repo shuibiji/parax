@@ -159,9 +159,9 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`，在 Antigravity（AGY）会话里用 `/parax-config`。三家都支持以下用法：
 
-- 不带参数时，一次列出 17 项的编号、现值、来源和选项，不弹窗。第 12 至 17 项需要 Git 工作树。
+- 不带参数时，按 Global、Routes、Project 三组列出 18 项的编号、现值、来源和选项，不弹窗。第 12 至 17 项需要 Git 工作树。
 - 只发编号或键名，如 `3`、`update_check` 或 `review claude`，只问这一项。宿主放不下全部选项时，改用文字一次列全。
-- 发 `3 false`、`max_concurrency 8`、意思明确的自然语言或完整命令，直接执行。例如，`/parax:config list` 列出六个全局键，`$parax-config branch configure {"base_branch":"trunk"}` 把当前项目的基础分支设为 `trunk`。
+- 发 `3 false`、`max_concurrency 8`、意思明确的自然语言或完整命令，直接执行。例如，`/parax:config list` 列出七个全局键，`$parax-config branch configure {"base_branch":"trunk"}` 把当前项目的基础分支设为 `trunk`。
 
 终端 `parax config` 展示本机工具、复核路由、全局偏好，在工作树里还会展示当前项目。按 Global、Routes、Project、Refresh 分组选改。并发上限可选 1、2、4、8 或 Custom，基础分支从本地分支中单选，附加保护可多选分支或填写通配模式。在 Changes 确认一次即可整批保存，按 Esc 放弃整批。
 
@@ -221,7 +221,7 @@ parax setup --host all
 
 加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。宿主 CLI 由你单独安装，Setup 只检查是否装好。
 
-六个全局键都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
+七个全局键都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
 
 | 设置 | 默认值 |
 |---|---|
@@ -231,6 +231,9 @@ parax setup --host all
 | 自动外部复核（`codex_reviews`） | 启用 |
 | API 中断恢复（`claude_api_recovery`） | 开启 |
 | 跳过手动工程评审建议（`skip_eng_review`） | 关闭 |
+| 自动打开任务监控（`monitor_enabled`） | 关闭 |
+
+第 18 项 `monitor_enabled` 控制受管任务是否自动打开 `parax monitor`。关闭后仍可手动调用。没有可用的分屏适配器时，任务照常在后台运行。
 
 将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
 

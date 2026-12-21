@@ -31,7 +31,7 @@ function seedV2() {
     using db = new Database(paraxDbPath(root));
     db.run("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON");
     db.run(PARAX_DDL.replace(PARAX_V3_DDL, "").replace(PARAX_V4_DDL, ""));
-    db.run("PRAGMA user_version = 2; DROP INDEX idx_projects_git_remote");
+    db.run("ALTER TABLE parax_user_configs DROP COLUMN monitor_enabled; PRAGMA user_version = 2; DROP INDEX idx_projects_git_remote");
     const project = ensureProject(db, {slug: "demo"});
     const {userId} = ensureLocalIdentity(db);
     db.run(`INSERT INTO parax_plans (id, created_by, created_at, updated_by, updated_at, project_id, plan_key, branch, title)
@@ -68,7 +68,7 @@ test("missing and unseeded databases return defaults without creating state or s
     });
 });
 
-test("v2 reads leave the file alone and the first write adds only the v3 and v4 tables", () => {
+test("v2 reads leave the file alone and the first write adds the v3 and v4 tables and the v5 flag", () => {
     const {project, config} = seedV2();
     expectDefaults();
     expect(readMaxConcurrency(root)).toBe(7);
@@ -82,14 +82,14 @@ test("v2 reads leave the file alone and the first write adds only the v3 and v4 
         expect(db.query(counts).values()).toEqual([[22, 292, 20]]);
     }
     withParaxDb(root, db => {
-        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 4});
-        expect(db.query(counts).values()).toEqual([[27, 355, 26]]);
+        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 5});
+        expect(db.query(counts).values()).toEqual([[27, 356, 26]]);
         expect(db.query("SELECT name FROM sqlite_schema WHERE name = 'idx_projects_git_remote'").get()).toBeNull();
         expect(db.query("SELECT * FROM parax_projects").get()).toEqual(project);
         expect(db.query("SELECT project_id, title FROM parax_plans").values()).toEqual([[project.id, "Saved plan"]]);
-        expect(db.query("SELECT * FROM parax_user_configs").get()).toEqual(config);
+        expect(db.query("SELECT * FROM parax_user_configs").get()).toEqual({...config, monitor_enabled: 0});
         setMaxConcurrency(db, 2);
-        expect(db.query("SELECT * FROM parax_user_configs").get()).toEqual({...config, max_concurrency: 2, updated_at: expect.any(String)});
+        expect(db.query("SELECT * FROM parax_user_configs").get()).toEqual({...config, monitor_enabled: 0, max_concurrency: 2, updated_at: expect.any(String)});
     });
     expect(readMaxConcurrency(root)).toBe(2);
 });

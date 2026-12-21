@@ -3,7 +3,7 @@
  */
 
 // 单库初始化后写入的结构版本
-export const PARAX_SCHEMA_VERSION = 4;
+export const PARAX_SCHEMA_VERSION = 5;
 
 // 业务记录的主键和创建、修改信息
 const AUDIT_COLUMNS = `
@@ -89,6 +89,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_job_runs_job_run_no ON parax_job_runs (job
 CREATE INDEX IF NOT EXISTS idx_job_runs_active ON parax_job_runs (status) WHERE status IN ('starting','running');
 `;
 
+// 新库和旧库共用同一列定义
+const MONITOR_COLUMN = "monitor_enabled INTEGER NOT NULL DEFAULT 0 CHECK(monitor_enabled IN (0, 1))";
+export const PARAX_V5_DDL = `ALTER TABLE parax_user_configs ADD COLUMN ${MONITOR_COLUMN}`;
+
 // 初始化全局记录、项目产物和全文索引
 export const PARAX_DDL = `
 CREATE TABLE IF NOT EXISTS parax_projects (${AUDIT_COLUMNS},
@@ -134,7 +138,8 @@ CREATE TABLE IF NOT EXISTS parax_user_configs (${AUDIT_COLUMNS},
     skip_eng_review INTEGER NOT NULL DEFAULT 0 CHECK(skip_eng_review IN (0, 1)),
     careful_patterns TEXT NOT NULL DEFAULT '',
     explicit_keys_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(explicit_keys_json) AND json_type(explicit_keys_json) = 'array'),
-    max_concurrency INTEGER NOT NULL DEFAULT 4 CHECK(typeof(max_concurrency) = 'integer' AND max_concurrency > 0)
+    max_concurrency INTEGER NOT NULL DEFAULT 4 CHECK(typeof(max_concurrency) = 'integer' AND max_concurrency > 0),
+    ${MONITOR_COLUMN}
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_configs_user ON parax_user_configs(user_id);
 

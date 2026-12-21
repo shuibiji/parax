@@ -29,7 +29,7 @@ import {deriveSlug} from "./parax-slug.ts";
  */
 const loadEditor = () => import("../lib/interactive-prompts.ts");
 
-// 清单顺序决定聊天编号，只有带列名的六项接受 get、set 和 reset
+// 清单顺序决定聊天编号，只有带列名的七项接受 get、set 和 reset
 const CONFIG_ITEMS = [
     {key: "routing_declined", column: "routing_declined", label: "Routing declined", default: "false", values: ["true", "false"]},
     {key: "branch_naming_default", column: "branch_naming_default", label: "Branch creation", default: "ask", values: ["ask", "smart"]},
@@ -47,13 +47,13 @@ const CONFIG_ITEMS = [
     {key: "protected_branches", scope: "project", action: "branch configure", label: "Additional protection", values: ["names/globs", "clear"]},
     {key: "no_test_bootstrap", scope: "project", action: "audit", label: "Test bootstrap declined", values: ["true", "false"]},
     {key: "project.careful_patterns", scope: "project", action: "careful-patterns", label: "Project rules", values: ["replace", "clear"]},
+    {key: "monitor_enabled", column: "monitor_enabled", label: "Monitor enabled", default: "false", values: ["true", "false"]},
 ] as const;
 
 interface KeySpec {
     column: keyof UserConfigRow;
     default: string;
     values: readonly string[];
-    label: string;
 }
 
 const CONFIG_KEYS: Record<string, KeySpec> = Object.fromEntries(CONFIG_ITEMS.filter(item => "column" in item).map(item => [item.key, item]));
@@ -182,15 +182,15 @@ function resolveList(
 }
 
 /**
- * 解析六个枚举键的值和显式来源
+ * 按清单编号解析枚举键的值和显式来源
  * @param stored 已存配置
  */
 export function resolveInteractiveConfigSpecs(stored: Record<string, string>): InteractiveConfigSpec[] {
-    return Object.entries(CONFIG_KEYS).map(([key, spec], index) => ({
-        number: index + 1, key, scope: "global", action: "set", label: spec.label,
-        current: resolveGet(stored, key)!, defaultValue: spec.default,
-        source: explicitValue(stored, key) !== undefined ? "set" : "default", values: spec.values,
-    }));
+    return CONFIG_ITEMS.flatMap<InteractiveConfigSpec>((item, index) => "column" in item ? [{
+        number: index + 1, key: item.key, scope: "global", action: "set", label: item.label,
+        current: resolveGet(stored, item.key)!, defaultValue: item.default,
+        source: explicitValue(stored, item.key) !== undefined ? "set" : "default", values: item.values,
+    }] : []);
 }
 
 /**
@@ -251,11 +251,11 @@ function configSnapshot(cwd: string, env: NodeJS.ProcessEnv) {
     } catch (error) {
         projectError = (error as Error).message;
     }
-    for (const item of CONFIG_ITEMS) {
+    for (const [index, item] of CONFIG_ITEMS.entries()) {
         if ("column" in item) {
             continue;
         }
-        const spec = {...item, number: specs.length + 1};
+        const spec = {...item, number: index + 1};
         if (item.action === "review") {
             const route = reviews.find(row => row.host === item.host)!;
             const source = route.target === DEFAULT_EXTERNAL_AGENT[item.host] ? "default target" : "custom target";
@@ -291,6 +291,7 @@ function configSnapshot(cwd: string, env: NodeJS.ProcessEnv) {
             }
         }
     }
+    specs.sort((a, b) => a.number - b.number);
     return {specs, reviews, globalPatterns, project, projectError};
 }
 
@@ -323,6 +324,10 @@ function resolveDefaults(): Array<{key: string; value: string}> {
 function storedValue(row: UserConfigRow, key: string): string {
     const spec = CONFIG_KEYS[key]!;
     const raw = row[spec.column];
+    // 只读旧库时用户配置行还没有监控列
+    if (key === "monitor_enabled" && raw === undefined) {
+        return spec.default;
+    }
     if (spec.values.includes("true") && raw !== 0 && raw !== 1) {
         throw new Error(`config: invalid stored flag for "${key}"`);
     }
@@ -335,7 +340,7 @@ function storedValue(row: UserConfigRow, key: string): string {
 }
 
 /**
- * 校验六个已知配置项并返回显式设置的值
+ * 校验七个已知配置项并返回显式设置的值
  * @param row 已读取的用户配置行
  */
 function validatedSettings(row: UserConfigRow | null) {

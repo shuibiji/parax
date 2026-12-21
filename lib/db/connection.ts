@@ -5,7 +5,7 @@ import {constants, Database, SQLiteError} from "bun:sqlite";
 import {chmodSync, mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {PARAX_DDL, PARAX_SCHEMA_VERSION, PARAX_V3_DDL, PARAX_V4_DDL} from "./schema";
+import {PARAX_DDL, PARAX_SCHEMA_VERSION, PARAX_V3_DDL, PARAX_V4_DDL, PARAX_V5_DDL} from "./schema";
 import {withTransaction} from "./transaction";
 
 /**
@@ -101,11 +101,14 @@ export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
             }
             if (version === 0) {
                 db.run(PARAX_DDL);
-            } else if (version === 2 || version === 3) {
+            } else if (version === 2 || version === 3 || version === 4) {
                 if (version === 2) {
                     db.run(PARAX_V3_DDL);
                 }
-                db.run(PARAX_V4_DDL);
+                if (version < 4) {
+                    db.run(PARAX_V4_DDL);
+                }
+                db.run(PARAX_V5_DDL);
             } else {
                 throw new Error(`Unsupported ParaX database version ${version}`);
             }

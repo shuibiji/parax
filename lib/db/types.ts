@@ -58,6 +58,8 @@ export interface UserConfigRow extends AuditFields {
     careful_patterns: string;
     explicit_keys_json: string;
     max_concurrency: number;
+    // 是否为受管任务自动打开监控
+    monitor_enabled: Flag;
 }
 
 /**

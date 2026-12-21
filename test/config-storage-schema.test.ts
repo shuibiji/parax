@@ -53,9 +53,9 @@ describe("user config storage", () => {
         expect(run(["set", "claude_api_recovery", "false"]).exitCode).toBe(0);
         expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
         expect(run(["set", "routing_declined", "false"]).exitCode).toBe(0);
-        expect(Object.keys(stored()!)).toHaveLength(15);
+        expect(Object.keys(stored()!)).toHaveLength(16);
         expect(stored()).toMatchObject({api_recovery_enabled: 0, external_reviews: "disabled", routing_declined: 0,
-            explicit_keys_json: '["api_recovery_enabled","external_reviews","routing_declined"]', max_concurrency: 4});
+            explicit_keys_json: '["api_recovery_enabled","external_reviews","routing_declined"]', max_concurrency: 4, monitor_enabled: 0});
         expect(run(["is-set", "routing_declined"]).stdout).toBe("true");
         expect(getConfigValue("claude_api_recovery", {HOME: root, PARAX_STATE_ROOT: ""})).toBe("false");
         expect(JSON.parse(run(["list"]).stdout)).toContainEqual({key: "routing_declined", value: "false", source: "set"});
@@ -67,6 +67,20 @@ describe("user config storage", () => {
         expect(stored()).toMatchObject({external_reviews: "enabled", api_recovery_enabled: 0, explicit_keys_json: '["api_recovery_enabled"]'});
         expect(run(["is-set", "routing_declined"]).stdout).toBe("false");
         expect(() => getConfigValue("update_check", {PARAX_STATE_ROOT: "relative"})).toThrow("ParaX state root must be absolute");
+    });
+
+    test("monitor_enabled records explicit false and clears the override on reset", () => {
+        const key = "monitor_enabled";
+        expect(run(["set", key, "enabled"]).exitCode).toBe(1);
+        expect(run(["set", key, "true"]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({monitor_enabled: 1, explicit_keys_json: '["monitor_enabled"]'});
+        expect(run(["set", key, "false"]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({monitor_enabled: 0, explicit_keys_json: '["monitor_enabled"]'});
+        expect(run(["is-set", key]).stdout).toBe("true");
+        expect(JSON.parse(run(["list"]).stdout).at(-1)).toEqual({key, value: "false", source: "set"});
+        expect(run(["reset", key]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({monitor_enabled: 0, explicit_keys_json: "[]"});
+        expect(JSON.parse(run(["list"]).stdout).at(-1)).toEqual({key, value: "false", source: "default"});
     });
 
     test("keeps other users' values and sources separate", () => {
@@ -102,10 +116,12 @@ describe("user config storage", () => {
     });
 
     test.each([
+        ["monitor_enabled", "monitor_enabled", 2, 'invalid stored flag for "monitor_enabled"'],
+        ["monitor_enabled", "monitor_enabled", "bad", 'invalid stored flag for "monitor_enabled"'],
         ["update_check", "update_check", 2, 'invalid stored flag for "update_check"'],
         ["codex_reviews", "external_reviews", "sometimes", 'illegal value "sometimes"'],
     ] as const)(
-        "rejects invalid stored %s without overwriting it", (key, column, value, expectedError) => {
+        "rejects invalid stored %s in %s (%p) without overwriting it", (key, column, value, expectedError) => {
             expect(run(["set", "update_check", "true"]).exitCode).toBe(0);
             withParaxDb(state, (db) => {
                 const sql = `UPDATE parax_user_configs SET ${column} = ?`;
