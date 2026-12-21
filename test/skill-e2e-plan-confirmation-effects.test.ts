@@ -7,10 +7,11 @@ import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {parsePlanRef, withParaxDb} from "../lib/db";
 import {readActive} from "../lib/decision-log.ts";
-import {checkPlanArtifactShape, extractPlanBase, readStoredPlan} from "../lib/plan-artifact.ts";
+import {extractPlanBase, readStoredPlan} from "../lib/plan-artifact.ts";
 import {
     type AgentSdkResult, passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
+import {checkPlanArtifactShape} from "./helpers/artifact-handoff.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";

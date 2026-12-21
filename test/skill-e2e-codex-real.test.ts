@@ -473,11 +473,23 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     const offset = prompt.search(choice);
     expect(prompt.slice(offset)).toMatch(/reply with.*number\|key.*value.*or just.*number\|key.*options/i);
     const display = visible.concat(prompt.slice(0, offset)).join("\n");
-    expect(specs).toHaveLength(17);
+    expect(specs).toHaveLength(18);
     expect(specs[0]).toMatchObject({number: 1, key: "routing_declined"});
+    expect(specs[17]).toMatchObject({number: 18, key: "monitor_enabled"});
     const rows = display.replaceAll("`", "").split("\n").map(line => line.trim());
+    const displayOrder = [
+        "[Global]", ...specs.slice(0, 8), specs[17]!,
+        "[Routes]", ...specs.slice(8, 11),
+        "[Project]", ...specs.slice(11, 17),
+    ];
     let previous = -1;
-    for (const spec of specs) {
+    for (const spec of displayOrder) {
+        if (typeof spec === "string") {
+            const heading = rows.indexOf(spec);
+            expect(heading, spec).toBeGreaterThan(previous);
+            previous = heading;
+            continue;
+        }
         const index = rows.findIndex(line => line.startsWith(`${spec.number}. ${spec.key} | `));
         expect(index, spec.key).toBeGreaterThan(previous);
         const [, current, source, ...options] = rows[index]!.split(" | ");

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证批准设计稿的四列计划结构、受管发布和正式消费接线
  */
-import {planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
+import {checkPlanArtifactShape, planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -9,7 +9,6 @@ import {join} from "node:path";
 
 import {
     APPROVED_MOCKUPS_HEADING,
-    checkPlanArtifactShape,
     extractApprovedMockups,
     replaceApprovedMockups,
 } from "../lib/plan-artifact.ts";

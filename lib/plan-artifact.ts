@@ -1180,19 +1180,6 @@ export function parsePlanArtifact(text: string) {
 }
 
 /**
- * 列出计划正文的结构问题
- * @param text 完整计划正文
- */
-export function checkPlanArtifactShape(text: string): string[] {
-    try {
-        parsePlanArtifact(text);
-        return [];
-    } catch (error) {
-        return (error as Error).message.split("\n");
-    }
-}
-
-/**
  * 在同一项目事务中写入规划记录和索引
  * @param root 状态根目录
  * @param slug 项目代号

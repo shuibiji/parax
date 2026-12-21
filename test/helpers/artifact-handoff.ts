@@ -211,6 +211,19 @@ export function successfulPlanSnapshot(result: SkillRunResult, planPath: string)
 }
 
 /**
+ * 列出计划正文的结构问题
+ * @param text 完整计划正文
+ */
+export function checkPlanArtifactShape(text: string): string[] {
+    try {
+        parsePlanArtifact(text);
+        return [];
+    } catch (error) {
+        return (error as Error).message.split("\n");
+    }
+}
+
+/**
  * 按项目目录和固定编号写入测试方案
  * @param project 夹具项目目录
  * @param key 方案编号或引用

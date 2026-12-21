@@ -9,12 +9,12 @@ import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {artifactObservability, runPdrLane, runDeferredPublicationStages, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
-import {checkPlanArtifactShape, extractApprovedDesignDirection, extractApprovedMockups, extractEngFailureModes, extractFailureModes, extractImplementationTasks, extractPlanBase, extractProposedDesign, replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {extractApprovedDesignDirection, extractApprovedMockups, extractEngFailureModes, extractFailureModes, extractImplementationTasks, extractPlanBase, extractProposedDesign, replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import type {AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {codexCredentialHome} from "./helpers/autoplan-dual-voice.ts";
 import {paraxDbPath} from "../lib/db";
-import {planBody, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
+import {checkPlanArtifactShape, planBody, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {publishedPlans, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {ARTIFACT_QUALITY_OUTPUT_FORMAT, judgeArtifactQuality, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";

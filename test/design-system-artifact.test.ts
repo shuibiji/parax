@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证设计系统产物的解析、冲突和批准写入规则
  */
-import {projectRows} from "./helpers/artifact-handoff.ts";
+import {checkPlanArtifactShape, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -28,7 +28,6 @@ import {
     writeDesignSystemInput,
 } from "../lib/design-system-artifact.ts";
 import {
-    checkPlanArtifactShape,
     extractApprovedDesignDirection,
     extractProposedDesign,
     replaceApprovedDesignDirection,

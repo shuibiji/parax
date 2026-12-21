@@ -6,14 +6,13 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {checkPlanArtifactShape} from "../lib/plan-artifact.ts";
 import {spawnSync} from "node:child_process";
 import {AUTOPLAN_CHAIN_PLAN} from "./fixtures/autoplan-chain.ts";
 import {
     autoplanLedgerComplete,
     readAutoplanLedgerRecords,
 } from "./helpers/autoplan-chain.ts";
-import {planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
+import {checkPlanArtifactShape, planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {checkPlanCaseBody} from "../lib/case-artifact.ts";
 import {publishExistingCase, publishCaseReviewPlan} from "./helpers/case-review-fixture.ts";
 import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";

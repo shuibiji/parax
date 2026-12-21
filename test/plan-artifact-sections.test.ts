@@ -8,7 +8,6 @@ import {
     FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
     REVIEW_REPORT_HEADING,
-    checkPlanArtifactShape,
     extractApprovedDesignDirection,
     extractProposedDesign,
     extractEngFailureModes,
@@ -25,6 +24,7 @@ import {
     replaceReviewReport,
     updatePlanBase,
 } from "../lib/plan-artifact.ts";
+import {checkPlanArtifactShape} from "./helpers/artifact-handoff.ts";
 
 const DESIGN = [
     "# Design System — Fixture", "",
