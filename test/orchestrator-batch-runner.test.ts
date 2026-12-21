@@ -232,7 +232,9 @@ test("top-level help lists orchestrate and the old run command exits with usage"
     const help = Bun.spawnSync([...cli, "--help"], {cwd: repo, env});
     expect(help.exitCode).toBe(0);
     const usage = help.stdout.toString();
-    expect(usage).toContain("parax <orchestrate|status|stop|resume>");
+    expect(usage).toContain("parax <orchestrate|status|stop|resume|monitor>");
+    expect(usage).toContain("  monitor [--batch <id>]");
+    expect([...usage.matchAll(/parax <([^>]+)>/g)].flatMap(match => match[1]!.split("|"))).toHaveLength(14);
     expect(usage).toContain("  orchestrate [--mode standard|guided|auto|autopilot]");
     expect(usage).toContain("  orchestrate --mode auto [--accept <decision-id>] [--parallel <dispatch.json> --approve]");
     expect(usage).toContain("  orchestrate --parallel <dispatch.json> [--approve]");
@@ -242,7 +244,46 @@ test("top-level help lists orchestrate and the old run command exits with usage"
     expect(retired.stdout.toString()).toBe(usage);
 });
 
+/**
+ * 记录真实派发尝试打开的窗格，让分屏失败以核对任务结果
+ */
+function recordSplits() {
+    env.TMUX = join(box, "splits");
+    withParaxDb(state, db => {
+        setMaxConcurrency(db, 1);
+        db.run("UPDATE parax_user_configs SET monitor_enabled = 1");
+    });
+    writeFileSync(join(box, "tmux"), `#!${process.execPath}
+import {appendFileSync} from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === 'display-message') {
+    console.log('0 160 40');
+} else if (args[0] === 'split-window') {
+    appendFileSync(process.env.TMUX, JSON.stringify(args) + '\\n');
+    process.exit(1);
+}`, {mode: 0o755});
+}
+
+test("a conflicting parallel claim returns queued without starting a viewer", () => {
+    recordSplits();
+    prepare(["worker_readonly"]);
+    const child = Bun.spawnSync([process.execPath, "-e", `
+        import {spyOn} from "bun:test";
+        import * as pool from "${root}/lib/orchestrator/concurrency-manager.ts";
+        spyOn(pool, "claimSlot").mockImplementation(() => {
+            console.error("claim conflict");
+            return {status: "conflict", reclaimed: []};
+        });
+        await import("${cli[1]}");`, "--", cli[1]!, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    expect(child.exitCode, child.stderr.toString()).toBe(0);
+    expect(child.stderr.toString()).toContain("claim conflict");
+    expect(JSON.parse(child.stdout.toString())).toMatchObject({action: "queued", runs: []});
+    expect(readFileSync(env.TMUX!, "utf8")).not.toContain("--viewer");
+    expect(existsSync(join(box, "calls"))).toBeFalse();
+});
+
 test("preview and mismatched publication leave the saved Plan and jobs untouched", () => {
+    recordSplits();
     const draft = prepare();
     const empty = JSON.parse(readFileSync(draft.phases[0]!.input, "utf8"));
     expect(replaceImplementationTasks("", empty.tasks, empty.placeholder)).toContain("_No tasks_");
@@ -252,6 +293,7 @@ test("preview and mismatched publication leave the saved Plan and jobs untouched
     writeFileSync(file, JSON.stringify(draft));
     expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
     expect(listProjectJobs(state, projectId)).toEqual([]);
+    expect(existsSync(env.TMUX!)).toBeFalse();
     expect(planBody(join(state, "projects/app"), `parax-plan://app/${planKey}`)).toBe(readFileSync(draft.draftPath, "utf8"));
     cleaned();
 });
@@ -356,6 +398,7 @@ test("a failed combined regression retains both trees and resume verifies before
 });
 
 test("stop interrupts a live worker without cleanup or dispatching another wave", async () => {
+    recordSplits();
     const draft = prepare(["worker_worktree", "worker_worktree"]);
     draft.tasks[1]!.dependsOn = ["T1"];
     writeFileSync(file, JSON.stringify(draft));
@@ -373,6 +416,8 @@ test("stop interrupts a live worker without cleanup or dispatching another wave"
     expect(result.action).toBe("cancelled");
     expect(result.jobs.map(item => item.status)).toEqual(["cancelled", "cancelled"]);
     expect(run(0, "stop", job.id).action).toBe("cancelled");
+    const splits = readFileSync(env.TMUX!, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    expect(splits.map(args => args.includes("--viewer") ? "viewer" : "monitor")).toEqual(["monitor", "viewer"]);
     cleaned();
 });
 
@@ -454,9 +499,9 @@ test("a network error keeps the same tree for resume", () => {
 
 test("one shared slot queues behind another project then releases between main, external review and continuation", () => {
     env.SCENARIO = "external";
+    recordSplits();
     prepare(["worker_worktree", "current"]);
     const occupied = withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
         const [other] = createJobBatch(db, {project_id: ensureProject(db, {slug: "other"}).id, workflow_mode: "standard",
             jobs: [{skill_name: "review", agent_code: "codex", execution_mode: "worker_readonly", assignment: "Check"}]});
         const claim = claimJobForRun(db, other!.id, "queued", "step", "codex");
@@ -469,6 +514,8 @@ test("one shared slot queues behind another project then releases between main, 
     const waiting = run(0, "orchestrate", "--parallel", file, "--approve");
     expect(waiting.jobs.map(job => job.status)).toEqual(["queued", "completed"]);
     expect(waiting.runs).toEqual([]);
+    expect(readFileSync(env.TMUX!, "utf8").trim().split("\n").map(line => JSON.parse(line).slice(-2)))
+        .toEqual([["--batch", waiting.jobs[0]!.batch_id]]);
     withParaxDb(state, db => finishJobRun(db, occupied, {exit_code: 0, status: "ok"}));
     const foreign = Bun.spawnSync([...cli, "status", "--batch", waiting.jobs[0]!.batch_id],
         {cwd: repo, env: {...env, PARAX_PROJECT_SLUG: "other"}});
@@ -479,6 +526,10 @@ test("one shared slot queues behind another project then releases between main, 
     expect(result.runs.map(r => [r.run_no, r.run_kind, r.agent_code, r.status])).toEqual([
         [1, "step", "claude", "ok"], [2, "review", "codex", "ok"], [3, "step", "claude", "ok"],
     ]);
+    const splits: string[][] = readFileSync(env.TMUX!, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    expect(splits.filter(args => args.includes("--batch"))).toHaveLength(2);
+    expect(splits.filter(args => args.includes("--viewer")).map(args => args.at(-3)!.split("/").at(-1)))
+        .toEqual([`${result.runs[0]!.id}.stdout.log`, `${result.runs[2]!.id}.stdout.log`]);
     expect(calls().map(call => call.active)).toEqual([1, 1, 1]);
     expect(calls()[1].args).toContain('sandbox_mode="read-only"');
     expect(calls()[2].args).toContain("main-T1");
@@ -488,8 +539,11 @@ test("one shared slot queues behind another project then releases between main, 
 });
 
 test("an empty approved dispatch returns before opening a database", () => {
+    recordSplits();
     const draft = prepare();
     writeFileSync(file, JSON.stringify({...draft, tasks: []}));
+    expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
+    expect(existsSync(env.TMUX!)).toBeFalse();
     env.PARAX_STATE_ROOT = join(box, "unused");
     expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
     expect(existsSync(env.PARAX_STATE_ROOT)).toBe(false);

@@ -4,11 +4,14 @@
 
 ## Entry points
 
+[公共 CLI](../bin/parax.ts) 共 14 项命令：`setup`、`config`、`branch`、`doctor`、`upgrade`、`uninstall`、`recovery`、`search`、`export`、`orchestrate`、`status`、`stop`、`resume`、`monitor`。下表列出编排相关的五项。
+
 ```mermaid
 flowchart TD
     A[orchestrate] --> B[Create batch]
     B --> C{Claim and reserve}
     S[status] --> T[Read snapshot and return]
+    M[monitor] --> V[Refresh read-only snapshots until exit]
     P[stop] --> Q[Stop dispatch, reap process tree and retain work]
     Q --> X[Finish run and block job]
     R[resume] --> D{Reconcile process and artifacts}
@@ -32,9 +35,23 @@ flowchart TD
 | Entry | Behavior |
 |---|---|
 | `parax orchestrate` | 按本批确认的模式和分工建批。只有拉起受管 CLI 才认领槽位 |
-| `parax status` | 只读模式、进度、实报模型与档位、占槽、关口和日志尾部，直接返回，不认领、不回收。单路 `--batch` 仅在整批任务都归当前项目时读取日志并返回批次详情，否则只返回全机占槽数和空的任务、调用列表 |
+| `parax status [--batch <id>] [--json]` | 只读模式、进度、实报模型与档位、占槽、关口和日志尾部，直接返回，不认领、不回收。单路 `--batch` 仅在整批任务都归当前项目时读取日志并返回批次详情，否则只返回全机占槽数和空的任务、调用列表 |
 | `parax stop <job-or-batch-id>` | 四档均先停派发，再回收进程树、排空输出，记录真实退出情况，置 `blocked` 并保留工作树和日志。`--cancel` 仅用于[支持取消的并行批次](#baseline-and-cleanup) |
 | `parax resume` | 先核对进程、规划与关口版次、已发布阶段批次、实施树与测试、QA、提交、推送、PR 和账本。仍活只观察，确认死亡才补终态，已完成只补账。仅未完成且获准的步骤重新认领；恢复操作不产生批准 |
+| `parax monitor [--batch <id>]` | 在交互终端只读查看当前项目，指定批次时仅显示该批任务。手动打开不读写自动分屏开关 |
+
+## Monitor and log viewers
+
+[监视器](../lib/orchestrator/monitor.ts) 在一个后台线程中每秒采样，展示全机槽位、项目任务、复核状态和选中任务的双流日志尾部。`live` 表示当前 tmux 会话中有该任务的活动 viewer。方向键上下选任务，`m` 折叠或展开，`B` 切换放大，Esc 返回，Ctrl+C 退出监视器。参数错误退出 2；手动查看要求标准输入和输出均为 TTY，否则提示 `parax status --json` 并退出 1。
+
+| Condition | Pane lifecycle |
+|---|---|
+| [自动分屏](config-doc.md#global-settings) | `monitor_enabled` 默认关闭。开启后，顶层 `orchestrate` 和 `resume` 按批复用监视器；嵌套调用不再开监视器。自动打开的父监视器还显示同项目中由父控派发的并行子批，手动 `--batch` 仍只看指定批次。并行派发拿到真实批次编号或实际恢复时才打开，预览、空派发、`unmatched`、`observe_live` 跳过。`status` 和 `stop` 不开窗 |
+| [分屏条件](../lib/orchestrator/monitor-tmux.ts) | 原生 Windows、无 tmux、窗格已放大、宽度低于 80 列或高度低于 20 行时跳过分屏，任务照常在后台运行。不抢焦点，不撤销用户放大 |
+| `step` | 认领成功并启动受管进程后，在写事务外异步为每个任务打开或复用一个只读 viewer。保留原有两个输出管道，viewer 从两个日志的偏移 0 开始，每 200 ms 跟读新增字节，去除 ANSI 并标明 `[stdout]`、`[stderr]`。同任务续主步时，原窗格切换到本轮的两个日志文件。关闭 viewer 或分屏失败不改变任务状态和退出码 |
+| `review`, `bypass_current`, `full`, `conflict` | 均不开 viewer。外审照常占槽，已有会话直做不占槽 |
+| `completed`, `cancelled` | 批次结清后，只关闭 `@parax_batch` 匹配且 `@parax_role` 为 `monitor` 或 `viewer` 的窗格。viewer 用 `@parax_job` 关联任务。自动档由父控决定同批收窗。运行中关闭自动开窗后，本进程已打开或复用的窗格仍按批收尾 |
+| `blocked`, `failed`, `gate_pending`, `merge_pending`, `observe_live` | 保留窗格和日志供排查或续接 |
 
 ## Workflow modes
 

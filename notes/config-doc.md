@@ -40,7 +40,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 | 17 | `project.careful_patterns` | 内置和全局规则再加项目规则，显示本项目条数 | `careful-patterns` 指定 `--project` |
 | 18 | `monitor_enabled` | `false` | `true`, `false` |
 
-`monitor_enabled` 只控制受管任务是否自动打开 `parax monitor`。默认关闭，手动调用不受影响。开启后若没有可用的分屏适配器，任务照常在后台运行。
+第 18 项 `monitor_enabled` 默认关闭。运行 `parax config set monitor_enabled true` 后，受管批次可在 tmux 中自动打开监视器，已启动的主步可打开只读日志 viewer。批次完成或取消时收窗，失败或阻塞时留窗。原生 Windows 或无 tmux 时任务照常在后台运行。手动执行 `parax monitor [--batch <id>]` 不受开关影响。它是 [14 项公共命令](orchestration-doc.md#entry-points)之一，具体分屏条件见[窗格生命周期](orchestration-doc.md#monitor-and-log-viewers)。
 
 ## Chat
 

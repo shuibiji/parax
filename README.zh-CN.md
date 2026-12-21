@@ -1,7 +1,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/parax-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/parax-hero-light.svg">
-  <img alt="ParaX — 用证据做计划，按合同实现，只发布已经通过验证的结果" src="assets/readme/parax-hero-light.svg" width="100%">
+  <img alt="ParaX：用证据做计划，按合同实现，只发布已经通过验证的结果" src="assets/readme/parax-hero-light.svg" width="100%">
 </picture>
 
 <p align="center">
@@ -35,7 +35,7 @@ ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过�
 <tr>
 <td width="50%" valign="top">
 <strong>真实执行决定结果</strong><br><br>
-测试、命令、HTTP 请求和 Browser 操作决定状态。模型说“看起来没问题”不能作为通过证据。
+测试、命令、HTTP 请求和 Browser 操作决定状态。判定通过要看执行结果，模型的口头评价不算证据。
 </td>
 <td width="50%" valign="top">
 <strong>发布前先核验，再报告结果</strong><br><br>
@@ -44,7 +44,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 </tr>
 </table>
 
-> **不能只凭一句“做完了”交接。** ParaX 使用明确的 Markdown、JSON、JSONL 和真实命令结果，把已经完成的工作交给下一阶段。
+> **交接时要拿出实际成果。** ParaX 使用明确的 Markdown、JSON、JSONL 和真实命令结果，把已经完成的工作交给下一阶段。
 
 运行原则很简单：
 
@@ -233,7 +233,9 @@ parax setup --host all
 | 跳过手动工程评审建议（`skip_eng_review`） | 关闭 |
 | 自动打开任务监控（`monitor_enabled`） | 关闭 |
 
-第 18 项 `monitor_enabled` 控制受管任务是否自动打开 `parax monitor`。关闭后仍可手动调用。没有可用的分屏适配器时，任务照常在后台运行。
+在交互终端运行 `parax monitor [--batch <id>]`，可只读查看当前项目或指定批次。第 18 项 `monitor_enabled` 默认关闭，手动查看不受影响。脚本可用 `parax status --json`。运行 `parax --help` 可查看全部 [14 项公共命令](notes/orchestration-doc.md#entry-points)。
+
+执行 `parax config set monitor_enabled true` 后，在 tmux 中启动或恢复批次时会自动打开监视器。受管主步启动后可为任务打开只读 viewer，跟读标准输出和标准错误。外审不开 viewer，关闭 viewer 不影响任务。批次完成或取消时关闭本批自动窗格，失败或阻塞时留窗供排查。原生 Windows、无 tmux、窗格已放大或尺寸过小时，任务照常在后台运行。
 
 将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
 
@@ -243,7 +245,7 @@ ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端�
 
 ### 分支创建方式
 
-默认使用 `ask`。当 Implement 或 Ship 需要离开受保护分支时，ParaX 不会猜名字，而是让你给出完整分支名，验证通过后才会创建。
+默认使用 `ask`。当 Implement 或 Ship 需要离开受保护分支时，ParaX 会请你给出完整分支名，验证通过后才会创建。
 
 如果希望 ParaX 提供建议，可以在 `parax config` 里选择 `smart`，也可以运行 `parax config set branch_naming_default smart`。Smart 会读取项目现有的本地分支和 `origin` 当前真实存在的分支；同一种格式反复出现时沿用该格式，无法看出明确习惯时才回退到 `feat`、`fix`、`refactor`、`docs`、`test` 或 `chore` 加任务短名。要为当前项目指定格式，通过标准输入把 `branch_naming` 对象传给 `parax branch configure`，例如：`printf '%s' '{"branch_naming":{"mode":"smart","pattern":"{type}/{slug}"}}' | parax branch configure`。
 

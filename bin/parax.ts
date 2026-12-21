@@ -20,6 +20,7 @@ const COMMAND_ENTRIES: Record<string, string> = {
     recovery: join(ROOT, "bin", "parax-claude-recovery.ts"),
     search: join(ROOT, "bin", "parax-search.ts"),
     export: join(ROOT, "bin", "parax-export.ts"),
+    monitor: join(ROOT, "bin", "parax-monitor.ts"),
 };
 
 const [command, ...args] = process.argv.slice(2);
@@ -31,7 +32,7 @@ const [command, ...args] = process.argv.slice(2);
 function usage(exitCode: number): never {
     process.stdout.write(
         "Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery|search|export> [options]\n" +
-        "       parax <orchestrate|status|stop|resume> [options]\n\n" +
+        "       parax <orchestrate|status|stop|resume|monitor> [options]\n\n" +
         "  setup [--host claude|codex|agy|both|all|auto] [--model <model>] [--quiet]\n" +
         "  setup --repair [--model <model>] [--quiet]\n" +
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>|careful-patterns|show [--agent H] [--json]|review H T|refresh [H|all]|concurrency [N]]\n" +
@@ -48,6 +49,7 @@ function usage(exitCode: number): never {
         "  stop <job-or-batch-id>                          Keep worktrees and evidence\n" +
         "  stop <parallel-job-or-batch-id> --cancel        Cancel the entire batch (supported parallel batches only)\n" +
         "  resume <job-or-batch-id>\n" +
+        "  monitor [--batch <id>]\n" +
         "  recovery status [--host codex]\n" +
         "  recovery cancel <session-id> [--host codex]\n",
     );

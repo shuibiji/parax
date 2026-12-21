@@ -212,6 +212,12 @@ test("CLI rejects bad arguments before checking both terminal streams", () => {
         expect(result.exitCode).toBe(2);
         expect(result.stderr.toString().trim()).toBe("Usage: parax-monitor [--batch <id>]");
     }
+    for (const args of [["--viewer"], ["--viewer", "out", "err"], ["--viewer", "out", "err", "label", "extra"]]) {
+        expect(Bun.spawnSync([process.execPath, "bin/parax-monitor.ts", ...args]).exitCode).toBe(2);
+    }
+    const manual = Bun.spawnSync([process.execPath, "bin/parax.ts", "monitor", "--batch", "x"]);
+    expect(manual.exitCode).toBe(1);
+    expect(manual.stderr.toString()).toContain("parax status --json");
     for (const stream of ["stdin", "stdout"]) {
         const result = Bun.spawnSync([process.execPath, "-e", `Object.defineProperty(process.${stream}, 'isTTY', {value:true});
             await import('./bin/parax-monitor.ts')`, "--", "bin/parax-monitor.ts", "--batch", "x"]);

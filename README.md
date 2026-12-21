@@ -1,7 +1,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/parax-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/parax-hero-light.svg">
-  <img alt="ParaX — plan with evidence, build to contract, ship what passed" src="assets/readme/parax-hero-light.svg" width="100%">
+  <img alt="ParaX: plan with evidence, build to contract, ship what passed" src="assets/readme/parax-hero-light.svg" width="100%">
 </picture>
 
 <p align="center">
@@ -233,7 +233,9 @@ The seven global keys have built-in defaults. Setup does not write a ParaX prefe
 | Skip manual engineering review recommendations (`skip_eng_review`) | Off |
 | Automatically open the task monitor (`monitor_enabled`) | Off |
 
-Item 18 (`monitor_enabled`) controls whether managed tasks open `parax monitor` automatically where supported. Turning it off leaves manual use available. Without a split-pane adapter, tasks keep running in the background.
+Run `parax monitor [--batch <id>]` in an interactive terminal to watch the current project or one batch. The monitor is read-only and works even when item 18 (`monitor_enabled`) is off. Use `parax status --json` in scripts. `parax --help` lists all 14 [public commands](notes/orchestration-doc.md#entry-points).
+
+Run `parax config set monitor_enabled true` to open a monitor automatically in tmux when starting or resuming a batch. Each managed main step can open a read-only viewer for its job's stdout and stderr. External reviews open no viewer. Closing a viewer leaves the job running. Completion or cancellation closes the batch's automatic panes; failures and blocked jobs leave them open for inspection. On native Windows, outside tmux, or in a zoomed or small pane, jobs continue in the background.
 
 Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. This creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
 

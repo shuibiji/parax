@@ -17,6 +17,7 @@ import {applyJobGuard, type Guard} from "./circuit-breaker";
 import {branchReviews} from "./evidence-query";
 import {freezeAnchor} from "./goal-anchor";
 import {handleParallel, type Dispatch} from "./batch-runner";
+import {closeBatchPanesIfSettled, openMonitorIfEnabled} from "./monitor-tmux";
 import {runAuto} from "./auto-policy";
 import {
     applyAutopilot, checkManagedReceipt, hasShipGate, shipHeader, type AutopilotEvent, type ManagedEvent as Event,
@@ -280,7 +281,8 @@ if (import.meta.main) {
  * @param owner 启动并行时的父任务与关口
  */
 async function invoke(entry: string, args: string[], owner?: {job: JobRow; state: State}) {
-    const child = Bun.spawn([process.execPath, entry, ...args], {stdout: "pipe", stderr: "pipe"});
+    const child = Bun.spawn([process.execPath, entry, ...args], {stdout: "pipe", stderr: "pipe",
+        env: {...process.env, PARAX_MONITOR_NESTED: "1"}});
     if (owner) {
         owner.state.workerPid = child.pid;
         save(owner.job, owner.state, "running");
@@ -672,9 +674,13 @@ export async function handleMode(command: string, args: string[]) {
         || job.project_id !== withParaxDbReadOnly(root, db => findProject(db, slug)?.id, "snapshot"))) {
         throw new Error("Invalid job or batch");
     }
+    if (command !== "stop" && job.status !== "completed") {
+        await openMonitorIfEnabled(job.batch_id);
+    }
     await drive(job, command);
     const snapshot = readBatchSnapshot(root, job.batch_id)!;
     const action = snapshot.jobs[0]!.status;
+    await closeBatchPanesIfSettled(job.batch_id, action);
     await Bun.write(Bun.stdout, JSON.stringify({action, active: countActiveJobRuns(root), ...snapshot}) + "\n");
     if (action === "blocked" && command !== "stop") {
         process.exitCode = 1;

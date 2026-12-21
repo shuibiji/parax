@@ -20,6 +20,7 @@ import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun
 import {checkManagedReceipt} from "./autopilot-policy";
 import {reclaimDeadSlots} from "./concurrency-manager";
 import {caseUpdate, hasPhaseRun, hasQaReview, latestJobReview, latestPhase, latestTest, planReviews, shipQaStats} from "./evidence-query";
+import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
 import {isProcessAlive, terminateProcessTree} from "./process-manager";
 import {decideShipQaReuse, type ShipQaDecision} from "./qa-gate";
 import {reconcileJob, type Checkpoint as Point, type Continuation} from "./job-recovery";
@@ -732,6 +733,9 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
                 if (findJob(stateRoot, job.id)?.status === "blocked") {
                     controller.abort();
                 }
+                if (kind === "step" && !external) {
+                    return openLogViewer(job, owner);
+                }
             },
         });
         // 先拿到进程退出码，再检查回执，失败调用也要交回关口
@@ -1322,6 +1326,7 @@ async function main(argv: string[]) {
     let action: string | undefined;
     if (command === "orchestrate") {
         job = create(args);
+        await openMonitorIfEnabled(job.batch_id);
         await drive(job);
     } else if ((command === "stop" || command === "resume") && args.length === 1) {
         job = locate(args[0]!);
@@ -1330,12 +1335,20 @@ async function main(argv: string[]) {
         } else if (command === "stop") {
             await stop(job);
         } else {
+            await openMonitorIfEnabled(job.batch_id);
             action = await resume(job);
         }
     } else {
         throw new Error("Expected orchestrate, status, stop <id> or resume <id>");
     }
     const data = await snapshot(job.batch_id);
+    // 自动档的子步骤和父控共用批次，收窗由父控负责
+    if (process.env.PARAX_MONITOR_NESTED !== "1") {
+        // 恢复动作描述本步的续接方式，整批是否完成看最后一步
+        const resumed = action === "resume_native" || action === "new_session" || action === "backfill_only" || action === "completed";
+        const last = data.jobs.at(-1)?.status;
+        await closeBatchPanesIfSettled(job.batch_id, resumed ? last : action ?? last);
+    }
     await Bun.write(Bun.stdout, JSON.stringify({action, ...data}) + "\n");
     if (command !== "stop" && (action === "blocked" || data.jobs.at(-1)?.status === "blocked")) {
         process.exitCode = 1;

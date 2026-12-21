@@ -16,6 +16,7 @@ import {paraxStateRoot, readUserConfig} from "../project-settings";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
 import {published} from "./evidence-query";
 import {checkIntegrationGate, type Violation} from "./merge-gate";
+import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
 import {isProcessAlive, terminateProcessTree} from "./process-manager";
 import {reconcileJob} from "./job-recovery";
 import {readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, type SupervisedResult} from "./agent-process";
@@ -298,6 +299,9 @@ function startWorker(job: JobRow, state: State, run: JobRunRow, external: Return
             withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
             if (findJob(stateRoot, job.id)!.status === "blocked") {
                 stop.abort();
+            }
+            if (!external) {
+                return openLogViewer(job, owner);
             }
         }});
     return {call, readonly, receiptPath};
@@ -681,6 +685,7 @@ async function resumeBatch(batchId: string) {
     if (action) {
         return action;
     }
+    await openMonitorIfEnabled(batchId);
     for (const job of readBatchSnapshot(stateRoot, batchId)!.jobs) {
         if (job.status !== "completed" && (job.status !== "queued" || job.worktree_path)) {
             await restore(job);
@@ -742,6 +747,7 @@ export async function handleParallel(command: string, args: string[]) {
             return true;
         }
         batchId = result;
+        await openMonitorIfEnabled(batchId);
     } else {
         const id = args[0];
         const job = id && (findJob(stateRoot, id) ?? readBatchSnapshot(stateRoot, id)?.jobs[0]);
@@ -764,6 +770,7 @@ export async function handleParallel(command: string, args: string[]) {
     } else {
         action = await drive(batchId);
     }
+    await closeBatchPanesIfSettled(batchId, action);
     const handoff = action === "completed" ? ["review", "qa", "ship"] : undefined;
     const response = {action, handoff, active: countActiveJobRuns(stateRoot), ...readBatchSnapshot(stateRoot, batchId)};
     await Bun.write(Bun.stdout, JSON.stringify(response) + "\n");

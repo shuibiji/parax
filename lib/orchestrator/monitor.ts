@@ -10,6 +10,8 @@ import {inspectClaudeRecovery} from "../claude-recovery";
 import {inspectCodexRecovery} from "../codex-recovery";
 import {projectStateDir, withParaxDbReadOnly} from "../db";
 import {paraxStateRoot} from "../project-settings";
+import {workerBatch} from "./job-store";
+import {listLiveViewerJobs} from "./monitor-tmux";
 
 export interface MonitorJobRow {
     jobNo: number;
@@ -126,7 +128,7 @@ export async function buildMonitorSnapshot(
     slug: string, request: MonitorRequest = {}, env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<MonitorSnapshot> {
     const root = paraxStateRoot(env);
-    const data = withParaxDbReadOnly(root, (db, version) => {
+    const {parallelBatch: linkedBatch, ...data} = withParaxDbReadOnly(root, (db, version) => {
         if (version < 4) {
             return null;
         }
@@ -135,7 +137,19 @@ export async function buildMonitorSnapshot(
                 (SELECT count(*) FROM parax_job_runs WHERE status IN ('starting','running')) AS activeSlots,
                 coalesce((SELECT max_concurrency FROM parax_user_configs WHERE user_id =
                     (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')), 4) AS maxConcurrency`).get()!;
-            const jobs = db.query<JobData, [string, string | null]>(`SELECT j.id AS jobId, j.job_no AS jobNo,
+            // 自动父控在并行调用返回前只持有集成进程号
+            let parallelBatch: string | null = null;
+            if (request.batchId && env.PARAX_MONITOR_AUTO === "1") {
+                const parent = db.query<{project_id: string; batch: string | null; pid: number | null}, [string, string]>(`SELECT
+                    j.project_id, j.result_summary_json->>'parallelBatch' AS batch, j.result_summary_json->>'workerPid' AS pid
+                    FROM parax_jobs j JOIN parax_projects p ON p.id = j.project_id
+                    WHERE p.slug = ? AND j.batch_id = ? AND j.job_no = 1 AND j.workflow_mode = 'auto'`).get(slug, request.batchId);
+                parallelBatch = parent?.batch ?? null;
+                if (!parallelBatch && parent?.pid) {
+                    parallelBatch = workerBatch(db, parent.project_id, parent.pid) ?? null;
+                }
+            }
+            const jobs = db.query<JobData, [string, string | null, string | null]>(`SELECT j.id AS jobId, j.job_no AS jobNo,
                 j.batch_id AS batchId, j.skill_name AS skill, j.agent_code AS agent, j.worktree_branch AS branch,
                 j.status, j.assignment AS detail, j.created_at AS created,
                 CASE WHEN j.status IN ('completed','failed','cancelled') THEN j.updated_at END AS finished,
@@ -144,17 +158,18 @@ export async function buildMonitorSnapshot(
                 FROM parax_jobs j JOIN parax_projects p ON p.id = j.project_id
                 LEFT JOIN parax_job_runs r ON r.id = (SELECT id FROM parax_job_runs
                     WHERE job_id = j.id AND run_kind = 'review' ORDER BY run_no DESC LIMIT 1)
-                WHERE p.slug = ?1 AND (?2 IS NULL OR j.batch_id = ?2)
+                WHERE p.slug = ?1 AND (?2 IS NULL OR j.batch_id IN (?2, ?3))
                 ORDER BY CASE WHEN j.status IN ('blocked','failed') THEN 0
                     WHEN j.status IN ('gate_pending','merge_pending') THEN 1
                     WHEN j.status IN ('running','reviewing') THEN 2 WHEN j.status = 'queued' THEN 3 ELSE 4 END,
-                    j.batch_id, j.job_no`).all(slug, request.batchId ?? null);
-            return {...slots, jobs};
+                    j.batch_id, j.job_no`).all(slug, request.batchId ?? null, parallelBatch);
+            return {...slots, jobs, parallelBatch};
         }).deferred();
-    }, "snapshot") ?? {activeSlots: 0, maxConcurrency: 4, jobs: []};
+    }, "snapshot") ?? {activeSlots: 0, maxConcurrency: 4, jobs: [], parallelBatch: null};
+    const live = await listLiveViewerJobs(linkedBatch ? undefined : request.batchId);
     const now = Date.now();
     const jobs = data.jobs.map(({created, finished, reviewStart, reviewEnd, ...row}) => ({
-        ...row, hasPane: false, detail: Bun.stripANSI(row.detail), elapsed: elapsed(created, finished, now),
+        ...row, hasPane: live.has(row.jobId), detail: Bun.stripANSI(row.detail), elapsed: elapsed(created, finished, now),
         reviewElapsed: reviewStart ? elapsed(reviewStart, reviewEnd, now) : null, stdoutTail: "", stderrTail: "",
     }));
     const selected = jobs.find(job => job.jobId === request.selectedJobId) ?? jobs[0];
@@ -177,7 +192,7 @@ if (!Bun.isMainThread && Bun.main === import.meta.path) {
     });
 }
 
-// 严格对齐 v27 配色（256/TrueColor 均友好，禁用廉价高饱和纯色）
+// 监视器共用的终端配色与文字样式
 const ANSI = {
     reset: "\x1b[0m",
     bold: "\x1b[1m",
@@ -199,10 +214,19 @@ const ANSI = {
 const DOCK_ROWS = 6;
 const ANSI_RE = /\x1b\[[0-9;]*m/g;
 
+/**
+ * 计算去除颜色和样式后的文本长度
+ * @param s 带终端样式的文本
+ */
 function visLen(s: string): number {
     return s.replace(ANSI_RE, "").length;
 }
 
+/**
+ * 将文本整理成单行并截短超宽部分
+ * @param s 原始文本
+ * @param width 可用宽度
+ */
 function clip(s: string, width: number): string {
     if (width <= 0) {
         return "";
@@ -217,11 +241,23 @@ function clip(s: string, width: number): string {
     return plain.slice(0, width - 1) + "…";
 }
 
+/**
+ * 在文本右侧补空格以对齐列宽
+ * @param s 待对齐的文本
+ * @param width 目标列宽
+ */
 function padRight(s: string, width: number): string {
     const gap = Math.max(0, width - visLen(s));
     return s + " ".repeat(gap);
 }
 
+/**
+ * 把两段内容分别排在行首和行尾
+ * @param left 左侧内容
+ * @param right 右侧内容
+ * @param width 整行宽度
+ * @param bg 行背景色
+ */
 function padLine(left: string, right: string, width: number, bg = ""): string {
     const l = left;
     const r = right;
@@ -229,6 +265,10 @@ function padLine(left: string, right: string, width: number, bg = ""): string {
     return `${bg}${l}${" ".repeat(gap)}${r}${padRight("", Math.max(0, width - visLen(l) - gap - visLen(r)))}${ANSI.reset}`;
 }
 
+/**
+ * 按任务或调用状态选取文字颜色
+ * @param status 当前状态
+ */
 function statusColor(status: string): string {
     if (status === "running" || status === "reviewing" || status === "starting") {
         return ANSI.blue;
@@ -245,11 +285,25 @@ function statusColor(status: string): string {
     return ANSI.dim;
 }
 
+/**
+ * 用宿主对应的颜色显示名称
+ * @param agent 宿主代号
+ */
 function agentBadge(agent: string): string {
-    const color = agent === "agy" ? ANSI.green : agent === "claude" ? ANSI.amber : ANSI.blue;
+    let color = ANSI.blue;
+    if (agent === "agy") {
+        color = ANSI.green;
+    } else if (agent === "claude") {
+        color = ANSI.amber;
+    }
     return `${color}${agent}${ANSI.reset}`;
 }
 
+/**
+ * 显示全机槽位的占用比例和数量
+ * @param active 已占用槽位数
+ * @param max 并发上限
+ */
 function slotMeter(active: number, max: number): string {
     const cells = Math.min(Math.max(max, 1), 8);
     const filled = Math.min(cells, Math.round((active / Math.max(max, 1)) * cells));
@@ -258,6 +312,10 @@ function slotMeter(active: number, max: number): string {
     return `${on}${off} ${ANSI.white}${ANSI.bold}${active}/${max}${ANSI.reset}`;
 }
 
+/**
+ * 汇总需要关注的任务和恢复记录数量
+ * @param snap 当前监控快照
+ */
 function summaryBadges(snap: MonitorSnapshot): string[] {
     const count = (status: string) => snap.jobs.filter(j => j.status === status).length;
     const blocked = count("blocked");
@@ -265,25 +323,51 @@ function summaryBadges(snap: MonitorSnapshot): string[] {
     const merge = count("merge_pending");
     const failed = count("failed");
     const parts: string[] = [];
-    if (blocked) parts.push(`${ANSI.bgRedPill} ${blocked} blocked ${ANSI.reset}`);
-    if (gate) parts.push(`${ANSI.bgAmberPill} ${gate} gate_pending ${ANSI.reset}`);
-    if (merge) parts.push(`${ANSI.bgAmberPill} ${merge} merge_pending ${ANSI.reset}`);
-    if (failed) parts.push(`${ANSI.bgRedPill} ${failed} failed ${ANSI.reset}`);
-    if (snap.recovery.length) parts.push(`${ANSI.dim}recovery: ${snap.recovery.length}${ANSI.reset}`);
+    if (blocked) {
+        parts.push(`${ANSI.bgRedPill} ${blocked} blocked ${ANSI.reset}`);
+    }
+    if (gate) {
+        parts.push(`${ANSI.bgAmberPill} ${gate} gate_pending ${ANSI.reset}`);
+    }
+    if (merge) {
+        parts.push(`${ANSI.bgAmberPill} ${merge} merge_pending ${ANSI.reset}`);
+    }
+    if (failed) {
+        parts.push(`${ANSI.bgRedPill} ${failed} failed ${ANSI.reset}`);
+    }
+    if (snap.recovery.length) {
+        parts.push(`${ANSI.dim}recovery: ${snap.recovery.length}${ANSI.reset}`);
+    }
     return parts;
 }
 
+/**
+ * 汇总运行中、成功和中断的复核数量
+ * @param snap 当前监控快照
+ */
 function reviewSummary(snap: MonitorSnapshot): string {
     const r = snap.jobs.filter(j => j.reviewStatus === "running" || j.reviewStatus === "starting").length;
     const o = snap.jobs.filter(j => j.reviewStatus === "ok").length;
     const i = snap.jobs.filter(j => j.reviewStatus === "interrupted").length;
     const parts: string[] = [];
-    if (r) parts.push(`${ANSI.blue}${r} running${ANSI.reset}`);
-    if (o) parts.push(`${ANSI.green}${o} ok${ANSI.reset}`);
-    if (i) parts.push(`${ANSI.red}${i} interrupted${ANSI.reset}`);
+    if (r) {
+        parts.push(`${ANSI.blue}${r} running${ANSI.reset}`);
+    }
+    if (o) {
+        parts.push(`${ANSI.green}${o} ok${ANSI.reset}`);
+    }
+    if (i) {
+        parts.push(`${ANSI.red}${i} interrupted${ANSI.reset}`);
+    }
     return `${ANSI.dim}review:${ANSI.reset} ${parts.length ? parts.join(`${ANSI.dim} · ${ANSI.reset}`) : `${ANSI.dim}0${ANSI.reset}`}`;
 }
 
+/**
+ * 按列宽排出一行任务并突出选中项
+ * @param j 当前任务
+ * @param selected 是否选中
+ * @param widths 各列宽度
+ */
 function renderJobRow(j: MonitorJobRow, selected: boolean, widths: number[]): string {
     const [wNo, wPane, wSkill, wAgent, wBranch, wStatus, wTime, wRev, wDetail] = widths as [number, number, number, number, number, number, number, number, number];
     const bg = selected ? ANSI.bgSel : "";
@@ -302,6 +386,10 @@ function renderJobRow(j: MonitorJobRow, selected: boolean, widths: number[]): st
     return `${bg}${bar}${cols.join(" ")}${ANSI.reset}`;
 }
 
+/**
+ * 为任务详情列分配固定列之外的剩余宽度
+ * @param leftW 任务列表可用宽度
+ */
 function computeWidths(leftW: number): number[] {
     const fixed = [4, 4, 11, 6, 16, 13, 5, 11];
     const separators = 1 + fixed.length;
@@ -309,6 +397,12 @@ function computeWidths(leftW: number): number[] {
     return [...fixed, detail];
 }
 
+/**
+ * 在标题栏显示槽位、任务概况和视图图标
+ * @param snap 当前监控快照
+ * @param state 终端视图状态
+ * @param rangeLabel 当前可见的任务范围
+ */
 function renderHeader(snap: MonitorSnapshot, state: MonitorViewState, rangeLabel: string): string {
     const leftParts = [
         `${ANSI.cyan}${ANSI.bold}parax monitor${ANSI.reset}`,
@@ -316,11 +410,12 @@ function renderHeader(snap: MonitorSnapshot, state: MonitorViewState, rangeLabel
         `${ANSI.dim}jobs ${snap.jobs.length}${ANSI.reset}`,
         rangeLabel ? `${ANSI.blue}[${rangeLabel}]${ANSI.reset}` : "",
     ].filter(Boolean).join("  ");
-    const icons = state.mode === "mini"
-        ? `${ANSI.cyan}▸ ⤢${ANSI.reset}`
-        : state.mode === "zoom"
-            ? `${ANSI.cyan}⤡${ANSI.reset}`
-            : `${ANSI.cyan}▾ ⤢${ANSI.reset}`;
+    let icons = `${ANSI.cyan}▾ ⤢${ANSI.reset}`;
+    if (state.mode === "mini") {
+        icons = `${ANSI.cyan}▸ ⤢${ANSI.reset}`;
+    } else if (state.mode === "zoom") {
+        icons = `${ANSI.cyan}⤡${ANSI.reset}`;
+    }
     const rightParts = [
         ...summaryBadges(snap),
         reviewSummary(snap),
@@ -329,6 +424,12 @@ function renderHeader(snap: MonitorSnapshot, state: MonitorViewState, rangeLabel
     return padLine(` ${leftParts}`, `${rightParts} `, Math.max(40, state.cols), ANSI.bgBar);
 }
 
+/**
+ * 显示选中任务的复核信息和日志尾部
+ * @param job 当前选中的任务
+ * @param width 详情区宽度
+ * @param height 详情区行数
+ */
 function renderDetailLines(job: MonitorJobRow | undefined, width: number, height: number): string[] {
     const lines: string[] = [];
     if (!job) {
@@ -360,6 +461,12 @@ function renderDetailLines(job: MonitorJobRow | undefined, width: number, height
     return lines.slice(0, height).map(line => padRight(line, width));
 }
 
+/**
+ * 按可用行数显示宿主恢复记录
+ * @param recs 两个宿主的恢复记录
+ * @param width 恢复区宽度
+ * @param height 恢复区行数
+ */
 function renderRecoveryLines(recs: MonitorRecoveryRow[], width: number, height: number): string[] {
     const lines: string[] = [
         `${ANSI.blue}${clip(`recovery status (${recs.length})`, width)}${ANSI.reset}`,
@@ -375,7 +482,9 @@ function renderRecoveryLines(recs: MonitorRecoveryRow[], width: number, height: 
 }
 
 /**
- * 渲染纯英文、100% 纯只读的 parax monitor 单帧画面（零控制按钮、零筛选、零 Tab 切页）
+ * 根据终端视图渲染一帧只读监控画面
+ * @param snap 当前监控快照
+ * @param state 视图模式、选中任务、滚动位置和终端尺寸
  */
 export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewState): string {
     const cols = Math.max(40, state.cols);
@@ -399,7 +508,9 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
         const visStart = Math.min(Math.max(0, state.scroll), Math.max(0, total - 1));
         const bodyRows: string[] = [];
         for (const j of snap.jobs.slice(visStart)) {
-            if (bodyRows.length >= listHeight) break;
+            if (bodyRows.length >= listHeight) {
+                break;
+            }
             bodyRows.push(renderJobRow(j, selected?.jobId === j.jobId, widths));
             if (j.reviewStatus && bodyRows.length < listHeight) {
                 const child = `   ${ANSI.dim}└ run review  ${j.reviewHost ?? "-"}  silent  ${j.reviewElapsed ?? "-"}  ${ANSI.reset}${statusColor(j.reviewStatus)}${j.reviewStatus}${ANSI.reset}${ANSI.dim}  0 panes${ANSI.reset}`;
@@ -409,7 +520,9 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
         if (!total && snap.emptyNotice) {
             bodyRows.push(padRight(` ${ANSI.dim}${clip(snap.emptyNotice, cols - 2)}${ANSI.reset}`, cols));
         }
-        while (bodyRows.length < listHeight) bodyRows.push("");
+        while (bodyRows.length < listHeight) {
+            bodyRows.push("");
+        }
         out.push(...bodyRows);
 
         out.push(`${ANSI.line}${"─".repeat(cols)}${ANSI.reset}`);
