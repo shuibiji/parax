@@ -8,9 +8,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb} from "../lib/db";
-import {createJobBatch} from "../lib/orchestrator/job-store";
-import {buildMonitorSnapshot} from "../lib/orchestrator/monitor";
-import {closeBatchPanesIfSettled, listLiveViewerJobs, openLogViewer, openMonitorIfEnabled} from "../lib/orchestrator/monitor-tmux";
+import {createJobBatch} from "../lib/orchestrator/runtime/store";
+import {buildMonitorSnapshot} from "../lib/orchestrator/monitor/view";
+import {closeBatchPanesIfSettled, listLiveViewerJobs, openLogViewer, openMonitorIfEnabled} from "../lib/orchestrator/monitor/tmux";
 
 const root = join(import.meta.dir, "..");
 const cli = [process.execPath, join(root, "bin/parax.ts")];

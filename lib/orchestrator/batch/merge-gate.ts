@@ -4,7 +4,7 @@
 
 import {realpathSync} from "node:fs";
 import {isAbsolute, join, posix, relative, sep} from "node:path";
-import {git, physicalPath} from "./worktree-manager";
+import {git, physicalPath} from "./worktree";
 
 interface GateInput {
     worktreePath: string;

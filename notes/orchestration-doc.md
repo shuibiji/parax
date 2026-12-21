@@ -42,12 +42,12 @@ flowchart TD
 
 ## Monitor and log viewers
 
-[监视器](../lib/orchestrator/monitor.ts) 在一个后台线程中每秒采样，展示全机槽位、项目任务、复核状态和选中任务的双流日志尾部。`live` 表示当前 tmux 会话中有该任务的活动 viewer。方向键上下选任务，`m` 折叠或展开，`B` 切换放大，Esc 返回，Ctrl+C 退出监视器。参数错误退出 2；手动查看要求标准输入和输出均为 TTY，否则提示 `parax status --json` 并退出 1。
+[监视器](../lib/orchestrator/monitor/view.ts) 在一个后台线程中每秒采样，展示全机槽位、项目任务、复核状态和选中任务的双流日志尾部。`live` 表示当前 tmux 会话中有该任务的活动 viewer。方向键上下选任务，`m` 折叠或展开，`B` 切换放大，Esc 返回，Ctrl+C 退出监视器。参数错误退出 2；手动查看要求标准输入和输出均为 TTY，否则提示 `parax status --json` 并退出 1。
 
 | Condition | Pane lifecycle |
 |---|---|
 | [自动分屏](config-doc.md#global-settings) | `monitor_enabled` 默认关闭。开启后，顶层 `orchestrate` 和 `resume` 按批复用监视器；嵌套调用不再开监视器。自动打开的父监视器还显示同项目中由父控派发的并行子批，手动 `--batch` 仍只看指定批次。并行派发拿到真实批次编号或实际恢复时才打开，预览、空派发、`unmatched`、`observe_live` 跳过。`status` 和 `stop` 不开窗 |
-| [分屏条件](../lib/orchestrator/monitor-tmux.ts) | 原生 Windows、无 tmux、窗格已放大、宽度低于 80 列或高度低于 20 行时跳过分屏，任务照常在后台运行。不抢焦点，不撤销用户放大 |
+| [分屏条件](../lib/orchestrator/monitor/tmux.ts) | 原生 Windows、无 tmux、窗格已放大、宽度低于 80 列或高度低于 20 行时跳过分屏，任务照常在后台运行。不抢焦点，不撤销用户放大 |
 | `step` | 认领成功并启动受管进程后，在写事务外异步为每个任务打开或复用一个只读 viewer。保留原有两个输出管道，viewer 从两个日志的偏移 0 开始，每 200 ms 跟读新增字节，去除 ANSI 并标明 `[stdout]`、`[stderr]`。同任务续主步时，原窗格切换到本轮的两个日志文件。关闭 viewer 或分屏失败不改变任务状态和退出码 |
 | `review`, `bypass_current`, `full`, `conflict` | 均不开 viewer。外审照常占槽，已有会话直做不占槽 |
 | `completed`, `cancelled` | 批次结清后，只关闭 `@parax_batch` 匹配且 `@parax_role` 为 `monitor` 或 `viewer` 的窗格。viewer 用 `@parax_job` 关联任务。自动档由父控决定同批收窗。运行中关闭自动开窗后，本进程已打开或复用的窗格仍按批收尾 |
@@ -73,7 +73,7 @@ flowchart TD
 | `parax_jobs` (20) | `project_id`, `batch_id`, `job_no`, `skill_name`, `workflow_mode`, `assignment`, `execution_mode`, `agent_code`, `model_override`, `effort_override`, `allowed_paths_json`, `worktree_branch`, `worktree_path`, `status`, `result_summary_json` | 同批限一个项目和模式。`job_no` 从 1 递增，批内唯一。工具取 `claude`、`codex`、`agy`；模型和档位跟随工具时留空。隔离写任务记录授权路径数组、分支和目录。短回执为 JSON 对象，保存进程归属、停点、关口版次、已纳入成果、返工计数或失败原因 |
 | `parax_job_runs` (15) | `job_id`, `run_no`, `run_kind`, `agent_code`, `reported_model`, `reported_effort`, `cli_session_id`, `status`, `exit_code`, `finished_at` | 每次受管拉起一行。`run_no` 从 1 递增，任务内唯一；`step` 为主步，`review` 为只读复核。按实记工具、披露值、原生会话 ID 和退出码，未知值留空。同线程续接也分配新序号 |
 
-[编排类型](../lib/orchestrator/job-types.ts)限定 `plan`、`plan-review`、`plan-design-review`、`plan-case-review`、`plan-eng-review`、`implement`、`review`、`qa`、`ship`。执行方式为当前会话 `current`、只读会话 `worker_readonly` 或隔离写会话 `worker_worktree`。
+[编排类型](../lib/orchestrator/runtime/types.ts)限定 `plan`、`plan-review`、`plan-design-review`、`plan-case-review`、`plan-eng-review`、`implement`、`review`、`qa`、`ship`。执行方式为当前会话 `current`、只读会话 `worker_readonly` 或隔离写会话 `worker_worktree`。
 
 ## State transitions
 
@@ -92,11 +92,11 @@ flowchart TD
 
 ## Store protocol
 
-[运行表存取](../lib/orchestrator/job-store.ts)负责批次、任务、调用和槽位。写入使用 `withParaxDb` 的连接，统一走 [withTransaction](db-storage-doc.md#transactions-and-records)。外层 `BEGIN IMMEDIATE`，每次写入都要求 `changes === 1`，包括熔断器在状态不变时保存回执。多步写入失败整笔回滚。
+[运行表存取](../lib/orchestrator/runtime/store.ts)负责批次、任务、调用和槽位。写入使用 `withParaxDb` 的连接，统一走 [withTransaction](db-storage-doc.md#transactions-and-records)。外层 `BEGIN IMMEDIATE`，每次写入都要求 `changes === 1`，包括熔断器在状态不变时保存回执。多步写入失败整笔回滚。
 
 写事务内，`findJob`、`readBatchSnapshot` 和 `listActiveJobRuns` 直接使用当前 `db`，可见本事务尚未提交的更新。事务外按绝对路径 `stateRoot` 查询运行表时使用[只读快照](db-storage-doc.md#connection-flow)，仅查看已提交的数据。按集成进程定位并行批次时沿用默认的 `live` 只读连接。
 
-[业务证据查询](../lib/orchestrator/evidence-query.ts)只使用调用方传入的连接，读取项目、方案、阶段任务、CASE、评审、QA 和测试凭证。分工确认随建批事务读回，Ship QA 复用通过 `readPlanning` 读取 CASE 时间。
+[业务证据查询](../lib/orchestrator/runtime/evidence.ts)只使用调用方传入的连接，读取项目、方案、阶段任务、CASE、评审、QA 和测试凭证。分工确认随建批事务读回，Ship QA 复用通过 `readPlanning` 读取 CASE 时间。
 
 | API | Contract and consumer |
 |---|---|
@@ -120,7 +120,7 @@ flowchart TD
 
 ### Waves and dependencies
 
-[排班类型](../lib/orchestrator/batch-planner.ts)以批内唯一的 `taskKey` 标识任务，`dependsOn` 列出直接前置任务的键。[planExecutionWaves](../lib/orchestrator/batch-planner.ts) 每波按输入顺序扫描剩余任务，只选前置任务都已排入更早波次、且与本波已选任务的写路径互不重叠的项。其余顺延。重复键、未知依赖或剩余任务成环时报错。`wave` 从 1 递增，`jobNo` 按波次和波内顺序从 1 连续编号，对应建批时的 `job_no`。
+[排班类型](../lib/orchestrator/batch/planner.ts)以批内唯一的 `taskKey` 标识任务，`dependsOn` 列出直接前置任务的键。[planExecutionWaves](../lib/orchestrator/batch/planner.ts) 每波按输入顺序扫描剩余任务，只选前置任务都已排入更早波次、且与本波已选任务的写路径互不重叠的项。其余顺延。重复键、未知依赖或剩余任务成环时报错。`wave` 从 1 递增，`jobNo` 按波次和波内顺序从 1 连续编号，对应建批时的 `job_no`。
 
 `allowedPaths` 使用仓库内的 POSIX 相对路径，归一化后比较完整路径段。相同路径和祖先目录都算重叠，`.` 覆盖全仓。`lib/db` 包含 `lib/db/schema.ts`，与 `lib/db2` 分开。空数组不占写路径，仍须等前置任务通过。
 
@@ -128,7 +128,7 @@ flowchart TD
 
 | Gate | Action |
 |---|---|
-| Preview | [buildGuidedDispatchPreview](../lib/orchestrator/batch-planner.ts) 只接收[本轮严格工作稿](autoplan-doc.md#tasks-and-pre-gate-verification)的任务分工、适用阶段保留的输入路径和当前 `baseSha`。不查询旧 Plan、阶段批次或 `parax_jobs`。最终关口一屏列出序号、波次、任务、依赖、执行方式、工具、模型、档位和授权路径。未指定的覆盖显示 `Follow`，入库为 `NULL` |
+| Preview | [buildGuidedDispatchPreview](../lib/orchestrator/batch/planner.ts) 只接收[本轮严格工作稿](autoplan-doc.md#tasks-and-pre-gate-verification)的任务分工、适用阶段保留的输入路径和当前 `baseSha`。不查询旧 Plan、阶段批次或 `parax_jobs`。最终关口一屏列出序号、波次、任务、依赖、执行方式、工具、模型、档位和授权路径。未指定的覆盖显示 `Follow`，入库为 `NULL` |
 | Approved | 调用方按本轮输入发布后调用 `confirmAndPersistDispatch`。仅 `approved === true` 且有任务时开启写事务。调用方的同步 `readBackApproved` 在同一连接上按本轮发布回执核对正式 Plan、阶段任务与获批工作稿，返回 `true` 才按预览顺序调用一次 `createJobBatch`。整批以 `guided`、`queued` 入库，返回 `ConfirmedDispatchBatch`，任一行写入失败整批回滚 |
 | Cancelled or unmatched | 取消、拒绝、空任务或读回不一致时返回 `null`，不写分工，保留已存 Plan、CASE、工程清单和阶段任务 |
 
@@ -146,7 +146,7 @@ flowchart TD
 
 ## M4 automatic modes
 
-[四档入口](../lib/orchestrator/mode-router.ts)只锁本批。默认 `standard` 仍逐步交还用户，`guided` 仍需本人接受 Plan 和批准 Autoplan 最终版。两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行。`standard`、`guided` 单路和两种自动档父控只接受普通 `stop <job-or-batch-id>`，停派后由原调度回收进程，保留工作树与证据供 `resume` 按原停点对账。运行状态只写 v4 的两张运行表。
+[四档入口](../lib/orchestrator/modes/router.ts)只锁本批。默认 `standard` 仍逐步交还用户，`guided` 仍需本人接受 Plan 和批准 Autoplan 最终版。两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行。`standard`、`guided` 单路和两种自动档父控只接受普通 `stop <job-or-batch-id>`，停派后由原调度回收进程，保留工作树与证据供 `resume` 按原停点对账。运行状态只写 v4 的两张运行表。
 
 ```mermaid
 flowchart TD
@@ -172,10 +172,10 @@ flowchart TD
 | Entry or gate | Action |
 |---|---|
 | `parax orchestrate --mode auto --accept <decision-id>` | [Plan 交棒](plan-doc.md#phase-6-handoff)使用本项目有效的 `source=user`、`decision=Plan Accept <PLAN_FILE>`，`rationale` 保存用户原话。核对分支与决定时间，早于当前正式版的决定失效。缺少决定时保留 `gate_pending`，用户答复以批次 ID 为 `session` 写入同样的决定后再 `resume`。只有此项记作 `plan_accept` 的 `human_signed` |
-| [Auto](../lib/orchestrator/auto-policy.ts) | 默认单路执行需求、适用设计、用例和工程评审。只替代锚点内的评审取舍及 [Autoplan 最终关口](autoplan-doc.md#final-approval-and-revisions)，逐项记 `auto_policy`、阶段、理由与时间。工审须为本分支当前提交、七天内的最新 clean 记录。两档均不在中途弹分工表 |
+| [Auto](../lib/orchestrator/modes/auto-mode.ts) | 默认单路执行需求、适用设计、用例和工程评审。只替代锚点内的评审取舍及 [Autoplan 最终关口](autoplan-doc.md#final-approval-and-revisions)，逐项记 `auto_policy`、阶段、理由与时间。工审须为本分支当前提交、七天内的最新 clean 记录。两档均不在中途弹分工表 |
 | `auto --parallel <dispatch.json> --approve` | 仅启动时显式点名并确认分工，保留当次分工输入。对已发布且工审通过的同一 Plan，由 [M3](#m3-parallel-dispatch) 读回获批稿与各阶段批次并执行。并行完成后接 Review、QA、Ship |
-| `parax orchestrate --mode autopilot --assignment "<request>"` | [Autopilot](../lib/orchestrator/autopilot-policy.ts) 先锁用户原话再派发 Plan。范围内的 Plan 发布和最终评审批准均记 `auto_policy`，不记人工签字。按 Plan 回执的 `change` 选择实际步骤，收集 `assumptions` 和决定 |
+| `parax orchestrate --mode autopilot --assignment "<request>"` | [Autopilot](../lib/orchestrator/modes/autopilot-mode.ts) 先锁用户原话再派发 Plan。范围内的 Plan 发布和最终评审批准均记 `auto_policy`，不记人工签字。按 Plan 回执的 `change` 选择实际步骤，收集 `assumptions` 和决定 |
 | `AUTOPILOT_PRUNE_THRESHOLDS` | 文件数至多 3 且变更行至多 120，且不涉及架构、schema 或公开接口，才略过需求审与用例审。其余保留两项。含 UI 保留设计审，无 UI 略过。逐项保留略过理由，始终执行 `plan-eng-review` 和 `qa` |
-| [目标关口](../lib/orchestrator/goal-anchor.ts) | 冻结原话、目标、排除项、验收与版次。子步骤在回执 `events` 返回决定或外审提案，无权批准、代签或宣告交付。外审改向、删减排除或验收、目标冲突、方向不可行、缺权、未知脏树、需本人接受风险或降低断言时，立即停在 `gate_pending` 或 `blocked`。修订递增版次，拒收旧版答复，未答保留关口。新答复须为同批用户在关口后给出的 `Plan Accept v<version> <PLAN_FILE>` |
-| [熔断](../lib/orchestrator/circuit-breaker.ts) | `repair_failed` 按原 CASE 或验收键与归一化失败特征归并，改名沿用计数；第二轮复验仍失败即停，保留两轮补丁、日志与工作树。`cross_stage_rework` 按全批累计，QA 改码回 Review、Review 打回 Implement 等合计最多两轮，第三次请求在改码前停。规划修订三轮封顶，任一先触限即停。限流、5xx、断网另记技术重试，续跑沿用原账 |
+| [目标关口](../lib/orchestrator/modes/guard.ts) | 冻结原话、目标、排除项、验收与版次。子步骤在回执 `events` 返回决定或外审提案，无权批准、代签或宣告交付。外审改向、删减排除或验收、目标冲突、方向不可行、缺权、未知脏树、需本人接受风险或降低断言时，立即停在 `gate_pending` 或 `blocked`。修订递增版次，拒收旧版答复，未答保留关口。新答复须为同批用户在关口后给出的 `Plan Accept v<version> <PLAN_FILE>` |
+| [熔断](../lib/orchestrator/modes/guard.ts) | `repair_failed` 按原 CASE 或验收键与归一化失败特征归并，改名沿用计数；第二轮复验仍失败即停，保留两轮补丁、日志与工作树。`cross_stage_rework` 按全批累计，QA 改码回 Review、Review 打回 Implement 等合计最多两轮，第三次请求在改码前停。规划修订三轮封顶，任一先触限即停。限流、5xx、断网另记技术重试，续跑沿用原账 |
 | [PR 终点](ship-doc.md#documentation-and-pr) | 自动档沿用既有测试、外审、推送和交付权限。`autopilot` 将自推前提、自动决定、裁剪理由置于原文最前。父控只接收单路交付核实的开放 PR/MR 地址，核实后记账并停手；无平台回读交人。严禁自动合入 main、强推或发布 `1.0.0` |

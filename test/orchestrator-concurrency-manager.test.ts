@@ -8,11 +8,11 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, withTransaction} from "../lib/db";
-import {claimSlot, releaseSlotForNextStage} from "../lib/orchestrator/concurrency-manager";
+import {claimSlot, releaseSlotForNextStage} from "../lib/orchestrator/runtime/slots";
 import {
     createJobBatch, findJob, finishJobRun, listActiveJobRuns, listJobRuns, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
-} from "../lib/orchestrator/job-store";
-import type {ExecutionMode, ProcessLivenessProbe} from "../lib/orchestrator/job-types";
+} from "../lib/orchestrator/runtime/store";
+import type {ExecutionMode, ProcessLivenessProbe} from "../lib/orchestrator/runtime/types";
 
 let root: string;
 

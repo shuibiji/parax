@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/decision-log";
-import {claimJobForRun, createJobBatch, finishJobRun, readBatchSnapshot, replaceJobSummary} from "../lib/orchestrator/job-store";
+import {claimJobForRun, createJobBatch, finishJobRun, readBatchSnapshot, replaceJobSummary} from "../lib/orchestrator/runtime/store";
 import {replaceImplementationTasks} from "../lib/plan-artifact";
 import {planBody, seedCase, seedPlan} from "./helpers/artifact-handoff";
 

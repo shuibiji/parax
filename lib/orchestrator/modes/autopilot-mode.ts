@@ -2,10 +2,9 @@
  * @fileoverview 按用户原话直启全自动作业，裁剪评审并在 PR 顶部披露自动决定
  */
 import {existsSync, readFileSync} from "node:fs";
-import {applyJobGuard, type GuardEvent, type GuardResult} from "./circuit-breaker";
-import {applyGate, type GoalGate} from "./goal-anchor";
-import {findJob, readBatchSnapshot} from "./job-store";
-import type {JobSkill, WorkflowMode} from "./job-types";
+import {applyGate, applyJobGuard, type GoalGate, type GuardEvent, type GuardResult} from "./guard";
+import {findJob, readBatchSnapshot} from "../runtime/store";
+import type {JobSkill, WorkflowMode} from "../runtime/types";
 
 // 文件数和变更行数都在上限内才算小修
 export const AUTOPILOT_PRUNE_THRESHOLDS = {maxFiles: 3, maxChangedLines: 120} as const;

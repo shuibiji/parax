@@ -3,10 +3,10 @@
  */
 import type {Database} from "bun:sqlite";
 import {posix} from "node:path";
-import type {AgentName} from "../agents";
-import {withTransaction} from "../db";
-import {createJobBatch} from "./job-store";
-import type {ExecutionMode, JobSkill, JobStatus, WorkflowMode} from "./job-types";
+import type {AgentName} from "../../agents";
+import {withTransaction} from "../../db";
+import {createJobBatch} from "../runtime/store";
+import type {ExecutionMode, JobSkill, JobStatus, WorkflowMode} from "../runtime/types";
 
 // 工作稿中的任务以批内唯一键引用前置任务
 export interface WaveTaskInput {

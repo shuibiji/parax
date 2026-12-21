@@ -102,7 +102,7 @@ flowchart TD
 |---|---|
 | Cold read | `withParaxDbReadOnly(stateRoot, fn)` 遇 `parax.db` 缺席时返回 `null`，跳过回调，不建目录、数据库、身份或缓存。旧文本文件不读不删。其他文件错误原样抛出 |
 | Read | 只读回调接收连接与结构版本。v2、v3、v4 和 v5 均可读，读取时不升级、不切换日志模式、不回填路径。默认 `live` 用 `readonly: true`、`busy_timeout=10000`、`foreign_keys=ON`，即使打开时没有日志，也按标准 WAL 规则读取后续提交 |
-| Snapshot | [路由和并发查询](../lib/agent-config.ts)与[编排查询](../lib/orchestrator/job-store.ts)传入 `snapshot`。无 `-wal` 时直接用 `immutable=1` 读取主文件，避免创建旁文件；有日志时用标准只读连接读取已提交内容。两种路径共用连接设置和版本检查 |
+| Snapshot | [路由和并发查询](../lib/agent-config.ts)与[编排查询](../lib/orchestrator/runtime/store.ts)传入 `snapshot`。无 `-wal` 时直接用 `immutable=1` 读取主文件，避免创建旁文件；有日志时用标准只读连接读取已提交内容。两种路径共用连接设置和版本检查 |
 | Read-only directory | 标准只读连接初始化时遇 `SQLITE_READONLY_DIRECTORY` 且没有 `-wal` 时，关闭原连接，用 `immutable=1` 文件 URI 重开，应用相同的只读设置和版本门。回调只执行一次 |
 | Write | `withParaxDb(stateRoot, fn)` 新目录 `0700`，新文件 `0600`。设置 `busy_timeout=10000`，在 `BEGIN IMMEDIATE` 取得写锁后检查版本，提交后启用 `journal_mode=WAL`、`synchronous=NORMAL` 和 `foreign_keys=ON`。切换 WAL 遇 `SQLITE_BUSY` 每隔 10 毫秒重试，预算 5 秒，其余错误原样抛出 |
 | Version | 读写均拒绝 `user_version > 5`。写连接按下表执行建表和升级，最后在同一事务设置 `PRAGMA user_version = 5`，失败整笔回滚。版本 5 跳过建表和升级，其余未知版本报 `Unsupported` |

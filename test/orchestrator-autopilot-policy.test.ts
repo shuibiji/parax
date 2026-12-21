@@ -6,9 +6,9 @@ import {afterAll, beforeAll, beforeEach, expect, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {applyJobGuard} from "../lib/orchestrator/circuit-breaker";
-import {applyAutopilot, AUTOPILOT_PRUNE_THRESHOLDS, formatAutopilotPrHeader} from "../lib/orchestrator/autopilot-policy";
-import {createJobBatch, findJob} from "../lib/orchestrator/job-store";
+import {applyJobGuard} from "../lib/orchestrator/modes/guard";
+import {applyAutopilot, AUTOPILOT_PRUNE_THRESHOLDS, formatAutopilotPrHeader} from "../lib/orchestrator/modes/autopilot-mode";
+import {createJobBatch, findJob} from "../lib/orchestrator/runtime/store";
 
 const root = mkdtempSync(join(tmpdir(), "pilot-"));
 const start = {type: "start", mode: "autopilot", rawPrompt: "  Fix empty search results.  "} as const;

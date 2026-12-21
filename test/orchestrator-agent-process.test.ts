@@ -6,8 +6,7 @@ import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
-import {drainStreamWithTimeout, isProcessAlive} from "../lib/orchestrator/process-manager";
-import {checkWatchdog, runSupervised} from "../lib/orchestrator/agent-process";
+import {checkWatchdog, drainStreamWithTimeout, isProcessAlive, runSupervised} from "../lib/orchestrator/runtime/process";
 
 let root: string;
 beforeEach(() => {

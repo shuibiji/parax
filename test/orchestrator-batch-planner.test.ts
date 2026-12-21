@@ -6,8 +6,8 @@ import {expect, test} from "bun:test";
 import {ensureProject, PARAX_DDL} from "../lib/db";
 import {
     buildGuidedDispatchPreview, confirmAndPersistDispatch, planExecutionWaves, type DispatchPreview, type WaveTaskInput,
-} from "../lib/orchestrator/batch-planner";
-import {createJobBatch} from "../lib/orchestrator/job-store";
+} from "../lib/orchestrator/batch/planner";
+import {createJobBatch} from "../lib/orchestrator/runtime/store";
 
 /**
  * 构造指定写路径和前置任务的分工

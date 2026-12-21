@@ -12,9 +12,9 @@ import {PassThrough} from "node:stream";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {writeClaudeRecoverySession} from "../lib/claude-recovery";
 import {ensureProject, paraxDbPath, projectStateDir, withParaxDb} from "../lib/db";
-import {createJobBatch} from "../lib/orchestrator/job-store";
-import type {JobStatus, RunKind, RunStatus} from "../lib/orchestrator/job-types";
-import {buildMonitorSnapshot, renderMonitorFrame, runMonitor, type MonitorViewState} from "../lib/orchestrator/monitor";
+import {createJobBatch} from "../lib/orchestrator/runtime/store";
+import type {JobStatus, RunKind, RunStatus} from "../lib/orchestrator/runtime/types";
+import {buildMonitorSnapshot, renderMonitorFrame, runMonitor, type MonitorViewState} from "../lib/orchestrator/monitor/view";
 
 const view: MonitorViewState = {mode: "dock", cols: 200, rows: 42, scroll: 0, selectedJobId: null};
 let root: string;

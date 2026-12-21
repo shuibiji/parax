@@ -4,8 +4,8 @@
 import type {Database} from "bun:sqlite";
 import {
     ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type UserConfigRow,
-} from "../db";
-import {JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus} from "./job-types";
+} from "../../db";
+import {JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus} from "./types";
 
 type Batch = Pick<JobRow, "project_id" | "batch_id" | "workflow_mode">;
 type JobSpec = Pick<JobRow, "skill_name" | "execution_mode" | "agent_code" | "assignment">

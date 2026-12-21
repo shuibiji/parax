@@ -6,9 +6,9 @@ import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {applyJobGuard} from "../lib/orchestrator/circuit-breaker";
-import {runAuto} from "../lib/orchestrator/auto-policy";
-import {createJobBatch, findJob} from "../lib/orchestrator/job-store";
+import {applyJobGuard} from "../lib/orchestrator/modes/guard";
+import {runAuto} from "../lib/orchestrator/modes/auto-mode";
+import {createJobBatch, findJob} from "../lib/orchestrator/runtime/store";
 
 const anchor = {
     rawPrompt: "Fix search without changing the API", goals: ["Fix search"], exclusions: ["API changes"],

@@ -6,8 +6,8 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {ensureLocalIdentity, ensureProject, withParaxDb, withTransaction} from "../lib/db";
-import {applyJobGuard} from "../lib/orchestrator/circuit-breaker";
-import {claimJobForRun, completeJobAndEnqueueNext, createJobBatch, findJob, readBatchSnapshot, saveSummary} from "../lib/orchestrator/job-store";
+import {applyJobGuard} from "../lib/orchestrator/modes/guard";
+import {claimJobForRun, completeJobAndEnqueueNext, createJobBatch, findJob, readBatchSnapshot, saveSummary} from "../lib/orchestrator/runtime/store";
 
 const anchor = {
     rawPrompt: "  Fix search without changing the API.  ", goals: ["Fix search"], exclusions: ["API changes"],

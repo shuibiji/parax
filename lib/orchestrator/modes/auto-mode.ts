@@ -1,10 +1,9 @@
 /**
  * @fileoverview 在用户接受计划后选择执行路线，记录范围内的自动决定并在关口或已核实的 PR 停手
  */
-import {applyJobGuard, type Guard, type GuardEvent} from "./circuit-breaker";
-import {freezeAnchor, type GoalGate} from "./goal-anchor";
-import {findJob} from "./job-store";
-import type {JobSkill} from "./job-types";
+import {applyJobGuard, freezeAnchor, type GoalGate, type Guard, type GuardEvent} from "./guard";
+import {findJob} from "../runtime/store";
+import type {JobSkill} from "../runtime/types";
 
 type DecisionAuditEntry = {
     source: "auto_policy";

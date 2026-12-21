@@ -5,13 +5,13 @@ import {execFileSync} from "node:child_process";
 import {join} from "node:path";
 import {emitKeypressEvents, type Key} from "node:readline";
 import type {Readable, Writable} from "node:stream";
-import {deriveSlug} from "../../bin/parax-slug";
-import {inspectClaudeRecovery} from "../claude-recovery";
-import {inspectCodexRecovery} from "../codex-recovery";
-import {projectStateDir, withParaxDbReadOnly} from "../db";
-import {paraxStateRoot} from "../project-settings";
-import {workerBatch} from "./job-store";
-import {listLiveViewerJobs} from "./monitor-tmux";
+import {deriveSlug} from "../../../bin/parax-slug";
+import {inspectClaudeRecovery} from "../../claude-recovery";
+import {inspectCodexRecovery} from "../../codex-recovery";
+import {projectStateDir, withParaxDbReadOnly} from "../../db";
+import {paraxStateRoot} from "../../project-settings";
+import {workerBatch} from "../runtime/store";
+import {listLiveViewerJobs} from "./tmux";
 
 export interface MonitorJobRow {
     jobNo: number;
@@ -317,6 +317,10 @@ function slotMeter(active: number, max: number): string {
  * @param snap 当前监控快照
  */
 function summaryBadges(snap: MonitorSnapshot): string[] {
+    /**
+     * 统计指定状态的任务数
+     * @param status 任务状态
+     */
     const count = (status: string) => snap.jobs.filter(j => j.status === status).length;
     const blocked = count("blocked");
     const gate = count("gate_pending");

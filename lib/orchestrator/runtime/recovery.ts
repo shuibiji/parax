@@ -4,13 +4,13 @@
 import {execFileSync} from "node:child_process";
 import {readFileSync, realpathSync} from "node:fs";
 import {join} from "node:path";
-import {projectStateDir, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
-import {parsePlanArtifact} from "../plan-artifact";
-import {qaSourceDirty, readQaRun, type QaRun} from "../qa-artifact";
-import {latestTest, planPhaseRun, qaProject} from "./evidence-query";
-import type {ProcessOwner} from "./agent-process";
-import {finishJobRun, readBatchSnapshot} from "./job-store";
-import type {ProcessLivenessProbe, RunKind} from "./job-types";
+import {projectStateDir, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow, type PhaseTaskRow} from "../../db";
+import {parsePlanArtifact} from "../../plan-artifact";
+import {qaSourceDirty, readQaRun, type QaRun} from "../../qa-artifact";
+import {latestTest, planPhaseRun, qaProject} from "./evidence";
+import type {ProcessOwner} from "./process";
+import {finishJobRun, readBatchSnapshot} from "./store";
+import type {ProcessLivenessProbe, RunKind} from "./types";
 
 export type Checkpoint =
     | {kind: "gate"; draftPath: string; draft: string; version: number; approvedVersion: number | null}

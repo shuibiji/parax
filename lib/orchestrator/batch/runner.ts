@@ -5,27 +5,28 @@ import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
-import {readImplementationTaskDrafts} from "../../bin/parax-plan";
-import {deriveSlug} from "../../bin/parax-slug";
-import {resolveReviewRoute} from "../agent-config";
+import {readImplementationTaskDrafts} from "../../../bin/parax-plan";
+import {deriveSlug} from "../../../bin/parax-slug";
+import {resolveReviewRoute} from "../../agent-config";
 import {
     findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
-} from "../db";
-import {parsePlanArtifact, planRow, storedSnapshot} from "../plan-artifact";
-import {paraxStateRoot, readUserConfig} from "../project-settings";
-import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
-import {published} from "./evidence-query";
+} from "../../db";
+import {parsePlanArtifact, planRow, storedSnapshot} from "../../plan-artifact";
+import {paraxStateRoot, readUserConfig} from "../../project-settings";
+import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./planner";
+import {published} from "../runtime/evidence";
 import {checkIntegrationGate, type Violation} from "./merge-gate";
-import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
-import {isProcessAlive, terminateProcessTree} from "./process-manager";
-import {reconcileJob} from "./job-recovery";
-import {readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, type SupervisedResult} from "./agent-process";
-import {claimSlot, releaseSlotForNextStage} from "./concurrency-manager";
+import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "../monitor/tmux";
+import {reconcileJob} from "../runtime/recovery";
+import {
+    isProcessAlive, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, type SupervisedResult,
+} from "../runtime/process";
+import {claimSlot, releaseSlotForNextStage} from "../runtime/slots";
 import {
     countActiveJobRuns, findJob, finishJobRun, isRunOpen, listProjectJobs, markJobRunRunning, patchJob, readBatchSnapshot,
     transitionJobStatus, type RunEnd, type RunReceipt,
-} from "./job-store";
-import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./worktree-manager";
+} from "../runtime/store";
+import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./worktree";
 
 const stateRoot = paraxStateRoot();
 const slug = deriveSlug();

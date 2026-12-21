@@ -2,7 +2,7 @@
  * @fileoverview 在调用方提供的连接上读取计划、阶段、评审和验证证据
  */
 import type {Database} from "bun:sqlite";
-import type {JobRow, PhaseTaskRow, ReviewRow, TestEvidenceRow} from "../db";
+import type {JobRow, PhaseTaskRow, ReviewRow, TestEvidenceRow} from "../../db";
 
 /**
  * 按评审时间倒序列出方案的全部记录

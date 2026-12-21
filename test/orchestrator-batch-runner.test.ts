@@ -7,10 +7,10 @@ import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, 
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, type JobRow, type JobRunRow} from "../lib/db";
-import {isProcessAlive} from "../lib/orchestrator/process-manager";
-import {claimSlot} from "../lib/orchestrator/concurrency-manager";
-import {claimJobForRun, createJobBatch, finishJobRun, listProjectJobs, markJobRunRunning, transitionJobStatus} from "../lib/orchestrator/job-store";
-import type {ExecutionMode} from "../lib/orchestrator/job-types";
+import {isProcessAlive} from "../lib/orchestrator/runtime/process";
+import {claimSlot} from "../lib/orchestrator/runtime/slots";
+import {claimJobForRun, createJobBatch, finishJobRun, listProjectJobs, markJobRunRunning, transitionJobStatus} from "../lib/orchestrator/runtime/store";
+import type {ExecutionMode} from "../lib/orchestrator/runtime/types";
 import {replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/plan-artifact";
 import {planBody, seedPlan} from "./helpers/artifact-handoff";
 
@@ -42,7 +42,7 @@ function fake() {
 import {appendFileSync, existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {basename} from 'node:path';
-import {countActiveJobRuns, listProjectJobs} from '${root}/lib/orchestrator/job-store.ts';
+import {countActiveJobRuns, listProjectJobs} from '${root}/lib/orchestrator/runtime/store.ts';
 const {HOME: home, PARAX_STATE_ROOT: state, SCENARIO: scenario, PROJECT: project} = process.env;
 const input = JSON.parse((await Bun.stdin.text()).split('\\n')[0]);
 const {taskKey: key, reviewPath, reviewLog, receiptPath, allowedPaths} = input;
@@ -269,7 +269,7 @@ test("a conflicting parallel claim returns queued without starting a viewer", ()
     prepare(["worker_readonly"]);
     const child = Bun.spawnSync([process.execPath, "-e", `
         import {spyOn} from "bun:test";
-        import * as pool from "${root}/lib/orchestrator/concurrency-manager.ts";
+        import * as pool from "${root}/lib/orchestrator/runtime/slots.ts";
         spyOn(pool, "claimSlot").mockImplementation(() => {
             console.error("claim conflict");
             return {status: "conflict", reclaimed: []};
@@ -645,9 +645,9 @@ test("stop records detached children and still reaps the other workers before ca
 test("the job runner handles stop and resume without the mode router", () => {
     const entry = join(box, "bin/parax.ts");
     mkdirSync(join(box, "bin"));
-    mkdirSync(join(box, "lib/orchestrator"), {recursive: true});
+    mkdirSync(join(box, "lib/orchestrator/runtime"), {recursive: true});
     copyFileSync(cli[1]!, entry);
-    writeFileSync(join(box, "lib/orchestrator/job-runner.ts"), "console.log(process.argv.slice(2).join(' '));");
+    writeFileSync(join(box, "lib/orchestrator/runtime/runner.ts"), "console.log(process.argv.slice(2).join(' '));");
     for (const command of ["stop", "resume"]) {
         expect(execFileSync(process.execPath, [entry, command, "original"], {cwd: repo, env, encoding: "utf8"}).trim()).toBe(`${command} original`);
     }

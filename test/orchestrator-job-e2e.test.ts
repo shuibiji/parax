@@ -7,11 +7,11 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
-import {isProcessAlive} from "../lib/orchestrator/process-manager";
+import {isProcessAlive} from "../lib/orchestrator/runtime/process";
 import {
     claimJobForRun, claimJobLedger, completeJobAndEnqueueNext, createJobBatch, findJob, finishJobRun, markJobRunRunning,
     patchJob, readBatchSnapshot, replaceJobSummary, updateJobBranch,
-} from "../lib/orchestrator/job-store";
+} from "../lib/orchestrator/runtime/store";
 import {readPlanRow} from "../lib/plan-artifact";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -47,7 +47,7 @@ function fake() {
 import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {basename} from 'node:path';
-import {countActiveJobRuns} from '${root}/lib/orchestrator/job-store.ts';
+import {countActiveJobRuns} from '${root}/lib/orchestrator/runtime/store.ts';
 import {annotateQaRun, createQaRun, recordQaExecution, finalizeQaRun} from '${root}/lib/qa-artifact.ts';
 const args = process.argv.slice(2);
 const tool = basename(process.argv[1]);
@@ -380,7 +380,7 @@ process.kill = (pid, signal) => {
     }
     return kill.call(process, pid, signal);
 };`);
-    const result = execFileSync(process.execPath, ["--preload", preload, join(root, "lib/orchestrator/job-runner.ts"), "resume", other.job.id],
+    const result = execFileSync(process.execPath, ["--preload", preload, join(root, "lib/orchestrator/runtime/runner.ts"), "resume", other.job.id],
         {cwd: repo, env: {...env, PARAX_PROJECT_SLUG: "other"}, encoding: "utf8"});
     expect(JSON.parse(result)).toMatchObject({action: "gate_pending", active: 0, jobs: [{id: other.job.id, status: "gate_pending"}],
         runs: [{id: other.run.id, status: "interrupted", exit_code: null}]});

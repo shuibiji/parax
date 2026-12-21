@@ -4,36 +4,35 @@
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
-import {deriveSlug} from "../../bin/parax-slug";
-import {AGENT_NAMES} from "../agents";
+import {deriveSlug} from "../../../bin/parax-slug";
+import {AGENT_NAMES} from "../../agents";
 import {
     ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
     type JobRow, type JobRunRow, type PlanRow,
-} from "../db";
-import {readActive} from "../decision-log";
-import {projectPlanRef, readPlanRow} from "../plan-artifact";
-import {paraxStateRoot} from "../project-settings";
-import {applyJobGuard, type Guard} from "./circuit-breaker";
-import {branchReviews} from "./evidence-query";
-import {freezeAnchor} from "./goal-anchor";
-import {handleParallel, type Dispatch} from "./batch-runner";
-import {closeBatchPanesIfSettled, openMonitorIfEnabled} from "./monitor-tmux";
-import {runAuto} from "./auto-policy";
+} from "../../db";
+import {readActive} from "../../decision-log";
+import {projectPlanRef, readPlanRow} from "../../plan-artifact";
+import {paraxStateRoot} from "../../project-settings";
+import {applyJobGuard, freezeAnchor, type Guard} from "./guard";
+import {branchReviews} from "../runtime/evidence";
+import {handleParallel, type Dispatch} from "../batch/runner";
+import {closeBatchPanesIfSettled, openMonitorIfEnabled} from "../monitor/tmux";
+import {runAuto} from "./auto-mode";
 import {
     applyAutopilot, checkManagedReceipt, hasShipGate, shipHeader, type AutopilotEvent, type ManagedEvent as Event,
-} from "./autopilot-policy";
-import {isProcessAlive} from "./process-manager";
+} from "./autopilot-mode";
+import {isProcessAlive} from "../runtime/process";
 import {
     countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
     replaceJobSummary, transitionJobStatus, workerBatch,
-} from "./job-store";
-import type {JobSkill, JobStatus} from "./job-types";
-import {git} from "./worktree-manager";
+} from "../runtime/store";
+import type {JobSkill, JobStatus} from "../runtime/types";
+import {git} from "../batch/worktree";
 
 const root = paraxStateRoot();
 const slug = deriveSlug();
-const single = join(import.meta.dir, "job-runner.ts");
-const cli = join(import.meta.dir, "../../bin/parax.ts");
+const single = join(import.meta.dir, "../runtime/runner.ts");
+const cli = join(import.meta.dir, "../../../bin/parax.ts");
 type Selection = Extract<AutopilotEvent, {type: "prepare_pr"}>;
 type PlanScope = {goals: string[]; exclusions: string[]; acceptanceCriteria: string[]};
 type ManagedDispatch = Pick<Dispatch, "planKey" | "phases" | "tasks">;

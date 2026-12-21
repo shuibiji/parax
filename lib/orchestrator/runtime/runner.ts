@@ -5,39 +5,40 @@ import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {basename, join} from "node:path";
 import {parseArgs} from "node:util";
-import {deriveSlug} from "../../bin/parax-slug";
-import {resolveReviewRoute} from "../agent-config";
-import {AGENT_NAMES} from "../agents";
-import {checkPlanCaseBody, readPlanCase} from "../case-artifact";
+import {deriveSlug} from "../../../bin/parax-slug";
+import {resolveReviewRoute} from "../../agent-config";
+import {AGENT_NAMES} from "../../agents";
 import {
     ensureProject, findProject, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
     type JobRow, type JobRunRow,
-} from "../db";
-import {readActive} from "../decision-log";
-import {projectPlanRef, readPlanRow, storedSnapshot} from "../plan-artifact";
-import {paraxStateRoot, readUserConfig} from "../project-settings";
-import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../qa-artifact";
-import {checkManagedReceipt} from "./autopilot-policy";
-import {reclaimDeadSlots} from "./concurrency-manager";
-import {caseUpdate, hasPhaseRun, hasQaReview, latestJobReview, latestPhase, latestTest, planReviews, shipQaStats} from "./evidence-query";
-import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
-import {isProcessAlive, terminateProcessTree} from "./process-manager";
-import {decideShipQaReuse, type ShipQaDecision} from "./qa-gate";
-import {reconcileJob, type Checkpoint as Point, type Continuation} from "./job-recovery";
-import {readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, withSqliteBusyRetry, type SupervisedResult as Call} from "./agent-process";
+} from "../../db";
+import {readActive} from "../../decision-log";
+import {projectPlanRef, readPlanRow, storedSnapshot} from "../../plan-artifact";
+import {paraxStateRoot, readUserConfig} from "../../project-settings";
+import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../../qa-artifact";
+import {checkManagedReceipt} from "../modes/autopilot-mode";
+import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "../modes/guided-mode";
+import {isSingleStep, standardSkill} from "../modes/standard-mode";
+import {reclaimDeadSlots} from "./slots";
+import {hasPhaseRun, hasQaReview, latestJobReview, latestTest, shipQaStats} from "./evidence";
+import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "../monitor/tmux";
+import {decideShipQaReuse, type ShipQaDecision} from "./qa-reuse";
+import {reconcileJob, type Checkpoint as Point, type Continuation} from "./recovery";
+import {
+    isProcessAlive, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, withSqliteBusyRetry,
+    type SupervisedResult as Call,
+} from "./process";
 import {
     claimJobForRun, claimJobLedger, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, enqueueRecoveredJob,
     findJob, finishJobRun, hasOpenRun, isJobBlocked, isRunOpen, listJobRuns, listProjectJobs, markJobRunRunning,
     readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
-} from "./job-store";
-import type {JobSkill, RunKind, RunStatus} from "./job-types";
+} from "./store";
+import type {JobSkill, RunKind, RunStatus} from "./types";
 
 const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
 const directory = projectStateDir(stateRoot, slug);
-const skills: JobSkill[] = [
-    "plan", "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "implement", "review", "qa", "ship",
-];
+
 type ReviewDetails = {plan?: string; qa_run_id?: string};
 type PlatformRow = {
     title: string;
@@ -69,15 +70,11 @@ interface Receipt {
     targetRevision?: string | null;
     ledger?: Record<string, unknown>;
 }
-interface State extends Pick<Partial<Call>, "pid" | "processGroupId" | "stdoutPath" | "stderrPath" | "escapedDescendants"> {
-    planPath?: string;
-    planVersion?: string;
-    caseVersion?: string | null;
+interface State extends GuidedState, Pick<Partial<Call>, "pid" | "processGroupId" | "stdoutPath" | "stderrPath" | "escapedDescendants"> {
     supervisorPid?: number;
     qaBase?: string;
     reviewSessionId?: string;
     stepSessionId?: string;
-    batches?: Record<string, string>;
     gateVersion?: number;
     ledgerPid?: number;
     qaUnverified?: number;
@@ -145,60 +142,6 @@ function locate(id: string) {
         throw new Error(`Unknown job or batch: ${id}`);
     }
     return job;
-}
-
-/**
- * 核对本批正式方案、Autoplan 发布结果和七天内最新工程结论
- * @param job 首次交棒或恢复的任务
- * @param state 本批已经锁定的方案版本
- */
-function guidedReady(job: JobRow, state: State) {
-    const selected = state.planPath ?? readActive(stateRoot, slug).findLast(item => item.source === "user"
-        && item.session === job.batch_id && item.decision?.startsWith("parax-plan://"))?.decision;
-    const key = selected && projectPlanRef(selected, slug)?.planKey;
-    if (!key) {
-        return false;
-    }
-    const plan = readPlanRow(stateRoot, slug, key);
-    const {body, planPath, approvedMockups, proposedDesign, approvedDesignDirection} = storedSnapshot(slug, plan);
-    state.planPath = planPath;
-    if (!plan.review_report || (state.planVersion && state.planVersion !== plan.updated_at)) {
-        return false;
-    }
-    const records = withParaxDbReadOnly(stateRoot, db => planReviews(db, job.project_id, plan.id))!;
-    const engineering = records.find(row => row.kind === "plan-eng-review");
-    if (!engineering?.commit_sha || engineering.status !== "clean" || Date.now() - Date.parse(engineering.created_at) > 7 * 86400000) {
-        return false;
-    }
-    const phases = ["plan-review", "plan-case-review", "plan-eng-review"];
-    if (proposedDesign || approvedDesignDirection || approvedMockups.length || records.some(row => row.kind === "plan-design-review"
-        && row.via === "autoplan" && row.commit_sha === engineering.commit_sha)) {
-        phases.push("plan-design-review");
-    }
-    const batches: Record<string, string> = {};
-    for (const phase of phases) {
-        const record = records.find(item => item.kind === phase);
-        if (record?.via !== "autoplan" || record.commit_sha !== engineering.commit_sha) {
-            return false;
-        }
-        const row = withParaxDbReadOnly(stateRoot, db => latestPhase(db, job.project_id, plan.id, phase, record.branch));
-        if (!row?.commit_sha.startsWith(engineering.commit_sha) || (state.batches && state.batches[phase] !== row.run_id)) {
-            return false;
-        }
-        batches[phase] = row.run_id;
-    }
-    const version = withParaxDbReadOnly(stateRoot, db => caseUpdate(db, job.project_id, plan.id)?.updated_at ?? null);
-    if (state.planVersion && state.caseVersion !== version) {
-        return false;
-    }
-    state.caseVersion = version;
-    const cases = readPlanCase(key, body, slug, stateRoot);
-    if (cases) {
-        checkPlanCaseBody(cases.body, approvedMockups.map(item => item.path));
-    }
-    state.batches = batches;
-    state.planVersion = plan.updated_at;
-    return true;
 }
 
 /**
@@ -351,7 +294,7 @@ function claimLedger(job: JobRow, state: State) {
  * @param input 业务记录
  */
 function writeLedger(cwd: string, input: object) {
-    execFileSync(process.execPath, [join(import.meta.dir, "../../bin/parax-review-log.ts"), "write"],
+    execFileSync(process.execPath, [join(import.meta.dir, "../../../bin/parax-review-log.ts"), "write"],
         {cwd, input: JSON.stringify(input), stdio: "pipe"});
 }
 
@@ -443,7 +386,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
     const cwd = job.worktree_path!;
     const receipt = state.receipt;
     const point = receipt?.checkpoint;
-    const guided = job.workflow_mode === "guided";
+    const guided = !isSingleStep(job.workflow_mode);
     const branch = currentBranch(job);
     const skill = job.skill_name;
     if (skill === "plan") {
@@ -483,7 +426,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             throw new Error("Missing current unit test evidence");
         }
         state.evidence = {testId: test.id};
-        return guided ? "review" : undefined;
+        return guided ? guidedNext(skill) : undefined;
     } else if (skill === "review") {
         const row = latestReview(job);
         if (row?.status !== "clean" || row.id === state.priorReviewId
@@ -492,7 +435,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             throw new Error("Missing clean review of this revision");
         }
         state.evidence = {reviewId: row.id};
-        return guided ? "qa" : undefined;
+        return guided ? guidedNext(skill) : undefined;
     } else if (skill === "qa") {
         if (point?.kind !== "qa") {
             throw new Error("Missing QA run");
@@ -511,7 +454,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         if (!guided) {
             return;
         }
-        return run.commits.length || run.source.commit !== state.qaBase ? "review" : "ship";
+        return guidedNext(skill, run, state.qaBase);
     } else if (skill === "ship") {
         if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger")) {
             throw new Error("Missing PR checkpoint");
@@ -643,16 +586,6 @@ function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "c
             enqueueRecoveredJob(db, job.id, next, planContext(state));
         }
     }));
-}
-
-/**
- * 交接本批锁定的正式方案和阶段批次
- * @param state 当前任务回执
- */
-function planContext(state: State) {
-    return JSON.stringify({
-        planPath: state.planPath, planVersion: state.planVersion, caseVersion: state.caseVersion, batches: state.batches,
-    });
 }
 
 /**
@@ -942,7 +875,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
     while (true) {
         try {
             currentBranch(job);
-            if (job.workflow_mode === "guided" && !guidedReady(job, state)) {
+            if (job.workflow_mode === "guided" && !guidedReady(stateRoot, slug, job, state)) {
                 save(job, {...state, reason: "Plan Accept and final Autoplan approval required"}, "gate_pending");
                 return;
             }
@@ -1125,7 +1058,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
                 return false;
             }
             const policy = JSON.parse(query(job.worktree_path!, process.execPath,
-                join(import.meta.dir, "../../bin/parax-branch-policy.ts"), "status"));
+                join(import.meta.dir, "../../../bin/parax-branch-policy.ts"), "status"));
             return policy.current === job.worktree_branch && policy.base === receipt.policyBase && policy.protected === false;
         },
         resumeNative: async argv => {
@@ -1255,7 +1188,7 @@ async function resume(original: JobRow): Promise<string> {
     if (receipt && (point?.kind === "gate" || receipt.gate)) {
         return resumeGate(job, state, receipt);
     }
-    if (job.workflow_mode === "guided" && last && !guidedReady(job, state)) {
+    if (job.workflow_mode === "guided" && last && !guidedReady(stateRoot, slug, job, state)) {
         save(job, {...state, reason: "Plan approval required"}, "gate_pending");
         return "gate_pending";
     }
@@ -1296,8 +1229,8 @@ function create(args: string[]) {
         skill: {type: "string"}, assignment: {type: "string", default: ""}}});
     const mode = values.mode;
     const agent = AGENT_NAMES.find(name => name === values.agent);
-    const skill = skills.find(name => name === (values.skill ?? (mode === "guided" ? "implement" : "plan")));
-    if (!agent || !skill || (mode !== "standard" && mode !== "guided") || (mode === "guided" && skill !== "implement")) {
+    const skill = mode === "guided" ? guidedSkill(values.skill) : standardSkill(values.skill);
+    if (!agent || !skill || (mode !== "standard" && mode !== "guided")) {
         throw new Error("Invalid mode, agent or entry skill");
     }
     const cwd = query(process.cwd(), "git", "rev-parse", "--show-toplevel");

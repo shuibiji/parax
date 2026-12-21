@@ -9,8 +9,8 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {checkIntegrationGate} from "../lib/orchestrator/merge-gate";
-import {cleanupWorktree, createWorktree, inspectWorktree} from "../lib/orchestrator/worktree-manager";
+import {checkIntegrationGate} from "../lib/orchestrator/batch/merge-gate";
+import {cleanupWorktree, createWorktree, inspectWorktree} from "../lib/orchestrator/batch/worktree";
 
 let sandbox: string;
 let repoRoot: string;

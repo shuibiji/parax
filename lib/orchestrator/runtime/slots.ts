@@ -2,13 +2,12 @@
  * @fileoverview 为受管调用回收死亡进程的槽位，跨项目认领和交接容量
  */
 import type {Database} from "bun:sqlite";
-import {withParaxDb, withTransaction, type JobRunRow} from "../db";
-import {isProcessAlive} from "./process-manager";
-import type {ProcessOwner} from "./agent-process";
+import {withParaxDb, withTransaction, type JobRunRow} from "../../db";
+import {isProcessAlive, type ProcessOwner} from "./process";
 import {
     claimJobForRun, clearProcessOwner, findJob, finishJobRun, listActiveJobRuns, transitionJobStatus, type RunClaim, type RunReceipt,
-} from "./job-store";
-import type {ExecutionMode, ProcessLivenessProbe, RunKind} from "./job-types";
+} from "./store";
+import type {ExecutionMode, ProcessLivenessProbe, RunKind} from "./types";
 
 type SlotResult = {status: "bypass_current"} | (RunClaim & {reclaimed: Pick<JobRunRow, "job_id" | "run_no">[]});
 interface SlotRequest {

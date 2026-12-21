@@ -4,10 +4,10 @@
 import {execFile} from "node:child_process";
 import {join} from "node:path";
 import {promisify} from "node:util";
-import {readUserConfig} from "../project-settings";
+import {readUserConfig} from "../../project-settings";
 
 const exec = promisify(execFile);
-const entry = join(import.meta.dir, "../../bin/parax-monitor.ts");
+const entry = join(import.meta.dir, "../../../bin/parax-monitor.ts");
 type Env = Readonly<NodeJS.ProcessEnv>;
 // 本进程已开窗或复用的批次，关闭自动开窗后仍需收窗
 const managedBatches = new Set<string>();
