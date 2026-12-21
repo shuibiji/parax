@@ -136,6 +136,8 @@ describe("legacy Codex local plugin lifecycle", () => {
                 .toThrow("plugin name");
             expect(() => codexPluginPaths(runtime, {...IDENTITY, marketplace: "../market"}, value.env))
                 .toThrow("marketplace name");
+            expect(() => listInstalledCodexPlugins(value.root, value.env, "../bad"))
+                .toThrow("invalid Codex marketplace name '../bad'");
             expect(() => codexPluginPaths(runtime, {...IDENTITY, version: "../1.0.0"}, value.env))
                 .toThrow("plugin version");
 
@@ -161,6 +163,26 @@ describe("legacy Codex local plugin lifecycle", () => {
             }, paths, IDENTITY)).toBe(false);
         } finally {
             rmSync(value.root, {recursive: true, force: true});
+        }
+    });
+
+    test("lists plugins only in the requested marketplace for lookup and removal", () => {
+        const {root, env} = sandbox("parax-codex-plugin-scope-");
+        try {
+            env.PATH = root;
+            writeFileSync(join(root, "codex"), `#!/bin/sh
+case "$*" in
+  "plugin list --marketplace parax-local --json") printf '%s\\n' '{"installed":[{"pluginId":"parax@parax-local"}]}' ;;
+  "plugin marketplace list --json") printf '%s\\n' '{"marketplaces":[]}' ;;
+  *) exit 1 ;;
+esac
+`, {mode: 0o755});
+            expect(listInstalledCodexPlugins(root, env, IDENTITY.marketplace))
+                .toEqual([{pluginId: "parax@parax-local"}]);
+            const removal = removeCodexPlugin(join(root, "runtime"), IDENTITY, root, env);
+            expect(removal.foreignRegistration).toBe(true);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
         }
     });
 
@@ -204,7 +226,7 @@ describe("legacy Codex local plugin lifecycle", () => {
             expect(existsSync(join(paths.sourceRoot, ".codex-plugin", "plugin.json"))).toBe(true);
             expect(setup.stderr).toContain(`Preserved legacy Codex runtime at ${runtime}`);
             expect(setup.stderr).toContain("parax setup --repair");
-            expect(listInstalledCodexPlugins(root, pluginEnvironment(env))
+            expect(listInstalledCodexPlugins(root, pluginEnvironment(env), IDENTITY.marketplace)
                 .some(row => pluginMatches(row, paths, IDENTITY))).toBe(true);
         } finally {
             rmSync(root, {recursive: true, force: true});
@@ -267,7 +289,7 @@ describe("legacy Codex local plugin lifecycle", () => {
             expect(uninstalled.exitCode).toBe(1);
             expect(`${uninstalled.stdout}\n${uninstalled.stderr}`).toContain("foreign and was preserved");
             expect(existsSync(runtime)).toBe(true);
-            expect(listInstalledCodexPlugins(ROOT, pluginEnvironment(value.env))
+            expect(listInstalledCodexPlugins(ROOT, pluginEnvironment(value.env), IDENTITY.marketplace)
                 .some((row) => row.pluginId === "parax@parax-local")).toBe(true);
             expect(listCodexMarketplaces(ROOT, pluginEnvironment(value.env))
                 .some((row) => row.name === IDENTITY.marketplace)).toBe(true);

@@ -128,7 +128,7 @@ function runCodexSetup(args: string[], home: string, fx = fixture()): Result & {
     const codex = join(fx.sandbox, "bin", "codex");
     writeFileSync(codex, `#!/bin/sh
 case "$*" in
-  "plugin list --json") printf '%s\\n' '{"installed":[]}' ;;
+  "plugin list --marketplace parax-local --json") printf '%s\\n' '{"installed":[]}' ;;
   "plugin marketplace list --json") printf '%s\\n' '{"marketplaces":[]}' ;;
 esac
 `);

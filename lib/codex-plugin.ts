@@ -156,7 +156,7 @@ function runCodex(
     return {
         exitCode: result.status ?? -1,
         stdout: result.stdout ?? "",
-        stderr: result.stderr ?? result.error?.message ?? "",
+        stderr: result.stderr || result.error?.message || "",
     };
 }
 
@@ -219,13 +219,22 @@ export function listCodexMarketplaces(
  * 读取 Codex 已安装插件
  * @param cwd 命令工作目录
  * @param env 进程环境
+ * @param marketplace 限定查询的市场名称，省略时查询所有市场
  * @returns 插件条目
  */
 export function listInstalledCodexPlugins(
     cwd: string,
     env: NodeJS.ProcessEnv = process.env,
+    marketplace?: string,
 ): CodexPluginRow[] {
-    const parsed = requireCodexJson(["plugin", "list", "--json"], cwd, env);
+    const args = ["plugin", "list"];
+    if (marketplace !== undefined) {
+        if (!PLUGIN_NAME_PATTERN.test(marketplace)) {
+            throw new Error(`invalid Codex marketplace name '${marketplace}'`);
+        }
+        args.push("--marketplace", marketplace);
+    }
+    const parsed = requireCodexJson([...args, "--json"], cwd, env);
     if (!Array.isArray(parsed.installed)) {
         return [];
     }
@@ -310,7 +319,8 @@ export function removeCodexPlugin(
 ): CodexPluginRemovalResult {
     const paths = codexPluginPaths(runtimeRoot, identity, env);
     const pluginId = codexPluginId(identity);
-    const plugin = listInstalledCodexPlugins(cwd, env).find((row) => row.pluginId === pluginId);
+    const plugin = listInstalledCodexPlugins(cwd, env, identity.marketplace)
+        .find((row) => row.pluginId === pluginId);
     const foreignPlugin = Boolean(plugin && !pluginMatches(plugin, paths, identity));
     let pluginRemoved = false;
     if (plugin && !foreignPlugin) {

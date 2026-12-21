@@ -462,7 +462,7 @@ function inspectLegacyCodexInstallation(): boolean {
             healthy = false;
         }
         const pluginId = codexPluginId(identity);
-        const plugin = listInstalledCodexPlugins(ROOT)
+        const plugin = listInstalledCodexPlugins(ROOT, process.env, identity.marketplace)
             .find((row) => row.pluginId === pluginId);
         if (plugin) {
             const kind = pluginMatches(plugin, paths, identity) ? "legacy" : "foreign";
@@ -1003,7 +1003,7 @@ function inspectUnownedHost(state: HostState): void {
                     }
                 }
                 const pluginId = codexPluginId(identity);
-                const plugin = listInstalledCodexPlugins(ROOT)
+                const plugin = listInstalledCodexPlugins(ROOT, process.env, identity.marketplace)
                     .find((row) => row.pluginId === pluginId);
                 if (plugin) {
                     if (pluginMatches(plugin, paths, identity)) {

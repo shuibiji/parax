@@ -736,8 +736,11 @@ function assertSkillsAvailable(host: HostConfig): void {
             );
         }
         const pluginId = codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY);
-        const plugin = listInstalledCodexPlugins(REPO_ROOT, hostEnvironment("codex")!)
-            .find((row) => row.pluginId === pluginId);
+        const plugin = listInstalledCodexPlugins(
+            REPO_ROOT,
+            hostEnvironment("codex")!,
+            LEGACY_CODEX_PLUGIN_IDENTITY.marketplace,
+        ).find((row) => row.pluginId === pluginId);
         if (plugin && !pluginMatches(plugin, legacyPaths, LEGACY_CODEX_PLUGIN_IDENTITY)) {
             throw new Error(`refusing to replace foreign Codex plugin ${pluginId}`);
         }
