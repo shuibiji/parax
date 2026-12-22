@@ -8,7 +8,9 @@ import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/agent-config";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/decision-log";
-import {claimJobForRun, createJobBatch, finishJobRun, readBatchSnapshot, replaceJobSummary} from "../lib/orchestrator/runtime/store";
+import {
+    claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
+} from "../lib/orchestrator/runtime/store";
 import {replaceImplementationTasks} from "../lib/plan-artifact";
 import {planBody, seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -55,6 +57,10 @@ const writer = (name,args,v) => execFileSync(process.execPath,['${root}/bin/para
 const decide={type:'decision',reason:'Use the existing search index'};
 const failure={type:'repair_failed',caseKey:'S1',failureKind:'Exact match',title:'Search',patch:'one.patch',failureLog:'one.log'};
 if (input.taskKey==='T1') {
+    if (scenario==='offline') {
+        console.error('network_error');
+        process.exit(1);
+    }
     emit({type:'result',subtype:'success',session_id:'worker',result:'Reviewed search'});
     process.exit(0);
 }
@@ -320,6 +326,17 @@ test("auto consumes only a user Plan Accept, audits the single lane and stops at
     expect(run(0, "resume", id).runs).toHaveLength(runs.length);
 }, 15000);
 
+/**
+ * 将已批准的分工交给只读子进程
+ */
+function readonlyDispatch() {
+    const file = join(home, "dispatch");
+    const dispatch = JSON.parse(readFileSync(file, "utf8"));
+    dispatch.tasks[0].executionMode = "worker_readonly";
+    writeFileSync(file, JSON.stringify(dispatch));
+    return file;
+}
+
 test("auto hands an explicit approved dispatch to the batch runner before Review", () => {
     publish(true);
     const result = run(0, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve");
@@ -451,11 +468,7 @@ test.each(["auto", "autopilot", "parallel", "external", "drift", "offline", "sam
         publish(lane === "parallel");
         args = ["orchestrate", "--mode", "auto", "--accept", accept()];
         if (lane === "parallel") {
-            const file = join(home, "dispatch");
-            const dispatch = JSON.parse(readFileSync(file, "utf8"));
-            dispatch.tasks[0].executionMode = "worker_readonly";
-            writeFileSync(file, JSON.stringify(dispatch));
-            args.push("--parallel", file, "--approve");
+            args.push("--parallel", readonlyDispatch(), "--approve");
         }
     }
     if (external || lane === "same drive") {
@@ -506,6 +519,136 @@ console.log(JSON.stringify({type:'turn.completed'}));`, {mode: 0o755});
     expect(runs.map(r => r.run_kind)).toEqual(external ? ["step", "review", "step"] : ["step"]);
     expect(runs.every(r => r.status === "ok")).toBeTrue();
 }, 15000);
+
+const hardStop = {type: "hard_stop", reason: "missing_permission"};
+
+/**
+ * 在断网停点登记下一次调用，保留父控尚未收集回执的现场
+ * @param lane 自动档或并行分工
+ * @param pid 子进程号
+ */
+function pendingRun(lane: string, pid: number) {
+    const parallel = lane === "parallel";
+    if (lane !== "autopilot") {
+        publish(parallel);
+    }
+    const args = lane === "autopilot" ? pilot() : ["orchestrate", "--mode", "auto", "--accept", accept()];
+    if (parallel) {
+        args.push("--parallel", readonlyDispatch(), "--approve");
+    }
+    env.SCENARIO = "offline";
+    const {first, summary} = run(1, ...args);
+    delete env.SCENARIO;
+    const batch = summary.parallelBatch ?? first.batch_id;
+    const step = readBatchSnapshot(state, batch)!.jobs.at(-1)!;
+    const saved = JSON.parse(step.result_summary_json!);
+    withParaxDb(state, db => {
+        for (const job of [first, step]) {
+            transitionJobStatus(db, job.id, "blocked", "queued");
+        }
+        transitionJobStatus(db, first.id, "queued", "running");
+        const claim = claimJobForRun(db, step.id, "queued", "step", "claude");
+        if (claim.status !== "claimed") {
+            throw new Error(claim.status);
+        }
+        if (!parallel) {
+            saved.receiptPath = join(state, "projects/app/logs", `${claim.run.id}.json`);
+            writeFileSync(saved.receiptPath, JSON.stringify({checkpoint: saved.receipt.checkpoint, events: [hardStop]}));
+        }
+        markJobRunRunning(db, claim.run, undefined, JSON.stringify({...saved, pid}));
+    });
+    return {first, batch, step, runs: readBatchSnapshot(state, batch)!.runs};
+}
+
+test.each(["auto", "autopilot"])("%s handles an interrupted hard stop before restarting Implement", mode => {
+    const {first, runs, step} = pendingRun(mode, 2147483647);
+    if (mode === "autopilot") {
+        withParaxDb(state, db => finishJobRun(db, runs.at(-1)!, {status: "interrupted", exit_code: null}));
+    }
+    const resumed = run(1, "resume", first.id);
+    expect(resumed.first.status).toBe("blocked");
+    expect(resumed.summary.guard.stop).toEqual(hardStop);
+    expect(resumed.summary.step).toBe(step.id);
+    expect(resumed.jobs.find(job => job.id === step.id)!.status).toBe("blocked");
+    expect(resumed.runs.map(r => r.id)).toEqual(runs.map(r => r.id));
+    expect(resumed.runs.at(-1)!.status).toBe("interrupted");
+    expect(resumed.active).toBe(0);
+}, 15000);
+
+test.each(["auto", "parallel"])("resume observes a live %s worker after its parent exits", lane => {
+    const {first, batch, step, runs} = pendingRun(lane, process.pid);
+    const resumed = run(0, "resume", first.id);
+    expect(resumed).toMatchObject({action: "observe_live", first: {status: "running"}, active: 1});
+    expect(resumed.summary.guard.stop).toBeUndefined();
+    expect(resumed.summary.supervisorPid).toBeUndefined();
+    expect(resumed.summary.workerPid).toBeUndefined();
+    expect(resumed.summary.pending[0]).toBe("implement");
+    expect(resumed.summary).toMatchObject(lane === "parallel" ? {parallelBatch: batch} : {step: step.id});
+    expect(readBatchSnapshot(state, batch)!.runs).toEqual(runs);
+}, 15000);
+
+test.each(["auto", "parallel"])("a changed Plan still allows observing a live %s worker", lane => {
+    const {first, batch, runs} = pendingRun(lane, process.pid);
+    seedPlan(join(state, "projects/app"), key, scoped, "feature");
+    const observed = run(0, "resume", first.id);
+    expect(observed).toMatchObject({action: "observe_live", first: {status: "running"}});
+    expect(observed.summary.guard.stop).toBeUndefined();
+    expect(readBatchSnapshot(state, batch)!.runs).toEqual(runs);
+}, 15000);
+
+test("a changed Plan preserves the hard stop of an exited worker", () => {
+    const {first, runs} = pendingRun("auto", 2147483647);
+    seedPlan(join(state, "projects/app"), key, scoped, "feature");
+    const stopped = run(1, "resume", first.id);
+    expect(stopped.summary.guard.stop).toEqual(hardStop);
+    expect(stopped.active).toBe(0);
+    expect(stopped.runs.map(r => r.id)).toEqual(runs.map(r => r.id));
+}, 15000);
+
+test("a changed Plan blocks a restart without a hard stop", () => {
+    const {first, runs} = pendingRun("auto", 2147483647);
+    const path = join(state, "projects/app/logs", `${runs.at(-1)!.id}.json`);
+    writeFileSync(path, JSON.stringify({checkpoint: JSON.parse(readFileSync(path, "utf8")).checkpoint}));
+    seedPlan(join(state, "projects/app"), key, scoped, "feature");
+    const blocked = run(1, "resume", first.id);
+    expect(blocked.summary.reason).toBe("Plan changed after approval");
+    expect(blocked.active).toBe(0);
+    expect(blocked.runs.map(r => r.id)).toEqual(runs.map(r => r.id));
+}, 15000);
+
+test("an archived hard stop accounts for its 503 once on resume", () => {
+    const {first, runs, step} = pendingRun("autopilot", 2147483647);
+    const last = runs.at(-1)!;
+    const logs = join(state, "projects/app/logs");
+    const receipt = JSON.parse(readFileSync(join(logs, `${last.id}.json`), "utf8"));
+    writeFileSync(join(logs, `${last.id}.stderr.log`), "HTTP 503");
+    withParaxDb(state, db => {
+        finishJobRun(db, last, {status: "failed", exit_code: 1,
+            result_summary_json: JSON.stringify({receipt, eventRun: last.id})});
+        transitionJobStatus(db, step.id, "running", "gate_pending");
+    });
+    const stopped = run(1, "resume", first.id);
+    expect(stopped.summary.guard.stop).toEqual(hardStop);
+    expect(stopped.summary.guard.technicalRetries).toBe(2);
+    expect(stopped.jobs.find(job => job.id === step.id)!.status).toBe("gate_pending");
+    expect(stopped.summary.lastRun).toBe(last.id);
+    const again = run(1, "resume", first.id);
+    expect(again.summary.guard.technicalRetries).toBe(2);
+    expect(again.runs.map(r => r.id)).toEqual(runs.map(r => r.id));
+}, 15000);
+
+for (const mode of ["auto", "autopilot"]) {
+    test.each(["linked", "managed"])(`${mode} records the project and job paths for a %s checkout`, kind => {
+        const main = repo;
+        const tree = kind === "managed" ? join(state, "worktrees", "task") : join(home, "linked");
+        exec("git", "worktree", "add", "-qb", "task", tree);
+        repo = tree;
+        const {first} = mode === "auto" ? run(0, "orchestrate", "--mode", mode) : run(1, ...pilot([hardStop]));
+        expect(first).toMatchObject({worktree_path: tree, worktree_branch: "task"});
+        expect(withParaxDbReadOnly(state, db => db.query("SELECT local_path FROM parax_projects WHERE id = ?").get(first.project_id)))
+            .toEqual({local_path: kind === "managed" ? null : main});
+    });
+}
 
 test("a network interruption preserves the first repair and renamed failure trips on the second", () => {
     publish();

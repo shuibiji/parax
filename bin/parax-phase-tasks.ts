@@ -18,6 +18,7 @@ import {writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     type ImplementationEffort,
     type ImplementationTaskDraft,
+    PLAN_REVIEW_PHASES, type PlanReviewPhase,
     insertPlanningRows, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning,
     extractImplementationTasks,
     isImplementationEffort,
@@ -28,17 +29,12 @@ import {paraxStateRoot} from "../lib/project-settings.ts";
 import {isPlanRevisionFor, readImplementationTaskDrafts, validateExistingPlanPath, snapshotDurablePlan} from "./parax-plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
-// 允许发布阶段任务产物的规划评审阶段
-const PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
-// 规划评审阶段
-type PhaseTaskPhase = (typeof PHASES)[number];
-
 /**
  * 阶段完成记录
  */
 interface PhaseCompleteRecord {
     kind: "phase-complete";
-    phase: PhaseTaskPhase;
+    phase: PlanReviewPhase;
     plan: string;
     commit: string;
     branch: string;
@@ -296,7 +292,7 @@ function batches(db: Database, projectId: string, filter: string, args: string[]
  */
 function tasksFromSource(
     source: ReturnType<typeof storedSnapshot> | string,
-    phase: PhaseTaskPhase,
+    phase: PlanReviewPhase,
 ): Array<{
     priority: "P1" | "P2" | "P3";
     component: string;
@@ -316,7 +312,7 @@ function tasksFromSource(
     if (node === null) {
         throw new Error("Plan has no Implementation Tasks node for phase publication");
     }
-    const prefixes = PHASES.map((candidate) => `${candidate} — `);
+    const prefixes = PLAN_REVIEW_PHASES.map((candidate) => `${candidate} — `);
     for (const task of node.tasks) {
         if (!prefixes.some((prefix) => (
             task.surfacedBy.startsWith(prefix)
@@ -357,7 +353,7 @@ function tasksFromSource(
  */
 function artifactMatches(
     artifact: PhaseTaskArtifact,
-    phase: PhaseTaskPhase,
+    phase: PlanReviewPhase,
     plan: string,
     commit: string,
     branch: string,
@@ -394,7 +390,7 @@ function artifactMatches(
  * @returns 已发布路径
  */
 function publishArtifact(
-    phase: PhaseTaskPhase,
+    phase: PlanReviewPhase,
     planPath: string,
     sourcePath: string,
     root: string,
@@ -443,7 +439,7 @@ function selectTasks(
     plan: string,
     branch: string,
     commits: ReadonlySet<string>,
-    phases: readonly PhaseTaskPhase[],
+    phases: readonly PlanReviewPhase[],
 ): ImplementationTaskDraft[] {
     const applicable = artifacts.filter((artifact) => (
         artifact.metadata.plan === plan
@@ -451,7 +447,7 @@ function selectTasks(
         && commits.has(artifact.metadata.commit)
         && phases.includes(artifact.metadata.phase)
     ));
-    const latest = new Map<PhaseTaskPhase, PhaseTaskArtifact>();
+    const latest = new Map<PlanReviewPhase, PhaseTaskArtifact>();
     for (const artifact of applicable) {
         latest.set(artifact.metadata.phase, artifact);
     }
@@ -475,9 +471,9 @@ function selectTasks(
  * 按优先级和评审顺序合并各阶段的任务
  * @param groups 本次采用的阶段及其任务
  */
-function mergeTasks(groups: Array<{phase: PhaseTaskPhase; tasks: ImplementationTaskDraft[]}>): ImplementationTaskDraft[] {
+function mergeTasks(groups: Array<{phase: PlanReviewPhase; tasks: ImplementationTaskDraft[]}>): ImplementationTaskDraft[] {
     const priorityOrder = {P1: 0, P2: 1, P3: 2} as const;
-    const phaseOrder = {"plan-review": 0, "plan-design-review": 1, "plan-case-review": 2, "plan-eng-review": 3} as const;
+    const phaseOrder = new Map(PLAN_REVIEW_PHASES.map((phase, index) => [phase, index]));
     const candidates = groups.flatMap(({phase, tasks}) => (
         tasks.map((task, index) => ({
             task,
@@ -486,7 +482,7 @@ function mergeTasks(groups: Array<{phase: PhaseTaskPhase; tasks: ImplementationT
         }))
     )).sort((left, right) => (
         priorityOrder[left.task.priority] - priorityOrder[right.task.priority]
-        || phaseOrder[left.phase] - phaseOrder[right.phase]
+        || phaseOrder.get(left.phase)! - phaseOrder.get(right.phase)!
         || left.task.component.localeCompare(right.task.component)
         || left.task.title.localeCompare(right.task.title)
         || left.phaseIndex - right.phaseIndex
@@ -538,7 +534,7 @@ function aggregateArtifacts(
         }
         tasks = mergeTasks(groups);
     } else {
-        const phases = operands.length === 0 ? PHASES : operands.map(parsePhase);
+        const phases = operands.length === 0 ? PLAN_REVIEW_PHASES : operands.map(parsePhase);
         const history = readPlanning(paraxStateRoot(), parsePlanRef(planPath).slug, (db, id) =>
             batches(db, id, "p.plan_key = ?", [basename(planPath)])) ?? [];
         tasks = selectTasks(history, basename(planPath), currentBranch(root), recentCommits(root), phases);
@@ -603,11 +599,12 @@ function aggregateIntoPlan(
  * @param value 命令行阶段值
  * @returns 支持的阶段名称
  */
-function parsePhase(value: string | undefined): PhaseTaskPhase {
-    if (!value || !(PHASES as readonly string[]).includes(value)) {
-        throw new Error(`phase must be one of: ${PHASES.join(", ")}`);
+function parsePhase(value: string | undefined): PlanReviewPhase {
+    const phase = PLAN_REVIEW_PHASES.find(candidate => candidate === value);
+    if (!phase) {
+        throw new Error(`phase must be one of: ${PLAN_REVIEW_PHASES.join(", ")}`);
     }
-    return value as PhaseTaskPhase;
+    return phase;
 }
 
 /**

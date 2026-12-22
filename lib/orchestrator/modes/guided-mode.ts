@@ -4,10 +4,10 @@
 import {checkPlanCaseBody, readPlanCase} from "../../case-artifact";
 import {withParaxDbReadOnly, type JobRow} from "../../db";
 import {readActive} from "../../decision-log";
-import {projectPlanRef, readPlanRow, storedSnapshot} from "../../plan-artifact";
+import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow, storedSnapshot} from "../../plan-artifact";
 import type {QaRun} from "../../qa-artifact";
 import {caseUpdate, latestPhase, planReviews} from "../runtime/evidence";
-import type {JobSkill} from "../runtime/types";
+import {ENG_REVIEW_MAX_AGE_MS, type JobSkill} from "../runtime/types";
 
 // 同批各步共用的方案、用例版本和阶段批次
 export interface GuidedState {
@@ -47,16 +47,16 @@ export function guidedReady(stateRoot: string, slug: string, job: JobRow, state:
     }
     const records = withParaxDbReadOnly(stateRoot, db => planReviews(db, job.project_id, plan.id))!;
     const engineering = records.find(row => row.kind === "plan-eng-review");
-    if (!engineering?.commit_sha || engineering.status !== "clean" || Date.now() - Date.parse(engineering.created_at) > 7 * 86400000) {
+    if (!engineering?.commit_sha || engineering.status !== "clean" || Date.now() - Date.parse(engineering.created_at) > ENG_REVIEW_MAX_AGE_MS) {
         return false;
     }
-    const phases = ["plan-review", "plan-case-review", "plan-eng-review"];
-    if (proposedDesign || approvedDesignDirection || approvedMockups.length || records.some(row => row.kind === "plan-design-review"
-        && row.via === "autoplan" && row.commit_sha === engineering.commit_sha)) {
-        phases.push("plan-design-review");
-    }
+    const needsDesign = proposedDesign || approvedDesignDirection || approvedMockups.length
+        || records.some(row => row.kind === "plan-design-review" && row.via === "autoplan" && row.commit_sha === engineering.commit_sha);
     const batches: Record<string, string> = {};
-    for (const phase of phases) {
+    for (const phase of PLAN_REVIEW_PHASES) {
+        if (phase === "plan-design-review" && !needsDesign) {
+            continue;
+        }
         const record = records.find(item => item.kind === phase);
         if (record?.via !== "autoplan" || record.commit_sha !== engineering.commit_sha) {
             return false;

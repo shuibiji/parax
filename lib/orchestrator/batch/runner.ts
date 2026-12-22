@@ -11,7 +11,7 @@ import {resolveReviewRoute} from "../../agent-config";
 import {
     findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
 } from "../../db";
-import {parsePlanArtifact, planRow, storedSnapshot} from "../../plan-artifact";
+import {parsePlanArtifact, PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../../plan-artifact";
 import {paraxStateRoot, readUserConfig} from "../../project-settings";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./planner";
 import {published} from "../runtime/evidence";
@@ -158,10 +158,8 @@ function dispatch(file: string, approved: boolean) {
         }
         const row = planRow(db, projectId, planKey);
         const batches = Object.fromEntries(phases.map(p => [p.phase, p.runId]));
-        const required = ["plan-review", "plan-case-review", "plan-eng-review"];
-        if (plan.proposedDesign || plan.approvedDesignDirection || plan.approvedMockups.length) {
-            required.push("plan-design-review");
-        }
+        const needsDesign = plan.proposedDesign || plan.approvedDesignDirection || plan.approvedMockups.length;
+        const required = PLAN_REVIEW_PHASES.filter(phase => phase !== "plan-design-review" || needsDesign);
         const batch = confirmAndPersistDispatch(db, {projectId, preview, approved, readBackApproved: connection =>
             row.branch === branch && storedSnapshot(slug, row).body === draft && required.every(phase => batches[phase])
             && phases.every(({phase, runId, input: phaseInput}) => {

@@ -13,6 +13,9 @@ import {parseDesignSystem} from "./design-system-artifact.ts";
 
 // 规范计划文件名及其时间戳
 export const PLAN_FILE_PATTERN = /^[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)*--[a-z0-9]+(?:-[a-z0-9]+)*-plan-(\d{8}-\d{6})\.md$/;
+// 规划评审阶段按任务合并顺序排列
+export const PLAN_REVIEW_PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
+export type PlanReviewPhase = (typeof PLAN_REVIEW_PHASES)[number];
 // 计划评审报告的固定二级标题
 export const REVIEW_REPORT_HEADING = "## PARAX REVIEW REPORT";
 // 草稿评审遗留问题的固定二级标题

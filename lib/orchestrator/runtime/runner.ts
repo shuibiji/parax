@@ -22,7 +22,7 @@ import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} fro
 import {isSingleStep, standardSkill} from "../modes/standard-mode";
 import {reclaimDeadSlots} from "./slots";
 import {hasPhaseRun, hasQaReview, latestJobReview, latestTest, shipQaStats} from "./evidence";
-import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "../monitor/tmux";
+import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openLogViewer, openMonitorIfEnabled} from "../monitor/tmux";
 import {decideShipQaReuse, type ShipQaDecision} from "./qa-reuse";
 import {reconcileJob, type Checkpoint as Point, type Continuation} from "./recovery";
 import {
@@ -1140,14 +1140,12 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
 }
 
 /**
- * 先核实原进程和业务停点，精确续接失败后才交接已核实的材料
- * @param original 待恢复的任务
+ * 恢复前核对单路进程归属，确认退出后结清占槽调用
+ * @param job 当前步骤
+ * @param last 本步最近一次调用
+ * @param state 单路保存的进程与回执信息
  */
-async function resume(original: JobRow): Promise<string> {
-    const {jobs, runs} = readBatchSnapshot(stateRoot, original.batch_id)!;
-    const job = jobs.find(row => row.id === original.id)!;
-    const state = summary(job);
-    const last = runs.findLast(row => row.job_id === job.id);
+export async function reconcileStepOwner(job: JobRow, last: JobRunRow | undefined, state = summary(job)) {
     const {pid, processGroupId} = state;
     if (last?.status === "starting" || (last?.status === "running" && !pid)) {
         return "blocked";
@@ -1169,6 +1167,21 @@ async function resume(original: JobRow): Promise<string> {
     }
     if (state.escapedDescendants?.some(childPid => isProcessAlive(childPid))) {
         return "blocked";
+    }
+}
+
+/**
+ * 先核实原进程和业务停点，精确续接失败后才交接已核实的材料
+ * @param original 待恢复的任务
+ */
+async function resume(original: JobRow): Promise<string> {
+    const {jobs, runs} = readBatchSnapshot(stateRoot, original.batch_id)!;
+    const job = jobs.find(row => row.id === original.id)!;
+    const state = summary(job);
+    const last = runs.findLast(row => row.job_id === job.id);
+    const action = await reconcileStepOwner(job, last, state);
+    if (action) {
+        return action;
     }
     try {
         currentBranch(job);
@@ -1271,7 +1284,7 @@ async function main(argv: string[]) {
     }
     const data = await snapshot(job.batch_id);
     // 自动档的子步骤和父控共用批次，收窗由父控负责
-    if (process.env.PARAX_MONITOR_NESTED !== "1") {
+    if (process.env[MONITOR_NESTED_ENV] !== "1") {
         // 恢复动作描述本步的续接方式，整批是否完成看最后一步
         const resumed = action === "resume_native" || action === "new_session" || action === "backfill_only" || action === "completed";
         const last = data.jobs.at(-1)?.status;

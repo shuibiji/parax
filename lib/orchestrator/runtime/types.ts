@@ -19,6 +19,8 @@ export const JOB_SKILLS: readonly JobSkill[] = [
 ];
 // 用户未配置时的全机并发上限
 export const DEFAULT_MAX_CONCURRENCY = 4;
+// 工程评审结论的有效期为七天
+export const ENG_REVIEW_MAX_AGE_MS = 7 * 86400000;
 // 与活跃槽位部分索引共用相同条件
 export const ACTIVE_RUN_STATUS_SQL = "status IN ('starting','running')";
 // 从失败调用的错误日志中识别瞬时故障

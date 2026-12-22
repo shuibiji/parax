@@ -2,8 +2,7 @@
  * @fileoverview 构建规划评审任务的阶段发布和聚合规则
  */
 
-// 支持任务暂存和发布的规划评审阶段
-const EMIT_PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
+import {PLAN_REVIEW_PHASES, type PlanReviewPhase} from "../../lib/plan-artifact";
 
 /**
  * 生成单个规划评审阶段的任务暂存规则
@@ -13,9 +12,9 @@ const EMIT_PHASES = ["plan-review", "plan-design-review", "plan-case-review", "p
  * @returns 任务语义输入和暂存规则
  */
 export function genTasksSectionEmit(phase?: string): string {
-    if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
+    if (!phase || !PLAN_REVIEW_PHASES.includes(phase as PlanReviewPhase)) {
         throw new Error(
-            `TASKS_SECTION_EMIT needs one of ${EMIT_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
+            `TASKS_SECTION_EMIT needs one of ${PLAN_REVIEW_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
         );
     }
     const standaloneDesign = phase === "plan-design-review";
@@ -88,9 +87,9 @@ this branch, and P3 is a follow-up TODO.${standaloneDesign ? " Design Review its
  * @returns 阶段任务发布命令和失败规则
  */
 export function genPhaseTasksPublish(phase?: string): string {
-    if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
+    if (!phase || !PLAN_REVIEW_PHASES.includes(phase as PlanReviewPhase)) {
         throw new Error(
-            `PHASE_TASKS_PUBLISH needs one of ${EMIT_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
+            `PHASE_TASKS_PUBLISH needs one of ${PLAN_REVIEW_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
         );
     }
     const strictReadback = phase === "plan-design-review" || phase === "plan-case-review";
@@ -139,6 +138,7 @@ The project stores one ordered batch in \`parax_phase_tasks\`. Use the returned 
  * @returns 工作稿的任务合并与预览规则
  */
 export function genTasksSectionAggregate(): string {
+    const [review, design, cases, engineering] = PLAN_REVIEW_PHASES;
     return `Before presenting the final approval gate, preview only this run's completed phases from their
 retained semantic inputs. Match each phase's input to its final decisions. Keep a real zero-task input;
 exclude a skipped phase and its old batches. A missing required input stops the preview. Historical tasks
@@ -149,19 +149,19 @@ Run the following in one Bash call:
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 : "\${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
-: "\${PLAN_REVIEW_TASKS_INPUT:?retain the plan-review task input}"
-: "\${PLAN_CASE_REVIEW_TASKS_INPUT:?retain the plan-case-review task input}"
-: "\${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the plan-eng-review task input}"
+: "\${PLAN_REVIEW_TASKS_INPUT:?retain the ${review} task input}"
+: "\${PLAN_CASE_REVIEW_TASKS_INPUT:?retain the ${cases} task input}"
+: "\${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the ${engineering} task input}"
 : "\${UI_SCOPE:?set UI_SCOPE from the current Plan}"
-PHASE_INPUTS=(plan-review "$PLAN_REVIEW_TASKS_INPUT")
+PHASE_INPUTS=(${review} "$PLAN_REVIEW_TASKS_INPUT")
 if [ "$UI_SCOPE" = "yes" ]; then
-  : "\${DESIGN_REVIEW_TASKS_INPUT:?retain the plan-design-review task input}"
-  PHASE_INPUTS+=(plan-design-review "$DESIGN_REVIEW_TASKS_INPUT")
+  : "\${DESIGN_REVIEW_TASKS_INPUT:?retain the ${design} task input}"
+  PHASE_INPUTS+=(${design} "$DESIGN_REVIEW_TASKS_INPUT")
 elif [ "$UI_SCOPE" != "no" ]; then
   printf '%s\\n' 'ERROR: UI_SCOPE must be yes or no' >&2
   exit 1
 fi
-PHASE_INPUTS+=(plan-case-review "$PLAN_CASE_REVIEW_TASKS_INPUT" plan-eng-review "$PLAN_ENG_REVIEW_TASKS_INPUT")
+PHASE_INPUTS+=(${cases} "$PLAN_CASE_REVIEW_TASKS_INPUT" ${engineering} "$PLAN_ENG_REVIEW_TASKS_INPUT")
 bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "\${PHASE_INPUTS[@]}" || exit $?
 \`\`\`
 

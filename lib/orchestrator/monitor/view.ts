@@ -11,7 +11,7 @@ import {inspectCodexRecovery} from "../../codex-recovery";
 import {projectStateDir, withParaxDbReadOnly} from "../../db";
 import {paraxStateRoot} from "../../project-settings";
 import {workerBatch} from "../runtime/store";
-import {ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, LOG_TAIL_BYTES} from "../runtime/types";
+import {ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, LOG_TAIL_BYTES, runLogPath} from "../runtime/types";
 import {listLiveViewerJobs, MONITOR_AUTO_ENV} from "./tmux";
 
 export interface MonitorJobRow {
@@ -175,9 +175,9 @@ export async function buildMonitorSnapshot(
     }));
     const selected = jobs.find(job => job.jobId === request.selectedJobId) ?? jobs[0];
     if (selected?.runId) {
-        const prefix = join(projectStateDir(root, slug), "logs", selected.runId);
-        selected.stdoutTail = await logTail(`${prefix}.stdout.log`);
-        selected.stderrTail = await logTail(`${prefix}.stderr.log`);
+        const logs = join(projectStateDir(root, slug), "logs");
+        selected.stdoutTail = await logTail(runLogPath(logs, selected.runId, "stdout"));
+        selected.stderrTail = await logTail(runLogPath(logs, selected.runId, "stderr"));
     }
     return {...data, jobs, recovery: recoveryRows(env, root), emptyNotice: "No jobs found."};
 }

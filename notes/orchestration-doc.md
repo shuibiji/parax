@@ -58,7 +58,7 @@ flowchart TD
 | Mode | Handoff |
 |---|---|
 | `standard` | 默认单路，完成一步即交还用户 |
-| `guided` | 用户接受 Plan 并批准 Autoplan 最终关口，读回发布结果后托管实施、评审、QA 和交付到 PR |
+| `guided` | 用户先接受 Plan 并批准 Autoplan 终版，再交棒给 `guided`。[程序核验发布结果](#m4-automatic-modes)后接管实施、评审、QA 和交付到 PR |
 | `auto` | 用户接受方向、排除项与验收后交棒，范围内自动决策，越界交人 |
 | `autopilot` | 显式指定，首步锁定目标，按改动面安排评审，保留工审和验收，公开自动决定 |
 
@@ -116,7 +116,7 @@ flowchart TD
 
 ## M3 parallel dispatch
 
-只有明确委托多工具并行才拆分任务。默认沿用单路流程，`auto`、`autopilot` 也须明确点名才拆分。[工程评审并行建议](scripts/resolvers/gen-implementation-parallelism-advisory.md)（`gen-implementation-parallelism-advisory`）只展示建议，不派发任务。
+只有单独获批的并行批次，或启动 `auto` 时显式指定 `--parallel <file> --approve`，才拆分任务。`auto` 默认单路，`autopilot` 仅单路执行。[工程评审并行建议](scripts/resolvers/gen-implementation-parallelism-advisory.md)（`gen-implementation-parallelism-advisory`）只展示建议，不派发任务。
 
 ### Waves and dependencies
 
@@ -146,7 +146,9 @@ flowchart TD
 
 ## M4 automatic modes
 
-[四档入口](../lib/orchestrator/modes/router.ts)只锁本批。默认 `standard` 仍逐步交还用户，`guided` 仍需本人接受 Plan 和批准 Autoplan 最终版。两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行。`standard`、`guided` 单路和两种自动档父控只接受普通 `stop <job-or-batch-id>`，停派后由原调度回收进程，保留工作树与证据供 `resume` 按原停点对账。运行状态只写 v4 的两张运行表。
+[四档入口](../lib/orchestrator/modes/router.ts)只锁本批。默认 `standard` 完成一步即交还用户。`guided` 的人工交棒前置见[运行模式](#workflow-modes)。`--assignment` 带正式 Plan URI 时，[单路入口](../lib/orchestrator/runtime/runner.ts)将其写入 `state.planPath`；缺少 URI 时，[guided 准入](../lib/orchestrator/modes/guided-mode.ts)从同批 `source=user` 的决定中取正式 Plan URI。程序核验已发布的 Plan、适用的 Autoplan 评审与阶段批次、CASE（如有）和七天内的 clean 工审，续跑时核对版本。`Plan Accept <PLAN_FILE>` 决定格式用于 `auto`。
+
+两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行。`standard`、`guided` 单路和两种自动档父控只接受普通 `stop <job-or-batch-id>`，停派后由原调度回收进程，保留工作树与证据供 `resume` 按原停点对账。运行状态只写 v4 的两张运行表。
 
 ```mermaid
 flowchart TD

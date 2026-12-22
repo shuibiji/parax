@@ -11,28 +11,30 @@ import {
     type JobRow, type JobRunRow, type PlanRow,
 } from "../../db";
 import {readActive} from "../../decision-log";
-import {projectPlanRef, readPlanRow} from "../../plan-artifact";
-import {paraxStateRoot} from "../../project-settings";
+import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow} from "../../plan-artifact";
+import {mainWorktree, paraxStateRoot} from "../../project-settings";
 import {applyJobGuard, freezeAnchor, type Guard} from "./guard";
 import {branchReviews} from "../runtime/evidence";
 import {handleParallel, type Dispatch} from "../batch/runner";
-import {closeBatchPanesIfSettled, openMonitorIfEnabled} from "../monitor/tmux";
+import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openMonitorIfEnabled} from "../monitor/tmux";
 import {runAuto} from "./auto-mode";
 import {
     applyAutopilot, checkManagedReceipt, hasShipGate, shipHeader, type AutopilotEvent, type ManagedEvent as Event,
 } from "./autopilot-mode";
 import {isProcessAlive} from "../runtime/process";
+import {reconcileStepOwner} from "../runtime/runner";
 import {
     countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
     replaceJobSummary, transitionJobStatus, workerBatch,
 } from "../runtime/store";
-import {TRANSIENT_FAILURE_PATTERN, type JobSkill, type JobStatus} from "../runtime/types";
+import {ENG_REVIEW_MAX_AGE_MS, runLogPath, TRANSIENT_FAILURE_PATTERN, type JobSkill, type JobStatus} from "../runtime/types";
 import {git} from "../batch/worktree";
 
 const root = paraxStateRoot();
 const slug = deriveSlug();
 const single = join(import.meta.dir, "../runtime/runner.ts");
 const cli = join(import.meta.dir, "../../../bin/parax.ts");
+type AdvanceResult = JobStatus | "observe_live";
 type Selection = Extract<AutopilotEvent, {type: "prepare_pr"}>;
 type PlanScope = {goals: string[]; exclusions: string[]; acceptanceCriteria: string[]};
 type ManagedDispatch = Pick<Dispatch, "planKey" | "phases" | "tasks">;
@@ -174,8 +176,7 @@ function acceptPlan(job: JobRow, state: State, accept?: string) {
         throw new Error("Missing approved assignments");
     }
     state.lane = route.lane;
-    state.reviews = dispatch ? dispatch.phases.map(p => p.phase)
-        : ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"];
+    state.reviews = dispatch ? dispatch.phases.map(p => p.phase) : PLAN_REVIEW_PHASES;
     state.pending = route.lane === "parallel" ? [...delivery] : [...state.reviews, ...delivery];
     return true;
 }
@@ -192,7 +193,7 @@ function engineeringReady(job: JobRow, state: State) {
     if (state.reviews.some(phase => phase !== "qa" && !rows.some(r => r.kind === phase))) {
         throw new Error("Missing selected phase review");
     }
-    if (plan.branch !== job.worktree_branch || row?.status !== "clean" || Date.now() - Date.parse(row.created_at) > 7 * 86400000
+    if (plan.branch !== job.worktree_branch || row?.status !== "clean" || Date.now() - Date.parse(row.created_at) > ENG_REVIEW_MAX_AGE_MS
         || row.commit_sha !== git(job.worktree_path!, "rev-parse", "--short", "HEAD").trim()) {
         throw new Error("Current clean engineering review required");
     }
@@ -240,10 +241,14 @@ function record(job: JobRow, state: State, stage: JobSkill, event: Event) {
  * @param state 本轮决定与计数
  * @param skill 回执所属阶段
  * @param events 本次待处理的事件
+ * @param step 恢复时已确认退出的子任务
  */
-function recordEvents(job: JobRow, state: State, skill: JobSkill, events: Event[]): JobStatus | undefined {
+function recordEvents(job: JobRow, state: State, skill: JobSkill, events: Event[], step?: JobRow): JobStatus | undefined {
     const stop = events.find(event => event.type === "hard_stop");
     if (stop) {
+        if (step?.status === "running" || step?.status === "reviewing") {
+            withParaxDb(root, db => transitionJobStatus(db, step.id, step.status, "blocked"));
+        }
         applyJobGuard(root, job.id, stop);
         return "blocked";
     }
@@ -281,7 +286,7 @@ if (import.meta.main) {
  */
 async function invoke(entry: string, args: string[], owner?: {job: JobRow; state: State}) {
     const child = Bun.spawn([process.execPath, entry, ...args], {stdout: "pipe", stderr: "pipe",
-        env: {...process.env, PARAX_MONITOR_NESTED: "1"}});
+        env: {...process.env, [MONITOR_NESTED_ENV]: "1"}});
     if (owner) {
         owner.state.workerPid = child.pid;
         save(owner.job, owner.state, "running");
@@ -299,7 +304,7 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
  * @param state 并行分工和续接信息
  * @param dispatchPath 本批获批的分工文件路径
  */
-async function advanceParallel(job: JobRow, state: State, dispatchPath: string): Promise<JobStatus> {
+async function advanceParallel(job: JobRow, state: State, dispatchPath: string): Promise<AdvanceResult> {
     const dispatch: ManagedDispatch = JSON.parse(readFileSync(dispatchPath, "utf8"));
     if (dispatch.planKey !== projectPlanRef(state.planPath!, slug)!.planKey) {
         throw new Error("Dispatch Plan changed");
@@ -307,12 +312,12 @@ async function advanceParallel(job: JobRow, state: State, dispatchPath: string):
     const args = state.parallelBatch ? ["resume", state.parallelBatch] : ["orchestrate", "--parallel", dispatchPath, "--approve"];
     const batch = await invoke(cli, args, {job, state});
     delete state.workerPid;
-    state.parallelBatch = batch.jobs?.[0]?.batch_id;
+    state.parallelBatch ??= batch.jobs?.[0]?.batch_id;
     if (findJob(root, job.id)!.status === "blocked") {
         return "blocked";
     }
-    if (batch.action === "queued") {
-        return "queued";
+    if (batch.action === "queued" || batch.action === "observe_live") {
+        return batch.action;
     }
     if (batch.action !== "completed") {
         state.reason = batch.action;
@@ -340,7 +345,7 @@ function collectRunEvents(job: JobRow, state: State, calls: JobRunRow[], result:
         if (call.status === "network_error" || call.status === "rate_limited") {
             applyJobGuard(root, job.id, {type: "technical_retry", reason: call.status});
         } else if (call.status === "failed") {
-            const log = join(projectStateDir(root, slug), "logs", `${call.id}.stderr.log`);
+            const log = runLogPath(join(projectStateDir(root, slug), "logs"), call.id, "stderr");
             if (existsSync(log) && TRANSIENT_FAILURE_PATTERN.test(readFileSync(log, "utf8"))) {
                 applyJobGuard(root, job.id, {type: "technical_retry", reason: "5xx"});
             }
@@ -424,7 +429,7 @@ function routeRework(state: State, skill: JobSkill) {
  * @param state 本轮决定与计数
  * @param skill 当前步骤
  */
-async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobStatus> {
+async function advance(job: JobRow, state: State, skill: JobSkill): Promise<AdvanceResult> {
     const pilot = job.workflow_mode === "autopilot";
     if (state.remainingEvents) {
         const remaining = state.remainingEvents;
@@ -445,19 +450,17 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<JobS
             state.prHeader = shipHeader(root, job.id, state);
         }
         save(job, state, "running", skill);
-    } else if (pilot && skill === "ship") {
-        const gate = checkManagedReceipt(root, state.step);
-        if (gate) {
-            return recordEvents(job, state, skill, gate)!;
-        }
     }
-    const {jobs, runs} = await invoke(single, ["resume", state.step!]);
-    const step = jobs.find(row => row.id === state.step)!;
-    const result: StepResult = JSON.parse(step.result_summary_json!);
-    const {receipt = {}, planPath, qaBase, reason} = result;
+    const {jobs, runs, action} = await invoke(single, ["resume", state.step!]);
     if (findJob(root, job.id)!.status === "blocked") {
         return "blocked";
     }
+    if (action === "observe_live") {
+        return action;
+    }
+    const step = jobs.find(row => row.id === state.step)!;
+    const result: StepResult = JSON.parse(step.result_summary_json!);
+    const {receipt = {}, planPath, qaBase, reason} = result;
     const calls = runs.filter(r => r.job_id === step.id);
     const {events, last} = collectRunEvents(job, state, calls, result);
     if (skill === "qa" && step.status === "completed" && qaBase !== git(job.worktree_path!, "rev-parse", "HEAD").trim()
@@ -542,8 +545,9 @@ function start(args: string[]) {
         state.parallel = join(logs, `${newId()}.json`);
         writeFileSync(state.parallel, input);
     }
+    const localPath = mainWorktree(root, cwd, cwd);
     const job = withParaxDb(root, db => createJobBatch(db, {
-        project_id: ensureProject(db, {slug, localPath: cwd}).id, workflow_mode: mode,
+        project_id: ensureProject(db, {slug, localPath}).id, workflow_mode: mode,
         jobs: [{
             skill_name: "plan", assignment, agent_code: agent, execution_mode: "current",
             worktree_branch: branch, worktree_path: cwd, status: mode === "auto" ? "gate_pending" : "queued",
@@ -624,15 +628,29 @@ async function drive(job: JobRow, command: string) {
     delete state.reason;
     state.supervisorPid = process.pid;
     save(job, state, "running");
-    let result: JobStatus = "running";
+    let result: AdvanceResult = "running";
     try {
         if (git(job.worktree_path!, "status", "--porcelain").trim() && !state.step && !state.parallelBatch) {
             applyJobGuard(root, job.id, {type: "hard_stop", reason: "unknown_dirty_tree"});
             result = "blocked";
         }
+        if (state.step) {
+            const {jobs, runs} = readBatchSnapshot(root, job.batch_id)!;
+            const step = jobs.find(row => row.id === state.step)!;
+            const calls = runs.filter(run => run.job_id === step.id);
+            result = await reconcileStepOwner(step, calls.at(-1)) ?? "running";
+            if (result === "running") {
+                const gate = checkManagedReceipt(root, step.id);
+                if (gate) {
+                    collectRunEvents(job, state, calls, {});
+                    result = recordEvents(job, state, step.skill_name, gate, step)!;
+                }
+            }
+        }
         while (result === "running") {
             const skill = state.pending[0]!;
-            if (state.planPath && state.planVersion
+            // 已建的并行批次由子调度先探活，再核对同一份方案版次
+            if (!(state.parallel && state.parallelBatch) && state.planPath && state.planVersion
                 && readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey).updated_at !== state.planVersion) {
                 state.reason = "Plan changed after approval";
                 result = "blocked";
@@ -649,6 +667,10 @@ async function drive(job: JobRow, command: string) {
         state.reason = (error as Error).message;
     }
     delete state.supervisorPid;
+    if (result === "observe_live") {
+        save(job, state, "running");
+        return result;
+    }
     save(job, state, result);
 }
 
@@ -676,9 +698,9 @@ export async function handleMode(command: string, args: string[]) {
     if (command !== "stop" && job.status !== "completed") {
         await openMonitorIfEnabled(job.batch_id);
     }
-    await drive(job, command);
+    const observed = await drive(job, command);
     const snapshot = readBatchSnapshot(root, job.batch_id)!;
-    const action = snapshot.jobs[0]!.status;
+    const action = observed ?? snapshot.jobs[0]!.status;
     await closeBatchPanesIfSettled(job.batch_id, action);
     await Bun.write(Bun.stdout, JSON.stringify({action, active: countActiveJobRuns(root), ...snapshot}) + "\n");
     if (action === "blocked" && command !== "stop") {
