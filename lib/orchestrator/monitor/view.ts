@@ -12,7 +12,7 @@ import {projectStateDir, withParaxDbReadOnly} from "../../db";
 import {paraxStateRoot} from "../../project-settings";
 import {workerBatch} from "../runtime/store";
 import {ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, LOG_TAIL_BYTES} from "../runtime/types";
-import {listLiveViewerJobs} from "./tmux";
+import {listLiveViewerJobs, MONITOR_AUTO_ENV} from "./tmux";
 
 export interface MonitorJobRow {
     jobNo: number;
@@ -140,7 +140,7 @@ export async function buildMonitorSnapshot(
                     (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')), ${DEFAULT_MAX_CONCURRENCY}) AS maxConcurrency`).get()!;
             // 自动父控在并行调用返回前只持有集成进程号
             let parallelBatch: string | null = null;
-            if (request.batchId && env.PARAX_MONITOR_AUTO === "1") {
+            if (request.batchId && env[MONITOR_AUTO_ENV] === "1") {
                 const parent = db.query<{project_id: string; batch: string | null; pid: number | null}, [string, string]>(`SELECT
                     j.project_id, j.result_summary_json->>'parallelBatch' AS batch, j.result_summary_json->>'workerPid' AS pid
                     FROM parax_jobs j JOIN parax_projects p ON p.id = j.project_id
@@ -213,18 +213,10 @@ const ANSI = {
 };
 
 const DOCK_ROWS = 6;
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
+const graphemes = new Intl.Segmenter(undefined, {granularity: "grapheme"});
 
 /**
- * 计算去除颜色和样式后的文本长度
- * @param s 带终端样式的文本
- */
-function visLen(s: string): number {
-    return s.replace(ANSI_RE, "").length;
-}
-
-/**
- * 将文本整理成单行并截短超宽部分
+ * 按终端显示列数截取单行文本，保留完整字符和省略号
  * @param s 原始文本
  * @param width 可用宽度
  */
@@ -232,38 +224,29 @@ function clip(s: string, width: number): string {
     if (width <= 0) {
         return "";
     }
-    const plain = s.replace(/\r?\n/g, " ").replace(/\t/g, " ");
-    if (plain.length <= width) {
-        return plain;
+    const text = s.replace(/\r\n|[\r\n\t]/g, " ");
+    if (Bun.stringWidth(text) <= width) {
+        return text;
     }
-    if (width === 1) {
-        return "…";
+    const plain = Bun.stripANSI(text);
+    let used = 0;
+    for (const {segment, index} of graphemes.segment(plain)) {
+        used += Bun.stringWidth(segment);
+        if (used >= width) {
+            return plain.slice(0, index) + "…";
+        }
     }
-    return plain.slice(0, width - 1) + "…";
+    return plain;
 }
 
 /**
- * 在文本右侧补空格以对齐列宽
+ * 裁剪超宽文本并在右侧补齐列宽
  * @param s 待对齐的文本
  * @param width 目标列宽
  */
 function padRight(s: string, width: number): string {
-    const gap = Math.max(0, width - visLen(s));
-    return s + " ".repeat(gap);
-}
-
-/**
- * 把两段内容分别排在行首和行尾
- * @param left 左侧内容
- * @param right 右侧内容
- * @param width 整行宽度
- * @param bg 行背景色
- */
-function padLine(left: string, right: string, width: number, bg = ""): string {
-    const l = left;
-    const r = right;
-    const gap = Math.max(1, width - visLen(l) - visLen(r));
-    return `${bg}${l}${" ".repeat(gap)}${r}${padRight("", Math.max(0, width - visLen(l) - gap - visLen(r)))}${ANSI.reset}`;
+    const text = clip(s, width);
+    return text + " ".repeat(width - Bun.stringWidth(text));
 }
 
 /**
@@ -287,17 +270,17 @@ function statusColor(status: string): string {
 }
 
 /**
- * 用宿主对应的颜色显示名称
+ * 选取宿主名称的颜色
  * @param agent 宿主代号
  */
-function agentBadge(agent: string): string {
+function agentColor(agent: string): string {
     let color = ANSI.blue;
     if (agent === "agy") {
         color = ANSI.green;
     } else if (agent === "claude") {
         color = ANSI.amber;
     }
-    return `${color}${agent}${ANSI.reset}`;
+    return color;
 }
 
 /**
@@ -347,59 +330,67 @@ function summaryBadges(snap: MonitorSnapshot): string[] {
 }
 
 /**
- * 汇总运行中、成功和中断的复核数量
+ * 按复核状态计数，启动中的调用计入运行中
  * @param snap 当前监控快照
  */
 function reviewSummary(snap: MonitorSnapshot): string {
-    const r = snap.jobs.filter(j => j.reviewStatus === "running" || j.reviewStatus === "starting").length;
-    const o = snap.jobs.filter(j => j.reviewStatus === "ok").length;
-    const i = snap.jobs.filter(j => j.reviewStatus === "interrupted").length;
-    const parts: string[] = [];
-    if (r) {
-        parts.push(`${ANSI.blue}${r} running${ANSI.reset}`);
+    const counts = new Map<string, number>();
+    for (const {reviewStatus} of snap.jobs) {
+        if (reviewStatus) {
+            const status = reviewStatus === "starting" ? "running" : reviewStatus;
+            counts.set(status, (counts.get(status) ?? 0) + 1);
+        }
     }
-    if (o) {
-        parts.push(`${ANSI.green}${o} ok${ANSI.reset}`);
-    }
-    if (i) {
-        parts.push(`${ANSI.red}${i} interrupted${ANSI.reset}`);
-    }
+    const parts = Array.from(counts, ([status, n]) => `${statusColor(status)}${n} ${status}${ANSI.reset}`);
     return `${ANSI.dim}review:${ANSI.reset} ${parts.length ? parts.join(`${ANSI.dim} · ${ANSI.reset}`) : `${ANSI.dim}0${ANSI.reset}`}`;
 }
 
 /**
- * 按列宽排出一行任务并突出选中项
- * @param j 当前任务
- * @param selected 是否选中
- * @param widths 各列宽度
+ * 窄屏依次省去次要列，剩余空间留给任务详情
+ * @param leftW 任务列表可用宽度
  */
-function renderJobRow(j: MonitorJobRow, selected: boolean, widths: number[]): string {
-    const [wNo, wPane, wSkill, wAgent, wBranch, wStatus, wTime, wRev, wDetail] = widths as [number, number, number, number, number, number, number, number, number];
-    const bg = selected ? ANSI.bgSel : "";
-    const bar = selected ? `${ANSI.blue}▌${ANSI.reset}` : " ";
-    const cols = [
-        `${ANSI.dim}${padRight(clip(`#${j.jobNo}`, wNo), wNo)}${ANSI.reset}`,
-        `${j.hasPane ? ANSI.cyan : ANSI.dim}${padRight(j.hasPane ? "live" : "-", wPane)}${ANSI.reset}`,
-        `${ANSI.text}${padRight(clip(j.skill, wSkill), wSkill)}${ANSI.reset}`,
-        padRight(agentBadge(clip(j.agent, wAgent)), wAgent),
-        `${ANSI.white}${padRight(clip(j.branch ?? "-", wBranch), wBranch)}${ANSI.reset}`,
-        `${statusColor(j.status)}${padRight(clip(j.status, wStatus), wStatus)}${ANSI.reset}`,
-        `${ANSI.dim}${padRight(clip(j.elapsed, wTime), wTime)}${ANSI.reset}`,
-        `${j.reviewStatus ? statusColor(j.reviewStatus) : ANSI.dim}${padRight(clip(j.reviewStatus ?? "-", wRev), wRev)}${ANSI.reset}`,
-        `${ANSI.dim}${padRight(clip(j.detail, wDetail), wDetail)}${ANSI.reset}`,
-    ];
-    return `${bg}${bar}${cols.join(" ")}${ANSI.reset}`;
+function computeWidths(leftW: number) {
+    const widths = {NO: 4, PANE: 4, SKILL: 11, AGENT: 6, BRANCH: 16, STATUS: 13, TIME: 5, REVIEW: 11};
+    // 每列前占一格，首列前用来标记选中项
+    let spare = leftW - Object.values(widths).reduce((sum, w) => sum + w + 1, 0);
+    for (const name of ["BRANCH", "REVIEW", "TIME", "PANE", "AGENT", "SKILL"] as const) {
+        if (spare >= 0) {
+            break;
+        }
+        spare += widths[name] + 1;
+        widths[name] = 0;
+    }
+    return {...widths, DETAIL: spare > "DETAIL".length ? spare - 1 : 0};
 }
 
 /**
- * 为任务详情列分配固定列之外的剩余宽度
- * @param leftW 任务列表可用宽度
+ * 用相同的列宽排版表头和任务行
+ * @param j 当前任务，空值表示表头
+ * @param selected 是否选中
+ * @param widths 各列宽度
  */
-function computeWidths(leftW: number): number[] {
-    const fixed = [4, 4, 11, 6, 16, 13, 5, 11];
-    const separators = 1 + fixed.length;
-    const detail = Math.max(8, leftW - fixed.reduce((a, b) => a + b, 0) - separators);
-    return [...fixed, detail];
+function renderJobRow(j: MonitorJobRow | null, selected: boolean, widths: ReturnType<typeof computeWidths>): string {
+    const bg = selected ? ANSI.bgSel : "";
+    const bar = selected ? `${ANSI.blue}▌${ANSI.reset}` : " ";
+    const cells: Record<keyof typeof widths, [string, string]> | null = j && {
+        NO: [ANSI.dim, `#${j.jobNo}`],
+        PANE: [j.hasPane ? ANSI.cyan : ANSI.dim, j.hasPane ? "live" : "-"],
+        SKILL: [ANSI.text, j.skill],
+        AGENT: [agentColor(j.agent), j.agent],
+        BRANCH: [ANSI.white, j.branch ?? "-"],
+        STATUS: [statusColor(j.status), j.status],
+        TIME: [ANSI.dim, j.elapsed],
+        REVIEW: [statusColor(j.reviewStatus ?? "-"), j.reviewStatus ?? "-"],
+        DETAIL: [ANSI.dim, j.detail],
+    };
+    const cols: string[] = [];
+    for (const name of Object.keys(widths) as (keyof typeof widths)[]) {
+        if (widths[name]) {
+            const [color, text] = cells?.[name] ?? [ANSI.dim, name];
+            cols.push(`${color}${padRight(text, widths[name])}${ANSI.reset}`);
+        }
+    }
+    return `${bg}${bar}${cols.join(" ")}${ANSI.reset}`;
 }
 
 /**
@@ -409,24 +400,38 @@ function computeWidths(leftW: number): number[] {
  * @param rangeLabel 当前可见的任务范围
  */
 function renderHeader(snap: MonitorSnapshot, state: MonitorViewState, rangeLabel: string): string {
-    const leftParts = [
-        `${ANSI.cyan}${ANSI.bold}parax monitor${ANSI.reset}`,
-        `${ANSI.text}slots ${slotMeter(snap.activeSlots, snap.maxConcurrency)}`,
-        `${ANSI.dim}jobs ${snap.jobs.length}${ANSI.reset}`,
-        rangeLabel ? `${ANSI.blue}[${rangeLabel}]${ANSI.reset}` : "",
-    ].filter(Boolean).join("  ");
+    const title = `${ANSI.cyan}${ANSI.bold}parax monitor${ANSI.reset}`;
+    const range = rangeLabel ? `${ANSI.blue}[${rangeLabel}]${ANSI.reset}` : "";
+    const slots = `${ANSI.text}slots ${slotMeter(snap.activeSlots, snap.maxConcurrency)}`;
+    const jobs = `${ANSI.dim}jobs ${snap.jobs.length}${ANSI.reset}`;
+    let left = ` ${[title, slots, jobs, range].filter(Boolean).join("  ")}`;
     let icons = `${ANSI.cyan}▾ ⤢${ANSI.reset}`;
     if (state.mode === "mini") {
         icons = `${ANSI.cyan}▸ ⤢${ANSI.reset}`;
     } else if (state.mode === "zoom") {
         icons = `${ANSI.cyan}⤡${ANSI.reset}`;
     }
-    const rightParts = [
-        ...summaryBadges(snap),
-        reviewSummary(snap),
-        icons,
-    ].join("  ");
-    return padLine(` ${leftParts}`, `${rightParts} `, Math.max(40, state.cols), ANSI.bgBar);
+    const review = reviewSummary(snap);
+    const badges = summaryBadges(snap);
+    let right = `${[...badges, review, icons].join("  ")} `;
+    // 空间不足时优先保留可见范围和复核计数
+    if (Bun.stringWidth(left + right) >= state.cols) {
+        right = `${review}  ${icons} `;
+        if (Bun.stringWidth(left + right) >= state.cols) {
+            left = ` ${range || title}`;
+        }
+    }
+    const gap = Math.max(1, state.cols - Bun.stringWidth(left + right));
+    return `${ANSI.bgBar}${clip(left + " ".repeat(gap) + right, state.cols)}${ANSI.reset}`;
+}
+
+/**
+ * 去掉末尾换行产生的空行，保留日志内部的换行
+ * @param tail 单条日志流的尾部文本
+ */
+function logLines(tail: string): string[] {
+    const text = tail.replace(/[\r\n]+$/, "");
+    return text ? text.split(/\r?\n/) : [];
 }
 
 /**
@@ -445,18 +450,26 @@ function renderDetailLines(job: MonitorJobRow | undefined, width: number, height
             ? `${job.reviewStatus} (${job.reviewHost ?? "review"} silent, ${job.reviewElapsed ?? "-"})`
             : "-";
         lines.push(`${ANSI.text}${clip(`${job.branch ?? "-"} · ${job.detail}`, width)}${ANSI.reset}`);
-        lines.push(`${ANSI.dim}${clip(`review: ${revText}`, width)}${ANSI.reset}`);
-        lines.push(`${ANSI.line}${"─".repeat(Math.max(1, width))}${ANSI.reset}`);
-        const tailLines = [
-            ...(job.stderrTail ? [`[stderr]`, ...job.stderrTail.split(/\r?\n/)] : []),
-            ...(job.stdoutTail ? [`[stdout]`, ...job.stdoutTail.split(/\r?\n/)] : []),
-        ];
-        if (!tailLines.length) {
-            lines.push(`${ANSI.dim}(no run log yet)${ANSI.reset}`);
+        const stderr = logLines(job.stderrTail);
+        const stdout = logLines(job.stdoutTail);
+        // 每条有内容的流至少留一行，没有日志时留一行提示
+        const headerRows = height - (stderr.length && stdout.length ? 2 : 1);
+        if (headerRows >= 3) {
+            lines.push(`${ANSI.dim}${clip(`review: ${revText}`, width)}${ANSI.reset}`);
+        }
+        if (headerRows >= 4) {
+            lines.push(`${ANSI.line}${"─".repeat(width)}${ANSI.reset}`);
+        }
+        if (!stderr.length && !stdout.length) {
+            lines.push(`${ANSI.dim}${clip("(no run log yet)", width)}${ANSI.reset}`);
         } else {
-            const avail = Math.max(1, height - lines.length);
-            for (const line of tailLines.slice(-avail)) {
-                lines.push(`${ANSI.dim}${clip(line, width)}${ANSI.reset}`);
+            const avail = height - lines.length;
+            const errRows = Math.min(stderr.length, Math.max(1, avail - stdout.length));
+            for (const line of stderr.slice(-errRows)) {
+                lines.push(`${ANSI.dim}${clip(`[stderr] ${line}`, width)}${ANSI.reset}`);
+            }
+            for (const line of stdout.slice(-(avail - errRows))) {
+                lines.push(`${ANSI.dim}${clip(`[stdout] ${line}`, width)}${ANSI.reset}`);
             }
         }
     }
@@ -492,7 +505,7 @@ function renderRecoveryLines(recs: MonitorRecoveryRow[], width: number, height: 
  * @param state 视图模式、选中任务、滚动位置和终端尺寸
  */
 export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewState): string {
-    const cols = Math.max(40, state.cols);
+    const {cols} = state;
     const total = snap.jobs.length;
     const selected = snap.jobs.find(j => j.jobId === state.selectedJobId) ?? snap.jobs[0];
 
@@ -501,22 +514,15 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
     }
 
     if (state.mode === "zoom") {
-        const out: string[] = [renderHeader(snap, state, total ? `1-${total}/${total}` : "")];
         const botHeight = Math.max(5, Math.min(8, Math.floor((state.rows - 3) * 0.3)));
         const listHeight = Math.max(3, state.rows - 3 - botHeight);
         const widths = computeWidths(cols - 2);
-        const headerRow = ` ${["NO", "PANE", "SKILL", "AGENT", "BRANCH", "STATUS", "TIME", "REVIEW", "DETAIL"]
-            .map((t, i) => `${ANSI.dim}${padRight(t, widths[i]!)}${ANSI.reset}`).join(" ")}`;
-        out.push(padRight(headerRow, cols));
-        out.push(`${ANSI.line}${"─".repeat(cols)}${ANSI.reset}`);
-
         const visStart = Math.min(Math.max(0, state.scroll), Math.max(0, total - 1));
         const bodyRows: string[] = [];
-        for (const j of snap.jobs.slice(visStart)) {
-            if (bodyRows.length >= listHeight) {
-                break;
-            }
-            bodyRows.push(renderJobRow(j, selected?.jobId === j.jobId, widths));
+        let end = visStart;
+        while (end < total && bodyRows.length < listHeight) {
+            const j = snap.jobs[end++]!;
+            bodyRows.push(padRight(renderJobRow(j, selected?.jobId === j.jobId, widths), cols));
             if (j.reviewStatus && bodyRows.length < listHeight) {
                 const child = `   ${ANSI.dim}└ run review  ${j.reviewHost ?? "-"}  silent  ${j.reviewElapsed ?? "-"}  ${ANSI.reset}${statusColor(j.reviewStatus)}${j.reviewStatus}${ANSI.reset}${ANSI.dim}  0 panes${ANSI.reset}`;
                 bodyRows.push(padRight(child, cols));
@@ -528,26 +534,26 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
         while (bodyRows.length < listHeight) {
             bodyRows.push("");
         }
-        out.push(...bodyRows);
-
-        out.push(`${ANSI.line}${"─".repeat(cols)}${ANSI.reset}`);
+        const range = total ? `${visStart + 1}-${end}/${total}` : "";
+        const rule = `${ANSI.line}${"─".repeat(cols)}${ANSI.reset}`;
+        const out = [renderHeader(snap, state, range), padRight(renderJobRow(null, false, widths), cols), rule, ...bodyRows, rule];
         if (snap.recovery.length > 0) {
             const leftW = Math.floor(cols * 0.56);
-            const rightW = cols - leftW - 3;
+            const rightW = Math.max(0, cols - leftW - 3);
             const dLines = renderDetailLines(selected, leftW, botHeight - 1);
             const rLines = renderRecoveryLines(snap.recovery, rightW, botHeight - 1);
             for (let i = 0; i < dLines.length; i++) {
-                out.push(`${dLines[i]} ${ANSI.line}│${ANSI.reset} ${rLines[i]}`);
+                out.push(clip(`${dLines[i]} ${ANSI.line}│${ANSI.reset} ${rLines[i]}`, cols));
             }
         } else {
-            out.push(...renderDetailLines(selected, cols - 1, botHeight - 1));
+            out.push(...renderDetailLines(selected, cols, botHeight - 1));
         }
         return out.join("\n");
     }
 
     // 默认 dock：固定 1 行标题 + 6 行 Jobs + 右侧详情尾日志
     const leftW = Math.floor(cols * 0.66);
-    const rightW = Math.max(16, cols - leftW - 3);
+    const rightW = Math.max(0, cols - leftW - 3);
     const maxScroll = Math.max(0, total - DOCK_ROWS);
     const scroll = Math.min(Math.max(0, state.scroll), maxScroll);
     const vis = snap.jobs.slice(scroll, scroll + DOCK_ROWS);
@@ -556,8 +562,7 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
     const widths = computeWidths(leftW);
 
     const leftLines: string[] = [
-        ` ${["NO", "PANE", "SKILL", "AGENT", "BRANCH", "STATUS", "TIME", "REVIEW", "DETAIL"]
-            .map((t, i) => `${ANSI.dim}${padRight(clip(t, widths[i]!), widths[i]!)}${ANSI.reset}`).join(" ")}`,
+        renderJobRow(null, false, widths),
         ...vis.map(j => renderJobRow(j, selected?.jobId === j.jobId, widths)),
     ];
     if (!total && snap.emptyNotice) {
@@ -568,7 +573,7 @@ export function renderMonitorFrame(snap: MonitorSnapshot, state: MonitorViewStat
     }
     const rightLines = renderDetailLines(selected, rightW, 1 + DOCK_ROWS);
     for (let i = 0; i < leftLines.length; i++) {
-        out.push(`${padRight(leftLines[i]!, leftW)} ${ANSI.line}│${ANSI.reset} ${rightLines[i]}`);
+        out.push(clip(`${padRight(leftLines[i]!, leftW)} ${ANSI.line}│${ANSI.reset} ${rightLines[i]}`, cols));
     }
     return out.join("\n");
 }

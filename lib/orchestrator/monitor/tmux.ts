@@ -6,6 +6,9 @@ import {join} from "node:path";
 import {promisify} from "node:util";
 import {readUserConfig} from "../../project-settings";
 
+export const MONITOR_NESTED_ENV = "PARAX_MONITOR_NESTED";
+export const MONITOR_AUTO_ENV = "PARAX_MONITOR_AUTO";
+
 const exec = promisify(execFile);
 const entry = join(import.meta.dir, "../../../bin/parax-monitor.ts");
 type Env = Readonly<NodeJS.ProcessEnv>;
@@ -72,7 +75,7 @@ async function openPane(env: Env, batchId: string, args: string[], jobId?: strin
     }
     const context = ["PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG"].flatMap(key => env[key] ? ["-e", `${key}=${env[key]}`] : []);
     if (!jobId) {
-        context.push("-e", "PARAX_MONITOR_AUTO=1");
+        context.push("-e", `${MONITOR_AUTO_ENV}=1`);
     }
     const pane = await tmux(env, "split-window", "-d", "-P", "-F", "#{pane_id}", "-c", process.cwd(), ...context,
         process.execPath, entry, ...args);
@@ -94,7 +97,7 @@ async function openPane(env: Env, batchId: string, args: string[], jobId?: strin
  * @param env 编排环境
  */
 export async function openMonitorIfEnabled(batchId: string, env: Env = process.env) {
-    return env.PARAX_MONITOR_NESTED !== "1" && openPane(env, batchId, ["--batch", batchId]);
+    return env[MONITOR_NESTED_ENV] !== "1" && openPane(env, batchId, ["--batch", batchId]);
 }
 
 /**

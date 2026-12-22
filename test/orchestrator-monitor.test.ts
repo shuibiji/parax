@@ -138,6 +138,61 @@ test("all nine job and twelve review states appear verbatim with live and finish
     }
 });
 
+test.each(["dock", "zoom"] as const)("%s fits wide branch and assignment text into 80 columns", async mode => {
+    withParaxDb(root, db => {
+        const ids = batch(db, "wide", ["merge_pending", "blocked", "failed", "gate_pending"]);
+        db.run("UPDATE parax_jobs SET worktree_branch = ?, assignment = ?", ["特性/监控分支", "检查任务状态".repeat(12)]);
+        addRun(db, ids[1]!, 1, "auth_failed");
+    });
+    const snap = await buildMonitorSnapshot("local");
+    const lines = Bun.stripANSI(renderMonitorFrame(snap, {...view, mode, cols: 80, rows: 20})).split("\n");
+    for (const line of lines) {
+        expect(Bun.stringWidth(line)).toBeLessThanOrEqual(80);
+    }
+    expect(lines[1]).toContain("STATUS");
+    expect(lines.find(line => line.startsWith(" #1 "))).toContain("merge_pending");
+    expect(lines.join("\n")).toContain("特性/监控分支 · 检查");
+});
+
+test("zoom counts visible jobs after scrolling even when the last review row does not fit", async () => {
+    withParaxDb(root, db => {
+        const ids = batch(db, "range", Array(12).fill("reviewing"));
+        for (const no of [3, 4, 5, 6, 7, 9]) {
+            addRun(db, ids[no - 1]!, 1, "ok");
+        }
+    });
+    const snap = await buildMonitorSnapshot("local");
+    const frame = Bun.stripANSI(renderMonitorFrame(snap, {
+        ...view, mode: "zoom", cols: 80, rows: 20, scroll: 2, selectedJobId: snap.jobs[2]!.jobId,
+    }));
+    expect(frame.match(/^[ ▌]#\d+ /gm)).toEqual(["▌#3 ", " #4 ", " #5 ", " #6 ", " #7 ", " #8 ", " #9 "]);
+    expect(frame.match(/└ run review/g)).toHaveLength(5);
+    expect(frame.split("\n")[0]).toContain("[3-9/12]");
+});
+
+test.each([
+    ["dock", 150, 25], ["zoom", 150, 20], ["zoom", 80, 20],
+] as const)("%s at %ix%i shows both log tails despite trailing newlines and long stdout", async (mode, cols, rows) => {
+    withParaxDb(root, db => batch(db, "tails", ["running"]));
+    const snap = await buildMonitorSnapshot("local");
+    snap.jobs[0]!.stderrTail = "ERROR\r\n";
+    snap.jobs[0]!.stdoutTail = "earlier\n".repeat(10) + "last output\n";
+    const frame = Bun.stripANSI(renderMonitorFrame(snap, {...view, mode, cols, rows}));
+    expect(frame).toContain("ERROR");
+    expect(frame).toContain("last output");
+});
+
+test.each(["failed", "timeout"] as const)("the header counts a single %s review", async status => {
+    withParaxDb(root, db => {
+        const [id] = batch(db, "review", ["blocked"]);
+        addRun(db, id!, 1, status);
+    });
+    const snap = await buildMonitorSnapshot("local");
+    const header = Bun.stripANSI(renderMonitorFrame(snap, {...view, cols: 80, rows: 20})).split("\n")[0];
+    expect(header).toContain(`review: 1 ${status}`);
+    expect(header).not.toContain("review: 0");
+});
+
 test("only the selected job reads both 1024-byte tails from the latest run, independently of review order", async () => {
     const [first, second] = withParaxDb(root, db => {
         const ids = batch(db, "logs", ["running", "running"]);
