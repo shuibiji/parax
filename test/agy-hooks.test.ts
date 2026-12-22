@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {RECOVERY_PROMPT} from "../lib/api-recovery-common.ts";
+import {RECOVERY_PROMPT} from "../lib/api-recovery/api-recovery.ts";
 import {directiveFor} from "../lib/question-fallback.ts";
 
 const ROOT = join(import.meta.dir, "..");

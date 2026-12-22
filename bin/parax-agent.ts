@@ -4,16 +4,15 @@
 import {execFileSync, spawnSync} from "node:child_process";
 import {readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
-import {readReviewRoutes, resolveReviewRoute} from "../lib/agent-config";
-import {readAgentCatalog} from "../lib/agent-models-refresh";
-import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents";
+import {readExternalRoutes, resolveExternalRoute} from "../lib/agents/routes";
+import {readAgentCatalog} from "../lib/agents/catalog";
+import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents/driver";
 import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
 import {codexDriver} from "../lib/agents/codex.ts";
 import {withParaxDbReadOnly} from "../lib/db";
-import {expandTilde, writeJson} from "../lib/jsonl-store.ts";
-import {paraxStateRoot} from "../lib/project-settings";
-import {getConfigValue} from "./parax-config.ts";
+import {expandTilde, writeJson} from "../lib/atomic-file.ts";
+import {getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug, projectDir} from "./parax-slug.ts";
 
 const drivers = {agy: agyDriver, claude: claudeDriver, codex: codexDriver};
@@ -237,11 +236,11 @@ function saveSession(repoRoot: string, agent: AgentName, sessionId: string): boo
  * @param host 发起复核的宿主
  * @param request 本次命令的覆盖参数
  */
-function reviewRoute(host: string, request?: CodexArgs) {
+function externalRoute(host: string, request?: CodexArgs) {
     if (!request?.effort) {
-        return resolveReviewRoute(paraxStateRoot(), host);
+        return resolveExternalRoute(paraxStateRoot(), host);
     }
-    const row = readReviewRoutes(paraxStateRoot()).find(route => route.host === host);
+    const row = readExternalRoutes(paraxStateRoot()).find(route => route.host === host);
     if (!row) {
         return;
     }
@@ -349,7 +348,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         let route;
         try {
             if (!disabled && command !== "detect") {
-                route = reviewRoute(host, parsed?.ok ? parsed.value : undefined);
+                route = externalRoute(host, parsed?.ok ? parsed.value : undefined);
             }
         } catch (error) {
             // 旧入口的显式咨询已锁定 Codex，配置读取失败时仍可使用本次参数

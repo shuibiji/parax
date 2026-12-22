@@ -349,7 +349,7 @@ Codex 的会话身份来自宿主事件 `session_id`，项目来自该事件的�
 | Codex 启用事实与确认 | safety-hook → 原生 session_id 与固定的状态目录 → 私有 freeze 记录 → additionalContext |
 | 目录询问、执行和结果说明 | skills/freeze/SKILL.md.tmpl → 当前宿主输入工具 → 状态命令的真实结果 |
 | 项目边界入口 | bin/parax-freeze.ts 的 set/read/clear |
-| 项目标识、边界格式和文件事务 | bin/parax-slug.ts、lib/freeze-policy.ts 与文件事务工具 |
+| 项目标识、边界格式和文件事务 | bin/parax-slug.ts、lib/safety/freeze.ts 与文件事务工具 |
 | Claude 编辑决定 | 本会话 Skill Hook → hosts/claude/hooks/freeze-hook → TS 共享边界判断 |
 | Codex 编辑决定 | PreToolUse(apply_patch) → 本会话 freeze 记录 → 当前项目边界 → 全部目标判断 |
 | 显式解除 | skills/unfreeze/SKILL.md.tmpl → 当前项目 clear；会话作用域保留 |

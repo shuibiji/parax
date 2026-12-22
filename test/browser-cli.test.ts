@@ -18,7 +18,7 @@ import {spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
-import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
+import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
     BROWSER_DAEMON_MARKER,
     acquireBrowserProfileLock,
@@ -26,7 +26,7 @@ import {
     readBrowserState,
     verifyBrowserProcessIdentity,
     writeBrowserState,
-} from "../lib/browser-state.ts";
+} from "../lib/browser/browser-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-browser.ts");

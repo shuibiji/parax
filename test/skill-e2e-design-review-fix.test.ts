@@ -6,7 +6,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
-import {createDesignReport, readDesignReport, writeDesignReportFinding} from "../lib/design-audit.ts";
+import {createDesignReport, readDesignReport, writeDesignReportFinding} from "../lib/design/design-audit.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";

@@ -6,10 +6,10 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import type {SearchFtsRow} from "../lib/db";
 import {ACTIVE_DECISION} from "../lib/decision-log";
-import {inspectDesignSystem} from "../lib/design-system-artifact";
-import {readPlanning} from "../lib/plan-artifact";
-import {paraxStateRoot} from "../lib/project-settings";
-import {inspectTodos} from "../lib/todos-artifact";
+import {inspectDesignSystem} from "../lib/design/design-system-artifact";
+import {readPlanning} from "../lib/artifacts/plan-artifact";
+import {paraxStateRoot} from "../lib/config/settings";
+import {inspectTodos} from "../lib/artifacts/todos-artifact";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 
 // 搜索结果沿用项目内的五个公开字段

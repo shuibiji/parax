@@ -6,7 +6,7 @@ import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {paraxDbPath} from "../lib/db";
-import {readPlanning} from "../lib/plan-artifact.ts";
+import {readPlanning} from "../lib/artifacts/plan-artifact.ts";
 import {DESIGN_FIXTURE_SLUG} from "./helpers/design-plan-e2e-fixture.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";

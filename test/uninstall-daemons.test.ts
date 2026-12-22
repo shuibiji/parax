@@ -14,7 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {writeDesignDaemonState} from "../lib/design-daemon-state.ts";
+import {writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");

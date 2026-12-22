@@ -8,11 +8,11 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
-import {editConfig, getConfigValue, resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
-import {readReviewRoutes, readMaxConcurrency} from "../lib/agent-config";
+import {editConfig, resolveConfigMenuSpecs} from "../bin/parax-config.ts";
+import {readExternalRoutes} from "../lib/agents/routes";
+import {getConfigValue, readMaxConcurrency, readProjectSnapshot, readUserConfig, writeProjectSettings} from "../lib/config/settings";
 import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {readProjectSnapshot, readUserConfig, writeProjectSettings} from "../lib/project-settings";
-import {promptForConfigChanges, type PromptApi} from "../lib/interactive-prompts.ts";
+import {runConfigMenu, type ConfigMenuApi} from "../lib/config/menu.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -26,7 +26,7 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? chromium.executablePath();
 
 type Result = {exitCode: number; stdout: string; stderr: string};
-const BASE_PROMPT_API: PromptApi = {
+const BASE_CONFIG_MENU_API: ConfigMenuApi = {
     /**
      * 拒绝意外的输入提示
      */
@@ -192,10 +192,10 @@ describe("production setup host behavior", () => {
  * @param specs 公开设置及当前值
  * @param api 题目应答
  */
-async function settings(specs: ReturnType<typeof resolveInteractiveConfigSpecs>, api: PromptApi) {
+async function runSettingsMenu(specs: ReturnType<typeof resolveConfigMenuSpecs>, api: ConfigMenuApi) {
     let menu = true;
-    const result = await promptForConfigChanges({specs, tools: "", reviews: [], globalPatterns: "", branches: async () => [], catalogs: [],
-        seed: () => [], reviewSummary: () => "", refresh: () => ({candidates: [], preview: []})}, {
+    const result = await runConfigMenu({specs, tools: "", reviews: [], globalPatterns: "", branches: async () => [], catalogs: [],
+        seed: () => [], externalRouteSummary: () => "", refresh: () => ({candidates: [], preview: []})}, {
         ...api,
         async multiselect(options) {
             if (menu) {
@@ -208,9 +208,9 @@ async function settings(specs: ReturnType<typeof resolveInteractiveConfigSpecs>,
     return result?.changes ?? null;
 }
 
-describe("public config prompt", () => {
+describe("public config menu", () => {
     test("keeps the original menu numbers for all seven public enums", () => {
-        const specs = resolveInteractiveConfigSpecs({});
+        const specs = resolveConfigMenuSpecs({});
         expect(specs.map((spec) => spec.key)).toEqual([
             "routing_declined",
             "branch_naming_default",
@@ -233,10 +233,10 @@ describe("public config prompt", () => {
         const set = run([process.execPath, CLI, "config", "set", "update_check", "false"], home);
         expect(set.exitCode, set.stderr).toBe(0);
         const result = run([process.execPath, "-e",
-            `import {currentInteractiveConfigSpecs} from ${JSON.stringify(join(ROOT, "bin/parax-config.ts"))}; console.log(JSON.stringify(currentInteractiveConfigSpecs()));`,
+            `import {currentConfigMenuSpecs} from ${JSON.stringify(join(ROOT, "bin/parax-config.ts"))}; console.log(JSON.stringify(currentConfigMenuSpecs()));`,
         ], home);
         expect(result.exitCode, result.stderr).toBe(0);
-        const specs = JSON.parse(result.stdout) as ReturnType<typeof resolveInteractiveConfigSpecs>;
+        const specs = JSON.parse(result.stdout) as ReturnType<typeof resolveConfigMenuSpecs>;
         expect(specs.find(({key}) => key === "update_check")).toMatchObject({current: "false", source: "set"});
         expect(specs).toHaveLength(18);
         expect(specs[17]).toMatchObject({number: 18, key: "monitor_enabled", scope: "global", action: "set", current: "false"});
@@ -245,8 +245,8 @@ describe("public config prompt", () => {
     });
 
     test("returns a confirmed closed-value change", async () => {
-        const api: PromptApi = {
-            ...BASE_PROMPT_API,
+        const api: ConfigMenuApi = {
+            ...BASE_CONFIG_MENU_API,
             /**
              * 选择更新检查配置
              */
@@ -267,7 +267,7 @@ describe("public config prompt", () => {
             },
         };
 
-        const changes = await settings(resolveInteractiveConfigSpecs({}), api);
+        const changes = await runSettingsMenu(resolveConfigMenuSpecs({}), api);
         expect(changes).toEqual([{
             key: "update_check",
             label: "Automatic update checks",
@@ -278,11 +278,11 @@ describe("public config prompt", () => {
     });
 
     test("cancelling configuration leaves the settings unchanged", async () => {
-        const specs = resolveInteractiveConfigSpecs({});
+        const specs = resolveConfigMenuSpecs({});
         const cancelled = Symbol("cancelled");
         let message = "";
-        const cancelApi: PromptApi = {
-            ...BASE_PROMPT_API,
+        const cancelApi: ConfigMenuApi = {
+            ...BASE_CONFIG_MENU_API,
             /**
              * 返回取消标记
              */
@@ -303,18 +303,18 @@ describe("public config prompt", () => {
                 message = value;
             },
         };
-        expect(await settings(specs, cancelApi)).toBeNull();
+        expect(await runSettingsMenu(specs, cancelApi)).toBeNull();
         expect(message.trim()).toBeTruthy();
     });
 
     test("cancelling the second edit discards the batch without confirmation", async () => {
-        const specs = resolveInteractiveConfigSpecs({});
+        const specs = resolveConfigMenuSpecs({});
         const cancelled = Symbol("cancelled");
         const replies = ["false", cancelled];
         let selections = 0;
         let cancellations = 0;
-        const changes = await settings(specs, {
-            ...BASE_PROMPT_API,
+        const changes = await runSettingsMenu(specs, {
+            ...BASE_CONFIG_MENU_API,
             multiselect: async () => ["update_check", "codex_reviews", "skip_eng_review"],
             select: async () => replies[selections++],
             isCancel: (value) => value === cancelled,
@@ -328,21 +328,21 @@ describe("public config prompt", () => {
     });
 
     test("selecting the current value makes no change and needs no confirmation", async () => {
-        const specs = resolveInteractiveConfigSpecs({});
-        expect(await settings(specs, {
-            ...BASE_PROMPT_API,
+        const specs = resolveConfigMenuSpecs({});
+        expect(await runSettingsMenu(specs, {
+            ...BASE_CONFIG_MENU_API,
             multiselect: async () => ["update_check"],
             select: async () => "true",
             cancel() {
-                throw new Error("selecting the current value must not cancel the editor");
+                throw new Error("selecting the current value must not cancel the menu");
             },
         })).toBeNull();
     });
 
     test("returns the confirmed reset of an explicit setting", async () => {
-        const specs = resolveInteractiveConfigSpecs({update_check: "false"});
-        const changes = await settings(specs, {
-            ...BASE_PROMPT_API,
+        const specs = resolveConfigMenuSpecs({update_check: "false"});
+        const changes = await runSettingsMenu(specs, {
+            ...BASE_CONFIG_MENU_API,
             multiselect: async () => ["update_check"],
             async select({options}) {
                 expect(options.map(({value}) => value)).toContain("__reset__");
@@ -355,15 +355,15 @@ describe("public config prompt", () => {
     });
 });
 
-describe("four-block configuration editor", () => {
+describe("four-block config menu", () => {
     const stop = Symbol("stop");
 
     /**
      * 用隔离工具和应答驱动真实编辑入口
      * @param replies 依次提供的选项、输入和确认
      */
-    function editor(...replies: unknown[]) {
-        const home = mkdtempSync(join(sandbox, "editor-"));
+    function configMenuFixture(...replies: unknown[]) {
+        const home = mkdtempSync(join(sandbox, "config-menu-"));
         const root = join(home, "state");
         const env = {HOME: home, PARAX_STATE_ROOT: root, PARAX_PROJECT_SLUG: "selected", CODEX_HOME: home, PATH: home};
         symlinkSync(Bun.which("git")!, join(home, "git"));
@@ -386,8 +386,8 @@ esac`, {mode: 0o755});
         const groups: string[][] = [];
         const multi: string[][] = [];
         const hints = new Map<string, string | undefined>();
-        const api: PromptApi = {
-            ...BASE_PROMPT_API,
+        const api: ConfigMenuApi = {
+            ...BASE_CONFIG_MENU_API,
             isCancel: value => value === stop,
             note(message, title) {
                 notes.push(`${title}: ${message}`);
@@ -425,7 +425,7 @@ esac`, {mode: 0o755});
     }
 
     test("a confirmed cold batch loads once, excludes self, sorts levels, skips absent levels and saves all three choices", async () => {
-        const fx = editor(["settings", "review"], ["claude", "agy"], "agy", "orchestrator", "codex", "", "high",
+        const fx = configMenuFixture(["settings", "review"], ["claude", "agy"], "agy", "orchestrator", "codex", "", "high",
             ["update_check", "max_concurrency"], "false", "Custom", "7", true);
         await fx.open();
         expect(fx.notes[0]).toContain("Local tools: codex: not installed");
@@ -440,7 +440,7 @@ esac`, {mode: 0o755});
         expect(fx.picks).toEqual([["codex", "agy"], ["", "orchestrator"], ["codex", "claude"], ["", "alpha"],
             ["", "low", "medium", "high"], ["true", "false"], ["1", "2", "4", "8", "Custom"]]);
         expect(readFileSync(fx.calls, "utf8")).toBe("models\n");
-        expect(readReviewRoutes(fx.root).slice(1)).toMatchObject([{target: "agy", modelManual: 1, effort: null},
+        expect(readExternalRoutes(fx.root).slice(1)).toMatchObject([{target: "agy", modelManual: 1, effort: null},
             {target: "codex", modelManual: 0, effortManual: 1, effort: "high"}]);
         expect(readMaxConcurrency(fx.root)).toBe(7);
         expect(run([process.execPath, CLI, "config", "get", "update_check"], fx.home, {PARAX_STATE_ROOT: fx.root}).stdout).toBe("false");
@@ -451,7 +451,7 @@ esac`, {mode: 0o755});
             [["review"], ["claude"], "codex", "", stop], [["review"], ["claude"], "codex", "", ""],
             [["review"], ["claude"], "codex", "alpha", "low", false], [["settings"], ["update_check", "max_concurrency"], "false", stop],
             [["settings"], ["monitor_enabled"], "true", false], [["settings"], ["max_concurrency"], "4"], [["refresh"], stop], [["refresh"], "all", false]]) {
-            const fx = editor(...answers);
+            const fx = configMenuFixture(...answers);
             await fx.open();
             expect(fx.replies).toHaveLength(0);
             expect(existsSync(fx.root)).toBe(false);
@@ -459,20 +459,20 @@ esac`, {mode: 0o755});
     });
 
     test("saving settings alone skips catalog loading", async () => {
-        const fx = editor(["settings"], ["update_check", "max_concurrency", "monitor_enabled"], "false", "Custom", "7", "true", true);
+        const fx = configMenuFixture(["settings"], ["update_check", "max_concurrency", "monitor_enabled"], "false", "Custom", "7", "true", true);
         await fx.open();
         expect(fx.multi[1]).toHaveLength(9);
         expect(fx.multi[1]?.at(-1)).toBe("monitor_enabled");
         expect(getConfigValue("monitor_enabled", fx.env)).toBe("true");
         expect(existsSync(fx.calls)).toBe(false);
-        expect(readReviewRoutes(fx.root).map(row => row.model)).toEqual([null, null, null]);
+        expect(readExternalRoutes(fx.root).map(row => row.model)).toEqual([null, null, null]);
         expect(getConfigValue("update_check", fx.env)).toBe("false");
         expect(readMaxConcurrency(fx.root)).toBe(7);
     });
 
     test("one confirmation saves routes, rules, a preset and six project fields for the supplied environment", async () => {
         const rule = "# comment\n\n  # literal\nfoo\n";
-        const fx = editor(["settings", "review", "project"], ["claude"], "agy", "",
+        const fx = configMenuFixture(["settings", "review", "project"], ["claude"], "agy", "",
             ["routing_declined", "global.careful_patterns", "max_concurrency"], "true", rule, "8",
             ["base_branch", "branch_naming_mode", "branch_naming_pattern", "protected_branches", "no_test_bootstrap", "project.careful_patterns"],
             "topic", "smart", "work/{slug}", ["release/*", "topic", ""], "ship/*", "true", rule, true);
@@ -500,7 +500,7 @@ esac`, {mode: 0o755});
         expect(fx.picks).toContainEqual(["", "topic", "custom branch"]);
         expect(fx.multi.at(-1)).toEqual(["release/*", "topic", ""]);
         expect(fx.notes[4]).toContain("Test bootstrap declined: false → true");
-        expect(readReviewRoutes(fx.root)[1]?.target).toBe("agy");
+        expect(readExternalRoutes(fx.root)[1]?.target).toBe("agy");
         expect(readUserConfig(fx.env)).toMatchObject({routing_declined: 1, careful_patterns: rule, max_concurrency: 8});
         expect(readProjectSnapshot("selected", fx.env)).toMatchObject({carefulPatterns: rule, noTestBootstrap: true,
             settings: {base_branch: "topic", branch_naming: {mode: "smart", pattern: "work/{slug}"}, protected_branches: ["release/*", "topic", "ship/*"]}});
@@ -513,7 +513,7 @@ esac`, {mode: 0o755});
     });
 
     test("empty worktrees accept a typed base and pattern, clear overrides and discard the entire batch on Esc", async () => {
-        const fx = editor(["settings", "project"], ["update_check"], "false", ["base_branch", "project.careful_patterns"], "custom branch", "trunk", stop);
+        const fx = configMenuFixture(["settings", "project"], ["update_check"], "false", ["base_branch", "project.careful_patterns"], "custom branch", "trunk", stop);
         expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
         await fx.open();
         expect(fx.picks.at(-1)).toEqual(["", "custom branch"]);
@@ -529,7 +529,7 @@ esac`, {mode: 0o755});
     });
 
     test("the supplied Git environment determines the slug, candidates, remote and main worktree", async () => {
-        const fx = editor(["project"], ["base_branch"], "topic", true);
+        const fx = configMenuFixture(["project"], ["base_branch"], "topic", true);
         fx.env.PARAX_PROJECT_SLUG = "";
         const stale = join(fx.home, "stale");
         for (const args of [["init", "-q", fx.home], ["init", "-q", stale],
@@ -556,7 +556,7 @@ esac`, {mode: 0o755});
     });
 
     test("an unknown slug hides project editing and still allows global changes", async () => {
-        const fx = editor(["settings"], ["update_check"], "false", true);
+        const fx = configMenuFixture(["settings"], ["update_check"], "false", true);
         fx.env.PARAX_PROJECT_SLUG = "";
         const cwd = join(fx.home, "项目");
         expect(Bun.spawnSync(["git", "init", "-q", cwd]).exitCode).toBe(0);
@@ -568,7 +568,7 @@ esac`, {mode: 0o755});
     });
 
     test.each(["smart", "__reset__", "override"])("a pattern uses the effective naming mode in the same batch: %s", async action => {
-        const fx = editor(["settings", "project"], ["branch_naming_default"], action === "override" ? "smart" : action,
+        const fx = configMenuFixture(["settings", "project"], ["branch_naming_default"], action === "override" ? "smart" : action,
             ["branch_naming_pattern"], "work/{slug}", true);
         expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
         if (action === "__reset__") {
@@ -585,7 +585,7 @@ esac`, {mode: 0o755});
     });
 
     test("project names and patterns that look like enum values stay literal in the overview and hints", async () => {
-        const fx = editor(["project"], []);
+        const fx = configMenuFixture(["project"], []);
         expect(Bun.spawnSync(["git", "init", "-q", fx.home]).exitCode).toBe(0);
         writeProjectSettings("selected", {base_branch: "ask", branch_naming: {mode: "smart", pattern: "true"},
             protected_branches: ["enabled"]}, fx.env);
@@ -599,7 +599,7 @@ esac`, {mode: 0o755});
     });
 
     test("bare repositories hide the project group", async () => {
-        const fx = editor([]);
+        const fx = configMenuFixture([]);
         expect(Bun.spawnSync(["git", "init", "--bare", "-q", fx.home]).exitCode).toBe(0);
         await fx.open();
         expect(fx.groups[0]).toEqual(["Global", "Routes", "Refresh"]);
@@ -608,9 +608,9 @@ esac`, {mode: 0o755});
     });
 
     test("one refresh supplies a new choice to the same review and settings batch", async () => {
-        const fx = editor(["review"], ["claude"], "codex", "alpha", "low", true);
+        const fx = configMenuFixture(["review"], ["claude"], "codex", "alpha", "low", true);
         await fx.open();
-        const before = readReviewRoutes(fx.root);
+        const before = readExternalRoutes(fx.root);
         fx.publish("beta");
         for (const confirm of [false, true]) {
             fx.replies.push(["refresh", "review", "settings"], "all", ["claude"], "codex", "beta", "high",
@@ -622,11 +622,11 @@ esac`, {mode: 0o755});
             expect(getConfigValue("update_check", fx.env)).toBe(confirm ? "false" : "true");
             expect(readMaxConcurrency(fx.root)).toBe(confirm ? 7 : 4);
             if (!confirm) {
-                expect(readReviewRoutes(fx.root)).toEqual(before);
+                expect(readExternalRoutes(fx.root)).toEqual(before);
                 expect(fx.notes.at(-1)).toStartWith("Changes:");
                 continue;
             }
-            expect(readReviewRoutes(fx.root)[1]).toMatchObject({model: "beta", effort: "high", modelManual: 1, effortManual: 1});
+            expect(readExternalRoutes(fx.root)[1]).toMatchObject({model: "beta", effort: "high", modelManual: 1, effortManual: 1});
             expect(fx.notes.at(-2)).toContain("claude → codex: model manual beta, effort manual high");
             expect(fx.notes.at(-1)).toContain("agy: models +0/-0, efforts +0/-0");
             expect(fx.notes.at(-1)).toContain("claude → codex: model manual beta, effort manual high (was alpha (manual)/low (manual))");
@@ -635,7 +635,7 @@ esac`, {mode: 0o755});
     });
 
     test("preview reports migrations, rejects without changes and applies only after confirmation", async () => {
-        const fx = editor(["review"], ["claude"], "codex", "alpha", "low", true);
+        const fx = configMenuFixture(["review"], ["claude"], "codex", "alpha", "low", true);
         await fx.open();
         fx.replies.push(["refresh"], "codex");
         await fx.open();
@@ -652,7 +652,7 @@ esac`, {mode: 0o755});
                 expect(fx.notes.at(-1)).toStartWith("Refresh saved: codex: models +1/-1, efforts +3/-3");
                 expect(fx.notes.at(-1)).toContain(migration);
             }
-            expect(readReviewRoutes(fx.root)[1]).toMatchObject(confirm ? {model: "beta", modelManual: 0, effortManual: 0}
+            expect(readExternalRoutes(fx.root)[1]).toMatchObject(confirm ? {model: "beta", modelManual: 0, effortManual: 0}
                 : {model: "alpha", modelManual: 1, effortManual: 1});
         }
     });

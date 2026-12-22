@@ -11,7 +11,7 @@ import {
     cancelClaudeRecovery,
     readClaudeRecoverySession,
     recoveryPaths,
-} from "../lib/claude-recovery.ts";
+} from "../lib/api-recovery/claude-recovery.ts";
 import {
     createEvalCollector,
     evalsEnabled,

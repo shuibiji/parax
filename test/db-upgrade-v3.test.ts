@@ -6,7 +6,8 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {readMaxConcurrency, readReviewRoutes, resolveReviewRoute, setMaxConcurrency, setReviewRoute} from "../lib/agent-config";
+import {readExternalRoutes, resolveExternalRoute, setExternalRoute} from "../lib/agents/routes";
+import {readMaxConcurrency, setMaxConcurrency} from "../lib/config/settings";
 import {
     ensureLocalIdentity, ensureProject, paraxDbPath, PARAX_DDL, PARAX_V3_DDL, PARAX_V4_DDL, withParaxDb, withTransaction, type UserConfigRow,
 } from "../lib/db";
@@ -46,12 +47,12 @@ function seedV2() {
  */
 function expectDefaults() {
     const follow = {model: null, effort: null, modelManual: 0, effortManual: 0} as const;
-    expect(readReviewRoutes(root)).toEqual([
+    expect(readExternalRoutes(root)).toEqual([
         {host: "codex", target: "claude", ...follow},
         {host: "claude", target: "codex", ...follow},
         {host: "agy", target: "codex", ...follow},
     ]);
-    expect(resolveReviewRoute(root, "claude")).toStrictEqual({target: "codex"});
+    expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "codex"});
 }
 
 test("missing and unseeded databases return defaults without creating state or sidecars", () => {
@@ -125,7 +126,7 @@ test("the model key remains mandatory without efforts and a selected effort must
         expect(() => db.run("UPDATE parax_agents SET review_effort_id = 'e2' WHERE code = 'claude'")).toThrow(/FOREIGN KEY/);
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
-    expect(resolveReviewRoute(root, "claude")).toStrictEqual({target: "agy"});
+    expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "agy"});
 });
 
 test("model codes and efforts have normalized names and at most one default per parent", () => {
@@ -145,13 +146,13 @@ const choice = {review_model_id: "m4", review_effort_id: "e4", review_model_manu
 test("the writer rejects unknown agents, self-review, mismatched owners and invalid efforts without changing the route", () => {
     withParaxDb(root, db => {
         seedAgents(db);
-        expect(() => setReviewRoute(db, "missing", "agy")).toThrow(/host/i);
-        expect(() => setReviewRoute(db, "claude", "missing")).toThrow(/agent/i);
-        expect(() => setReviewRoute(db, "claude", "claude")).toThrow(/agent/i);
-        expect(() => setReviewRoute(db, "claude", "codex", {...choice, review_model_id: "m1", review_effort_id: "e1"})).toThrow(/self/i);
-        expect(() => setReviewRoute(db, "claude", "agy", choice)).toThrow(/model/i);
-        expect(() => setReviewRoute(db, "claude", "codex", {...choice, review_effort_id: "e2"})).toThrow(/effort/i);
-        expect(() => setReviewRoute(db, "claude", "agy", {...choice, review_model_id: "m3", review_effort_id: null})).toThrow(/effort/i);
+        expect(() => setExternalRoute(db, "missing", "agy")).toThrow(/host/i);
+        expect(() => setExternalRoute(db, "claude", "missing")).toThrow(/agent/i);
+        expect(() => setExternalRoute(db, "claude", "claude")).toThrow(/agent/i);
+        expect(() => setExternalRoute(db, "claude", "codex", {...choice, review_model_id: "m1", review_effort_id: "e1"})).toThrow(/self/i);
+        expect(() => setExternalRoute(db, "claude", "agy", choice)).toThrow(/model/i);
+        expect(() => setExternalRoute(db, "claude", "codex", {...choice, review_effort_id: "e2"})).toThrow(/effort/i);
+        expect(() => setExternalRoute(db, "claude", "agy", {...choice, review_model_id: "m3", review_effort_id: null})).toThrow(/effort/i);
         expect(db.query("SELECT review_model_id, review_effort_id FROM parax_agents WHERE code = 'claude'").values()).toEqual([["m2", "e2"]]);
     });
 });
@@ -161,16 +162,16 @@ test("each manual bit controls just its own argument and follow switches to the 
         seedAgents(db);
         for (const [model, effort, args] of [[0, 0, {}], [1, 0, {model: "other"}], [0, 1, {effort: "high"}],
             [1, 1, {model: "other", effort: "high"}]] as const) {
-            setReviewRoute(db, "claude", "codex", {...choice, review_model_manual: model, review_effort_manual: effort});
-            expect(resolveReviewRoute(root, "claude")).toStrictEqual({target: "codex", ...args});
+            setExternalRoute(db, "claude", "codex", {...choice, review_model_manual: model, review_effort_manual: effort});
+            expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "codex", ...args});
         }
-        setReviewRoute(db, "claude", "agy", {...choice, review_model_id: "m3", review_effort_id: null, review_effort_manual: 0});
-        expect(resolveReviewRoute(root, "claude")).toStrictEqual({target: "agy", model: "third"});
-        setReviewRoute(db, "claude", "codex");
-        expect(readReviewRoutes(root).find(row => row.host === "claude")).toEqual({
+        setExternalRoute(db, "claude", "agy", {...choice, review_model_id: "m3", review_effort_id: null, review_effort_manual: 0});
+        expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "agy", model: "third"});
+        setExternalRoute(db, "claude", "codex");
+        expect(readExternalRoutes(root).find(row => row.host === "claude")).toEqual({
             host: "claude", target: "codex", model: "second", effort: "medium", modelManual: 0, effortManual: 0,
         });
-        expect(resolveReviewRoute(root, "claude")).toStrictEqual({target: "codex"});
+        expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "codex"});
     });
 });
 

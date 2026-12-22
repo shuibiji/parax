@@ -18,17 +18,20 @@ import {
 // 真实仓库中的生成产物清单
 const ROOT = join(import.meta.dir, "..");
 const facts = readRepo(ROOT);
+const skillDocs = [...facts.skillEntries];
+for (const section of new Bun.Glob("skills/*/sections/*.md").scanSync({cwd: ROOT})) {
+    skillDocs.push({skill: section, content: readFileSync(join(ROOT, section), "utf8")});
+}
 
 /**
  * 读取 Claude 与 Codex 的全部生成 Skill
  * @returns 生成 Skill 正文
  */
 function allGeneratedSkillContents(): string[] {
-    const contents = facts.skillEntries.map((entry) => entry.content);
-    for (const section of new Bun.Glob("skills/*/sections/*.md").scanSync({cwd: ROOT})) {
-        contents.push(readFileSync(join(ROOT, section), "utf8"));
-    }
-    contents.push(readFileSync(join(ROOT, "lib/qa-execution.ts"), "utf8"));
+    const contents = skillDocs.map((entry) => entry.content);
+    contents.push(readFileSync(join(ROOT, "lib/artifacts/qa-execution.ts"), "utf8"));
+    contents.push(readFileSync(join(ROOT, "bin/parax.ts"), "utf8"));
+    contents.push(readFileSync(join(ROOT, "lib/orchestrator/monitor-tmux.ts"), "utf8"));
     for (const name of codexSkillNames()) {
         contents.push(readFileSync(join(codexSkillsRoot(), name, "SKILL.md"), "utf8"));
     }
@@ -59,10 +62,16 @@ describe("generated Skill structure", () => {
 
     test("referenced bin lib and script files exist", () => {
         const gaps = docFileRefOffenders(
-            facts.skillEntries,
+            skillDocs,
             (path) => existsSync(join(ROOT, path)),
         );
         expect(gaps).toEqual([]);
+    });
+
+    test("reports a missing file in a lib subdirectory with its full path", () => {
+        const path = "lib/artifacts/plan-artifact.ts";
+        const gaps = docFileRefOffenders([{skill: "review", content: `Read ${path}`}], () => false);
+        expect(gaps).toEqual([{skill: "review", missing: [path]}]);
     });
 
     test("frontmatter has no top-level version key", () => {

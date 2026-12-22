@@ -1,7 +1,7 @@
 /**
  * @fileoverview 在本次调用中禁写和禁执行并解析 AGY 回执
  */
-import {type AgentDriver, type AgentRequest, jsonAgentResult, probeCli, runtimeBinEnv, spawnWithTimeout} from "./index.ts";
+import {type AgentDriver, type AgentRequest, jsonAgentResult, probeCli, runtimeBinEnv, spawnWithTimeout} from "./driver.ts";
 
 /**
  * 使用原生登录状态探测 AGY
@@ -25,4 +25,4 @@ function run(request: AgentRequest, sessionId?: string) {
     return jsonAgentResult("agy", spawnWithTimeout(argv, {...request, prompt: ""}), sessionId);
 }
 
-export const agyDriver: AgentDriver = {probe, run, resume: (id, request) => run(request, id)};
+export const agyDriver: AgentDriver = {probe, run, resume: (sessionId, request) => run(request, sessionId)};

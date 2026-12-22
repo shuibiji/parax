@@ -2,7 +2,7 @@
  * @fileoverview 解析流水线测试中的实现证据和缺失阶段建议
  */
 import {isDeepStrictEqual} from "node:util";
-import {parsePlanArtifact} from "../../lib/plan-artifact.ts";
+import {parsePlanArtifact} from "../../lib/artifacts/plan-artifact.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 

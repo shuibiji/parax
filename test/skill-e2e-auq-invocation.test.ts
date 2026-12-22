@@ -14,7 +14,7 @@ import {
 } from "./helpers/auq-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 
-import {routingBlockForHost} from "../lib/routing-rules.ts";
+import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {parseNDJSON} from "./helpers/session-runner.ts";
 

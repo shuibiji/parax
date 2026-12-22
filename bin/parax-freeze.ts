@@ -8,8 +8,8 @@ import {
     freezeStatePath,
     readFreezeBoundary,
     writeFreezeBoundary,
-} from "../lib/freeze-policy.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+} from "../lib/safety/freeze.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // Freeze 命令支持的操作

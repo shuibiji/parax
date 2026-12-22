@@ -16,36 +16,36 @@ import {homedir} from "node:os";
 import {basename, dirname, join, resolve, sep} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
-import {codexSkillsRoot, hostConfigRoot} from "../lib/routing-write.ts";
-import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
+import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
+import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
     isProcessAlive as isBrowserProcessAlive,
     readBrowserState,
     removeBrowserState,
     verifyBrowserProcessIdentity,
-} from "../lib/browser-state.ts";
-import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
+} from "../lib/browser/browser-state.ts";
+import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {
     inspectClaudeRecovery,
     recoveryPaths,
     stopAllClaudeRecoveryWorkers,
-} from "../lib/claude-recovery.ts";
+} from "../lib/api-recovery/claude-recovery.ts";
 import {
     isProcessAlive as isDesignProcessAlive,
     readDesignDaemonState,
     verifyDesignDaemonIdentity,
-} from "../lib/design-daemon-state.ts";
+} from "../lib/design/design-daemon-state.ts";
 import {
     inspectCodexHooks,
     removeCodexHooks,
-} from "../lib/codex-hooks.ts";
+} from "../lib/platform/codex-hooks.ts";
 import {
     codexPluginId,
     legacyCodexPluginIdentity,
     legacyCodexRuntimeRoot,
     removeCodexPlugin,
-} from "../lib/codex-plugin.ts";
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+} from "../lib/platform/codex-plugin.ts";
+import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 import {
     agyPluginRoot,
     pathEntryExists,
@@ -54,8 +54,8 @@ import {
     isOwnedRuntimeRoot,
     readParaxPackageName,
     UPDATE_STATE_FILES,
-} from "../lib/runtime-ownership.ts";
-import {VERSION_PATTERN} from "../lib/version-artifact.ts";
+} from "../lib/platform/ownership.ts";
+import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
 // 当前 ParaX 包根目录

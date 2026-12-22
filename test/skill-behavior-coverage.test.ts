@@ -5,7 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {writeFreezeBoundary} from "../lib/freeze-policy.ts";
+import {writeFreezeBoundary} from "../lib/safety/freeze.ts";
 import {
     SKILL_BEHAVIOR_COVERAGE,
     validateSkillBehaviorCoverage,

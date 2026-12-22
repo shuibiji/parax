@@ -698,8 +698,8 @@ as a design deviation. If the root system is missing, review the changes against
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {paraxStateRoot} = await import(`${root}/lib/project-settings.ts`);
-const {mockupPaths} = await import(`${root}/lib/plan-artifact.ts`);
+const {paraxStateRoot} = await import(`${root}/lib/config/settings.ts`);
+const {mockupPaths} = await import(`${root}/lib/artifacts/plan-artifact.ts`);
 const {approvedMockups} = await Bun.stdin.json();
 console.log(JSON.stringify(mockupPaths(paraxStateRoot(), basename(dirname(plan)), approvedMockups.map(row => row.path))));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```

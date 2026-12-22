@@ -13,33 +13,33 @@ import {
     readProjectNoTestBootstrap,
     safeSlug,
     setProjectNoTestBootstrap,
-} from "../lib/project-settings.ts";
+} from "../lib/config/settings.ts";
 
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
 import {codexAnalysis} from "./parax-visual-compare.ts";
-import {normalizeAnalysis, resultStatus} from "../lib/design-visual-comparison.ts";
+import {normalizeAnalysis, resultStatus} from "../lib/artifacts/qa-visual-comparison.ts";
 import {
     clearPendingFeedback,
     listDesignApprovals,
     readDesignApproval,
     readDesignFeedback,
     writeDesignApproval,
-} from "../lib/design-artifact.ts";
+} from "../lib/design/design-artifact.ts";
 import {
     inspectDesignSystem,
     readDesignSystemInputFile,
     renderDesignSystemInput,
     writeDesignSystemInput,
     type ParsedDesignSystem,
-} from "../lib/design-system-artifact.ts";
+} from "../lib/design/design-system-artifact.ts";
 import {
     listFinalizedDesigns,
     prepareFinalizedDesign,
     readFinalizedDesign,
     writeFinalizedDesign,
-} from "../lib/design-finalized.ts";
+} from "../lib/design/design-finalized.ts";
 import {
     createDesignReport,
     readDesignReport,
@@ -50,8 +50,8 @@ import {
     writeDesignBaseline,
     finalizeDesignReport,
     listDesignBaselines,
-} from "../lib/design-audit.ts";
-import {generateDesignBoardHtml} from "../lib/design-board.ts";
+} from "../lib/design/design-audit.ts";
+import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {
     designDaemonStatus,
     ensureDesignDaemon,
@@ -59,11 +59,11 @@ import {
     publishDesignBoard,
     reloadDesignBoard,
     stopDesignDaemon,
-} from "../lib/design-daemon-client.ts";
-import {startDesignDaemon} from "../lib/design-daemon.ts";
-import {designDaemonPaths, isProcessAlive, readDesignDaemonState} from "../lib/design-daemon-state.ts";
-import {readDesignTasteProfile, recordDesignTaste} from "../lib/design-taste.ts";
-import {writeFileAtomic} from "../lib/file-transaction.ts";
+} from "../lib/design/design-daemon-client.ts";
+import {startDesignDaemon} from "../lib/design/design-daemon.ts";
+import {designDaemonPaths, isProcessAlive, readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
+import {writeFileAtomic} from "../lib/atomic-file.ts";
 
 // 设计 CLI 支持的子命令
 const DESIGN_SUBCOMMANDS = [

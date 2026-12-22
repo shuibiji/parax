@@ -6,13 +6,12 @@ import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {getConfigValue} from "../bin/parax-config.ts";
-import {setMaxConcurrency} from "../lib/agent-config";
+import {getConfigValue, setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, PARAX_DDL, PARAX_V3_DDL, PARAX_V4_DDL, paraxDbPath, withParaxDb, withParaxDbReadOnly} from "../lib/db";
 import {
     claimJobForRun, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, findJob, finishJobRun,
     listActiveJobRuns, listJobRuns, listProjectJobs, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
-} from "../lib/orchestrator/runtime/store";
+} from "../lib/orchestrator/runtime-store";
 
 let root: string;
 
@@ -201,7 +200,7 @@ test.each(["same job", "last slot"])("two processes race for the %s", async scen
     });
     const code = `
         import {withParaxDb} from "./lib/db";
-        import {claimJobForRun} from "./lib/orchestrator/runtime/store";
+        import {claimJobForRun} from "./lib/orchestrator/runtime-store";
         console.log("ready");
         await Bun.stdin.text();
         console.log(withParaxDb(process.env.DB_ROOT, db => claimJobForRun(db, process.env.JOB_ID, "queued", "step", "claude").status));

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 为 Claude 挂载的 Careful Bash Hook 输出权限决定
  */
-import {CAREFUL_VERDICT, checkCareful} from "../../../lib/careful-policy.ts";
+import {CAREFUL_VERDICT, checkCareful} from "../../../lib/safety/careful.ts";
 
 interface CarefulHookInput {
     hook_event_name?: unknown;

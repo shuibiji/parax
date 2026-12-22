@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {inertLines} from "../lib/bdd-case-shape.ts";
+import {inertLines} from "../lib/artifacts/case-shape.ts";
 
 import {handoffCase} from "./helpers/artifact-handoff.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";

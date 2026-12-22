@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import type {DecisionRow} from "../lib/db";
-import {readPlanning} from "../lib/plan-artifact";
+import {readPlanning} from "../lib/artifacts/plan-artifact";
 import {appendEvent, readActive} from "../lib/decision-log";
 import {tmpdir} from "node:os";
 import {join} from "node:path";

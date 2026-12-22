@@ -2,7 +2,7 @@
  * @fileoverview 构建规划评审任务的阶段发布和聚合规则
  */
 
-import {PLAN_REVIEW_PHASES, type PlanReviewPhase} from "../../lib/plan-artifact";
+import {PLAN_REVIEW_PHASES, type PlanReviewPhase} from "../../lib/artifacts/plan-artifact";
 
 /**
  * 生成单个规划评审阶段的任务暂存规则

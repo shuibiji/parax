@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {routingBlockForHost, type RoutingHost} from "../lib/routing-rules.ts";
+import {routingBlockForHost, type RoutingHost} from "../lib/platform/skill-routing-rules.ts";
 import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 

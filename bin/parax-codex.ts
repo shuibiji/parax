@@ -1,7 +1,7 @@
 /**
  * @fileoverview 保留 Codex 命令行入口和图片生成接口
  */
-import {AGENT_RUN_STATUS} from "../lib/agents";
+import {AGENT_RUN_STATUS} from "../lib/agents/driver";
 import {runCodexImagegen} from "../lib/agents/codex.ts";
 import {agentMain} from "./parax-agent.ts";
 

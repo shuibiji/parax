@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {readdirSync} from "node:fs";
 import {join} from "node:path";
 
-import {createDesignReport, readDesignReport} from "../lib/design-audit.ts";
+import {createDesignReport, readDesignReport} from "../lib/design/design-audit.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {fixture, server} from "./helpers/design-review-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";

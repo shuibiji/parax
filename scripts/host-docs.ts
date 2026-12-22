@@ -202,7 +202,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current\n" +
             "conversation, including Bash calls after this Skill returns. It runs\n" +
             "`${PARAX_ROOT}/hosts/claude/hooks/careful-hook`, whose TypeScript entry calls the shared\n" +
-            "`lib/careful-policy.ts` rules. Other Skill calls do not activate Careful.\n" +
+            "`lib/safety/careful.ts` rules. Other Skill calls do not activate Careful.\n" +
             "\n" +
             "Confirm that the host loaded this Skill and mounted its Hook before saying protection\n" +
             "is active. If loading or mounting is unavailable or unconfirmed, explain that limit\n" +

@@ -9,8 +9,8 @@ import {dirname, join} from "node:path";
 import {
     handleClaudeRecoveryHook,
     type ClaudeRecoveryHookInput,
-} from "../../../lib/claude-recovery.ts";
-import {paraxStateRoot} from "../../../lib/project-settings.ts";
+} from "../../../lib/api-recovery/claude-recovery.ts";
+import {paraxStateRoot} from "../../../lib/config/settings.ts";
 
 /**
  * 读取带上限的 Hook 标准输入

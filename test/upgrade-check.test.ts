@@ -4,7 +4,7 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {delimiter, join} from "node:path";
+import {delimiter, dirname, join} from "node:path";
 import {releaseServer, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
   assertLifecycleIsolation,
@@ -34,7 +34,6 @@ beforeEach(() => {
   requestLog = join(sandbox, "requests");
   bunLog = join(sandbox, "bun.log");
   mkdirSync(join(fixtureRoot, "bin"), {recursive: true});
-  mkdirSync(join(fixtureRoot, "lib"), {recursive: true});
   mkdirSync(home, {recursive: true});
   mkdirSync(stateRoot, {recursive: true});
   mkdirSync(binDir, {recursive: true});
@@ -44,17 +43,20 @@ beforeEach(() => {
     PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
   });
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
-  symlinkSync(join(ROOT, "lib/db"), join(fixtureRoot, "lib/db"));
-  symlinkSync(join(ROOT, "bin/parax-config.ts"), join(fixtureRoot, "bin/parax-config.ts"));
-  symlinkSync(join(ROOT, "lib/file-transaction.ts"), join(fixtureRoot, "lib/file-transaction.ts"));
+  for (const file of [
+    "lib/db", "bin/parax-config.ts", "lib/atomic-file.ts",
+    "lib/platform/ownership.ts", "lib/artifacts/version-artifact.ts", "lib/config/settings.ts",
+  ]) {
+    const dst = join(fixtureRoot, file);
+    mkdirSync(dirname(dst), {recursive: true});
+    symlinkSync(join(ROOT, file), dst);
+  }
   writeFileSync(
     join(fixtureRoot, "package.json"),
     '{"name":"parax-skills","version":"1.2.3"}\n',
   );
 
   server = releaseServer(sandbox);
-  symlinkSync(join(ROOT, "lib/runtime-ownership.ts"), join(fixtureRoot, "lib/runtime-ownership.ts"));
-  symlinkSync(join(ROOT, "lib/version-artifact.ts"), join(fixtureRoot, "lib/version-artifact.ts"));
   const fakeBun = join(binDir, "bun");
   writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_BUN_LOG"\nexit 91\n`);
   chmodSync(fakeBun, 0o755);

@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join, sep} from "node:path";
-import type {ContextCheckpoint} from "../lib/context-checkpoint";
+import type {ContextCheckpoint} from "../lib/artifacts/context-checkpoint";
 import {withParaxDb, withParaxDbReadOnly} from "../lib/db";
 
 import {getHostConfig} from "../hosts";

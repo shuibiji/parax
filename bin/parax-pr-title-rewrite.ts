@@ -3,7 +3,7 @@
  * @fileoverview 将拉取请求标题改写为当前版本前缀
  */
 
-import {parseVersionValue} from "../lib/version-artifact.ts";
+import {parseVersionValue} from "../lib/artifacts/version-artifact.ts";
 
 // 匹配已有的多段数字版本前缀
 const OLD_PREFIX_RE = /^v[0-9]+(\.[0-9]+)+ /;

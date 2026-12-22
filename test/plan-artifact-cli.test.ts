@@ -17,8 +17,8 @@ import {
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 
-import {PLAN_BASE_SECTION_FIELDS} from "../lib/plan-artifact.ts";
-import type {DesignSystemInput} from "../lib/design-system-artifact.ts";
+import {PLAN_BASE_SECTION_FIELDS} from "../lib/artifacts/plan-artifact.ts";
+import type {DesignSystemInput} from "../lib/design/design-system-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan.ts");

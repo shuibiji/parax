@@ -5,7 +5,7 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {addTodo} from "../lib/todos-artifact.ts";
+import {addTodo} from "../lib/artifacts/todos-artifact.ts";
 import {CODEX_REVIEW, credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, publishedPlans, recordEval, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";

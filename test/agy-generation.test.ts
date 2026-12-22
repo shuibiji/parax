@@ -6,7 +6,7 @@ import {mkdtempSync, readdirSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
-import {routingBlockForHost} from "../lib/routing-rules";
+import {routingBlockForHost} from "../lib/platform/skill-routing-rules";
 import {templateDirectories} from "../scripts/gen-llms-txt";
 import {buildExternalSkill} from "../scripts/gen-skill-docs";
 

@@ -7,11 +7,11 @@ import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
 
-import {cancelCodexRecovery} from "../lib/codex-recovery.ts";
+import {cancelCodexRecovery} from "../lib/api-recovery/codex-recovery.ts";
 import {
     freezeStatePath,
     writeFreezeBoundary,
-} from "../lib/freeze-policy.ts";
+} from "../lib/safety/freeze.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");

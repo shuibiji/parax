@@ -5,7 +5,7 @@
 
 import {join} from "node:path";
 
-import {writeStandalonePretextHtml} from "../lib/pretext-artifact.ts";
+import {writeStandalonePretextHtml} from "../lib/design/design-pretext.ts";
 
 /**
  * 处理模板内联命令

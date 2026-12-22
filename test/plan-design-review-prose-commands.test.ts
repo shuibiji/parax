@@ -2,14 +2,14 @@
  * @fileoverview 从设计评审正文提取命令并验证真实产物发布链
  */
 import {planProject, planBody, seedPlan, projectRows, reviewDetails, seedReviews} from "./helpers/artifact-handoff.ts";
-import {readDesignApproval} from "../lib/design-artifact.ts";
+import {readDesignApproval} from "../lib/design/design-artifact.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 
-import {extractApprovedMockups, extractImplementationTasks, replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {extractApprovedMockups, extractImplementationTasks, replaceApprovedMockups} from "../lib/artifacts/plan-artifact.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");

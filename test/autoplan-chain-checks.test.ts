@@ -13,7 +13,7 @@ import {
     readAutoplanLedgerRecords,
 } from "./helpers/autoplan-chain.ts";
 import {checkPlanArtifactShape, planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
-import {checkPlanCaseBody} from "../lib/case-artifact.ts";
+import {checkPlanCaseBody} from "../lib/artifacts/case-artifact.ts";
 import {publishExistingCase, publishCaseReviewPlan} from "./helpers/case-review-fixture.ts";
 import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
 

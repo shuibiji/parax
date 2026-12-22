@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
 
-import {PRETEXT_HTML_SENTINEL, writeStandalonePretextHtml} from "../lib/pretext-artifact.ts";
+import {PRETEXT_HTML_SENTINEL, writeStandalonePretextHtml} from "../lib/design/design-pretext.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];

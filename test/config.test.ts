@@ -11,15 +11,11 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {readReviewRoutes} from "../lib/agent-config";
-import {prepareAgentCatalog, readAgentCatalog} from "../lib/agent-models-refresh";
+import {readExternalRoutes} from "../lib/agents/routes";
+import {prepareAgentCatalog, readAgentCatalog} from "../lib/agents/catalog";
 import {withParaxDb, withParaxDbReadOnly} from "../lib/db";
-import {
-    applyConfigChanges, CONFIG_SUBCOMMANDS, getConfigValue, parseConfigArgv,
-    resolveGet,
-    resolveInteractiveConfigSpecs,
-    validateSet,
-} from "../bin/parax-config.ts";
+import {getConfigValue, resolveGet, validateSet} from "../lib/config/settings.ts";
+import {applyConfigChanges, CONFIG_SUBCOMMANDS, parseConfigArgv, resolveConfigMenuSpecs} from "../bin/parax-config.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -53,7 +49,7 @@ describe("parax-config branch naming", () => {
         expect(validateSet("branch_naming_default", "ask")).toBeNull();
         expect(validateSet("branch_naming_default", "smart")).toBeNull();
         expect(validateSet("branch_naming_default", "conventional")).not.toBeNull();
-        expect(resolveInteractiveConfigSpecs({})
+        expect(resolveConfigMenuSpecs({})
             .find(({key}) => key === "branch_naming_default"))
             .toMatchObject({
                 current: "ask",
@@ -192,7 +188,7 @@ esac`, {mode: 0o755});
                 expect(validateSet(alias, "wrong")).toContain(`for "${alias}"`);
                 expect(resolveGet({[alias]: value}, key)).toBe(value);
                 expect(resolveGet({[key]: value}, alias)).toBe(value);
-                const specs = resolveInteractiveConfigSpecs({[alias]: value});
+                const specs = resolveConfigMenuSpecs({[alias]: value});
                 expect(specs).toHaveLength(7);
                 expect(specs.find(row => row.key === key)).toMatchObject({current: value, source: "set"});
                 applyConfigChanges([{action: "set", key: alias, label: key, value, previous: ""}], env);
@@ -244,10 +240,10 @@ esac`, {mode: 0o755});
             run(0, "concurrency", "7");
             expect(existsSync(calls)).toBe(false);
             expect(withParaxDbReadOnly(state, readAgentCatalog)).toEqual([]);
-            expect(readReviewRoutes(state).map(row => row.model)).toEqual([null, null, null]);
+            expect(readExternalRoutes(state).map(row => row.model)).toEqual([null, null, null]);
             run(0, "review", "claude", "codex");
             expect(readFileSync(calls, "utf8")).toBe("agy models\n");
-            expect(readReviewRoutes(state).map(row => row.model)).toEqual(["claude-opus-5", "alpha", "alpha"]);
+            expect(readExternalRoutes(state).map(row => row.model)).toEqual(["claude-opus-5", "alpha", "alpha"]);
         });
     });
 
@@ -303,10 +299,10 @@ esac`, {mode: 0o755});
             expect(readdirSync(state)).toEqual(["parax.db"]);
             expect(withParaxDbReadOnly(state, (_, version) => version, "snapshot")).toBe(2);
             run(0, "set", "update_check", "false");
-            const before = readReviewRoutes(state);
+            const before = readExternalRoutes(state);
             expect(() => applyConfigChanges([{key: "update_check", label: "Update", action: "reset", previous: "false"}], env,
                 {reviews: [{host: "claude", target: "agy"}], concurrency: 0})).toThrow("positive integer");
-            expect(readReviewRoutes(state)).toEqual(before);
+            expect(readExternalRoutes(state)).toEqual(before);
             expect(run(0, "get", "update_check")).toBe("false");
         });
     });
@@ -315,7 +311,7 @@ esac`, {mode: 0o755});
         fixture(({state, run, env, cache}) => {
             run(0, "review", "claude", "codex", "alpha", "low");
             run(0, "set", "update_check", "false");
-            const routes = readReviewRoutes(state);
+            const routes = readExternalRoutes(state);
             const catalog = withParaxDbReadOnly(state, readAgentCatalog);
             writeFileSync(cache, JSON.stringify({models: [{slug: "gamma", visibility: "list", supported_reasoning_levels: []}]}));
             const catalogs = prepareAgentCatalog("codex", true, env);
@@ -328,7 +324,7 @@ esac`, {mode: 0o755});
             expect(run(0, "careful-patterns", "get", "--global")).toBe("");
             expect(withParaxDbReadOnly(state, db => db.query("SELECT * FROM parax_projects").all())).toEqual([]);
             expect(withParaxDbReadOnly(state, db => db.query("SELECT * FROM parax_project_configs").all())).toEqual([]);
-            expect(readReviewRoutes(state)).toEqual(routes);
+            expect(readExternalRoutes(state)).toEqual(routes);
             expect(run(0, "get", "update_check")).toBe("false");
             expect(run(0, "concurrency")).toBe("4");
         });
@@ -341,15 +337,15 @@ esac`, {mode: 0o755});
                 [["codex", "--effort", "low"], "codex", 0, 1], [["agy"], "agy", 0, 0], [["--reset"], "codex", 0, 0],
             ] as const) {
                 run(0, "review", "claude", ...args);
-                const rows = readReviewRoutes(state);
+                const rows = readExternalRoutes(state);
                 expect(rows[1]).toMatchObject({target, modelManual, effortManual});
                 expect(rows[2]).toMatchObject({target: "codex", modelManual: 0, effortManual: 0});
             }
             expect(JSON.parse(run(0, "refresh"))).toHaveLength(3);
-            const before = readReviewRoutes(state);
+            const before = readExternalRoutes(state);
             writeFileSync(cache, "{broken");
             expect(run(1, "refresh", "all")).toContain("codex:");
-            expect(readReviewRoutes(state)).toEqual(before);
+            expect(readExternalRoutes(state)).toEqual(before);
             writeFileSync(cache, JSON.stringify({models: [{slug: "gamma", visibility: "list", supported_reasoning_levels: []}]}));
             const [diff] = JSON.parse(run(0, "refresh", "codex"));
             expect(diff.models).toEqual({added: 1, updated: 0, deleted: 2});

@@ -5,9 +5,9 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {writeContextCheckpoint, renderContextCheckpoint} from "../lib/context-checkpoint";
+import {writeContextCheckpoint, renderContextCheckpoint} from "../lib/artifacts/context-checkpoint";
 import {ensureProject, refreshFts, withParaxDb, withParaxDbReadOnly, type SearchFtsRow} from "../lib/db";
-import {renderDesignSystemInput} from "../lib/design-system-artifact";
+import {renderDesignSystemInput} from "../lib/design/design-system-artifact";
 
 const bin = join(import.meta.dir, "../bin");
 let home: string;

@@ -15,7 +15,7 @@ import {
     readActive,
     type ActiveDecision,
 } from "../lib/decision-log.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // 读出决定时需要限制为普通数据的字段

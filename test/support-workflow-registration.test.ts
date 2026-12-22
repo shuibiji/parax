@@ -46,15 +46,17 @@ describe("support workflow execution registration", () => {
         }
     });
 
-    test("copied project-settings runtimes include the branch-policy dependency", () => {
-        for (const entry of SUPPORT_E2E_CASES) {
-            if (!entry.runtimePaths.includes("lib/project-settings.ts")) {
-                continue;
+    test("copied settings runtimes include branch guard and runtime types", () => {
+        for (const skill of ["upgrade", "codex"] as const) {
+            const {runtimePaths} = SUPPORT_E2E_CASES.find((entry) => entry.skill === skill)!;
+            expect(runtimePaths, skill).toContain("lib/config/settings.ts");
+            expect(runtimePaths, `${skill} omits the branch-guard runtime dependency`).toContain("lib/safety/branch-guard.ts");
+            expect(runtimePaths, skill).toContain("lib/orchestrator/runtime-types.ts");
+            if (skill === "upgrade") {
+                expect(runtimePaths).toContain("bin/parax-config.ts");
+            } else {
+                expect(runtimePaths).not.toContain("bin/parax-config.ts");
             }
-            expect(
-                entry.runtimePaths,
-                `${entry.skill} omits the branch-policy runtime dependency`,
-            ).toContain("lib/branch-policy.ts");
         }
     });
 

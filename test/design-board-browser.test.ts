@@ -7,9 +7,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium, type Browser, type BrowserContext, type Page} from "playwright";
 
-import {clearPendingFeedback, readDesignApproval, readDesignFeedback, writeDesignApproval} from "../lib/design-artifact.ts";
-import {generateDesignBoardHtml} from "../lib/design-board.ts";
-import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
+import {clearPendingFeedback, readDesignApproval, readDesignFeedback, writeDesignApproval} from "../lib/design/design-artifact.ts";
+import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
+import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==", "base64");
 let browser: Browser;

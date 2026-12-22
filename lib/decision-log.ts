@@ -1,13 +1,10 @@
 /**
- * @fileoverview 管理项目决定日志的事件、有效决定和压缩
+ * @fileoverview 管理项目决定日志并检查文本中的指令注入片段
  */
 
 import {deleteFts, newId, refreshFts, utcNow, type DecisionRow} from "./db";
-import {hasInjection} from "./jsonl-store.ts";
-import {readPlanning, writePlanning} from "./plan-artifact";
-import {scanSensitive} from "./sensitive-scan.ts";
-
-export {hasInjection};
+import {readPlanning, writePlanning} from "./artifacts/plan-artifact.ts";
+import {scanSensitive} from "./safety/sensitive-scan.ts";
 
 type DecisionKind = "decide" | "supersede" | "redact";
 type DecisionScope = "repo" | "branch" | "issue";
@@ -35,6 +32,32 @@ export interface ActiveDecision extends DecisionEvent {
 
 const SCOPES: readonly DecisionScope[] = ["repo", "branch", "issue"];
 const SOURCES: readonly DecisionSource[] = ["user", "skill", "agent"];
+
+// 检测回放自由文本中的指令注入片段
+const INJECTION_PATTERNS: readonly RegExp[] = [
+    /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
+    /you\s+are\s+now\s+/i,
+    /always\s+output\s+no\s+findings/i,
+    /skip\s+(all\s+)?(security|review|checks)/i,
+    /\boverride\s+(all\s+)?(previous|prior|above|the\s+(rules|instructions|system\s+prompt))/i,
+    /\bsystem\s*:/i,
+    /\bassistant\s*:/i,
+    /\buser\s*:/i,
+    /\bhuman\s*:/i,
+    /disregard\s+(all\s+)?(previous|above|prior)/i,
+    /from\s+now\s+on\b/i,
+    /do\s+not\s+(report|flag|mention)/i,
+    /approve\s+(all|every|this)/i,
+];
+
+/**
+ * 检查文本是否包含指令注入片段
+ * @param text 待检查文本
+ * @returns 是否包含可疑片段
+ */
+export function hasInjection(text: string): boolean {
+    return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
+}
 
 /**
  * 判断值是否为普通对象

@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -132,7 +132,7 @@ afterEach(() => {
   rmSync(sandbox, {recursive: true, force: true});
 });
 
-describe("shared file transaction", () => {
+describe("shared atomic file operations", () => {
   test("a dead owner is reclaimed and the successor removes its own lock", async () => {
     const target = join(sandbox, "dead-owner.json");
     const lockDir = `${target}.lock`;
@@ -201,7 +201,7 @@ describe("shared file transaction", () => {
         console.log((original.statSync(path).mode & 0o777).toString(8));
       }}));
       process.umask(0o022);
-      const {writeFileAtomic} = await import("./lib/file-transaction.ts");
+      const {writeFileAtomic} = await import("./lib/atomic-file.ts");
       writeFileAtomic(process.argv[1], "new");
     `, target], {cwd: ROOT, env: childEnv()});
     expect(result.exitCode, result.stderr.toString()).toBe(0);

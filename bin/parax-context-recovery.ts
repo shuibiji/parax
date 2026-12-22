@@ -2,11 +2,11 @@
  * @fileoverview 恢复当前项目的检查点、方向文档、分支评审行数、有效决定和经验
  */
 import {spawnSync} from "node:child_process";
-import {listContextCheckpoints} from "../lib/context-checkpoint";
+import {listContextCheckpoints} from "../lib/artifacts/context-checkpoint";
 import {projectStateDir} from "../lib/db";
 import {searchLearnings} from "./parax-learning";
 import {filterByScope, readActive} from "../lib/decision-log";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {countBranchReviews} from "./parax-review-log.ts";
 import {listRecentPlanDirections} from "./parax-plan-direction.ts";
 import {datamarkRows} from "./parax-decision.ts";

@@ -6,7 +6,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {getHostConfig} from "../hosts";
-import {TODO_OPTIONAL_FIELDS, TODO_REQUIRED_FIELDS} from "../lib/todos-artifact.ts";
+import {TODO_OPTIONAL_FIELDS, TODO_REQUIRED_FIELDS} from "../lib/artifacts/todos-artifact.ts";
 import {genTodosFormat} from "../scripts/resolvers/gen-todos-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");

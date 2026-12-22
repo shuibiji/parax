@@ -31,7 +31,7 @@ Keep cwd, state root and project identity. Never launch the terminal editor. In 
 ## Inventory
 
 ```bash
-bun -e 'const { currentInteractiveConfigSpecs } = await import(process.argv.at(-1)); console.log(JSON.stringify(currentInteractiveConfigSpecs()))' "${PARAX_ROOT}/bin/parax-config.ts"
+bun -e 'const { currentConfigMenuSpecs } = await import(process.argv.at(-1)); console.log(JSON.stringify(currentConfigMenuSpecs()))' "${PARAX_ROOT}/bin/parax-config.ts"
 ```
 
 Use the returned scope, action and values. For set items also offer reset. Map auto or inherit to null, and clear only the selected rules, pattern or extra list. Never send a bare key to the CLI. `skip_eng_review` skips prompts and the Dashboard gate. Autoplan still runs engineering review.

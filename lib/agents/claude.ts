@@ -1,7 +1,7 @@
 /**
  * @fileoverview 用 Claude 的只读工具集执行和续接外审
  */
-import {type AgentDriver, type AgentRequest, jsonAgentResult, probeCli, runtimeBinEnv, spawnWithTimeout} from "./index.ts";
+import {type AgentDriver, type AgentRequest, jsonAgentResult, probeCli, runtimeBinEnv, spawnWithTimeout} from "./driver.ts";
 
 /**
  * 清除父会话标记
@@ -35,4 +35,4 @@ function run(request: AgentRequest, sessionId?: string) {
     return jsonAgentResult("claude", spawnWithTimeout(argv, request, claudeEnv()), sessionId);
 }
 
-export const claudeDriver: AgentDriver = {probe, run, resume: (id, request) => run(request, id)};
+export const claudeDriver: AgentDriver = {probe, run, resume: (sessionId, request) => run(request, sessionId)};

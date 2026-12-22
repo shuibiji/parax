@@ -1,8 +1,8 @@
 /**
  * @fileoverview 定义单库读写用到的行类型和公共字段
  */
-import type {AgentName} from "../agents";
-import type {ExecutionMode, JobSkill, JobStatus, RunKind, RunStatus, WorkflowMode} from "../orchestrator/runtime/types";
+import type {AgentName} from "../agents/driver";
+import type {ExecutionMode, JobSkill, JobStatus, RunKind, RunStatus, WorkflowMode} from "../orchestrator/runtime-types";
 
 /**
  * 业务记录的主键及创建和修改信息

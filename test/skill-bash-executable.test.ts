@@ -9,7 +9,7 @@ import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 import {handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-import {addTodo} from "../lib/todos-artifact.ts";
+import {addTodo} from "../lib/artifacts/todos-artifact.ts";
 
 // 仓库根目录与需要检查的阶段
 const ROOT = join(import.meta.dir, "..");

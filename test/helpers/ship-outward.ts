@@ -3,7 +3,7 @@
  */
 import {expect} from "bun:test";
 import {basename, dirname, join} from "node:path";
-import {readStoredPlan} from "../../lib/plan-artifact.ts";
+import {readStoredPlan} from "../../lib/artifacts/plan-artifact.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import type {CompleteShipFixture} from "./complete-ship-fixture.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";

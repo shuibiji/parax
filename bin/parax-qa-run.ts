@@ -7,7 +7,7 @@ import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 
-import {checkPlanCaseBody, readPlanCase} from "../lib/case-artifact.ts";
+import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
 import {
     annotateQaRun,
     qaSourceCommit,
@@ -22,16 +22,16 @@ import {
     recordQaExecution,
     type QaOwner,
     type QaRun,
-} from "../lib/qa-artifact.ts";
+} from "../lib/artifacts/qa-artifact.ts";
 import {
     executeQaRecord,
     qaNotApplicableRecord,
     qaUnverifiedRecord,
     type QaExecutionSpec,
-} from "../lib/qa-execution.ts";
+} from "../lib/artifacts/qa-execution.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
-import {mockupPaths} from "../lib/plan-artifact.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {mockupPaths} from "../lib/artifacts/plan-artifact.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // QA 运行 CLI 支持的命令

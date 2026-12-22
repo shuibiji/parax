@@ -63,7 +63,7 @@ export function readRepo(root: string): RepoFacts {
             // 忽略没有模板的 Skill 目录
         }
     }
-    // scripts/ 带子目录(resolvers/preamble),必须递归;bin/lib 平铺,递归对其无副作用。
+    // 递归收集 lib 和 scripts 子目录中的源码
     const tsFiles: {path: string; content: string}[] = [];
     for (const dir of ["bin", "lib", "scripts"]) {
         for (const f of readdirSync(join(root, dir), {recursive: true}) as string[]) {
@@ -316,7 +316,7 @@ export function docFileRefOffenders(
     docs: {skill: string; content: string}[],
     fileExists: (relPath: string) => boolean,
 ): {skill: string; missing: string[]}[] {
-    const re = /\b(?:bin|lib|scripts)\/[A-Za-z0-9_-]+\.ts\b/g;
+    const re = /\b(?:bin|lib(?:\/[A-Za-z0-9_-]+)?|scripts)\/[A-Za-z0-9_-]+\.ts\b/g;
     const out: {skill: string; missing: string[]}[] = [];
     for (const {skill, content} of docs) {
         // 显式标记待重写的 skill 暂免检查(标记即豁免,非硬编码白名单)

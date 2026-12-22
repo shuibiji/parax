@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
-import {AGENT_NAMES, resolveExternalAgent, runtimeBinEnv} from "../lib/agents";
+import {AGENT_NAMES, resolveExternalAgent, runtimeBinEnv} from "../lib/agents/driver";
 import {agyDriver} from "../lib/agents/agy";
 import {claudeDriver} from "../lib/agents/claude";
 import {codexDriver, runCodexImagegen} from "../lib/agents/codex";
@@ -110,7 +110,7 @@ test("prepends the user bin directories once and retains PATH", () => {
 
 for (const name of AGENT_NAMES) {
     const driver = drivers[name];
-    const id = name === "agy" ? agy.conversation_id : claude.session_id;
+    const sessionId = name === "agy" ? agy.conversation_id : claude.session_id;
     const ok = name === "codex" ? events("violet-482") : JSON.stringify(name === "claude" ? claude : agy);
     describe(name, () => {
         test("probes, runs read-only and resumes only the requested session", () => {
@@ -118,7 +118,7 @@ for (const name of AGENT_NAMES) {
             process.env.FAKE_OUTPUT = ok;
             const options = {repoRoot, prompt, effort: "high"};
             const result = driver.run(options);
-            expect(result).toMatchObject({status: "ok", session_id: id, exit_code: 0, auth_failed: false});
+            expect(result).toMatchObject({status: "ok", session_id: sessionId, exit_code: 0, auth_failed: false});
             expect(result.agent_text.trim()).toBe("violet-482");
             expect(result.tokens?.input_tokens).toBe({codex: 10, claude: 2463, agy: 14176}[name]);
             const {args, stdin} = call();
@@ -138,16 +138,16 @@ for (const name of AGENT_NAMES) {
                 expect(args.slice(0, 6)).toEqual(["exec", "-", "-C", repoRoot, "-s", "read-only"]);
                 expect(args).toContain('web_search="cached"');
             }
-            expect(driver.resume(id, options).status).toBe("ok");
+            expect(driver.resume(sessionId, options).status).toBe("ok");
             const resumed = call().args;
             if (name === "codex") {
-                expect(resumed.slice(0, 4)).toEqual(["exec", "resume", id, "-"]);
+                expect(resumed.slice(0, 4)).toEqual(["exec", "resume", sessionId, "-"]);
                 expect(resumed).not.toContain("-C");
                 expect(resumed).not.toContain("-s");
                 expect(resumed).toContain('sandbox_mode="read-only"');
                 expect(resumed).toContain('web_search="cached"');
             } else {
-                expect(resumed[resumed.indexOf("--resume") + 1]).toBe(id);
+                expect(resumed[resumed.indexOf("--resume") + 1]).toBe(sessionId);
             }
             expect(driver.resume("33333333-3333-4333-8333-333333333333", options).status).toBe("failed");
         });
@@ -162,14 +162,14 @@ for (const name of AGENT_NAMES) {
                         ...(model ? ["--model", "chosen"] : []),
                     ];
                     for (const resume of [false, true]) {
-                        const result = resume ? driver.resume(id, options) : driver.run(options);
+                        const result = resume ? driver.resume(sessionId, options) : driver.run(options);
                         expect(result.status).toBe("ok");
                         const args: string[] = call().args;
                         if (name === "codex") {
                             expect(args.slice(args.indexOf("--json") + 1)).toEqual(expected);
                         } else {
                             const start = name === "agy" ? args.indexOf("--settings") + 2 : args.indexOf("--disable-slash-commands") + 1;
-                            expect(args.slice(start)).toEqual([...(resume ? ["--resume", id] : []), ...expected,
+                            expect(args.slice(start)).toEqual([...(resume ? ["--resume", sessionId] : []), ...expected,
                                 ...(name === "agy" ? [`-p=${prompt}`] : [])]);
                         }
                     }

@@ -25,7 +25,7 @@ import {
     recoveryPaths,
     writeClaudeRecoverySession,
     type ClaudeRecoverySession,
-} from "../lib/claude-recovery.ts";
+} from "../lib/api-recovery/claude-recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "claude", "hooks", "recovery-hook");

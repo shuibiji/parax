@@ -7,8 +7,8 @@ import {spawnSync} from "node:child_process";
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, sep} from "node:path";
-import {validateBrowserPath} from "../lib/browser-commands.ts";
-import {browserPaths} from "../lib/browser-state.ts";
+import {validateBrowserPath} from "../lib/browser/browser-commands.ts";
+import {browserPaths} from "../lib/browser/browser-state.ts";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
 import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capability-probe.ts";
 

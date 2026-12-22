@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import * as sdk from "./helpers/agent-sdk-runner.ts";
 
 import {captureDesignCli, cli, expectSimplePretextExecution, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
-import {inlinePretextHtml} from "../lib/pretext-artifact.ts";
+import {inlinePretextHtml} from "../lib/design/design-pretext.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";

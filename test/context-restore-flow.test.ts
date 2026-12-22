@@ -4,14 +4,14 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {writePlanning} from "../lib/plan-artifact";
+import {writePlanning} from "../lib/artifacts/plan-artifact";
 import {withParaxDb} from "../lib/db";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
-import {readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/context-checkpoint";
+import {readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/artifacts/context-checkpoint";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills/context-restore/SKILL.md.tmpl");
@@ -175,7 +175,7 @@ describe("context restore production flow", () => {
         }
         expect(outputs[0]).toContain("/parax:context-save list --all");
         expect(outputs[1]).toContain("$parax-context-save list --all");
-        expect(outputs[1]).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/lib/context-checkpoint.ts');
+        expect(outputs[1]).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/lib/artifacts/context-checkpoint.ts');
     });
 
     test("states selection, presentation and stopping rules without retired metadata", () => {
@@ -295,9 +295,9 @@ describe("context restore production flow", () => {
     test("fails rather than publishing partial output when list, read or rendering fails", () => {
         const mock = join(home, "mock runtime");
         mkdirSync(join(mock, "bin"), {recursive: true});
-        mkdirSync(join(mock, "lib"));
         const cli = join(mock, "bin/parax-context-checkpoint.ts");
-        const library = join(mock, "lib/context-checkpoint.ts");
+        const library = join(mock, "lib/artifacts/context-checkpoint.ts");
+        mkdirSync(dirname(library), {recursive: true});
         const list = JSON.stringify({branch: "main", checkpoints: [], unreadable: []});
         for (const output of outputs) {
             for (const program of [

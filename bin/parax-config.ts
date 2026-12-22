@@ -4,39 +4,40 @@
 import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync} from "node:fs";
 
-import {readMaxConcurrency, readReviewRoutes, setMaxConcurrency, setReviewRoute} from "../lib/agent-config";
+import {readExternalRoutes, setExternalRoute} from "../lib/agents/routes";
 import {
     ensureAgentCatalog, prepareAgentCatalog, previewAgentCatalog, probeAgentVersion, readAgentCatalog, refreshAgentCatalog,
     type AgentCatalog,
-} from "../lib/agent-models-refresh";
-import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents";
+} from "../lib/agents/catalog";
+import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents/driver";
 import {
     ensureLocalIdentity, newId, paraxDbPath, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type UserConfigRow,
 } from "../lib/db";
 import type {
-    InteractiveConfigChange,
-    InteractiveConfigSpec,
-    ConfigBatch,
-    PromptApi,
-    ReviewChoice,
-} from "../lib/interactive-prompts.ts";
-import {DEFAULT_PROTECTED_BRANCHES} from "../lib/branch-policy.ts";
-import {mergeProjectConfig, paraxStateRoot, readProjectCarefulPatterns, readProjectSnapshot, readUserConfig, writeProjectCarefulPatterns} from "../lib/project-settings.ts";
+    ConfigMenuChange,
+    ConfigMenuSpec,
+    ConfigMenuBatch,
+    ConfigMenuApi,
+    ExternalRouteChoice,
+} from "../lib/config/menu.ts";
+import {DEFAULT_PROTECTED_BRANCHES} from "../lib/safety/branch-guard.ts";
+import {
+    CONFIG_KEYS, CONFIG_SETTINGS, MONITOR_SETTING,
+    explicitValue, getConfigValue, isKnownKey, publicKey, resolveGet, validatedSettings, validateSet,
+    mergeProjectSettings, paraxStateRoot, readProjectCarefulPatterns, readProjectSnapshot, readUserConfig, writeProjectCarefulPatterns,
+    readMaxConcurrency, setMaxConcurrency,
+} from "../lib/config/settings.ts";
+import {DEFAULT_MAX_CONCURRENCY} from "../lib/orchestrator/runtime-types.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 /**
- * 仅在终端编辑时加载提示库
+ * 仅在终端编辑时加载配置菜单
  */
-const loadEditor = () => import("../lib/interactive-prompts.ts");
+const loadConfigMenu = () => import("../lib/config/menu.ts");
 
 // 清单顺序决定聊天编号，只有带列名的七项接受 get、set 和 reset
 const CONFIG_ITEMS = [
-    {key: "routing_declined", column: "routing_declined", label: "Routing declined", default: "false", values: ["true", "false"]},
-    {key: "branch_naming_default", column: "branch_naming_default", label: "Branch creation", default: "ask", values: ["ask", "smart"]},
-    {key: "update_check", column: "update_check", label: "Automatic update checks", default: "true", values: ["true", "false"]},
-    {key: "claude_api_recovery", column: "api_recovery_enabled", label: "API failure recovery", default: "true", values: ["true", "false"]},
-    {key: "codex_reviews", column: "external_reviews", label: "External reviews", default: "enabled", values: ["enabled", "disabled"]},
-    {key: "skip_eng_review", column: "skip_eng_review", label: "Skip engineering review prompts & Dashboard gate", default: "false", values: ["true", "false"]},
+    ...CONFIG_SETTINGS,
     {key: "global.careful_patterns", scope: "global", action: "careful-patterns", label: "Global rules", values: ["replace", "clear"]},
     {key: "max_concurrency", scope: "global", action: "concurrency", label: "Concurrency", values: ["1", "2", "4", "8"]},
     ...AGENT_NAMES.map(host => ({key: `review ${host}`, scope: "routes", action: "review", host, label: `Review for ${host}`,
@@ -47,51 +48,8 @@ const CONFIG_ITEMS = [
     {key: "protected_branches", scope: "project", action: "branch configure", label: "Additional protection", values: ["names/globs", "clear"]},
     {key: "no_test_bootstrap", scope: "project", action: "audit", label: "Test bootstrap declined", values: ["true", "false"]},
     {key: "project.careful_patterns", scope: "project", action: "careful-patterns", label: "Project rules", values: ["replace", "clear"]},
-    {key: "monitor_enabled", column: "monitor_enabled", label: "Monitor enabled", default: "false", values: ["true", "false"]},
+    MONITOR_SETTING,
 ] as const;
-
-interface KeySpec {
-    column: keyof UserConfigRow;
-    default: string;
-    values: readonly string[];
-}
-
-const CONFIG_KEYS: Record<string, KeySpec> = Object.fromEntries(CONFIG_ITEMS.filter(item => "column" in item).map(item => [item.key, item]));
-
-/**
- * 将列名别名还原成公开键
- * @param key 用户输入的键名
- */
-function publicKey(key: string): string {
-    return Object.keys(CONFIG_KEYS).find(name => CONFIG_KEYS[name]!.column === key) ?? key;
-}
-
-/**
- * 从公开键或数据库列名读取显式设置
- * @param stored 已存配置
- * @param key 公开配置键
- */
-function explicitValue(stored: Record<string, string>, key: string) {
-    const column = CONFIG_KEYS[key]!.column;
-    if (Object.hasOwn(stored, key)) {
-        return stored[key];
-    }
-    return Object.hasOwn(stored, column) ? stored[column] : undefined;
-}
-
-/**
- * 读取配置值并应用默认回落
- *
- * @param key 配置键
- * @param env 路径环境变量
- * @returns 当前配置值；未知键返回 null
- */
-export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string | null {
-    if (!isKnownKey(key)) {
-        return null;
-    }
-    return resolveGet(validatedSettings(readUserConfig(env)).stored, key);
-}
 
 /**
  * 在一次写入中应用多项配置变更
@@ -101,9 +59,9 @@ export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = p
  * @param batch 同批确认的复核、并发和清单变更
  */
 export function applyConfigChanges(
-    changes: readonly InteractiveConfigChange[],
+    changes: readonly ConfigMenuChange[],
     env: Readonly<NodeJS.ProcessEnv> = process.env,
-    batch?: ConfigBatch,
+    batch?: ConfigMenuBatch,
 ) {
     for (const change of changes) {
         if (!isKnownKey(change.key)) {
@@ -117,49 +75,6 @@ export function applyConfigChanges(
         }
     }
     return saveChanges(changes, env, batch);
-}
-
-/**
- * 判断配置键是否属于已知闭集
- *
- * @param key 配置键
- * @returns 配置键是否已定义
- */
-function isKnownKey(key: string): boolean {
-    return Object.hasOwn(CONFIG_KEYS, publicKey(key));
-}
-
-/**
- * 校验一次配置写入
- *
- * @param key 配置键
- * @param value 待写入值
- * @returns 校验错误；值有效时返回 null
- */
-export function validateSet(key: string, value: string): string | null {
-    if (!isKnownKey(key)) {
-        return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
-    }
-    const spec = CONFIG_KEYS[publicKey(key)]!;
-    if (!spec.values.includes(value)) {
-        return `illegal value "${value}" for "${key}" (allowed: ${spec.values.join(" | ")})`;
-    }
-    return null;
-}
-
-/**
- * 解析配置键的当前值
- *
- * @param stored 已存配置
- * @param key 配置键
- * @returns 已存值或默认值；未知键返回 null
- */
-export function resolveGet(stored: Record<string, string>, key: string): string | null {
-    if (!isKnownKey(key)) {
-        return null;
-    }
-    const name = publicKey(key);
-    return explicitValue(stored, name) ?? CONFIG_KEYS[name]!.default;
 }
 
 /**
@@ -185,8 +100,8 @@ function resolveList(
  * 按清单编号解析枚举键的值和显式来源
  * @param stored 已存配置
  */
-export function resolveInteractiveConfigSpecs(stored: Record<string, string>): InteractiveConfigSpec[] {
-    return CONFIG_ITEMS.flatMap<InteractiveConfigSpec>((item, index) => "column" in item ? [{
+export function resolveConfigMenuSpecs(stored: Record<string, string>): ConfigMenuSpec[] {
+    return CONFIG_ITEMS.flatMap<ConfigMenuSpec>((item, index) => "column" in item ? [{
         number: index + 1, key: item.key, scope: "global", action: "set", label: item.label,
         current: resolveGet(stored, item.key)!, defaultValue: item.default,
         source: explicitValue(stored, item.key) !== undefined ? "set" : "default", values: item.values,
@@ -241,9 +156,9 @@ function currentProject(cwd: string, env: NodeJS.ProcessEnv) {
  */
 function configSnapshot(cwd: string, env: NodeJS.ProcessEnv) {
     const user = readUserConfig(env);
-    const specs = resolveInteractiveConfigSpecs(validatedSettings(user).stored);
+    const specs = resolveConfigMenuSpecs(validatedSettings(user).stored);
     const globalPatterns = user?.careful_patterns ?? "";
-    const reviews = reviewChoices(paraxStateRoot(env));
+    const reviews = externalRouteChoices(paraxStateRoot(env));
     let project;
     let projectError;
     try {
@@ -259,10 +174,10 @@ function configSnapshot(cwd: string, env: NodeJS.ProcessEnv) {
         if (item.action === "review") {
             const route = reviews.find(row => row.host === item.host)!;
             const source = route.target === DEFAULT_EXTERNAL_AGENT[item.host] ? "default target" : "custom target";
-            specs.push({...spec, current: reviewSummary(route), source});
+            specs.push({...spec, current: externalRouteSummary(route), source});
         } else if (item.action === "concurrency") {
-            const limit = user?.max_concurrency ?? 4;
-            specs.push({...spec, current: String(limit), source: limit === 4 ? "default" : "custom"});
+            const limit = user?.max_concurrency ?? DEFAULT_MAX_CONCURRENCY;
+            specs.push({...spec, current: String(limit), source: limit === DEFAULT_MAX_CONCURRENCY ? "default" : "custom"});
         } else if (item.scope === "global") {
             specs.push({...spec, current: ruleCount(globalPatterns), source: "built-in + global"});
         } else if (!project) {
@@ -300,7 +215,7 @@ function configSnapshot(cwd: string, env: NodeJS.ProcessEnv) {
  * @param cwd 调用目录
  * @param env 当前配置环境
  */
-export function currentInteractiveConfigSpecs(cwd = process.cwd(), env = process.env) {
+export function currentConfigMenuSpecs(cwd = process.cwd(), env = process.env) {
     return configSnapshot(cwd, env).specs;
 }
 
@@ -314,47 +229,6 @@ function resolveDefaults(): Array<{key: string; value: string}> {
         key,
         value: spec.default,
     }));
-}
-
-/**
- * 将指定列还原为命令值
- * @param row 用户配置行
- * @param key 已知配置键
- */
-function storedValue(row: UserConfigRow, key: string): string {
-    const spec = CONFIG_KEYS[key]!;
-    const raw = row[spec.column];
-    // 只读旧库时用户配置行还没有监控列
-    if (key === "monitor_enabled" && raw === undefined) {
-        return spec.default;
-    }
-    if (spec.values.includes("true") && raw !== 0 && raw !== 1) {
-        throw new Error(`config: invalid stored flag for "${key}"`);
-    }
-    const value = typeof raw === "number" ? String(raw === 1) : raw;
-    const error = validateSet(key, value);
-    if (error) {
-        throw new Error(`config: ${error}`);
-    }
-    return value;
-}
-
-/**
- * 校验七个已知配置项并返回显式设置的值
- * @param row 已读取的用户配置行
- */
-function validatedSettings(row: UserConfigRow | null) {
-    const stored: Record<string, string> = {};
-    const explicit = new Set<string>(JSON.parse(row?.explicit_keys_json ?? "[]"));
-    if (row) {
-        for (const [key, spec] of Object.entries(CONFIG_KEYS)) {
-            const value = storedValue(row, key);
-            if (explicit.has(spec.column)) {
-                stored[key] = value;
-            }
-        }
-    }
-    return {stored, explicit};
 }
 
 /**
@@ -373,7 +247,7 @@ function storedCatalog(root: string) {
  * @param catalogs 内存候选或事务内的字典
  * @param choice 宿主选择
  */
-function selection(catalogs: AgentCatalog[], choice: ReviewChoice) {
+function externalRouteSelection(catalogs: AgentCatalog[], choice: ExternalRouteChoice) {
     const models = catalogs.find(list => list.agent === choice.target)!.models;
     const model = models.find(row => choice.model === undefined
         ? row.is_default
@@ -403,7 +277,7 @@ type SettingChange = {key: string; action: "reset"} | {key: string; action: "set
  * @param env 路径环境变量
  * @param batch 同批确认的其他配置
  */
-function saveChanges(changes: readonly SettingChange[], env = process.env, batch?: ConfigBatch) {
+function saveChanges(changes: readonly SettingChange[], env = process.env, batch?: ConfigMenuBatch) {
     const root = paraxStateRoot(env);
     const reviews = batch?.reviews ?? [];
     let prepared = batch?.catalogs;
@@ -415,7 +289,7 @@ function saveChanges(changes: readonly SettingChange[], env = process.env, batch
     }
     if (prepared && !batch?.refresh) {
         for (const choice of reviews) {
-            selection(prepared, choice);
+            externalRouteSelection(prepared, choice);
         }
     }
     return withParaxDb(root, db => withTransaction(db, () => {
@@ -428,14 +302,14 @@ function saveChanges(changes: readonly SettingChange[], env = process.env, batch
         if (reviews.length) {
             const catalogs = readAgentCatalog(db);
             for (const choice of reviews) {
-                setReviewRoute(db, choice.host, choice.target, selection(catalogs, choice));
+                setExternalRoute(db, choice.host, choice.target, externalRouteSelection(catalogs, choice));
             }
         }
         if (changes.length || batch?.globalPatterns !== undefined) {
             writeSettings(db, changes, batch?.globalPatterns);
         }
         if (batch?.project) {
-            mergeProjectConfig(db, batch.project, env);
+            mergeProjectSettings(db, batch.project, env);
         }
         if (batch?.concurrency !== undefined) {
             setMaxConcurrency(db, batch.concurrency);
@@ -525,7 +399,7 @@ type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 // 已解析的配置命令参数
 type ConfigArgs =
     | {cmd: "show"; agent?: AgentName; json: boolean; ignoredArgs: string[]}
-    | {cmd: "review"; choice: ReviewChoice; ignoredArgs: string[]}
+    | {cmd: "review"; choice: ExternalRouteChoice; ignoredArgs: string[]}
     | {cmd: "refresh"; scope: AgentName | "all"; ignoredArgs: string[]}
     | {cmd: "concurrency"; limit?: number; ignoredArgs: string[]}
     | {cmd: "careful-patterns"; action: "get" | "set" | "clear"; scope: "--global" | "--project"; ignoredArgs: string[]}
@@ -705,8 +579,8 @@ function localTools(root: string, agent?: AgentName, env = process.env) {
  * @param root 状态根目录
  * @param agent 仅查看指定宿主
  */
-function reviewChoices(root: string, agent?: AgentName) {
-    return readReviewRoutes(root).filter(row => !agent || row.host === agent).map(row => ({
+function externalRouteChoices(root: string, agent?: AgentName) {
+    return readExternalRoutes(root).filter(row => !agent || row.host === agent).map(row => ({
         host: row.host, target: row.target,
         model: row.modelManual ? row.model! : undefined,
         effort: row.effortManual ? row.effort! : undefined,
@@ -732,7 +606,7 @@ function toolSummary(tools: ReturnType<typeof localTools>["tools"], compact = fa
  * 显示复核选择，不推测工具运行时取值
  * @param row 宿主复核设置
  */
-function reviewSummary(row: ReviewChoice) {
+function externalRouteSummary(row: ExternalRouteChoice) {
     const model = row.model ? `manual ${row.model}` : "follow";
     const effort = row.effort ? `manual ${row.effort}` : "follow";
     return `${row.host} → ${row.target}: model ${model}, effort ${effort}`;
@@ -744,12 +618,12 @@ function reviewSummary(row: ReviewChoice) {
  * @param env 配置和工具的运行环境
  * @param cwd 项目工作目录
  */
-export async function editConfig(api?: PromptApi, env = process.env, cwd = process.cwd()) {
-    const {promptForConfigChanges, showRefreshResult} = await loadEditor();
+export async function editConfig(api?: ConfigMenuApi, env = process.env, cwd = process.cwd()) {
+    const {runConfigMenu, showCatalogRefresh} = await loadConfigMenu();
     const root = paraxStateRoot(env);
     const {tools, catalogs} = localTools(root, undefined, env);
-    const batch = await promptForConfigChanges({
-        ...configSnapshot(cwd, env), tools: toolSummary(tools, true), catalogs, reviewSummary,
+    const batch = await runConfigMenu({
+        ...configSnapshot(cwd, env), tools: toolSummary(tools, true), catalogs, externalRouteSummary,
         branches: async () => (await import("./parax-branch-policy.ts")).localBranches(cwd, env),
         seed: () => prepareAgentCatalog(undefined, false, env),
         /**
@@ -764,7 +638,7 @@ export async function editConfig(api?: PromptApi, env = process.env, cwd = proce
     if (batch) {
         const result = applyConfigChanges(batch.changes, env, batch);
         if (result) {
-            showRefreshResult(result, new Map(batch.reviews.map(row => [row.host, reviewSummary(row)])), api);
+            showCatalogRefresh(result, new Map(batch.reviews.map(row => [row.host, externalRouteSummary(row)])), api);
         }
         process.stdout.write("Saved configuration\n");
     }
@@ -787,7 +661,7 @@ function dispatch(argv: readonly string[]): number {
         case "show": {
             const root = paraxStateRoot();
             const {tools} = localTools(root, args.agent);
-            const reviews = reviewChoices(root, args.agent);
+            const reviews = externalRouteChoices(root, args.agent);
             const settings = resolveList(validatedSettings(readUserConfig()).stored);
             const concurrency = readMaxConcurrency(root);
             if (args.json) {
@@ -804,7 +678,7 @@ function dispatch(argv: readonly string[]): number {
             } else {
                 console.log([
                     "Local tools", toolSummary(tools),
-                    "Cross-host review", ...reviews.map(reviewSummary),
+                    "Cross-host review", ...reviews.map(externalRouteSummary),
                     "Global settings", ...settings.map(row => `${row.key}: ${row.value} (${row.source})`),
                     `Concurrency: ${concurrency}`,
                 ].join("\n"));

@@ -5,7 +5,7 @@ import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
 import {basename, dirname, join, resolve} from "node:path";
 import {findProjectRowById, formatPlanRef} from "../../lib/db";
-import {parsePlanArtifact, readPlanning, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/plan-artifact.ts";
+import {parsePlanArtifact, readPlanning, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/artifacts/plan-artifact.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 
@@ -104,7 +104,7 @@ export function handoffCase(cwd: string, planPath: string, body?: string, home?:
         import {parsePlanRef} from "${ROOT}/lib/db";
         import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
         import {readPlanCase} from "${ROOT}/bin/parax-review-log.ts";
-        import {savePlanCase} from "${ROOT}/lib/case-artifact.ts";
+        import {savePlanCase} from "${ROOT}/lib/artifacts/case-artifact.ts";
         const [path, body] = await Bun.stdin.json();
         const snapshot = snapshotDurablePlan(path);
         const {planKey, slug} = parsePlanRef(path);

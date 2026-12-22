@@ -2,7 +2,7 @@
  * @fileoverview 构建规划阶段的独立复核协议和宿主降级规则
  */
 
-import {AGENT_NAMES} from "../../lib/agents";
+import {AGENT_NAMES} from "../../lib/agents/driver";
 import type {BuildContext} from ".";
 
 /**

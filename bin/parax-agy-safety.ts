@@ -4,7 +4,7 @@
  */
 import {lstatSync, readFileSync, readdirSync, rmSync, utimesSync} from "node:fs";
 import {dirname, join} from "node:path";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {assertAbsoluteStateRoot} from "./parax-slug.ts";
 
 /**

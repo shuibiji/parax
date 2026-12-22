@@ -405,7 +405,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Entry
 
-**Autoplan inline:** Engineering is last. Use the parent's exact Plan, latest strictly read shared `PLAN_TEMP`, and the actual CASE saved, read back and reviewed as required by its Case phase in this run. Read the full text of that exact `CASE_FILE` as `caseBody`. Call `checkPlanCaseBody(caseBody, PLAN_SNAPSHOT.approvedMockups.map(m => m.path))` from `lib/case-artifact.ts` once, using the shared revision. Report any validation error before dependent analysis. Do not discover a different CASE or substitute the last published design. An existing file alone does not establish a completed phase. Without the current handoff stop dependent engineering analysis. Run Scope Challenge, the parent's dual outside review, then the four sections including the Tests checklist. In this mode the parent handles the review's questions and stage decisions under its inline rules. Bring a proposed scope reduction to the parent's decision gate; only record `SCOPE_REDUCED` after acceptance and the affected recheck. Skip standalone entry and use the shared revision immediately. Return accepted staged changes, task input, checklist and phase results to the parent. Do not repeat standalone selection, single outside opinion, final publication, main Ledger/report, final decisions or exit. The original Autoplan resumes an interrupted phase.
+**Autoplan inline:** Engineering is last. Use the parent's exact Plan, latest strictly read shared `PLAN_TEMP`, and the actual CASE saved, read back and reviewed as required by its Case phase in this run. Read the full text of that exact `CASE_FILE` as `caseBody`. Call `checkPlanCaseBody(caseBody, PLAN_SNAPSHOT.approvedMockups.map(m => m.path))` from `lib/artifacts/case-artifact.ts` once, using the shared revision. Report any validation error before dependent analysis. Do not discover a different CASE or substitute the last published design. An existing file alone does not establish a completed phase. Without the current handoff stop dependent engineering analysis. Run Scope Challenge, the parent's dual outside review, then the four sections including the Tests checklist. In this mode the parent handles the review's questions and stage decisions under its inline rules. Bring a proposed scope reduction to the parent's decision gate; only record `SCOPE_REDUCED` after acceptance and the affected recheck. Skip standalone entry and use the shared revision immediately. Return accepted staged changes, task input, checklist and phase results to the parent. Do not repeat standalone selection, single outside opinion, final publication, main Ledger/report, final decisions or exit. The original Autoplan resumes an interrupted phase.
 
 **Standalone:** Select the published Plan once.
 
@@ -580,7 +580,7 @@ printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
 const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
-const {checkPlanCaseBody} = await import(`${root}/lib/case-artifact.ts`);
+const {checkPlanCaseBody} = await import(`${root}/lib/artifacts/case-artifact.ts`);
 const snapshot = await Bun.stdin.json();
 const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 if (found) {

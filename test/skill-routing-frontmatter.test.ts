@@ -130,7 +130,7 @@ describe("Skill routing frontmatter", () => {
                     .toBe("string");
                 if (skill === "config") {
                     expect(record["argument-hint"], `${skill} ${kind} argument-hint changed`)
-                        .toBe("[list|get|set|reset|defaults|is-set … | branch status | branch configure <json>]");
+                        .toBe("[number|key [value] | command | branch status | branch configure <json>]");
                 }
                 expect(Array.isArray(record["allowed-tools"]), `${skill} ${kind} allowed-tools type changed`)
                     .toBe(true);
@@ -223,8 +223,12 @@ describe("Skill routing frontmatter", () => {
         for (const skill of SKILLS) {
             const description = blockField(skillFile(skill, "SKILL.md.tmpl"), "description");
             expect(description.length, `${skill} description is too short`).toBeGreaterThanOrEqual(40);
-            expect(description, `${skill} description lacks routing guidance`)
-                .toMatch(/\bUse\b|^(?:Review|Save|Explore|Implement|Verify|Remove|Investigate|Check|Run|Upgrade|Turn)s?\b|^(?:Establishes|Searches)\b/i);
+            if (skill === "config") {
+                expect(description).toBe("View or change ParaX preferences, review routes, concurrency and current project settings in chat.");
+            } else {
+                expect(description, `${skill} description lacks routing guidance`)
+                    .toMatch(/\bUse\b|^(?:Review|Save|Explore|Implement|Verify|Remove|Investigate|Check|Run|Upgrade|Turn)s?\b|^(?:Establishes|Searches)\b/i);
+            }
         }
     });
 });

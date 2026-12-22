@@ -82,7 +82,7 @@ Background never designates a writeback target.
 
 For a user-selected `approvedMockups` row in an existing snapshot, even with a complete caller brief,
 keep `path` as the original key. If the image is unread this run, call `mockupPaths(stateRoot, slug, [row.path])`
-in Bun from `${PARAX_ROOT}/lib/plan-artifact.ts` with the current state root and project slug. Read the PNG
+in Bun from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts` with the current state root and project slug. Read the PNG
 at the returned local path, never the asset ID. Apply that image, its `direction` and `notes` to the
 relevant brief. On resolution or read failure report the actual error and stop only the work that needs that image.
 

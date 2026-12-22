@@ -10,7 +10,7 @@ import {
     PRETEXT_HTML_SENTINEL,
     inlinePretextHtml,
     writeStandalonePretextHtml,
-} from "../lib/pretext-artifact.ts";
+} from "../lib/design/design-pretext.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BUNDLE = join(ROOT, "assets", "pretext", "pretext.js");

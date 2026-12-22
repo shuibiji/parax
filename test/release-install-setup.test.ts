@@ -124,7 +124,7 @@ function readSettings(): ClaudeSettings {
 }
 
 beforeAll(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-release-install-"));
+    sandbox = mkdtempSync(join(tmpdir(), "pri-"));
     home = join(sandbox, "home");
     configDir = join(home, ".claude");
     stateRoot = join(sandbox, "state");
@@ -341,20 +341,20 @@ describe("release archive installation configures Claude as a local skills-dir p
             "bin/parax-routing-write.ts",
             "hosts/claude/hooks/recovery-hook",
             "hosts/claude/hooks/recovery-hook.ts",
-            "lib/browser-commands.ts",
-            "lib/browser-content-security.ts",
-            "lib/browser-daemon-client.ts",
-            "lib/browser-daemon.ts",
-            "lib/browser-logs.ts",
-            "lib/browser-manager.ts",
-            "lib/browser-setup.ts",
-            "lib/browser-state.ts",
-            "lib/browser-xvfb.ts",
-            "lib/claude-recovery.ts",
-            "lib/qa-artifact.ts",
-            "lib/qa-execution.ts",
-            "lib/routing-rules.ts",
-            "lib/routing-write.ts",
+            "lib/browser/browser-commands.ts",
+            "lib/browser/browser-content-security.ts",
+            "lib/browser/browser-daemon-client.ts",
+            "lib/browser/browser-daemon.ts",
+            "lib/browser/browser-logs.ts",
+            "lib/browser/browser-manager.ts",
+            "lib/browser/browser-chromium.ts",
+            "lib/browser/browser-state.ts",
+            "lib/browser/browser-xvfb.ts",
+            "lib/api-recovery/claude-recovery.ts",
+            "lib/artifacts/qa-artifact.ts",
+            "lib/artifacts/qa-execution.ts",
+            "lib/platform/skill-routing-rules.ts",
+            "lib/platform/skill-routing-files.ts",
         ]) {
             expect(packedFiles).toContain(path);
         }
@@ -408,7 +408,7 @@ describe("release archive installation configures Claude as a local skills-dir p
         }
     });
 
-    test("setup points to the public config editor without asking for settings", () => {
+    test("setup points to the public config menu without asking for settings", () => {
         expect(rerunResult.stdout).toContain("Settings: parax config");
         expect(rerunResult.stdout).not.toContain("parax config defaults");
         expect(rerunResult.stdout).not.toContain("routing_declined");

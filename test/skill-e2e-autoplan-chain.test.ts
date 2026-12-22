@@ -5,8 +5,8 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
-import {extractImplementationTasks, readStoredPlan, replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/plan-artifact.ts";
-import {readRestore} from "../lib/plan-restore-artifact.ts";
+import {extractImplementationTasks, readStoredPlan, replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/artifacts/plan-artifact.ts";
+import {readRestore} from "../lib/artifacts/plan-restore-artifact.ts";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {

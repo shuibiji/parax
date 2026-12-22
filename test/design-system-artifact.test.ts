@@ -17,7 +17,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {writeDesignApproval} from "../lib/design-artifact.ts";
+import {writeDesignApproval} from "../lib/design/design-artifact.ts";
 import {
     type DesignSystemInput,
     inspectDesignSystem,
@@ -26,7 +26,7 @@ import {
     readDesignSystemInputFile,
     renderDesignSystemInput,
     writeDesignSystemInput,
-} from "../lib/design-system-artifact.ts";
+} from "../lib/design/design-system-artifact.ts";
 import {
     extractApprovedDesignDirection,
     extractProposedDesign,
@@ -34,7 +34,7 @@ import {
     replaceApprovedMockups,
     replaceFailureModes,
     replaceProposedDesign,
-} from "../lib/plan-artifact.ts";
+} from "../lib/artifacts/plan-artifact.ts";
 
 const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=",
@@ -486,7 +486,7 @@ describe("design system artifact", () => {
         const children = decisions.map((decision) => {
             const input = systemInput("Concurrent Project", "#0F766E", {date: "2026-08-25", decision, rationale: "Approved"});
             return Bun.spawn([process.execPath, "-e", `
-                import {writeDesignSystemInput} from ${JSON.stringify(join(import.meta.dir, "../lib/design-system-artifact.ts"))};
+                import {writeDesignSystemInput} from ${JSON.stringify(join(import.meta.dir, "../lib/design/design-system-artifact.ts"))};
                 console.log("ready");
                 writeDesignSystemInput(${JSON.stringify({target: fx.target, input, textApproved: true})});
             `], {stdout: "pipe", stderr: "pipe"});

@@ -18,11 +18,11 @@ import {
     recordQaExecution,
     writeQaEvidence,
     type QaExecutionRecord,
-} from "../lib/qa-artifact.ts";
-import {createVisualComparisonArtifact} from "../lib/design-visual-comparison.ts";
-import {executeQaRecord} from "../lib/qa-execution";
+} from "../lib/artifacts/qa-artifact.ts";
+import {createVisualComparisonArtifact} from "../lib/artifacts/qa-visual-comparison.ts";
+import {executeQaRecord} from "../lib/artifacts/qa-execution";
 import {findProject, findProjectRowById, refreshFts, withParaxDbReadOnly, type QaRunRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
 import {projectRows} from "./helpers/artifact-handoff";
 
 const ROOT = join(import.meta.dir, "..");
@@ -623,7 +623,7 @@ describe("QA run artifact", () => {
                 "bun",
                 "--eval",
                 [
-                    'import {recordQaExecution} from "./lib/qa-artifact.ts";',
+                    'import {recordQaExecution} from "./lib/artifacts/qa-artifact.ts";',
                     "const worker = Number(process.env.WORKER);",
                     "recordQaExecution(process.env.RUN_DIR, {",
                     "id: `contract-${worker}` ,",

@@ -7,7 +7,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {getHostConfig} from "../hosts";
-import {addTodo} from "../lib/todos-artifact.ts";
+import {addTodo} from "../lib/artifacts/todos-artifact.ts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 import type {BuildContext} from "../scripts/resolvers";
 import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";

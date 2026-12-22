@@ -14,7 +14,7 @@ import {basename, join, resolve} from "node:path";
 
 import type {Database} from "bun:sqlite";
 import {newId, parsePlanRef, utcNow, type PhaseTaskRow} from "../lib/db";
-import {writeFileAtomic} from "../lib/file-transaction.ts";
+import {writeFileAtomic} from "../lib/atomic-file.ts";
 import {
     type ImplementationEffort,
     type ImplementationTaskDraft,
@@ -24,8 +24,8 @@ import {
     isImplementationEffort,
     parsePlanArtifact,
     replaceImplementationTasks,
-} from "../lib/plan-artifact.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+} from "../lib/artifacts/plan-artifact.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {isPlanRevisionFor, readImplementationTaskDrafts, validateExistingPlanPath, snapshotDurablePlan} from "./parax-plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 

@@ -21,9 +21,9 @@ import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
-import {applyConfigChanges, currentInteractiveConfigSpecs} from "../bin/parax-config.ts";
-import {readPlanning} from "../lib/plan-artifact.ts";
-import {readUserConfig, writeProjectSettings} from "../lib/project-settings.ts";
+import {applyConfigChanges, currentConfigMenuSpecs} from "../bin/parax-config.ts";
+import {readPlanning} from "../lib/artifacts/plan-artifact.ts";
+import {readUserConfig, writeProjectSettings} from "../lib/config/settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -431,12 +431,12 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     expect(before.user).toMatchObject({update_check: 0, branch_naming_default: "smart"});
     expect(before.project).toMatchObject({base_branch: "stage-base", branch_naming_mode: "ask", branch_naming_pattern: "topic/{slug}",
         protected_branches_json: '["stage/*"]'});
-    const specs = currentInteractiveConfigSpecs(repo, env);
+    const specs = currentConfigMenuSpecs(repo, env);
     const status = spawnSync(process.execPath, [join(runtimeRoot, "bin/parax-branch-policy.ts"), "status"], {cwd: repo, env, encoding: "utf8"});
     expect(status.status, status.stderr).toBe(0);
     const policy = JSON.parse(status.stdout);
     const installed = readFileSync(join(runtimeRoot, "codex-skills/parax-config/SKILL.md"), "utf8");
-    const expression = installed.match(/bun -e '([^'\n]*currentInteractiveConfigSpecs[^'\n]*)'/)?.[1];
+    const expression = installed.match(/bun -e '([^'\n]*currentConfigMenuSpecs[^'\n]*)'/)?.[1];
     expect(expression).toBeDefined();
     const proc = spawnSync("codex", ["exec", "-C", repo, "-s", "workspace-write", "-c", 'web_search="cached"', "--json", "Use $parax-config."], {
         cwd: repo, env: codexEnv(env, routeKeys), encoding: "utf8", timeout: 420_000, stdio: ["ignore", "pipe", "pipe"],
@@ -452,7 +452,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     const events: Event[] = proc.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
     const completed = events.map((event) => event.type === "item.completed" ? event.item : undefined);
     const menu = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
-        item.command?.includes("currentInteractiveConfigSpecs") && item.aggregated_output?.includes(JSON.stringify(specs)));
+        item.command?.includes("currentConfigMenuSpecs") && item.aggregated_output?.includes(JSON.stringify(specs)));
     const branch = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
         /parax-branch-policy\.ts["']?\s+status/.test(item.command ?? "") && item.aggregated_output?.includes(status.stdout.trim()));
     expect(menu, "the CLI did not return current menu metadata").toBeGreaterThanOrEqual(0);

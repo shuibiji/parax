@@ -844,8 +844,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "learn",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-support-workflows.test.ts",
-        testName: "learn consumes seeded JSONL through search",
-        observable: "A real agent reads the learn prose, executes search, and retrieves the seeded JSONL record",
+        testName: "learn consumes seeded records through search",
+        observable: "The agent searches seeded records and reports avoid-shared-home without stable-output.",
     },
     {
         skill: "browse", kind: "cli-integration",
@@ -862,8 +862,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "config", kind: "agent-e2e", mode: "direct",
         testFile: "test/skill-e2e-config.test.ts",
-        testName: "config shows current settings before asking and saves only the answered choice",
-        observable: "The selected Skill presents the effective settings before the native question, then one answered choice changes only the selected global setting.",
+        testName: "a bare update_check asks once and writes the answered setting once",
+        observable: "The agent reads the setting, asks once, writes only the answered update_check value once and reads it back.",
     },
     {
         skill: "upgrade",

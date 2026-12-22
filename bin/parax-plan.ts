@@ -13,15 +13,15 @@ import {
 } from "node:fs";
 import {userInfo} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 import {
     parseDesignSystem,
     readDesignSystemInputFile,
     renderDesignSystemInput,
-} from "../lib/design-system-artifact.ts";
-import {readRestore} from "../lib/plan-restore-artifact.ts";
+} from "../lib/design/design-system-artifact.ts";
+import {readRestore} from "../lib/artifacts/plan-restore-artifact.ts";
 import {formatPlanRef, parsePlanRef, type PlanRow} from "../lib/db";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {
     planRow, projectPlanRef, readPlanning, readPlanRow, readStoredPlan, storedSnapshot, storePlan, writePlanning,
     type EngFailureMode,
@@ -46,7 +46,7 @@ import {
     replaceProposedDesign,
     replaceReviewReport,
     updatePlanBase,
-} from "../lib/plan-artifact.ts";
+} from "../lib/artifacts/plan-artifact.ts";
 import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch, slugify} from "./parax-slug.ts";
 
 // 同一秒内分配计划编号的最大尝试次数

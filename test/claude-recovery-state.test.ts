@@ -22,7 +22,7 @@ import {
     stopAllClaudeRecoveryWorkers,
     writeClaudeRecoverySession,
     type ClaudeRecoverySession,
-} from "../lib/claude-recovery.ts";
+} from "../lib/api-recovery/claude-recovery.ts";
 
 let home = UNINITIALIZED_DIR;
 let stateRoot = "";

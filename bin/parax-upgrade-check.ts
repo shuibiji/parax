@@ -1,16 +1,16 @@
 /**
  * @fileoverview 检测并缓存 ParaX 的发布版本
  */
-import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership, UPDATE_STATE_FILES} from "../lib/runtime-ownership.ts";
-import {VERSION_PATTERN} from "../lib/version-artifact.ts";
+import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership, UPDATE_STATE_FILES} from "../lib/platform/ownership.ts";
+import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
 import {existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 
-import {getConfigValue} from "./parax-config.ts";
+import {getConfigValue} from "../lib/config/settings.ts";
 
 // 当前脚本目录
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));

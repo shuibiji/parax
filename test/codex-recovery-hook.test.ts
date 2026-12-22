@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {applyConfigChanges} from "../bin/parax-config.ts";
-import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/codex-recovery.ts";
+import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/api-recovery/codex-recovery.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const HOOK = join(import.meta.dir, "../hosts/codex/hooks/recovery-hook");

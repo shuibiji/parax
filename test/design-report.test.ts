@@ -2,7 +2,7 @@
  * @fileoverview 验证设计报告的准确节点更新、结构边界和基线消费
  */
 import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/plan-artifact";
+import {writePlanning} from "../lib/artifacts/plan-artifact";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, test} from "bun:test";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -12,7 +12,7 @@ import {basename, dirname, join} from "node:path";
 import {
     createDesignReport, finalizeDesignReport, readDesignBaseline, readDesignReport,
     writeDesignBaseline, writeDesignReportFinding, writeDesignReportScores, writeDesignReportSection,
-} from "../lib/design-audit.ts";
+} from "../lib/design/design-audit.ts";
 
 const roots: string[] = [];
 // 合成 PNG 只用于验证图片字段，不代表浏览器观察

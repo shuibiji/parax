@@ -17,8 +17,8 @@ import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
-import {codexMarketplaceRoot, legacyCodexRuntimeRoot} from "../lib/codex-plugin.ts";
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {codexMarketplaceRoot, legacyCodexRuntimeRoot} from "../lib/platform/codex-plugin.ts";
+import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
@@ -28,8 +28,8 @@ import {
     runtimeRoot,
     type RuntimeInstallation,
     UPDATE_STATE_FILES,
-} from "../lib/runtime-ownership.ts";
-import {VERSION_PATTERN} from "../lib/version-artifact.ts";
+} from "../lib/platform/ownership.ts";
+import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录

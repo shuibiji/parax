@@ -1,0 +1,1307 @@
+/**
+ * @fileoverview 调度单路受管任务，按实盘回执交接主步、外审和中断恢复
+ */
+import {execFileSync} from "node:child_process";
+import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
+import {basename, join} from "node:path";
+import {parseArgs} from "node:util";
+import {deriveSlug} from "../../bin/parax-slug";
+import {getHostConfig} from "../../hosts";
+import {resolveExternalRoute} from "../agents/routes";
+import {AGENT_NAMES} from "../agents/driver";
+import {
+    ensureProject, findProject, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
+    withSqliteBusyRetry, withTransaction, type JobRow, type JobRunRow,
+} from "../db";
+import {readActive} from "../decision-log";
+import {projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
+import {mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
+import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
+import {checkManagedReceipt} from "./mode-autopilot";
+import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "./mode-guided";
+import {isSingleStep, standardSkill} from "./mode-standard";
+import {reclaimDeadSlots} from "./runtime-slots";
+import {hasPhaseRun, hasQaReview, latestJobReview, latestTest, shipQaStats} from "./runtime-evidence";
+import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
+import {decideShipQaReuse, type ShipQaDecision} from "./runtime-qa-reuse";
+import {reconcileJob, type Checkpoint as Point, type Continuation} from "./runtime-recovery";
+import {
+    isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree,
+    type SupervisedResult as Call,
+} from "./runtime-process";
+import {
+    claimJobForRun, claimJobLedger, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, enqueueRecoveredJob,
+    findJob, finishJobRun, hasOpenRun, isJobBlocked, isRunOpen, listJobRuns, listProjectJobs, markJobRunRunning,
+    readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
+} from "./runtime-store";
+import {TERMINATE_GRACE_MS, TRANSIENT_FAILURE_PATTERN, type JobSkill, type RunKind, type RunStatus} from "./runtime-types";
+
+const stateRoot = paraxStateRoot();
+const slug = deriveSlug();
+const directory = projectStateDir(stateRoot, slug);
+
+type ReviewDetails = {plan?: string; qa_run_id?: string};
+type PlatformRow = {
+    title: string;
+    source_branch?: string; target_branch?: string; source_project_id?: number; target_project_id?: number;
+    headRefName?: string; baseRefName?: string; isCrossRepository?: boolean;
+    headRepositoryOwner?: {login: string}; headRepository?: {name: string};
+    web_url?: string; url?: string; sha?: string; headRefOid?: string; description?: string; body?: string;
+};
+type LaunchResult = {run: JobRunRow; call: Call; resumeSessionId?: string} | "full" | "conflict" | "blocked";
+
+// 主步在执行有外部影响的操作前保存停点，批准和进程归属由父控掌握
+interface Receipt {
+    checkpoint?: Point & {remote?: string};
+    gate?: string;
+    reviewPath?: string;
+    requireSameThread?: boolean;
+    base?: string;
+    policyBase?: string;
+    platform?: "github" | "gitlab";
+    targetRepo?: string;
+    sourceRepo?: string;
+    sourceProjectId?: number;
+    testedPatch?: string;
+    docsDone?: boolean;
+    title?: string;
+    body?: string;
+    planPath?: string;
+    confirmedRepair?: Continuation["confirmedRepair"];
+    targetRevision?: string | null;
+    ledger?: Record<string, unknown>;
+}
+interface State extends GuidedState, Pick<Partial<Call>, "pid" | "processGroupId" | "stdoutPath" | "stderrPath" | "escapedDescendants"> {
+    supervisorPid?: number;
+    qaBase?: string;
+    reviewSessionId?: string;
+    stepSessionId?: string;
+    gateVersion?: number;
+    ledgerPid?: number;
+    qaUnverified?: number;
+    retryUsed?: boolean;
+    approvedDecisions?: string[];
+    receiptPath?: string;
+    eventRun?: string;
+    receipt?: Receipt;
+    reviewLog?: string;
+    priorReviewId?: string;
+    reason?: string;
+    evidence?: object;
+    qa?: ShipQaDecision;
+    url?: string;
+}
+
+/**
+ * 读取父控保存的本步回执
+ * @param job 当前任务
+ */
+function summary(job: JobRow): State {
+    return JSON.parse(job.result_summary_json ?? "{}");
+}
+
+/**
+ * 在任务原目录执行只读查询
+ * @param cwd 工作树
+ * @param command 命令
+ * @param args 参数
+ */
+function query(cwd: string, command: string, ...args: string[]) {
+    return execFileSync(command, args, {cwd, encoding: "utf8", stdio: "pipe"}).trim();
+}
+
+/**
+ * 读取指定批次或当前项目最近一批的进度及日志尾部
+ * @param id 批次标识
+ */
+async function snapshot(id?: string) {
+    const project = withParaxDbReadOnly(stateRoot, db => findProject(db, slug), "snapshot");
+    const batch = id ?? (project && listProjectJobs(stateRoot, project.id).at(-1)?.batch_id);
+    const data = batch && readBatchSnapshot(stateRoot, batch);
+    const active = countActiveJobRuns(stateRoot);
+    if (!data || !project || data.jobs.some(job => job.project_id !== project.id)) {
+        return {active, jobs: [], runs: []};
+    }
+    const last = summary(data.jobs.at(-1)!);
+    const tails = await Promise.all([readLogTail(last.stdoutPath), readLogTail(last.stderrPath)]);
+    return {active, ...data, stdoutTail: tails[0], stderrTail: tails[1]};
+}
+
+/**
+ * 按任务或批次定位原项目的停点
+ * @param id 任务或批次标识
+ */
+function locate(id: string) {
+    const job = findJob(stateRoot, id) ?? readBatchSnapshot(stateRoot, id)?.jobs.at(-1);
+    if (!job || job.project_id !== withParaxDbReadOnly(stateRoot, db => findProject(db, slug)?.id, "snapshot")) {
+        throw new Error(`Unknown job or batch: ${id}`);
+    }
+    return job;
+}
+
+/**
+ * 只读取本任务已有的明确用户决定
+ * @param job 原任务
+ * @param decision 带版本或准确对象的决定
+ */
+function approved(job: JobRow, decision: string) {
+    return readActive(stateRoot, slug).some(item => item.source === "user" && item.session === job.id && item.decision === decision);
+}
+
+/**
+ * 按目标仓、来源分支和待交付提交回读开放条目
+ * @param job 原交付任务
+ * @param point 推送或交付停点
+ * @param state 交付时选定的平台、基线和正文
+ */
+function platform(job: JobRow, point: Point, state: State): Point {
+    if (point.kind !== "pr" && point.kind !== "ledger") {
+        return point;
+    }
+    return {...point, queryOpenPr: async branch => {
+        const {base, platform: provider, title, body, sourceRepo, targetRepo, sourceProjectId} = state.receipt!;
+        if (!base || !title || !body || (provider !== "github" && provider !== "gitlab")) {
+            throw new Error("Missing delivery context");
+        }
+        const cwd = job.worktree_path!;
+        const source = sourceRepo ?? normalizeGitRemote(query(cwd, "git", "remote", "get-url", point.remote));
+        const repo = targetRepo ?? source;
+        const fork = source !== repo;
+        const gitlab = provider === "gitlab";
+        const rows: PlatformRow[] = JSON.parse(gitlab
+            ? query(cwd, "glab", "mr", "list", "--repo", repo, "--source-branch", branch, "--target-branch", base, "--output", "json")
+            : query(cwd, "gh", "pr", "list", "--repo", repo, "--state", "open", "--head", branch, "--base", base,
+                "--json", "url,headRefName,baseRefName,headRefOid,isCrossRepository,headRepositoryOwner,headRepository,title,body"));
+        if (gitlab && fork && !sourceProjectId) {
+            throw new Error("Missing GitLab source project");
+        }
+        const row = rows.find(pr => {
+            if (gitlab) {
+                return pr.source_branch === branch && pr.target_branch === base
+                    && pr.source_project_id === (fork ? sourceProjectId : pr.target_project_id);
+            }
+            return pr.headRefName === branch && pr.baseRefName === base && pr.isCrossRepository === fork
+                && (!fork || source.endsWith(`/${pr.headRepositoryOwner?.login}/${pr.headRepository?.name}`));
+        });
+        if (!row) {
+            if (point.pendingUpdate || state.url) {
+                throw new Error("Missing existing open PR");
+            }
+            return null;
+        }
+        const url = gitlab ? row.web_url : row.url;
+        if ((gitlab ? row.sha : row.headRefOid) !== point.commit || !url || !/^https?:\/\//.test(url)
+            || (state.url && state.url !== url)) {
+            throw new Error("Open PR does not match the target commit or URL");
+        }
+        state.url = url;
+        if (row.title !== title || (gitlab ? row.description : row.body) !== body) {
+            if (point.kind === "pr" && point.pendingUpdate && point.url === url) {
+                return {update: url};
+            }
+            throw new Error("Open PR title or body still needs updating");
+        }
+        return url;
+    }};
+}
+
+/**
+ * 查本轮同一工作分支上的最新评审或交付记录
+ * @param job 当前步骤
+ */
+function latestReview(job: JobRow) {
+    return withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job));
+}
+
+/**
+ * 判断主步是否已在最新外审交接后发布评审记录
+ * @param job 当前任务
+ * @param state 外审交接上下文
+ */
+function reviewPublished(job: JobRow, state: State) {
+    if (job.skill_name !== "review" || !state.reviewLog) {
+        return false;
+    }
+    const row = latestReview(job);
+    return row && row.id !== state.priorReviewId;
+}
+
+/**
+ * 回读同轮封存结果，不把普通 QA 当成交付验证
+ * @param job 交付任务
+ * @param state 本轮交付输入
+ */
+function checkShipQa(job: JobRow, state: State) {
+    const receipt = state.receipt!;
+    const selected = state.qa && "runId" in state.qa ? state.qa.runId : receipt.ledger?.qa_run_id;
+    const id = receipt.checkpoint?.kind === "qa" ? receipt.checkpoint.runId : selected;
+    const sameRoundRunId = typeof id === "string" && id !== "none" ? id : null;
+    const needsCurrent = receipt.checkpoint?.kind !== "ledger";
+    const result = decideShipQaReuse({stateRoot, slug, repoRoot: job.worktree_path!, planPath: state.planPath ?? null,
+        sameRoundRunId, targetRevision: receipt.targetRevision ?? null, needsCurrent});
+    if (result.action === "stop_error") {
+        throw new Error(result.error);
+    }
+    if (result.action === "exempt_no_run" && sameRoundRunId) {
+        throw new Error("Unexpected Ship QA without an applicable Plan CASE");
+    }
+    state.qa = result;
+    if (result.action === "exempt_no_run") {
+        return result;
+    }
+    // 仅投影复用决策未携带的本轮归属和终态计数
+    const stats = withParaxDbReadOnly(stateRoot, db => shipQaStats(db, job, result.runId));
+    if (!stats) {
+        throw new Error("Ship QA is from another round");
+    }
+    state.qaUnverified = stats.unverified;
+    if (result.action === "start_readonly_run" && result.reasons.includes("Current target revision is unknown")) {
+        throw new Error("Current Ship QA target or inputs unresolved");
+    }
+    if (result.action === "reuse" && result.overall === "FAIL" && !approved(job, `Disclose QA failure ${result.runId}`)) {
+        throw new Error("Ship QA failure needs a user decision");
+    }
+    return result;
+}
+
+/**
+ * 用原回执认领独立写入器的补账权，避免重复追加
+ * @param job 当前任务
+ * @param state 已核实的回执
+ */
+function claimLedger(job: JobRow, state: State) {
+    const current = locate(job.id);
+    const owner = summary(current).ledgerPid;
+    if ((owner && isProcessAlive(owner)) || current.status === "completed" || current.status === "cancelled"
+        || (current.status === "blocked" && job.status !== "blocked")) {
+        throw new Error("Ledger ownership changed");
+    }
+    const claimed = withParaxDb(stateRoot, db => withTransaction(db, () =>
+        claimJobLedger(db, current, JSON.stringify({...state, ledgerPid: process.pid}))));
+    if (claimed !== 1) {
+        throw new Error("Ledger ownership changed");
+    }
+}
+
+/**
+ * 使用正式评审入口保存本轮记录
+ * @param cwd 原工作树
+ * @param input 业务记录
+ */
+function writeLedger(cwd: string, input: object) {
+    execFileSync(process.execPath, [join(import.meta.dir, "../../bin/parax-review-log.ts"), "write"],
+        {cwd, input: JSON.stringify(input), stdio: "pipe"});
+}
+
+/**
+ * 补齐已封存的普通验证记录，保留原始当前性结论
+ * @param job 验证任务
+ * @param state 步骤回执
+ * @param run 本轮封存结果
+ */
+function recordQa(job: JobRow, state: State, run: QaRun) {
+    claimLedger(job, state);
+    const exists = withParaxDbReadOnly(stateRoot, db => hasQaReview(db, job, run.runId));
+    if (exists) {
+        return;
+    }
+    const cwd = job.worktree_path!;
+    const {current} = checkQaRunSnapshot(run, {repoRoot: cwd, casePath: run.caseEvidence.path, designPaths: run.designEvidence.paths,
+        commit: run.source.commit, dirty: false, targetRevision: state.receipt?.targetRevision ?? null});
+    const unverified = run.executions.filter(item => item.required && item.terminal && item.status === "UNVERIFIED").length;
+    let status = "unverified";
+    if (run.overall === "PASS") {
+        status = "clean";
+    } else if (run.overall === "FAIL") {
+        status = "issues";
+    }
+    writeLedger(cwd, {type: "qa", owner: "qa", run_id: run.runId, qa_result: run.overall, plan: run.plan?.basename,
+        status, unverified, current});
+}
+
+/**
+ * 平台核实后沿原账本入口补记，保留失败时取得的地址
+ * @param job 交付任务
+ * @param state 已核实的交付回执
+ */
+function recordShip(job: JobRow, state: State) {
+    const cwd = job.worktree_path!;
+    const key = state.planPath ? projectPlanRef(state.planPath, slug)!.planKey : "none";
+    const ledger = state.receipt?.ledger;
+    if (!ledger) {
+        throw new Error("Missing Ship ledger inputs");
+    }
+    const qa = checkShipQa(job, state);
+    const exempt = qa.action === "exempt_no_run";
+    const runId = exempt ? "none" : qa.runId;
+    claimLedger(job, state);
+    const old = latestReview(job);
+    if (old?.status === "shipped" && old.commit_sha === query(cwd, "git", "rev-parse", "--short", "HEAD")) {
+        const record: ReviewDetails = JSON.parse(old.details_json);
+        if (record.plan === key && record.qa_run_id === runId) {
+            return;
+        }
+    }
+    const input = {...ledger, type: "ship", status: "shipped", plan: key, qa_run_id: runId,
+        qa_result: exempt ? "NOT_APPLICABLE" : qa.overall, qa_unverified: exempt ? 0 : state.qaUnverified};
+    writeLedger(cwd, input);
+}
+
+/**
+ * 沿用用户已确认的切支，拒绝在未知工作树重新派发
+ * @param job 原任务
+ */
+function currentBranch(job: JobRow) {
+    const cwd = job.worktree_path!;
+    if (realpathSync(cwd) !== realpathSync(query(cwd, "git", "rev-parse", "--show-toplevel"))) {
+        throw new Error("Worktree changed");
+    }
+    const branch = query(cwd, "git", "symbolic-ref", "--short", "HEAD");
+    if (branch !== job.worktree_branch) {
+        if (!["implement", "ship"].includes(job.skill_name) || !approved(job, `Switch to ${branch}`)) {
+            throw new Error("Worktree branch changed");
+        }
+        const updated = utcNow();
+        if (withParaxDb(stateRoot, db => withTransaction(db, () => updateJobBranch(db, job, branch, updated))) !== 1) {
+            throw new Error("Job state changed");
+        }
+        job.worktree_branch = branch;
+        job.updated_at = updated;
+    }
+    return branch;
+}
+
+/**
+ * 验收本次业务产物，确定获准的下一步
+ * @param job 本步任务
+ * @param state 主步交回的产物定位信息
+ * @param resuming 恢复实施时只验收已提交的改动
+ */
+async function verify(job: JobRow, state: State, resuming = false): Promise<JobSkill | undefined> {
+    const cwd = job.worktree_path!;
+    const receipt = state.receipt;
+    const point = receipt?.checkpoint;
+    const guided = !isSingleStep(job.workflow_mode);
+    const branch = currentBranch(job);
+    const skill = job.skill_name;
+    if (skill === "plan") {
+        const key = state.receipt?.planPath && projectPlanRef(state.receipt.planPath, slug)?.planKey;
+        const plan = key && readPlanRow(stateRoot, slug, key);
+        if (!plan || plan.branch !== branch || plan.created_at < job.created_at) {
+            throw new Error("Missing published Plan");
+        }
+        state.planPath = storedSnapshot(slug, plan).planPath;
+    } else if (skill.startsWith("plan-")) {
+        if (point?.kind !== "phase" || point.phase !== skill
+            || !withParaxDbReadOnly(stateRoot, db => hasPhaseRun(db, job.project_id, point.planId, skill, point.runId))) {
+            throw new Error("Missing published phase batch");
+        }
+    } else if (skill === "implement") {
+        const test = point?.kind === "implement"
+            && withParaxDbReadOnly(stateRoot, db => latestTest(db, job.project_id, branch, point.label));
+        if (!test || test.created_at < job.created_at || !test.commit_sha || test.exit_code !== 0 || test.is_redacted
+            || test.command !== point.command || test.is_dirty === null) {
+            throw new Error("Missing current unit test evidence");
+        }
+        const head = qaSourceCommit(cwd);
+        const dirty = qaSourceDirty(cwd);
+        if (test.is_dirty) {
+            const patch = state.receipt?.testedPatch;
+            const before = test.commit_sha;
+            if (!patch || statSync(patch).mtimeMs > Date.parse(test.created_at) + 1
+                || (dirty && (resuming || guided || head !== before || query(cwd, "git", "ls-files", "--others", "--exclude-standard")))
+                || (!dirty && (head === before || query(cwd, "git", "rev-parse", "HEAD^") !== before))) {
+                throw new Error("Missing tested changes");
+            }
+            const actual = execFileSync("git", ["diff", "--binary", before, ...dirty ? [] : [head]], {cwd, stdio: "pipe"});
+            if (!actual.length || !actual.equals(readFileSync(patch))) {
+                throw new Error("Work changed after unit tests");
+            }
+        } else if (dirty || test.commit_sha !== head) {
+            throw new Error("Missing current unit test evidence");
+        }
+        state.evidence = {testId: test.id};
+        return guided ? guidedNext(skill) : undefined;
+    } else if (skill === "review") {
+        const row = latestReview(job);
+        if (row?.status !== "clean" || row.id === state.priorReviewId
+            || row.commit_sha !== query(cwd, "git", "rev-parse", "--short", "HEAD")
+            || (state.planPath && (JSON.parse(row.details_json) as ReviewDetails).plan !== projectPlanRef(state.planPath, slug)!.planKey)) {
+            throw new Error("Missing clean review of this revision");
+        }
+        state.evidence = {reviewId: row.id};
+        return guided ? guidedNext(skill) : undefined;
+    } else if (skill === "qa") {
+        if (point?.kind !== "qa") {
+            throw new Error("Missing QA run");
+        }
+        const run = readQaRun(join(directory, "qa-runs", point.runId));
+        if (run.owner !== "qa" || run.state !== "finalized" || run.createdAt < job.created_at
+            || (state.planPath && run.plan?.path !== state.planPath)
+            || run.source.commit !== qaSourceCommit(cwd) || qaSourceDirty(cwd)) {
+            throw new Error("QA not cleared");
+        }
+        state.evidence = {runId: run.runId, overall: run.overall};
+        recordQa(job, state, run);
+        if (run.overall !== "PASS" || run.issues.some(issue => issue.disposition === "open")) {
+            throw new Error("QA not cleared");
+        }
+        if (!guided) {
+            return;
+        }
+        return guidedNext(skill, run, state.qaBase);
+    } else if (skill === "ship") {
+        if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger")) {
+            throw new Error("Missing PR checkpoint");
+        }
+        const ref = `refs/heads/${branch}`;
+        if (point.commit !== qaSourceCommit(cwd) || qaSourceDirty(cwd)
+            || query(cwd, "git", "ls-remote", "--refs", "--", point.remote, ref) !== `${point.commit}\t${ref}`) {
+            throw new Error("Remote or checkout differs from delivery");
+        }
+        const url = await point.queryOpenPr(branch);
+        if (!url || typeof url !== "string") {
+            throw new Error("Missing open PR");
+        }
+        state.url = url;
+        receipt.checkpoint = {...point, kind: "ledger"};
+        recordShip(job, state);
+    }
+}
+
+/**
+ * 把业务输入、断点和可写回执位置交给主步，外审只读待审材料
+ * @param job 当前任务
+ * @param state 已存档的步骤上下文
+ * @param kind 本次调用种类
+ * @param handoff 失效线程的交接包
+ */
+function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object) {
+    if (kind === "review") {
+        return `Review this artifact read-only, report findings with evidence. No writes or commands.\n${state.receipt!.reviewPath}`;
+    }
+    const context = {skill: job.skill_name, assignment: job.assignment, plan: state.planPath, checkpoint: state.receipt?.checkpoint,
+        approvedDecisions: state.approvedDecisions, gateVersion: state.gateVersion, receipt: state.receipt,
+        reviewLog: state.reviewLog, qa: state.qa, handoff, receiptPath: state.receiptPath};
+    return [
+        JSON.stringify(context),
+        `Execute only ${getHostConfig(job.agent_code).skillPrefix}${job.skill_name} under the existing authorizations. Never merge, force push or release.`,
+        "Save a JSON object at receiptPath before side effects and at exit."
+            + " Return a native final answer. Stop for human decisions: {gate:question}.",
+        "For a Plan draft gate use {checkpoint:{kind:'gate',draftPath}}. Never approve."
+            + " For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog."
+            + " Set requireSameThread only for a mandatory follow-up.",
+        "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence;"
+            + " qa needs runId. Publish Plan and review via the normal writers and save the exact published planPath.",
+        "For tests before commit, save git diff --binary HEAD to a private file before testing"
+            + " and pass its absolute testedPatch path. Include new files in the tested diff.",
+        "For forks, pass host/owner/repo as targetRepo and sourceRepo, plus GitLab sourceProjectId.",
+        "Ship: include frozen planPath, Step 1 platform (github/gitlab), base and targetRevision."
+            + " Before commit/push/pr record kind, commit, remote name and exact title/body when ready. Leave Step 20 to the parent.",
+        "For an authorized, unattempted fast-forward save checkpoint.pendingTip with the original remote tip"
+            + " and policyBase with Step 17 status.base, separate from the PR base."
+            + " Recovery requires an existing user decision 'Push <commit> to <remote>/<branch>'. Never grant it."
+            + " Recheck Step 17 before an ordinary push.",
+        "After verified push resume documentation, then mark docsDone and assemble pr_body. Never replay a verified push."
+            + " Keep the existing PR URL in checkpoint.url. Set checkpoint.pendingUpdate=true only before its first update."
+            + " Update that PR, never recreate it."
+            + " Remove pendingTip or pendingUpdate from the saved checkpoint before attempting the corresponding write.",
+        "Before PR, exit with a qa checkpoint after applicable read-only owner=ship QA. On start_readonly_run create a new read-only run."
+            + " On reuse proceed to delivery without repeating QA. Save ledger inputs including qa_run_id.",
+    ].join("\n");
+}
+
+/**
+ * 在写锁内补记中断，保留其他认领方已结清的调用
+ * @param run 清理进程前读到的调用
+ */
+function interruptIfOpen(run: JobRunRow) {
+    withParaxDb(stateRoot, db => withTransaction(db, () => {
+        if (isRunOpen(db, run.id)) {
+            finishJobRun(db, run, {status: "interrupted", exit_code: null});
+        }
+    }));
+}
+
+/**
+ * 停派后只回收当前调用，父控仍在时由它排空日志并写实际退出码
+ * @param job 要停止的任务
+ */
+async function stop(job: JobRow) {
+    save(job, {...summary(job), reason: "Stopped"}, "blocked");
+    const last = listJobRuns(stateRoot, job.id).at(-1);
+    const {pid, processGroupId} = summary(locate(job.id));
+    if (last?.status === "running" && pid) {
+        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        if (escapedDescendants.length || isProcessAlive(pid, processGroupId)) {
+            const stopped = locate(job.id);
+            save(stopped, {...summary(stopped), escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
+            if (isProcessAlive(pid, processGroupId)) {
+                throw new Error("Supervised process still active");
+            }
+        }
+        // 给原监督器留出双流排空时间，原监督器已退时补记中断
+        const deadline = Date.now() + 2100;
+        while (Date.now() < deadline) {
+            const current = listJobRuns(stateRoot, job.id).at(-1);
+            if (current?.id !== last.id || current.status !== "running") {
+                break;
+            }
+            await Bun.sleep(25);
+        }
+        interruptIfOpen(last);
+    }
+}
+
+/**
+ * 保存对账结果，同一关口改稿时保持原状态并更新版次
+ * @param job 原任务
+ * @param state 新回执
+ * @param target 对账后的任务状态
+ * @param next 已验收停点的后继任务
+ */
+function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "completed", next?: JobSkill) {
+    withParaxDb(stateRoot, db => withTransaction(db, () => {
+        const text = JSON.stringify(state);
+        let from = job.status;
+        if (from === target) {
+            replaceJobSummary(db, job, text);
+            return;
+        }
+        if (from === "blocked") {
+            transitionJobStatus(db, job.id, from, "queued");
+            from = "queued";
+        }
+        if (from === "queued" && target === "completed") {
+            transitionJobStatus(db, job.id, from, "running");
+            from = "running";
+        }
+        transitionJobStatus(db, job.id, from, target, text);
+        if (next) {
+            enqueueRecoveredJob(db, job.id, next, planContext(state));
+        }
+    }));
+}
+
+/**
+ * 按原任务认领一个槽位，满载或失去认领权时直接返回
+ * @param job 当前任务
+ * @param state 本步已核实的上下文
+ * @param kind 主步或外审
+ * @param resumeSessionId 原生精确线程
+ * @param handoff 新会话最小交接包
+ */
+async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?: string, handoff?: object): Promise<LaunchResult> {
+    if (job.skill_name === "qa") {
+        state.qaBase ??= qaSourceCommit(job.worktree_path!);
+    }
+    const external = kind === "review" ? resolveExternalRoute(stateRoot, job.agent_code) : null;
+    if (external && (readUserConfig()?.external_reviews === "disabled" || !state.receipt?.reviewPath
+        || !existsSync(state.receipt.reviewPath))) {
+        save(job, {...state, reason: "External review unavailable"}, "blocked");
+        return "blocked";
+    }
+    const previous = external && resumeSessionId ? listJobRuns(stateRoot, job.id).findLast(row => row.run_kind === "review") : null;
+    const agent = previous?.agent_code ?? external?.target ?? job.agent_code;
+    const claim = await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
+        const current = findJob(db, job.id)!;
+        if (current.status !== job.status || current.updated_at !== job.updated_at || hasOpenRun(db, job.id)) {
+            return;
+        }
+        reclaimDeadSlots(db, isProcessAlive, job.id);
+        let from = job.status;
+        if (from === (kind === "step" ? "running" : "reviewing")) {
+            transitionJobStatus(db, job.id, from, "blocked");
+            from = "blocked";
+        }
+        if (from === "blocked" || from === "gate_pending") {
+            transitionJobStatus(db, job.id, from, "queued", JSON.stringify(state));
+            from = "queued";
+        }
+        const result = claimJobForRun(db, job.id, from, kind, agent);
+        // 主步和外审交接时，满槽会留下上一阶段的执行态
+        if (result.status === "full" && from !== "queued") {
+            transitionJobStatus(db, job.id, from, "blocked");
+            transitionJobStatus(db, job.id, "blocked", "queued", JSON.stringify(state));
+        }
+        return result;
+    })));
+    if (claim?.status !== "claimed") {
+        return claim?.status ?? "conflict";
+    }
+    const run = claim.run;
+    if (!external) {
+        state.receiptPath = join(directory, "logs", `${run.id}.json`);
+    }
+    delete state.reason;
+    const controller = new AbortController();
+    const gate = new AbortController();
+    const timer = !external && setInterval(() => {
+        if (state.receiptPath && existsSync(state.receiptPath)) {
+            try {
+                const receipt: Receipt = JSON.parse(readFileSync(state.receiptPath, "utf8"));
+                if (receipt.gate || receipt.checkpoint?.kind === "gate") {
+                    gate.abort();
+                }
+            } catch {
+                // 写入中的回执留到下次读取，退出时严格解析
+            }
+        }
+    }, 100);
+    let call: Call | undefined;
+    try {
+        const route = external && agent === external.target ? external : null;
+        call = await runSupervised({stateRoot, slug, repoRoot: job.worktree_path!, jobId: job.id, agent,
+            command: external ? readonlyCommand(agent) : undefined, signal: controller.signal, gateSignal: gate.signal, idleMs: 120000,
+            modelOverride: external ? route?.model : job.model_override, effortOverride: external ? route?.effort : job.effort_override,
+            prompt: instruction(job, state, kind, handoff), resumeSessionId,
+            onStart: owner => {
+                Object.assign(state, owner, {supervisorPid: process.pid});
+                withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
+                if (findJob(stateRoot, job.id)?.status === "blocked") {
+                    controller.abort();
+                }
+                if (kind === "step" && !external) {
+                    return openLogViewer(job, owner);
+                }
+            },
+        });
+        // 先拿到进程退出码，再检查回执，失败调用也要交回关口
+        if (kind === "step" && call.pid && call.status !== "interrupted" && call.status !== "timeout"
+            && checkManagedReceipt(stateRoot, job.id)) {
+            call.jobStatus = "gate_pending";
+        }
+        return {run, call, resumeSessionId};
+    } catch (error) {
+        state.reason = (error as Error).message;
+        await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
+            if (finishJobRun(db, run, {status: "failed", exit_code: call?.exitCode ?? null, result_summary_json: JSON.stringify(state)})) {
+                transitionJobStatus(db, job.id, external ? "reviewing" : "running", "blocked");
+            }
+        })));
+        // 进程退出后的验收错误交给父控，避免提前登记未验收的回执
+        if (call) {
+            throw error;
+        }
+        return "blocked";
+    } finally {
+        if (timer) {
+            clearInterval(timer);
+        }
+    }
+}
+
+/**
+ * 读主步检查点，人工决定只沿用父控保存的原版答复
+ * @param state 当前回执
+ */
+function loadReceipt(state: State) {
+    readReceipt(state);
+    const point = state.receipt?.checkpoint;
+    if (point && "url" in point) {
+        state.url ??= point.url;
+    }
+    if (point?.kind === "phase" && state.planPath
+        && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id !== point.planId) {
+        throw new Error("Selected Plan changed");
+    }
+}
+
+/**
+ * 读取新回执，沿用父控保存的关口版次
+ * @param state 当前回执
+ */
+function readReceipt(state: State) {
+    if (!state.receiptPath || !existsSync(state.receiptPath)) {
+        return;
+    }
+    const receipt: Receipt = JSON.parse(readFileSync(state.receiptPath, "utf8"));
+    const point = receipt.checkpoint;
+    if (receipt.planPath) {
+        if (!projectPlanRef(receipt.planPath, slug) || (state.planPath && receipt.planPath !== state.planPath)) {
+            throw new Error("Selected Plan changed");
+        }
+        state.planPath = receipt.planPath;
+    }
+    if (point?.kind === "gate") {
+        const old = state.receipt?.checkpoint;
+        receipt.checkpoint = old?.kind === "gate" && old.draftPath === point.draftPath ? old : {
+            kind: "gate", draftPath: point.draftPath,
+            draft: readFileSync(point.draftPath, "utf8"), version: (state.gateVersion ?? 0) + 1, approvedVersion: null};
+    }
+    if (receipt.gate && receipt.gate !== state.receipt?.gate) {
+        state.gateVersion = (state.gateVersion ?? 0) + 1;
+    }
+    state.receipt = receipt;
+    // 外审和续跑会沿用这份回执，保留交回事件的主步调用编号
+    state.eventRun = "events" in receipt ? basename(state.receiptPath, ".json") : undefined;
+    delete state.receiptPath;
+}
+
+/**
+ * 先验原生结果和业务产物，再原子结清或交回池中
+ * @param job 原任务
+ * @param state 本次回执
+ * @param run 已认领的调用
+ * @param call 原生退出证据
+ * @param expected 精确续接时的原线程标识
+ */
+async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, expected?: string) {
+    const isMain = run.run_kind === "step";
+    const stage = isMain ? "running" : "reviewing";
+    const {pid, processGroupId, stdoutPath, stderrPath, escapedDescendants} = call;
+    Object.assign(state, {pid, processGroupId, stdoutPath, stderrPath, escapedDescendants});
+    let next: JobSkill | undefined;
+    let target: "gate_pending" | "blocked" | "completed" | undefined;
+    try {
+        if (isMain) {
+            loadReceipt(state);
+        }
+        if (findJob(stateRoot, job.id)?.status === "blocked") {
+            target = "blocked";
+            state.reason = "Stopped";
+        } else if ((call.status !== "ok" && !call.jobStatus) || escapedDescendants.length) {
+            target = "blocked";
+            state.reason = escapedDescendants.length ? "Supervised descendants still active" : call.status;
+        } else if (call.jobStatus === "gate_pending") {
+            target = "gate_pending";
+        } else if (!isMain) {
+            state.reviewLog = stdoutPath;
+            if (job.skill_name === "review") {
+                // 主步消费外审后发布的记录须晚于这次交接
+                state.priorReviewId = latestReview(job)?.id;
+            }
+        } else if (state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate") {
+            target = "gate_pending";
+        } else if (job.skill_name === "ship" && state.receipt?.checkpoint?.kind === "qa") {
+            const prior = state.qa;
+            if (state.receiptPath || (prior && "runId" in prior && prior.runId === state.receipt.checkpoint.runId)) {
+                target = "blocked";
+                state.reason = "Missing new Ship QA receipt or session";
+            } else {
+                checkShipQa(job, state);
+            }
+        } else if (state.receipt?.reviewPath) {
+            if (state.receiptPath || !existsSync(state.receipt.reviewPath)) {
+                target = "blocked";
+                state.reason = "External review unavailable";
+            } else {
+                delete state.reviewLog;
+            }
+        } else {
+            if (state.receipt?.checkpoint) {
+                state.receipt.checkpoint = platform(job, state.receipt.checkpoint, state);
+            }
+            const active = locate(job.id);
+            next = await verify(active, state);
+            job.worktree_branch = active.worktree_branch;
+            target = "completed";
+        }
+    } catch (error) {
+        target = "blocked";
+        state.reason = (error as Error).message;
+    }
+    delete state.supervisorPid;
+    if (isMain) {
+        state.stepSessionId = expected ?? call.cliSessionId ?? undefined;
+    } else {
+        state.reviewSessionId = expected ?? call.cliSessionId ?? undefined;
+    }
+    const receipt = {exit_code: call.exitCode, cli_session_id: call.cliSessionId, reported_model: call.reportedModel,
+        reported_effort: call.reportedEffort, result_summary_json: JSON.stringify(state)};
+    const owned = await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
+        const stopped = isJobBlocked(db, job.id);
+        if (stopped && !isRunOpen(db, run.id)) {
+            return false;
+        }
+        if (!stopped && target === "completed") {
+            return completeJobAndEnqueueNext(db, run, receipt, next && {skill_name: next, agent_code: job.agent_code,
+                assignment: job.assignment, worktree_path: job.worktree_path, worktree_branch: job.worktree_branch,
+                execution_mode: "current",
+                result_summary_json: planContext(state)});
+        }
+        const status = stopped ? "interrupted" : call.status as Exclude<RunStatus, "starting" | "running">;
+        const current = finishJobRun(db, run, {...receipt, status});
+        if (current && target) {
+            transitionJobStatus(db, job.id, stage, target);
+        }
+        return current;
+    })));
+    if (owned && (next || !target)) {
+        const pending = locate(next ? job.batch_id : job.id);
+        if (pending.status === (next ? "queued" : stage)) {
+            return pending;
+        }
+    }
+}
+
+/**
+ * 为已知的中间停点交接原目标、已批范围及首个未完动作
+ * @param job 原任务
+ * @param state 已核实的停点
+ */
+function handoffFor(job: JobRow, state: State) {
+    const path = job.worktree_path!;
+    let firstStep: string = job.skill_name;
+    if (state.reviewLog) {
+        firstStep = "consume_review";
+    } else if (state.qa) {
+        firstStep = "ship_qa";
+    }
+    return {goal: job.assignment, approvedDecisions: state.approvedDecisions ?? [], remainingScope: job.skill_name,
+        worktree: {path, branch: job.worktree_branch, commit: qaSourceCommit(path)},
+        evidence: {reviewLog: state.reviewLog, qa: state.qa, plan: state.planPath, batches: state.batches},
+        firstStep};
+}
+
+/**
+ * 判断本次主步是否已交回新的交付停点
+ * @param state 当前调用的回执
+ */
+function savedDelivery(state: State) {
+    const point = state.receipt?.checkpoint;
+    return !state.receiptPath && point && "commit" in point;
+}
+
+/**
+ * 单路依次认领，主步与只读外声均在上一段释槽后启动
+ * @param job 本轮要调度的任务
+ * @param state 已核实的续接信息
+ * @param handoff 新会话的已核实材料
+ * @param resumeReview 首次派发是否续接中断的外审
+ */
+async function drive(job: JobRow, state = summary(job), handoff?: object, resumeReview = false) {
+    const initialJobId = job.id;
+    while (true) {
+        try {
+            currentBranch(job);
+            if (job.workflow_mode === "guided" && !guidedReady(stateRoot, slug, job, state)) {
+                save(job, {...state, reason: "Plan Accept and final Autoplan approval required"}, "gate_pending");
+                return;
+            }
+        } catch (error) {
+            save(job, {...state, reason: (error as Error).message}, "blocked");
+            return;
+        }
+        const kind = state.receipt?.reviewPath && !state.reviewLog ? "review" : "step";
+        const strict = kind === "review" && state.receipt?.requireSameThread;
+        const continuing = kind === "review" ? strict || resumeReview : state.reviewLog || state.qa || state.approvedDecisions;
+        const original = kind === "review" ? state.reviewSessionId : state.stepSessionId;
+        const session = continuing && !handoff
+            ? original ?? listJobRuns(stateRoot, job.id).findLast(item => item.run_kind === kind)?.cli_session_id
+            : undefined;
+        if (strict && !session) {
+            save(job, {...state, reason: "Required review thread unavailable"}, "blocked");
+            return;
+        }
+        if (continuing && !session) {
+            handoff ??= handoffFor(job, state);
+        }
+        const result = await launch(job, state, kind, session ?? undefined, handoff);
+        if (typeof result === "string") {
+            // 后继任务的启动状态留在批次快照中，保留原任务的恢复动作
+            return job.id === initialJobId ? result : undefined;
+        }
+        const {run, call} = result;
+        const transient = call.status === "rate_limited" || (call.status === "failed"
+            && TRANSIENT_FAILURE_PATTERN.test(readFileSync(call.stderrPath, "utf8")));
+        const retry = transient && !state.retryUsed && readUserConfig()?.api_recovery_enabled !== 0;
+        if (retry) {
+            state.retryUsed = true;
+        }
+        const next = await settle(job, state, run, call, result.resumeSessionId);
+        if (!next) {
+            const current = locate(job.id);
+            const saved = summary(current);
+            if (current.status === "blocked" && saved.reason === call.status && !call.escapedDescendants.length) {
+                if (retry && saved.receipt?.checkpoint) {
+                    await Bun.sleep(1000);
+                    if (locate(job.id).updated_at === current.updated_at) {
+                        await resume(current);
+                    }
+                } else if (session && !strict && !transient && call.status === "failed" && call.cliSessionId !== session) {
+                    if (kind === "step" && (reviewPublished(current, saved) || savedDelivery(saved))) {
+                        return;
+                    }
+                    job = current;
+                    state = saved;
+                    handoff = handoffFor(job, state);
+                    continue;
+                }
+            }
+            return;
+        }
+        job = next;
+        state = summary(job);
+        resumeReview = false;
+        handoff = undefined;
+    }
+}
+
+/**
+ * 把已核实的业务成果入账，按正常验收结果衔接尚未执行的下一步
+ * @param job 当前任务
+ * @param state 对账证据
+ */
+async function backfill(job: JobRow, state: State) {
+    delete state.reason;
+    let next: JobSkill | undefined;
+    let failure: State | undefined;
+    const receipt = state.receipt;
+    const point = receipt?.checkpoint;
+    const shipQa = job.skill_name === "ship" && point?.kind === "qa";
+    try {
+        if (shipQa) {
+            checkShipQa(job, state);
+        } else if (job.skill_name === "ship") {
+            if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger") || !state.url) {
+                failure = {...state, reason: "Missing verified delivery"};
+            } else {
+                receipt.checkpoint = {...point, kind: "ledger"};
+                recordShip(job, state);
+            }
+        } else if (point?.kind !== "phase") {
+            next = await verify(job, state, true);
+        }
+    } catch (error) {
+        const reason = (error as Error).message;
+        if (reason === "Ledger ownership changed") {
+            return "conflict";
+        }
+        failure = {...state, reason};
+    }
+    if (failure) {
+        save(job, failure, "blocked");
+        return "blocked";
+    }
+    if (shipQa) {
+        return await drive(job, state) ?? "backfill_only";
+    }
+    save(job, state, "completed", next);
+    if (next) {
+        const pending = locate(job.batch_id);
+        if (pending.status === "queued") {
+            await drive(pending);
+        }
+    }
+    return "backfill_only";
+}
+
+/**
+ * 核对关口版次和本人答复，获批后续接原任务
+ * @param job 待恢复的任务
+ * @param state 原任务上下文
+ * @param receipt 含关口的主步回执
+ */
+async function resumeGate(job: JobRow, state: State, receipt: Receipt) {
+    const point = receipt.checkpoint;
+    const version = point?.kind === "gate" ? point.version : state.gateVersion;
+    const decision = `Approve gate ${version}`;
+    const answered = !!version && approved(job, decision);
+    if (point?.kind === "gate") {
+        const gate = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
+            checkpoint: {...point, approvedVersion: answered ? version : point.approvedVersion}});
+        if (gate.action === "gate_pending") {
+            receipt.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
+            save(job, state, "gate_pending");
+            return "gate_pending";
+        }
+        if (gate.action !== "backfill_only") {
+            save(job, {...state, reason: gate.action === "blocked" ? gate.reason : gate.action}, "blocked");
+            return "blocked";
+        }
+    } else if (!answered) {
+        save(job, state, "gate_pending");
+        return "gate_pending";
+    }
+    state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
+    state.gateVersion = version;
+    delete receipt.gate;
+    await drive(job, state);
+    return locate(job.id).status;
+}
+
+/**
+ * 核对停点所属的业务步骤
+ * @param point 业务停点
+ * @param skill 当前任务的技能
+ */
+function matchesSkill(point: Point, skill: JobSkill) {
+    if (point.kind === "phase") {
+        return point.phase === skill;
+    }
+    if (point.kind === "qa") {
+        return skill === "qa" || skill === "ship";
+    }
+    if (point.kind === "implement") {
+        return skill === "implement";
+    }
+    return skill === "ship";
+}
+
+/**
+ * 从业务停点对账，原线程失效时交接已核实的材料
+ * @param job 待恢复的任务
+ * @param state 原任务上下文
+ * @param receipt 已读取的主步回执
+ * @param point 当前业务停点
+ */
+async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, point: NonNullable<Receipt["checkpoint"]>): Promise<string> {
+    const skill = job.skill_name;
+    let launching: Promise<LaunchResult> | undefined;
+    const authorized: Continuation = {
+        kind: "step", requireSameThread: false, sameMachine: true, remainingScope: job.skill_name,
+        approvedDecisions: state.approvedDecisions ?? (state.planVersion ? [state.planPath!, state.planVersion] : []),
+        confirmedRepair: receipt.confirmedRepair,
+        sessionId: state.stepSessionId,
+        canPush: () => {
+            if (point.kind !== "push" || !approved(job, `Push ${point.commit} to ${point.remote}/${job.worktree_branch}`)) {
+                return false;
+            }
+            const policy = JSON.parse(query(job.worktree_path!, process.execPath,
+                join(import.meta.dir, "../../bin/parax-branch-policy.ts"), "status"));
+            return policy.current === job.worktree_branch && policy.base === receipt.policyBase && policy.protected === false;
+        },
+        resumeNative: async sessionId => {
+            if (skill === "ship" && point.kind !== "qa") {
+                checkShipQa(job, state);
+            }
+            launching = launch(job, state, "step", sessionId);
+            const native = await launching;
+            return typeof native === "string" ? null : {session_id: native.call.cliSessionId};
+        },
+    };
+    while (true) {
+        if (point.kind === "pr" && !point.pendingUpdate && receipt.ledger && receipt.base
+            && (receipt.platform === "github" || receipt.platform === "gitlab") && (!receipt.title || !receipt.body)) {
+            point = {kind: receipt.docsDone ? "pr_body" : "documentation", commit: point.commit, remote: point.remote, url: state.url};
+            receipt.checkpoint = point;
+        }
+        const result = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
+            checkpoint: platform(job, point, state), authorized});
+        if (launching) {
+            // 沿用同一次调用的结果，已结清的验收异常直接交回父控
+            const native = await launching;
+            if (typeof native === "string") {
+                return native;
+            }
+            const next = await settle(job, state, native.run, native.call, native.resumeSessionId);
+            if (next) {
+                await drive(next);
+            }
+            const latest = locate(job.id);
+            // 已收到交付回执时保留实际停点，避免新会话按写前状态重试
+            if (savedDelivery(state) || result.action === "resume_native" || native.call.status !== "failed"
+                || native.call.escapedDescendants.length || summary(latest).reason !== "failed") {
+                if (native.call.status === "ok") {
+                    return result.action;
+                }
+                return latest.status === "gate_pending" ? "gate_pending" : "blocked";
+            }
+            job = latest;
+            authorized.sameMachine = false;
+            launching = undefined;
+            continue;
+        }
+        if (result.action === "blocked") {
+            if (point.kind === "qa" && result.reason === "Open QA issues"
+                && "evidence" in result && result.evidence && "overall" in result.evidence && result.evidence.overall === "FAIL") {
+                state.evidence = result.evidence;
+                return backfill(job, state);
+            }
+            save(job, {...state, reason: result.reason}, "blocked");
+        } else if (result.action === "new_session") {
+            if (skill === "ship" && point.kind !== "qa") {
+                try {
+                    checkShipQa(job, state);
+                } catch (error) {
+                    save(job, {...state, reason: (error as Error).message}, "blocked");
+                    return "blocked";
+                }
+            }
+            return await drive(job, state, result.handoff) ?? result.action;
+        } else if (result.action === "backfill_only") {
+            state.evidence = result.evidence;
+            if (point.kind === "commit" || point.kind === "push") {
+                if (!point.remote || !receipt.ledger) {
+                    save(job, {...state, reason: "Missing remaining delivery context"}, "blocked");
+                    return "blocked";
+                }
+                point = {
+                    kind: point.kind === "commit" ? "push" : "pr", commit: point.commit, remote: point.remote,
+                } as Point & {remote: string};
+                receipt.checkpoint = point;
+                continue;
+            }
+            return backfill(job, state);
+        }
+        return result.action;
+    }
+}
+
+/**
+ * 恢复前核对单路进程归属，确认退出后结清占槽调用
+ * @param job 当前步骤
+ * @param last 本步最近一次调用
+ * @param state 单路保存的进程与回执信息
+ */
+export async function reconcileStepOwner(job: JobRow, last: JobRunRow | undefined, state = summary(job)) {
+    const {pid, processGroupId} = state;
+    if (last?.status === "starting" || (last?.status === "running" && !pid)) {
+        return "blocked";
+    }
+    if (state.ledgerPid && isProcessAlive(state.ledgerPid)) {
+        return "observe_live";
+    }
+    delete state.ledgerPid;
+    if (last?.status === "running" && pid) {
+        if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, processGroupId)) {
+            return "observe_live";
+        }
+        const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
+        interruptIfOpen(last);
+        if (escapedDescendants.length) {
+            save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
+            return "blocked";
+        }
+    }
+    if (state.escapedDescendants?.some(childPid => isProcessAlive(childPid))) {
+        return "blocked";
+    }
+}
+
+/**
+ * 先核实原进程和业务停点，精确续接失败后才交接已核实的材料
+ * @param original 待恢复的任务
+ */
+async function resume(original: JobRow): Promise<string> {
+    const {jobs, runs} = readBatchSnapshot(stateRoot, original.batch_id)!;
+    const job = jobs.find(row => row.id === original.id)!;
+    const state = summary(job);
+    const last = runs.findLast(row => row.job_id === job.id);
+    const action = await reconcileStepOwner(job, last, state);
+    if (action) {
+        return action;
+    }
+    try {
+        currentBranch(job);
+        loadReceipt(state);
+    } catch (error) {
+        save(job, {...state, reason: (error as Error).message}, "blocked");
+        return "blocked";
+    }
+    const receipt = state.receipt;
+    const point = receipt?.checkpoint;
+    if (receipt && (point?.kind === "gate" || receipt.gate)) {
+        return resumeGate(job, state, receipt);
+    }
+    if (job.workflow_mode === "guided" && last && !guidedReady(stateRoot, slug, job, state)) {
+        save(job, {...state, reason: "Plan approval required"}, "gate_pending");
+        return "gate_pending";
+    }
+    if (receipt?.reviewPath) {
+        if (last?.run_kind === "step" && reviewPublished(job, state)) {
+            return backfill(job, state);
+        }
+        await drive(job, state, undefined, last?.run_kind === "review");
+        return locate(job.id).status;
+    }
+    if (!point || !receipt) {
+        if (job.status === "queued" || (!last && (job.status === "blocked" || job.status === "gate_pending"))) {
+            await drive(job, state);
+            return locate(job.id).status;
+        }
+        if (job.skill_name === "plan" || job.skill_name === "review") {
+            return backfill(job, state);
+        }
+        save(job, {...state, reason: state.reason ?? "Missing checkpoint"}, "blocked");
+        return "blocked";
+    }
+    if (!matchesSkill(point, job.skill_name)) {
+        save(job, {...state, reason: "Checkpoint does not belong to job"}, "blocked");
+        return "blocked";
+    }
+    if (point.kind === "implement" && receipt.testedPatch) {
+        return backfill(job, state);
+    }
+    return resumeCheckpoint(job, state, receipt, point);
+}
+
+/**
+ * 按本批模式建首个任务，标准档只运行所选一步
+ * @param args 命令行参数
+ */
+function create(args: string[]) {
+    const {values} = parseArgs({args, options: {mode: {type: "string", default: "standard"}, agent: {type: "string", default: "claude"},
+        skill: {type: "string"}, assignment: {type: "string", default: ""}}});
+    const mode = values.mode;
+    const agent = AGENT_NAMES.find(name => name === values.agent);
+    const skill = mode === "guided" ? guidedSkill(values.skill) : standardSkill(values.skill);
+    if (!agent || !skill || (mode !== "standard" && mode !== "guided")) {
+        throw new Error("Invalid mode, agent or entry skill");
+    }
+    const cwd = query(process.cwd(), "git", "rev-parse", "--show-toplevel");
+    const branch = query(cwd, "git", "symbolic-ref", "--short", "HEAD");
+    const planPath = values.assignment.match(/parax-plan:\/\/\S+/)?.[0];
+    if (planPath && !projectPlanRef(planPath, slug)) {
+        throw new Error("Invalid Plan reference");
+    }
+    const localPath = mainWorktree(stateRoot, cwd, cwd);
+    return withParaxDb(stateRoot, db => createJobBatch(db, {project_id: ensureProject(db, {slug, localPath}).id,
+        workflow_mode: mode, jobs: [{skill_name: skill, assignment: values.assignment, agent_code: agent, execution_mode: "current",
+            worktree_branch: branch, worktree_path: cwd, result_summary_json: JSON.stringify({planPath})}]}).at(0)!);
+}
+
+/**
+ * 分派命令并返回观盘结果
+ * @param argv 子命令和参数
+ */
+async function main(argv: string[]) {
+    const [command, ...args] = argv;
+    if (command === "status") {
+        const {values} = parseArgs({args, options: {batch: {type: "string"}, json: {type: "boolean"}}});
+        await Bun.write(Bun.stdout, JSON.stringify(await snapshot(values.batch), null, values.json ? 0 : 2) + "\n");
+        return;
+    }
+    let job: JobRow;
+    let action: string | undefined;
+    if (command === "orchestrate") {
+        job = create(args);
+        await openMonitorIfEnabled(job.batch_id);
+        await drive(job);
+    } else if ((command === "stop" || command === "resume") && args.length === 1) {
+        job = locate(args[0]!);
+        if (job.status === "completed" || job.status === "cancelled" || job.status === "failed") {
+            action = job.status === "completed" ? "backfill_only" : job.status;
+        } else if (command === "stop") {
+            await stop(job);
+        } else {
+            await openMonitorIfEnabled(job.batch_id);
+            action = await resume(job);
+        }
+    } else {
+        throw new Error("Expected orchestrate, status, stop <id> or resume <id>");
+    }
+    const data = await snapshot(job.batch_id);
+    // 自动档的子步骤和父控共用批次，收窗由父控负责
+    if (process.env[MONITOR_NESTED_ENV] !== "1") {
+        // 恢复动作描述本步的续接方式，整批是否完成看最后一步
+        const resumed = action === "resume_native" || action === "new_session" || action === "backfill_only" || action === "completed";
+        const last = data.jobs.at(-1)?.status;
+        await closeBatchPanesIfSettled(job.batch_id, resumed ? last : action ?? last);
+    }
+    await Bun.write(Bun.stdout, JSON.stringify({action, ...data}) + "\n");
+    if (command !== "stop" && (action === "blocked" || data.jobs.at(-1)?.status === "blocked")) {
+        process.exitCode = 1;
+    }
+}
+
+if (import.meta.main) {
+    try {
+        await main(process.argv.slice(2));
+        process.exit(process.exitCode ?? 0);
+    } catch (error) {
+        console.error(JSON.stringify({error: (error as Error).message}));
+        process.exitCode = 1;
+    }
+}

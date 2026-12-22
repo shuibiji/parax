@@ -5,9 +5,9 @@ import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
-import {currentInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {currentConfigMenuSpecs} from "../bin/parax-config.ts";
 import {withParaxDbReadOnly} from "../lib/db";
-import {readUserConfig} from "../lib/project-settings";
+import {readUserConfig} from "../lib/config/settings";
 import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
@@ -69,7 +69,7 @@ async function session(action: "save" | "cancel" | "pending") {
         const status = spawnSync(process.execPath, [branch, "status"], opts);
         expect(status.status, status.stderr).toBe(0);
         const policy = JSON.parse(status.stdout);
-        const specs = currentInteractiveConfigSpecs(fx.root, env);
+        const specs = currentConfigMenuSpecs(fx.root, env);
         const answer = action === "save" ? "Set the global update_check to true." : "Cancel. Leave the settings unchanged.";
         const asks: string[] = [];
         const binary = resolveClaudeBinary();
@@ -117,7 +117,7 @@ async function session(action: "save" | "cancel" | "pending") {
         expect(loaded?.resultStatus).toBe("success");
         const activation = blocks.findIndex((part) => part.type === "tool_result" && part.tool_use_id === loaded?.toolUseId);
         const reads = [
-            {command: /currentInteractiveConfigSpecs/, output: JSON.stringify(specs)},
+            {command: /currentConfigMenuSpecs/, output: JSON.stringify(specs)},
             ...(action === "pending" ? [{command: /parax-branch-policy\.ts["']?\s+status/, output: status.stdout.trim()}] : []),
         ].map(({command, output}) => {
             const read = calls.find((call) => call.tool === "Bash" && command.test(String(call.input.command)) && call.output.includes(output));

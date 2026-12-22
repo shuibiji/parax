@@ -72,7 +72,7 @@ Conventions:
 
 ## Dependencies
 
-`scripts/host-docs.ts` 的 `extractNameAndDescription`；`lib/file-transaction.ts` 的 `writeFileAtomic`。
+`scripts/host-docs.ts` 的 `extractNameAndDescription`；`lib/atomic-file.ts` 的 `writeFileAtomic`。
 
 ## Tests
 

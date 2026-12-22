@@ -6,9 +6,9 @@ import {mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join, resolve} from "node:path";
 import {agyActive, agySessionDir} from "../../../bin/parax-agy-safety.ts";
 import {deriveSlug} from "../../../bin/parax-slug.ts";
-import {CAREFUL_VERDICT, checkCareful} from "../../../lib/careful-policy.ts";
-import {writeFileAtomic} from "../../../lib/file-transaction.ts";
-import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../../lib/freeze-policy.ts";
+import {CAREFUL_VERDICT, checkCareful} from "../../../lib/safety/careful.ts";
+import {writeFileAtomic} from "../../../lib/atomic-file.ts";
+import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../../lib/safety/freeze.ts";
 
 interface SafetyEvent {
     hookEventName: string;

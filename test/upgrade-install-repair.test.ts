@@ -9,7 +9,7 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {chromium} from "playwright";
-import {readClaudeRecoverySession} from "../lib/claude-recovery.ts";
+import {readClaudeRecoverySession} from "../lib/api-recovery/claude-recovery.ts";
 import {packFixture, PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 

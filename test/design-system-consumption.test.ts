@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {
     type DesignSystemInput,
     renderDesignSystemInput,
-} from "../lib/design-system-artifact.ts";
+} from "../lib/design/design-system-artifact.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";

@@ -19,8 +19,8 @@ import {
 import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {delimiter, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
-import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-transaction.ts";
-import {ensureBrowserChromium} from "./lib/browser-setup.ts";
+import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/atomic-file.ts";
+import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
@@ -35,15 +35,15 @@ import {
     runtimeRoot,
     writeRuntimeOwnership,
     type RuntimeInstallation,
-} from "./lib/runtime-ownership.ts";
+} from "./lib/platform/ownership.ts";
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";
-import {codexSkillsRoot, hostConfigRoot} from "./lib/routing-write.ts";
+import {codexSkillsRoot, hostConfigRoot} from "./lib/platform/skill-routing-files.ts";
 import {externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
 import {
     installCodexHooks,
-} from "./lib/codex-hooks.ts";
+} from "./lib/platform/codex-hooks.ts";
 import {
     codexMarketplaceRoot,
     codexPluginId,
@@ -55,8 +55,8 @@ import {
     marketplaceMatches,
     pluginMatches,
     removeCodexPlugin,
-} from "./lib/codex-plugin.ts";
-import {stopAllClaudeRecoveryWorkers} from "./lib/claude-recovery.ts";
+} from "./lib/platform/codex-plugin.ts";
+import {stopAllClaudeRecoveryWorkers} from "./lib/api-recovery/claude-recovery.ts";
 
 // ParaX 包根目录
 const REPO_ROOT = import.meta.dirname!;

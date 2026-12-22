@@ -11,7 +11,7 @@ import {
     parseVersionContent,
     parseVersionValue,
     resolveVersionArtifactPath,
-} from "../lib/version-artifact.ts";
+} from "../lib/artifacts/version-artifact.ts";
 
 // 版本提升级别
 type Bump = "major" | "minor" | "patch";

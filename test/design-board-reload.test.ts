@@ -7,8 +7,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
-import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
-import {DESIGN_DAEMON_MARKER, writeDesignDaemonState} from "../lib/design-daemon-state.ts";
+import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
+import {DESIGN_DAEMON_MARKER, writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");

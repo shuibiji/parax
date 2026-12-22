@@ -110,7 +110,7 @@ printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
 const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
-const {checkPlanCaseBody} = await import(`${root}/lib/case-artifact.ts`);
+const {checkPlanCaseBody} = await import(`${root}/lib/artifacts/case-artifact.ts`);
 const snapshot = await Bun.stdin.json();
 const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 if (found) {
@@ -123,7 +123,7 @@ Only `null` means both CASE record and link are absent. On a wrong reference, mi
 
 {{DESIGN_SYSTEM_POLICY:consumer}}
 
-Distinguish `proposedDesign`, `approvedDesignDirection` and `approvedMockups`. Keep each approved row's original `path` as its CASE key. To view images, use `mockupPaths` from `${PARAX_ROOT}/lib/plan-artifact.ts` with the current `paraxStateRoot()`, the selected Plan's slug and `PLAN_SNAPSHOT.approvedMockups.map(row => row.path)`. For each applicable screen open the resolved PNG at its final row's index and compare the implementation with its `direction` and `notes`. With no applicable row, use the applicable text. Only for an independently selected design directory, reuse its approved result or run `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$DESIGN_DIR"` and open its actual approved PNG. For a selected standalone PNG read that exact file; for a chosen HTML/component use `finalized read "$DESIGN_DIR"` on the same CLI and read `metadata` and complete `content`.
+Distinguish `proposedDesign`, `approvedDesignDirection` and `approvedMockups`. Keep each approved row's original `path` as its CASE key. To view images, use `mockupPaths` from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts` with the current `paraxStateRoot()`, the selected Plan's slug and `PLAN_SNAPSHOT.approvedMockups.map(row => row.path)`. For each applicable screen open the resolved PNG at its final row's index and compare the implementation with its `direction` and `notes`. With no applicable row, use the applicable text. Only for an independently selected design directory, reuse its approved result or run `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$DESIGN_DIR"` and open its actual approved PNG. For a selected standalone PNG read that exact file; for a chosen HTML/component use `finalized read "$DESIGN_DIR"` on the same CLI and read `metadata` and complete `content`.
 
 For a selected design audit use `bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-read "$REPORT"`, and `audit baseline-read "$BASELINE"` when needed. Inspect referenced screenshots and match URL, target, scope, page and dispositions (`verified`, `best-effort`, `reverted`, `deferred`). Same-day replacement, changed implementation, missing pixels or a different target limits applicability. Do not select by recency, require a browser run, or treat HTML as live verification. No optional material: skip; on a real read error retain other evidence and identify any required visual claim still unverified.
 

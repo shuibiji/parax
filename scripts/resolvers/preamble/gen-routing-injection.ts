@@ -1,7 +1,7 @@
 /**
  * @fileoverview 生成前言里的路由设置和插件修复提示
  */
-import {routingBlockForHost} from "../../../lib/routing-rules.ts";
+import {routingBlockForHost} from "../../../lib/platform/skill-routing-rules.ts";
 
 /**
  * 生成路由规则的询问、写入和拒绝规则

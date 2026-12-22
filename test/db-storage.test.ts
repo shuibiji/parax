@@ -11,7 +11,7 @@ import {
     newAuditFields, newId, normalizeGitRemote, paraxDbPath, parsePlanRef, projectStateDir, refreshFts,
     utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
 } from "../lib/db";
-import {mockupPaths, parsePlanArtifact, planRow, readPlanning, storePlan, writePlanning} from "../lib/plan-artifact.ts";
+import {mockupPaths, parsePlanArtifact, planRow, readPlanning, storePlan, writePlanning} from "../lib/artifacts/plan-artifact.ts";
 import {planBody, projectRows, reviewDetails, seedCase, seedPlan, seedReviews} from "./helpers/artifact-handoff.ts";
 
 let sandbox: string;

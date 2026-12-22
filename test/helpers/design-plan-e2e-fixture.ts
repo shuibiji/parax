@@ -5,9 +5,9 @@ import {expect} from "bun:test";
 import {mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
-import {designRow, designScope} from "../../lib/design-artifact.ts";
+import {designRow, designScope} from "../../lib/design/design-artifact.ts";
 import {readImageMetadata} from "../../lib/image-metadata.ts";
-import {mockupPaths, readPlanning, type readStoredPlan} from "../../lib/plan-artifact.ts";
+import {mockupPaths, readPlanning, type readStoredPlan} from "../../lib/artifacts/plan-artifact.ts";
 import type {SkillFixture} from "./e2e-fixture.ts";
 
 // 设计与正式方案共用的测试项目代号

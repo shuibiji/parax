@@ -8,8 +8,8 @@ import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {chromium, type BrowserContext, type Route} from "playwright";
 
-import {BrowserManager} from "../lib/browser-manager.ts";
-import {browserPaths} from "../lib/browser-state.ts";
+import {BrowserManager} from "../lib/browser/browser-manager.ts";
+import {browserPaths} from "../lib/browser/browser-state.ts";
 
 const roots: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];

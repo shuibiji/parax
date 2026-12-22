@@ -7,10 +7,10 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 
-import {readQaRun} from "../lib/qa-artifact";
-import {readVisualComparisonArtifact} from "../lib/design-visual-comparison";
+import {readQaRun} from "../lib/artifacts/qa-artifact";
+import {readVisualComparisonArtifact} from "../lib/artifacts/qa-visual-comparison";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {replaceApprovedMockups, writePlanning} from "../lib/plan-artifact.ts";
+import {replaceApprovedMockups, writePlanning} from "../lib/artifacts/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from(

@@ -4,8 +4,8 @@
  */
 
 import {resolve} from "node:path";
-import {captureRestore, readRestore} from "../lib/plan-restore-artifact.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {captureRestore, readRestore} from "../lib/artifacts/plan-restore-artifact.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 

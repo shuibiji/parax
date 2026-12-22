@@ -10,12 +10,12 @@ import {
     browserPaths,
     cleanBrowserSingletonLocks,
     resolveBrowserProfileDir,
-} from "../lib/browser-state.ts";
-import {validateBrowserUrl} from "../lib/browser-commands.ts";
+} from "../lib/browser/browser-state.ts";
+import {validateBrowserUrl} from "../lib/browser/browser-commands.ts";
 import {
     escapeEnvelopeSentinels,
     wrapUntrustedPageContent,
-} from "../lib/browser-content-security.ts";
+} from "../lib/browser/browser-content-security.ts";
 
 const roots: string[] = [];
 

@@ -23,8 +23,8 @@ import {
     CLAUDE_RECOVERY_WORKER_MARKER,
     readClaudeRecoverySession,
     writeClaudeRecoverySession,
-} from "../lib/claude-recovery.ts";
-import {readUserConfig} from "../lib/project-settings.ts";
+} from "../lib/api-recovery/claude-recovery.ts";
+import {readUserConfig} from "../lib/config/settings.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");

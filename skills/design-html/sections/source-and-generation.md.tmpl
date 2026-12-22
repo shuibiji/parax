@@ -10,7 +10,7 @@ extract this page's requirements and normal flows from the body, and applicable 
 constraints from `engFailureModes`. Tasks alone do not describe the page. Apply `proposedDesign`
 as a proposal and `approvedDesignDirection` as the agreed direction. For the applicable final
 `approvedMockups` row, keep `path` as the original key. In Bun call `mockupPaths(stateRoot, slug, [row.path])`
-from `${PARAX_ROOT}/lib/plan-artifact.ts` with the current state root and project slug. Read the PNG
+from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts` with the current state root and project slug. Read the PNG
 at the returned local path, never the asset ID, and use the row's direction and notes. If resolution or reading
 fails or the pixels conflict with the record, explain the discrepancy, drop that visual reference
 and continue with the valid Plan text. Do not substitute the directory's current approval or edit the Plan.

@@ -8,11 +8,11 @@ import {closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unl
 import {join, relative} from "node:path";
 import {constants} from "node:os";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
-import {paraxStateRoot, safeSlug} from "../lib/project-settings";
-import {scanSensitive} from "../lib/sensitive-scan";
-import {resolveVersionArtifactPath} from "../lib/version-artifact";
+import {paraxStateRoot, safeSlug} from "../lib/config/settings";
+import {scanSensitive} from "../lib/safety/sensitive-scan";
+import {resolveVersionArtifactPath} from "../lib/artifacts/version-artifact";
 import {newId, paraxDbPath, projectStateDir, utcNow, type TestEvidenceRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
 
 /**
  * 执行只读 Git 查询，保留失败诊断

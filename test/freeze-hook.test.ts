@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {freezeStatePath, writeFreezeBoundary} from "../lib/freeze-policy.ts";
+import {freezeStatePath, writeFreezeBoundary} from "../lib/safety/freeze.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";

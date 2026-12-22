@@ -13,11 +13,11 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 3. `Global settings`：七键及来源、全局附加规则条数、并发上限。`Skip engineering review prompts & Dashboard gate` 只略过手动建议与 Dashboard 门槛，Autoplan 仍做工程评审。
 4. `Current project`：仅在 Git 工作树中列出第 12 至 17 项。仓外和裸仓隐藏整块和 `Project` 组。
 
-按 `Global / Routes / Project / Refresh` 分组选改。Clack 多行输入保留规则原文。选择原值、无变更、未确认或任一步按 Esc 时零写入。`Changes` 一次确认，`saveChanges` 在同一连接、同一事务内依次处理刷新、路由、全局七键及规则、项目和并发。三个独立项目写入口各自开事务，共用 `mergeProjectConfig` 读取一行、合并选中列、保存一次。任一写入失败整批回滚。
+按 `Global / Routes / Project / Refresh` 分组选改。Clack 多行输入保留规则原文。选择原值、无变更、未确认或任一步按 Esc 时零写入。`Changes` 一次确认，`saveChanges` 在同一连接、同一事务内依次处理刷新、路由、全局七键及规则、项目和并发。三个独立项目写入口各自开事务，共用 `mergeProjectSettings` 读取一行、合并选中列、保存一次。任一写入失败整批回滚。
 
 ## Global settings
 
-[配置清单](../bin/parax-config.ts) `CONFIG_ITEMS` 的顺序决定编号、范围、标签、选项和动作。共 18 项，含 9 项全局设置、3 条路由和 6 项项目设置。只有第 1 至 6 项和第 18 项带用户列映射，`list`、`defaults` 和 `show.settings` 都只列这七键。增删配置时同步清单、读写、下表及[独立合同预期](../test/config-skill-contract.test.ts)，由[业务列测试](../test/config.test.ts)核对实际表列与宿主。
+[配置清单](../bin/parax-config.ts) `CONFIG_ITEMS` 的顺序决定编号、范围、标签、选项和动作。共 18 项，含 9 项全局设置、3 条路由和 6 项项目设置。第 1 至 6 项和第 18 项分别取自[设置库](../lib/config/settings.ts)的 `CONFIG_SETTINGS` 和 `MONITOR_SETTING`。设置库据此生成 `CONFIG_KEYS`，只有这七项映射到用户配置列。`list`、`defaults` 和 `show.settings` 都只列这七键。增删配置时同步清单、读写、下表及[独立合同预期](../test/config-skill-contract.test.ts)，由[业务列测试](../test/config.test.ts)核对实际表列与宿主。
 
 | ID | Key | Default / source | Choices / action |
 |---|---|---|---|
@@ -44,7 +44,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 ## Chat
 
-`currentInteractiveConfigSpecs()` 仅读当前环境，按清单原序（1 至 18）给出 `number`、`key`、`scope`、`label`、`current`、`source`、`values`、`action`。全局枚举另带默认值，路由区分目标、手选和跟随。项目用 `deriveSlug(cwd, false, env)` 取本次代号，登记查询走只读快照。第 16 项的 `slug` 作为 `PARAX_PROJECT_SLUG` 传给 `bin/parax-design.ts`。快照读取原始覆盖和生效值，命名即使与全局相同也按原列判来源。规则计数忽略空白行和首字符为 `#` 的行。
+`currentConfigMenuSpecs()` 仅读当前环境，按清单原序（1 至 18）给出 `number`、`key`、`scope`、`label`、`current`、`source`、`values`、`action`。全局枚举另带默认值，路由区分目标、手选和跟随。项目用 `deriveSlug(cwd, false, env)` 取本次代号，登记查询走只读快照。第 16 项的 `slug` 作为 `PARAX_PROJECT_SLUG` 传给 `bin/parax-design.ts`。快照读取原始覆盖和生效值，命名即使与全局相同也按原列判来源。规则计数忽略空白行和首字符为 `#` 的行。
 
 - 完整命令直接执行。自然语言或 `<编号|键名> <值>` 只映射唯一明确的闭集动作，参数按数据传给 argv 或 stdin，不求值、不重试、不弹窗。
 - 裸编号、键名或 `review H` 仅在 Skill 层识别。只问该项一次。Claude 用 `AskUserQuestion`（含 MCP，至多四项），Codex 用 `request_user_input`，AGY 用 `ask_question`。并发用四个预设加宿主自带输入。路由手选模型和档位须一次给齐，不连问。
@@ -54,7 +54,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 ## Commands and storage
 
-3.1 配置中心的 `parax config` 共 11 个子命令：`get`、`set`、`reset`、`list`、`defaults`、`is-set`、`careful-patterns`、`show`、`review`、`refresh`、`concurrency`。H 代表宿主，T 代表复核工具，取值均为 `claude`、`codex`、`agy`。两组键名互通：`claude_api_recovery` 与 `api_recovery_enabled`、`codex_reviews` 与 `external_reviews`。每组共用一列、一个显式设置标记，列表各占一项。项目分支操作由独立 CLI 处理。
+3.1 配置中心的 `parax config` 共 11 个子命令：`get`、`set`、`reset`、`list`、`defaults`、`is-set`、`careful-patterns`、`show`、`review`、`refresh`、`concurrency`。H 代表宿主，T 代表复核工具，取值均为 `claude`、`codex`、`agy`。[设置库](../lib/config/settings.ts)的 `publicKey` 将列名转为公开键，两组键名互通：`claude_api_recovery` 与 `api_recovery_enabled`、`codex_reviews` 与 `external_reviews`。每组共用一列、一个显式设置标记，列表各占一项。项目分支操作由独立 CLI 处理。
 
 | Input | CLI and result |
 |---|---|
@@ -74,11 +74,11 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 两套 CLI 复用 `paraxStateRoot(env)`，非空 `PARAX_STATE_ROOT` 必须是绝对路径，空串或缺席时使用 `$HOME/.parax`。连接与身份由[单库底座](db-storage-doc.md#transactions-and-records)管理。冷读不建库、不登记身份。缺库或缺有效行时用默认值。读写错误按实际原因报告，损坏的库保留原状。配置只从 `<stateRoot>/parax.db` 读取。
 
-`parax_local_state` 的 `current_user_id` 键指向当前用户。`parax_user_configs` 每个用户最多一行，共 16 列：五列审计字段、`user_id`、六个带取值约束的非空开关、`careful_patterns`（默认空串）、`explicit_keys_json`（默认 `[]`）、`max_concurrency`（正整数，默认 4）和 `monitor_enabled`（0 或 1，默认 0）。只读 v2、v3、v4 的旧行时缺少监控列，按 `false` 读取；已存标志值非法时仍报错。并发上限独立于七键，缺库或当前用户缺配置行时取 4。
+`parax_local_state` 的 `current_user_id` 键指向当前用户。`parax_user_configs` 每个用户最多一行，共 16 列：五列审计字段、`user_id`、六个带取值约束的非空开关、`careful_patterns`（默认空串）、`explicit_keys_json`（默认 `[]`）、`max_concurrency`（正整数，默认 4）和 `monitor_enabled`（0 或 1，默认 0）。[设置库](../lib/config/settings.ts)的 `validatedSettings` 校验该行的七个配置值。只读 v2、v3、v4 的旧行时缺少监控列，按 `false` 读取；已存标志值非法时仍报错。并发上限独立于七键，缺库或当前用户缺配置行时取 [DEFAULT_MAX_CONCURRENCY](../lib/orchestrator/runtime-types.ts)（4）。
 
-`explicit_keys_json` 记录显式设置的数据库列名。`claude_api_recovery` 对应 `api_recovery_enabled`，`codex_reviews` 对应 `external_reviews`，其余五键与列同名。布尔值存 0 或 1，命名和外审偏好存文本。`set` 写实际值并加入列名，值与默认值相同也记作 `set`。`reset` 写回表中对应的真实默认值，只移除该列名；尚无配置行时保持缺席。`list`、`is-set` 和菜单按列名是否在数组内判断来源。批量写入先校验全部输入，在同一事务内合并选中列与显式键，一次插入或更新，值和来源都相同时保留更新时间。
+`explicit_keys_json` 记录显式设置的数据库列名。`claude_api_recovery` 对应 `api_recovery_enabled`，`codex_reviews` 对应 `external_reviews`，其余五键与列同名。`explicitValue` 优先按公开键取值，找不到时再按列名取值。布尔值存 0 或 1，命名和外审偏好存文本。`set` 写实际值并加入列名，值与默认值相同也记作 `set`。`reset` 写回表中对应的真实默认值，只移除该列名；尚无配置行时保持缺席。`list`、`is-set` 和菜单按列名是否在数组内判断来源。批量写入先校验全部输入，在同一事务内合并选中列与显式键，一次插入或更新，值和来源都相同时保留更新时间。
 
-恢复 Hook 和 worker 按传入环境读取开关，读取失败时停用恢复。worker 监听状态根下的 `parax.db` 与 `parax.db-wal`，任一发生变更就重读开关。关闭时移除当前进程持有的等待会话，恢复中的进程不再发起下一次重试。轮询会话时不查库。
+恢复 Hook 和 worker 通过[设置库](../lib/config/settings.ts)的 `getConfigValue` 按传入环境读取开关，读取失败时停用恢复。worker 监听状态根下的 `parax.db` 与 `parax.db-wal`，任一发生变更就重读开关。关闭时移除当前进程持有的等待会话，恢复中的进程不再发起下一次重试。轮询会话时不查库。
 
 `parax config careful-patterns <get|set|clear> <--global|--project>` 独立于七键。必须指定一个范围：`--global` 选当前用户，`--project` 按工作目录定位当前项目，身份未知时报错。`get` 原样输出该范围的 `careful_patterns`，缺席输出空串；`set` 从 stdin 读到 EOF，保留换行并整段替换；`clear` 写入空串。匹配规则见 [Careful](careful-doc.md#additive-patterns)。
 
@@ -92,7 +92,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 [三张字典表](db-storage-doc.md#review-dictionary)共用本机单库，均无 `machine_id`，不存工具安装状态、版本或任务分工。冷库的 `parax_agents` 可以为空，首次保存复核路由或刷新清单后才按宿主写入三行，模型只归工具，档位只归模型。`is_default = 1` 标记清单推荐项，跟随时由工具实时决定生效值。`review_model_manual` 和 `review_effort_manual` 仅供程序判断，界面展示跟随或手选。
 
-[路由读写](../lib/agent-config.ts)复用[宿主列表和默认映射](../lib/agents/index.ts)。缺库、只读 v2 或 v3 至 v5 的字典仍为空时，Claude 和 AGY 找 Codex，Codex 找 Claude，两位均为 0。读配置不建库、不升级、不写身份键、不拉清单。模型和档位分别按单次显式参数（`-m`、`--xhigh`）、手选、跟随的顺序取值。跟随时省略对应参数，兼容 `cc-switch`，薄壳和驱动均不补 `medium` 或 `high`。无独立档位的模型允许零条档位记录，`review_effort_id = NULL` 时恒省略档位。
+[路由读写](../lib/agents/routes.ts)复用[宿主列表和默认映射](../lib/agents/driver.ts)。缺库、只读 v2 或 v3 至 v5 的字典仍为空时，Claude 和 AGY 找 Codex，Codex 找 Claude，两位均为 0。读配置不建库、不升级、不写身份键、不拉清单。模型和档位分别按单次显式参数（`-m`、`--xhigh`）、手选、跟随的顺序取值。跟随时省略对应参数，兼容 `cc-switch`，薄壳和驱动均不补 `medium` 或 `high`。无独立档位的模型允许零条档位记录，`review_effort_id = NULL` 时恒省略档位。
 
 | Model / effort | Driver arguments |
 |---|---|

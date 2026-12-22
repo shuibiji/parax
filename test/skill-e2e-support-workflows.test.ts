@@ -3,7 +3,7 @@
  */
 import {expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync} from "node:fs";
-import {readUserConfig} from "../lib/project-settings";
+import {readUserConfig} from "../lib/config/settings";
 import {basename, delimiter, join} from "node:path";
 import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";

@@ -4,8 +4,8 @@
 
 import {describe, expect, test} from "bun:test";
 
-import {SENSITIVE_PATTERNS} from "../lib/redact-patterns.ts";
-import {scanSensitive} from "../lib/sensitive-scan.ts";
+import {SENSITIVE_PATTERNS} from "../lib/safety/sensitive-patterns.ts";
+import {scanSensitive} from "../lib/safety/sensitive-scan.ts";
 
 /**
  * 生成合成 Anthropic 密钥形状

@@ -12,17 +12,17 @@ import {
     BROWSER_REQUEST_COMMANDS,
     parseBrowserRequest,
     type BrowserRequest,
-} from "../lib/browser-commands.ts";
+} from "../lib/browser/browser-commands.ts";
 import {
     browserDaemonStatus,
     ensureBrowserDaemon,
     sendBrowserCommand,
     stopBrowserDaemon,
-} from "../lib/browser-daemon-client.ts";
-import {startBrowserDaemon} from "../lib/browser-daemon.ts";
-import {probeBrowserCapability, resolveBrowserExecutablePath} from "../lib/browser-setup.ts";
-import {shouldSpawnBrowserXvfb, spawnBrowserXvfb} from "../lib/browser-xvfb.ts";
-import {BrowserManager} from "../lib/browser-manager.ts";
+} from "../lib/browser/browser-daemon-client.ts";
+import {startBrowserDaemon} from "../lib/browser/browser-daemon.ts";
+import {probeBrowserCapability, resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
+import {shouldSpawnBrowserXvfb, spawnBrowserXvfb} from "../lib/browser/browser-xvfb.ts";
+import {BrowserManager} from "../lib/browser/browser-manager.ts";
 import {
     BROWSER_DAEMON_MARKER,
     acquireBrowserProfileLock,
@@ -32,7 +32,7 @@ import {
     resolveBrowserProfileDir,
     removeBrowserState,
     removeStaleBrowserState,
-} from "../lib/browser-state.ts";
+} from "../lib/browser/browser-state.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 // 浏览器 CLI 支持的命令

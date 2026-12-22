@@ -6,7 +6,7 @@ import {existsSync, mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {withParaxDb} from "../lib/db";
-import {readPlanning} from "../lib/plan-artifact";
+import {readPlanning} from "../lib/artifacts/plan-artifact";
 
 const CLI = join(import.meta.dir, "../bin/parax-learning.ts");
 const target = {type: "pitfall", key: "stale"};

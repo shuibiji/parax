@@ -3,7 +3,7 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {chmodSync, mkdtempSync, rmSync} from "node:fs";
-import {readPlanning, writePlanning} from "../lib/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 

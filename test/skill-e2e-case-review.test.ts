@@ -4,7 +4,7 @@
 import {expect, test} from "bun:test";
 import {mkdirSync} from "node:fs";
 import {join} from "node:path";
-import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {publishCaseReviewPlan, publishExistingCase, storedCase} from "./helpers/case-review-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {continueCapturedSession} from "./helpers/transcript-analysis.ts";

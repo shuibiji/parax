@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, write
 import {basename, dirname, isAbsolute, join, win32} from "node:path";
 
 import {normalizeGitRemote, withParaxDbReadOnly} from "../lib/db";
-import {originUrl, outermostRemoteRepo, paraxStateRoot} from "../lib/project-settings.ts";
+import {originUrl, outermostRemoteRepo, paraxStateRoot} from "../lib/config/settings.ts";
 
 // ParaX 默认数据根目录
 export const DATA_ROOT = "~/.parax";

@@ -7,7 +7,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs"
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
-import {browserPaths} from "../lib/browser-state.ts";
+import {browserPaths} from "../lib/browser/browser-state.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");

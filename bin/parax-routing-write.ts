@@ -7,11 +7,11 @@ import {realpathSync} from "node:fs";
 import {
     routingBlockForHost,
     type RoutingHost,
-} from "../lib/routing-rules.ts";
+} from "../lib/platform/skill-routing-rules.ts";
 import {
     inspectRoutingInstructions,
     writeRoutingInstructions,
-} from "../lib/routing-write.ts";
+} from "../lib/platform/skill-routing-files.ts";
 
 // 路由命令的闭合参数
 type RoutingArgs =

@@ -487,7 +487,7 @@ link, and reuses identical content or saves the body and search index together. 
 bun -e '
 const [root, file, input] = process.argv.slice(1);
 const {snapshotDurablePlan} = await import(`${root}/bin/parax-plan.ts`);
-const {savePlanCase} = await import(`${root}/lib/case-artifact.ts`);
+const {savePlanCase} = await import(`${root}/lib/artifacts/case-artifact.ts`);
 const plan = snapshotDurablePlan(file);
 console.log(JSON.stringify(savePlanCase(plan.planPath, plan.body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
 ```

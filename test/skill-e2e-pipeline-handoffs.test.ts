@@ -4,12 +4,12 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {parsePlanRef} from "../lib/db";
-import {PLAN_FILE_PATTERN, readStoredPlan, writePlanning} from "../lib/plan-artifact.ts";
+import {PLAN_FILE_PATTERN, readStoredPlan, writePlanning} from "../lib/artifacts/plan-artifact.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
 import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
+import {checkCaseShape} from "../lib/artifacts/case-shape.ts";
 import {autoplanLedgerComplete, type AutoplanLedgerRecord} from "./helpers/autoplan-chain.ts";
 import {
     caseReceipt, engineeringReceivedCase, fullArtifactHandoffSurface, handoffCase, planProject, projectRows,

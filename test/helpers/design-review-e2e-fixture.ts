@@ -5,7 +5,7 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:f
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {prepareFinalizedDesign, writeFinalizedDesign} from "../../lib/design-finalized.ts";
+import {prepareFinalizedDesign, writeFinalizedDesign} from "../../lib/design/design-finalized.ts";
 import {DESIGN_FIXTURE_SLUG} from "./design-plan-e2e-fixture.ts";
 import {setupSkillFixture, type SkillFixture} from "./e2e-fixture.ts";
 

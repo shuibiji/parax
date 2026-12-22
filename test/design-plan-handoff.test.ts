@@ -2,7 +2,7 @@
  * @fileoverview 验证正式 Plan 批准图夹具通过真实浏览器与发布读取器交接
  */
 import {expect, test} from "bun:test";
-import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {join} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";

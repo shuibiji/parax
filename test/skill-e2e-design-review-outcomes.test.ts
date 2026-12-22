@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {
     createDesignReport, readDesignBaseline, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
     writeDesignReportScores, writeDesignReportSection,
-} from "../lib/design-audit.ts";
+} from "../lib/design/design-audit.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";

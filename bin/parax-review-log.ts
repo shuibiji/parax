@@ -12,14 +12,13 @@ import {
 import {basename, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
-import {AGENT_NAMES, type AgentName} from "../lib/agents";
-import {writeFileAtomic} from "../lib/file-transaction.ts";
+import {AGENT_NAMES, type AgentName} from "../lib/agents/driver";
+import {writeFileAtomic} from "../lib/atomic-file.ts";
 import type {Database} from "bun:sqlite";
 import {newId, paraxDbPath, type ReviewRow} from "../lib/db";
-import {readPlanCase} from "../lib/case-artifact.ts";
-import {insertPlanningRows, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "../lib/plan-artifact.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
-import {getConfigValue} from "./parax-config.ts";
+import {readPlanCase} from "../lib/artifacts/case-artifact.ts";
+import {insertPlanningRows, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 

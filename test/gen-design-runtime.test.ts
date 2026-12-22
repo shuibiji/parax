@@ -1,15 +1,15 @@
 /**
  * @fileoverview 验证设计生成器的后端、消费方、反馈和独立意见分支，并真跑生成的命令
  */
-import {readDesignApproval} from "../lib/design-artifact.ts";
+import {readDesignApproval} from "../lib/design/design-artifact.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
-import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
+import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
+import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import type {BuildContext} from "../scripts/resolvers";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";

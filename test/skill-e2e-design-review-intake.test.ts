@@ -6,7 +6,7 @@ import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {chromium, type BrowserContext} from "playwright";
 
-import {resolveBrowserExecutablePath} from "../lib/browser-setup.ts";
+import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {fixture} from "./helpers/design-review-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";

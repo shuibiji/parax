@@ -14,10 +14,10 @@ import {tmpdir} from "node:os";
 import {basename, delimiter, join} from "node:path";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
-import {readDesignApproval, writeDesignApproval} from "../lib/design-artifact.ts";
-import {generateDesignBoardHtml} from "../lib/design-board.ts";
-import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
-import {extractApprovedMockups, replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {readDesignApproval, writeDesignApproval} from "../lib/design/design-artifact.ts";
+import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
+import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
+import {extractApprovedMockups, replaceApprovedMockups} from "../lib/artifacts/plan-artifact.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 
 const ROOT = join(import.meta.dir, "..");

@@ -17,7 +17,7 @@ import {
     verifyBrowserProcessIdentity,
     writeBrowserState,
     type BrowserDaemonState,
-} from "../lib/browser-state.ts";
+} from "../lib/browser/browser-state.ts";
 
 const roots: string[] = [];
 const children: Array<ReturnType<typeof Bun.spawn>> = [];

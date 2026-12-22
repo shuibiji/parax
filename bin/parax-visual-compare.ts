@@ -24,10 +24,10 @@ import {
     type VisualComparisonAnalysis,
     type VisualComparisonContext,
     type VisualComparisonStatus,
-} from "../lib/design-visual-comparison.ts";
-import {extractCaseVisualTargets} from "../lib/case-visual-target.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
-import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/plan-artifact.ts";
+} from "../lib/artifacts/qa-visual-comparison.ts";
+import {extractCaseVisualTargets} from "../lib/artifacts/case-visual-target.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
+import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {readPlanCase} from "./parax-review-log.ts";
 import {deriveSlug} from "./parax-slug.ts";
 

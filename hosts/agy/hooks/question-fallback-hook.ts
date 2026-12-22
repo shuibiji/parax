@@ -2,15 +2,7 @@
 /**
  * @fileoverview 为 AGY 未能取得答案的原生提问返回公共降级指引
  */
-import {directiveFor, isErrorResponse, readSessionKind} from "../../../lib/question-fallback.ts";
-
-/**
- * 判断原生编号答案是否完整，保留用户正文中的错误提示文字
- * @param text 工具结果或会话记录中的答复
- */
-export function hasAgyAnswers(text: string): boolean {
-    return /^A1:[ \t]*\S/m.test(text) && !/^A\d+:[ \t]*(?:User Skipped)?[ \t]*$/im.test(text);
-}
+import {directiveFor, hasAgyAnswers, isErrorResponse, readSessionKind} from "../../../lib/question-fallback.ts";
 
 /**
  * 保留用户取消和有效答复，识别单题或多题中跳过的答案

@@ -5,7 +5,7 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {writeFileSync} from "node:fs";
-import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {handoffCase} from "./helpers/artifact-handoff.ts";
 

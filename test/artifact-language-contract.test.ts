@@ -5,17 +5,17 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {renderContextCheckpoint} from "../lib/context-checkpoint.ts";
+import {renderContextCheckpoint} from "../lib/artifacts/context-checkpoint.ts";
 import {
     DESIGN_SYSTEM_HEADINGS,
     parseDesignSystem,
-} from "../lib/design-system-artifact.ts";
-import {writeJson} from "../lib/jsonl-store.ts";
+} from "../lib/design/design-system-artifact.ts";
+import {writeJson} from "../lib/atomic-file.ts";
 import {
     addTodo,
     TODO_OPTIONAL_FIELDS,
     TODO_REQUIRED_FIELDS,
-} from "../lib/todos-artifact.ts";
+} from "../lib/artifacts/todos-artifact.ts";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 
 // 汉字范围用于识别固定结构标签

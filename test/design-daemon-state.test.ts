@@ -23,7 +23,7 @@ import {
     removeDesignDaemonState,
     verifyDesignDaemonIdentity,
     writeDesignDaemonState,
-} from "../lib/design-daemon-state.ts";
+} from "../lib/design/design-daemon-state.ts";
 
 const dirs: string[] = [];
 
@@ -118,7 +118,7 @@ describe("design daemon state", () => {
         const {lockFile, projectDir} = designDaemonPaths(stateRoot, slug);
         mkdirSync(projectDir, {recursive: true});
         writeFileSync(lockFile, "");
-        const program = `import {acquireDesignDaemonLock} from "./lib/design-daemon-state.ts";
+        const program = `import {acquireDesignDaemonLock} from "./lib/design/design-daemon-state.ts";
             const lock = acquireDesignDaemonLock(process.argv[1]);
             console.log(lock ? "held" : "busy");
             await Bun.stdin.text();

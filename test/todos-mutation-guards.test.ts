@@ -130,7 +130,7 @@ describe("TODOS mutation guards", () => {
         expect(missingUncertain.code, missingUncertain.output).not.toBe(0);
         restore(policyFile, originalUncertain);
 
-        const artifactFile = "lib/todos-artifact.ts";
+        const artifactFile = "lib/artifacts/todos-artifact.ts";
         const dedupAnchor = "const existing = parsed.items.find((item) => item.id === id);";
         const originalArtifact = mutate(artifactFile, dedupAnchor, "const existing = undefined;");
         const missingDedup = run(["bun", "test", "test/todos-artifact.test.ts"]);

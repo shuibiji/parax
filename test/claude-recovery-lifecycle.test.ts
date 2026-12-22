@@ -14,13 +14,10 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {
-    resolveGet,
-    resolveInteractiveConfigSpecs,
-    validateSet,
-} from "../bin/parax-config.ts";
-import {isApiRecoveryEnabled} from "../lib/api-recovery-common.ts";
-import {handleClaudeRecoveryHook, recoveryPaths} from "../lib/claude-recovery.ts";
+import {resolveConfigMenuSpecs} from "../bin/parax-config.ts";
+import {resolveGet, validateSet} from "../lib/config/settings.ts";
+import {isApiRecoveryEnabled} from "../lib/api-recovery/api-recovery.ts";
+import {handleClaudeRecoveryHook, recoveryPaths} from "../lib/api-recovery/claude-recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -56,7 +53,7 @@ describe("Claude recovery public configuration", () => {
         expect(validateSet("claude_api_recovery", "false")).toBeNull();
         expect(validateSet("claude_api_recovery", "yes")).toContain("allowed: true | false");
 
-        const spec = resolveInteractiveConfigSpecs({})
+        const spec = resolveConfigMenuSpecs({})
             .find(({key}) => key === "claude_api_recovery");
         expect(spec).toMatchObject({
             key: "claude_api_recovery",
@@ -68,7 +65,7 @@ describe("Claude recovery public configuration", () => {
     });
 
     test("the interactive recovery setting has a display label and respects the stored value", () => {
-        const spec = resolveInteractiveConfigSpecs({claude_api_recovery: "false"})
+        const spec = resolveConfigMenuSpecs({claude_api_recovery: "false"})
             .find(({key}) => key === "claude_api_recovery");
         expect(spec).toMatchObject({current: "false", source: "set"});
         expect(spec?.label.trim()).toBeTruthy();

@@ -7,7 +7,7 @@ import {execFileSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {PLAN_FILE_PATTERN, replacePlanBase} from "../lib/plan-artifact.ts";
+import {PLAN_FILE_PATTERN, replacePlanBase} from "../lib/artifacts/plan-artifact.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");

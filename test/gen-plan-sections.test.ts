@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 
-import {INDEPENDENT_REVIEW_EVIDENCE_HEADING, PLAN_BASE_SECTION_FIELDS} from "../lib/plan-artifact.ts";
+import {INDEPENDENT_REVIEW_EVIDENCE_HEADING, PLAN_BASE_SECTION_FIELDS} from "../lib/artifacts/plan-artifact.ts";
 import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 
 const OUTPUT = genPlanSections();

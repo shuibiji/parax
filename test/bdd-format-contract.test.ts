@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
-import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
+import {checkCaseShape} from "../lib/artifacts/case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
 const TEMPLATE_PATH = join(REPO, "skills/bdd/SKILL.md.tmpl");

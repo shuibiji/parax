@@ -150,7 +150,7 @@ export default mirror;
     }
     writeFileSync(indexPath, registered);
     // 临时宿主也需要登记外审目标，沿用 Codex 的选择
-    const agents = join(root, "lib/agents/index.ts");
+    const agents = join(root, "lib/agents/driver.ts");
     writeFileSync(agents, readFileSync(agents, "utf8")
         .replace('AGENT_NAMES = [', 'AGENT_NAMES = ["mirror", ')
         .replace('DEFAULT_EXTERNAL_AGENT = {', 'DEFAULT_EXTERNAL_AGENT = {mirror: "claude", '));

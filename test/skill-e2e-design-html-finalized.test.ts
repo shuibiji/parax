@@ -5,9 +5,9 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {readFinalizedDesign} from "../lib/design-finalized.ts";
+import {readFinalizedDesign} from "../lib/design/design-finalized.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
-import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
+import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
 import {captureDesignCli, cli, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {runDesignCapture, successfulDesignCommands} from "./helpers/design-html-review-capture.ts";

@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
-import {routingBlockForHost} from "../lib/routing-rules.ts";
+import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";
 

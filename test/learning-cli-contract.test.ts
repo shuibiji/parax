@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
 import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/plan-artifact";
+import {writePlanning} from "../lib/artifacts/plan-artifact";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 // 仓库最上层目录与隔离的用户目录

@@ -6,8 +6,8 @@ import fs, {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {generateDesignBoardHtml} from "../lib/design-board.ts";
-import {parseDesignFeedback} from "../lib/design-artifact.ts";
+import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
+import {parseDesignFeedback} from "../lib/design/design-artifact.ts";
 
 const TINY_PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",

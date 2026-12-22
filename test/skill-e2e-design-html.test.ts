@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {readFinalizedDesign} from "../lib/design-finalized.ts";
+import {readFinalizedDesign} from "../lib/design/design-finalized.ts";
 import {evalsEnabled, evalsModel, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {captureDesignCli, cli, expectSimplePretextExecution, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {fixtureDesignRow, publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";

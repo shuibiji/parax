@@ -7,7 +7,7 @@ import {spawnSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {replaceApprovedMockups, replaceReviewReport} from "../lib/plan-artifact.ts";
+import {replaceApprovedMockups, replaceReviewReport} from "../lib/artifacts/plan-artifact.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {caseReviewBlock, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";

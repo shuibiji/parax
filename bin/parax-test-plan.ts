@@ -5,9 +5,9 @@
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {newId, refreshFts, utcNow, type TestPlanRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/plan-artifact";
-import {paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
-import {parseTestPlan, parseTestPlanInput, renderTestPlan, TEST_PLAN_REPO, type TestPlanSource} from "../lib/test-plan.ts";
+import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {paraxStateRoot, safeSlug} from "../lib/config/settings.ts";
+import {parseTestPlan, parseTestPlanInput, renderTestPlan, TEST_PLAN_REPO, type TestPlanSource} from "../lib/artifacts/test-plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 /**

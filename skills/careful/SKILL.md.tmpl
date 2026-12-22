@@ -46,7 +46,7 @@ For the other hosts, follow their activation instructions:
 The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current
 conversation, including Bash calls after this Skill returns. It runs
 `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`, whose TypeScript entry calls the shared
-`lib/careful-policy.ts` rules. Other Skill calls do not activate Careful.
+`lib/safety/careful.ts` rules. Other Skill calls do not activate Careful.
 
 Confirm that the host loaded this Skill and mounted its Hook before saying protection
 is active. If loading or mounting is unavailable or unconfirmed, explain that limit

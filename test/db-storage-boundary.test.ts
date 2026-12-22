@@ -6,7 +6,7 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {readPlanning} from "../lib/plan-artifact.ts";
+import {readPlanning} from "../lib/artifacts/plan-artifact.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture";
 
 const ROOT = join(import.meta.dir, "..");

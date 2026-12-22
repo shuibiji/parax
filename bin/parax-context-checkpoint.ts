@@ -9,9 +9,9 @@ import {
     listContextCheckpoints,
     readContextCheckpoint,
     writeContextCheckpoint,
-} from "../lib/context-checkpoint.ts";
+} from "../lib/artifacts/context-checkpoint.ts";
 import {projectStateDir} from "../lib/db";
-import {paraxStateRoot} from "../lib/project-settings";
+import {paraxStateRoot} from "../lib/config/settings";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 
 /**

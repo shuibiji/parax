@@ -7,7 +7,7 @@ import {existsSync, readFileSync, statSync} from "node:fs";
 import {createRequire} from "node:module";
 import {basename, dirname, join, parse, relative, resolve, sep} from "node:path";
 
-import {PRETEXT_VERSION} from "../lib/pretext-contract.ts";
+import {PRETEXT_VERSION} from "../lib/design/design-pretext.ts";
 
 // 支持的包管理器
 type PackageManager = "bun" | "pnpm" | "yarn" | "npm";

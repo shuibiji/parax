@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import {join} from "node:path";
 
-import {prepareFinalizedDesign, writeFinalizedDesign} from "../lib/design-finalized.ts";
+import {prepareFinalizedDesign, writeFinalizedDesign} from "../lib/design/design-finalized.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";

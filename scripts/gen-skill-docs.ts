@@ -6,8 +6,8 @@ import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync} from "no
 import {dirname, join, resolve} from "node:path";
 
 import {getHostConfig} from "../hosts";
-import {routingBlockForHost} from "../lib/routing-rules.ts";
-import {writeFileAtomic} from "../lib/file-transaction.ts";
+import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
+import {writeFileAtomic} from "../lib/atomic-file.ts";
 import {generateLlmsTxt, skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
 import {validateHostConfig, type HostConfig} from "./host-config.ts";
 import {

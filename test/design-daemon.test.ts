@@ -7,9 +7,9 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:f
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {clearPendingFeedback, readDesignFeedback} from "../lib/design-artifact.ts";
-import {ensureDesignDaemon, stopDesignDaemon} from "../lib/design-daemon-client.ts";
-import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
+import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-artifact.ts";
+import {ensureDesignDaemon, stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
+import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
 
 let root = "";
 let runtime: ReturnType<typeof createDesignDaemonRuntime>;

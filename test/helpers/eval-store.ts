@@ -6,7 +6,7 @@ import {hostname} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {deriveSlug, projectDir} from "../../bin/parax-slug.ts";
-import {expandTilde} from "../../lib/jsonl-store.ts";
+import {expandTilde} from "../../lib/atomic-file.ts";
 
 /**
  * 评测结果文件格式版本

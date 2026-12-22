@@ -105,7 +105,7 @@ Spec Review 没有可用轮次时，说明本次候选未审；先有有效轮�
 
 ## Dependencies
 
-[Plan](../../plan-doc.md#4-phases)、其 [Independent Review](gen-plan-independent-review.md#purpose) 和 Spec Review；[Plan Review](../../plan-review-doc.md#4-phases) 及 [Autoplan Inline Boundary](../../autoplan-doc.md#inline-review-boundary)；`bin/parax-plan.ts update-base / replace-base / read-revision`、`lib/plan-artifact.ts` 的基础字段；`bin/parax-spec-review.ts write plan` 的统计输入。
+[Plan](../../plan-doc.md#4-phases)、其 [Independent Review](gen-plan-independent-review.md#purpose) 和 Spec Review；[Plan Review](../../plan-review-doc.md#4-phases) 及 [Autoplan Inline Boundary](../../autoplan-doc.md#inline-review-boundary)；`bin/parax-plan.ts update-base / replace-base / read-revision`、`lib/artifacts/plan-artifact.ts` 的基础字段；`bin/parax-spec-review.ts write plan` 的统计输入。
 
 ## Tests
 

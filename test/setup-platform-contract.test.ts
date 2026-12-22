@@ -98,7 +98,7 @@ describe("Setup platform contract", () => {
     });
 
     test("keeps the Windows Browser launch probe on Node", () => {
-        const browser = source("lib/browser-setup.ts");
+        const browser = source("lib/browser/browser-chromium.ts");
         expect(browser).toContain('process.platform === "win32" ? "node" : process.execPath');
     });
 });

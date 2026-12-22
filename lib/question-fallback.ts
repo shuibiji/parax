@@ -76,3 +76,11 @@ export function isEmptyCodexAnswerResponse(response: unknown): boolean {
     const entries = Object.values(answers ?? {});
     return entries.length === 0 || entries.some((item) => !item?.answers?.some((text) => text.trim()));
 }
+
+/**
+ * 判断原生编号答案是否完整，保留用户正文中的错误提示文字
+ * @param text 工具结果或会话记录中的答复
+ */
+export function hasAgyAnswers(text: string): boolean {
+    return /^A1:[ \t]*\S/m.test(text) && !/^A\d+:[ \t]*(?:User Skipped)?[ \t]*$/im.test(text);
+}

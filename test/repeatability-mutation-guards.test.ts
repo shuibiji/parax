@@ -112,8 +112,8 @@ describe("repeatability mutation guards", () => {
     test("each load-bearing guard reaches a failing production test", () => {
         const baseline = runTests([
             "test/routing-probe.test.ts",
-            "test/routing-write.test.ts",
-            "test/branch-policy.test.ts",
+            "test/skill-routing-files.test.ts",
+            "test/safety-branch-guard.test.ts",
             "test/setup-cli-profiles.test.ts",
             "test/qa-artifact.test.ts",
             "test/design-artifact.test.ts",
@@ -128,16 +128,16 @@ describe("repeatability mutation guards", () => {
             ["test/routing-probe.test.ts"],
         );
         expectMutationFailure(
-            "lib/routing-write.ts",
+            "lib/platform/skill-routing-files.ts",
             "    if (missing !== null) {",
             "    if (false) {",
-            ["test/routing-write.test.ts"],
+            ["test/skill-routing-files.test.ts"],
         );
         expectMutationFailure(
-            "lib/branch-policy.ts",
+            "lib/safety/branch-guard.ts",
             "    return branch === base || patterns.some((pattern) => branchMatchesPattern(branch, pattern));",
             "    return branch === base;",
-            ["test/branch-policy.test.ts"],
+            ["test/safety-branch-guard.test.ts"],
         );
         expectMutationFailure(
             "setup.ts",
@@ -146,19 +146,19 @@ describe("repeatability mutation guards", () => {
             ["test/setup-cli-profiles.test.ts"],
         );
         expectMutationFailure(
-            "lib/qa-artifact.ts",
+            "lib/artifacts/qa-artifact.ts",
             "        if (JSON.stringify(existing) === JSON.stringify(record)) {\n            return run;\n        }",
             "        if (false) {\n            return run;\n        }",
             ["test/qa-artifact.test.ts"],
         );
         expectMutationFailure(
-            "lib/design-artifact.ts",
+            "lib/design/design-artifact.ts",
             "meta_json = excluded.meta_json",
             "meta_json = parax_designs.meta_json",
             ["test/design-artifact.test.ts"],
         );
         expectMutationFailure(
-            "lib/design-finalized.ts",
+            "lib/design/design-finalized.ts",
             "        writeFileAtomic(htmlFile, content);",
             "        if (!lstatSync(htmlFile, {throwIfNoEntry: false})) {\n            writeFileAtomic(htmlFile, content);\n        }",
             ["test/design-finalized.test.ts"],

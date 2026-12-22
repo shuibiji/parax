@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
 import {isErrorResponse} from "../hosts/claude/hooks/auq-error-fallback-hook.ts";
 import {isEmptyCodexAnswerResponse} from "../lib/question-fallback.ts";
-import {isTransientApiErrorMessage} from "../lib/api-recovery-common.ts";
+import {isTransientApiErrorMessage} from "../lib/api-recovery/api-recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "claude", "hooks", "auq-error-fallback-hook");

@@ -16,14 +16,14 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
 
-import {type BrowserRequest} from "../lib/browser-commands.ts";
+import {type BrowserRequest} from "../lib/browser/browser-commands.ts";
 import {
     browserDaemonStatus,
     ensureBrowserDaemon,
     sendBrowserCommand,
     stopBrowserDaemon,
-} from "../lib/browser-daemon-client.ts";
-import {createBrowserDaemonRuntime, startBrowserDaemon} from "../lib/browser-daemon.ts";
+} from "../lib/browser/browser-daemon-client.ts";
+import {createBrowserDaemonRuntime, startBrowserDaemon} from "../lib/browser/browser-daemon.ts";
 import {
     acquireBrowserProfileLock,
     BROWSER_DAEMON_MARKER,
@@ -33,7 +33,7 @@ import {
     verifyBrowserProcessIdentity,
     writeBrowserState,
     type BrowserDaemonState,
-} from "../lib/browser-state.ts";
+} from "../lib/browser/browser-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];

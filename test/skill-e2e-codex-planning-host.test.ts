@@ -20,7 +20,7 @@ import {
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
-import {readStoredPlan} from "../lib/plan-artifact.ts";
+import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {
     createEvalCollector,
     evalsEnabled,

@@ -13,14 +13,14 @@ import {
     suggestSmartBranchName,
     validateBranchName,
     type BranchType,
-} from "../lib/branch-policy.ts";
+} from "../lib/safety/branch-guard.ts";
 import {
     resolveBranchSettings,
     writeProjectSettings,
     type BranchNamingSettings,
     type ProjectSettings,
     type ResolvedBranchSettings,
-} from "../lib/project-settings.ts";
+} from "../lib/config/settings.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 // 支持的分支策略操作

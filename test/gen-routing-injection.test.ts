@@ -6,7 +6,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {routingBlockForHost} from "../lib/routing-rules.ts";
+import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 
 const ROOT = join(import.meta.dir, "..");

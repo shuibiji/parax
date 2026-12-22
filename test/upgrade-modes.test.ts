@@ -16,7 +16,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {writeBrowserState, isProcessAlive} from "../lib/browser-state.ts";
+import {writeBrowserState, isProcessAlive} from "../lib/browser/browser-state.ts";
 
 import {releaseServer} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -134,7 +134,7 @@ function writeRepair(path: string, fail = false, browserScript = BROWSER_SCRIPT)
     writeFileSync(path, `
 import {mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {isOwnedRuntimeRoot} from ${JSON.stringify(join(ROOT, "lib/runtime-ownership.ts"))};
+import {isOwnedRuntimeRoot} from ${JSON.stringify(join(ROOT, "lib/platform/ownership.ts"))};
 const codex = join(process.env.HOME, ".codex", "parax");
 const legacy = join(process.env.HOME, ".codex", "skills", "parax");
 const roots = [join(process.env.HOME, ".parax", "runtime"), codex]

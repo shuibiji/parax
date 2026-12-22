@@ -4,8 +4,8 @@
 import {spawnSync} from "node:child_process";
 import {realpathSync} from "node:fs";
 import {readSessionKind} from "../lib/question-fallback.ts";
-import {inspectRoutingInstructions} from "../lib/routing-write.ts";
-import {getConfigValue} from "./parax-config.ts";
+import {inspectRoutingInstructions} from "../lib/platform/skill-routing-files.ts";
+import {getConfigValue} from "../lib/config/settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 import {runUpgradeCheck} from "./parax-upgrade-check.ts";
 

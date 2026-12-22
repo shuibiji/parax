@@ -5,7 +5,7 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {setReviewRoute} from "../lib/agent-config";
+import {setExternalRoute} from "../lib/agents/routes";
 import {withParaxDb, withTransaction} from "../lib/db";
 
 const bin = join(import.meta.dir, "../bin");
@@ -182,7 +182,7 @@ test.each([
     const root = seedRoutes();
     for (const m of [0, 1] as const) {
         for (const e of [0, 1] as const) {
-            withParaxDb(root, db => setReviewRoute(db, host, agent, {
+            withParaxDb(root, db => setExternalRoute(db, host, agent, {
                 review_model_id: modelId, review_effort_id: effortId, review_model_manual: m, review_effort_manual: e,
             }));
             const model = m ? `${agent}-model` : null;
@@ -198,7 +198,7 @@ test.each([
 
 test("a model with no effort omits the argument and reports null", () => {
     const root = seedRoutes();
-    withParaxDb(root, db => setReviewRoute(db, "claude", "agy", {
+    withParaxDb(root, db => setExternalRoute(db, "claude", "agy", {
         review_model_id: "flat", review_effort_id: null, review_model_manual: 1, review_effort_manual: 0,
     }));
     expect(call(["preflight", "--host", "claude"])).toMatchObject({agent: "agy", model: "flat-model", effort: null});
@@ -219,7 +219,7 @@ test("a one-time model without efforts drops inherited and explicit levels for t
     expectOverrides("agy", "flat-model", null);
     call(["consult", ...args, "--resume", id, "--effort", "max"]);
     expectOverrides("agy", "flat-model", null);
-    withParaxDb(root, db => setReviewRoute(db, "codex", "claude"));
+    withParaxDb(root, db => setExternalRoute(db, "codex", "claude"));
     call(["--host", "agy", "--agent", "codex", "review", "-m", "flat-model", "--xhigh"]);
     expectOverrides("codex", "flat-model", "xhigh");
     call(["--host", "codex", "--agent", "agy", "review", "-m", "flat-model", "--xhigh"]);
@@ -278,7 +278,7 @@ test("legacy runs stay on Codex and explicit probes use the effective Codex mode
     expectOverrides("codex", null, null);
     call(["run", "review", "-m", "once", "--xhigh"], 0, "parax-codex.ts");
     expectOverrides("codex", "once", "xhigh");
-    withParaxDb(root, db => setReviewRoute(db, "claude", "codex", {
+    withParaxDb(root, db => setExternalRoute(db, "claude", "codex", {
         review_model_id: "m2", review_effort_id: "e2", review_model_manual: 1, review_effort_manual: 1,
     }));
     call(["run", "review"], 0, "parax-codex.ts");

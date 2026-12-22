@@ -8,26 +8,26 @@ import {tmpdir} from "node:os";
 import path, {basename, dirname, join, win32} from "node:path";
 
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {replaceApprovedMockups} from "../lib/artifacts/plan-artifact.ts";
 import {
     qaSourceCommit,
     createQaRun,
     readQaRun,
     recordQaExecution,
     writeQaEvidence,
-} from "../lib/qa-artifact.ts";
+} from "../lib/artifacts/qa-artifact.ts";
 import {
     createVisualComparisonArtifact,
     finalizeVisualComparisonArtifact,
     readVisualComparisonArtifact,
     recordVisualComparison,
     recordVisualComparisons,
-} from "../lib/design-visual-comparison.ts";
+} from "../lib/artifacts/qa-visual-comparison.ts";
 import {
     executeQaRecord,
     qaNotApplicableRecord,
     qaUnverifiedRecord,
-} from "../lib/qa-execution.ts";
+} from "../lib/artifacts/qa-execution.ts";
 
 const PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",

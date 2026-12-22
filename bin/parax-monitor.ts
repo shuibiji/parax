@@ -2,7 +2,7 @@
 /**
  * @fileoverview 启动只读监视器或追踪受管任务的双流日志
  */
-import {runMonitor} from "../lib/orchestrator/monitor/view";
+import {runMonitor} from "../lib/orchestrator/monitor-view";
 
 /**
  * 从两个文件的起点分别跟读新增字节

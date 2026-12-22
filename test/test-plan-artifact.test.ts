@@ -6,8 +6,8 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, chmodSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {readPlanning, writePlanning} from "../lib/plan-artifact";
-import {parseTestPlanInput} from "../lib/test-plan.ts";
+import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {parseTestPlanInput} from "../lib/artifacts/test-plan.ts";
 
 const cli = join(import.meta.dir, "../bin/parax-test-plan.ts");
 const input = {

@@ -18,13 +18,13 @@ import {isAbsolute, join, resolve} from "node:path";
 import {
     CAREFUL_VERDICT,
     checkCareful,
-} from "../../../lib/careful-policy.ts";
-import {writeFileAtomic} from "../../../lib/file-transaction.ts";
+} from "../../../lib/safety/careful.ts";
+import {writeFileAtomic} from "../../../lib/atomic-file.ts";
 import {
     checkFreezeBoundary,
     freezeStatePath,
     readFreezeBoundary,
-} from "../../../lib/freeze-policy.ts";
+} from "../../../lib/safety/freeze.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "../../../bin/parax-slug.ts";
 
 /**

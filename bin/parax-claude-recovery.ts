@@ -3,13 +3,13 @@
  * @fileoverview 管理 Claude API 中断恢复和 Codex 会话诊断
  */
 
-import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/codex-recovery.ts";
+import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/api-recovery/codex-recovery.ts";
 import {
     cancelClaudeRecovery,
     inspectClaudeRecovery,
     runClaudeRecoveryWorker,
     CLAUDE_RECOVERY_WORKER_MARKER,
-} from "../lib/claude-recovery.ts";
+} from "../lib/api-recovery/claude-recovery.ts";
 
 /**
  * 输出命令帮助

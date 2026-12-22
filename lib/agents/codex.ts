@@ -4,13 +4,13 @@
 import {readFileSync, realpathSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
-import {writeFileAtomic} from "../file-transaction.ts";
+import {writeFileAtomic} from "../atomic-file.ts";
 import {readImageMetadata} from "../image-metadata.ts";
-import {paraxStateRoot} from "../project-settings.ts";
+import {paraxStateRoot} from "../config/settings.ts";
 import {
     AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentCheck, type AgentDriver, type AgentRequest, type AgentTokens,
     agentResult, authFailureReason, capText, probeCli, runtimeBinEnv, spawnWithTimeout,
-} from "./index.ts";
+} from "./driver.ts";
 
 /**
  * 构建只带首选密钥的 Codex 子进程环境
@@ -353,7 +353,7 @@ function run(request: AgentRequest & {scope?: string[]}, sessionId?: string) {
 }
 
 export const codexDriver = {
-    probe, probeModel, run, resume: (id, request) => run(request, id),
+    probe, probeModel, run, resume: (sessionId, request) => run(request, sessionId),
 } satisfies AgentDriver & {probeModel: typeof probeModel};
 
 /**

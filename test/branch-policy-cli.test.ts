@@ -8,7 +8,7 @@ import {basename, join} from "node:path";
 
 import {slugCacheKey} from "../bin/parax-slug.ts";
 import {ensureProject, findProject, normalizeGitRemote, withParaxDb, withParaxDbReadOnly} from "../lib/db";
-import {writeProjectSettings} from "../lib/project-settings.ts";
+import {writeProjectSettings} from "../lib/config/settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
     lifecycleEnvironment,

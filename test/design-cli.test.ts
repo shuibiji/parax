@@ -9,10 +9,10 @@ import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
-import {saveDesign} from "../lib/design-artifact.ts";
-import {writePlanning} from "../lib/plan-artifact.ts";
-import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
-import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
+import {saveDesign} from "../lib/design/design-artifact.ts";
+import {writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
+import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");

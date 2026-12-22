@@ -11,7 +11,7 @@ import {
     redactBrowserValue,
     validateBrowserPath,
     validateBrowserUrl,
-} from "../lib/browser-commands.ts";
+} from "../lib/browser/browser-commands.ts";
 
 const roots: string[] = [];
 

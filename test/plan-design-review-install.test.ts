@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
-import {resolveBrowserExecutablePath} from "../lib/browser-setup.ts";
+import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {chromium} from "playwright";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 

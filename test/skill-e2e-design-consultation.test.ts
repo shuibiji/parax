@@ -9,11 +9,11 @@ import {chromium} from "playwright";
 
 import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
-import {designRow} from "../lib/design-artifact.ts";
-import {readPlanning, readStoredPlan} from "../lib/plan-artifact.ts";
-import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
-import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
-import {parseDesignSystem, readDesignSystemInputFile, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
+import {designRow} from "../lib/design/design-artifact.ts";
+import {readPlanning, readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
+import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {parseDesignSystem, readDesignSystemInputFile, renderDesignSystemInput} from "../lib/design/design-system-artifact.ts";
 import {assertConsultationCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";

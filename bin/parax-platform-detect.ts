@@ -7,8 +7,8 @@ import {spawnSync} from "node:child_process";
 import {existsSync} from "node:fs";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
-import {codexSkillsRoot, hostConfigRoot} from "../lib/routing-write.ts";
-import {agyPluginRoot, isOwnedRuntime, isOwnedRuntimeRoot} from "../lib/runtime-ownership.ts";
+import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
+import {agyPluginRoot, isOwnedRuntime, isOwnedRuntimeRoot} from "../lib/platform/ownership.ts";
 import {validateAllConfigs, type HostConfig} from "../scripts/host-config.ts";
 import {generatedSkillName} from "../scripts/host-docs.ts";
 

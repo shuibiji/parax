@@ -11,7 +11,7 @@ import {
     APPROVED_MOCKUPS_HEADING,
     extractApprovedMockups,
     replaceApprovedMockups,
-} from "../lib/plan-artifact.ts";
+} from "../lib/artifacts/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan.ts");
@@ -296,7 +296,7 @@ describe("Approved Mockups publication wiring", () => {
     test("review and ship keep design evidence informational rather than granting clearance", () => {
         const review = product("review");
         expect(review).toContain("Keep each approved row's original `path` as its CASE key.");
-        expect(review).toContain("To view images, use `mockupPaths` from `${PARAX_ROOT}/lib/plan-artifact.ts` with the current `paraxStateRoot()`, the selected Plan's slug and `PLAN_SNAPSHOT.approvedMockups.map(row => row.path)`.");
+        expect(review).toContain("To view images, use `mockupPaths` from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts` with the current `paraxStateRoot()`, the selected Plan's slug and `PLAN_SNAPSHOT.approvedMockups.map(row => row.path)`.");
         expect(review).toContain("For each applicable screen open the resolved PNG at its final row's index and compare the implementation with its `direction` and `notes`.");
         expect(review).toContain("No optional material: skip");
         expect(review).toContain("Ship reads the current review row and decides its own clearance");

@@ -5,7 +5,7 @@
 
 import {readFileSync, realpathSync} from "node:fs";
 
-import {collaborationPaths} from "../lib/project-settings.ts";
+import {collaborationPaths} from "../lib/config/settings.ts";
 import {
     addTodo,
     annotateTodoFixed,
@@ -17,7 +17,7 @@ import {
     todoStats,
     type TodoInput,
     type TodosReorganizeInput,
-} from "../lib/todos-artifact.ts";
+} from "../lib/artifacts/todos-artifact.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 // 待办命令支持的子命令

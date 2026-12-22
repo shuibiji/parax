@@ -7,9 +7,9 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} 
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {saveDesign} from "../lib/design-artifact.ts";
-import {readDesignTasteProfile, recordDesignTaste} from "../lib/design-taste.ts";
-import {writePlanning} from "../lib/plan-artifact.ts";
+import {saveDesign} from "../lib/design/design-artifact.ts";
+import {readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
+import {writePlanning} from "../lib/artifacts/plan-artifact.ts";
 
 const roots: string[] = [];
 const NOW = new Date("2026-09-10T10:00:00.000Z");
@@ -236,7 +236,7 @@ describe("design taste profile", () => {
     test("serializes concurrent updates without losing either session", async () => {
         const fx = fixture();
         const script = join(fx.root, "record.ts");
-        writeFileSync(script, `import {recordDesignTaste} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "design-taste.ts"))};\nrecordDesignTaste({stateRoot: process.argv[2], slug: "owner-repo", variant: process.argv[3], action: "rejected", reason: "fonts: Geist"});\n`);
+        writeFileSync(script, `import {recordDesignTaste} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "design", "design-taste.ts"))};\nrecordDesignTaste({stateRoot: process.argv[2], slug: "owner-repo", variant: process.argv[3], action: "rejected", reason: "fonts: Geist"});\n`);
         const processes = [0, 1].map(() => Bun.spawn(["bun", script, fx.stateRoot, fx.variant], {stdout: "ignore", stderr: "pipe"}));
         expect(await Promise.all(processes.map((process) => process.exited))).toEqual([0, 0]);
         const profile = readDesignTasteProfile(fx.stateRoot, fx.slug);

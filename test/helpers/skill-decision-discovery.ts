@@ -8,7 +8,7 @@ import {
     CODEX_SUBCOMMANDS,
 } from "../../bin/parax-codex.ts";
 import {getHostConfig} from "../../hosts";
-import {CAREFUL_VERDICT} from "../../lib/careful-policy.ts";
+import {CAREFUL_VERDICT} from "../../lib/safety/careful.ts";
 import {renderTemplate} from "../../scripts/gen-skill-docs.ts";
 import {
     PLANNING_VOICE_PHASES,

@@ -7,7 +7,7 @@ import {
     spawnBrowserXvfb,
     shouldSpawnBrowserXvfb,
     type BrowserXvfbHandle,
-} from "../lib/browser-xvfb.ts";
+} from "../lib/browser/browser-xvfb.ts";
 
 let handle: BrowserXvfbHandle | null = null;
 

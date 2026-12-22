@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证设计成品的十字段结构、源码回读和本轮迭代
  */
-import {writePlanning} from "../lib/plan-artifact";
+import {writePlanning} from "../lib/artifacts/plan-artifact";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
@@ -13,7 +13,7 @@ import {
     prepareFinalizedDesign,
     readFinalizedDesign,
     writeFinalizedDesign,
-} from "../lib/design-finalized.ts";
+} from "../lib/design/design-finalized.ts";
 
 // 作为页面来源的一像素图片
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6hUAAAAASUVORK5CYII=", "base64");

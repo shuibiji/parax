@@ -9,7 +9,7 @@ import {join} from "node:path";
 import {withParaxDbReadOnly} from "../lib/db";
 import {localBranches} from "../bin/parax-branch-policy.ts";
 import {slugCacheKey} from "../bin/parax-slug.ts";
-import type {InteractiveConfigSpec} from "../lib/interactive-prompts.ts";
+import type {ConfigMenuSpec} from "../lib/config/menu.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
@@ -151,7 +151,7 @@ describe("session configuration entry", () => {
     test.each([...HOSTS])(
         "%s displays read-only menu inputs and preserves global command results", (host) => {
             const fx = fixture(host);
-            const menu = block(fx.product, "currentInteractiveConfigSpecs");
+            const menu = block(fx.product, "currentConfigMenuSpecs");
             const lines = block(fx.product, 'parax-config.ts" list').split("\n");
             /**
              * 在仓外执行指定的全局命令行
@@ -168,13 +168,13 @@ describe("session configuration entry", () => {
             }
             const cold = fx.run(menu);
             expect(cold.status, cold.stderr).toBe(0);
-            const specs: InteractiveConfigSpec[] = JSON.parse(cold.stdout);
+            const specs: ConfigMenuSpec[] = JSON.parse(cold.stdout);
             expect(specs.map(spec => [spec.number, spec.key, spec.scope, spec.action, spec.current, spec.values.join("|")]))
                 .toEqual(ITEMS.map((row, index) => [index + 1, ...row]));
             expect(specs.slice(0, 6).map(spec => spec.source)).toEqual(Array(6).fill("default"));
             expect(specs.slice(11, 17).map(spec => spec.source)).toEqual(["auto", "follow global", "unset",
                 "built-in (main, master, develop, developer, uat, test) + extra", "default", "built-in + global + project"]);
-            const outside: InteractiveConfigSpec[] = JSON.parse(fx.run(menu, fx.root).stdout);
+            const outside: ConfigMenuSpec[] = JSON.parse(fx.run(menu, fx.root).stdout);
             expect(specs[17]).toMatchObject({number: 18, key: "monitor_enabled", scope: "global", source: "default"});
             expect(outside.slice(17)).toEqual([specs[17]!]);
             expect(outside.slice(0, 11)).toEqual(specs.slice(0, 11));
@@ -235,8 +235,8 @@ describe("session configuration entry", () => {
 
     test("a broken GIT_DIR reports the Git error and preserves non-project rows", () => {
         const fx = fixture("claude");
-        const menu = block(fx.product, "currentInteractiveConfigSpecs");
-        const rows: InteractiveConfigSpec[] = JSON.parse(fx.run(`export GIT_DIR="$HOME/missing"\n${menu}`).stdout);
+        const menu = block(fx.product, "currentConfigMenuSpecs");
+        const rows: ConfigMenuSpec[] = JSON.parse(fx.run(`export GIT_DIR="$HOME/missing"\n${menu}`).stdout);
         const normal = JSON.parse(fx.run(menu).stdout);
         expect(rows.slice(0, 11)).toEqual(normal.slice(0, 11));
         expect(rows.slice(17)).toEqual([normal[17]]);
@@ -246,7 +246,7 @@ describe("session configuration entry", () => {
 
     test.each([...HOSTS])("%s uses the configuration default root for bootstrap when the state root is empty", host => {
         const fx = fixture(host);
-        const menu = `export PARAX_STATE_ROOT=""\n${block(fx.product, "currentInteractiveConfigSpecs")}`;
+        const menu = `export PARAX_STATE_ROOT=""\n${block(fx.product, "currentConfigMenuSpecs")}`;
         const audit = `export PARAX_STATE_ROOT=""\n${block(fx.product, "parax-design.ts")}`;
         const {slug} = JSON.parse(fx.run(menu).stdout)[15];
         const result = fx.run(audit, fx.cwd, ["bootstrap-decline", slug]);
@@ -258,7 +258,7 @@ describe("session configuration entry", () => {
 
     test.each([...HOSTS])("%s uses the menu slug for bootstrap and loads branches only on demand", (host) => {
         const fx = fixture(host);
-        const menu = block(fx.product, "currentInteractiveConfigSpecs");
+        const menu = block(fx.product, "currentConfigMenuSpecs");
         const audit = block(fx.product, "parax-design.ts");
         const branches = block(fx.product, "localBranches");
         const slug = JSON.parse(fx.run(menu).stdout)[15].slug;
@@ -275,7 +275,7 @@ describe("session configuration entry", () => {
         }
     });
 
-    test.each([...HOSTS])(
+    test.each([...HOSTS] as const)(
         "%s guards the project writer and returns the applied patch", (host) => {
             const fx = fixture(host);
             const configure = block(fx.product, 'parax-branch-policy.ts" configure');

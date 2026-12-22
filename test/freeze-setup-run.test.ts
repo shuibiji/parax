@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -414,10 +414,11 @@ describe("Unfreeze state removal", () => {
 describe("Freeze context and input", () => {
     test("runs the Unfreeze command without a preset slug from an installation with spaces", () => {
         const installation = join(home, "installed runtime");
-        for (const file of ["bin/parax-freeze.ts", "bin/parax-slug.ts", "lib/freeze-policy.ts", "lib/file-transaction.ts",
-            "lib/project-settings.ts", "lib/branch-policy.ts", "lib/db"]) {
-            mkdirSync(join(installation, file, ".."), {recursive: true});
-            cpSync(join(ROOT, file), join(installation, file), {recursive: true});
+        for (const file of ["bin/parax-freeze.ts", "bin/parax-slug.ts", "lib/safety/freeze.ts", "lib/atomic-file.ts",
+            "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/db", "lib/orchestrator/runtime-types.ts"]) {
+            const dst = join(installation, file);
+            mkdirSync(dirname(dst), {recursive: true});
+            cpSync(join(ROOT, file), dst, {recursive: true});
         }
         writeFileSync(join(workdir, "package.json"), '{"name":"standalone"}\n');
         const template = readFileSync(join(ROOT, "skills/unfreeze/SKILL.md.tmpl"), "utf8");

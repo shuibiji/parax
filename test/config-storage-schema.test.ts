@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {getConfigValue} from "../bin/parax-config.ts";
+import {getConfigValue} from "../lib/config/settings.ts";
 import {withParaxDb, withParaxDbReadOnly, type UserConfigRow} from "../lib/db";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 

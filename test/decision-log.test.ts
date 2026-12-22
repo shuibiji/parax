@@ -7,7 +7,7 @@ import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Database} from "bun:sqlite";
-import {readPlanning} from "../lib/plan-artifact";
+import {readPlanning} from "../lib/artifacts/plan-artifact";
 import {appendEvent, compactDecisions, createDecision, createReference, datamark, filterByScope,
     readActive, type ActiveDecision} from "../lib/decision-log";
 

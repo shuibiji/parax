@@ -17,7 +17,7 @@ import {
     inspectCodexHooks,
     installCodexHooks,
     removeCodexHooks,
-} from "../lib/codex-hooks.ts";
+} from "../lib/platform/codex-hooks.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -122,7 +122,7 @@ describe("Codex Hook lifecycle", () => {
         }, null, 2)}\n`);
         const runner = join(sandbox, "install-codex-hooks.ts");
         writeFileSync(runner, `
-import {installCodexHooks} from ${JSON.stringify(join(ROOT, "lib", "codex-hooks.ts"))};
+import {installCodexHooks} from ${JSON.stringify(join(ROOT, "lib", "platform", "codex-hooks.ts"))};
 installCodexHooks(process.argv[2], process.argv[3]);
 `);
         const children = [0, 1].map(() => Bun.spawn([

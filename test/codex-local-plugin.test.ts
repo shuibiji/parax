@@ -23,7 +23,7 @@ import {
     pluginMatches,
     removeCodexPlugin,
     type CodexPluginIdentity,
-} from "../lib/codex-plugin.ts";
+} from "../lib/platform/codex-plugin.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");

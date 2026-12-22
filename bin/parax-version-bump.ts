@@ -7,14 +7,14 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
-import {validateBranchName} from "../lib/branch-policy.ts";
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {validateBranchName} from "../lib/safety/branch-guard.ts";
+import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 import {
     containedPath,
     parseVersionContent,
     parseVersionValue,
     resolveVersionArtifactPath,
-} from "../lib/version-artifact.ts";
+} from "../lib/artifacts/version-artifact.ts";
 
 // 缺少版本文件时使用的初始版本
 const DEFAULT = "0.0.0";

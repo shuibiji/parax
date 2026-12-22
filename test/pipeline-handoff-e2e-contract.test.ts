@@ -49,6 +49,7 @@ const productionBashHelper = between(
     "function sourceSnapshot(",
 );
 const fullPipeline = source.slice(source.indexOf(fullPipelineAnchor));
+const shipAnchor = "const shipResult = await runSkill(";
 
 describe("CASE handoff receipts", () => {
     test("only the exact successful main-session read during Engineering counts", () => {
@@ -149,7 +150,9 @@ describe("real-agent short-chain handoff contracts", () => {
         expect(reviewShip).toContain("disallowedReadOnlyShipOperations({");
         expect(reviewShip).toContain("visibleAssistantText(shipResult)");
         expect(reviewShip).toContain("expect(sourceSnapshot(scene)).toEqual(beforeShip)");
-        expect(reviewShip).toContain('expect(readFileSync(planPath, "utf8")).toBe(planArtifact)');
+        const shipStart = reviewShip.indexOf(shipAnchor);
+        expect(shipStart).toBeGreaterThanOrEqual(0);
+        expect(reviewShip.slice(shipStart)).toContain("expect(readStoredPlan(scene.state, planPath).body).toBe(planArtifact)");
         expect(reviewShip).toContain('row["type"] === "ship"');
     });
 
@@ -257,7 +260,9 @@ describe("complete recommended pipeline contract", () => {
         expect(fullPipeline).toContain("const shipCommands = mainSessionCalls(shipResult)");
         expect(fullPipeline).toContain('command.includes("bun test")');
         expect(fullPipeline).toContain("visibleAssistantText(shipResult)");
-        expect(fullPipeline).toContain('expect(readFileSync(planPath, "utf8")).toBe(reviewedPlanBody)');
+        const shipStart = fullPipeline.indexOf(shipAnchor);
+        expect(shipStart).toBeGreaterThanOrEqual(0);
+        expect(fullPipeline.slice(shipStart)).toContain("expect(readStoredPlan(scene.state, planPath).body).toBe(reviewedPlanBody)");
         expect(fullPipeline).toContain('row["type"] === "ship"');
     });
 });

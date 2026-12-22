@@ -6,7 +6,7 @@ import {chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, sym
 import {join} from "node:path";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
-import {readUserConfig} from "../lib/project-settings";
+import {readUserConfig} from "../lib/config/settings";
 import {seedConfig} from "./helpers/support-e2e-cases.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";

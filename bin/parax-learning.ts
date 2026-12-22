@@ -3,9 +3,9 @@
  */
 import {readFileSync} from "node:fs";
 import {newId, utcNow, type LearningRow} from "../lib/db";
-import {hasInjection} from "../lib/decision-log";
-import {readPlanning, writePlanning} from "../lib/plan-artifact";
-import {paraxStateRoot} from "../lib/project-settings";
+import {hasInjection} from "../lib/decision-log.ts";
+import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {paraxStateRoot} from "../lib/config/settings";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 
 // 支持的经验类型

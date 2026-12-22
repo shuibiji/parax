@@ -13,14 +13,14 @@ import {
 import {homedir} from "node:os";
 import {dirname, join, resolve, sep} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
-import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
-import {inspectClaudeRecovery} from "../lib/claude-recovery.ts";
-import {inspectCodexHooks} from "../lib/codex-hooks.ts";
-import {resolveReviewRoute} from "../lib/agent-config";
-import {type AgentName, runtimeBinEnv} from "../lib/agents";
+import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
+import {inspectClaudeRecovery} from "../lib/api-recovery/claude-recovery.ts";
+import {inspectCodexHooks} from "../lib/platform/codex-hooks.ts";
+import {resolveExternalRoute} from "../lib/agents/routes";
+import {type AgentName, runtimeBinEnv} from "../lib/agents/driver";
 import {codexChildEnv} from "../lib/agents/codex.ts";
-import {paraxStateRoot} from "../lib/project-settings";
-import {readRoutingInstructions, routingInstructionPath} from "../lib/routing-write.ts";
+import {paraxStateRoot} from "../lib/config/settings";
+import {readRoutingInstructions, routingInstructionPath} from "../lib/platform/skill-routing-files.ts";
 import {
     codexPluginId,
     codexPluginPaths,
@@ -30,7 +30,7 @@ import {
     listInstalledCodexPlugins,
     marketplaceMatches,
     pluginMatches,
-} from "../lib/codex-plugin.ts";
+} from "../lib/platform/codex-plugin.ts";
 import {
     agyPluginRoot,
     isOwnedRuntime,
@@ -39,7 +39,7 @@ import {
     pathEntryExists,
     RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
-} from "../lib/runtime-ownership.ts";
+} from "../lib/platform/ownership.ts";
 import {externalSkillName, generatedSkillName} from "../scripts/host-docs.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
@@ -1079,7 +1079,7 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
     try {
         const root = paraxStateRoot();
         for (const host of installedHosts) {
-            targets.add(resolveReviewRoute(root, host).target);
+            targets.add(resolveExternalRoute(root, host).target);
         }
     } catch (error) {
         fail(`Review routing: ${(error as Error).message}`);

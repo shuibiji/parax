@@ -13,7 +13,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {appendBrowserLog, appendBrowserRuntimeLog} from "../lib/browser-logs.ts";
+import {appendBrowserLog, appendBrowserRuntimeLog} from "../lib/browser/browser-logs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -193,7 +193,7 @@ describe("Browser persistent logs", () => {
                 "bun",
                 "--eval",
                 [
-                    'import {appendBrowserLog, appendBrowserRuntimeLog} from "./lib/browser-logs.ts";',
+                    'import {appendBrowserLog, appendBrowserRuntimeLog} from "./lib/browser/browser-logs.ts";',
                     "for (let index = 0; index < 20; index++) {",
                     "appendBrowserLog(process.env.LOG_PATH, {",
                     'timestamp: "2026-08-29T00:00:00.000Z",',

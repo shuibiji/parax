@@ -5,12 +5,12 @@ import {describe, expect, test} from "bun:test";
 import {copyFileSync, mkdirSync} from "node:fs";
 import {join} from "node:path";
 
-import {readPlanning} from "../lib/plan-artifact.ts";
+import {readPlanning} from "../lib/artifacts/plan-artifact.ts";
 import {
     createDesignReport, readDesignBaseline, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
     writeDesignReportScores, writeDesignReportSection,
-} from "../lib/design-audit.ts";
-import {addTodo, initializeTodos, readTodosSnapshot} from "../lib/todos-artifact.ts";
+} from "../lib/design/design-audit.ts";
+import {addTodo, initializeTodos, readTodosSnapshot} from "../lib/artifacts/todos-artifact.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {fixture, server} from "./helpers/design-review-e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";

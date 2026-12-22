@@ -17,7 +17,7 @@ import {join} from "node:path";
 import {chromium} from "playwright";
 
 import {applyConfigChanges} from "../bin/parax-config.ts";
-import {readUserConfig} from "../lib/project-settings.ts";
+import {readUserConfig} from "../lib/config/settings.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");

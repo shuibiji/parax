@@ -107,7 +107,9 @@ export function setupSkillFixture(options: {
         if (!existsSync(source)) {
             throw new Error(`Fixture runtime asset is missing: ${source}`);
         }
-        cpSync(source, join(root, relativePath), {recursive: true});
+        const dst = join(root, relativePath);
+        mkdirSync(dirname(dst), {recursive: true});
+        cpSync(source, dst, {recursive: true});
     }
 
     for (const [relativePath, content] of Object.entries(options.fixtures ?? {})) {
