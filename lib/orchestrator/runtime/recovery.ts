@@ -33,7 +33,8 @@ export type Continuation = {
     );
     remainingScope: string;
     canPush?: () => boolean;
-    resumeNative: (argv: string[]) => Promise<{session_id: string | null} | null>;
+    sessionId?: string;
+    resumeNative: (sessionId: string) => Promise<{session_id: string | null} | null>;
 };
 
 type Checkout = {path: string; branch: string; commit: string};
@@ -124,12 +125,9 @@ async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation |
     if (!next || job.status === "completed") {
         return {action: "blocked", reason: "Continuation not authorized", firstStep, evidence};
     }
-    const run = runs.findLast(item => item.run_kind === next.kind);
-    const id = run?.cli_session_id;
+    const id = next.sessionId ?? runs.findLast(item => item.run_kind === next.kind)?.cli_session_id;
     if (next.sameMachine && id && !/^-|\s/.test(id)) {
-        const agent = run.agent_code;
-        const argv = agent === "codex" ? [agent, "exec", "resume", id] : [agent, "--resume", id];
-        const result = await next.resumeNative(argv).catch(() => null);
+        const result = await next.resumeNative(id);
         if (result?.session_id === id) {
             return {action: "resume_native", session_id: id, firstStep, evidence};
         }
@@ -285,7 +283,7 @@ export async function reconcileJob(input: {
         const tree = checkout(job);
         if (point.kind === "implement") {
             const test = withParaxDbReadOnly(stateRoot, db => latestTest(db, project, tree.branch, point.label));
-            if (test && test.command === point.command && !test.is_redacted
+            if (test && test.created_at >= job.created_at && test.command === point.command && !test.is_redacted
                 && test.commit_sha === tree.commit && test.is_dirty === 0 && test.exit_code === 0) {
                 return {action: "backfill_only", evidence: {tree, testId: test.id}};
             }

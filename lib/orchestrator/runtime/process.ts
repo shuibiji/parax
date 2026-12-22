@@ -9,7 +9,7 @@ import {SUPERVISED_JOB_ID_ENV} from "../../api-recovery-common";
 import {newId, projectStateDir, utcNow, withSqliteBusyRetry} from "../../db";
 import {SESSION_KIND_ENV} from "../../question-fallback";
 import {listJobRuns} from "./store";
-import {LOG_TAIL_BYTES, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus} from "./types";
+import {LOG_TAIL_BYTES, runLogPath, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus} from "./types";
 
 export {SUPERVISED_JOB_ID_ENV};
 
@@ -674,9 +674,9 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
     mkdirSync(dir, {recursive: true});
     // 用已认领的调用编号保留每次错误日志，续跑后仍能逐次核对
     const run = listJobRuns(stateRoot, options.jobId).findLast(row => row.status === "starting");
-    const prefix = join(dir, run?.id ?? newId());
-    const stdoutPath = `${prefix}.stdout.log`;
-    const stderrPath = `${prefix}.stderr.log`;
+    const runId = run?.id ?? newId();
+    const stdoutPath = runLogPath(dir, runId, "stdout");
+    const stderrPath = runLogPath(dir, runId, "stderr");
     const out = openSync(stdoutPath, "wx", 0o600);
     let err: number | undefined;
     try {

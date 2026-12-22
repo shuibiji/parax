@@ -144,13 +144,15 @@ test.each(["empty-run", "task"])("a published %s is counted only for the selecte
 test("implementation checks the latest matching unit receipt against the clean checkout", async () => {
     const input = {...job({skill_name: "implement"}), checkpoint: unit};
     expect(await reconcileJob(input)).toMatchObject({action: "blocked", firstStep: "unit_tests"});
-    for (const exit of [0, 1]) {
+    const created = findJob(stateRoot, input.jobId)!.created_at;
+    const older = new Date(Date.parse(created) - 1).toISOString();
+    for (const [testId, time, exit] of [["old", older, 0], ["test-0", created, 0], ["test-1", created, 1]] as const) {
         writePlanning(stateRoot, slug, (db, id, user) => db.run(`INSERT INTO parax_test_evidence
             (id, created_by, created_at, updated_by, updated_at, project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty)
             VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, 'unit', ?6, 0, ?7, 1, ?8, 0)`,
-        [`test-${exit}`, user, new Date().toISOString(), id, branch, unit.command, exit, commit]));
+        [testId, user, time, id, branch, unit.command, exit, commit]));
         const result = await reconcileJob({...input, authorized});
-        if (exit === 0) {
+        if (testId === "test-0") {
             expect(result).toEqual({action: "backfill_only", evidence: {tree: {path: repoRoot, branch, commit}, testId: "test-0"}});
         } else {
             expect(result).toMatchObject({action: "new_session", handoff: {firstStep: "unit_tests"}});
@@ -223,11 +225,20 @@ test.each(["claude", "codex", "agy"] as const)("%s resumes only the exact native
     const resumeNative = mock(async () => ({session_id: "abc"}));
     expect(await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative}}))
         .toMatchObject({action: "resume_native", session_id: "abc"});
-    expect(resumeNative).toHaveBeenCalledWith(agent === "codex" ? ["codex", "exec", "resume", "abc"] : [agent, "--resume", "abc"]);
+    expect(resumeNative).toHaveBeenCalledWith("abc");
     const mismatch = await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative: async () => ({session_id: "other"})}});
     expect(mismatch).toEqual({action: "new_session", handoff: {goal: "Add search", approvedDecisions: ["Use title search"],
         worktree: {path: repoRoot, branch, commit}, evidence: {label: unit.label, command: unit.command},
         remainingScope: "Verify search", firstStep: "unit_tests"}});
+});
+
+test("a native launch exception blocks recovery with the original reason", async () => {
+    const ctx = job({skill_name: "implement"});
+    start(ctx.jobId, "abc");
+    const result = await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative: async () => {
+        throw new Error("Failed to open the run log");
+    }}});
+    expect(result).toEqual({action: "blocked", reason: "Failed to open the run log"});
 });
 
 test("ambiguous flags and sessions from another machine never reach the native adapter", async () => {

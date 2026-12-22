@@ -6,6 +6,7 @@ import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {basename, join} from "node:path";
 import {parseArgs} from "node:util";
 import {deriveSlug} from "../../../bin/parax-slug";
+import {getHostConfig} from "../../../hosts";
 import {resolveReviewRoute} from "../../agent-config";
 import {AGENT_NAMES} from "../../agents";
 import {
@@ -14,7 +15,7 @@ import {
 } from "../../db";
 import {readActive} from "../../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../../plan-artifact";
-import {paraxStateRoot, readUserConfig} from "../../project-settings";
+import {mainWorktree, paraxStateRoot, readUserConfig} from "../../project-settings";
 import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../../qa-artifact";
 import {checkManagedReceipt} from "../modes/autopilot-mode";
 import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "../modes/guided-mode";
@@ -47,7 +48,7 @@ type PlatformRow = {
     headRepositoryOwner?: {login: string}; headRepository?: {name: string};
     web_url?: string; url?: string; sha?: string; headRefOid?: string; description?: string; body?: string;
 };
-type Launched = {run: JobRunRow; call: Call; resumeSessionId?: string};
+type LaunchResult = {run: JobRunRow; call: Call; resumeSessionId?: string} | "full" | "conflict" | "blocked";
 
 // 主步在执行有外部影响的操作前保存停点，批准和进程归属由父控掌握
 interface Receipt {
@@ -484,7 +485,7 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
         reviewLog: state.reviewLog, qa: state.qa, handoff, receiptPath: state.receiptPath};
     return [
         JSON.stringify(context),
-        `Execute only /parax:${job.skill_name} under the existing authorizations. Never merge, force push or release.`,
+        `Execute only ${getHostConfig(job.agent_code).skillPrefix}${job.skill_name} under the existing authorizations. Never merge, force push or release.`,
         "Save a JSON object at receiptPath before side effects and at exit."
             + " Return a native final answer. Stop for human decisions: {gate:question}.",
         "For a Plan draft gate use {checkpoint:{kind:'gate',draftPath}}. Never approve."
@@ -590,7 +591,7 @@ function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "c
  * @param resumeSessionId 原生精确线程
  * @param handoff 新会话最小交接包
  */
-async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?: string, handoff?: object): Promise<Launched | undefined> {
+async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?: string, handoff?: object): Promise<LaunchResult> {
     if (job.skill_name === "qa") {
         state.qaBase ??= qaSourceCommit(job.worktree_path!);
     }
@@ -598,7 +599,7 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
     if (external && (readUserConfig()?.external_reviews === "disabled" || !state.receipt?.reviewPath
         || !existsSync(state.receipt.reviewPath))) {
         save(job, {...state, reason: "External review unavailable"}, "blocked");
-        return;
+        return "blocked";
     }
     const previous = external && resumeSessionId ? listJobRuns(stateRoot, job.id).findLast(row => row.run_kind === "review") : null;
     const agent = previous?.agent_code ?? external?.target ?? job.agent_code;
@@ -619,14 +620,14 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
         }
         const result = claimJobForRun(db, job.id, from, kind, agent);
         // 主步和外审交接时，满槽会留下上一阶段的执行态
-        if (result.status === "full" && from !== "queued" && (job.workflow_mode === "auto" || job.workflow_mode === "autopilot")) {
+        if (result.status === "full" && from !== "queued") {
             transitionJobStatus(db, job.id, from, "blocked");
             transitionJobStatus(db, job.id, "blocked", "queued", JSON.stringify(state));
         }
         return result;
     })));
     if (claim?.status !== "claimed") {
-        return;
+        return claim?.status ?? "conflict";
     }
     const run = claim.run;
     if (!external) {
@@ -678,7 +679,11 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
                 transitionJobStatus(db, job.id, external ? "reviewing" : "running", "blocked");
             }
         })));
-        throw error;
+        // 进程退出后的验收错误交给父控，避免提前登记未验收的回执
+        if (call) {
+            throw error;
+        }
+        return "blocked";
     } finally {
         if (timer) {
             clearInterval(timer);
@@ -866,6 +871,7 @@ function savedDelivery(state: State) {
  * @param resumeReview 首次派发是否续接中断的外审
  */
 async function drive(job: JobRow, state = summary(job), handoff?: object, resumeReview = false) {
+    const initialJobId = job.id;
     while (true) {
         try {
             currentBranch(job);
@@ -892,8 +898,9 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
             handoff ??= handoffFor(job, state);
         }
         const result = await launch(job, state, kind, session ?? undefined, handoff);
-        if (!result) {
-            return;
+        if (typeof result === "string") {
+            // 后继任务的启动状态留在批次快照中，保留原任务的恢复动作
+            return job.id === initialJobId ? result : undefined;
         }
         const {run, call} = result;
         const transient = call.status === "rate_limited" || (call.status === "failed"
@@ -940,22 +947,20 @@ async function backfill(job: JobRow, state: State) {
     delete state.reason;
     let next: JobSkill | undefined;
     let failure: State | undefined;
+    const receipt = state.receipt;
+    const point = receipt?.checkpoint;
+    const shipQa = job.skill_name === "ship" && point?.kind === "qa";
     try {
-        if (job.skill_name === "ship") {
-            const receipt = state.receipt;
-            const point = receipt?.checkpoint;
-            if (point?.kind === "qa") {
-                checkShipQa(job, state);
-                await drive(job, state);
-                return "backfill_only";
-            }
+        if (shipQa) {
+            checkShipQa(job, state);
+        } else if (job.skill_name === "ship") {
             if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger") || !state.url) {
                 failure = {...state, reason: "Missing verified delivery"};
             } else {
                 receipt.checkpoint = {...point, kind: "ledger"};
                 recordShip(job, state);
             }
-        } else if (state.receipt?.checkpoint?.kind !== "phase") {
+        } else if (point?.kind !== "phase") {
             next = await verify(job, state, true);
         }
     } catch (error) {
@@ -968,6 +973,9 @@ async function backfill(job: JobRow, state: State) {
     if (failure) {
         save(job, failure, "blocked");
         return "blocked";
+    }
+    if (shipQa) {
+        return await drive(job, state) ?? "backfill_only";
     }
     save(job, state, "completed", next);
     if (next) {
@@ -1040,13 +1048,12 @@ function matchesSkill(point: Point, skill: JobSkill) {
  */
 async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, point: NonNullable<Receipt["checkpoint"]>): Promise<string> {
     const skill = job.skill_name;
-    let native: Launched | undefined;
-    let attempted = false;
-    let renewalError: string | undefined;
+    let launching: Promise<LaunchResult> | undefined;
     const authorized: Continuation = {
         kind: "step", requireSameThread: false, sameMachine: true, remainingScope: job.skill_name,
         approvedDecisions: state.approvedDecisions ?? (state.planVersion ? [state.planPath!, state.planVersion] : []),
         confirmedRepair: receipt.confirmedRepair,
+        sessionId: state.stepSessionId,
         canPush: () => {
             if (point.kind !== "push" || !approved(job, `Push ${point.commit} to ${point.remote}/${job.worktree_branch}`)) {
                 return false;
@@ -1055,18 +1062,13 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
                 join(import.meta.dir, "../../../bin/parax-branch-policy.ts"), "status"));
             return policy.current === job.worktree_branch && policy.base === receipt.policyBase && policy.protected === false;
         },
-        resumeNative: async argv => {
+        resumeNative: async sessionId => {
             if (skill === "ship" && point.kind !== "qa") {
-                try {
-                    checkShipQa(job, state);
-                } catch (error) {
-                    renewalError = (error as Error).message;
-                    return null;
-                }
+                checkShipQa(job, state);
             }
-            attempted = true;
-            native = await launch(job, state, "step", state.stepSessionId ?? argv.at(-1));
-            return native ? {session_id: native.call.cliSessionId} : null;
+            launching = launch(job, state, "step", sessionId);
+            const native = await launching;
+            return typeof native === "string" ? null : {session_id: native.call.cliSessionId};
         },
     };
     while (true) {
@@ -1077,13 +1079,11 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
         }
         const result = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
             checkpoint: platform(job, point, state), authorized});
-        if (renewalError) {
-            save(job, {...state, reason: renewalError}, "blocked");
-            return "blocked";
-        }
-        if (attempted) {
-            if (!native) {
-                return "conflict";
+        if (launching) {
+            // 沿用同一次调用的结果，已结清的验收异常直接交回父控
+            const native = await launching;
+            if (typeof native === "string") {
+                return native;
             }
             const next = await settle(job, state, native.run, native.call, native.resumeSessionId);
             if (next) {
@@ -1100,7 +1100,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
             }
             job = latest;
             authorized.sameMachine = false;
-            attempted = false;
+            launching = undefined;
             continue;
         }
         if (result.action === "blocked") {
@@ -1119,7 +1119,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
                     return "blocked";
                 }
             }
-            await drive(job, state, result.handoff);
+            return await drive(job, state, result.handoff) ?? result.action;
         } else if (result.action === "backfill_only") {
             state.evidence = result.evidence;
             if (point.kind === "commit" || point.kind === "push") {
@@ -1233,7 +1233,8 @@ function create(args: string[]) {
     if (planPath && !projectPlanRef(planPath, slug)) {
         throw new Error("Invalid Plan reference");
     }
-    return withParaxDb(stateRoot, db => createJobBatch(db, {project_id: ensureProject(db, {slug, localPath: cwd}).id,
+    const localPath = mainWorktree(stateRoot, cwd, cwd);
+    return withParaxDb(stateRoot, db => createJobBatch(db, {project_id: ensureProject(db, {slug, localPath}).id,
         workflow_mode: mode, jobs: [{skill_name: skill, assignment: values.assignment, agent_code: agent, execution_mode: "current",
             worktree_branch: branch, worktree_path: cwd, result_summary_json: JSON.stringify({planPath})}]}).at(0)!);
 }

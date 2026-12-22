@@ -271,7 +271,7 @@ function readProjectConfig(slug: string, env: Readonly<NodeJS.ProcessEnv>): Proj
  * @param repo 已识别的仓库目录
  * @param env 本次 Git 查询的环境
  */
-function mainWorktree(root: string, cwd: string, repo: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string | undefined {
+export function mainWorktree(root: string, cwd: string, repo: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string | undefined {
     const managed = join(root, "worktrees");
     if (existsSync(managed)) {
         const path = relative(realpathSync(managed), realpathSync(cwd));
