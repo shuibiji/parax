@@ -3,6 +3,7 @@
  */
 
 import {spawnSync} from "node:child_process";
+import {homedir} from "node:os";
 import {isAbsolute, join, resolve} from "node:path";
 import {hostConfigRoot} from "./routing-write.ts";
 
@@ -17,6 +18,14 @@ export interface CodexPluginIdentity {
 
 // 旧版 Codex 插件注册的本地市场
 export const LEGACY_CODEX_MARKETPLACE = "parax-local";
+
+/**
+ * 定位旧版 Codex 运行时目录
+ * @param home 用户主目录
+ */
+export function legacyCodexRuntimeRoot(home = homedir()): string {
+    return join(home, ".codex", "skills", "parax");
+}
 
 /**
  * 按包版本生成旧版 Codex 插件身份

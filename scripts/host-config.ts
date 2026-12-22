@@ -4,6 +4,11 @@
 
 import {ALL_MODEL_NAMES, type Model} from "./models.ts";
 
+// 三个宿主安装时共用的运行时资产
+export const RUNTIME_ASSETS = [
+    "assets", "bin", "hosts", "lib", "docs", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md",
+] as const;
+
 /**
  * ParaX 支持的单个宿主配置
  */

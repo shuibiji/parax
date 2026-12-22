@@ -236,6 +236,12 @@ test("rejects the wrong package identity and cleans staging and temporary files"
 
 });
 
+test.each(["constructor", "toString"])("the public CLI rejects inherited command %s", (command) => {
+    const result = Bun.spawnSync([process.execPath, join(root, "bin/parax.ts"), command]);
+    expect(result.exitCode).toBe(2);
+    expect(result.stdout.toString()).toStartWith("Usage: parax ");
+});
+
 test("PowerShell binds named switches, gates activation and emits the Windows launcher", () => {
     const ps = readFileSync(join(root, "install.ps1"), "utf8");
     const params = ps.match(/^\[CmdletBinding\(\)\]\r?\nparam\(([\s\S]*?)\n\)/m)?.[1];

@@ -8,6 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {withParaxDbReadOnly} from "../lib/db";
 import {localBranches} from "../bin/parax-branch-policy.ts";
+import {slugCacheKey} from "../bin/parax-slug.ts";
 import type {InteractiveConfigSpec} from "../lib/interactive-prompts.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -312,8 +313,7 @@ describe("session configuration entry", () => {
                 protected_branches_json: JSON.stringify(settings.protected_branches), careful_patterns: "", no_test_bootstrap: 0,
             };
             expect(project(columns)).toEqual(expected);
-            const key = process.platform === "win32" ? encodeURIComponent(fx.cwd.toLowerCase()) : fx.cwd.replaceAll("/", "_");
-            const cache = join(fx.state, "slug-cache", key);
+            const cache = join(fx.state, "slug-cache", slugCacheKey(fx.cwd));
             writeFileSync(cache, "src");
             const effective = fx.run(status);
             expect(effective.status, effective.stderr).toBe(0);

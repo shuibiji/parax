@@ -31,6 +31,7 @@ import {
     isOwnedRuntimeRoot,
     pathEntryExists,
     readParaxPackageName,
+    RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
     writeRuntimeOwnership,
     type RuntimeInstallation,
@@ -48,6 +49,7 @@ import {
     codexPluginId,
     codexPluginPaths,
     legacyCodexPluginIdentity,
+    legacyCodexRuntimeRoot,
     listCodexMarketplaces,
     listInstalledCodexPlugins,
     marketplaceMatches,
@@ -76,7 +78,7 @@ let CODEX_HOME: string;
 // Claude 插件规范源目录
 const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, "claude-plugin");
 // 旧版 Codex marketplace 运行时目录
-const LEGACY_CODEX_RUNTIME_ROOT = join(homedir(), ".codex", "skills", "parax");
+const LEGACY_CODEX_RUNTIME_ROOT = legacyCodexRuntimeRoot();
 // 旧版 Codex marketplace 插件身份
 const LEGACY_CODEX_PLUGIN_IDENTITY = legacyCodexPluginIdentity(PACKAGE_VERSION);
 // Setup 安装事务的锁定目标
@@ -426,7 +428,7 @@ function installedRuntimeVersions(host: HostConfig): string[] {
     for (const root of roots) {
         for (const path of [
             join(root, "package.json"),
-            join(root, ".parax-owned.json"),
+            join(root, RUNTIME_OWNERSHIP_FILE),
         ]) {
             try {
                 const value = (
@@ -1028,7 +1030,7 @@ function installGeneratedHost(host: HostConfig): void {
         const generated = join(buildRoot, host.hostSubdir);
         if (agy) {
             const plugin = agyPluginRoot();
-            copyFileSync(join(root, ".parax-owned.json"), join(generated, ".parax-owned.json"));
+            copyFileSync(join(root, RUNTIME_OWNERSHIP_FILE), join(generated, RUNTIME_OWNERSHIP_FILE));
             copyForce(generated, plugin);
             log(`parax: installed AGY plugin at ${plugin}`);
             log(`  runtime root: ${root}`);

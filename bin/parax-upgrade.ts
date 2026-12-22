@@ -17,16 +17,19 @@ import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
-import {codexMarketplaceRoot} from "../lib/codex-plugin.ts";
+import {codexMarketplaceRoot, legacyCodexRuntimeRoot} from "../lib/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
     readRuntimeOwnership,
     releaseBaseUrl,
+    RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
     type RuntimeInstallation,
+    UPDATE_STATE_FILES,
 } from "../lib/runtime-ownership.ts";
+import {VERSION_PATTERN} from "../lib/version-artifact.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录
@@ -35,9 +38,7 @@ const STATE_ROOT = resolve(
     configuredRoot?.trim() ? configuredRoot : join(process.env.HOME ?? homedir(), ".parax"),
 );
 // Setup Repair 支持的旧 Codex 安装目录
-const LEGACY_CODEX_RUNTIME_ROOT = join(homedir(), ".codex", "skills", "parax");
-// 三段版本号的规范格式
-const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const LEGACY_CODEX_RUNTIME_ROOT = legacyCodexRuntimeRoot();
 // 是否展示面向用户的交互终端界面
 const HUMAN_TUI = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 // CLI 帮助文本
@@ -121,7 +122,7 @@ function ownedHost(host: HostConfig, root = runtimeRoot(host), marker = readRunt
         }
         throw error;
     }
-    const markerPath = join(root, ".parax-owned.json");
+    const markerPath = join(root, RUNTIME_OWNERSHIP_FILE);
     if (!marker) {
         throw new Error(`invalid or unreadable ownership marker ${markerPath}`);
     }
@@ -407,16 +408,16 @@ function recordSuccess(oldVersion: string, version: string): void {
     if (version === oldVersion) {
         return;
     }
-    const cacheFile = join(STATE_ROOT, "last-update-check");
+    const cacheFile = join(STATE_ROOT, UPDATE_STATE_FILES.cache);
     withFileLock(cacheFile, "parax update state", () => {
-        const marker = join(STATE_ROOT, "just-upgraded-from");
+        const marker = join(STATE_ROOT, UPDATE_STATE_FILES.marker);
         if (compareVersions(version, oldVersion) > 0) {
             writeFileAtomic(marker, `${oldVersion}\n`);
         } else {
             rmSync(marker, {force: true});
         }
         rmSync(cacheFile, {force: true});
-        rmSync(join(STATE_ROOT, "update-snoozed"), {force: true});
+        rmSync(join(STATE_ROOT, UPDATE_STATE_FILES.snooze), {force: true});
     });
 }
 

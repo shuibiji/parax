@@ -164,6 +164,16 @@ export function sanitizeBranch(raw: string): string {
 }
 
 /**
+ * 生成保留目录边界的缓存键，仅对 Windows 盘符和共享路径统一分隔符与大小写
+ * @param cwd 当前工作目录
+ */
+export function slugCacheKey(cwd: string): string {
+    return /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(cwd)
+        ? encodeURIComponent(win32.resolve(cwd).toLowerCase())
+        : encodeURIComponent(cwd);
+}
+
+/**
  * 算出当前目录的项目代号：环境变量、当前目录的记录、最外层带 origin 的仓库、项目最外层目录名、当前目录名，最后用 unknown
  * @param cwd 推导所在的目录
  * @param persistCache 是否把算出的项目代号写入缓存
@@ -175,11 +185,7 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false, en
     let slug = keepSlugCharacters(env.PARAX_PROJECT_SLUG ?? "");
     const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
     const root = paraxStateRoot(env);
-    // Windows 盘符和共享目录统一大小写与分隔符，保留 POSIX 路径的大小写
-    const cacheKey = /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(cwd)
-        ? encodeURIComponent(win32.resolve(cwd).toLowerCase())
-        : cwd.replaceAll("/", "_");
-    const cacheFile = join(root, "slug-cache", cacheKey);
+    const cacheFile = join(root, "slug-cache", slugCacheKey(cwd));
     if (slug === "") {
         const cached = keepSlugCharacters(readCache(cacheFile));
         if (cached !== "") {

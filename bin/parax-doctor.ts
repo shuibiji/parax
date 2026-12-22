@@ -25,6 +25,7 @@ import {
     codexPluginId,
     codexPluginPaths,
     legacyCodexPluginIdentity,
+    legacyCodexRuntimeRoot,
     listCodexMarketplaces,
     listInstalledCodexPlugins,
     marketplaceMatches,
@@ -36,6 +37,7 @@ import {
     isOwnedRuntimeRoot,
     isParaxPackageName,
     pathEntryExists,
+    RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
 } from "../lib/runtime-ownership.ts";
 import {externalSkillName, generatedSkillName} from "../scripts/host-docs.ts";
@@ -174,7 +176,7 @@ function warn(text: string): void {
  * @returns 所有权标记状态
  */
 function readMarker(root: string): MarkerState {
-    const markerPath = join(root, ".parax-owned.json");
+    const markerPath = join(root, RUNTIME_OWNERSHIP_FILE);
     if (!pathEntryExists(markerPath)) {
         return {kind: "missing"};
     }
@@ -427,7 +429,7 @@ function inspectClaudePlugin(state: HostState): boolean {
  */
 function inspectLegacyCodexInstallation(): boolean {
     const identity = legacyCodexPluginIdentity(packageVersion);
-    const legacyRoot = join(homedir(), ".codex", "skills", "parax");
+    const legacyRoot = legacyCodexRuntimeRoot();
     const paths = codexPluginPaths(legacyRoot, identity);
     let healthy = true;
     if (isOwnedRuntimeRoot(legacyRoot, "codex")) {
@@ -783,7 +785,7 @@ function inspectClaudeRecoveryState(): void {
  * @param state Codex 宿主状态
  */
 function inspectCodexHookConfiguration(state: HostState): void {
-    const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
+    const legacyRuntime = legacyCodexRuntimeRoot();
     try {
         const inspection = inspectCodexHooks(
             state.root,
@@ -976,7 +978,7 @@ function inspectUnownedHost(state: HostState): void {
         }
 
         const identity = legacyCodexPluginIdentity(packageVersion);
-        const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
+        const legacyRuntime = legacyCodexRuntimeRoot();
         const paths = codexPluginPaths(legacyRuntime, identity);
         if (state.rootExists || pathEntryExists(paths.configFile)) {
             try {
@@ -1018,7 +1020,7 @@ function inspectUnownedHost(state: HostState): void {
             hookRemnants = ownedHookRows(settings.settings ?? {}, state.root).length;
         }
     } else {
-        const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
+        const legacyRuntime = legacyCodexRuntimeRoot();
         try {
             hookRemnants = inspectCodexHooks(
                 state.root,

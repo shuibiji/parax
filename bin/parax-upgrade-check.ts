@@ -1,7 +1,8 @@
 /**
  * @fileoverview 检测并缓存 ParaX 的发布版本
  */
-import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership} from "../lib/runtime-ownership.ts";
+import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership, UPDATE_STATE_FILES} from "../lib/runtime-ownership.ts";
+import {VERSION_PATTERN} from "../lib/version-artifact.ts";
 import {existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -20,11 +21,11 @@ const configuredRoot = process.env["PARAX_STATE_ROOT"];
 const stateRoot = configuredRoot?.trim() ? configuredRoot : join(process.env.HOME ?? homedir(), ".parax");
 const STATE_DIR = resolve(stateRoot);
 // 最近一次检查的缓存文件
-const CACHE_FILE = join(STATE_DIR, "last-update-check");
+const CACHE_FILE = join(STATE_DIR, UPDATE_STATE_FILES.cache);
 // 升级前版本标记文件
-const MARKER_FILE = join(STATE_DIR, "just-upgraded-from");
+const MARKER_FILE = join(STATE_DIR, UPDATE_STATE_FILES.marker);
 // 更新提醒暂缓文件
-const SNOOZE_FILE = join(STATE_DIR, "update-snoozed");
+const SNOOZE_FILE = join(STATE_DIR, UPDATE_STATE_FILES.snooze);
 
 /**
  * 描述一次更新检查的缓存条目
@@ -50,8 +51,6 @@ interface SnoozeEntry {
     epoch: number;
 }
 
-// 三段版本号的规范格式
-const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 // 更新缓存支持的结果分类
 const CACHE_TOKENS = new Set<CacheEntry["token"]>([
     "UP_TO_DATE",

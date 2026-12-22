@@ -12,6 +12,16 @@ import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 // 默认发布地址
 export const DEFAULT_RELEASE_BASE_URL = "https://github.com/shuibiji/parax/releases";
 
+// 宿主运行时的所有权标记文件名
+export const RUNTIME_OWNERSHIP_FILE = ".parax-owned.json";
+
+// 升级检查、换版和卸载共用的状态文件名
+export const UPDATE_STATE_FILES = {
+    cache: "last-update-check",
+    marker: "just-upgraded-from",
+    snooze: "update-snoozed",
+} as const;
+
 // ParaX 运行时的安装来源
 export type RuntimeInstallation =
     | {method: "git"; source: string}
@@ -166,7 +176,7 @@ export function pathEntryExists(path: string): boolean {
 export function readRuntimeOwnership(root: string): RuntimeOwnershipMarker | null {
     try {
         const marker = JSON.parse(
-            readFileSync(join(root, ".parax-owned.json"), "utf8"),
+            readFileSync(join(root, RUNTIME_OWNERSHIP_FILE), "utf8"),
         ) as unknown;
         return parseRuntimeOwnership(marker);
     } catch {
@@ -222,7 +232,7 @@ export function writeRuntimeOwnership(
     installation: RuntimeInstallation,
 ): void {
     const root = runtimeRoot(host);
-    const markerPath = join(root, ".parax-owned.json");
+    const markerPath = join(root, RUNTIME_OWNERSHIP_FILE);
     const sourcePackage = JSON.parse(
         readFileSync(join(sourceRoot, "package.json"), "utf8"),
     ) as unknown;

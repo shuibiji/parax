@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {ensureProject, withParaxDb} from "../lib/db";
 import {readPlanning} from "../lib/plan-artifact";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {projectDir, sanitizeBranch, slugify} from "../bin/parax-slug.ts";
+import {projectDir, sanitizeBranch, slugCacheKey, slugify} from "../bin/parax-slug.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-slug.ts");
@@ -106,8 +106,7 @@ function makeRepo(dir: string, origin?: string): string {
  * @returns 记录文件路径
  */
 function cacheFile(state: string, dir: string): string {
-    const key = process.platform === "win32" ? encodeURIComponent(dir.toLowerCase()) : dir.replaceAll("/", "_");
-    return join(state, "slug-cache", key);
+    return join(state, "slug-cache", slugCacheKey(dir));
 }
 
 /**
@@ -231,6 +230,15 @@ describe("project slug without a remote", () => {
 });
 
 describe("project slug records", () => {
+    test("underscores and directory separators keep distinct slug records", () => {
+        const fx = sandbox();
+        const first = makeRepo(join(fx.fixtures, "a_b", "c"), "https://example.com/team/first.git");
+        const second = makeRepo(join(fx.fixtures, "a", "b_c"), "https://example.com/team/second.git");
+        expect(slugIn(first, fx)).toBe("team-first");
+        expect(slugIn(second, fx)).toBe("team-second");
+        expect(readdirSync(join(fx.state, "slug-cache"))).toHaveLength(2);
+    });
+
     test("Windows drive and UNC aliases share one flat cache entry per directory", () => {
         const fx = sandbox();
         const code = `import {deriveSlug} from ${JSON.stringify(BIN)}; process.stdout.write(deriveSlug(process.argv[1], true))`;

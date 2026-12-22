@@ -2,7 +2,7 @@
  * @fileoverview 定义 Antigravity 插件的构建和运行时配置
  */
 
-import type {HostConfig} from "../scripts/host-config.ts";
+import {type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
 
 // 原生插件同时提供 Skill、路由和 Hook
 const agy: HostConfig = {
@@ -29,7 +29,7 @@ const agy: HostConfig = {
     ],
     toolRewrites: {},
     runtimeRoot: {
-        globalSymlinks: ["assets", "bin", "hosts", "lib", "docs", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],
+        globalSymlinks: [...RUNTIME_ASSETS],
     },
     install: {
         prefixable: true,

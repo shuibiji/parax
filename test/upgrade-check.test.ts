@@ -54,6 +54,7 @@ beforeEach(() => {
 
   server = releaseServer(sandbox);
   symlinkSync(join(ROOT, "lib/runtime-ownership.ts"), join(fixtureRoot, "lib/runtime-ownership.ts"));
+  symlinkSync(join(ROOT, "lib/version-artifact.ts"), join(fixtureRoot, "lib/version-artifact.ts"));
   const fakeBun = join(binDir, "bun");
   writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_BUN_LOG"\nexit 91\n`);
   chmodSync(fakeBun, 0o755);

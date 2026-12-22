@@ -2,7 +2,10 @@
  * @fileoverview 定义 Claude Code 宿主配置
  */
 
-import type {HostConfig} from "../scripts/host-config.ts";
+import {type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
+
+// Claude 先复制文档，再复制宿主和库目录
+const [assets, bin, hosts, lib, docs, ...rest] = RUNTIME_ASSETS;
 
 // Claude Code 宿主配置
 const claude: HostConfig = {
@@ -30,7 +33,7 @@ const claude: HostConfig = {
     toolRewrites: {},
 
     runtimeRoot: {
-        globalSymlinks: ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],
+        globalSymlinks: [assets, bin, docs, hosts, lib, ...rest],
     },
 
     install: {

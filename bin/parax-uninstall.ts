@@ -42,6 +42,7 @@ import {
 import {
     codexPluginId,
     legacyCodexPluginIdentity,
+    legacyCodexRuntimeRoot,
     removeCodexPlugin,
 } from "../lib/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
@@ -52,7 +53,9 @@ import {
     isOwnedRuntime,
     isOwnedRuntimeRoot,
     readParaxPackageName,
+    UPDATE_STATE_FILES,
 } from "../lib/runtime-ownership.ts";
+import {VERSION_PATTERN} from "../lib/version-artifact.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
 // 当前 ParaX 包根目录
@@ -120,7 +123,7 @@ const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
 // Codex 自管运行时目录
 const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
 // 旧版 Codex 递归运行时目录
-const LEGACY_CODEX_RUNTIME = join(HOME, ".codex", "skills", "parax");
+const LEGACY_CODEX_RUNTIME = legacyCodexRuntimeRoot(HOME);
 // 旧版 Codex 插件身份
 const LEGACY_CODEX_PLUGIN_IDENTITY = legacyCodexPluginIdentity(PACKAGE_VERSION);
 
@@ -558,7 +561,7 @@ function collectTargets(): string[] {
         const versions = readdirSync(releases).map(name => join(releases, name));
         const owned = versions.filter(path => {
             const version = basename(path);
-            if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) || existsSync(join(path, ".git"))) {
+            if (!VERSION_PATTERN.test(version) || existsSync(join(path, ".git"))) {
                 return false;
             }
             try {
@@ -593,7 +596,7 @@ function collectTargets(): string[] {
             const entries = shared ? [
                 "parax.db", "parax.db-wal", "parax.db-shm", "projects", "tmp", "claude-recovery", "codex-recovery",
                 "slug-cache", "codex-hooks", "hook-errors.log", "chromium-profile",
-                "agy-hooks", "design-daemon.log", ".codex-model-probe", "last-update-check", "just-upgraded-from", "update-snoozed",
+                "agy-hooks", "design-daemon.log", ".codex-model-probe", ...Object.values(UPDATE_STATE_FILES),
             ].filter(name => pathEntryExists(join(state, name))) : readdirSync(state);
             targets.push(...entries.map(name => join(state, name))
                 .filter(path => !foreign.some(root => pathContains(path, root))));

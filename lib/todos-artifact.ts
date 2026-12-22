@@ -10,6 +10,7 @@ import {
 import {basename, dirname, join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import {VERSION_PATTERN} from "./version-artifact.ts";
 
 // 待办工作量等级
 export type TodoEffort = "S" | "M" | "L" | "XL";
@@ -145,8 +146,6 @@ const OPEN_FIELD_ORDER = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS, "Fix
 const COMPLETED_FIELD_ORDER = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS, "Completed"] as const;
 // 待办标识的格式约束
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{7,63}$/;
-// 三段发布版本的格式约束
-const RELEASE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 // Skill 名称的格式约束
 const SKILL_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 // 原子替换中断后可能留下的临时文件后缀
@@ -646,7 +645,7 @@ function isValidUtcDate(value: string): boolean {
  * @returns 版本是否有效
  */
 function isValidReleaseVersion(value: string): boolean {
-    return RELEASE_VERSION_PATTERN.test(value);
+    return VERSION_PATTERN.test(value);
 }
 
 /**

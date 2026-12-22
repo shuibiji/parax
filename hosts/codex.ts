@@ -2,7 +2,7 @@
  * @fileoverview 定义 OpenAI Codex CLI 宿主配置
  */
 
-import type {HostConfig} from "../scripts/host-config.ts";
+import {type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
 
 // Codex Skill 生成安装和运行时配置
 const codex: HostConfig = {
@@ -37,7 +37,7 @@ const codex: HostConfig = {
 
     runtimeRoot: {
         // 安装时将声明的运行时资源复制到持久目录
-        globalSymlinks: ["assets", "bin", "hosts", "lib", "docs", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],
+        globalSymlinks: [...RUNTIME_ASSETS],
     },
 
     install: {

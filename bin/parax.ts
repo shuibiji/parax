@@ -76,7 +76,8 @@ if (managed && existsSync(modes)) {
         process.exit(1);
     }
 }
-const entry = managed ? join(ROOT, "lib", "orchestrator", "runtime", "runner.ts") : COMMAND_ENTRIES[command];
+const commandEntry = Object.hasOwn(COMMAND_ENTRIES, command) ? COMMAND_ENTRIES[command] : undefined;
+const entry = managed ? join(ROOT, "lib", "orchestrator", "runtime", "runner.ts") : commandEntry;
 if (!entry) {
     usage(2);
 }

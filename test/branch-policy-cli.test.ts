@@ -6,6 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
+import {slugCacheKey} from "../bin/parax-slug.ts";
 import {ensureProject, findProject, normalizeGitRemote, withParaxDb, withParaxDbReadOnly} from "../lib/db";
 import {writeProjectSettings} from "../lib/project-settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -44,14 +45,6 @@ function git(cwd: string, ...args: string[]): string {
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     return result.stdout.toString().trim();
-}
-
-/**
- * 返回夹具目录对应的缓存文件名
- * @param dir 工作目录
- */
-function cacheKey(dir: string): string {
-    return process.platform === "win32" ? encodeURIComponent(dir.toLowerCase()) : dir.replaceAll("/", "_");
 }
 
 /**
@@ -130,7 +123,7 @@ describe("branch policy CLI", () => {
         const slug = `${basename(sandbox)}-origin`;
         writeProjectSettings(slug, {base_branch: "trunk"}, env);
         const cacheDir = join(env.PARAX_STATE_ROOT!, "slug-cache");
-        const cacheFile = join(cacheDir, cacheKey(cwd));
+        const cacheFile = join(cacheDir, slugCacheKey(cwd));
         if (cacheState === "stale") {
             mkdirSync(cacheDir);
             writeFileSync(cacheFile, "src\n");
@@ -167,8 +160,8 @@ describe("branch policy CLI", () => {
         expect(withParaxDbReadOnly(root, (db) => findProject(db, slug))).toMatchObject({
             git_remote: normalizeGitRemote(remote), local_path: realpathSync(repo),
         });
-        expect(readFileSync(join(root, "slug-cache", cacheKey(repo)), "utf8")).toBe(slug);
-        expect(existsSync(join(root, "slug-cache", cacheKey(sandbox)))).toBe(false);
+        expect(readFileSync(join(root, "slug-cache", slugCacheKey(repo)), "utf8")).toBe(slug);
+        expect(existsSync(join(root, "slug-cache", slugCacheKey(sandbox)))).toBe(false);
         const status = invoke(["status", ...args], sandbox);
         expect(status.exitCode, status.stderr).toBe(0);
         expect(JSON.parse(status.stdout).base).toBe("selected");

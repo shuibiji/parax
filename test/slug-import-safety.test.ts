@@ -18,7 +18,7 @@ describe("parax-slug import safety", () => {
         );
         expect(process.exitCode).toBe(0);
         expect(process.stdout.toString())
-            .toBe("EXPORTS:DATA_ROOT,assertAbsoluteStateRoot,deriveSlug,projectDir,sanitizeBranch,slugify");
+            .toBe("EXPORTS:DATA_ROOT,assertAbsoluteStateRoot,deriveSlug,projectDir,sanitizeBranch,slugCacheKey,slugify");
     });
 
     test("exports deriveSlug as a function", () => {
