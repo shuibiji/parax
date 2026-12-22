@@ -9,8 +9,8 @@ import {dirname, join} from "node:path";
 import {
     handleClaudeRecoveryHook,
     type ClaudeRecoveryHookInput,
-} from "../../../lib/api-recovery/claude-recovery.ts";
-import {paraxStateRoot} from "../../../lib/config/settings.ts";
+} from "../../lib/recovery/claude-recovery.ts";
+import {paraxStateRoot} from "../../lib/config/settings.ts";
 
 /**
  * 读取带上限的 Hook 标准输入
@@ -20,7 +20,6 @@ function readStdin(): Promise<string> {
     return new Promise((resolveInput) => {
         let buffer = "";
         let settled = false;
-        let timer: ReturnType<typeof setTimeout> | undefined;
         /**
          * 完成标准输入读取并清理计时器
          */
@@ -29,18 +28,16 @@ function readStdin(): Promise<string> {
                 return;
             }
             settled = true;
-            if (timer) {
-                clearTimeout(timer);
-            }
+            clearTimeout(timer);
             resolveInput(buffer);
         };
+        const timer = setTimeout(finish, 2_000);
         process.stdin.setEncoding("utf8");
         process.stdin.on("data", (chunk) => {
             buffer += chunk;
         });
         process.stdin.on("end", finish);
         process.stdin.on("error", finish);
-        timer = setTimeout(finish, 2_000);
     });
 }
 

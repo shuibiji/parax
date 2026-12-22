@@ -71,6 +71,11 @@ describe("paid test selection by changed files", () => {
             [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/artifacts/plan-artifact.ts", "bin/parax-plan.ts"]],
             [["planning-question-contract", "plan-confirmation-effects"], ["scripts/resolvers/gen-plan-question-format.ts"]],
             [["exception-branches", "auq-fallback"], ["lib/artifacts/plan-artifact.ts"]],
+            [[
+                "autoplan-chain", "ship-subagent-steps", "main-workflows", "pipeline-gates", "artifact-handoff",
+                "design-consultation", "autoplan-dual-voice", "review-dual-voice", "codex-planning-host",
+                "plan-case-outside-review", "planning-voice-phases",
+            ], ["lib/artifacts/plan-artifact.ts"]],
             [["auq-fallback", "no-plan-branches"], ["bin/parax-slug.ts"]],
             [["auq-fallback"], ["bin/parax-plan.ts"]],
             [["design-consultation", "design-shotgun", "tdd-branches"], ["test/helpers/command-file-operands.ts"]],
@@ -98,11 +103,11 @@ describe("paid test selection by changed files", () => {
             [["design-review-lite"], ["lib/design/design-system-artifact.ts"]],
             [["auq-invocation", "review-finding-floor", "carve-ab", "main-workflows", "ship-subagent-steps"], ["test/helpers/transcript-analysis.ts"]],
             [["design-review-lite", "ship-release-steps"], ["bin/parax-evidence.ts"]],
-            [["auq-format"], ["lib/safety/branch-guard.ts", "bin/parax-branch-policy.ts", "lib/config/settings.ts"]],
+            [["auq-format"], ["lib/safety/branch-guard.ts", "bin/parax-branch-guard.ts", "lib/config/settings.ts"]],
             [["auq-invocation", "routing"], ["lib/platform/skill-routing-rules.ts"]],
             [["codex-real"], ["scripts/resolvers/gen-base-branch-detect.ts", "bin/parax-base-branch.ts"]],
             [["auq-invocation", "routing", "codex-real"], ["scripts/resolvers/preamble/gen-routing-injection.ts"]],
-            [["auq-invocation"], ["lib/platform/skill-routing-files.ts", "bin/parax-routing-write.ts", "bin/parax-config.ts"]],
+            [["auq-invocation"], ["lib/platform/skill-routing-files.ts", "bin/parax-skill-routing.ts", "bin/parax-config.ts"]],
         ] as const) {
             for (const path of dependencies) {
                 const selected = selectTests([path]).selected;
@@ -343,7 +348,7 @@ describe("paid test selection by changed files", () => {
         const claude = "test/skill-e2e-config.test.ts";
         const codex = "test/skill-e2e-codex-real.test.ts";
         for (const dependency of ["skills/config/SKILL.md.tmpl", "skills/config/SKILL.md", "bin/parax-config.ts",
-            "bin/parax-branch-policy.ts", "bin/parax-slug.ts", "lib/safety/branch-guard.ts", "lib/config/settings.ts",
+            "bin/parax-branch-guard.ts", "bin/parax-slug.ts", "lib/safety/branch-guard.ts", "lib/config/settings.ts",
             "lib/atomic-file.ts", "setup.ts"]) {
             const selected = selectTests([dependency]);
             expect(selected.reason).toBe("diff");
@@ -397,10 +402,30 @@ describe("paid test selection by changed files", () => {
             [agents, ["lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts"]],
             [[...agents, "context-checkpoint", "careful-activation", "claude-recovery", "learn"], ["lib/orchestrator/runtime-types.ts"]],
             [[...seeded, "auq-invocation", "careful-activation", "claude-recovery", "learn"], ["lib/config/settings.ts"]],
+            [[
+                "plan-design-review", "design-consultation", "design-shotgun", "design-html", "design-html-sources",
+                "design-review-observation", "autoplan-chain", "autoplan-dual-voice", "review-dual-voice",
+                "checklist-consumption", "codex-planning-host", "main-workflows", "pipeline-gates", "no-plan-branches",
+                "artifact-handoff", "pipeline-handoffs", "plan-case-outside-review", "planning-voice-phases",
+            ], ["lib/config/settings.ts"]],
+            [[
+                "case-review", "upgrade", "plan-design-review", "todos", "design-review-lite", "design-consultation",
+                "design-html-sources", "design-html-framework", "design-system-export", "design-html-preview",
+                "design-html-finalized", "design-review-intake", "design-review-observation", "design-review-audit",
+                "design-review-baseline", "design-review-source", "design-review-fix", "design-review-outcomes",
+                "design-review-handoff", "qa", "autoplan-chain", "review-finding-floor", "checklist-consumption",
+                "carve-ab", "codex-planning-host", "learning-consumption", "main-workflows", "pipeline-gates",
+                "artifact-handoff", "pipeline-handoffs", "plan-case-ledger-recovery", "ship-subagent-steps",
+                "context-checkpoint", "plan-case-outside-review", "plan-common-mechanisms", "plan-confirmation-effects",
+                "planning-voice-phases",
+            ], ["lib/git.ts"]],
+            [["codex-recovery", "ship-section-loading"], ["bin/parax-slug.ts", "lib/config/settings.ts"]],
             [[...seeded, "auq-invocation", "careful-activation"], ["lib/safety/branch-guard.ts"]],
             [codex, ["bin/parax-agent.ts", "lib/agents/codex.ts"]],
-            [["codex-real"], ["lib/safety/freeze.ts"]],
-            [["claude-recovery"], ["lib/api-recovery/api-recovery.ts", "lib/atomic-file.ts"]],
+            [["codex-real"], ["lib/safety/freeze.ts", "hooks/codex/safety-hook", "hooks/codex/safety-hook.ts"]],
+            [["careful-activation"], ["hooks/claude/careful-hook", "hooks/claude/careful-hook.ts"]],
+            [["claude-recovery"], ["hooks/claude/recovery-hook", "hooks/claude/recovery-hook.ts", "hooks/claude/hooks.json"]],
+            [["claude-recovery"], ["lib/recovery/recovery.ts", "lib/atomic-file.ts"]],
             [["support-workflows"], ["lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"]],
         ] as const) {
             for (const path of paths) {

@@ -11,7 +11,7 @@ import {
     cancelClaudeRecovery,
     readClaudeRecoverySession,
     recoveryPaths,
-} from "../lib/api-recovery/claude-recovery.ts";
+} from "../lib/recovery/claude-recovery.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -175,11 +175,11 @@ periodic("real Claude StopFailure recovery", () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "implement",
-            runtimePaths: ["bin", "hosts", "lib"],
+            runtimePaths: ["bin", "hooks", "hosts", "lib"],
             fixtures: {"README.md": "Recovery fixture\n"},
             tmpPrefix: "parax-e2e-claude-recovery-",
         });
-        const hook = join(fx.root, "hosts", "claude", "hooks", "recovery-hook");
+        const hook = join(fx.root, "hooks", "claude", "recovery-hook");
         const operatorCredentials = join(homedir(), ".claude", ".credentials.json");
         const credentialMtime = existsSync(operatorCredentials)
             ? statSync(operatorCredentials).mtimeMs

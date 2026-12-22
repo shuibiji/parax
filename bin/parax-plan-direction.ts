@@ -7,8 +7,7 @@ import {lstatSync, readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {newId, refreshFts, utcNow, type PlanDirectionRow} from "../lib/db";
 import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact.ts";
-import {paraxStateRoot} from "../lib/config/settings.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 
 const FEATURE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPO_ID = /^[^/\r\n\0]+(?:\/[^/\r\n\0]+)+$/;

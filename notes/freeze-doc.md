@@ -134,7 +134,7 @@
 
 ### Claude Activation
 
-Claude 直接采用 Skill 级原生挂载：`skills/freeze/SKILL.md.tmpl` 的 frontmatter 分别声明 `PreToolUse(Edit)`、`PreToolUse(Write)`，两项均调用安装后的 `hosts/claude/hooks/freeze-hook`。挂载来源是本 Skill，生效范围由宿主管理；本会话加载 Freeze 后才参与编辑检查，未加载 Freeze 的其他会话不因项目文件存在而受限。
+Claude 直接采用 Skill 级原生挂载：`skills/freeze/SKILL.md.tmpl` 的 frontmatter 分别声明 `PreToolUse(Edit)`、`PreToolUse(Write)`，两项均调用安装后的 `hooks/claude/freeze-hook`。挂载来源是本 Skill，生效范围由宿主管理；本会话加载 Freeze 后才参与编辑检查，未加载 Freeze 的其他会话不因项目文件存在而受限。
 
 这是 Claude 的唯一 Freeze 检查挂载点。进入 Skill 即由宿主建立其会话作用域，随后取得用户目录；Claude 的设置流程直接使用 set/read/clear。原生挂载未就绪、被禁用、未获所需信任或宿主报告加载失败时，停止并说明实际原因。挂载状态以本次宿主反馈为准。
 
@@ -142,7 +142,7 @@ Skill 正文结束、普通回复结束和同会话上下文压缩不结束这�
 
 ### Codex Activation
 
-Codex 使用 `hooks.json` 原生配置和 `hosts/codex/hooks/safety-hook`。同步 `PreToolUse` 的同一处理声明以 `Bash|apply_patch` 匹配启用请求及后续编辑；`SessionEnd` 声明调用相同处理器。启用确认来自实际执行的这项原生声明，不以一个不相关 Hook 的成功推断编辑检查可用。原生信任由宿主与用户管理。
+Codex 使用 `hooks.json` 原生配置和 `hooks/codex/safety-hook`。同步 `PreToolUse` 的同一处理声明以 `Bash|apply_patch` 匹配启用请求及后续编辑；`SessionEnd` 声明调用相同处理器。启用确认来自实际执行的这项原生声明，不以一个不相关 Hook 的成功推断编辑检查可用。原生信任由宿主与用户管理。
 
 Codex 入口在询问目录、set 或编辑前，先把示例中的 `${PARAX_ROOT}` 换成实际安装目录的绝对路径，用引号括住整个脚本路径，再单独执行这条命令。Hook 读取的是 Shell 展开变量前的命令原文。
 
@@ -170,11 +170,11 @@ Codex 调用 `activate` 时不接收会话编号、令牌或其他参数。CLI �
 
 ### AGY Activation
 
-通过 `run_command` 独立执行与 Codex 相同的 `bun "${PARAX_ROOT}/bin/parax-freeze.ts" activate`，先换成运行时的绝对路径。`hosts/agy/hooks/careful-hook` 将 `PreToolUse(run_command)` 交给 `safety-hook.ts`。它核对安装入口、`conversationId`、`cwd`、项目及状态目录，原子写入本会话的 `freeze` 标记，再通过 `overwrite.CommandLine` 追加 `--confirmed-session <conversationId>`。该参数由宿主改写，调用方不得自行拼接。非独立调用按普通命令检查。
+通过 `run_command` 独立执行与 Codex 相同的 `bun "${PARAX_ROOT}/bin/parax-freeze.ts" activate`，先换成运行时的绝对路径。`hooks/agy/careful-hook` 将 `PreToolUse(run_command)` 交给 `safety-hook.ts`。它核对安装入口、`conversationId`、`cwd`、项目及状态目录，原子写入本会话的 `freeze` 标记，再通过 `overwrite.CommandLine` 追加 `--confirmed-session <conversationId>`。该参数由宿主改写，调用方不得自行拼接。非独立调用按普通命令检查。
 
 CLI 核对对应会话的普通文件和 `active` 加换行的内容后，返回 `mode=freeze`、`active=true`、`conversationId`、`slug` 和 `state_root`。要求本次执行退出零、身份及项目上下文相符；只有 `requested=true`、缺少原生改写、执行失败或回执无效时，停止询问与设置，报告未确认。使用本次确认的项目和状态目录执行 set 与 read。未给出目录时用 `ask_question`，取消、未回答或失败时保留原边界。
 
-`hosts/agy/hooks/freeze-hook` 把 `PreToolUse(write_file|edit_file)` 交给相同处理器。已启用且项目边界存在时按 `toolCall.args.Path ?? toolCall.args.TargetFile` 取目标，以事件 `cwd` 解析真实写入位置。`run_command` 写文件不在编辑保护范围内。`SessionStart` 清理规则见 [Careful](careful-doc.md#agy-activation)，不删除项目边界。
+`hooks/agy/freeze-hook` 把 `PreToolUse(write_file|edit_file)` 交给相同处理器。已启用且项目边界存在时按 `toolCall.args.Path ?? toolCall.args.TargetFile` 取目标，以事件 `cwd` 解析真实写入位置。`run_command` 写文件不在编辑保护范围内。`SessionStart` 清理规则见 [Careful](careful-doc.md#agy-activation)，不删除项目边界。
 
 ### Directory and Lifecycle
 
@@ -329,9 +329,9 @@ Claude 拒绝使用 `[freeze]`。Codex 用 `[freeze]` 报告确定越界，`[par
 
 ## Build and Runtime Wiring
 
-Claude 的 Freeze 检查由本 Skill frontmatter 声明并随本会话生效。生成后的两项 Edit/Write 命令均定位安装后的 `hosts/claude/hooks/freeze-hook`，由 TS 调用共享边界策略。Claude 正文对应“原生 Skill 挂载 → 取得目录 → set → 结果说明”，Unfreeze 对应“clear → 当前会话 Hook 因边界缺席不限制”。
+Claude 的 Freeze 检查由本 Skill frontmatter 声明并随本会话生效。生成后的两项 Edit/Write 命令均定位安装后的 `hooks/claude/freeze-hook`，由 TS 调用共享边界策略。Claude 正文对应“原生 Skill 挂载 → 取得目录 → set → 结果说明”，Unfreeze 对应“clear → 当前会话 Hook 因边界缺席不限制”。
 
-Codex 通过原生注册安装同步 `PreToolUse(Bash|apply_patch)` 和 `SessionEnd`，处理器为 `hosts/codex/hooks/safety-hook`。实际编辑输入的 `tool_name` 为 `apply_patch`，Bash 与补丁都从 `tool_input.command` 读取。其正文对应“activate → 当前原生确认 → 取得目录 → set → 结果说明”，不会把 Claude frontmatter 当作 Codex 的 Hook 注册入口。
+Codex 通过原生注册安装同步 `PreToolUse(Bash|apply_patch)` 和 `SessionEnd`，处理器为 `hooks/codex/safety-hook`。实际编辑输入的 `tool_name` 为 `apply_patch`，Bash 与补丁都从 `tool_input.command` 读取。其正文对应“activate → 当前原生确认 → 取得目录 → set → 结果说明”，不会把 Claude frontmatter 当作 Codex 的 Hook 注册入口。
 
 Codex 的会话身份来自宿主事件 `session_id`，项目来自该事件的真实工作上下文，状态目录在宿主启动环境中固定。原生事件和输出格式按 [Codex Native Hooks](https://developers.openai.com/codex/hooks) 的 PreToolUse、Common input fields、additionalContext 和 SessionEnd。
 
@@ -344,13 +344,13 @@ Codex 的会话身份来自宿主事件 `session_id`，项目来自该事件的�
 | Responsibility | Wiring |
 |---|---|
 | Claude 启用与会话范围 | Skill frontmatter 的 Edit/Write Hook → 宿主管理的本会话作用域 |
-| AGY 启用与编辑 | `hosts/agy/hooks/safety-hook.ts` → 通过改写命令确认启用；读取 `write_file`、`edit_file` 的实际写入目标 |
+| AGY 启用与编辑 | `hooks/agy/safety-hook.ts` → 通过改写命令确认启用；读取 `write_file`、`edit_file` 的实际写入目标 |
 | Codex 启用请求 | Codex 入口正文 → parax-freeze.ts activate → PreToolUse(Bash) |
 | Codex 启用事实与确认 | safety-hook → 原生 session_id 与固定的状态目录 → 私有 freeze 记录 → additionalContext |
 | 目录询问、执行和结果说明 | skills/freeze/SKILL.md.tmpl → 当前宿主输入工具 → 状态命令的真实结果 |
 | 项目边界入口 | bin/parax-freeze.ts 的 set/read/clear |
-| 项目标识、边界格式和文件事务 | bin/parax-slug.ts、lib/safety/freeze.ts 与文件事务工具 |
-| Claude 编辑决定 | 本会话 Skill Hook → hosts/claude/hooks/freeze-hook → TS 共享边界判断 |
+| 项目标识、边界格式和文件事务 | lib/config/settings.ts、lib/safety/freeze.ts 与文件事务工具 |
+| Claude 编辑决定 | 本会话 Skill Hook → hooks/claude/freeze-hook → TS 共享边界判断 |
 | Codex 编辑决定 | PreToolUse(apply_patch) → 本会话 freeze 记录 → 当前项目边界 → 全部目标判断 |
 | 显式解除 | skills/unfreeze/SKILL.md.tmpl → 当前项目 clear；会话作用域保留 |
 | 会话结束 | Claude 原生作用域结束；Codex SessionEnd 删除整个会话目录 |

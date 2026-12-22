@@ -7,7 +7,7 @@ import {isProcessAlive, type ProcessOwner} from "./runtime-process";
 import {
     claimJobForRun, clearProcessOwner, findJob, finishJobRun, listActiveJobRuns, transitionJobStatus, type RunClaim, type RunReceipt,
 } from "./runtime-store";
-import type {ExecutionMode, ProcessLivenessProbe, RunKind} from "./runtime-types";
+import {RUN_STATUS, type ExecutionMode, type ProcessLivenessProbe, type RunKind} from "./runtime-types";
 
 type SlotResult = {status: "bypass_current"} | (RunClaim & {reclaimed: Pick<JobRunRow, "job_id" | "run_no">[]});
 interface SlotRequest {
@@ -28,7 +28,7 @@ export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isP
     const reclaimed: Pick<JobRunRow, "job_id" | "run_no">[] = [];
     for (const run of listActiveJobRuns(db)) {
         // 启动占位尚未登记本次进程，任务回执可能来自上一轮
-        if (run.status === "starting" || run.job_id === skipJobId) {
+        if (run.status === RUN_STATUS.STARTING || run.job_id === skipJobId) {
             continue;
         }
         const {pid, processGroupId, supervisorPid, wave}: ProcessOwner & {supervisorPid?: number; wave?: number} =
@@ -41,7 +41,7 @@ export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isP
             continue;
         }
         if (!probe(pid, processGroupId)) {
-            finishJobRun(db, run, {status: "interrupted", exit_code: null});
+            finishJobRun(db, run, {status: RUN_STATUS.INTERRUPTED, exit_code: null});
             reclaimed.push({job_id: run.job_id, run_no: run.run_no});
         }
     }
@@ -77,7 +77,7 @@ export function claimSlot(stateRoot: string, request: SlotRequest, probe?: Proce
  */
 export function releaseSlotForNextStage(stateRoot: string, run: JobRunRow, receipt: RunReceipt) {
     return withParaxDb(stateRoot, db => withTransaction(db, () => {
-        if (!finishJobRun(db, run, {...receipt, status: "ok"})) {
+        if (!finishJobRun(db, run, {...receipt, status: RUN_STATUS.OK})) {
             return false;
         }
         // 执行态经阻塞态重新入队，事务外只看到已释放的排队任务

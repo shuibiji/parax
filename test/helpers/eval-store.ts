@@ -5,7 +5,7 @@ import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileS
 import {hostname} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {deriveSlug, projectDir} from "../../bin/parax-slug.ts";
+import {deriveSlug, projectDir} from "../../lib/config/settings.ts";
 import {expandTilde} from "../../lib/atomic-file.ts";
 
 /**

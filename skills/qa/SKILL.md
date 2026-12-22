@@ -101,7 +101,7 @@ Follow AskUserQuestion Format and ask once in the user's language: add these rul
 
 If the user explicitly accepts, run:
 ```bash
-bun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude
+bun "${PARAX_ROOT}/bin/parax-skill-routing.ts" --host claude
 ```
 On success, report the returned `path` and whether the rules were added (`changed: true`) or already present (`changed: false`). On exit 1, report the writer's error and continue the original task.
 

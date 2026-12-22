@@ -4,7 +4,7 @@
 import tseslint from "typescript-eslint";
 
 export default tseslint.config({
-  files: ["bin/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts"],
+  files: ["bin/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts", "hosts/**/*.ts", "hooks/**/*.ts", "setup.ts"],
   plugins: {
     "@typescript-eslint": tseslint.plugin,
   },
@@ -20,6 +20,8 @@ export default tseslint.config({
     "no-var": "error",
     "no-shadow": "off",
     "@typescript-eslint/no-shadow": "error",
+    "@typescript-eslint/no-explicit-any": "error",
+    "@typescript-eslint/consistent-type-imports": "error",
     "@typescript-eslint/no-unused-vars": ["error", {
       argsIgnorePattern: "^_",
       varsIgnorePattern: "^_",

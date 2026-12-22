@@ -4,7 +4,7 @@
 import {expect, test} from "bun:test";
 import {join} from "node:path";
 
-const HOOK = join(import.meta.dir, "../hosts/codex/hooks/question-fallback-hook");
+const HOOK = join(import.meta.dir, "../hooks/codex/question-fallback-hook");
 const event = {
     hook_event_name: "PostToolUse",
     tool_name: "request_user_input",

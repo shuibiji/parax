@@ -414,7 +414,7 @@ describe("Unfreeze state removal", () => {
 describe("Freeze context and input", () => {
     test("runs the Unfreeze command without a preset slug from an installation with spaces", () => {
         const installation = join(home, "installed runtime");
-        for (const file of ["bin/parax-freeze.ts", "bin/parax-slug.ts", "lib/safety/freeze.ts", "lib/atomic-file.ts",
+        for (const file of ["bin/parax-freeze.ts", "lib/safety/freeze.ts", "lib/atomic-file.ts",
             "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/db", "lib/orchestrator/runtime-types.ts"]) {
             const dst = join(installation, file);
             mkdirSync(dirname(dst), {recursive: true});

@@ -8,6 +8,8 @@ import {existsSync} from "node:fs";
 
 import {chromium} from "playwright";
 
+import {BROWSER_LAUNCH_ENV} from "./browser-state.ts";
+
 /**
  * 浏览器能力状态
  */
@@ -51,7 +53,7 @@ export function resolveBrowserExecutablePath(
     options: BrowserExecutableResolverOptions = {},
 ): string | undefined {
     const env = options.env ?? process.env;
-    const explicit = env.PARAX_BROWSER_EXECUTABLE_PATH?.trim();
+    const explicit = env[BROWSER_LAUNCH_ENV.EXECUTABLE_PATH]?.trim();
     if (explicit) {
         return explicit;
     }
@@ -88,7 +90,7 @@ export function probeBrowserChromiumDetailed(
     const executable = process.platform === "win32" ? "node" : process.execPath;
     const executablePath = resolveBrowserExecutablePath({env});
     const launchEnv = executablePath
-        ? {...env, PARAX_BROWSER_EXECUTABLE_PATH: executablePath}
+        ? {...env, [BROWSER_LAUNCH_ENV.EXECUTABLE_PATH]: executablePath}
         : env;
     const result = spawnSync(executable, [process.platform === "win32" ? "-e" : "--eval", script], {
         cwd: runtimeRoot,
@@ -116,7 +118,7 @@ export function probeBrowserCapability(
     runtimeRoot: string,
     env: NodeJS.ProcessEnv = process.env,
 ): BrowserCapabilityStatus {
-    if (env.PARAX_BROWSER_CDP_ENDPOINT) {
+    if (env[BROWSER_LAUNCH_ENV.CDP_ENDPOINT]) {
         return {available: true, reason: "configured CDP endpoint"};
     }
     const probe = probeBrowserChromiumDetailed(runtimeRoot, env);

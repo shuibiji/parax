@@ -6,11 +6,10 @@ import {listContextCheckpoints} from "../lib/artifacts/context-checkpoint";
 import {projectStateDir} from "../lib/db";
 import {searchLearnings} from "./parax-learning";
 import {filterByScope, readActive} from "../lib/decision-log";
-import {paraxStateRoot} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 import {countBranchReviews} from "./parax-review-log.ts";
 import {listRecentPlanDirections} from "./parax-plan-direction.ts";
 import {datamarkRows} from "./parax-decision.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 /**
  * 输出最近三份方向的编号

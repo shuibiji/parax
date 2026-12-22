@@ -58,7 +58,7 @@ Review 的结论和机器记录针对本次实际目标；技术清单、规划�
 ```text
 Entry
   ├─ 同轮续做 → 保留准确目标、已有决定与成功回执，直接回到首个未完成步骤；来源有变只复核受影响部分
-  └─ 首次审查 → tier 2 Preamble → Base Branch Detect → SECTION_INDEX:review → branch-policy status
+  └─ 首次审查 → tier 2 Preamble → Base Branch Detect → SECTION_INDEX:review → parax-branch-guard.ts status
       ├─ 策略/默认分支/HEAD 不可确认 → 报告并停止
       └─ 可确认 → 更新可用基线；当前宿主或会话禁止写 Git 元数据时跳过 fetch，说明限制并沿用已有可解析的基线，无可用基线走下方差异未知分支；在范围与完成度审计前取得基点、有效补丁、未跟踪清单和正文，保留真实读取错误
           ├─ 确认无差异 → 结束；未开始审查，不写 review 行
@@ -141,7 +141,7 @@ Entry
 
 ## Entry and Review Target
 
-入口只展开一次二级前言。`BASE_BRANCH_DETECT` 提供平台和基线，随后展示 `SECTION_INDEX:review`，再调用既有 `parax-branch-policy.ts status`；只消费其合法退出码和闭集结果，策略损坏、默认分支不明或 detached HEAD 时停止。不由 Review 配置分支策略、切分支或创建工作树。
+入口只展开一次二级前言。`BASE_BRANCH_DETECT` 提供平台和基线，随后展示 `SECTION_INDEX:review`，再调用既有 `parax-branch-guard.ts status`；只消费其合法退出码和闭集结果，策略损坏、默认分支不明或 detached HEAD 时停止。不由 Review 配置分支策略、切分支或创建工作树。
 
 保护分支有真实待审工作时仍可以审查。是否有工作由分支提交、暂存、未暂存和未跟踪文件共同决定；干净保护分支结束，非保护分支也不因名称自动认定存在差异。批准代码质量不替代 Ship 自己的分支要求。
 
@@ -314,7 +314,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Entry or branch evidence invalid | 停止，不改分支策略 | Preamble/Base Branch/branch-policy 既有接口 | 合法退出与 JSON；失败即停 |
+| Entry or branch evidence invalid | 停止，不改分支策略 | Preamble/Base Branch/parax-branch-guard.ts 既有接口 | 合法退出与 JSON；失败即停 |
 | Protected or feature branch with work | 审实际工作树 | Git 元数据禁写时跳过 fetch，披露限制并采用已有可解析基线；解析失败按目标未知处理。merge-base diff 加未跟踪全文 | 分支提交、暂存、未暂存、未跟踪分别覆盖 |
 | Confirmed no diff | 提前结束，不落成功行 | 真实空差异与空未跟踪清单 | 不派发清单/外审，不写 review |
 | Unknown or unreadable target | 不当零差异；结论为 BLOCKED | 公共防御分支和 review-integrity | 不用 HEAD 差异顶替，不假报无问题 |
@@ -413,7 +413,7 @@ Claude 到达分段指针就读取完整生成文件；Codex 和 AGY 使用已�
 
 | Business operation | Existing execution surface | Contract use |
 |---|---|---|
-| git branch/fetch/merge-base/diff/ls-files | 既有 Git 命令；parax-branch-policy status | 真实目标与工作树；不切分支，不用失败降级为空 |
+| git branch/fetch/merge-base/diff/ls-files | 既有 Git 命令；parax-branch-guard.ts status | 真实目标与工作树；不切分支，不用失败降级为空 |
 | Formal Plan | parax-plan read-published | 使用完整快照；生产者契约不由 Review 重定义 |
 | CASE structural/visual check | `readPlanCase` 读取准确 CASE；`checkPlanCaseBody` 核对正文及图片关联 | 固定独立产物；校验与语义覆盖分开 |
 | Selected design references | parax-design approval read / finalized read / audit report-read / baseline-read | 按准确选定来源调用实际适用的 reader |

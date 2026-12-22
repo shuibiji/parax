@@ -6,12 +6,11 @@ import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
-import {isErrorResponse} from "../hosts/claude/hooks/auq-error-fallback-hook.ts";
-import {isEmptyCodexAnswerResponse} from "../lib/question-fallback.ts";
-import {isTransientApiErrorMessage} from "../lib/api-recovery/api-recovery.ts";
+import {isEmptyCodexAnswerResponse, isErrorResponse} from "../lib/question-fallback.ts";
+import {isTransientApiErrorMessage} from "../lib/recovery/recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOK = join(ROOT, "hosts", "claude", "hooks", "auq-error-fallback-hook");
+const HOOK = join(ROOT, "hooks", "claude", "auq-error-fallback-hook");
 
 let home = "";
 let state = "";

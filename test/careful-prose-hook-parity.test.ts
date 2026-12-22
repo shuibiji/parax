@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOK = join(ROOT, "hosts/claude/hooks/careful-hook.ts");
+const HOOK = join(ROOT, "hooks/claude/careful-hook.ts");
 
 // 公开表格的顺序及对应命令
 const PROMISED = [

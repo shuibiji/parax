@@ -103,7 +103,7 @@ Follow AskUserQuestion Format and ask once in the user's language: add these rul
 
 If the user explicitly accepts, run:
 ```bash
-bun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude
+bun "${PARAX_ROOT}/bin/parax-skill-routing.ts" --host claude
 ```
 On success, report the returned `path` and whether the rules were added (`changed: true`) or already present (`changed: false`). On exit 1, report the writer's error and continue the original task.
 
@@ -514,7 +514,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Step 1: Pre-flight
 
-1. Capture `BRANCH_STATUS=$(bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status)` before changing any file.
+1. Capture `BRANCH_STATUS=$(bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status)` before changing any file.
    Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
    exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
    Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
@@ -527,10 +527,10 @@ sections. Read a section in full before doing its step; do not work from memory.
    - `protected: true` → Ship may not commit or push until a non-protected branch exists. Read
      `naming.mode` from the same status result.
      - `ask` → do not generate or imply a suggestion. Ask for the complete branch name.
-     - `smart` → classify the work and run `parax-branch-policy.ts suggest --type <type> --text "<task>"`.
+     - `smart` → classify the work and run `parax-branch-guard.ts suggest --type <type> --text "<task>"`.
 
    Use the `suggest` receipt for its exact candidate. For every user-supplied name use
-   `parax-branch-policy.ts validate --name "<name>"`. Exit 2 means the name is invalid:
+   `parax-branch-guard.ts validate --name "<name>"`. Exit 2 means the name is invalid:
    ask for another name or stop. Exit 3 or `remote: "unknown"` means the live remote could
    not be checked: STOP before switching, creating, fetching, or editing release files.
 
@@ -944,7 +944,7 @@ Run the authorized build separately. Follow the existing rules for Plan Verify, 
 
 ## Step 17: Push
 
-**Hard branch guard:** Re-run `bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status` immediately
+**Hard branch guard:** Re-run `bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status` immediately
 before any push. Use its JSON only after exit 0, or after exit 3 with the command's closed status JSON.
 Any other non-zero exit is a parser or read failure: STOP and report it.
 If it exits 3 or reports `base: null`, STOP because the protection boundary is unknown. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the original

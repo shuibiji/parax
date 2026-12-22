@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
 
-import {cancelCodexRecovery} from "../lib/api-recovery/codex-recovery.ts";
+import {cancelCodexRecovery} from "../lib/recovery/codex-recovery.ts";
 import {
     freezeStatePath,
     writeFreezeBoundary,
@@ -15,7 +15,7 @@ import {
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOK = join(ROOT, "hosts", "codex", "hooks", "safety-hook");
+const HOOK = join(ROOT, "hooks", "codex", "safety-hook");
 const SAFETY_CLI = join(ROOT, "bin", "parax-codex-safety.ts");
 const FREEZE_CLI = join(ROOT, "bin", "parax-freeze.ts");
 const SLUG = "fixture";
@@ -290,7 +290,7 @@ describe("Codex careful hook", () => {
         const skill = join(sandbox, ".codex/parax/codex-skills/parax-review");
         mkdirSync(skill, {recursive: true});
         writeFileSync(join(skill, "SKILL.md"), "# Review\n");
-        const result = Bun.spawnSync([join(ROOT, "hosts/codex/hooks/recovery-hook")], {
+        const result = Bun.spawnSync([join(ROOT, "hooks/codex/recovery-hook")], {
             cwd: sandbox, env,
             stdin: Buffer.from(JSON.stringify({...event, hook_event_name: "UserPromptSubmit", prompt: "$parax-review"})),
         });

@@ -1,10 +1,10 @@
 /**
- * @fileoverview 管理用户偏好、并发上限、项目设置和固定产物路径
+ * @fileoverview 管理用户偏好、并发上限、项目设置、项目代号及其缓存和固定产物路径
  */
 import type {Database} from "bun:sqlite";
-import {existsSync, realpathSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {basename, dirname, isAbsolute, join, relative, resolve, sep, win32} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
 import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "../safety/branch-guard.ts";
@@ -14,6 +14,22 @@ import {
     type ProjectConfigRow, type UserConfigRow,
 } from "../db";
 import {DEFAULT_MAX_CONCURRENCY} from "../orchestrator/runtime-types";
+
+// 状态根目录和项目代号共用的环境变量名
+export const PARAX_ENV = {
+    STATE_ROOT: "PARAX_STATE_ROOT",
+    PROJECT_SLUG: "PARAX_PROJECT_SLUG",
+} as const;
+
+// ParaX 默认数据根目录
+export const DATA_ROOT = "~/.parax";
+
+// 认定项目最外层的标记文件，.git 另外按文件或目录判断
+const STRONG_MARKERS = [".project.yaml", "package.json", "pyproject.toml", "Cargo.toml", "Gemfile", "go.mod"];
+// 没有上面那些标记时用来认项目最外层的文件
+const WEAK_MARKERS = ["README.md", "README", "README.rst", "LICENSE", "LICENSE.md"];
+// 往上找的最多层数
+const MAX_DEPTH = 64;
 
 // 配置菜单前六项的取值和默认值
 export const CONFIG_SETTINGS = [
@@ -102,7 +118,7 @@ interface CollaborationPaths {
  * @returns 状态根目录
  */
 export function paraxStateRoot(env: Readonly<NodeJS.ProcessEnv> = process.env): string {
-    const root = env.PARAX_STATE_ROOT || join(env.HOME ?? homedir(), ".parax");
+    const root = env[PARAX_ENV.STATE_ROOT] || join(env.HOME ?? homedir(), ".parax");
     if (!isAbsolute(root)) {
         throw new Error("ParaX state root must be absolute");
     }
@@ -133,7 +149,7 @@ export function originUrl(dir: string, env: Readonly<NodeJS.ProcessEnv> = proces
 export function outermostRemoteRepo(start: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {root: string; url: string} {
     let found = {root: "", url: ""};
     let dir = start;
-    for (let depth = 0; dir !== "" && dir !== "/" && depth < 64; depth += 1) {
+    for (let depth = 0; dir !== "" && dir !== "/" && depth < MAX_DEPTH; depth += 1) {
         if (existsSync(join(dir, ".git"))) {
             const url = originUrl(dir, env);
             if (url || !found.url) {
@@ -147,6 +163,223 @@ export function outermostRemoteRepo(start: string, env: Readonly<NodeJS.ProcessE
         dir = parent;
     }
     return found;
+}
+
+/**
+ * 只保留项目代号允许的字母、数字、点、下划线和连字符
+ * @param value 原始文字
+ * @returns 去掉其他字符后的文字
+ */
+function keepSlugCharacters(value: string): string {
+    return value.replace(/[^A-Za-z0-9._-]/g, "");
+}
+
+/**
+ * 判断路径是否指向普通文件
+ * @param path 待检查路径
+ * @returns 是普通文件时为 true
+ */
+function isFile(path: string): boolean {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * 从目录往上找项目最外层
+ * @param start 开始的目录
+ * @returns 项目最外层目录，找不到时为空字符串
+ */
+function outermostProjectRoot(start: string): string {
+    let strong = "";
+    let weak = "";
+    let dir = start;
+    for (let depth = 0; dir !== "" && dir !== "/" && depth < MAX_DEPTH; depth += 1) {
+        if (existsSync(join(dir, ".git")) || STRONG_MARKERS.some((name) => isFile(join(dir, name)))) {
+            strong = dir;
+        } else if (WEAK_MARKERS.some((name) => isFile(join(dir, name)))) {
+            weak = dir;
+        }
+        const parent = dirname(dir);
+        if (parent === dir) {
+            break;
+        }
+        dir = parent;
+    }
+    return strong || weak;
+}
+
+/**
+ * 用 origin 地址的最后两段拼成 owner-repo
+ * @param url origin 地址
+ * @returns 项目代号，拼不出时为空字符串
+ */
+function remoteSlug(url: string): string {
+    const trimmed = url.endsWith(".git") ? url.slice(0, -4) : url;
+    const match = trimmed.match(/^.*[:/]([^/]+)\/([^/]+)$/);
+    const slug = keepSlugCharacters(match ? `${match[1]}-${match[2]}` : trimmed);
+    return slug === "." || slug === ".." ? "" : slug;
+}
+
+/**
+ * 按主仓和镜像匹配已登记的项目
+ * @param root 状态根目录
+ * @param url 最外层仓库的远端地址
+ */
+function registeredSlug(root: string, url: string): string | undefined {
+    try {
+        const remote = normalizeGitRemote(url);
+        return withParaxDbReadOnly(root, (db) => db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
+            WHERE git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json))`)
+            .get(remote), "snapshot")?.slug;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * 读取记录文件原文
+ * @param path 记录文件路径
+ * @returns 文件内容，读不到时为空字符串
+ */
+function readCache(path: string): string {
+    try {
+        return readFileSync(path, "utf8");
+    } catch {
+        return "";
+    }
+}
+
+/**
+ * 把项目代号写进记录文件，写不进去时不影响结果
+ * @param path 记录文件路径
+ * @param slug 项目代号
+ */
+function writeCache(path: string, slug: string): void {
+    const temp = `${path}.${process.pid}.tmp`;
+    try {
+        mkdirSync(dirname(path), {recursive: true});
+        writeFileSync(temp, slug);
+        renameSync(temp, path);
+    } catch {
+        try {
+            rmSync(temp, {force: true});
+        } catch {
+            // 临时文件删不掉也照常返回已算出的项目代号
+        }
+    }
+}
+
+/**
+ * 清理用户名这类文字，用作文件名片段
+ * @param input 原始文字
+ * @returns 清理后的文字，清理后为空或只剩点时为 unknown
+ */
+export function slugify(input: string): string {
+    const s = keepSlugCharacters(input.trim().replace(/\//g, "-"))
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "");
+    return s.length > 0 && !/^\.+$/.test(s) ? s : "unknown";
+}
+
+/**
+ * 生成项目专属状态目录
+ *
+ * 只保留项目代号允许的字符，避免外部输入逃出项目目录
+ * @param slug 项目代号
+ * @returns 状态根目录下的项目路径
+ */
+export function projectDir(slug: string): string {
+    const cleaned = keepSlugCharacters(slug);
+    const safe = cleaned.length > 0 && !/^\.+$/.test(cleaned) ? cleaned : "unknown";
+    return join(process.env[PARAX_ENV.STATE_ROOT] || DATA_ROOT, "projects", safe);
+}
+
+/**
+ * 将 Git 分支名转换为安全文件名片段
+ * @param raw 原始分支名
+ * @returns 清理后的分支名或 unknown
+ */
+export function sanitizeBranch(raw: string): string {
+    const cleaned = raw
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+    return cleaned.length ? cleaned : "unknown";
+}
+
+/**
+ * 生成保留目录边界的缓存键，仅对 Windows 盘符和共享路径统一分隔符与大小写
+ * @param cwd 当前工作目录
+ */
+export function slugCacheKey(cwd: string): string {
+    return /^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(cwd)
+        ? encodeURIComponent(win32.resolve(cwd).toLowerCase())
+        : encodeURIComponent(cwd);
+}
+
+/**
+ * 算出当前目录的项目代号：环境变量、当前目录的记录、最外层带 origin 的仓库、项目最外层目录名、当前目录名，最后用 unknown
+ * @param cwd 推导所在的目录
+ * @param persistCache 是否把算出的项目代号写入缓存
+ * @param env 本次调用的项目代号和状态根目录
+ * @returns 当前项目代号
+ */
+export function deriveSlug(cwd: string = process.cwd(), persistCache = false, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
+    const fromEnv = (env[PARAX_ENV.PROJECT_SLUG] ?? "") !== "";
+    let slug = keepSlugCharacters(env[PARAX_ENV.PROJECT_SLUG] ?? "");
+    const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
+    const root = paraxStateRoot(env);
+    const cacheFile = join(root, "slug-cache", slugCacheKey(cwd));
+    if (slug === "") {
+        const cached = keepSlugCharacters(readCache(cacheFile));
+        if (cached !== "") {
+            // 两种记录要重新算：子目录记成了自己的名字；上层空 .git 的目录名盖住了下面带 origin 的仓库
+            const subdirShape = cached === keepSlugCharacters(basename(cwd))
+                && projectRoot !== ""
+                && projectRoot !== cwd;
+            let strayRepoShape = false;
+            if (
+                !subdirShape
+                && projectRoot !== ""
+                && cached === keepSlugCharacters(basename(projectRoot))
+                && existsSync(join(projectRoot, ".git"))
+                && originUrl(projectRoot, env) === ""
+            ) {
+                const remote = outermostRemoteRepo(cwd, env);
+                strayRepoShape = remote.url !== "" && remote.root !== projectRoot;
+            }
+            if (!subdirShape && !strayRepoShape) {
+                slug = cached;
+            }
+        }
+    }
+    if (slug === "") {
+        const remote = outermostRemoteRepo(cwd, env);
+        slug = remote.url ? registeredSlug(root, remote.url) ?? remoteSlug(remote.url) : "";
+    }
+    if (slug === "" && projectRoot !== "") {
+        slug = keepSlugCharacters(basename(projectRoot));
+    }
+    if (slug === "") {
+        slug = keepSlugCharacters(basename(cwd));
+    }
+    if (persistCache && slug !== "" && !fromEnv && readCache(cacheFile) !== slug) {
+        writeCache(cacheFile, slug);
+    }
+    return slug !== "" ? slug : "unknown";
+}
+
+/**
+ * 检查显式指定的状态目录是否为绝对路径
+ */
+export function assertAbsoluteStateRoot(): void {
+    const root = process.env[PARAX_ENV.STATE_ROOT];
+    if (root !== undefined && !isAbsolute(root)) {
+        throw new Error("ParaX state root must be absolute");
+    }
 }
 
 /**

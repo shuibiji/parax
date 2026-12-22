@@ -7,8 +7,8 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {withParaxDbReadOnly} from "../lib/db";
-import {localBranches} from "../bin/parax-branch-policy.ts";
-import {slugCacheKey} from "../bin/parax-slug.ts";
+import {localBranches} from "../bin/parax-branch-guard.ts";
+import {slugCacheKey} from "../lib/config/settings.ts";
 import type {ConfigMenuSpec} from "../lib/config/menu.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -65,15 +65,15 @@ function fixture(host: typeof HOSTS[number]) {
     mkdirSync(cwd, {recursive: true});
     mkdirSync(join(runtime, "bin"), {recursive: true});
     symlinkSync(join(ROOT, "bin/parax-config.ts"), join(runtime, "bin/parax-config.ts"));
-    writeFileSync(join(runtime, "bin/parax-branch-policy.ts"), `
+    writeFileSync(join(runtime, "bin/parax-branch-guard.ts"), `
 import {appendFileSync, readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
-export {localBranches} from ${JSON.stringify(join(ROOT, "bin/parax-branch-policy.ts"))};
+export {localBranches} from ${JSON.stringify(join(ROOT, "bin/parax-branch-guard.ts"))};
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const input = readFileSync(0, "utf8");
     appendFileSync(${JSON.stringify(calls)}, JSON.stringify({cwd: process.cwd(), args, input}) + "\\n");
-    const proc = spawnSync(process.execPath, [${JSON.stringify(join(ROOT, "bin/parax-branch-policy.ts"))}, ...args], {input, stdio: ["pipe", "inherit", "inherit"]});
+    const proc = spawnSync(process.execPath, [${JSON.stringify(join(ROOT, "bin/parax-branch-guard.ts"))}, ...args], {input, stdio: ["pipe", "inherit", "inherit"]});
     process.exit(proc.status ?? 1);
 }
 `);
@@ -278,8 +278,8 @@ describe("session configuration entry", () => {
     test.each([...HOSTS] as const)(
         "%s guards the project writer and returns the applied patch", (host) => {
             const fx = fixture(host);
-            const configure = block(fx.product, 'parax-branch-policy.ts" configure');
-            const status = block(fx.product, 'parax-branch-policy.ts" status');
+            const configure = block(fx.product, 'parax-branch-guard.ts" configure');
+            const status = block(fx.product, 'parax-branch-guard.ts" status');
             const settings = {base_branch: "trunk", protected_branches: [`release/* 'quoted' $(touch unexpected)`]};
             const patch = JSON.stringify(settings, null, 2) + "\n";
             const outside = fx.run(configure, fx.root, [], patch);

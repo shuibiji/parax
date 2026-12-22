@@ -10,14 +10,14 @@ import {fileURLToPath} from "node:url";
 
 import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 
-import {getConfigValue} from "../lib/config/settings.ts";
+import {PARAX_ENV, getConfigValue} from "../lib/config/settings.ts";
 
 // 当前脚本目录
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 // 本地包清单路径
 const PKG_PATH = join(SCRIPT_DIR, "..", "package.json");
 // 升级通知和自动检查开关共用同一状态根目录
-const configuredRoot = process.env["PARAX_STATE_ROOT"];
+const configuredRoot = process.env[PARAX_ENV.STATE_ROOT];
 const stateRoot = configuredRoot?.trim() ? configuredRoot : join(process.env.HOME ?? homedir(), ".parax");
 const STATE_DIR = resolve(stateRoot);
 // 最近一次检查的缓存文件
@@ -388,7 +388,7 @@ function cacheMinutesOld(entry: CacheEntry): number {
  */
 function updateCheckEnabled(): boolean {
     try {
-        return getConfigValue("update_check", {PARAX_STATE_ROOT: stateRoot}) === "true";
+        return getConfigValue("update_check", {[PARAX_ENV.STATE_ROOT]: stateRoot}) === "true";
     } catch {
         return false;
     }

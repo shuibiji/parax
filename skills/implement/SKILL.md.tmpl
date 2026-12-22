@@ -51,13 +51,13 @@ Apply only learnings verified against this task. If the optional learning lookup
 **Check the branch before the first business-code mutation.** Run:
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status
+bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status
 ```
 
 Use the closed JSON only on exit 0 or 3. Otherwise report the actual settings/read error and stop production writes. Never repair or parse the settings file manually. Exit 3 or `base: null`: stop production writes; the default branch is unknown. `detached: true`: stop for an explicit branch decision. `protected: false`: keep the existing name. On `protected: true`, honor existing project constraints and decisions first; when a decision is needed, follow `naming.mode`:
 
-- `ask` → do not generate or imply a suggestion. Ask for the complete branch name, then run `parax-branch-policy.ts validate --name "<name>"`.
-- `smart` → classify the work and run `parax-branch-policy.ts suggest --type <type> --text "<short task slug>"`. Show the returned name and offer:
+- `ask` → do not generate or imply a suggestion. Ask for the complete branch name, then run `parax-branch-guard.ts validate --name "<name>"`.
+- `smart` → classify the work and run `parax-branch-guard.ts suggest --type <type> --text "<short task slug>"`. Show the returned name and offer:
   A) Create that exact branch (recommended)
   B) Use another complete branch name
   C) Stay on the current branch without committing or pushing

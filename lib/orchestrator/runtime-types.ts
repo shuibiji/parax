@@ -3,15 +3,50 @@
  */
 import {join} from "node:path";
 
-export type JobSkill = "plan" | "plan-review" | "plan-design-review" | "plan-case-review" | "plan-eng-review"
-    | "implement" | "review" | "qa" | "ship";
+export type JobSkill =
+    | "plan"
+    | "plan-review"
+    | "plan-design-review"
+    | "plan-case-review"
+    | "plan-eng-review"
+    | "implement"
+    | "review"
+    | "qa"
+    | "ship";
 export type WorkflowMode = "standard" | "guided" | "auto" | "autopilot";
 export type ExecutionMode = "current" | "worker_readonly" | "worker_worktree";
-export type JobStatus = "queued" | "running" | "reviewing" | "gate_pending" | "merge_pending" | "blocked"
-    | "completed" | "failed" | "cancelled";
 export type RunKind = "step" | "review";
-export type RunStatus = "starting" | "running" | "ok" | "auth_failed" | "quota_exceeded" | "rate_limited"
-    | "network_error" | "timeout" | "no_content" | "unavailable" | "failed" | "interrupted";
+
+// 编排任务从排队到结束的各个状态
+export const JOB_STATUS = {
+    QUEUED: "queued",
+    RUNNING: "running",
+    REVIEWING: "reviewing",
+    GATE_PENDING: "gate_pending",
+    MERGE_PENDING: "merge_pending",
+    BLOCKED: "blocked",
+    COMPLETED: "completed",
+    FAILED: "failed",
+    CANCELLED: "cancelled",
+} as const;
+export type JobStatus = (typeof JOB_STATUS)[keyof typeof JOB_STATUS];
+
+// 单次受管调用的启动、运行和结束状态
+export const RUN_STATUS = {
+    STARTING: "starting",
+    RUNNING: "running",
+    OK: "ok",
+    AUTH_FAILED: "auth_failed",
+    QUOTA_EXCEEDED: "quota_exceeded",
+    RATE_LIMITED: "rate_limited",
+    NETWORK_ERROR: "network_error",
+    TIMEOUT: "timeout",
+    NO_CONTENT: "no_content",
+    UNAVAILABLE: "unavailable",
+    FAILED: "failed",
+    INTERRUPTED: "interrupted",
+} as const;
+export type RunStatus = (typeof RUN_STATUS)[keyof typeof RUN_STATUS];
 
 // 标准档允许直接启动的技能
 export const JOB_SKILLS: readonly JobSkill[] = [
@@ -42,15 +77,25 @@ export function runLogPath(dir: string, runId: string, stream: "stdout" | "stder
 
 // 主步与复核交替占槽，关口和阻塞解除后重新排队
 export const JOB_TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
-    queued: ["running", "reviewing", "gate_pending", "blocked", "cancelled"],
-    running: ["reviewing", "gate_pending", "merge_pending", "blocked", "completed", "failed", "cancelled"],
-    reviewing: ["running", "gate_pending", "merge_pending", "blocked", "completed", "failed", "cancelled"],
-    gate_pending: ["queued", "blocked", "completed", "cancelled"],
-    merge_pending: ["queued", "blocked", "completed", "failed", "cancelled"],
-    blocked: ["queued", "failed", "cancelled"],
-    completed: [],
-    failed: [],
-    cancelled: [],
+    [JOB_STATUS.QUEUED]: [
+        JOB_STATUS.RUNNING, JOB_STATUS.REVIEWING, JOB_STATUS.GATE_PENDING, JOB_STATUS.BLOCKED, JOB_STATUS.CANCELLED,
+    ],
+    [JOB_STATUS.RUNNING]: [
+        JOB_STATUS.REVIEWING, JOB_STATUS.GATE_PENDING, JOB_STATUS.MERGE_PENDING, JOB_STATUS.BLOCKED,
+        JOB_STATUS.COMPLETED, JOB_STATUS.FAILED, JOB_STATUS.CANCELLED,
+    ],
+    [JOB_STATUS.REVIEWING]: [
+        JOB_STATUS.RUNNING, JOB_STATUS.GATE_PENDING, JOB_STATUS.MERGE_PENDING, JOB_STATUS.BLOCKED,
+        JOB_STATUS.COMPLETED, JOB_STATUS.FAILED, JOB_STATUS.CANCELLED,
+    ],
+    [JOB_STATUS.GATE_PENDING]: [JOB_STATUS.QUEUED, JOB_STATUS.BLOCKED, JOB_STATUS.COMPLETED, JOB_STATUS.CANCELLED],
+    [JOB_STATUS.MERGE_PENDING]: [
+        JOB_STATUS.QUEUED, JOB_STATUS.BLOCKED, JOB_STATUS.COMPLETED, JOB_STATUS.FAILED, JOB_STATUS.CANCELLED,
+    ],
+    [JOB_STATUS.BLOCKED]: [JOB_STATUS.QUEUED, JOB_STATUS.FAILED, JOB_STATUS.CANCELLED],
+    [JOB_STATUS.COMPLETED]: [],
+    [JOB_STATUS.FAILED]: [],
+    [JOB_STATUS.CANCELLED]: [],
 };
 
 /**

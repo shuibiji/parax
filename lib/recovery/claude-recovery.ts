@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import {basename, isAbsolute, join, resolve} from "node:path";
 
-import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./api-recovery.ts";
+import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./recovery.ts";
 import {paraxDbPath} from "../db";
 import {writeFileAtomic} from "../atomic-file.ts";
 import {paraxStateRoot} from "../config/settings.ts";
@@ -710,7 +710,7 @@ function spawnRecoveryWorker(
     let descriptor: number | null = null;
     let childPid: number | null = null;
     let spawned = false;
-    const workerEntry = join(import.meta.dirname, "..", "..", "bin", "parax-claude-recovery.ts");
+    const workerEntry = join(import.meta.dirname, "..", "..", "bin", "parax-recovery.ts");
     try {
         descriptor = openSync(paths.logFile!, "a", 0o600);
         chmodSync(paths.logFile!, 0o600);

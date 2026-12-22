@@ -18,14 +18,14 @@ import {isAbsolute, join, resolve} from "node:path";
 import {
     CAREFUL_VERDICT,
     checkCareful,
-} from "../../../lib/safety/careful.ts";
-import {writeFileAtomic} from "../../../lib/atomic-file.ts";
+} from "../../lib/safety/careful.ts";
+import {writeFileAtomic} from "../../lib/atomic-file.ts";
 import {
     checkFreezeBoundary,
     freezeStatePath,
     readFreezeBoundary,
-} from "../../../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "../../../bin/parax-slug.ts";
+} from "../../lib/safety/freeze.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "../../lib/config/settings.ts";
 
 /**
  * Codex Hook 输入字段
@@ -124,7 +124,7 @@ function handleCarefulControl(input: CodexHookInput, command: string): boolean {
         return false;
     }
     const control = command.match(/^[ \t]*bun[ \t]+(?:"([^"$`]+)"|'([^']+)'|([^ \t"'$`;|&()<>]+))[ \t]+(careful-enable|careful-approve)(?:[ \t]+([A-Za-z0-9-]+))?[ \t]*$/);
-    const entry = resolve(import.meta.dir, "../../../bin/parax-codex-safety.ts");
+    const entry = resolve(import.meta.dir, "../../bin/parax-codex-safety.ts");
     if (!control || (control[1] ?? control[2] ?? control[3]) !== entry) {
         return false;
     }
@@ -193,7 +193,7 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
     if (!sameCommand) {
         writeFileAtomic(pendingPath, `${JSON.stringify({command, token})}\n`);
     }
-    const entry = resolve(import.meta.dir, "../../../bin/parax-codex-safety.ts");
+    const entry = resolve(import.meta.dir, "../../bin/parax-codex-safety.ts");
     const reason = result.checkFailed
         ? result.reason : `potentially destructive command blocked. ${result.reason}`;
     block(
@@ -233,7 +233,7 @@ function freezeActive(dir: string): boolean {
  */
 function handleFreezeControl(input: CodexHookInput, command: string): boolean {
     const control = command.match(/^[ \t]*bun[ \t]+(?:"([^"$`]+)"|'([^']+)'|([^ \t"'$`;|&()<>]+))[ \t]+activate[ \t]*$/);
-    const entry = resolve(import.meta.dir, "../../../bin/parax-freeze.ts");
+    const entry = resolve(import.meta.dir, "../../bin/parax-freeze.ts");
     if (command.includes("\n") || !control || (control[1] ?? control[2] ?? control[3]) !== entry) {
         return false;
     }

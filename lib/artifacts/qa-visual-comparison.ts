@@ -484,55 +484,19 @@ function expectedOverall(results: readonly VisualComparisonResult[]): VisualComp
 }
 
 /**
- * 校验视觉比较产物及其引用的图像证据
- *
- * @param value 从存储中读取的未知值
+ * 按场景解析比较要求并核对目标图片
+ * @param items 产物中的比较要求
  * @param runDir 视觉比较运行目录
- * @returns 有效产物，校验失败时返回空值
+ * @param root 运行目录的真实路径
  */
-function validateArtifact(value: unknown, runDir: string): VisualComparisonArtifact | null {
-    if (
-        !isRecord(value)
-        || !exactFields(value, ARTIFACT_FIELDS)
-        || value.version !== 1
-        || !isRecord(value.owner)
-        || !exactFields(value.owner, OWNER_FIELDS)
-        || value.owner.type !== "qa"
-        || typeof value.owner.id !== "string"
-        || !ID.test(value.owner.id)
-        || !validContext(value.context)
-        || !(value.status === "open" || value.status === "finalized")
-        || !(
-            value.overall === null
-            || value.overall === "PASS"
-            || value.overall === "FAIL"
-            || value.overall === "UNVERIFIED"
-        )
-        || !Array.isArray(value.requirements)
-        || value.requirements.length === 0
-        || !Array.isArray(value.results)
-        || !validDate(value.createdAt)
-        || !validDate(value.updatedAt)
-        || value.updatedAt < value.createdAt
-        || !(value.finalizedAt === null || validDate(value.finalizedAt))
-    ) {
-        return null;
-    }
-    try {
-        location(runDir, value.owner.id);
-    } catch {
-        return null;
-    }
-
-    let root: string;
-    try {
-        root = realpathSync(runDir);
-    } catch {
-        return null;
-    }
+function parseRequirements(
+    items: readonly unknown[],
+    runDir: string,
+    root: string,
+): VisualComparisonRequirement[] | null {
     const requirements: VisualComparisonRequirement[] = [];
     const keys = new Set<string>();
-    for (const item of value.requirements) {
+    for (const item of items) {
         if (
             !isRecord(item)
             || !exactFields(item, REQUIREMENT_FIELDS)
@@ -583,7 +547,24 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             height: item.height as number,
         });
     }
+    return requirements;
+}
 
+/**
+ * 按要求顺序核对截图和比较结果，记录最新比较时间
+ * @param items 产物中的比较结果
+ * @param requirements 已核对的比较要求
+ * @param createdAt 产物创建时间
+ * @param runDir 视觉比较运行目录
+ * @param root 运行目录的真实路径
+ */
+function parseResults(
+    items: readonly unknown[],
+    requirements: readonly VisualComparisonRequirement[],
+    createdAt: string,
+    runDir: string,
+    root: string,
+): {results: VisualComparisonResult[]; latestComparedAt: string} | null {
     const requirementByKey = new Map<
         string,
         {item: VisualComparisonRequirement; index: number}
@@ -594,8 +575,8 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
     const results: VisualComparisonResult[] = [];
     const resultKeys = new Set<string>();
     let lastRequirementIndex = -1;
-    let latestComparedAt = value.createdAt;
-    for (const item of value.results) {
+    let latestComparedAt = createdAt;
+    for (const item of items) {
         const resultKey = isRecord(item)
             && typeof item.scenarioId === "string"
             && typeof item.sourcePath === "string"
@@ -645,7 +626,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             )
             || !(item.comparator === "bytes" || item.comparator === "codex-cli")
             || !validDate(item.comparedAt)
-            || item.comparedAt < value.createdAt
+            || item.comparedAt < createdAt
         ) {
             return null;
         }
@@ -732,6 +713,65 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             comparedAt: item.comparedAt,
         });
     }
+    return {results, latestComparedAt};
+}
+
+/**
+ * 校验视觉比较产物及其引用的图像证据
+ *
+ * @param value 从存储中读取的未知值
+ * @param runDir 视觉比较运行目录
+ * @returns 有效产物，校验失败时返回空值
+ */
+function validateArtifact(value: unknown, runDir: string): VisualComparisonArtifact | null {
+    if (
+        !isRecord(value)
+        || !exactFields(value, ARTIFACT_FIELDS)
+        || value.version !== 1
+        || !isRecord(value.owner)
+        || !exactFields(value.owner, OWNER_FIELDS)
+        || value.owner.type !== "qa"
+        || typeof value.owner.id !== "string"
+        || !ID.test(value.owner.id)
+        || !validContext(value.context)
+        || !(value.status === "open" || value.status === "finalized")
+        || !(
+            value.overall === null
+            || value.overall === "PASS"
+            || value.overall === "FAIL"
+            || value.overall === "UNVERIFIED"
+        )
+        || !Array.isArray(value.requirements)
+        || value.requirements.length === 0
+        || !Array.isArray(value.results)
+        || !validDate(value.createdAt)
+        || !validDate(value.updatedAt)
+        || value.updatedAt < value.createdAt
+        || !(value.finalizedAt === null || validDate(value.finalizedAt))
+    ) {
+        return null;
+    }
+    try {
+        location(runDir, value.owner.id);
+    } catch {
+        return null;
+    }
+
+    let root: string;
+    try {
+        root = realpathSync(runDir);
+    } catch {
+        return null;
+    }
+    const requirements = parseRequirements(value.requirements, runDir, root);
+    if (!requirements) {
+        return null;
+    }
+    const parsed = parseResults(value.results, requirements, value.createdAt, runDir, root);
+    if (!parsed) {
+        return null;
+    }
+    const {results, latestComparedAt} = parsed;
 
     if (value.status === "open") {
         if (

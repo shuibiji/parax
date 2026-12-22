@@ -29,13 +29,13 @@ import {
 
 // 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
-// 路由写入命令
-const CLI = join(ROOT, "bin", "parax-routing-write.ts");
+// 技能路由查询和写入命令
+const CLI = join(ROOT, "bin", "parax-skill-routing.ts");
 // 测试创建的临时目录
 const roots: string[] = [];
 
 /**
- * 创建隔离的路由写入环境
+ * 创建隔离的路由测试环境
  * @returns 临时根目录和环境变量
  */
 function fixture(): {root: string; env: NodeJS.ProcessEnv} {
@@ -97,16 +97,16 @@ describe("routing Skill wiring", () => {
         );
         expect(preamble).not.toContain("grep -q \"## Skill routing\"");
         expect(setup).toContain(
-            "parax-routing-write.ts\" --host claude",
+            "parax-skill-routing.ts\" --host claude",
         );
         expect(setup).toContain("parax-config.ts\" set routing_declined true");
     });
 });
 
 /**
- * 覆盖全局路由规则写入的完整文件行为
+ * 覆盖技能路由规则的查询和写入行为
  */
-describe("Skill routing files writer", () => {
+describe("Skill routing files", () => {
     /**
      * 验证各宿主使用各自的全局指令路径
      */

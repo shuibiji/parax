@@ -26,10 +26,10 @@ import {
     type VisualComparisonStatus,
 } from "../lib/artifacts/qa-visual-comparison.ts";
 import {extractCaseVisualTargets} from "../lib/artifacts/case-visual-target.ts";
-import {paraxStateRoot} from "../lib/config/settings.ts";
+import {deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {gitOutput} from "../lib/git.ts";
 import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {readPlanCase} from "./parax-review-log.ts";
-import {deriveSlug} from "./parax-slug.ts";
 
 /**
  * 读取必填环境变量
@@ -75,11 +75,11 @@ function selectedPlanCase(planKey: string, plan: string, slug: string): {path: s
  * @returns 去除首尾空白的输出
  */
 function gitValue(args: string[]): string {
-    const result = Bun.spawnSync(["git", ...args], {stdout: "pipe", stderr: "pipe"});
-    if (result.exitCode !== 0) {
+    const result = gitOutput(args);
+    if (result === null) {
         throw new Error(`git ${args.join(" ")} failed`);
     }
-    return result.stdout.toString().trim();
+    return result;
 }
 
 /**

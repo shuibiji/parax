@@ -18,9 +18,9 @@ import type {Database} from "bun:sqlite";
 import {newId, paraxDbPath, type ReviewRow} from "../lib/db";
 import {readPlanCase} from "../lib/artifacts/case-artifact.ts";
 import {insertPlanningRows, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "../lib/artifacts/plan-artifact.ts";
-import {getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
+import {PARAX_ENV, assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
+import {gitOutput} from "../lib/git.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 export {readPlanCase};
 
@@ -202,11 +202,7 @@ function normalizeTimestamp(value: unknown): string | null {
  * @returns 当前短提交编号或空值
  */
 function currentCommit(): string {
-    const result = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const commit = result.exitCode === 0 ? result.stdout.toString().trim() : "";
+    const commit = gitOutput(["rev-parse", "--short", "HEAD"]) ?? "";
     return /^[a-f0-9]{7,40}$/.test(commit) ? commit : "";
 }
 
@@ -215,11 +211,7 @@ function currentCommit(): string {
  * @returns 当前分支名
  */
 function currentBranch(): string {
-    const raw = Bun.spawnSync(["git", "branch", "--show-current"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const name = raw.exitCode === 0 ? raw.stdout.toString().trim() : "";
+    const name = gitOutput(["branch", "--show-current"]);
     if (!name) {
         throw new Error("cannot resolve current branch for review ledger");
     }
@@ -231,13 +223,8 @@ function currentBranch(): string {
  * @returns 仓库最上层目录，非仓库目录返回空值
  */
 function repositoryRoot(): string | undefined {
-    const result = Bun.spawnSync(["git","rev-parse","--show-toplevel"],{
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return result.exitCode === 0
-        ? resolve(result.stdout.toString().trim())
-        : undefined;
+    const root = gitOutput(["rev-parse", "--show-toplevel"]);
+    return root === null ? undefined : resolve(root);
 }
 
 /**
@@ -562,6 +549,21 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "commit must be the current Git commit";
     }
 
+    return reviewNumbersAndVersionError(record)
+        || reviewVoiceError(record, type)
+        || reviewEnumsAndFlagsError(record, type)
+        || reviewQaAndCountsError(record, type)
+        || reviewTypeConsistencyError(record, type)
+        || casesShapeError(record)
+        || checklistsShapeError(record);
+}
+
+/**
+ * 校验计数、分数、覆盖率和版本号
+ * @param record 评审记录
+ * @returns 校验错误或空值
+ */
+function reviewNumbersAndVersionError(record: Record<string, unknown>): string {
     for (const field of COUNT_FIELDS) {
         if (
             record[field] !== undefined
@@ -602,7 +604,16 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
     if (record["version"] !== undefined && (typeof record["version"] !== "string" || !record["version"].trim())) {
         return "version must be a non-empty string";
     }
+    return "";
+}
 
+/**
+ * 校验外审身份、来源和评审阶段
+ * @param record 评审记录
+ * @param type 已校验的记录类型
+ * @returns 校验错误或空值
+ */
+function reviewVoiceError(record: Record<string, unknown>, type: string): string {
     for (const field of VOICE_FIELDS) {
         if (Object.hasOwn(record, field)) {
             const error = enumFieldError(record, field, AGENT_NAMES);
@@ -648,6 +659,16 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return `${record["phase"]} outside-voice record requires a single source`;
         }
     }
+    return "";
+}
+
+/**
+ * 校验评审枚举值和布尔标志
+ * @param record 评审记录
+ * @param type 已校验的记录类型
+ * @returns 校验错误或空值
+ */
+function reviewEnumsAndFlagsError(record: Record<string, unknown>, type: string): string {
     if (record["via"] !== undefined) {
         const expected = type === "review" ? ["ship"] : ["autoplan"];
         const error = enumFieldError(record, "via", expected);
@@ -711,6 +732,16 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return `${field} must be boolean`;
         }
     }
+    return "";
+}
+
+/**
+ * 校验 QA 挂接信息和代码评审的问题计数
+ * @param record 评审记录
+ * @param type 已校验的记录类型
+ * @returns 校验错误或空值
+ */
+function reviewQaAndCountsError(record: Record<string, unknown>, type: string): string {
     if (record["qa_run_id"] !== undefined) {
         const value = record["qa_run_id"];
         if (type === "review") {
@@ -763,6 +794,16 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return `review status must be ${expected} for its unresolved severity counts`;
         }
     }
+    return "";
+}
+
+/**
+ * 按记录类型核对状态和相关字段是否一致
+ * @param record 评审记录
+ * @param type 已校验的记录类型
+ * @returns 校验错误或空值
+ */
+function reviewTypeConsistencyError(record: Record<string, unknown>, type: string): string {
     if (
         type === "plan-case-review"
         || (type === "plan-design-review" && record["via"] === "autoplan")
@@ -898,8 +939,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return "plan_items_done must not exceed plan_items_total";
         }
     }
-    return casesShapeError(record)
-        || checklistsShapeError(record);
+    return "";
 }
 
 /**
@@ -1535,11 +1575,7 @@ function reviewCommitDrift(commit: unknown, head: string): string {
     if (commit === head) {
         return "current";
     }
-    const result = Bun.spawnSync(
-        ["git", "rev-list", "--count", `${String(commit)}..HEAD`],
-        {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"},
-    );
-    const count = result.exitCode === 0 ? result.stdout.toString().trim() : "";
+    const count = gitOutput(["rev-list", "--count", `${String(commit)}..HEAD`], repositoryRoot()) ?? "";
     return /^\d+$/.test(count) ? `${count} commits` : "unknown, may be stale";
 }
 
@@ -1974,8 +2010,8 @@ function dispatch(argv: readonly string[]): number {
 
     if (cmd === "render-report") {
         try {
-            // 让计划读取器沿用本次 CLI 已解析的项目标识，避免再次写入缓存
-            process.env.PARAX_PROJECT_SLUG = slug;
+            // 让计划读取器沿用本次 CLI 已解析的项目标识
+            process.env[PARAX_ENV.PROJECT_SLUG] = slug;
             const plan = validateReviewPlan(parsed.value.planPath!, slug);
             // 一次读取项目记录，两种展示用同一份快照
             const projectRows = projectReviewRows(slug);

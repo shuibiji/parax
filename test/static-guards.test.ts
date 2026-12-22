@@ -19,12 +19,14 @@ describe("Codex invocation routing", () => {
             }),
         );
         files.push(...facts.tsFiles);
-        for (const file of readdirSync(join(ROOT, "hosts"), {recursive: true}) as string[]) {
-            if (file.endsWith(".ts")) {
-                files.push({
-                    path: `hosts/${file}`,
-                    content: readFileSync(join(ROOT, "hosts", file), "utf8"),
-                });
+        for (const dir of ["hosts", "hooks"]) {
+            for (const file of readdirSync(join(ROOT, dir), {recursive: true}) as string[]) {
+                if (file.endsWith(".ts")) {
+                    files.push({
+                        path: `${dir}/${file}`,
+                        content: readFileSync(join(ROOT, dir, file), "utf8"),
+                    });
+                }
             }
         }
         // 校验器自身引用禁用模式但不执行该命令

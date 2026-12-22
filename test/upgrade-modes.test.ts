@@ -1015,7 +1015,6 @@ describe("upgrade through the real browser CLI", () => {
             prepareRelease(fx);
             writeRepair(join(fx.env.HOME, ".parax/install/releases", REMOTE_VERSION, "setup.ts"), false, readFileSync(join(ROOT, "bin", "parax-browser.ts"), "utf8"));
             mkdirSync(join(fx.runtime, "bin"), {recursive: true});
-            cpSync(join(ROOT, "bin", "parax-slug.ts"), join(fx.runtime, "bin", "parax-slug.ts"));
             cpSync(join(ROOT, "lib"), join(fx.runtime, "lib"), {recursive: true});
             symlinkSync(join(ROOT, "node_modules"), join(fx.runtime, "node_modules"), "dir");
             fx.env.PARAX_PROJECT_SLUG = "upgrade-http";

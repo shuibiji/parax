@@ -175,7 +175,7 @@ describe("Codex safety Skills", () => {
         for (const [skill, expected] of [
             ["careful", "parax-codex-safety.ts careful-enable"],
             ["freeze", "PreToolUse(apply_patch)"],
-            ["unfreeze", "hosts/codex/hooks/safety-hook"],
+            ["unfreeze", "hooks/codex/safety-hook"],
         ] as const) {
             const template = readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8");
             const output = rewriteCodexSafetySkill(renderTemplate(template, skill, codex), skill);

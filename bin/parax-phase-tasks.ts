@@ -23,11 +23,12 @@ import {
     extractImplementationTasks,
     isImplementationEffort,
     parsePlanArtifact,
+    readImplementationTaskDrafts,
     replaceImplementationTasks,
 } from "../lib/artifacts/plan-artifact.ts";
-import {paraxStateRoot} from "../lib/config/settings.ts";
-import {isPlanRevisionFor, readImplementationTaskDrafts, validateExistingPlanPath, snapshotDurablePlan} from "./parax-plan.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {gitOutput} from "../lib/git.ts";
+import {isPlanRevisionFor, validateExistingPlanPath, snapshotDurablePlan} from "./parax-plan.ts";
 
 /**
  * 阶段完成记录
@@ -71,24 +72,6 @@ interface PhaseTaskArtifact {
 interface AggregateResult {
     status: "tasks" | "empty";
     inputPath: string;
-}
-
-/**
- * 读取 Git 命令输出
- * @param args Git 参数
- * @param cwd Git 工作目录
- * @returns 成功时的输出或空值
- */
-function gitOutput(args: string[], cwd: string): string | null {
-    const result = Bun.spawnSync(["git", ...args], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    if (result.exitCode !== 0) {
-        return null;
-    }
-    return result.stdout.toString().trim();
 }
 
 /**

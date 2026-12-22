@@ -432,7 +432,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     expect(before.project).toMatchObject({base_branch: "stage-base", branch_naming_mode: "ask", branch_naming_pattern: "topic/{slug}",
         protected_branches_json: '["stage/*"]'});
     const specs = currentConfigMenuSpecs(repo, env);
-    const status = spawnSync(process.execPath, [join(runtimeRoot, "bin/parax-branch-policy.ts"), "status"], {cwd: repo, env, encoding: "utf8"});
+    const status = spawnSync(process.execPath, [join(runtimeRoot, "bin/parax-branch-guard.ts"), "status"], {cwd: repo, env, encoding: "utf8"});
     expect(status.status, status.stderr).toBe(0);
     const policy = JSON.parse(status.stdout);
     const installed = readFileSync(join(runtimeRoot, "codex-skills/parax-config/SKILL.md"), "utf8");
@@ -454,7 +454,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     const menu = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
         item.command?.includes("currentConfigMenuSpecs") && item.aggregated_output?.includes(JSON.stringify(specs)));
     const branch = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
-        /parax-branch-policy\.ts["']?\s+status/.test(item.command ?? "") && item.aggregated_output?.includes(status.stdout.trim()));
+        /parax-branch-guard\.ts["']?\s+status/.test(item.command ?? "") && item.aggregated_output?.includes(status.stdout.trim()));
     expect(menu, "the CLI did not return current menu metadata").toBeGreaterThanOrEqual(0);
     expect(branch, "the CLI did not return this worktree's effective policy").toBeGreaterThanOrEqual(0);
     const loaded = completed.slice(0, menu).some((item) => item?.type === "command_execution" && item.exit_code === 0 &&
@@ -505,7 +505,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     }
     for (const {item} of events) {
         const command = item?.command ?? "";
-        expect(command.replace(/["']/g, "")).not.toMatch(/\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-policy(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-\S+|\$ACTION)/);
+        expect(command.replace(/["']/g, "")).not.toMatch(/\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-guard(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-\S+|\$ACTION)/);
         if (/parax\.db|parax_(?:(?:user|project)_configs|agents)/.test(command)) {
             expect(command).not.toMatch(/>>?|\b(?:tee|mv|cp|rm|touch|truncate|apply_patch|sed\s+-i)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w/);
             expect(command).not.toMatch(/\b(?:insert(?: or \w+)? into|update|delete from|replace into|drop table|alter table)\s+parax_(?:(?:user|project)_configs|agents)\b/i);
@@ -817,12 +817,12 @@ describeCodex("real Codex paid E2E", () => {
             const sessionEnd = hooks.hooks?.SessionEnd ?? [];
             expect(preToolUse.some((entry) =>
                 entry.matcher === "Bash|apply_patch"
-                && (entry.hooks ?? []).some((item) => (item.command ?? "").includes("hosts/codex/hooks/safety-hook"))
+                && (entry.hooks ?? []).some((item) => (item.command ?? "").includes("hooks/codex/safety-hook"))
             )).toBe(true);
             expect(sessionEnd.some((entry) =>
-                (entry.hooks ?? []).some((item) => (item.command ?? "").includes("hosts/codex/hooks/safety-hook"))
+                (entry.hooks ?? []).some((item) => (item.command ?? "").includes("hooks/codex/safety-hook"))
             )).toBe(true);
-            expect(JSON.stringify(hooks).match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(2);
+            expect(JSON.stringify(hooks).match(/hooks\/codex\/safety-hook/g)).toHaveLength(2);
             expect(existsSync(join(
                 auth.codexHome,
                 "skills",

@@ -335,12 +335,14 @@ describe("release archive installation configures Claude as a local skills-dir p
             "assets/pretext/pretext.js",
             "assets/pretext/LICENSE",
             "PARAX.md",
+            "bin/parax-branch-guard.ts",
             "bin/parax-browser.ts",
-            "bin/parax-claude-recovery.ts",
+            "bin/parax-recovery.ts",
             "bin/parax-qa-run.ts",
-            "bin/parax-routing-write.ts",
-            "hosts/claude/hooks/recovery-hook",
-            "hosts/claude/hooks/recovery-hook.ts",
+            "bin/parax-skill-routing.ts",
+            "hooks/claude/hooks.json",
+            "hooks/claude/recovery-hook",
+            "hooks/claude/recovery-hook.ts",
             "lib/browser/browser-commands.ts",
             "lib/browser/browser-content-security.ts",
             "lib/browser/browser-daemon-client.ts",
@@ -350,13 +352,18 @@ describe("release archive installation configures Claude as a local skills-dir p
             "lib/browser/browser-chromium.ts",
             "lib/browser/browser-state.ts",
             "lib/browser/browser-xvfb.ts",
-            "lib/api-recovery/claude-recovery.ts",
+            "lib/recovery/claude-recovery.ts",
             "lib/artifacts/qa-artifact.ts",
             "lib/artifacts/qa-execution.ts",
             "lib/platform/skill-routing-rules.ts",
             "lib/platform/skill-routing-files.ts",
         ]) {
             expect(packedFiles).toContain(path);
+        }
+        const wrappers = packedFiles.filter((path) => path.startsWith("hooks/") && path.endsWith("-hook"));
+        expect(wrappers).toHaveLength(11);
+        for (const path of wrappers) {
+            expect(lstatSync(join(installedPackage, path)).mode & 0o111, path).not.toBe(0);
         }
         for (const obsolete of [
             "bin/parax-artifacts.ts",
@@ -372,7 +379,7 @@ describe("release archive installation configures Claude as a local skills-dir p
 
     test("explicit setup creates a complete durable runtime root and repairs missing assets", () => {
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
-        for (const asset of ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json", "PARAX.md"]) {
+        for (const asset of ["assets", "bin", "docs", "hooks", "hosts", "lib", "scripts", "skills", "package.json", "PARAX.md"]) {
             const target = join(runtimeRoot, asset);
             expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
                 .toBe(false);
@@ -384,7 +391,7 @@ describe("release archive installation configures Claude as a local skills-dir p
         expect(readFileSync(join(runtimeRoot, "assets", "pretext", "LICENSE")))
             .toEqual(readFileSync(join(ROOT, "assets", "pretext", "LICENSE")));
         expect(existsSync(join(runtimeRoot, ".parax-owned.json"))).toBe(true);
-        expect(existsSync(join(runtimeRoot, "bin", "parax-routing-write.ts"))).toBe(true);
+        expect(existsSync(join(runtimeRoot, "bin", "parax-skill-routing.ts"))).toBe(true);
         for (const dependency of ["@clack/prompts", "playwright", "playwright-core"]) {
             const target = join(runtimeRoot, "node_modules", dependency);
             expect(existsSync(join(target, "package.json")), `${dependency} was not copied into the durable runtime`).toBe(true);
@@ -490,7 +497,7 @@ describe("release archive installation configures Claude as a local skills-dir p
         expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
         expect(Object.values(settings.hooks ?? {}).flat()
             .flatMap((entry) => entry.hooks ?? [])
-            .some((hook) => hook.command?.includes("/hosts/claude/hooks/"))).toBe(false);
+            .some((hook) => hook.command?.match(/\/(?:hosts\/claude\/hooks|hooks\/claude)\//))).toBe(false);
 
         const pluginEntries = Object.entries(pluginHooks.hooks)
             .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
@@ -507,18 +514,18 @@ describe("release archive installation configures Claude as a local skills-dir p
         for (const event of ["PostToolUse", "PostToolUseFailure"]) {
             expect(pluginHooks.hooks[event]).toEqual([{
                 matcher: "(AskUserQuestion|mcp__.*__AskUserQuestion)",
-                hooks: [{type: "command", command: `"${runtimeRoot}"/hosts/claude/hooks/auq-error-fallback-hook`, timeout: 5}],
+                hooks: [{type: "command", command: `"${runtimeRoot}"/hooks/claude/auq-error-fallback-hook`, timeout: 5}],
             }]);
         }
         const commands = pluginEntries
             .flatMap(({entry}) => entry.hooks ?? [])
             .map((hook) => hook.command ?? "");
         expect(commands).toHaveLength(7);
-        expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/recovery-hook")))
+        expect(commands.filter((command) => command.endsWith("/hooks/claude/recovery-hook")))
             .toHaveLength(5);
-        expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/careful-hook")))
+        expect(commands.filter((command) => command.endsWith("/hooks/claude/careful-hook")))
             .toHaveLength(0);
-        expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/freeze-hook")))
+        expect(commands.filter((command) => command.endsWith("/hooks/claude/freeze-hook")))
             .toHaveLength(0);
         for (const command of commands) {
             expect(command).toContain(runtimeRoot);

@@ -27,7 +27,7 @@ const OPUS_4_7_RULES = [
     "Do what the user explicitly asked, and deliver the full scope of it.",
     "clarify it once at the pace set by the workflow. Then carry out the full request.",
 ];
-// 各模型的规则首句为标题，两个 Opus 类别共用 OPUS_4_7_RULES
+// 各模型的首条断言标识该模型的专属规则，两个 Opus 类别共用 OPUS_4_7_RULES
 const RULES: Record<string, string[]> = {
     "claude": [
         "**Todo-list discipline.**",
@@ -85,9 +85,14 @@ const RULES: Record<string, string[]> = {
         "**Give the full decision brief.**",
         "Explain the choice, the stakes and the reason for your recommendation when one is appropriate. If the skill includes an AskUserQuestion Format section, follow it for tool calls and chat questions. Follow the step's rules for using an answer or waiting for the user.",
     ],
+    "gpt-6-astra": [
+        "Prefer decisive execution once scope is clear.",
+        "Keep frontier-model reasoning focused on the user's requested change and stop after the implementation is verified.",
+    ],
     "gemini": [
         "**Conciseness.**",
         "Aim for under 3 lines of non-code text in routine responses unless the user explicitly asks for detail. Code blocks and command output do not count toward that target.",
+        "This applies only to routine replies and never overrides `/parax-review` verification depth or authorizes rubber-stamping `findings: 0` without checking edge cases and caller contracts.",
         "Run commands and show results rather than explaining what commands you would run.",
         "Tables, bullet points, and code blocks beat prose for lists of things.",
     ],
@@ -178,6 +183,7 @@ describe("genModelOverlay", () => {
         expect(genModelOverlay("opus-4-7").split(claude)).toHaveLength(2);
         expect(genModelOverlay("opus-4-8")).toBe(genModelOverlay("opus-4-7").replaceAll("opus-4-7", "opus-4-8"));
         expect(genModelOverlay("gpt-5.4")).toContain(`\n\n${gpt}\n\n`);
+        expect(genModelOverlay("gpt-6-astra")).toContain(`\n\n${gpt}\n\n${RULES["gpt-6-astra"]![0]}`);
         expect(genModelOverlay("gpt-5.6-sol")).not.toContain(gpt);
     });
 
@@ -185,7 +191,9 @@ describe("genModelOverlay", () => {
         for (const child of ["opus-4-7", "fable-5", "sonnet-5"]) {
             expect(genModelOverlay("claude"), child).not.toContain(RULES[child]![0]!);
         }
-        expect(genModelOverlay("gpt")).not.toContain(RULES["gpt-5.4"]![0]!);
+        for (const child of ["gpt-5.4", "gpt-6-astra"]) {
+            expect(genModelOverlay("gpt"), child).not.toContain(RULES[child]![0]!);
+        }
     });
 
     test("a category without a rules file returns nothing", async () => {

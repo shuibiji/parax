@@ -8,10 +8,11 @@ import {join} from "node:path";
 import {ensureProject, withParaxDb} from "../lib/db";
 import {readPlanning} from "../lib/artifacts/plan-artifact";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {projectDir, sanitizeBranch, slugCacheKey, slugify} from "../bin/parax-slug.ts";
+import {projectDir, sanitizeBranch, slugCacheKey, slugify} from "../lib/config/settings.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-slug.ts");
+const SETTINGS = join(ROOT, "lib/config/settings.ts");
 const dirs: string[] = [];
 
 afterEach(() => {
@@ -124,7 +125,7 @@ describe("project slug from the Git remote", () => {
     test("cold reads recognize the primary remote and mirrors without persisting a cache", () => {
         const fx = sandbox();
         const repo = makeRepo(join(fx.fixtures, "clone"), "git@EXAMPLE.com:team/Core.git");
-        const read = [process.execPath, "-e", `import {deriveSlug} from ${JSON.stringify(BIN)}; process.stdout.write(deriveSlug())`];
+        const read = [process.execPath, "-e", `import {deriveSlug} from ${JSON.stringify(SETTINGS)}; process.stdout.write(deriveSlug())`];
         expect(run(repo, fx, read)).toEqual({code: 0, out: "team-Core", err: ""});
         expect(existsSync(fx.state)).toBe(false);
         withParaxDb(fx.state, (db) => ensureProject(db, {
@@ -241,7 +242,7 @@ describe("project slug records", () => {
 
     test("Windows drive and UNC aliases share one flat cache entry per directory", () => {
         const fx = sandbox();
-        const code = `import {deriveSlug} from ${JSON.stringify(BIN)}; process.stdout.write(deriveSlug(process.argv[1], true))`;
+        const code = `import {deriveSlug} from ${JSON.stringify(SETTINGS)}; process.stdout.write(deriveSlug(process.argv[1], true))`;
         for (const [dir, alias] of [["C:\\Work\\Repo", "c:/work/REPO/"], ["\\\\Server\\Share\\Repo", "//server/share/repo"]] as const) {
             const first = run(fx.fixtures, fx, [process.execPath, "-e", code, dir]);
             expect(first.code, first.err).toBe(0);

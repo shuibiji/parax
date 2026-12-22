@@ -201,7 +201,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             content,
             "The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current\n" +
             "conversation, including Bash calls after this Skill returns. It runs\n" +
-            "`${PARAX_ROOT}/hosts/claude/hooks/careful-hook`, whose TypeScript entry calls the shared\n" +
+            "`${PARAX_ROOT}/hooks/claude/careful-hook`, whose TypeScript entry calls the shared\n" +
             "`lib/safety/careful.ts` rules. Other Skill calls do not activate Careful.\n" +
             "\n" +
             "Confirm that the host loaded this Skill and mounted its Hook before saying protection\n" +
@@ -209,7 +209,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "and preserve the user's original task. After confirmed activation, briefly explain\n" +
             "the scope and return to that task. The host ends the Hook's scope with the conversation.",
             "Use the installed native Codex `PreToolUse(Bash)` and `SessionEnd` Hook in\n" +
-            "`hosts/codex/hooks/safety-hook`. Resolve the installed runtime directory from\n" +
+            "`hooks/codex/safety-hook`. Resolve the installed runtime directory from\n" +
             "`PARAX_ROOT`, or `$HOME/.codex/parax` when unset. Substitute its literal absolute path\n" +
             "in this example, quote the path when needed, and issue one standalone Bash call:\n" +
             "\n" +
@@ -276,7 +276,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "Set `STATE_ROOT` to the absolute startup `PARAX_STATE_ROOT`, or\n" +
             "`$HOME/.parax` when unset. Reject an explicitly empty or relative root.",
             "Use the trusted native `PreToolUse(Bash|apply_patch)` Hook in\n" +
-            "`hosts/codex/hooks/safety-hook`. Before asking for a directory, substitute the\n" +
+            "`hooks/codex/safety-hook`. Before asking for a directory, substitute the\n" +
             "literal absolute installation path from `PARAX_ROOT` or `$HOME/.codex/parax` and\n" +
             "issue one standalone Bash call:\n" +
             "\n" +
@@ -328,7 +328,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         content = replaceRequired(
             content,
             "The current conversation keeps any Edit and Write Hooks mounted by Freeze.",
-            "The native registration in `hosts/codex/hooks/safety-hook` and this session's existing Freeze record remain.",
+            "The native registration in `hooks/codex/safety-hook` and this session's existing Freeze record remain.",
             skillName,
         );
     }

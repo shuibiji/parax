@@ -13,7 +13,7 @@
 - 三家宿主都在构建开始时生成 `llms.txt` 和 `docs/TODOS-format.md` 的内容，等本次的技能文件都写完后才写入这两个文件；生成技能文件时报错，构建停止，这两个文件不写。
 - 三家都构建全部 29 个主模板，含 `codex`。AGY（`PARAX_HOST=agy`）在 `PARAX_GENERATED_ROOT` 下生成 `.gemini/config/plugins/parax/`，沿用外部宿主的分段内联、回指跳过和公共文件规则。
 - AGY 在展开、宿主改写、生成头和 LF 规范化后，把运行时与跨 Skill 路径分别换成调用方传入的 `PARAX_AGY_INSTALL_RUNTIME_ROOT` 和 `PARAX_AGY_INSTALL_SKILLS_ROOT` 绝对路径，再计算 UTF-8 字节。离线时保留未提供路径的宿主表达式，两项字节上限各预留 1,024 字节。入口正文从 frontmatter 闭合行后开始计算，含生成头，最多 24,000 字节；入口和每份引用块均最多 46,080 字节、800 行。超限时保留入口头部，按顺序列出必须先完整读取的 `references/part-NN.md`，正文依次写入这些文件。列表和引用可交错嵌套，代码围栏按引用层级闭合。缩进代码、表格、命令替换和续行命令段、heredoc 整体移动。表格按容器内的分隔行识别，尾管道不占用下一行。块外空行单独计量，按原样保留。单个不可拆块或索引自身超过上限时构建报错。
-- 插件根 `plugin.json` 使用包版本；`rules/AGENTS.md` 取 `routingBlockForHost("agy")`。`hooks.json` 按 `parax-careful`、`parax-freeze`、`parax-question-fallback`、`parax-recovery` 分组，命令指向运行时 `hosts/agy/hooks/` 包装器，超时值 10。`PreToolUse` 分别匹配 `run_command`、`write_file|edit_file`，`PostToolUse` 匹配 `ask_question`，均用含 matcher 和 hooks 的数组。`Stop`、`SessionStart` 使用扁平命令数组。
+- 插件根 `plugin.json` 使用包版本；`rules/AGENTS.md` 取 `routingBlockForHost("agy")`。`hooks.json` 按 `parax-careful`、`parax-freeze`、`parax-question-fallback`、`parax-recovery` 分组，命令指向运行时 `hooks/agy/` 包装器，超时值 10。`PreToolUse` 分别匹配 `run_command`、`write_file|edit_file`，`PostToolUse` 匹配 `ask_question`，均用含 matcher 和 hooks 的数组。`Stop`、`SessionStart` 使用扁平命令数组。
 - 宿主改写（Skill 名、调用写法、frontmatter、路径、元数据和安全 Skill 说明）按 [host-docs](host-docs.md#flow) 执行。Claude 主文件和分段在替换占位后先按宿主配置替换工具名再改写 Skill 调用名；外部宿主在路径替换之后再按宿主配置替换工具名。
 - `--dry-run`：只比对、不写盘，有不一致就列出来并失败。重建时沿用本次宿主和构建选项，去掉 `--dry-run`；主文件的生成标记后会提示沿用原宿主和构建选项，Codex 和 AGY 还会提示沿用同一 `PARAX_GENERATED_ROOT`。只有标为 orphan 的退役项由维护者手动删除。
 - `--model`：指定模型类别，决定前言里追加哪一份模型补充规则；不指定时用宿主配置的默认值。

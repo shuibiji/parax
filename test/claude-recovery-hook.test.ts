@@ -25,11 +25,11 @@ import {
     recoveryPaths,
     writeClaudeRecoverySession,
     type ClaudeRecoverySession,
-} from "../lib/api-recovery/claude-recovery.ts";
+} from "../lib/recovery/claude-recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOK = join(ROOT, "hosts", "claude", "hooks", "recovery-hook");
-const HOOKS_CONFIG = join(ROOT, "hooks", "hooks.json");
+const HOOK = join(ROOT, "hooks", "claude", "recovery-hook");
+const HOOKS_CONFIG = join(ROOT, "hooks", "claude", "hooks.json");
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 
 let home = "";
@@ -233,9 +233,9 @@ describe("Claude recovery Hook wiring", () => {
         ]) {
             const commands = config.hooks[event]
                 ?.flatMap((entry) => entry.hooks.map((hook) => hook.command))
-                .filter((command) => command.endsWith("/hosts/claude/hooks/recovery-hook"));
+                .filter((command) => command.endsWith("/hooks/claude/recovery-hook"));
             expect(commands, event).toEqual([
-                '"${PARAX_ROOT}"/hosts/claude/hooks/recovery-hook',
+                '"${PARAX_ROOT}"/hooks/claude/recovery-hook',
             ]);
         }
     });

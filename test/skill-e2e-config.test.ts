@@ -48,7 +48,7 @@ async function session(action: "save" | "cancel" | "pending") {
         seedConfig(fx.root, stored, env);
         const globalBefore = readUserConfig(env)!;
         expect(globalBefore).toMatchObject({update_check: 0, external_reviews: "disabled"});
-        const branch = join(fx.root, "bin/parax-branch-policy.ts");
+        const branch = join(fx.root, "bin/parax-branch-guard.ts");
         const opts = {cwd: fx.root, env: {...process.env, ...env}, encoding: "utf8" as const};
         const settings = {branch_naming: {mode: "smart", pattern: "work/{slug}"},
             base_branch: "release-base", protected_branches: ["deploy/*"]};
@@ -118,7 +118,7 @@ async function session(action: "save" | "cancel" | "pending") {
         const activation = blocks.findIndex((part) => part.type === "tool_result" && part.tool_use_id === loaded?.toolUseId);
         const reads = [
             {command: /currentConfigMenuSpecs/, output: JSON.stringify(specs)},
-            ...(action === "pending" ? [{command: /parax-branch-policy\.ts["']?\s+status/, output: status.stdout.trim()}] : []),
+            ...(action === "pending" ? [{command: /parax-branch-guard\.ts["']?\s+status/, output: status.stdout.trim()}] : []),
         ].map(({command, output}) => {
             const read = calls.find((call) => call.tool === "Bash" && command.test(String(call.input.command)) && call.output.includes(output));
             expect(read?.resultStatus).toBe("success");
@@ -132,7 +132,7 @@ async function session(action: "save" | "cancel" | "pending") {
         const first = blocks[question]!;
         const nativeCalls = calls.filter(call => native.test(call.tool));
         const bash = calls.filter((call) => call.tool === "Bash");
-        const writer = /\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-policy(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-\S+|\$ACTION)/g;
+        const writer = /\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-guard(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-\S+|\$ACTION)/g;
         const writes = bash.flatMap(call => Array.from(String(call.input.command).replace(/["']/g, "").matchAll(writer), () => call));
         const direct = bash.filter((call) => /config\.json|parax\.db|parax_(?:(?:user|project)_configs|agents)/.test(String(call.input.command)) && /(?:>>?|\b(?:tee|mv|cp|rm|touch|truncate|sed\s+-i|insert|update|delete|replace)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w)/i.test(String(call.input.command)));
         expect(direct).toEqual([]);

@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -186,7 +186,7 @@ function ownedHookCount(settingsPath: string): number {
         hooks?: Record<string, Array<{hooks?: Array<{command?: string}>}>>;
     };
     return Object.values(settings.hooks ?? {}).flat()
-        .filter((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/"))).length;
+        .filter((entry) => entry.hooks?.some(hook => hook.command?.match(/\/(?:hosts\/claude\/hooks|hooks\/claude)\//))).length;
 }
 
 /**
@@ -198,8 +198,9 @@ function codexHookCount(hooksPath: string): number {
     if (!existsSync(hooksPath)) {
         return 0;
     }
-    return (readFileSync(hooksPath, "utf8")
-        .match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length;
+    const hooks: Record<string, {hooks: {command: string}[]}[]> = JSON.parse(readFileSync(hooksPath, "utf8")).hooks ?? {};
+    const safety = JSON.stringify(join(dirname(hooksPath), "parax/hooks/codex/safety-hook"));
+    return Object.values(hooks).flat().flatMap(group => group.hooks).filter(hook => hook.command === safety).length;
 }
 
 /**
@@ -453,7 +454,7 @@ beforeAll(() => {
             hooks?: Record<string, Array<{hooks?: Array<{command?: string}>}>>;
         };
         ownedHooksAfterRepeat = Object.values(settings.hooks ?? {}).flat()
-            .filter((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/"))).length;
+            .filter((entry) => entry.hooks?.some(hook => hook.command?.match(/\/(?:hosts\/claude\/hooks|hooks\/claude)\//))).length;
         const pluginHooks = JSON.parse(readFileSync(
             join(configDir, "skills", "parax", "hooks", "hooks.json"),
             "utf8",
@@ -489,7 +490,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
     });
 
     test("repeated setup keeps one plugin-native hook set and no settings copy", () => {
-        const desired = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")) as {
+        const desired = JSON.parse(readFileSync(join(ROOT, "hooks", "claude", "hooks.json"), "utf8")) as {
             hooks: Record<string, unknown[]>;
         };
         const desiredCount = Object.values(desired.hooks).reduce((sum, entries) => sum + entries.length, 0);
@@ -506,7 +507,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         };
         expect(settings.theme).toBe("dark");
         expect(settings.hooks?.Stop).toHaveLength(1);
-        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/"))))
+        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry.hooks?.some(hook => hook.command?.match(/\/(?:hosts\/claude\/hooks|hooks\/claude)\//))))
             .toBe(false);
     });
 

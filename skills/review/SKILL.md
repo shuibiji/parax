@@ -105,7 +105,7 @@ Follow AskUserQuestion Format and ask once in the user's language: add these rul
 
 If the user explicitly accepts, run:
 ```bash
-bun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude
+bun "${PARAX_ROOT}/bin/parax-skill-routing.ts" --host claude
 ```
 On success, report the returned `path` and whether the rules were added (`changed: true`) or already present (`changed: false`). On exit 1, report the writer's error and continue the original task.
 
@@ -390,10 +390,10 @@ sections. Read a section in full before doing its step; do not work from memory.
 Review the authorized target on its current branch. Respect report-only, path, host and external-write limits throughout, including delegated and shared steps. Do not create a branch or worktree, commit, push, create a PR, run Ship, or change authentication. Review never changes planning artifacts or design approvals.
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status
+bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status
 ```
 
-Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base. On an unknown base, detached HEAD or malformed policy, report the diagnostic and stop before review. Both protected and feature branches can have work. Keep the selected PR/MR target or the detector's resolvable `BASE_BRANCH`. Only when the detector fell back to `main` and that fallback has no resolvable baseline, use the branch-policy status result's `base` (`status.base`) if it has a resolvable baseline. Use that selection for both fetch and merge-base: substitute it for `<base>` as one shell-quoted argument. In the repository root, run `git fetch origin <base> --quiet` unless the host or session forbids Git metadata writes. On restriction or failure, disclose it and use the resolvable local baseline for the same selection.
+Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base. On an unknown base, detached HEAD or malformed policy, report the diagnostic and stop before review. Both protected and feature branches can have work. Keep the selected PR/MR target or the detector's resolvable `BASE_BRANCH`. Only when the detector fell back to `main` and that fallback has no resolvable baseline, use the branch-guard status result's `base` (`status.base`) if it has a resolvable baseline. Use that selection for both fetch and merge-base: substitute it for `<base>` as one shell-quoted argument. In the repository root, run `git fetch origin <base> --quiet` unless the host or session forbids Git metadata writes. On restriction or failure, disclose it and use the resolvable local baseline for the same selection.
 
 ### Effective review target
 

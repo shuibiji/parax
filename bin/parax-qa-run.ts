@@ -31,8 +31,7 @@ import {
 } from "../lib/artifacts/qa-execution.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
 import {mockupPaths} from "../lib/artifacts/plan-artifact.ts";
-import {paraxStateRoot} from "../lib/config/settings.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 
 // QA 运行 CLI 支持的命令
 const QA_RUN_COMMANDS = [

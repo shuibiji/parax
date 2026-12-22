@@ -12,7 +12,7 @@ import {rewriteClaudeSkill} from "../setup.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOK = join(ROOT, "hosts", "claude", "hooks", "careful-hook");
+const HOOK = join(ROOT, "hooks", "claude", "careful-hook");
 let sandbox = UNINITIALIZED_DIR;
 let env: NodeJS.ProcessEnv;
 
@@ -118,15 +118,15 @@ describe("Claude Careful input and wiring", () => {
         };
         expect(frontmatter.hooks.PreToolUse).toEqual([{
             matcher: "Bash",
-            hooks: [{type: "command", command: '"${PARAX_ROOT}"/hosts/claude/hooks/careful-hook'}],
+            hooks: [{type: "command", command: '"${PARAX_ROOT}"/hooks/claude/careful-hook'}],
         }]);
-        const generated = readFileSync(join(ROOT, "skills/careful/SKILL.md"), "utf8");
+        const generated = readFileSync(join(process.env.PARAX_GENERATED_ROOT || ROOT, "skills/careful/SKILL.md"), "utf8");
         const installed = Bun.YAML.parse(rewriteClaudeSkill(generated, sandbox).split("---\n")[1]!) as {
             hooks: {PreToolUse: Array<{hooks: Array<{command: string}>}>};
         };
         expect(installed.hooks.PreToolUse[0]?.hooks[0]?.command)
-            .toBe(`"${sandbox}"/hosts/claude/hooks/careful-hook`);
-        const plugin = readFileSync(join(ROOT, "hooks/hooks.json"), "utf8");
+            .toBe(`"${sandbox}"/hooks/claude/careful-hook`);
+        const plugin = readFileSync(join(ROOT, "hooks/claude/hooks.json"), "utf8");
         expect(plugin).not.toContain("careful-hook");
     });
 

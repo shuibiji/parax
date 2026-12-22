@@ -193,7 +193,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         });
         expect(Object.values(pluginHooks.hooks ?? {}).flat()).toHaveLength(7);
         const owned = Object.values(settings.hooks ?? {}).flat()
-            .filter((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/")));
+            .filter((entry) => entry.hooks?.some(hook => hook.command?.match(/\/(?:hosts\/claude\/hooks|hooks\/claude)\//)));
         expect(owned).toHaveLength(0);
     });
 });

@@ -2,31 +2,62 @@
  * @fileoverview 按用户原话直启全自动作业，裁剪评审并在 PR 顶部披露自动决定
  */
 import {existsSync, readFileSync} from "node:fs";
-import {applyGate, applyJobGuard, type GoalGate, type GuardEvent, type GuardResult} from "./mode-guard";
+import {applyGate, applyJobGuard, APPROVAL_SOURCE, type GoalGate, type GuardEvent, type GuardResult} from "./mode-guard";
 import {findJob, readBatchSnapshot} from "./runtime-store";
-import type {JobSkill, WorkflowMode} from "./runtime-types";
+import {JOB_STATUS, type JobSkill, type WorkflowMode} from "./runtime-types";
 
 // 文件数和变更行数都在上限内才算小修
 export const AUTOPILOT_PRUNE_THRESHOLDS = {maxFiles: 3, maxChangedLines: 120} as const;
 
 type Change = {
-    files: number; changedLines: number; ui: boolean;
-    architecture?: boolean; schema?: boolean; publicApi?: boolean;
+    files: number;
+    changedLines: number;
+    ui: boolean;
+    architecture?: boolean;
+    schema?: boolean;
+    publicApi?: boolean;
 };
-type PolicyNote = {source: "auto_policy"; text: string};
-type PrunedReview = {source: "auto_policy"; review: JobSkill; reason: string};
-type AutopilotResult = GuardResult
-    | (GuardResult & {source: "auto_policy"; lane: "single"; promptForDispatch: false})
-    | (GuardResult & {source: "auto_policy"; reviews: JobSkill[]; prunedReviews: PrunedReview[]})
+type PolicyNote = {source: typeof APPROVAL_SOURCE.AUTO_POLICY; text: string};
+type PrunedReview = {source: typeof APPROVAL_SOURCE.AUTO_POLICY; review: JobSkill; reason: string};
+type AutopilotResult =
+    | GuardResult
+    | (GuardResult & {
+        source: typeof APPROVAL_SOURCE.AUTO_POLICY;
+        lane: "single";
+        promptForDispatch: false;
+    })
+    | (GuardResult & {
+        source: typeof APPROVAL_SOURCE.AUTO_POLICY;
+        reviews: JobSkill[];
+        prunedReviews: PrunedReview[];
+    })
     | (GuardResult & {action: "stop"; verifiedPrUrl: string})
-    | (GuardResult & {assumptions: PolicyNote[]; autoDecisions: PolicyNote[]; prBody: string});
-export type AutopilotEvent = Exclude<GuardEvent, {type: "lock" | "approve"}>
+    | (GuardResult & {
+        assumptions: PolicyNote[];
+        autoDecisions: PolicyNote[];
+        prBody: string;
+    });
+type PreparePrEvent = {
+    type: "prepare_pr";
+    lane: "single" | "parallel";
+    reviews: readonly JobSkill[];
+    prunedReviews: readonly PrunedReview[];
+    assumptions: readonly string[];
+    autoDecisions: readonly string[];
+    prBody: string;
+};
+export type AutopilotEvent =
+    | Exclude<GuardEvent, {type: "lock" | "approve"}>
     | ({type: "start"; mode?: WorkflowMode}
         & Partial<Omit<GoalGate["anchor"], "gateVersion">>)
-    | {type: "approve"; gate: GoalGate["approvals"][number]["gate"]; gateVersion: number; reason: string}
+    | {
+        type: "approve";
+        gate: GoalGate["approvals"][number]["gate"];
+        gateVersion: number;
+        reason: string;
+    }
     | {type: "reviews"; change: Change}
-    | {type: "prepare_pr"; lane: "single" | "parallel"; reviews: readonly JobSkill[]; prunedReviews: readonly PrunedReview[];
-        assumptions: readonly string[]; autoDecisions: readonly string[]; prBody: string}
+    | PreparePrEvent
     | {type: "verified_pr"; url: string};
 
 /**
@@ -48,7 +79,7 @@ function selectReviews(change: Change) {
     ] as const;
     for (const [review, skipReason] of candidates) {
         if (skipReason) {
-            prunedReviews.push({source: "auto_policy", review, reason: skipReason});
+            prunedReviews.push({source: APPROVAL_SOURCE.AUTO_POLICY, review, reason: skipReason});
         } else {
             reviews.push(review);
         }
@@ -67,7 +98,7 @@ function selectReviews(change: Change) {
  */
 export function formatAutopilotPrHeader(assumptions: readonly PolicyNote[], autoDecisions: readonly PolicyNote[],
     prunedReviews: readonly PrunedReview[], prBody: string, approvals: GoalGate["approvals"] = []) {
-    const signed = approvals.filter(a => a.source === "human_signed").map(a => `${a.gate} v${a.gateVersion}`);
+    const signed = approvals.filter(a => a.source === APPROVAL_SOURCE.HUMAN_SIGNED).map(a => `${a.gate} v${a.gateVersion}`);
     return [
         signed.length ? `## Autopilot (auto_policy, human_signed: ${signed.join(", ")})` : "## Autopilot (auto_policy, no human sign-off)",
         "### Assumptions", ...assumptions.map(item => `- ${item.text}`),
@@ -82,7 +113,7 @@ export function formatAutopilotPrHeader(assumptions: readonly PolicyNote[], auto
  * @param text 写入 PR 的说明
  */
 function policyNote(text: string): PolicyNote {
-    return {source: "auto_policy", text};
+    return {source: APPROVAL_SOURCE.AUTO_POLICY, text};
 }
 
 /**
@@ -103,23 +134,26 @@ export function applyAutopilot(stateRoot: string, jobId: string, event: Autopilo
         const initialGuard = applyJobGuard(stateRoot, jobId, {type: "lock", anchor: {
             rawPrompt, goals: goals ?? [rawPrompt], exclusions, acceptanceCriteria, gateVersion: 1,
         }});
-        return {...initialGuard, source: "auto_policy", lane: "single", promptForDispatch: false};
+        return {...initialGuard, source: APPROVAL_SOURCE.AUTO_POLICY, lane: "single", promptForDispatch: false};
     }
     if (event.type === "approve") {
         const {gate, gateVersion, reason} = event;
-        return applyJobGuard(stateRoot, jobId, {type: "approve", decision: {gate, gateVersion, reason, source: "auto_policy"}});
+        return applyJobGuard(stateRoot, jobId, {
+            type: "approve", decision: {gate, gateVersion, reason, source: APPROVAL_SOURCE.AUTO_POLICY},
+        });
     }
     if (event.type !== "reviews" && event.type !== "prepare_pr" && event.type !== "verified_pr") {
         return applyJobGuard(stateRoot, jobId, event);
     }
     const guard = applyJobGuard(stateRoot, jobId, {type: "resume"});
     // 披露被拒后仍可重算前言，实际交付须先恢复作业
-    if (guard.stop || guard.tripped || guard.status === "gate_pending" || (guard.status === "blocked" && event.type !== "prepare_pr")) {
+    if (guard.stop || guard.tripped || guard.status === JOB_STATUS.GATE_PENDING
+        || (guard.status === JOB_STATUS.BLOCKED && event.type !== "prepare_pr")) {
         return guard;
     }
     if (event.type === "reviews") {
         const {reviews, prunedReviews} = selectReviews(event.change);
-        return {...guard, source: "auto_policy", reviews, prunedReviews};
+        return {...guard, source: APPROVAL_SOURCE.AUTO_POLICY, reviews, prunedReviews};
     }
     if (event.type === "verified_pr") {
         if (!event.url.trim()) {
@@ -133,7 +167,7 @@ export function applyAutopilot(stateRoot: string, jobId: string, event: Autopilo
         ...event.autoDecisions.map(policyNote),
     ];
     for (const approval of guard.approvals) {
-        if (approval.source === "auto_policy") {
+        if (approval.source === APPROVAL_SOURCE.AUTO_POLICY) {
             autoDecisions.push(policyNote(`${approval.gate} (v${approval.gateVersion}): ${approval.reason}`));
         }
     }
@@ -141,11 +175,19 @@ export function applyAutopilot(stateRoot: string, jobId: string, event: Autopilo
     return {...guard, assumptions, autoDecisions, prBody};
 }
 
-type ShipState = Pick<Extract<AutopilotEvent, {type: "prepare_pr"}>, "lane" | "reviews" | "prunedReviews" | "assumptions">
-    & {audit: {reason: string}[]; guard?: GoalGate; lastRun?: string};
+type ShipState = Pick<PreparePrEvent, "lane" | "reviews" | "prunedReviews" | "assumptions"> & {
+    audit: {reason: string}[];
+    guard?: GoalGate;
+    lastRun?: string;
+};
 export type ManagedEvent = Exclude<GuardEvent, {type: "approve" | "lock" | "resume"}>
     | {type: "decision"; reason: string; proposal?: Partial<GoalGate["anchor"]>};
-type ShipReceipt = {assumptions?: string[]; events?: ManagedEvent[]; body?: string; checkpoint?: {kind: string}};
+type ShipReceipt = {
+    assumptions?: string[];
+    events?: ManagedEvent[];
+    body?: string;
+    checkpoint?: {kind: string};
+};
 
 /**
  * 在关口副本上预判交付提案，正式裁决留给父控

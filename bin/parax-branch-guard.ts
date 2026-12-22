@@ -15,13 +15,13 @@ import {
     type BranchType,
 } from "../lib/safety/branch-guard.ts";
 import {
+    deriveSlug,
     resolveBranchSettings,
     writeProjectSettings,
     type BranchNamingSettings,
     type ProjectSettings,
     type ResolvedBranchSettings,
 } from "../lib/config/settings.ts";
-import {deriveSlug} from "./parax-slug.ts";
 
 // 支持的分支策略操作
 const ACTIONS = ["status", "suggest", "validate", "configure"] as const;

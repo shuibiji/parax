@@ -6,7 +6,7 @@ import {randomInt} from "node:crypto";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 import {newId, projectStateDir, refreshFts, type CheckpointRow} from "../db";
 import {readPlanning, writePlanning} from "./plan-artifact";
-import {paraxStateRoot} from "../config/settings";
+import {PARAX_ENV, paraxStateRoot} from "../config/settings";
 
 // 检查点正文的固定节点顺序
 const CONTEXT_CHECKPOINT_SECTIONS = [
@@ -410,7 +410,7 @@ export function writeContextCheckpoint(
     input: unknown,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ContextCheckpointWriteResult {
-    const root = env.PARAX_STATE_ROOT ?? paraxStateRoot(env);
+    const root = env[PARAX_ENV.STATE_ROOT] ?? paraxStateRoot(env);
     const directory = projectStateDir(root, slug);
     const checkpoint: ContextCheckpoint = {
         ...parseContextCheckpointInput(input),

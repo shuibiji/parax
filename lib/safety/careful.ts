@@ -3,8 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 
-import {deriveSlug} from "../../bin/parax-slug.ts";
-import {readProjectCarefulPatterns, readUserConfig} from "../config/settings.ts";
+import {deriveSlug, readProjectCarefulPatterns, readUserConfig} from "../config/settings.ts";
 
 // Careful 命令判定结果
 export const CAREFUL_VERDICT = {

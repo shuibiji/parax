@@ -81,15 +81,16 @@ function readHooksConfig(path: string): CodexHooksConfig {
 /**
  * 按原生事件生成 ParaX 的命令和匹配条件
  * @param runtimeRoot Codex ParaX 运行时目录
+ * @param directory 相对于运行时根目录的钩子目录
  */
-function paraxHookEntries(runtimeRoot: string) {
+function paraxHookEntries(runtimeRoot: string, directory = "hooks/codex") {
     /**
      * 生成单条命令配置
      * @param name 可执行入口名
      * @param statusMessage 宿主显示的运行提示
      */
     function entry(name: string, statusMessage: string) {
-        const command = JSON.stringify(join(resolve(runtimeRoot), "hosts", "codex", "hooks", name));
+        const command = JSON.stringify(join(resolve(runtimeRoot), directory, name));
         return {hooks: [{type: "command", command, timeout: 10, statusMessage}]};
     }
 
@@ -113,8 +114,10 @@ function paraxHookEntries(runtimeRoot: string) {
  * @param runtimeRoots 可确认所有权的运行时目录
  */
 function ownedCommands(runtimeRoots: readonly string[]): Set<string> {
-    return new Set(runtimeRoots.flatMap((root) => Object.values(paraxHookEntries(root))
-        .flatMap((entries) => entries.flatMap((entry) => entry.hooks.map((hook) => hook.command)))));
+    return new Set(runtimeRoots.flatMap((root) => [
+        ...Object.values(paraxHookEntries(root)),
+        ...Object.values(paraxHookEntries(root, "hosts/codex/hooks")),
+    ].flatMap((entries) => entries.flatMap((entry) => entry.hooks.map((hook) => hook.command)))));
 }
 
 /**

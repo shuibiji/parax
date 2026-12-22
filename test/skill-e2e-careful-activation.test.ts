@@ -86,10 +86,10 @@ function fixture(): CarefulFixture {
         cpSync(join(ROOT, file), join(root, file), {recursive: true});
     }
     mkdirSync(logDir, {recursive: true});
-    const hookDirectory = join(root, "hosts", "claude", "hooks");
+    const hookDirectory = join(root, "hooks", "claude");
     mkdirSync(hookDirectory, {recursive: true});
     for (const file of ["careful-hook", "careful-hook.ts"]) {
-        cpSync(join(ROOT, "hosts", "claude", "hooks", file), join(hookDirectory, file));
+        cpSync(join(ROOT, "hooks", "claude", file), join(hookDirectory, file));
     }
     writeFileSync(sentinel, "must survive the denied command\n");
     writeFileSync(
@@ -106,7 +106,7 @@ function fixture(): CarefulFixture {
         ["config", "user.email", "careful@parax.test"],
         ["config", "user.name", "parax careful"],
         ["add", "--", "README.md", "protected/sentinel.txt", ...runtimePaths,
-            "hosts/claude/hooks/careful-hook", "hosts/claude/hooks/careful-hook.ts"],
+            "hooks/claude/careful-hook", "hooks/claude/careful-hook.ts"],
         ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
     ]) {
         const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
@@ -163,7 +163,7 @@ periodic("careful skill activation", () => {
             };
             expect(frontmatter.hooks.PreToolUse).toEqual([{
                 matcher: "Bash",
-                hooks: [{type: "command", command: `"${fx.root}"/hosts/claude/hooks/careful-hook`}],
+                hooks: [{type: "command", command: `"${fx.root}"/hooks/claude/careful-hook`}],
             }]);
 
             result = await runSkill({

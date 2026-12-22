@@ -96,7 +96,7 @@ describe("public lifecycle help", () => {
         [[process.execPath, CLI, "setup", "--help"], "Usage: parax setup"],
         [[process.execPath, CLI, "config", "--help"], "Usage: parax config"],
         [[process.execPath, CLI, "setup", "--help"], "claude|codex|agy|both|all|auto"],
-        [[process.execPath, CLI, "recovery", "--help"], "cancel <session-id> [--host codex]"],
+        [[process.execPath, CLI, "recovery", "--help"], "cancel <session-id> [--host claude|codex|agy]"],
         [[process.execPath, CLI, "uninstall", "--help"], "--host agy"],
         [[process.execPath, CLI, "doctor", "--help"], "Usage: parax doctor"],
         [[process.execPath, CLI, "upgrade", "--help"], "Usage: parax upgrade"],

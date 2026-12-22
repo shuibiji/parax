@@ -29,7 +29,7 @@ import {
     inspectClaudeRecovery,
     recoveryPaths,
     stopAllClaudeRecoveryWorkers,
-} from "../lib/api-recovery/claude-recovery.ts";
+} from "../lib/recovery/claude-recovery.ts";
 import {
     isProcessAlive as isDesignProcessAlive,
     readDesignDaemonState,

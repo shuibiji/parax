@@ -18,7 +18,7 @@ import {dirname, join} from "node:path";
 import {
     writeClaudeRecoverySession,
     type ClaudeRecoverySession,
-} from "../lib/api-recovery/claude-recovery.ts";
+} from "../lib/recovery/claude-recovery.ts";
 import {
     assertLifecycleIsolation,
     lifecycleEnvironment,

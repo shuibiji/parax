@@ -177,7 +177,7 @@ describe("production setup host behavior", () => {
             expect(existsSync(invoked)).toBe(false);
             expect(result.stdout).toContain("Claude Code: ready");
             const hooks = JSON.parse(readFileSync(join(home, ".claude/skills/parax/hooks/hooks.json"), "utf8"));
-            expect(hooks.hooks.Stop[0].hooks[0].command).toContain(join(home, ".parax/runtime"));
+            expect(hooks.hooks.Stop[0].hooks[0].command).toBe(`"${join(home, ".parax/runtime")}"/hooks/claude/recovery-hook`);
         });
     }
 

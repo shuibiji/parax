@@ -13,7 +13,7 @@ import {rewriteClaudeSkill} from "../setup.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOK = join(ROOT, "hosts/claude/hooks/freeze-hook");
+const HOOK = join(ROOT, "hooks/claude/freeze-hook");
 const SLUG = "fixture";
 let home = UNINITIALIZED_DIR;
 let boundary = "";
@@ -94,9 +94,9 @@ describe("Claude freeze hook wrapper", () => {
         const installed = rewriteClaudeSkill(template, home);
         const frontmatter = Bun.YAML.parse(installed.split("---\n")[1]!) as {hooks: {PreToolUse: Array<{matcher: string; hooks: Array<{type: string; command: string}>}>}};
         expect(frontmatter.hooks.PreToolUse).toEqual(["Edit", "Write"].map((matcher) => ({
-            matcher, hooks: [{type: "command", command: `"${home}"/hosts/claude/hooks/freeze-hook`}],
+            matcher, hooks: [{type: "command", command: `"${home}"/hooks/claude/freeze-hook`}],
         })));
-        const config = JSON.parse(readFileSync(join(ROOT, "hooks/hooks.json"), "utf8"));
+        const config = JSON.parse(readFileSync(join(ROOT, "hooks/claude/hooks.json"), "utf8"));
         expect(JSON.stringify(config)).not.toContain("freeze-hook");
     });
 

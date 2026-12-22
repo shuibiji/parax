@@ -103,7 +103,7 @@ Follow AskUserQuestion Format and ask once in the user's language: add these rul
 
 If the user explicitly accepts, run:
 ```bash
-bun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude
+bun "${PARAX_ROOT}/bin/parax-skill-routing.ts" --host claude
 ```
 On success, report the returned `path` and whether the rules were added (`changed: true`) or already present (`changed: false`). On exit 1, report the writer's error and continue the original task.
 
@@ -580,13 +580,13 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 **Check the branch before the first business-code mutation.** Run:
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status
+bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status
 ```
 
 Use the closed JSON only on exit 0 or 3. Otherwise report the actual settings/read error and stop production writes. Never repair or parse the settings file manually. Exit 3 or `base: null`: stop production writes; the default branch is unknown. `detached: true`: stop for an explicit branch decision. `protected: false`: keep the existing name. On `protected: true`, honor existing project constraints and decisions first; when a decision is needed, follow `naming.mode`:
 
-- `ask` → do not generate or imply a suggestion. Ask for the complete branch name, then run `parax-branch-policy.ts validate --name "<name>"`.
-- `smart` → classify the work and run `parax-branch-policy.ts suggest --type <type> --text "<short task slug>"`. Show the returned name and offer:
+- `ask` → do not generate or imply a suggestion. Ask for the complete branch name, then run `parax-branch-guard.ts validate --name "<name>"`.
+- `smart` → classify the work and run `parax-branch-guard.ts suggest --type <type> --text "<short task slug>"`. Show the returned name and offer:
   A) Create that exact branch (recommended)
   B) Use another complete branch name
   C) Stay on the current branch without committing or pushing

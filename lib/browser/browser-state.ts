@@ -18,6 +18,14 @@ import {
     writeFileAtomic,
 } from "../atomic-file.ts";
 
+// 浏览器启动配置的环境变量名
+export const BROWSER_LAUNCH_ENV = {
+    CDP_ENDPOINT: "PARAX_BROWSER_CDP_ENDPOINT",
+    EXECUTABLE_PATH: "PARAX_BROWSER_EXECUTABLE_PATH",
+    HEADLESS: "PARAX_BROWSER_HEADLESS",
+    CHROMIUM_PROFILE: "PARAX_CHROMIUM_PROFILE",
+} as const;
+
 // 浏览器守护进程命令行身份标记
 export const BROWSER_DAEMON_MARKER = "parax-browser-daemon";
 
@@ -105,7 +113,7 @@ export function resolveBrowserProfileDir(
     explicit?: string,
     env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-    const selected = explicit?.trim() || env.PARAX_CHROMIUM_PROFILE?.trim();
+    const selected = explicit?.trim() || env[BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE]?.trim();
     if (selected) {
         if (!isAbsolute(selected)) {
             throw new Error("Browser Profile path must be absolute");
@@ -146,7 +154,10 @@ export function browserPaths(stateRoot: string, slug: string, profileDir?: strin
  * @param profileDir Profile 目录
  * @param configured 显式选定的目录
  */
-export function cleanBrowserSingletonLocks(profileDir: string, configured = process.env.PARAX_CHROMIUM_PROFILE): void {
+export function cleanBrowserSingletonLocks(
+    profileDir: string,
+    configured = process.env[BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE],
+): void {
     if (!isAbsolute(profileDir)) {
         return;
     }

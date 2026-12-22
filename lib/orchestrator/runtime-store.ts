@@ -6,7 +6,8 @@ import {
     ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type UserConfigRow,
 } from "../db";
 import {
-    ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, JOB_TRANSITIONS, type JobStatus, type RunKind, type RunStatus,
+    ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, JOB_STATUS, JOB_TRANSITIONS, RUN_STATUS,
+    type JobStatus, type RunKind, type RunStatus,
 } from "./runtime-types";
 
 type Batch = Pick<JobRow, "project_id" | "batch_id" | "workflow_mode">;
@@ -17,7 +18,9 @@ export type RunClaim = {status: "claimed"; run: JobRunRow} | {status: "full" | "
 type RunKey = Pick<JobRunRow, "job_id" | "run_no">;
 export type RunReceipt = Pick<JobRunRow, "exit_code"> & Partial<Pick<JobRunRow, "reported_model" | "reported_effort" | "cli_session_id">>
     & {result_summary_json?: string};
-export type RunEnd = RunReceipt & {status: Exclude<RunStatus, "starting" | "running">};
+export type RunEnd = RunReceipt & {
+    status: Exclude<RunStatus, typeof RUN_STATUS.STARTING | typeof RUN_STATUS.RUNNING>;
+};
 
 /**
  * 复用当前连接，传入目录时只读已有运行表的快照
@@ -156,12 +159,15 @@ function insertJob(db: Database, batch: Batch, jobNo: number, job: JobSpec, stat
  * @param input 批次归属和初始任务
  */
 export function createJobBatch(db: Database, input: Omit<Batch, "batch_id"> & {
-    batch_id?: string; jobs: readonly (JobSpec & {status?: "queued" | "gate_pending" | "blocked"})[];
+    batch_id?: string;
+    jobs: readonly (JobSpec & {
+        status?: typeof JOB_STATUS.QUEUED | typeof JOB_STATUS.GATE_PENDING | typeof JOB_STATUS.BLOCKED;
+    })[];
 }) {
     return withTransaction(db, () => {
         const batch = {...input, batch_id: input.batch_id ?? newId()};
         const {userId} = ensureLocalIdentity(db);
-        input.jobs.forEach((job, index) => insertJob(db, batch, index + 1, job, job.status ?? "queued", userId));
+        input.jobs.forEach((job, index) => insertJob(db, batch, index + 1, job, job.status ?? JOB_STATUS.QUEUED, userId));
         return batchJobs(db, batch.batch_id);
     });
 }
@@ -213,7 +219,7 @@ export function claimJobForRun(db: Database, jobId: string, from: JobStatus, kin
             return {status: "full"};
         }
         const busy = db.query(`SELECT 1 FROM parax_job_runs WHERE job_id = ? AND ${ACTIVE_RUN_STATUS_SQL}`).get(jobId);
-        if (busy || changeJob(db, jobId, from, kind === "step" ? "running" : "reviewing", userId) !== 1) {
+        if (busy || changeJob(db, jobId, from, kind === "step" ? JOB_STATUS.RUNNING : JOB_STATUS.REVIEWING, userId) !== 1) {
             return {status: "conflict"};
         }
         const id = newId();
@@ -310,15 +316,15 @@ export function finishJobRun(db: Database, run: RunKey, end: RunEnd) {
 export function completeJobAndEnqueueNext(db: Database, run: RunKey, receipt: RunReceipt, next?: JobSpec) {
     return withTransaction(db, () => {
         const {userId} = ensureLocalIdentity(db);
-        const job = endRun(db, run, {...receipt, status: "ok"}, userId);
+        const job = endRun(db, run, {...receipt, status: RUN_STATUS.OK}, userId);
         if (!job) {
             return false;
         }
-        checkWrite(changeJob(db, job.id, job.status, "completed", userId, receipt.result_summary_json));
+        checkWrite(changeJob(db, job.id, job.status, JOB_STATUS.COMPLETED, userId, receipt.result_summary_json));
         if (next) {
             const {n} = db.query<{n: number}, [string]>(
                 "SELECT max(job_no) + 1 AS n FROM parax_jobs WHERE batch_id = ?").get(job.batch_id)!;
-            insertJob(db, job, n, next, "queued", userId);
+            insertJob(db, job, n, next, JOB_STATUS.QUEUED, userId);
         }
         return true;
     });

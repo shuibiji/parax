@@ -6,6 +6,7 @@ import {existsSync, realpathSync} from "node:fs";
 import path, {basename, dirname, isAbsolute, join} from "node:path";
 
 import {validateBrowserNavigationUrl} from "../browser/browser-commands.ts";
+import {BROWSER_LAUNCH_ENV} from "../browser/browser-state.ts";
 import {
     readQaRun,
     redactText,
@@ -123,9 +124,9 @@ const MAX_TIMEOUT_MS = 300_000;
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 // 浏览器执行允许继承的环境变量
 const BROWSER_ENV = [
-    "PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", "PARAX_CHROMIUM_PROFILE",
-    "PARAX_BROWSER_EXECUTABLE_PATH", "PARAX_BROWSER_CDP_ENDPOINT", "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
-    "PARAX_BROWSER_HEADLESS", "PARAX_BROWSER_REPO_ROOT", "XDG_RUNTIME_DIR",
+    "PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE,
+    BROWSER_LAUNCH_ENV.EXECUTABLE_PATH, BROWSER_LAUNCH_ENV.CDP_ENDPOINT, "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
+    BROWSER_LAUNCH_ENV.HEADLESS, "PARAX_BROWSER_REPO_ROOT", "XDG_RUNTIME_DIR",
 ] as const;
 // 可在只读目标上执行的请求方法
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

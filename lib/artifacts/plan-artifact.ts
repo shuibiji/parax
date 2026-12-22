@@ -2,6 +2,7 @@
  * @fileoverview 读取并改写同一份计划产物里的生成段落
  */
 
+import {lstatSync, readFileSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 import type {Database} from "bun:sqlite";
 import {isVisualTarget} from "./case-visual-target.ts";
@@ -575,6 +576,139 @@ export function extractEngFailureModes(text: string, sections = secondLevelSecti
             userSees: cells[4] as EngFailureMode["userSees"],
         };
     });
+}
+
+/**
+ * 读取计划或区段文件
+ * @param path 文件路径
+ * @param label 错误标签
+ * @returns 文件内容
+ */
+function readPlanFile(path: string, label: string): string {
+    const stats = lstatSync(path, {throwIfNoEntry: false});
+    if (!stats) {
+        throw new Error(`UNREADABLE_${label}: ${path}`);
+    }
+    if (!stats.isFile()) {
+        throw new Error(`INVALID_${label}: expected a regular file`);
+    }
+    return decodeText(readFileSync(path), label);
+}
+
+export {readPlanFile as read};
+
+/**
+ * 解码 UTF-8 输入并检查换行
+ * @param bytes 文件或标准输入的字节
+ * @param label 错误标签
+ */
+export function decodeText(bytes: Uint8Array | ArrayBuffer, label: string): string {
+    let content: string;
+    try {
+        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`INVALID_${label}: invalid UTF-8`);
+    }
+    if (content.includes("\0") || content.includes("\r")) {
+        throw new Error(`INVALID_${label}: expected LF text without NUL`);
+    }
+    return content;
+}
+
+/**
+ * 解析 JSON 文本
+ * @param content JSON 文本
+ * @param label 错误标签
+ * @returns 已解析但尚未细化类型的值
+ */
+export function parseJsonText(content: string, label: string): unknown {
+    try {
+        return JSON.parse(content);
+    } catch {
+        throw new Error(`INVALID_${label}: expected JSON`);
+    }
+}
+
+/**
+ * 读取临时语义数据中的 JSON 值
+ * @param path 临时数据路径
+ * @param label 错误标签
+ * @returns 已解析但尚未细化类型的值
+ */
+export function readJson(path: string, label: string): unknown {
+    return parseJsonText(readPlanFile(path, label), label);
+}
+
+/**
+ * 校验对象只含指定字段且没有缺项
+ * @param value 待校验值
+ * @param fields 固定字段列表
+ * @param label 错误标签
+ * @returns 可按字符串索引的对象
+ */
+export function closedObject(
+    value: unknown,
+    fields: readonly string[],
+    label: string,
+): Record<string, unknown> {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error(`INVALID_${label}: expected object`);
+    }
+    const record = value as Record<string, unknown>;
+    const actual = Object.keys(record).sort();
+    const expected = [...fields].sort();
+    if (actual.join(",") !== expected.join(",")) {
+        throw new Error(`INVALID_${label}: expected only ${fields.join(", ")}`);
+    }
+    return record;
+}
+
+/**
+ * 解析实施任务的结构化临时数据
+ * @param path 临时数据路径
+ * @returns 实施任务和空任务说明
+ */
+export function readImplementationTaskDrafts(
+    path: string,
+): {tasks: ImplementationTaskDraft[]; placeholder: string | null} {
+    const root = closedObject(
+        readJson(path, "IMPLEMENTATION_TASKS_INPUT"),
+        ["tasks", "placeholder"],
+        "IMPLEMENTATION_TASKS_INPUT",
+    );
+    if (!Array.isArray(root["tasks"])) {
+        throw new Error("INVALID_IMPLEMENTATION_TASKS_INPUT: tasks must be an array");
+    }
+    if (root["placeholder"] !== null && typeof root["placeholder"] !== "string") {
+        throw new Error("INVALID_IMPLEMENTATION_TASKS_INPUT: placeholder must be string or null");
+    }
+    const fields = [
+        "checked", "priority", "component", "title", "surfacedBy",
+        "effortHuman", "effortCc", "files", "verify",
+    ];
+    const tasks = root["tasks"].map((entry, index) => {
+        const row = closedObject(entry, fields, "IMPLEMENTATION_TASKS_INPUT");
+        if (
+            typeof row["checked"] !== "boolean"
+            || typeof row["priority"] !== "string"
+            || !/^(P1|P2|P3)$/.test(row["priority"])
+            || typeof row["component"] !== "string"
+            || typeof row["title"] !== "string"
+            || typeof row["surfacedBy"] !== "string"
+            || !isImplementationEffort(row["effortHuman"])
+            || !isImplementationEffort(row["effortCc"])
+            || !Array.isArray(row["files"])
+            || row["files"].some((file) => typeof file !== "string")
+            || typeof row["verify"] !== "string"
+        ) {
+            throw new Error(`INVALID_IMPLEMENTATION_TASKS_INPUT: row ${index + 1} has invalid fields`);
+        }
+        return row as unknown as ImplementationTaskDraft;
+    });
+    return {
+        tasks,
+        placeholder: root["placeholder"] as string | null,
+    };
 }
 
 /**

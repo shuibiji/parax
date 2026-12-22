@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 AGY 插件的安装、体检、升级和卸载及 Codex 恢复入口
+ * @fileoverview 验证 AGY 插件的安装、体检、升级和卸载及三家宿主的恢复入口
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
@@ -282,14 +282,27 @@ test("refreshes the AGY release and rolls back both trees on failed repair", () 
     expect(readFileSync(join(install, "current-version"), "utf8").trim()).toBe(manifest.version);
 }, 30_000);
 
-test("routes Codex recovery status and cancel without changing the Claude default", () => {
+test("routes recovery status and cancellation by host and defaults to Claude", () => {
     const sessions = join(env.PARAX_STATE_ROOT, "codex-recovery/sessions");
     mkdirSync(sessions, {recursive: true});
     const record = {sessionId: "sample", status: "failed"};
     writeFileSync(join(sessions, "sample.json"), JSON.stringify(record));
-    expect(JSON.parse(run([...CLI, "recovery", "status"])).sessions).toBe(0);
+    const claude = {sessions: 0, waiting: 0, resuming: 0, stale: 0, malformed: 0, records: []};
+    expect(JSON.parse(run([...CLI, "recovery", "status"]))).toEqual(claude);
+    expect(JSON.parse(run([...CLI, "recovery", "status", "--host", "claude"]))).toEqual(claude);
     expect(JSON.parse(run([...CLI, "recovery", "--host", "codex", "status"]))).toEqual({sessions: 1, records: [record]});
     expect(JSON.parse(run([...CLI, "recovery", "cancel", "sample", "--host", "codex"])).cancelled).toBe(true);
     expect(JSON.parse(run([...CLI, "recovery", "status", "--host", "codex"]))).toEqual({sessions: 0, records: []});
-    expect(run([...CLI, "recovery", "--host", "agy", "status"], 2)).toContain("Usage:");
+    expect(run([...CLI, "recovery", "--host", "unknown", "status"], 2)).toContain("Usage:");
+});
+
+test("reports inline AGY recovery without creating or cancelling queued sessions", () => {
+    const status = [...CLI, "recovery", "--host", "agy", "status"];
+    expect(JSON.parse(run(status))).toEqual({enabled: true, mode: "inline_hook", sessions: 0, records: []});
+    expect(JSON.parse(run([...CLI, "recovery", "cancel", "sample", "--host", "agy"], 1))).toEqual({
+        cancelled: false, reason: "agy uses inline hook recovery with no queued sessions",
+    });
+    expect(readdirSync(env.PARAX_STATE_ROOT)).toEqual([]);
+    run([...CLI, "config", "set", "claude_api_recovery", "false"]);
+    expect(JSON.parse(run(status))).toEqual({enabled: false, mode: "inline_hook", sessions: 0, records: []});
 });

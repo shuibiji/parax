@@ -2,6 +2,6 @@
 /**
  * @fileoverview 将 Codex 原生事件交给当前会话的断流诊断逻辑
  */
-import {handleCodexRecoveryHook} from "../../../lib/api-recovery/codex-recovery.ts";
+import {handleCodexRecoveryHook} from "../../lib/recovery/codex-recovery.ts";
 
 handleCodexRecoveryHook(await Bun.stdin.json());

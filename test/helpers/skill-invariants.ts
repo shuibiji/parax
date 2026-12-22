@@ -63,7 +63,7 @@ export function readRepo(root: string): RepoFacts {
             // 忽略没有模板的 Skill 目录
         }
     }
-    // 递归收集 lib 和 scripts 子目录中的源码
+    // hosts 和 hooks 由静态守卫单独扫描
     const tsFiles: {path: string; content: string}[] = [];
     for (const dir of ["bin", "lib", "scripts"]) {
         for (const f of readdirSync(join(root, dir), {recursive: true}) as string[]) {
@@ -85,7 +85,7 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
     // 直接供 CLI 使用的基础命令
     const INFRA_BINS = new Set([
         "parax-config",
-        "parax-claude-recovery",
+        "parax-recovery",
         "parax-doctor",
         "parax-search",
         "parax-export",

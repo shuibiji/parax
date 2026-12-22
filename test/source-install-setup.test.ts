@@ -98,8 +98,8 @@ beforeAll(() => {
         rmSync(target, {recursive: true, force: true});
         cpSync(join(ROOT, directory), target, {recursive: true});
     }
-    chmodSync(join(source, "hosts", "claude", "hooks", "recovery-hook"), 0o755);
-    chmodSync(join(source, "hosts", "codex", "hooks", "safety-hook"), 0o755);
+    chmodSync(join(source, "hooks", "claude", "recovery-hook"), 0o755);
+    chmodSync(join(source, "hooks", "codex", "safety-hook"), 0o755);
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
 
     setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "all", "--quiet"], source);
@@ -143,7 +143,7 @@ describe("Git source installation", () => {
             ".parax",
             "runtime",
             "bin",
-            "parax-routing-write.ts",
+            "parax-skill-routing.ts",
         ))).toBe(true);
         expect(existsSync(join(
             env.HOME,
@@ -164,15 +164,14 @@ describe("Git source installation", () => {
             ".parax",
             "runtime",
             "bin",
-            "parax-claude-recovery.ts",
+            "parax-recovery.ts",
         ))).toBe(true);
         expect(existsSync(join(
             env.HOME,
             ".parax",
             "runtime",
-            "hosts",
-            "claude",
             "hooks",
+            "claude",
             "recovery-hook",
         ))).toBe(true);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
@@ -184,7 +183,7 @@ describe("Git source installation", () => {
             ".codex",
             "parax",
             "bin",
-            "parax-routing-write.ts",
+            "parax-skill-routing.ts",
         ))).toBe(true);
         expect(existsSync(join(env.HOME, ".codex", "parax", "PARAX.md"))).toBe(true);
         expect(existsSync(
@@ -210,11 +209,11 @@ describe("Git source installation", () => {
             "hooks",
             "hooks.json",
         ), "utf8");
-        expect(claudeHooks.match(/hosts\/claude\/hooks\/recovery-hook/g)).toHaveLength(5);
+        expect(claudeHooks.match(/hooks\/claude\/recovery-hook/g)).toHaveLength(5);
         const codexHooks = readFileSync(join(env.CODEX_HOME, "hooks.json"), "utf8");
-        expect(codexHooks.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(2);
-        expect(codexHooks.match(/hosts\/codex\/hooks\/recovery-hook/g)).toHaveLength(6);
-        expect(codexHooks.match(/hosts\/codex\/hooks\/question-fallback-hook/g)).toHaveLength(1);
+        expect(codexHooks.match(/hooks\/codex\/safety-hook/g)).toHaveLength(2);
+        expect(codexHooks.match(/hooks\/codex\/recovery-hook/g)).toHaveLength(6);
+        expect(codexHooks.match(/hooks\/codex\/question-fallback-hook/g)).toHaveLength(1);
         expect(existsSync(join(env.HOME, ".parax/agy-runtime/bin/parax.ts"))).toBe(true);
         expect(existsSync(join(env.HOME, ".gemini/config/plugins/parax/skills/parax-plan/SKILL.md"))).toBe(true);
         expect(existsSync(join(source, ".agents"))).toBe(false);

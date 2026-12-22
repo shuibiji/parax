@@ -3,7 +3,7 @@
  */
 import {readFileSync} from "node:fs";
 import {hasAgyAnswers} from "../question-fallback.ts";
-import {isApiRecoveryEnabled, isTransientApiErrorMessage, RECOVERY_PROMPT} from "./api-recovery.ts";
+import {isApiRecoveryEnabled, isTransientApiErrorMessage, RECOVERY_PROMPT} from "./recovery.ts";
 
 interface AgyRecoveryHookInput {
     hookEventName: string;
@@ -15,6 +15,14 @@ interface AgyRecoveryHookInput {
     error: unknown;
     transcriptPath: string;
     lastUserInput: string;
+}
+
+/**
+ * 读取 AGY 恢复开关，原地续跑没有排队会话
+ * @param env 读取恢复开关的运行环境
+ */
+export function inspectAgyRecovery(env: Readonly<NodeJS.ProcessEnv> = process.env) {
+    return {enabled: isApiRecoveryEnabled(env), mode: "inline_hook" as const, sessions: 0, records: [] as const};
 }
 
 /**

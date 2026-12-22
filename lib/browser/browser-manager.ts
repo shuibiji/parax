@@ -901,10 +901,12 @@ export class BrowserManager {
                 return {html: wrapUntrustedPageContent(content)};
             }
             case "links": {
-                const links = await page.locator("a").evaluateAll((items) => items.map((item) => ({
-                    text: item.textContent?.trim() ?? "",
-                    href: (item as unknown as {href: string}).href,
-                })));
+                const links = await page.locator("a").evaluateAll(
+                    (items: Array<HTMLAnchorElement | SVGAElement>) => items.map((item) => ({
+                        text: item.textContent?.trim() ?? "",
+                        href: item.href,
+                    })),
+                );
                 return {links: links.map((link) => this.secureRecordValues(link))};
             }
             case "forms": {
@@ -920,11 +922,7 @@ export class BrowserManager {
             case "css":
                 return {
                     value: await this.target(request.target).evaluate(
-                        (element, property) => (globalThis as unknown as {
-                            getComputedStyle(target: unknown): {
-                                getPropertyValue(name: string): string;
-                            };
-                        }).getComputedStyle(element).getPropertyValue(property),
+                        (element, property) => globalThis.getComputedStyle(element).getPropertyValue(property),
                         request.property as string,
                     ),
                 };
@@ -967,49 +965,17 @@ export class BrowserManager {
                 return {pressed: true};
             case "scroll":
                 await page.evaluate(
-                    ([x, y]) => (globalThis as unknown as {
-                        scrollBy(x: number, y: number): void;
-                    }).scrollBy(x, y),
+                    ([x, y]) => globalThis.scrollBy(x, y),
                     [request.x ?? 0, request.y ?? 500] as [number, number],
                 );
                 return {scrolled: true};
             case "wait":
                 await page.waitForTimeout((request.ms as number | undefined) ?? 1000);
                 return {waitedMs: request.ms ?? 1000};
-            case "console": {
-                const entries = this.consoleEntries.map((entry) => {
-                    if (typeof entry !== "object" || entry === null) {
-                        return entry;
-                    }
-                    const record = entry as Record<string, unknown>;
-                    const secured = {...record};
-                    if (typeof record.text === "string") {
-                        secured.text = wrapUntrustedPageContent(record.text);
-                    }
-                    return secured;
-                });
-                if (request.clear === true) {
-                    this.consoleEntries.length = 0;
-                }
-                return {entries};
-            }
-            case "network": {
-                const entries = this.networkEntries.map((entry) => {
-                    const secured = {
-                        ...entry,
-                        url: wrapUntrustedPageContent(entry.url),
-                        headers: this.secureRecordValues(entry.headers),
-                    };
-                    if (entry.failure !== undefined) {
-                        secured.failure = wrapUntrustedPageContent(entry.failure);
-                    }
-                    return secured;
-                });
-                if (request.clear === true) {
-                    this.networkEntries.length = 0;
-                }
-                return {entries};
-            }
+            case "console":
+                return this.consoleSnapshot(request);
+            case "network":
+                return this.networkSnapshot(request);
             case "cookies":
                 return {cookies: (await this.context!.cookies()).map((cookie) => ({
                     name: cookie.name,
@@ -1040,9 +1006,7 @@ export class BrowserManager {
             case "perf":
                 return {
                     timing: await page.evaluate(() => {
-                        const entries = performance.getEntriesByType(
-                            "navigation",
-                        ) as unknown as Array<{toJSON(): unknown}>;
+                        const entries = performance.getEntriesByType("navigation");
                         return entries[0]?.toJSON() ?? {};
                     }),
                 };
@@ -1177,6 +1141,50 @@ export class BrowserManager {
                     tabs: this.pages.size,
                 };
         }
+    }
+
+    /**
+     * 包装控制台消息，再按请求清空缓冲区
+     * @param request 控制台读取请求
+     */
+    private consoleSnapshot(request: BrowserRequest) {
+        const entries = this.consoleEntries.map((entry) => {
+            if (typeof entry !== "object" || entry === null) {
+                return entry;
+            }
+            const record = entry as Record<string, unknown>;
+            const secured = {...record};
+            if (typeof record.text === "string") {
+                secured.text = wrapUntrustedPageContent(record.text);
+            }
+            return secured;
+        });
+        if (request.clear === true) {
+            this.consoleEntries.length = 0;
+        }
+        return {entries};
+    }
+
+    /**
+     * 包装网络记录中的页面内容，再按请求清空缓冲区
+     * @param request 网络记录读取请求
+     */
+    private networkSnapshot(request: BrowserRequest) {
+        const entries = this.networkEntries.map((entry) => {
+            const secured = {
+                ...entry,
+                url: wrapUntrustedPageContent(entry.url),
+                headers: this.secureRecordValues(entry.headers),
+            };
+            if (entry.failure !== undefined) {
+                secured.failure = wrapUntrustedPageContent(entry.failure);
+            }
+            return secured;
+        });
+        if (request.clear === true) {
+            this.networkEntries.length = 0;
+        }
+        return {entries};
     }
 
     /**

@@ -131,7 +131,7 @@ test("cold reads and first writes ignore and preserve existing text records", ()
         }
     }
     expectColdRecords();
-    expect(JSON.parse(cli("branch-policy", ["status"])).base).toBe("main");
+    expect(JSON.parse(cli("branch-guard", ["status"])).base).toBe("main");
     expect(readdirSync(state).sort()).toEqual(["config.json", "projects"]);
     expect(readdirSync(project).sort()).toEqual(["config.json", "decisions.active.json", "decisions.jsonl", "learnings.jsonl", "main-reviews.jsonl"]);
     expectUnchanged();
@@ -140,7 +140,7 @@ test("cold reads and first writes ignore and preserve existing text records", ()
     cli("decision", ["write"], {decision: "New choice"});
     expect(cli("config", ["get", "branch_naming_default"])).toBe("smart");
     expect(cli("config", ["get", "update_check"])).toBe("true");
-    expect(JSON.parse(cli("branch-policy", ["status"]))).toMatchObject({base: "main", naming: {mode: "smart"}});
+    expect(JSON.parse(cli("branch-guard", ["status"]))).toMatchObject({base: "main", naming: {mode: "smart"}});
     expect(JSON.parse(cli("decision", ["read-active"]))).toEqual([expect.objectContaining({decision: "New choice"})]);
     expect(JSON.parse(cli("learning", ["search"]))).toEqual([]);
     expect(cli("review-log", ["read"]).split("\n---HEAD---\n")[0]).toBe("[]");

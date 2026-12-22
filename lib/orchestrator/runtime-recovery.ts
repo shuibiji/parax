@@ -10,7 +10,7 @@ import {qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
 import {latestTest, planPhaseRun, qaProject} from "./runtime-evidence";
 import type {ProcessOwner} from "./runtime-process";
 import {finishJobRun, readBatchSnapshot} from "./runtime-store";
-import type {ProcessLivenessProbe, RunKind} from "./runtime-types";
+import {JOB_STATUS, RUN_STATUS, type ProcessLivenessProbe, type RunKind} from "./runtime-types";
 
 export type Checkpoint =
     | {kind: "gate"; draftPath: string; draft: string; version: number; approvedVersion: number | null}
@@ -20,16 +20,31 @@ export type Checkpoint =
     | {kind: "commit"; commit: string}
     | {kind: "push"; commit: string; remote: string; pendingTip?: string}
     | {kind: "documentation" | "pr_body"; commit: string; remote: string; url?: string}
-    | {kind: "pr" | "ledger"; commit: string; remote: string; url?: string; pendingUpdate?: boolean;
-        queryOpenPr: (branch: string) => Promise<string | {update: string} | null>};
+    | {
+        kind: "pr" | "ledger";
+        commit: string;
+        remote: string;
+        url?: string;
+        pendingUpdate?: boolean;
+        queryOpenPr: (branch: string) => Promise<string | {update: string} | null>;
+    };
 
 export type Continuation = {
     kind: RunKind;
     sameMachine: boolean;
     requireSameThread: boolean;
     approvedDecisions: string[];
-    confirmedRepair?: {runId: string; executionId: string} & (
-        {state: "pending"; staged: string; unstaged: string; newFiles: Record<string, string>} | {state: "withdrawn"}
+    confirmedRepair?: {
+        runId: string;
+        executionId: string;
+    } & (
+        | {
+            state: "pending";
+            staged: string;
+            unstaged: string;
+            newFiles: Record<string, string>;
+        }
+        | {state: "withdrawn"}
     );
     remainingScope: string;
     canPush?: () => boolean;
@@ -48,8 +63,17 @@ type RecoveryResult =
     | {action: "gate_pending"; version: number; draft: string; rejected: boolean}
     | {action: "backfill_only"; evidence: BackfillEvidence}
     | {action: "resume_native"; session_id: string; firstStep: string; evidence: object}
-    | {action: "new_session"; handoff: {goal: string; approvedDecisions: string[]; worktree: Checkout;
-        evidence: object; remainingScope: string; firstStep: string}};
+    | {
+        action: "new_session";
+        handoff: {
+            goal: string;
+            approvedDecisions: string[];
+            worktree: Checkout;
+            evidence: object;
+            remainingScope: string;
+            firstStep: string;
+        };
+    };
 
 /**
  * 在任务原工作树中读取 Git 证据
@@ -122,7 +146,7 @@ function checkout(job: JobRow, run?: QaRun, repair?: Continuation["confirmedRepa
  */
 async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation | undefined,
     tree: Checkout, firstStep: string, evidence: object): Promise<RecoveryResult> {
-    if (!next || job.status === "completed") {
+    if (!next || job.status === JOB_STATUS.COMPLETED) {
         return {action: "blocked", reason: "Continuation not authorized", firstStep, evidence};
     }
     const id = next.sessionId ?? runs.findLast(item => item.run_kind === next.kind)?.cli_session_id;
@@ -148,17 +172,17 @@ async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation |
  */
 function reconcileProcess(stateRoot: string, job: JobRow, last: JobRunRow | undefined,
     isAlive: ProcessLivenessProbe): RecoveryResult | undefined {
-    if (last?.status !== "starting" && last?.status !== "running") {
+    if (last?.status !== RUN_STATUS.STARTING && last?.status !== RUN_STATUS.RUNNING) {
         return;
     }
     const {pid, processGroupId}: ProcessOwner = JSON.parse(job.result_summary_json ?? "{}");
-    if (last.status === "starting" || !pid) {
+    if (last.status === RUN_STATUS.STARTING || !pid) {
         return {action: "blocked", reason: "Process ownership unknown"};
     }
     if (isAlive(pid, processGroupId)) {
         return {action: "observe_live", pid};
     }
-    if (!withParaxDb(stateRoot, db => finishJobRun(db, last, {status: "interrupted", exit_code: null}))) {
+    if (!withParaxDb(stateRoot, db => finishJobRun(db, last, {status: RUN_STATUS.INTERRUPTED, exit_code: null}))) {
         return {action: "blocked", reason: "Job no longer owns the interrupted run"};
     }
 }
@@ -246,7 +270,8 @@ export async function reconcileJob(input: {
             }
             return {action: "backfill_only", evidence: {approvedVersion: point.approvedVersion}};
         }
-        if (job.status === "gate_pending" || job.status === "merge_pending" || job.status === "failed" || job.status === "cancelled") {
+        if (job.status === JOB_STATUS.GATE_PENDING || job.status === JOB_STATUS.MERGE_PENDING
+            || job.status === JOB_STATUS.FAILED || job.status === JOB_STATUS.CANCELLED) {
             return {action: "blocked", reason: `Job is ${job.status}`};
         }
         const project = job.project_id;

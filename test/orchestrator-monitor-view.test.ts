@@ -10,7 +10,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {PassThrough} from "node:stream";
 import {setMaxConcurrency} from "../lib/config/settings";
-import {writeClaudeRecoverySession} from "../lib/api-recovery/claude-recovery";
+import {writeClaudeRecoverySession} from "../lib/recovery/claude-recovery";
 import {ensureProject, paraxDbPath, projectStateDir, withParaxDb} from "../lib/db";
 import {createJobBatch} from "../lib/orchestrator/runtime-store";
 import type {JobStatus, RunKind, RunStatus} from "../lib/orchestrator/runtime-types";

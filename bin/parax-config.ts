@@ -23,12 +23,11 @@ import type {
 import {DEFAULT_PROTECTED_BRANCHES} from "../lib/safety/branch-guard.ts";
 import {
     CONFIG_KEYS, CONFIG_SETTINGS, MONITOR_SETTING,
-    explicitValue, getConfigValue, isKnownKey, publicKey, resolveGet, validatedSettings, validateSet,
+    deriveSlug, explicitValue, getConfigValue, isKnownKey, publicKey, resolveGet, validatedSettings, validateSet,
     mergeProjectSettings, paraxStateRoot, readProjectCarefulPatterns, readProjectSnapshot, readUserConfig, writeProjectCarefulPatterns,
     readMaxConcurrency, setMaxConcurrency,
 } from "../lib/config/settings.ts";
 import {DEFAULT_MAX_CONCURRENCY} from "../lib/orchestrator/runtime-types.ts";
-import {deriveSlug} from "./parax-slug.ts";
 
 /**
  * 仅在终端编辑时加载配置菜单
@@ -624,7 +623,7 @@ export async function editConfig(api?: ConfigMenuApi, env = process.env, cwd = p
     const {tools, catalogs} = localTools(root, undefined, env);
     const batch = await runConfigMenu({
         ...configSnapshot(cwd, env), tools: toolSummary(tools, true), catalogs, externalRouteSummary,
-        branches: async () => (await import("./parax-branch-policy.ts")).localBranches(cwd, env),
+        branches: async () => (await import("./parax-branch-guard.ts")).localBranches(cwd, env),
         seed: () => prepareAgentCatalog(undefined, false, env),
         /**
          * 用同一份候选预览并提交刷新

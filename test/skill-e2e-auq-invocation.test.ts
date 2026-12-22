@@ -125,7 +125,7 @@ async function checkRoutingOffer(fx: SkillFixture): Promise<void> {
         expect(options.some((option, index) => index !== write && /manual/i.test(option))).toBe(true);
         expect(offer).toMatch(/rout(?:e|ing).*rules?|skill routing/is);
         const writer = calls.slice(questionIndex + 1).find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
-            /parax-routing-write\.ts["']?\s+--host\s+claude\b/.test(String(call.input.command)));
+            /parax-skill-routing\.ts["']?\s+--host\s+claude\b/.test(String(call.input.command)));
         expect(writer, "Expected a successful routing write after AskUserQuestion").toBeDefined();
         expect(JSON.parse(writer!.output)).toMatchObject({path, changed: true});
         expect(readFileSync(path, "utf8")).toContain(routingBlockForHost("claude"));

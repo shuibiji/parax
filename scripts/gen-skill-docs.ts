@@ -652,7 +652,7 @@ function agyPlugin(host: HostConfig, repoRoot: string): Record<string, string> {
      * 调用运行时中对应的 Hook 包装器
      * @param name 包装器名称
      */
-    const command = (name: string) => ({type: "command", command: `"${root}/hosts/agy/hooks/${name}-hook"`, timeout: 10});
+    const command = (name: string) => ({type: "command", command: `"${root}/hooks/agy/${name}-hook"`, timeout: 10});
     const hooks = {
         "parax-careful": {PreToolUse: [{matcher: "run_command", hooks: [command("careful")]}]},
         "parax-freeze": {PreToolUse: [{matcher: "write_file|edit_file", hooks: [command("freeze")]}]},

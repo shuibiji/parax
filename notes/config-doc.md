@@ -67,7 +67,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 | `review H T M [E]` / `review H T --effort E` | 指定目标模型 M，可同时指定档位 E；单独指定档位时用 T 的推荐模型定位档位，运行时省略模型。只改 H 的复核选择。 |
 | `refresh [H\|all]` | 刷新单家或全部清单，省略范围等同 `all`。 |
 | `concurrency [N]` | 省略 N 时只读并打印当前上限，缺省为 4；指定 N 时接受正整数，更新当前用户的 `max_concurrency` 和修改信息，保留其余偏好和 `explicit_keys_json`。 |
-| `branch status` | 工作树内运行 `bin/parax-branch-policy.ts status`，读取 `{current,detached,base,protected,protectedPatterns,naming}`。退出 0 表示 base 已知；退出 3 且有 JSON 时保留已知字段，说明 base 未知。内置或附加保护规则命中时 `protected` 仍为 `true`。Git 当前分支查询失败时返回实际错误，成功且分支名为空才记作 detached。 |
+| `branch status` | 工作树内运行 `bin/parax-branch-guard.ts status`，读取 `{current,detached,base,protected,protectedPatterns,naming}`。退出 0 表示 base 已知；退出 3 且有 JSON 时保留已知字段，说明 base 未知。内置或附加保护规则命中时 `protected` 仍为 `true`。Git 当前分支查询失败时返回实际错误，成功且分支名为空才记作 detached。 |
 | `branch configure <JSON object>` | 工作树内运行同一 CLI 的 `configure`，完整 JSON 经 stdin 送达并关闭，CLI 在同一写事务内合并后返回 `{changed,path,settings}`，其中 `settings` 是这次保存的项目设置。`changed:false` 表示无变化；参数或 JSON 错误报告 stderr 和退出码 2。 |
 
 完整全局命令保留原 argv，包括多余参数、帮助和错误输入。由原 CLI 解释命令、键和值；逐个按数据传入，不把用户文本当作 shell 源码。`branch` 只接受表中的两种形式，不转发 `--project`、`--slug` 或其他 action。

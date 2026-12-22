@@ -74,7 +74,7 @@ Codex 的普通题在正文解释背景、选错的后果、取舍和适用的�
 
 ## Dependencies
 
-[启动脚本](gen-preamble-bash.md#flow)打印 `SESSION_KIND`、`BRANCH`；Claude 的 `hosts/claude/hooks/auq-error-fallback-hook.ts` 只在正常事件查看 `tool_response`。失败事件先看 `is_interrupt`：用户中断只回原事件名，其余有 `error` 才给提示。空输入、坏 JSON 或未知事件安静退出；坏 JSON 沿用本地错误日志。Hook 从 `PARAX_SESSION_KIND` 区分会话，不代问、不重试。[评审抑制规则](../gen-review-suppressions.md)使用决定 id、范围和升级条件核对已接受的取舍。
+[启动脚本](gen-preamble-bash.md#flow)打印 `SESSION_KIND`、`BRANCH`；Claude 的 `hooks/claude/auq-error-fallback-hook.ts` 只在正常事件查看 `tool_response`。失败事件先看 `is_interrupt`：用户中断只回原事件名，其余有 `error` 才给提示。空输入、坏 JSON 或未知事件安静退出；坏 JSON 沿用本地错误日志。Hook 从 `PARAX_SESSION_KIND` 区分会话，不代问、不重试。[评审抑制规则](../gen-review-suppressions.md)使用决定 id、范围和升级条件核对已接受的取舍。
 
 [宿主路径改写](../../host-docs.md#flow)处理运行时根目录。选项较多时查[拆题示例](../../../../docs/askuserquestion-split.md)，写中日韩文字时查[字符示例](../../../../docs/askuserquestion-cjk.md)。[恢复说明](gen-context-recovery.md#branches)给出当前入口的决定写入示例或所在位置；命令格式见[决定写入与替代](../gen-capture-decisions.md#design-decisions)。
 

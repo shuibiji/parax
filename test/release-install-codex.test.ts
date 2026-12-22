@@ -236,7 +236,7 @@ beforeAll(() => {
             preToolUse.pop();
             chmodSync(hooksFile, 0o600);
             writeFileSync(hooksFile, JSON.stringify(damagedHooks, null, 2) + "\n");
-            if ((readFileSync(hooksFile, "utf8").match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length !== 1) {
+            if ((readFileSync(hooksFile, "utf8").match(/hooks\/codex\/safety-hook/g) ?? []).length !== 1) {
                 throw new Error("Codex Hook repair mutation did not remove one entry");
             }
 
@@ -255,7 +255,7 @@ beforeAll(() => {
                         === realpathSync(join(canonicalRoot, "parax-review"));
                 codexHooksRestored = (
                     readFileSync(hooksFile, "utf8")
-                        .match(/hosts\/codex\/hooks\/safety-hook/g) ?? []
+                        .match(/hooks\/codex\/safety-hook/g) ?? []
                 ).length === 2;
                 namesAfterRepair = exposedSkillNames();
                 repairDoctorResult = run([cli, "doctor"], cwd, isolatedEnv());
@@ -309,7 +309,7 @@ describe("release archive installation selects Codex", () => {
         const rows = Object.entries(config.hooks ?? {}).flatMap(([event, entries]) => (
             entries.map((entry) => ({event, entry}))
         ));
-        const hooks = join(home, ".codex/parax/hosts/codex/hooks");
+        const hooks = join(home, ".codex/parax/hooks/codex");
         expect(rows.map(({event, entry}) => {
             expect(entry.hooks).toHaveLength(1);
             return [event, entry.matcher, entry.hooks?.[0]?.command];
@@ -364,7 +364,7 @@ describe("release archive installation selects Codex", () => {
 
     test("explicit setup creates a durable runtime and flat prefixed Skill links", () => {
         const runtimeRoot = join(home, ".codex", "parax");
-        for (const asset of ["assets", "bin", "hosts", "lib", "docs", "skills"]) {
+        for (const asset of ["assets", "bin", "hosts", "lib", "docs", "hooks", "skills"]) {
             const target = join(runtimeRoot, asset);
             expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
                 .toBe(false);
@@ -376,7 +376,7 @@ describe("release archive installation selects Codex", () => {
         expect(readFileSync(join(runtimeRoot, "assets", "pretext", "LICENSE")))
             .toEqual(readFileSync(join(ROOT, "assets", "pretext", "LICENSE")));
 
-        expect(existsSync(join(runtimeRoot, "bin", "parax-routing-write.ts"))).toBe(true);
+        expect(existsSync(join(runtimeRoot, "bin", "parax-skill-routing.ts"))).toBe(true);
         const canonicalRoot = join(runtimeRoot, "codex-skills");
         const exposedRoot = join(env.CODEX_HOME, "skills");
         const skills = readdirSync(canonicalRoot).sort();

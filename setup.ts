@@ -56,7 +56,7 @@ import {
     pluginMatches,
     removeCodexPlugin,
 } from "./lib/platform/codex-plugin.ts";
-import {stopAllClaudeRecoveryWorkers} from "./lib/api-recovery/claude-recovery.ts";
+import {stopAllClaudeRecoveryWorkers} from "./lib/recovery/claude-recovery.ts";
 
 // ParaX 包根目录
 const REPO_ROOT = import.meta.dirname!;
@@ -129,7 +129,7 @@ function installationForHost(target: HostConfig): RuntimeInstallation {
     if (INSTALLATION) {
         return INSTALLATION;
     }
-    for (const host of [target, ...ALL_HOST_CONFIGS.filter(host => host !== target)]) {
+    for (const host of [target, ...ALL_HOST_CONFIGS.filter(candidate => candidate !== target)]) {
         const roots = host.name === "codex" ? [runtimeRoot(host), LEGACY_CODEX_RUNTIME_ROOT] : [runtimeRoot(host)];
         for (const root of roots) {
             const marker = readRuntimeOwnership(root);
@@ -761,14 +761,14 @@ function assertSkillsAvailable(host: HostConfig): void {
 /**
  * 将 Claude 技能中的运行时占位符改写为持久路径
  * @param source 原始技能内容
- * @param runtimeRoot 持久运行时根目录
+ * @param runtimeDir 持久运行时根目录
  * @returns 保留原始 Skill 名称的安装内容
  */
 export function rewriteClaudeSkill(
     source: string,
-    runtimeRoot = CLAUDE_RUNTIME_ROOT,
+    runtimeDir = CLAUDE_RUNTIME_ROOT,
 ): string {
-    return source.split("${PARAX_ROOT}").join(runtimeRoot);
+    return source.split("${PARAX_ROOT}").join(runtimeDir);
 }
 
 /**
@@ -877,7 +877,7 @@ function writeClaudePluginHooks(pluginRoot: string): void {
     mkdirSync(dirname(target), {recursive: true});
     writeFileSync(
         target,
-        JSON.stringify(JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "hooks.json"), "utf8"),
+        JSON.stringify(JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "claude", "hooks.json"), "utf8"),
             (_key, value) => typeof value === "string" ? value.replaceAll("${PARAX_ROOT}", () => CLAUDE_RUNTIME_ROOT) : value), null, 2) + "\n",
         "utf8",
     );
@@ -1054,12 +1054,12 @@ function installGeneratedHost(host: HostConfig): void {
 
         let linked = 0;
         for (const {externalName} of installableCodexSkills(host)) {
-            const generated = join(generatedDir, externalName);
-            if (!existsSync(join(generated, "SKILL.md"))) {
+            const generatedSkill = join(generatedDir, externalName);
+            if (!existsSync(join(generatedSkill, "SKILL.md"))) {
                 continue;
             }
             const canonical = join(canonicalRoot, externalName);
-            copyForce(generated, canonical);
+            copyForce(generatedSkill, canonical);
             linkOwnedCodexSkill(canonical, join(hostSkills, externalName), host);
             linked++;
         }
@@ -1157,8 +1157,12 @@ async function installTargets(targets: readonly HostConfig[], repair: boolean): 
             if (host.name === "codex") {
                 console.log("Codex safety Hooks: open /hooks to review and trust the ParaX definitions");
                 const config = printable(join(CODEX_HOME, "config.toml"));
-                const source = CODEX_MODEL.source === "config" ? `from ${config}`
-                    : CODEX_MODEL.source === "flag" ? "from --model" : "default";
+                let source = "default";
+                if (CODEX_MODEL.source === "config") {
+                    source = `from ${config}`;
+                } else if (CODEX_MODEL.source === "flag") {
+                    source = "from --model";
+                }
                 console.log(`Codex skill model: ${CODEX_MODEL.model} (${source}); after changing the Codex model, run parax setup --repair`);
                 if (CODEX_MODEL.source === "flag") {
                     console.log(`--model applies to this setup only; to keep it, set model in ${config}`);

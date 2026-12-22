@@ -16,7 +16,7 @@ import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {withParaxDb} from "../lib/db";
-import {slugify} from "../bin/parax-slug.ts";
+import {slugify} from "../lib/config/settings.ts";
 
 const ROOT = join(import.meta.dir, "..");
 // 计划文件名中的系统登录名段

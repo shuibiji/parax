@@ -5,27 +5,9 @@
 
 import {resolve} from "node:path";
 import {captureRestore, readRestore} from "../lib/artifacts/plan-restore-artifact.ts";
-import {paraxStateRoot} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {gitOutput} from "../lib/git.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
-
-/**
- * 读取 Git 命令输出
- * @param args Git 参数
- * @param cwd Git 工作目录
- * @returns 成功时的输出或空值
- */
-function gitOutput(args: string[], cwd: string): string | null {
-    const result = Bun.spawnSync(["git", ...args], {
-        cwd,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    if (result.exitCode !== 0) {
-        return null;
-    }
-    return result.stdout.toString().trim();
-}
 
 /**
  * 返回当前仓库根目录

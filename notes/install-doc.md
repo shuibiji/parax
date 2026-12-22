@@ -63,7 +63,7 @@ Setup 和 CLI 启动 Bun 子进程时使用 `process.execPath`。浏览器安装
 
 AGY 运行时带原生 Hook 包装器。Setup 直接铺设 `plugin.json`、`hooks.json`、`rules/AGENTS.md` 和 `skills/`，保留宿主的插件启用设置，不写 `GEMINI.md`。插件与运行时分别以 `.parax-owned.json` 核验归属，已有同名外来目录时拒绝覆盖。旧 Codex 本地市场与插件仅在确认归属后移除。
 
-Doctor 逐家检查运行时和技能，AGY 还要检查入口引用的正文分块。Codex 配置按登记表匹配条数和总数报告，当前为 8 种事件、9 条命令；信任状态另由用户在 `/hooks` 查看。AGY 检查插件清单、4 组原生 Hook、路由文件及 CLI，缺 CLI 给出提醒。`parax recovery status`、`parax recovery cancel <session-id>` 默认管理 Claude 恢复任务，附 `--host codex` 则查询或撤销 Codex 会话诊断。
+Doctor 逐家检查运行时和技能，AGY 还要检查入口引用的正文分块。Codex 配置按登记表匹配条数和总数报告，当前为 8 种事件、9 条命令；信任状态另由用户在 `/hooks` 查看。AGY 检查插件清单、4 组原生 Hook、路由文件及 CLI，缺 CLI 给出提醒。`parax recovery status`、`parax recovery cancel <session-id>` 均接受 `--host claude|codex|agy`。省略或指定 `claude` 时管理 Claude 恢复任务；`codex` 查询或撤销会话诊断。AGY 由 Hook 在当前会话内恢复，`status` 返回开关、`inline_hook` 模式和空队列，`cancel` 返回 `cancelled: false` 和原因，退出码为 1。未知宿主退出码为 2。
 
 `parax --version` 和 `parax -v` 打印当前运行的包版本。`parax doctor` 检查宿主归属、Runtime、技能、钩子和运行能力，区分未安装、健康和实际故障，可修复的故障提示 `parax setup --repair`。`parax uninstall` 沿用预览与确认，`--force` 跳过确认。`--host agy` 只移除归属已核实的 AGY 插件和运行时，保留其他宿主、启动器、安装目录和业务状态。状态目录包含 Gemini 或 Codex 配置时，拒绝整目录删除，提示 `--keep-state`。全卸载清理三家受管 Runtime、技能和钩子时，另行移除安装目录与带所有权标记的启动器；普通卸载清理业务状态，`--keep-state` 留下业务状态。两者都沿实际受管安装位置清理，保留无标记的启动器、Git 源码和共享 Bun。自定义安装根下只清理包名、版本与 `releases/<ver>` 匹配且没有 `.git` 的版本目录和受管指针，保留同目录的其他内容。Windows 文件被占用时报告原路径和错误，退出非零。
 
@@ -80,7 +80,7 @@ E 显式版本或最新 VERSION → 三段版本 → 命中目录则复用，缺
 F Setup：显式版本附 --allow-downgrade；auto 零命中 → 零写入退出 1；普通安装准备 Chromium 后铺设宿主，显式宿主缺 CLI → 提示后退出 0；Repair 只修复受管宿主，跳过下载；安装失败 → 退出 1
   AGY → 核实运行时与插件归属，外来同名则停；传绝对路径生成并铺设插件，保留禁用态
 G release Setup 成功 → 写本平台启动器，保留第三方同名文件 → 提交指针
-H 使用 → --version/-v 查版本；doctor 分开报告配置与信任提示；recovery 默认 Claude，可选 Codex
+H 使用 → --version/-v 查版本；doctor 分开报告配置与信任提示；recovery 默认 Claude，可选 Codex 会话诊断或 AGY 原地恢复查询，AGY 无队列可取消，取消退出 1，未知宿主退出 2
 I 卸载 → 确认或 --force → --host agy 只删受管 AGY 插件和运行时，否则移除三家受管安装；状态目录包含 Gemini 或 Codex 配置则要求 --keep-state；--keep-state 留业务状态；占用报原错
 ```
 
@@ -96,7 +96,7 @@ I 卸载 → 确认或 --force → --host agy 只删受管 AGY 插件和运行�
 | F | 默认或显式 auto / 点名宿主 / Repair | auto 零命中退出 1 且零写入；普通安装准备 Chromium，失败报原错并退出 1；点名宿主缺 CLI 照常安装并提示，成功退出 0；Repair 跳过下载 |
 | F | `both` / `all` / AGY | 前两家 / 三家；AGY 同名外来目录拒绝覆盖，受管目录先替路径再分块，保留禁用态和用户指令文件 |
 | G | release Setup 退出 0 / 非零 | 成功才写受管启动器（POSIX 四行、Windows 三行），再提交指针，保留无标记的同名入口；非零保留原入口 |
-| H | 查看版本 / 体检 / 恢复 | 输出运行版本；Doctor 分列 Codex 配置数量和信任提示，检查 AGY 插件、路由、技能、Hook 与 CLI；恢复默认 Claude，指定 Codex 时管理会话诊断 |
+| H | 查看版本 / 体检 / 恢复 | 输出运行版本；Doctor 分列 Codex 配置数量和信任提示，检查 AGY 插件、路由、技能、Hook 与 CLI；恢复默认 Claude，指定 Codex 时管理会话诊断，AGY 查询原地恢复开关和空队列，取消返回原因并退出 1，未知宿主退出 2 |
 | I | `--host agy` | 只删已确认归属的 AGY 插件和运行时，保留共享资源、外来目录及 `GEMINI.md` |
 | I | 普通卸载 / 保留状态 / Windows 文件占用 | 按所有权移除安装文件，状态目录包含 Gemini 或 Codex 配置则要求 `--keep-state`，按选项处理业务状态；占用报错，保留源码、共享 Bun 和第三方文件 |
 

@@ -5,7 +5,8 @@
 
 import {readFileSync, realpathSync} from "node:fs";
 
-import {collaborationPaths} from "../lib/config/settings.ts";
+import {collaborationPaths, deriveSlug} from "../lib/config/settings.ts";
+import {gitOutput} from "../lib/git.ts";
 import {
     addTodo,
     annotateTodoFixed,
@@ -18,7 +19,6 @@ import {
     type TodoInput,
     type TodosReorganizeInput,
 } from "../lib/artifacts/todos-artifact.ts";
-import {deriveSlug} from "./parax-slug.ts";
 
 // 待办命令支持的子命令
 export const TODOS_SUBCOMMANDS = [
@@ -76,14 +76,11 @@ export function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
  * @returns 仓库最上层目录的真实路径
  */
 function repositoryRoot(): string {
-    const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    if (result.exitCode !== 0) {
+    const root = gitOutput(["rev-parse", "--show-toplevel"]);
+    if (root === null) {
         throw new Error("current directory is not inside a Git repository");
     }
-    return realpathSync(result.stdout.toString().trim());
+    return realpathSync(root);
 }
 
 /**

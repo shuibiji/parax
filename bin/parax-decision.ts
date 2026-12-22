@@ -15,8 +15,8 @@ import {
     readActive,
     type ActiveDecision,
 } from "../lib/decision-log.ts";
-import {paraxStateRoot} from "../lib/config/settings.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {gitOutput} from "../lib/git.ts";
 
 // 读出决定时需要限制为普通数据的字段
 const DATAMARK_FIELDS = [
@@ -28,25 +28,12 @@ const DATAMARK_FIELDS = [
 ] as const;
 
 /**
- * 执行 Git 命令并读取文本输出
- * @param args Git 参数
- * @returns 标准输出文本
- */
-function gitOutput(...args: string[]): string {
-    const result = Bun.spawnSync(["git", ...args], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return result.exitCode === 0 ? result.stdout.toString().trim() : "";
-}
-
-/**
  * 读取当前分支名称
  * @returns 分支名称，不在任何分支上时为 HEAD，不在 Git 仓库中时为空值
  */
 function currentBranch(): string | undefined {
-    return gitOutput("branch", "--show-current")
-        || gitOutput("rev-parse", "--abbrev-ref", "HEAD")
+    return gitOutput(["branch", "--show-current"])
+        || gitOutput(["rev-parse", "--abbrev-ref", "HEAD"])
         || undefined;
 }
 

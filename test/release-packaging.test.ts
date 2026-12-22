@@ -75,7 +75,7 @@ test("packs one offline runtime and verifies its GitHub release download locally
         }
         const tarball = join(dist, archive);
         const entries = execFileSync("tar", ["-tzf", tarball], opts).trimEnd().split(/\r?\n/);
-        for (const path of ["package.json", "skills/", "bin/", "lib/", "hosts/", "assets/pretext/pretext.js",
+        for (const path of ["package.json", "skills/", "bin/", "lib/", "hosts/", "hooks/", "assets/pretext/pretext.js",
             "node_modules/playwright/cli.js", "node_modules/@clack/prompts/package.json"]) {
             expect(entries).toContain(path);
         }
@@ -87,8 +87,10 @@ test("packs one offline runtime and verifies its GitHub release download locally
         execFileSync("tar", ["-xzf", tarball, "-C", unpacked], opts);
         expect(JSON.parse(readFileSync(join(unpacked, "package.json"), "utf8"))).not.toHaveProperty("devDependencies");
         expect(lstatSync(join(unpacked, "skills")).isDirectory()).toBe(true);
-        for (const file of ["bin/parax.ts", "hosts/codex/hooks/safety-hook",
-            ...readdirSync(join(repo, "hosts/claude/hooks")).filter(name => name.endsWith("-hook")).map(name => `hosts/claude/hooks/${name}`)]) {
+        for (const file of ["bin/parax.ts",
+            "hooks/agy/careful-hook", "hooks/agy/freeze-hook", "hooks/agy/question-fallback-hook", "hooks/agy/recovery-hook",
+            "hooks/claude/auq-error-fallback-hook", "hooks/claude/careful-hook", "hooks/claude/freeze-hook", "hooks/claude/recovery-hook",
+            "hooks/codex/question-fallback-hook", "hooks/codex/recovery-hook", "hooks/codex/safety-hook"]) {
             expect(statSync(join(unpacked, file)).mode & 0o111).not.toBe(0);
         }
         expect(execFileSync(process.execPath, ["--no-install", join(unpacked, "node_modules/playwright/cli.js"), "--version"], opts)).toContain("Version");

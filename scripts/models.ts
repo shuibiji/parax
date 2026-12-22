@@ -12,6 +12,7 @@ export const ALL_MODEL_NAMES = [
     "gpt",
     "gpt-5.4",
     "gpt-5.6-sol",
+    "gpt-6-astra",
     "gemini",
     "o-series",
 ] as const;
@@ -22,6 +23,7 @@ export type Model = (typeof ALL_MODEL_NAMES)[number];
 // 按前缀归类的规则，细分类别排在大类别前面
 const PREFIX_RULES: readonly (readonly [RegExp, Model])[] = [
     [/^gpt-5\.4(-|$)/, "gpt-5.4"],
+    [/^gpt-6(\.\d+)?-astra(-|$)/, "gpt-6-astra"],
     [/^gpt(-|$)/, "gpt"],
     [/^o[0-9]+(-|$)/, "o-series"],
     [/^claude-opus-4-7(-|$)/, "opus-4-7"],

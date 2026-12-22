@@ -4,11 +4,11 @@
  */
 import {mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join, resolve} from "node:path";
-import {agyActive, agySessionDir} from "../../../bin/parax-agy-safety.ts";
-import {deriveSlug} from "../../../bin/parax-slug.ts";
-import {CAREFUL_VERDICT, checkCareful} from "../../../lib/safety/careful.ts";
-import {writeFileAtomic} from "../../../lib/atomic-file.ts";
-import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../../lib/safety/freeze.ts";
+import {agyActive, agySessionDir} from "../../bin/parax-agy-safety.ts";
+import {deriveSlug} from "../../lib/config/settings.ts";
+import {CAREFUL_VERDICT, checkCareful} from "../../lib/safety/careful.ts";
+import {writeFileAtomic} from "../../lib/atomic-file.ts";
+import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
 
 interface SafetyEvent {
     hookEventName: string;
@@ -41,7 +41,7 @@ function activation(command: string): "careful" | "freeze" | null {
         return null;
     }
     const careful = match[4] === "careful-enable";
-    const entry = resolve(import.meta.dir, "../../../bin", careful ? "parax-agy-safety.ts" : "parax-freeze.ts");
+    const entry = resolve(import.meta.dir, "../../bin", careful ? "parax-agy-safety.ts" : "parax-freeze.ts");
     if ((match[1] ?? match[2] ?? match[3]) !== entry) {
         return null;
     }

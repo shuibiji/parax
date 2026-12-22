@@ -13,11 +13,11 @@ const ROOT = join(import.meta.dir, "..");
 const COMMAND_ENTRIES: Record<string, string> = {
     setup: join(ROOT, "setup.ts"),
     config: join(ROOT, "bin", "parax-config.ts"),
-    branch: join(ROOT, "bin", "parax-branch-policy.ts"),
+    branch: join(ROOT, "bin", "parax-branch-guard.ts"),
     doctor: join(ROOT, "bin", "parax-doctor.ts"),
     upgrade: join(ROOT, "bin", "parax-upgrade.ts"),
     uninstall: join(ROOT, "bin", "parax-uninstall.ts"),
-    recovery: join(ROOT, "bin", "parax-claude-recovery.ts"),
+    recovery: join(ROOT, "bin", "parax-recovery.ts"),
     search: join(ROOT, "bin", "parax-search.ts"),
     export: join(ROOT, "bin", "parax-export.ts"),
     monitor: join(ROOT, "bin", "parax-monitor.ts"),
@@ -50,8 +50,8 @@ function usage(exitCode: number): never {
         "  stop <parallel-job-or-batch-id> --cancel        Cancel the entire batch (supported parallel batches only)\n" +
         "  resume <job-or-batch-id>\n" +
         "  monitor [--batch <id>]\n" +
-        "  recovery status [--host codex]\n" +
-        "  recovery cancel <session-id> [--host codex]\n",
+        "  recovery status [--host claude|codex|agy]\n" +
+        "  recovery cancel <session-id> [--host claude|codex|agy]\n",
     );
     process.exit(exitCode);
 }

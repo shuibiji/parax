@@ -8,9 +8,9 @@ import type {SearchFtsRow} from "../lib/db";
 import {ACTIVE_DECISION} from "../lib/decision-log";
 import {inspectDesignSystem} from "../lib/design/design-system-artifact";
 import {readPlanning} from "../lib/artifacts/plan-artifact";
-import {paraxStateRoot} from "../lib/config/settings";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings";
+import {gitOutput} from "../lib/git";
 import {inspectTodos} from "../lib/artifacts/todos-artifact";
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 
 // 搜索结果沿用项目内的五个公开字段
 type Document = Omit<SearchFtsRow, "project_id">;
@@ -52,11 +52,10 @@ export function indexedDocuments(query: string | [string, string]): Document[] {
  * @param query 查询文本
  */
 function worktreeDocuments(query: string): Document[] {
-    const git = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {stdout: "pipe", stderr: "pipe"});
-    if (git.exitCode !== 0) {
+    const root = gitOutput(["rev-parse", "--show-toplevel"]);
+    if (root === null) {
         return [];
     }
-    const root = git.stdout.toString().trim();
     const path = join(root, "TODOS.md");
     const todos = inspectTodos(path);
     const design = inspectDesignSystem(join(root, "DESIGN.md"));

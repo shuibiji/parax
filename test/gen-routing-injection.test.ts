@@ -41,7 +41,7 @@ describe("genRoutingInjection", () => {
             expect(output).toContain("Follow AskUserQuestion Format and ask once in the user's language");
             expect(output).toContain("add these rules to that file (recommended), or keep invoking skills manually?");
             expect(output).toContain(`\`\`\`markdown\n${routingBlockForHost(host)}\n\`\`\``);
-            expect(output).toContain(`If the user explicitly accepts, run:\n\`\`\`bash\nbun "\${PARAX_ROOT}/bin/parax-routing-write.ts" --host ${host}`);
+            expect(output).toContain(`If the user explicitly accepts, run:\n\`\`\`bash\nbun "\${PARAX_ROOT}/bin/parax-skill-routing.ts" --host ${host}`);
             expect(output).not.toContain("git add");
         }
         for (const host of ["claude", "codex"]) {
@@ -59,7 +59,7 @@ describe("genRoutingInjection", () => {
         expect(output).toContain("`rules/AGENTS.md`");
         expect(output).toContain("`global.routing`");
         expect(output).toContain("repair");
-        expect(output).not.toMatch(/parax-routing-write|routing_declined|GEMINI\.md|AskUserQuestion/);
+        expect(output).not.toMatch(/parax-skill-routing|routing_declined|GEMINI\.md|AskUserQuestion/);
     });
 
     test.each([CLAUDE, CODEX])("reports missing manual commands without rewriting a section", (output) => {
@@ -143,7 +143,7 @@ describe("generated routing commands", () => {
                  */
                 function checkRouting(binDir: string, changed: boolean) {
                     const output = genRoutingInjection(binDir, host, 2);
-                    const write = output.split("\n").find((line) => line.startsWith("bun ") && line.includes("parax-routing-write.ts"))!;
+                    const write = output.split("\n").find((line) => line.startsWith("bun ") && line.includes("parax-skill-routing.ts"))!;
                     expect(write).toBeDefined();
                     const written = Bun.spawnSync(["bash", "-c", write], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
                     expect(written.exitCode, written.stderr.toString()).toBe(0);

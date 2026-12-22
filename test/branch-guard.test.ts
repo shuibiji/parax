@@ -26,11 +26,11 @@ function generated(skill: typeof WORKFLOWS[number]): string {
     return readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
 }
 
-describe("shared branch policy wiring", () => {
+describe("shared branch guard wiring", () => {
     test("Implement keeps the selected requirement before branch preflight and production writes", () => {
         const text = template("implement");
         const selection = text.indexOf("{{PLAN_SELECTION_POLICY");
-        const policy = text.indexOf('parax-branch-policy.ts" status');
+        const policy = text.indexOf('parax-branch-guard.ts" status');
         expect(selection).toBeGreaterThan(-1);
         expect(policy).toBeGreaterThan(selection);
         expect(text.slice(selection, policy)).toContain("Check the branch before the first business-code mutation");
@@ -43,7 +43,7 @@ describe("shared branch policy wiring", () => {
 
     test("Review checks branch policy before plan selection", () => {
         const text = template("review");
-        const policy = text.indexOf('parax-branch-policy.ts" status');
+        const policy = text.indexOf('parax-branch-guard.ts" status');
         expect(policy).toBeGreaterThan(-1);
         expect(text.indexOf("{{PLAN_SELECTION_POLICY")).toBeGreaterThan(policy);
         expect(text).toContain("Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base");
@@ -90,8 +90,8 @@ describe("Ship protected branch boundary", () => {
         const text = source.slice(source.indexOf("## Step 1: Pre-flight"), source.indexOf("{{BASE_BRANCH_DETECT}}"));
         expect(text).toContain("`ask` → do not generate or imply a suggestion");
         expect(text).toContain("`smart` → classify the work");
-        const suggest = text.indexOf("parax-branch-policy.ts suggest");
-        const validate = text.indexOf("parax-branch-policy.ts validate");
+        const suggest = text.indexOf("parax-branch-guard.ts suggest");
+        const validate = text.indexOf("parax-branch-guard.ts validate");
         expect(suggest).toBeGreaterThan(-1);
         expect(validate).toBeGreaterThan(-1);
         const candidate = text.indexOf("`protected: false`", Math.max(suggest, validate));
@@ -117,7 +117,7 @@ describe("Ship protected branch boundary", () => {
         const lastSwitch = Math.max(text.indexOf("git switch <name>"), text.indexOf("git switch -c <name>"));
         expect(text.indexOf(switched)).toBeGreaterThan(lastSwitch);
         const stages = [
-            "`PLAN_BASE=none`", "{{SECTION_INDEX:ship}}", "## Step 1: Pre-flight", 'parax-branch-policy.ts" status',
+            "`PLAN_BASE=none`", "{{SECTION_INDEX:ship}}", "## Step 1: Pre-flight", 'parax-branch-guard.ts" status',
             `SHIP_POLICY_BASE=$(jq -r '.base' <<<"$BRANCH_STATUS")`, switched, detector, "`git status`",
             "git diff <base>...HEAD", "git log <base>..HEAD", "{{REVIEW_DASHBOARD}}", "git fetch origin <base>",
         ];
@@ -146,8 +146,8 @@ describe("Ship protected branch boundary", () => {
 
 describe("generated workflow parity", () => {
     for (const skill of WORKFLOWS) {
-        test(`${skill} generated output carries the branch policy command`, () => {
-            expect(generated(skill)).toMatch(/parax-branch-policy\.ts"? status/);
+        test(`${skill} generated output carries the branch guard command`, () => {
+            expect(generated(skill)).toMatch(/parax-branch-guard\.ts"? status/);
         });
     }
 

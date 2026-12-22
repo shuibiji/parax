@@ -5,7 +5,6 @@ import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync, realpathSync, statSync} from "node:fs";
 import {basename, join} from "node:path";
 import {parseArgs} from "node:util";
-import {deriveSlug} from "../../bin/parax-slug";
 import {getHostConfig} from "../../hosts";
 import {resolveExternalRoute} from "../agents/routes";
 import {AGENT_NAMES} from "../agents/driver";
@@ -15,7 +14,7 @@ import {
 } from "../db";
 import {readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
-import {mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
+import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
 import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
 import {checkManagedReceipt} from "./mode-autopilot";
 import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "./mode-guided";
@@ -34,7 +33,9 @@ import {
     findJob, finishJobRun, hasOpenRun, isJobBlocked, isRunOpen, listJobRuns, listProjectJobs, markJobRunRunning,
     readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
 } from "./runtime-store";
-import {TERMINATE_GRACE_MS, TRANSIENT_FAILURE_PATTERN, type JobSkill, type RunKind, type RunStatus} from "./runtime-types";
+import {
+    JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, TRANSIENT_FAILURE_PATTERN, type JobSkill, type RunKind,
+} from "./runtime-types";
 
 const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
@@ -48,6 +49,7 @@ type PlatformRow = {
     headRepositoryOwner?: {login: string}; headRepository?: {name: string};
     web_url?: string; url?: string; sha?: string; headRefOid?: string; description?: string; body?: string;
 };
+type SaveTarget = typeof JOB_STATUS.GATE_PENDING | typeof JOB_STATUS.BLOCKED | typeof JOB_STATUS.COMPLETED;
 type LaunchResult = {run: JobRunRow; call: Call; resumeSessionId?: string} | "full" | "conflict" | "blocked";
 
 // 主步在执行有外部影响的操作前保存停点，批准和进程归属由父控掌握
@@ -71,7 +73,10 @@ interface Receipt {
     targetRevision?: string | null;
     ledger?: Record<string, unknown>;
 }
-interface State extends GuidedState, Pick<Partial<Call>, "pid" | "processGroupId" | "stdoutPath" | "stderrPath" | "escapedDescendants"> {
+interface State extends GuidedState, Pick<
+    Partial<Call>,
+    "pid" | "processGroupId" | "stdoutPath" | "stderrPath" | "escapedDescendants"
+> {
     supervisorPid?: number;
     qaBase?: string;
     reviewSessionId?: string;
@@ -272,8 +277,8 @@ function checkShipQa(job: JobRow, state: State) {
 function claimLedger(job: JobRow, state: State) {
     const current = locate(job.id);
     const owner = summary(current).ledgerPid;
-    if ((owner && isProcessAlive(owner)) || current.status === "completed" || current.status === "cancelled"
-        || (current.status === "blocked" && job.status !== "blocked")) {
+    if ((owner && isProcessAlive(owner)) || current.status === JOB_STATUS.COMPLETED || current.status === JOB_STATUS.CANCELLED
+        || (current.status === JOB_STATUS.BLOCKED && job.status !== JOB_STATUS.BLOCKED)) {
         throw new Error("Ledger ownership changed");
     }
     const claimed = withParaxDb(stateRoot, db => withTransaction(db, () =>
@@ -518,7 +523,7 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
 function interruptIfOpen(run: JobRunRow) {
     withParaxDb(stateRoot, db => withTransaction(db, () => {
         if (isRunOpen(db, run.id)) {
-            finishJobRun(db, run, {status: "interrupted", exit_code: null});
+            finishJobRun(db, run, {status: RUN_STATUS.INTERRUPTED, exit_code: null});
         }
     }));
 }
@@ -528,14 +533,14 @@ function interruptIfOpen(run: JobRunRow) {
  * @param job 要停止的任务
  */
 async function stop(job: JobRow) {
-    save(job, {...summary(job), reason: "Stopped"}, "blocked");
+    save(job, {...summary(job), reason: "Stopped"}, JOB_STATUS.BLOCKED);
     const last = listJobRuns(stateRoot, job.id).at(-1);
     const {pid, processGroupId} = summary(locate(job.id));
-    if (last?.status === "running" && pid) {
+    if (last?.status === RUN_STATUS.RUNNING && pid) {
         const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         if (escapedDescendants.length || isProcessAlive(pid, processGroupId)) {
             const stopped = locate(job.id);
-            save(stopped, {...summary(stopped), escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
+            save(stopped, {...summary(stopped), escapedDescendants, reason: "Supervised descendants still active"}, JOB_STATUS.BLOCKED);
             if (isProcessAlive(pid, processGroupId)) {
                 throw new Error("Supervised process still active");
             }
@@ -544,7 +549,7 @@ async function stop(job: JobRow) {
         const deadline = Date.now() + 2100;
         while (Date.now() < deadline) {
             const current = listJobRuns(stateRoot, job.id).at(-1);
-            if (current?.id !== last.id || current.status !== "running") {
+            if (current?.id !== last.id || current.status !== RUN_STATUS.RUNNING) {
                 break;
             }
             await Bun.sleep(25);
@@ -560,7 +565,7 @@ async function stop(job: JobRow) {
  * @param target 对账后的任务状态
  * @param next 已验收停点的后继任务
  */
-function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "completed", next?: JobSkill) {
+function save(job: JobRow, state: State, target: SaveTarget, next?: JobSkill) {
     withParaxDb(stateRoot, db => withTransaction(db, () => {
         const text = JSON.stringify(state);
         let from = job.status;
@@ -568,13 +573,13 @@ function save(job: JobRow, state: State, target: "gate_pending" | "blocked" | "c
             replaceJobSummary(db, job, text);
             return;
         }
-        if (from === "blocked") {
-            transitionJobStatus(db, job.id, from, "queued");
-            from = "queued";
+        if (from === JOB_STATUS.BLOCKED) {
+            transitionJobStatus(db, job.id, from, JOB_STATUS.QUEUED);
+            from = JOB_STATUS.QUEUED;
         }
-        if (from === "queued" && target === "completed") {
-            transitionJobStatus(db, job.id, from, "running");
-            from = "running";
+        if (from === JOB_STATUS.QUEUED && target === JOB_STATUS.COMPLETED) {
+            transitionJobStatus(db, job.id, from, JOB_STATUS.RUNNING);
+            from = JOB_STATUS.RUNNING;
         }
         transitionJobStatus(db, job.id, from, target, text);
         if (next) {
@@ -598,7 +603,7 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
     const external = kind === "review" ? resolveExternalRoute(stateRoot, job.agent_code) : null;
     if (external && (readUserConfig()?.external_reviews === "disabled" || !state.receipt?.reviewPath
         || !existsSync(state.receipt.reviewPath))) {
-        save(job, {...state, reason: "External review unavailable"}, "blocked");
+        save(job, {...state, reason: "External review unavailable"}, JOB_STATUS.BLOCKED);
         return "blocked";
     }
     const previous = external && resumeSessionId ? listJobRuns(stateRoot, job.id).findLast(row => row.run_kind === "review") : null;
@@ -610,19 +615,19 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
         }
         reclaimDeadSlots(db, isProcessAlive, job.id);
         let from = job.status;
-        if (from === (kind === "step" ? "running" : "reviewing")) {
-            transitionJobStatus(db, job.id, from, "blocked");
-            from = "blocked";
+        if (from === (kind === "step" ? JOB_STATUS.RUNNING : JOB_STATUS.REVIEWING)) {
+            transitionJobStatus(db, job.id, from, JOB_STATUS.BLOCKED);
+            from = JOB_STATUS.BLOCKED;
         }
-        if (from === "blocked" || from === "gate_pending") {
-            transitionJobStatus(db, job.id, from, "queued", JSON.stringify(state));
-            from = "queued";
+        if (from === JOB_STATUS.BLOCKED || from === JOB_STATUS.GATE_PENDING) {
+            transitionJobStatus(db, job.id, from, JOB_STATUS.QUEUED, JSON.stringify(state));
+            from = JOB_STATUS.QUEUED;
         }
         const result = claimJobForRun(db, job.id, from, kind, agent);
         // 主步和外审交接时，满槽会留下上一阶段的执行态
-        if (result.status === "full" && from !== "queued") {
-            transitionJobStatus(db, job.id, from, "blocked");
-            transitionJobStatus(db, job.id, "blocked", "queued", JSON.stringify(state));
+        if (result.status === "full" && from !== JOB_STATUS.QUEUED) {
+            transitionJobStatus(db, job.id, from, JOB_STATUS.BLOCKED);
+            transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.QUEUED, JSON.stringify(state));
         }
         return result;
     })));
@@ -658,7 +663,7 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
             onStart: owner => {
                 Object.assign(state, owner, {supervisorPid: process.pid});
                 withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
-                if (findJob(stateRoot, job.id)?.status === "blocked") {
+                if (findJob(stateRoot, job.id)?.status === JOB_STATUS.BLOCKED) {
                     controller.abort();
                 }
                 if (kind === "step" && !external) {
@@ -667,16 +672,17 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
             },
         });
         // 先拿到进程退出码，再检查回执，失败调用也要交回关口
-        if (kind === "step" && call.pid && call.status !== "interrupted" && call.status !== "timeout"
+        if (kind === "step" && call.pid && call.status !== RUN_STATUS.INTERRUPTED && call.status !== RUN_STATUS.TIMEOUT
             && checkManagedReceipt(stateRoot, job.id)) {
-            call.jobStatus = "gate_pending";
+            call.jobStatus = JOB_STATUS.GATE_PENDING;
         }
         return {run, call, resumeSessionId};
     } catch (error) {
         state.reason = (error as Error).message;
         await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
-            if (finishJobRun(db, run, {status: "failed", exit_code: call?.exitCode ?? null, result_summary_json: JSON.stringify(state)})) {
-                transitionJobStatus(db, job.id, external ? "reviewing" : "running", "blocked");
+            if (finishJobRun(db, run, {status: RUN_STATUS.FAILED, exit_code: call?.exitCode ?? null,
+                result_summary_json: JSON.stringify(state)})) {
+                transitionJobStatus(db, job.id, external ? JOB_STATUS.REVIEWING : JOB_STATUS.RUNNING, JOB_STATUS.BLOCKED);
             }
         })));
         // 进程退出后的验收错误交给父控，避免提前登记未验收的回执
@@ -748,23 +754,23 @@ function readReceipt(state: State) {
  */
 async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, expected?: string) {
     const isMain = run.run_kind === "step";
-    const stage = isMain ? "running" : "reviewing";
+    const stage = isMain ? JOB_STATUS.RUNNING : JOB_STATUS.REVIEWING;
     const {pid, processGroupId, stdoutPath, stderrPath, escapedDescendants} = call;
     Object.assign(state, {pid, processGroupId, stdoutPath, stderrPath, escapedDescendants});
     let next: JobSkill | undefined;
-    let target: "gate_pending" | "blocked" | "completed" | undefined;
+    let target: SaveTarget | undefined;
     try {
         if (isMain) {
             loadReceipt(state);
         }
-        if (findJob(stateRoot, job.id)?.status === "blocked") {
-            target = "blocked";
+        if (findJob(stateRoot, job.id)?.status === JOB_STATUS.BLOCKED) {
+            target = JOB_STATUS.BLOCKED;
             state.reason = "Stopped";
-        } else if ((call.status !== "ok" && !call.jobStatus) || escapedDescendants.length) {
-            target = "blocked";
+        } else if ((call.status !== RUN_STATUS.OK && !call.jobStatus) || escapedDescendants.length) {
+            target = JOB_STATUS.BLOCKED;
             state.reason = escapedDescendants.length ? "Supervised descendants still active" : call.status;
-        } else if (call.jobStatus === "gate_pending") {
-            target = "gate_pending";
+        } else if (call.jobStatus === JOB_STATUS.GATE_PENDING) {
+            target = JOB_STATUS.GATE_PENDING;
         } else if (!isMain) {
             state.reviewLog = stdoutPath;
             if (job.skill_name === "review") {
@@ -772,18 +778,18 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
                 state.priorReviewId = latestReview(job)?.id;
             }
         } else if (state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate") {
-            target = "gate_pending";
+            target = JOB_STATUS.GATE_PENDING;
         } else if (job.skill_name === "ship" && state.receipt?.checkpoint?.kind === "qa") {
             const prior = state.qa;
             if (state.receiptPath || (prior && "runId" in prior && prior.runId === state.receipt.checkpoint.runId)) {
-                target = "blocked";
+                target = JOB_STATUS.BLOCKED;
                 state.reason = "Missing new Ship QA receipt or session";
             } else {
                 checkShipQa(job, state);
             }
         } else if (state.receipt?.reviewPath) {
             if (state.receiptPath || !existsSync(state.receipt.reviewPath)) {
-                target = "blocked";
+                target = JOB_STATUS.BLOCKED;
                 state.reason = "External review unavailable";
             } else {
                 delete state.reviewLog;
@@ -795,10 +801,10 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             const active = locate(job.id);
             next = await verify(active, state);
             job.worktree_branch = active.worktree_branch;
-            target = "completed";
+            target = JOB_STATUS.COMPLETED;
         }
     } catch (error) {
-        target = "blocked";
+        target = JOB_STATUS.BLOCKED;
         state.reason = (error as Error).message;
     }
     delete state.supervisorPid;
@@ -814,13 +820,13 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
         if (stopped && !isRunOpen(db, run.id)) {
             return false;
         }
-        if (!stopped && target === "completed") {
+        if (!stopped && target === JOB_STATUS.COMPLETED) {
             return completeJobAndEnqueueNext(db, run, receipt, next && {skill_name: next, agent_code: job.agent_code,
                 assignment: job.assignment, worktree_path: job.worktree_path, worktree_branch: job.worktree_branch,
                 execution_mode: "current",
                 result_summary_json: planContext(state)});
         }
-        const status = stopped ? "interrupted" : call.status as Exclude<RunStatus, "starting" | "running">;
+        const status = stopped ? RUN_STATUS.INTERRUPTED : call.status;
         const current = finishJobRun(db, run, {...receipt, status});
         if (current && target) {
             transitionJobStatus(db, job.id, stage, target);
@@ -829,7 +835,7 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
     })));
     if (owned && (next || !target)) {
         const pending = locate(next ? job.batch_id : job.id);
-        if (pending.status === (next ? "queued" : stage)) {
+        if (pending.status === (next ? JOB_STATUS.QUEUED : stage)) {
             return pending;
         }
     }
@@ -876,11 +882,11 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         try {
             currentBranch(job);
             if (job.workflow_mode === "guided" && !guidedReady(stateRoot, slug, job, state)) {
-                save(job, {...state, reason: "Plan Accept and final Autoplan approval required"}, "gate_pending");
+                save(job, {...state, reason: "Plan Accept and final Autoplan approval required"}, JOB_STATUS.GATE_PENDING);
                 return;
             }
         } catch (error) {
-            save(job, {...state, reason: (error as Error).message}, "blocked");
+            save(job, {...state, reason: (error as Error).message}, JOB_STATUS.BLOCKED);
             return;
         }
         const kind = state.receipt?.reviewPath && !state.reviewLog ? "review" : "step";
@@ -891,7 +897,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
             ? original ?? listJobRuns(stateRoot, job.id).findLast(item => item.run_kind === kind)?.cli_session_id
             : undefined;
         if (strict && !session) {
-            save(job, {...state, reason: "Required review thread unavailable"}, "blocked");
+            save(job, {...state, reason: "Required review thread unavailable"}, JOB_STATUS.BLOCKED);
             return;
         }
         if (continuing && !session) {
@@ -903,7 +909,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
             return job.id === initialJobId ? result : undefined;
         }
         const {run, call} = result;
-        const transient = call.status === "rate_limited" || (call.status === "failed"
+        const transient = call.status === RUN_STATUS.RATE_LIMITED || (call.status === RUN_STATUS.FAILED
             && TRANSIENT_FAILURE_PATTERN.test(readFileSync(call.stderrPath, "utf8")));
         const retry = transient && !state.retryUsed && readUserConfig()?.api_recovery_enabled !== 0;
         if (retry) {
@@ -913,13 +919,13 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         if (!next) {
             const current = locate(job.id);
             const saved = summary(current);
-            if (current.status === "blocked" && saved.reason === call.status && !call.escapedDescendants.length) {
+            if (current.status === JOB_STATUS.BLOCKED && saved.reason === call.status && !call.escapedDescendants.length) {
                 if (retry && saved.receipt?.checkpoint) {
                     await Bun.sleep(1000);
                     if (locate(job.id).updated_at === current.updated_at) {
                         await resume(current);
                     }
-                } else if (session && !strict && !transient && call.status === "failed" && call.cliSessionId !== session) {
+                } else if (session && !strict && !transient && call.status === RUN_STATUS.FAILED && call.cliSessionId !== session) {
                     if (kind === "step" && (reviewPublished(current, saved) || savedDelivery(saved))) {
                         return;
                     }
@@ -971,16 +977,16 @@ async function backfill(job: JobRow, state: State) {
         failure = {...state, reason};
     }
     if (failure) {
-        save(job, failure, "blocked");
+        save(job, failure, JOB_STATUS.BLOCKED);
         return "blocked";
     }
     if (shipQa) {
         return await drive(job, state) ?? "backfill_only";
     }
-    save(job, state, "completed", next);
+    save(job, state, JOB_STATUS.COMPLETED, next);
     if (next) {
         const pending = locate(job.batch_id);
-        if (pending.status === "queued") {
+        if (pending.status === JOB_STATUS.QUEUED) {
             await drive(pending);
         }
     }
@@ -1003,15 +1009,15 @@ async function resumeGate(job: JobRow, state: State, receipt: Receipt) {
             checkpoint: {...point, approvedVersion: answered ? version : point.approvedVersion}});
         if (gate.action === "gate_pending") {
             receipt.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
-            save(job, state, "gate_pending");
+            save(job, state, JOB_STATUS.GATE_PENDING);
             return "gate_pending";
         }
         if (gate.action !== "backfill_only") {
-            save(job, {...state, reason: gate.action === "blocked" ? gate.reason : gate.action}, "blocked");
+            save(job, {...state, reason: gate.action === "blocked" ? gate.reason : gate.action}, JOB_STATUS.BLOCKED);
             return "blocked";
         }
     } else if (!answered) {
-        save(job, state, "gate_pending");
+        save(job, state, JOB_STATUS.GATE_PENDING);
         return "gate_pending";
     }
     state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
@@ -1059,7 +1065,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
                 return false;
             }
             const policy = JSON.parse(query(job.worktree_path!, process.execPath,
-                join(import.meta.dir, "../../bin/parax-branch-policy.ts"), "status"));
+                join(import.meta.dir, "../../bin/parax-branch-guard.ts"), "status"));
             return policy.current === job.worktree_branch && policy.base === receipt.policyBase && policy.protected === false;
         },
         resumeNative: async sessionId => {
@@ -1091,12 +1097,12 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
             }
             const latest = locate(job.id);
             // 已收到交付回执时保留实际停点，避免新会话按写前状态重试
-            if (savedDelivery(state) || result.action === "resume_native" || native.call.status !== "failed"
+            if (savedDelivery(state) || result.action === "resume_native" || native.call.status !== RUN_STATUS.FAILED
                 || native.call.escapedDescendants.length || summary(latest).reason !== "failed") {
-                if (native.call.status === "ok") {
+                if (native.call.status === RUN_STATUS.OK) {
                     return result.action;
                 }
-                return latest.status === "gate_pending" ? "gate_pending" : "blocked";
+                return latest.status === JOB_STATUS.GATE_PENDING ? "gate_pending" : "blocked";
             }
             job = latest;
             authorized.sameMachine = false;
@@ -1109,13 +1115,13 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
                 state.evidence = result.evidence;
                 return backfill(job, state);
             }
-            save(job, {...state, reason: result.reason}, "blocked");
+            save(job, {...state, reason: result.reason}, JOB_STATUS.BLOCKED);
         } else if (result.action === "new_session") {
             if (skill === "ship" && point.kind !== "qa") {
                 try {
                     checkShipQa(job, state);
                 } catch (error) {
-                    save(job, {...state, reason: (error as Error).message}, "blocked");
+                    save(job, {...state, reason: (error as Error).message}, JOB_STATUS.BLOCKED);
                     return "blocked";
                 }
             }
@@ -1124,7 +1130,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
             state.evidence = result.evidence;
             if (point.kind === "commit" || point.kind === "push") {
                 if (!point.remote || !receipt.ledger) {
-                    save(job, {...state, reason: "Missing remaining delivery context"}, "blocked");
+                    save(job, {...state, reason: "Missing remaining delivery context"}, JOB_STATUS.BLOCKED);
                     return "blocked";
                 }
                 point = {
@@ -1147,21 +1153,21 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
  */
 export async function reconcileStepOwner(job: JobRow, last: JobRunRow | undefined, state = summary(job)) {
     const {pid, processGroupId} = state;
-    if (last?.status === "starting" || (last?.status === "running" && !pid)) {
+    if (last?.status === RUN_STATUS.STARTING || (last?.status === RUN_STATUS.RUNNING && !pid)) {
         return "blocked";
     }
     if (state.ledgerPid && isProcessAlive(state.ledgerPid)) {
         return "observe_live";
     }
     delete state.ledgerPid;
-    if (last?.status === "running" && pid) {
+    if (last?.status === RUN_STATUS.RUNNING && pid) {
         if ((state.supervisorPid && isProcessAlive(state.supervisorPid)) || isProcessAlive(pid, processGroupId)) {
             return "observe_live";
         }
         const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         interruptIfOpen(last);
         if (escapedDescendants.length) {
-            save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, "blocked");
+            save(job, {...state, escapedDescendants, reason: "Supervised descendants still active"}, JOB_STATUS.BLOCKED);
             return "blocked";
         }
     }
@@ -1187,7 +1193,7 @@ async function resume(original: JobRow): Promise<string> {
         currentBranch(job);
         loadReceipt(state);
     } catch (error) {
-        save(job, {...state, reason: (error as Error).message}, "blocked");
+        save(job, {...state, reason: (error as Error).message}, JOB_STATUS.BLOCKED);
         return "blocked";
     }
     const receipt = state.receipt;
@@ -1196,7 +1202,7 @@ async function resume(original: JobRow): Promise<string> {
         return resumeGate(job, state, receipt);
     }
     if (job.workflow_mode === "guided" && last && !guidedReady(stateRoot, slug, job, state)) {
-        save(job, {...state, reason: "Plan approval required"}, "gate_pending");
+        save(job, {...state, reason: "Plan approval required"}, JOB_STATUS.GATE_PENDING);
         return "gate_pending";
     }
     if (receipt?.reviewPath) {
@@ -1207,18 +1213,19 @@ async function resume(original: JobRow): Promise<string> {
         return locate(job.id).status;
     }
     if (!point || !receipt) {
-        if (job.status === "queued" || (!last && (job.status === "blocked" || job.status === "gate_pending"))) {
+        if (job.status === JOB_STATUS.QUEUED
+            || (!last && (job.status === JOB_STATUS.BLOCKED || job.status === JOB_STATUS.GATE_PENDING))) {
             await drive(job, state);
             return locate(job.id).status;
         }
         if (job.skill_name === "plan" || job.skill_name === "review") {
             return backfill(job, state);
         }
-        save(job, {...state, reason: state.reason ?? "Missing checkpoint"}, "blocked");
+        save(job, {...state, reason: state.reason ?? "Missing checkpoint"}, JOB_STATUS.BLOCKED);
         return "blocked";
     }
     if (!matchesSkill(point, job.skill_name)) {
-        save(job, {...state, reason: "Checkpoint does not belong to job"}, "blocked");
+        save(job, {...state, reason: "Checkpoint does not belong to job"}, JOB_STATUS.BLOCKED);
         return "blocked";
     }
     if (point.kind === "implement" && receipt.testedPatch) {
@@ -1271,8 +1278,8 @@ async function main(argv: string[]) {
         await drive(job);
     } else if ((command === "stop" || command === "resume") && args.length === 1) {
         job = locate(args[0]!);
-        if (job.status === "completed" || job.status === "cancelled" || job.status === "failed") {
-            action = job.status === "completed" ? "backfill_only" : job.status;
+        if (job.status === JOB_STATUS.COMPLETED || job.status === JOB_STATUS.CANCELLED || job.status === JOB_STATUS.FAILED) {
+            action = job.status === JOB_STATUS.COMPLETED ? "backfill_only" : job.status;
         } else if (command === "stop") {
             await stop(job);
         } else {
@@ -1291,7 +1298,7 @@ async function main(argv: string[]) {
         await closeBatchPanesIfSettled(job.batch_id, resumed ? last : action ?? last);
     }
     await Bun.write(Bun.stdout, JSON.stringify({action, ...data}) + "\n");
-    if (command !== "stop" && (action === "blocked" || data.jobs.at(-1)?.status === "blocked")) {
+    if (command !== "stop" && (action === "blocked" || data.jobs.at(-1)?.status === JOB_STATUS.BLOCKED)) {
         process.exitCode = 1;
     }
 }

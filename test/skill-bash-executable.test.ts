@@ -40,9 +40,9 @@ function isRecoveryCommand(block: string): boolean {
 }
 
 // 已核对过输入和副作用的单行本地命令
-const LOCAL_CLI = new Set(["routing-write --host claude", "decision recent", "decision read-active", "todos check",
+const LOCAL_CLI = new Set(["skill-routing --host claude", "decision recent", "decision read-active", "todos check",
     "config get skip_eng_review", "learning search --limit 10",
-    "branch-policy status", 'phase-tasks read "$TASK_FILE"', "review-log read", "review-log read || exit $?", "design system check"]);
+    "branch-guard status", 'phase-tasks read "$TASK_FILE"', "review-log read", "review-log read || exit $?", "design system check"]);
 
 let home = "";
 let repo = UNINITIALIZED_DIR;

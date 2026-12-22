@@ -2,8 +2,8 @@
  * @fileoverview 检查当前会话的编辑目标是否位于项目 Freeze 边界内
  */
 import {isAbsolute} from "node:path";
-import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "../../../bin/parax-slug.ts";
+import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "../../lib/config/settings.ts";
 
 /**
  * 输出宿主能识别的拒绝决定

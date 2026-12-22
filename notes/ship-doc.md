@@ -219,7 +219,7 @@ DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、�
 
 在入口分支选定并冻结 Plan 或 standalone。已明确按直接需求或准确非 Plan 来源独立交付时直接使用该输入；已有主要 Plan 再补材料仍受原 Plan 约束。其余用 `PLAN_SELECTION_POLICY:standalone` 按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 消费已有来源与完整快照。pipeline 传 `SHIP_MODE=pipeline`、准确 `PLAN_PATH` 与 basename `PLAN_BASE`；standalone 传 `SHIP_MODE=standalone`、空 `PLAN_PATH` 与 `PLAN_BASE=none`。确认改用新来源时，按实际交付路径严格读取，一次更新 `SHIP_MODE/PLAN_PATH/PLAN_BASE` 及快照；新来源只影响相关下游。冻结后展开[分段索引](scripts/resolvers/gen-sections.md#flow) `SECTION_INDEX:ship`，再进入 Step 1。
 
-Step 1 首项运行 `parax-branch-policy.ts status`。detached、策略基线未知或策略命令错误就停止；项目禁止的分支操作不改用 worktree 绕过。当前分支允许交付就留在原处。受保护时，`ask` 只接受用户给出的完整名称并校验；`smart` 可给出建议，用户另给的名称仍须校验。
+Step 1 首项运行 `parax-branch-guard.ts status`。detached、策略基线未知或策略命令错误就停止；项目禁止的分支操作不改用 worktree 绕过。当前分支允许交付就留在原处。受保护时，`ask` 只接受用户给出的完整名称并校验；`smart` 可给出建议，用户另给的名称仍须校验。
 
 Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校验结果。仅在候选名称有效且远端状态已知时，回执中的 `protected` 表示该名称是否命中 `status` 所用的有效策略基线或保护模式；基线未知时，命中已知保护模式返回 `true`，其余返回 `null`。名称是否合法、是否已存在仍看各自字段。只有 `protected: false` 才可请用户确认创建，或在已重名时明确确认复用；获准后才创建并切换或切到已有分支。其余候选沿用换名或停止的选择。无效名称（退出 2）须换名才可继续，远端未知（退出 3）停止。只有 Ship 使用候选的 `protected`；Implement 不读取它。
 
@@ -561,7 +561,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 |---|---|
 | Contract consistency | 正文、流程图、分支表一致；共享内部分支引用所属合同 |
 | Stage wiring | 主模板、适用分段、三家宿主展开和真实能力与上述接线一致 |
-| Branch preflight | `test/branch-policy-cli.test.ts` 执行 CLI，核对手输保护名、命中保护模式且尚未创建的 smart 候选、普通名、冲突和远端未知的实际 JSON 与退出码。`test/branch-guard.test.ts` 核对指令顺序：创建或复用前消费候选回执，Step 17 推送前仍检查实际分支 |
+| Branch preflight | `test/branch-guard-cli.test.ts` 执行 CLI，核对手输保护名、命中保护模式且尚未创建的 smart 候选、普通名、冲突和远端未知的实际 JSON 与退出码。`test/branch-guard.test.ts` 核对指令顺序：创建或复用前消费候选回执，Step 17 推送前仍检查实际分支 |
 | Delivery base | `test/branch-guard.test.ts` 核对入口冻结、索引、分支准入及获准切换、一次探测、工作区和首次比较的顺序。按[基线验证](scripts/resolvers/gen-base-branch-detect.md#tests)，`test/gen-base-branch-detect.test.ts` 执行生成命令核对传参，`test/base-branch.test.ts` 执行实际 CLI 核对命中和链尾回退 |
 | Plan Verify | `test/gen-review-completion-audit.test.ts` 按[生成器合同](scripts/resolvers/gen-review-completion-audit.md#tests)执行生成的端口探针，核对生成指令中 intake 先于用址及混合结果的计数；模型是否按需询问，以实际会话为据 |
 | Completion receipt | `test/ship-ledger-correlation.test.ts` 执行生成分段里的 Step 8 路径赋值、Step 19 取值和正文组装，以及带实际参数的完整 Bash 调用。成功摘要与 Step 7 图逐字保留；A 的原因由组装命令从失败夹具取出，standalone 用固定句，两者第三实参均为空；成功回执缺摘要或正文残留占位符时停发送 |

@@ -12,7 +12,7 @@ import type {Database} from "bun:sqlite";
 import {type DesignRow, findProject, projectStateDir, withParaxDbReadOnly} from "../db";
 import {designScope, designRow, saveDesign} from "./design-artifact.ts";
 import {projectPlanRef, readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
-import {sanitizeBranch, slugify} from "../../bin/parax-slug.ts";
+import {sanitizeBranch, slugify} from "../config/settings.ts";
 
 // 需要从 URL 中遮蔽的敏感查询键
 const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
@@ -95,7 +95,7 @@ interface ReportGrades {
 }
 
 // 每个问题的语义数据
-interface ReportFinding {
+type ReportFinding = {
     id: string;
     title: string;
     impact: "high" | "medium" | "polish";
@@ -110,7 +110,7 @@ interface ReportFinding {
     before?: string[];
     after?: string[];
     fixResult?: string;
-}
+};
 
 // 回归比较所需的六字段初始记录
 interface ReportBaseline extends ReportGrades {
@@ -402,7 +402,7 @@ function parseReportFinding(id: string, content: string, reportPath: string): Re
  * @param finding 完整问题语义
  */
 function renderReportFinding(finding: ReportFinding): string {
-    const data = finding as unknown as Record<string, unknown>;
+    const data: Record<string, unknown> = finding;
     return `### ${finding.id}\n\n${renderReportFields(data, FINDING_LABELS, FINDING_LISTS)}\n\n`
         + Object.entries(FINDING_BODIES).filter(([key]) => Object.hasOwn(data, key))
             .map(([key, title]) => `#### ${title}\n\n${reportBody(data[key], 4)}`).join("\n\n") + "\n";

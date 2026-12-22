@@ -16,8 +16,8 @@ import {join} from "node:path";
 
 import {resolveConfigMenuSpecs} from "../bin/parax-config.ts";
 import {resolveGet, validateSet} from "../lib/config/settings.ts";
-import {isApiRecoveryEnabled} from "../lib/api-recovery/api-recovery.ts";
-import {handleClaudeRecoveryHook, recoveryPaths} from "../lib/api-recovery/claude-recovery.ts";
+import {isApiRecoveryEnabled} from "../lib/recovery/recovery.ts";
+import {handleClaudeRecoveryHook, recoveryPaths} from "../lib/recovery/claude-recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -76,7 +76,7 @@ describe("Claude recovery public configuration", () => {
 describe("Claude recovery lifecycle ownership", () => {
     test("the public CLI exposes status and cancellation without changing Skill invocation", () => {
         const cli = source("bin/parax.ts");
-        expect(cli).toContain('recovery: join(ROOT, "bin", "parax-claude-recovery.ts")');
+        expect(cli).toContain('recovery: join(ROOT, "bin", "parax-recovery.ts")');
         expect(cli).toContain("Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery|search|export> [options]");
         expect(cli).toContain("recovery status");
         expect(cli).toContain("recovery cancel <session-id>");

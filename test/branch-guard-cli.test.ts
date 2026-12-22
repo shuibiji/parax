@@ -6,9 +6,8 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
-import {slugCacheKey} from "../bin/parax-slug.ts";
 import {ensureProject, findProject, normalizeGitRemote, withParaxDb, withParaxDbReadOnly} from "../lib/db";
-import {writeProjectSettings} from "../lib/config/settings.ts";
+import {slugCacheKey, writeProjectSettings} from "../lib/config/settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
     lifecycleEnvironment,
@@ -16,7 +15,7 @@ import {
 } from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const CLI = join(ROOT, "bin", "parax-branch-policy.ts");
+const CLI = join(ROOT, "bin", "parax-branch-guard.ts");
 
 let sandbox = UNINITIALIZED_DIR;
 let repo = UNINITIALIZED_DIR;
@@ -113,7 +112,7 @@ afterEach(() => {
     rmSync(sandbox, {recursive: true, force: true});
 });
 
-describe("branch policy CLI", () => {
+describe("branch guard CLI", () => {
     test.each(["cold", "stale"])("reads the current project without updating a %s slug cache", (cacheState) => {
         const cwd = join(realpathSync(repo), "src");
         mkdirSync(cwd);

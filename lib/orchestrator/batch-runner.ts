@@ -5,14 +5,12 @@ import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
-import {readImplementationTaskDrafts} from "../../bin/parax-plan";
-import {deriveSlug} from "../../bin/parax-slug";
 import {resolveExternalRoute} from "../agents/routes";
 import {
     findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
 } from "../db";
-import {parsePlanArtifact, PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../artifacts/plan-artifact";
-import {paraxStateRoot, readUserConfig} from "../config/settings";
+import {parsePlanArtifact, PLAN_REVIEW_PHASES, planRow, readImplementationTaskDrafts, storedSnapshot} from "../artifacts/plan-artifact";
+import {deriveSlug, paraxStateRoot, readUserConfig} from "../config/settings";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
 import {published} from "./runtime-evidence";
 import {checkIntegrationGate, type Violation} from "./batch-merge-gate";
@@ -26,7 +24,7 @@ import {
     countActiveJobRuns, findJob, finishJobRun, isRunOpen, listProjectJobs, markJobRunRunning, patchJob, readBatchSnapshot,
     transitionJobStatus, type RunEnd, type RunReceipt,
 } from "./runtime-store";
-import {TERMINATE_GRACE_MS} from "./runtime-types";
+import {JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, type JobStatus} from "./runtime-types";
 import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./batch-worktree";
 
 const stateRoot = paraxStateRoot();
@@ -42,7 +40,9 @@ export interface Dispatch {
     build?: string[];
     regression: string[];
 }
-interface State extends Pick<Dispatch, "planKey" | "build" | "regression">, Pick<Lane, "taskKey" | "unit" | "evidencePath"> {
+interface State extends
+    Pick<Dispatch, "planKey" | "build" | "regression">,
+    Pick<Lane, "taskKey" | "unit" | "evidencePath"> {
     wave: number;
     baseSha: string;
     branch: string;
@@ -198,10 +198,10 @@ function block(job: JobRow, error: unknown, evidence?: State) {
         const current = findJob(db, job.id)!;
         const state = evidence ?? summary(current);
         state.reason = (error as Error).message;
-        if (current.status === "blocked") {
+        if (current.status === JOB_STATUS.BLOCKED) {
             record(db, current, state);
         } else {
-            transitionJobStatus(db, job.id, current.status, "blocked", JSON.stringify(state));
+            transitionJobStatus(db, job.id, current.status, JOB_STATUS.BLOCKED, JSON.stringify(state));
         }
     });
 }
@@ -261,8 +261,8 @@ function completeCurrent(job: JobRow, state: State) {
     try {
         if (state.evidencePath && readFileSync(state.evidencePath, "utf8").trim()) {
             write(db => {
-                transitionJobStatus(db, job.id, "queued", "running");
-                transitionJobStatus(db, job.id, "running", "completed");
+                transitionJobStatus(db, job.id, JOB_STATUS.QUEUED, JOB_STATUS.RUNNING);
+                transitionJobStatus(db, job.id, JOB_STATUS.RUNNING, JOB_STATUS.COMPLETED);
             });
             return;
         }
@@ -297,7 +297,7 @@ function startWorker(job: JobRow, state: State, run: JobRunRow, external: Return
         onStart: owner => {
             Object.assign(state, owner);
             withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
-            if (findJob(stateRoot, job.id)!.status === "blocked") {
+            if (findJob(stateRoot, job.id)!.status === JOB_STATUS.BLOCKED) {
                 stop.abort();
             }
             if (!external) {
@@ -317,7 +317,7 @@ function startWorker(job: JobRow, state: State, run: JobRunRow, external: Return
 function readWorkerResult(state: State, call: SupervisedResult, external: boolean, receiptPath?: string) {
     const {stdoutPath, stderrPath, escapedDescendants} = call;
     Object.assign(state, {stdoutPath, stderrPath, escapedDescendants});
-    if (call.status !== "ok") {
+    if (call.status !== RUN_STATUS.OK) {
         return;
     }
     if (external) {
@@ -360,7 +360,7 @@ async function execute(job: JobRow) {
         return false;
     }
     const run = claim.run;
-    const stage = external ? "reviewing" : "running";
+    const stage = external ? JOB_STATUS.REVIEWING : JOB_STATUS.RUNNING;
     let receipt: RunReceipt = {exit_code: null};
     let settled = false;
     let failure: unknown;
@@ -383,10 +383,10 @@ async function execute(job: JobRow) {
                 state.evidencePath = call.stdoutPath;
             }
             receipt.result_summary_json = JSON.stringify(state);
-            const stopped = findJob(stateRoot, job.id)!.status === "blocked";
+            const stopped = findJob(stateRoot, job.id)!.status === JOB_STATUS.BLOCKED;
             const escaped = call.escapedDescendants.length;
-            const next = !stopped && call.status === "ok" && !escaped && (external || state.reviewPath);
-            const status = stopped ? "interrupted" : call.status;
+            const next = !stopped && call.status === RUN_STATUS.OK && !escaped && (external || state.reviewPath);
+            const status = stopped ? RUN_STATUS.INTERRUPTED : call.status;
             const owned = next ? releaseSlotForNextStage(stateRoot, run, receipt) : finishActive(run, {...receipt, status});
             settled = true;
             if (job.worktree_path) {
@@ -397,12 +397,12 @@ async function execute(job: JobRow) {
                     return true;
                 }
                 failure = new Error("Run already interrupted");
-            } else if (call.status !== "ok" || escaped) {
+            } else if (call.status !== RUN_STATUS.OK || escaped) {
                 failure = new Error(escaped ? "Supervised descendants still active" : call.status);
             } else {
                 if (!next) {
                     withParaxDb(stateRoot, db => transitionJobStatus(db, job.id, stage,
-                        worker.readonly ? "completed" : "merge_pending", JSON.stringify(state)));
+                        worker.readonly ? JOB_STATUS.COMPLETED : JOB_STATUS.MERGE_PENDING, JSON.stringify(state)));
                 }
                 return true;
             }
@@ -411,7 +411,7 @@ async function execute(job: JobRow) {
         failure = error;
     }
     if (!settled) {
-        finishActive(run, {...receipt, status: "failed"});
+        finishActive(run, {...receipt, status: RUN_STATUS.FAILED});
         if (job.worktree_path) {
             try {
                 gate(job, state);
@@ -440,7 +440,7 @@ async function integrate(job: JobRow) {
     for (const command of [...build ? [build] : [], unit!, regression]) {
         // 停派与启动复验共用写锁，停派时能拿到正在执行的进程组
         const check = write(db => {
-            if (findJob(db, job.id)!.status !== "merge_pending") {
+            if (findJob(db, job.id)!.status !== JOB_STATUS.MERGE_PENDING) {
                 return;
             }
             const detached = process.platform !== "win32";
@@ -461,7 +461,7 @@ async function integrate(job: JobRow) {
             record(db, current, {check: null, ...result});
             return current.status;
         });
-        if (status === "blocked") {
+        if (status === JOB_STATUS.BLOCKED) {
             return;
         }
         if (result.escapedDescendants.length) {
@@ -476,7 +476,7 @@ async function integrate(job: JobRow) {
         throw new Error("Verification left unintegrated changes");
     }
     write(db => {
-        transitionJobStatus(db, job.id, "merge_pending", "completed");
+        transitionJobStatus(db, job.id, JOB_STATUS.MERGE_PENDING, JOB_STATUS.COMPLETED);
         cleanupWorktree(tree, {merged: true, verified: true});
     });
 }
@@ -491,7 +491,7 @@ async function restore(job: JobRow) {
     try {
         if (job.worktree_path) {
             gate(job, state);
-            if (job.status === "merge_pending") {
+            if (job.status === JOB_STATUS.MERGE_PENDING) {
                 return;
             }
             if (state.ready) {
@@ -503,18 +503,18 @@ async function restore(job: JobRow) {
             }
         }
         if (!failure) {
-            if (job.status === "queued") {
+            if (job.status === JOB_STATUS.QUEUED) {
                 return;
             }
             delete state.reason;
             write(db => {
-                if (job.status !== "blocked") {
-                    transitionJobStatus(db, job.id, job.status, "blocked");
+                if (job.status !== JOB_STATUS.BLOCKED) {
+                    transitionJobStatus(db, job.id, job.status, JOB_STATUS.BLOCKED);
                 }
-                transitionJobStatus(db, job.id, "blocked", "queued", JSON.stringify(state));
+                transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.QUEUED, JSON.stringify(state));
                 if (state.ready) {
-                    transitionJobStatus(db, job.id, "queued", "running");
-                    transitionJobStatus(db, job.id, "running", "merge_pending");
+                    transitionJobStatus(db, job.id, JOB_STATUS.QUEUED, JOB_STATUS.RUNNING);
+                    transitionJobStatus(db, job.id, JOB_STATUS.RUNNING, JOB_STATUS.MERGE_PENDING);
                 }
             });
             return;
@@ -531,14 +531,14 @@ async function restore(job: JobRow) {
  */
 async function drive(batchId: string) {
     while (true) {
-        const jobs = readBatchSnapshot(stateRoot, batchId)!.jobs.filter(job => job.status !== "completed");
+        const jobs = readBatchSnapshot(stateRoot, batchId)!.jobs.filter(job => job.status !== JOB_STATUS.COMPLETED);
         const first = jobs[0];
         if (!first) {
             return "completed";
         }
         const state = summary(first);
         const wave = jobs.filter(job => summary(job).wave === state.wave);
-        if (wave.some(job => job.status === "blocked")) {
+        if (wave.some(job => job.status === JOB_STATUS.BLOCKED)) {
             return "blocked";
         }
         if (!state.started) {
@@ -550,7 +550,7 @@ async function drive(batchId: string) {
             });
             continue;
         }
-        const queued = wave.filter(job => job.status === "queued");
+        const queued = wave.filter(job => job.status === JOB_STATUS.QUEUED);
         if (queued.length) {
             const progress = await Promise.all(queued.map(execute));
             if (!progress.some(Boolean)) {
@@ -580,10 +580,10 @@ function workersExited(db: Database, jobs: JobRow[], runs: JobRunRow[]) {
     }
     for (const run of runs.filter(r => !r.finished_at)) {
         const {pid, processGroupId} = summary(jobs.find(job => job.id === run.job_id)!);
-        if (run.status === "starting" || !pid || isProcessAlive(pid, processGroupId)) {
+        if (run.status === RUN_STATUS.STARTING || !pid || isProcessAlive(pid, processGroupId)) {
             return false;
         }
-        finishJobRun(db, run, {status: "interrupted", exit_code: null});
+        finishJobRun(db, run, {status: RUN_STATUS.INTERRUPTED, exit_code: null});
     }
     return !jobs.some(job => {
         const {check, escapedDescendants} = summary(job);
@@ -597,25 +597,26 @@ function workersExited(db: Database, jobs: JobRow[], runs: JobRunRow[]) {
  * @param cancel 是否明确取消
  */
 async function stopBatch(batchId: string, cancel: boolean) {
+    const terminal: readonly JobStatus[] = [JOB_STATUS.COMPLETED, JOB_STATUS.FAILED, JOB_STATUS.CANCELLED];
     const batch = write(db => {
         const snapshot = readBatchSnapshot(db, batchId)!;
         for (const job of snapshot.jobs) {
-            if (!["completed", "blocked", "failed", "cancelled"].includes(job.status)) {
-                transitionJobStatus(db, job.id, job.status, "blocked", JSON.stringify({...summary(job), reason: "Stopped"}));
+            if (job.status !== JOB_STATUS.BLOCKED && !terminal.includes(job.status)) {
+                transitionJobStatus(db, job.id, job.status, JOB_STATUS.BLOCKED, JSON.stringify({...summary(job), reason: "Stopped"}));
             }
         }
         return snapshot;
     });
-    if (batch.jobs.every(job => ["completed", "failed", "cancelled"].includes(job.status))) {
-        if (batch.jobs.some(job => job.status === "cancelled")) {
+    if (batch.jobs.every(job => terminal.includes(job.status))) {
+        if (batch.jobs.some(job => job.status === JOB_STATUS.CANCELLED)) {
             return "cancelled";
         }
-        return batch.jobs.some(job => job.status === "failed") ? "failed" : "completed";
+        return batch.jobs.some(job => job.status === JOB_STATUS.FAILED) ? "failed" : "completed";
     }
     let stillRunning = false;
     for (const job of batch.jobs) {
         const state = summary(job);
-        if (!state.check && !batch.runs.some(run => run.job_id === job.id && run.status === "running")) {
+        if (!state.check && !batch.runs.some(run => run.job_id === job.id && run.status === RUN_STATUS.RUNNING)) {
             continue;
         }
         const {pid, processGroupId} = state.check ?? state;
@@ -627,7 +628,7 @@ async function stopBatch(batchId: string, cancel: boolean) {
                 }
             }
             if (result.escapedDescendants.length) {
-                write(db => record(db, {id: job.id, status: "blocked"}, result));
+                write(db => record(db, {id: job.id, status: JOB_STATUS.BLOCKED}, result));
             }
             stillRunning ||= isProcessAlive(pid, processGroupId);
         }
@@ -642,12 +643,12 @@ async function stopBatch(batchId: string, cancel: boolean) {
         if (stillRunning || !workersExited(db, jobs, runs) || !cancel) {
             return "blocked";
         }
-        const pending = jobs.filter(job => job.status === "blocked");
+        const pending = jobs.filter(job => job.status === JOB_STATUS.BLOCKED);
         if (pending.some(job => job.worktree_path && !inspectWorktree(treeOf(job)))) {
             return "blocked";
         }
         for (const job of pending) {
-            transitionJobStatus(db, job.id, "blocked", "cancelled");
+            transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.CANCELLED);
             if (job.worktree_path) {
                 cleanupWorktree(treeOf(job), {cancelled: true, workersExited: true});
             }
@@ -665,10 +666,10 @@ async function resumeBatch(batchId: string) {
         const {jobs, runs} = readBatchSnapshot(db, batchId)!;
         const first = jobs[0]!;
         const state = summary(first);
-        if (jobs.some(job => job.status === "cancelled")) {
+        if (jobs.some(job => job.status === JOB_STATUS.CANCELLED)) {
             return "cancelled";
         }
-        if (jobs.every(job => job.status === "completed")) {
+        if (jobs.every(job => job.status === JOB_STATUS.COMPLETED)) {
             return "completed";
         }
         if (!workersExited(db, jobs, runs)) {
@@ -687,7 +688,7 @@ async function resumeBatch(batchId: string) {
     }
     await openMonitorIfEnabled(batchId);
     for (const job of readBatchSnapshot(stateRoot, batchId)!.jobs) {
-        if (job.status !== "completed" && (job.status !== "queued" || job.worktree_path)) {
+        if (job.status !== JOB_STATUS.COMPLETED && (job.status !== JOB_STATUS.QUEUED || job.worktree_path)) {
             await restore(job);
         }
     }

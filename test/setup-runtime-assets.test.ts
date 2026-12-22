@@ -33,7 +33,7 @@ function runtimeProblems(setup: string, hosts: readonly HostConfig[]): string[] 
                 declared.add(join(directory, file));
             }
         }
-        for (const asset of ["assets", "bin", "lib", "package.json"]) {
+        for (const asset of ["assets", "bin", "hosts", "lib", "hooks", "package.json"]) {
             if (!declared.has(asset)) {
                 problems.push(`${host.name} runtime lacks ${asset}`);
             }

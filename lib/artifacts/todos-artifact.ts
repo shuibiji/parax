@@ -339,6 +339,105 @@ function compare(left: string, right: string): number {
 }
 
 /**
+ * 解析并校验单条待办的字段，保留来源行
+ * @param lines 文档行
+ * @param active 围栏外的有效行标记
+ * @param marker 待办标记的行号和编号
+ * @param end 待办区块的结束位置，不含该行
+ * @param state 待办所在分区
+ * @param errors 文档解析错误列表
+ */
+function parseTodoFields(
+    lines: string[],
+    active: boolean[],
+    marker: {line: number; id: string},
+    end: number,
+    state: ParsedItem["state"],
+    errors: string[],
+): Pick<ParsedItem, "fields" | "sourceLine"> {
+    const fields = new Map<string, {line: number; value: string}>();
+    const fieldOrder: string[] = [];
+    let sourceLine: string | undefined;
+    for (let index = marker.line; index < end; index++) {
+        if (!active[index]) {
+            continue;
+        }
+        const line = lines[index]!;
+        if (line.startsWith("<!-- parax-todo-source: ")) {
+            sourceLine = line;
+            continue;
+        }
+        const field = line.match(/^\*\*([^*:\r\n]+):\*\*\s*(.*)$/);
+        if (!field) {
+            continue;
+        }
+        const rawName = field[1]!;
+        const name = rawName.trim();
+        if (rawName !== name) {
+            errors.push(`TODO '${marker.id}' has noncanonical field '${name}'`);
+            continue;
+        }
+        if (!TODO_FIELD_SET.has(name)) {
+            errors.push(`TODO '${marker.id}' has unknown field '${name}'`);
+            continue;
+        }
+        if (fields.has(name)) {
+            errors.push(`TODO '${marker.id}' repeats the '${name}' field`);
+        }
+        const value = field[2]!.trim();
+        if (!value) {
+            errors.push(`TODO '${marker.id}' has empty '${name}'`);
+        }
+        fields.set(name, {line: index, value});
+        fieldOrder.push(name);
+    }
+    for (const field of TODO_REQUIRED_FIELDS) {
+        if (!fields.get(field)?.value) {
+            errors.push(`TODO '${marker.id}' is missing '${field}'`);
+        }
+    }
+    const effort = fields.get("Effort")?.value;
+    if (effort && !EFFORTS.has(effort as TodoEffort)) {
+        errors.push(`TODO '${marker.id}' has invalid effort '${effort}'`);
+    }
+    const priority = fields.get("Priority")?.value;
+    if (priority && !PRIORITY_RANK.has(priority as TodoPriority)) {
+        errors.push(`TODO '${marker.id}' has invalid priority '${priority}'`);
+    }
+    if (state === "completed" && !fields.get("Completed")?.value) {
+        errors.push(`completed TODO '${marker.id}' is missing 'Completed'`);
+    }
+    if (state === "open" && fields.has("Completed")) {
+        errors.push(`open TODO '${marker.id}' cannot contain 'Completed'`);
+    }
+    if (state === "completed" && fields.has("Fixed")) {
+        errors.push(`completed TODO '${marker.id}' cannot contain 'Fixed'`);
+    }
+    const fixed = fields.get("Fixed")?.value;
+    if (fixed && !isValidFixedValue(fixed)) {
+        errors.push(`TODO '${marker.id}' has invalid 'Fixed' value`);
+    }
+    const completed = fields.get("Completed")?.value;
+    if (completed && !isValidCompletedValue(completed)) {
+        errors.push(`TODO '${marker.id}' has invalid 'Completed' value`);
+    }
+    const expectedOrder = state === "open" ? OPEN_FIELD_ORDER : COMPLETED_FIELD_ORDER;
+    let previousRank = -1;
+    for (const field of fieldOrder) {
+        const rank = (expectedOrder as readonly string[]).indexOf(field);
+        if (rank < 0) {
+            continue;
+        }
+        if (rank < previousRank) {
+            errors.push(`TODO '${marker.id}' fields are out of order`);
+            break;
+        }
+        previousRank = rank;
+    }
+    return {fields, sourceLine};
+}
+
+/**
  * 解析并校验待办文档结构
  * @param content 文档内容
  * @returns 解析后的文档模型及错误列表
@@ -445,85 +544,7 @@ function parseContent(content: string): ParsedDocument {
             }
         }
         const state = marker.line > completedLine ? "completed" : "open";
-        const fields = new Map<string, {line: number; value: string}>();
-        const fieldOrder: string[] = [];
-        let sourceLine: string | undefined;
-        for (let index = marker.line; index < end; index++) {
-            if (!active[index]) {
-                continue;
-            }
-            const line = lines[index]!;
-            if (line.startsWith("<!-- parax-todo-source: ")) {
-                sourceLine = line;
-                continue;
-            }
-            const field = line.match(/^\*\*([^*:\r\n]+):\*\*\s*(.*)$/);
-            if (!field) {
-                continue;
-            }
-            const rawName = field[1]!;
-            const name = rawName.trim();
-            if (rawName !== name) {
-                errors.push(`TODO '${marker.id}' has noncanonical field '${name}'`);
-                continue;
-            }
-            if (!TODO_FIELD_SET.has(name)) {
-                errors.push(`TODO '${marker.id}' has unknown field '${name}'`);
-                continue;
-            }
-            if (fields.has(name)) {
-                errors.push(`TODO '${marker.id}' repeats the '${name}' field`);
-            }
-            const value = field[2]!.trim();
-            if (!value) {
-                errors.push(`TODO '${marker.id}' has empty '${name}'`);
-            }
-            fields.set(name, {line: index, value});
-            fieldOrder.push(name);
-        }
-        for (const field of TODO_REQUIRED_FIELDS) {
-            if (!fields.get(field)?.value) {
-                errors.push(`TODO '${marker.id}' is missing '${field}'`);
-            }
-        }
-        const effort = fields.get("Effort")?.value;
-        if (effort && !EFFORTS.has(effort as TodoEffort)) {
-            errors.push(`TODO '${marker.id}' has invalid effort '${effort}'`);
-        }
-        const priority = fields.get("Priority")?.value;
-        if (priority && !PRIORITY_RANK.has(priority as TodoPriority)) {
-            errors.push(`TODO '${marker.id}' has invalid priority '${priority}'`);
-        }
-        if (state === "completed" && !fields.get("Completed")?.value) {
-            errors.push(`completed TODO '${marker.id}' is missing 'Completed'`);
-        }
-        if (state === "open" && fields.has("Completed")) {
-            errors.push(`open TODO '${marker.id}' cannot contain 'Completed'`);
-        }
-        if (state === "completed" && fields.has("Fixed")) {
-            errors.push(`completed TODO '${marker.id}' cannot contain 'Fixed'`);
-        }
-        const fixed = fields.get("Fixed")?.value;
-        if (fixed && !isValidFixedValue(fixed)) {
-            errors.push(`TODO '${marker.id}' has invalid 'Fixed' value`);
-        }
-        const completed = fields.get("Completed")?.value;
-        if (completed && !isValidCompletedValue(completed)) {
-            errors.push(`TODO '${marker.id}' has invalid 'Completed' value`);
-        }
-        const expectedOrder = state === "open" ? OPEN_FIELD_ORDER : COMPLETED_FIELD_ORDER;
-        let previousRank = -1;
-        for (const field of fieldOrder) {
-            const rank = (expectedOrder as readonly string[]).indexOf(field);
-            if (rank < 0) {
-                continue;
-            }
-            if (rank < previousRank) {
-                errors.push(`TODO '${marker.id}' fields are out of order`);
-                break;
-            }
-            previousRank = rank;
-        }
+        const {fields, sourceLine} = parseTodoFields(lines, active, marker, end, state, errors);
         const component = nearestComponent(lines, active, marker.line, completedLine);
         if (state === "open" && (!component || component === "Completed")) {
             errors.push(`open TODO '${marker.id}' is not inside a component section`);

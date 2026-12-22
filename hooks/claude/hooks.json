@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/recovery-hook",
+            "command": "\"${PARAX_ROOT}\"/hooks/claude/recovery-hook",
             "timeout": 5
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/recovery-hook",
+            "command": "\"${PARAX_ROOT}\"/hooks/claude/recovery-hook",
             "timeout": 5
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/recovery-hook",
+            "command": "\"${PARAX_ROOT}\"/hooks/claude/recovery-hook",
             "timeout": 5
           }
         ]
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/recovery-hook",
+            "command": "\"${PARAX_ROOT}\"/hooks/claude/recovery-hook",
             "timeout": 5
           }
         ]
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/recovery-hook",
+            "command": "\"${PARAX_ROOT}\"/hooks/claude/recovery-hook",
             "timeout": 5
           }
         ]
@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/auq-error-fallback-hook",
+            "command": "\"${PARAX_ROOT}\"/hooks/claude/auq-error-fallback-hook",
             "timeout": 5
           }
         ]
@@ -73,7 +73,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/auq-error-fallback-hook",
+            "command": "\"${PARAX_ROOT}\"/hooks/claude/auq-error-fallback-hook",
             "timeout": 5
           }
         ]

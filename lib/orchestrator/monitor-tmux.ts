@@ -4,7 +4,7 @@
 import {execFile} from "node:child_process";
 import {join} from "node:path";
 import {promisify} from "node:util";
-import {readUserConfig} from "../config/settings";
+import {PARAX_ENV, readUserConfig} from "../config/settings";
 
 export const MONITOR_NESTED_ENV = "PARAX_MONITOR_NESTED";
 export const MONITOR_AUTO_ENV = "PARAX_MONITOR_AUTO";
@@ -73,7 +73,7 @@ async function openPane(env: Env, batchId: string, args: string[], jobId?: strin
     if (zoom !== 0 || width < 80 || height < 20) {
         return false;
     }
-    const context = ["PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG"].flatMap(key => env[key] ? ["-e", `${key}=${env[key]}`] : []);
+    const context = [PARAX_ENV.STATE_ROOT, PARAX_ENV.PROJECT_SLUG].flatMap(key => env[key] ? ["-e", `${key}=${env[key]}`] : []);
     if (!jobId) {
         context.push("-e", `${MONITOR_AUTO_ENV}=1`);
     }

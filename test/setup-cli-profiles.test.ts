@@ -23,7 +23,7 @@ import {
     CLAUDE_RECOVERY_WORKER_MARKER,
     readClaudeRecoverySession,
     writeClaudeRecoverySession,
-} from "../lib/api-recovery/claude-recovery.ts";
+} from "../lib/recovery/claude-recovery.ts";
 import {readUserConfig} from "../lib/config/settings.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 

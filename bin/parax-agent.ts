@@ -12,8 +12,7 @@ import {claudeDriver} from "../lib/agents/claude.ts";
 import {codexDriver} from "../lib/agents/codex.ts";
 import {withParaxDbReadOnly} from "../lib/db";
 import {expandTilde, writeJson} from "../lib/atomic-file.ts";
-import {getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
-import {assertAbsoluteStateRoot, deriveSlug, projectDir} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot, projectDir} from "../lib/config/settings.ts";
 
 const drivers = {agy: agyDriver, claude: claudeDriver, codex: codexDriver};
 

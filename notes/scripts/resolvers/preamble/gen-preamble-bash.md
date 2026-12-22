@@ -54,7 +54,7 @@
 
 ## Dependencies
 
-`bin/parax-slug.ts` 的无参命令与启动、恢复共用绝对状态根检查；`branch` 子命令只清理分支名。独立的 `parax-routing-write.ts status` 保留已有、缺席和错误的 0、3、1 退出码。[升级提醒](gen-upgrade-check.md#flow)消费启动通知；独立升级命令保留 `--force`、`--snooze <version>` 及主动操作的错误。经验由各入口在[正式检索](../gen-prior-learnings.md#flow)时读取。
+`bin/parax-slug.ts` 的无参命令与启动、恢复共用绝对状态根检查；`branch` 子命令只清理分支名。独立的 `parax-skill-routing.ts status` 保留已有、缺席和错误的 0、3、1 退出码。[升级提醒](gen-upgrade-check.md#flow)消费启动通知；独立升级命令保留 `--force`、`--snooze <version>` 及主动操作的错误。经验由各入口在[正式检索](../gen-prior-learnings.md#flow)时读取。
 
 ## Tests
 

@@ -15,6 +15,7 @@ import {join} from "node:path";
 import type {BrowserRequest} from "./browser-commands.ts";
 import {
     acquireBrowserProfileLock,
+    BROWSER_LAUNCH_ENV,
     browserPaths,
     browserProfileOwner,
     isProcessAlive,
@@ -176,10 +177,10 @@ interface EnsureBrowserDaemonOptions {
  * @param env 启动环境
  */
 function matchesLaunchTarget(status: BrowserHealth, env?: Record<string, string>): boolean {
-    const keys = env?.PARAX_BROWSER_CDP_ENDPOINT ? ["PARAX_BROWSER_CDP_ENDPOINT"]
-        : ["PARAX_BROWSER_EXECUTABLE_PATH", "PARAX_BROWSER_HEADLESS", "PARAX_CHROMIUM_PROFILE"];
+    const {CDP_ENDPOINT, EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE} = BROWSER_LAUNCH_ENV;
+    const keys = env?.[CDP_ENDPOINT] ? [CDP_ENDPOINT] : [EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE];
     return !keys.some((key) => env?.[key] && (status.launchTarget?.[key] !== env[key]
-        || (!env.PARAX_BROWSER_CDP_ENDPOINT && status.launchTarget?.PARAX_BROWSER_CDP_ENDPOINT)));
+        || (!env[CDP_ENDPOINT] && status.launchTarget?.[CDP_ENDPOINT])));
 }
 
 /**
@@ -288,8 +289,8 @@ export async function ensureBrowserDaemon(
                 PARAX_STATE_ROOT: options.stateRoot,
                 PARAX_PROJECT_SLUG: options.slug,
             };
-            if (!env.PARAX_BROWSER_CDP_ENDPOINT) {
-                delete env.PARAX_BROWSER_CDP_ENDPOINT;
+            if (!env[BROWSER_LAUNCH_ENV.CDP_ENDPOINT]) {
+                delete env[BROWSER_LAUNCH_ENV.CDP_ENDPOINT];
             }
             child = spawn(process.execPath, [
                 join(options.runtimeRoot, "bin", "parax-browser.ts"),

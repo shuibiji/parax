@@ -1043,7 +1043,7 @@ test.each(["authorized", "no-grant", "protected", "attempted", "pr-base", "polic
             input: JSON.stringify({session: id, source: "user", decision: `Push ${target} to origin/${branch}`})});
     }
     if (scenario === "protected") {
-        execFileSync(process.execPath, [join(root, "bin/parax-branch-policy.ts"), "configure"], {env, cwd: repo, stdio: "pipe",
+        execFileSync(process.execPath, [join(root, "bin/parax-branch-guard.ts"), "configure"], {env, cwd: repo, stdio: "pipe",
             input: JSON.stringify({protected_branches: [branch]})});
     }
     if (scenario === "authorized" || scenario === "pr-base") {

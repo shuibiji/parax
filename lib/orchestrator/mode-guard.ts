@@ -3,7 +3,7 @@
  */
 import {ensureLocalIdentity, withParaxDb, withTransaction} from "../db";
 import {findJob, saveSummary, transitionJobStatus} from "./runtime-store";
-import type {JobStatus} from "./runtime-types";
+import {JOB_STATUS, type JobStatus} from "./runtime-types";
 
 type GoalAnchor = Readonly<{
     rawPrompt: string;
@@ -13,14 +13,33 @@ type GoalAnchor = Readonly<{
     gateVersion: number;
 }>;
 
-type Approval = {gate: "plan_accept" | "autoplan_final_approve"; gateVersion: number}
-    & ({source: "human_signed"} | {source: "auto_policy"; reason: string});
-type HardStop = {type: "hard_stop"; reason: "infeasible" | "missing_permission" | "unknown_dirty_tree" | "goal_conflict"
-    | "accept_risk" | "weaken_assertions"};
+// 关口审批记录中的签字来源
+export const APPROVAL_SOURCE = {
+    HUMAN_SIGNED: "human_signed",
+    AUTO_POLICY: "auto_policy",
+} as const;
+
+type Approval = {gate: "plan_accept" | "autoplan_final_approve"; gateVersion: number} & (
+    | {source: typeof APPROVAL_SOURCE.HUMAN_SIGNED}
+    | {source: typeof APPROVAL_SOURCE.AUTO_POLICY; reason: string}
+);
+type HardStop = {
+    type: "hard_stop";
+    reason:
+        | "infeasible"
+        | "missing_permission"
+        | "unknown_dirty_tree"
+        | "goal_conflict"
+        | "accept_risk"
+        | "weaken_assertions";
+};
 
 export type GoalGate = {anchor: GoalAnchor; approvals: Approval[]; stop?: HardStop | {type: "drift_blocked"}};
-type GateEvent = HardStop | {type: "outside_review"; proposal: Partial<GoalAnchor>}
-    | {type: "plan_revision"; gateVersion: number} | {type: "approve"; decision: Approval};
+type GateEvent =
+    | HardStop
+    | {type: "outside_review"; proposal: Partial<GoalAnchor>}
+    | {type: "plan_revision"; gateVersion: number}
+    | {type: "approve"; decision: Approval};
 
 /**
  * 首次锁定和读回时都冻结锚点及其各项清单
@@ -69,7 +88,7 @@ export function applyGate(gate: GoalGate, event: GateEvent) {
         return "gate_pending";
     }
     const decision = event.decision;
-    if (decision.source === "auto_policy" && !decision.reason.trim()) {
+    if (decision.source === APPROVAL_SOURCE.AUTO_POLICY && !decision.reason.trim()) {
         throw new Error("Automatic approval requires an audit reason");
     }
     gate.approvals.push(decision);
@@ -86,8 +105,11 @@ export type Guard = GoalGate & {
     technicalRetries: number;
     tripped?: "same_defect_limit" | "plan_revision_limit" | "cross_stage_rework_limit";
 };
-type RoundEvent = GateEvent | ({type: "repair_failed"; caseKey: string; failureKind: string; title: string} & Repair)
-    | {type: "cross_stage_rework"} | {type: "technical_retry"; reason: "rate_limited" | "5xx" | "network_error"};
+type RoundEvent =
+    | GateEvent
+    | ({type: "repair_failed"; caseKey: string; failureKind: string; title: string} & Repair)
+    | {type: "cross_stage_rework"}
+    | {type: "technical_retry"; reason: "rate_limited" | "5xx" | "network_error"};
 export type GuardResult = Guard & {status: JobStatus; outcome: string};
 export type GuardEvent = RoundEvent | {type: "lock"; anchor: GoalGate["anchor"]} | {type: "resume"};
 
@@ -177,11 +199,11 @@ export function applyJobGuard(stateRoot: string, jobId: string, event: GuardEven
                 return {...guard, status, outcome};
             }
             if (guard.stop || guard.tripped) {
-                status = "blocked";
+                status = JOB_STATUS.BLOCKED;
             } else if (outcome === "gate_pending") {
-                status = "gate_pending";
-            } else if (outcome === "approved" && status === "gate_pending") {
-                status = "queued";
+                status = JOB_STATUS.GATE_PENDING;
+            } else if (outcome === "approved" && status === JOB_STATUS.GATE_PENDING) {
+                status = JOB_STATUS.QUEUED;
             }
         }
         const json = JSON.stringify({...summary, guard});

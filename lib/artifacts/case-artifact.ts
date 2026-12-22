@@ -2,9 +2,8 @@
  * @fileoverview 校验并保存正式计划对应的独立用例
  */
 
-import {assertAbsoluteStateRoot, deriveSlug} from "../../bin/parax-slug.ts";
 import {findProject, newId, refreshFts, utcNow, withParaxDbReadOnly} from "../db";
-import {paraxStateRoot} from "../config/settings.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 import {checkCaseShape} from "./case-shape.ts";
 import {checkCaseVisualTargets} from "./case-visual-target.ts";
 import {extractReviewReport, parsePlanArtifact, planRow, projectPlanRef, readPlanning, writePlanning} from "./plan-artifact.ts";

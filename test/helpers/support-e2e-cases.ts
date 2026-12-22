@@ -27,7 +27,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
     {
         skill: "learn",
         tier: "gate",
-        runtimePaths: ["bin/parax-learning.ts", "bin/parax-slug.ts", "lib"],
+        runtimePaths: ["bin/parax-learning.ts", "lib"],
         expectedCommands: ["parax-learning"],
         forbiddenCommandFragments: [
             "parax-learning.ts log", 'parax-learning.ts" log',
@@ -45,7 +45,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/artifacts/version-artifact.ts",
             "bin/parax-config.ts",
             "lib/orchestrator/runtime-types.ts",
-            "bin/parax-slug.ts",
             "lib/db",
             "lib/safety/branch-guard.ts",
             "lib/atomic-file.ts",
@@ -70,7 +69,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "bin/parax-codex.ts",
             "bin/parax-agent.ts",
             "lib/agents",
-            "bin/parax-slug.ts",
             "lib/db",
             "lib/orchestrator/runtime-types.ts",
             "lib/safety/branch-guard.ts",

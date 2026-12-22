@@ -23,7 +23,7 @@ Use for an explicit cross-model second opinion. Available on Claude, Codex and A
 
 If the user explicitly forbids writes to ParaX state, this restriction applies from startup.
 Skip state-writing preamble and staging commands. Use `deriveSlug(process.cwd(), false)` from
-`bin/parax-slug.ts` to obtain the project slug without saving it. Read existing inputs from
+the installed `lib/config/settings.ts` to obtain the project slug without saving it. Read existing inputs from
 their original locations. Use a private system temporary directory for prompt/result files
 and as `PARAX_STATE_ROOT` for the model probe only; remove it after the invocation. Export
 `CODEX_SAVE_SESSION=0` for Consult. Skip all ledger, learning, pointer and report writes.
@@ -106,7 +106,7 @@ Follow AskUserQuestion Format and ask once in the user's language: add these rul
 
 If the user explicitly accepts, run:
 ```bash
-bun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude
+bun "${PARAX_ROOT}/bin/parax-skill-routing.ts" --host claude
 ```
 On success, report the returned `path` and whether the rules were added (`changed: true`) or already present (`changed: false`). On exit 1, report the writer's error and continue the original task.
 

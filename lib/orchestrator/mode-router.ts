@@ -4,7 +4,6 @@
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
-import {deriveSlug} from "../../bin/parax-slug";
 import {AGENT_NAMES} from "../agents/driver";
 import {
     ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
@@ -12,8 +11,8 @@ import {
 } from "../db";
 import {readActive} from "../decision-log";
 import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow} from "../artifacts/plan-artifact";
-import {mainWorktree, paraxStateRoot} from "../config/settings";
-import {applyJobGuard, freezeAnchor, type Guard} from "./mode-guard";
+import {deriveSlug, mainWorktree, paraxStateRoot} from "../config/settings";
+import {applyJobGuard, APPROVAL_SOURCE, freezeAnchor, type Guard} from "./mode-guard";
 import {branchReviews} from "./runtime-evidence";
 import {handleParallel, type Dispatch} from "./batch-runner";
 import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openMonitorIfEnabled} from "./monitor-tmux";
@@ -27,7 +26,9 @@ import {
     countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
     replaceJobSummary, transitionJobStatus, workerBatch,
 } from "./runtime-store";
-import {ENG_REVIEW_MAX_AGE_MS, runLogPath, TRANSIENT_FAILURE_PATTERN, type JobSkill, type JobStatus} from "./runtime-types";
+import {
+    ENG_REVIEW_MAX_AGE_MS, JOB_STATUS, RUN_STATUS, runLogPath, TRANSIENT_FAILURE_PATTERN, type JobSkill, type JobStatus,
+} from "./runtime-types";
 import {git} from "./batch-worktree";
 
 const root = paraxStateRoot();
@@ -68,7 +69,7 @@ interface State {
     reviews: readonly JobSkill[];
     prunedReviews: Selection["prunedReviews"];
     assumptions: string[];
-    audit: {source: "auto_policy"; stage: string; timestamp: string; reason: string}[];
+    audit: {source: typeof APPROVAL_SOURCE.AUTO_POLICY; stage: string; timestamp: string; reason: string}[];
     prHeader?: string;
     url?: string;
     reason?: string;
@@ -93,7 +94,7 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
     withParaxDb(root, db => withTransaction(db, () => {
         const current = findJob(db, job.id)!;
         const latest = stateOf(current);
-        if (target === "running" && (current.status === "blocked"
+        if (target === JOB_STATUS.RUNNING && (current.status === JOB_STATUS.BLOCKED
             || (latest.supervisorPid && latest.supervisorPid !== process.pid && isProcessAlive(latest.supervisorPid)))) {
             throw new Error("Automatic batch stopped or already running");
         }
@@ -123,10 +124,10 @@ function save(job: JobRow, state: State, target: JobStatus, skill?: JobSkill) {
             enqueueManagedStage(db, job, state.step, skill, assignment, JSON.stringify({planPath: state.planPath}));
         }
         const text = JSON.stringify(state);
-        if (target === "queued" && current.status === "running") {
+        if (target === JOB_STATUS.QUEUED && current.status === JOB_STATUS.RUNNING) {
             // 满槽时在同一事务内回队，保留原步骤或并行批次
-            transitionJobStatus(db, job.id, "running", "blocked");
-            transitionJobStatus(db, job.id, "blocked", "queued", text);
+            transitionJobStatus(db, job.id, JOB_STATUS.RUNNING, JOB_STATUS.BLOCKED);
+            transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.QUEUED, text);
         } else if (current.status !== target) {
             transitionJobStatus(db, job.id, current.status, target, text);
         } else {
@@ -167,7 +168,8 @@ function acceptPlan(job: JobRow, state: State, accept?: string) {
     state.planScope = scope(plan);
     const anchor = freezeAnchor({rawPrompt: answer.rationale, ...state.planScope, gateVersion: 1});
     applyJobGuard(root, job.id, {type: "lock", anchor});
-    applyJobGuard(root, job.id, {type: "approve", decision: {gate: "plan_accept", gateVersion: 1, source: "human_signed"}});
+    applyJobGuard(root, job.id, {type: "approve",
+        decision: {gate: "plan_accept", gateVersion: 1, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
     const dispatch: ManagedDispatch | undefined = state.parallel ? JSON.parse(readFileSync(state.parallel, "utf8")) : undefined;
     const tasks = dispatch?.tasks;
     const route = runAuto(root, job.id, {explicitParallelDispatch: !!tasks,
@@ -223,14 +225,14 @@ function record(job: JobRow, state: State, stage: JobSkill, event: Event) {
     }
     const outcome = applyJobGuard(root, job.id, event.type === "decision"
         ? {type: "outside_review", proposal: event.proposal ?? {}} : event);
-    if (outcome.status !== "running" || outcome.outcome === "stale_gate_version") {
+    if (outcome.status !== JOB_STATUS.RUNNING || outcome.outcome === "stale_gate_version") {
         return false;
     }
     if (event.type === "decision") {
         if (!event.reason.trim()) {
             throw new Error("Automatic decision requires an audit reason");
         }
-        state.audit.push({source: "auto_policy", stage, reason: event.reason, timestamp: utcNow()});
+        state.audit.push({source: APPROVAL_SOURCE.AUTO_POLICY, stage, reason: event.reason, timestamp: utcNow()});
     }
     return true;
 }
@@ -246,23 +248,23 @@ function record(job: JobRow, state: State, stage: JobSkill, event: Event) {
 function recordEvents(job: JobRow, state: State, skill: JobSkill, events: Event[], step?: JobRow): JobStatus | undefined {
     const stop = events.find(event => event.type === "hard_stop");
     if (stop) {
-        if (step?.status === "running" || step?.status === "reviewing") {
-            withParaxDb(root, db => transitionJobStatus(db, step.id, step.status, "blocked"));
+        if (step?.status === JOB_STATUS.RUNNING || step?.status === JOB_STATUS.REVIEWING) {
+            withParaxDb(root, db => transitionJobStatus(db, step.id, step.status, JOB_STATUS.BLOCKED));
         }
         applyJobGuard(root, job.id, stop);
-        return "blocked";
+        return JOB_STATUS.BLOCKED;
     }
     // 返工和其他决定等本版获批后再执行，保留它们的相对顺序
     const revision = events.find(event => event.type === "plan_revision");
     const ordered = revision ? [revision, ...events.filter(event => event !== revision)] : events;
     for (const [index, event] of ordered.entries()) {
         if (!record(job, state, skill, event)) {
-            if (findJob(root, job.id)!.status === "blocked") {
-                return "blocked";
+            if (findJob(root, job.id)!.status === JOB_STATUS.BLOCKED) {
+                return JOB_STATUS.BLOCKED;
             }
             state.awaitingRevision = true;
             state.remainingEvents = ordered.slice(index + 1);
-            return "gate_pending";
+            return JOB_STATUS.GATE_PENDING;
         }
     }
 }
@@ -289,7 +291,7 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
         env: {...process.env, [MONITOR_NESTED_ENV]: "1"}});
     if (owner) {
         owner.state.workerPid = child.pid;
-        save(owner.job, owner.state, "running");
+        save(owner.job, owner.state, JOB_STATUS.RUNNING);
     }
     const [out, error] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     if (!out) {
@@ -313,7 +315,7 @@ async function advanceParallel(job: JobRow, state: State, dispatchPath: string):
     const batch = await invoke(cli, args, {job, state});
     delete state.workerPid;
     state.parallelBatch ??= batch.jobs?.[0]?.batch_id;
-    if (findJob(root, job.id)!.status === "blocked") {
+    if (findJob(root, job.id)!.status === JOB_STATUS.BLOCKED) {
         return "blocked";
     }
     if (batch.action === "queued" || batch.action === "observe_live") {
@@ -342,9 +344,9 @@ function collectRunEvents(job: JobRow, state: State, calls: JobRunRow[], result:
     const events: Event[] = fresh.some(call => call.id === result.eventRun) ? receipt.events ?? [] : [];
     // 同一步骤恢复成功后，最终回执只保留末次日志
     for (const call of fresh) {
-        if (call.status === "network_error" || call.status === "rate_limited") {
+        if (call.status === RUN_STATUS.NETWORK_ERROR || call.status === RUN_STATUS.RATE_LIMITED) {
             applyJobGuard(root, job.id, {type: "technical_retry", reason: call.status});
-        } else if (call.status === "failed") {
+        } else if (call.status === RUN_STATUS.FAILED) {
             const log = runLogPath(join(projectStateDir(root, slug), "logs"), call.id, "stderr");
             if (existsSync(log) && TRANSIENT_FAILURE_PATTERN.test(readFileSync(log, "utf8"))) {
                 applyJobGuard(root, job.id, {type: "technical_retry", reason: "5xx"});
@@ -372,7 +374,7 @@ function finishStage(job: JobRow, state: State, skill: JobSkill, result: StepRes
     if (skill === "plan") {
         const choice = applyAutopilot(root, job.id, {type: "reviews", change: receipt.change!});
         if (!("reviews" in choice)) {
-            return "blocked";
+            return JOB_STATUS.BLOCKED;
         }
         state.reviews = choice.reviews;
         state.prunedReviews = choice.prunedReviews;
@@ -386,7 +388,7 @@ function finishStage(job: JobRow, state: State, skill: JobSkill, result: StepRes
     } else if (skill === "plan-eng-review") {
         const decision: Guard["approvals"][number] = {
             gate: "autoplan_final_approve", gateVersion: state.guard!.anchor.gateVersion,
-            source: "auto_policy", reason: "Selected reviews published and engineering clean",
+            source: APPROVAL_SOURCE.AUTO_POLICY, reason: "Selected reviews published and engineering clean",
         };
         applyJobGuard(root, job.id, {type: "approve", decision});
         if (!pilot) {
@@ -402,12 +404,12 @@ function finishStage(job: JobRow, state: State, skill: JobSkill, result: StepRes
         const end = pilot ? applyAutopilot(root, job.id, {type: "verified_pr", url})
             : runAuto(root, job.id, {events: [{type: "delivery", verified: true, prUrl: url}]});
         if (!("verifiedPrUrl" in end || "prUrl" in end)) {
-            return "blocked";
+            return JOB_STATUS.BLOCKED;
         }
         state.url = url;
-        return "completed";
+        return JOB_STATUS.COMPLETED;
     }
-    return "running";
+    return JOB_STATUS.RUNNING;
 }
 
 /**
@@ -449,10 +451,10 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<Adva
         if (pilot && skill === "ship") {
             state.prHeader = shipHeader(root, job.id, state);
         }
-        save(job, state, "running", skill);
+        save(job, state, JOB_STATUS.RUNNING, skill);
     }
     const {jobs, runs, action} = await invoke(single, ["resume", state.step!]);
-    if (findJob(root, job.id)!.status === "blocked") {
+    if (findJob(root, job.id)!.status === JOB_STATUS.BLOCKED) {
         return "blocked";
     }
     if (action === "observe_live") {
@@ -463,7 +465,7 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<Adva
     const {receipt = {}, planPath, qaBase, reason} = result;
     const calls = runs.filter(r => r.job_id === step.id);
     const {events, last} = collectRunEvents(job, state, calls, result);
-    if (skill === "qa" && step.status === "completed" && qaBase !== git(job.worktree_path!, "rev-parse", "HEAD").trim()
+    if (skill === "qa" && step.status === JOB_STATUS.COMPLETED && qaBase !== git(job.worktree_path!, "rev-parse", "HEAD").trim()
         && !events.some(e => e.type === "cross_stage_rework")) {
         events.push({type: "cross_stage_rework"});
     }
@@ -474,24 +476,25 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<Adva
         if (!state.planScope) {
             // 同一回执里的提案也要按正式方案的限制判断
             state.planScope = scope(plan);
-            save(job, state, "running");
+            save(job, state, JOB_STATUS.RUNNING);
         }
     }
     const stopped = recordEvents(job, state, skill, events);
     if (stopped) {
-        if (stopped === "gate_pending" && skill !== "plan") {
+        if (stopped === JOB_STATUS.GATE_PENDING && skill !== "plan") {
             state.assumptions.push(...receipt.assumptions ?? []);
         }
         return stopped;
     }
-    if (step.status === "queued") {
+    if (step.status === JOB_STATUS.QUEUED) {
         return "queued";
     }
     const rework = events.some(e => e.type === "cross_stage_rework");
     const repair = events.some(e => e.type === "repair_failed");
-    if (step.status !== "completed" && !(last?.status === "ok" && step.status === "blocked" && (rework || repair))) {
+    if (step.status !== JOB_STATUS.COMPLETED
+        && !(last?.status === RUN_STATUS.OK && step.status === JOB_STATUS.BLOCKED && (rework || repair))) {
         state.reason = reason ?? step.status;
-        return step.status === "gate_pending" ? "gate_pending" : "blocked";
+        return step.status === JOB_STATUS.GATE_PENDING ? "gate_pending" : "blocked";
     }
     delete state.step;
     state.assumptions.push(...receipt.assumptions ?? []);
@@ -550,14 +553,14 @@ function start(args: string[]) {
         project_id: ensureProject(db, {slug, localPath}).id, workflow_mode: mode,
         jobs: [{
             skill_name: "plan", assignment, agent_code: agent, execution_mode: "current",
-            worktree_branch: branch, worktree_path: cwd, status: mode === "auto" ? "gate_pending" : "queued",
+            worktree_branch: branch, worktree_path: cwd, status: mode === "auto" ? JOB_STATUS.GATE_PENDING : JOB_STATUS.QUEUED,
             result_summary_json: JSON.stringify(state),
         }],
     })[0]!);
     if (mode === "autopilot") {
         applyAutopilot(root, job.id, {type: "start", mode, rawPrompt: assignment});
     } else if (accept && acceptPlan(job, state, accept)) {
-        save(job, state, "queued");
+        save(job, state, JOB_STATUS.QUEUED);
     }
     return findJob(root, job.id)!;
 }
@@ -569,7 +572,7 @@ function start(args: string[]) {
  */
 async function drive(job: JobRow, command: string) {
     const state = stateOf(job);
-    if (job.status === "completed" || state.guard?.stop || state.guard?.tripped) {
+    if (job.status === JOB_STATUS.COMPLETED || state.guard?.stop || state.guard?.tripped) {
         return;
     }
     const {workerPid} = state;
@@ -577,7 +580,7 @@ async function drive(job: JobRow, command: string) {
         state.parallelBatch = withParaxDbReadOnly(root, db => workerBatch(db, job.project_id, workerPid)) ?? undefined;
     }
     if (command === "stop") {
-        save(job, {...state, reason: "Stopped"}, "blocked");
+        save(job, {...state, reason: "Stopped"}, JOB_STATUS.BLOCKED);
         if (state.step) {
             await invoke(single, ["stop", state.step]);
         } else if (state.parallel && state.parallelBatch) {
@@ -588,9 +591,9 @@ async function drive(job: JobRow, command: string) {
     if (state.supervisorPid && isProcessAlive(state.supervisorPid)) {
         return;
     }
-    if (!state.guard && job.status === "blocked") {
-        withParaxDb(root, db => transitionJobStatus(db, job.id, "blocked", "queued"));
-        save(job, state, "gate_pending");
+    if (!state.guard && job.status === JOB_STATUS.BLOCKED) {
+        withParaxDb(root, db => transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.QUEUED));
+        save(job, state, JOB_STATUS.GATE_PENDING);
     }
     if (!state.guard && !acceptPlan(job, state)) {
         return;
@@ -599,7 +602,7 @@ async function drive(job: JobRow, command: string) {
         const gateVersion = state.guard!.anchor.gateVersion;
         const signed = readActive(root, slug).findLast(d => d.source === "user" && d.session === job.batch_id
             && d.decision === `Plan Accept v${gateVersion} ${state.planPath}` && d.date >= job.updated_at);
-        if (!signed || !state.planPath || (job.status !== "gate_pending" && job.status !== "blocked")) {
+        if (!signed || !state.planPath || (job.status !== JOB_STATUS.GATE_PENDING && job.status !== JOB_STATUS.BLOCKED)) {
             return;
         }
         const plan = readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey);
@@ -612,22 +615,23 @@ async function drive(job: JobRow, command: string) {
         } else if (state.planScope) {
             state.planScope.goals = scope(plan).goals;
         }
-        if (job.status === "blocked") {
-            withParaxDb(root, db => transitionJobStatus(db, job.id, "blocked", "queued"));
+        if (job.status === JOB_STATUS.BLOCKED) {
+            withParaxDb(root, db => transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.QUEUED));
         }
-        applyJobGuard(root, job.id, {type: "approve", decision: {gate: "plan_accept", gateVersion, source: "human_signed"}});
+        applyJobGuard(root, job.id, {type: "approve",
+            decision: {gate: "plan_accept", gateVersion, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
         delete state.awaitingRevision;
         if (state.pending[0] !== "plan") {
             delete state.step;
         }
-    } else if (state.guard && job.status === "blocked" && state.reason !== "Stopped" && !state.step && !state.parallelBatch) {
+    } else if (state.guard && job.status === JOB_STATUS.BLOCKED && state.reason !== "Stopped" && !state.step && !state.parallelBatch) {
         return;
-    } else if (state.guard && (job.status === "blocked" || job.status === "gate_pending")) {
-        withParaxDb(root, db => transitionJobStatus(db, job.id, job.status, "queued"));
+    } else if (state.guard && (job.status === JOB_STATUS.BLOCKED || job.status === JOB_STATUS.GATE_PENDING)) {
+        withParaxDb(root, db => transitionJobStatus(db, job.id, job.status, JOB_STATUS.QUEUED));
     }
     delete state.reason;
     state.supervisorPid = process.pid;
-    save(job, state, "running");
+    save(job, state, JOB_STATUS.RUNNING);
     let result: AdvanceResult = "running";
     try {
         if (git(job.worktree_path!, "status", "--porcelain").trim() && !state.step && !state.parallelBatch) {
@@ -668,7 +672,7 @@ async function drive(job: JobRow, command: string) {
     }
     delete state.supervisorPid;
     if (result === "observe_live") {
-        save(job, state, "running");
+        save(job, state, JOB_STATUS.RUNNING);
         return result;
     }
     save(job, state, result);
@@ -695,7 +699,7 @@ export async function handleMode(command: string, args: string[]) {
         || job.project_id !== withParaxDbReadOnly(root, db => findProject(db, slug)?.id, "snapshot"))) {
         throw new Error("Invalid job or batch");
     }
-    if (command !== "stop" && job.status !== "completed") {
+    if (command !== "stop" && job.status !== JOB_STATUS.COMPLETED) {
         await openMonitorIfEnabled(job.batch_id);
     }
     const observed = await drive(job, command);

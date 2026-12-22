@@ -5,11 +5,13 @@ import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, w
 import {join} from "node:path";
 import {type AgentName, authFailureReason, runtimeBinEnv} from "../agents/driver";
 import {codexChildEnv} from "../agents/codex";
-import {SUPERVISED_JOB_ID_ENV} from "../api-recovery/api-recovery";
+import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {newId, projectStateDir, utcNow, withSqliteBusyRetry} from "../db";
 import {SESSION_KIND_ENV} from "../question-fallback";
 import {listJobRuns} from "./runtime-store";
-import {LOG_TAIL_BYTES, runLogPath, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus} from "./runtime-types";
+import {
+    JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus,
+} from "./runtime-types";
 
 export {SUPERVISED_JOB_ID_ENV};
 
@@ -215,11 +217,11 @@ export async function drainStreamWithTimeout(stream: ReadableStream<Uint8Array>,
     }
 }
 
-type EndStatus = Exclude<RunStatus, "starting" | "running">;
+type EndStatus = Exclude<RunStatus, typeof RUN_STATUS.STARTING | typeof RUN_STATUS.RUNNING>;
 export type ProcessOwner = Partial<Pick<SupervisedResult, "pid" | "processGroupId">>;
 export interface SupervisedResult {
     status: EndStatus;
-    jobStatus: "gate_pending" | null;
+    jobStatus: typeof JOB_STATUS.GATE_PENDING | null;
     pid: number | null;
     processGroupId: number | null;
     exitCode: number | null;
@@ -402,15 +404,15 @@ function trackEvents(agent: AgentName, state: WatchdogState) {
      * @param error 工具披露的原始错误文本
      */
     function noteError(error: string) {
-        if (diagnostic === "auth_failed" || authFailureReason(error) || /authentication_error|auth_failed/i.test(error)) {
-            diagnostic = "auth_failed";
-        } else if (diagnostic === "quota_exceeded"
+        if (diagnostic === RUN_STATUS.AUTH_FAILED || authFailureReason(error) || /authentication_error|auth_failed/i.test(error)) {
+            diagnostic = RUN_STATUS.AUTH_FAILED;
+        } else if (diagnostic === RUN_STATUS.QUOTA_EXCEEDED
             || /insufficient_quota|quota[ _-]exceeded|exceeded your (?:current )?quota|usage limit reached/i.test(error)) {
-            diagnostic = "quota_exceeded";
-        } else if (diagnostic === "rate_limited" || /rate[ _-]limit|too many requests|\b429\b/i.test(error)) {
-            diagnostic = "rate_limited";
+            diagnostic = RUN_STATUS.QUOTA_EXCEEDED;
+        } else if (diagnostic === RUN_STATUS.RATE_LIMITED || /rate[ _-]limit|too many requests|\b429\b/i.test(error)) {
+            diagnostic = RUN_STATUS.RATE_LIMITED;
         } else if (NETWORK_ERROR.test(error)) {
-            diagnostic = "network_error";
+            diagnostic = RUN_STATUS.NETWORK_ERROR;
         }
     }
 
@@ -494,12 +496,12 @@ function trackEvents(agent: AgentName, state: WatchdogState) {
         finish(exitCode: number | null, resumeId?: string): EndStatus {
             if (exitCode !== 0 || failed || awaitingRecovery || !completed) {
                 const empty = agent === "codex" && exitCode === 0 && !failed && !awaitingRecovery && !hasContent;
-                return diagnostic ?? (empty ? "no_content" : "failed");
+                return diagnostic ?? (empty ? RUN_STATUS.NO_CONTENT : RUN_STATUS.FAILED);
             }
             if (resumeId && reported.cliSessionId !== resumeId) {
-                return "failed";
+                return RUN_STATUS.FAILED;
             }
-            return hasContent ? "ok" : "no_content";
+            return hasContent ? RUN_STATUS.OK : RUN_STATUS.NO_CONTENT;
         },
     };
 }
@@ -673,7 +675,7 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
     const dir = join(projectStateDir(stateRoot, slug), "logs");
     mkdirSync(dir, {recursive: true});
     // 用已认领的调用编号保留每次错误日志，续跑后仍能逐次核对
-    const run = listJobRuns(stateRoot, options.jobId).findLast(row => row.status === "starting");
+    const run = listJobRuns(stateRoot, options.jobId).findLast(row => row.status === RUN_STATUS.STARTING);
     const runId = run?.id ?? newId();
     const stdoutPath = runLogPath(dir, runId, "stdout");
     const stderrPath = runLogPath(dir, runId, "stderr");
@@ -683,13 +685,13 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         err = openSync(stderrPath, "wx", 0o600);
         const child = spawnTool(options, initialStop, err);
         if (!child) {
-            let startStatus: EndStatus = "unavailable";
+            let startStatus: EndStatus = RUN_STATUS.UNAVAILABLE;
             if (initialStop === "timeout") {
-                startStatus = "timeout";
+                startStatus = RUN_STATUS.TIMEOUT;
             } else if (initialStop) {
-                startStatus = "interrupted";
+                startStatus = RUN_STATUS.INTERRUPTED;
             }
-            const jobStatus = initialStop === "gate_pending" ? initialStop : null;
+            const jobStatus = initialStop === "gate_pending" ? JOB_STATUS.GATE_PENDING : null;
             return {status: startStatus, jobStatus, pid: null, processGroupId: null, exitCode: null, finishedAt: utcNow(),
                 stdoutPath, stderrPath, ...output.reported, escapedDescendants: []};
         }
@@ -715,8 +717,8 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         }
         const status = output.finish(child.exitCode, options.resumeSessionId);
         const {stop} = watch;
-        return {status: stop === "gate_pending" ? "interrupted" : stop ?? status,
-            jobStatus: stop === "gate_pending" ? stop : null,
+        return {status: stop === "gate_pending" ? RUN_STATUS.INTERRUPTED : stop ?? status,
+            jobStatus: stop === "gate_pending" ? JOB_STATUS.GATE_PENDING : null,
             pid, processGroupId, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...cleanup};
     } finally {
         closeSync(out);

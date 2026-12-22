@@ -7,10 +7,10 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {applyConfigChanges} from "../bin/parax-config.ts";
-import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/api-recovery/codex-recovery.ts";
+import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/recovery/codex-recovery.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
-const HOOK = join(import.meta.dir, "../hosts/codex/hooks/recovery-hook");
+const HOOK = join(import.meta.dir, "../hooks/codex/recovery-hook");
 const submit = {hook_event_name: "UserPromptSubmit", prompt: "$parax-plan draft"};
 const request = {kind: "sampling", request_id: "request-a", attempt_number: 1};
 const failure = {

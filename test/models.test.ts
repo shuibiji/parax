@@ -6,9 +6,9 @@ import {describe, expect, test} from "bun:test";
 import {ALL_MODEL_NAMES, resolveModel} from "../scripts/models.ts";
 
 describe("resolveModel", () => {
-    test("knows exactly the ten contract categories and returns each name unchanged", () => {
+    test("knows exactly the eleven contract categories and returns each name unchanged", () => {
         expect<string[]>([...ALL_MODEL_NAMES].sort()).toEqual([
-            "claude", "opus-4-7", "fable-5", "opus-4-8", "sonnet-5", "gpt", "gpt-5.4", "gpt-5.6-sol", "gemini", "o-series",
+            "claude", "opus-4-7", "fable-5", "opus-4-8", "sonnet-5", "gpt", "gpt-5.4", "gpt-5.6-sol", "gpt-6-astra", "gemini", "o-series",
         ].sort());
         for (const name of ALL_MODEL_NAMES) {
             expect(resolveModel(name)).toBe(name);
@@ -38,6 +38,13 @@ describe("resolveModel", () => {
         expect(resolveModel("claude-fable-5")).toBe("fable-5");
         expect(resolveModel("claude-opus-4-8")).toBe("opus-4-8");
         expect(resolveModel("claude-sonnet-5")).toBe("sonnet-5");
+    });
+
+    test("selects GPT-6 Astra for point releases and snapshots before generic GPT", () => {
+        expect(resolveModel("gpt-6-astra-preview")).toBe("gpt-6-astra");
+        expect(resolveModel("gpt-6.3-astra")).toBe("gpt-6-astra");
+        expect(resolveModel("gpt-6.3-astra-preview")).toBe("gpt-6-astra");
+        expect(resolveModel("gpt-6.3-astral")).toBe("gpt");
     });
 
     test("selects gpt-5.6-sol only by its exact name", () => {

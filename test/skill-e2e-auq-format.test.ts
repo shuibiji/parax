@@ -47,7 +47,7 @@ describeE2E("real-agent AskUserQuestion format", () => {
                 } else if (skill === "ship") {
                     execFileSync("git", ["init", "--bare", join(fx.root, ".git/origin.git")]);
                     execFileSync("git", ["remote", "add", "origin", join(fx.root, ".git/origin.git")], {cwd: fx.root});
-                    const cli = join(fx.root, "bin/parax-branch-policy.ts");
+                    const cli = join(fx.root, "bin/parax-branch-guard.ts");
                     const opts = {cwd: fx.root, env, encoding: "utf8" as const};
                     execFileSync(process.execPath, [cli, "configure"], {...opts, input: JSON.stringify({base_branch: "main", branch_naming: {mode: "smart"}})});
                     const status = JSON.parse(execFileSync(process.execPath, [cli, "status"], opts));

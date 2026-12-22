@@ -8,7 +8,7 @@
 
 做法是把行为相近的模型归成一类，叫模型类别，每个类别对应一套补充规则。比如 `gpt-5.4-mini`、`gpt-5.4-turbo` 都属于 `gpt-5.4` 类别，`claude-sonnet-4-5` 属于 `claude` 类别。
 
-认识的模型类别：`claude`、`opus-4-7`、`fable-5`、`opus-4-8`、`sonnet-5`、`gpt`、`gpt-5.4`、`gpt-5.6-sol`、`gemini`、`o-series`。
+认识的模型类别：`claude`、`opus-4-7`、`fable-5`、`opus-4-8`、`sonnet-5`、`gpt`、`gpt-5.4`、`gpt-5.6-sol`、`gpt-6-astra`、`gemini`、`o-series`。
 
 用到它的地方：
 
@@ -39,6 +39,7 @@
  ├─ 是空的 ─▶ 不认识，返回 null
  ├─ 正好就是某个类别名 ─▶ 直接用（gpt-5.6-sol 只能这样选中）
  ├─ gpt-5.4，或以 gpt-5.4- 开头 ─▶ gpt-5.4
+ ├─ gpt-6-astra（6 后可加小数点和一串数字，astra 后可接连字符后缀）─▶ gpt-6-astra
  ├─ gpt，或以 gpt- 开头 ─▶ gpt（gpt-5.6-sol 后面带了别的字也归这里）
  ├─ o 加数字，或以 o 加数字- 开头 ─▶ o-series
  ├─ claude-opus-4-7，或以 claude-opus-4-7- 开头 ─▶ opus-4-7
@@ -50,17 +51,18 @@
  └─ 其他名字 ─▶ 不认识，返回 null
 ```
 
-分得更细的类别先判断：`gpt-5.4` 排在 `gpt` 前面；`opus-4-7`、`fable-5`、`opus-4-8`、`sonnet-5` 排在 `claude` 前面。
+分得更细的类别先判断：`gpt-5.4`、`gpt-6-astra` 排在 `gpt` 前面；`opus-4-7`、`fable-5`、`opus-4-8`、`sonnet-5` 排在 `claude` 前面。
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 正好是类别名 | 直接用 | `resolveModel`（`:40`） | `test/models.test.ts`：每个类别名原样返回 |
+| 正好是类别名 | 直接用 | `resolveModel`（`:42`） | `test/models.test.ts`：每个类别名原样返回 |
 | 开头或结尾有空白 | 去掉后再判断 | 同上 | `test/models.test.ts`：去掉首尾空白 |
 | 带版本号的模型名 | 归到对应类别 | 同上 | `test/models.test.ts`：版本号归到对应类别 |
 | 既符合细分类别又符合大类别 | 用细分类别 | 同上 | `test/models.test.ts`：先判断更细的类别 |
 | `gpt-5.6-sol` | 名字完全一样才归 `gpt-5.6-sol`，后面带别的字归 `gpt` | 同上 | 两种写法分别得到两个结果 |
+| GPT-6 Astra | `gpt-6-astra`、`gpt-6-astra-preview`、`gpt-6.3-astra` 和 `gpt-6.3-astra-preview` 都归 `gpt-6-astra` | 同上 | `test/models.test.ts`：覆盖原名、小版本和后缀，`gpt-6.3-astral` 归 `gpt` |
 | 空的、只有空白、不认识的名字 | 返回 `null` | `resolveModel` | `test/models.test.ts`：空名、纯空白和未知名均返回 `null` |
 
 ## Dependencies

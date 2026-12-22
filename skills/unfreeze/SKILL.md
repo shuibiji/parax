@@ -32,7 +32,7 @@ bun "${PARAX_ROOT}/bin/parax-freeze.ts" clear
 
 Require exit zero and a valid JSON object with `path` matching `<state-root>/projects/<project-slug>/freeze-dir.txt`.
 Use the explicit `$SLUG` when supplied. Otherwise use the current request's project
-as resolved by the installed `bin/parax-slug.ts` rules, not an empty shell value or
+as resolved by the installed `lib/config/settings.ts` rules, not an empty shell value or
 the target of an edit. If project identity is unclear, report the result as unconfirmed.
 Report the verified path and the matching result:
 

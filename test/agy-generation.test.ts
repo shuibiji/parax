@@ -72,7 +72,7 @@ test("the complete installed AGY plugin passes strict native validation", () => 
      * 构造指向实际包装器的命令断言
      * @param hook 包装器名称
      */
-    const command = (hook: string) => ({type: "command", command: `"${runtime}/hosts/agy/hooks/${hook}-hook"`, timeout: 10});
+    const command = (hook: string) => ({type: "command", command: `"${runtime}/hooks/agy/${hook}-hook"`, timeout: 10});
     expect(hooks).toEqual({
         "parax-careful": {PreToolUse: [{matcher: "run_command", hooks: [command("careful")]}]},
         "parax-freeze": {PreToolUse: [{matcher: "write_file|edit_file", hooks: [command("freeze")]}]},

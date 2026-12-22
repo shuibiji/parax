@@ -5,11 +5,11 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {RECOVERY_PROMPT} from "../lib/api-recovery/api-recovery.ts";
+import {RECOVERY_PROMPT} from "../lib/recovery/recovery.ts";
 import {directiveFor} from "../lib/question-fallback.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const HOOKS = join(ROOT, "hosts/agy/hooks");
+const HOOKS = join(ROOT, "hooks/agy");
 const CAREFUL = join(ROOT, "bin/parax-agy-safety.ts");
 const FREEZE = join(ROOT, "bin/parax-freeze.ts");
 const ALLOW = {decision: "allow"};

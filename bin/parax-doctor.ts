@@ -14,7 +14,7 @@ import {homedir} from "node:os";
 import {dirname, join, resolve, sep} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
-import {inspectClaudeRecovery} from "../lib/api-recovery/claude-recovery.ts";
+import {inspectClaudeRecovery} from "../lib/recovery/claude-recovery.ts";
 import {inspectCodexHooks} from "../lib/platform/codex-hooks.ts";
 import {resolveExternalRoute} from "../lib/agents/routes";
 import {type AgentName, runtimeBinEnv} from "../lib/agents/driver";
@@ -636,7 +636,7 @@ function inspectSkills(state: HostState): void {
  * @returns 按事件分组的预期钩子
  */
 function desiredClaudePluginHooks(runtime: string): Record<string, HookEntry[]> {
-    const source = readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8");
+    const source = readFileSync(join(ROOT, "hooks", "claude", "hooks.json"), "utf8");
     return (JSON.parse(source, (_key, value) => typeof value === "string" ? value.replaceAll("${PARAX_ROOT}", () => runtime) : value) as {hooks: Record<string, HookEntry[]>}).hooks;
 }
 
@@ -691,17 +691,14 @@ function ownedHookRows(
     runtime: string,
 ): Array<{event: string; entry: HookEntry}> {
     const rows: Array<{event: string; entry: HookEntry}> = [];
+    const command = new RegExp(`^["']?${RegExp.escape(runtime)}["']?/hosts/claude/hooks/`);
     for (const [event, entries] of Object.entries(settings.hooks ?? {})) {
         if (!Array.isArray(entries)) {
             continue;
         }
         for (const entry of entries) {
             const ownedByCommand = (entry?.hooks ?? []).some(
-                (hook) => (
-                    typeof hook.command === "string"
-                    && hook.command.includes(runtime)
-                    && hook.command.includes("/hosts/claude/hooks/")
-                ),
+                (hook) => typeof hook.command === "string" && command.test(hook.command),
             );
             if (ownedByCommand) {
                 rows.push({event, entry});
@@ -848,7 +845,7 @@ function inspectAgyPlugin(state: HostState, start: number): void {
             ["question-fallback", "PostToolUse", "ask_question"],
             ["recovery", "Stop", ""],
         ] as const) {
-            const path = `${state.root}/hosts/agy/hooks/${name}-hook`;
+            const path = `${state.root}/hooks/agy/${name}-hook`;
             const commands = [{type: "command", command: `"${path}"`, timeout: 10}];
             const expected = matcher ? {[event]: [{matcher, hooks: commands}]} : {Stop: commands, SessionStart: commands};
             if (existsSync(path) && canonicalJson(hooks[`parax-${name}`]) === canonicalJson(expected)) {

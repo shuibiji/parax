@@ -1,15 +1,16 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 管理 Claude API 中断恢复和 Codex 会话诊断
+ * @fileoverview 管理 Claude 中断恢复和 Codex 会话诊断，查看 AGY 恢复状态
  */
 
-import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/api-recovery/codex-recovery.ts";
+import {inspectAgyRecovery} from "../lib/recovery/agy-recovery.ts";
+import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/recovery/codex-recovery.ts";
 import {
     cancelClaudeRecovery,
     inspectClaudeRecovery,
     runClaudeRecoveryWorker,
     CLAUDE_RECOVERY_WORKER_MARKER,
-} from "../lib/api-recovery/claude-recovery.ts";
+} from "../lib/recovery/claude-recovery.ts";
 
 /**
  * 输出命令帮助
@@ -17,8 +18,8 @@ import {
  */
 function usage(exitCode: number): never {
     process.stdout.write(
-        "Usage: parax recovery status [--host codex]\n"
-        + "       parax recovery cancel <session-id> [--host codex]\n",
+        "Usage: parax recovery status [--host claude|codex|agy]\n"
+        + "       parax recovery cancel <session-id> [--host claude|codex|agy]\n",
     );
     process.exit(exitCode);
 }
@@ -29,25 +30,28 @@ function usage(exitCode: number): never {
  */
 async function main(): Promise<void> {
     const argv = process.argv.slice(2);
-    const host = argv.indexOf("--host");
-    const codex = host !== -1;
-    if (codex && argv.splice(host, 2)[1] !== "codex") {
+    const hostIndex = argv.indexOf("--host");
+    const host = hostIndex === -1 ? "claude" : argv.splice(hostIndex, 2)[1];
+    if (host !== "claude" && host !== "codex" && host !== "agy") {
         usage(2);
     }
     const [command, ...args] = argv;
     if (command === "status" && args.length === 0) {
-        const result = codex ? inspectCodexRecovery() : inspectClaudeRecovery();
-        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+        const inspect = {claude: inspectClaudeRecovery, codex: inspectCodexRecovery, agy: inspectAgyRecovery};
+        process.stdout.write(`${JSON.stringify(inspect[host](), null, 2)}\n`);
         return;
     }
     if (command === "cancel" && args.length === 1) {
         const sessionId = args[0]!;
-        const result = codex ? cancelCodexRecovery(sessionId) : cancelClaudeRecovery(sessionId);
+        const cancel = {claude: cancelClaudeRecovery, codex: cancelCodexRecovery};
+        const result = host === "agy"
+            ? {cancelled: false, reason: "agy uses inline hook recovery with no queued sessions"}
+            : cancel[host](sessionId);
         process.stdout.write(`${JSON.stringify(result)}\n`);
         process.exitCode = result.cancelled ? 0 : 1;
         return;
     }
-    if (!codex && command === "worker" && args.length === 3) {
+    if (host === "claude" && command === "worker" && args.length === 3) {
         const [sessionId = "", token = "", marker = ""] = args;
         if (marker !== CLAUDE_RECOVERY_WORKER_MARKER) {
             process.exitCode = 2;

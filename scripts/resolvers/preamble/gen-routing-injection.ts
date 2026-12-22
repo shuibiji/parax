@@ -36,7 +36,7 @@ ${routingQuestion}
 
 If the user explicitly accepts, run:
 \`\`\`bash
-bun "${binDir}parax-routing-write.ts" --host ${host}
+bun "${binDir}parax-skill-routing.ts" --host ${host}
 \`\`\`
 On success, report the returned \`path\` and whether the rules were added (\`changed: true\`) or already present (\`changed: false\`). On exit 1, report the writer's error and continue the original task.
 

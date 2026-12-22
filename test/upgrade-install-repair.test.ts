@@ -9,7 +9,7 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {chromium} from "playwright";
-import {readClaudeRecoverySession} from "../lib/api-recovery/claude-recovery.ts";
+import {readClaudeRecoverySession} from "../lib/recovery/claude-recovery.ts";
 import {packFixture, PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -248,6 +248,17 @@ function installedSkills(path: string): string[] {
 }
 
 /**
+ * 统计当前安装目录下注册的 Codex 安全命令
+ * @param targetHome 隔离的用户目录
+ */
+function codexSafetyCount(targetHome: string): number {
+    const dir = join(targetHome, ".codex");
+    const hooks: Record<string, {hooks: {command: string}[]}[]> = JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8")).hooks;
+    const safety = JSON.stringify(join(dir, "parax/hooks/codex/safety-hook"));
+    return Object.values(hooks).flat().flatMap(group => group.hooks).filter(hook => hook.command === safety).length;
+}
+
+/**
  * 读取指定 Codex Skill
  * @param name Skill 名称
  * @returns Skill 正文
@@ -286,10 +297,7 @@ describe("release upgrade repairs every installed host", () => {
         expect(codexSkills).toContain("parax-unfreeze");
         expect(codexSkills).toContain("parax-codex");
         expect(existsSync(join(bothHome, ".parax/agy-runtime"))).toBe(false);
-        expect(
-            readFileSync(join(bothHome, ".codex", "hooks.json"), "utf8")
-                .match(/hosts\/codex\/hooks\/safety-hook/g),
-        ).toHaveLength(2);
+        expect(codexSafetyCount(bothHome)).toBe(2);
     });
 
     test("ownership records the package, not a discarded per-skill selection", () => {
@@ -334,10 +342,7 @@ describe("release upgrade repairs every installed host", () => {
         expect(upgradedCodexSkills).toContain("parax-plan");
         expect(upgradedCodexSkills).toContain("parax-careful");
         expect(upgradedCodexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
-        expect(
-            readFileSync(join(home, ".codex", "hooks.json"), "utf8")
-                .match(/hosts\/codex\/hooks\/safety-hook/g),
-        ).toHaveLength(2);
+        expect(codexSafetyCount(home)).toBe(2);
         expect(existsSync(join(home, ".codex", "skills", "parax"))).toBe(false);
         expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
         expect(existsSync(packageRoot)).toBe(true);

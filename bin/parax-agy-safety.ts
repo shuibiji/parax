@@ -4,8 +4,7 @@
  */
 import {lstatSync, readFileSync, readdirSync, rmSync, utimesSync} from "node:fs";
 import {dirname, join} from "node:path";
-import {paraxStateRoot} from "../lib/config/settings.ts";
-import {assertAbsoluteStateRoot} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, paraxStateRoot} from "../lib/config/settings.ts";
 
 /**
  * 用可直接追加到命令行的原生会话编号定位状态目录

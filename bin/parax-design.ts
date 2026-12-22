@@ -8,14 +8,16 @@ import {userInfo} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
 import {
+    PARAX_ENV,
+    assertAbsoluteStateRoot,
     collaborationPaths,
+    deriveSlug,
     paraxStateRoot,
     readProjectNoTestBootstrap,
     safeSlug,
     setProjectNoTestBootstrap,
 } from "../lib/config/settings.ts";
 
-import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
 import {codexAnalysis} from "./parax-visual-compare.ts";
@@ -311,7 +313,7 @@ function runtimeVersion(): string {
  * @returns 环境中指定或自动推导的项目标识
  */
 function slug(): string {
-    return safeSlug(process.env.PARAX_PROJECT_SLUG?.trim() || process.env.SLUG?.trim() || deriveSlug(process.cwd(), false));
+    return safeSlug(process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env.SLUG?.trim() || deriveSlug(process.cwd(), false));
 }
 
 /**
@@ -488,6 +490,110 @@ async function openDesignBoard(url: string): Promise<void> {
 }
 
 /**
+ * 执行设计系统的检查、预览或写入
+ * @param args 已解析的设计系统命令
+ * @returns 进程退出码
+ */
+function dispatchSystem(args: Extract<DesignArgs, {cmd: "system"}>): number {
+    const target = designSystemTarget();
+    const inspected = args.action === "write" ? null : inspectDesignSystem(target);
+    if (inspected?.status === "invalid") {
+        throw new Error(`invalid DESIGN.md: ${inspected.errors.join("; ")}`);
+    }
+    if (args.action === "check" && inspected) {
+        if (inspected.status === "missing") {
+            process.stdout.write(`${JSON.stringify({status: "missing", target})}\n`);
+            return 0;
+        }
+        process.stdout.write(`${JSON.stringify({
+            status: "canonical",
+            target,
+            ...designSystemPayload(inspected.design),
+        })}\n`);
+        return 0;
+    }
+    const staged = requiredEnv("DESIGN_SYSTEM_STAGED");
+    const input = readDesignSystemInputFile(staged);
+    if (args.action === "render" && inspected) {
+        const design = renderDesignSystemInput(
+            input,
+            inspected.status === "canonical" ? inspected.design : null,
+        );
+        process.stdout.write(`${JSON.stringify({
+            status: "preview",
+            target,
+            ...designSystemPayload(design),
+        })}\n`);
+        return 0;
+    }
+    const approvalRunDir = optionalEnv("DESIGN_APPROVAL_RUN_DIR");
+    if (approvalRunDir) {
+        checkProjectDesignDir(approvalRunDir);
+    }
+    const textApproved = optionalEnv("DESIGN_SYSTEM_TEXT_APPROVED");
+    if (textApproved !== null && textApproved !== "true") {
+        throw new Error("DESIGN_SYSTEM_TEXT_APPROVED must be true when provided");
+    }
+    const written = writeDesignSystemInput({
+        target,
+        input,
+        ...(approvalRunDir ? {approvalRunDir} : {}),
+        ...(textApproved === "true" ? {textApproved: true} : {}),
+    });
+    process.stdout.write(`${JSON.stringify(written)}\n`);
+    return 0;
+}
+
+/**
+ * 处理设计审计的测试引导、报告和基线
+ * @param args 已解析的设计审计命令
+ * @returns 进程退出码
+ */
+function dispatchAudit(args: Extract<DesignArgs, {cmd: "audit"}>): number {
+    if (args.action === "baseline-list") {
+        process.stdout.write(`${JSON.stringify({baselines: listDesignBaselines(stateRoot(), slug())})}\n`);
+        return 0;
+    }
+    if (args.action === "report-create") {
+        process.stdout.write(`${JSON.stringify(createDesignReport(stateRoot(), slug(), reportInput(args.input)))}\n`);
+        return 0;
+    }
+    if (args.action === "baseline-read") {
+        if (!resolve(args.baselinePath).startsWith(join(stateRoot(), "projects", slug(), "designs") + sep)) {
+            throw new Error("audit baseline requires an exact file in the current project's designs directory");
+        }
+        process.stdout.write(`${JSON.stringify(readDesignBaseline(args.baselinePath))}\n`);
+        return 0;
+    }
+    if (!("reportPath" in args)) {
+        const project = slug();
+        const declined = args.action === "bootstrap-status" ? readProjectNoTestBootstrap(project) : args.action === "bootstrap-decline";
+        if (args.action === "bootstrap-decline" || (args.action === "bootstrap-clear" && readProjectNoTestBootstrap(project))) {
+            setProjectNoTestBootstrap(project, declined);
+        }
+        process.stdout.write(`${JSON.stringify({declined})}\n`);
+        return 0;
+    }
+    checkProjectReport(args.reportPath);
+    let result: unknown;
+    if (args.action === "report-read") {
+        result = readDesignReport(args.reportPath);
+    } else if (args.action === "report-section") {
+        result = writeDesignReportSection(args.reportPath, args.target, reportInput(args.input));
+    } else if (args.action === "report-finding") {
+        result = writeDesignReportFinding(args.reportPath, args.target, reportInput(args.input));
+    } else if (args.action === "report-scores") {
+        result = writeDesignReportScores(args.reportPath, args.target, reportInput(args.input));
+    } else if (args.action === "baseline-write") {
+        result = writeDesignBaseline(args.reportPath);
+    } else {
+        result = finalizeDesignReport(args.reportPath, userInfo().username, currentBranch(true));
+    }
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return 0;
+}
+
+/**
  * 分派设计 CLI 子命令
  *
  * @param argv 命令参数
@@ -543,53 +649,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "system") {
-        const target = designSystemTarget();
-        const inspected = args.action === "write" ? null : inspectDesignSystem(target);
-        if (inspected?.status === "invalid") {
-            throw new Error(`invalid DESIGN.md: ${inspected.errors.join("; ")}`);
-        }
-        if (args.action === "check" && inspected) {
-            if (inspected.status === "missing") {
-                process.stdout.write(`${JSON.stringify({status: "missing", target})}\n`);
-                return 0;
-            }
-            process.stdout.write(`${JSON.stringify({
-                status: "canonical",
-                target,
-                ...designSystemPayload(inspected.design),
-            })}\n`);
-            return 0;
-        }
-        const staged = requiredEnv("DESIGN_SYSTEM_STAGED");
-        const input = readDesignSystemInputFile(staged);
-        if (args.action === "render" && inspected) {
-            const design = renderDesignSystemInput(
-                input,
-                inspected.status === "canonical" ? inspected.design : null,
-            );
-            process.stdout.write(`${JSON.stringify({
-                status: "preview",
-                target,
-                ...designSystemPayload(design),
-            })}\n`);
-            return 0;
-        }
-        const approvalRunDir = optionalEnv("DESIGN_APPROVAL_RUN_DIR");
-        if (approvalRunDir) {
-            checkProjectDesignDir(approvalRunDir);
-        }
-        const textApproved = optionalEnv("DESIGN_SYSTEM_TEXT_APPROVED");
-        if (textApproved !== null && textApproved !== "true") {
-            throw new Error("DESIGN_SYSTEM_TEXT_APPROVED must be true when provided");
-        }
-        const written = writeDesignSystemInput({
-            target,
-            input,
-            ...(approvalRunDir ? {approvalRunDir} : {}),
-            ...(textApproved === "true" ? {textApproved: true} : {}),
-        });
-        process.stdout.write(`${JSON.stringify(written)}\n`);
-        return 0;
+        return dispatchSystem(args);
     }
     if (args.cmd === "finalized") {
         if (args.action === "list") {
@@ -615,48 +675,8 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
     }
-    if (args.cmd === "audit" && args.action === "baseline-list") {
-        process.stdout.write(`${JSON.stringify({baselines: listDesignBaselines(stateRoot(), slug())})}\n`);
-        return 0;
-    }
-    if (args.cmd === "audit" && args.action.startsWith("bootstrap-")) {
-        const project = slug();
-        const declined = args.action === "bootstrap-status" ? readProjectNoTestBootstrap(project) : args.action === "bootstrap-decline";
-        if (args.action === "bootstrap-decline" || (args.action === "bootstrap-clear" && readProjectNoTestBootstrap(project))) {
-            setProjectNoTestBootstrap(project, declined);
-        }
-        process.stdout.write(`${JSON.stringify({declined})}\n`);
-        return 0;
-    }
-    if (args.cmd === "audit" && args.action === "report-create") {
-        process.stdout.write(`${JSON.stringify(createDesignReport(stateRoot(), slug(), reportInput(args.input)))}\n`);
-        return 0;
-    }
-    if (args.cmd === "audit" && args.action === "baseline-read") {
-        if (!resolve(args.baselinePath).startsWith(join(stateRoot(), "projects", slug(), "designs") + sep)) {
-            throw new Error("audit baseline requires an exact file in the current project's designs directory");
-        }
-        process.stdout.write(`${JSON.stringify(readDesignBaseline(args.baselinePath))}\n`);
-        return 0;
-    }
-    if (args.cmd === "audit" && "reportPath" in args) {
-        checkProjectReport(args.reportPath);
-        let result: unknown;
-        if (args.action === "report-read") {
-            result = readDesignReport(args.reportPath);
-        } else if (args.action === "report-section") {
-            result = writeDesignReportSection(args.reportPath, args.target, reportInput(args.input));
-        } else if (args.action === "report-finding") {
-            result = writeDesignReportFinding(args.reportPath, args.target, reportInput(args.input));
-        } else if (args.action === "report-scores") {
-            result = writeDesignReportScores(args.reportPath, args.target, reportInput(args.input));
-        } else if (args.action === "baseline-write") {
-            result = writeDesignBaseline(args.reportPath);
-        } else {
-            result = finalizeDesignReport(args.reportPath, userInfo().username, currentBranch(true));
-        }
-        process.stdout.write(`${JSON.stringify(result)}\n`);
-        return 0;
+    if (args.cmd === "audit") {
+        return dispatchAudit(args);
     }
     if (args.cmd === "feedback") {
         checkProjectDesignDir(argv[2]!);
