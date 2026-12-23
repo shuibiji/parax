@@ -29,14 +29,17 @@ export function branchReviews(db: Database, job: JobRow, planId: string, since: 
 }
 
 /**
- * 查本轮同一工作分支上的最新评审或交付记录
+ * 在本轮指定方案和交付运行内取分支最新记录
  * @param db 当前连接
  * @param job 当前步骤
+ * @param plan 已选方案名，独立评审未选案时为空
+ * @param runId 交付选定的 QA 运行编号
  */
-export function latestJobReview(db: Database, job: JobRow) {
+export function latestJobReview(db: Database, job: JobRow, plan: string | null, runId: string | null) {
     return db.query<ReviewRow, (string | null)[]>(`SELECT * FROM parax_reviews
-        WHERE project_id = ? AND branch = ? AND kind = ? AND created_at >= ? ORDER BY rowid DESC LIMIT 1`)
-        .get(job.project_id, job.worktree_branch, job.skill_name, job.created_at);
+        WHERE project_id = ? AND branch = ? AND kind = ? AND created_at >= ?
+        AND (?5 IS NULL OR details_json->>'plan' = ?5) AND (?6 IS NULL OR details_json->>'qa_run_id' = ?6)
+        ORDER BY rowid DESC LIMIT 1`).get(job.project_id, job.worktree_branch, job.skill_name, job.created_at, plan, runId);
 }
 
 /**
@@ -68,20 +71,7 @@ export function published(db: Database, projectId: string, planId: string, branc
 }
 
 /**
- * 核对本轮指定的阶段批次是否已发布
- * @param db 当前连接
- * @param projectId 项目标识
- * @param planId 方案标识
- * @param phase 评审阶段
- * @param runId 批次标识
- */
-export function hasPhaseRun(db: Database, projectId: string, planId: string, phase: string, runId: string) {
-    return !!db.query(`SELECT 1 FROM parax_phase_tasks WHERE project_id = ? AND plan_id = ? AND phase = ? AND run_id = ?`)
-        .get(projectId, planId, phase, runId);
-}
-
-/**
- * 恢复时区分方案缺失与阶段尚未发布
+ * 按原批次取发布提交，区分方案缺失与阶段尚未发布
  * @param db 当前连接
  * @param projectId 项目标识
  * @param planId 方案标识
@@ -89,8 +79,8 @@ export function hasPhaseRun(db: Database, projectId: string, planId: string, pha
  * @param runId 批次标识
  */
 export function planPhaseRun(db: Database, projectId: string, planId: string, phase: string, runId: string) {
-    return db.query<{run_id: string | null}, string[]>(`
-        SELECT t.run_id FROM parax_plans p LEFT JOIN parax_phase_tasks t ON t.project_id = p.project_id
+    return db.query<{commit_sha: string | null}, string[]>(`
+        SELECT t.commit_sha FROM parax_plans p LEFT JOIN parax_phase_tasks t ON t.project_id = p.project_id
             AND t.plan_id = p.id AND t.phase = ? AND t.run_id = ? WHERE p.project_id = ? AND p.id = ?`)
         .get(phase, runId, projectId, planId);
 }

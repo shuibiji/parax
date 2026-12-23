@@ -73,6 +73,14 @@ describe("standalone plan design review contract", () => {
         expect(template).toContain('rm -f -- "$PLAN_TEMP"');
     });
 
+    test("managed no-UI exits reconcile approved references before returning without a phase", () => {
+        const gate = template.split("### UI Scope Gate")[1]!.split("## Phase 2:")[0]!;
+        expectOrder(gate, ["PLAN_SNAPSHOT.approvedMockups", "Managed single-stage", "replace-mockups", "Publish the Business Plan",
+            "read-published", "{ui:false}", "without a phase batch or checkpoint"]);
+        expect(gate).toContain("no changes");
+        expectOrder(template, ["{{DESIGN_SHOTGUN_LOOP}}", "`reviewPath`", "release the slot", "`reviewLog`", "{{DESIGN_OUTSIDE_VOICES}}"]);
+    });
+
     test("performs assessment and all visual choices before entering the review section", () => {
         expectOrder(template, ["## Phase 2: Design Assessment", "## Phase 3: Visual Mockups",
             "{{DESIGN_SETUP}}", "{{DESIGN_SHOTGUN_LOOP}}", "{{DESIGN_OUTSIDE_VOICES}}", "{{ANTI_SHORTCUT}}", "{{PRIOR_LEARNINGS}}", "{{SECTION:review-sections}}"]);

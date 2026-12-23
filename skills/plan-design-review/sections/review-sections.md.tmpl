@@ -1,6 +1,6 @@
 Choose the route for the phase that opened this Section:
 
-- **Phase 1:** run only **Merge Approved Mockups**, then return to the UI Scope Gate. Only a standalone no-UI reference change also runs **Publish the Business Plan** before returning. Skip all other steps in this Section on this visit.
+- **Phase 1:** run only **Merge Approved Mockups**, then return to the UI Scope Gate. Only a standalone or managed no-UI reference change also runs **Publish the Business Plan** before returning. Skip all other steps in this Section on this visit.
 - **Phase 4:** start below and follow the review through its applicable handoff.
 
 ## Phase 4: Technical Design Review
@@ -45,7 +45,7 @@ option's cost to specify now; and the risk of deferring it. Offer two or three v
 - **Keep current behavior**: retain that behavior and record the accepted result and rationale in the
   appropriate Plan fields, including any accepted residual risk.
 
-STOP until the finding is answered. Even an obvious correction requires the user's decision. Scores,
+Standalone: STOP until the finding is answered. Even an obvious correction requires the user's decision. Managed single-stage: use the entry's decision rules. Scores,
 image checks, and independent-model judgments are evidence, not approval. Board waits and feedback
 summary confirmations are process gates, not findings or counted design decisions.
 
@@ -278,7 +278,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
 A failed or unconfirmed publication stops before phase task publication, TODOs, or logs. Preserve the exact paths,
-accepted decisions, and actual command outcomes for Same-run Continuation. For a standalone Phase 1 no-UI reference update, return to the UI Scope Gate after readback: compare the list, explain the downstream impact and stop before phase tasks.
+accepted decisions, and actual command outcomes for Same-run Continuation. For a standalone or managed Phase 1 no-UI reference update, return to the UI Scope Gate after readback: compare the list, explain the downstream impact and stop before phase tasks.
 
 ### Publish Independent Phase Tasks
 
@@ -344,6 +344,8 @@ After implementation, run /parax:design-review for visual QA.
 Otherwise name the unresolved content and the user's decisions without claiming design-complete.
 This threshold is separate from Review Log's whole-Plan clean rule.
 
+Managed single-stage: write the flat main row specified at entry with `via: "autoplan"` instead of the standalone score wrapper below.
+
 {{PARAX_REVIEW_LOG}}
 
 {{REVIEW_DASHBOARD}}
@@ -353,6 +355,10 @@ This threshold is separate from Review Log's whole-Plan clean rule.
 {{CAPTURE_LEARNINGS}}
 
 ### Handoff
+
+Managed single-stage: after the applicable checks, return the publication receipt, review result and image evidence to the parent without choosing or starting another Skill.
+
+Standalone:
 
 Show the exact `PLAN_FILE` reference for the published Plan, exact task run ID,
 approved mockup paths, directions and Notes from the published snapshot, and the review result. Use the Dashboard and its effective `skip_eng_review` value. Ask for the next step in the shared question format, offering only applicable options:

@@ -111,6 +111,8 @@ Pass only approved deferrals and Add choices. If restricted plan mode prohibits 
 
 ### Persist the Review Ledger transaction
 
+Managed single-stage: use the entry's flat main record with `via: "autoplan"` instead of the standalone transaction below. Keep any usable outside result separate.
+
 {{PARAX_REVIEW_LOG}}
 
 After successful Ledger publication, execute the Plan Review direction summary defined under Capture Decisions, separately from earlier durable decisions. Use the actual mode, accepted scope, verdict and alternatives compared.
@@ -121,7 +123,9 @@ After successful Ledger publication, execute the Plan Review direction summary d
 
 ### Next review choice
 
-Use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:plan-design-review` first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer `/parax:plan-design-review` to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
+Managed single-stage: skip this choice and all next-skill dispatch. After the applicable closing checks, return the publication receipt and current `ui` to the parent.
+
+Standalone: use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:plan-design-review` first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer `/parax:plan-design-review` to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
 
 Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Unless `skip_eng_review=true`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case; allow a direct engineering choice. When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
 

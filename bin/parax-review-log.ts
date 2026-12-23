@@ -998,19 +998,13 @@ function qaShapeError(record: Record<string, unknown>): string {
     if (record["type"] !== "qa") {
         return "";
     }
-    if (!( ["qa", "qa-only"] as const).includes(record["owner"] as "qa" | "qa-only")) {
-        return "QA record owner must be qa or qa-only";
-    }
     if (
         typeof record["run_id"] !== "string"
         || !UUID_V4.test(record["run_id"])
     ) {
         return "QA record requires a lowercase UUID run_id";
     }
-    const result = record["qa_result"] as "PASS" | "FAIL" | "UNVERIFIED";
-    if (!("PASS" === result || "FAIL" === result || "UNVERIFIED" === result)) {
-        return "QA record qa_result must be PASS, FAIL, or UNVERIFIED";
-    }
+    const result = record["qa_result"];
     let expectedStatus = "unverified";
     if (result === "PASS") {
         expectedStatus = "clean";
@@ -1019,15 +1013,6 @@ function qaShapeError(record: Record<string, unknown>): string {
     }
     if (record["status"] !== expectedStatus) {
         return `QA record status must be ${expectedStatus} when qa_result is ${result}`;
-    }
-    if (!Number.isInteger(record["unverified"]) || (record["unverified"] as number) < 0) {
-        return "QA record unverified must be a non-negative integer";
-    }
-    if (typeof record["current"] !== "boolean") {
-        return "QA record current must be boolean";
-    }
-    if (typeof record["commit"] !== "string" || !/^[a-f0-9]{7,40}$/.test(record["commit"])) {
-        return "QA record requires a commit hash";
     }
     return "";
 }
@@ -1912,7 +1897,17 @@ function writeReviewRecords(
                     }
                 }
                 if (latest?.branch === current && isDeepStrictEqual({...canonical, ts: latest.record.ts}, latest.record)) {
-                    return latest.record;
+                    // Autoplan 先写需求审，取消设计时另起一轮，恢复设计时只复用本轮的设计审
+                    const skippedDesign = canonical.type === "plan-review" && canonical.via === "autoplan"
+                        && !requested.some(item => item.type === "plan-design-review")
+                        && rows.some(row => row.planId === dedupePlanId && row.branch === current && row.record.commit === commit
+                            && row.record.type === "plan-design-review" && row.record.via === "autoplan"
+                            && String(row.record.ts) >= String(latest.record.ts));
+                    const oldDesign = canonical.type === "plan-design-review" && String(latest.record.ts) < String(requested[0]!.ts);
+                    if (!skippedDesign && !oldDesign) {
+                        canonical.ts = latest.record.ts;
+                        return canonical;
+                    }
                 }
             }
             canonical.ts = new Date(firstTimestamp + additions.length).toISOString();

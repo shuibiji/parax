@@ -2,9 +2,11 @@
 
 ## 1. Scope
 
-`/parax:plan-review` 评审一份已经存在的正式 Plan：先挑战前提、比较方案、决定范围，再逐项检查架构、错误处理、安全、数据流和交互、代码质量、测试、性能、可观测性、部署、长期走向和界面，最后按宿主规则处理外部意见。已有适用决定直接沿用，仍需取舍的实质问题由用户逐个决定，接受的修改写回同一份 Plan。它不写代码，不改 Plan 的身份，不增加 `Supersedes:`。
+`/parax:plan-review` 评审一份已经存在的正式 Plan：先挑战前提、比较方案、决定范围，再逐项检查架构、错误处理、安全、数据流和交互、代码质量、测试、性能、可观测性、部署、长期走向和界面，最后按宿主规则处理外部意见。已有适用决定直接沿用，仍需取舍的实质问题按调用方式逐个决定，接受的修改写回同一份 Plan。它不写代码，不改 Plan 的身份，不增加 `Supersedes:`。
 
 ## Invocation Modes
+
+[受管单阶段](orchestration-doc.md#m4-automatic-modes)：`auto` 或 `autopilot` 指定正式 Plan，完整执行本阶段。方案、模式和发现等范围内的常规取舍按 `auto_policy` 处理，逐项把决定和理由放入 `events`，替代手动提问和等待。越界、缺权或需本人接受风险时停下交父控，不代签。外审走[父控交接](scripts/resolvers/gen-planning-voice-protocol.md#managed-review)。本阶段自行发布 Plan 修订、阶段任务，主记录用 `parax-review-log.ts write` 写带 `via: "autoplan"` 的扁平对象，替代独立入口的事务包装。回交发布回执与 `ui`，由父控派下一步。
 
 独立调用时执行本文完整流程，包括逐项用户决定、三家宿主在主体检查后的单份 Outside Voice，以及本入口自己的发布和交接。作为 Autoplan 阶段时，完整调查、范围判断、十一项检查、失败模式和任务职责不变；入口选择、修订准备、决定分类、发布与退出按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary)。只读取共用最新 `PLAN_TEMP`，保留本阶段准确任务语义输入；需求外部复核在前提、备选和范围判断之后、十一项检查之前执行 Autoplan 双路规则，不再执行独立入口末尾的单份复核。最终回到 Autoplan，不启动本入口的下一 Skill 选择。下面的独立入口顺序不在编排中重复执行。
 
@@ -65,6 +67,7 @@
 
 ```text
 Invocation mode
+  ├─ Managed single-stage → assigned Plan → reviewed revision and tasks → phase record → return receipt and ui to parent
   ├─ Autoplan inline → latest shared PLAN_TEMP → full Plan Review with Autoplan decisions and early outside voices → retain phase inputs → return to Autoplan
   └─ Standalone → follow the standalone flow below
 Standalone:
@@ -142,7 +145,7 @@ TODO 选择 Build → 加入本轮 Plan 和任务，按最新范围补查或重�
 skip_eng_review=true → 不推荐工程评审
 已有评审早于本次改变 → 说明旧工程结论与清单可能过期，按开关推荐适用重评，不自动执行
 SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影响旧批准图时，提供 PDR 原引用更新选项
-交接选择评审或先不跑 → 完成本轮收尾后，按当前宿主已有方式传入准确 Plan 并执行所选 Skill，直交 Case 时一并传阶段任务回执路径，或按用户选择结束
+交接选择评审或先不跑 → 完成本轮收尾后，按当前宿主已有方式传入准确 Plan 并执行所选 Skill，直交 Case 时一并传阶段任务回执中的 `run_id`，或按用户选择结束
 未完整取得分段正文就写总结 → 按宿主方式取得全文后据此重做评审
 准备退出 → 记录经验并执行公共退出检查
 ```
@@ -152,6 +155,7 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Autoplan inline | 按 Invocation Modes 执行完整业务核心，不执行独立入口及收尾 | 共用 Autoplan 的准确 Plan、最新工作稿和最终关口 | 不重选 Plan、不重复外审、不提前发布或退出；完整需求检查不缩减 |
+| 受管单阶段 | 按 Invocation Modes 自行发布本阶段 | 范围内的常规决定交父控记账；外审交出提示后释槽，续步消费结果 | 返回准确批次号和 `ui`，不选择或启动下一步 |
 | 形成长期决定 | 按入口 Capture Decisions 即时记录，收尾方向摘要另行执行 | 贯穿流程的公共决定规则 | 不等正式 Plan 发布，不把普通问题当长期决定 |
 | 没有适用的正式 Plan | 停止并推荐先运行 `/parax:plan` | Plan Selection Policy: plan-review | 不做无 Plan 的普通评审 |
 | 已取得准确 Plan | 准备同一份 Plan 的唯一修订 | prepare-revision 返回准确路径后，再 read-revision | 保留返回的 PLAN_FILE、PLAN_TEMP 和严格回读的 PLAN_SNAPSHOT |
@@ -207,7 +211,7 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | skip_eng_review=true | 不推荐工程评审 | Phase 6 | 不改变本次评审结果 |
 | 已有评审早于本次改变 | 说明旧结论与 QA 清单可能未覆盖，按开关推荐适用重评 | Phase 6 | 依据本轮实际确认的变化；不把旧记录说成新证据，不自动重跑或改写清单 |
 | SCOPE_REDUCTION 的交接 | 不推荐完整设计评审；已确认取消影响旧批准图时提供 PDR 原引用更新选项 | Phase 6；按 PDR UI Scope 处理引用，不在本 Skill 改设计节点 | 无 UI 不生图或补做七项设计评审；旧引用只按已确认的较小范围更新 |
-| 交接选择评审或先不跑 | 完成本轮收尾后交接或结束 | Phase 6 选择；Exit Plan Mode Gate 后按当前宿主已有 Skill 调用或加载执行方式运行 | 传入准确 PLAN_FILE 和最新已发布快照，直交 Case 另传阶段任务回执路径；取得所选入口完整正文并执行；不跳过本轮收尾 |
+| 交接选择评审或先不跑 | 完成本轮收尾后交接或结束 | Phase 6 选择；Exit Plan Mode Gate 后按当前宿主已有 Skill 调用或加载执行方式运行 | 传入准确 PLAN_FILE 和最新已发布快照，直交 Case 另传阶段任务回执中的 `run_id`；取得所选入口完整正文并执行；不跳过本轮收尾 |
 | 未完整取得分段正文就写总结 | 按宿主方式取得全文后据此重做评审 | Section self-check；Sections | Claude 读取分段指针目标，Codex 和 AGY 使用内联正文；不凭记忆完成 |
 | 准备退出 | 记录经验并执行公共退出检查 | Capture Learnings / Exit Plan Mode Gate | 实际报告和记录已产生；统一评审报告保持最后 |
 
@@ -356,7 +360,7 @@ Bash 运行共享 CLI 和 `parax-agent.ts --host <host>`；Read、Glob、Grep �
      Reuses:  [existing code and patterns]
    ```
 
-   至少两个，非简单 Plan 优先三个；其中一个是改动最小的方案（文件最少、差异最小），一个是长期最好的架构，两者同等考虑，不因为小就推荐小方案；正确答案是重写时直接说。只有一个方案成立时，具体说明其他方案为什么不成立，不编假选项。写出 `RECOMMENDATION: Choose [X] because [reason].`，理由对应一条工程偏好；用户本轮已明确选定同一具体方案时直接沿用。其余情况用一次 AskUserQuestion 列出方案，格式与完整度处理引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)。**STOP**：用户选定之前，不进入 Phase 3；推荐的方案和 Plan 现在的方向一样，也要用户确认。
+   至少两个，非简单 Plan 优先三个；其中一个是改动最小的方案（文件最少、差异最小），一个是长期最好的架构，两者同等考虑，不因为小就推荐小方案；正确答案是重写时直接说。只有一个方案成立时，具体说明其他方案为什么不成立，不编假选项。写出 `RECOMMENDATION: Choose [X] because [reason].`，理由对应一条工程偏好；用户本轮已明确选定同一具体方案时直接沿用。受管取舍按[调用方式](#invocation-modes)处理。独立调用尚未选定时用一次 AskUserQuestion 列出方案，格式与完整度处理引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)。**STOP**：用户选定之前，不进入 Phase 3；推荐的方案和 Plan 现在的方向一样，也要用户确认。
 
 ### Phase 3: Scope Review
 
@@ -527,7 +531,7 @@ Recommendation: <specific correction and reason>
 
    发布前把 Phase 5 至 6 新接受的可实施工作并入本轮完整任务输入；有变化时重新执行同一 emit 步骤并严格回读，保留这份最终输入给发布后的阶段任务步骤。工作稿未再改动时复用最后一次严格回读的 `PLAN_SNAPSHOT`，据此确认接受的基础修改、失败模式和实施任务都在，没有新的二级标题，Plan 身份没有变。发布失败时停止，后面的产物和记录都不写；不直接改正式 Plan 修补。发布已成功而严格回读未完成时，只补读同一 `PLAN_FILE`，成功后再发布阶段任务。
 
-6. 正式 Plan 发布并严格回读后，引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 的 `plan-review` publish 步骤，用保留的最终输入对照本阶段决定和已发布任务节点。发布命令以同一 `$PLAN_FILE` 作为绑定的正式 Plan 和任务来源，只有发布成功后才清理暂存输入，保留回执 `PHASE_TASKS_PUBLISHED` 中的准确路径。
+6. 正式 Plan 发布并严格回读后，引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 的 `plan-review` publish 步骤，用保留的最终输入对照本阶段决定和已发布任务节点。发布命令以同一 `$PLAN_FILE` 作为绑定的正式 Plan 和任务来源，只有发布成功后才清理暂存输入，保留回执 `PHASE_TASKS_PUBLISHED` 中的 `run_id`。
 
 7. 随后引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，传入 Phase 3 已延期和本阶段选择 Add 的条目；这些决定不重复询问。有已批准的条目待写入，且[宿主计划模式禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，保留已发布的 Plan、阶段任务和原决定，写入前明确说明尚未保存，继续完成 Ledger、决定摘要、看板、报告和 Exit Plan Mode Gate；实际退出计划模式后，再沿用原决定和既有 `add` 写入并按实际回执报告。
 
@@ -544,7 +548,7 @@ Recommendation: <specific correction and reason>
     - 尚无适用的已完成 Case 结果，且用户本轮没有明确选择时，提供 `/parax:plan-case-review` 选项，说明它维护采用 BDD 表达、供实现和验收使用的产品／业务行为用例；已有适用结果或明确选择时尊重现有结果和选择，不重复问；不把生成用例说成已经实现或执行测试。
     - `skip_eng_review=true` 时不推荐工程评审；否则强烈建议在适用的设计和用户选做的 Case 之后运行 `/parax:plan-eng-review`，也允许用户直接选择工程评审或先不跑。本次扩大或缩小范围、取消 UI 或功能、改变架构方向时，说明受影响的旧 CASE、工程结论及 QA 清单需要按最新要求重新核对；未关闭工程建议时推荐重新工程评审，不自动重跑或改写其他生产者的产物。
     - 已有设计评审不再覆盖本次接受的界面变化时一并说明；有 UI 范围时提醒实现完成后运行 `/parax:design-review` 检查实际页面。
-    - 用一次 AskUserQuestion 只列适用选项：`/parax:plan-design-review`、`/parax:plan-case-review`、`/parax:plan-eng-review`、先不跑。保留选择，继续完成第 13 步、Section self-check 和 Exit Plan Mode Gate；然后才按当前宿主已有的 Skill 调用或加载执行方式运行用户选中的一个评审，传入准确 `PLAN_FILE` 和报告写回后的最新已发布快照；直接交给 `/parax:plan-case-review` 时一并传入第 6 步 `PHASE_TASKS_PUBLISHED` 返回的准确路径。通过已有生成 Skill 路径取得完整正文并执行该入口合同。先不跑也完成这些收尾再结束，不默认串行运行其余评审。
+    - 用一次 AskUserQuestion 只列适用选项：`/parax:plan-design-review`、`/parax:plan-case-review`、`/parax:plan-eng-review`、先不跑。保留选择，继续完成第 13 步、Section self-check 和 Exit Plan Mode Gate；然后才按当前宿主已有的 Skill 调用或加载执行方式运行用户选中的一个评审，传入准确 `PLAN_FILE` 和报告写回后的最新已发布快照；直接交给 `/parax:plan-case-review` 时一并传入第 6 步 `PHASE_TASKS_PUBLISHED` 返回的 `run_id`。通过已有生成 Skill 路径取得完整正文并执行该入口合同。先不跑也完成这些收尾再结束，不默认串行运行其余评审。
 
 13. 引用 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md)，当前 Skill 为 `plan-review`；结束前的回顾同时引用 [Completion Status](scripts/resolvers/preamble/gen-completion-status.md)。不把普通问题、范围决定、任务和统计重复当作长期经验。
 

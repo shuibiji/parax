@@ -20,10 +20,10 @@ import {checkManagedReceipt, type ManagedEvent} from "./mode-autopilot";
 import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "./mode-guided";
 import {isSingleStep, standardSkill} from "./mode-standard";
 import {reclaimDeadSlots} from "./runtime-slots";
-import {hasPhaseRun, hasQaReview, latestJobReview, latestTest, shipQaStats} from "./runtime-evidence";
+import {hasQaReview, latestJobReview, latestTest, planPhaseRun, shipQaStats} from "./runtime-evidence";
 import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
-import {decideShipQaReuse, type ShipQaDecision} from "./runtime-qa-reuse";
-import {reconcileJob, type Checkpoint as Point, type Continuation} from "./runtime-recovery";
+import {decideShipQaReuse, qaPlanInputs, type ShipQaDecision} from "./runtime-qa-reuse";
+import {pendingPhaseStep, reconcileJob, type Checkpoint as Point, type Continuation} from "./runtime-recovery";
 import {
     isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree,
     type SupervisedResult as Call,
@@ -41,7 +41,6 @@ const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
 const directory = projectStateDir(stateRoot, slug);
 
-type ReviewDetails = {plan?: string; qa_run_id?: string};
 type PlatformRow = {
     title: string;
     source_branch?: string; target_branch?: string; source_project_id?: number; target_project_id?: number;
@@ -67,6 +66,7 @@ interface Receipt {
     sourceRepo?: string;
     sourceProjectId?: number;
     testedPatch?: string;
+    verificationSummary?: string;
     docsDone?: boolean;
     title?: string;
     body?: string;
@@ -214,11 +214,13 @@ function platform(job: JobRow, point: Point, state: State): Point {
 }
 
 /**
- * 查本轮同一工作分支上的最新评审或交付记录
+ * 在已选方案内查本轮分支的最新评审
  * @param job 当前步骤
+ * @param state 本步选定的方案
  */
-function latestReview(job: JobRow) {
-    return withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job));
+function latestReview(job: JobRow, state: State) {
+    const plan = state.planPath ? projectPlanRef(state.planPath, slug)!.planKey : null;
+    return withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job, plan, null));
 }
 
 /**
@@ -227,10 +229,9 @@ function latestReview(job: JobRow) {
  * @param state 本步交接材料
  */
 function cleanReview(job: JobRow, state: State) {
-    const row = latestReview(job);
+    const row = latestReview(job, state);
     if (row?.status === "clean" && row.id !== state.priorReviewId
-        && row.commit_sha === query(job.worktree_path!, "git", "rev-parse", "--short", "HEAD")
-        && (!state.planPath || (JSON.parse(row.details_json) as ReviewDetails).plan === projectPlanRef(state.planPath, slug)!.planKey)) {
+        && row.commit_sha === query(job.worktree_path!, "git", "rev-parse", "--short", "HEAD")) {
         return row;
     }
 }
@@ -244,7 +245,7 @@ function reviewPublished(job: JobRow, state: State) {
     if (job.skill_name !== "review" || !state.reviewLog) {
         return false;
     }
-    const row = latestReview(job);
+    const row = latestReview(job, state);
     return row && row.id !== state.priorReviewId;
 }
 
@@ -325,8 +326,9 @@ function recordQa(job: JobRow, state: State, run: QaRun) {
     claimLedger(job, state);
     const exists = withParaxDbReadOnly(stateRoot, db => hasQaReview(db, job, run.runId));
     const cwd = job.worktree_path!;
-    const {current, reasons} = checkQaRunSnapshot(run, {repoRoot: cwd, casePath: run.caseEvidence.path, designPaths: run.designEvidence.paths,
-        commit: run.source.commit, dirty: false, targetRevision: state.receipt?.targetRevision ?? null});
+    const inputs = run.plan && qaPlanInputs(stateRoot, slug, run.plan.path);
+    const {current, reasons} = checkQaRunSnapshot(run, {repoRoot: cwd, casePath: inputs?.casePath ?? null,
+        designPaths: inputs?.designPaths ?? [], commit: run.source.commit, dirty: false, targetRevision: state.receipt?.targetRevision ?? null});
     if (exists) {
         return reasons;
     }
@@ -358,12 +360,9 @@ function recordShip(job: JobRow, state: State) {
     const exempt = qa.action === "exempt_no_run";
     const runId = exempt ? "none" : qa.runId;
     claimLedger(job, state);
-    const old = latestReview(job);
+    const old = withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job, key, runId));
     if (old?.status === "shipped" && old.commit_sha === query(cwd, "git", "rev-parse", "--short", "HEAD")) {
-        const record: ReviewDetails = JSON.parse(old.details_json);
-        if (record.plan === key && record.qa_run_id === runId) {
-            return;
-        }
+        return;
     }
     const input = {...ledger, type: "ship", status: "shipped", plan: key, qa_run_id: runId,
         qa_result: exempt ? "NOT_APPLICABLE" : qa.overall, qa_unverified: exempt ? 0 : state.qaUnverified};
@@ -418,9 +417,10 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         if (skill === "plan-design-review" && !point && receipt?.ui === false) {
             return;
         }
-        if (point?.kind !== "phase" || point.phase !== skill
-            || !withParaxDbReadOnly(stateRoot, db => hasPhaseRun(db, job.project_id, point.planId, skill, point.runId))) {
-            throw new Error("Missing published phase batch");
+        const pending = point?.kind === "phase" && point.phase === skill
+            ? pendingPhaseStep(stateRoot, job.project_id, point) : "phase";
+        if (pending) {
+            throw new Error(pending === "phase" || pending === "missing_plan" ? "Missing published phase batch" : `Pending ${pending}`);
         }
     } else if (skill === "implement") {
         const test = point?.kind === "implement"
@@ -446,7 +446,8 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         } else if (dirty || test.commit_sha !== head) {
             throw new Error("Missing current unit test evidence");
         }
-        state.evidence = {testId: test.id};
+        state.evidence = {testId: test.id, command: test.command, exitCode: test.exit_code,
+            summary: receipt?.verificationSummary, logPath: test.log_rel_path && join(directory, test.log_rel_path)};
         return guided ? guidedNext(skill) : undefined;
     } else if (skill === "review") {
         const row = cleanReview(job, state);
@@ -467,8 +468,13 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         }
         state.evidence = {runId: run.runId, overall: run.overall};
         const reasons = recordQa(job, state, run);
+        // 提交前的复测会留下脏树记录，已提交的修复须回到评审
+        const repaired = job.workflow_mode !== "standard" && state.qaBase && state.qaBase !== run.source.commit
+            && run.commits.some(item => item.commit === run.source.commit && run.issues.some(issue => issue.id === item.issueId
+                && issue.disposition === "fixed" && run.executions.some(step => step.id === issue.executionId && !step.terminal)));
         if (run.overall !== "PASS" || run.issues.some(issue => issue.disposition === "open")
-            || reasons.some(reason => reason !== "Plan-bound input contents at execution are unavailable for comparison")) {
+            || reasons.some(reason => reason !== "Plan-bound input contents at execution are unavailable for comparison"
+                && !(repaired && reason === "Worktree changes at execution or in the current checkout are outside the recorded commit"))) {
             throw new Error("QA not cleared");
         }
         if (!guided) {
@@ -507,21 +513,27 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
     }
     const planId = state.planPath && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id;
     const context = {jobId: job.id, skill: job.skill_name, assignment: job.assignment, plan: state.planPath, planId,
-        checkpoint: state.receipt?.checkpoint,
+        checkpoint: state.receipt?.checkpoint, batches: state.batches, verification: state.verification,
         approvedDecisions: state.approvedDecisions, gateVersion: state.gateVersion, receipt: state.receipt,
         reviewLog: state.reviewLog, qa: state.qa, handoff, receiptPath: state.receiptPath};
     return [
         JSON.stringify(context),
-        `Execute only ${getHostConfig(job.agent_code).skillPrefix}${job.skill_name} under the existing authorizations. Never merge, force push or release.`,
+        `Execute only ${getHostConfig(job.agent_code).skillPrefix}${job.skill_name} under the existing authorizations. `
+            + (job.skill_name === "ship" ? "Never merge a PR/MR or merge into the base branch, force push or release."
+                : "Never merge, force push or release."),
         "After user confirmation and before switching branches, record 'Switch to <branch>' on the original branch with source: user and session: <jobId>.",
         "Save a JSON object at receiptPath before side effects and at exit."
             + " Return a native final answer. Stop for human decisions: {gate:question}.",
         "For a Plan draft gate use {checkpoint:{kind:'gate',draftPath}}. Never approve."
             + " For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog and report only new events."
             + " Set requireSameThread only for a mandatory follow-up.",
-        "For a design review without UI return {ui:false} without a phase batch or checkpoint.",
+        "For a design review without UI resolve any existing approved mockups first, then return {ui:false} without a phase batch or checkpoint.",
         "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence;"
             + " qa needs runId. Publish Plan and review via the normal writers and save the exact published planPath.",
+        "For design, case and engineering phases, retain the input and runId; resume a published batch by ID without republishing."
+            + " Set checkpoint.readBack=true only after strict readback. For case include checkpoint.publicationCommit from independent publication-time evidence.",
+        "Implement: use the supplied batches and include verificationSummary with key results, coverage and unfinished work for Review.",
+        "QA: include the current top-level targetRevision, or null if unknown.",
         "For tests before commit, save git diff --binary HEAD to a private file before testing"
             + " and pass its absolute testedPatch path. Include new files in the tested diff.",
         "For forks, pass host/owner/repo as targetRepo and sourceRepo, plus GitLab sourceProjectId.",
@@ -722,6 +734,28 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
 }
 
 /**
+ * 按原调用回执核实本阶段的发布批次或无界面交接
+ * @param step 待续接的评审步骤
+ * @param plan 当前正式方案
+ */
+export function publishedPhaseRevision(step: JobRow, plan: {id: string; updated_at: string}) {
+    const state = summary(step);
+    // 停派会刷新任务时间，已归档回执以原主步的结算时间为准
+    const finished = !state.receiptPath && listJobRuns(stateRoot, step.id).findLast(item => item.run_kind === "step")?.finished_at;
+    const savedAt = state.receiptPath ? statSync(state.receiptPath, {throwIfNoEntry: false})?.mtimeMs : finished && Date.parse(finished);
+    if (!savedAt || plan.updated_at < step.created_at || Date.parse(plan.updated_at) > savedAt) {
+        return false;
+    }
+    readReceipt(state);
+    const point = state.receipt?.checkpoint;
+    if (step.skill_name === "plan-design-review" && state.receipt?.ui === false && !point) {
+        return true;
+    }
+    return point?.kind === "phase" && point.phase === step.skill_name && point.planId === plan.id
+        && !!withParaxDbReadOnly(stateRoot, db => planPhaseRun(db, step.project_id, plan.id, point.phase, point.runId)?.commit_sha);
+}
+
+/**
  * 读主步检查点，人工决定只沿用父控保存的原版答复
  * @param state 当前回执
  */
@@ -777,7 +811,7 @@ function readReceipt(state: State) {
  */
 export function hasReviewDecision(job: JobRow, events?: ManagedEvent[]) {
     return (job.workflow_mode === "auto" || job.workflow_mode === "autopilot")
-        && events?.some(event => event.type === "decision" && !event.proposal);
+        && events?.some(event => event.type === "decision");
 }
 
 /**
@@ -820,7 +854,7 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             state.reviewLog = stdoutPath;
             if (job.skill_name === "review") {
                 // 主步消费外审后发布的记录须晚于这次交接
-                state.priorReviewId = latestReview(job)?.id;
+                state.priorReviewId = latestReview(job, state)?.id;
             }
         } else if (state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate") {
             target = JOB_STATUS.GATE_PENDING;

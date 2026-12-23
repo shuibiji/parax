@@ -4,7 +4,7 @@
 
 Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确认最终结果。本入口编排 Plan Review、适用的 Plan Design Review、Plan Case Review 和 Plan Eng Review；不另建 Plan，不实现应用，不运行可选 Case Review、Design HTML、实际页面 Review、QA 或 Ship。
 
-[受管自动档](orchestration-doc.md#m4-automatic-modes) `auto` 和 `autopilot` 沿用同一评审顺序：需求评审、涉及 UI 时的设计评审、用例评审、工程评审。需求评审和用例主审每轮都要完成。
+[受管自动档](orchestration-doc.md#m4-automatic-modes) `auto` 和 `autopilot` 沿用同一评审顺序：需求评审、涉及 UI 时的设计评审或无 UI 时的原批准图核对、用例评审、工程评审。需求评审和用例主审每轮都要完成。
 
 本入口使用现有 TS 保证严格读写，保留已定业务并引用 ParaX 自有动态构建。Case 主审维护采用 BDD 表达的产品／业务行为用例，按自己的合同作为独立行为评审接入四阶段编排。
 
@@ -126,7 +126,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | Test Plan Artifact | Tests 段生成，后续变化更新受影响部分 | 工程合同既定 write/read | 非 UI、无测试框架也不省略；最后交准确成功路径 |
 | Zero tasks | 零工作也是实际阶段结果 | 保留零任务输入用于预览，最终批准后照常发布该阶段批次，以 `empty-run` 记录零任务 | 不为场景、图片、日志或报告本身制造实施任务 |
 | Task aggregation | 同一阶段适用性同时决定运行与本轮任务入选 | 按本轮适用阶段的保留输入预览；最终批准后才逐阶段发布、读回，再按相同阶段汇总 | 不另加聚合器或聚合后删改，不把历史入选当作本轮批准 |
-| Skipped phase history | 本轮无 UI 就不把旧设计任务纳入本轮汇总 | 现有聚合选取使用编排已确定的阶段适用性；历史文件保留 | 跳过不写设计完成记录，不伪造零任务，不影响独立来源读取 |
+| Skipped phase history | 本轮无 UI 就不把旧设计任务纳入本轮汇总 | 取消设计审时，`write-autoplan` 以新的需求审记录标记本轮起点；重新纳入设计审时只复用本轮设计记录。相同输入重试仍复用本轮记录 | `guided` 按本轮交账和已锁批次判定设计审。保留的批准图仍须核对 CASE 引用，跳过设计审时不写设计完成记录，不伪造零任务，不影响独立来源读取 |
 | Required phase incomplete | 必跑阶段未完成时停止聚合 | 缺少本轮阶段输入或发布失败时停止聚合，说明未完成项 | 不从旧历史补成已完成，也不静默缩小必跑阶段 |
 | Incomplete outputs | 按阶段适用性核对，合法缺席不补做 | 可补的缺项最多两次，仍缺如实列明；必需输入未取得只停依赖步骤 | 需求无失败模式、工程无新代码路径时接受对应表已移除；不把缺少必需产物批准成成功 |
 | Approve | 只接受最终展示并核对的版本 | 重读实际 CASE 与最终共享稿核对，再按 Publication 依次发布阶段任务及正式 Plan；Case 主审按公共记账规则传入 Autoplan 来源；不再次复制 CASE | 如实记录未决事项；结构校验失败就停止发布 |
@@ -139,7 +139,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | Same-run continuation | 原父级确认同一项目、分支、Plan 和调用关系 | 用原路径、决定、输入、计数、命令结果和实际文件定位首个未完成步骤 | 不重建共享稿或恢复点，不重置三轮修订和缺项补做次数，不转独立 Case 收尾 |
 | Writer succeeded or invocation active | 只补原读回，或等待原调用终态 | Plan、CASE、恢复点、任务和报告各沿原路径；外审用原实际调用 | 不重放成功写入或外审，未确认写入只沿所属工具规则处理 |
 | Missing evidence or changed content | 缺必要证据用 NEEDS_CONTEXT；不可读或非法完成结果报错 | 明示缺项；内容不符时按原决定和最早受影响阶段复查，工程最后 | 不凭文件存在认定完成，不重造成功清理的输入，不用旧批准发布新内容 |
-| Phase or aggregation unfinished | 只补该阶段或聚合的剩余步骤 | Case 已完成时用 `readPlanCase` 读回本轮 CASE 后继续工程；任务用原保留输入、准确阶段路径和原 TS 聚合 | 不重跑全部阶段补输入，不用历史结果顶替，不重复已完成阶段发布 |
+| Phase or aggregation unfinished | 只补该阶段或聚合的剩余步骤 | Case 已完成时用 `readPlanCase` 读回本轮 CASE 后继续工程；任务用原保留输入、准确阶段批次号和原 TS 聚合 | 不重跑全部阶段补输入，不用历史结果顶替，不重复已完成阶段发布 |
 | Gate or records unfinished | 未答等原关口；修订回受影响步骤；明确拒绝则本轮结束 | 批准后仅补未完发布、日志、同次报告；根 TODO 原先禁写时保留输入，实际退出后按原决定 add | 不重放成功写入、不重问已准事项；待写 TODO 不挡独立收尾和退出 |
 | New review | 用户明确重新发起才新建一轮 | 从正式 Plan 新入口，重读同归属实际 CASE | 不沿用旧轮通过结论，CASE 身份不随临时稿或重跑时间改变 |
 | Completion | 交真实产物与限制 | 报告以本轮最后工程阶段为当前评审，只传工程逐项未决及适用对照，其他阶段未决沿账本汇总；同次报告、经验和准确路径交付 | 不重复汇总未决，不自动运行下游，不把 Autoplan 记录当 Ship 准入 |
@@ -274,7 +274,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 4. 保留现有 `parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"` 批量入口，提交需求、适用设计、工程及需求/工程双路结果。已有 `planReview`、`planReviewVoice`、`designReview`、`engineeringReview`、`engineeringReviewVoice` 五个对象保持各自职责；无 UI 时 designReview 为 null。需求结果的 mode、范围计数、实际发现及状态按需求评审合同表达完整，不以编排来源为由丢掉已定义字段；工程按下方 Batch Review Input 提交 `engineeringReview`；设计按公共合同的 Autoplan 字段，不制造 standalone 分数。保留既有批内校验、准确 Plan 绑定、原子写入和严格回读，由命令写入项目库。Case 主审按[公共记账规则](scripts/resolvers/gen-parax-review-log.md)另经标准输入交给通用 `write`，传入 `via:"autoplan"`，不扩成第六个嵌套 Case 输入对象。两个保存步骤分别报告真实结果，不伪称它们属于同一原子事务。
 5. 需求和工程的既有 `autoplan-voices` 行由上一步同一批量入口写入，不重复单写；Case 外部结果使用其既定 `outside-voice` 归属和有效性规则。没有有效结果不制造共识或 Case 外部记录。设计工具自身的真实调用记录不替代设计主审结果；统一报告不把编排双声混成 standalone Outside Voice。
 6. 全部应写主审结果成功后，使用本轮最后完成的工程阶段作为报告的当前评审，调用已有 TS 接口 `parax-review-log.ts render-report "$PLAN_FILE" --review plan-eng-review --cross-model "$CROSS_MODEL"`。只把本轮工程阶段实际未决逐项作为 `--unresolved "<item>"` 参数传给这次调用；需求、设计和 Case 的未决由已有账本汇总，不把全阶段未决重复塞进工程输入。`CROSS_MODEL` 按公共报告规则提供该工程阶段实际可见的一行对照，不满足条件时传空值。保留完整 REVIEW_OUTPUT，原样展示 dashboard，再把同次返回的 reportPath 通过既有 Plan report 修订链写入同一 Plan 并严格回读。报告仍覆盖同一 Plan 的各阶段真实结果和准确 CASE 链接，不在 Autoplan 下展开通用 Ship 准入块，不由模型另算报告，也不等下一次独立评审补报告。这是已发布业务 Plan 的报告更新，不声称整轮只能发生一次文件写入。
-7. 按公共规则完成适用经验和各阶段已有的收尾摘要；长期决定仍按已载入的即时规则处理，收尾不重复写入已经保存的决定。执行阶段 Section self-check，交付准确 Plan、CASE、阶段任务和工程清单路径、恢复点位置、实际未决与限制。推荐后续实施，不再把 Case 当作必跑的下一独立阶段，也不自动运行 Implement、Review、QA 或 Ship。
+7. 按公共规则完成适用经验和各阶段已有的收尾摘要；长期决定仍按已载入的即时规则处理，收尾不重复写入已经保存的决定。执行阶段 Section self-check，交付准确 Plan 和 CASE 引用、阶段任务 `run_id`、工程清单 ID、恢复点 ID、实际未决与限制。推荐后续实施，不再把 Case 当作必跑的下一独立阶段，也不自动运行 Implement、Review、QA 或 Ship。
 
 合法但存在未决的结果只能按实际情况完成并说明顾虑；未完成业务、无效文件和写入失败按实记录。业务产物、阶段任务、主审账本或报告保存失败时停止后续依赖写入，说明哪些已经成功、哪些未完成，保留诊断；恢复时先核实实际成功结果，只处理所属工具允许继续的未完成步骤。决定日志、Learning 和工具内部统计的失败按各自公共合同执行；其中明确允许报告后继续的分支不扩大成业务产物回滚或否定已发布 Plan。
 

@@ -6,7 +6,7 @@ import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
@@ -54,6 +54,28 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(result.stdout).toBe("");
     });
 
+    test("creates distinct managed JSON inputs when mktemp leaves non-trailing Xs literal", () => {
+        const root = mkdtempSync(join(tmpdir(), "task inputs-"));
+        try {
+            const block = output.match(/```bash\n([\s\S]*?)```/)![1]!;
+            const result = spawnSync("bash", ["-c", `mktemp() {
+  (set -C; : > "$1") && printf '%s\\n' "$1"
+}
+${block}
+${block}`], {env: {...process.env, PARAX_STATE_ROOT: root}, encoding: "utf8"});
+            expect(result.status, result.stderr).toBe(0);
+            const paths = [...result.stdout.matchAll(/^IMPLEMENTATION_TASKS_INPUT=(.+)$/gm)].map(match => match[1]!);
+            expect(new Set(paths).size).toBe(2);
+            for (const path of paths) {
+                expect(dirname(path)).toBe(join(root, "tmp"));
+                expect(path.endsWith(".json")).toBe(true);
+                expect(readFileSync(path, "utf8")).toBe("");
+            }
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     test("hands the same printed path to the host editor and the next shell", () => {
         expect(output).toContain("host's file editor");
         expect(output).toMatch(/new shell[^.]*printed path/i);
@@ -78,22 +100,25 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(design.replace(/\s+/g, " ")).toContain("Task priorities describe implementation work: P1 must be resolved before release, P2 should land on this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate.");
     });
 
-    test.each(["plan-design-review", "plan-case-review"])("matches the %s delivery read to its publication and retained tasks", (phase) => {
+    test.each(["plan-design-review", "plan-case-review", "plan-eng-review"])("matches the %s delivery read to its publication and retained tasks", (phase) => {
         const text = genPhaseTasksPublish(phase).replace(/\s+/g, " ");
         expect(text).toContain(`publish '${phase}' "$PLAN_FILE" "$PLAN_FILE"`);
         expect(text).toContain('read "$PHASE_TASKS_FILE"');
         expect(text).toMatch(/`path` \(run ID\) to the publish receipt/i);
         expect(text).toContain("`source_finding`");
         expect(text).toContain("evidence from the time of publication");
-        if (phase === "plan-design-review") {
-            expect(text).toContain("Display the exact task run ID");
-        } else {
+        expect(text).toContain("`readBack: true`");
+        if (phase === "plan-case-review") {
             expect(text).toContain("commit comparison is pending");
             expect(text).toContain("only the handoff that requires it");
+            expect(text).toContain("`publicationCommit`");
+        } else {
+            expect(text).toContain("Display the exact task run ID");
+            expect(text).not.toContain("commit comparison is pending");
         }
     });
 
-    test.each(["plan-design-review", "plan-case-review"])("keeps the %s publication run ID when the delivery read fails", (phase) => {
+    test.each(["plan-design-review", "plan-case-review", "plan-eng-review"])("keeps the %s publication run ID when the delivery read fails", (phase) => {
         const block = genPhaseTasksPublish(phase).match(/```bash\n([\s\S]*?)```/)![1]!;
         const stub = `bun() {
   if [ "$2" = publish ]; then
@@ -252,12 +277,12 @@ if (args[0] === "publish") {
                     expected = [["parax-plan.ts", "replace-tasks", staged, options.env.IMPLEMENTATION_TASKS_INPUT]];
                 } else if (kind === "publish") {
                     expected = [["parax-phase-tasks.ts", "publish", phase, plan, plan]];
-                    if (phase === "plan-design-review" || phase === "plan-case-review") {
+                    if (phase !== "plan-review") {
                         expected.push(["parax-phase-tasks.ts", "read", artifact]);
                     }
                 } else {
-                    const applicable = phases.filter((name) => phase === "yes" || name !== "plan-design-review");
-                    expected = [["parax-phase-tasks.ts", "aggregate-staged", plan, staged, ...applicable.flatMap(name => [name, inputs[name]!])]];
+                    const applicable = phases.filter(p => phase === "yes" || p !== "plan-design-review");
+                    expected = [["parax-phase-tasks.ts", "aggregate-staged", plan, staged, ...applicable.flatMap(p => [p, inputs[p]!])]];
                 }
                 const actual = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line));
                 expect(actual).toEqual(expected.map(([tool, ...args]) => ({tool, args, input: ""})));

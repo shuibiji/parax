@@ -49,8 +49,9 @@ function writtenTypes(): Map<string, Set<string>> {
             }
             if (command === "write") {
                 const type = /"type"\s*:\s*"([a-z-]+)"/.exec(line)?.[1]
-                    ?? (line.includes("$REVIEW_RECORD") ? "review" : line.includes("$QA_LEDGER_INPUT") ? "qa"
-                        : line.includes("PARAX_CODEX_RECORD") ? "codex-review" : undefined);
+                    ?? (line.includes("$REVIEW_RECORD") ? "review" : undefined)
+                    ?? (line.includes("$QA_LEDGER_INPUT") ? "qa" : undefined)
+                    ?? (line.includes("PARAX_CODEX_RECORD") ? "codex-review" : undefined);
                 if (type) {
                     types.add(type);
                 }
@@ -116,14 +117,15 @@ describe("ledger writer and reader alignment", () => {
         expect([...WRITTEN.keys()].sort()).toEqual(Object.keys(LEDGER_TYPES).sort());
     });
 
-    for (const [type, writers] of [...WRITTEN].sort()) {
-        test(`${type} written by ${[...writers].sort().join("/")} has a reader or audit declaration`, () => {
-            expect(
-                LEDGER_TYPES[type] !== undefined,
-                `Ledger type ${type} has a writer but no reader or audit-only declaration`,
-            ).toBe(true);
-        });
-    }
+    test("Review uses QA and QA-only ledger associations to read the selected run", () => {
+        expect(WRITTEN.get("qa")).toEqual(new Set(["qa", "qa-only"]));
+        const review = read("skills/review/SKILL.md");
+        const [inputs, evidence] = review.split("### QA evidence");
+        expect(inputs).toContain('parax-review-log.ts" read');
+        const qa = evidence?.split("\n### ")[0];
+        expect(qa).toMatch(/Ledger[^.]*run associations/i);
+        expect(qa).toContain('QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read');
+    });
 
     test("the generated Dashboard selects review types and excludes audit-only records", () => {
         const ship = read("skills/ship/SKILL.md");
@@ -169,11 +171,6 @@ describe("ledger writer and reader alignment", () => {
         expect(implement).toContain("PLAN_SNAPSHOT.approvedMockups");
         expect(implement).not.toContain("design_review_run_id");
         expect(implement).not.toContain("approved_mockup_run_ids");
-    });
-
-    test("every audit-only type has a writer", () => {
-        const ghosts = [...AUDIT_ONLY].filter((type) => !WRITTEN.has(type));
-        expect(ghosts.join(", "), "Audit-only registry contains unwritten types").toBe("");
     });
 });
 

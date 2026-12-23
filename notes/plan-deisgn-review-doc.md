@@ -4,6 +4,8 @@
 
 ## Invocation Modes
 
+[受管单阶段](orchestration-doc.md#m4-automatic-modes)：`auto` 或 `autopilot` 派发时，直接读指定 Plan，先按 [UI Scope](#pdr-05) 核对现有引用。有 UI 时完整评审，Focus、发现和阶段反馈中范围内的常规取舍按 `auto_policy` 处理，决定和理由放入 `events`；越界、缺权或需本人接受风险时停下交父控，不代签。本阶段自行发布并读回 Plan、设计任务，主记录用 `parax-review-log.ts write` 写带 `via: "autoplan"` 的扁平对象，替代独立入口的评分包装。交回发布回执和图证，不选择下一步。
+
 独立调用时执行本文完整流程，Focus 等业务问题等待用户决定；无 UI 时按 [UI Scope](#pdr-05) 区分无需改动与已确认取消影响旧批准图的情况，只在后一种情况下沿已有 writer 发布引用变更。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 使用同一最新工作稿：保留 Capture Decisions 即时规则，先通过系统审计核对当前确认范围及已有批准图，有 UI 再完整执行 Focus、适用视觉流程、七项检查和 post-pass；中间业务决定包括图片选择和批准，按编排已有决定规则处理；图片生成、批准保存和读回仍使用公共接口；三家宿主的文字设计外审通过原 `DESIGN_OUTSIDE_VOICES` 使用 Design Runtime 的 Autoplan 分支，消费父级预检和前序需求发现。无 UI 不执行视觉和七项评审；必要的原引用更新留在共用 `PLAN_TEMP`，不删除它，也不生成设计任务或主审记录。有 UI 时交本轮主审与视觉结果及任务输入；无 UI 时任务输入为 `none`、`designReview=null`。正式发布、日志、报告、下一步选择及退出不在本阶段重复执行。
 
 <a id="contract-relations"></a>
@@ -231,6 +233,7 @@ metadata:
 ```text
 Same run → first unfinished step (§22); inline → resume under the original Autoplan invocation
 New run → invocation mode
+  ├─ Managed single-stage → assigned Plan → reconcile existing mockups → no UI: publish and read back approved reference changes only, then return {ui:false}; UI: full review and phase publication → parent
   ├─ Autoplan inline → latest shared PLAN_TEMP → check existing mockup scope / apply confirmed reference changes → no UI: return shared draft without design review; UI: full PDR with parent image decisions and host-applicable outside checks → return task input, main review status and counts, visual outcome and any actual outside-review source → return to Autoplan
   └─ Standalone → follow the standalone flow below
 Standalone:
@@ -263,6 +266,7 @@ Phase 6: summary → log / dashboard / report / learning → handoff choice: opt
 |---|---|---|---|
 | 同轮续做 | 用本轮路径、决定和回执定位首个未完成步骤 | 独立入口按[第二十二节](#pdr-22)继续；内联由原编排续做 | 不重选 Plan、重做成功步骤或重问已答问题 |
 | Autoplan inline | 按 Invocation Modes 执行适用业务，不执行独立入口及收尾 | 共用准确 Plan 与最新工作稿；必要的原引用更新由 PDR 写入该稿 | 无 UI 保留共用稿，无设计任务或主审记录；有 UI 完整评审并交主审状态、实际发现与未决计数、视觉结果和任务输入；图片决定和文字设计外审按公共 Autoplan 分支，原批准接口和实际读回不变 |
+| 受管单阶段 | 按 Invocation Modes 处理常规取舍，授权关口交回父控 | 有 UI 时发布评审产物并核对阶段任务，正式 Plan 保留前序任务；无 UI 时按第五节处理 | 无 UI 回执不带阶段批次和断点；不自行派下一步 |
 | 正式 Plan | 缺失推荐 /parax:plan；选定后本轮不换 Plan | 引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md)，成功后创建唯一修订 | 完整快照和准确临时路径；错误不当缺席 |
 | UI scope | 无 UI 不进入视觉或七项评审 | 无引用变化丢弃本入口未发布修订；获准移除引用或更新仍适用图片的 Notes 时只发布 Plan 并回读，再说明 CASE／工程影响 | 不生图、不评分、不写设计任务、TODO、主审日志或报告，不把引用更新冒充设计完成 |
 | 系统与复用 | 已有系统作为约束；缺失只推荐 Consultation | System Policy consumer 严格读取项目设计规范与同版 Plan 设计节点；系统审计核对组件证据 | 历史读取失败报原错，仅证据充分的独立无 UI 路径可继续；系统文件损坏按公共接口报错，不混读 Plan 版本 |
@@ -360,7 +364,7 @@ Autoplan 中，原引用变更沿既有业务决定分类暂存在共享工作�
 This Plan has no UI scope. Plan Design Review is not applicable.
 ```
 
-无引用变化时，删除本入口自己尚未发布的 `PLAN_TEMP` 并结束。已有获准的引用变化时，先展示完整最终列表，只使用第十八节已有 Plan 发布与严格回读命令保存同一正式 Plan；随后交准确路径，说明受影响 CASE 需由 Case 修订，并按手动链说明旧工程结论和清单的影响。两种情况均不生成视觉产物、不评分，不写设计阶段任务（也不写零任务）、TODO、Review Log、Dashboard 或 Review Report，不声称完成设计评审。保存失败沿原 Plan 失败规则停止，保留诊断；未获准移除或仍有来源冲突时不发布该引用变更。Autoplan 不执行上述独立发布或清理，只返回共用工作稿中的实际引用结果，最终发布归编排。
+独立调用和受管单阶段无引用变化时，删除本入口自己尚未发布的 `PLAN_TEMP` 及其 `.original` 基线。已有获准的引用变化时，先展示完整最终列表，只使用第十八节已有 Plan 发布与严格回读命令保存同一正式 Plan；随后交准确路径，说明受影响 CASE 需由 Case 修订，并按手动链说明旧工程结论和清单的影响。两种情况均不生成视觉产物、不评分，不写设计阶段任务（也不写零任务）、TODO、Review Log、Dashboard 或 Review Report，不声称完成设计评审。保存失败沿原 Plan 失败规则停止，保留诊断；未获准移除或仍有来源冲突时不发布该引用变更。受管单阶段须先核对正式列表与批准结果，发布或读回失败时停止，成功或无变动时向父控交回 `{ui:false}`，不带 `checkpoint`。Autoplan 内联不执行上述发布或清理，只返回共用工作稿中的实际引用结果，最终发布归编排。
 
 UI scope 成立后、Design Assessment 之前，只执行 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 DESIGN_SETUP 中已有图片能力检查，消费实际结果并告诉用户。可用时继续 Assessment 和 Focus，完整 briefs、准确目录及原标签图片列表确认后，才执行同一公共文本的 Generate and Inspect；后续视觉步骤复用本轮已成功的能力检查结果。不可用时走公共合同的 PDR 文本出口。
 
@@ -396,7 +400,7 @@ Review Targets
 Focus Areas
 ```
 
-使用一次 AskUserQuestion 确认 focus areas，默认推荐完整执行七项检查。等待用户回答后才能继续。
+受管和内联取舍按[调用方式](#invocation-modes)处理。独立调用使用一次 AskUserQuestion 确认 focus areas，默认推荐完整执行七项检查。等待用户回答后才能继续。
 
 ---
 
@@ -433,6 +437,8 @@ UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 t
 ### Design Outside Voices
 
 所有 target 均已完成组内选图、同屏多组也已确定最终采用组，或本轮按既定文本出口结束视觉步骤后、七项检查前，通过 `DESIGN_OUTSIDE_VOICES` 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的对应 PDR 分支。Claude、Codex 和 AGY 独立调用获准才发起，拒绝时无结果、无审计行；三家内联均使用编排分支，在最新完整 Plan 之外交入父级保留的预检结果和需求阶段实际发现。宿主、调用顺序、等待、降级、展示及记录均由公共合同定义，实际设计对照表和来源交本阶段使用，编排内再交父级汇总。无可用结果时如实交回 `unavailable`，两路都有可用意见才做比对。
+
+受管单阶段的文字外审获准后，保留原预检和本家结果，外部提示按[父控交接](scripts/resolvers/gen-planning-voice-protocol.md#managed-review)传递，续步读取外审结果。
 
 本 Skill 把实际一致问题带入对应 pass，把不同判断并列呈现；Hard Rejection 放在 Pass 1 前。独立意见作为各项检查的证据，Plan 修改仍按 finding 决定执行。
 
@@ -550,7 +556,7 @@ DECISION NEEDED | IF DEFERRED, WHAT HAPPENS
 
 ## 12. Findings and Decisions
 
-一个 finding 对应一次 AskUserQuestion。所有问题使用当前共享 AskUserQuestion 格式；本 Skill 按发现顺序为 finding 编号，并在问题内使用 A、B、C 选项。
+受管和内联取舍按[调用方式](#invocation-modes)处理。独立调用时一个 finding 对应一次 AskUserQuestion。所有问题使用当前共享 AskUserQuestion 格式；本 Skill 按发现顺序为 finding 编号，并在问题内使用 A、B、C 选项。
 
 每个 finding 显示：
 
@@ -851,7 +857,7 @@ Review Log、Dashboard 和 Review Report 使用 Completion Summary 中已经冻�
 
 ## 20. Review Log
 
-Completion Summary 冻结后引用 [Review Log](scripts/resolvers/gen-parax-review-log.md) 的 `plan-design-review` 分支。本 Skill 提供本次的 `initial_score`、`overall_score`、`unresolved`、`decisions_made`；它们的业务含义见 Completion Summary，不另估一套数字。
+受管单阶段按[调用方式](#invocation-modes)写主记录。独立调用在 Completion Summary 冻结后引用 [Review Log](scripts/resolvers/gen-parax-review-log.md) 的 `plan-design-review` 分支。本 Skill 提供本次的 `initial_score`、`overall_score`、`unresolved`、`decisions_made`；它们的业务含义见 Completion Summary，不另估一套数字。
 
 封闭输入、派生字段、记录路径、状态规则、写入和回读由动态合同负责。No UI 不写记录；未成功时不把后续 Dashboard/Report 当作完成。
 

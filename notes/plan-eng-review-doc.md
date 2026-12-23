@@ -1,6 +1,6 @@
 # Plan Eng Review Contract
 
-本合同定义 standalone `/parax:plan-eng-review` 的最终生产行为。工程评审评审一份已经发布的正式 Plan，在写代码之前确认这份 Plan 怎么实现：范围是否最小且完整、架构是否成立、代码质量是否合格、测试是否覆盖、性能是否有界、失败路径是否可见，并把用户确认的结果写回同一个 `PLAN_FILE`。
+本合同定义 `/parax:plan-eng-review` 的独立调用、受管单阶段与 Autoplan 内联边界。工程评审检查一份已经发布的正式 Plan，在写代码之前确认这份 Plan 怎么实现：范围是否最小且完整、架构是否成立、代码质量是否合格、测试是否覆盖、性能是否有界、失败路径是否可见，并把用户确认的结果写回同一个 `PLAN_FILE`。
 
 评审只使用普通、直接的技术语言，只处理当前需求或任务的实现方式，不扩大需求范围。合同没有定义的业务、场景或处理方式不得自行补充；发现新的业务冲突时立即停止，报告证据和影响，等待用户决定。
 
@@ -60,6 +60,8 @@ metadata:
 ## Invocation Modes
 
 独立调用时按本文选择正式 Plan，已有 CASE 先全文读取并校验，再消费适用内容，完整四节检查后按宿主适用分支处理单份 Outside Voice，再发布本入口产物。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 最后执行：完整正文来自共用最新 `PLAN_TEMP`，CASE 取自本轮 Case 阶段已保存、读回并完成所需复核的记录，不另查历史记录；读取该记录全文，以共享工作稿的 `PLAN_SNAPSHOT.approvedMockups.map(m => m.path)` 和 CASE 全文调用一次 `checkPlanCaseBody`。缺少本轮交付或校验失败时停止依赖它的工程分析。先 Scope Challenge，再用 Autoplan 双路外部复核，随后完整四节，不重复独立入口末尾的单份复核。Tests 内仍写入工程清单并取得快照；任务输入和阶段结果交回编排，正式 Plan 发布、主审日志、报告、最终决定及退出不在阶段末重复执行。内联中断仍由原 Autoplan 按其同轮续做规则定位工程未完成部分，不重建共享稿或改走本 Skill 的独立重跑。
+
+受管单阶段由 [编排父控](orchestration-doc.md) 在 `auto` 或 `autopilot` 下单独派发，直接读指定正式 Plan 和本轮已复核的 CASE。保留范围检查、四段评审和 QA 清单。下文手动提问和段末停顿对本模式的范围内常规决定改用 `auto_policy`，在 `events` 回传 `decision`、理由和适用提案。越界、缺授权或须用户本人签字时立即停下交父控。外审按[规划外审协议](scripts/resolvers/gen-planning-voice-protocol.md)交出 `reviewPath` 后退出释槽，恢复时读取 `reviewLog`，只交新增事件。阶段自行发布、读回并写主审记录，回执交父控；不自行选择下一步、签字或执行独立收尾。
 
 <a id="contract-relations"></a>
 
@@ -134,6 +136,7 @@ Invocation mode
   ├─ Autoplan inline → latest shared PLAN_TEMP + actual CASE saved and reviewed by this run → scope challenge / Autoplan outside voices / four sections (Tests includes QA checklist write / validated snapshot) → return phase inputs to Autoplan
   │    ├─ No reviewed CASE record from this run → stop dependent analysis; do not substitute an earlier record
   │    └─ Interrupted inline → original Autoplan parent resumes its unfinished step; no standalone restart
+  ├─ Managed single-stage → assigned Plan and reviewed CASE → scope challenge and four sections → reviewPath / exit / reviewLog → staged outputs → publish and reread Plan and phase tasks → main Ledger via autoplan → receipt to parent
   └─ Standalone → follow the standalone flow below
 Standalone:
 Entry → Preamble → Capture Decisions 即时规则 → Prior Decisions → TODO read → 选择正式 Plan / Benefits From
@@ -144,7 +147,7 @@ Entry → Preamble → Capture Decisions 即时规则 → Prior Decisions → TO
       四段普通问题（2 至 3 个选项）：沿用适用决定或逐项取得决定 → 接受才写入 → 严格回读 → 下一个问题；每段结束停顿并征询反馈
   → 仅独立运行时：工程外部意见要求 → Outside Voice 公共决定流程 → 消费实际决定和 TODO 实际处理结果 → 外部记录
   → Required Outputs → TODO 决定 → 五列失败模式 → unresolved
-  → 完整 Plan 实施步骤的并行建议 → 本轮任务暂存 → Plan 发布回读 → 阶段任务 → 按第十一节处理其余已批准 TODO
+  → 完整 Plan 实施步骤的并行建议 → 本轮任务暂存 → Plan 发布回读 → 阶段任务发布及按批次号读回 → 按第十一节处理其余已批准 TODO
   → Completion Summary → 分支历史回顾 → 工程 Ledger → 工程方向摘要
   → Dashboard → Review Report → Learning → 下一步推荐（受影响原图引用交 PDR；仅影响既有 CASE 时直接交 Case，两者均受影响时在 PDR 后交 Case）
   → Section self-check → Exit Plan Mode Gate → 宿主原先禁止写根 TODOS.md 时，实际退出 Plan Mode 后保存已批准提案
@@ -154,6 +157,7 @@ Entry → Preamble → Capture Decisions 即时规则 → Prior Decisions → TO
 
 ```text
 Autoplan inline → 按 Invocation Modes 执行完整业务核心，不执行独立入口及收尾；读取本轮已保存并完成应做复核的实际 CASE，缺本轮交付停依赖；中断由原父级续做
+受管单阶段 → 按 Invocation Modes 交还决定和外审，工程阶段自行发布，按批次号读回，写带 via 的主审记录后交回父控
 长期决定形成 → 按入口载入的 Capture Decisions 公共规则处理，不等工程摘要
 同轮继续 → 使用原稿、答案、输入和实际结果，按第十九节接续发布前／已发布／阶段任务后／Ledger 后／Report 后的未完成步骤；外审仍运行就等原调用
 缺当前步骤必需的上下文证据 → 按公共 Completion Status 报 NEEDS_CONTEXT，不猜测成功或重新开一轮
@@ -200,7 +204,7 @@ Required Outputs 的 TODO 选择 Add / Skip / Build → 分别按第十一节在
 正式 Plan 发布前节点写入失败 → 停止，保留诊断输入
 正式 Plan 发布或回读失败 → 报告真实结果，停止后续发布
 外审 TODO 已保存后 Plan 发布或回读失败 → 保留已保存 TODO，分别报告保存与失败结果，不称整轮完成
-正式 Plan 发布并回读成功 → 发布阶段任务，再按第十一节处理其余已批准 TODO
+正式 Plan 发布并回读成功 → 发布阶段任务并按批次号读回核对，再按第十一节处理其余已批准 TODO
 公共持久化步骤失败 → 按对应独立合同处理
 完成工程汇总 → 冻结本轮计数后交 Ledger、工程摘要和报告
 有 UI 且缺有效设计评审 → 推荐 plan-design-review
@@ -218,6 +222,7 @@ Required Outputs 的 TODO 选择 Add / Skip / Build → 分别按第十一节在
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Autoplan inline | 按 Invocation Modes 执行完整业务核心，不执行独立入口及收尾 | 共用 Autoplan 的准确 Plan、最新工作稿和最终关口 | 工程始终最后，消费本轮已保存并完成应做复核的实际 CASE；缺本轮交付停止依赖工程，中断由原父级续做，清单仍在 Tests 生成，不重复外审和收尾 |
+| 受管单阶段 | 按 Invocation Modes 取指定 Plan 和 CASE，常规决定交父控 | 外审交出 `reviewPath` 释槽，续步读 `reviewLog` | 保留先前任务，工程批次只含本阶段任务；核对批次并写 `via: "autoplan"` 主审记录后交父控 |
 | 长期决定形成 | 按入口载入的即时规则处理 | [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) | 不等待工程摘要，不在收尾重复追加 |
 | 同轮继续 | 使用原稿、答案、输入和实际结果接续未完成步骤 | 第十九节的发布前、已发布、阶段任务后、Ledger 后和 Report 后分支 | 不重问已答问题、不重跑成功步骤；外审仍运行就等原调用，发布后不复活旧稿 |
 | 缺当前步骤必需的上下文证据 | 列清 NEEDS_CONTEXT | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 不猜测成功，不改成新轮 |
@@ -264,7 +269,7 @@ Required Outputs 的 TODO 选择 Add / Skip / Build → 分别按第十一节在
 | 正式 Plan 发布前节点写入失败 | 停止，保留诊断输入 | Plan writers | 正式 Plan 不变 |
 | 正式 Plan 发布或回读失败 | 报告真实结果，停止后续发布 | publish-revision / read-published | 不假定发布失败就一定没写入 |
 | 外审 TODO 已保存后 Plan 发布或回读失败 | 保留已保存 TODO，分别报告各步骤结果 | 消费既有 add 返回和 Plan 命令实际错误 | 不回滚用户已批准的待办，不称整轮完成 |
-| 正式 Plan 发布并回读成功 | 发布阶段任务，再按第十一节处理其余已批准 TODO | Tasks Section → TODO Policy | 使用准确 Plan；外审已保存条目不重复写入 |
+| 正式 Plan 发布并回读成功 | 发布阶段任务并按批次号读回核对，再按第十一节处理其余已批准 TODO | Tasks Section → TODO Policy | 使用准确 Plan；外审已保存条目不重复写入 |
 | 公共持久化步骤失败 | 按对应独立合同处理 | Contract Dependencies | 不谎报成功，不回滚已有产物 |
 | 完成工程汇总 | 冻结本轮计数后交 Ledger、工程摘要和报告 | Completion Summary | 外部问题不重复计入主审问题数 |
 | 有 UI 且缺有效设计评审 | 推荐 plan-design-review | Next Steps | 只推荐，不启动 |
@@ -682,7 +687,7 @@ TODO proposals：
 
 并行分析完成后，引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 的 `plan-eng-review` emit 步骤，提供本轮最终决定中可实施的工作；被拒绝或延期的问题不作为任务，没有可实施工作不编造任务。Plan 节点的固定格式见 [Implementation Tasks Format](plan-doc.md#implementation-tasks-format)；公共 emit 负责语义输入、空任务处理和暂存；随后由工程分段执行 `read-revision`，在交回父级或独立发布前展示严格快照。
 
-Plan 的任务节点只保存本轮工程任务，不合并其他评审的任务；那些任务留在各自的阶段任务记录中。工程任务仍必须覆盖接受的测试工作，`files` 包含相关测试文件，`verify` 提供验证命令。复杂度高仍须列全已接受任务。本轮零新增任务时仍分析完整 Plan 的并行机会，任务节点只写本轮接受的工作。
+独立和内联评审的任务节点只保存本轮工程任务。受管单阶段在 `replace-tasks` 时保留前序阶段任务，即使本轮没有新增任务也保留；阶段发布器只提取工程任务。工程任务仍必须覆盖接受的测试工作，`files` 包含相关测试文件，`verify` 提供验证命令。复杂度高仍须列全已接受任务。本轮零新增任务时仍分析完整 Plan 的并行机会，工程批次如实记录零任务。
 
 正式 Plan 发布并严格回读后，再引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 的 `plan-eng-review` publish 步骤，用保留的本轮输入核对 Plan 任务，再以同一个 `PLAN_FILE` 作为发布器的身份和任务来源，交付 `PHASE_TASKS_PUBLISHED=` 返回的 `run_id`。按 `parax-phase-tasks.ts read <run_id>` 读取该批记录；编号、重试和失败规则由公共合同负责。
 
@@ -696,10 +701,10 @@ Plan 的任务节点只保存本轮工程任务，不合并其他评审的任务
 
 1. 确认每个接受的决定已经通过 `update-base` 写入同一个 `PLAN_TEMP`、失败模式已经按第九节通过 `replace-eng-failure-modes` 暂存，并都严格回读；
 2. 确认任务节点已经按第十节通过 `replace-tasks` 暂存；
-3. 在独立和内联分流前执行 `read-revision "$PLAN_TEMP"`，保留并展示严格快照。内联将该快照、任务输入和清单交回父级；仅独立流程继续发布；
+3. 分流前执行 `read-revision "$PLAN_TEMP"`，保留并展示严格快照。内联将该快照、任务输入和清单交回父级；独立和受管单阶段继续发布；
 4. `publish-revision "$PLAN_FILE" "$PLAN_TEMP"`，原子发布到同一个 `PLAN_FILE`；
 5. `read-published "$PLAN_FILE"`，严格读取正式 Plan；
-6. 发布阶段任务（第十节）；
+6. 发布阶段任务，按 `run_id` 读回核对后才清理输入（第十节）；
 7. 按上述宿主权限处理 Required Outputs 中其余已批准的 TODO；外审已保存条目不再写入。
 
 ```bash
@@ -750,6 +755,8 @@ Completion Summary 冻结后，把当前准确 Plan 和本轮工程结果交给 
 | mode | Step 0 的 FULL_REVIEW 或 SCOPE_REDUCED |
 
 独立主审用 `type=plan-eng-review`，`status` 由 [Review Log](scripts/resolvers/gen-parax-review-log.md) 按这些真实输入派生，不由本 Skill 重新定义公式。工程外部记录的调用位置见第八节；提供当前准确 Plan 与去重后实际展示的实质意见数，其余记录字段、来源、有效性和是否写入都引用公共合同。Autoplan 的编排记录仍归 Autoplan。
+
+受管单阶段使用相同主审 `write` 接口，发送前在主审 JSON 加 `"via":"autoplan"`；省略 `via` 的规则仅适用于独立调用。把实际结果、`planPath`、新增事件和已核实的阶段断点交回 `receiptPath`。断点用 `kind: "phase"`、`planId`、`phase: "plan-eng-review"`、`runId`，读回标记按 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 填写。后续独立收尾交由父控安排。
 
 通用 Ledger 的 schema、写入、校验与失败处理由独立合同负责；本 Skill 按上述字段提供本轮工程结果并消费实际返回。
 
@@ -846,8 +853,8 @@ OUTSIDE_VOICE: standalone choice D → TODO handling under section 11
 Required Outputs: NOT in scope, What already exists, TODO proposals, Diagrams, Eng Review Failure Modes staged, unresolved decisions to openQuestions
 Worktree parallelization: IMPLEMENTATION_PARALLELISM_ADVISORY → 当前完整 Plan 实施步骤的模块依赖、分组、执行顺序和冲突分析
 TASKS_SECTION_EMIT:plan-eng-review → read-revision → display snapshot; return it to the inline parent
-Standalone publish: publish-revision → read-published
-PHASE_TASKS_PUBLISH:plan-eng-review
+Standalone and managed single-stage publish: publish-revision → read-published
+PHASE_TASKS_PUBLISH:plan-eng-review → read by run_id and compare
 TODOS_POLICY:add: remaining approved proposals, subject to section 11 host permissions
 Completion Summary and unresolved decisions
 Retrospective learning (branch history)

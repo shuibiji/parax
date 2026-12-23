@@ -14,7 +14,7 @@ import {JOB_STATUS, RUN_STATUS, type ProcessLivenessProbe, type RunKind} from ".
 
 export type Checkpoint =
     | {kind: "gate"; draftPath: string; draft: string; version: number; approvedVersion: number | null}
-    | {kind: "phase"; planId: string; phase: PhaseTaskRow["phase"]; runId: string}
+    | {kind: "phase"; planId: string; phase: PhaseTaskRow["phase"]; runId: string; readBack?: boolean; publicationCommit?: string}
     | {kind: "implement"; label: string; command: string}
     | {kind: "qa"; runId: string}
     | {kind: "commit"; commit: string}
@@ -236,6 +236,28 @@ async function reconcileDelivery(job: JobRow, runs: JobRunRow[], authorized: Con
 }
 
 /**
+ * 按原批号找出阶段交接中尚未完成的一步
+ * @param stateRoot 状态根目录
+ * @param project 当前项目编号
+ * @param point 阶段回执
+ */
+export function pendingPhaseStep(stateRoot: string, project: string, point: Extract<Checkpoint, {kind: "phase"}>) {
+    const row = withParaxDbReadOnly(stateRoot, db => planPhaseRun(db, project, point.planId, point.phase, point.runId));
+    if (!row) {
+        return "missing_plan";
+    }
+    if (!row.commit_sha) {
+        return "phase";
+    }
+    if (point.phase !== "plan-review" && point.readBack !== true) {
+        return "phase_readback";
+    }
+    if (point.phase === "plan-case-review" && point.publicationCommit !== row.commit_sha) {
+        return "phase_commit";
+    }
+}
+
+/**
  * 先核实占槽进程，再按停点决定等待、补账或续接
  * @param input 任务定位、原停点、探活接口和本次续接授权
  */
@@ -271,14 +293,14 @@ export async function reconcileJob(input: {
         }
         const project = job.project_id;
         if (point.kind === "phase") {
-            const published = withParaxDbReadOnly(stateRoot, db => planPhaseRun(db, project, point.planId, point.phase, point.runId));
-            if (!published) {
+            const pending = pendingPhaseStep(stateRoot, project, point);
+            if (pending === "missing_plan") {
                 return {action: "blocked", reason: "Missing phase Plan"};
             }
-            if (published.run_id) {
-                return {action: "backfill_only", evidence: {phaseRunId: published.run_id}};
+            if (!pending) {
+                return {action: "backfill_only", evidence: {phaseRunId: point.runId}};
             }
-            return await continueStep(job, runs, authorized, checkout(job), "phase", {
+            return await continueStep(job, runs, authorized, checkout(job), pending, {
                 planId: point.planId, phase: point.phase, runId: point.runId,
             });
         }

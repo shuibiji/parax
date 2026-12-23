@@ -82,11 +82,12 @@ if (tool === 'gh') {
 const text = tool === 'agy' ? args.find(a => a.startsWith('-p=')).slice(3) : await Bun.stdin.text();
 const external = text.startsWith('Review this artifact');
 const instruction = external ? text : text.split('\\n')[1];
+const rules = text.split('\\n').slice(1).join('\\n');
 const input = external ? {} : JSON.parse(text.split('\\n')[0]);
 const resume = args.findIndex(a => a === 'resume' || a === '--resume');
 const session = resume < 0 ? tool+'-session' : args[resume+1];
 const active = countActiveJobRuns(stateRoot);
-appendFileSync(home+'/calls',JSON.stringify({args,active,tool,input,external,instruction,session,job:process.env.PARAX_SUPERVISED_JOB_ID})+'\\n');
+appendFileSync(home+'/calls',JSON.stringify({args,active,tool,input,external,instruction,rules,session,job:process.env.PARAX_SUPERVISED_JOB_ID})+'\\n');
 if (resume >= 0 && (scenario === 'expired' || (scenario === 'expire-review' && input.skill==='review'))) {
     console.error('Session not found');
     process.exit(1);
@@ -111,6 +112,14 @@ if (external) {
     }
 } else if (input.skill === 'plan-design-review') {
     save(JSON.parse(process.env.DESIGN));
+} else if (input.skill === 'plan-case-review' || input.skill === 'plan-eng-review') {
+    const checkpoint = input.checkpoint ?? JSON.parse(process.env.PHASE);
+    if (input.checkpoint) {
+        const batch = JSON.parse(execFileSync(process.execPath,['${root}/bin/parax-phase-tasks.ts','read',checkpoint.runId],{encoding:'utf8'}));
+        checkpoint.readBack = batch.path === checkpoint.runId && batch.metadata.phase === input.skill;
+        checkpoint.publicationCommit = process.env.PUBLISHED_AT;
+    }
+    save({checkpoint});
 } else if (input.skill === 'plan-review') {
     save({checkpoint:{planId:input.planId,...JSON.parse(process.env.PHASE)}});
 } else if (input.skill === 'plan' && scenario === 'wrong-plan') {
@@ -118,7 +127,7 @@ if (external) {
     seedPlan(stateRoot+'/projects/app','${key}','# Plan: Unrelated\\n','feature');
     save({planPath:'parax-plan://app/app--feature-plan-20261010-121500.md'});
 } else if (input.skill === 'implement') {
-    save({checkpoint:${JSON.stringify(unit)}});
+    save({checkpoint:${JSON.stringify(unit)},verificationSummary:'Title search passed; author search out of scope.'});
     if (scenario === 'wait') {
         const child = Bun.spawn(['sleep','60']);
         writeFileSync(home+'/child',String(child.pid));
@@ -192,10 +201,13 @@ if (external) {
         withParaxDb(stateRoot,db=>db.run("UPDATE parax_cases SET content='broken'"));
     }
     const qaId = prior ? readFileSync(home+'/old-run','utf8') : input.qa.runId;
-    if (prior === 'old' || prior === 'selected') {
-        const selected = prior === 'selected';
+    if (prior === 'selected' || prior === 'both') {
         writer('parax-review-log',['write'],{...${JSON.stringify(ledger)},type:'ship',status:'shipped',plan:'${key}',
-            qa_run_id:selected ? input.qa.runId : qaId,qa_result:selected ? 'UNVERIFIED' : 'PASS',qa_unverified:Number(selected)});
+            qa_run_id:input.qa.runId,qa_result:'UNVERIFIED',qa_unverified:1});
+    }
+    if (prior === 'old' || prior === 'both') {
+        writer('parax-review-log',['write'],{...${JSON.stringify(ledger)},type:'ship',status:'shipped',plan:'${key}',
+            qa_run_id:qaId,qa_result:'PASS',qa_unverified:0});
     }
     save({checkpoint:{kind:'pr',commit,remote:'origin'},...${JSON.stringify(delivery)},targetRevision:scenario==='stale' ? 'v2' : 'v1',
         ledger:{...${JSON.stringify(ledger)},qa_run_id:qaId}});
@@ -218,9 +230,25 @@ if (external) {
     const {run,runDir}=createQaRun({stateRoot,slug:'app',owner,plan:{path:selected,basename:'${key}'},
         caseEvidence:{status:'VALID',path:'parax-case://app/${key}'},designEvidence:{paths:[]},source:{commit:qaCommit,dirty:owner==='qa' && scenario==='qa-dirty',targetRevision:scenario==='no-version' ? null : input.qa?.action==='start_readonly_run' ? 'v2' : 'v1'},
         requestedTarget:scenario==='no-version' ? 'https://example.test' : 'Search',scopeLabels:['search'],baselineRunId:null});
+    const repair = owner === 'qa' && scenario === 'qa-repair' && !existsSync('repair.ts');
+    if (repair) {
+        recordQaExecution(runDir,{id:'red',kind:'command',scope:'search',required:true,terminal:true,status:'FAIL',startedAt:run.createdAt,
+            finishedAt:run.createdAt,exitCode:1,unverifiedReason:null,evidence:[],assertions:[{name:'match',passed:false,expected:'1',actual:'0'}]});
+        annotateQaRun(runDir,{kind:'supersede',value:{executionId:'red'}});
+        annotateQaRun(runDir,{kind:'issue',value:{id:'missing',executionId:'red',summary:'Missing match',disposition:'fixed'}});
+        annotateQaRun(runDir,{kind:'regression',value:{issueId:'missing',command:'search',status:'RED',executionId:'red'}});
+        writeFileSync('repair.ts','export const match = true;');
+        annotateQaRun(runDir,{kind:'fix',value:{issueId:'missing',files:['repair.ts'],summary:'Match title'}});
+    }
     recordQaExecution(runDir,{id:'test',kind:'command',scope:'search',required:true,terminal:true,status,startedAt:run.createdAt,
         finishedAt:run.createdAt,exitCode:unverified ? null : Number(failed),unverifiedReason:unverified ? 'Permission required' : null,evidence:[],
-        assertions:unverified ? [] : [{name:'match',passed:!failed,expected:'1',actual:failed ? '0' : '1'}]});
+        assertions:unverified ? [] : [{name:'match',passed:!failed,expected:'1',actual:failed ? '0' : '1'}]},repair);
+    if (repair) {
+        annotateQaRun(runDir,{kind:'regression',value:{issueId:'missing',command:'search',status:'GREEN',executionId:'test'}});
+        git('add','repair.ts');
+        git('commit','-qm','Repair title match');
+        annotateQaRun(runDir,{kind:'commit',value:{issueId:'missing',commit:git('rev-parse','HEAD')}});
+    }
     if (failed) {
         annotateQaRun(runDir,{kind:'issue',value:{id:'missing',executionId:'test',summary:'Missing search result',disposition:'open'}});
     }
@@ -228,7 +256,7 @@ if (external) {
     writeFileSync(stagedReportPath,['# QA Report','## Run Identity',run.runId,'## Requested Behavior and Scope','Search',
         '## Scenario Coverage','S1','## Executions','test','## Findings',failed ? 'Missing search result' : 'None','## Fixes and Regression','None',
         '## Deferred Work','None','## Final Status',status,''].join('\\n'));
-    finalizeQaRun(runDir,{stagedReportPath,endCommit:qaCommit,endDirty:false});
+    finalizeQaRun(runDir,{stagedReportPath,endCommit:git('rev-parse','HEAD'),endDirty:false});
     save({checkpoint:{kind:'qa',runId:run.runId},planPath:selected,targetRevision:scenario==='no-version' ? null : (scenario==='stale' && owner==='ship') || (scenario==='qa-stale' && owner==='qa') ? 'v2' : 'v1'});
     if (scenario==='qa-fail' || scenario==='lost-qa') {
         process.exit(1);
@@ -507,6 +535,13 @@ test("guided waits for publication and chains through a single slot to the verif
     expect(result.runs.every(row => row.status === "ok" && row.finished_at && row.exit_code === 0)).toBeTrue();
     expect(result.runs[2]).toMatchObject({reported_model: "reported", reported_effort: "high"});
     const log = calls();
+    const batches = withParaxDbReadOnly(state, db => db.query<{phase: string; run_id: string}, []>(
+        "SELECT phase,run_id FROM parax_phase_tasks").all())!;
+    expect(log[0].input.batches).toEqual(Object.fromEntries(batches.map(row => [row.phase, row.run_id])));
+    expect(log[1].input.verification).toMatchObject({testId: JSON.parse(result.jobs[0]!.result_summary_json!).evidence.testId,
+        command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."});
+    expect(log[4].rules).toMatch(/QA[^\n]*top-level targetRevision/);
+    expect(log[5].instruction).toContain("merge a PR/MR or merge into");
     expect(log.map(item => item.active)).toEqual([1, 1, 1, 1, 1, 1, 1]);
     expect(log[2].instruction).toBe(`Review this artifact read-only, report findings with evidence. No writes or commands.\n${join(box, "artifact")}`);
     expect(log[2].args).toContain('sandbox_mode="read-only"');
@@ -592,6 +627,39 @@ test("resume never approves a draft, even if the worker supplies an approval", (
     const changed = run(0, "resume", job.id).jobs[0]!;
     expect(JSON.parse(changed.result_summary_json!).receipt.checkpoint).toMatchObject({version: 2, approvedVersion: null});
     expect(calls()).toHaveLength(1);
+});
+
+test.each(["plan-case-review", "plan-eng-review"])("%s resumes the original published batch until delivery checks pass", phase => {
+    const planId = publish();
+    const runId = withParaxDbReadOnly(state, db => db.query<{run_id: string}, string[]>(
+        "SELECT run_id FROM parax_phase_tasks WHERE phase=?").get(phase)!.run_id);
+    const checkpoint = {kind: "phase", phase, planId, runId};
+    env.PHASE = JSON.stringify(checkpoint);
+    const [job] = run(1, "orchestrate", "--skill", phase, "--assignment", `parax-plan://${slug}/${key}`).jobs;
+    expect(job!.status).toBe("blocked");
+    git("commit", "--allow-empty", "-qm", "Later work");
+    if (phase === "plan-case-review") {
+        env.PUBLISHED_AT = git("rev-parse", "HEAD");
+        expect(run(1, "resume", job!.id).jobs[0]?.status).toBe("blocked");
+        env.PUBLISHED_AT = commit;
+    }
+    const resumed = run(0, "resume", job!.id);
+    expect(resumed.jobs[0]?.status).toBe("completed");
+    expect(calls()[1].input.checkpoint).toEqual(checkpoint);
+    expect(JSON.parse(resumed.jobs[0]!.result_summary_json!).receipt.checkpoint).toMatchObject({...checkpoint, readBack: true});
+});
+
+test("a design batch without readback resumes delivery without publishing again", () => {
+    const planId = publish();
+    const plan = `parax-plan://${slug}/${key}`;
+    const phase = "plan-design-review";
+    const runId = execFileSync(process.execPath, [join(root, "bin/parax-phase-tasks.ts"), "publish", phase, plan, plan],
+        {cwd: repo, env, encoding: "utf8"}).trim().split("=")[1];
+    const checkpoint = {kind: "phase", phase, planId, runId};
+    const id = interrupted(phase, {checkpoint});
+    env.DESIGN = JSON.stringify({checkpoint: {...checkpoint, readBack: true}});
+    expect(run(0, "resume", id)).toMatchObject({action: "resume_native", jobs: [{status: "completed"}]});
+    expect(calls()[0].input.checkpoint).toEqual(checkpoint);
 });
 
 test("a published phase batch is backfilled without another agent", () => {
@@ -822,6 +890,8 @@ test("a completed guided implementation interrupted before settlement backfills 
     expect(result.jobs.map(row => row.skill_name)).toEqual(["implement", "review", "qa", "ship"]);
     expect(result.jobs.every(row => row.status === "completed")).toBeTrue();
     expect(calls().filter(item => item.input.skill === "implement")).toHaveLength(1);
+    expect(calls()[1].input.verification).toMatchObject({testId: JSON.parse(result.jobs[0]!.result_summary_json!).evidence.testId,
+        command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."});
 });
 
 test("the same QA receipt cannot be submitted again for a permanently unknown target", () => {
@@ -1010,6 +1080,27 @@ test("an unapproved branch change blocks resumed review before any child starts"
     expect(existsSync(join(box, "calls"))).toBeFalse();
 });
 
+test("ordinary QA recovery checks the current Plan CASE selection", () => {
+    publish();
+    env.SCENARIO = "lost-qa";
+    const job = run(1, "orchestrate", "--skill", "qa", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
+    withParaxDb(state, db => db.run("DELETE FROM parax_cases"));
+    const resumed = run(1, "resume", job.id);
+    expect(resumed.jobs[0]?.status).toBe("blocked");
+    expect(JSON.parse(resumed.jobs[0]!.result_summary_json!).evidence.overall).toBe("PASS");
+    expect(calls()).toHaveLength(1);
+});
+
+test("a committed QA repair after GREEN returns to Review with its historical dirty result intact", () => {
+    publish();
+    env.SCENARIO = "qa-repair";
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    expect(result.jobs.map(job => job.skill_name)).toEqual(["implement", "review", "qa", "review", "qa", "ship"]);
+    expect(withParaxDbReadOnly(state, db => db.query(`SELECT q.source_dirty, r.details_json->>'current' AS is_current
+        FROM parax_reviews r JOIN parax_qa_runs q ON q.id=r.details_json->>'run_id' WHERE r.kind='qa' ORDER BY r.rowid`).all()))
+        .toEqual([{source_dirty: 1, is_current: 0}, {source_dirty: 0, is_current: 0}]);
+});
+
 test("QA setup before initialization returns to review and each run gets one ledger entry", () => {
     publish();
     env.SCENARIO = "qa-setup";
@@ -1041,6 +1132,21 @@ test("a replacement draft at a different path needs its own approval even with i
     expect(calls()).toHaveLength(2);
 });
 
+test("a later review for another Plan does not hide a consumed external review", () => {
+    publish();
+    const other = "app--feature-plan-20261010-123100.md";
+    seedPlan(join(state, "projects", slug), other, "# Plan: Other\n", branch);
+    env.SCENARIO = "consumed-review";
+    const [job] = run(1, "orchestrate", "--skill", "review", "--assignment", `parax-plan://${slug}/${key}`).jobs;
+    execFileSync(process.execPath, [join(root, "bin/parax-review-log.ts"), "write"], {cwd: repo, env, stdio: "pipe",
+        input: JSON.stringify({type: "review", status: "clean", plan: other, issues_found: 0, critical: 0, informational: 0, quality_score: 10})});
+    const resumed = run(0, "resume", job!.id);
+    expect(resumed.action).toBe("backfill_only");
+    expect(JSON.parse(resumed.jobs[0]!.result_summary_json!).evidence.reviewId).toBe(withParaxDbReadOnly(state, db =>
+        db.query<{id: string}, string[]>("SELECT id FROM parax_reviews WHERE kind='review' AND details_json->>'plan'=?").get(key)!.id));
+    expect(calls()).toHaveLength(3);
+});
+
 test.each(["pending-review", "consumed-review"])("resume distinguishes the latest external log from an earlier clean row: %s", scenario => {
     publish();
     env.SCENARIO = scenario;
@@ -1058,6 +1164,16 @@ test.each(["pending-review", "consumed-review"])("resume distinguishes the lates
         expect(calls()).toHaveLength(before);
         expect(before).toBe(3);
     }
+});
+
+test("Ship recovery skips the matching ledger even when another run was recorded later", () => {
+    publish();
+    env.SCENARIO = "stale";
+    env.OLD_LEDGER = "both";
+    run(0, "orchestrate", "--skill", "ship", "--assignment", `parax-plan://${slug}/${key}`);
+    const rows = withParaxDbReadOnly(state, db => db.query(`SELECT details_json->>'qa_run_id' AS id FROM parax_reviews
+        WHERE kind='ship' ORDER BY rowid`).all());
+    expect(rows).toEqual([{id: calls().at(-1).input.qa.runId}, {id: readFileSync(join(box, "old-run"), "utf8")}]);
 });
 
 test.each(["empty", "old", "selected", "read-error"])("Ship uses the selected QA run despite a stale receipt: %s ledger", prior => {

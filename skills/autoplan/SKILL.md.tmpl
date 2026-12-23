@@ -9,7 +9,6 @@ allowed-tools:
   - Glob
   - Grep
   - Write
-  - Edit
   - WebSearch
   - Agent
   - AskUserQuestion
@@ -32,7 +31,7 @@ Returning to this run? Start at **Same-run continuation**. Only an explicitly ne
 
 ## The 6 Decision Principles
 
-In managed `auto` or `autopilot` only, follow the parent's selected phases and gates in this order: `plan-review`, `plan-design-review` only for UI, `plan-case-review`, then `plan-eng-review`. Always run requirements, Case and Engineering and return each completed phase's publication receipt. Resolve in-scope review choices, including final approval, under `auto_policy` with reasons. Stop for changed goals, missing permission or personal risk acceptance. Never sign for the user or ask for mid-run assignments. Manual approval and publication rules below remain in force outside these modes.
+In managed `auto` or `autopilot` only, follow the parent's selected phases and gates in this order: `plan-review`, `plan-design-review` for UI or existing `approvedMockups`, `plan-case-review`, then `plan-eng-review`. With no UI, reconcile the existing references before Case and skip design tasks and records. Always run requirements, Case and Engineering and return each completed phase's publication receipt. Resolve in-scope review choices, including final approval, under `auto_policy` with reasons. Stop for changed goals, missing permission or personal risk acceptance. Never sign for the user or ask for mid-run assignments. Manual approval and publication rules below remain in force outside these modes.
 
 Follow the recommended answer to intermediate business questions. With no recommendation or a tie:
 

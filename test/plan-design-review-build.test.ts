@@ -93,7 +93,7 @@ describe("plan-design-review build contract", () => {
         for (const body of [requireText(SECTION_GENERATED), codex]) {
             const route = body.split("**Phase 1:**")[1]!.split("**Phase 4:**")[0]!;
             expect(route).toMatch(/only \*\*Merge Approved Mockups\*\*.*UI Scope Gate/);
-            expect(route).toMatch(/Only a standalone no-UI.*\*\*Publish the Business Plan\*\*.*Skip all other steps/);
+            expect(route).toMatch(/Only a standalone or managed no-UI.*\*\*Publish the Business Plan\*\*.*Skip all other steps/);
         }
 
         expect(codex).toContain("### Pass 7: Unresolved Design Decisions");

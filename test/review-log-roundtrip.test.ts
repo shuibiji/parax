@@ -516,6 +516,25 @@ describe("review-log write and read round trip", () => {
         }
     });
 
+    const qa: Record<string, unknown> = {
+        ...ledgerBase("qa"),
+        owner: "qa",
+        run_id: "11111111-1111-4111-8111-111111111111",
+        qa_result: "PASS",
+        unverified: 0,
+        current: true,
+    };
+
+    test("rejects invalid QA fields and inconsistent run status", () => {
+        for (const overrides of [
+            {owner: "ship"}, {qa_result: "NOT_APPLICABLE", status: "unverified"},
+            {unverified: -1}, {current: "true"}, {run_id: "none"}, {status: "issues"},
+        ]) {
+            const result = write(JSON.stringify({...qa, ...overrides}));
+            expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
+        }
+    });
+
     test("rejects contradictory Ship QA fields", () => {
         const base = {
             ...ledgerBase("ship", "shipped"),
@@ -636,14 +655,7 @@ describe("review-log write and read round trip", () => {
                 unresolved_visual_recommendations: 0,
             },
             reviewRecord({plan}),
-            {
-                ...ledgerBase("qa"),
-                owner: "qa",
-                run_id: "11111111-1111-4111-8111-111111111111",
-                qa_result: "PASS",
-                unverified: 0,
-                current: true,
-            },
+            qa,
             {
                 ...ledgerBase("ship", "shipped"),
                 plan: "none",

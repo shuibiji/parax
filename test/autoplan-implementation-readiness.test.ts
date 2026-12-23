@@ -23,11 +23,35 @@ test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-re
     expect(stage).toContain("return the publication receipt");
 });
 
+test("autopilot handles routine Plan choices before manual gates and returns the actual publication", () => {
+    const plan = readFileSync(codexSkillPath("plan"), "utf8");
+    const entry = plan.split("# Plan\n")[1]!.split("## Phase 1:")[0]!;
+    expect(entry).toMatch(/`autopilot`[\s\S]+`auto_policy`[\s\S]+`events`/);
+    expect(entry).toMatch(/missing permission[\s\S]+risk acceptance[\s\S]+never sign/i);
+    expect(plan).toMatch(/PREMISES:[\s\S]*`autopilot`[\s\S]*plain text to confirm/);
+    expect(plan).toMatch(/`reviewPath`[\s\S]+release the slot[\s\S]+`reviewLog`[\s\S]+## Phase 4:/);
+    expect(plan).toMatch(/RECOMMENDATION: Choose \[X\][\s\S]+`auto_policy`[\s\S]+until the user chooses/);
+    expect(plan).toMatch(/## Phase 5:[\s\S]+`planPath`[\s\S]+`change.ui`[\s\S]+skip Phase 6/i);
+});
+
+test.each([
+    ["plan-review", "### Implementation Alternatives", "## Phase 3:", "### Next review choice"],
+    ["plan-design-review", "### Focus Confirmation", "## Phase 3:", "### Handoff"],
+    ["plan-case-review", "### Decide each finding", "### Final consistency", "### Handoff"],
+] as const)("%s leaves the next assignment to the parent", (skill, choice, end, handoff) => {
+    const body = readFileSync(codexSkillPath(skill), "utf8");
+    expect(body.split(choice)[1]!.split(end)[0]).toContain("`auto_policy`");
+    expect(body.split(handoff).at(-1)!.split("\n##")[0]).toMatch(/Managed single-stage[\s\S]+return[\s\S]+parent/);
+});
+
 test("managed reviews keep requirements and CASE even for small fixes", () => {
     const source = readFileSync(join(import.meta.dir, "../skills/autoplan/SKILL.md.tmpl"), "utf8");
     const contract = readFileSync(join(import.meta.dir, "../notes/autoplan-doc.md"), "utf8");
+    const {"allowed-tools": tools} = Bun.YAML.parse(source.split("---")[1]!) as {"allowed-tools": string[]};
+    expect(tools).toContain("Write");
+    expect(tools).not.toContain("Edit");
     expect(source).toContain("`auto` or `autopilot` only, follow the parent's selected phases and gates in this order: "
-        + "`plan-review`, `plan-design-review` only for UI, `plan-case-review`, then `plan-eng-review`");
+        + "`plan-review`, `plan-design-review` for UI or existing `approvedMockups`, `plan-case-review`, then `plan-eng-review`");
     expect(source + contract).not.toMatch(/autopilot small[- ]fix|Case pruned|裁剪 Case|略过需求审和用例审/i);
 });
 

@@ -27,7 +27,12 @@ Create one transient semantic input under the ParaX temporary directory:
 \`\`\`bash
 PLAN_TMP_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json") || exit $?
+IMPLEMENTATION_TASKS_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "implementation-tasks." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'IMPLEMENTATION_TASKS_INPUT=%s\\n' "$IMPLEMENTATION_TASKS_INPUT"
 \`\`\`
 
@@ -73,7 +78,7 @@ bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \\
 
 If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
 a phase batch or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
-after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
+after the complete Plan succeeds; managed single stages do the same. Only inline Autoplan returns the input for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO.${standaloneDesign ? " Design Review itself remains informational and does not become a Ship gate." : ""} If a finding produced no actionable task, do not invent one.`;
@@ -92,7 +97,7 @@ export function genPhaseTasksPublish(phase?: string): string {
             `PHASE_TASKS_PUBLISH needs one of ${PLAN_REVIEW_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
         );
     }
-    const strictReadback = phase === "plan-design-review" || phase === "plan-case-review";
+    const strictReadback = phase !== "plan-review";
     const publish = `bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish '${phase}' "$PLAN_FILE" "$PLAN_FILE"`;
     const publication = strictReadback
         ? `PHASE_TASKS_PUBLISHED=$(${publish}) || exit $?
@@ -119,7 +124,9 @@ both effort values, files and verification. The phase prefix of \`Surfaced by\` 
 text becomes \`source_finding\`. Task IDs and checkboxes belong to the Plan, not the task rows.
 The publisher records its checkout's commit and branch. Compare them only with independent evidence from the time of publication;
 otherwise report the values as recorded. A later HEAD is not that evidence. Keep the input and pause the affected handoff on a mismatch.
-${phase === "plan-design-review" ? "Display the exact task run ID and confirmed task list. No separate Git check is required for design delivery." : "Case requires the commit comparison. If its publication-time evidence is missing, report that the commit comparison is pending. Keep the run ID, readback and input; pause only the handoff that requires it. Once confirmed, retain the run ID and tasks for the caller's completion summary after its approved TODOs."}
+${phase === "plan-case-review" ? "Case requires the commit comparison. If its publication-time evidence is missing, report that the commit comparison is pending. Keep the run ID, readback and input; pause only the handoff that requires it. Once confirmed, retain the run ID and tasks for the caller's completion summary after its approved TODOs." : "Display the exact task run ID and confirmed task list. No separate Git check is required for delivery."}
+For a managed single stage, keep the original \`runId\` in the phase checkpoint and retain the input while checks are pending.
+Set \`readBack: true\` only after all required comparisons succeed.${phase === "plan-case-review" ? " Include the independent full commit from publication time as `publicationCommit` in the checkpoint." : ""}
 ` : ""}
 After ${strictReadback ? "the delivery read and required comparisons succeed" : "publication succeeds"}, clean up in a separate step. Set \`IMPLEMENTATION_TASKS_INPUT\` to the retained path in that shell:
 

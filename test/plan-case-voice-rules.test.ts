@@ -29,11 +29,12 @@ interface PlanningPhase {
 /**
  * 创建指定宿主的构建上下文
  * @param host 宿主名称
+ * @param skillName 实际调用生成器的入口名称
  * @returns 构建上下文
  */
-function voiceContext(host: Host): BuildContext {
+function voiceContext(host: Host, skillName: string): BuildContext {
     return {
-        skillName: "planning-voice-test",
+        skillName,
         tier: 2,
         runtimeRootVar: "${PARAX_ROOT}",
         binDir: "${PARAX_ROOT}/bin/",
@@ -294,13 +295,11 @@ const claudePhases = planningPhases("claude");
 describe("planning outside-voice protocol", () => {
     for (const phase of claudePhases) {
         test(`Claude: ${phase.name} uses its own review protocol`, () => {
-            const context = voiceContext("claude");
+            const context = voiceContext("claude", phase.name.startsWith("autoplan ") ? "autoplan" : phase.voicePhase);
             if (phase.name === "standalone plan-review") {
-                context.skillName = "plan-review";
                 expect(phase.output).toContain("Only if the external reviewer is unavailable or its attempt fails");
                 expect(phase.output).toContain("Do not dispatch Claude after a usable external result");
             } else if (phase.name === "standalone plan-eng-review") {
-                context.skillName = "plan-eng-review";
                 expect(phase.output).toContain("Only if the external reviewer is unavailable or its attempt fails");
                 expect(phase.output).toContain("Do not dispatch Claude after a usable external result");
                 expect(phase.output).not.toContain("perspective: blind");
@@ -329,11 +328,8 @@ describe("planning outside-voice protocol", () => {
         if (host !== "claude") {
             for (const phase of planningPhases(host)) {
                 test(`${host}: ${phase.name} uses native dispatch and one external target`, () => {
-                    const context = voiceContext(host);
+                    const context = voiceContext(host, phase.name.startsWith("autoplan ") ? "autoplan" : phase.voicePhase);
                     const single = phase.name.startsWith("standalone ");
-                    if (single) {
-                        context.skillName = phase.voicePhase;
-                    }
                     expect(protocolGaps(phase.output, host)).toEqual([]);
                     expect(phase.output).not.toContain("[external-claude-unavailable]");
                     expect(phase.output).not.toContain("Agent tool");
@@ -348,7 +344,7 @@ describe("planning outside-voice protocol", () => {
             }
         }
         test(`${host}: Case reuses Autoplan preflight and keeps standalone preflight before its challenge`, () => {
-            const context = voiceContext(host);
+            const context = voiceContext(host, "plan-case-review");
             const output = genPlanCaseAdversarialReview(context);
             expect(output.replace(/\s+/g, " ")).toContain("Under Autoplan, reuse this run's preflight result and go directly to the phase challenge.");
             const preflight = genPlanningVoicePreflight(context);

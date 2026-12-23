@@ -355,6 +355,16 @@ test("Ship exempts direct requirements and genuine CASE absence but stops on inv
     expect(decideShipQaReuse({...input, planPath})).toMatchObject({action: "stop_error", error: expect.stringContaining("INVALID_CASE")});
 });
 
+test("Ship rejects another Plan's sealed run even for ledger-only recovery", () => {
+    const qa = openQa();
+    seal(qa);
+    const planPath = seedPlan(project, "app--feature-plan-20261010-123100.md", draft, branch);
+    seedCase(project, planPath, scenario);
+    expect(decideShipQaReuse({...qa.input, planPath, needsCurrent: false})).toMatchObject({
+        action: "stop_error", error: expect.stringContaining("Plan"),
+    });
+});
+
 test("Ship retains the raw result and ID on reuse, invalidation and ledger-only recovery", () => {
     const qa = openQa();
     const {input, run} = qa;

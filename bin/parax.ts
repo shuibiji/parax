@@ -42,8 +42,10 @@ function usage(exitCode: number): never {
         "  uninstall [--host agy] [--force] [--keep-state]\n" +
         "  search <query>\n" +
         "  export <source_table> <source_id>\n" +
-        "  orchestrate [--mode standard|guided|auto|autopilot] [--agent claude|codex|agy] [--skill <skill>] [--assignment <text>]\n" +
-        "  orchestrate --mode auto [--accept <decision-id>] [--parallel <dispatch.json> --approve]\n" +
+        "  orchestrate [--mode standard] [--skill <skill>] [--agent claude|codex|agy] [--assignment <text>]\n" +
+        "  orchestrate --mode guided [--skill implement] [--agent claude|codex|agy] [--assignment <plan-uri>]\n" +
+        "  orchestrate --mode auto [--accept <decision-id>] [--parallel <dispatch.json> --approve] [--agent claude|codex|agy] [--assignment <text>]\n" +
+        "  orchestrate --mode autopilot --assignment <text> [--agent claude|codex|agy]\n" +
         "  orchestrate --parallel <dispatch.json> [--approve]\n" +
         "  status [--batch <id>] [--json]\n" +
         "  stop <job-or-batch-id>                          Keep worktrees and evidence\n" +

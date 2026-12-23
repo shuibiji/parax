@@ -33,11 +33,11 @@ interface Fixture {
 /**
  * 提取唯一匹配的真实 Bash 块
  * @param text 渲染后的生产正文
- * @param marker 块内命令标记
+ * @param command 块内命令标记
  */
-function block(text: string, marker: string): string {
-    const found = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.replaceAll('.ts"', ".ts").includes(marker));
-    expect(found, `expected one production block for ${marker}`).toHaveLength(1);
+function block(text: string, command: string): string {
+    const found = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.replaceAll('.ts"', ".ts").includes(command));
+    expect(found, `expected one production block for ${command}`).toHaveLength(1);
     return found[0]!;
 }
 
@@ -150,7 +150,9 @@ function prepare(fx: Fixture): string {
  * @param direction 用户确认的设计方向
  */
 function approve(fx: Fixture, label: string, direction: string) {
-    const approval = marker(ok(fx, block(DESIGN, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
+    const approval = marker(ok(fx, block(DESIGN, "DESIGN_APPROVAL_INPUT=$(")), "DESIGN_APPROVAL_INPUT");
+    expect(approval.endsWith(".json")).toBe(true);
+    expect(existsSync(approval)).toBe(true);
     writeFileSync(approval, JSON.stringify({approved_variant: label, feedback: "Keep inline validation", screen: "Checkout"}));
     const saved = ok(fx, block(DESIGN, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: approval});
     expect(existsSync(approval)).toBe(true);
@@ -375,7 +377,7 @@ describe("plan-design-review executable production prose", () => {
         const proposal = {component: "Checkout", title: "Specify receipt layout", what: "Document printable receipts", why: "Support printed copies", context: basename(fx.plan), effort: "S", priority: "P3", sourceKey: `plan-design-review:${basename(fx.plan)}:receipt`};
         writeFileSync(input, JSON.stringify(proposal));
         prepare(fx);
-        const tasksInput = marker(ok(fx, block(SECTION, "implementation-tasks.XXXXXXXX.json")), "IMPLEMENTATION_TASKS_INPUT");
+        const tasksInput = marker(ok(fx, block(SECTION, "IMPLEMENTATION_TASKS_INPUT=$(")), "IMPLEMENTATION_TASKS_INPUT");
         writeFileSync(tasksInput, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-design-review."}));
         ok(fx, block(SECTION, "parax-plan.ts replace-tasks"), {IMPLEMENTATION_TASKS_INPUT: tasksInput});
         expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);

@@ -42,6 +42,16 @@ test("standalone CASE validation uses the staged snapshot and inline tasks exist
     expectOrder(section, ['replace-tasks', 'read-revision "$PLAN_TEMP"', `printf '%s\\n' "$PLAN_SNAPSHOT"`, 'PLAN_ENG_REVIEW_TASKS_INPUT', 'publish-revision "$PLAN_FILE" "$PLAN_TEMP"']);
 });
 
+test("managed Engineering returns decisions and publishes its own tagged phase after readback", () => {
+    const managed = entry.slice(entry.indexOf("**Managed single-stage"), entry.indexOf("**Standalone:**"));
+    expectOrder(managed, ["auto_policy", "events", "decision", "reason", "hard_stop"]);
+    expectOrder(section, ["reviewPath", "reviewLog", "## Required Outputs", "PLAN_ENG_REVIEW_TASKS_INPUT",
+        "Standalone and managed single-stage", 'publish-revision "$PLAN_FILE"', 'read-published "$PLAN_FILE"',
+        "publish 'plan-eng-review'", 'read "$PHASE_TASKS_FILE"', "readBack: true", 'rm -f -- "$IMPLEMENTATION_TASKS_INPUT"',
+        "## Completion Summary", '"via":"autoplan"', '"type":"plan-eng-review"', "receiptPath", "## Next Steps"]);
+    expect(section).not.toContain("Only standalone continues below");
+});
+
 test("the checklist follows the coverage diagram before performance and the outside opinion", () => {
     expectOrder(section, ["### 1. Architecture", "### 2. Code Quality", "### 3. Tests", "COVERAGE", "QUALITY", 'parax-test-plan.ts" write --source eng-review', "TEST_PLAN_FILE", "Prompt/LLM changes", "### 4. Performance", "## Required Outputs"]);
 });

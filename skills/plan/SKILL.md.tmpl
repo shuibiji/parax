@@ -27,8 +27,13 @@ metadata:
 # Plan
 
 Understand the engineering problem before proposing solutions. Investigate the current system, challenge
-the premises, compare real alternatives, and produce one formal Plan only after the user accepts the
-complete draft.
+the premises, compare real alternatives, and publish one complete draft after acceptance.
+
+**Managed `autopilot` only:** For an assigned new Plan, keep the parent's locked goal. Use `auto_policy`
+for routine in-scope choices, including premises, approach and draft acceptance, instead of the manual
+questions and stops below. Return `assumptions` and include each `{type:"decision",reason}` in `events`
+for the parent. Stop and return for a changed goal, missing permission, personal risk acceptance or weaker
+assertions; never sign for the user. All other new Plans require the user's explicit Accept.
 
 **HARD GATE:** This skill produces an engineering Plan, not implementation. Do not write code, scaffold a
 project, or invoke an implementation skill. Shared questions, TODOs, learnings, and recovery state may
@@ -165,13 +170,18 @@ Before proposing solutions, challenge the current framing against the evidence:
 Turn the surviving conclusions into a concise set of engineering premises. Each premise states one
 condition that the approach comparison depends on and names its evidence. State the existing behaviors
 that must remain unchanged alongside those premises. Show a numbered `PREMISES:` list with each
-statement and its evidence. In an interactive session, ask the user in plain text to confirm or correct the premises and wait for their answer. In a spawned session, follow the preamble's session rule.
+statement and its evidence. For assigned `autopilot` work, record the in-scope premises under `auto_policy` and continue. Otherwise, in an interactive session, ask the user in plain text to confirm or correct the premises and wait for their answer. In a spawned session, follow the preamble's session rule.
 
 If the user disagrees, revise your understanding and repeat the affected investigation and clarification
 before showing revised premises. If the user stops, finish without publishing. Continue only after the
 premises are confirmed.
 
 ---
+
+For a managed external review authorized by the parent, use the same prompt and preflight below.
+Instead of invoking the external reviewer here, save the prompt's absolute path as `reviewPath` with
+current events in `receiptPath` and exit to release the slot. On resume read `reviewLog` for the actual
+answer, omit `reviewPath` and report only new events. Keep the prompt until the result is handled.
 
 {{PLAN_INDEPENDENT_REVIEW}}
 
@@ -185,7 +195,9 @@ two or three pros and cons, reusable code, verification and how the change reach
 When the difference is meaningful, you may add one approach that frames the problem differently. When the
 independent review proposed a prototype or an approach, it can be the starting point for that approach.
 
-State `RECOMMENDATION: Choose [X] because [reason].` Use the host's choice tool and fallback rules to list every approach as a
+State `RECOMMENDATION: Choose [X] because [reason].` For assigned `autopilot` work, select an in-scope
+approach under `auto_policy` and record why. Otherwise, for manual selection:
+Use the host's choice tool and fallback rules to list every approach as a
 numbered option in one question. **STOP** here until the user chooses; do not start synthesis or publication.
 
 ---

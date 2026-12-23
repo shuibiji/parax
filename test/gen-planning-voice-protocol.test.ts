@@ -38,6 +38,15 @@ describe("planning voice protocol", () => {
         }
     });
 
+    test.each([...PLANNING_VOICE_PHASES])("managed %s hands the saved prompt to the parent before any direct call", phase => {
+        const pass = genPlanningVoicePass({...ctx, skillName: phase}, phase);
+        const handoff = pass.slice(0, pass.indexOf("run review --agent"));
+        const prompt = phase === "plan-case-review" ? "CONTEXTUAL_PROMPT_FILE" : "OUTSIDE_VOICE_PROMPT_FILE";
+        expect(handoff).toContain(prompt);
+        expect(handoff).toMatch(/Managed single-stage[\s\S]+`reviewPath`[\s\S]+`receiptPath`[\s\S]+exit to release the slot[\s\S]+`reviewLog`[\s\S]+only new events/);
+        expect(genPlanningVoicePass(ctx, phase)).not.toContain("`reviewPath`");
+    });
+
     test("generated commands preserve quoted paths, prompt input and stage timeout budgets", () => {
         const standalone = {...ctx, skillName: "plan-review"};
         const runtime = "/runtime with spaces";

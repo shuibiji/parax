@@ -94,7 +94,7 @@ flowchart TD
 
 [运行表存取](../lib/orchestrator/runtime-store.ts)负责批次、任务、调用和槽位。写入使用 `withParaxDb` 的连接，统一走 [withTransaction](db-storage-doc.md#transactions-and-records)。外层 `BEGIN IMMEDIATE`，每次写入都要求 `changes === 1`，包括熔断器在状态不变时保存回执。多步写入失败整笔回滚。
 
-写事务内，`findJob`、`readBatchSnapshot` 和 `listActiveJobRuns` 直接使用当前 `db`，可见本事务尚未提交的更新。事务外按绝对路径 `stateRoot` 查询运行表时使用[只读快照](db-storage-doc.md#connection-flow)，仅查看已提交的数据。按集成进程定位并行批次时沿用默认的 `live` 只读连接。
+写事务内，`findJob`、`readBatchSnapshot` 和 `listActiveJobRuns` 直接使用当前 `db`，可见本事务尚未提交的更新。事务外按绝对路径 `stateRoot` 查询运行表时使用[只读快照](db-storage-doc.md#connection-flow)，仅查看已提交的数据。定位并行批次的项目归属也使用只读快照。
 
 [业务证据查询](../lib/orchestrator/runtime-evidence.ts)只使用调用方传入的连接，读取项目、方案、阶段任务、CASE、评审、QA 和测试凭证。分工确认随建批事务读回，Ship QA 复用通过 `readPlanning` 读取 CASE 时间。
 
@@ -114,6 +114,17 @@ flowchart TD
 
 `ProcessLivenessProbe = (pid: number, processGroupId?: number | null) => boolean` 由 M2-2 实现、M2-4 注入、M3-3 复用，各路共用类型，不互相导入调度实现。
 
+## Single-step receipts
+
+| Step | Handoff and recovery |
+|---|---|
+| Planning | 阶段回执按 `planId`、`phase` 和 `runId` 定位原批次，保留空批和原样复用。[任务发布与读回](scripts/resolvers/gen-tasks-section.md)规定了核对内容。设计、用例和工程评审须在严格读回后交 `checkpoint.readBack: true`，用例审还须交独立取得的发布时完整提交 `checkpoint.publicationCommit`。受管阶段更新正式 Plan 后中断时，父控按原回执文件时间或已归档主步的结算时间核对本阶段版次，停派不延长该时段。核实原批次属于所选方案和当前阶段；设计审清理旧图并正式发布读回后以 `{ui:false}` 交接，无需批次。已发布但交接未完时沿原编号续读或核对提交，不重新发布，不拿后来 HEAD 作证。回执之后另行改版仍阻断续跑 |
+| External review | 主步交 `reviewPath` 后退出释槽，父控按 `eventRun` 先收本次决定，包括附有范围内 `proposal` 的决定。原主步续接时消费 `reviewLog`，只报新事件 |
+| Implement | `guided` 首次派发即传锁定的 `batches`。实施回执交 `verificationSummary`，写明关键结果、覆盖范围和未完成项；验收单测后，新 Review 的 `verification` 带上摘要、`testId`、命令、退出码和已有日志位置。正常与恢复沿用相同交接 |
+| Review | 取本轮同分支最新记录前先限定已选方案，再核对当前提交和外审后的记录编号 |
+| QA | 普通 QA 回执在顶层交当前 `targetRevision`，未知填 `null`。按正式方案当前 CASE 和批准图核对选择。修复在提交前复测、封存 PASS 且工作树干净时，核对修复提交后回 Review，保留执行期 `dirty` 和账本 `current=false`，禁止凭该次结果直接交付 |
+| Ship | 先核所选方案归属，再判同案 QA 时效。补账时先限定方案和 QA 运行，再取本轮同分支最新记录。保留获准的基线同步，禁止合并 PR/MR、合回主干、强推和发布 |
+
 ## M3 parallel dispatch
 
 只有单独获批的并行批次，或启动 `auto` 时显式指定 `--parallel <file> --approve`，才拆分任务。`auto` 默认单路，`autopilot` 仅单路执行。[工程评审并行建议](scripts/resolvers/gen-implementation-parallelism-advisory.md)（`gen-implementation-parallelism-advisory`）只展示建议，不派发任务。
@@ -128,8 +139,8 @@ flowchart TD
 
 | Gate | Action |
 |---|---|
-| Preview | `--parallel` 分工文件提供 `{planKey, phases: [{phase, runId}], tasks, build?, regression}`。调度器按项目和 `planKey` 只读查询 SQLite，从正式 Plan 的未完成任务取标题、优先级和授权路径，无需工作稿或阶段输入文件。[预览](../lib/orchestrator/batch-planner.ts)列出 `phaseRuns`、`baseSha`、序号、波次、任务、依赖、执行方式、工具、模型、档位和授权路径。未指定的覆盖显示 `Follow`，入库为 `NULL` |
-| Approved | 明确批准且有任务时，调度器在同一写事务内读取正式 Plan、排班并执行 `readBackApproved`。Plan 分支须为当前分支，需求审、用例审、工审齐全，有设计字段时还须设计审。每个阶段的最新发布批次须匹配 `runId` 和完整 `baseSha`。同项目、Plan 和分支的最新工审须为 `clean`，提交匹配 `git rev-parse --short HEAD`，且距今至多七天。全部通过才按预览顺序一次建批，以 `guided`、`queued` 入库，任一行写入失败整批回滚 |
+| Preview | `--parallel <file>` 和 `--parallel=<file>` 均接收 `{planKey, phases: [{phase, runId}], tasks, build?, regression}`。调度器按项目和 `planKey` 只读查询 SQLite，从正式 Plan 的未完成任务取标题、优先级和授权路径，无需工作稿或阶段输入文件。[预览](../lib/orchestrator/batch-planner.ts)列出正式版次 `planVersion`、`phases`、`phaseRuns`、`baseSha`、序号、波次、任务、依赖、执行方式、工具、模型、档位和授权路径。未指定的覆盖显示 `Follow`，入库为 `NULL` |
+| Approved | 批准已展示的分工时，用预览返回的分工文件，事务内核对 `planVersion`，版次变化则重新确认。保留直接批准原始分工的入口。明确批准且有任务时，调度器在同一写事务内读取正式 Plan、排班并执行 `readBackApproved`。Plan 分支须为当前分支，需求审、用例审、工审齐全，有设计字段时还须设计审。每个阶段的最新发布批次须匹配 `runId` 和完整 `baseSha`。同项目、Plan 和分支的最新工审须为 `clean`，提交匹配 `git rev-parse --short HEAD`，且距今至多七天。全部通过才按预览顺序一次建批，以 `guided`、`queued` 入库，任一行写入失败整批回滚 |
 | Cancelled or unmatched | 取消、拒绝、空任务或读回不一致时返回 `null`，不写分工，保留已存 Plan、CASE、工程清单和阶段任务 |
 
 ### Baseline and cleanup
@@ -140,7 +151,7 @@ flowchart TD
 |---|---|
 | `current` | 已有主会话直做，不占新槽，不合码。`evidencePath` 指向 JSON 回执，`kind` 为 `current_receipt`，`planKey` 和 `taskKey` 匹配当前任务，`status` 为 `completed`，`summary` 为非空白字符串。若提供 `batchId` 或 `jobId`，须与本批或本任务一致。缺失或无效则阻塞整波 |
 | `worker_readonly` | 只读取证，交回主控验收，不合码 |
-| `worker_worktree` | 派发和合入均按[项目分支策略](config-doc.md#commands-and-storage)拒绝内置保护分支、生效基线、附加保护分支和基线未知的仓库。从本波统一基线建独立工作树，按授权路径写入。仅归属有效、未停派、调用 `ok`、无逃逸进程且无需外审时标记 `ready`。通过集成门后由唯一集成端按 `job_no` 串行合入并组合复验，合入前在写锁内确认仍为 `merge_pending` |
+| `worker_worktree` | 派发和合入均按[项目分支策略](config-doc.md#commands-and-storage)拒绝内置保护分支、生效基线、附加保护分支和基线未知的仓库。从本波统一基线建独立工作树，按授权路径写入。写工接收 Implement 指令、所选方案、阶段批次和验证命令，自动档另传目标锚点；先由父控按写工调用编号收取一次事件。普通停派后保留失败调用已写出的回执；确认进程退出后，重派、拒绝旧版分工或签字换版前均先交账。同波已有待签修订时，后到的硬停仍优先，禁止合入；其他事件留到签字后按原顺序处理。仅归属有效、未停派、调用 `ok`、无逃逸进程且无需外审时标记 `ready`。通过集成门后由唯一集成端按 `job_no` 串行合入并组合复验，合入前在写锁内确认仍为 `merge_pending` |
 
 `resume` 遇到 `failed` 任务直接返回 `failed`，恢复 `ready` 任务时须核对该任务最后一次调用为 `ok` 才进入合入队列。失败、越界、冲突、断网或普通 `parax stop` 都保留工作树、分支与证据供 `resume` 对账。独立并行批次支持 `parax stop <parallel-job-or-batch-id> --cancel`，传入并行任务 ID 或批次 ID 都会取消整批。仅在成果已合入目标分支且组合复验通过，或用户明确取消且子进程已全部退出时，清理本批自建的临时工作树和临时分支。删树前取浏览器目录键，事务提交后停止该树的守护进程并移除 `browser/worktrees/<key>/`，保留主树浏览器、共享 `designs/`、`qa-runs/` 和 `parax.db`。
 
@@ -192,7 +203,7 @@ flowchart TD
 | Review order | `auto` 和 `autopilot` 只自动处理选择。无论改动大小，均按 `plan-review → plan-design-review → plan-case-review → plan-eng-review` 执行。仅 `ui === false` 略过设计审，缺失、`undefined`、`null` 均保留。`auto` 和范围修订后的 `autopilot` 由 Plan Review 回报 `ui`；即使明确无 UI，正式 Plan 仍有 `approvedMockups` 时也先交设计审核对并按确认结果更新引用。设计审明确无 UI 时交 `{ui:false}`，不发布阶段批次或设计完成记录，不接受虚构批次 |
 | Managed publication | 设计、用例和工程评审更新正式 Plan 的 `## Implementation Tasks` 时，保留前序评审的任务，合入本阶段任务。工审零任务也保留上游任务。`parax-phase-tasks.ts publish` 按阶段筛选，只发布本阶段任务。父控推进前核对 `parax_reviews` 同项目、Plan、分支和阶段的记录，时间从 `reviewSince` 或批次创建时算起；无 UI 设计审直接退出时免查 |
 | Revision | `plan_revision` 带 `gateVersion`，可附 `changeType`。签字可指向原 Plan 或本项目直接接替它的新 Plan。新 Plan 的 `supersedes_id` 须指向原 Plan 主键，无关方案保留待签关口。新签字须覆盖所选正式版的更新时间。换版时更新 `planPath`、释放旧步骤，从需求审重走适用评审和完整交付。两种签字均同步正式版次、目标、排除项和验收，保留原话。评审中途或 `implement`、`review`、`qa`、`ship` 期间，正式 Plan 版次未变且仅格式或措辞调整（`wording`）时续当前步，保留可恢复的业务停点和原会话；已通过的终审按新关口版次记明沿用理由。`updated_at` 改变或有实质变更时，按 [Autoplan 修订表](autoplan-doc.md#final-approval-and-revisions)从最早受影响或尚未完成的阶段重走：目标、前提、范围、验收（`scope`）及未分类变更从需求审起，设计（`design`）从设计审起，行为（`behavior`）从用例审起，架构（`architecture`）从工审起。范围或未分类变更重新判断 UI，剩余决定仍按原步骤记账。工审最后，随后重走 `implement → review → qa → ship` |
-| Delivery | 交付各步均须本版 `autoplan_final_approve`。单路首次实施尚无调用时，启动前重新核对工审。获准的实施或交付切支由父任务传给后续步骤。两档均先处理关口再记 `shipped`，仅 `autopilot` 核对 PR 披露 |
+| Delivery | 交付各步均须本版 `autoplan_final_approve`。并行终审先读回获批分工，通过后才记批准。并行结束后 `parallelBatch` 留作监控，脏树和阻塞恢复沿用单路规则。实质换版转回单路时将 `lane` 复位为 `single`，按 `reviewSince` 或批次创建时间判断本轮首次实施，启动前重新核对工审；同轮返工沿用已核实的准入。获准的实施或交付切支由父任务传给后续步骤。两档均先处理关口再记 `shipped`，仅 `autopilot` 核对 PR 披露 |
 | [目标关口](../lib/orchestrator/mode-guard.ts) | 冻结原话、目标、排除项、验收与版次。子步骤在回执 `events` 返回决定或外审提案，无权批准、代签或宣告交付。硬停、修订、越界、修复失败和跨阶段返工须先交父控，再进行外审、续跑、重试或交付。父控在同一写事务记录关口、状态、待签、剩余事件、调用位置和待办。外审改向、删减排除或验收、目标冲突、方向不可行、缺权、未知脏树、需本人接受风险或降低断言时，立即停在 `gate_pending` 或 `blocked`。修订递增版次，拒收旧版答复，未答保留关口。新答复须为同批用户在关口后给出的 `Plan Accept v<version> <PLAN_FILE>` |
 | [熔断](../lib/orchestrator/mode-guard.ts) | `repair_failed` 按原 CASE 或验收键与归一化失败特征归并，改名沿用计数；第二轮复验仍失败即停，保留两轮补丁、日志与工作树。`cross_stage_rework` 按全批累计，QA 改码回 Review、Review 打回 Implement 等合计最多两轮，第三次请求在改码前停。规划修订三轮封顶，任一先触限即停。限流、5xx、断网另记技术重试，续跑沿用原账 |
 | [PR 终点](ship-doc.md#documentation-and-pr) | 自动档沿用既有测试、外审、推送和交付权限。`autopilot` 将自推前提、自动决定、略过设计审的理由置于原文最前。父控只接收单路交付核实的开放 PR/MR 地址，核实后记账并停手；无平台回读交人。严禁自动合入 main、强推或发布 `1.0.0` |

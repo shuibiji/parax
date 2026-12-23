@@ -249,8 +249,11 @@ test("top-level help lists orchestrate and the old run command exits with usage"
     expect(usage).toContain("parax <orchestrate|status|stop|resume|monitor>");
     expect(usage).toContain("  monitor [--batch <id>]");
     expect([...usage.matchAll(/parax <([^>]+)>/g)].flatMap(match => match[1]!.split("|"))).toHaveLength(14);
-    expect(usage).toContain("  orchestrate [--mode standard|guided|auto|autopilot]");
+    expect(usage).toContain("  orchestrate [--mode standard] [--skill <skill>]");
+    expect(usage).toContain("  orchestrate --mode guided [--skill implement]");
     expect(usage).toContain("  orchestrate --mode auto [--accept <decision-id>] [--parallel <dispatch.json> --approve]");
+    expect(usage).toContain("  orchestrate --mode autopilot --assignment <text>");
+    expect(usage).not.toMatch(/--mode auto.*--skill/);
     expect(usage).toContain("  orchestrate --parallel <dispatch.json> [--approve]");
     expect(usage).not.toMatch(/^\s+run\b/m);
     const retired = Bun.spawnSync([...cli, "run"], {cwd: repo, env});
@@ -310,6 +313,26 @@ test("preview and mismatched publication leave the saved Plan and jobs untouched
     expect(existsSync(env.TMUX!)).toBeFalse();
     expect(planBody(join(state, "projects/app"), `parax-plan://app/${planKey}`)).toBe(original);
     cleaned();
+});
+
+test("the equals form approves the displayed dispatch without changing its paths", () => {
+    prepare();
+    const preview = run(0, "orchestrate", `--parallel=${file}`);
+    writeFileSync(file, JSON.stringify(preview));
+    const {jobs} = run(0, "orchestrate", `--parallel=${file}`, "--approve");
+    expect(jobs[0]).toMatchObject({status: "completed", allowed_paths_json: '["src/"]'});
+});
+
+test("a preview cannot approve different files on the same Plan and published runs", () => {
+    const draft = prepare();
+    const preview = run(0, "orchestrate", "--parallel", file);
+    const project = join(state, "projects/app");
+    const original = planBody(project, `parax-plan://app/${planKey}`);
+    seedPlan(project, planKey, original.replace("src/", "elsewhere"), "feature");
+    writeFileSync(file, JSON.stringify({...draft, ...preview}));
+    expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
+    expect(listProjectJobs(state, projectId)).toEqual([]);
+    expect(existsSync(join(box, "calls"))).toBeFalse();
 });
 
 test.each(["missing", "issues_open", "stale", "other commit"])("a %s engineering review creates no parallel jobs", reason => {

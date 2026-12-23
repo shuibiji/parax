@@ -2,7 +2,7 @@
 
 ## 1. Scope
 
-`/parax:plan` 调查一项工程需求，和用户一起确认前提、比较方案；用户接受完整草稿后，发布一份正式 Plan，交给后续规划评审使用。它只产出正式 Plan，不写代码、不搭项目、不调用实现类 Skill。
+`/parax:plan` 调查一项工程需求，确认前提、比较方案；完整草稿按[调用方式](#invocation-boundaries)获准后，发布一份正式 Plan，交给后续规划评审使用。它只产出正式 Plan，不写代码、不搭项目、不调用实现类 Skill。
 
 <a id="contract-relations"></a>
 
@@ -29,6 +29,7 @@
 | Invocation | Execution | Return and ownership |
 |---|---|---|
 | 独立调用 | 执行本合同完整调查、确认、发布和收尾 | 返回准确 `PLAN_FILE`、完整 `PLAN_SNAPSHOT`；Phase 6 处理下一评审选择 |
+| [受管 autopilot](orchestration-doc.md#m4-automatic-modes) 派发新 Plan | 按原话锁定目标。范围内的前提、方案选择和完整草稿接受用 `auto_policy` 代替手动提问与等待；改向、缺权限、风险签字或降低断言时停下交父控，不代签 | 发布核实后交 `planPath`、`change.ui`、`assumptions` 和 `events`，决定逐项附理由，跳过 Phase 6 |
 | 父流程借用并发布新 Plan | [Benefits From](scripts/resolvers/gen-benefits-from.md)，以及 [Implement](implement-doc.md#planning-gaps)、[Review](review-doc.md#planning-problems-and-return) 的规划返回，跳过本会话已执行的前言和 Phase 6 Handoff | Plan 仍完成自己的业务确认、发布、经过校验的快照、适用统计、决定和经验步骤；返回本次实际路径与快照给父流程，由父流程按准确路径重新消费并续做 |
 | Plan Review／Autoplan 借用需求重梳 | 使用 [Plan Review Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md)；保留父流程同一 `PLAN_FILE`、唯一 `PLAN_TEMP` 和最新严格内容，执行该合同指定的梳理、复核、完整候选及决定步骤 | 接纳候选只表示采用重梳内容，按原规则更新同一工作稿；本次复核统计由公共重梳步骤负责，父流程不重复写；正式发布、决定、经验、退出和交接由父流程负责。父流程接管的前言、历史读取及收尾不在 Plan 中重复执行 |
 
@@ -71,7 +72,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
   → Phase 2.75（用户未要求跳过且允许搜索）
   → Phase 3 前提确认 → Plan Independent Review → Phase 4 方案选择
   → Phase 4.5 综合 → 取得完整 plan-writing 正文（Claude 读取分段；Codex 和 AGY 使用内联）→ Phase 5 Spec Review
-  → 展示完整草稿 → 按 Ask User Format 取得发布决定 → Accept / Revise / Restart
+  → 展示完整草稿 → 受管 autopilot 按调用边界处理；手动按 Ask User Format 取得发布决定 → Accept / Revise / Restart
       Accept → publish → 正常返回两项成功输出 / Publication Recovery 确认已发布
              → 有有效复核结果才写统计 → Capture Decisions
              → 独立调用：Phase 6 → Section self-check → Capture Learnings → Important Rules
@@ -219,7 +220,7 @@ metadata:
 ---
 ```
 
-Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 `parax-agent.ts --host <host>`；Read、Glob、Grep 读仓库；Write 写独立复核的 prompt 文件和 Spec Review 统计输入；WebSearch 用于 Phase 2.75；Agent 用于独立复核的本家全新子代理和 Spec Review 复核方；AskUserQuestion 用于全部用户决定。Plan 由 TypeScript 发布，所以没有 Edit。
+Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 `parax-agent.ts --host <host>`；Read、Glob、Grep 读仓库；Write 写独立复核的 prompt 文件和 Spec Review 统计输入；WebSearch 用于 Phase 2.75；Agent 用于独立复核的本家全新子代理和 Spec Review 复核方；AskUserQuestion 用于交互选项，Phase 3 的前提确认用纯文本。Plan 由 TypeScript 发布，所以没有 Edit。
 
 ---
 
@@ -293,13 +294,13 @@ PREMISES:
 2. [statement]: agree/disagree?
 ```
 
-用 AskUserQuestion 确认。用户不同意时修订理解，重做受影响的调查和澄清，再展示修订后的前提。用户停止时结束，不发布。前提确认后才继续。
+受管 `autopilot` 按[调用边界](#invocation-boundaries)处理。普通交互用纯文本请用户确认或纠正前提并等待答复，`spawned` 按前言的会话规则执行。用户不同意时修订理解，重做受影响的调查和澄清，再展示修订后的前提。用户停止时结束，不发布。前提确认后才继续。
 
 ### Independent Review
 
 位于 Phase 3 之后、Phase 4 之前，引用 [Plan Independent Review](scripts/resolvers/gen-plan-independent-review.md)。传入问题陈述、关键回答与原话、已确认前提、外部发现和仓库概况；使用该步骤实际返回的复核证据及用户决定填入 `independentReviewEvidence`，没有结果时按公共合同处理。
 
-本 Skill 用结果检查前提并帮助 Phase 4 比较方案；用户决定由用户本人确认。提示、执行器、回退、超时、展示和宿主分支沿该公共合同执行。
+本 Skill 用结果检查前提并帮助 Phase 4 比较方案；用户决定由用户本人确认。受管外审获准后，按[父控交接](scripts/resolvers/gen-planning-voice-protocol.md#managed-review)交出提示，恢复时读取结果。其余提示、执行器、回退、超时、展示和宿主分支沿该公共合同执行。
 
 ### Phase 4: Alternatives Generation
 
@@ -318,11 +319,11 @@ APPROACH A: [Name]
   Ships:    [how the change reaches real use]
 ```
 
-至少有一个改动最小的方案（文件最少、差异最小、最快交付），一个长期最好的方案；差异足够大时，可以再加一个换角度定义问题的方案，独立复核提出的原型可以作为它的起点。写出 `RECOMMENDATION: Choose [X] because [reason].`，然后用一次 AskUserQuestion 把每个方案列成编号选项。**STOP**：用户选定之前，不进入 Phase 4.5 或之后的任何步骤。
+至少有一个改动最小的方案（文件最少、差异最小、最快交付），一个长期最好的方案；差异足够大时，可以再加一个换角度定义问题的方案，独立复核提出的原型可以作为它的起点。写出 `RECOMMENDATION: Choose [X] because [reason].`。受管 `autopilot` 按[调用边界](#invocation-boundaries)选择并记录理由。手动选择时用一次 AskUserQuestion 把每个方案列成编号选项。**STOP**：用户选定之前，不进入 Phase 4.5 或之后的任何步骤。
 
 ### Phase 4.5: Plan Synthesis
 
-用用户选定的方案和每一项已确认的需求、边界、前提、风险、依赖和验证条件，组装 Plan 的标题和字段。语义字段、标题对应、顺序和空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md)；完整字段映射由该合同对应的 [genPlanSections](../scripts/resolvers/gen-plan-sections.ts) 定义，不在本合同再复制十五字段表。路径、文件名、元数据、固定标题、顺序和发布事务由 TypeScript 负责。
+用本轮选定的方案和每一项已确认的需求、边界、前提、风险、依赖和验证条件，组装 Plan 的标题和字段。语义字段、标题对应、顺序和空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md)；完整字段映射由该合同对应的 [genPlanSections](../scripts/resolvers/gen-plan-sections.ts) 定义，不在本合同再复制十五字段表。路径、文件名、元数据、固定标题、顺序和发布事务由 TypeScript 负责。
 
 `title` 是一行文字，说明这份 Plan 要做什么，写在第一行 `# Plan: <title>`；使用非空单行文字，首尾不带空白。
 
@@ -346,7 +347,7 @@ Spec Review 在第一次展示草稿之前运行：
 然后：
 
 1. 按将要写入的样子展示完整的正式 Plan：有内容的节点按固定顺序全部显示，没有内容的节点省略。展示草稿全文，此时不发布。
-2. 展示后在同一个回复中按 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 提问：`Complete Plan draft — Accept, Revise, or Restart?`。工具可用时必须实际调用 AskUserQuestion；工具缺席、调用失败和等待答复均按公共合同处理。尚未取得发布决定时停下等待，不发布、不结束、不进入 Phase 6。
+2. 受管 `autopilot` 按[调用边界](#invocation-boundaries)取得发布决定。手动流程在展示后同一个回复中按 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 提问：`Complete Plan draft — Accept, Revise, or Restart?`。工具可用时必须实际调用 AskUserQuestion；工具缺席、调用失败和等待答复均按公共合同处理。尚未取得发布决定时停下等待，不发布、不结束、不进入 Phase 6。
 3. Accept（推荐）：冻结展示的内容并发布。Revise：按要求修改指定部分，重新展示完整草稿，再问一次，沿用本轮 Spec Review 结果。Restart：丢弃草稿和已选方向，回到 Phase 2，不发布。
 4. 只有 Accept 才发布；发布成功后处理有效复核统计，再执行 Capture Decisions。独立调用进入 Phase 6；父流程借用新 Plan 跳过 Phase 6，完成应做收尾后返回。仅借用需求重梳时按 Invocation Boundaries 由父流程接纳候选和发布，不执行此处独立发布。新 Plan 没有 Accept 时不发布、不写发布后统计，也不执行 Capture Decisions。
 5. Accept 后，把接受的字段序列化成一个 JSON 字符串，在同一个 Bash 调用中赋值给 `PLAN_JSON` 并运行：

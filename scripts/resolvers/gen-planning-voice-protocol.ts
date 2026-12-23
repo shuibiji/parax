@@ -133,6 +133,12 @@ its absolute path, and the repository root`,
     },
 };
 
+// 受管主步交出待审提示，由父控另派只读复核
+const MANAGED_REVIEW = `Managed single-stage: when external review is available, skip the direct call below.
+   Save the prompt's absolute path as \`reviewPath\` with current events in \`receiptPath\`, keep the prompt
+   and exit to release the slot. On resume read the parent's \`reviewLog\` for the actual answer instead
+   of adapter JSON. Omit \`reviewPath\` and report only new events. Never repeat the call.`;
+
 // 独立复核读取仓库时使用的文件系统边界
 export const FILESYSTEM_BOUNDARY = `Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
@@ -210,7 +216,8 @@ ${voice.intro}
    directory. Retain its absolute path as \`OUTSIDE_VOICE_PROMPT_FILE\`. If you cannot create the
    directory, read the required Plan, or save or open the shared prompt, report the error and take
    the no-result path in step 5. Both reviewers need that same input.
-3. If the external reviewer is available, invoke it exactly once; in that same Bash call, set
+3. ${MANAGED_REVIEW}
+   Standalone only: if the external reviewer is available, invoke it exactly once; in that same Bash call, set
    \`REVIEW_AGENT\` from preflight and \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
    \`CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
@@ -289,7 +296,7 @@ Both still receive one byte-identical complete common-base block.
    \`## Contextual Review Context\` section containing ${spec.contextualInputs}.
    Do not include the blind reviewer's output in the contextual prompt.
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
-   When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
+   ${ctx.skillName === "plan-case-review" ? `${MANAGED_REVIEW}\n   Outside managed single-stage: ` : ""}When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    set \`REVIEW_AGENT\` from preflight and \`CONTEXTUAL_PROMPT_FILE\` to that exact path:
    \`CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"\`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the

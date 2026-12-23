@@ -11,7 +11,7 @@ import {appendEvent, createDecision} from "../lib/decision-log";
 import {
     claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
-import {readStoredPlan, replaceApprovedMockups, replaceImplementationTasks} from "../lib/artifacts/plan-artifact";
+import {readStoredPlan, replaceApprovedDesignDirection, replaceApprovedMockups, replaceImplementationTasks} from "../lib/artifacts/plan-artifact";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
 const root = join(import.meta.dir, "..");
@@ -52,18 +52,44 @@ if (basename(process.argv[1])==='gh') {
     emit([{headRefName:git('branch','--show-current'),baseRefName:'main',headRefOid:commit,isCrossRepository:false,title:'Search',body,url:'${url}'}]);
     process.exit(0);
 }
-const input=JSON.parse((await Bun.stdin.text()).split('\\n')[0]);
+const request=await Bun.stdin.text();
+const input=JSON.parse(request.split('\\n')[0]);
 const {skill, plan, assignment, receiptPath}=input;
 const config=assignment.startsWith('{') ? JSON.parse(assignment) : {};
-appendFileSync(h+'/calls', JSON.stringify({skill,config,args:process.argv.slice(2)})+'\\n');
+appendFileSync(h+'/calls', JSON.stringify({skill,config,verification:input.verification,args:process.argv.slice(2)})+'\\n');
 const save = data => writeFileSync(receiptPath,JSON.stringify(data));
 const writer = (name,args,v) => execFileSync(process.execPath,['${root}/bin/parax-'+name+'.ts',...args],{input:JSON.stringify(v),stdio:'pipe'});
 const decide={type:'decision',reason:'Use the existing search index'};
 const failure={type:'repair_failed',caseKey:'S1',failureKind:'Exact match',title:'Search',patch:'one.patch',failureLog:'one.log'};
+if (input.taskKey==='T2') {
+    while (!withParaxDbReadOnly(stateRoot,db=>db.query("SELECT 1 FROM parax_jobs WHERE workflow_mode='auto' AND status='gate_pending'").get())) {
+        await Bun.sleep(10);
+    }
+    if (scenario==='lost-worker') {
+        process.exit(1);
+    }
+    save({events:[scenario==='late-failure' ? failure : {type:'hard_stop',reason:'missing_permission'}]});
+    emit({type:'result',subtype:'success',session_id:'second',result:'Stopped'});
+    process.exit(0);
+}
 if (input.taskKey==='T1') {
     if (scenario==='offline') {
         console.error('network_error');
         process.exit(1);
+    }
+    if (scenario==='stop-writer') {
+        save({events:[{type:'hard_stop',reason:'missing_permission'}]});
+        writeFileSync(h+'/writer-live',process.env.PARAX_SUPERVISED_JOB_ID);
+        await Bun.sleep(15000);
+    }
+    if (receiptPath) {
+        writeFileSync(h+'/worker', request);
+        const {mkdirSync}=await import('node:fs');
+        mkdirSync('src');
+        writeFileSync('src/search','Search');
+        git('add','--','src/search');
+        git('commit','-qm','Search');
+        save({events:[JSON.parse(process.env.WORKER_EVENT)]});
     }
     emit({type:'result',subtype:'success',session_id:'worker',result:'Reviewed search'});
     process.exit(0);
@@ -126,6 +152,9 @@ if (skill===process.env.UNPUBLISHED) {
         const revised=replaceApprovedMockups(readStoredPlan(stateRoot,plan).body,{mockups:[]});
         seedPlan(stateRoot+'/projects/app','${key}',revised,'feature');
         save({ui:false});
+        if (process.env.INTERRUPT_DESIGN) {
+            process.exit(1);
+        }
     } else if (skill==='plan-design-review' && scenario==='no-ui') {
         save({ui:false,events:JSON.parse(process.env.DESIGN_EVENTS ?? '[]')});
     } else if (process.env.STOP_EVENT) {
@@ -140,8 +169,27 @@ if (skill===process.env.UNPUBLISHED) {
             const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
             seedPlan(stateRoot+'/projects/app','${key}',${JSON.stringify(body.replace('_No tasks_', '_No new tasks from plan-case-review._'))},'feature');
         }
-        writer('phase-tasks',['publish',skill,plan,plan]);
-        const point=withParaxDbReadOnly(stateRoot,db=>db.query('SELECT plan_id AS planId,run_id AS runId FROM parax_phase_tasks WHERE phase=? ORDER BY rowid DESC').get(skill));
+        const paused=scenario==='phase-interrupted' && skill==='plan-case-review';
+        if (paused && !input.checkpoint) {
+            const {readStoredPlan}=await import('${root}/lib/artifacts/plan-artifact');
+            const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
+            const revised=readStoredPlan(stateRoot,plan).body.replace('_No tasks_', '_No new tasks from plan-case-review._');
+            seedPlan(stateRoot+'/projects/app','${key}',revised,'feature');
+        }
+        let point=paused && input.checkpoint;
+        if (!point) {
+            writer('phase-tasks',['publish',skill,plan,plan]);
+            point=withParaxDbReadOnly(stateRoot,db=>db.query('SELECT plan_id AS planId,run_id AS runId FROM parax_phase_tasks WHERE phase=? ORDER BY rowid DESC').get(skill));
+        }
+        if (paused && !input.checkpoint) {
+            save({checkpoint:{kind:'phase',phase:skill,...point}});
+            process.exit(1);
+        }
+        const read=JSON.parse(writer('phase-tasks',['read',point.runId]).toString());
+        point.readBack=read.path===point.runId && read.metadata.phase===skill && read.metadata.plan==='${key}';
+        if (skill==='plan-case-review') {
+            point.publicationCommit=commit;
+        }
         const open=skill==='plan-eng-review' && (scenario==='open' || scenario==='open-ui') ? 1 : 0;
         const details={
             'plan-review':{mode:'HOLD_SCOPE',critical_gaps:0,scope_proposed:0,scope_accepted:0,scope_deferred:0},
@@ -163,7 +211,9 @@ if (skill===process.env.UNPUBLISHED) {
                 setMaxConcurrency(db,1);
             });
         }
-        save({checkpoint:{kind:'phase',phase:skill,...point},ui:skill==='plan-review' && scenario!=='no-ui' && scenario!=='open-ui' ? false : undefined,events:skill==='plan-review' ? [decide] : []});
+        const noUi=skill==='plan-review' && !['no-ui','open-ui','design-checkpoint'].includes(scenario)
+            || skill==='plan-design-review' && scenario==='design-checkpoint';
+        save({checkpoint:{kind:'phase',phase:skill,...point},ui:noUi ? false : undefined,events:skill==='plan-review' ? [decide] : []});
     }
 } else if (skill==='implement') {
     const checkpoint={kind:'implement',label:'unit',command:'bun test feature.test.ts'};
@@ -207,7 +257,7 @@ if (skill===process.env.UNPUBLISHED) {
         save({checkpoint,events:scenario==='again' ? [{...failure,failureKind:'exact-match',title:'Renamed',patch:'two.patch',failureLog:'two.log'}] : []});
     }
 } else if (skill==='review' && scenario==='review-decision' && !input.reviewLog) {
-    save({reviewPath:h+'/calls',events:[{type:'decision',reason:'Check exact titles first'}]});
+    save({reviewPath:h+'/calls',events:[{type:'decision',reason:'Check exact titles first',proposal:process.env.PROPOSAL ? {goals:['${prompt}']} : undefined}]});
 } else if (skill==='review') {
     writer('review-log',['write'],{type:'review',status:'clean',plan:'${key}',issues_found:0,critical:0,informational:0,quality_score:10});
     const twice=scenario==='twice' && withParaxDbReadOnly(stateRoot,db=>db.query("SELECT count(*) AS n FROM parax_jobs WHERE skill_name='review'").get().n)<=2;
@@ -357,12 +407,17 @@ function accept(session?: string, source: "user" | "agent" = "user") {
 /**
  * 发布本轮计划与适用阶段批次
  * @param reviewed 同时登记完整评审和分工材料
+ * @param second 增加同波独立写任务
  */
-function publish(reviewed = false) {
+function publish(reviewed = false, second = false) {
     const project = join(state, "projects/app");
     const task = {checked: false, priority: "P1", component: "app", title: "Search", surfacedBy: "plan-eng-review \u2014 issue",
         effortHuman: "~1h", effortCc: "~1min", files: ["src/"], verify: "Check results"} as const;
-    seedPlan(project, key, reviewed ? replaceImplementationTasks(body, [{...task, files: [...task.files]}], null) : body, "feature");
+    const tasks = [{...task, files: [...task.files] as string[]}];
+    if (second) {
+        tasks.push({...task, files: ["docs/"]});
+    }
+    seedPlan(project, key, reviewed ? replaceImplementationTasks(body, tasks, null) : body, "feature");
     seedCase(project, ref, sample);
     if (!reviewed) {
         return;
@@ -402,6 +457,45 @@ test("standard stops after one step and guided waits for both gates before deliv
     expect(JSON.parse(result.jobs.at(-1)!.result_summary_json!).url).toBe(url);
 }, 15000);
 
+test("guided follows UI cancellation and reinstatement on the same Plan and commit", () => {
+    publish(true);
+    env.SCENARIO = "offline";
+    const batch = join(home, "batch");
+    const input = JSON.parse(readFileSync(batch, "utf8"));
+    exec(process.execPath, join(root, "bin/parax-phase-tasks.ts"), "publish", "plan-design-review", ref, ref);
+    for (const ui of [true, false, true]) {
+        input.designReview = ui ? {status: "clean", unresolved: 0, issuesFound: 0, visualStatus: "pass"} : null;
+        writeFileSync(batch, JSON.stringify(input));
+        const args = [join(root, "bin/parax-review-log.ts"), "write-autoplan", ref, batch];
+        const written = exec(process.execPath, ...args);
+        expect(exec(process.execPath, ...args)).toBe(written);
+        const {summary} = run(1, "orchestrate", "--mode", "guided", "--assignment", ref);
+        expect(Object.keys(summary.batches)).toEqual(ui ? ["plan-review", "plan-design-review", ...phases.slice(1)] : phases);
+    }
+}, 15000);
+
+test("guided keeps CASE references without adding a skipped design batch", () => {
+    publish(true);
+    const project = join(state, "projects/app");
+    const image = {screen: "Search", path: "/designs/search/variant-A.png", direction: "Compact", notes: "Inline"};
+    seedPlan(project, key, replaceApprovedMockups(readStoredPlan(state, ref).body, {mockups: [image]}), "feature");
+    seedCase(project, ref, sample.replace("Given", `<!-- parax-visual-target: ${image.path} -->\nGiven`));
+    env.SCENARIO = "offline";
+    const {summary} = run(1, "orchestrate", "--mode", "guided", "--assignment", ref);
+    expect(Object.keys(summary.batches)).toEqual(phases);
+    expect(readStoredPlan(state, ref).approvedMockups).toEqual([image]);
+});
+
+test("guided accepts a no-UI Autoplan handoff with a retained design direction", () => {
+    publish(true);
+    const source = readStoredPlan(state, ref).body;
+    seedPlan(join(state, "projects/app"), key, replaceApprovedDesignDirection(source, "Use the compact layout."), "feature");
+    env.SCENARIO = "offline";
+    const {runs, summary} = run(1, "orchestrate", "--mode", "guided", "--assignment", ref);
+    expect(runs).toMatchObject([{run_kind: "step", status: "network_error"}]);
+    expect(Object.keys(summary.batches)).toEqual(phases);
+});
+
 test("auto consumes only a user Plan Accept, audits the single lane and stops at the verified PR", () => {
     publish();
     const id = run(0, "orchestrate", "--mode", "auto").first.batch_id;
@@ -420,6 +514,10 @@ test("auto consumes only a user Plan Accept, audits the single lane and stops at
     expect(summary).toMatchObject({lane: "single", url, guard: {anchor: {rawPrompt: prompt}}});
     expect(summary.planScope).toEqual({goals: ["Search"], exclusions: [], acceptanceCriteria: []});
     expect(summary.guard.approvals.map((a: {source: string}) => a.source)).toEqual(["human_signed", "auto_policy"]);
+    const verification = JSON.parse(jobs.find(j => j.skill_name === "implement")!.result_summary_json!).evidence;
+    const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    expect(verification).toMatchObject({testId: expect.any(String), command: "bun test feature.test.ts", exitCode: 0});
+    expect(calls.filter(c => c.verification)).toMatchObject([{skill: "review", verification}]);
     expect(summary.audit[0]).toMatchObject({stage: "autoplan", source: "auto_policy", reason: "Use the existing search index"});
     expect(active).toBe(0);
     expect(run(0, "resume", id).runs).toHaveLength(runs.length);
@@ -446,6 +544,127 @@ test("auto hands an explicit approved dispatch to the batch runner before Review
     expect(result.jobs.slice(1).map(j => j.skill_name)).toEqual(["review", "qa", "ship"]);
 }, 15000);
 
+test("auto never records final approval for a rejected parallel dispatch", () => {
+    publish(true);
+    const file = join(home, "dispatch");
+    const dispatch = JSON.parse(readFileSync(file, "utf8"));
+    dispatch.phases.splice(1, 1);
+    writeFileSync(file, JSON.stringify(dispatch));
+    const {summary} = run(1, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", file, "--approve");
+    expect(summary.guard.approvals).toEqual([{gate: "plan_accept", gateVersion: 1, source: "human_signed"}]);
+    expect(summary.audit).toEqual([]);
+    expect(summary.parallelBatch).toBeUndefined();
+});
+
+/**
+ * 配置独立工作树写工及其单测和合并回归命令
+ * @param second 在同一波派发第二个写工
+ */
+function writeDispatch(second = false) {
+    exec("git", "-C", join(home, "origin.git"), "branch", "main");
+    exec("git", "-C", join(home, "origin.git"), "symbolic-ref", "HEAD", "refs/heads/main");
+    exec("git", "config", "user.name", "Test");
+    exec("git", "config", "user.email", "test@example.test");
+    const file = join(home, "dispatch");
+    const dispatch = JSON.parse(readFileSync(file, "utf8"));
+    const unit = [process.execPath, "test", "feature.test.ts"];
+    Object.assign(dispatch.tasks[0], {executionMode: "worker_worktree", unit});
+    if (second) {
+        dispatch.tasks.push({...dispatch.tasks[0], taskKey: "T2"});
+        withParaxDb(state, db => setMaxConcurrency(db, 2));
+    }
+    writeFileSync(file, JSON.stringify({...dispatch, regression: unit}));
+    return {file, dispatch, unit};
+}
+
+test("a second worker hard stop takes precedence over a pending revision in the same wave", () => {
+    publish(true, true);
+    const {file} = writeDispatch(true);
+    env.WORKER_EVENT = JSON.stringify(revision);
+    const {summary, first} = run(1, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", file, "--approve");
+    expect(summary.guard.planRevisions).toBe(1);
+    expect(summary.guard.stop).toEqual(hardStop);
+    expect(readBatchSnapshot(state, summary.parallelBatch)!.jobs.map(job => job.status)).toEqual(["blocked", "blocked"]);
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    expect(run(1, "resume", first.id).summary.guard.stop).toEqual(hardStop);
+}, 15000);
+
+test.each(["late-failure", "lost-worker"])("a pending parallel revision preserves a second worker's %s", scenario => {
+    publish(true, true);
+    const {file} = writeDispatch(true);
+    env.SCENARIO = scenario;
+    env.WORKER_EVENT = JSON.stringify({...revision, changeType: "scope"});
+    const {summary, first} = run(0, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", file, "--approve");
+    expect(first.status).toBe("gate_pending");
+    const second = readBatchSnapshot(state, summary.parallelBatch)!.jobs[1]!;
+    if (scenario === "lost-worker") {
+        withParaxDb(state, db => {
+            transitionJobStatus(db, second.id, "blocked", "queued");
+            const claim = claimJobForRun(db, second.id, "queued", "step", "claude");
+            if (claim.status !== "claimed") {
+                throw new Error(claim.status);
+            }
+            markJobRunRunning(db, claim.run, undefined, JSON.stringify({...JSON.parse(second.result_summary_json!), pid: 2147483647}));
+            writeFileSync(join(state, "projects/app/logs", `${claim.run.id}.json`), JSON.stringify({events: [hardStop]}));
+        });
+    } else {
+        expect(summary.remainingEvents).toMatchObject([{type: "repair_failed", patch: "one.patch"}]);
+    }
+    appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    const resumed = run(scenario === "lost-worker" ? 1 : 0, "resume", first.id);
+    if (scenario === "lost-worker") {
+        expect(resumed.summary.guard.stop).toEqual(hardStop);
+        expect(resumed.jobs).toHaveLength(1);
+        expect(resumed.active).toBe(0);
+    } else {
+        expect(resumed.summary.guard.failures["S1::exact_match"]).toEqual([{patch: "one.patch", failureLog: "one.log"}]);
+        expect(resumed.summary.url).toBe(url);
+    }
+}, 15000);
+
+test.each(["hard_stop", "decision", "plan_revision"])("auto judges the parallel worker %s before integration", type => {
+    publish(true);
+    const {file, dispatch, unit} = writeDispatch();
+    const stop = type === "hard_stop";
+    const reason = "Use the tested search index";
+    if (type === "plan_revision") {
+        env.WORKER_EVENT = JSON.stringify({...revision, changeType: "scope"});
+    } else {
+        env.WORKER_EVENT = JSON.stringify(stop ? hardStop : {type, reason, proposal: {goals: ["Search"]}});
+        env.REVIEW_EVENTS = JSON.stringify([revision]);
+    }
+    const {summary, first} = run(stop ? 1 : 0, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", file, "--approve");
+    const batch = readBatchSnapshot(state, summary.parallelBatch)!;
+    const worker = batch.jobs[0]!;
+    if (stop) {
+        expect(summary.guard.stop).toEqual(hardStop);
+        expect(worker.status).toBe("blocked");
+        expect(JSON.parse(worker.result_summary_json!).ready).not.toBeTrue();
+        expect(existsSync(join(repo, "src/search"))).toBeFalse();
+        expect(run(1, "resume", first.id).summary.guard.stop).toEqual(hardStop);
+        expect(run(1, "resume", worker.id).runs).toEqual(batch.runs);
+    } else if (type === "plan_revision") {
+        expect(first.status).toBe("gate_pending");
+        expect(worker.status).toBe("blocked");
+        seedPlan(join(state, "projects/app"), key, body.replace("Search", "Rank results"), "feature");
+        appendEvent(state, "app", createDecision({source: "user", session: first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+        const resumed = run(0, "resume", first.id);
+        expect(resumed.summary).toMatchObject({lane: "single", parallelBatch: worker.batch_id, url});
+        expect(resumed.summary.parallel).toBeUndefined();
+        expect(resumed.jobs.slice(1).map(job => job.skill_name)).toEqual([...phases, ...delivery]);
+        expect(readBatchSnapshot(state, worker.batch_id)!.runs).toEqual(batch.runs);
+    } else {
+        expect(worker.status).toBe("completed");
+        expect(summary.audit.at(-1)).toMatchObject({stage: "implement", reason});
+    }
+    const request = readFileSync(join(home, "worker"), "utf8");
+    expect(JSON.parse(request.split("\n")[0]!)).toMatchObject({skill: "implement", plan: ref,
+        anchor: {rawPrompt: prompt, goals: ["Search"], exclusions: [], acceptanceCriteria: [], gateVersion: 1},
+        allowedPaths: ["src/"], batches: {"plan-eng-review": dispatch.phases[2].runId}, unit});
+    expect(request).toContain("/parax:implement");
+    expect(request).toContain("hard_stop");
+}, 15000);
+
 test("a failed worker PID save reaps the spawned parallel process before returning", () => {
     publish(true);
     withParaxDb(state, db => db.run(`CREATE TRIGGER reject_pid BEFORE UPDATE ON parax_jobs
@@ -456,7 +675,7 @@ test("a failed worker PID save reaps the spawned parallel process before returni
         const spawn = Bun.spawn;
         Bun.spawn = (args, options) => {
             const child = spawn(args, options);
-            if (args.includes("--parallel")) {
+            if (args[1] === "${cli}" && args[2] === "resume") {
                 child.exited.then(() => console.error("parallel child exited"));
             }
             return child;
@@ -511,6 +730,44 @@ test("stop and resume cannot bypass an open engineering review or a missing Case
     expect(missing.summary.guard.approvals).toHaveLength(1);
     expect(missing.summary.pending[0]).toBe("plan-case-review");
     expect(missing.jobs.some(job => job.skill_name === "plan-eng-review")).toBeFalse();
+});
+
+test.each(["auto", "autopilot"])("%s resumes the published CASE run after the stage revised the Plan", mode => {
+    if (mode === "auto") {
+        publish();
+    }
+    env.SCENARIO = "phase-interrupted";
+    const args = mode === "auto" ? ["orchestrate", "--mode", mode, "--accept", accept()] : pilot();
+    const waiting = run(1, ...args);
+    const step = waiting.jobs.at(-1)!;
+    expect(step.skill_name).toBe("plan-case-review");
+    const result = JSON.parse(step.result_summary_json!);
+    const {checkpoint} = result.receipt;
+    expect(checkpoint).toMatchObject({kind: "phase", phase: "plan-case-review", runId: expect.any(String)});
+    if (mode === "autopilot") {
+        // 模拟子步写完回执后退出，父控仍需从原调用文件接手
+        result.receiptPath = join(state, "projects/app/logs", `${waiting.runs.at(-1)!.id}.json`);
+        delete result.receipt;
+        withParaxDb(state, db => replaceJobSummary(db, step, JSON.stringify(result)));
+    }
+    const resumed = run(0, "resume", waiting.first.id);
+    const saved = resumed.jobs.find(job => job.id === step.id)!;
+    expect(JSON.parse(saved.result_summary_json!).receipt.checkpoint).toMatchObject({...checkpoint, readBack: true,
+        publicationCommit: exec("git", "rev-parse", "HEAD")});
+    expect(resumed.summary.url).toBe(url);
+}, 15000);
+
+test.each([false, true])("an unrelated Plan edit after a paused CASE publication still blocks resume, stop: %s", stop => {
+    publish();
+    env.SCENARIO = "phase-interrupted";
+    const waiting = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
+    seedPlan(join(state, "projects/app"), key, scoped, "feature");
+    if (stop) {
+        run(0, "stop", waiting.first.id);
+    }
+    const resumed = run(1, "resume", waiting.first.id);
+    expect(resumed.summary.reason).toBe("Plan changed after approval");
+    expect(resumed.runs).toEqual(waiting.runs);
 });
 
 test("a missing Case record can be supplied after the stage publishes a Plan revision", () => {
@@ -680,7 +937,7 @@ const hardStop = {type: "hard_stop", reason: "missing_permission"};
  * @param pid 子进程号
  */
 function pendingRun(lane: string, pid: number) {
-    const parallel = lane === "parallel";
+    const parallel = lane === "parallel" || lane === "writer";
     const unfinished = lane === "review" || lane === "plan-case-review";
     const pilotLane = lane === "autopilot" || unfinished;
     if (!pilotLane) {
@@ -688,7 +945,7 @@ function pendingRun(lane: string, pid: number) {
     }
     const args = pilotLane ? pilot() : ["orchestrate", "--mode", "auto", "--accept", accept()];
     if (parallel) {
-        args.push("--parallel", readonlyDispatch(), "--approve");
+        args.push("--parallel", lane === "writer" ? writeDispatch().file : readonlyDispatch(), "--approve");
     }
     if (unfinished) {
         env.UNPUBLISHED = lane;
@@ -718,6 +975,68 @@ function pendingRun(lane: string, pid: number) {
     });
     return {first, batch, step, runs: readBatchSnapshot(state, batch)!.runs};
 }
+
+test("stopping a live parallel writer preserves its saved hard stop on resume", async () => {
+    publish(true);
+    const {file} = writeDispatch();
+    const child = Bun.spawn([process.execPath, join(root, "bin/parax.ts"), "orchestrate", "--mode", "auto", "--accept", accept(),
+        "--parallel", file, "--approve"], {env: {...env, SCENARIO: "stop-writer"}, cwd: repo, stdout: "pipe"});
+    const live = join(home, "writer-live");
+    while (!existsSync(live) && child.exitCode === null) {
+        await Bun.sleep(10);
+    }
+    const worker = readFileSync(live, "utf8");
+    const parent = withParaxDbReadOnly(state, db => db.query<{id: string}, string[]>(
+        "SELECT result_summary_json->>'parentId' AS id FROM parax_jobs WHERE id=?").get(worker)!.id)!;
+    const stopped = run(0, "stop", parent);
+    expect(await child.exited).toBe(1);
+    const resumed = run(1, "resume", parent);
+    expect(resumed.summary.guard.stop).toEqual(hardStop);
+    expect(readBatchSnapshot(state, stopped.summary.parallelBatch)!.runs).toHaveLength(1);
+    expect(resumed.active).toBe(0);
+}, 20000);
+
+test.each(["hard_stop", "plan_revision"])("a changed Plan preserves a saved parallel %s before rejecting redispatch", type => {
+    const {first, batch, runs} = pendingRun("writer", 2147483647);
+    const stop = type === "hard_stop";
+    writeFileSync(join(state, "projects/app/logs", `${runs.at(-1)!.id}.json`), JSON.stringify({events: [stop ? hardStop : revision]}));
+    seedPlan(join(state, "projects/app"), key, scoped, "feature");
+    const resumed = run(stop ? 1 : 0, "resume", first.id);
+    if (stop) {
+        expect(resumed.summary.guard.stop).toEqual(hardStop);
+    } else {
+        expect(resumed.first.status).toBe("gate_pending");
+        expect(resumed.summary.guard.anchor.gateVersion).toBe(2);
+    }
+    expect(readBatchSnapshot(state, batch)!.runs.map(call => call.id)).toEqual(runs.map(call => call.id));
+    expect(resumed.active).toBe(0);
+});
+
+test("an interrupted parallel repair consumes its failure budget once across resumes", () => {
+    const {first, runs} = pendingRun("writer", 2147483647);
+    const failure = {type: "repair_failed", caseKey: "S1", failureKind: "Exact match", title: "Search", patch: "one.patch", failureLog: "one.log"};
+    writeFileSync(join(state, "projects/app/logs", `${runs.at(-1)!.id}.json`), JSON.stringify({events: [failure]}));
+    const waiting = run(1, "resume", first.id);
+    expect(waiting.summary.guard.failures["S1::exact_match"]).toHaveLength(1);
+    env.WORKER_EVENT = JSON.stringify({type: "decision", reason: "Use the fixed index"});
+    env.REVIEW_EVENTS = JSON.stringify([revision]);
+    const resumed = run(0, "resume", first.id);
+    expect(resumed.summary.guard.failures).toEqual(waiting.summary.guard.failures);
+    expect(resumed.summary.guard.tripped).toBeUndefined();
+    expect(resumed.summary.pending[0]).toBe("review");
+}, 15000);
+
+test("an interrupted parallel writer hands its saved hard stop to the parent before restart", () => {
+    const {first, batch, runs} = pendingRun("writer", 2147483647);
+    writeFileSync(join(state, "projects/app/logs", `${runs.at(-1)!.id}.json`), JSON.stringify({events: [hardStop]}));
+    const resumed = run(1, "resume", first.id);
+    expect(resumed.summary.guard.stop).toEqual(hardStop);
+    const settled = readBatchSnapshot(state, batch)!;
+    expect(settled.jobs[0]!.status).toBe("blocked");
+    expect(settled.runs.map(call => call.id)).toEqual(runs.map(call => call.id));
+    expect(settled.runs.at(-1)!.status).toBe("interrupted");
+    expect(resumed.active).toBe(0);
+}, 15000);
 
 test.each(["auto", "autopilot"])("%s handles an interrupted hard stop before restarting Implement", mode => {
     const {first, runs, step} = pendingRun(mode, 2147483647);
@@ -1099,7 +1418,11 @@ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',tex
 console.log(JSON.stringify({type:'turn.completed'}));`, {mode: 0o755});
 }
 
-test.each(["plan", "review"])("autopilot discloses an ordinary %s decision from before external review exactly once", skill => {
+test.each(["plan", "review", "proposal"])("autopilot discloses an ordinary %s decision from before external review exactly once", scenario => {
+    const skill = scenario === "plan" ? "plan" : "review";
+    if (scenario === "proposal") {
+        env.PROPOSAL = "1";
+    }
     env.SCENARIO = skill === "plan" ? "plan-proposal" : "review-decision";
     mockReview();
     const reason = skill === "plan" ? "Rank exact titles first" : "Check exact titles first";
@@ -1112,11 +1435,12 @@ test.each(["plan", "review"])("autopilot discloses an ordinary %s decision from 
     expect(pr.split(`- ${reason}\n`)).toHaveLength(2);
 }, 15000);
 
-test("resume collects a decision from an interrupted step before launching its external review", () => {
+test.each([false, true])("resume collects an interrupted decision before external review, with proposal: %s", withProposal => {
     const {first, runs} = pendingRun("review", 2147483647);
     mockReview();
     const path = join(state, "projects/app/logs", `${runs.at(-1)!.id}.json`);
-    writeFileSync(path, JSON.stringify({reviewPath: join(home, "calls"), events: [{type: "decision", reason: "Keep exact titles"}]}));
+    const proposal = withProposal ? {goals: [prompt]} : undefined;
+    writeFileSync(path, JSON.stringify({reviewPath: join(home, "calls"), events: [{type: "decision", reason: "Keep exact titles", proposal}]}));
     const resumed = run(0, "resume", first.id);
     expect(resumed.summary.audit.filter((entry: {stage: string}) => entry.stage === "review")).toMatchObject([{reason: "Keep exact titles"}]);
     expect(readFileSync(join(home, "pr"), "utf8").split("- Keep exact titles\n")).toHaveLength(2);
@@ -1210,11 +1534,21 @@ test("auto stops a drifting PR decision before writing shipped", () => {
     expect(withParaxDbReadOnly(state, db => db.query("SELECT status FROM parax_reviews WHERE kind='ship'").all())).toEqual([]);
 }, 15000);
 
+test("a design phase checkpoint still needs a review even if ui is false", () => {
+    publish();
+    env.SCENARIO = "design-checkpoint";
+    env.OMIT = "plan-design-review";
+    const result = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
+    expect(result.summary.reason).toBe("Missing selected phase review");
+    expect(result.jobs.at(-1)!.skill_name).toBe("plan-design-review");
+});
+
 test("auto excludes a not-applicable design review from engineering evidence", () => {
     publish();
     env.SCENARIO = "no-ui";
     const result = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(result.jobs[2]).toMatchObject({skill_name: "plan-design-review", status: "completed"});
+    expect(JSON.parse(result.jobs[2]!.assignment).receipt).toContain("{ui:false}");
     expect(result.summary.reviews).toEqual(phases);
     expect(result.summary.url).toBe(url);
 }, 15000);
@@ -1225,6 +1559,26 @@ test("an approved Implement branch switch reaches the parent and all subsequent 
     expect(result.first.worktree_branch).toBe("topic");
     expect(result.jobs.slice(-4).map(j => j.worktree_branch)).toEqual(["topic", "topic", "topic", "topic"]);
     expect(result.summary.url).toBe(url);
+}, 15000);
+
+test.each(["parallel", "single"])("a signed revision after %s delivery rechecks engineering on its first Implement", lane => {
+    publish(lane === "parallel");
+    env.REVIEW_EVENTS = JSON.stringify([{...revision, changeType: "architecture"}]);
+    const dispatch = lane === "parallel" ? ["--parallel", join(home, "dispatch"), "--approve"] : [];
+    const waiting = run(0, "orchestrate", "--mode", "auto", "--accept", accept(), ...dispatch);
+    delete env.REVIEW_EVENTS;
+    appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    env.SCENARIO = "queue-implement";
+    const queued = run(0, "resume", waiting.first.id);
+    expect(queued.jobs.at(-1)).toMatchObject({skill_name: "implement", status: "queued"});
+    expect(queued.summary.lane).toBe("single");
+    withParaxDb(state, db => {
+        setMaxConcurrency(db, 2);
+        db.run("UPDATE parax_reviews SET status='issues_open' WHERE kind='plan-eng-review'");
+    });
+    const result = run(1, "resume", waiting.first.id);
+    expect(result.summary.reason).toBe("Current clean engineering review required");
+    expect(result.runs).toEqual(queued.runs);
 }, 15000);
 
 test("a queued first Implement must still have clean engineering evidence at launch", () => {
@@ -1259,7 +1613,7 @@ test.each([
     expect(result.summary.url).toBe(url);
 }, 15000);
 
-test("a no-UI scope revision keeps design review to remove approved references before Case", () => {
+test.each([false, true])("a no-UI scope revision keeps design review to remove approved references before Case, interrupted: %s", interrupted => {
     env.REVIEW_EVENTS = JSON.stringify([{...revision, changeType: "scope"}]);
     const waiting = run(0, ...pilot());
     delete env.REVIEW_EVENTS;
@@ -1267,7 +1621,15 @@ test("a no-UI scope revision keeps design review to remove approved references b
     seedPlan(join(state, "projects/app"), key, replaceApprovedMockups(scoped, {mockups: [mockup]}), "feature");
     appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
     env.SCENARIO = "clear-mockups";
+    if (interrupted) {
+        env.INTERRUPT_DESIGN = "1";
+        const paused = run(1, "resume", waiting.first.id);
+        expect(paused.summary.pending[0]).toBe("plan-design-review");
+        expect(JSON.parse(paused.jobs.at(-1)!.result_summary_json!).receipt).toEqual({ui: false});
+        expect(readStoredPlan(state, ref).approvedMockups).toEqual([]);
+    }
     const result = run(0, "resume", waiting.first.id);
+    expect(result.runs.filter(call => call.job_id === result.jobs[waiting.jobs.length + 1]!.id)).toHaveLength(1);
     expect(result.jobs.slice(waiting.jobs.length).map(job => job.skill_name)).toEqual([
         "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", ...delivery,
     ]);
@@ -1400,6 +1762,28 @@ test("a signed wording revision after an approved branch switch stays bound to t
     const {evidence} = JSON.parse(result.jobs[waiting.jobs.length - 1]!.result_summary_json!);
     expect(withParaxDbReadOnly(state, db => db.query("SELECT id FROM parax_reviews WHERE kind='review'").all())).toEqual([{id: evidence.reviewId}]);
     expect(result.summary.url).toBe(url);
+}, 15000);
+
+test.each(["dirty", "blocked"])("a completed parallel batch does not exempt a %s parent on resume", condition => {
+    publish(true);
+    env.REVIEW_EVENTS = JSON.stringify([{type: "cross_stage_rework"}]);
+    env.SCENARIO = "failed-rework";
+    const {first, summary, runs} = run(1, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve");
+    expect(summary.parallelBatch).toBeDefined();
+    expect(summary.parallel).toBeUndefined();
+    if (condition === "dirty") {
+        writeFileSync(join(repo, "unknown"), "untracked");
+    } else {
+        delete summary.reworkPending;
+        withParaxDb(state, db => replaceJobSummary(db, first, JSON.stringify(summary)));
+    }
+    const resumed = run(1, "resume", first.id);
+    expect(resumed.runs).toEqual(runs);
+    if (condition === "dirty") {
+        expect(resumed.summary.guard.stop).toEqual({type: "hard_stop", reason: "unknown_dirty_tree"});
+    } else {
+        expect(resumed.summary).toEqual(summary);
+    }
 }, 15000);
 
 test("resuming delivery after a completed parallel batch restores the parent monitor", () => {

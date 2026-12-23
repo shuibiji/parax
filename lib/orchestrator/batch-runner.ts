@@ -3,13 +3,14 @@
  */
 import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync, rmSync} from "node:fs";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {parseArgs} from "node:util";
+import {getHostConfig} from "../../hosts";
 import {resolveExternalRoute} from "../agents/routes";
 import {
-    findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
+    findProject, formatPlanRef, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
 } from "../db";
-import {parsePlanArtifact, PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../artifacts/plan-artifact";
+import {PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../artifacts/plan-artifact";
 import {stopBrowserDaemon} from "../browser/browser-daemon-client";
 import {BROWSER_SLUG_LIMIT, browserPaths, readBrowserState, removeStaleBrowserState, WORKTREE_KEY} from "../browser/browser-state";
 import {deriveSlug, paraxStateRoot, readUserConfig, resolveBranchSettings} from "../config/settings";
@@ -18,6 +19,7 @@ import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInpu
 import {planReviews, published} from "./runtime-evidence";
 import {checkIntegrationGate, type Violation} from "./batch-merge-gate";
 import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
+import type {ManagedEvent} from "./mode-autopilot";
 import {reconcileJob} from "./runtime-recovery";
 import {
     isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, type SupervisedResult,
@@ -34,9 +36,11 @@ const stateRoot = paraxStateRoot();
 const slug = deriveSlug();
 const directory = projectStateDir(stateRoot, slug);
 
+type WorkerHandoff = (parentId: string, runId: string, events: ManagedEvent[]) => JobStatus | "consumed";
 type Lane = Omit<WaveTaskInput, "skillName" | "assignment" | "allowedPaths"> & {unit?: string[]; evidencePath?: string};
 export interface Dispatch {
     planKey: string;
+    planVersion?: string;
     phases: {phase: PhaseTaskRow["phase"]; runId: string}[];
     tasks: Lane[];
     build?: string[];
@@ -51,6 +55,7 @@ interface State extends
     repoRoot: string;
     planVersion: string;
     batches: Record<string, string>;
+    parentId?: string;
     started?: boolean;
     supervisorPid?: number;
     stdoutPath?: string;
@@ -112,8 +117,9 @@ function requireDevelopmentBranch(repoRoot: string, branch: string) {
  * 从正式方案读取任务和授权路径，批准后在建批事务内核对发布记录
  * @param file 本轮分工文件
  * @param approved 是否明确批准本次分工
+ * @param parent 自动档父控的终审事务和已签方案
  */
-function dispatch(file: string, approved: boolean) {
+export function dispatch(file: string, approved: boolean, parent?: {db: Database; id: string; planPath: string; planVersion: string}) {
     const input: Dispatch = JSON.parse(readFileSync(file, "utf8"));
     const {planKey, phases, tasks, build, regression} = input;
     if (!tasks.length) {
@@ -136,7 +142,11 @@ function dispatch(file: string, approved: boolean) {
             return null;
         }
         const row = planRow(db, projectId, planKey);
-        const plan = parsePlanArtifact(storedSnapshot(slug, row).body);
+        const plan = storedSnapshot(slug, row);
+        if ((input.planVersion && input.planVersion !== row.updated_at)
+            || (parent && (plan.planPath !== parent.planPath || row.updated_at !== parent.planVersion))) {
+            return null;
+        }
         const open = new Map(plan.implementationTasks?.tasks.filter(t => !t.checked).map(t => [t.id, t]));
         const priorityKeys = tasks.filter(t => open.get(t.taskKey)?.priority !== "P3").map(t => t.taskKey);
         const specs: WaveTaskInput[] = tasks.map(lane => {
@@ -158,7 +168,7 @@ function dispatch(file: string, approved: boolean) {
             task.allowedPaths = task.allowedPaths.map((path, i) => path !== "." && original.allowedPaths[i]!.endsWith("/") ? `${path}/` : path);
         }
         if (!approved) {
-            return {...preview, branch, planKey, build, regression};
+            return {...preview, branch, planKey, planVersion: row.updated_at, phases, build, regression};
         }
         const batches = Object.fromEntries(phases.map(p => [p.phase, p.runId]));
         const needsDesign = plan.proposedDesign || plan.approvedDesignDirection || plan.approvedMockups.length;
@@ -179,10 +189,14 @@ function dispatch(file: string, approved: boolean) {
         for (const job of batch.jobs) {
             const lane = tasks.find(t => t.taskKey === job.taskKey)!;
             record(db, {id: job.jobId, status: job.status}, {repoRoot, branch, planKey, planVersion: row.updated_at, batches,
-                supervisorPid: job.jobNo === 1 ? process.pid : undefined, started: preview.tasks[job.jobNo - 1]!.wave === 1,
+                parentId: parent?.id, supervisorPid: !parent && job.jobNo === 1 ? process.pid : undefined,
+                started: preview.tasks[job.jobNo - 1]!.wave === 1,
                 build, regression, unit: lane.unit, evidencePath: lane.executionMode === "current" ? lane.evidencePath : undefined});
         }
         return batch.batchId;
+    }
+    if (parent) {
+        return prepare(parent.db);
     }
     return approved ? write(prepare) : withParaxDbReadOnly(stateRoot, prepare, "snapshot");
 }
@@ -302,11 +316,18 @@ function startWorker(job: JobRow, state: State, run: JobRunRow, external: Return
     const agent = run.agent_code;
     const readonly = job.execution_mode === "worker_readonly" || !!external;
     const receiptPath = readonly ? undefined : join(directory, "logs", `${run.id}.json`);
+    const anchor = !readonly && state.parentId ? JSON.parse(findJob(stateRoot, state.parentId)!.result_summary_json!).guard.anchor : undefined;
     const context = {taskKey, baseSha, planKey: state.planKey, assignment: job.assignment, allowedPaths: allowedPaths(job),
+        skill: job.skill_name, plan: formatPlanRef(slug, state.planKey), batches: state.batches, unit: state.unit, anchor,
         reviewPath, reviewLog, receiptPath};
     const instruction = readonly ? "Read only. Return findings and evidence. Do not modify files."
-        : "Work only in this checkout within allowedPaths. Commit named changes here. Never merge, push or release. "
-        + "For external review write {reviewPath:absolutePath} to receiptPath and exit. Consume reviewLog on continuation.";
+        : `Execute only ${getHostConfig(agent).skillPrefix}implement under the existing authorizations. `
+        + "Read the selected Plan, its phase batches and CASE. Follow the checklists and TDD, and run unit before committing. "
+        + "Work only in this checkout within allowedPaths. Commit named changes here. Never merge, push or release. "
+        + "Return events in receiptPath before continuing: decision {reason,proposal?}, outside_review {proposal}, "
+        + "hard_stop {reason}, plan_revision {gateVersion,changeType?} or repair_failed {caseKey,failureKind,title,patch,failureLog}. "
+        + "Stop for changed goals, missing permission, unknown dirty tree, risk acceptance or weaker assertions. "
+        + "For external review include reviewPath:absolutePath and exit. Consume reviewLog on continuation and report only new events.";
     const stop = new AbortController();
     const call = runSupervised({stateRoot, slug, repoRoot: job.worktree_path ?? repoRoot, jobId: job.id, agent,
         command: readonly ? readonlyCommand(agent) : undefined, prompt: `${JSON.stringify(context)}\n${instruction}`,
@@ -326,38 +347,61 @@ function startWorker(job: JobRow, state: State, run: JobRunRow, external: Return
 }
 
 /**
+ * 写工退出或中断后先交回已保存的事件，再决定是否继续派工
+ * @param state 写工所属的父任务和上次交接
+ * @param receiptPath 本次写工回执路径
+ * @param handoff 交给自动档父控裁决写工事件
+ */
+function workerReceipt(state: State, receiptPath: string, handoff: WorkerHandoff) {
+    const reply: {reviewPath?: string; gate?: string; events?: ManagedEvent[]} = existsSync(receiptPath)
+        ? JSON.parse(readFileSync(receiptPath, "utf8")) : {};
+    const events = reply.events ?? [];
+    const result = events.length && state.parentId ? handoff(state.parentId, basename(receiptPath, ".json"), events) : JOB_STATUS.RUNNING;
+    if (result === "consumed" && !reply.gate) {
+        return reply;
+    }
+    if (result !== JOB_STATUS.RUNNING || reply.gate
+        || events.some(e => e.type === "hard_stop" || e.type === "plan_revision" || e.type === "repair_failed" || e.type === "cross_stage_rework")) {
+        return new Error("Worker stopped before integration");
+    }
+    return reply;
+}
+
+/**
  * 保存工具日志和主步回执，申请外审时须保留主会话
  * @param state 本次停点
  * @param call 工具退出结果
  * @param external 本次是否为外审
+ * @param handoff 交给自动档父控裁决写工事件
  * @param receiptPath 隔离写任务的回执路径
  */
-function readWorkerResult(state: State, call: SupervisedResult, external: boolean, receiptPath?: string) {
+function readWorkerResult(state: State, call: SupervisedResult, external: boolean, handoff: WorkerHandoff, receiptPath?: string) {
     const {stdoutPath, stderrPath, escapedDescendants} = call;
     Object.assign(state, {stdoutPath, stderrPath, escapedDescendants});
-    if (call.status !== RUN_STATUS.OK) {
-        return;
-    }
-    if (external) {
-        state.reviewLog = stdoutPath;
-        return;
-    }
-    state.stepSessionId = call.cliSessionId ?? state.stepSessionId;
     if (receiptPath) {
-        const reply: Pick<State, "reviewPath"> = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, "utf8")) : {};
-        state.reviewPath = reply.reviewPath;
-        delete state.reviewLog;
-        if (state.reviewPath && !state.stepSessionId) {
-            return new Error("Missing main session for external review");
+        const reply = workerReceipt(state, receiptPath, handoff);
+        if (reply instanceof Error) {
+            return reply;
         }
+        if (call.status === RUN_STATUS.OK) {
+            state.stepSessionId = call.cliSessionId ?? state.stepSessionId;
+            state.reviewPath = reply.reviewPath;
+            delete state.reviewLog;
+            if (state.reviewPath && !state.stepSessionId) {
+                return new Error("Missing main session for external review");
+            }
+        }
+    } else if (external && call.status === RUN_STATUS.OK) {
+        state.reviewLog = stdoutPath;
     }
 }
 
 /**
  * 认领一个阶段，主步和外声交接时先结清本次调用
  * @param job 当前排队任务
+ * @param handoff 交给自动档父控裁决写工事件
  */
-async function execute(job: JobRow) {
+async function execute(job: JobRow, handoff: WorkerHandoff) {
     const state = summary(job);
     const {baseSha, repoRoot, reviewPath, reviewLog} = state;
     const mode = job.execution_mode;
@@ -397,7 +441,7 @@ async function execute(job: JobRow) {
         const call = await worker.call;
         receipt = {exit_code: call.exitCode, reported_model: call.reportedModel,
             reported_effort: call.reportedEffort, cli_session_id: call.cliSessionId};
-        failure = readWorkerResult(state, call, !!external, worker.receiptPath);
+        failure = readWorkerResult(state, call, !!external, handoff, worker.receiptPath);
         if (!failure) {
             if (mode === "worker_readonly") {
                 state.evidencePath = call.stdoutPath;
@@ -534,13 +578,66 @@ async function cleanupBrowser(browserKey: string | undefined) {
 }
 
 /**
+ * 按原调用收取中断写工的事件，阻塞仍需父控裁决的任务
+ * @param job 当前写工
+ * @param last 本任务最近一次调用
+ * @param handoff 交给自动档父控裁决写工事件
+ */
+function interruptedWorker(job: JobRow, last: JobRunRow | undefined, handoff: WorkerHandoff) {
+    if (!job.worktree_path || last?.run_kind !== "step" || job.status === JOB_STATUS.QUEUED) {
+        return false;
+    }
+    const state = summary(job);
+    // 父控先停派时，写工已交回的事件可能随失败调用一起留下
+    if (last.status !== RUN_STATUS.INTERRUPTED && !(state.parentId && last.status === RUN_STATUS.FAILED)) {
+        return false;
+    }
+    const reply = workerReceipt(state, join(directory, "logs", `${last.id}.json`), handoff);
+    if (reply instanceof Error) {
+        block(job, reply);
+        return true;
+    }
+    return false;
+}
+
+/**
+ * 同波写工全部退出后逐项交账，旧版停派也保留本轮事件
+ * @param batchId 原并行批次
+ * @param handoff 交给自动档父控裁决写工事件
+ */
+function collectWorkerReceipts(batchId: string, handoff: WorkerHandoff) {
+    const {jobs, runs} = readBatchSnapshot(stateRoot, batchId)!;
+    for (const job of jobs) {
+        interruptedWorker(job, runs.findLast(call => call.job_id === job.id), handoff);
+    }
+}
+
+/**
+ * 签字换版前等待原批次退出，先收齐同波写工已保存的事件
+ * @param batchId 待释放的并行批次
+ * @param handoff 交给自动档父控裁决写工事件
+ */
+export function reconcilePendingWorkers(batchId: string, handoff: WorkerHandoff) {
+    const exited = write(db => {
+        const {jobs, runs} = readBatchSnapshot(db, batchId)!;
+        return workersExited(db, jobs, runs);
+    });
+    if (exited) {
+        collectWorkerReceipts(batchId, handoff);
+    }
+    return exited;
+}
+
+/**
  * 恢复前先查进程和实盘成果，已交付的写路只回合入队列
  * @param job 当前波次未完任务
  * @param runs 本批按任务和调用序号排列的执行记录
+ * @param handoff 将中断写工已保存的事件交回父控
  */
-async function restore(job: JobRow, runs: JobRunRow[]) {
+async function restore(job: JobRow, runs: JobRunRow[], handoff: WorkerHandoff) {
     const state = summary(job);
-    if (job.worktree_path && state.ready && runs.findLast(run => run.job_id === job.id)?.status !== RUN_STATUS.OK) {
+    const last = runs.findLast(run => run.job_id === job.id);
+    if (job.worktree_path && state.ready && last?.status !== RUN_STATUS.OK) {
         state.ready = false;
         block(job, new Error("A successful worker run is required for integration"), state);
         return;
@@ -548,6 +645,9 @@ async function restore(job: JobRow, runs: JobRunRow[]) {
     let failure: unknown;
     try {
         if (job.worktree_path) {
+            if (interruptedWorker(job, last, handoff)) {
+                return;
+            }
             gate(job, state);
             if (job.status === JOB_STATUS.MERGE_PENDING) {
                 return;
@@ -586,8 +686,9 @@ async function restore(job: JobRow, runs: JobRunRow[]) {
 /**
  * 同波并行领取空槽，整波交证后按批内序号逐项合入
  * @param batchId 已批准的批次
+ * @param handoff 交给自动档父控裁决写工事件
  */
-async function drive(batchId: string) {
+async function drive(batchId: string, handoff: WorkerHandoff) {
     while (true) {
         const jobs = readBatchSnapshot(stateRoot, batchId)!.jobs.filter(job => job.status !== JOB_STATUS.COMPLETED);
         const first = jobs[0];
@@ -610,7 +711,7 @@ async function drive(batchId: string) {
         }
         const queued = wave.filter(job => job.status === JOB_STATUS.QUEUED);
         if (queued.length) {
-            const progress = await Promise.all(queued.map(execute));
+            const progress = await Promise.all(queued.map(job => execute(job, handoff)));
             if (!progress.some(Boolean)) {
                 return "queued";
             }
@@ -725,8 +826,9 @@ async function stopBatch(batchId: string, cancel: boolean) {
 /**
  * 在写锁内认领唯一集成端，原监督器或子进程仍活时只观察
  * @param batchId 已定位的批次
+ * @param handoff 将中断写工已保存的事件交回父控
  */
-async function resumeBatch(batchId: string) {
+async function resumeBatch(batchId: string, handoff: WorkerHandoff) {
     const action = write(db => {
         const {jobs, runs} = readBatchSnapshot(db, batchId)!;
         const first = jobs[0]!;
@@ -743,14 +845,21 @@ async function resumeBatch(batchId: string) {
         if (!workersExited(db, jobs, runs)) {
             return "observe_live";
         }
+        if (state.parentId && findJob(db, state.parentId)?.status !== JOB_STATUS.RUNNING) {
+            return "blocked";
+        }
         const plan = planRow(db, first.project_id, state.planKey);
         if (git(state.repoRoot, "symbolic-ref", "--short", "HEAD").trimEnd() !== state.branch
             || plan.updated_at !== state.planVersion || Object.entries(state.batches).some(([phase, id]) =>
             published(db, first.project_id, plan.id, state.branch, phase)[0]?.run_id !== id)) {
-            return "blocked";
+            return "stale";
         }
         record(db, first, {supervisorPid: process.pid});
     });
+    if (action === "stale") {
+        collectWorkerReceipts(batchId, handoff);
+        return "blocked";
+    }
     if (action) {
         return action;
     }
@@ -758,10 +867,9 @@ async function resumeBatch(batchId: string) {
     const {jobs, runs} = readBatchSnapshot(stateRoot, batchId)!;
     for (const job of jobs) {
         if (job.status !== JOB_STATUS.COMPLETED && (job.status !== JOB_STATUS.QUEUED || job.worktree_path)) {
-            await restore(job, runs);
+            await restore(job, runs, handoff);
         }
     }
-    return drive(batchId);
 }
 
 /**
@@ -796,8 +904,9 @@ async function parallelStatus(args: string[]) {
  * 接管明确委托的并行批次，其他入口继续交给单路调度
  * @param command 公共子命令
  * @param args 子命令参数
+ * @param onEvents 交给自动档父控裁决写工事件
  */
-export async function handleParallel(command: string, args: string[]) {
+export async function handleParallel(command: string, args: string[], onEvents: WorkerHandoff) {
     if (command === "status") {
         return parallelStatus(args);
     }
@@ -820,7 +929,7 @@ export async function handleParallel(command: string, args: string[]) {
         }
         const state = summary(job);
         if (state.repoRoot !== git(process.cwd(), "rev-parse", "--show-toplevel").trimEnd()
-            || withParaxDb(stateRoot, db => findProject(db, slug)?.id) !== job.project_id
+            || withParaxDbReadOnly(stateRoot, db => findProject(db, slug)?.id, "snapshot") !== job.project_id
             || !(args.length === 1 || command === "stop" && args.length === 2 && args[1] === "--cancel")) {
             throw new Error("Invalid parallel job or batch arguments");
         }
@@ -830,10 +939,9 @@ export async function handleParallel(command: string, args: string[]) {
     if (command === "stop") {
         action = await stopBatch(batchId, args[1] === "--cancel");
     } else if (command === "resume") {
-        action = await resumeBatch(batchId);
-    } else {
-        action = await drive(batchId);
+        action = await resumeBatch(batchId, onEvents);
     }
+    action ??= await drive(batchId, onEvents);
     await closeBatchPanesIfSettled(batchId, action);
     const handoff = action === "completed" ? ["review", "qa", "ship"] : undefined;
     const response = {action, handoff, active: countActiveJobRuns(stateRoot), ...readBatchSnapshot(stateRoot, batchId)};

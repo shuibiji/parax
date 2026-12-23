@@ -15,6 +15,7 @@ export interface GuidedState {
     planVersion?: string;
     caseVersion?: string | null;
     batches?: Record<string, string>;
+    verification?: object;
 }
 
 /**
@@ -40,7 +41,7 @@ export function guidedReady(stateRoot: string, slug: string, job: JobRow, state:
         return false;
     }
     const plan = readPlanRow(stateRoot, slug, key);
-    const {body, planPath, approvedMockups, proposedDesign, approvedDesignDirection} = storedSnapshot(slug, plan);
+    const {body, planPath, approvedMockups} = storedSnapshot(slug, plan);
     state.planPath = planPath;
     if (!plan.review_report || (state.planVersion && state.planVersion !== plan.updated_at)) {
         return false;
@@ -50,8 +51,11 @@ export function guidedReady(stateRoot: string, slug: string, job: JobRow, state:
     if (!engineering?.commit_sha || engineering.status !== "clean" || Date.now() - Date.parse(engineering.created_at) > ENG_REVIEW_MAX_AGE_MS) {
         return false;
     }
-    const needsDesign = proposedDesign || approvedDesignDirection || approvedMockups.length
-        || records.some(row => row.kind === "plan-design-review" && row.via === "autoplan" && row.commit_sha === engineering.commit_sha);
+    // 本轮是否包含设计审看 Autoplan 交账，取消界面后仍可保留设计资料
+    const review = records.find(row => row.kind === "plan-review");
+    const needsDesign = state.batches?.["plan-design-review"] || records.some(row => row.kind === "plan-design-review"
+        && row.via === "autoplan" && row.commit_sha === engineering.commit_sha && row.branch === engineering.branch
+        && review && row.created_at >= review.created_at);
     const batches: Record<string, string> = {};
     for (const phase of PLAN_REVIEW_PHASES) {
         if (phase === "plan-design-review" && !needsDesign) {
@@ -85,9 +89,10 @@ export function guidedReady(stateRoot: string, slug: string, job: JobRow, state:
  * 交接本批锁定的正式方案和阶段批次
  * @param state 当前任务回执
  */
-export function planContext(state: GuidedState): string {
+export function planContext(state: GuidedState & {evidence?: object}): string {
     return JSON.stringify({
         planPath: state.planPath, planVersion: state.planVersion, caseVersion: state.caseVersion, batches: state.batches,
+        verification: state.evidence && "testId" in state.evidence ? state.evidence : undefined,
     });
 }
 

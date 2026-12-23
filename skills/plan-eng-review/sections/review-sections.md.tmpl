@@ -1,6 +1,6 @@
 ## Review Sections
 
-Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. Pause for feedback at the end of each section before proceeding.
+Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. In standalone review, pause for feedback at the end of each section before proceeding. In managed single-stage review, follow the entry's `auto_policy` instead of manual questions and pauses, including test gaps, outside findings and TODO choices. Return decisions and any required approvals to the parent.
 
 {{ANTI_SHORTCUT}}
 
@@ -59,7 +59,7 @@ Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify requi
 
 Check N+1 queries and database access patterns, memory use, caching opportunities, slow paths and high computational complexity. Use the same decision and feedback rules, rechecking affected Tests as necessary.
 
-Autoplan uses its parent’s review after Step 0. For standalone Engineering on every host, stage accepted outside changes and recheck the affected sections.
+Autoplan inline uses its parent's review after Step 0. For managed single-stage review, hand off the prompt through `reviewPath`, exit to release the slot and read `reviewLog` on resume instead of launching a reviewer here. Return outside proposals in `events` for the parent to check. For standalone Engineering on every host, stage accepted outside changes and recheck the affected sections.
 
 {{OUTSIDE_VOICE}}
 
@@ -99,7 +99,7 @@ Analyze implementation steps in the **whole current Plan**, even when this revie
 
 ### Implementation Tasks
 
-Use only this review's final accepted work, including test paths in `files` and verification commands in `verify`. Do not convert the entire Plan into new findings or import another phase's tasks. Retain the task input and strict readback, including a real empty result.
+Use only this review's final accepted work for engineering tasks, including test paths in `files` and verification commands in `verify`. Do not convert the entire Plan into new findings. In managed single-stage review, retain earlier phases' tasks alongside this stage's tasks in `replace-tasks` even if Engineering adds none. The publisher filters by phase. Otherwise, stage only this review's tasks. Retain the task input and strict readback, including a real empty result.
 
 {{TASKS_SECTION_EMIT:plan-eng-review}}
 
@@ -108,7 +108,7 @@ PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-Under Autoplan return the refreshed `PLAN_SNAPSHOT` and the actual `IMPLEMENTATION_TASKS_INPUT` path as `PLAN_ENG_REVIEW_TASKS_INPUT`, together with the checklist and phase results. The parent owns publication and closeout. Only standalone continues below.
+For Autoplan inline only, return the refreshed `PLAN_SNAPSHOT` and the actual `IMPLEMENTATION_TASKS_INPUT` path as `PLAN_ENG_REVIEW_TASKS_INPUT`, together with the checklist and phase results. The inline parent owns publication and closeout. Standalone and managed single-stage reviews continue below.
 
 ### Publish the reviewed Plan
 
@@ -147,7 +147,11 @@ List `Unresolved decisions that may bite you later`. Hand off the published Plan
 
 Now read this branch's `git log`, identify prior review-driven changes or reversions in the same areas and explain how they bear on this Plan.
 
+**Managed single-stage override:** Use the same main Ledger writer and counts below, adding `"via":"autoplan"` to the engineering JSON before calling `write`. The instruction to omit `via` applies only to standalone reviews.
+
 {{PARAX_REVIEW_LOG}}
+
+**Managed single-stage:** After the main write, save the actual result, `planPath`, new events and verified `checkpoint` (`kind: "phase"`, `planId`, `phase: "plan-eng-review"`, `runId`, `readBack: true`) at `receiptPath` and return to the parent. Report any failed step without claiming completion. Leave next steps and final approval to the parent. The remaining closeout is standalone only.
 
 After a successful Ledger write, save one branch direction summary through the generic writer. Fill the actual architecture outcome and key decision into `{"decision":"Eng review (<MODE>): <summary>","rationale":"<key decision>","scope":"branch","source":"skill","confidence":8}`. Serialize it as `ENG_DIRECTION_JSON` and run:
 

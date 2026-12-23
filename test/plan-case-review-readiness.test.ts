@@ -40,5 +40,6 @@ test("Claude prepares the actual artifact and completes outside review before lo
 test("Codex inlines the same findings, task, report and handoff sequence after Case preparation", () => {
     const external = buildExternalSkill(getHostConfig("codex"), "plan-case-review", join(directory, "SKILL.md.tmpl"), root);
     const text = external.files.find((entry) => entry.rel.endsWith("/SKILL.md"))!.content;
+    expect(text).toContain('CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX")');
     ordered(text, ["### Apply the authorized change", "remains unresolved after Keep or Defer", "update-base", "const {savePlanCase}", "## Independent review", "Run this Case challenge", "## Behavior review", "### Decide each finding", "### Final consistency", "replace-tasks", "publish-revision", "parax-phase-tasks.ts", "### Completion summary", "render-report", "replace-review-report", "### Handoff", "## Section self-check"]);
 });
