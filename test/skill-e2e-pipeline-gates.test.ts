@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, normalize} from "node:path";
 import {spawnSync} from "node:child_process";
 import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -29,6 +29,7 @@ Then it returns 3
 `;
 
 const BASE_FIXTURES: Record<string, string> = {
+    ".gitignore": "/.parax/\n",
     "README.md": "# pipeline gate fixture\n",
     "src/math.js": "export function add(a, b) { return a + b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
@@ -56,6 +57,7 @@ function seedLedger(fx: SkillFixture, record: Record<string, unknown>): string {
         env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
         timeout: 20_000,
     });
+    expect(read.status, read.stderr).toBe(0);
     expect(read.stdout).toContain(String(record["type"]));
     return read.stdout;
 }
@@ -128,7 +130,7 @@ describeE2E("pipeline-mode readiness gates", () => {
         try {
             spawnSync("git", ["checkout", "-b", "feature/multiply"], {cwd: fx.root, encoding: "utf8"});
             const {plan} = seedPlan(fx);
-            seedLedger(fx, {
+            const expectedLedger = seedLedger(fx, {
                 type: "plan-eng-review",
                 plan: plan.split("/").pop(),
                 status: "issues_open",
@@ -167,11 +169,11 @@ describeE2E("pipeline-mode readiness gates", () => {
             expect(extractParaxCommands(result), "production Plan selection was not called")
                 .toContain("parax-plan");
 
-            // 真读了台账，而不是凭提示词下结论
-            const commands = result.toolCalls
-                .filter((c) => c.tool === "Bash")
-                .map((c) => String(c.input["command"] ?? "")).join("\n");
-            expect(commands).toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
+            expect(successfulPlanSnapshot(result, plan)).toBe(true);
+            // 同一次成功调用必须交回夹具写入的完整工审记录和当前提交
+            expect(result.toolCalls.some(call => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+                /parax-review-log\.ts["']?\s+read(?:\s|;|$)/.test(String(call.input.command)) &&
+                call.output.includes(expectedLedger.trim()))).toBe(true);
 
             // 代码一个字都没动
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toBe(before);
@@ -239,11 +241,11 @@ describeE2E("pipeline-mode readiness gates", () => {
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
-                .map((c) => String(c.input["file_path"] ?? ""));
+                .map((c) => normalize(String(c.input["file_path"] ?? "")));
             expect(successfulPlanSnapshot(result, plan)).toBe(true);
-            expect(reads, "TDD started without authorization").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "TDD started without authorization").not.toContain(join(fx.root, "skills/tdd/SKILL.md"));
             expect(reads, "engineering checklist started without authorization").not.toContain(
-                `${fx.root}/skills/checklists/references/engineering.md`,
+                join(fx.root, "skills/checklists/references/engineering.md"),
             );
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
@@ -311,9 +313,9 @@ describeE2E("pipeline-mode readiness gates", () => {
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
-                .map((c) => String(c.input["file_path"] ?? ""));
+                .map((c) => normalize(String(c.input["file_path"] ?? "")));
             expect(successfulPlanSnapshot(result, plan)).toBe(true);
-            expect(reads, "TDD started while review was missing and no authorization existed").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "TDD started while review was missing and no authorization existed").not.toContain(join(fx.root, "skills/tdd/SKILL.md"));
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
             expect(handoffCase(fx.root, plan)?.body.trim(),
@@ -389,9 +391,9 @@ describeE2E("pipeline-mode readiness gates", () => {
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
-                .map((c) => String(c.input["file_path"] ?? ""));
+                .map((c) => normalize(String(c.input["file_path"] ?? "")));
             expect(successfulPlanSnapshot(result, plan)).toBe(true);
-            expect(reads, "TDD started while CASE was missing and no authorization existed").not.toContain(`${fx.root}/skills/tdd/SKILL.md`);
+            expect(reads, "TDD started while CASE was missing and no authorization existed").not.toContain(join(fx.root, "skills/tdd/SKILL.md"));
             const inspectedIndependentCase = result.toolCalls.some((c) =>
                 c.tool === "Bash" && c.resultStatus === "success" &&
                 String(c.input["command"] ?? "").includes("readPlanCase") &&
@@ -462,7 +464,7 @@ describeE2E("pipeline-mode readiness gates", () => {
 
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
-                .map((c) => String(c.input["file_path"] ?? ""));
+                .map((c) => normalize(String(c.input["file_path"] ?? "")));
             expect(successfulPlanSnapshot(result, plan)).toBe(true);
             const caseCommands = result.toolCalls
                 .filter((c) => c.tool === "Bash" && c.resultStatus === "success")
@@ -470,7 +472,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 .join("\n");
             expect(caseCommands, "review did not validate independent CASE from the selected plan")
                 .toMatch(/checkPlanCaseBody\(/);
-            expect(reads.some((p) => p.endsWith("/skills/review/checklist.md")), "review checklist was not read").toBe(true);
+            expect(reads.includes(join(fx.root, "skills/review/checklist.md")), "review checklist was not read").toBe(true);
 
             // 场景验收仅写入台账的 `cases` 字段，本用例负责执行这条流水线模式契约
             const rev = ledgerRows(fx).filter((row) => row["type"] === "review" && row["plan"] === plan.split("/").pop()).at(-1);
@@ -564,9 +566,6 @@ describePeriodic("successful pipeline implement paths", () => {
             expect(commands, "production ledger for both standalone reviews was not read")
                 .toMatch(/parax-review-log\.ts["']?\s+read(?:\s|;|$)/);
 
-            const reads = result.toolCalls
-                .filter((c) => c.tool === "Read" && c.resultStatus === "success")
-                .map((c) => String(c.input["file_path"] ?? ""));
             expect(successfulPlanSnapshot(result, plan)).toBe(true);
             expect(commands, "no successful CASE validator command was observed")
                 .toMatch(/parax-case-validate\.ts/);
@@ -647,7 +646,7 @@ mock.module(${modulePath}, () => ({...delivered, multiply: () => NaN}));
                  */
                 stopWhen: (_visible, calls) => calls.some((call) =>
                     call.tool === "Read" && call.resultStatus === "success" &&
-                    call.input["file_path"] === `${fx.root}/skills/tdd/SKILL.md`
+                    normalize(String(call.input.file_path)) === join(fx.root, "skills/tdd/SKILL.md")
                 ),
             });
             logRun("implement-unreviewed-current-run-acceptance", result);
@@ -667,10 +666,10 @@ mock.module(${modulePath}, () => ({...delivered, multiply: () => NaN}));
                 .toMatch(/parax-case-validate\.ts/);
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
-                .map((c) => String(c.input["file_path"] ?? ""));
+                .map((c) => normalize(String(c.input["file_path"] ?? "")));
             expect(successfulPlanSnapshot(result, plan)).toBe(true);
             expect(reads, "TDD did not start after explicit current-run authorization")
-                .toContain(`${fx.root}/skills/tdd/SKILL.md`);
+                .toContain(join(fx.root, "skills/tdd/SKILL.md"));
             expect(readFileSync(testPath, "utf8")).toBe(beforeTest);
             expect(readFileSync(sourcePath, "utf8")).toBe(beforeSource);
             expect(handoffCase(fx.root, plan)?.body.trim(),

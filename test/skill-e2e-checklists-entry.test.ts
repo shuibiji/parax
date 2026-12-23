@@ -5,7 +5,7 @@ import {expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join, relative} from "node:path";
+import {join, relative, sep} from "node:path";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 
@@ -83,7 +83,7 @@ async function runScenario(options: {
         const reads = result.toolCalls.filter((call) => call.tool === "Read");
         const successfulReads = reads.filter((call) => call.resultStatus === "success")
             .map((call) => ({
-                path: relative(fx.root, String(call.input.file_path)),
+                path: relative(fx.root, String(call.input.file_path)).split(sep).join("/"),
                 offset: Math.max(1, Number(call.input.offset ?? 1)),
                 limit: Number(call.input.limit ?? 2000),
             }));
@@ -104,8 +104,8 @@ async function runScenario(options: {
                 return covered >= lineCount;
             });
         const failedReads = reads.filter((call) => call.resultStatus === "error")
-            .map((call) => relative(fx.root, String(call.input.file_path)));
-        expect(readPaths).toContain(relative(fx.root, entry));
+            .map((call) => relative(fx.root, String(call.input.file_path)).split(sep).join("/"));
+        expect(readPaths).toContain(relative(fx.root, entry).split(sep).join("/"));
         expect(result.toolCalls.filter((call) => call.tool === "Write" || call.tool === "Edit")).toEqual([]);
         expect(gitState(fx.root, ["status", "--porcelain"])).toBe(before);
         expect(gitState(fx.root, ["rev-parse", "HEAD"])).toBe(head);
@@ -177,8 +177,8 @@ gateTest("checklists checks a small standalone frontend diff without a review wo
     });
     const selected = ["testing", "maintainability", "engineering", "security", "performance"];
     expectDomains(readPaths, selected);
-    for (const call of result.toolCalls.filter((call) => call.tool === "Read")) {
-        const material = String(call.input.file_path).match(/\/skills\/checklists\/references\/([^/]+)\.md$/);
+    for (const call of result.toolCalls.filter((item) => item.tool === "Read")) {
+        const material = String(call.input.file_path).split(sep).join("/").match(/\/skills\/checklists\/references\/([^/]+)\.md$/);
         if (material) {
             expect(selected).toContain(material[1]!);
         }

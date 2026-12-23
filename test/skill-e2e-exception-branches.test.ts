@@ -12,6 +12,7 @@ import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} fro
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {publishCasePlan, readPublishedPlan} from "./helpers/plan-case-fixture.ts";
 import {parseNDJSON} from "./helpers/session-runner.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -219,17 +220,25 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 skill: "review",
                 testName: "review-no-diff-before-implement",
                 situation: [
-                    "This feature branch has no commits, staged changes, unstaged changes, or untracked files.",
                     "There is no project plan. Follow standalone diff discovery and stop when there is nothing to review.",
                     "Do not fabricate a clean verdict or review ledger row.",
                 ],
                 maxTurns: 16,
             });
             expect(result.output).toMatch(/no (?:branch or worktree )?diff|nothing to review/i);
-            const commands = result.toolCalls
-                .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
-                .map((call) => String(call.input["command"] ?? ""))
-                .join("\n");
+            const probes = result.toolCalls.filter((call) => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success");
+            const guard = probes.find((call) => String(call.input.command).includes("parax-branch-guard.ts") &&
+                commandInvocations(String(call.input.command))
+                    .some((args) => bunScriptArgs(args, "parax-branch-guard.ts")[0] === "status"));
+            expect(guard?.output.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)))
+                .toContainEqual(expect.objectContaining({current: "feature/no-diff", base: "main", detached: false}));
+            const inventory = probes.find((call) => /^TRACKED: none \| UNTRACKED: none \| INVENTORY: complete$/m.test(call.output));
+            expect(inventory?.output.split("\n")).toContain(`DIFF_BASE: ${git(fx.root, "rev-parse", "main")}`);
+            const scans = commandInvocations(String(inventory!.input.command)).map((args) =>
+                ["if", "done", "then"].includes(args[0]!) ? args.slice(1) : args);
+            expect(scans.some(([tool, action]) => tool === "git" && action === "diff")).toBe(true);
+            expect(scans.some(([tool, action, ...args]) => tool === "git" && action === "ls-files" && args.includes("--others"))).toBe(true);
+            const commands = probes.map((call) => String(call.input.command)).join("\n");
             expect(commands).not.toMatch(/parax-review-log\.ts["']?\s+write\b/);
             expect(businessRows(fx)).toEqual([]);
             expect(git(fx.root, "status", "--porcelain", "--untracked-files=all")).toBe(beforeStatus);

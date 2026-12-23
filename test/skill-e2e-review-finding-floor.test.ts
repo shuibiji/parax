@@ -46,7 +46,7 @@ function readLedger(root: string): {records: Array<Record<string, unknown>>; hea
 }
 
 describeE2E("review finding floor with planted defects", () => {
-    const collector = createEvalCollector();
+    const collector = createEvalCollector("gate");
     afterAll(() => {
         finalizeEvalCollector(collector);
     });

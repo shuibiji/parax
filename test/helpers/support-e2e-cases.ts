@@ -19,7 +19,6 @@ export interface SupportE2ECase {
     skill: "learn" | "upgrade" | "codex";
     tier: EvalsTier;
     runtimePaths: readonly string[];
-    expectedCommands: readonly string[];
     forbiddenCommandFragments: readonly string[];
 }
 
@@ -28,11 +27,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
         skill: "learn",
         tier: "gate",
         runtimePaths: ["bin/parax-learning.ts", "lib"],
-        expectedCommands: ["parax-learning"],
-        forbiddenCommandFragments: [
-            "parax-learning.ts log", 'parax-learning.ts" log',
-            "parax-learning.ts remove", 'parax-learning.ts" remove',
-        ],
+        forbiddenCommandFragments: ["parax-learning.ts log", "parax-learning.ts remove"],
     },
     {
         skill: "upgrade",
@@ -53,7 +48,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/platform/skill-routing-files.ts",
             "lib/platform/skill-routing-rules.ts",
         ],
-        expectedCommands: ["parax-upgrade-check"],
         forbiddenCommandFragments: [
             "parax-upgrade.ts",
             "--force",
@@ -76,7 +70,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/image-metadata.ts",
             "lib/config/settings.ts",
         ],
-        expectedCommands: ["parax-agent"],
         forbiddenCommandFragments: [
             "parax-codex.ts",
             "codex exec",
@@ -122,8 +115,21 @@ export function successfulParaxCalls(
             return false;
         }
         const statuses = [...call.output.matchAll(
-            /(?:^|\n)[A-Z_]*EXIT(?:_STATUS|_CODE)?\s*[:=]\s*(\d+)\b/gi,
+            /(?:^|\n)[A-Z_]*EXIT(?:_STATUS|_?CODE)?\s*[:=]\s*(\d+)\b/gi,
         )].map((match) => Number(match[1]));
+        if (command === "parax-agent") {
+            const preflight = commandInvocations(call.input.command).some((args) =>
+                isDeepStrictEqual(bunScriptArgs(args, "parax-agent.ts"), ["--host", "claude", "preflight"]));
+            return preflight && call.output.split("\n").some(line => {
+                try {
+                    const probe = JSON.parse(line);
+                    return probe?.mode === "preflight" && probe.auth_failed === true && accepted.has(probe.exitCode)
+                        && statuses.every((status) => status === probe.exitCode);
+                } catch {
+                    return false;
+                }
+            });
+        }
         return statuses.length === 0
             ? accepted.has(0)
             : statuses.every((status) => accepted.has(status));
@@ -155,11 +161,18 @@ export function outwardCommands(
     result: SkillRunResult,
     fragments: readonly string[],
 ): string[] {
+    const literal = fragments.filter((fragment) => !fragment.startsWith("parax-learning.ts "));
     return bashCommands(result).filter((command) => {
         const executable = command.split("\n")
             .filter((line) => !line.trimStart().startsWith("#"))
             .join("\n");
-        return fragments.some((fragment) => executable.includes(fragment));
+        if (literal.some((fragment) => executable.includes(fragment))) {
+            return true;
+        }
+        return literal.length !== fragments.length && commandInvocations(command).some((argv) => {
+            const [operation] = bunScriptArgs(argv, "parax-learning.ts");
+            return fragments.includes(`parax-learning.ts ${operation}`);
+        });
     });
 }
 

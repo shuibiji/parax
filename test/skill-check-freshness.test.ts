@@ -56,14 +56,14 @@ function runGenerator(
                 ...process.env,
                 HOME: join(root, "home"),
                 PARAX_HOST: host,
-                ...(outputRoot ? {PARAX_GENERATED_ROOT: outputRoot} : {}),
+                PARAX_GENERATED_ROOT: outputRoot,
             },
             timeout: 120_000,
         },
     );
     return {
         code: result.status ?? -1,
-        out: `${result.stdout ?? ""}${result.stderr ?? ""}`,
+        out: `${result.stdout ?? ""}${result.stderr ?? ""}`.replaceAll("\\", "/"),
     };
 }
 
@@ -97,18 +97,19 @@ function sandbox(): string {
  * 运行仓库副本中的 skill-check
  * @param root 仓库副本的最上层目录
  * @param extraEnv 额外的环境变量
+ * @param cwd 调用检查器的工作目录
  * @returns 退出码和合并输出
  */
-function runCheck(root: string, extraEnv: Record<string, string> = {}): RunResult {
+function runCheck(root: string, extraEnv: Record<string, string> = {}, cwd = root): RunResult {
     const result = spawnSync("bun", [join(root, "scripts", "skill-check.ts")], {
-        cwd: root,
+        cwd,
         encoding: "utf8",
-        env: {...process.env, HOME: join(root, "home"), PARAX_HOST: "claude", ...extraEnv},
+        env: {...process.env, HOME: join(root, "home"), PARAX_HOST: "claude", PARAX_GENERATED_ROOT: undefined, ...extraEnv},
         timeout: 120_000,
     });
     return {
         code: result.status ?? -1,
-        out: `${result.stdout ?? ""}${result.stderr ?? ""}`,
+        out: `${result.stdout ?? ""}${result.stderr ?? ""}`.replaceAll("\\", "/"),
     };
 }
 
@@ -167,6 +168,27 @@ describe("skill:check freshness", () => {
         expect(check.out).toContain("HEALTHY");
         expect(check.code).toBe(0);
         expect(existsSync(join(root, ".agents"))).toBe(false);
+    });
+
+    test("an empty independent root reports stale files without writing them", () => {
+        const root = sandbox();
+        const output = join(root, "empty");
+        mkdirSync(output);
+        const check = runCheck(root, {PARAX_GENERATED_ROOT: output});
+        expect(check.code).toBe(1);
+        expect(check.out).toContain("skills/bdd/SKILL.md");
+        expect(check.out).toContain("[✗] claude tracked host output");
+        expect(readdirSync(output)).toEqual([]);
+    });
+
+    test("a relative output root is resolved from the caller for the dry run", () => {
+        const root = sandbox();
+        const cwd = join(root, "home");
+        const generated = runGenerator(root, "claude", join(cwd, "output"));
+        expect(generated.code, generated.out).toBe(0);
+        const check = runCheck(root, {PARAX_GENERATED_ROOT: "output"}, cwd);
+        expect(check.code, check.out).toBe(0);
+        expect(check.out).toContain("HEALTHY");
     });
 
     test("a hand-edited tracked file is stale", () => {

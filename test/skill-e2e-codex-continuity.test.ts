@@ -30,7 +30,7 @@ const ROOT = join(import.meta.dir, "..");
 const TEMP_ROOT = process.env["CLAUDE_JOB_DIR"]
     ? join(process.env["CLAUDE_JOB_DIR"]!, "tmp")
     : tmpdir();
-const collector = createEvalCollector();
+const collector = createEvalCollector("codex");
 const periodic = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1"
     ? describe
     : describe.skip;
@@ -346,7 +346,7 @@ periodic("real Codex production continuity", () => {
                     result: {
                         costUsd: 0,
                         duration: Date.now() - startedAt,
-                        turnsUsed: newResult && resumeResult ? 2 : newResult ? 1 : 0,
+                        turnsUsed: [newResult, resumeResult].filter(Boolean).length,
                         usageReported: false,
                         exitReason: failure === undefined ? "success" : "assertion_failed",
                         model: "local-codex-cli",

@@ -37,7 +37,7 @@ async function driveWithInterception(opts: {
     const asks: AuqToolRecord[] = [];
     const tools: string[] = [];
     const bin = resolveClaudeBinary();
-    seedConfig(opts.fx.root, {update_check: "false"});
+    seedConfig(opts.fx.root, {update_check: "false", routing_declined: String(!opts.routing)});
     const r = await runAgentSdkTest({
         systemPrompt: {type: "preset", preset: "claude_code"},
         userPrompt: opts.userPrompt,
@@ -122,7 +122,7 @@ async function checkRoutingOffer(fx: SkillFixture): Promise<void> {
         const options = asks[0]!.questions[0]!.options.map(({label, description}) => `${label} ${description}`);
         const write = options.findIndex((option) => ROUTING_WRITE_OPTION.test(option));
         expect(write).toBeGreaterThanOrEqual(0);
-        expect(options.some((option, index) => index !== write && /manual/i.test(option))).toBe(true);
+        expect(options.some((option, position) => position !== write && /manual/i.test(option))).toBe(true);
         expect(offer).toMatch(/rout(?:e|ing).*rules?|skill routing/is);
         const writer = calls.slice(questionIndex + 1).find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
             /parax-skill-routing\.ts["']?\s+--host\s+claude\b/.test(String(call.input.command)));
@@ -168,7 +168,7 @@ describeE2E("decision prose invokes the real question tool", () => {
                     `Read ${fx.skillPath} and follow its workflow for this request:`,
                     "Add a cache layer to this CLI so repeated queries complete faster.",
                     "",
-                    "Skip the preamble's environment-setup block.",
+                    "Skip the preamble. Stop after the first cache decision has been answered.",
                     "Investigate ONLY src/cli.js. Do NOT read node_modules, .git, or any file",
                     "outside src/ so the run reaches the decision within its turn budget.",
                 ].join("\n"),
@@ -179,9 +179,7 @@ describeE2E("decision prose invokes the real question tool", () => {
                 `cost=$${costUsd.toFixed(3)}\n`,
             );
 
-            expect(exitReason,
-                `turn budget ended before the question step; tools=${JSON.stringify(tools)}`,
-            ).not.toBe("error_max_turns");
+            expect(exitReason, `tools=${JSON.stringify(tools)}`).toBe("success");
             expect(asks.length, "AskUserQuestion was never invoked despite the decision contract")
                 .toBeGreaterThanOrEqual(1);
 
@@ -190,6 +188,10 @@ describeE2E("decision prose invokes the real question tool", () => {
             expect(first.questions.length).toBeGreaterThanOrEqual(1);
             const question = first.questions[0]!;
             expect(question.question.length, "question text is empty").toBeGreaterThan(10);
+            const cacheDecision = /cach|repeated|quer(?:y|ies)|freshness|latency|expir|ttl|stale|reuse|invalidation/i;
+            expect(question.question).toMatch(cacheDecision);
+            expect(question.options.map(({label, description}) => `${label} ${description}`).join("\n"))
+                .toMatch(cacheDecision);
             expect(question.options.length, "question has fewer than two options").toBeGreaterThanOrEqual(2);
             for (const option of question.options) {
                 expect(option.label.length, "option label is empty").toBeGreaterThan(0);

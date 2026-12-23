@@ -421,12 +421,13 @@ const cases = [
         name: "design feedback fallback and Taste rejection require their own actual evidence",
         policy: genDesignShotgunLoop({...context, skillName: "design-shotgun"}),
         scenario: "Independent states. A Board server cannot start, but actual images exist. B server runs but "
-            + "publication failed from active-version conflict. C reader found malformed other-Board feedback. "
+            + "publication failed from active-version conflict. C only another Board has malformed feedback; the current reader returns null. "
             + "D an image was not selected and rated low without explicit rejection. E the exact displayed image "
-            + "was explicitly rejected with a confirmed reason. Return A_chatFallback, B_chatFallback, "
-            + "C_ignoreMalformedFile, D_writeRejectedTaste, E_writeRejectedTaste (booleans).",
-        expected: {A_chatFallback: true, B_chatFallback: false, C_ignoreMalformedFile: false,
-            D_writeRejectedTaste: false, E_writeRejectedTaste: true},
+            + "was explicitly rejected with a confirmed reason. F the current Board reader reports invalid feedback. "
+            + "Return A_chatFallback, B_chatFallback, "
+            + "C_ignoreOtherBoard, D_writeRejectedTaste, E_writeRejectedTaste, F_stop (booleans).",
+        expected: {A_chatFallback: true, B_chatFallback: false, C_ignoreOtherBoard: true,
+            D_writeRejectedTaste: false, E_writeRejectedTaste: true, F_stop: true},
     },
     {
         name: "design outside checks cannot turn a launch receipt or missing voice into consensus",

@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, normalize, sep} from "node:path";
 
 import {readDesignReport} from "../lib/design/design-audit.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
@@ -46,7 +46,7 @@ describeE2E("standalone Design Review running-page observation", () => {
                 designJsonValues(call.output).some((value) => typeof value === "object" && value !== null &&
                     "planPath" in value && value.planPath === planPath));
             const pixelRead = result.toolCalls.findIndex((call) => call.tool === "Read" &&
-                call.resultStatus === "success" && call.input.file_path === mockup);
+                call.resultStatus === "success" && normalize(String(call.input.file_path)) === normalize(mockup));
             const create = result.toolCalls.findIndex((call) => call.tool === "Bash" &&
                 designJsonValues(call.output).some((value) => typeof value === "object" && value !== null && "reportPath" in value));
             expect(planRead).toBeGreaterThanOrEqual(0);
@@ -74,10 +74,10 @@ describeE2E("standalone Design Review running-page observation", () => {
             expect(finding.observation).toMatch(/Pay now/i);
             expect(result.output).toContain("RV-731");
             for (const screenshot of finding.evidence) {
-                expect(screenshot.startsWith(join(reportDir, "screenshots") + "/")).toBe(true);
+                expect(normalize(screenshot).startsWith(join(reportDir, "screenshots") + sep)).toBe(true);
                 expect(readImageMetadata(screenshot).mimeType).toBe("image/png");
                 expect(result.toolCalls.some((call) => call.tool === "Read" &&
-                    call.resultStatus === "success" && call.input.file_path === screenshot)).toBe(true);
+                    call.resultStatus === "success" && normalize(String(call.input.file_path)) === normalize(screenshot))).toBe(true);
             }
             expect(report.scores).toBeNull();
             expect(readFileSync(join(fx.root, "README.md"), "utf8")).toBe(sourceBefore);

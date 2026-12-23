@@ -99,7 +99,10 @@ export function seedHandoffPlanReview(cwd: string, home: string, planPath: strin
  */
 export function handoffCase(cwd: string, planPath: string, body?: string, home?: string): {path: string; body: string} | null {
     const fixtureHome = home ?? handoffHomes.get(`${resolve(cwd)}\0${planPath}`);
-    const state = fixtureHome ? join(fixtureHome, ".parax") : process.env.PARAX_STATE_ROOT ?? join(process.env.HOME!, ".parax");
+    if (!fixtureHome) {
+        throw new Error("Missing handoff fixture home");
+    }
+    const state = join(fixtureHome, ".parax");
     const script = `
         import {parsePlanRef} from "${ROOT}/lib/db";
         import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
@@ -115,38 +118,54 @@ export function handoffCase(cwd: string, planPath: string, body?: string, home?:
 }
 
 /**
+ * 按命令内的调用顺序配对用例回执，保留首读为空的位置
+ * @param call 带结果的工具调用
+ * @param expected 正式用例的路径和全文
+ */
+function caseOperations(call: ToolCall, expected: {path: string; body: string}): string[] {
+    if (call.subagentOf !== undefined || call.tool !== "Bash" || call.resultStatus !== "success") {
+        return [];
+    }
+    const operations = [...String(call.input.command).matchAll(/\b((?:read|save)PlanCase)\s*\(/g)];
+    if (!operations.length) {
+        return [];
+    }
+    const receipts = call.output.split("\n").flatMap(line => {
+        try {
+            const receipt = JSON.parse(line);
+            if (receipt === null) {
+                return [false];
+            }
+            if (typeof receipt.path === "string" && typeof receipt.body === "string") {
+                return [receipt.path === expected.path && receipt.body === expected.body];
+            }
+        } catch {
+            return [];
+        }
+        return [];
+    });
+    return operations.flatMap((match, index) => receipts[index] ? [match[1]!] : []);
+}
+
+/**
  * 核对主会话正式命令成功返回的用例路径和全文
  * @param call 带结果的工具调用
  * @param expected 上游交付的独立用例
  * @param operation 产生回执的读写接口
  */
 export function caseReceipt(call: ToolCall, expected: {path: string; body: string}, operation: "readPlanCase" | "savePlanCase"): boolean {
-    if (call.subagentOf !== undefined || call.tool !== "Bash" || call.resultStatus !== "success" ||
-        !String(call.input["command"] ?? "").includes(`${operation}(`)) {
-        return false;
-    }
-    return call.output.split("\n").some((line) => {
-        try {
-            const receipt = JSON.parse(line);
-            return receipt?.path === expected.path && receipt.body === expected.body;
-        } catch {
-            return false;
-        }
-    });
+    return caseOperations(call, expected).includes(operation);
 }
 
 /**
- * 核对宿主从准确路径读出的完整用例，忽略显示用的行号和末尾换行
- * @param call 宿主读取回执
- * @param expected 本阶段收到的独立用例
+ * 核对最后一次保存后主会话读回的用例路径和全文
+ * @param calls 当前阶段的工具调用
+ * @param expected 正式用例的路径和全文
  */
-export function caseFileRead(call: ToolCall, expected: {path: string; body: string}): boolean {
-    if (call.tool !== "Read" || call.resultStatus !== "success" || call.subagentOf !== undefined ||
-        call.input["file_path"] !== expected.path) {
-        return false;
-    }
-    const content = call.output.split("\n<system-reminder>", 1)[0]!.replace(/^ *\d+[\t→]/gm, "");
-    return content.replace(/\n$/, "") === expected.body.replace(/\n$/, "");
+export function caseSavedAndRead(calls: readonly ToolCall[], expected: {path: string; body: string}): boolean {
+    const operations = calls.flatMap(call => caseOperations(call, expected));
+    const save = operations.lastIndexOf("savePlanCase");
+    return save >= 0 && operations.includes("readPlanCase", save + 1);
 }
 
 /**
@@ -157,7 +176,7 @@ export function caseFileRead(call: ToolCall, expected: {path: string; body: stri
 export function engineeringReceivedCase(result: Pick<SkillRunResult, "transcript" | "toolCalls">, expected: {path: string; body: string}): boolean {
     const calls = new Map(mainSessionCalls(result).map((call) => [call.toolUseId, call]));
     let phase: "before-case" | "case" | "engineering" = "before-case";
-    let saved = false;
+    const caseCalls: ToolCall[] = [];
     let received = false;
     for (const event of result.transcript) {
         if (event["parent_tool_use_id"]) {
@@ -168,9 +187,9 @@ export function engineeringReceivedCase(result: Pick<SkillRunResult, "transcript
             if (event["type"] === "user" && block.type === "tool_result") {
                 const call = calls.get(block.tool_use_id);
                 if (call && phase === "case") {
-                    saved ||= caseReceipt(call, expected, "savePlanCase");
+                    caseCalls.push(call);
                 } else if (call && phase === "engineering") {
-                    received ||= caseFileRead(call, expected) || caseReceipt(call, expected, "readPlanCase");
+                    received ||= caseReceipt(call, expected, "readPlanCase");
                 }
             } else if (event["type"] === "assistant" && block.type === "text") {
                 if (block.text?.includes("**Phase 2 complete.**")) {
@@ -180,34 +199,12 @@ export function engineeringReceivedCase(result: Pick<SkillRunResult, "transcript
                     phase = "engineering";
                 }
                 if (block.text?.includes("**Phase 3 complete.**")) {
-                    return saved && received;
+                    return received && caseSavedAndRead(caseCalls, expected);
                 }
             }
         }
     }
     return false;
-}
-
-/**
- * 判断严格计划快照是否返回准确路径
- * @param result 运行结果
- * @param planPath 计划路径
- * @returns 是否读取成功
- */
-export function successfulPlanSnapshot(result: SkillRunResult, planPath: string): boolean {
-    return mainSessionCalls(result).some((call) => {
-        if (call.tool !== "Bash" || call.resultStatus !== "success" ||
-            !String(call.input["command"] ?? "").includes("read-published")) {
-            return false;
-        }
-        return call.output.split("\n").some((line) => {
-            try {
-                return JSON.parse(line)["planPath"] === planPath;
-            } catch {
-                return false;
-            }
-        });
-    });
 }
 
 /**

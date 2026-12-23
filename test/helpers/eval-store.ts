@@ -122,10 +122,11 @@ export function countTools(calls: readonly {tool: string}[]): Record<string, num
  * @param tier 评测档位
  * @param branch 当前分支
  * @param exclude 本次结果路径
+ * @param tests 本轮评测的用例
  * @returns 上一次结果路径
  */
 export function findPreviousRun(
-    dir: string, tier: EvalTier, branch: string, exclude: string,
+    dir: string, tier: EvalTier, branch: string, exclude: string, tests: readonly EvalTestEntry[],
 ): string | null {
     let files: string[];
     try {
@@ -135,6 +136,7 @@ export function findPreviousRun(
         return null;
     }
 
+    const suites = new Set(tests.map((test) => test.suite));
     const entries: {file: string; branch: string; timestamp: string}[] = [];
     for (const file of files) {
         const full = join(dir, file);
@@ -143,7 +145,7 @@ export function findPreviousRun(
         }
         try {
             const result = JSON.parse(readFileSync(full, "utf8")) as Partial<EvalResult>;
-            if (result.tier !== tier) {
+            if (result.tier !== tier || !result.tests?.some((test) => suites.has(test.suite))) {
                 continue;
             }
             entries.push({
@@ -166,13 +168,14 @@ export function findPreviousRun(
  * 单个用例在两次运行间的变化
  */
 export interface TestDelta {
+    suite: string;
     name: string;
     before: {
-        passed: boolean; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
+        passed: boolean | undefined; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
         usageReported: boolean;
     };
     after: {
-        passed: boolean; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
+        passed: boolean | undefined; costUsd: number; turnsUsed?: number; durationMs?: number; tools: number;
         usageReported: boolean;
     };
     change: "improved" | "regressed" | "unchanged";
@@ -217,7 +220,7 @@ const hasReportedUsage = (entry: EvalTestEntry | undefined): boolean => {
 };
 
 /**
- * 按用例名比较两次评测运行
+ * 按套件和用例名比较两次评测运行
  * @param before 上一次结果
  * @param after 本次结果
  * @param beforeFile 上一次结果路径
@@ -245,9 +248,16 @@ export function compareRuns(
         }
     };
 
-    const beforeMap = new Map(before.tests.map((t) => [t.name, t]));
+    /**
+     * 将套件名和用例名配成唯一键
+     * @param test 评测用例
+     */
+    const caseKey = (test: EvalTestEntry): string => JSON.stringify([test.suite, test.name]);
+    const beforeMap = new Map(before.tests.map((t) => [caseKey(t), t]));
+    const afterSuites = new Set(after.tests.map((t) => t.suite));
     for (const a of after.tests) {
-        const b = beforeMap.get(a.name);
+        const key = caseKey(a);
+        const b = beforeMap.get(key);
         const bt = sumTools(b?.toolCounts), at = sumTools(a.toolCounts);
         toolsBefore += bt; toolsAfter += at;
         track(b?.toolCounts, 0); track(a.toolCounts, 1);
@@ -268,9 +278,10 @@ export function compareRuns(
         }
 
         deltas.push({
+            suite: a.suite,
             name: a.name,
             before: {
-                passed: b?.passed ?? false, costUsd: b?.costUsd ?? 0,
+                passed: b?.passed, costUsd: b?.costUsd ?? 0,
                 turnsUsed: hasReportedUsage(b) ? b?.turnsUsed : undefined,
                 durationMs: b?.durationMs, tools: bt, usageReported: hasReportedUsage(b),
             },
@@ -281,20 +292,21 @@ export function compareRuns(
             },
             change,
         });
-        beforeMap.delete(a.name);
+        beforeMap.delete(key);
     }
-    // 上次有、这次没有的:用例被删或改名了
-    for (const [name, b] of beforeMap) {
+    // 只有本轮仍运行的套件才标记移除的用例
+    for (const b of beforeMap.values()) {
         const bt = sumTools(b.toolCounts);
         toolsBefore += bt; track(b.toolCounts, 0); unchanged++;
         deltas.push({
-            name: `${name} (removed)`,
+            suite: b.suite,
+            name: afterSuites.has(b.suite) ? `${b.name} (removed)` : b.name,
             before: {
                 passed: b.passed, costUsd: b.costUsd,
                 turnsUsed: hasReportedUsage(b) ? b.turnsUsed : undefined,
                 durationMs: b.durationMs, tools: bt, usageReported: hasReportedUsage(b),
             },
-            after: {passed: false, costUsd: 0, tools: 0, usageReported: false},
+            after: {passed: undefined, costUsd: 0, tools: 0, usageReported: false},
             change: "unchanged",
         });
     }
@@ -311,7 +323,8 @@ export function compareRuns(
         beforeBranch: before.branch, afterBranch: after.branch,
         beforeTimestamp: before.timestamp,
         deltas,
-        costDelta: before.usageComplete === false || after.usageComplete === false
+        costDelta: before.usageComplete === false || after.usageComplete === false ||
+            deltas.some((delta) => delta.before.passed === undefined || delta.after.passed === undefined)
             ? null
             : after.totalCostUsd - before.totalCostUsd,
         durationDelta: after.totalDurationMs - before.totalDurationMs,
@@ -381,12 +394,12 @@ export function commentary(comparison: Comparison): string[] {
         }
     }
     const stillFailing = comparison.deltas
-        .filter((item) => item.change === "unchanged" && !item.after.passed)
+        .filter((item) => item.before.passed === false && item.after.passed === false)
         .length;
     if (stillFailing > 0) {
-        notes.push(`${stillFailing} tests still fail or disappeared; the run is not stable.`);
+        notes.push(`${stillFailing} tests still fail; the run is not stable.`);
     }
-    if (comparison.deltas.length >= 3 && comparison.regressed === 0 && notes.length === 0) {
+    if (comparison.deltas.length >= 3 && comparison.deltas.every((delta) => delta.before.passed && delta.after.passed) && notes.length === 0) {
         notes.push("Stable run: no regressions or material efficiency changes.");
     }
     return notes;
@@ -404,11 +417,21 @@ export function formatComparison(comparison: Comparison): string {
         : "unknown";
     lines.push(`\nCompared with previous run: ${comparison.beforeBranch} @ ${timestamp}`);
     lines.push("─".repeat(72));
+    /**
+     * 区分未运行和实际失败
+     * @param passed 该次评测的通过状态
+     */
+    const status = (passed: boolean | undefined): string => {
+        if (passed === undefined) {
+            return "not run";
+        }
+        return passed ? "pass" : "fail";
+    };
+    const multipleSuites = new Set(comparison.deltas.map((delta) => delta.suite)).size > 1;
     for (const delta of comparison.deltas) {
-        const arrow = delta.change === "improved" ? "↑" : delta.change === "regressed" ? "↓" : "=";
-        const name = delta.name.length > 32
-            ? `${delta.name.slice(0, 29)}...`
-            : delta.name.padEnd(32);
+        const arrow = {improved: "↑", regressed: "↓", unchanged: "="}[delta.change];
+        const label = multipleSuites ? `${delta.suite}: ${delta.name}` : delta.name;
+        const name = label.length > 32 ? `${label.slice(0, 29)}...` : label.padEnd(32);
         const turns = delta.before.turnsUsed !== undefined && delta.after.turnsUsed !== undefined
             ? ` ${delta.before.turnsUsed}→${delta.after.turnsUsed} turns`
             : "";
@@ -419,8 +442,8 @@ export function formatComparison(comparison: Comparison): string {
             ? ` $${delta.before.costUsd.toFixed(2)}→$${delta.after.costUsd.toFixed(2)}${turns}`
             : " Usage unknown";
         lines.push(
-            `  ${name}  ${delta.before.passed ? "pass" : "fail"} → ` +
-            `${delta.after.passed ? "pass" : "fail"}  ${arrow}${usage}${duration}`,
+            `  ${name}  ${status(delta.before.passed)} → ` +
+            `${status(delta.after.passed)}  ${arrow}${usage}${duration}`,
         );
     }
     lines.push("─".repeat(72));
@@ -459,48 +482,6 @@ export function formatComparison(comparison: Comparison): string {
         }
     }
     return lines.join("\n");
-}
-
-// 工具和轮次预算回归
-
-/**
- * 单个用例的预算回归
- */
-export interface BudgetRegression {
-    testName: string;
-    metric: "tools" | "turns";
-    before: number;
-    after: number;
-    ratio: number;
-}
-
-/**
- * 查找超过阈值的工具和轮次增长
- * @param c 评测对比结果
- * @param opts 阈值覆盖值
- * @returns 预算回归列表
- */
-export function findBudgetRegressions(
-    c: Comparison,
-    opts?: {ratioCap?: number; minPriorTools?: number; minPriorTurns?: number},
-): BudgetRegression[] {
-    const env = Number(process.env["PARAX_BUDGET_RATIO"]);
-    const cap = opts?.ratioCap ?? (Number.isFinite(env) && env > 0 ? env : 2.0);
-    const minTools = opts?.minPriorTools ?? 5;
-    const minTurns = opts?.minPriorTurns ?? 3;
-    const out: BudgetRegression[] = [];
-    for (const d of c.deltas) {
-        if (d.before.tools >= minTools && d.after.tools / d.before.tools > cap) {
-            out.push({testName: d.name, metric: "tools",
-                      before: d.before.tools, after: d.after.tools,
-                      ratio: d.after.tools / d.before.tools});
-        }
-        const bt = d.before.turnsUsed ?? 0, at = d.after.turnsUsed ?? 0;
-        if (bt >= minTurns && at / bt > cap) {
-            out.push({testName: d.name, metric: "turns", before: bt, after: at, ratio: at / bt});
-        }
-    }
-    return out;
 }
 
 // 评测结果收集器
@@ -604,7 +585,7 @@ export class EvalCollector {
         process.stderr.write(`${formatSummary(result, file)}\n`);
 
         try {
-            const prev = findPreviousRun(this.dir, this.tier, result.branch, file);
+            const prev = findPreviousRun(this.dir, this.tier, result.branch, file, result.tests);
             if (prev && existsSync(prev)) {
                 const before = JSON.parse(readFileSync(prev, "utf8")) as EvalResult;
                 process.stderr.write(`${formatComparison(compareRuns(before, result, prev, file))}\n`);
@@ -634,9 +615,10 @@ export function formatSummary(result: EvalResult, file: string): string {
         const name = testEntry.name.length > 36
             ? `${testEntry.name.slice(0, 33)}...`
             : testEntry.name.padEnd(36);
-        const turns = testEntry.usageReported === false
-            ? "unknown"
-            : testEntry.turnsUsed !== undefined ? `${testEntry.turnsUsed} turns` : "";
+        let turns = "unknown";
+        if (testEntry.usageReported !== false) {
+            turns = testEntry.turnsUsed !== undefined ? `${testEntry.turnsUsed} turns` : "";
+        }
         const cost = testEntry.usageReported === false
             ? "Usage unknown"
             : `$${testEntry.costUsd.toFixed(2)}`;

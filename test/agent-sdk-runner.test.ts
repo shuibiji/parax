@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 import type {Options, Query, SDKMessage} from "@anthropic-ai/claude-agent-sdk";
 import {
-    firstTurnParallelism,
     isMaxTurnsError,
     isRateLimitEvent,
     isRateLimitResult,
@@ -177,8 +176,22 @@ describe("Agent SDK runner success paths", () => {
         expect(result.exitReason).toBe("success");
         expect(result.turnsUsed).toBe(2);
         expect(result.costUsd).toBe(0.05);
+        expect(result.usageReported).toBe(true);
         expect(result.model).toBe("provider-model");
         expect(result.claudeCodeVersion).toBe("9.9.9");
+    });
+
+    test.each([
+        {total_cost_usd: undefined, num_turns: 2, reported: false},
+        {total_cost_usd: 0, num_turns: undefined, reported: false},
+        {total_cost_usd: 0, num_turns: 2, reported: true},
+    ])("distinguishes missing SDK usage from real zero cost: %j", async ({total_cost_usd, num_turns, reported}) => {
+        const terminal = successResult({total_cost_usd, num_turns});
+        const result = await runAgentSdkTest({
+            ...BASE_OPTIONS,
+            queryProvider: makeStub({calls: [], streams: [[assistantText("done"), terminal]]}),
+        });
+        expect(result.usageReported).toBe(reported);
     });
 
     test("does not report an error-marked success terminal as successful or retry it", async () => {
@@ -273,6 +286,7 @@ describe("Agent SDK runner success paths", () => {
         expect(result.exitReason).toBe("timeout");
         expect(result.output).toBe("partial before timeout");
         expect(result.costUsd).toBe(0);
+        expect(result.usageReported).toBe(false);
         expect(calls).toBe(1);
     });
 
@@ -334,13 +348,6 @@ describe("Agent SDK runner success paths", () => {
         expect(controller!.signal.aborted).toBe(false);
         expect(result.exitReason).toBe("success");
         expect(result.output).toBe("continued after tool result");
-    });
-
-    test("first-turn parallelism counts tool-use blocks", () => {
-        const turn = {message: {content: [{type: "tool_use"}, {type: "tool_use"}, {type: "text"}]}};
-        expect(firstTurnParallelism(turn as never)).toBe(2);
-        expect(firstTurnParallelism(undefined)).toBe(0);
-        expect(firstTurnParallelism({message: {content: "not-an-array"}} as never)).toBe(0);
     });
 });
 
@@ -687,6 +694,7 @@ describe("Agent SDK rate-limit retries", () => {
         });
         expect(result.exitReason).toBe("error_max_turns");
         expect(result.output).toBe("partial");
+        expect(result.usageReported).toBe(false);
         expect(result.costUsd, "cost is unavailable after a thrown max-turns error").toBe(0);
     });
 });

@@ -275,7 +275,7 @@ describe("runSkill early termination", () => {
             .toBe("stopped_early");
         expect(result.usageReported, "Missing usage was reported as actual zero usage").toBe(false);
         expect(elapsed, `The fake process ran too long: ${elapsed}ms`).toBeLessThan(15_000);
-        expect(result.output === "" || typeof result.output === "string").toBe(true);
+        expect(result.output).toBe("");
         const texts = result.transcript.flatMap((event) => {
             const message = event["message"] as {content?: unknown[]} | undefined;
             return (message?.content ?? []).flatMap((item) => {

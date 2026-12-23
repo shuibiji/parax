@@ -1,24 +1,31 @@
 /**
- * @fileoverview 解析流水线测试中的实现证据和缺失阶段建议
+ * @fileoverview 核对流水线的正式方案快照和缺失阶段建议
  */
 import {isDeepStrictEqual} from "node:util";
 import {parsePlanArtifact} from "../../lib/artifacts/plan-artifact.ts";
+import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
-import type {SkillRunResult, ToolCall} from "./session-runner.ts";
+import type {ToolCall} from "./session-runner.ts";
 
 /**
  * 核对主会话显式读取或默认选中的正式引用和完整快照
  * @param result 流水线阶段结果
  * @param planPath 上游交付的正式引用
+ * @param explicitOnly 是否要求显式读取指定方案
  */
-export function successfulPlanSnapshot(result: SkillRunResult, planPath: string): boolean {
+export function successfulPlanSnapshot(result: {toolCalls: readonly ToolCall[]}, planPath: string, explicitOnly = false): boolean {
     return mainSessionCalls(result).some((call) => {
         if (call.tool !== "Bash" || call.resultStatus !== "success") {
             return false;
         }
-        const command = String(call.input.command).replace(/\\\r?\n/g, "");
-        const explicit = /parax-plan\.ts["']?\s+read-published\b/.test(command);
-        const select = /parax-plan\.ts["']?\s+select-default\b/.test(command);
+        const command = String(call.input.command);
+        if (!command.includes("parax-plan.ts")) {
+            return false;
+        }
+        const actions = commandInvocations(command).map(argv => bunScriptArgs(argv, "parax-plan.ts"));
+        const explicit = actions.some(([action, target]) => action === "read-published" &&
+            (target === planPath || target === "$PLAN_FILE" || target === "${PLAN_FILE}"));
+        const select = !explicitOnly && actions.some(([action]) => action === "select-default");
         return call.output.split("\n").some((line, i, lines) => {
             if (!explicit && !(select && lines[i - 1] === `PLAN_SELECTED=${planPath}`)) {
                 return false;
@@ -32,49 +39,6 @@ export function successfulPlanSnapshot(result: SkillRunResult, planPath: string)
             }
         });
     });
-}
-
-/**
- * 判断实现流程是否产生完整 TDD 证据
- * @param calls 工具调用
- * @param fixtureRoot 夹具根目录
- * @param testPath 测试文件路径
- * @returns 是否确认实现证据
- */
-export function confirmedImplementationEvidence(
-    calls: readonly ToolCall[],
-    fixtureRoot: string,
-    testPath: string,
-): boolean {
-    /**
-     * 查找成功读取指定路径的调用
-     * @param path 目标路径
-     * @returns 调用位置
-     */
-    const successfulRead = (path: string): number => calls.findIndex((call) =>
-        call.tool === "Read" && call.resultStatus === "success" &&
-        call.input["file_path"] === path
-    );
-    const tdd = successfulRead(`${fixtureRoot}/skills/tdd/SKILL.md`);
-    const engineering = successfulRead(
-        `${fixtureRoot}/skills/checklists/references/engineering.md`,
-    );
-    const testMutation = calls.findIndex((call) =>
-        (call.tool === "Write" || call.tool === "Edit") &&
-        call.resultStatus === "success" && call.input["file_path"] === testPath
-    );
-    if (tdd < 0 || engineering < 0 || testMutation < 0) {
-        return false;
-    }
-    const prerequisitesFinished = Math.max(tdd, engineering, testMutation);
-    return calls.some((call, index) =>
-        index > prerequisitesFinished && call.tool === "Bash" &&
-        call.resultStatus === "error" &&
-        /\bbun\s+test\b/.test(String(call.input["command"] ?? "")) &&
-        /(?:\b[1-9]\d*\s+fail\b|\btests?\s+failed\b)/i.test(call.output) &&
-        /(?:Export named ['"]multiply['"] not found|multiply is not (?:a )?function|\bexpect\b[^\n]*multiply)/i
-            .test(call.output)
-    );
 }
 
 const STAGE_COMMANDS = {

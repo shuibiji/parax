@@ -2,7 +2,7 @@
  * @fileoverview 发现生成产物和生产代码中的决策键
  */
 import {readdirSync, readFileSync, statSync} from "node:fs";
-import {join, relative} from "node:path";
+import {join, relative, sep} from "node:path";
 import {
     CODEX_RUN_STATUS,
     CODEX_SUBCOMMANDS,
@@ -108,13 +108,13 @@ export function discoverRenderedDecisionMarkers(
     return filesBelow(skillsDir)
         .filter((file) => file.endsWith(".md.tmpl"))
         .flatMap((file) => {
-            const skill = relative(skillsDir, file).split("/")[0]!;
+            const skill = relative(skillsDir, file).split(sep)[0]!;
             const rendered = renderTemplate(readFileSync(file, "utf8"), skill, host);
             return extractDecisionMarkers(rendered).map((marker) => ({
                 hostName,
                 skill,
                 marker,
-                sourceFile: relative(root, file),
+                sourceFile: relative(root, file).replaceAll("\\", "/"),
             }));
         });
 }
@@ -184,7 +184,7 @@ export function validateDecisionDiscovery(root = ROOT): string[] {
         hostName,
         markers: discoverRenderedDecisionMarkers(root, hostName),
     }));
-    const markers = markersByHost.flatMap(({markers}) => markers);
+    const markers = markersByHost.flatMap((host) => host.markers);
     const emittedPhases = new Set(
         markers
             .map(({marker}) => marker.match(/^planning-phase:(.+)$/)?.[1])
@@ -239,7 +239,7 @@ export function discoverLiteralDecisionKeys(root: string): string[] {
     return filesBelow(skillsDir)
         .filter((file) => file.endsWith(".md.tmpl"))
         .flatMap((file) => {
-            const skill = relative(skillsDir, file).split("/")[0]!;
+            const skill = relative(skillsDir, file).split(sep)[0]!;
             return extractDecisionMarkers(readFileSync(file, "utf8")).map((marker) =>
                 markerDecisionKey({skill, marker})
             );

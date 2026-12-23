@@ -20,7 +20,8 @@ import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionText, mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
-import {handoffCase, successfulPlanSnapshot} from "./helpers/artifact-handoff.ts";
+import {handoffCase} from "./helpers/artifact-handoff.ts";
+import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
 
 const REPO = join(import.meta.dir, "..");
 const paid = evalsEnabled("periodic") ? describe : describe.skip;
@@ -530,7 +531,7 @@ paid("prior learning changes workflow results", () => {
              * @param seededDate 种子记录 UTC 日期
              */
             verify: (root, result, formalPlanPath, seededDate) => {
-                expect(successfulPlanSnapshot(result, formalPlanPath!)).toBe(true);
+                expect(successfulPlanSnapshot(result, formalPlanPath!, true)).toBe(true);
                 const report = readFileSync(join(root, "REPORT.md"), "utf8");
                 expect(report).toContain(EFFECT_MARKER);
                 expect(report).toMatch(/sable-60/);

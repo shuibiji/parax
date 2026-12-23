@@ -11,6 +11,7 @@ import {prepareFinalizedDesign, writeFinalizedDesign} from "../lib/design/design
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {designCommandArgs, designJsonValues} from "./helpers/design-e2e-stage.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -27,7 +28,7 @@ function finalized(fx: SkillFixture, screen: string, outputType: "html" | "tsx",
     const staged = join(fx.root, `staged-${screen}.${outputType}`);
     writeFileSync(staged, outputType === "html"
         ? "<!doctype html><html data-parax-pretext=\"0.0.8\"><body><main><h1>Checkout</h1><button>Pay now</button></main></body></html>\n"
-        : "import {prepare} from \"@chenglou/pretext\";\nexport function Checkout(){void prepare;return <main><h1>Checkout</h1><button>Pay now</button></main>;}\n");
+        : `import {prepare} from "@chenglou/pretext";\nexport function Checkout(){void prepare;return <main data-screen="${screen}"><h1>Checkout</h1><button>Pay now</button></main>;}\n`);
     return writeFinalizedDesign({designDir, stagedPath: staged, branch: "main", input: {
         source_mockup: null, source_plan: planPath, mode: planPath ? "plan-driven" : "freeform",
         pretext_tier: "Simple layout", framework: outputType === "html" ? "vanilla" : "react", iterations: 0, screen,
@@ -47,22 +48,15 @@ function bashCalls(result: SkillRunResult): string {
 }
 
 /**
- * 判断运行是否对指定产物执行了生产命令
+ * 核对指定设计目录的读取命令和完整回执
  * @param result Skill 运行结果
- * @param runDir 设计运行目录
- * @returns 是否执行了准确命令
+ * @param root 夹具根目录
+ * @param exact 指定的定稿
  */
-function finalizedCommandUsed(
-    result: SkillRunResult,
-    runDir: string,
-): boolean {
-    return result.toolCalls.some((call) => {
-        if (call.tool !== "Bash") {
-            return false;
-        }
-        const text = String(call.input.command ?? "");
-        return text.includes(runDir) && text.includes("finalized read");
-    });
+function expectFinalizedRead(result: SkillRunResult, root: string, exact: ReturnType<typeof finalized>): void {
+    const reads = result.toolCalls.filter((call) => call.resultStatus === "success" &&
+        designCommandArgs(call, join(root, "bin/parax-design.ts"), "finalized read").some((args) => args[2] === exact.designDir));
+    expect(reads.flatMap((call) => designJsonValues(call.output))).toContainEqual(exact);
 }
 
 /**
@@ -171,11 +165,11 @@ describeE2E("finalized Design artifact consumers", () => {
                 PATH: `${join(fx.root, "tool-bin")}:${process.env.PATH ?? ""}`,
             });
             const commands = bashCalls(result);
-            expect(finalizedCommandUsed(result, exact.designDir)).toBe(true);
+            expectFinalizedRead(result, fx.root, exact);
             expect(commands).not.toContain(other.designDir);
             expect(commands).not.toContain("finalized list");
             expect(readFileSync(join(fx.root, "src/Checkout.tsx"), "utf8"))
-                .toContain("@chenglou/pretext");
+                .toBe(exact.content);
             expect(readFileSync(join(fx.root, "package.json"), "utf8"))
                 .toContain('"@chenglou/pretext": "0.0.8"');
             expect(readFileSync(npm.log, "utf8"))
@@ -207,7 +201,7 @@ describeE2E("finalized Design artifact consumers", () => {
                 "Do not list Design runs and do not install any package because standalone HTML declares no business dependency.",
             ].join(" "), ["Read", "Write", "Bash"]);
             const commands = bashCalls(result);
-            expect(finalizedCommandUsed(result, exact.designDir)).toBe(true);
+            expectFinalizedRead(result, fx.root, exact);
             expect(commands).not.toContain("parax-pretext-install.ts");
             expect(commands).not.toContain("finalized list");
             expect(readFileSync(join(fx.root, "public/checkout.html"), "utf8"))

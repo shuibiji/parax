@@ -15,11 +15,14 @@ import {
 
 let home = "";
 let savedHome: string | undefined;
+let savedRoot: string | undefined;
 
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "parax-budget-"));
     savedHome = process.env["HOME"];
+    savedRoot = process.env.PARAX_STATE_ROOT;
     process.env["HOME"] = home;
+    delete process.env["PARAX_STATE_ROOT"];
     // 隔离失败时先停止，避免测试数据写进真实用户目录
     if (!auditPath().startsWith(home)) {
         throw new Error(
@@ -33,6 +36,11 @@ afterEach(() => {
         delete process.env["HOME"];
     } else {
         process.env["HOME"] = savedHome;
+    }
+    if (savedRoot === undefined) {
+        delete process.env.PARAX_STATE_ROOT;
+    } else {
+        process.env.PARAX_STATE_ROOT = savedRoot;
     }
     rmSync(home, {recursive: true, force: true});
 });
@@ -90,6 +98,14 @@ describe("budget override audit", () => {
         expect(rows[0]!["reason"]).toBe("重写了 ship 的散文");
         expect(rows[0]!["details"]).toEqual({ratio: 1.25, observed: 1.31});
         expect(typeof rows[0]!["timestamp"]).toBe("string");
+    });
+
+    test("writes to the explicit state root instead of the home directory", () => {
+        const root = join(home, "state");
+        process.env.PARAX_STATE_ROOT = root;
+        logBudgetOverride({scope: "size", reason: "approved"});
+        expect(existsSync(join(root, "analytics", "spend-overrides.jsonl"))).toBe(true);
+        expect(existsSync(join(home, ".parax"))).toBe(false);
     });
 
     test("appends without overwriting earlier records", () => {

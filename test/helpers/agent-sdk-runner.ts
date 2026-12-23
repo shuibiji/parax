@@ -34,6 +34,7 @@ export interface AgentSdkResult {
     turnsUsed: number;
     durationMs: number;
     costUsd: number;
+    usageReported?: boolean;
     // 父级助手响应模型
     model: string;
     // 所有助手响应模型
@@ -406,7 +407,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     ? "error_during_execution" : terminalResult.subtype ?? "unknown",
                 turnsUsed: (terminalResult as {num_turns?: number}).num_turns ?? assistantTurns.length,
                 durationMs: Date.now() - startMs,
-                costUsd: (terminalResult as {total_cost_usd?: number}).total_cost_usd ?? 0,
+                costUsd: terminalResult.total_cost_usd ?? 0,
+                usageReported: Number.isFinite(terminalResult.total_cost_usd) && Number.isFinite(terminalResult.num_turns),
                 model,
                 responseModels,
                 claudeCodeVersion,
@@ -429,6 +431,7 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     turnsUsed: assistantTurns.length,
                     durationMs: Date.now() - startMs,
                     costUsd: 0,
+                    usageReported: false,
                     model,
                     responseModels,
                     claudeCodeVersion,
@@ -450,8 +453,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     exitReason: "error_max_turns",
                     turnsUsed: assistantTurns.length,
                     durationMs: Date.now() - startMs,
-                    // 抛出异常时拿不到实际费用，按 0 记
                     costUsd: 0,
+                    usageReported: false,
                     model,
                     responseModels,
                     claudeCodeVersion,
@@ -481,20 +484,6 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
     }
 
     throw new RateLimitExhaustedError(attempt + 1, lastErr);
-}
-
-/**
- * 统计第一个助手轮次中的工具调用数量
- * @param firstTurn 第一个助手轮次
- * @returns 工具调用数量
- */
-export function firstTurnParallelism(firstTurn: SDKAssistantMessage | undefined): number {
-    const content = firstTurn?.message?.content;
-    if (!Array.isArray(content)) {
-        return 0;
-    }
-    return (content as Array<{type: string}>)
-        .filter((block) => block.type === "tool_use").length;
 }
 
 export {resolveClaudeBinary};

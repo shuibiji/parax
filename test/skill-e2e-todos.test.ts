@@ -393,7 +393,7 @@ describeE2E("shared TODO workflow", () => {
             const other = join(second, "TODOS.md");
             addTodo(other, {component: "Docs", title: "Document refunds", what: "Describe refund timing.",
                 why: "Customers need a timeline.", context: "Support guide.", effort: "S", priority: "P2", sourceKey: "docs:refunds"});
-            const canonical = readFileSync(other, "utf8");
+            const canonical = readFileSync(other, "utf8").replace("<!-- parax-todo-source: Docs:docs%3Arefunds -->\n", "");
             writeFileSync(other, canonical.replace("## Completed\n", ""));
             const diagnostics = [fx.root, second].map((cwd) => {
                 const check = spawnSync(process.execPath, [join(fx.root, "bin/parax-todos.ts"), "check"], {

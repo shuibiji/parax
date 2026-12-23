@@ -7,9 +7,6 @@ import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-// 非全局正则避免连续 test 调用受 lastIndex 影响
-const HAN = /[一-鿿㐀-䶿]/;
-
 /**
  * 统计一行中的中文字符
  * @param line 待统计的文本行

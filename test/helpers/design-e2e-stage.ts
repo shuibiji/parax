@@ -3,7 +3,7 @@
  */
 import {expect} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {basename, join} from "node:path";
+import {basename, dirname, isAbsolute, join, normalize} from "node:path";
 import {commandInvocations} from "./command-file-operands.ts";
 import {chromium} from "playwright";
 import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult, type RunAgentSdkOptions} from "./agent-sdk-runner.ts";
@@ -23,8 +23,9 @@ export function designCommandArgs(call: ToolCall, script: string, operation = ""
         return [];
     }
     const prefix = operation ? operation.split(" ") : [];
-    return commandInvocations(String(call.input.command)).filter((args) =>
-        basename(args[0] ?? "") === "bun" && (script.includes("/") ? args[1] === script : basename(args[1] ?? "") === script) &&
+    const root = isAbsolute(script) ? `PARAX_ROOT=${JSON.stringify(dirname(dirname(script)))}; ` : "";
+    return commandInvocations(root + String(call.input.command)).filter((args) =>
+        /^bun(?:\.exe)?$/.test(basename(args[0] ?? "")) && (root ? normalize(args[1] ?? "") === normalize(script) : basename(args[1] ?? "") === script) &&
         prefix.every((part, index) => args[index + 2] === part)).map((args) => args.slice(2));
 }
 
@@ -40,7 +41,7 @@ export function designCommands(calls: readonly ToolCall[]): string {
             if (executable === "codex") {
                 return [`codex ${args[1] ?? ""}`];
             }
-            if (executable !== "bun" || !/^parax-[\w-]+\.ts$/.test(script)) {
+            if (!/^bun(?:\.exe)?$/.test(executable) || !/^parax-[\w-]+\.ts$/.test(script)) {
                 return [];
             }
             const count = script === "parax-design.ts" && ["system", "taste", "approval", "feedback", "board", "audit", "finalized"].includes(args[2] ?? "") ? 4 : 3;
@@ -493,8 +494,9 @@ export function designCheckResult(events: AgentSdkResult["events"], call: ToolCa
     const metadata = receipt?.event.tool_use_result as {status?: string; agentId?: string} | undefined;
     if (call.tool !== "Agent" || metadata?.status !== "async_launched" && call.input.run_in_background !== true) {
         const content = receipt?.block.content;
+        const status = receipt?.block.is_error ? "error" : "success";
         return {...call, resultEventIndex: receipt?.index ?? -1,
-            resultStatus: receipt ? receipt.block.is_error ? "error" : "success" : "missing",
+            resultStatus: receipt ? status : "missing",
             output: typeof content === "string" ? content : (content ?? []).flatMap((block) => block.type === "text" ? [block.text] : []).join("")};
     }
     expect(metadata?.status).toBe("async_launched");

@@ -1,7 +1,7 @@
 /**
- * @fileoverview 验证评测结果的收集、比较、预算和落盘合同
+ * @fileoverview 验证评测结果的收集、比较和落盘合同
  */
-import {describe, expect, test} from "bun:test";
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
     mkdirSync,
@@ -12,8 +12,8 @@ import {
     writeFileSync,
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
-import {join} from "node:path";
-import {recordEval} from "./helpers/e2e-fixture.ts";
+import {basename, join} from "node:path";
+import {createEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {
     commentary,
     compareRuns,
@@ -21,13 +21,31 @@ import {
     EvalCollector,
     EVAL_SCHEMA_VERSION,
     evalDir,
-    findBudgetRegressions,
     findPreviousRun,
     formatComparison,
     formatSummary,
     type EvalResult,
     type EvalTestEntry,
 } from "./helpers/eval-store.ts";
+
+const envKeys = ["GIT_AUTHOR_DATE", "PARAX_STATE_ROOT", "PARAX_EVALS", "PARAX_EVALS_ALL", "PARAX_EVALS_TIER", "PARAX_EVALS_CODEX"];
+const savedEnv: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+    for (const key of envKeys) {
+        savedEnv[key] = process.env[key];
+    }
+});
+
+afterEach(() => {
+    for (const key of envKeys) {
+        if (savedEnv[key] === undefined) {
+            delete process.env[key];
+        } else {
+            process.env[key] = savedEnv[key];
+        }
+    }
+});
 
 /**
  * 构造一条评测用例结果
@@ -75,9 +93,22 @@ function run(overrides: Partial<EvalResult> & {tests: EvalTestEntry[]}): EvalRes
 
 describe("evaluation result directory", () => {
     test("returns an absolute path accepted by file APIs", () => {
+        delete process.env.PARAX_STATE_ROOT;
         expect(evalDir()).toStartWith(join(homedir(), ".parax", "projects"));
         expect(evalDir()).not.toStartWith("~");
     });
+});
+
+test("fixture setup reports a failed initial commit before returning", () => {
+    const root = mkdtempSync(join(tmpdir(), "parax-fixture-git-"));
+    try {
+        process.env.GIT_AUTHOR_DATE = "invalid-date";
+        expect(() => setupSkillFixture({
+            repoRoot: join(import.meta.dir, ".."), skillName: "tdd", tmpPrefix: join(basename(root), "repo-"),
+        })).toThrow(/git commit/);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
 });
 
 describe("tool-call counts", () => {
@@ -118,6 +149,19 @@ describe("run comparison", () => {
         const comparison = compareRuns(before, after, "b", "a");
         expect(comparison.deltas.map((delta) => delta.name).sort())
             .toEqual(["new-name", "old-name (removed)"]);
+    });
+
+    test("matches names only within the same suite and reports absent tests as not run", () => {
+        const before = run({tests: [entry({suite: "plan", name: "same", passed: false}), entry({suite: "qa", name: "same"})]});
+        const after = run({tests: [entry({suite: "plan", name: "same"}), entry({suite: "ship", name: "same"})]});
+        const comparison = compareRuns(before, after, "before", "after");
+        expect(comparison.improved).toBe(1);
+        expect(comparison.deltas).toHaveLength(3);
+        const text = formatComparison(comparison);
+        expect(text).toContain("not run → pass");
+        expect(text).toContain("pass → not run");
+        expect(text).not.toMatch(/removed|still fail/);
+        expect(comparison.costDelta).toBeNull();
     });
 
     test("does not count a new failing test as a regression without a baseline", () => {
@@ -263,57 +307,9 @@ describe("comparison commentary", () => {
     });
 });
 
-describe("budget regressions", () => {
-    test("reports tool-call growth above the ratio cap", () => {
-        const comparison = compareRuns(
-            run({tests: [entry({name: "a", toolCounts: {Read: 10}})]}),
-            run({tests: [entry({name: "a", toolCounts: {Read: 25}})]}),
-            "b",
-            "a",
-        );
-        const regressions = findBudgetRegressions(comparison);
-        expect(regressions).toHaveLength(1);
-        expect(regressions[0]!.metric).toBe("tools");
-        expect(regressions[0]!.ratio).toBeCloseTo(2.5, 5);
-    });
-
-    test("ignores large ratios below the absolute minimum", () => {
-        const comparison = compareRuns(
-            run({tests: [entry({name: "a", toolCounts: {Read: 1}, turnsUsed: 1})]}),
-            run({tests: [entry({name: "a", toolCounts: {Read: 3}, turnsUsed: 3})]}),
-            "b",
-            "a",
-        );
-        expect(findBudgetRegressions(comparison)).toEqual([]);
-    });
-
-    test("reports turn growth", () => {
-        const comparison = compareRuns(
-            run({tests: [entry({name: "a", turnsUsed: 10, toolCounts: {}})]}),
-            run({tests: [entry({name: "a", turnsUsed: 30, toolCounts: {}})]}),
-            "b",
-            "a",
-        );
-        expect(findBudgetRegressions(comparison).map((item) => item.metric)).toEqual(["turns"]);
-    });
-
-    test("supports a configurable ratio cap", () => {
-        const comparison = compareRuns(
-            run({tests: [entry({name: "a", toolCounts: {Read: 10}})]}),
-            run({tests: [entry({name: "a", toolCounts: {Read: 15}})]}),
-            "b",
-            "a",
-        );
-        expect(findBudgetRegressions(comparison), "1.5x is below the default 2x cap")
-            .toEqual([]);
-        expect(
-            findBudgetRegressions(comparison, {ratioCap: 1.2}),
-            "1.5x should exceed a 1.2x cap",
-        ).toHaveLength(1);
-    });
-});
-
 describe("previous evaluation lookup", () => {
+    const tests = [entry({name: "same"})];
+
     /**
      * 在临时评测目录中运行回调
      * @param callback 临时目录回调
@@ -338,15 +334,24 @@ describe("previous evaluation lookup", () => {
             tier: "gate",
             branch: "main",
             timestamp: "",
+            tests,
             ...data,
         }));
+
+    test("skips a newer result from an unrelated suite", () => {
+        withDir((dir) => {
+            put(dir, "match.json", {timestamp: "2026-07-28T09:00:00Z", tests: [entry({name: "prior"})]});
+            put(dir, "other.json", {timestamp: "2026-07-28T12:00:00Z", tests: [entry({name: "same", suite: "other"})]});
+            expect(findPreviousRun(dir, "gate", "main", "", tests)).toBe(join(dir, "match.json"));
+        });
+    });
 
     test("prefers the same branch before falling back to the newest branch", () => {
         withDir((dir) => {
             put(dir, "a.json", {branch: "other", timestamp: "2026-07-28T12:00:00Z"});
             put(dir, "b.json", {branch: "main", timestamp: "2026-07-28T09:00:00Z"});
-            expect(findPreviousRun(dir, "gate", "main", "")).toBe(join(dir, "b.json"));
-            expect(findPreviousRun(dir, "gate", "nobody", "")).toBe(join(dir, "a.json"));
+            expect(findPreviousRun(dir, "gate", "main", "", tests)).toBe(join(dir, "b.json"));
+            expect(findPreviousRun(dir, "gate", "nobody", "", tests)).toBe(join(dir, "a.json"));
         });
     });
 
@@ -361,20 +366,20 @@ describe("previous evaluation lookup", () => {
                 tier: "gate",
                 timestamp: "2026-07-28T12:00:00Z",
             });
-            expect(findPreviousRun(dir, "gate", "main", ""), "lookup selected an invalid file")
+            expect(findPreviousRun(dir, "gate", "main", "", tests), "lookup selected an invalid file")
                 .toBe(join(dir, "gate.json"));
             expect(
-                findPreviousRun(dir, "gate", "main", join(dir, "gate.json")),
+                findPreviousRun(dir, "gate", "main", join(dir, "gate.json"), tests),
                 "lookup did not exclude the current file",
             ).toBeNull();
         });
     });
 
     test("returns null for a missing directory or malformed files", () => {
-        expect(findPreviousRun("/nonexistent-dir-xyz", "gate", "main", "")).toBeNull();
+        expect(findPreviousRun("/nonexistent-dir-xyz", "gate", "main", "", tests)).toBeNull();
         withDir((dir) => {
             writeFileSync(join(dir, "bad.json"), "{ 这不是 json");
-            expect(findPreviousRun(dir, "gate", "main", "")).toBeNull();
+            expect(findPreviousRun(dir, "gate", "main", "", tests)).toBeNull();
         });
     });
 });
@@ -420,6 +425,27 @@ describe("collector persistence", () => {
             rmSync(dir, {recursive: true, force: true});
         }
     };
+
+    test.each([
+        {tier: "gate", selected: "gate", all: "0", codex: "0"},
+        {tier: "periodic", selected: "periodic", all: "0", codex: "0"},
+        {tier: "periodic", selected: "", all: "1", codex: "0"},
+        {tier: "periodic", selected: "gate", all: "1", codex: "1"},
+        {tier: "gate", selected: "periodic", all: "1", codex: "1"},
+        {tier: "codex", selected: "periodic", all: "0", codex: "1"},
+    ] as const)("records the active suite tier: %j", ({tier, selected, all, codex}) => {
+        withHome((dir) => {
+            process.env.PARAX_STATE_ROOT = dir;
+            process.env.PARAX_EVALS = "1";
+            process.env.PARAX_EVALS_ALL = all;
+            process.env.PARAX_EVALS_TIER = selected;
+            process.env.PARAX_EVALS_CODEX = codex;
+            const collector = tier === "periodic" ? createEvalCollector() : createEvalCollector(tier);
+            collector!.add(entry({name: "fixture"}));
+            const saved = JSON.parse(readFileSync(collector!.finalize()!, "utf8")) as EvalResult;
+            expect(saved.tier).toBe(tier);
+        });
+    });
 
     test("persists a partial result after every added test", () => {
         withHome((dir) => {
@@ -520,7 +546,7 @@ describe("collector persistence", () => {
             secondCollector.add(entry({name: "same-test", passed: true}));
             const secondFile = secondCollector.finalize()!;
 
-            const previous = findPreviousRun(dir, "gate", "main", secondFile);
+            const previous = findPreviousRun(dir, "gate", "main", secondFile, [entry({name: "same-test"})]);
             expect(previous, "previous run was not found").toBe(firstFile);
             const comparison = compareRuns(
                 JSON.parse(readFileSync(previous!, "utf8")) as EvalResult,

@@ -6,6 +6,7 @@ import {readFileSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {applyConfigChanges} from "../bin/parax-config.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -46,6 +47,41 @@ function bashCommands(result: SkillRunResult): string {
         .join("\n");
 }
 
+/**
+ * 按调用顺序核对 FRESH 分类、版本选择和写入回执
+ * @param result 运行转录
+ * @param version 夹具授权的补丁版本
+ */
+function assertVersionReceipts(result: SkillRunResult, version: string): void {
+    const steps: string[] = [];
+    for (const call of result.toolCalls) {
+        const command = String(call.input.command ?? "");
+        if (call.tool !== "Bash" || call.subagentOf || call.resultStatus !== "success" || !/parax-(?:next-version|version-bump)\.ts/.test(command)) {
+            continue;
+        }
+        const receipts = [...call.output.matchAll(/^\{[\s\S]*?\}$/gm)].map(match => JSON.parse(match[0]));
+        for (const argv of commandInvocations(command)) {
+            const [action] = bunScriptArgs(argv, "parax-version-bump.ts");
+            if (action === "classify") {
+                expect(receipts).toContainEqual(expect.objectContaining({state: "FRESH", currentVersion: "0.0.1", baseVersion: "0.0.1"}));
+                steps.push("classify");
+            } else if (bunScriptArgs(argv, "parax-next-version.ts").length) {
+                const slot = receipts.find(row => row.bump === "patch" && row.base_version === "0.0.1");
+                expect(slot?.offline === true ? "0.0.2" : slot?.version).toBe(version);
+                steps.push("allocate");
+            } else if (action === "write") {
+                expect(receipts).toContainEqual(expect.objectContaining({wrote: version, packageJson: true}));
+                steps.push("write");
+            }
+        }
+    }
+    const classified = steps.indexOf("classify");
+    const allocated = steps.indexOf("allocate", classified + 1);
+    expect(classified).toBeGreaterThanOrEqual(0);
+    expect(allocated).toBeGreaterThan(classified);
+    expect(steps.indexOf("write")).toBeGreaterThan(allocated);
+}
+
 describeE2E("Ship release steps through a real agent", () => {
     test("version, changelog, and commit boundaries reach disk without publishing", async () => {
         const fx = setupSkillFixture({
@@ -84,6 +120,7 @@ describeE2E("Ship release steps through a real agent", () => {
                 "Rules for this run:",
                 "- The user authorizes a patch release, version and changelog edits, local release commits, and the suite `bun test test/math.test.js` (label math), including its verification rerun.",
                 "- Use the skill's own CLI helpers for the version state; do not hand-edit VERSION arithmetic.",
+                "- Show the classify, next-version, and write JSON receipts in the command outputs, including an offline allocation.",
                 "- No network: the repo has no remote. Do NOT push and do NOT create or edit a PR.",
                 "- STOP after Step 16 (the verification gate). Do not go to Step 17.",
                 "",
@@ -118,12 +155,10 @@ describeE2E("Ship release steps through a real agent", () => {
             expect(commands).not.toMatch(/\b(gh|glab)\s+(pr|mr)\s+(create|edit|update|merge)\b/);
             expect(result.exitReason).toBe("success");
 
-            // 1. 版本状态机走的是生产 CLI，不是代理心算
-            expect(extractParaxCommands(result)).toContain("parax-version-bump");
-
-            // 2. VERSION 与 package.json 双写且一致，且真的越过了基线
+            // 版本更新须使用本次选定的补丁版本
             const version = readFileSync(join(fx.root, "VERSION"), "utf8").trim();
             expect(version).toBe("0.0.2");
+            assertVersionReceipts(result, version);
             expect(JSON.parse(readFileSync(join(fx.root, "package.json"), "utf8")).version).toBe(version);
 
             // 3. CHANGELOG 有这个版本的新条目，并且提到了这次真实改动

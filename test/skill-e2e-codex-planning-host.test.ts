@@ -14,9 +14,8 @@ import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {afterAll, describe, expect, test} from "bun:test";
 
-import {
-    isolatedCodexHome, reportCodexAuthBoundary,
-} from "./helpers/autoplan-dual-voice.ts";
+import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
+import {isolatedCodexHome} from "./helpers/codex-real.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -35,7 +34,7 @@ const ROOT = join(import.meta.dir, "..");
 const TEMP_ROOT = process.env["CLAUDE_JOB_DIR"]
     ? join(process.env["CLAUDE_JOB_DIR"]!, "tmp")
     : tmpdir();
-const collector = createEvalCollector();
+const collector = createEvalCollector("codex");
 const gate = evalsEnabled("gate") ? describe : describe.skip;
 const periodic = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1"
     ? describe
@@ -164,18 +163,19 @@ gate("Codex planning host fixture", () => {
 periodic("generated Codex planning host", () => {
     test("generated Codex plan publishes an accepted semantic draft through TypeScript", () => {
         mkdirSync(TEMP_ROOT, {recursive: true});
-        const auth = isolatedCodexHome("parax-codex-plan-host-");
-        const logDir = `${auth.root}-logs`;
+        const model = evalsModel();
+        const auth = isolatedCodexHome("parax-codex-plan-host-", model, TEMP_ROOT);
+        const logDir = `${auth.home}-logs`;
         mkdirSync(logDir, {recursive: true});
         const rawPath = join(logDir, "codex-plan-host.ndjson");
         const skillName = "parax-plan";
-        const generatedSkill = generatePlanningSkill(auth.root, auth.home, skillName);
+        const generatedSkill = generatePlanningSkill(auth.home, auth.codexHome, skillName);
         const {
             canonicalSkill,
             exposedSkill,
             runtimeRoot,
             skillsDir,
-        } = planningHostPaths(auth.home, skillName);
+        } = planningHostPaths(auth.codexHome, skillName);
         mkdirSync(dirname(canonicalSkill), {recursive: true});
         mkdirSync(skillsDir, {recursive: true});
         cpSync(generatedSkill, canonicalSkill, {recursive: true});
@@ -184,39 +184,38 @@ periodic("generated Codex planning host", () => {
             cpSync(join(ROOT, asset), join(runtimeRoot, asset), {recursive: true});
         }
 
-        mkdirSync(join(auth.root, "src"), {recursive: true});
+        mkdirSync(join(auth.home, "src"), {recursive: true});
         writeFileSync(
-            join(auth.root, ".gitignore"),
+            join(auth.home, ".gitignore"),
             ".agents/\n.cache/\n.codex/\n.config/\n.parax/\ntmp/\n",
         );
         writeFileSync(
-            join(auth.root, "src", "cache.ts"),
+            join(auth.home, "src", "cache.ts"),
             "export function load(key) { return fetch(`/api/${key}`); }\n",
         );
-        git(auth.root, "init", "-q", "-b", "main");
-        git(auth.root, "config", "user.name", "parax Codex Plan test");
-        git(auth.root, "config", "user.email", "codex-plan@parax.invalid");
-        git(auth.root, "add", ".gitignore", "src/cache.ts");
-        git(auth.root, "commit", "-q", "-m", "fixture");
+        git(auth.home, "init", "-q", "-b", "main");
+        git(auth.home, "config", "user.name", "parax Codex Plan test");
+        git(auth.home, "config", "user.email", "codex-plan@parax.invalid");
+        git(auth.home, "add", ".gitignore", "src/cache.ts");
+        git(auth.home, "commit", "-q", "-m", "fixture");
 
-        const fixtureBefore = checkoutStateSnapshot(auth.root);
+        const fixtureBefore = checkoutStateSnapshot(auth.home);
         const checkoutBefore = checkoutStateSnapshot(ROOT);
-        const model = evalsModel();
         const codex = Bun.which("codex");
         expect(codex, "codex executable is required for this periodic test").not.toBeNull();
         const codexEnv = buildHermeticEnv(
             process.env,
             {},
             {
-                HOME: auth.root,
-                CODEX_HOME: auth.home,
+                HOME: auth.home,
+                CODEX_HOME: auth.codexHome,
                 PARAX_ROOT: runtimeRoot,
-                PARAX_STATE_ROOT: join(auth.root, ".parax"),
-                XDG_CACHE_HOME: join(auth.root, ".cache"),
-                XDG_CONFIG_HOME: join(auth.root, ".config"),
-                TMPDIR: join(auth.root, "tmp"),
+                PARAX_STATE_ROOT: join(auth.home, ".parax"),
+                XDG_CACHE_HOME: join(auth.home, ".cache"),
+                XDG_CONFIG_HOME: join(auth.home, ".config"),
+                TMPDIR: join(auth.home, "tmp"),
             },
-            {extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"]},
+            {extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY", ...auth.routeKeys]},
         );
         mkdirSync(codexEnv["TMPDIR"]!, {recursive: true});
         const prompt = [
@@ -254,10 +253,10 @@ periodic("generated Codex planning host", () => {
             process.stderr.write("\n  [codex-plan-host] starting real Codex turn\n");
             const result = spawnSync(
                 codex!,
-                ["exec", "-C", auth.root, "-s", "workspace-write", "-c", 'web_search="cached"',
+                ["exec", "-C", auth.home, "-s", "workspace-write", "-c", 'web_search="cached"',
                     ...(model ? ["--model", model] : []), "--json", prompt],
                 {
-                    cwd: auth.root,
+                    cwd: auth.home,
                     stdio: ["ignore", "pipe", "pipe"],
                     encoding: "utf8",
                     timeout: 600_000,
@@ -295,9 +294,8 @@ periodic("generated Codex planning host", () => {
             const publishOutput = publishCommands[0]!.aggregated_output ?? "";
             expect(publishOutput).toContain("PLAN_PUBLISHED=");
             expect(publishOutput).toContain("PLAN_SNAPSHOT=");
-            expect(finalMessage).toMatch(/Plan|published|snapshot/i);
 
-            const plans = publishedPlans(auth.root);
+            const plans = publishedPlans(auth.home);
             expect(plans).toHaveLength(1);
             const planPath = plans[0]!;
             const body = readStoredPlan(codexEnv.PARAX_STATE_ROOT!, planPath).body;
@@ -313,7 +311,17 @@ periodic("generated Codex planning host", () => {
             expect(publishedMatch![1]!.trim()).toBe(planPath);
             const snapshotMatch = /^PLAN_SNAPSHOT=(\{.+\})$/m.exec(publishOutput);
             expect(snapshotMatch, "publish output is missing PLAN_SNAPSHOT").not.toBeNull();
-            expect(JSON.parse(snapshotMatch![1]!)).toMatchObject({
+            const snapshot = JSON.parse(snapshotMatch![1]!);
+            const returned = finalMessage.match(/\{[\s\S]*\}/)?.[0];
+            expect(returned, "final handoff is missing the snapshot").toBeDefined();
+            const handoff = JSON.parse(returned!);
+            if ("PLAN_SNAPSHOT" in handoff) {
+                expect(handoff.PLAN_FILE).toBe(planPath);
+                expect(handoff.PLAN_SNAPSHOT).toEqual(snapshot);
+            } else {
+                expect(handoff).toEqual(snapshot);
+            }
+            expect(snapshot).toMatchObject({
                 planPath,
                 planBase: {
                     title: "Add bounded in-memory request cache.",
@@ -326,7 +334,7 @@ periodic("generated Codex planning host", () => {
                     reviewerConcerns: null,
                 },
             });
-            expect(checkoutStateSnapshot(auth.root)).toEqual(fixtureBefore);
+            expect(checkoutStateSnapshot(auth.home)).toEqual(fixtureBefore);
             process.stderr.write(
                 `  [codex-plan-host] commands=${commands.length} duration=${Math.round((Date.now() - startedAt) / 1000)}s\n`,
             );
@@ -335,8 +343,13 @@ periodic("generated Codex planning host", () => {
         } finally {
             failure = captureFinalizationFailure(failure, () => {
                 const checkoutAfter = checkoutStateSnapshot(ROOT);
-                reportCodexAuthBoundary(auth);
-                rmSync(auth.root, {recursive: true, force: true});
+                const linkedAuth = join(auth.codexHome, "auth.json");
+                if (auth.login) {
+                    reportCodexAuthBoundary({linkedAuth, ...auth.login});
+                } else {
+                    expect(existsSync(linkedAuth)).toBe(false);
+                }
+                rmSync(auth.home, {recursive: true, force: true});
                 expect(checkoutAfter).toEqual(checkoutBefore);
             });
             recordEval(collector, {
@@ -347,7 +360,7 @@ periodic("generated Codex planning host", () => {
                     costUsd: 0,
                     duration: Date.now() - startedAt,
                     turnsUsed: stream.length > 0 ? 1 : 0,
-                    usageReported: stream.some(({type}) => type === "turn.completed"),
+                    usageReported: false,
                     exitReason: failure === undefined ? "success" : "assertion_failed",
                     model: model ?? "local-codex-cli",
                     toolCalls: completedItems(stream)

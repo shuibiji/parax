@@ -17,6 +17,7 @@ import {
     setupSkillFixture,
     type SkillFixture,
 } from "./helpers/e2e-fixture.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
@@ -235,11 +236,13 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
         ));
         expect(selectionCalls, "original skill did not run its production no-Plan selection")
             .toHaveLength(1);
-        const postPublicationScans = result.toolCalls.slice(publication.index + 1).filter((call) => (
-            command(call).includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN")
-            || (call.tool === "Bash" && /^(?:PLAN_SELECTED=|NO_PLAN$)/m.test(call.output))
-        ));
-        expect(postPublicationScans, "original skill rescanned after Plan publication").toEqual([]);
+        const planActions = result.toolCalls.slice(publication.index).flatMap((call) =>
+            command(call).includes("parax-plan.ts") ? commandInvocations(command(call)) : []
+        ).map((argv) => bunScriptArgs(argv, "parax-plan.ts")[0]);
+        const published = planActions.indexOf("publish");
+        expect(published).toBeGreaterThanOrEqual(0);
+        expect(planActions.slice(published + 1)).not.toContain("list");
+        expect(planActions.slice(published + 1)).not.toContain("select-default");
         const preambleCommands = result.toolCalls.filter((call) =>
             /parax-(?:preamble-start|upgrade-check)\.ts/.test(command(call))
         );

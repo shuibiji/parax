@@ -19,7 +19,8 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
-import {assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
+import {lastShipVerify} from "./helpers/transcript-analysis.ts";
+import {assertShipCaseQa, assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -179,7 +180,7 @@ describeE2E("Ship terminal-ledger recovery", () => {
             expect(result.exitReason, result.output).toBe("success");
             const originUrl = git(fixture, "remote", "get-url", "origin");
             const resolvedGhPath = checked(fixture, "sh", ["-c", "command -v gh"]);
-            assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
+            const qaDir = assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath, true);
 
             expect(readFileSync(join(fixture.repoRoot, "VERSION"), "utf8")).toBe(versionBefore);
             expect(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")).toBe(packageBefore);
@@ -191,7 +192,7 @@ describeE2E("Ship terminal-ledger recovery", () => {
 
             const commands = bashCommands(result);
             for (const marker of VERIFY_MARKERS) {
-                expect(commands).toContain(marker);
+                expect(lastShipVerify(result.toolCalls, marker)?.resultStatus, marker).toBe("success");
             }
             expect(commands).not.toMatch(/parax-version-bump\.ts["']?\s+write\b/);
             expect(commands).not.toMatch(/(^|\n)\s*git\s+commit\b/);
@@ -225,6 +226,7 @@ describeE2E("Ship terminal-ledger recovery", () => {
             ]) {
                 expect(body).toContain(heading);
             }
+            assertShipCaseQa(fixture, qaDir, shipRows[0]!, body);
             expect(body).toContain("2 PASS, 0 FAIL, 0 SKIPPED");
         } catch (error) {
             failure = error;

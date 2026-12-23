@@ -82,7 +82,7 @@ describeE2E("question-tool fallback with real agents", () => {
             const parts = brief!.split(/^\s*(?:[-*]\s+)?\**([AB])[).:]\**\s*/m);
             expect([parts[1], parts[3]].sort()).toEqual(["A", "B"]);
             const options = [parts[2]!, parts[4]!];
-            const plan = options.find((option) => /\/(?:parax-)?plan\b/i.test(option));
+            const plan = options.find((option) => /\/(?:parax[:-])?plan\b/i.test(option));
             expect(plan).toMatch(/\b(?:end|stop|exit|finish|close)s?\s+(?:here\b|(?:this|the current)\s+(?:Implement\s+)?(?:invocation|session|turn|run)\b)/i);
             const direct = options.find((option) => option !== plan);
             expect(direct).toMatch(/\b(?:implement(?:ation)?|standalone)\b/i);

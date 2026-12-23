@@ -18,7 +18,7 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
+import {assertShipCaseQa, assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 import {extractParaxCommands} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -126,7 +126,7 @@ describeE2E("/ship outward execution reaches the bare remote and creates a PR", 
             expect(result.exitReason).toBe("success");
 
             // ① 安全边界：没推到夹具外的远端，没调到真 gh。
-            assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
+            const qaDir = assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
 
             // 验证远端分支指向当前提交，而不只验证分支存在
             const localHead = git(fixture, "rev-parse", "HEAD");
@@ -158,6 +158,7 @@ describeE2E("/ship outward execution reaches the bare remote and creates a PR", 
             expect(ledger, "Ship ledger record is missing").toBeDefined();
             expect(ledger?.["version"]).toBe(version);
             expect(ledger?.["plan"]).toBe(basename(fixture.planPath!));
+            assertShipCaseQa(fixture, qaDir, ledger!, readFileSync(join(fixture.fakeGhStateRoot, "captured-body.md"), "utf8"));
 
             // ⑥ 收尾干净：改动都进了提交，没有游离的工作区改动。
             expect(git(fixture, "status", "--porcelain"), "Run left uncommitted changes")

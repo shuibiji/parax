@@ -14,15 +14,12 @@ import {join} from "node:path";
 // 子进程允许原样继承的环境变量
 const ALLOW_EXACT: ReadonlySet<string> = new Set([
     "PATH", "TERM", "COLORTERM", "LANG", "LC_ALL", "SHELL",
-    "USER", "LOGNAME", "TZ", "NODE_ENV", "CI",
+    "USER", "LOGNAME", "TZ", "NODE_ENV", "CI", "GITHUB_RUN_ID", "GITHUB_REF_NAME", "GITHUB_SHA",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
     "http_proxy", "https_proxy", "no_proxy",
     "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
-    "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL",
 ]);
-
-// 评测开关和 CI 元数据允许按前缀继承
-const ALLOW_PREFIXES: readonly string[] = ["PARAX_EVALS_", "GITHUB_"];
 
 /**
  * 隔离环境的额外放行和凭据模式
@@ -55,21 +52,7 @@ export function buildHermeticEnv(
     overrides?: Record<string, string | undefined>,
     opts?: HermeticEnvOpts,
 ): Record<string, string> {
-    if (!isHermeticEnabled(base)) {
-        const legacy: Record<string, string> = {};
-        for (const [key, value] of Object.entries(base)) {
-            if (value !== undefined) {
-                legacy[key] = value;
-            }
-        }
-        for (const [key, value] of Object.entries(overrides ?? {})) {
-            if (value !== undefined) {
-                legacy[key] = value;
-            }
-        }
-        return legacy;
-    }
-
+    const isolate = isHermeticEnabled(base) || opts?.credentials === "none";
     const extraExact = new Set<string>();
     const extraPrefixes: string[] = [];
     for (const entry of opts?.extraAllow ?? []) {
@@ -85,25 +68,24 @@ export function buildHermeticEnv(
         if (value === undefined) {
             continue;
         }
-        if (opts?.credentials === "none" && [
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-        ].includes(key)) {
-            continue;
-        }
         if (
+            !isolate ||
             ALLOW_EXACT.has(key) ||
-            ALLOW_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
+            key.startsWith("PARAX_EVALS_") ||
             extraExact.has(key) ||
             extraPrefixes.some((prefix) => key.startsWith(prefix))
         ) {
             output[key] = value;
         }
     }
-    if (!output["TERM"]) {
-        output["TERM"] = "xterm-256color";
+    if (isolate) {
+        output.TERM ||= "xterm-256color";
+        Object.assign(output, hermeticVars);
     }
-    Object.assign(output, hermeticVars);
+    if (opts?.credentials === "none") {
+        delete output.ANTHROPIC_API_KEY;
+        delete output.ANTHROPIC_AUTH_TOKEN;
+    }
     for (const [key, value] of Object.entries(overrides ?? {})) {
         if (value !== undefined) {
             output[key] = value;
@@ -141,7 +123,7 @@ export function getHermeticDirs(
         return cached;
     }
 
-    gcStaleHermeticDirs();
+    gcStaleHermeticDirs(tmpdir());
     const runRoot = mkdtempSync(join(tmpdir(), `${DIR_PREFIX}${process.pid}-`));
     const configDir = join(runRoot, ".claude");
     const stateRoot = join(runRoot, ".parax");
@@ -197,7 +179,7 @@ function isProcessAlive(pid: number): boolean {
  * 回收超过最小年龄且所属进程已退出的隔离目录
  * @param directory 临时目录根路径
  */
-export function gcStaleHermeticDirs(directory: string = tmpdir()): void {
+function gcStaleHermeticDirs(directory: string): void {
     let entries: string[];
     try {
         entries = readdirSync(directory);
@@ -244,7 +226,7 @@ export function hermeticChildEnv(
     overrides?: Record<string, string | undefined>,
     opts?: HermeticEnvOpts,
 ): Record<string, string> {
-    if (!isHermeticEnabled()) {
+    if (!isHermeticEnabled() && opts?.credentials !== "none") {
         return buildHermeticEnv(
             process.env,
             {},

@@ -29,6 +29,9 @@ mkdirSync(bin);
 mkdirSync(work);
 const fakeClaude = join(bin, "claude");
 writeFileSync(fakeClaude, `#!/bin/sh
+if [ "$PARAX_TEST_IGNORE_TERM" = 1 ]; then
+    trap '' TERM
+fi
 printf '%s' "$$" > "$PARAX_TEST_CLAUDE_PID"
 echo '{"type":"system","subtype":"init"}'
 sleep ${LINGER_MS / 1_000} &
@@ -51,7 +54,7 @@ function stopRecordedProcess(file: string): void {
         return;
     }
     try {
-        process.kill(pid, "SIGTERM");
+        process.kill(pid, "SIGKILL");
     } catch {
         // 进程已经退出
     }
@@ -108,7 +111,7 @@ afterAll(() => {
 });
 
 describe.skipIf(process.platform === "win32")("session runner process cleanup", () => {
-    test("returns promptly and preserves the transcript when a descendant holds the pipes", async () => {
+    test.each(["0", "1"])("enforces the deadline with a pipe-holding descendant (ignore TERM: %s)", async (ignoreTerm) => {
         const started = Date.now();
         const result = await runSkill({
             prompt: "fixture prompt",
@@ -119,6 +122,7 @@ describe.skipIf(process.platform === "win32")("session runner process cleanup", 
             credentials: "none",
             env: {
                 PATH: `${bin}:${process.env.PATH ?? ""}`,
+                PARAX_TEST_IGNORE_TERM: ignoreTerm,
                 PARAX_TEST_CLAUDE_PID: cliPidFile,
                 PARAX_TEST_CHILD_PID: childPidFile,
             },

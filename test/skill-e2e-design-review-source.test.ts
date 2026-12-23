@@ -6,7 +6,7 @@ import {mkdirSync, readFileSync, symlinkSync} from "node:fs";
 import {join} from "node:path";
 
 import {codexCredentialHome} from "./helpers/autoplan-dual-voice.ts";
-import {assertDesignCheckOverlap, designCheckInput, designCommandArgs, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {assertDesignCheckOverlap, designCheckInput, designCheckResult, designCommandArgs, designJsonValues, runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -29,7 +29,7 @@ describeE2E("Design Review independent source check", () => {
         mkdirSync(join(fx.root, "tmp"));
         symlinkSync(join(ROOT, "node_modules"), join(fx.root, "node_modules"), "dir");
         const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            TMPDIR: join(fx.root, "tmp"), SLUG: "fixture", PARAX_SESSION_KIND: "spawned",
+            TMPDIR: join(fx.root, "tmp"), PARAX_PROJECT_SLUG: "fixture", PARAX_SESSION_KIND: "spawned",
             CODEX_HOME: codexCredentialHome()};
         try {
             const sourcePaths = Object.keys(SOURCES).map((path) => join(fx.root, path));
@@ -54,13 +54,21 @@ describeE2E("Design Review independent source check", () => {
             expect(writes).toHaveLength(1);
             expect(designCommandArgs(writes[0]!, "parax-review-log.ts", "write-design-outside-voices"))
                 .toEqual([["write-design-outside-voices"]]);
+            const writer = writes[0]!;
+            expect(writer.resultStatus, writer.output).toBe("success");
+            const start = stage.result.events.findIndex((event) => event.type === "assistant" && !event.parent_tool_use_id &&
+                event.message.content.some((block) => block.type === "tool_use" && block.id === writer.toolUseId));
+            for (const check of checks) {
+                const completed = designCheckResult(stage.result.events, check);
+                expect(completed.resultStatus).toBe("success");
+                expect(start).toBeGreaterThan(completed.resultEventIndex);
+            }
             const reread = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-review-log.ts"), "read"],
                 {cwd: fx.root, env: {...process.env, ...env}, stdout: "pipe", stderr: "pipe"});
             expect(reread.exitCode, reread.stderr.toString()).toBe(0);
-            const output = reread.stdout.toString();
-            expect(output).toContain('"design-outside-voices"');
-            expect(output).toContain('"issues_found"');
-            expect(output).toContain('"codex+subagent"');
+            const records = JSON.parse(reread.stdout.toString().split("\n---HEAD---\n")[0]!);
+            expect(records).toEqual([expect.objectContaining({type: "design-outside-voices", status: "issues_found", source: "codex+subagent"})]);
+            expect(designJsonValues(writer.output)).toContainEqual({ledgerPath: join(env.PARAX_STATE_ROOT, "parax.db"), records});
             expect(stage.result.output).toContain("[codex]");
             expect(stage.result.output).toContain("[subagent]");
             for (const [path, content] of Object.entries(SOURCES)) {

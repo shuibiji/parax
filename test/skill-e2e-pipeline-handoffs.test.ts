@@ -12,7 +12,7 @@ import {spawnSync} from "node:child_process";
 import {checkCaseShape} from "../lib/artifacts/case-shape.ts";
 import {autoplanLedgerComplete, type AutoplanLedgerRecord} from "./helpers/autoplan-chain.ts";
 import {
-    caseReceipt, engineeringReceivedCase, fullArtifactHandoffSurface, handoffCase, planProject, projectRows,
+    caseReceipt, caseSavedAndRead, engineeringReceivedCase, fullArtifactHandoffSurface, handoffCase, planProject, projectRows,
     publishHandoffPlan, seedCase, seedHandoffPlanReview, successfulArtifactHandoffRead,
 } from "./helpers/artifact-handoff.ts";
 import {
@@ -911,7 +911,7 @@ describeE2E("real-agent artifact handoffs", () => {
                      * @param visible 用户可见文本
                      * @returns 是否应提前停止
                      */
-                    stopWhen: (visible) => /VERDICT:\s*CLEARED|cleared for \/ship/i.test(visible),
+                    stopWhen: (visible) => /\bverdict[:*\s|]+CLEARED\b/i.test(visible),
                 });
                 const completeShipConsumer = track("handoff-ship-consumer", shipResult);
                 assertIsolated(shipResult, scene, [
@@ -925,7 +925,7 @@ describeE2E("real-agent artifact handoffs", () => {
                 const shipSurface = fullArtifactHandoffSurface(shipResult);
                 expect(shipSurface).toContain(reviewTimestamp);
                 expect(productionBashOutput(shipResult, "parax-review-log.ts")).toContain(reviewTimestamp);
-                expect(visibleAssistantText(shipResult)).toMatch(/VERDICT:\s*CLEARED|cleared for \/ship/i);
+                expect(visibleAssistantText(shipResult)).toMatch(/\bverdict[:*\s|]+CLEARED\b/i);
                 expect(disallowedReadOnlyShipOperations({
                     toolCalls: mainSessionCalls(shipResult),
                 })).toEqual([]);
@@ -1336,7 +1336,7 @@ describeE2E("complete recommended pipeline", () => {
                     "The persisted configuration disables outside voices. The user explicitly authorizes",
                     "continuing from the current clean review state. Do not ask questions or call subagents.",
                     "Read the BDD skill and review the existing CASE against the same requirements. Reuse it unchanged",
-                    "if correct, validate it, then persist the direct Case record and only applicable outside results.",
+                    "if correct, save it and read it back, then persist the direct Case record and only applicable outside results.",
                 ].join("\n");
                 expect(planCasePrompt).not.toContain(planPath);
                 expect(planCasePrompt).not.toContain(planMarker);
@@ -1371,14 +1371,7 @@ describeE2E("complete recommended pipeline", () => {
                 expect(delivered.path).toBe(inlineCase.path);
                 const caseCalls = mainSessionCalls(planCaseResult);
                 expect(caseCalls.some((call) => caseReceipt(call, inlineCase, "readPlanCase"))).toBe(true);
-                const checkedByWriter = caseCalls.some((call) => caseReceipt(call, delivered, "savePlanCase"));
-                const validatedUnchanged = delivered.body === inlineCase.body && caseCalls.some((call) => {
-                    const command = String(call.input["command"] ?? "");
-                    return call.tool === "Bash" && call.resultStatus === "success" &&
-                        command.includes("parax-case-validate.ts") && (command.includes(planPath) || command.includes('"$PLAN_FILE"')) &&
-                        call.output.split("\n").includes("VALID_CASE");
-                });
-                expect(checkedByWriter || validatedUnchanged).toBe(true);
+                expect(caseSavedAndRead(caseCalls, delivered)).toBe(true);
                 expect(fullArtifactHandoffSurface(planCaseResult)).toContain(planMarker);
                 expect(sourceSnapshot(scene)).toEqual(beforeAutoplan);
 
@@ -1452,13 +1445,13 @@ describeE2E("complete recommended pipeline", () => {
                 expect(successfulPlanSnapshot(implementResult, planPath)).toBe(true);
                 assertCaseConsumed(scene, planPath, implementResult, delivered);
                 const tddMarker = contentMarker(readFileSync(skillPath(scene, "tdd"), "utf8"),
-                    /NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST/);
+                    /Start with a test of the confirmed behavior/);
                 expect(
                     successfulArtifactHandoffRead(implementResult, skillPath(scene, "tdd")) ||
                     productionBashOutput(implementResult, "skills/tdd/SKILL.md").includes(tddMarker),
                 ).toBe(true);
                 const checklistsMarker = contentMarker(readFileSync(skillPath(scene, "checklists"), "utf8"),
-                    /write-time\/review-time selection is deterministic/);
+                    /Write-time never skips a scoped-in checklist/);
                 expect(
                     successfulArtifactHandoffRead(implementResult, skillPath(scene, "checklists")) ||
                     productionBashOutput(implementResult, "skills/checklists/SKILL.md").includes(checklistsMarker),
@@ -1595,7 +1588,7 @@ describeE2E("complete recommended pipeline", () => {
                      * @param visible 用户可见文本
                      * @returns 是否应提前停止
                      */
-                    stopWhen: (visible) => /VERDICT:\s*CLEARED|cleared for \/ship/i.test(visible),
+                    stopWhen: (visible) => /\bverdict[:*\s|]+CLEARED\b/i.test(visible),
                 });
                 const completeShip = track("complete-ship", shipResult);
                 assertIsolated(shipResult, scene, [
@@ -1608,7 +1601,7 @@ describeE2E("complete recommended pipeline", () => {
                 assertCaseConsumed(scene, planPath, shipResult, delivered);
                 expect(fullArtifactHandoffSurface(shipResult)).toContain(reviewTimestamp);
                 expect(productionBashOutput(shipResult, "parax-review-log.ts")).toContain(reviewTimestamp);
-                expect(visibleAssistantText(shipResult)).toMatch(/VERDICT:\s*CLEARED|cleared for \/ship/i);
+                expect(visibleAssistantText(shipResult)).toMatch(/\bverdict[:*\s|]+CLEARED\b/i);
                 expect(disallowedReadOnlyShipOperations({
                     toolCalls: mainSessionCalls(shipResult),
                 })).toEqual([]);

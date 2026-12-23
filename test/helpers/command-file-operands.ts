@@ -424,7 +424,8 @@ export function commandFileOperands(command: string, shellWrapped = false): stri
  * @param command 观察到的 Bash 命令
  */
 export function commandInvocations(command: string): string[][] {
-    return inspectCommand({command}).commands;
+    // 分词器把换行转为分号，先去掉会吞掉下一条命令的独立注释
+    return inspectCommand({command: command.replace(/^[ \t]*#.*$/gm, "")}).commands;
 }
 
 /**
@@ -439,5 +440,5 @@ export function bunScriptArgs(argv: string[], script: string): string[] {
         return [];
     }
     const index = argv.findIndex((arg, i) => i > start && !arg.startsWith("-"));
-    return argv[index]?.split("/").at(-1) === script ? argv.slice(index + 1) : [];
+    return argv[index]?.split(/[\\/]/).at(-1) === script ? argv.slice(index + 1) : [];
 }

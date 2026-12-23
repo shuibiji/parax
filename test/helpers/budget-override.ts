@@ -2,8 +2,8 @@
  * @fileoverview 为尺寸预算超限提供带审计记录的临时放行
  */
 import {appendFileSync, mkdirSync} from "node:fs";
-import {homedir} from "node:os";
 import {dirname, join} from "node:path";
+import {paraxStateRoot} from "../../lib/config/settings.ts";
 
 // 放行理由使用的环境变量
 export const OVERRIDE_ENV = "PARAX_SIZE_BUDGET_OVERRIDE_REASON";
@@ -25,8 +25,7 @@ export interface BudgetOverrideEntry {
  * @returns 审计文件路径
  */
 export function auditPath(): string {
-    const base = process.env["HOME"] ?? homedir();
-    return join(base, ".parax", "analytics", "spend-overrides.jsonl");
+    return join(paraxStateRoot(), "analytics", "spend-overrides.jsonl");
 }
 
 /**

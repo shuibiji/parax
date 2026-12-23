@@ -4,6 +4,7 @@
  */
 
 import {spawnSync} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {E2E_TOUCHFILES, detectBaseBranch, getChangedFiles, selectTests} from "../test/helpers/touchfiles.ts";
 
@@ -20,7 +21,7 @@ function main(): number {
     let run = false;
     let help = false;
     let baseRef: string | undefined;
-    let tier: "gate" | "periodic" | undefined;
+    let tier: "gate" | "periodic" = "gate";
     for (let i = 0; i < argv.length; i++) {
         const argument = argv[i]!;
         if (argument === "--run") {
@@ -86,6 +87,22 @@ function main(): number {
         process.stdout.write("No tests selected.\n");
         return 0;
     }
+    // 仅读取开关声明，混合套件有一组启用就计入该档
+    let enabled = 0;
+    for (const file of selected) {
+        const source = readFileSync(join(ROOT, file), "utf8");
+        const switches = source.split("\n").filter(line => line.includes(`evalsEnabled("${tier}")`) || line.includes(`suite("${tier}")`));
+        let decision = "enabled";
+        if (switches.length === 0) {
+            decision = "skipped (tier)";
+        } else if (process.env.PARAX_EVALS_CODEX !== "1" && switches.every(line => line.includes("PARAX_EVALS_CODEX"))) {
+            decision = "skipped (PARAX_EVALS_CODEX)";
+        } else {
+            enabled++;
+        }
+        process.stdout.write(`  ${decision}: ${file}\n`);
+    }
+    process.stdout.write(`Enabled ${enabled}, skipped ${selected.length - enabled} (tier: ${tier})\n`);
     if (!run) {
         process.stdout.write("\n(Preview only. Add --run to execute paid tests.)\n");
         return 0;
@@ -94,7 +111,7 @@ function main(): number {
     const processResult = spawnSync("bun", ["test", ...selected], {
         cwd: ROOT,
         stdio: "inherit",
-        env: {...process.env, PARAX_EVALS_ALL: "", PARAX_EVALS: "1", PARAX_EVALS_TIER: tier ?? "gate"},
+        env: {...process.env, PARAX_EVALS_ALL: "", PARAX_EVALS: "1", PARAX_EVALS_TIER: tier},
     });
     return processResult.status ?? 1;
 }

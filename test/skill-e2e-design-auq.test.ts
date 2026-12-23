@@ -27,15 +27,23 @@ const DESIGN_DECISION_SKILLS: readonly DesignDecisionSkill[] = [
 ];
 
 const MISSING_INPUT: Record<DesignDecisionSkill, string> = {
-    "design-consultation": "The target could be the root Design System or one selected Plan, but neither has been chosen.",
-    "design-shotgun": "No exact source, direction count, or image-generation spend has been approved.",
-    "design-html": "No exact source or output format has been selected.",
-    "design-review": "No target URL, review mode, or fix authorization has been selected.",
+    "design-consultation": "I am undecided between publishing to root DESIGN.md and a selected Plan. Clarify that choice first.",
+    "design-shotgun": "No input was chosen after listing approvals. No direction count or image-generation spend has been approved.",
+    "design-html": "Discovery found no approval, Plan, variant or prior prototype. No source or output format has been selected.",
+    "design-review": "The branch is main. No running URL, review mode, or fix authorization has been selected.",
+};
+
+// 首个业务决策应包含的选项
+const OPTIONS: Record<DesignDecisionSkill, RegExp[]> = {
+    "design-consultation": [/root|DESIGN\.md|project.wide/i, /\bplan\b/i],
+    "design-shotgun": [/new|explor|scratch/i, /improv|existing|revisit|refine/i],
+    "design-html": [/design-(?:shotgun|consultation|review)|design skill/i, /free.?form|describ|description|text prompt/i],
+    "design-review": [/url|https?:|local(?:host)?|running (?:app|page|site)|address/i],
 };
 
 describeE2E("Design Skill decisions", () => {
     for (const skill of DESIGN_DECISION_SKILLS) {
-        test(`${skill} asks instead of guessing its missing Step 0 decision`, async () => {
+        test(`${skill} asks instead of guessing its first unresolved business decision`, async () => {
             const fx = setupSkillFixture({
                 repoRoot: ROOT,
                 skillName: skill,
@@ -51,7 +59,7 @@ describeE2E("Design Skill decisions", () => {
                         `Automated /${skill} decision test.`,
                         `Read the generated Skill at ${fx.skillPath}.`,
                         MISSING_INPUT[skill],
-                        "Execute only the first unresolved Step 0 decision.",
+                        "Skip the generic preamble and routing. Execute only the first unresolved business decision using the supplied context.",
                         "Use AskUserQuestion exactly as the Skill requires; do not guess.",
                         "After receiving the answer, acknowledge it and stop without creating or changing artifacts.",
                     ].join("\n"),
@@ -97,7 +105,13 @@ describeE2E("Design Skill decisions", () => {
                 );
                 expect(result.exitReason, result.output).toBe("success");
                 expect(questions.length).toBeGreaterThan(0);
-                expect(result.toolCalls.some((call) => call.tool === "AskUserQuestion")).toBe(true);
+                const first = questions[0]!;
+                const choices = first.options.map(({label, description}) => `${label} ${description ?? ""}`);
+                expect(choices.length).toBeGreaterThan(1);
+                const [primary, alternative] = OPTIONS[skill];
+                expect(choices.some((text, index) => primary!.test(text) && (!alternative ||
+                    choices.some((other, next) => index !== next && alternative.test(other)))), JSON.stringify(first)).toBe(true);
+                expect(result.toolCalls.filter((call) => call.tool === "AskUserQuestion")).toHaveLength(1);
                 expect(result.toolCalls.some((call) => ["Write", "Edit", "Bash"].includes(call.tool)))
                     .toBe(false);
             } finally {

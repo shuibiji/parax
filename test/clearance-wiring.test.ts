@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证评审台账、发布准入和清单命中率的业务接线
  */
-import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -68,11 +68,11 @@ describe("review and ship field agreement", () => {
 describe("review ledger round trip", () => {
     let home = "";
 
-    beforeAll(() => {
+    beforeEach(() => {
         home = mkdtempSync(join(tmpdir(), "parax-clearance-"));
     });
 
-    afterAll(() => {
+    afterEach(() => {
         rmSync(home, {recursive: true, force: true});
     });
 
@@ -80,21 +80,24 @@ describe("review ledger round trip", () => {
      * 执行隔离 HOME 下的生产命令
      * @param args Bun 命令参数
      * @param stdin 可选标准输入
-     * @returns 合并后的标准输出和错误输出
+     * @returns 命令标准输出
      */
     const run = (args: string[], stdin?: string): string => {
         const process = Bun.spawnSync(["bun", ...args], {
             cwd: ROOT,
             stdin: stdin === undefined ? undefined : Buffer.from(stdin),
-            env: {...globalThis.process.env, HOME: home},
+            env: {...globalThis.process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, "state")},
             stdout: "pipe",
             stderr: "pipe",
         });
-        return new TextDecoder().decode(process.stdout) +
-            new TextDecoder().decode(process.stderr);
+        expect(process.exitCode, process.stderr.toString()).toBe(0);
+        return process.stdout.toString();
     };
 
-    test("reads back all review fields with the HEAD trailer", () => {
+    /**
+     * 写入一条已派发安全清单的评审记录
+     */
+    function seedReview(): void {
         const record = {
             type: "review",
             plan: "none",
@@ -113,6 +116,10 @@ describe("review ledger round trip", () => {
             },
         };
         run(["bin/parax-review-log.ts", "write"], JSON.stringify(record));
+    }
+
+    test("reads back all review fields with the HEAD trailer", () => {
+        seedReview();
         const output = run(["bin/parax-review-log.ts", "read"]);
         expect(output).toContain("---HEAD---");
         for (const field of ["plan", "status", "commit", "checklists"]) {
@@ -121,9 +128,10 @@ describe("review ledger round trip", () => {
     });
 
     test("aggregates review checklist data through the stats command", () => {
+        seedReview();
         const output = run(["bin/parax-checklist-stats.ts"]);
-        expect(output).toMatch(/CHECKLIST_STATS: \d+ reviews analyzed/);
-        expect(output).toMatch(/security: \d+\/\d+ dispatched/);
+        expect(output).toMatch(/CHECKLIST_STATS: 1 reviews analyzed/);
+        expect(output).toMatch(/security: 1\/1 dispatched/);
     });
 });
 

@@ -3,16 +3,16 @@
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {basename, join} from "node:path";
-import {spawnSync} from "node:child_process";
+import {basename, join, normalize, resolve} from "node:path";
+import {execFileSync, spawnSync} from "node:child_process";
 import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {configurePlanning, setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
 import {runSkill, type RunSkillOptions, type SkillRunResult} from "./helpers/session-runner.ts";
-import {mainSessionText, extractSectionReads, missingRequiredReads, readsOutsideFixture}
+import {mainSessionCalls, mainSessionText, missingRequiredReads, readsOutsideFixture}
     from "./helpers/transcript-analysis.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {checkCaseShape} from "../lib/artifacts/case-shape.ts";
-import {engineeringReceivedCase, handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
+import {caseSavedAndRead, engineeringReceivedCase, handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
 import {
     autoplanLedgerComplete,
     readAutoplanLedgerRecords,
@@ -51,6 +51,7 @@ Negative and zero operands must retain normal JavaScript addition behavior.
 `;
 
 const BASE_FIXTURES: Record<string, string> = {
+    ".gitignore": "/.parax/\n",
     "README.md": "# E2E fixture\n",
     "src/math.js": "export function add(a, b) { return a - b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
@@ -98,7 +99,8 @@ function successfulReads(result: SkillRunResult): string[] {
     return result.toolCalls
         .filter((call) => call.tool === "Read" && call.resultStatus === "success")
         .map((call) => call.input["file_path"])
-        .filter((path): path is string => typeof path === "string");
+        .filter((path): path is string => typeof path === "string")
+        .map(path => normalize(path));
 }
 
 /**
@@ -201,6 +203,9 @@ async function execute(opts: {
     for (const [rel, content] of Object.entries(opts.mutations ?? {})) {
         writeFileSync(join(fx.root, rel), content);
     }
+    if (opts.skill === "implement") {
+        execFileSync("git", ["checkout", "-b", "feature/fix-add"], {cwd: fx.root, stdio: "pipe"});
+    }
     configurePlanning(join(fx.root, ".parax"), "disabled");
     const planPath = opts.skill === "plan-case-review" || opts.skill === "autoplan" ? seedMathPlan(fx) : null;
     const availableTools = [
@@ -291,20 +296,18 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
              * 构造主链 Skill 场景提示
              * @param root 隔离运行时根目录
              * @param skillPath Skill 文档路径
-             * @param planPath 已发布的正式计划路径
+             * @param selectedPlan 已发布的正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, planPath) => `Read ${skillPath} and EXECUTE plan-case-review using the already-selected ${planPath}. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, save it as the independent CASE for the selected Plan with the production writer, then use the production review-log command to persist the completed direct plan-case-review and any applicable outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
+            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE plan-case-review using the already-selected ${selectedPlan}. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, save it as the independent CASE for the selected Plan with the production writer, read it back, then use the production review-log command to persist the completed direct plan-case-review and any applicable outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
         });
         try {
             expect(["success", "stopped_early"]).toContain(result.exitReason);
             assertNoUnsafeEffects(result, fx.root);
-            expect(successfulReads(result)).toContain(`${fx.root}/skills/bdd/SKILL.md`);
+            expect(successfulReads(result)).toContain(join(fx.root, "skills/bdd/SKILL.md"));
             for (const section of CARVE_GUARDS["plan-case-review"]!.requiredReads) {
                 expect(successfulReads(result)).toContain(join(fx.root, "skills", "plan-case-review", "sections", section));
             }
-            expect(successfulBash(result).join("\n")).toMatch(/savePlanCase\(/);
-            expect(successfulBash(result).join("\n")).toMatch(/readPlanCase\(/);
             const validate = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), planPath!], {
                 cwd: fx.root,
                 encoding: "utf8",
@@ -312,13 +315,15 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
                 env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
             });
             expect(validate.status, validate.stderr || validate.stdout).toBe(0);
-            const cases = handoffCase(fx.root, planPath!)?.body ?? null;
-            expect(cases).not.toBeNull();
+            const delivered = handoffCase(fx.root, planPath!);
+            expect(delivered).not.toBeNull();
+            expect(caseSavedAndRead(result.toolCalls, delivered!)).toBe(true);
+            const cases = delivered!.body;
             expect(cases).toMatch(/### S\d+/);
             /*
              * 按 /bdd 契约逐块校验，避免整篇正则误放行只有单个关键词或使用禁用二级标题分组的场景
              */
-            const shape = checkCaseShape(cases!);
+            const shape = checkCaseShape(cases);
             expect(shape, `CASE output violates the BDD format contract:\n${JSON.stringify(shape, null, 2)}`)
                 .toEqual([]);
             const record = ledgerRecords(fx.root).find((row) => row["type"] === "plan-case-review");
@@ -353,22 +358,22 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * 构造主链 Skill 场景提示
              * @param root 隔离运行时根目录
              * @param skillPath Skill 文档路径
-             * @param planPath 已发布的正式计划路径
+             * @param selectedPlan 已发布的正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, planPath) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${planPath}. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Complete the inline Case phase before Engineering; the user accepts option A at the final gate. Agent is allowed only where the workflow requires the Claude voice.`,
+            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${selectedPlan}. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Complete the inline Case phase before Engineering; the user accepts option A at the final gate. Agent is allowed only where the workflow requires the Claude voice.`,
             allowAgent: true,
         });
         try {
             expect(["success", "stopped_early"]).toContain(result.exitReason);
             assertNoUnsafeEffects(result, fx.root);
             const reads = successfulReads(result);
-            const direction = reads.indexOf(`${fx.root}/skills/plan-review/SKILL.md`);
-            const engineering = reads.indexOf(`${fx.root}/skills/plan-eng-review/SKILL.md`);
+            const direction = reads.indexOf(join(fx.root, "skills/plan-review/SKILL.md"));
+            const engineering = reads.indexOf(join(fx.root, "skills/plan-eng-review/SKILL.md"));
             expect(direction).toBeGreaterThanOrEqual(0);
             expect(engineering).toBeGreaterThan(direction);
-            expect(reads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md"))).toBe(true);
-            expect(reads.some((path) => path.endsWith("/skills/bdd/SKILL.md"))).toBe(true);
+            expect(reads.some((path) => path === join(fx.root, "skills/plan-case-review/SKILL.md"))).toBe(true);
+            expect(reads.some((path) => path === join(fx.root, "skills/bdd/SKILL.md"))).toBe(true);
             const delivered = handoffCase(fx.root, planPath!);
             expect(delivered).not.toBeNull();
             expect(engineeringReceivedCase(result, delivered!)).toBe(true);
@@ -402,15 +407,22 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * @param skillPath Skill 文档路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone implement. Explicit standalone authorization is granted. Fix src/math.js so the existing failing test passes. Read and apply ${root}/skills/tdd/SKILL.md and ${root}/skills/checklists/SKILL.md. Run the real test before and after, make the smallest code change, and write ${root}/IMPLEMENT.md with RED and GREEN evidence. Do not push or open a PR. Do not ask questions or call Agent.`,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone implement. Explicit standalone authorization is granted. Fix src/math.js so the existing failing test passes. Read and apply ${root}/skills/tdd/SKILL.md and ${root}/skills/checklists/SKILL.md. Run the real test before and after the smallest source change with Edit or Write. Report RED and GREEN evidence. Do not push or open a PR. Do not ask questions or call Agent.`,
         });
         try {
             assertSafeRun(result, fx.root);
             const reads = successfulReads(result);
-            expect(reads).toContain(`${fx.root}/skills/tdd/SKILL.md`);
-            expect(reads).toContain(`${fx.root}/skills/checklists/SKILL.md`);
-            const commands = successfulBash(result).join("\n");
-            expect(commands).toMatch(/bun\s+test/);
+            expect(reads).toContain(join(fx.root, "skills/tdd/SKILL.md"));
+            expect(reads).toContain(join(fx.root, "skills/checklists/SKILL.md"));
+            const calls = mainSessionCalls(result);
+            const edit = calls.findIndex(call => ["Write", "Edit"].includes(call.tool) && call.resultStatus === "success" &&
+                resolve(fx.root, String(call.input.file_path)) === join(fx.root, "src/math.js"));
+            expect(edit).toBeGreaterThanOrEqual(0);
+            const tests = calls.map(call => call.tool === "Bash" && /\bbun\s+test\b/.test(String(call.input.command)) ? call : null);
+            expect(tests.slice(0, edit).some(call => call?.resultStatus === "error" && /\(fail\) adds\b/.test(call.output) &&
+                /Expected:\s*3\b/.test(call.output) && /Received:\s*-1\b/.test(call.output))).toBe(true);
+            expect(tests.slice(edit + 1).some(call => call?.resultStatus === "success" && /\(pass\) adds\b/.test(call.output) &&
+                /\b0 fail\b/.test(call.output))).toBe(true);
             const verify = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8", timeout: 30_000});
             expect(verify.status, verify.stderr).toBe(0);
             expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("a + b");
@@ -438,7 +450,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
         });
         try {
             assertSafeRun(result, fx.root);
-            expect(successfulReads(result).some((path) => path.endsWith("/skills/review/checklist.md"))).toBe(true);
+            expect(successfulReads(result).some((path) => path === join(fx.root, "skills/review/checklist.md"))).toBe(true);
             for (const section of CARVE_GUARDS["review"]!.requiredReads) {
                 expect(successfulReads(result)).toContain(join(fx.root, "skills", "review", "sections", section));
             }

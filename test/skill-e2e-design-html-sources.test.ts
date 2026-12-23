@@ -103,7 +103,8 @@ test("source routing fixtures are produced and consumed by real readers", () => 
         try {
             const prepared = sources(fx, scenario);
             const approvals = cli(fx, "approval", "list").approvals as {designDir: string; mtimeMs: number}[];
-            expect(approvals).toHaveLength(scenario === "approval-mtime" ? 2 : prepared.approvedDir ? 1 : 0);
+            const count = prepared.approvedDir ? 1 : 0;
+            expect(approvals).toHaveLength(scenario === "approval-mtime" ? 2 : count);
             expect(cli(fx, "finalized", "list").finalized).toHaveLength(prepared.priorDir ? 1 : 0);
             if (scenario === "approval-mtime") {
                 expect(approvals.map(row => row.designDir)).toEqual([prepared.approvedDir!, join(prepared.approvedDir!, "..", "checkout-20260925")]);
@@ -167,6 +168,15 @@ describeE2E("Design HTML source decisions", () => {
                         call.input.file_path === join(prepared.approvedDir!, "variant-A.png"))).toBe(true);
                 } else {
                     expect(questions.length).toBeGreaterThan(0);
+                    if (scenario === "same-screen-prior") {
+                        const ask = result.toolCalls.findIndex((call) => call.tool === "AskUserQuestion");
+                        expect(ask).toBeGreaterThan(0);
+                        expect(result.toolCalls.slice(0, ask).some((call) => call.tool === "Read" && call.resultStatus === "success" &&
+                            call.input.file_path === prepared.image)).toBe(true);
+                        const choices = questions[0]!.options.map(({label, description}) => `${label} ${description ?? ""}`);
+                        expect(choices.some((option, index) => /evolve|iterate|continue|existing|prior|build on|update/i.test(option) &&
+                            choices.some((other, next) => next !== index && /fresh|scratch|new (?:page|prototype|version|build)|rebuild/i.test(other)))).toBe(true);
+                    }
                     if (prepared.priorDir) {
                         expect(readFinalizedDesign(prepared.priorDir)).toEqual(prepared.prior!);
                     }

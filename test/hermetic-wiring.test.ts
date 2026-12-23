@@ -93,6 +93,28 @@ describe("hermetic runner wiring", () => {
         }
     });
 
+    test("passes the current model and CI run ID without the GitHub token", () => {
+        const env = buildHermeticEnv({
+            ANTHROPIC_MODEL: "fixture-model",
+            GITHUB_RUN_ID: "123",
+            GITHUB_TOKEN: "fixture-token",
+        }, {});
+        expect(env).toMatchObject({ANTHROPIC_MODEL: "fixture-model", GITHUB_RUN_ID: "123"});
+        expect(env.GITHUB_TOKEN).toBeUndefined();
+    });
+
+    test("keeps credentials out of credential-free runs even with isolation disabled", () => {
+        const env = buildHermeticEnv({
+            PARAX_EVALS_HERMETIC: "0",
+            ANTHROPIC_API_KEY: "operator-key",
+            ANTHROPIC_AUTH_TOKEN: "operator-token",
+            GITHUB_TOKEN: "fixture-token",
+        }, {}, undefined, {credentials: "none"});
+        expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+        expect(env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+        expect(env.GITHUB_TOKEN).toBeUndefined();
+    });
+
     test("keeps credential-free mode isolated from operator credentials", () => {
         const dirs = getHermeticDirs("none");
         expect(existsSync(join(dirs.configDir, ".credentials.json"))).toBe(false);
@@ -207,7 +229,7 @@ describe("hermetic runner wiring", () => {
     });
 
     test("does not pass operator environments through runner overrides", () => {
-        const runnerCall = /\b(runSkill|captureFirstAuq)\s*\(/;
+        const runnerCall = /\b(runSkill|runAgentSdkTest|runDesignCapture|runDesignStage|runPdrLane)\s*\(/;
         const directSpawn = /\b(spawnSync|spawn|execSync|Bun\.spawn|Bun\.spawnSync)\s*\(/;
         const offenders: string[] = [];
         for (const name of readdirSync(join(ROOT, "test"))) {

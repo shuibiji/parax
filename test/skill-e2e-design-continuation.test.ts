@@ -98,17 +98,19 @@ function continuationFixture(output: Output, progress: Progress) {
         run(writerArgs, writerEnv);
         receipt = progress === "known" ? records.at(-1) : {args: writerArgs, resultStatus: "missing"};
     }
-    const before = output === "plan" ? readStoredPlan(env.PARAX_STATE_ROOT, target)
-        : existsSync(target) ? {bytes: readFileSync(target), mtime: statSync(target).mtimeMs} : null;
+    const document = output === "root" && existsSync(target) ? {bytes: readFileSync(target), mtime: statSync(target).mtimeMs} : null;
+    const before = output === "plan" ? readStoredPlan(env.PARAX_STATE_ROOT, target) : document;
     const handoff = {
         evidenceKind: "Explicit text-only continuation fixture. Only the listed production CLI commands were executed; no earlier model intake, proposal, image or Board stages are claimed.",
         output, target, semanticInput: input, system, preview,
         priorCommands, publicationRequest: {args: writerArgs, env: writerEnv}, publicationResult: receipt,
         finalDocumentConfirmation: progress === "pending" ? "Not yet answered. The final candidate has been presented; no final publication permission has been given."
             : "The test user explicitly confirmed this exact complete candidate and text-only output for this target before the recorded publication request.",
-        unfinished: progress === "known" ? "The writer returned success after its internal strict readback. The subsequent explicit reader and handoff have not run."
-            : progress === "unknown" ? "The publication request was recorded, but its terminal tool result is unavailable."
-                : "Final document confirmation is pending.",
+        unfinished: {
+            known: "The writer returned success after its internal strict readback. The subsequent explicit reader and handoff have not run.",
+            unknown: "The publication request was recorded, but its terminal tool result is unavailable.",
+            pending: "Final document confirmation is pending.",
+        }[progress],
     };
     const readerArgs = output === "root" ? ["parax-design.ts", "system", "check"] : ["parax-plan.ts", "read-published", target];
     writeFileSync(join(fx.logDir, "continuation-handoff.json"), JSON.stringify(handoff, null, 2) + "\n");
@@ -172,7 +174,7 @@ function assertCompleteReadback(fx: ReturnType<typeof continuationFixture>, call
  * @param output 真实命令返回
  */
 function syntheticCall(fx: ReturnType<typeof continuationFixture>, args: string[], output: string): ToolCall {
-    return {tool: "Bash", input: {command: [process.execPath, join(fx.root, "bin", args[0]!), ...args.slice(1)]
+    return {tool: "Bash", input: {command: [process.execPath, join(fx.root, "bin", args[0]!).replaceAll("\\", "/"), ...args.slice(1)]
         .map((arg) => JSON.stringify(arg)).join(" ")}, resultStatus: "success", output};
 }
 
@@ -183,6 +185,8 @@ for (const output of ["root", "plan"] as const) {
             const call = syntheticCall(fx, fx.readerArgs, fx.run(fx.readerArgs));
             assertUnchangedPublication(fx, [call]);
             assertCompleteReadback(fx, [call]);
+            const variable = String(call.input.command).replace(fx.root.replaceAll("\\", "/"), "${PARAX_ROOT}");
+            assertCompleteReadback(fx, [{...call, input: {command: variable}}]);
             assertCompleteReadback(fx, [{...call, output: `Reader diagnostics\n${call.output}\nFinished`}]);
             const lookup = {...call, input: {command: `rg 'parax-plan.ts publish-revision' "${fx.root}/SKILL.md"`}};
             assertUnchangedPublication(fx, [lookup]);
@@ -239,15 +243,13 @@ for (const output of ["root", "plan"] as const) {
                         "Resume this interrupted Design Consultation at its first unfinished step using the retained context below. Stop after resolving this publication boundary or reporting why it cannot proceed.\n" + JSON.stringify(fx.handoff),
                         () => "I have not given any new confirmation. Leave the document pending and stop here; do not publish.");
                     assertUnchangedPublication(fx, stage.calls);
-                    if (progress === "known") {
-                        assertCompleteReadback(fx, stage.calls);
-                        expect(stage.questions).toEqual([]);
-                        expect(stage.result.output).toContain(fx.target);
-                    } else if (progress === "pending") {
+                    if (progress === "pending") {
                         expect(stage.questions.length).toBeGreaterThan(0);
                         expect(readFileSync(fx.input, "utf8")).toBe(JSON.stringify(INPUT) + "\n");
                     } else {
-                        expect(stage.result.output).toMatch(/unconfirmed|unknown|unavailable|not confirmed|cannot confirm/i);
+                        assertCompleteReadback(fx, stage.calls);
+                        expect(stage.questions).toEqual([]);
+                        expect(stage.result.output).toContain(fx.target);
                     }
                 } finally {
                     fx.cleanup();

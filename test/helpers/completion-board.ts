@@ -3,7 +3,9 @@
  */
 
 import {existsSync, readFileSync, readdirSync} from "node:fs";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
+import type * as TypeScript from "typescript";
+import type {Expression, Node, SourceFile} from "typescript";
 import {RESOLVER_COVERAGE} from "./resolver-coverage-registry.ts";
 
 /**
@@ -93,6 +95,97 @@ function scriptsWithoutGuards(root: string): string[] {
 }
 
 /**
+ * 静态展开付费入口的登记项，跳过测试正文和入口外的夹具自测
+ * @param path 评测源码路径
+ */
+function paidCases(path: string): number {
+    const source = readFileSync(path, "utf8");
+    if (!source.includes("evalsEnabled(")) {
+        return (source.match(/^\s*test\(/gm) ?? []).length;
+    }
+    const ts = require("typescript") as typeof TypeScript;
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+    const aliases = new Map<string, string>();
+    const arrays = new Map<string, Expression>();
+
+    /**
+     * 收集顶层用例表和受开关控制的登记函数
+     * @param unit 声明所在的源码
+     */
+    function declarations(unit: SourceFile): void {
+        for (const statement of unit.statements) {
+            if (!ts.isVariableStatement(statement)) {
+                continue;
+            }
+            for (const {name, initializer} of statement.declarationList.declarations) {
+                if (!initializer) {
+                    continue;
+                }
+                if (ts.isConditionalExpression(initializer) && /(?:evals|recovery)Enabled\(/.test(initializer.condition.getText())) {
+                    aliases.set(name.getText(), initializer.whenTrue.getText());
+                }
+                arrays.set(name.getText(), initializer);
+            }
+        }
+    }
+    declarations(file);
+    // 评审底线套件从同名助手导入用例表
+    if (source.includes("REVIEW_FINDING_FLOOR_CASES as CASES")) {
+        const helper = join(dirname(path), "helpers/review-finding-floor.ts");
+        declarations(ts.createSourceFile(helper, readFileSync(helper, "utf8"), ts.ScriptTarget.Latest, true));
+        arrays.set("CASES", arrays.get("REVIEW_FINDING_FLOOR_CASES")!);
+    }
+
+    /**
+     * 计算循环或参数化测试使用的数组长度
+     * @param expr 用例数组或其引用
+     */
+    function rows(expr: Expression): number {
+        if (ts.isIdentifier(expr) && arrays.has(expr.text)) {
+            return rows(arrays.get(expr.text)!);
+        }
+        if (ts.isAsExpression(expr)) {
+            return rows(expr.expression);
+        }
+        if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && expr.expression.name.text === "map") {
+            return rows(expr.expression.expression);
+        }
+        if (ts.isArrayLiteralExpression(expr)) {
+            return expr.elements.reduce((total, item) => total + (ts.isSpreadElement(item) ? rows(item.expression) : 1), 0);
+        }
+        throw new Error(`Unknown case table in ${path}: ${expr.getText()}`);
+    }
+
+    /**
+     * 只进入套件回调和登记用的循环
+     * @param node 当前语法节点
+     * @param paid 是否位于付费套件内
+     */
+    function count(node: Node, paid: boolean): number {
+        if (ts.isSourceFile(node) || ts.isBlock(node)) {
+            return node.statements.reduce((sum, statement) => sum + count(statement, paid), 0);
+        }
+        if (ts.isForOfStatement(node)) {
+            return rows(node.expression) * count(node.statement, paid);
+        }
+        if (!ts.isExpressionStatement(node) || !ts.isCallExpression(node.expression)) {
+            return 0;
+        }
+        const {expression, arguments: args} = node.expression;
+        if (paid && ts.isCallExpression(expression) && expression.expression.getText() === "test.each") {
+            return rows(expression.arguments[0]!);
+        }
+        const name = expression.getText();
+        const callback = args[1];
+        if ((aliases.get(name) === "describe" || name.startsWith("suite(")) && callback && ts.isArrowFunction(callback)) {
+            return count(callback.body, true);
+        }
+        return Number(aliases.get(name) === "test" || (paid && name === "test"));
+    }
+    return count(file, false);
+}
+
+/**
  * 计算每个 Skill 对应的付费用例密度
  * @param root 仓库根目录
  * @returns 付费用例数量 Skill 数量和平均密度
@@ -104,7 +197,7 @@ function paidDensity(root: string): {cases: number; skills: number; perSkill: nu
         if (!file.startsWith("skill-e2e-") || !file.endsWith(".test.ts")) {
             continue;
         }
-        cases += (readFileSync(join(testDirectory, file), "utf8").match(/^\s*test\(/gm) ?? []).length;
+        cases += paidCases(join(testDirectory, file));
     }
     const skillsDirectory = join(root, "skills");
     const skills = readdirSync(skillsDirectory, {withFileTypes: true})

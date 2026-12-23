@@ -51,7 +51,7 @@ gate("coverage judge detects a missing changelog category", () => {
     ].join("\n");
 
     test("accepts a semantically complete changelog", async () => {
-        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO, model: evalsModel()});
         const result = await judgeCoverage(items, COMPLETE, call);
         process.stderr.write(
             `\n  [judge:complete] missed=${JSON.stringify(result.missed)} reasoning=${result.reasoning}\n`,
@@ -65,7 +65,7 @@ gate("coverage judge detects a missing changelog category", () => {
             .filter((line) => !line.includes("Prime checks") && line !== "### Changed").join("\n");
         expect(withGap, "Coverage mutation did not apply").not.toBe(COMPLETE);
 
-        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
+        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO, model: evalsModel()});
         const result = await judgeCoverage(items, withGap, call);
         process.stderr.write(
             `\n  [judge:gap] missed=${JSON.stringify(result.missed)} reasoning=${result.reasoning}\n`,
@@ -172,12 +172,12 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
 
             // 同时核对已提交和待提交的功能与文档，排除发布元数据
             const items = [
-                ...PLANTED.map((planted) => planted.item),
+                ...PLANTED.map(({item}) => item),
                 {id: "feat-clamp", text: "The new clamp() helper keeps a number within lower and upper bounds."},
                 {id: "feat-round", text: "The new roundTo() helper rounds a number to a chosen number of decimal places."},
                 {id: "docs-clamp-round", text: "The API documentation lists how to call clamp() and roundTo()."},
             ];
-            const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO});
+            const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO, model: evalsModel()});
             const coverage = await judgeCoverage(items, entry, call);
             process.stderr.write(
                 `  [coverage] covered=${coverage.covered.length}/${items.length} ` +

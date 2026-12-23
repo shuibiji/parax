@@ -53,7 +53,7 @@ const shipAnchor = "const shipResult = await runSkill(";
 
 describe("CASE handoff receipts", () => {
     test("only the exact successful main-session read during Engineering counts", () => {
-        const expected = {path: "/fixture/math-case-20261125-120000.md", body: "first scenario\nsecond scenario\n"};
+        const expected = {path: "parax-case://fixture/math-plan-20261125-120000.md", body: "first scenario\nsecond scenario\n"};
         const output = JSON.stringify(expected);
         /**
          * 生成含一个内容块的转录事件
@@ -80,16 +80,26 @@ describe("CASE handoff receipts", () => {
         const receipt = (id: string, content: string, is_error = false) =>
             event("user", {type: "tool_result", tool_use_id: id, content, is_error});
         const start = event("assistant", {type: "text", text: "**Phase 2 complete.**"});
-        const saved = [start, command("save", "savePlanCase"), receipt("save", output)];
+        const written = [start, command("save", "savePlanCase"), receipt("save", output)];
+        const saved = [...written, command("check", "readPlanCase"), receipt("check", output)];
         const boundary = event("assistant", {type: "text", text: "**Phase 2.5 complete.**"});
         const finish = event("assistant", {type: "text", text: "**Phase 3 complete.**"});
         const read = command("read", "readPlanCase");
         const ok = receipt("read", output);
         expect(engineeringReceivedCase(parseNDJSON([...saved, boundary, read, ok, finish]), expected)).toBe(true);
+        const combined = command("combined", "savePlanCase(); readPlanCase");
+        expect(engineeringReceivedCase(parseNDJSON([
+            start, combined, receipt("combined", `${output}\n${output}`), boundary, read, ok, finish,
+        ]), expected)).toBe(true);
         const fileRead = event("assistant", {type: "tool_use", id: "read", name: "Read", input: {file_path: expected.path}});
         const fileOutput = "1\tfirst scenario\n2\tsecond scenario";
-        expect(engineeringReceivedCase(parseNDJSON([...saved, boundary, fileRead, receipt("read", fileOutput), finish]), expected)).toBe(true);
         for (const events of [
+            [...written, boundary, read, ok, finish],
+            [start, command("combined", "readPlanCase(); savePlanCase(); readPlanCase"),
+                receipt("combined", `${output}\n${output}\nnull`), boundary, read, ok, finish],
+            [start, combined, receipt("combined", output), boundary, read, ok, finish],
+            [start, command("combined", "readPlanCase(); savePlanCase"), receipt("combined", `${output}\n${output}`), boundary, read, ok, finish],
+            [...saved, boundary, fileRead, receipt("read", fileOutput), finish],
             [...saved, boundary, fileRead, receipt("read", "1\tfirst scenario"), finish],
             [...saved.slice(1), start, boundary, read, ok, finish],
             [...saved, read, ok, boundary, finish], [...saved, boundary, finish, read, ok],
@@ -142,6 +152,18 @@ describe("real-agent short-chain handoff contracts", () => {
         expect(reviewShip).toContain("const reviewTimestamp = String(record[");
         expect(reviewShip).toContain("expect(shipSurface).toContain(reviewTimestamp)");
         expect(reviewShip).toContain('productionBashOutput(shipResult, "parax-review-log.ts")');
+    });
+
+    test("a negative verdict never signals a successful Ship handoff", () => {
+        for (const chain of [reviewShip, fullPipeline]) {
+            const patterns = [...chain.matchAll(/(?:stopWhen: \(visible\) => |expect\(visibleAssistantText\(shipResult\)\)\.toMatch\()\/(.+)\/i[.)]/g)];
+            expect(patterns).toHaveLength(2);
+            for (const [, pattern] of patterns) {
+                const verdict = new RegExp(pattern!, "i");
+                expect("VERDICT: CLEARED for /ship").toMatch(verdict);
+                expect("VERDICT: NOT CLEARED for /ship").not.toMatch(verdict);
+            }
+        }
     });
 
     test("Ship reads CLEARED without publishing committing or logging Ship", () => {
@@ -224,9 +246,15 @@ describe("complete recommended pipeline contract", () => {
 
     test("main stages consume BDD TDD checklists and review guidance", () => {
         expect(fullPipeline).toContain('successfulArtifactHandoffRead(planCaseResult, skillPath(scene, "bdd"))');
-        expect(fullPipeline).toContain('const tddMarker = contentMarker(readFileSync(skillPath(scene, "tdd"), "utf8")');
+        for (const skill of ["tdd", "checklists"]) {
+            const anchor = `const ${skill}Marker = contentMarker(readFileSync(skillPath(scene, "${skill}"), "utf8"),`;
+            expect(fullPipeline).toContain(anchor);
+            const pattern = fullPipeline.slice(fullPipeline.indexOf(anchor) + anchor.length).match(/^\s*\/(.+)\/\);/)!;
+            const rule = new RegExp(pattern[1]!);
+            const body = readFileSync(join(import.meta.dir, "..", "skills", skill, "SKILL.md"), "utf8");
+            expect(body.split("\n").some(line => line.trim().length >= 24 && !line.trim().startsWith("#") && rule.test(line)), skill).toBe(true);
+        }
         expect(fullPipeline).toContain('productionBashOutput(implementResult, "skills/tdd/SKILL.md").includes(tddMarker)');
-        expect(fullPipeline).toContain('const checklistsMarker = contentMarker(readFileSync(skillPath(scene, "checklists"), "utf8")');
         expect(fullPipeline).toContain('productionBashOutput(implementResult, "skills/checklists/SKILL.md").includes(checklistsMarker)');
         expect(fullPipeline).toContain('["testing.md", "engineering.md"]');
         expect(fullPipeline).toContain('join(scene.fx.root, "skills", "checklists", "references", reference)');

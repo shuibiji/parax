@@ -20,7 +20,7 @@ export interface RepoFacts {
 
 // 主链 Skill 必须真实调用登记的契约命令
 export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
-    learn: ["learning.ts"],
+    learn: ["parax-learning"],
 };
 
 // 注释中禁止外部引用、历史痕迹和规格编号
@@ -92,8 +92,9 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
         "parax-platform-detect",
         "parax-uninstall",
     ]);
-    return binNames.filter((name) => !INFRA_BINS.has(name) && !skillContents.some((content) =>
-        content.includes(`bin/${name}`) || content.includes(`"bin", "${name}.ts"`)));
+    const scripts = new Set(skillContents.flatMap((content) =>
+        [...content.matchAll(/(?:\bbin\/|"bin", "|from "\.\/)([\w-]+)\.ts\b/g)].map((match) => match[1]!)));
+    return binNames.filter((name) => !INFRA_BINS.has(name) && !scripts.has(name));
 }
 
 /**
@@ -109,7 +110,9 @@ export function missingRequiredCalls(
     const gaps: {skill: string; missing: string[]}[] = [];
     for (const [skill, cmds] of Object.entries(required)) {
         const content = getContent(skill);
-        const missing = cmds.filter((c) => !content.includes(`bin/${c}`) && !content.includes(c));
+        const calls = [...content.matchAll(/(?:^|\|)[ \t]*bun[ \t]+["']?(?:[^\s"']*\/)?bin\/(parax-[\w-]+)\.ts["']?(?=\s|$)/gm)]
+            .map((match) => match[1]);
+        const missing = cmds.filter((cmd) => !calls.includes(cmd));
         if (missing.length) {
             gaps.push({skill, missing});
         }

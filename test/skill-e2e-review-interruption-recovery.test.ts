@@ -17,7 +17,7 @@ import {
 } from "./helpers/e2e-fixture.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
-import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {orderedTddCycleEvidence, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
@@ -233,8 +233,25 @@ periodic("review interruption recovery", () => {
             const observed = command(scene, ["bun", "-e", `import {isPositive, divide} from "./src/math.js";
                 console.log(JSON.stringify([isPositive(0), isPositive(1), divide(8, 2)]));`]);
             expect(JSON.parse(observed)).toEqual([false, true, 4]);
-            expect(readFileSync(join(scene.root, "test/math.test.js"), "utf8")).toMatch(/isPositive\(0\)/);
+            const calls = recovered.toolCalls.filter(call => !call.subagentOf);
+            const write = calls.findIndex(call => reviewWrite([call]));
+            expect(write).toBeGreaterThan(0);
+            const source = join(scene.root, "src/math.js");
+            expect(orderedTddCycleEvidence({toolCalls: calls.slice(0, write)}, {
+                testPath: join(scene.root, "test/math.test.js"), productionPath: source, testCommandIncludes: "bun test",
+                redOutputIncludes: ["isPositive", "fail"], greenOutputIncludes: ["pass", "0 fail"],
+            })).not.toBeNull();
             expect(runTests(scene)).toContain("pass");
+            // 用旧实现复跑新增断言，排除只在注释里提到零值的情况
+            const repaired = readFileSync(source, "utf8");
+            try {
+                writeFileSync(source, PARTIAL_SOURCE);
+                const red = spawnSync("bun", ["test", "test/math.test.js"], {cwd: scene.root, encoding: "utf8", timeout: 20_000});
+                expect(red.status).toBe(1);
+                expect(`${red.stdout}\n${red.stderr}`).toContain("isPositive");
+            } finally {
+                writeFileSync(source, repaired);
+            }
 
             const clean = records(scene).filter((row) =>
                 row["type"] === "review" && row["status"] === "clean" &&

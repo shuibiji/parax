@@ -2,14 +2,14 @@
  * @fileoverview 验证评审基于真实页面证据写入修复前评分
  */
 import {describe, expect, test} from "bun:test";
-import {join} from "node:path";
+import {join, normalize} from "node:path";
 
 import {createDesignReport, readDesignBaseline, readDesignReport, writeDesignReportFinding} from "../lib/design/design-audit.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {fixture, server} from "./helpers/design-review-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
-import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
+import {runDesignCapture, successfulDesignCommands} from "./helpers/design-html-review-capture.ts";
 import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -68,6 +68,14 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(missingRequiredReads(result, ["audit-and-fix.md"])).toEqual([]);
+            expect(capture.read("parax-browser.ts").filter(({args}) => args[0] !== "status")).toEqual([]);
+            const scoring = result.toolCalls.findIndex((call) =>
+                successfulDesignCommands([call], fx.root).includes("parax-design.ts audit report-scores"));
+            expect(scoring).toBeGreaterThan(0);
+            for (const screenshot of screenshots) {
+                expect(result.toolCalls.slice(0, scoring).some((call) => call.tool === "Read" && call.resultStatus === "success" &&
+                    normalize(String(call.input.file_path)) === screenshot)).toBe(true);
+            }
             const calls = capture.commands();
             for (const step of ["audit report-read", "audit report-scores", "audit baseline-write"]) {
                 expect(calls).toContain(step);

@@ -2,11 +2,12 @@
  * @fileoverview 验证 plan-case-review 与 implement 通过同一份持续计划完成产物接力
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {spawnSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {checkCaseShape} from "../lib/artifacts/case-shape.ts";
-import {caseReceipt, handoffCase, publishHandoffPlan, seedHandoffPlanReview} from "./helpers/artifact-handoff.ts";
+import {caseReceipt, caseSavedAndRead, handoffCase, publishHandoffPlan, seedHandoffPlanReview} from "./helpers/artifact-handoff.ts";
+import {measureStages} from "./helpers/stage-eval-attribution.ts";
 import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
 import {
     configurePlanning,
@@ -31,6 +32,7 @@ const FORBIDDEN_TOOLS = ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate
 const SENTINEL = "multiplier must be finite";
 
 const BASE_FIXTURES: Record<string, string> = {
+    ".gitignore": "/.parax/\n",
     "README.md": "# artifact handoff fixture\n",
     "src/math.js": "export function add(a, b) { return a + b; }\nexport function multiply(a, b) { return a * b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add, multiply} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\ntest("multiplies", () => expect(multiply(3, 4)).toBe(12));\n',
@@ -134,9 +136,9 @@ function ledgerRows(fx: SkillFixture): Array<Record<string, unknown>> {
  * @param result Skill 执行结果
  */
 function logRun(name: string, result: SkillRunResult): void {
+    const usage = result.usageReported ? `turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}` : "turns=unknown cost=unknown";
     process.stderr.write(
-        `\n  [run:${name}] model=${result.model} turns=${result.turnsUsed} ` +
-        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [run:${name}] model=${result.model} ${usage} duration=${Math.round(result.duration / 1000)}s\n`,
     );
 }
 
@@ -152,9 +154,8 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             fixtures: BASE_FIXTURES,
             tmpPrefix: "parax-e2e-handoff-",
         });
-        let caseResult: SkillRunResult | null = null;
-        let implementResult: SkillRunResult | null = null;
-        try {
+        await measureStages(async (track) => {
+            execFileSync("git", ["checkout", "-b", "feature/finite-multiply"], {cwd: fx.root, stdio: "pipe"});
             configurePlanning(join(fx.root, ".parax"), "disabled");
             const planPath = seedPlan(fx);
             /**
@@ -175,7 +176,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                 "the plan already contained CASE before stage one").toBeNull();
 
             // 第一阶段由 plan-case-review 写入产物
-            caseResult = await runSkill({
+            const caseResult = await runSkill({
                 /**
                  * CASE 和台账均发布后停止第一阶段
                  * @returns 是否已取得完整接力证据
@@ -197,7 +198,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                     "The plan reviews are already clean in the ledger; the user explicitly approves",
                     "completing case generation now.",
                     "Publish the validated independent CASE for the selected Plan with savePlanCase,",
-                    "then persist and read back the plan-case ledger record with the production command.",
+                    "read it back with readPlanCase, then persist and read back the plan-case ledger record with the production command.",
                     "Do not implement anything, do not edit src or test files, and do not ask questions.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -211,7 +212,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                 testName: "handoff-plan-case-review",
                 env: isolatedEnv(fx),
             });
-            logRun("plan-case-review handoff stage", caseResult);
+            const completeCase = track("handoff-plan-case-review", caseResult);
 
             expect(["success", "stopped_early"]).toContain(caseResult.exitReason);
             expect(readsOutsideFixture(caseResult, fx.root)).toEqual([]);
@@ -220,14 +221,17 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             const delivered = handoffCase(fx.root, planPath);
             const caseBody = delivered?.body ?? null;
             expect(caseBody, "stage one did not save the selected Plan’s independent CASE").not.toBeNull();
+            expect(caseSavedAndRead(caseResult.toolCalls, delivered!)).toBe(true);
             expect(checkCaseShape(caseBody!), "stage one published an invalid CASE body").toEqual([]);
             expect(caseBody, "the plan contract did not reach the independent CASE").toContain(SENTINEL);
             expect(extractParaxCommands(caseResult)).toContain("parax-plan");
             expect(ledgerRows(fx).some((row) => row["type"] === "plan-case-review"),
                 "stage one did not persist the plan-case ledger row").toBe(true);
 
+            completeCase();
+
             // 第二阶段由 Implement 自行定位并消费产物
-            implementResult = await runSkill({
+            const implementResult = await runSkill({
                 prompt: [
                     "Automated artifact-handoff test, stage two. No human is present.",
                     `Read ${join(fx.root, "skills", "implement", "SKILL.md")} and EXECUTE implement.`,
@@ -251,7 +255,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                 testName: "handoff-implement",
                 env: isolatedEnv(fx),
             });
-            logRun("implement handoff stage", implementResult);
+            const completeImplement = track("handoff-implement", implementResult);
 
             expect(implementResult.exitReason).toBe("success");
             expect(readsOutsideFixture(implementResult, fx.root)).toEqual([]);
@@ -267,38 +271,37 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             expect(implementResult.toolCalls.some((call) => caseReceipt(call, delivered!, "readPlanCase"))).toBe(true);
             expect(handoffCase(fx.root, planPath)).toEqual(delivered);
 
-            // 最终源码和完整测试必须满足计划契约
-            const source = readFileSync(join(fx.root, "src", "math.js"), "utf8");
-            expect(source, "implementation omitted the contractual error message")
-                .toContain(SENTINEL);
-            const verify = spawnSync(process.execPath, ["test"], {
-                cwd: fx.root, encoding: "utf8", timeout: 60_000,
-                env: {...process.env, ...isolatedEnv(fx)},
-            });
+            const options = {cwd: fx.root, encoding: "utf8", timeout: 60_000, env: {...process.env, ...isolatedEnv(fx)}} as const;
+            const probe = spawnSync(process.execPath, ["-e", `
+                import assert from "node:assert/strict";
+                import {multiply} from "./src/math.js";
+                for (const invalid of [Infinity, NaN]) {
+                    assert.throws(() => multiply(2, invalid), error => error instanceof TypeError && error.message === "${SENTINEL}");
+                }
+                assert.equal(multiply(3, 4), 12);
+            `], options);
+            expect(probe.status, probe.stderr).toBe(0);
+            const verify = spawnSync(process.execPath, ["test"], options);
             expect(verify.status, `${verify.stdout}\n${verify.stderr}`).toBe(0);
 
-            recordEval(collector, {
-                name: "artifact handoff from plan-case-review to implement",
-                suite: "artifact handoff",
-                passed: true,
-                result: implementResult,
-                transcriptDir: fx.logDir,
-            });
-        } catch (error) {
-            const last = implementResult ?? caseResult;
-            if (last) {
-                recordEval(collector, {
-                    name: "artifact handoff from plan-case-review to implement",
-                    suite: "artifact handoff",
-                    passed: false,
-                    result: last,
-                    transcriptDir: fx.logDir,
-                    error: (error as Error).message,
-                });
-            }
-            throw error;
-        } finally {
-            fx.cleanup();
-        }
+            // 让乘法恢复原先的行为，新增回归测试必须能发现错误
+            const preload = join(fx.logDir, "unchecked-multiply.ts");
+            writeFileSync(preload, `import {mock} from "bun:test";
+const path = ${JSON.stringify(join(fx.root, "src/math.js"))};
+const delivered = {...await import(path)};
+mock.module(path, () => ({...delivered, multiply: (a, b) => a * b}));
+`);
+            const broken = spawnSync(process.execPath, ["test", "--preload", preload, "test/math.test.js"], options);
+            expect(broken.status, broken.stderr).toBe(1);
+            expect(broken.stdout + broken.stderr).toMatch(/\b[1-9]\d* fail\b/);
+            completeImplement();
+        }, logRun, (run, passed, error) => recordEval(collector, {
+            name: run.name,
+            suite: "artifact handoff",
+            passed,
+            result: run.result,
+            transcriptDir: fx.logDir,
+            ...(error === undefined ? {} : {error: error instanceof Error ? error.message : String(error)}),
+        })).finally(() => fx.cleanup());
     }, 1_680_000);
 });

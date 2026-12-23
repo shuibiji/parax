@@ -78,7 +78,7 @@ export function captureDesignCli(fx: SkillFixture) {
  */
 import {appendFileSync} from "node:fs";
 import {Console} from "node:console";
-if (${JSON.stringify(["parax-design.ts", "parax-plan.ts", "parax-browser.ts"].map((name) => join(fx.root, "bin", name)))}.includes(process.argv[1])) {
+if (${JSON.stringify(["parax-design.ts", "parax-plan.ts", "parax-browser.ts", "parax-todos.ts"].map((name) => join(fx.root, "bin", name)))}.includes(process.argv[1])) {
     const args = process.argv.slice(2);
     const stdout = [];
     process.stdout.write = new Proxy(process.stdout.write, {

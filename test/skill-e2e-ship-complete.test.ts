@@ -22,7 +22,7 @@ import {
     subagentOnlyCalls,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
-import {assertShipOutwardOperations, assertShipDefaultSnapshotReuse, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
+import {assertShipCaseQa, assertShipOutwardOperations, assertShipDefaultSnapshotReuse, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -232,7 +232,7 @@ function assertCommonRun(execution: CompleteExecution): {
 
     const originUrl = git(fixture, "remote", "get-url", "origin");
     const resolvedGhPath = checkedOutput(fixture, "sh", ["-c", "command -v gh"]);
-    assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
+    const qaDir = assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
     assertShipDefaultSnapshotReuse(result, fixture);
 
     const localHead = git(fixture, "rev-parse", "HEAD");
@@ -244,6 +244,9 @@ function assertCommonRun(execution: CompleteExecution): {
     expect(existsSync(capturedBody)).toBe(true);
     const body = readFileSync(capturedBody, "utf8");
     const ledger = shipRecord(fixture);
+    if (fixture.planPath) {
+        assertShipCaseQa(fixture, qaDir, ledger, body);
+    }
 
     const version = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8").trim();
     const pkg = JSON.parse(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")) as {version?: unknown};

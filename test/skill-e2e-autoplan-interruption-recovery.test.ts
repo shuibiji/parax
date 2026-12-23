@@ -3,7 +3,7 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, writeFileSync} from "node:fs";
-import {basename, join} from "node:path";
+import {basename, join, normalize} from "node:path";
 import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
@@ -264,10 +264,10 @@ periodic("autoplan interruption recovery", () => {
             expect(saved.body).toContain("Given ");
             const successfulReads = recovered.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
-                .map((call) => String(call.input["file_path"] ?? ""));
-            expect(successfulReads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md")))
+                .map((call) => normalize(String(call.input["file_path"] ?? "")));
+            expect(successfulReads.includes(join(scene.fx.root, "skills/plan-case-review/SKILL.md")))
                 .toBe(true);
-            expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
+            expect(successfulReads.includes(join(scene.fx.root, "skills/bdd/SKILL.md")))
                 .toBe(true);
             const commands = recovered.toolCalls
                 .filter((call) => call.tool === "Bash")

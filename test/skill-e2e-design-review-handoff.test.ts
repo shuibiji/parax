@@ -124,6 +124,16 @@ describeE2E("standalone Design Review report-only handoff", () => {
             const snapshot = readTodosSnapshot(todoPath);
             expect(snapshot.open).toContainEqual(originalTodo!);
             expect(snapshot.open).toHaveLength(2);
+            const added = snapshot.open.find((item) => item.id !== originalTodo!.id)!;
+            const commands = capture.commands().split("\n");
+            expect(commands.indexOf("parax-todos.ts check")).toBeGreaterThan(commands.indexOf(`parax-design.ts audit report-finalize ${report.reportPath}`));
+            const todoCalls = capture.outputs("parax-todos.ts");
+            const check = todoCalls.findIndex(({args}) => args[0] === "check");
+            const add = todoCalls.findIndex(({args}) => args[0] === "add");
+            expect(check).toBeGreaterThanOrEqual(0);
+            expect(add).toBeGreaterThan(check);
+            expect(JSON.parse(todoCalls[check]!.stdout)).toMatchObject({status: "canonical", target: todoPath, open: [originalTodo!]});
+            expect(JSON.parse(todoCalls[add]!.stdout)).toEqual({id: added.id, changed: true, state: "open"});
             const todo = snapshot.content;
             expect(todo).toContain("Pay now");
             expect(todo).toContain("44px");

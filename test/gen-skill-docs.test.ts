@@ -227,6 +227,7 @@ describe("isolated Claude build", () => {
         const retained = new Set(listOutputs());
         const env = {...process.env};
         delete env["PARAX_STATE_ROOT"];
+        delete env["PARAX_GENERATED_ROOT"];
         /**
          * 在隔离副本里运行 Claude 构建器
          * @param args 构建命令参数
@@ -251,7 +252,7 @@ describe("isolated Claude build", () => {
         expect(second.exitCode, second.stderr.toString()).toBe(0);
         expect(listOutputs().filter((path) => !retained.has(path))).toEqual(firstPaths);
         expect(paths.map((path) => readFileSync(join(root, path), "utf8"))).toEqual(before);
-        for (const path of paths.filter((path) => path.endsWith("/SKILL.md"))) {
+        for (const path of paths.filter((file) => file.endsWith("/SKILL.md"))) {
             const content = readFileSync(join(root, path), "utf8");
             const end = content.indexOf("\n---\n", 4) + 5;
             expect(end).toBeGreaterThan(4);
@@ -533,7 +534,12 @@ describe("build entry rules", () => {
             const source = readFileSync(template, "utf8");
             const block = source.match(/^description: \|\n(?:  .*\n)+/m)![0];
             const indented = description.split("\n").map((line) => (line ? `  ${line}` : "")).join("\n");
-            const marker = skill === "careful" ? ">" : skill === "context-save" ? "|-" : "|";
+            let marker = "|";
+            if (skill === "careful") {
+                marker = ">";
+            } else if (skill === "context-save") {
+                marker = "|-";
+            }
             const field = skill === "tdd" ? `description: ${JSON.stringify(description)}\n` : `description: ${marker}\n${indented}\n`;
             const scalar = `description: ${description}\n`;
             writeFileSync(template, source.replace(block, () => skill === "unfreeze" ? `# ${scalar}${scalar}` : field));

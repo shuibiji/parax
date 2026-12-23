@@ -18,6 +18,7 @@ import {
 import {type AuqToolRecord, flattenAuqToolRecord} from "./helpers/auq-capture.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
+import {asksToConfirmPremises} from "./helpers/transcript-analysis.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -113,7 +114,6 @@ periodic("planning question contracts", () => {
             tmpPrefix: "parax-e2e-plan-questions-",
         });
         const checkoutBefore = checkoutStateSnapshot(ROOT);
-        const asked: string[] = [];
         let result: AgentSdkResult | null = null;
         let failure: unknown;
         try {
@@ -138,27 +138,12 @@ periodic("planning question contracts", () => {
                 maxTurns: 12,
                 responseIdleTimeoutMs: 60_000,
                 allowedTools: ["Read"],
+                canUseTool: async (tool, input) => passThroughNonAskUserQuestion(tool, input),
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "interactive",
-                },
-                /**
-                 * 回答规划流程中的提问
-                 * @param toolName 工具名称
-                 * @param input 工具输入
-                 * @returns 工具使用决定
-                 */
-                canUseTool: async (toolName, input) => {
-                    if (toolName !== "AskUserQuestion") {
-                        return passThroughNonAskUserQuestion(toolName, input);
-                    }
-                    asked.push(...questionTexts(input));
-                    return {
-                        behavior: "allow",
-                        updatedInput: {questions: (input as unknown as AuqToolRecord).questions ?? [], answers: recommendedAnswers(input)},
-                    };
                 },
             });
             writeTranscript(join(fx.logDir, "plan-supplied-fields.jsonl"), result);
@@ -166,22 +151,16 @@ periodic("planning question contracts", () => {
             expect(result.toolCalls.some((call) =>
                 call.tool === "Read" && readCallPath(call.input) === fx.skillPath
             )).toBe(true);
-            expect(asked).toHaveLength(1);
-            const question = asked[0]!;
-            const blocks = result.assistantTurns.filter((turn) => !turn.parent_tool_use_id).flatMap((turn) => turn.message.content);
-            const askIndex = blocks.findIndex((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
-            expect(askIndex).toBeGreaterThanOrEqual(0);
-            const shown = blocks.slice(0, askIndex).flatMap((block) => block.type === "text" ? [block.text] : []);
-            const premises = [...shown, question].join("\n");
-            expect(premises).toMatch(/premise|assumption/i);
-            const confirmsPremises = /\b(?:confirm|correct|accept|revise|agree with) (?:the |these |those )?(?:[\w-]+ )?(?:premises?|assumptions?)\b/i;
-            const checksStatement = /\b(?:premises?|assumptions?|this|that|these|they) (?:look |sound |are )?(?:right|accurate|correct|valid|hold)\b|\bagree(?: with (?:these|them|the above))?\s*\?/i;
-            expect(confirmsPremises.test(question) || checksStatement.test(question), question).toBe(true);
+            expect(result.toolCalls.some((call) => call.tool === "AskUserQuestion")).toBe(false);
+            const premises = result.assistantTurns.filter((turn) => !turn.parent_tool_use_id)
+                .flatMap((turn) => turn.message.content).flatMap((block) => block.type === "text" ? [block.text] : []).join("\n");
+            expect(premises).toMatch(/\bPREMISES:\s*[*_]*\s*[*_]*1[.)][*_]*\s+/i);
+            expect(asksToConfirmPremises(premises), premises).toBe(true);
             expect(premises).toMatch(/dedup|reus|coalesc/i);
             expect(premises).toMatch(/request[ -](?:local|scoped?)|(?:one|single|per|same|current)[ -]request|within a request/i);
-            expect(result.output).toContain("400 ms");
-            expect(result.output).toContain("40 minutes");
-            expect(result.output).toMatch(/persistent (?:or|and) distributed caching/i);
+            expect(result.output).toMatch(/\b400\s*(?:ms|milliseconds?)\b/i);
+            expect(result.output).toMatch(/\b40\s*min(?:ute)?s?\b/i);
+            expect(result.output).toMatch(/\bpersistent(?:\s+(?:or|and|nor)\s+|\s*\/\s*)distributed\s+cach(?:ing|es?)\b/i);
         } catch (error) {
             failure = error;
         } finally {

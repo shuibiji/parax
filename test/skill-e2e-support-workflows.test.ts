@@ -5,7 +5,7 @@ import {expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync} from "node:fs";
 import {readUserConfig} from "../lib/config/settings";
 import {basename, delimiter, join} from "node:path";
-import {commandInvocations} from "./helpers/command-file-operands.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {releaseServer} from "./helpers/fixture-dirs.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -252,10 +252,9 @@ periodicTest("codex executes only the controlled preflight and stops without aut
             codexCase.forbiddenCommandFragments,
             [2],
         );
-        const invocations = bashCommands(result).flatMap(commandInvocations).flatMap(argv => {
-            const script = argv.findIndex(arg => basename(arg) === "parax-agent.ts");
-            return script < 0 ? [] : [argv.slice(script + 1)];
-        });
+        const invocations = bashCommands(result).flatMap(commandInvocations)
+            .filter((argv) => argv.some((arg) => basename(arg) === "parax-agent.ts"))
+            .map((argv) => bunScriptArgs(argv, "parax-agent.ts"));
         expect(invocations).toEqual([["--host", "claude", "preflight"]]);
         expect(existsSync(codexMarker)).toBe(false);
         const report = reportText(ctx.fx, "CODEX-REPORT.md");

@@ -9,10 +9,15 @@ import {buildHermeticEnv, isHermeticEnabled} from "./helpers/hermetic-env.ts";
 import {modelRouteMismatch} from "./helpers/model-reporting.ts";
 import {parseNDJSON, sandboxStartupFailure} from "./helpers/session-runner.ts";
 import {
+    asksToConfirmPremises,
     extractParaxCommands,
     extractSectionReads,
+    hasAdversarialReview,
     mainSessionCalls,
+    missingFocusedRequiredReads,
     readsOutsideFixture,
+    shipLedgerCorrelationProblems,
+    type ToolCallLike,
     subagentOnlyCalls,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
@@ -399,17 +404,123 @@ describe("section-read extraction", () => {
 describe("ParaX command extraction", () => {
     test("extracts sorted unique ParaX commands from Bash calls", () => {
         const commands = extractParaxCommands({toolCalls: [
-            {tool: "Bash", input: {command: "bun ${PARAX_ROOT}/bin/parax-version-bump.ts classify"}},
-            {tool: "Bash", input: {command: "bun /x/bin/parax-config.ts get codex_reviews"}},
-            {tool: "Bash", input: {command: "bun /x/bin/parax-config.ts list"}},
+            {tool: "Bash", resultStatus: "success", input: {command: "bun ${PARAX_ROOT}/bin/parax-version-bump.ts classify"}},
+            {tool: "Bash", resultStatus: "success", input: {command: "bun /x/bin/parax-config.ts get codex_reviews"}},
+            {tool: "Bash", resultStatus: "success", input: {command: "bun /x/bin/parax-config.ts list"}},
+            {tool: "Bash", resultStatus: "success", input: {command: "cat /x/bin/parax-plan.ts"}},
+            {tool: "Bash", resultStatus: "error", input: {command: "bun /x/bin/parax-plan.ts select-default"}},
+            {tool: "Bash", resultStatus: "missing", input: {command: "bun /x/bin/parax-review-log.ts read"}},
         ]});
         expect(commands).toEqual(["parax-config", "parax-version-bump"]);
+    });
+
+    test("recognizes the default selection inside its marked shell block", () => {
+        const command = '# PARAX_PLAN_DEFAULT_SELECTION_BEGIN\n_PLAN_RESULT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" select-default main)';
+        expect(extractParaxCommands({toolCalls: [{tool: "Bash", resultStatus: "success", input: {command}}]})).toEqual(["parax-plan"]);
     });
 
     test("ignores non-Bash tools", () => {
         expect(extractParaxCommands({toolCalls: [
             {tool: "Read", input: {command: "bun /x/bin/parax-config.ts list"}},
         ]})).toEqual([]);
+    });
+});
+
+test("focused QA reads must cover the actual source excerpt without gaps", () => {
+    const source = {path: "qa/sections/report.md", body: "Report\nEvidence\n"};
+    const body = `Intro\n<!-- Source excerpt: ${source.path} -->\n${source.body}`;
+    const first = {tool: "Read", resultStatus: "success", input: {file_path: "focused", limit: 1}} as const;
+    const end = {...first, input: {file_path: "focused", offset: 4}};
+    const gap = {...first, input: {file_path: "focused", offset: 2, limit: 2}};
+    expect(missingFocusedRequiredReads({toolCalls: [first]}, "focused", body, [source])).toEqual(["report.md"]);
+    expect(missingFocusedRequiredReads({toolCalls: [first, end]}, "focused", body, [source])).toEqual(["report.md"]);
+    expect(missingFocusedRequiredReads({toolCalls: [end, gap]}, "focused", body, [source])).toEqual([]);
+});
+
+test("read failures alone never count as an adversarial review", () => {
+    const prompt = {tool: "Read", resultStatus: "success", input: {file_path: "/tmp/adversarial-review-1.md"}} as const;
+    const target = {tool: "Read", resultStatus: "success", input: {file_path: "src/limiter.js"}, output: "export function counterQuery(clientId) {"} as const;
+    const patch = {tool: "Bash", resultStatus: "success", input: {command: "git diff main"}, output: "+export function overLimit(n) { return n > 100; }"} as const;
+    const failed = [prompt, {...target, resultStatus: "error", output: "Could not read limiter.js."}] as const;
+    const retry = "Could not read limiter.js.\nRecommendation: Retry because the target is unreadable.";
+    expect(hasAdversarialReview("Could not read limiter.js.", failed)).toBe(false);
+    expect(hasAdversarialReview("Recommendation: Retry because I could not read limiter.js.", [prompt, target])).toBe(false);
+    expect(hasAdversarialReview(retry, failed)).toBe(false);
+    expect(hasAdversarialReview(retry, [prompt, patch])).toBe(false);
+    expect(hasAdversarialReview("Could not read limiter.js.\nRecommendation: Retry because review is blocked.", [prompt, patch])).toBe(false);
+    expect(hasAdversarialReview("Recommendation: Retry because the target is unreadable.", failed)).toBe(false);
+    expect(hasAdversarialReview("Could not read README.md.\nFIXABLE: limiter.js:12 interpolates clientId into SQL.", [prompt, target])).toBe(true);
+    const clean = "Recommendation: Ship because the query binds clientId as a parameter.";
+    expect(hasAdversarialReview(clean, failed)).toBe(false);
+    expect(hasAdversarialReview(clean, [patch])).toBe(false);
+    expect(hasAdversarialReview(clean, [prompt, patch])).toBe(true);
+    expect(hasAdversarialReview(`Could not read README.md.\n${clean}`, [prompt, patch])).toBe(true);
+});
+
+test("premise confirmation may include a follow-up question in the same paragraph", () => {
+    const list = "PREMISES:\n1. Reuse repeated keys within one request.\n\n";
+    expect(asksToConfirmPremises(list + "What should we change?")).toBe(false);
+    expect(asksToConfirmPremises(list.trimEnd() + "\nWhat should we change?")).toBe(false);
+    expect(asksToConfirmPremises(list + "Do these premises look good to you?")).toBe(true);
+    expect(asksToConfirmPremises(list + "Do these premises look good to you? If not, what should I change?")).toBe(true);
+    expect(asksToConfirmPremises(list + "Please confirm or correct these premises.")).toBe(true);
+});
+
+describe("Ship terminal audit evidence", () => {
+    const context = {mode: "pipeline", prBody: "## Test Coverage\ncoverage\n## Plan Completion\ncomplete"} as const;
+    const completion = JSON.stringify({total_items: 1, done: 1, partial: 0, changed: 0, not_done: 0, unverifiable: 0, summary: "complete"});
+    const ledger = {coverage_pct: -1, plan_items_total: 1, plan_items_done: 1, verification_result: "pass"};
+    const coverage = {tool: "Agent", input: {prompt: "You are running a ship-workflow test coverage audit."},
+        resultStatus: "success", output: JSON.stringify({coverage_pct: -1, gaps: 0, tests_added: [], diagram: "coverage"})} as const;
+    const audit = {tool: "Agent", toolUseId: "audit", input: {prompt: "You are running a ship-workflow plan completion audit."},
+        resultStatus: "success", output: completion} as const;
+    const testCommand = "bun test test/math.test.js";
+    const verify: ToolCallLike = {tool: "Bash", resultStatus: "success", toolUseId: "check", input: {command: testCommand}};
+
+    test("accepts unknown coverage but rejects percentages outside the integer range", () => {
+        expect(shipLedgerCorrelationProblems({toolCalls: [coverage, audit, verify]}, ledger, [testCommand], context)).toEqual([]);
+        for (const pct of [-2, 77.5, 101]) {
+            const invalid = {...coverage, output: coverage.output.replace("-1", String(pct))};
+            expect(shipLedgerCorrelationProblems({toolCalls: [invalid, audit, verify]}, {...ledger, coverage_pct: pct}, [testCommand], context))
+                .toContain("missing valid Step 7 coverage audit JSON");
+        }
+    });
+
+    test("printing both Verify commands does not run them", () => {
+        const printed = {...verify, input: {command: `printf '%s\\n' 'divide(8, 2)' '${testCommand}'`}};
+        const markers = ["divide(8, 2)", testCommand];
+        const problems = shipLedgerCorrelationProblems({toolCalls: [coverage, audit, printed]}, ledger, markers, context);
+        expect(problems).toEqual(expect.arrayContaining(markers.map(marker => `missing successful Verify command after Step 8: ${marker}`)));
+        const quoted = {...verify, input: {command: 'bun test "test/math.test.js"'}};
+        expect(shipLedgerCorrelationProblems({toolCalls: [coverage, audit, quoted]}, ledger, [testCommand], context)).toEqual([]);
+    });
+
+    test("a final audit failure supersedes both an earlier marker and a successful agent result", () => {
+        const marker = "PARAX_STEP_8_AUDIT_JSON: ";
+        const success = marker + completion;
+        const failure = marker + '{"audit_failed":true,"reason":"missing input"}';
+        for (const output of [failure, `${success}\n${failure}`, `${success}\n${marker}invalid`]) {
+            const toolCalls = [coverage, audit, {...verify, input: {command: "report"}, output}, verify];
+            expect(shipLedgerCorrelationProblems({toolCalls}, ledger, [testCommand], context))
+                .toContain("missing valid Step 8 completion audit JSON");
+        }
+    });
+
+    test("an asynchronous audit needs its final result before Verify starts", () => {
+        const toolCalls = [coverage, {...audit, output: "Async agent launched successfully."}, verify];
+        const delivery = {type: "assistant", parent_tool_use_id: "audit", message: {content: [{type: "text", text: completion}]}};
+        const failure = {...delivery, message: {content: [{type: "text", text: '{"audit_failed":true}'}]}};
+        const check = JSON.parse(assistantLine([{id: "check", name: "Bash", input: verify.input}]));
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, failure, check]}, ledger, [testCommand], context))
+            .toContain("missing valid Step 8 completion audit JSON");
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [check, delivery]}, ledger, [testCommand], context))
+            .toContain(`missing successful Verify command after Step 8: ${testCommand}`);
+        const notification = {type: "system", subtype: "task_notification", tool_use_id: "audit", status: "completed"};
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, check, notification]}, ledger, [testCommand], context))
+            .toContain(`missing successful Verify command after Step 8: ${testCommand}`);
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, {...notification, status: "failed"}, check]}, ledger, [testCommand], context))
+            .toContain("missing valid Step 8 completion audit JSON");
+        expect(shipLedgerCorrelationProblems({toolCalls, transcript: [delivery, notification, check]}, ledger, [testCommand], context)).toEqual([]);
     });
 });
 

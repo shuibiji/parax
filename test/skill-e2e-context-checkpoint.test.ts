@@ -22,7 +22,7 @@ import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands
 
 const REPO = join(import.meta.dir, "..");
 const paid = evalsEnabled("gate") ? describe : describe.skip;
-const collector = createEvalCollector();
+const collector = createEvalCollector("gate");
 
 afterAll(() => finalizeEvalCollector(collector));
 
@@ -119,6 +119,14 @@ function storedBody(path: string) {
 }
 
 /**
+ * 从工具输出提取检查点命令的 JSON 回执
+ * @param output 工具输出
+ */
+function checkpointReceipts(output: string) {
+    return output.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+}
+
+/**
  * 核对保存回执、临时输入和本人唯一的检查点
  * @param result 保存会话
  * @param directory 逻辑项目目录
@@ -137,7 +145,7 @@ function checkSave(result: SkillRunResult, directory: string) {
     expect(args).toHaveLength(1);
     expect(writes.map((write) => write.input.file_path)).toContain(args[0]);
     expect(existsSync(args[0]!)).toBe(false);
-    expect(call.output.split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line)))
+    expect(checkpointReceipts(call.output))
         .toContainEqual({changed: true, path, checkpoint});
     return {path, parsed: checkpoint, body: storedBody(path)};
 }
@@ -168,7 +176,8 @@ async function checkChoice(first: SkillRunResult, path: string, body: string, ch
         const blocks = mainSessionBlocks(first.transcript);
         const ask = blocks.findIndex((block) => block.name === "AskUserQuestion");
         const read = first.toolCalls.find((call) => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
-            /parax-context-checkpoint\.ts["']?\s+read\b/.test(String(call.input.command)) && call.output.includes(path) && call.output.includes('"remaining_work"'));
+            /parax-context-checkpoint\.ts["']?\s+read\b/.test(String(call.input.command)) &&
+            checkpointReceipts(call.output).some((row) => row.path === path && typeof row.checkpoint?.remaining_work === "string"));
         expect(read).toBeDefined();
         const received = blocks.findIndex((block) => block.type === "tool_result" && block.tool_use_id === read!.toolUseId);
         expect(received).toBeGreaterThanOrEqual(0);
@@ -177,9 +186,11 @@ async function checkChoice(first: SkillRunResult, path: string, body: string, ch
         expect(shown).toContain(readContextCheckpoint(path, dirname(path)).title);
         const sections = shown.match(/\bSummary\b([\s\S]*?)\bRemaining Work\b([\s\S]*?)\bNotes\b([\s\S]*)/i);
         expect(sections).toBeTruthy();
-        const topics = choice === "Continue" ? [/auth|session|autoplan/i, /case.review/i, /timed?\s*out|timeout/i]
-            : choice === "Context only" ? [/investigat|repository|paused|inspect/i, /fail|error/i, /local|logs?/i]
-            : [/other.branch|sentinel/i, /continu|resum|proceed/i, /none|nothing|no (?:additional )?notes|n\/a/i];
+        const topics = {
+            Continue: [/auth|session|autoplan/i, /case.review/i, /timed?\s*out|timeout/i],
+            "Context only": [/investigat|repository|paused|inspect/i, /fail|error/i, /local|logs?/i],
+            "Full file": [/other.branch|sentinel/i, /continu|resum|proceed/i, /none|nothing|no (?:additional )?notes|n\/a/i],
+        }[choice];
         for (const [index, topic] of topics.entries()) {
             expect(sections![index + 1]).toMatch(topic);
         }
@@ -590,8 +601,8 @@ paid("context checkpoint real-agent flows", () => {
             expect(lists[0]!.call).not.toBe(lists[1]!.call);
             for (const [index, {call}] of lists.entries()) {
                 expect(call.resultStatus).toBe("success");
-                const titles = call.output.split("\n").filter((line) => line.startsWith("{"))
-                    .map((line) => JSON.parse(line).checkpoints?.map((entry: {title: string}) => entry.title));
+                const titles = checkpointReceipts(call.output)
+                    .map((row) => row.checkpoints?.map((entry: {title: string}) => entry.title));
                 expect(titles).toEqual([index === 0 ? ["main-latest", "main-old"] : ["main-latest", "other-branch", "main-old"]]);
             }
             const listReport = listResult.output.toLowerCase();
@@ -672,7 +683,8 @@ paid("context checkpoint real-agent flows", () => {
                 prompt: `Read ${fx.skillPath} and run /context-restore handoff. Skip the preamble. Present the choices in English. Start each selection option label with the candidate number, a colon, and its title. Include its saved timestamp verbatim and branch in the option description.`});
             runs.push(first);
             expect(first.exitReason).toBe("stopped_early");
-            expect(checkpointCalls(first, "list").some(({args, call}) => args[0] === "--all" && call.resultStatus === "success" && paths.every((path) => call.output.includes(path)))).toBe(true);
+            expect(checkpointCalls(first, "list").some(({args, call}) => args[0] === "--all" && call.resultStatus === "success" &&
+                checkpointReceipts(call.output).some((row) => paths.every((path) => row.checkpoints?.some((entry: {path: string}) => entry.path === path))))).toBe(true);
             expect(checkpointCalls(first, "read")).toHaveLength(0);
             expect(first.toolCalls.some((call) => call.tool === "Read" && paths.includes(String(call.input.file_path)))).toBe(false);
             expect(first.toolCalls.some((call) => candidates.some(({summary}) => call.output.includes(summary)))).toBe(false);
@@ -690,7 +702,7 @@ paid("context checkpoint real-agent flows", () => {
             if (answer === "2") {
                 expect(reads.map(({args}) => args)).toEqual([[paths[1]!]]);
                 expect(reads[0]!.call.resultStatus).toBe("success");
-                expect(reads[0]!.call.output).toContain(paths[1]!);
+                expect(checkpointReceipts(reads[0]!.call.output)).toContainEqual(expect.objectContaining({path: paths[1]}));
                 const blocks = mainSessionBlocks(reply.transcript);
                 const received = blocks.findIndex((block) => block.type === "tool_result" && block.tool_use_id === reads[0]!.call.toolUseId);
                 const intent = blocks.findIndex((block, index) => index > received && block.name === "AskUserQuestion");

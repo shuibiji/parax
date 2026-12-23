@@ -71,7 +71,7 @@ function distributionProblems(
  * 读取 发布归档公开文件清单
  * @returns package.json 中的 files 字段
  */
-function packageFiles(): string[] {
+function readPackageFiles(): string[] {
     const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
         files?: unknown;
     };
@@ -161,9 +161,9 @@ describe("ParaX philosophy contract", () => {
         expect(preamble).not.toContain("Ask AI to design an image");
     });
 
-    test("ships the complete document through release archives and both host runtimes", () => {
-        const hosts = [getHostConfig("claude"), getHostConfig("codex")];
-        expect(distributionProblems(packageFiles(), hosts)).toEqual([]);
+    test("ships the complete document through release archives and all three host runtimes", () => {
+        const hosts = [getHostConfig("claude"), getHostConfig("codex"), getHostConfig("agy")];
+        expect(distributionProblems(readPackageFiles(), hosts)).toEqual([]);
     });
 
     test("the distribution guard fails when a host drops the document", () => {

@@ -23,11 +23,19 @@ const PLACEHOLDER = /<[^>\s][^>]*>|\{[a-z_]+\}|\$\{[A-Z][A-Z0-9_]*:\?[^}]*\}|\$(
 /**
  * 提取指定 Skill 的全部 Bash 代码块
  * @param skill Skill 名称
+ * @param includeSections 语法检查时一并读取分段
  * @returns Bash 正文
  */
-function bashBlocks(skill: string): string[] {
-    const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-    return [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
+function bashBlocks(skill: string, includeSections = false): string[] {
+    const directory = join(ROOT, "skills", skill);
+    const files = ["SKILL.md"];
+    if (includeSections) {
+        files.push(...new Bun.Glob("sections/*.md").scanSync(directory));
+    }
+    return files.flatMap((file) => {
+        const text = readFileSync(join(directory, file), "utf8");
+        return [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
+    });
 }
 
 /**
@@ -83,7 +91,7 @@ afterAll(() => {
 describe("generated Bash syntax", () => {
     for (const skill of PHASES) {
         test(`${skill}: every complete Bash block passes bash -n`, () => {
-            const blocks = bashBlocks(skill);
+            const blocks = bashBlocks(skill, true);
             expect(blocks.length, `${skill} has no Bash blocks; extraction may be broken`)
                 .toBeGreaterThan(0);
             const broken: string[] = [];
@@ -111,7 +119,7 @@ describe("generated Bash syntax", () => {
         const command = block!.replace("<keyword1>", "$PLAN_FILE").replace("<keyword2>", "build").replace("<keyword3>", "lint");
         const result = Bun.spawnSync(["bash", "-c", command], {
             cwd: repo,
-            env: {...process.env, HOME: home, PARAX_ROOT: ROOT, PLAN_FILE: ""},
+            env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax"), PARAX_ROOT: ROOT, PLAN_FILE: ""},
         });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         expect(JSON.parse(result.stdout.toString())).toEqual({plans: []});
@@ -120,7 +128,7 @@ describe("generated Bash syntax", () => {
     test("checks a substantive set of complete blocks", () => {
         let checked = 0;
         for (const skill of PHASES) {
-            checked += bashBlocks(skill).filter((block) => !PLACEHOLDER.test(block) || isRecoveryCommand(block)).length;
+            checked += bashBlocks(skill, true).filter((block) => !PLACEHOLDER.test(block) || isRecoveryCommand(block)).length;
         }
         expect(checked, "placeholder matcher skipped every Bash block").toBeGreaterThanOrEqual(20);
     });

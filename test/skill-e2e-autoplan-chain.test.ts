@@ -3,11 +3,12 @@
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
-import {basename, join} from "node:path";
+import {basename, join, normalize} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {extractImplementationTasks, readStoredPlan, replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/artifacts/plan-artifact.ts";
 import {readRestore} from "../lib/artifacts/plan-restore-artifact.ts";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
@@ -109,7 +110,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     markers.see(visible);
                     if (approvedInputs.size === 0 && /^OPTION_A_TASKS=/m.test(visible)) {
                         const tmp = join(projectRoot, ".parax/tmp");
-                        for (const name of readdirSync(tmp).filter(name => /^implementation-tasks\..+\.json$/.test(name))) {
+                        for (const name of readdirSync(tmp).filter(entry => /^implementation-tasks\..+\.json$/.test(entry))) {
                             const path = join(tmp, name);
                             approvedInputs.set(path, readFileSync(path, "utf8"));
                         }
@@ -226,13 +227,14 @@ describeE2E("Autoplan phase order with a real agent", () => {
             const pairings = trace.flatMap(line => {
                 const staged = /\/parax-plan\.ts['"]? replace-tasks .+? ['"]?([^'"\s]+)['"]?$/.exec(line);
                 const publish = /\/parax-phase-tasks\.ts['"]? publish ['"]?([\w-]+)/.exec(line);
-                return staged ? [staged[1]!] : publish ? [publish[1]!] : [];
+                const value = staged?.[1] ?? publish?.[1];
+                return value ? [value] : [];
             });
             expect(pairings).toEqual([...inputs].flatMap(([phase, path]) => [path, phase]));
             const published: string[] = [];
             const paths: string[] = [];
-            for (const call of shell.filter((call) => String(call.input.command).includes("parax-phase-tasks.ts") &&
-                /\bpublish\b/.test(String(call.input.command)))) {
+            for (const call of shell.filter((entry) => String(entry.input.command).includes("parax-phase-tasks.ts") &&
+                /\bpublish\b/.test(String(entry.input.command)))) {
                 for (const receipt of call.output.matchAll(/^PHASE_TASKS_PUBLISHED=(.+)$/gm)) {
                     expect(blocks.findIndex((block) => block.id === call.toolUseId)).toBeGreaterThan(gate);
                     const path = receipt[1]!;
@@ -337,20 +339,30 @@ describeE2E("Autoplan phase order with a real agent", () => {
             expect(caseBody).toContain("Given ");
             const successfulReads = result.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
-                .map((call) => String(call.input["file_path"] ?? ""));
-            expect(successfulReads.some((path) => path.endsWith("/skills/plan-design-review/SKILL.md")))
+                .map((call) => normalize(String(call.input["file_path"] ?? "")));
+            expect(successfulReads.includes(join(fx.root, "skills/plan-design-review/SKILL.md")))
                 .toBe(true);
-            expect(successfulReads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md")))
+            expect(successfulReads.includes(join(fx.root, "skills/plan-case-review/SKILL.md")))
                 .toBe(true);
-            expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
+            expect(successfulReads.includes(join(fx.root, "skills/bdd/SKILL.md")))
                 .toBe(true);
-            const commands = result.toolCalls
-                .filter((call) => call.tool === "Bash")
-                .map((call) => String(call.input["command"] ?? ""))
-                .join("\n");
-            expect(commands).not.toMatch(
-                /parax-plan\.ts["']?\s+replace-case-report\b|parax-design\.ts/,
-            );
+            const checks: typeof shell = [];
+            for (const call of result.toolCalls.filter(entry => entry.tool === "Bash")) {
+                const command = String(call.input.command);
+                expect(command).not.toMatch(/parax-plan\.ts["']?\s+replace-case-report\b/);
+                if (!command.includes("parax-design.ts")) {
+                    continue;
+                }
+                for (const argv of commandInvocations(command)) {
+                    const args = bunScriptArgs(argv.map(word => word.replaceAll("\\", "/")), "parax-design.ts");
+                    if (args.length > 0) {
+                        expect(args).toEqual(["system", "check"]);
+                        checks.push(call);
+                    }
+                }
+            }
+            expect(phaseCalls(1, 2).some(call => checks.includes(call) &&
+                call.output.split("\n").includes(JSON.stringify({status: "missing", target: join(projectRoot, "DESIGN.md")})))).toBe(true);
         } finally {
             fx.cleanup();
         }

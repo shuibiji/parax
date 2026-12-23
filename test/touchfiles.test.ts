@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join, relative} from "node:path";
 import {
     E2E_TOUCHFILES,
     GLOBAL_TOUCHFILES,
@@ -44,6 +44,12 @@ describe("paid test selection by changed files", () => {
         const result = selectTests(["test/helpers/session-runner.ts"]);
         expect(result.selected).toEqual(Object.keys(E2E_TOUCHFILES));
         expect(result.reason).toContain("session-runner");
+    });
+
+    test("selects every suite for changes to shared setup, model reporting and evaluation storage", () => {
+        for (const path of ["test-setup.ts", "test/helpers/model-reporting.ts", "test/helpers/eval-store.ts"]) {
+            expect(selectTests([path]).selected, path).toEqual(Object.keys(E2E_TOUCHFILES));
+        }
     });
 
     test("selects only tests driven by one Skill product", () => {
@@ -96,7 +102,10 @@ describe("paid test selection by changed files", () => {
             [["dynamic-generators", "planning-voice-phases", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-outside-voice.ts"]],
             [["plan-case-outside-review", "plan-case-review-combinations"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
             [["qa"], ["lib/artifacts/case-artifact.ts"]],
-            [["autoplan-chain"], ["skills/plan-design-review/SKILL.md", "skills/plan-case-review/SKILL.md", "skills/bdd/SKILL.md", "bin/parax-phase-tasks.ts"]],
+            [["ship-complete", "ship-interruption-recovery", "ship-ledger-recovery", "ship-outward"], [
+                "skills/qa-only/SKILL.md", "skills/qa/templates/qa-report-template.md", "skills/qa/references/issue-taxonomy.md",
+            ]],
+            [["autoplan-chain"], ["bin/parax-design.ts", "skills/plan-design-review/SKILL.md", "skills/plan-case-review/SKILL.md", "skills/bdd/SKILL.md", "bin/parax-phase-tasks.ts"]],
             [["qa", "autoplan-chain", "main-workflows", "pipeline-handoffs"], ["bin/parax-test-plan.ts", "lib/artifacts/test-plan.ts"]],
             [["autoplan-chain"], ["skills/plan-design-review/SKILL.md.tmpl"]],
             [["routing"], ["skills/browse/SKILL.md.tmpl"]],
@@ -256,7 +265,17 @@ describe("paid test selection by changed files", () => {
         ]);
     });
 
-    test("selects all five suites that import the artifact handoff helper", () => {
+    test("selects every suite that imports the artifact handoff helper", () => {
+        expect(selectTests(["test/helpers/artifact-handoff.ts"]).selected.sort()).toEqual([
+            "artifact-handoff", "autoplan-chain", "autoplan-dual-voice", "autoplan-interruption-recovery",
+            "checklist-consumption", "learning-consumption", "main-workflows", "pipeline-gates", "pipeline-handoffs",
+            "plan-case-ledger-recovery", "plan-case-outside-review", "plan-case-review-combinations", "plan-confirmation-effects",
+            "plan-design-review", "plan-review-interruption-recovery", "planning-voice-phases", "review-dual-voice",
+            "review-interruption-recovery", "ship-release-steps", "ship-section-loading",
+        ].map((name) => `test/skill-e2e-${name}.test.ts`));
+    });
+
+    test("keeps CASE and Plan fixture dependencies separate from handoff imports", () => {
         const suites = [
             "test/skill-e2e-artifact-handoff.test.ts",
             "test/skill-e2e-learning-consumption.test.ts",
@@ -264,7 +283,6 @@ describe("paid test selection by changed files", () => {
             "test/skill-e2e-pipeline-gates.test.ts",
             "test/skill-e2e-pipeline-handoffs.test.ts",
         ];
-        expect(selectTests(["test/helpers/artifact-handoff.ts"]).selected.sort()).toEqual(suites);
         const selected = selectTests(["lib/artifacts/case-artifact.ts"]).selected;
         expect(selected).toContain("test/skill-e2e-autoplan-chain.test.ts");
         expect(selected).toContain("test/skill-e2e-plan-case-outside-review.test.ts");
@@ -280,6 +298,7 @@ describe("paid test selection by changed files", () => {
             .map((name) => `test/skill-e2e-${name}.test.ts`);
         expect(selectTests(["test/helpers/design-e2e-stage.ts"]).selected.sort()).toEqual([
             ...entries,
+            "test/skill-e2e-design-artifact-consumers.test.ts",
             "test/skill-e2e-design-continuation.test.ts",
             "test/skill-e2e-design-html.test.ts",
             "test/skill-e2e-design-review-intake.test.ts",
@@ -491,6 +510,39 @@ describe("paid test registry completeness", () => {
         const stale = registered.filter((file) => !onDisk.includes(file));
         expect(missing, "Paid test files are missing from the touchfile registry").toEqual([]);
         expect(stale, "Touchfile registry entries do not exist on disk").toEqual([]);
+    });
+
+    test("selects each paid suite for all its direct local runtime imports", () => {
+        const scanner = new Bun.Transpiler({loader: "ts"});
+        const missing: string[] = [];
+        for (const suite of Object.keys(E2E_TOUCHFILES)) {
+            const source = readFileSync(join(ROOT, suite), "utf8");
+            for (const {path} of scanner.scanImports(source)) {
+                if (!path.startsWith(".")) {
+                    continue;
+                }
+                const dependency = relative(ROOT, Bun.resolveSync(path, import.meta.dir)).replaceAll("\\", "/");
+                if (!selectTests([dependency]).selected.includes(suite)) {
+                    missing.push(`${suite}: ${dependency}`);
+                }
+            }
+        }
+        expect(missing).toEqual([]);
+    });
+
+    test("selects consumers of CLI paths embedded in paid workflows", () => {
+        for (const [command, suites] of [
+            ["branch-guard", ["exception-branches"]],
+            ["config", ["pipeline-handoffs"]], ["phase-tasks", ["plan-case-ledger-recovery"]],
+            ["plan", ["plan-confirmation-effects", "qa"]], ["todos", ["plan-design-review", "design-review-handoff"]],
+            ["learning", ["design-consultation"]], ["browser", ["design-consultation", "design-html", "design-review"]],
+            ["version-bump", ["ship-release-steps"]], ["next-version", ["ship-release-steps"]],
+        ] as const) {
+            const path = `bin/parax-${command}.ts`;
+            for (const suite of suites) {
+                expect(selectTests([path]).selected, path).toContain(`test/skill-e2e-${suite}.test.ts`);
+            }
+        }
     });
 
     test("gives every test a pattern and every literal global dependency a file", () => {

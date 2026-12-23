@@ -2,11 +2,11 @@
  * @fileoverview 验证选测命令的预览、执行参数和 Git 诊断
  */
 
-import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
 import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {E2E_TOUCHFILES} from "./helpers/touchfiles.ts";
 
 // 付费评测选择命令
@@ -16,14 +16,34 @@ let sandbox: string;
 let repo: string;
 let calls: string;
 
+let runnerDir: string;
+
+beforeAll(() => {
+    runnerDir = mkdtempSync(join(tmpdir(), "parax-select-bin-"));
+    if (process.platform === "win32") {
+        const entry = join(runnerDir, "stub.ts");
+        writeFileSync(entry, `import {appendFileSync} from "node:fs";
+const {TEST_SELECT_CALLS, PARAX_EVALS, PARAX_EVALS_TIER, PARAX_EVALS_ALL} = process.env;
+appendFileSync(TEST_SELECT_CALLS, [PARAX_EVALS, PARAX_EVALS_TIER, PARAX_EVALS_ALL, ...process.argv.slice(2), ""].join("\\n"));
+process.exit(7);
+`);
+        execFileSync(process.execPath, ["build", "--compile", entry, "--outfile", join(runnerDir, "bun.exe")]);
+        return;
+    }
+    writeFileSync(join(runnerDir, "bun"), `#!/bin/sh
+printf '%s\\n' "$PARAX_EVALS" "$PARAX_EVALS_TIER" "$PARAX_EVALS_ALL" "$@" >> "$TEST_SELECT_CALLS"
+exit 7
+`, {mode: 0o755});
+});
+
+afterAll(() => {
+    rmSync(runnerDir, {recursive: true, force: true});
+});
+
 beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-select-cli-"));
     repo = join(sandbox, "repo");
     calls = join(sandbox, "calls");
-    writeFileSync(join(sandbox, "bun"), `#!/bin/sh
-printf '%s\\n' "$PARAX_EVALS" "$PARAX_EVALS_TIER" "$PARAX_EVALS_ALL" "$@" >> "$TEST_SELECT_CALLS"
-exit 7
-`, {mode: 0o755});
 });
 
 afterEach(() => {
@@ -40,9 +60,9 @@ function run(...args: string[]) {
         env: {
             ...process.env, HOME: sandbox, TMPDIR: sandbox,
             CLAUDE_CONFIG_DIR: join(sandbox, "claude"), CODEX_HOME: join(sandbox, "codex"),
-            PATH: `${sandbox}:${process.env.PATH}`, TEST_SELECT_CALLS: calls,
+            PATH: [runnerDir, process.env.PATH].join(delimiter), TEST_SELECT_CALLS: calls,
             GIT_DIR: join(repo, ".git"), GIT_WORK_TREE: repo, LC_ALL: "C",
-            PARAX_EVALS_ALL: "1", PARAX_EVALS: "",
+            PARAX_EVALS_ALL: "1", PARAX_EVALS: "", PARAX_EVALS_CODEX: "",
         },
     });
 }
@@ -77,6 +97,16 @@ describe("test selection cost gates", () => {
         expect(result.stdout.split("\n").filter((line) => line.startsWith("  -> ")))
             .toEqual(files.map((file) => `  -> ${file}`));
         expect(result.stdout).toContain("(Preview only. Add --run to execute paid tests.)");
+        expect(existsSync(calls)).toBe(false);
+    });
+
+    test("distinguishes mixed suites from tier skips and the separate Codex switch", () => {
+        const preview = run("--all", "--tier", "periodic");
+        expect(preview.status, preview.stderr).toBe(0);
+        expect(preview.stdout).toContain("  enabled: test/skill-e2e-main-workflows.test.ts");
+        expect(preview.stdout).toContain("  skipped (tier): test/skill-e2e-case-review.test.ts");
+        expect(preview.stdout).toContain("  skipped (PARAX_EVALS_CODEX): test/skill-e2e-codex-real.test.ts");
+        expect(preview.stdout).toContain("  enabled: test/skill-e2e-design-shotgun.test.ts");
         expect(existsSync(calls)).toBe(false);
     });
 
@@ -148,7 +178,11 @@ describe("test selection from a Git diff", () => {
         expect(preview.stdout.split("\n").filter((line) => line.startsWith("  -> "))).toEqual([`  -> ${suite}`]);
         expect(existsSync(calls)).toBe(false);
 
+        expect(preview.stdout).toContain(`  skipped (tier): ${suite}`);
+        expect(preview.stdout).toContain("Enabled 0, skipped 1 (tier: gate)");
         const result = run("--base", "HEAD~1", "--tier", "periodic", "--run");
+        expect(result.stdout).toContain(`  enabled: ${suite}`);
+        expect(result.stdout).toContain("Enabled 1, skipped 0 (tier: periodic)");
         expect(result.status, result.stderr).toBe(7);
         expect(readFileSync(calls, "utf8")).toBe(`1\nperiodic\n\ntest\n${suite}\n`);
     });

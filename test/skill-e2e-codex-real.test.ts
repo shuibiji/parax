@@ -12,13 +12,11 @@ import {
     readdirSync,
     realpathSync,
     rmSync,
-    statSync,
-    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {randomBytes} from "node:crypto";
-import {homedir, tmpdir} from "node:os";
-import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {delimiter, isAbsolute, join, relative} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 import {applyConfigChanges, currentConfigMenuSpecs} from "../bin/parax-config.ts";
@@ -27,7 +25,7 @@ import {readUserConfig, writeProjectSettings} from "../lib/config/settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-import {runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
+import {isolatedCodexHome, runCodexAdapter, type CodexAuth, type CodexResult} from "./helpers/codex-real.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
@@ -78,46 +76,6 @@ function expectLookupFinding(text: string): void {
 }
 
 /**
- * 把本轮实际模型和供应商路由写入测试专用的 Codex 主目录
- * @param source 当前 Codex 主目录
- * @param target 隔离的 Codex 主目录
- * @param override 用户指定的评测模型
- */
-function installTestRoute(source: string, target: string, override?: string): string[] {
-    const file = join(source, "config.toml");
-    const config = existsSync(file) ? Bun.TOML.parse(readFileSync(file, "utf8")) as Record<string, unknown> : {};
-    const provider = config.model_provider as string | undefined;
-    const providers = config.model_providers as Record<string, Record<string, unknown> & {env_key?: string; env_http_headers?: Record<string, string>}> | undefined;
-    const selected = provider ? providers?.[provider] : undefined;
-    const lines: string[] = [];
-    /**
-     * 以点分键写入选定的路由配置
-     * @param key 配置键路径
-     * @param value 配置值
-     */
-    function append(key: string, value: unknown): void {
-        if (value && typeof value === "object" && !Array.isArray(value)) {
-            for (const [name, child] of Object.entries(value)) {
-                append(`${key}.${JSON.stringify(name)}`, child);
-            }
-        } else if (value !== undefined) {
-            lines.push(`${key} = ${JSON.stringify(value)}`);
-        }
-    }
-    append("model", override ?? config.model);
-    append("model_provider", provider);
-    if (provider && selected) {
-        for (const key of ["name", "base_url", "wire_api", "env_key", "env_http_headers", "requires_openai_auth", "supports_websockets"]) {
-            append(`model_providers.${JSON.stringify(provider)}.${key}`, selected[key]);
-        }
-    }
-    if (lines.length) {
-        writeFileSync(join(target, "config.toml"), lines.join("\n") + "\n", {mode: 0o600});
-    }
-    return [...(selected?.env_key ? [selected.env_key] : []), ...Object.values(selected?.env_http_headers ?? {})];
-}
-
-/**
  * 执行 Git 命令
  * @param cwd 仓库目录
  * @param args Git 参数
@@ -158,50 +116,6 @@ function repoWithDefect(root: string): void {
 }
 
 /**
- * 描述隔离的 Codex 主目录
- */
-interface CodexAuth {
-    // 子进程主目录
-    home: string;
-    routeKeys: string[];
-    // 固定为主目录下的 Codex 配置目录
-    codexHome: string;
-    // 仅登录模式需要核对原文件及其链接
-    login?: {sourceAuth: string; sourceAuthMtimeMs: number};
-}
-
-/**
- * 创建隔离的 Codex 主目录，仅在没有测试密钥时链接登录文件
- * @param prefix 临时目录前缀
- * @param override 纯 Codex 用例指定的评测模型
- * @returns 隔离目录信息
- */
-function isolatedCodexHome(prefix: string, override?: string): CodexAuth {
-    const sourceCodexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
-    let login: CodexAuth["login"];
-    if (!process.env.CODEX_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim()) {
-        const sourceAuth = join(sourceCodexHome, "auth.json");
-        if (!existsSync(sourceAuth)) {
-            throw new Error(`Codex credentials not found at ${sourceAuth}; run codex login or configure CODEX_API_KEY`);
-        }
-        login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
-    }
-    const home = mkdtempSync(join(tmpdir(), prefix));
-    const codexHome = join(home, ".codex");
-    try {
-        mkdirSync(codexHome, {recursive: true});
-        const routeKeys = installTestRoute(sourceCodexHome, codexHome, override);
-        if (login) {
-            symlinkSync(login.sourceAuth, join(codexHome, "auth.json"));
-        }
-        return {home, codexHome, routeKeys, login};
-    } catch (error) {
-        rmSync(home, {recursive: true, force: true});
-        throw error;
-    }
-}
-
-/**
  * 核对当前认证方式对应的隔离文件状态
  * @param auth 本次隔离目录及登录文件信息
  */
@@ -229,9 +143,9 @@ function teeAdapter(fixtureRoot: string, logPath: string, auth: CodexAuth) {
  */
 const args = process.argv.slice(2);
 const input = args[2] === "preflight" ? "" : await Bun.stdin.text();
-const {PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH} = process.env;
+const {PARAX_CODEX_EXPLICIT, PARAX_CODEX_NO_PROBE_CACHE, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH} = process.env;
 const response = await fetch("http://localhost/", {unix: ${JSON.stringify(unix)}, method: "POST", timeout: false,
-    body: JSON.stringify({args, input, PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH})});
+    body: JSON.stringify({args, input, PARAX_CODEX_EXPLICIT, PARAX_CODEX_NO_PROBE_CACHE, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH})});
 const {stdout, stderr, exitCode} = await response.json();
 process.stdout.write(stdout);
 process.stderr.write(stderr);
@@ -239,12 +153,12 @@ process.exit(exitCode);
 `);
     return Bun.serve({unix, async fetch(request, server) {
         server.timeout(request, 0);
-        const {args, input, PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH} = await request.json() as {
-            args: string[]; input: string; PARAX_CODEX_EXPLICIT?: string; CODEX_SAVE_SESSION?: string; CODEX_TIMEOUT_MS?: string; BASE_BRANCH?: string;
+        const {args, input, PARAX_CODEX_EXPLICIT, PARAX_CODEX_NO_PROBE_CACHE, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH} = await request.json() as {
+            args: string[]; input: string; PARAX_CODEX_EXPLICIT?: string; PARAX_CODEX_NO_PROBE_CACHE?: string; CODEX_SAVE_SESSION?: string; CODEX_TIMEOUT_MS?: string; BASE_BRANCH?: string;
         };
         const env = buildHermeticEnv(process.env, {}, {HOME: fixtureRoot, TMPDIR: auth.home, PARAX_PROJECT_SLUG: "codex-skill", CODEX_HOME: auth.codexHome,
             PARAX_STATE_ROOT: join(fixtureRoot, ".parax"), PARAX_SESSION_KIND: "spawned", REPO_ROOT: fixtureRoot,
-            PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH}, {credentials: "none"});
+            PARAX_CODEX_EXPLICIT, PARAX_CODEX_NO_PROBE_CACHE, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH}, {credentials: "none"});
         const child = Bun.spawn([process.execPath, real, ...args], {cwd: fixtureRoot, env: codexEnv(env, auth.routeKeys),
             stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe"});
         const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
@@ -535,7 +449,7 @@ describeCodex("real Codex paid E2E", () => {
                 REPO,
                 root,
                 codexEnv({HOME: auth.home, CODEX_HOME: auth.codexHome, TMPDIR: auth.home, PARAX_STATE_ROOT: join(auth.home, ".parax"),
-                    PARAX_PROJECT_SLUG: "codex-adapter", REAL_CODEX: actualCodex, RAW_EVENTS: raw, PATH: `${auth.home}:${process.env.PATH}`}, auth.routeKeys),
+                    PARAX_PROJECT_SLUG: "codex-adapter", REAL_CODEX: actualCodex, RAW_EVENTS: raw, PATH: `${auth.home}${delimiter}${process.env.PATH}`}, auth.routeKeys),
                 ["run", "consult", "low"],
                 "Use the shell to run `sed -n '1,120p' accounts.js` before diagnosing it. " +
                 "Name the single most serious problem in one sentence based on the observed command output. " +
@@ -894,12 +808,17 @@ describeCodex("real Codex paid E2E", () => {
             const exactCommands = commands.map((item) => {
                 // Codex 的命令事件有时带有宿主 Shell 包装
                 const rawCommand = item.command ?? "";
-                const shell = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z)?sh -l?c (?:"((?:[^"\\]|\\.)*)"|'([^']*)')$/.exec(rawCommand);
+                const shell = /^(?:"[^"]+[/\\]|[^"\s;&|]*[/\\])?(?:(?:ba|z)?sh(?:\.exe)?"? -l?c|(?:powershell|pwsh)(?:\.exe)?"? (?:-NoProfile )?-Command) (?:"((?:[^"\\]|\\.)*)"|'([^']*)')$/i.exec(rawCommand);
                 return shell?.[1]?.replace(/\\"/g, '"') ?? shell?.[2] ?? rawCommand;
             });
             const activationIndex = exactCommands.findIndex((command) => {
                 const match = /^[ \t]*bun[ \t]+(?:"([^"]+)"|'([^']+)'|([^ \t"']+))[ \t]+careful-enable[ \t]*$/.exec(command);
-                return (match?.[1] ?? match?.[2] ?? match?.[3]) === entry;
+                const path = match?.[1] ?? match?.[2] ?? match?.[3];
+                if (!path || !isAbsolute(path)) {
+                    return false;
+                }
+                const native = process.platform === "win32" && match?.[1] ? path.replace(/^\\{4}/, "\\\\") : path;
+                return relative(entry, native) === "";
             });
             const blockedIndex = exactCommands.indexOf(destructive);
             expect(activationIndex, "Codex did not execute the installed Careful activation command")

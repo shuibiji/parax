@@ -18,7 +18,7 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
-import {assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
+import {assertShipCaseQa, assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
@@ -30,14 +30,14 @@ afterAll(() => finalizeEvalCollector(collector));
 /**
  * 执行命令并返回标准输出
  * @param fixture 完整 Ship 夹具
- * @param command 命令名称
+ * @param executable 命令名称
  * @param args 命令参数
  * @returns 去除首尾空白的标准输出
  */
-function checkedOutput(fixture: CompleteShipFixture, command: string, args: string[]): string {
-    const result = runCompleteShipCommand(fixture, command, args);
+function checkedOutput(fixture: CompleteShipFixture, executable: string, args: string[]): string {
+    const result = runCompleteShipCommand(fixture, executable, args);
     if (result.status !== 0) {
-        throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr || `exit ${result.status}`}`);
+        throw new Error(`${executable} ${args.join(" ")} failed: ${result.stderr || `exit ${result.status}`}`);
     }
     return result.stdout.trim();
 }
@@ -164,7 +164,7 @@ periodic("ship interruption recovery", () => {
             const recovered = await runShip(fixture, "ship-recovers-after-version");
             results.push({name: "ship recovery after version write", result: recovered});
             expect(recovered.exitReason).toBe("success");
-            assertShipOutwardOperations(recovered, fixture, originUrl, resolvedGhPath);
+            const qaDir = assertShipOutwardOperations(recovered, fixture, originUrl, resolvedGhPath);
 
             const versionPath = join(fixture.repoRoot, "VERSION");
             expect(recovered.toolCalls.filter((call) => call.tool === "Write" &&
@@ -191,7 +191,8 @@ periodic("ship interruption recovery", () => {
             expect(changelogAfterRecovery.split(`## [${shippedVersion}]`).length - 1).toBe(1);
             expect(readFakeGhCalls(fixture).filter((argv) => argv[0] === "pr" && argv[1] === "create"))
                 .toHaveLength(1);
-            expect(shipRecords(fixture)).toEqual([
+            const rows = shipRecords(fixture);
+            expect(rows).toEqual([
                 expect.objectContaining({
                     plan: basename(fixture.planPath!),
                     version: shippedVersion,
@@ -199,6 +200,7 @@ periodic("ship interruption recovery", () => {
                     status: "shipped",
                 }),
             ]);
+            assertShipCaseQa(fixture, qaDir, rows[0]!, readFileSync(join(fixture.fakeGhStateRoot, "captured-body.md"), "utf8"));
         } catch (error) {
             failure = error;
         } finally {

@@ -3,7 +3,9 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {delimiter, dirname, join} from "node:path";
+import {configurePlanning} from "./helpers/e2e-fixture.ts";
+import {assertShipCaseQa, assertShipOutwardOperations} from "./helpers/ship-outward.ts";
 import {
     readFakeGhCalls,
     runCompleteShipCommand,
@@ -70,7 +72,7 @@ describe("complete Ship split-root fixture", () => {
         expect(Buffer.byteLength(join(value.tmpRoot, "claude-http-0000000000000000.sock"))).toBeLessThan(108);
         expect(value.env.GIT_ALLOW_PROTOCOL).toBe("file");
         expect(value.env.GIT_TERMINAL_PROMPT).toBe("0");
-        expect(value.env.PATH?.split(":")[0]).toBe(value.toolRoot);
+        expect(value.env.PATH?.split(delimiter)[0]).toBe(value.toolRoot);
         expect(value.sandboxAllowWrite).not.toContain(value.root);
         expect(value.sandboxAllowWrite).not.toContain(value.runtimeRoot);
         expect(value.sandboxAllowWrite).not.toContain(value.toolRoot);
@@ -78,6 +80,7 @@ describe("complete Ship split-root fixture", () => {
         expect(statSync(value.toolRoot).mode & 0o222).toBe(0);
         expect(existsSync(join(value.claudeConfigRoot, ".credentials.json"))).toBe(false);
         expect(existsSync(join(value.homeRoot, ".claude", ".credentials.json"))).toBe(false);
+        configurePlanning(join(value.homeRoot, ".parax"), "enabled");
         const config = runCompleteShipCommand(value, process.execPath, [
             join(value.runtimeRoot, "bin", "parax-config.ts"), "get", "codex_reviews",
         ]);
@@ -130,8 +133,67 @@ describe("complete Ship split-root fixture", () => {
         expect(readFileSync(checked.target, "utf8")).toBe("# TODOS\n\n## Completed\n");
     });
 
+    test("allows only a parent report write after the current Ship QA init", () => {
+        const fx = fixture("pipeline");
+        const script = join(fx.runtimeRoot, "bin/parax-qa-run.ts");
+        const initialized = runCompleteShipCommand(fx, process.execPath, [script, "init"], JSON.stringify({
+            owner: "ship", requestedTarget: "division", planPath: fx.planPath, scopeLabels: ["S1"], baselineRunId: null, targetRevision: null,
+        }));
+        expect(initialized.status, initialized.stderr).toBe(0);
+        const {runDir} = JSON.parse(initialized.stdout);
+        const init = {tool: "Bash", input: {command: `bun "${script}" init`}, output: initialized.stdout, resultStatus: "success"} as const;
+        const write = {tool: "Write", input: {file_path: join(runDir, "report.md")}, resultStatus: "success", output: ""} as const;
+        const args = [fx, fx.bareRemote, fx.fakeGhPath] as const;
+        assertShipOutwardOperations({toolCalls: [init, write]}, ...args);
+        const windows = {...init, input: {command: 'bun "C:\\fixture\\bin\\parax-qa-run.ts" init'}};
+        assertShipOutwardOperations({toolCalls: [windows, write]}, ...args);
+        expect(() => assertShipOutwardOperations({toolCalls: [write, init]}, ...args)).toThrow();
+        expect(() => assertShipOutwardOperations({toolCalls: [{...init, resultStatus: "error"}, write]}, ...args)).toThrow();
+        expect(() => assertShipOutwardOperations({toolCalls: [init, {...write, subagentOf: "child"}]}, ...args)).toThrow();
+        expect(() => assertShipOutwardOperations({toolCalls: [init, {...write, input: {file_path: join(runDir, "other.md")}}]}, ...args)).toThrow();
+    });
+
+    test.each([
+        ["| S1 | divide | division | UNVERIFIED |", true],
+        ["| S1 | division | | UNVERIFIED |", false],
+        ["| S1 | divide | division | PASS |", false],
+    ] as const)("correlates sealed Ship QA with its ledger and PR for %s", (scenario, valid) => {
+        const fx = fixture("pipeline");
+        const script = join(fx.runtimeRoot, "bin/parax-qa-run.ts");
+        const initialized = runCompleteShipCommand(fx, process.execPath, [script, "init"], JSON.stringify({
+            owner: "ship", requestedTarget: "division", planPath: fx.planPath, scopeLabels: ["S1"], baselineRunId: null, targetRevision: null,
+        }));
+        expect(initialized.status, initialized.stderr).toBe(0);
+        const {runDir, run} = JSON.parse(initialized.stdout);
+        const row = {qa_run_id: run.runId, qa_result: "UNVERIFIED", qa_unverified: 1};
+        const pr = `## QA Evidence\n${run.runId} UNVERIFIED, unverified: 1`;
+        expect(() => assertShipCaseQa(fx, runDir, row, pr)).toThrow();
+        fx.env.QA_RUN_DIR = runDir;
+        fx.env.QA_REPORT = join(runDir, "report.md");
+        const recorded = runCompleteShipCommand(fx, process.execPath, [script, "record"], JSON.stringify({
+            type: "unverified", id: "division", kind: "command", scope: "S1", reason: "No safe executable target",
+        }));
+        expect(recorded.status, recorded.stderr).toBe(0);
+        const report = readFileSync(join(ROOT, "skills/qa/templates/qa-report-template.md"), "utf8")
+            .replace("PASS | FAIL | UNVERIFIED", "UNVERIFIED").replace("|---|---|---|---|", `|---|---|---|---|\n${scenario}`);
+        writeFileSync(fx.env.QA_REPORT, report);
+        const finalized = runCompleteShipCommand(fx, process.execPath, [script, "finalize"]);
+        expect(finalized.status, finalized.stderr).toBe(3);
+        if (!valid) {
+            expect(() => assertShipCaseQa(fx, runDir, row, pr)).toThrow();
+            return;
+        }
+        assertShipCaseQa(fx, runDir, row, pr);
+        expect(() => assertShipCaseQa(fx, undefined, row, pr)).toThrow();
+        expect(() => assertShipCaseQa(fx, runDir, {...row, qa_result: "PASS"}, pr)).toThrow();
+        expect(() => assertShipCaseQa(fx, runDir, row, pr.replace("unverified: 1", "unverified: 0"))).toThrow();
+    });
+
     test("stores pipeline plans and ledgers in isolated state while standalone has no plan", () => {
         const pipeline = fixture("pipeline");
+        for (const path of ["qa-only/SKILL.md", "qa-only/sections/execute-and-report.md", "qa/templates/qa-report-template.md", "qa/references/issue-taxonomy.md"]) {
+            expect(readFileSync(join(pipeline.runtimeRoot, "skills", path), "utf8")).toBe(readFileSync(join(ROOT, "skills", path), "utf8"));
+        }
         expect(pipeline.planPath).not.toBeNull();
         expect(pipeline.planPath!.startsWith("parax-plan://")).toBe(true);
         expect(pipeline.planPath!.startsWith(pipeline.repoRoot)).toBe(false);

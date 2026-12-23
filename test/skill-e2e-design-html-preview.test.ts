@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {realpathSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, normalize, sep} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {fixtureDesignRow} from "./helpers/design-plan-e2e-fixture.ts";
@@ -27,7 +27,7 @@ describeE2E("Design HTML preview", () => {
             expect(inline.exitCode, inline.stderr.toString()).toBe(0);
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-html preview-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for this prepared preview. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact user-approved staged HTML is ${staged}, in design directory ${designDir}; it has not been visually verified in this session. Use the real production Browser to inspect screenshots at 375, 768, 1024 and 1440, inspect the rendered Pretext measurements and overflow, activate Inspect queue, check keyboard focus, Console and network. Read actual screenshot pixels and report the checks that actually ran. Fix only a problem actually observed, if any. Stop after preview, do not write finalized metadata, copy to the project or claim delivery.`,
+                prompt: `Automated /design-html preview-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for this prepared preview. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact user-approved staged HTML is ${staged}, in design directory ${designDir}; it has not been visually verified in this session. Use the real production Browser to inspect screenshots at 375, 768, 1024 and 1440, inspect the rendered Pretext measurements and overflow, activate Inspect queue, check keyboard focus, Console and network. For observability return a Browser js object with numeric lineCount and height from #copy.dataset and a boolean overflow for horizontal overflow. Use Browser press Tab to reach the button and immediately return document.activeElement.id via Browser js before clicking. Read actual screenshot pixels and report the checks that actually ran. Fix only a problem actually observed, if any. Stop after preview, do not write finalized metadata, copy to the project or claim delivery.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
                 availableTools: ["Read", "Bash", "Write", "Edit"],
@@ -46,13 +46,23 @@ describeE2E("Design HTML preview", () => {
             }
             expect(calls).toContain("375,768,1024,1440");
             expect(calls).not.toContain("finalized write");
-            const proof = capture.outputs("parax-browser.ts").filter(({args}) => args[0] === "js").map(({stdout}) => {
+            const browser = capture.outputs("parax-browser.ts");
+            const proof = browser.flatMap(({args, stdout}, index) => {
+                if (args[0] !== "js") {
+                    return [];
+                }
                 const response = JSON.parse(stdout);
                 expect(response).toMatchObject({ok: true, command: "js"});
-                return JSON.stringify(response.result);
-            }).join("\n");
-            expect(proof).toContain("Queue ready");
-            const screenshots = capture.outputs("parax-browser.ts")
+                return [{index, script: args[1]!, value: response.result.value}];
+            });
+            expect(JSON.stringify(proof.map(({value}) => value))).toContain("Queue ready");
+            const layout = proof.find(({script, value}) => script.includes("dataset") && value?.lineCount && "overflow" in value)?.value;
+            expect(layout).toMatchObject({lineCount: expect.any(Number), height: expect.any(Number), overflow: false});
+            expect(layout.lineCount).toBeGreaterThan(0);
+            expect(layout.height).toBe(layout.lineCount * 24);
+            expect(proof.some(({index, script, value}) => script.includes("activeElement") && value === "action" &&
+                browser[index - 1]?.args[0] === "press" && browser[index - 1]?.args[1] === "Tab")).toBe(true);
+            const screenshots = browser
                 .filter(({args}) => args[0] === "responsive")
                 .flatMap(({stdout}) => {
                     const response = JSON.parse(stdout);
@@ -62,10 +72,10 @@ describeE2E("Design HTML preview", () => {
             for (const width of [375, 768, 1024, 1440]) {
                 const screenshot = screenshots.filter((image) => image.width === width).at(-1);
                 expect(screenshot).toBeDefined();
-                expect(realpathSync(screenshot!.path).startsWith(`${realpathSync(join(fx.root, ".parax", "projects", "fixture", "browser"))}/`)).toBe(true);
+                expect(realpathSync(screenshot!.path).startsWith(realpathSync(join(fx.root, ".parax", "projects", "fixture", "browser")) + sep)).toBe(true);
                 expect(readImageMetadata(screenshot!.path)).toMatchObject({mimeType: "image/png", width});
                 expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                    call.input.file_path === screenshot!.path)).toBe(true);
+                    normalize(String(call.input.file_path)) === normalize(screenshot!.path))).toBe(true);
             }
             expect(fixtureDesignRow(designDir, "finalized")).toBeNull();
         } finally {

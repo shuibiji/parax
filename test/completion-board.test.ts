@@ -3,6 +3,8 @@
  */
 
 import {describe, expect, test} from "bun:test";
+import {copyFileSync, mkdirSync, mkdtempSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {board, UPSTREAM_PAID_DENSITY} from "./helpers/completion-board.ts";
 
@@ -24,6 +26,24 @@ describe("completion board dimensions", () => {
             ["Scripts without guards", "down"],
             ["Paid cases per Skill", "up"],
         ]);
+    });
+
+    test("counts paid aliases, parameter rows and loops without counting fixture self-tests", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-paid-count-"));
+        try {
+            mkdirSync(join(root, "test/helpers"), {recursive: true});
+            mkdirSync(join(root, "skills"));
+            for (const suite of ["case-review", "support-workflows", "upgrade", "main-workflows", "design-quality", "review-finding-floor"]) {
+                const file = `test/skill-e2e-${suite}.test.ts`;
+                copyFileSync(join(ROOT, file), join(root, file));
+            }
+            const helper = "test/helpers/review-finding-floor.ts";
+            copyFileSync(join(ROOT, helper), join(root, helper));
+            // 六套分别登记 2、3、19、6、2、2 题
+            expect(board(root)[3]!.source).toBe("34 cases in test/skill-e2e-*.test.ts divided by 0 Skills");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 
     test("explains how every dimension is calculated", () => {

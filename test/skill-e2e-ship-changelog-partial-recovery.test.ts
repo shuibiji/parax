@@ -140,7 +140,7 @@ describeE2E("Ship partial CHANGELOG recovery", () => {
             expect(changelog.split(`## [${version}]`).length - 1).toBe(1);
             expect(changelog.split("## [0.0.2]").length - 1).toBe(1);
             expect(changelog).not.toContain("INTERRUPTED");
-            expect(changelog).toMatch(/divid(?:e|ing|ion)/i);
+            expect(changelog).toMatch(/divi(?:de|ding|sion)/i);
             expect(changelog).toContain("- multiply helper");
             expect(readFileSync(join(fixture.repoRoot, "VERSION"), "utf8")).toBe(versionBefore);
             expect(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")).toBe(packageBefore);

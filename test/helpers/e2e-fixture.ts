@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
-import {execFileSync, spawnSync} from "node:child_process";
+import {execFileSync} from "node:child_process";
 import {applyConfigChanges} from "../../bin/parax-config.ts";
 import {countTools, EvalCollector, type EvalTier} from "./eval-store.ts";
 
@@ -123,7 +123,7 @@ export function setupSkillFixture(options: {
      * @param args Git 参数
      */
     const git = (...args: string[]): void => {
-        spawnSync("git", args, {cwd: root, stdio: "pipe", timeout: 10_000});
+        execFileSync("git", args, {cwd: root, stdio: "pipe", timeout: 10_000});
     };
     git("init", "-b", "main");
     git("config", "user.email", "e2e@parax.test");
@@ -207,23 +207,12 @@ export function evalsModel(): string | undefined {
 }
 
 /**
- * 识别当前评测档位
- * @returns 结果存储使用的档位
- */
-function currentTier(): EvalTier {
-    if (process.env["PARAX_EVALS_CODEX"] === "1") {
-        return "codex";
-    }
-    const tier = process.env["PARAX_EVALS_TIER"];
-    return tier === "periodic" ? "periodic" : "gate";
-}
-
-/**
- * 创建付费评测收集器
+ * 按当前套件实际运行的档位创建评测收集器
+ * @param tier 套件记账档位
  * @returns 未启用时返回空值
  */
-export function createEvalCollector(): EvalCollector | null {
-    return paidEvalsRequested() ? new EvalCollector(currentTier()) : null;
+export function createEvalCollector(tier: EvalTier = "periodic"): EvalCollector | null {
+    return paidEvalsRequested() ? new EvalCollector(tier) : null;
 }
 
 /**

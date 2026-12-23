@@ -506,6 +506,11 @@ export function setupCompleteShipFixture(options: {
         for (const skill of ["ship", "review", "checklists"]) {
             cpSync(join(options.sourceRoot, "skills", skill), join(runtimeRoot, "skills", skill), {recursive: true});
         }
+        if (options.mode === "pipeline") {
+            for (const path of ["qa-only", "qa/templates/qa-report-template.md", "qa/references/issue-taxonomy.md"]) {
+                cpSync(join(options.sourceRoot, "skills", path), join(runtimeRoot, "skills", path), {recursive: true});
+            }
+        }
         for (const runtime of ["bin", "lib"]) {
             cpSync(join(options.sourceRoot, runtime), join(runtimeRoot, runtime), {recursive: true});
         }

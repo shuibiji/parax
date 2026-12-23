@@ -5,7 +5,7 @@
 
 import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join, resolve} from "node:path";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {ALL_HOST_NAMES, getHostConfig} from "../hosts";
@@ -16,7 +16,7 @@ import {hasGeneratedHeader} from "./gen-skill-docs.ts";
 // 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
 // Claude 默认使用仓内产物，也可检查独立构建目录
-const CLAUDE_ROOT = process.env.PARAX_GENERATED_ROOT || ROOT;
+const CLAUDE_ROOT = resolve(process.env.PARAX_GENERATED_ROOT || ROOT);
 const SKILLS_DIR = join(CLAUDE_ROOT, "skills");
 
 interface HostBuildCheck {
@@ -46,7 +46,7 @@ function exitCode(command: string[], env: Record<string, string>): number {
  * @returns 跳过以 . 开头的目录和 node_modules、.git、dist 后的目录名
  */
 function skillDirectoryNames(): string[] {
-    return skillDirectories(SKILLS_DIR).map((entry) => entry.name);
+    return existsSync(SKILLS_DIR) ? skillDirectories(SKILLS_DIR).map((entry) => entry.name) : [];
 }
 
 /**
@@ -118,7 +118,7 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
             mode: "tracked",
             exit: exitCode(
                 ["bun", "scripts/gen-skill-docs.ts", "--dry-run"],
-                {PARAX_HOST: host},
+                {PARAX_HOST: host, PARAX_GENERATED_ROOT: CLAUDE_ROOT},
             ),
             problems: invocationProblems(host, CLAUDE_ROOT, documents, skillNames),
         };

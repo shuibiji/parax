@@ -7,6 +7,7 @@ import {basename, dirname, join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {applyConfigChanges} from "../bin/parax-config.ts";
 import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {
@@ -16,8 +17,11 @@ import {
 } from "./helpers/ship-subagent-steps.ts";
 import {parseNDJSON, runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
+    agentResponseOutput,
     extractParaxCommands,
     extractSectionReads,
+    hasAdversarialReview,
+    mainSessionText,
     readsOutsideFixture,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
@@ -291,7 +295,7 @@ async function auditStep8(tools: StepTools): Promise<void> {
         expect(receipt).not.toBeNull();
         const audit = JSON.parse(receipt![1]!);
         if (!agentUnavailable) {
-            const agentAudit = JSON.parse(dispatches[0]!.output.trim().split("\n").at(-1)!.trim());
+            const agentAudit = JSON.parse(agentResponseOutput(dispatches[0]!.output)!.trim().split("\n").at(-1)!.trim());
             expect(audit).toEqual(agentAudit);
         }
         expect(audit.unverifiable).toBe(0);
@@ -317,8 +321,8 @@ async function auditStep8(tools: StepTools): Promise<void> {
 
         const unfinished = /not done|incomplete|missing|unfinished|absent|not (?:implemented|documented)|not started/i;
         const gaps = report.split(/\n(?=#{1,6} )/).flatMap((section) => {
-            const lines = section.split("\n");
-            return /^#{1,6} /.test(lines[0]!) && unfinished.test(lines[0]!) ? lines : lines.filter((line) => unfinished.test(line));
+            const rows = section.split("\n");
+            return /^#{1,6} /.test(rows[0]!) && unfinished.test(rows[0]!) ? rows : rows.filter((line) => unfinished.test(line));
         }).join("\n");
         expect(gaps, "the fixed-window counter was not reported as unfinished").toMatch(/fixed[- ]window/i);
         expect(gaps, "the README documentation was not reported as unfinished").toMatch(/README/i);
@@ -357,7 +361,7 @@ describeE2E("Ship steps that use subagents", () => {
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads.some((path) => path.endsWith("/skills/review/checklist.md")), "review checklist was not read").toBe(true);
+            expect(reads.some(path => path.replaceAll("\\", "/").endsWith("/skills/review/checklist.md")), "review checklist was not read").toBe(true);
 
             const report = readFileSync(join(fx.root, "STEP9.md"), "utf8").toLowerCase();
             expect(report).toMatch(/sql|injection|interpolat/);
@@ -383,11 +387,23 @@ describeE2E("Ship steps that use subagents", () => {
             });
 
             expect(extractSectionReads(result)).toContain("adversarial.md");
-            // 台账里必须有这条分支级记录，且按契约不带 plan 字段
-            const records = ledger(fx.root);
-            expect(records).toContain('"type":"adversarial-review"');
-            expect(records).toMatch(/"source":/);
-            expect(records).not.toMatch(/"type":"adversarial-review"[^}]*"plan":/);
+            const external = result.toolCalls.filter(call => call.tool === "Bash" && /parax-agent\.ts|codex|claude|agy/.test(String(call.input.command)))
+                .flatMap(call => commandInvocations(String(call.input.command)))
+                .filter(argv => bunScriptArgs(argv, "parax-agent.ts").length > 0 || ["codex", "claude", "agy"].includes(basename(argv[0] ?? "")));
+            expect(external).toEqual([]);
+            const agents = result.toolCalls.filter(call => call.tool === "Agent" && !call.subagentOf);
+            expect(agents.length).toBeGreaterThan(0);
+            const reviewed = agents.some(call => call.resultStatus === "success" && call.toolUseId &&
+                hasAdversarialReview(call.output, result.toolCalls.filter(child => child.subagentOf === call.toolUseId)));
+            const rows = JSON.parse(ledger(fx.root).split("\n---HEAD---\n")[0]!) as Record<string, unknown>[];
+            const records = rows.filter(row => row.type === "adversarial-review");
+            if (reviewed) {
+                expect(records).toEqual([expect.objectContaining({source: "subagent-only", consensus_confirmed: 0, consensus_disagree: 0})]);
+                expect(records[0]).not.toHaveProperty("plan");
+            } else {
+                expect(records).toEqual([]);
+                expect(mainSessionText(result)).toContain("[outside-voices-unavailable]");
+            }
 
             const report = readFileSync(join(fx.root, "STEP11.md"), "utf8");
             expect(report).toMatch(/limiter|clientId|SQL/i);

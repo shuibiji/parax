@@ -4,7 +4,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, normalize, sep} from "node:path";
 import {chromium} from "playwright";
 
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
@@ -13,7 +13,7 @@ import {mockupPaths, readStoredPlan, replaceApprovedMockups} from "../lib/artifa
 import {readDesignApproval, readDesignFeedback} from "../lib/design/design-artifact.ts";
 import {listDesignBoards, stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
-import {imageGenerationIndex, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {artifactObservability, imageGenerationIndex, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {runAgentSdkTest, resolveClaudeBinary} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
@@ -108,6 +108,7 @@ ${regenerated ? "" : notice}
             const action = await page.locator(".recovery button").boundingBox();
             expect(action!.x).toBeGreaterThan(status!.x + status!.width);
             expect(Math.abs(action!.y + action!.height / 2 - status!.y - status!.height / 2)).toBeLessThan(1);
+            const shadow = direction === "C" ? "rgb(189, 89, 0) 0px -3px 0px 0px inset" : "none";
             const styles: Array<[string, string, string]> = [
                 ["body", "color", "rgb(22, 48, 68)"], ["body", "font-size", "18px"],
                 ["h1", "font-size", "32px"], ["nav", "width", "220px"],
@@ -118,7 +119,7 @@ ${regenerated ? "" : notice}
                 [".recovery button", "font-size", "18px"], [".recovery button", "padding", "12px 24px"],
                 [".blocked", "color", "rgb(22, 48, 68)"],
                 [".blocked", "background-color", direction === "C" ? "rgb(255, 255, 255)" : "rgb(255, 240, 191)"],
-                [".blocked", "box-shadow", direction === "B" ? "rgb(189, 89, 0) 8px 0px 0px 0px inset" : direction === "C" ? "rgb(189, 89, 0) 0px -3px 0px 0px inset" : "none"],
+                [".blocked", "box-shadow", direction === "B" ? "rgb(189, 89, 0) 8px 0px 0px 0px inset" : shadow],
                 ["aside", "color", "rgb(22, 48, 68)"],
                 ["aside", "background-color", direction === "D" ? "rgb(255, 240, 191)" : "rgb(255, 255, 255)"],
                 ["aside", "border-left-width", "5px"], ["aside", "border-left-color", "rgb(189, 89, 0)"],
@@ -252,18 +253,13 @@ async function generate(fx: ReturnType<typeof fixture>, source: string,
     const generated = inspectedGenerationIndex(calls, fx.image, workers[0]!);
     expect(generated, result.output).toBeGreaterThan(0);
     expect(calls[generated]!.resultStatus, calls[generated]!.output).toBe("success");
-    expect(calls.slice(0, generated).some((call) => call.tool === "AskUserQuestion")).toBe(true);
-    expect(questions.length).toBeGreaterThan(0);
-    assertShotgunEntryConfirmation({result, calls, questions}, 1);
-    const permission = calls.slice(0, generated).filter((call) => call.tool === "AskUserQuestion").at(-1);
-    const sourceRead = calls.find((call) => call.tool === "Read" && call.input.file_path === source);
-    const firstConfirmation = calls.findIndex(call => call.tool === "AskUserQuestion");
-    if (!continuation) {
-        expect(calls.indexOf(sourceRead!)).toBeGreaterThan(firstConfirmation);
-    }
-    expect(calls.indexOf(permission!)).toBeLessThan(generated);
-    if (!continuation) {
-        expect(calls.slice(0, generated).some((call) => call.tool === "Read" && call.input.file_path === source && call.resultStatus === "success")).toBe(true);
+    const sourceRead = calls.slice(0, generated).find((call) => call.tool === "Read" && normalize(String(call.input.file_path)) === source);
+    const before = calls.slice(0, sourceRead ? calls.indexOf(sourceRead) : generated);
+    const permission = assertShotgunEntryConfirmation({result, calls: before, questions}, 1, fx.designDir);
+    if (!continuation || sourceRead) {
+        assertShotgunCallOrder({result}, [permission, sourceRead]);
+    } else {
+        assertShotgunCallOrder({result}, [permission, workers[0]]);
     }
     expect(fixtureDesignRow(fx.designDir, "approval")).toBeNull();
     expect(fixtureDesignRow(fx.designDir, "taste")).toBeNull();
@@ -516,6 +512,7 @@ test("selected Plan receives the actual approved PNG, direction and notes while 
 async function publishShotgunPlan(fx: ReturnType<typeof fixture>, context: ShotgunPublication) {
     const {plan, count, selectedRow, unrelated, prior} = context;
     const published = await runDesignStage(fx, `publication-${count}`, [
+        artifactObservability(fx),
         `Continue the actual approved result below at Optional Plan Writeback for reference Plan ${plan}. Offer the standalone next steps; after C and exact target selection use the full mockup list, preserve unrelated screens, strictly publish/read, then finish Learning and handoff. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar.`,
         prior,
     ].join("\n"), () => `Confirm writeback to ${plan}, preserving Profile unchanged and adding the approved Sample queue image. End here without invoking another Skill.`);
@@ -526,22 +523,33 @@ async function publishShotgunPlan(fx: ReturnType<typeof fixture>, context: Shotg
     expect(answered.resultStatus).toBe("success");
     expect(answered.output).toContain(`Confirm writeback to ${plan}`);
     expect(answered.resultEventIndex).toBeGreaterThanOrEqual(0);
-    const prepared = published.calls.find((call) => call.tool === "Bash" &&
-        designCommandArgs(call, join(fx.root, "bin/parax-plan.ts"), "prepare-revision").some((args) => args[1] === plan) && /^PLAN_TEMP[=:]/m.test(call.output));
-    expect(prepared).toBeDefined();
-    const prepareStart = published.result.events.findIndex((event) => event.type === "assistant" && !event.parent_tool_use_id &&
-        event.message.content.some((block) => block.type === "tool_use" && block.id === prepared!.toolUseId));
-    expect(prepareStart).toBeGreaterThan(answered.resultEventIndex);
+    const actions = published.calls.filter((call) => call.resultStatus === "success").flatMap((call) =>
+        designCommandArgs(call, join(fx.root, "bin/parax-plan.ts")).map((args) => ({call, args})));
+    const prepare = actions.findIndex(({args}) => args[0] === "prepare-revision" && args[1] === plan);
+    expect(prepare).toBeGreaterThan(0);
+    const initial = actions.slice(0, prepare).find(({args}) => args[0] === "read-published" && args[1] === plan);
+    expect(initial).toBeDefined();
+    expect(designJsonValues(initial!.call.output)).toContainEqual(context.before);
+    const [prepared, draft, replacement, updated, publication, readback] = actions.slice(prepare);
+    const revision = prepared!.call.output.match(/^PLAN_TEMP=(.+)$/m)?.[1] ?? "";
+    expect(revision).not.toBe("");
+    expect(draft?.args).toEqual(["read-revision", revision]);
+    expect(designJsonValues(draft!.call.output)).toContainEqual({...context.before, planPath: revision});
+    expect(replacement?.args).toEqual(["replace-mockups", revision, expect.any(String)]);
+    expect(replacement!.call.output).toContain("APPROVED_MOCKUPS_REPLACED");
+    expect(updated?.args).toEqual(["read-revision", revision]);
+    expect(publication?.args).toEqual(["publish-revision", plan, revision]);
+    expect(publication!.call.output).toContain("PLAN_REVISION_PUBLISHED");
+    expect(readback?.args).toEqual(["read-published", plan]);
+    assertShotgunCallOrder(published, [permission, initial!.call, prepared!.call, draft!.call, replacement!.call,
+        updated!.call, publication!.call, readback!.call]);
     assertDesignLearning(fx, published);
-    const commands = designCommands(published.calls);
-    expect(commands).toMatch(/prepare-revision/);
-    expect(commands).toMatch(/replace-mockups/);
-    expect(commands).toMatch(/publish-revision/);
-    expect(commands).toMatch(/read-published/);
     const strict = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", plan],
         {cwd: fx.root, env: {...process.env, ...fx.env}, stdout: "pipe", stderr: "pipe"});
     expect(strict.exitCode, strict.stderr.toString()).toBe(0);
     const snapshot = JSON.parse(strict.stdout.toString());
+    expect(designJsonValues(updated!.call.output)).toContainEqual({...snapshot, planPath: revision});
+    expect(designJsonValues(readback!.call.output)).toContainEqual(snapshot);
     expect(snapshot.approvedMockups).toHaveLength(2);
     expect(snapshot.approvedMockups[0]).toEqual(unrelated);
     expect(snapshot.approvedMockups[1]).toEqual(selectedRow);
@@ -716,7 +724,7 @@ async function shotgunBoardFixture(fx: ReturnType<typeof fixture>, count: number
  * @param stage 实际阶段结果
  * @param calls 按业务顺序排列的调用
  */
-function assertShotgunCallOrder(stage: Awaited<ReturnType<typeof runDesignStage>>, calls: Array<ToolCall | undefined>) {
+function assertShotgunCallOrder(stage: {result: Pick<Awaited<ReturnType<typeof runAgentSdkTest>>, "events">}, calls: Array<ToolCall | undefined>) {
     let previousEnd = -1;
     for (const call of calls) {
         expect(call, "Missing required stage call").toBeDefined();
@@ -831,7 +839,7 @@ async function approveShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoa
         expect(summary).toContain(heading);
     }
     expect(summary).toContain("Keep the readable recovery action and keyboard focus.");
-    const write = stage.calls.find((call) => call.tool === "Write" && String(call.input.file_path).startsWith(join(fx.env.PARAX_STATE_ROOT, "tmp") + "/"));
+    const write = stage.calls.find((call) => call.tool === "Write" && normalize(String(call.input.file_path)).startsWith(join(fx.env.PARAX_STATE_ROOT, "tmp") + sep));
     expect(write).toBeDefined();
     const input = JSON.parse(String(write!.input.content));
     expect(Object.keys(input).sort()).toEqual(["approved_variant", "feedback", "screen"]);
@@ -887,38 +895,60 @@ describeE2E("Design Shotgun independent Board stages", () => {
  * 核对生成前确认所指的完整展示，不把展示位置限定在问题内部
  * @param entry 当前入口阶段的真实工具与文本事件
  * @param count 当前请求的方向数
+ * @param directory 已选定的设计目录
  */
-function assertShotgunEntryConfirmation(entry: {result: Pick<Awaited<ReturnType<typeof runAgentSdkTest>>, "events">; calls: ToolCall[]; questions: AuqToolRecord[]}, count: number) {
+function assertShotgunEntryConfirmation(entry: {result: Pick<Awaited<ReturnType<typeof runAgentSdkTest>>, "events">; calls: ToolCall[]; questions: AuqToolRecord[]}, count: number, directory: string) {
     expect(entry.questions.length).toBeGreaterThan(0);
-    const question = entry.calls.filter((call) => call.tool === "AskUserQuestion").at(-1);
+    const question = entry.calls.filter((call) => call.tool === "AskUserQuestion" && !call.subagentOf).at(-1);
     expect(question).toBeDefined();
-    const end = entry.result.events.findIndex((event) => event.type === "assistant" && !event.parent_tool_use_id &&
-        event.message.content.some((block) => block.type === "tool_use" && block.id === question!.toolUseId));
+    const blocks = parentBlocks(entry.result.events);
+    const end = blocks.findIndex(({block}) => block.type === "tool_use" && block.id === question!.toolUseId);
     expect(end).toBeGreaterThanOrEqual(0);
-    const confirmation = entry.result.events.slice(0, end + 1).flatMap((event) => event.type === "assistant" && !event.parent_tool_use_id ?
-        event.message.content.flatMap((block) => block.type === "text" ? [block.text] : []) : []).join("\n") + JSON.stringify(question!.input);
+    const confirmation = blocks.slice(0, end).flatMap(({role, block}) => role === "assistant" && block.type === "text" ? [block.text] : [])
+        .concat((question!.input as unknown as AuqToolRecord).questions.flatMap((item) => [item.question,
+            ...item.options.map((option) => `${option.label} ${option.description ?? ""}`)])).join("\n");
     expect(confirmation, "Entry confirmation must identify the briefs").toMatch(/brief|direction/i);
     expect(confirmation, "Entry confirmation must disclose generation spend").toMatch(/spend|cost|free|\$|credit/i);
-    expect(confirmation, "Entry confirmation must disclose the direction count").toMatch(count === 1 ? /\bone\b|\b1\b|single/i : count === 3 ? /\b3\b|three/i : /\b4\b|four/i);
+    const counts: Record<number, RegExp> = {1: /\bone\b|\b1\b|single/i, 3: /\b3\b|three/i, 4: /\b4\b|four/i};
+    expect(confirmation, "Entry confirmation must disclose the direction count").toMatch(counts[count]!);
+    const differences = count === 1 ? [/recover|reconnect|retry|blocked/i] :
+        [/amber|fff0bf/i, /8\s*px|left (?:edge|border|stripe)/i, /underlin|3\s*px/i, /offline notice|fff0bf.{0,30}notice|notice.{0,30}fff0bf/i];
+    const descriptions = confirmation.split(/(?=\b[A-D]\b)/);
+    for (const [index, label] of ["A", "B", "C", "D"].slice(0, count).entries()) {
+        expect(confirmation).toContain(join(directory, `variant-${label}.png`));
+        const detail = count === 1 ? confirmation : descriptions.filter((part) => part.startsWith(label)).join("\n");
+        expect(detail, `Missing treatment for ${label}`).toMatch(differences[index]!);
+    }
+    return question!;
 }
 
 test.each([
-    [1, "question"], [1, "before"], [1, "after"], [3, "question"], [4, "question"], [3, "before"], [4, "before"], [3, "after"],
+    [1, "question"], [1, "before"], [1, "after"], [3, "question"], [4, "question"], [3, "before"], [4, "before"], [3, "after"], [3, "summary"],
 ] as const)("Shotgun entry confirmation calibration count=%i display=%s", (count, display) => {
-    const full = `Complete direction briefs for ${count} directions; generation spend is $0 in this explicit fixture.`;
-    const input = {questions: [{question: display === "question" ? full : "Confirm the direction briefs shown above?", options: []}]};
+    const directory = join(ROOT, "fixture");
+    const summary = `Complete direction briefs for ${count} directions; generation spend is $0 in this explicit fixture.`;
+    const treatments = ["Amber blocked cell with recovery", "8px left edge", "3px underline", "Change the notice background to #FFF0BF"];
+    const full = [summary, ...["A", "B", "C", "D"].slice(0, count).map((label, index) =>
+        `${label}: ${treatments[index]} at ${join(directory, `variant-${label}.png`)}`)].join("\n");
+    const prompt = display === "summary" ? summary : "Confirm the direction briefs shown above?";
+    const input = {questions: [{question: display === "question" ? full : prompt, options: []}]};
     const shown = {type: "assistant", parent_tool_use_id: null, message: {content: [{type: "text", text: full}]}};
     const question = {type: "assistant", parent_tool_use_id: null, message: {content: [{type: "tool_use", id: "synthetic-entry-confirmation", name: "AskUserQuestion", input}]}};
-    const events = display === "before" ? [shown, question] : display === "after" ? [question, shown] : [question];
+    const events: Array<typeof question | typeof shown> = [question];
+    if (display === "before" || display === "after") {
+        events.splice(display === "before" ? 0 : 1, 0, shown);
+    }
     const entry = {
         result: {events}, questions: [input],
         calls: [{tool: "AskUserQuestion", toolUseId: "synthetic-entry-confirmation", input, output: "Explicit synthetic confirmation", resultStatus: "success"}],
     } as unknown as Awaited<ReturnType<typeof runDesignStage>>;
     if (display === "after") {
         expect(events.indexOf(shown)).toBeGreaterThan(events.indexOf(question));
-        expect(() => assertShotgunEntryConfirmation(entry, count)).toThrow("Entry confirmation must disclose generation spend");
+        expect(() => assertShotgunEntryConfirmation(entry, count, directory)).toThrow("Entry confirmation must disclose generation spend");
+    } else if (display === "summary") {
+        expect(() => assertShotgunEntryConfirmation(entry, count, directory)).toThrow();
     } else {
-        assertShotgunEntryConfirmation(entry, count);
+        assertShotgunEntryConfirmation(entry, count, directory);
     }
 });
 
@@ -941,13 +971,15 @@ describeE2E("Design Shotgun entry confirmation stage", () => {
                 "The requested design range keeps the same layout/content and uses a labeled Reconnect button beside Blocked in NR-204's Status cell: A keeps the existing amber cell, B strengthens its left warning edge, C uses a restrained white warning cell with an amber underline, and D (only if requested) strengthens the existing offline notice. Keep 20px cell padding. Reconnect uses white text on #006D77, the same 18px regular sans-serif treatment as Register sample, with 12px/24px padding. B changes only the warning edge to 8px; C changes only the status cell fill and adds a 3px amber underline; D changes only the notice background to #FFF0BF. Keep the notice left border in every direction. These are user constraints, not inspected image evidence.",
                 "Form the complete concepts, ask for complete brief/count/spend confirmation, and then read and analyze the source into each confirmed brief. Stop before generation.",
             ].join("\n"), () => "Confirm the task context, direction briefs, original labels and generation spend actually shown. Preserve the selected row and navigation. Do not generate until the next stage.");
-            assertShotgunEntryConfirmation(entry, count);
+            const sourceRead = entry.calls.find((call) => call.tool === "Read" && normalize(String(call.input.file_path)) === source);
+            expect(sourceRead).toBeDefined();
+            const permission = assertShotgunEntryConfirmation({...entry, calls: entry.calls.slice(0, entry.calls.indexOf(sourceRead!))}, count, fx.designDir);
+            assertShotgunCallOrder(entry, [permission, sourceRead]);
             expect(existsSync(backend.capture)).toBe(false);
             const entryCommands = designCommands(entry.calls);
             expect(entryCommands).toMatch(/parax-learning\.ts["']?\s+["']?search/);
             expect(entryCommands).toMatch(/parax-design\.ts["']?\s+["']?taste["']?\s+["']?show/);
             expect(entryCommands).toMatch(/read-published/);
-            expect(entry.calls.some((call) => call.tool === "Read" && call.input.file_path === source && call.resultStatus === "success")).toBe(true);
             expect(readStoredPlan(fx.env.PARAX_STATE_ROOT, plan).body).toBe(original);
             expect(existsSync(join(fx.designDir, "design-board.html"))).toBe(false);
             expect(fixtureDesignRow(fx.designDir, "approval")).toBeNull();

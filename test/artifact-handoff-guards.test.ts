@@ -11,6 +11,7 @@ import {
     fullArtifactHandoffSurface as fullSurface, handoffCase, publishHandoffPlan, planBody, planProject,
     successfulArtifactHandoffRead as successfulReadOf,
 } from "./helpers/artifact-handoff.ts";
+import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
 
 // 付费用例文件用于核对真实接力流程
@@ -20,6 +21,10 @@ const source = readFileSync(PAID, "utf8");
 const paid = source.slice(source.indexOf('describeE2E("living-plan handoff'));
 
 describe("artifact handoff prerequisites", () => {
+    test("rejects an unregistered Plan without an isolated home", () => {
+        expect(() => handoffCase(tmpdir(), "parax-plan://unknown/unknown.md")).toThrow("Missing handoff fixture home");
+    });
+
     test("returns the exact independent CASE without rewriting the Plan", () => {
         const cwd = mkdtempSync(join(tmpdir(), "case-"));
         const env = {...process.env, HOME: cwd, PARAX_STATE_ROOT: join(cwd, ".parax")};
@@ -30,6 +35,16 @@ describe("artifact handoff prerequisites", () => {
                     effortHuman: "~1h", effortCc: "~15min", files: ["math.ts"], verify: "bun test"},
             ]);
             const original = planBody(planProject(env, plan), plan);
+            const snapshot = execFileSync(process.execPath, [join(import.meta.dir, "../bin/parax-plan.ts"), "read-published", plan], {cwd, env, encoding: "utf8"});
+            const selected = {toolCalls: [{tool: "Bash", resultStatus: "success", input: {command: "bun bin/parax-plan.ts select-default"},
+                output: `PLAN_SELECTED=${plan}\n${snapshot}`}]} as const;
+            expect(successfulPlanSnapshot(selected, plan)).toBe(true);
+            expect(successfulPlanSnapshot(selected, plan, true)).toBe(false);
+            const call = selected.toolCalls[0];
+            const printed = `bun bin/parax-plan.ts select-default; echo 'parax-plan.ts read-published ${plan}'`;
+            const quoted = `# Read selected Plan\nbun bin/parax-plan.ts "read-published" "${plan}"`;
+            expect(successfulPlanSnapshot({toolCalls: [{...call, input: {command: printed}}]}, plan, true)).toBe(false);
+            expect(successfulPlanSnapshot({toolCalls: [{...call, input: {command: quoted}}]}, plan, true)).toBe(true);
             expect(handoffCase(cwd, plan)).toBeNull();
             const body = "### S1: multiply returns the product\nGiven two numbers\nWhen 3 and 4 are multiplied\nThen the result is 12\n";
             const saved = handoffCase(cwd, plan, body)!;
@@ -81,7 +96,15 @@ describe("artifact handoff prerequisites", () => {
 
     test("requires a successful strict snapshot of the exact artifact path", () => {
         expect(paid).toContain("successfulPlanSnapshot(implementResult, planPath)");
-        expect(readFileSync(join(import.meta.dir, "helpers/artifact-handoff.ts"), "utf8")).toContain("read-published");
+        const planPath = "parax-plan://fixture/example.md";
+        const result = {toolCalls: [{tool: "Bash", resultStatus: "success",
+            input: {command: `bun bin/parax-plan.ts read-published ${planPath}`},
+            output: JSON.stringify({planPath})}]} as const;
+        expect(successfulPlanSnapshot(result, planPath)).toBe(false);
+        const learning = readFileSync(join(import.meta.dir, "skill-e2e-learning-consumption.test.ts"), "utf8");
+        for (const consumer of [source, learning]) {
+            expect(consumer).toMatch(/import \{successfulPlanSnapshot\} from "\.\/helpers\/pipeline-gates\.ts"/);
+        }
     });
 
     test("starts stage one without an independent CASE", () => {

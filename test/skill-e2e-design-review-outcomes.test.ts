@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {copyFileSync, existsSync, readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, normalize, sep} from "node:path";
 
 import {
     createDesignReport, readDesignBaseline, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
@@ -24,8 +24,9 @@ const CSS = "body{font:16px Arial;margin:24px;color:#123;background:#fff}button{
  */
 async function prepare(name: string) {
     const fx = fixture(name);
-    const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-        TMPDIR: fx.browserTmp, SLUG: "fixture"};
+    const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+        TMPDIR: fx.browserTmp, PARAX_PROJECT_SLUG: "fixture"};
+    const childEnv = {...process.env, ...env};
     const css = join(fx.root, "style.css");
     writeFileSync(css, CSS);
     writeFileSync(join(fx.root, "index.html"), '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><title>Queue console</title><main><h1>Deployment queue</h1><p>Inspect the pending deployment queue.</p><button id="action" onclick="document.querySelector(\'#state\').textContent=\'Queue ready\'">Inspect queue</button><p id="state" aria-live="polite"></p></main></html>\n');
@@ -34,7 +35,7 @@ async function prepare(name: string) {
      * @param args Git 参数
      */
     function git(...args: string[]) {
-        const result = Bun.spawnSync(["git", ...args], {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
+        const result = Bun.spawnSync(["git", ...args], {cwd: fx.root, env: childEnv, stdout: "pipe", stderr: "pipe"});
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         return result.stdout.toString().trim();
     }
@@ -58,7 +59,7 @@ async function prepare(name: string) {
      */
     async function browser(...args: string[]) {
         const child = Bun.spawn([process.execPath, join(fx.root, "bin/parax-browser.ts"), ...args],
-            {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
+            {cwd: fx.root, env: childEnv, stdout: "pipe", stderr: "pipe"});
         const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(),
             new Response(child.stderr).text(), child.exited]);
         expect(exit, stderr).toBe(0);
@@ -69,7 +70,7 @@ async function prepare(name: string) {
      */
     function cleanup() {
         Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
-            {cwd: fx.root, env, stdout: "ignore", stderr: "ignore"});
+            {cwd: fx.root, env: childEnv, stdout: "ignore", stderr: "ignore"});
         page.stop(true);
         fx.cleanup();
     }
@@ -263,20 +264,33 @@ describeE2E("Design Review bounded outcomes", () => {
         const stage = await repairedPage("final-browser-audit");
         const {fx} = stage;
         try {
+            const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
                 prompt: `Isolated /design-review final Browser observation stage. Read ${fx.skillPath} and load the Section for final audit. Skip the generic preamble. PARAX_ROOT=${fx.root}. The exact page ${stage.url} has one affected page and one fixture-made CSS repair recorded in ${stage.reportPath}. Earlier text, baseline grades and the fix are explicitly prepared inputs, not earlier model work. Inspect the actual repaired page, its three responsive viewports, screenshots, keyboard/pointer action and Console/network. Read the actual PNGs. Compare the repair against its actual before evidence ${stage.before}; no target mockup was requested or generated. The user selected no further source changes or system export. This capture ends at the final observations: report what you actually verified in your response, but do not write scores, change the report or baseline, finalize, write an index or TODOs, or rerun independent checks. Score writing is a separately tested stage, not work to perform in this capture.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 480_000, model: evalsModel(), testName: "final-browser-audit", logDir: fx.logDir,
-                env: {...stage.env, PARAX_SESSION_KIND: "spawned"},
+                env: {...stage.env, PARAX_SESSION_KIND: "spawned", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            const screenshotWidths = result.toolCalls.filter((call) => call.tool === "Read" &&
-                call.resultStatus === "success" && typeof call.input.file_path === "string" &&
-                call.input.file_path.startsWith(join(stage.reportPath, "..", "screenshots") + "/") &&
-                call.input.file_path.endsWith(".png"))
-                .map((call) => readImageMetadata(call.input.file_path as string).width);
+            const browser = capture.outputs("parax-browser.ts");
+            for (const action of ["click", "console", "network"]) {
+                expect(browser.some(({args}) => args[0] === action), action).toBe(true);
+            }
+            expect(browser.some(({args}) => args[0] === "press" && ["Enter", "Space"].includes(args[1]!))).toBe(true);
+            const screenshots = browser.filter(({args}) => ["screenshot", "responsive"].includes(args[0]!))
+                .flatMap(({stdout}) => {
+                    const receipt = JSON.parse(stdout).result;
+                    return (receipt.captures ?? [receipt]) as {path: string}[];
+                });
+            const screenshotWidths = screenshots.map(({path}) => {
+                expect(normalize(path).startsWith(join(stage.reportPath, "..", "screenshots") + sep)).toBe(true);
+                expect([stage.before, stage.after]).not.toContain(normalize(path));
+                expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
+                    normalize(String(call.input.file_path)) === normalize(path))).toBe(true);
+                return readImageMetadata(path).width;
+            });
             for (const width of [375, 768, 1280]) {
                 expect(screenshotWidths).toContain(width);
             }
@@ -308,7 +322,7 @@ describeE2E("Design Review bounded outcomes", () => {
             expect(result.exitReason, result.output).toBe("success");
             for (const path of [evidence, stage.before, ...screenshots]) {
                 expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                    call.input.file_path === path)).toBe(true);
+                    normalize(String(call.input.file_path)) === normalize(path))).toBe(true);
             }
             expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
             expect(readDesignBaseline(stage.baselinePath)).toEqual(stage.initialBaseline);

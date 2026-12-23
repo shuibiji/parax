@@ -8,7 +8,7 @@ codex 输出格式一旦变化,按下面的命令重抓一份,与旧文件 diff 
 
 ## 文件清单与抓取命令
 
-> 注:当前适配器的真实调用已含 `-c web_search="cached"`(见 bin/parax-codex.ts 的 run/resume);
+> 注:当前适配器的真实调用已含 `-c web_search="cached"`(见 `lib/agents/codex.ts` 的 `run` 和 `resume`);
 > 下方各命令是对应样本**抓取当时**的原样记录,刻意不回改。将来翻新样本时按适配器现值抓取。
 
 ### codex-exec-ok.jsonl — 正常一轮(含读文件的命令执行);退出码 0
@@ -52,5 +52,5 @@ none/minimal/low/medium/high/xhigh)。证实:**失败详情走 stdout 的
 
 `bun test/fixtures/timeout-repro.ts` 应打印 SIGKILL 在约 2000ms 终止装死子进程;
 `bun test/fixtures/timeout-repro.ts default` 复现缺陷(SIGTERM 被忽略,进程挂住,
-需 Ctrl-C)。注意:test/fixtures/ 不在 typecheck/lint/声明顺序门禁射程内
-(tsconfig 与 eslint 均只含 bin/lib/scripts),此脚本是手工工具,不是门禁的一部分。
+需 Ctrl-C)。`bunx tsc --noEmit` 会检查 `test/fixtures/` 下的 TypeScript 文件。
+仓库的 ESLint 配置未覆盖 `test/`，超时复现脚本需手动运行。

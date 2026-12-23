@@ -18,6 +18,9 @@ describe("Codex invocation routing", () => {
                 content: entry.content,
             }),
         );
+        for (const path of new Bun.Glob("skills/*/sections/*.md.tmpl").scanSync({cwd: ROOT})) {
+            files.push({path, content: readFileSync(join(ROOT, path), "utf8")});
+        }
         files.push(...facts.tsFiles);
         for (const dir of ["hosts", "hooks"]) {
             for (const file of readdirSync(join(ROOT, dir), {recursive: true}) as string[]) {

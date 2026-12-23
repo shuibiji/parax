@@ -6,20 +6,21 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {
+    agySkillsRoot,
+    agySkillText,
     codexSkillPath,
     codexSkillsRoot,
 } from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const CODEX_FILES = [...new Bun.Glob("**/*.md").scanSync({
-    cwd: codexSkillsRoot(),
-})].map((file) => join(codexSkillsRoot(), file));
+const HOST_FILES = [codexSkillsRoot(), agySkillsRoot()].flatMap((root) =>
+    [...new Bun.Glob("**/*.md").scanSync({cwd: root})].map((file) => join(root, file)));
 const FILES = [
     ...[...new Bun.Glob("skills/**/*.md{,.tmpl}").scanSync({cwd: ROOT})]
         .map((file) => join(ROOT, file)),
     ...[...new Bun.Glob("scripts/resolvers/**/*.ts").scanSync({cwd: ROOT})]
         .map((file) => join(ROOT, file)),
-    ...CODEX_FILES,
+    ...HOST_FILES,
     join(ROOT, "llms.txt"),
 ].sort();
 const FORBIDDEN = [
@@ -32,12 +33,13 @@ const FORBIDDEN = [
 ] as const;
 
 describe("role-free workflow prose", () => {
-    test("the guard covers source templates and both generated hosts", () => {
+    test("the guard covers source templates and all three generated hosts", () => {
         expect(FILES.some((file) => file.endsWith(".md.tmpl"))).toBe(true);
         expect(FILES.some((file) =>
             file.startsWith(join(ROOT, "skills")) && file.endsWith("SKILL.md")
         )).toBe(true);
         expect(FILES.some((file) => file.startsWith(codexSkillsRoot()))).toBe(true);
+        expect(FILES.some((file) => file.startsWith(agySkillsRoot()) && file.endsWith("part-01.md"))).toBe(true);
     });
 
     test("registered role and perspective terms are absent", () => {
@@ -60,5 +62,6 @@ describe("role-free workflow prose", () => {
         const codexPlan = readFileSync(codexSkillPath("plan"), "utf8");
         expect(plan).toContain("## Independent Review Evidence");
         expect(codexPlan).toContain("## Independent Review Evidence");
+        expect(agySkillText("plan")).toContain("## Independent Review Evidence");
     });
 });

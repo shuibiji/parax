@@ -91,41 +91,46 @@ function toolResultText(content: unknown): string {
 }
 
 /**
- * 把 NDJSON 行解析成结构化转录
- * @param lines NDJSON 行
- * @returns 解析后的转录、结果和工具调用
+ * 逐行记录会话，供实时早停和最终结果共用
  */
-export function parseNDJSON(lines: string[]): ParsedNDJSON {
+function createTranscript() {
     const transcript: Record<string, unknown>[] = [];
     let resultLine: Record<string, unknown> | null = null;
     const toolCalls: ToolCall[] = [];
     const callsById = new Map<string, ToolCall>();
 
-    for (const line of lines) {
+    /**
+     * 解析一行事件并返回新增的助手正文
+     * @param line 会话事件
+     */
+    function append(line: string): string {
         if (!line.trim()) {
-            continue;
+            return "";
         }
         let event: Record<string, unknown>;
         try {
             event = JSON.parse(line) as Record<string, unknown>;
         } catch {
-            continue;
+            return "";
         }
         transcript.push(event);
+        let text = "";
 
         if (event["type"] === "assistant") {
             const msg = event["message"] as {content?: unknown[]} | undefined;
-            // null / 空串都当"父会话自己发的"——实测父会话那行就是 parent_tool_use_id: null。
             const parent = event["parent_tool_use_id"];
             const subagentOf = typeof parent === "string" && parent !== "" ? parent : undefined;
             for (const item of msg?.content ?? []) {
                 const it = item as {
                     type?: string;
+                    text?: string;
                     id?: string;
                     name?: string;
                     input?: Record<string, unknown>;
                 };
-                if (it.type === "tool_use") {
+                if (it.type === "text" && typeof it.text === "string") {
+                    text += `${it.text}\n`;
+                } else if (it.type === "tool_use") {
                     const call: ToolCall = {
                         tool: it.name ?? "unknown",
                         input: it.input ?? {},
@@ -164,14 +169,35 @@ export function parseNDJSON(lines: string[]): ParsedNDJSON {
         if (event["type"] === "result") {
             resultLine = event;
         }
+        return text;
     }
-    return {
-        transcript,
-        resultLine,
-        toolCalls,
-        model: reportedTopLevelModel(transcript),
-        responseModels: reportedAssistantModels(transcript),
-    };
+
+    /**
+     * 汇总已接收的事件、工具回执和模型信息
+     */
+    function finish(): ParsedNDJSON {
+        return {
+            transcript,
+            resultLine,
+            toolCalls,
+            model: reportedTopLevelModel(transcript),
+            responseModels: reportedAssistantModels(transcript),
+        };
+    }
+    return {append, toolCalls, finish};
+}
+
+/**
+ * 把 NDJSON 行解析成结构化转录
+ * @param lines NDJSON 行
+ * @returns 解析后的转录、结果和工具调用
+ */
+export function parseNDJSON(lines: string[]): ParsedNDJSON {
+    const parser = createTranscript();
+    for (const line of lines) {
+        parser.append(line);
+    }
+    return parser.finish();
 }
 
 /**
@@ -403,16 +429,13 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
     const reader = proc.stdout.getReader();
     const timeoutId = setTimeout(() => {
         timedOut = true;
-        signalProcessTree(proc.pid, "SIGTERM", () => proc.kill());
+        signalProcessTree(proc.pid, "SIGKILL", () => proc.kill("SIGKILL"));
         reader.cancel().catch(() => {
             // 输出流已经关闭
         });
     }, timeout);
 
-    const collected: string[] = [];
-    const liveCalls: ToolCall[] = [];
-    const liveCallsById = new Map<string, ToolCall>();
-    let liveTools = 0;
+    const parser = createTranscript();
     let stoppedEarly = false;
     let visibleText = "";
     const decoder = new TextDecoder();
@@ -434,64 +457,13 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
                 if (!line.trim()) {
                     continue;
                 }
-                collected.push(line);
-                // 实时进度打到 stderr:一次跑好几分钟,没有进度看不出是卡住还是在干活。
-                try {
-                    const event = JSON.parse(line) as Record<string, unknown>;
-                    if (event["type"] === "assistant") {
-                        const msg = event["message"] as {content?: unknown[]} | undefined;
-                        const parent = event["parent_tool_use_id"];
-                        const subagentOf = typeof parent === "string" && parent !== "" ? parent : undefined;
-                        for (const item of msg?.content ?? []) {
-                            const it = item as {
-                                type?: string; id?: string; name?: string; input?: unknown; text?: string;
-                            };
-                            if (it.type === "text" && typeof it.text === "string") {
-                                visibleText += `${it.text}\n`;
-                                continue;
-                            }
-                            if (it.type !== "tool_use") {
-                                continue;
-                            }
-                            liveTools++;
-                            const call: ToolCall = {
-                                tool: it.name ?? "unknown",
-                                input: (it.input ?? {}) as Record<string, unknown>,
-                                resultStatus: "missing",
-                                output: "",
-                                ...(it.id === undefined ? {} : {toolUseId: it.id}),
-                                ...(subagentOf === undefined ? {} : {subagentOf}),
-                            };
-                            liveCalls.push(call);
-                            if (it.id) {
-                                liveCallsById.set(it.id, call);
-                            }
-                            const elapsed = Math.round((Date.now() - startTime) / 1000);
-                            const desc = truncate(JSON.stringify(it.input ?? {}), 90);
-                            process.stderr.write(
-                                `  [${elapsed}s] tool #${liveTools}: ${it.name}(${desc})\n`,
-                            );
-                        }
-                    }
-                    if (event["type"] === "user") {
-                        const msg = event["message"] as {content?: unknown[]} | undefined;
-                        for (const item of msg?.content ?? []) {
-                            const it = item as {
-                                type?: string; tool_use_id?: string; content?: unknown; is_error?: boolean;
-                            };
-                            if (it.type !== "tool_result" || !it.tool_use_id) {
-                                continue;
-                            }
-                            const call = liveCallsById.get(it.tool_use_id);
-                            if (!call) {
-                                continue;
-                            }
-                            call.resultStatus = it.is_error === true ? "error" : "success";
-                            call.output = toolResultText(it.content);
-                        }
-                    }
-                } catch {
-                    // 坏行交给最终 NDJSON 解析器跳过
+                const previous = parser.toolCalls.length;
+                visibleText += parser.append(line);
+                for (let i = previous; i < parser.toolCalls.length; i++) {
+                    const call = parser.toolCalls[i]!;
+                    const elapsed = Math.round((Date.now() - startTime) / 1000);
+                    const desc = truncate(JSON.stringify(call.input), 90);
+                    process.stderr.write(`  [${elapsed}s] tool #${i + 1}: ${call.tool}(${desc})\n`);
                 }
                 if (logDir && testName) {
                     try {
@@ -500,7 +472,7 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
                         // 日志失败不能拖垮被测流程
                     }
                 }
-                if (stopWhen && !timedOut && !stoppedEarly && stopWhen(visibleText, liveCalls)) {
+                if (stopWhen && !timedOut && !stoppedEarly && stopWhen(visibleText, parser.toolCalls)) {
                     stoppedEarly = true;
                     signalProcessTree(proc.pid, "SIGTERM", () => proc.kill());
                     // 当前 chunk 里其余完整行已经从 OS 收到了；继续收集/落日志，下一轮读流前再退出。
@@ -519,14 +491,12 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
         }
     }
 
-    if (buf.trim()) {
-        collected.push(buf);
-    }
+    parser.append(buf);
 
     // 工具孙进程可能持续持有 stderr，因此子进程退出后最多再等待 5 秒
     const exitPromise = proc.exited.then((exitCode) => {
-        if (timedOut || stoppedEarly) {
-            signalProcessTree(proc.pid, "SIGKILL", () => proc.kill());
+        if (stoppedEarly && !timedOut) {
+            signalProcessTree(proc.pid, "SIGKILL", () => proc.kill("SIGKILL"));
         }
         return exitCode;
     });
@@ -546,7 +516,7 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
         // 临时目录清理失败不覆盖运行结果
     }
 
-    const {transcript, resultLine, toolCalls, model, responseModels} = parseNDJSON(collected);
+    const {transcript, resultLine, toolCalls, model, responseModels} = parser.finish();
 
     let exitReason: string;
     if (timedOut) {
@@ -591,7 +561,7 @@ export async function runSkill(options: RunSkillOptions): Promise<SkillRunResult
                 `${JSON.stringify({
                     exitReason,
                     duration: Date.now() - startTime,
-                    toolCount: liveTools,
+                    toolCount: toolCalls.length,
                     model,
                     responseModels,
                     stderr: stderr.slice(0, 2000),

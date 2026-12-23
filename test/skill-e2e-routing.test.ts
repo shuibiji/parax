@@ -194,7 +194,13 @@ describeE2EPeriodic("routing hit rate", () => {
                 const root = project();
                 try {
                     const result = await route(root, intent, `${name}-${attempt}`);
-                    if (skillPicks(result)[0] === expected) {
+                    const picks = skillPicks(result);
+                    if (result.exitReason === "stopped_early") {
+                        expect(picks.length).toBeGreaterThan(0);
+                    } else {
+                        expect(result.exitReason, result.output).toBe("success");
+                    }
+                    if (picks[0] === expected) {
                         hits++;
                     }
                 } finally {

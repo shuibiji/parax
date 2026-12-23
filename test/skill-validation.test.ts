@@ -30,7 +30,9 @@ for (const section of new Bun.Glob("skills/*/sections/*.md").scanSync({cwd: ROOT
 function allGeneratedSkillContents(): string[] {
     const contents = skillDocs.map((entry) => entry.content);
     contents.push(readFileSync(join(ROOT, "lib/artifacts/qa-execution.ts"), "utf8"));
+    contents.push(readFileSync(join(ROOT, "package.json"), "utf8"));
     contents.push(readFileSync(join(ROOT, "bin/parax.ts"), "utf8"));
+    contents.push(readFileSync(join(ROOT, "bin/parax-design.ts"), "utf8"));
     contents.push(readFileSync(join(ROOT, "lib/orchestrator/monitor-tmux.ts"), "utf8"));
     for (const name of codexSkillNames()) {
         contents.push(readFileSync(join(codexSkillsRoot(), name, "SKILL.md"), "utf8"));
@@ -42,6 +44,17 @@ describe("generated Skill structure", () => {
     test("every bin command is called by a host Skill or its execution runtime", () => {
         const dead = deadCommands(facts.binNames, allGeneratedSkillContents());
         expect(dead).toEqual([]);
+    });
+
+    test("a script sharing a prefix does not count as a command reference", () => {
+        expect(deadCommands(["parax", "parax-plan", "parax-plan-restore"], [
+            'bun "${PARAX_ROOT}/bin/parax-plan-restore.ts"',
+        ])).toEqual(["parax", "parax-plan"]);
+    });
+
+    test("describing the Learn script does not satisfy its invocation contract", () => {
+        const gaps = missingRequiredCalls(SKILL_REQUIRED_CALLS, () => "`bin/parax-learning.ts` provides 4 machine subcommands:");
+        expect(gaps).toEqual([{skill: "learn", missing: ["parax-learning"]}]);
     });
 
     test("main workflow Skills retain their required command calls", () => {

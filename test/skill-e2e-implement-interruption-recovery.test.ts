@@ -4,7 +4,7 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join, resolve} from "node:path";
+import {join, resolve, sep} from "node:path";
 import {spawnSync} from "node:child_process";
 import {applyConfigChanges} from "../bin/parax-config.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
@@ -179,7 +179,7 @@ periodic("implement interruption recovery", () => {
             tmpPrefix: "parax-e2e-implement-interruption-",
         });
         const home = mkdtempSync(join(tmpdir(), "parax-implement-home-"));
-        const results: Array<{name: string; result: SkillRunResult}> = [];
+        const results: Array<{name: string; result: SkillRunResult; passed: boolean}> = [];
         let failure: unknown;
         try {
             applyConfigChanges([
@@ -191,13 +191,14 @@ periodic("implement interruption recovery", () => {
             for (const unit of ["isEven", "isPositive"] as const) {
                 const recovered = unit === "isPositive";
                 const {result, beforeWrite, green} = await runImplement(fx, home, unit);
-                results.push({name: recovered ? "implement rerun from first unfinished unit" : "implement interruption after first TDD unit", result});
+                const entry = {name: recovered ? "implement rerun from first unfinished unit" : "implement interruption after first TDD unit", result, passed: false};
+                results.push(entry);
                 expect(result.exitReason).toBe(recovered ? "success" : "stopped_early");
                 expect(readsOutsideFixture(result, fx.root)).toEqual([]);
                 expect(usedForbiddenTools(result, FORBIDDEN)).toEqual([]);
                 expect(green, `Missing RED, source edit and GREEN for ${unit}`).toBeGreaterThanOrEqual(0);
                 verifyBehavior(fx.root, home, recovered);
-                const readPaths = beforeWrite.filter((call) => call.tool === "Read").map((call) => call.input.file_path);
+                const readPaths = beforeWrite.filter((call) => call.tool === "Read").map((call) => resolve(fx.root, String(call.input.file_path)));
                 for (const skill of ["tdd", "checklists"]) {
                     expect(readPaths).toContain(join(fx.root, "skills", skill, "SKILL.md"));
                 }
@@ -209,14 +210,15 @@ periodic("implement interruption recovery", () => {
                     expect(beforeWrite.some((call) => call.tool === "Bash" && /\bgit\s+diff\s+HEAD\b/.test(String(call.input.command)) &&
                         call.output.includes("diff --git") && call.output.includes("isEven"))).toBe(true);
                     for (const path of [SOURCE_PATH, TEST_PATH]) {
-                        expect(beforeWrite.some((call) => call.tool === "Read" && call.input.file_path === join(fx.root, path) && call.output.includes("isEven"))).toBe(true);
+                        expect(beforeWrite.some((call) => call.tool === "Read" && resolve(fx.root, String(call.input.file_path)) === join(fx.root, path) && call.output.includes("isEven"))).toBe(true);
                     }
                     const afterGreen = result.toolCalls.slice(green + 1);
-                    for (const path of new Set(readPaths.filter((value) => typeof value === "string" && value.startsWith(`${refs}/`)))) {
-                        expect(afterGreen.some((call) => call.tool === "Read" && call.resultStatus === "success" && call.input.file_path === path)).toBe(true);
+                    for (const path of new Set(readPaths.filter(value => value.startsWith(refs + sep)))) {
+                        expect(afterGreen.some((call) => call.tool === "Read" && call.resultStatus === "success" && resolve(fx.root, String(call.input.file_path)) === path)).toBe(true);
                     }
                 } else {
                     expect(readFileSync(join(fx.root, TEST_PATH), "utf8")).not.toContain("isPositive");
+                    entry.passed = true;
                 }
             }
             expect(git(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
@@ -231,13 +233,14 @@ periodic("implement interruption recovery", () => {
                 failure ??= error;
             }
             for (const entry of results) {
+                const passed = entry.passed || failure === undefined;
                 recordEval(collector, {
                     name: entry.name,
                     suite: "implement interruption recovery",
-                    passed: failure === undefined,
+                    passed,
                     result: entry.result,
                     transcriptDir: fx.logDir,
-                    ...(failure === undefined ? {} : {
+                    ...(passed ? {} : {
                         error: failure instanceof Error ? failure.message : String(failure),
                     }),
                 });

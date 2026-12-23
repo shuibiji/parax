@@ -2,8 +2,10 @@
  * @fileoverview 验证支持型 Skill 的执行登记和生产命令恢复
  */
 import {describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {runCodexAdapter} from "./helpers/codex-real.ts";
 import {SKILL_COVERAGE} from "./helpers/skill-coverage-registry.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {releaseServer} from "./helpers/fixture-dirs.ts";
@@ -35,7 +37,6 @@ describe("support workflow execution registration", () => {
             for (const runtimePath of entry.runtimePaths) {
                 expect(existsSync(join(REPO, runtimePath))).toBe(true);
             }
-            expect(entry.expectedCommands.length).toBeGreaterThan(0);
             expect(entry.forbiddenCommandFragments.length).toBeGreaterThan(0);
             const coverage = SKILL_COVERAGE.find(
                 (row) => row.skill === entry.skill,
@@ -190,6 +191,63 @@ describe("support workflow runtime execution", () => {
         }
     });
 
+    test("adapter runs with the caller's isolated environment", () => {
+        const root = mkdtempSync(join(tmpdir(), "adapter-env-"));
+        const previous = process.env.PARAX_ADAPTER_SENTINEL;
+        try {
+            mkdirSync(join(root, "bin"));
+            writeFileSync(join(root, "bin/parax-codex.ts"),
+                'console.log(JSON.stringify({status: process.env.PARAX_ADAPTER_SENTINEL ?? "isolated"}));');
+            process.env.PARAX_ADAPTER_SENTINEL = "inherited";
+            expect(runCodexAdapter(root, root, {PATH: process.env.PATH!}, [], "").status).toBe("isolated");
+        } finally {
+            if (previous === undefined) {
+                delete process.env.PARAX_ADAPTER_SENTINEL;
+            } else {
+                process.env.PARAX_ADAPTER_SENTINEL = previous;
+            }
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    test("Codex planning uses a configured provider without requiring a login file", () => {
+        const root = mkdtempSync(join(tmpdir(), "provider-home-"));
+        try {
+            writeFileSync(join(root, "config.toml"), [
+                'model = "fixture-default"', 'model_provider = "fixture"',
+                '[model_providers.fixture]', 'env_key = "FIXTURE_ROUTE"',
+            ].join("\n"));
+            const result = Bun.spawnSync([process.execPath, "-e", `
+                import {isolatedCodexHome} from "./test/helpers/codex-real.ts";
+                for (const override of [undefined, "fixture-override"]) {
+                    const auth = isolatedCodexHome("planning-", override, process.env.CODEX_HOME);
+                    const config = Bun.TOML.parse(await Bun.file(auth.codexHome + "/config.toml").text());
+                    console.log(JSON.stringify([config.model, config.model_provider, auth.routeKeys, Boolean(auth.login)]));
+                }
+            `], {cwd: REPO, env: {CODEX_HOME: root, FIXTURE_ROUTE: "configured", HOME: root, TMPDIR: root}});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString().trim().split("\n").map((line) => JSON.parse(line))).toEqual([
+                ["fixture-default", "fixture", ["FIXTURE_ROUTE"], false],
+                ["fixture-override", "fixture", ["FIXTURE_ROUTE"], false],
+            ]);
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    test("Codex preflight requires the authentication result regardless of the shell label", () => {
+        const command = 'PARAX_CODEX_EXPLICIT=1 bun "bin/parax-agent.ts" --host claude preflight';
+        const receipt = JSON.stringify({mode: "preflight", exitCode: 2, auth_failed: true});
+        for (const output of [`exitCode: 2\n${receipt}`, `${receipt}\nEXIT_STATUS=2`]) {
+            expect(successfulParaxCalls(wrappedParaxCall(2, command, output), "parax-agent", [2])).toHaveLength(1);
+        }
+        expect(successfulParaxCalls(wrappedParaxCall(2, `echo ${command}`, receipt), "parax-agent", [2])).toEqual([]);
+        for (const output of ["EXIT_STATUS=2", `${receipt}\nEXIT_STATUS=0`,
+            '{"mode":"preflight","exitCode":2,"auth_failed":false}\nEXIT_STATUS=2']) {
+            expect(successfulParaxCalls(wrappedParaxCall(2, command, output), "parax-agent", [2])).toEqual([]);
+        }
+    });
+
     test("wrapped production command must report a zero inner exit status", () => {
         expect(successfulParaxCalls(
             wrappedParaxCall(0),
@@ -241,11 +299,14 @@ describe("support workflow runtime execution", () => {
     test("Learn search rejects its write commands and accepts search", () => {
         const learn = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn");
         expect(learn).toBeDefined();
-        for (const path of ["bin/parax-learning.ts", '"bin/parax-learning.ts"']) {
+        expect(outwardCommands(wrappedParaxCall(0, "echo bin/parax-learning.ts log"), learn!.forbiddenCommandFragments)).toEqual([]);
+        for (const path of ["bin/parax-learning.ts", '"bin/parax-learning.ts"', "'bin/parax-learning.ts'"]) {
             for (const operation of ["log", "remove"]) {
-                const command = `bun ${path} ${operation}`;
-                expect(outwardCommands(wrappedParaxCall(0, command), learn!.forbiddenCommandFragments))
-                    .toEqual([command]);
+                for (const prefix of ["", "# Learn command\n"]) {
+                    const command = `${prefix}bun ${path} ${operation}`;
+                    expect(outwardCommands(wrappedParaxCall(0, command), learn!.forbiddenCommandFragments))
+                        .toEqual([command]);
+                }
             }
             const search = `bun ${path} search --limit 20`;
             expect(outwardCommands(wrappedParaxCall(0, search), learn!.forbiddenCommandFragments))

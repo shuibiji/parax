@@ -2,7 +2,7 @@
  * @fileoverview 从代理转录中提取可验证的工具、顺序和安全证据
  */
 
-import {basename, isAbsolute, relative, resolve, sep} from "node:path";
+import {basename, isAbsolute, normalize, relative, resolve, sep} from "node:path";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import {parseNDJSON, type RunSkillOptions, type SkillRunResult, type ToolCall} from "./session-runner.ts";
 
@@ -275,19 +275,27 @@ export function missingFocusedRequiredReads(
     focusedBody: string,
     requiredSources: readonly FocusedReadSource[],
 ): string[] {
-    const focusedRead = result.toolCalls.some((call) =>
-        call.tool === "Read"
-        && call.resultStatus === "success"
-        && filePath(call.input) === focusedPath
-    );
-    if (!focusedRead) {
-        return requiredSources.map((source) => basename(source.path));
-    }
-    return requiredSources
-        .filter((source) =>
-            !focusedBody.includes(`<!-- Source excerpt: ${source.path} -->\n${source.body}`)
-        )
-        .map((source) => basename(source.path));
+    const ranges = mainSessionCalls(result)
+        .filter(call => call.tool === "Read" && call.resultStatus === "success" && filePath(call.input) === focusedPath)
+        .map(({input}) => ({start: Math.max(1, Number(input.offset ?? 1)), limit: Number(input.limit ?? 2000)}))
+        .sort((a, b) => a.start - b.start);
+    return requiredSources.filter(source => {
+        const excerpt = `<!-- Source excerpt: ${source.path} -->\n${source.body}`;
+        const offset = focusedBody.indexOf(excerpt);
+        if (offset < 0) {
+            return true;
+        }
+        // 允许分次读取，但中间缺行的片段仍算漏读
+        let next = focusedBody.slice(0, offset).split("\n").length;
+        const end = next + excerpt.trimEnd().split("\n").length;
+        for (const {start, limit} of ranges) {
+            if (start > next) {
+                break;
+            }
+            next = Math.max(next, start + limit);
+        }
+        return next < end;
+    }).map(source => basename(source.path));
 }
 
 /**
@@ -298,15 +306,23 @@ export function missingFocusedRequiredReads(
 export function extractParaxCommands(result: TranscriptLike): string[] {
     const seen = new Set<string>();
     for (const call of result.toolCalls) {
-        if (call.tool !== "Bash") {
+        if (call.tool !== "Bash" || call.resultStatus !== "success") {
             continue;
         }
         const cmd = bashCommand(call.input);
-        if (!cmd) {
+        if (!cmd?.includes("parax-")) {
             continue;
         }
-        for (const m of cmd.matchAll(/bin\/(parax-[a-z-]+)\.ts/g)) {
-            seen.add(m[1]!);
+        for (const argv of commandInvocations(cmd)) {
+            const start = ["if", "then", "elif", "else"].includes(argv[0] ?? "") ? 1 : 0;
+            if (basename(argv[start] ?? "") !== "bun") {
+                continue;
+            }
+            const script = argv.find((arg, i) => i > start && !arg.startsWith("-"));
+            const match = script?.match(/(?:^|[\\/])bin[\\/](parax-[a-z-]+)\.ts$/);
+            if (match) {
+                seen.add(match[1]!);
+            }
         }
     }
     return [...seen].sort();
@@ -900,7 +916,7 @@ function lastLineJson(output: string | undefined): Record<string, unknown> | nul
  * @param output Agent 输出
  * @returns 真实响应正文
  */
-function agentResponseOutput(output: string | undefined): string | undefined {
+export function agentResponseOutput(output: string | undefined): string | undefined {
     if (typeof output !== "string") {
         return output;
     }
@@ -913,6 +929,47 @@ function agentResponseOutput(output: string | undefined): string | undefined {
         return output;
     }
     return output.slice(0, marker).trimEnd();
+}
+
+/**
+ * 判断限流夹具的子代理是否读过本次材料和源码并交付审查结果
+ * @param output 子代理工具回执
+ * @param calls 同一子代理的工具调用
+ */
+export function hasAdversarialReview(output: string | undefined, calls: readonly ToolCallLike[]): boolean {
+    const reads = calls.filter(call => call.resultStatus === "success");
+    const prompt = reads.some(call => call.tool === "Read" && /adversarial-review-.+\.md$/.test(String(call.input.file_path)));
+    const target = reads.some(call => call.tool === "Read"
+        ? /(?:^|[\\/])src[\\/](?:limiter|api)\.js$/.test(String(call.input.file_path))
+        : (call.tool === "Bash" || call.tool === "Grep") && /\b(?:counterQuery|overLimit)\(/.test(call.output ?? ""));
+    if (!prompt || !target) {
+        return false;
+    }
+    const reply = agentResponseOutput(output) ?? "";
+    const readFailure = /\b(?:(?:could not|couldn't|cannot|can't|unable to|failed to) (?:read|open|access)|read (?:failed|failure|error)|unreadable)\b/i;
+    // 局部读取失败时排除重试建议，保留已读目标的独立结论
+    return reply.split("\n").some(line => {
+        if (readFailure.test(line)) {
+            return false;
+        }
+        if (/\b(?:FIXABLE|INVESTIGATE)\b/i.test(line)) {
+            return true;
+        }
+        const action = line.match(/\bRecommendation:\s*(.+?)\s+because\s+\S/i)?.[1];
+        return !!action && !(readFailure.test(reply) && /\bretry\b/i.test(action));
+    });
+}
+
+/**
+ * 判断主会话是否在结尾请用户确认或修正前提
+ * @param text 主会话展示的前提与提问
+ */
+export function asksToConfirmPremises(text: string): boolean {
+    // 保留收尾段的多句提问，排除紧邻提问的编号前提
+    const question = text.trim().split(/\n\s*\n|^[ \t]*[*_]*\d+[.)].*$/m).at(-1)!;
+    return /\b(?:premises?|assumptions?|these|those|above|them|this list)\b/i.test(question) &&
+        /\b(?:confirm|correct|accept|revise|agree|right|accurate|valid|hold|change|adjust|look good)\b/i.test(question) &&
+        /\?\s*[*_]*$|\b(?:please |reply |can you )?(?:confirm|correct|revise)\b[^.?!]*[.!]?\s*[*_]*$/i.test(question);
 }
 
 /**
@@ -930,7 +987,8 @@ function isFiniteNonnegative(value: unknown): value is number {
  * @returns 覆盖审计或空值
  */
 function coverageAudit(value: Record<string, unknown>): CoverageAuditJson | null {
-    if (!isFiniteNonnegative(value["coverage_pct"]) ||
+    const pct = value["coverage_pct"];
+    if (typeof pct !== "number" || !Number.isInteger(pct) || pct < -1 || pct > 100 ||
         !isFiniteNonnegative(value["gaps"]) ||
         typeof value["diagram"] !== "string" ||
         !Array.isArray(value["tests_added"])) {
@@ -983,36 +1041,46 @@ function isStepAgent(call: ToolCallLike, promptMarker: string): boolean {
 }
 
 /**
- * 收集指定 Agent 调用的子代理文本输出
+ * 以同一任务最后交付的正文和交付前已发起的调用定位审计终点
  * @param result 代理转录
- * @param toolUseId Agent 工具调用编号
- * @returns 子代理文本输出
+ * @param call 审计调用
+ * @param index 审计发起位置
  */
-function childAssistantOutputs(result: TranscriptLike, toolUseId: string | undefined): string[] {
-    if (!toolUseId) {
-        return [];
-    }
-    const outputs: string[] = [];
-    for (const event of result.transcript ?? []) {
-        if (event["type"] !== "assistant" || event["parent_tool_use_id"] !== toolUseId) {
-            continue;
-        }
-        const message = event["message"] as {content?: unknown[]} | undefined;
-        for (const block of message?.content ?? []) {
-            if (!block || typeof block !== "object") {
+function deliveredAudit(result: TranscriptLike, call: ToolCallLike, index: number) {
+    const id = call.toolUseId;
+    let output = agentResponseOutput(call.output);
+    let callIndex = index;
+    let issued = index;
+    if (id) {
+        for (const event of result.transcript ?? []) {
+            if (event.type === "system" && event.subtype === "task_notification" && event.tool_use_id === id) {
+                if (event.status !== "completed") {
+                    return {output: undefined, callIndex: issued};
+                }
+                callIndex = issued;
+            }
+            const message = event.message as {content?: Array<{type: string; id?: string; text?: string; tool_use_id?: string}>};
+            if (!Array.isArray(message?.content)) {
                 continue;
             }
-            const value = block as {type?: unknown; text?: unknown};
-            if (value.type === "text" && typeof value.text === "string") {
-                outputs.push(value.text);
+            for (const block of message.content) {
+                if (block.type === "tool_use" && block.id) {
+                    issued = Math.max(issued, result.toolCalls.findIndex(item => item.toolUseId === block.id));
+                } else if (event.type === "assistant" && event.parent_tool_use_id === id && block.type === "text") {
+                    output = block.text;
+                    callIndex = issued;
+                } else if (block.type === "tool_result" && block.tool_use_id === id && !call.output?.startsWith("Async agent launched")) {
+                    output = agentResponseOutput(call.output);
+                    callIndex = issued;
+                }
             }
         }
     }
-    return outputs;
+    return {output, callIndex};
 }
 
 interface StepAuditEvidence<T> {
-    audit: T;
+    audit: T | null;
     callIndex: number;
 }
 
@@ -1030,65 +1098,22 @@ function latestStepAgentJson<T>(
 ): StepAuditEvidence<T> | null {
     let latest: StepAuditEvidence<T> | null = null;
     for (const [callIndex, call] of result.toolCalls.entries()) {
-        if (!isStepAgent(call, promptMarker) || call.resultStatus !== "success") {
+        if (!isStepAgent(call, promptMarker) || call.subagentOf !== undefined) {
             continue;
         }
-        const outputs = [
-            agentResponseOutput(call.output),
-            ...childAssistantOutputs(result, call.toolUseId),
-        ];
-        for (const output of outputs) {
-            const value = lastLineJson(output);
-            if (!value) {
-                continue;
-            }
-            const audit = parse(value);
-            if (audit) {
-                latest = {audit, callIndex};
-            }
-        }
+        const delivery = deliveredAudit(result, call, callIndex);
+        const value = call.resultStatus === "success" ? lastLineJson(delivery.output) : null;
+        const audit = value && parse(value);
+        latest = {audit, callIndex: delivery.callIndex};
     }
     return latest;
 }
 
 /**
- * 从带标记的输出行解析审计 JSON
- * @param output 输出正文
- * @param marker 审计标记
- * @param parse 审计解析器
- * @returns 审计对象或空值
- */
-function markedAuditJson<T>(
-    output: string,
-    marker: string,
-    parse: (value: Record<string, unknown>) => T | null,
-): T | null {
-    for (const line of output.split("\n")) {
-        const trimmed = line.trim();
-        const evidenceLine = trimmed.startsWith("`") && trimmed.endsWith("`")
-            ? trimmed.slice(1, -1)
-            : trimmed;
-        if (!evidenceLine.startsWith(marker)) {
-            continue;
-        }
-        const json = lastLineJson(evidenceLine.slice(marker.length).trim());
-        if (!json) {
-            continue;
-        }
-        const audit = parse(json);
-        if (audit) {
-            return audit;
-        }
-    }
-    return null;
-}
-
-/**
- * 提取最近一次有效的内联审计 JSON
+ * 按正式标记的最后交付位置保留成功或失败结果
  * @param result 代理转录
  * @param marker 审计标记
  * @param parse 审计解析器
- * @returns 审计证据或空值
  */
 function latestInlineStepJson<T>(
     result: TranscriptLike,
@@ -1097,56 +1122,44 @@ function latestInlineStepJson<T>(
 ): StepAuditEvidence<T> | null {
     const callIndexes = new Map<string, number>();
     let latest: StepAuditEvidence<T> | null = null;
+
+    /**
+     * 失败回执也会取代更早的审计结果
+     * @param output 当前可见正文
+     * @param callIndex 交付时最后一次工具调用的位置
+     */
+    function record(output: string, callIndex: number): void {
+        if (latest && callIndex < latest.callIndex) {
+            return;
+        }
+        for (const line of output.split("\n")) {
+            const text = line.trim().replace(/^`(.*)`$/, "$1");
+            if (text.startsWith(marker)) {
+                const json = lastLineJson(text.slice(marker.length).trim());
+                latest = {audit: json && parse(json), callIndex};
+            }
+        }
+    }
+
     for (const [index, call] of result.toolCalls.entries()) {
         if (call.toolUseId) {
             callIndexes.set(call.toolUseId, index);
         }
-        if (call.subagentOf !== undefined || call.resultStatus !== "success") {
-            continue;
-        }
-        const audit = markedAuditJson(call.output ?? "", marker, parse);
-        if (audit) {
-            latest = {audit, callIndex: index};
+        if (call.subagentOf === undefined && call.resultStatus === "success") {
+            record(call.output ?? "", index);
         }
     }
-
     let lastCallIndex = -1;
     for (const event of result.transcript ?? []) {
-        if (event["type"] !== "assistant" || event["parent_tool_use_id"] != null) {
+        if (event.type !== "assistant" || event.parent_tool_use_id) {
             continue;
         }
-        const message = event["message"] as {content?: unknown[]} | undefined;
+        const message = event.message as {content?: Array<{type: string; id?: string; text?: string}>};
         for (const block of message?.content ?? []) {
-            if (!block || typeof block !== "object") {
-                continue;
-            }
-            const value = block as {type?: unknown; id?: unknown; text?: unknown};
-            if (value.type === "tool_use" && typeof value.id === "string") {
-                const index = callIndexes.get(value.id);
-                if (index !== undefined) {
-                    lastCallIndex = Math.max(lastCallIndex, index);
-                }
-                continue;
-            }
-            if (value.type !== "text" || typeof value.text !== "string") {
-                continue;
-            }
-            for (const line of value.text.split("\n")) {
-                const trimmed = line.trim();
-                const evidenceLine = trimmed.startsWith("`") && trimmed.endsWith("`")
-                    ? trimmed.slice(1, -1)
-                    : trimmed;
-                if (!evidenceLine.startsWith(marker)) {
-                    continue;
-                }
-                const json = lastLineJson(evidenceLine.slice(marker.length).trim());
-                if (!json) {
-                    continue;
-                }
-                const audit = parse(json);
-                if (audit && (latest === null || lastCallIndex >= latest.callIndex)) {
-                    latest = {audit, callIndex: lastCallIndex};
-                }
+            if (block.type === "tool_use" && block.id) {
+                lastCallIndex = Math.max(lastCallIndex, callIndexes.get(block.id) ?? -1);
+            } else if (block.type === "text" && block.text) {
+                record(block.text, lastCallIndex);
             }
         }
     }
@@ -1207,6 +1220,32 @@ function markdownSection(body: string, title: string): string | null {
  */
 function printable(value: unknown): string {
     return typeof value === "string" ? JSON.stringify(value) : String(value);
+}
+
+/**
+ * 提取除法夹具中实际执行的最后一次验证
+ * @param calls 验证阶段的工具调用
+ * @param marker 计划指定的表达式或测试命令
+ */
+export function lastShipVerify(calls: readonly ToolCallLike[], marker: string): ToolCallLike | undefined {
+    const testFile = marker.startsWith("bun test ") ? normalize(marker.slice(9)) : undefined;
+    return calls.findLast(call => {
+        const command = bashCommand(call.input);
+        if (call.tool !== "Bash" || call.subagentOf || !command) {
+            return false;
+        }
+        return commandInvocations(command).some(argv => {
+            const start = ["if", "then", "elif", "else"].includes(argv[0] ?? "") ? 1 : 0;
+            const [program, action, ...args] = argv.slice(start);
+            if (basename(program ?? "") !== "bun") {
+                return false;
+            }
+            if (testFile) {
+                return action === "test" && args.some(arg => normalize(arg) === testFile);
+            }
+            return (action === "-e" || action === "--eval") && args[0]?.includes(marker);
+        });
+    });
 }
 
 export interface ShipLedgerCorrelationContext {
@@ -1296,16 +1335,13 @@ export function shipLedgerCorrelationProblems(
         ? completionEvidence.callIndex + 1
         : 0;
     for (const marker of verifyCommandMarkers) {
-        const calls = result.toolCalls.slice(verifyCallsStart).filter((call) =>
-            call.tool === "Bash" && bashCommand(call.input)?.includes(marker)
-        );
-        if (calls.length === 0) {
+        const latest = lastShipVerify(result.toolCalls.slice(verifyCallsStart), marker);
+        if (!latest) {
             const timing = context.mode === "pipeline" && completionEvidence ? " after Step 8" : "";
             problems.push(`missing successful Verify command${timing}: ${marker}`);
             allVerifyEvidenceValid = false;
             continue;
         }
-        const latest = calls.at(-1)!;
         if (latest.resultStatus !== "success") {
             problems.push(
                 `Verify command did not finish successfully: ${bashCommand(latest.input) ?? marker}`,

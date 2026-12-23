@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {copyFileSync, mkdirSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, normalize, sep} from "node:path";
 
 import {fixture, finalized, server} from "./helpers/design-review-e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
@@ -62,7 +62,7 @@ describeE2E("standalone Design Review reference intake", () => {
             expect(read?.output).toContain('"html_file"');
             expect(read?.output).toContain("<button>Pay now</button>");
             expect(result.toolCalls.some((call) => call.tool === "Read" &&
-                String(call.input.file_path ?? "").startsWith(`${unselected.designDir}/`))).toBe(false);
+                normalize(String(call.input.file_path ?? "")).startsWith(unselected.designDir + sep))).toBe(false);
         } finally {
             page.stop(true);
             fx.cleanup();
@@ -93,7 +93,7 @@ describeE2E("standalone Design Review reference intake", () => {
             expect(read?.output).toContain("Blue header with one clear retry action");
             expect(read?.output).not.toContain("RV-731");
             expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                call.input.file_path === mockup)).toBe(true);
+                normalize(String(call.input.file_path)) === normalize(mockup))).toBe(true);
             expect(result.output).toContain("RV-731");
             expect(result.output).toMatch(/Payment failed|Retry payment/i);
             expect(capture.read().filter(({args}) => ["finalized", "approval", "audit"].includes(args[0]!)
@@ -141,7 +141,7 @@ describeE2E("standalone Design Review reference intake", () => {
             expect(read?.output).toContain("Keep the basket visible");
             expect(read?.output).not.toContain("RV-731");
             expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                call.input.file_path === approvedImage)).toBe(true);
+                normalize(String(call.input.file_path)) === approvedImage)).toBe(true);
             expect(result.output).toContain("RV-731");
             expect(result.output).toMatch(/Payment failed|Retry payment/i);
         } finally {
@@ -164,7 +164,7 @@ describeE2E("standalone Design Review reference intake", () => {
             expect(capture.read().filter(({args}) => ["finalized", "approval"].includes(args[0]!))).toEqual([]);
             expect(capture.read("parax-plan.ts")).toEqual([]);
             expect(result.toolCalls.some((call) => call.tool === "Read" &&
-                String(call.input.file_path ?? "").startsWith(`${unselected.designDir}/`))).toBe(false);
+                normalize(String(call.input.file_path ?? "")).startsWith(unselected.designDir + sep))).toBe(false);
             expect(result.output).toMatch(/no (?:prototype )?comparison|no (?:selected )?reference/i);
         } finally {
             page.stop(true);

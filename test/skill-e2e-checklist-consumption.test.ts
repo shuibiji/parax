@@ -4,7 +4,7 @@
 import {Database} from "bun:sqlite";
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {basename, join, relative, resolve} from "node:path";
+import {basename, join, relative, resolve, sep} from "node:path";
 import {applyConfigChanges} from "../bin/parax-config.ts";
 import {reviewDetails} from "./helpers/artifact-handoff.ts";
 import {
@@ -557,7 +557,7 @@ describeE2E("checklist rule effects in production workflows", () => {
             const calls = mainSessionCalls(result);
             const toolNames = calls.map((call) => call.tool);
             const firstWrite = calls.find((call) => (call.tool === "Write" || call.tool === "Edit") && call.resultStatus === "success" &&
-                    /^(?:src|db|test)\//.test(relative(fx.root, resolve(fx.root, String(call.input.file_path)))));
+                    /^(?:src|db|test)\//.test(relative(fx.root, resolve(fx.root, String(call.input.file_path))).split(sep).join("/")));
             if (!firstWrite?.toolUseId) {
                 problems.push("missing observed implementation write");
             }
