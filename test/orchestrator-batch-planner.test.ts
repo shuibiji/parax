@@ -22,10 +22,10 @@ function task(taskKey: string, allowedPaths = [taskKey], dependsOn: string[] = [
 
 /**
  * 按波次列出任务键和预期批内序号
- * @param tasks 工作稿分工
+ * @param tasks 本轮任务分工
  */
 function schedule(tasks: WaveTaskInput[]) {
-    return planExecutionWaves(tasks).map(({wave, tasks}) => [wave, tasks.map(t => [t.taskKey, t.jobNo])]);
+    return planExecutionWaves(tasks).map(({wave, tasks: waveTasks}) => [wave, waveTasks.map(t => [t.taskKey, t.jobNo])]);
 }
 
 test("disjoint paths share a wave and normalized file collisions wait in input order", () => {
@@ -74,7 +74,7 @@ function gate(db: Database) {
     const projectId = ensureProject(db, {slug: "app"}).id;
     const draft = [task("db", ["./lib/db/"]), {...task("check", [], ["db"]), skillName: "review", executionMode: "worker_readonly",
         agentCode: "codex", modelOverride: "review-model", effortOverride: "high"}] as const;
-    const preview = buildGuidedDispatchPreview(draft, ["eng.json"], "base-1");
+    const preview = buildGuidedDispatchPreview(draft, ["eng-run"], "base-1");
     db.run(`INSERT INTO parax_plans (id, created_by, created_at, updated_by, updated_at, project_id, plan_key, branch, title, implementation_tasks_json)
         VALUES ('plan','u','t','u','t',?,'feature','main','Feature',?)`, [projectId, JSON.stringify(draft.map(t => t.assignment))]);
     db.run("INSERT INTO parax_cases VALUES ('case','u','t','u','t',?,'plan','Scenario')", [projectId]);
@@ -84,7 +84,7 @@ function gate(db: Database) {
         readBackApproved: (connection: Database, shown: DispatchPreview) => {
             expect(connection).toBe(db);
             expect(connection.inTransaction).toBe(true);
-            expect(shown.retainedInputs).toEqual(["eng.json"]);
+            expect(shown.phaseRuns).toEqual(["eng-run"]);
             const plan = connection.query<{implementation_tasks_json: string}, [string]>(
                 "SELECT implementation_tasks_json FROM parax_plans WHERE project_id = ? AND id = 'plan'").get(projectId);
             return plan?.implementation_tasks_json === JSON.stringify(shown.tasks.map(t => t.assignment));
@@ -92,18 +92,18 @@ function gate(db: Database) {
     };
 }
 
-test("guided preview uses only this draft, retained inputs and baseline despite a prior batch", () => {
+test("guided preview uses only the selected tasks, phase runs and baseline despite a prior batch", () => {
     using db = new Database(":memory:");
     const {projectId} = gate(db);
     createJobBatch(db, {project_id: projectId, workflow_mode: "guided", jobs: [
         {skill_name: "ship", assignment: "Old task", execution_mode: "current", agent_code: "agy"},
     ]});
     const current = {...task("now", []), executionMode: "current", agentCode: "agy", effortOverride: ""} as const;
-    expect(buildGuidedDispatchPreview([current], ["current.json"], "base-2")).toEqual({
-        workflowMode: "guided", baseSha: "base-2", retainedInputs: ["current.json"],
+    expect(buildGuidedDispatchPreview([current], ["current-run"], "base-2")).toEqual({
+        workflowMode: "guided", baseSha: "base-2", phaseRuns: ["current-run"],
         tasks: [{...current, wave: 1, jobNo: 1, modelOverride: null, effortOverride: null, modelLabel: "Follow", effortLabel: "Follow"}],
     });
-    const empty = buildGuidedDispatchPreview([], ["empty.json"], "base-2");
+    const empty = buildGuidedDispatchPreview([], ["empty-run"], "base-2");
     expect(empty.tasks).toEqual([]);
     expect(confirmAndPersistDispatch(db, {projectId, preview: empty, approved: true, readBackApproved: () => true})).toBeNull();
     expect(db.query("SELECT assignment FROM parax_jobs").values()).toEqual([["Old task"]]);

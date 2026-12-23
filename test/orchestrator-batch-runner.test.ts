@@ -5,7 +5,8 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {setMaxConcurrency} from "../lib/config/settings";
+import {worktreeBrowserKey} from "../lib/browser/browser-state";
+import {setMaxConcurrency, writeProjectSettings} from "../lib/config/settings";
 import {ensureProject, withParaxDb, type JobRow, type JobRunRow} from "../lib/db";
 import {isProcessAlive} from "../lib/orchestrator/runtime-process";
 import {claimSlot} from "../lib/orchestrator/runtime-slots";
@@ -83,7 +84,7 @@ if (scenario === 'wrong-session' && reviewLog) {
     process.exit(0);
 }
 if (['external','no-session','wrong-session'].includes(scenario) && !reviewLog) {
-    writeFileSync(receiptPath,JSON.stringify({reviewPath:home+'/draft.md'}));
+    writeFileSync(receiptPath,JSON.stringify({reviewPath:home+'/calls'}));
 } else {
     const path = ['src/','.'].includes(allowedPaths[0]) ? 'src/one' : allowedPaths[0];
     if (path.startsWith('src/')) {
@@ -116,6 +117,7 @@ beforeEach(() => {
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.test");
     git("commit", "--allow-empty", "-qm", "Initial");
+    git("branch", "main");
     base = git("rev-parse", "HEAD");
     projectId = withParaxDb(state, db => ensureProject(db, {slug: "app", localPath: repo}).id);
     env.PROJECT = projectId;
@@ -158,7 +160,7 @@ afterEach(() => {
 });
 
 /**
- * 通过正式写入器生成本轮工作稿和发布批次
+ * 发布正式方案、阶段批次和工程评审
  * @param modes 各项执行方式
  * @param first 首项的优先级或授权路径
  */
@@ -167,22 +169,26 @@ function prepare(modes: ExecutionMode[] = ["worker_worktree"], first?: Partial<P
     const tasks = modes.map((mode, i) => ({checked: false, priority: "P1" as const, component: "app", title: `Change ${i + 1}`,
         surfacedBy: "plan-eng-review \u2014 issue", effortHuman: "~1h" as const, effortCc: "~1min" as const,
         files: [i === 0 ? "src/" : `file${i}`], verify: "Check results", ...i === 0 ? first : {}}));
-    const ref = seedPlan(project, planKey, replaceImplementationTasks("# Plan: Changes\n", tasks, null), "feature");
-    const draftPath = join(box, "draft.md");
-    writeFileSync(draftPath, planBody(project, ref));
+    const ref = seedPlan(project, planKey, replaceImplementationTasks("# Plan: Changes\n", tasks, null), git("branch", "--show-current"));
     const phases = ["plan-review", "plan-case-review", "plan-eng-review"].map(phase => {
-        const input = join(box, `${phase}.json`);
-        writeFileSync(input, JSON.stringify(phase === "plan-eng-review" ? {tasks, placeholder: null} : {tasks: [], placeholder: "No tasks"}));
         execFileSync(process.execPath, [join(root, "bin/parax-phase-tasks.ts"), "publish", phase, ref, ref], {cwd: repo, env});
         const runId = withParaxDb(state, db => db.query<{run_id: string}, string[]>(
             "SELECT run_id FROM parax_phase_tasks WHERE phase=?").get(phase)!.run_id);
-        return {phase, input, runId};
+        return {phase, runId};
     });
-    const evidencePath = join(box, "evidence");
-    writeFileSync(evidencePath, "Inspected the agreed scope");
-    const dispatch = {planKey, draftPath, phases, build: ["check", "build"], regression: ["check", "regression"],
-        tasks: modes.map((executionMode, i) => ({taskKey: `T${i + 1}`, executionMode, agentCode: executionMode === "worker_readonly" ? "codex" : "claude",
-            dependsOn: i === 4 ? ["T1", "T2"] : [], unit: ["check", `unit${i + 1}`], evidencePath}))};
+    execFileSync(process.execPath, [join(root, "bin/parax-review-log.ts"), "write"], {cwd: repo, env, stdio: "pipe",
+        input: JSON.stringify({type: "plan-eng-review", plan: planKey, via: "autoplan", status: "clean", mode: "FULL_REVIEW",
+            unresolved: 0, issues_found: 0, critical_gaps: 0})});
+    const dispatch = {planKey, phases, build: ["check", "build"], regression: ["check", "regression"],
+        tasks: modes.map((executionMode, i) => {
+            const taskKey = `T${i + 1}`;
+            const evidencePath = join(box, `${taskKey}.json`);
+            if (executionMode === "current") {
+                writeFileSync(evidencePath, JSON.stringify({kind: "current_receipt", planKey, taskKey, status: "completed", summary: "Inspected the agreed scope"}));
+            }
+            return {taskKey, executionMode, agentCode: executionMode === "worker_readonly" ? "codex" : "claude",
+                dependsOn: i === 4 ? ["T1", "T2"] : [], unit: ["check", `unit${i + 1}`], evidencePath};
+        })};
     writeFileSync(file, JSON.stringify(dispatch));
     return dispatch;
 }
@@ -209,7 +215,7 @@ function calls() {
  * 检查临时树与分支均已清理
  */
 function cleaned() {
-    expect(git("branch", "--format=%(refname:short)")).toBe("feature");
+    expect(git("branch", "--format=%(refname:short)")).toBe("feature\nmain");
     expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
 }
 
@@ -285,17 +291,82 @@ test("a conflicting parallel claim returns queued without starting a viewer", ()
 test("preview and mismatched publication leave the saved Plan and jobs untouched", () => {
     recordSplits();
     const draft = prepare();
-    const empty = JSON.parse(readFileSync(draft.phases[0]!.input, "utf8"));
-    expect(replaceImplementationTasks("", empty.tasks, empty.placeholder)).toContain("_No tasks_");
+    const original = planBody(join(state, "projects/app"), `parax-plan://app/${planKey}`);
     const preview = run(0, "orchestrate", "--parallel", file);
-    expect(preview).toMatchObject({tasks: [{jobNo: 1, modelLabel: "Follow", allowedPaths: ["src/"]}], baseSha: base});
+    expect(preview).toMatchObject({tasks: [{jobNo: 1, assignment: "Change 1", modelLabel: "Follow", allowedPaths: ["src/"]}],
+        phaseRuns: draft.phases.map(p => p.runId), baseSha: base});
     draft.phases[2]!.runId = "older";
     writeFileSync(file, JSON.stringify(draft));
     expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
     expect(listProjectJobs(state, projectId)).toEqual([]);
     expect(existsSync(env.TMUX!)).toBeFalse();
-    expect(planBody(join(state, "projects/app"), `parax-plan://app/${planKey}`)).toBe(readFileSync(draft.draftPath, "utf8"));
+    expect(planBody(join(state, "projects/app"), `parax-plan://app/${planKey}`)).toBe(original);
     cleaned();
+});
+
+test.each(["missing", "issues_open", "stale", "other commit"])("a %s engineering review creates no parallel jobs", reason => {
+    prepare(["current"]);
+    withParaxDb(state, db => {
+        if (reason === "missing") {
+            db.run("DELETE FROM parax_reviews");
+        } else if (reason === "issues_open") {
+            db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, project_id, plan_id, branch, kind, status, commit_sha)
+                SELECT 'open', created_by, created_at, updated_by, updated_at, project_id, plan_id, branch, kind, 'issues_open', commit_sha FROM parax_reviews`);
+        } else if (reason === "stale") {
+            db.run("UPDATE parax_reviews SET created_at=?", [new Date(Date.now() - 8 * 86400000).toISOString()]);
+        } else {
+            db.run("UPDATE parax_reviews SET commit_sha='old'");
+        }
+    });
+    expect(run(1, "orchestrate", "--parallel", file, "--approve").action).toBe("unmatched");
+    expect(listProjectJobs(state, projectId)).toEqual([]);
+});
+
+test.each(["develop", "configured", "unknown base"])("worktree dispatch rejects %s before creating a job", branch => {
+    if (branch === "develop") {
+        git("branch", "-m", "develop");
+    } else if (branch === "configured") {
+        writeProjectSettings("app", {protected_branches: ["feat*"]}, env, repo);
+    } else {
+        git("branch", "-d", "main");
+    }
+    prepare();
+    const child = Bun.spawnSync([...cli, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    expect(child.exitCode).toBe(1);
+    expect(child.stderr.toString()).toContain("development branch");
+    expect(listProjectJobs(state, projectId)).toEqual([]);
+});
+
+test("integration honors protection configured after dispatch", async () => {
+    prepare();
+    const child = await hold();
+    writeProjectSettings("app", {protected_branches: ["feature"]}, env, repo);
+    writeFileSync(join(box, "go"), "");
+    expect(await child.exited).toBe(1);
+    expect((await new Response(child.stdout).json() as Result).action).toBe("blocked");
+    expect(git("rev-parse", "HEAD")).toBe(base);
+});
+
+test("a stop during checkout inspection prevents the pending merge", () => {
+    prepare();
+    const child = Bun.spawnSync([process.execPath, "-e", `
+        import {spyOn} from "bun:test";
+        import * as tree from "${root}/lib/orchestrator/batch-worktree.ts";
+        import {withParaxDb} from "${root}/lib/db";
+        import {listProjectJobs,transitionJobStatus} from "${root}/lib/orchestrator/runtime-store.ts";
+        const git = tree.git;
+        spyOn(tree, "git").mockImplementation((cwd, ...args) => {
+            const out = git(cwd, ...args);
+            if (cwd === process.cwd() && args[0] === "status") {
+                const job = listProjectJobs(process.env.PARAX_STATE_ROOT, process.env.PROJECT)[0];
+                withParaxDb(process.env.PARAX_STATE_ROOT, db => transitionJobStatus(db, job.id, "merge_pending", "blocked"));
+            }
+            return out;
+        });
+        await import("${cli[1]}");`, "--", cli[1]!, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    expect(child.exitCode).toBe(1);
+    expect(JSON.parse(child.stdout.toString()).action).toBe("blocked");
+    expect(git("rev-parse", "HEAD")).toBe(base);
 });
 
 test("disjoint workers queue in completion order, merge by job number and refresh only after the wave", () => {
@@ -304,7 +375,7 @@ test("disjoint workers queue in completion order, merge by job number and refres
     const result = run(0, "orchestrate", "--parallel", file, "--approve");
     const {jobs, runs} = result;
     expect(jobs.map(job => job.status)).toEqual(Array(5).fill("completed"));
-    expect(runs.map(run => run.job_id)).toEqual([jobs[0]!.id, jobs[1]!.id, jobs[2]!.id, jobs[4]!.id]);
+    expect(runs.map(call => call.job_id)).toEqual([jobs[0]!.id, jobs[1]!.id, jobs[2]!.id, jobs[4]!.id]);
     expect(readFileSync(join(box, "order"), "utf8")).toBe(base);
     const merges = git("log", "--first-parent", "--merges", "--reverse", "--format=%H").split("\n");
     expect(merges.map(id => git("show", "-s", "--format=%s", `${id}^2`))).toEqual(["T1", "T2", "T5"]);
@@ -338,17 +409,62 @@ test("the gate retains the exact violating path and explicit cancellation remove
     cleaned();
 });
 
+test.each(["Plan", "text", "kind", "planKey", "taskKey", "status", "summary", "batchId", "jobId"])("current rejects invalid evidence: %s", field => {
+    const path = prepare(["current"]).tasks[0]!.evidencePath;
+    const receipt = JSON.parse(readFileSync(path, "utf8"));
+    if (field === "Plan") {
+        writeFileSync(path, planBody(join(state, "projects/app"), `parax-plan://app/${planKey}`));
+    } else if (field === "text") {
+        writeFileSync(path, "Inspected the agreed scope");
+    } else {
+        writeFileSync(path, JSON.stringify({...receipt, [field]: field === "summary" ? "  " : "other"}));
+    }
+    const result = run(1, "orchestrate", "--parallel", file, "--approve");
+    expect(result.jobs[0]!.status).toBe("blocked");
+    expect(result.runs).toEqual([]);
+});
+
 test("a missing current receipt holds the whole wave until evidence arrives", () => {
     const draft = prepare(["worker_worktree", "current"]);
     const evidence = draft.tasks[1]!.evidencePath;
+    const receipt = readFileSync(evidence);
     rmSync(evidence);
     const result = run(1, "orchestrate", "--parallel", file, "--approve");
     expect(result.jobs.map(job => job.status)).toEqual(["merge_pending", "blocked"]);
     expect(git("rev-parse", "HEAD")).toBe(base);
-    writeFileSync(evidence, "Reviewed the scope");
+    writeFileSync(evidence, JSON.stringify({...JSON.parse(receipt.toString()), jobId: result.jobs[1]!.id, batchId: result.jobs[1]!.batch_id}));
     expect(run(0, "resume", result.jobs[1]!.id).action).toBe("completed");
     expect(calls()).toHaveLength(1);
     cleaned();
+});
+
+test.each(["merge", "cancel"])("%s removes only the managed worktree browser directory", async action => {
+    prepare();
+    const child = await hold();
+    const job = listProjectJobs(state, projectId)[0]!;
+    const project = join(state, "projects/app");
+    const browser = join(project, "browser/worktrees", worktreeBrowserKey(job.worktree_path!)!);
+    mkdirSync(browser, {recursive: true});
+    writeFileSync(join(browser, "browser.log"), "worker");
+    const shared = ["browser", "designs", "qa-runs"].map(name => join(project, name));
+    for (const dir of shared) {
+        mkdirSync(dir, {recursive: true});
+        writeFileSync(join(dir, "keep"), "primary");
+    }
+    if (action === "cancel") {
+        expect(run(0, "stop", job.id, "--cancel").action).toBe("cancelled");
+        expect(await child.exited).toBe(1);
+    } else {
+        writeFileSync(join(box, "go"), "");
+        expect(await child.exited).toBe(0);
+    }
+    expect(existsSync(job.worktree_path!)).toBeFalse();
+    expect(existsSync(browser)).toBeFalse();
+    for (const dir of shared) {
+        expect(readFileSync(join(dir, "keep"), "utf8")).toBe("primary");
+    }
+    expect(existsSync(join(state, "parax.db"))).toBeTrue();
+    expect(listProjectJobs(state, projectId)[0]!.id).toBe(job.id);
 });
 
 test("uncommitted authorized work survives instead of being discarded after merging", () => {
@@ -576,6 +692,26 @@ test("a malformed worker receipt still preserves violations and native metadata"
     expect(git("rev-parse", "HEAD")).toBe(base);
 });
 
+test("disabled parallel review blocks before route lookup", () => {
+    env.SCENARIO = "external";
+    prepare();
+    withParaxDb(state, db => {
+        setMaxConcurrency(db, 1);
+        db.run("UPDATE parax_user_configs SET external_reviews='disabled'");
+    });
+    const child = Bun.spawnSync([process.execPath, "-e", `
+        import {spyOn} from "bun:test";
+        import * as routes from "${root}/lib/agents/routes.ts";
+        spyOn(routes, "resolveExternalRoute").mockImplementation(() => {
+            throw new Error("Unexpected route lookup");
+        });
+        await import("${cli[1]}");`, "--", cli[1]!, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    expect(child.exitCode).toBe(1);
+    expect(child.stderr.toString()).not.toContain("Unexpected route lookup");
+    expect(JSON.parse(JSON.parse(child.stdout.toString()).jobs[0].result_summary_json).reason).toBe("External review unavailable");
+    expect(calls()).toHaveLength(1);
+});
+
 test("external review waits for a main session ID and cannot silently start a new main thread", () => {
     env.SCENARIO = "no-session";
     prepare();
@@ -590,12 +726,13 @@ test("external review waits for a main session ID and cannot silently start a ne
 test("two resumes keep the original pending commit after the branch moves", () => {
     const draft = prepare(["worker_worktree", "current"]);
     const evidence = draft.tasks[1]!.evidencePath;
+    const receipt = readFileSync(evidence);
     rmSync(evidence);
     const job = run(1, "orchestrate", "--parallel", file, "--approve").jobs[0]!;
     expect(job.status).toBe("merge_pending");
     const original = JSON.parse(job.result_summary_json!).commit;
     git("-C", job.worktree_path!, "commit", "--allow-empty", "-qm", "Changed");
-    writeFileSync(evidence, "Ready");
+    writeFileSync(evidence, receipt);
     for (let i = 0; i < 2; i++) {
         const current = run(1, "resume", job.id).jobs[0]!;
         expect(current.status).toBe("blocked");
@@ -616,6 +753,18 @@ test("a run already settled by the pool stays interrupted without rejecting the 
     expect(result.runs[0]).toMatchObject({status: "interrupted", exit_code: null});
     expect(result.jobs[0]!.status).toBe("blocked");
     expect(result.active).toBe(0);
+    expect(JSON.parse(result.jobs[0]!.result_summary_json!).ready).not.toBeTrue();
+});
+
+test("resume never promotes a saved ready receipt from an interrupted run", () => {
+    prepare();
+    env.SCENARIO = "dirty";
+    const job = run(1, "orchestrate", "--parallel", file, "--approve").jobs[0]!;
+    git("-C", job.worktree_path!, "restore", "src/one");
+    expect(JSON.parse(job.result_summary_json!).ready).toBeTrue();
+    withParaxDb(state, db => db.run("UPDATE parax_job_runs SET status='interrupted' WHERE job_id=?", [job.id]));
+    expect(run(1, "resume", job.id).action).toBe("blocked");
+    expect(git("rev-parse", "HEAD")).toBe(base);
 });
 
 test("stop records detached children and still reaps the other workers before cancellation", async () => {
@@ -653,7 +802,7 @@ test("the job runner handles stop and resume without the mode router", () => {
     }
 });
 
-test.each(["cancelled", "failed"] as const)("stop preserves %s ahead of a completed last job", status => {
+test.each(["cancelled", "failed"] as const)("stop and resume preserve %s ahead of a completed last job", status => {
     env.SCENARIO = "offline";
     prepare(["worker_worktree", "current"]);
     const [job, last] = run(1, "orchestrate", "--parallel", file, "--approve").jobs;
@@ -666,6 +815,7 @@ test.each(["cancelled", "failed"] as const)("stop preserves %s ahead of a comple
     const stopped = run(0, "stop", job!.batch_id);
     expect(stopped.action).toBe(status);
     expect(stopped.handoff).toBeUndefined();
+    expect(run(0, "resume", job!.batch_id).action).toBe(status);
 });
 
 test("a mismatched continuation keeps the original main session for resume", () => {

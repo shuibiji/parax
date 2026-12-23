@@ -12,7 +12,7 @@ import {
     claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
 import {replaceImplementationTasks} from "../lib/artifacts/plan-artifact";
-import {planBody, seedCase, seedPlan} from "./helpers/artifact-handoff";
+import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
 const root = join(import.meta.dir, "..");
 const key = "app--feature-plan-20261010-123000.md";
@@ -339,7 +339,7 @@ function accept(session?: string, source: "user" | "agent" = "user") {
 }
 
 /**
- * 发布本轮计划与适用阶段输入
+ * 发布本轮计划与适用阶段批次
  * @param reviewed 同时登记完整评审和分工材料
  */
 function publish(reviewed = false) {
@@ -351,14 +351,10 @@ function publish(reviewed = false) {
     if (!reviewed) {
         return;
     }
-    const draftPath = join(home, "draft");
-    writeFileSync(draftPath, planBody(project, ref));
     const inputs = phases.map(phase => {
-        const input = join(home, phase);
-        writeFileSync(input, JSON.stringify(phase === "plan-eng-review" ? {tasks: [task], placeholder: null} : {tasks: [], placeholder: "Empty"}));
         exec(process.execPath, join(root, "bin/parax-phase-tasks.ts"), "publish", phase, ref, ref);
         const runId = withParaxDbReadOnly(state, db => db.query<{run_id: string}, string[]>("SELECT run_id FROM parax_phase_tasks WHERE phase=?").get(phase)!.run_id);
-        return {phase, runId, input};
+        return {phase, runId};
     });
     const voice = {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0};
     const batch = join(home, "batch");
@@ -369,8 +365,10 @@ function publish(reviewed = false) {
     exec(process.execPath, log, "write-autoplan", ref, batch);
     execFileSync(process.execPath, [log, "write"], {cwd: repo, env, stdio: "pipe", input: JSON.stringify({type: "plan-case-review", plan: key,
         via: "autoplan", status: "clean", unresolved: 0, issues_found: 0})});
-    writeFileSync(join(home, "dispatch"), JSON.stringify({planKey: key, draftPath, phases: inputs, tasks: [{taskKey: "T1", executionMode: "current",
-        agentCode: "claude", dependsOn: [], evidencePath: draftPath}]}));
+    const evidencePath = join(home, "receipt.json");
+    writeFileSync(evidencePath, JSON.stringify({kind: "current_receipt", planKey: key, taskKey: "T1", status: "completed", summary: "Reviewed search"}));
+    writeFileSync(join(home, "dispatch"), JSON.stringify({planKey: key, phases: inputs, tasks: [{taskKey: "T1", executionMode: "current",
+        agentCode: "claude", dependsOn: [], evidencePath}]}));
 }
 
 test("standard stops after one step and guided waits for both gates before delivery", () => {
@@ -431,6 +429,28 @@ test("auto hands an explicit approved dispatch to the batch runner before Review
     expect(JSON.parse(batch.jobs[0]!.result_summary_json!)).toMatchObject({taskKey: "T1", wave: 1});
     expect(result.jobs.slice(1).map(j => j.skill_name)).toEqual(["review", "qa", "ship"]);
 }, 15000);
+
+test("a failed worker PID save reaps the spawned parallel process before returning", () => {
+    publish(true);
+    withParaxDb(state, db => db.run(`CREATE TRIGGER reject_pid BEFORE UPDATE ON parax_jobs
+        WHEN json_extract(NEW.result_summary_json,'$.workerPid') IS NOT NULL
+        BEGIN SELECT RAISE(ABORT,'worker PID refused'); END`));
+    const cli = join(root, "bin/parax.ts");
+    const parent = Bun.spawnSync([process.execPath, "-e", `
+        const spawn = Bun.spawn;
+        Bun.spawn = (args, options) => {
+            const child = spawn(args, options);
+            if (args.includes("--parallel")) {
+                child.exited.then(() => console.error("parallel child exited"));
+            }
+            return child;
+        };
+        await import("${cli}");`, "--", cli, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve"],
+    {cwd: repo, env});
+    expect(parent.exitCode).toBe(1);
+    expect(JSON.parse(JSON.parse(parent.stdout.toString()).jobs[0].result_summary_json).reason).toBe("worker PID refused");
+    expect(parent.stderr.toString()).toContain("parallel child exited");
+});
 
 for (const event of [{type: "outside_review", proposal: {goals: ["Change API"]}}, {type: "hard_stop", reason: "goal_conflict"},
     {type: "hard_stop", reason: "accept_risk"}, {type: "hard_stop", reason: "missing_permission"}]) {
@@ -1167,6 +1187,31 @@ test.each([
     expect(result.jobs[waiting.jobs.length - 1]!.status).toBe("blocked");
     expect(result.summary.guard.approvals.at(-1)).toMatchObject({gate: "autoplan_final_approve", gateVersion: 2});
     expect(result.summary.url).toBe(url);
+}, 15000);
+
+test("only a signed direct successor releases the old step and rewinds all reviews", () => {
+    publish();
+    env.REVIEW_EVENTS = JSON.stringify([{...revision, changeType: "architecture"}]);
+    const waiting = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
+    delete env.REVIEW_EVENTS;
+    const project = join(state, "projects/app");
+    const unrelated = seedPlan(project, key.replace("123000", "123001"), body, "feature");
+    const session = waiting.first.batch_id;
+    appendEvent(state, "app", createDecision({source: "user", session, decision: `Plan Accept v2 ${unrelated}`}, {}));
+    const pending = run(0, "resume", session);
+    expect(pending.first.status).toBe("gate_pending");
+    expect(pending.summary).toMatchObject({planPath: ref, awaitingRevision: true, step: waiting.summary.step});
+    expect(pending.runs).toEqual(waiting.runs);
+    const successor = seedPlan(project, key.replace("123000", "123003"), body.replace("Search", `Search\n\nSupersedes: ${key}`), "feature");
+    appendEvent(state, "app", createDecision({source: "user", session, decision: `Plan Accept v2 ${successor}`}, {}));
+    env.STOP_EVENT = JSON.stringify({type: "decision", reason: "Review the replacement"});
+    const revised = run(0, "resume", session);
+    expect(revised.summary.planPath).toBe(successor);
+    expect(revised.summary.awaitingRevision).toBeUndefined();
+    expect(revised.summary.pending).toEqual(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", ...delivery]);
+    expect(revised.jobs[waiting.jobs.length - 1]!.status).toBe("blocked");
+    expect(revised.jobs.at(-1)!.skill_name).toBe("plan-review");
+    expect(JSON.parse(revised.jobs.at(-1)!.result_summary_json!).planPath).toBe(successor);
 }, 15000);
 
 test("a changed Plan at Ship defaults to full review and waits for a new clean engineering result", () => {

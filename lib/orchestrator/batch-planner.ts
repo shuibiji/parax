@@ -8,7 +8,7 @@ import {withTransaction} from "../db";
 import {createJobBatch} from "./runtime-store";
 import type {ExecutionMode, JobSkill, JobStatus, WorkflowMode} from "./runtime-types";
 
-// 工作稿中的任务以批内唯一键引用前置任务
+// 正式方案中的任务以批内唯一键引用前置任务
 export interface WaveTaskInput {
     taskKey: string;
     skillName: JobSkill;
@@ -29,11 +29,11 @@ interface PlannedWave {
     tasks: readonly PlannedTask[];
 }
 
-// 最终关口按建批顺序展示分工，保留本轮阶段输入供读回核对
+// 最终关口按建批顺序展示分工，列出本轮阶段批次
 export interface DispatchPreview {
     workflowMode: Extract<WorkflowMode, "guided">;
     baseSha: string;
-    retainedInputs: readonly string[];
+    phaseRuns: readonly string[];
     tasks: readonly (PlannedTask & {wave: number; modelLabel: string; effortLabel: string})[];
 }
 
@@ -110,24 +110,24 @@ export function planExecutionWaves(tasks: readonly WaveTaskInput[]): PlannedWave
 }
 
 /**
- * 按本轮工作稿排出最终关口的一屏分工
- * @param draftTasks 工作稿中的任务分工
- * @param retainedInputs 本轮适用阶段保留的输入路径
+ * 按本轮正式方案排出最终关口的一屏分工
+ * @param selectedTasks 正式方案中的任务分工
+ * @param phaseRuns 本轮适用阶段的批次编号
  * @param baseSha 当前目标分支的提交
  */
-export function buildGuidedDispatchPreview(draftTasks: readonly WaveTaskInput[], retainedInputs: readonly string[],
+export function buildGuidedDispatchPreview(selectedTasks: readonly WaveTaskInput[], phaseRuns: readonly string[],
     baseSha: string): DispatchPreview {
-    const tasks = planExecutionWaves(draftTasks).flatMap(({wave, tasks: waveTasks}) => waveTasks.map(task => {
+    const tasks = planExecutionWaves(selectedTasks).flatMap(({wave, tasks: waveTasks}) => waveTasks.map(task => {
         const modelOverride = task.modelOverride?.trim() || null;
         const effortOverride = task.effortOverride?.trim() || null;
         return {...task, wave, modelOverride, effortOverride,
             modelLabel: modelOverride ?? "Follow", effortLabel: effortOverride ?? "Follow"};
     }));
-    return {workflowMode: "guided", baseSha, retainedInputs: [...retainedInputs], tasks};
+    return {workflowMode: "guided", baseSha, phaseRuns: [...phaseRuns], tasks};
 }
 
 /**
- * 在同一写事务内核对获批工作稿的发布结果并锁定整批分工
+ * 在同一写事务内核对获批方案的发布结果并锁定整批分工
  * @param db 写连接
  * @param input 项目、关口预览、明确批准标记和本轮发布读回核对函数
  */

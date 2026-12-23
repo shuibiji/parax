@@ -4,6 +4,7 @@
 
 import {lstatSync, readlinkSync, realpathSync} from "node:fs";
 import {isAbsolute, parse, resolve, sep} from "node:path";
+import {worktreeBrowserKey} from "../browser/browser-state";
 
 interface Worktree {
     repoRoot: string;
@@ -128,7 +129,7 @@ export function inspectWorktree(tree: Worktree): string | undefined {
  * @param tree 受管工作树
  * @param result 集成端确认的清理条件
  */
-export function cleanupWorktree(tree: Worktree, result: Cleanup): void {
+export function cleanupWorktree(tree: Worktree, result: Cleanup) {
     const ready = "merged" in result ? result.merged && result.verified : result.cancelled && result.workersExited;
     if (!ready) {
         throw new Error("Worktree cleanup is not confirmed");
@@ -138,7 +139,9 @@ export function cleanupWorktree(tree: Worktree, result: Cleanup): void {
         throw new Error("Refusing to remove an unmanaged worktree");
     }
     const {repoRoot, branchName} = tree;
+    const browserKey = worktreeBrowserKey(tree.worktreePath);
     // Git 要求用两次 force 显式移除带锁的工作树
     git(repoRoot, "worktree", "remove", "--force", "--force", path);
     git(repoRoot, "branch", "-D", "--", branchName);
+    return browserKey;
 }

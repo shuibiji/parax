@@ -2,17 +2,20 @@
  * @fileoverview 按获批波次派发受管任务，在开发分支串行合入并复验
  */
 import type {Database} from "bun:sqlite";
-import {existsSync, readFileSync} from "node:fs";
+import {existsSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
 import {resolveExternalRoute} from "../agents/routes";
 import {
     findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
 } from "../db";
-import {parsePlanArtifact, PLAN_REVIEW_PHASES, planRow, readImplementationTaskDrafts, storedSnapshot} from "../artifacts/plan-artifact";
-import {deriveSlug, paraxStateRoot, readUserConfig} from "../config/settings";
+import {parsePlanArtifact, PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../artifacts/plan-artifact";
+import {stopBrowserDaemon} from "../browser/browser-daemon-client";
+import {browserPaths, readBrowserState} from "../browser/browser-state";
+import {deriveSlug, paraxStateRoot, readUserConfig, resolveBranchSettings} from "../config/settings";
+import {detectBase, protectionStatus} from "../safety/branch-guard";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
-import {published} from "./runtime-evidence";
+import {planReviews, published} from "./runtime-evidence";
 import {checkIntegrationGate, type Violation} from "./batch-merge-gate";
 import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
 import {reconcileJob} from "./runtime-recovery";
@@ -24,7 +27,7 @@ import {
     countActiveJobRuns, findJob, finishJobRun, isRunOpen, listProjectJobs, markJobRunRunning, patchJob, readBatchSnapshot,
     transitionJobStatus, type RunEnd, type RunReceipt,
 } from "./runtime-store";
-import {JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, type JobStatus} from "./runtime-types";
+import {ENG_REVIEW_MAX_AGE_MS, JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, type JobStatus} from "./runtime-types";
 import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./batch-worktree";
 
 const stateRoot = paraxStateRoot();
@@ -34,8 +37,7 @@ const directory = projectStateDir(stateRoot, slug);
 type Lane = Omit<WaveTaskInput, "skillName" | "assignment" | "allowedPaths"> & {unit?: string[]; evidencePath?: string};
 export interface Dispatch {
     planKey: string;
-    draftPath: string;
-    phases: {phase: PhaseTaskRow["phase"]; input: string; runId: string}[];
+    phases: {phase: PhaseTaskRow["phase"]; runId: string}[];
     tasks: Lane[];
     build?: string[];
     regression: string[];
@@ -95,25 +97,19 @@ function record(db: Database, job: Pick<JobRow, "id" | "status">, fields: Partia
 }
 
 /**
- * 按发布顺序核对保留输入和本次读回的任务，空批按标记判断
- * @param rows 当前阶段的正式记录
- * @param input 本轮输入路径
+ * 仅允许在已确认未受保护的开发分支派发和合入
+ * @param repoRoot 开发仓库根目录
+ * @param branch 当前开发分支
  */
-function matchesInput(rows: PhaseTaskRow[], input: string) {
-    const {tasks} = readImplementationTaskDrafts(input);
-    if (!tasks.length) {
-        return rows[0]?.record_kind === "empty-run";
+function requireDevelopmentBranch(repoRoot: string, branch: string) {
+    const {baseBranch, protectedBranches} = resolveBranchSettings(slug);
+    if (protectionStatus(branch, detectBase(repoRoot, baseBranch), protectedBranches) !== false) {
+        throw new Error("A development branch is required");
     }
-    return rows.length === tasks.length && tasks.every((t, i) => {
-        const r = rows[i]!;
-        return !t.checked && r.title === t.title && r.component === t.component && r.priority === t.priority
-            && r.files_json === JSON.stringify(t.files) && r.verify === t.verify && r.effort_cc === t.effortCc
-            && r.effort_human === t.effortHuman && t.surfacedBy === `${r.phase} \u2014 ${r.source_finding}`;
-    });
 }
 
 /**
- * 从本轮工作稿取任务和授权路径，批准后在建批事务内读回正式成果
+ * 从正式方案读取任务和授权路径，批准后在建批事务内核对发布记录
  * @param file 本轮分工文件
  * @param approved 是否明确批准本次分工
  */
@@ -123,49 +119,60 @@ function dispatch(file: string, approved: boolean) {
     if (!tasks.length) {
         return null;
     }
-    const draft = readFileSync(input.draftPath, "utf8");
-    const plan = parsePlanArtifact(draft);
     const repoRoot = git(process.cwd(), "rev-parse", "--show-toplevel").trimEnd();
     const branch = git(repoRoot, "symbolic-ref", "--short", "HEAD").trimEnd();
     const baseSha = git(repoRoot, "rev-parse", "HEAD").trim();
-    const open = new Map(plan.implementationTasks?.tasks.filter(t => !t.checked).map(t => [t.id, t]));
-    const priorityKeys = tasks.filter(t => open.get(t.taskKey)?.priority !== "P3").map(t => t.taskKey);
-    const specs: WaveTaskInput[] = tasks.map(lane => {
-        const task = open.get(lane.taskKey);
-        if (!task) {
-            throw new Error(`Missing draft task: ${lane.taskKey}`);
-        }
-        const writes = lane.executionMode === "worker_worktree";
-        if (writes && (branch === "main" || !lane.unit?.length || !regression?.length)) {
-            throw new Error("A development branch, unit command and combined regression are required");
-        }
-        const dependsOn = task.priority === "P3" ? [...new Set([...lane.dependsOn, ...priorityKeys])] : lane.dependsOn;
-        return {...lane, dependsOn, skillName: "implement", assignment: task.title, allowedPaths: writes ? task.files : []};
-    });
-    const preview = buildGuidedDispatchPreview(specs, phases.map(p => p.input), baseSha);
-    // 排班比较路径段，集成门还需要获批目录末尾的斜杠
-    for (const task of preview.tasks) {
-        const original = specs.find(t => t.taskKey === task.taskKey)!;
-        task.allowedPaths = task.allowedPaths.map((path, i) => path !== "." && original.allowedPaths[i]!.endsWith("/") ? `${path}/` : path);
+    if (tasks.some(task => task.executionMode === "worker_worktree")) {
+        requireDevelopmentBranch(repoRoot, branch);
     }
-    if (!approved) {
-        return {...preview, branch, planKey, build, regression};
-    }
-    return write(db => {
+
+    /**
+     * 在预览或建批所用的连接上读取同一版方案
+     * @param db 当前连接
+     */
+    function prepare(db: Database) {
         const projectId = findProject(db, slug)?.id;
         if (!projectId) {
             return null;
         }
         const row = planRow(db, projectId, planKey);
+        const plan = parsePlanArtifact(storedSnapshot(slug, row).body);
+        const open = new Map(plan.implementationTasks?.tasks.filter(t => !t.checked).map(t => [t.id, t]));
+        const priorityKeys = tasks.filter(t => open.get(t.taskKey)?.priority !== "P3").map(t => t.taskKey);
+        const specs: WaveTaskInput[] = tasks.map(lane => {
+            const task = open.get(lane.taskKey);
+            if (!task) {
+                throw new Error(`Missing Plan task: ${lane.taskKey}`);
+            }
+            const writes = lane.executionMode === "worker_worktree";
+            if (writes && (!lane.unit?.length || !regression?.length)) {
+                throw new Error("A unit command and combined regression are required");
+            }
+            const dependsOn = task.priority === "P3" ? [...new Set([...lane.dependsOn, ...priorityKeys])] : lane.dependsOn;
+            return {...lane, dependsOn, skillName: "implement", assignment: task.title, allowedPaths: writes ? task.files : []};
+        });
+        const preview = buildGuidedDispatchPreview(specs, phases.map(p => p.runId), baseSha);
+        // 排班比较路径段，集成门还需要获批目录末尾的斜杠
+        for (const task of preview.tasks) {
+            const original = specs.find(t => t.taskKey === task.taskKey)!;
+            task.allowedPaths = task.allowedPaths.map((path, i) => path !== "." && original.allowedPaths[i]!.endsWith("/") ? `${path}/` : path);
+        }
+        if (!approved) {
+            return {...preview, branch, planKey, build, regression};
+        }
         const batches = Object.fromEntries(phases.map(p => [p.phase, p.runId]));
         const needsDesign = plan.proposedDesign || plan.approvedDesignDirection || plan.approvedMockups.length;
         const required = PLAN_REVIEW_PHASES.filter(phase => phase !== "plan-design-review" || needsDesign);
-        const batch = confirmAndPersistDispatch(db, {projectId, preview, approved, readBackApproved: connection =>
-            row.branch === branch && storedSnapshot(slug, row).body === draft && required.every(phase => batches[phase])
-            && phases.every(({phase, runId, input: phaseInput}) => {
-                const rows = published(connection, projectId, row.id, branch, phase);
-                return rows[0]?.run_id === runId && rows[0].commit_sha === baseSha && matchesInput(rows, phaseInput);
-            })});
+        const batch = confirmAndPersistDispatch(db, {projectId, preview, approved, readBackApproved: connection => {
+            const engineering = planReviews(connection, projectId, row.id).find(r => r.branch === branch && r.kind === "plan-eng-review");
+            return row.branch === branch && required.every(phase => batches[phase])
+                && engineering?.status === "clean" && Date.now() - Date.parse(engineering.created_at) <= ENG_REVIEW_MAX_AGE_MS
+                && engineering.commit_sha === git(repoRoot, "rev-parse", "--short", "HEAD").trim()
+                && phases.every(({phase, runId}) => {
+                    const rows = published(connection, projectId, row.id, branch, phase);
+                    return rows[0]?.run_id === runId && rows[0].commit_sha === baseSha;
+                });
+        }});
         if (!batch) {
             return null;
         }
@@ -176,7 +183,8 @@ function dispatch(file: string, approved: boolean) {
                 build, regression, unit: lane.unit, evidencePath: lane.executionMode === "current" ? lane.evidencePath : undefined});
         }
         return batch.batchId;
-    });
+    }
+    return approved ? write(prepare) : withParaxDbReadOnly(stateRoot, prepare, "snapshot");
 }
 
 /**
@@ -259,17 +267,20 @@ function finishActive(run: JobRunRow, end: RunEnd) {
  */
 function completeCurrent(job: JobRow, state: State) {
     try {
-        if (state.evidencePath && readFileSync(state.evidencePath, "utf8").trim()) {
-            write(db => {
-                transitionJobStatus(db, job.id, JOB_STATUS.QUEUED, JOB_STATUS.RUNNING);
-                transitionJobStatus(db, job.id, JOB_STATUS.RUNNING, JOB_STATUS.COMPLETED);
-            });
-            return;
+        const receipt = state.evidencePath && JSON.parse(readFileSync(state.evidencePath, "utf8"));
+        if (receipt?.kind !== "current_receipt" || receipt.planKey !== state.planKey || receipt.taskKey !== state.taskKey
+            || receipt.status !== "completed" || typeof receipt.summary !== "string" || !receipt.summary.trim()
+            || (receipt.batchId !== undefined && receipt.batchId !== job.batch_id)
+            || (receipt.jobId !== undefined && receipt.jobId !== job.id)) {
+            throw new Error("Invalid current session receipt");
         }
+        write(db => {
+            transitionJobStatus(db, job.id, JOB_STATUS.QUEUED, JOB_STATUS.RUNNING);
+            transitionJobStatus(db, job.id, JOB_STATUS.RUNNING, JOB_STATUS.COMPLETED);
+        });
     } catch (error) {
-        return block(job, error, state);
+        block(job, error, state);
     }
-    block(job, new Error("Missing current session evidence"), state);
 }
 
 /**
@@ -328,7 +339,6 @@ function readWorkerResult(state: State, call: SupervisedResult, external: boolea
     if (receiptPath) {
         const reply: Pick<State, "reviewPath"> = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, "utf8")) : {};
         state.reviewPath = reply.reviewPath;
-        state.ready = !state.reviewPath;
         delete state.reviewLog;
         if (state.reviewPath && !state.stepSessionId) {
             return new Error("Missing main session for external review");
@@ -344,10 +354,13 @@ async function execute(job: JobRow) {
     const state = summary(job);
     const {baseSha, repoRoot, reviewPath, reviewLog} = state;
     const mode = job.execution_mode;
-    const external = reviewPath && !reviewLog ? resolveExternalRoute(stateRoot, job.agent_code) : null;
-    if (external && (!state.stepSessionId || !existsSync(reviewPath!) || readUserConfig()?.external_reviews === "disabled")) {
-        block(job, new Error("External review unavailable"));
-        return true;
+    let external = null;
+    if (reviewPath && !reviewLog) {
+        if (readUserConfig()?.external_reviews === "disabled" || !state.stepSessionId || !existsSync(reviewPath)) {
+            block(job, new Error("External review unavailable"));
+            return true;
+        }
+        external = resolveExternalRoute(stateRoot, job.agent_code);
     }
     const agent = external?.target ?? job.agent_code;
     const claim = claimSlot(stateRoot, {jobId: job.id, executionMode: mode, spawnsManagedCli: mode !== "current",
@@ -390,6 +403,7 @@ async function execute(job: JobRow) {
             const owned = next ? releaseSlotForNextStage(stateRoot, run, receipt) : finishActive(run, {...receipt, status});
             settled = true;
             if (job.worktree_path) {
+                state.ready = owned && !stopped && call.status === RUN_STATUS.OK && !escaped && !state.reviewPath;
                 gate(job, state);
             }
             if (!owned) {
@@ -432,11 +446,21 @@ async function integrate(job: JobRow) {
     const state = summary(job);
     const {repoRoot, branch, build, unit, regression} = state;
     const tree = treeOf(job);
+    requireDevelopmentBranch(repoRoot, branch);
     if (git(repoRoot, "symbolic-ref", "--short", "HEAD").trimEnd() !== branch || git(repoRoot, "status", "--porcelain", "-z")) {
         throw new Error("Development checkout changed or has unresolved changes");
     }
     const tip = state.commit!;
-    git(repoRoot, "merge", "--no-ff", "--no-edit", tip);
+    const merged = write(db => {
+        if (findJob(db, job.id)!.status !== JOB_STATUS.MERGE_PENDING) {
+            return false;
+        }
+        git(repoRoot, "merge", "--no-ff", "--no-edit", tip);
+        return true;
+    });
+    if (!merged) {
+        return;
+    }
     for (const command of [...build ? [build] : [], unit!, regression]) {
         // 停派与启动复验共用写锁，停派时能拿到正在执行的进程组
         const check = write(db => {
@@ -475,21 +499,42 @@ async function integrate(job: JobRow) {
         || git(tree.worktreePath, "rev-parse", "HEAD").trim() !== tip || git(tree.worktreePath, "status", "--porcelain", "-z")) {
         throw new Error("Verification left unintegrated changes");
     }
-    write(db => {
+    return write(db => {
         transitionJobStatus(db, job.id, JOB_STATUS.MERGE_PENDING, JOB_STATUS.COMPLETED);
-        cleanupWorktree(tree, {merged: true, verified: true});
+        return cleanupWorktree(tree, {merged: true, verified: true});
     });
+}
+
+/**
+ * 在工作树清理事务结束后关闭该树的浏览器并移除运行目录
+ * @param browserKey 删除工作树前取得的浏览器目录键
+ */
+async function cleanupBrowser(browserKey: string | undefined) {
+    if (!browserKey) {
+        return;
+    }
+    const paths = browserPaths(stateRoot, slug, undefined, browserKey);
+    const state = readBrowserState(paths.daemonFile);
+    if (state) {
+        await stopBrowserDaemon(state, true);
+    }
+    rmSync(paths.browserDir, {recursive: true, force: true});
 }
 
 /**
  * 恢复前先查进程和实盘成果，已交付的写路只回合入队列
  * @param job 当前波次未完任务
+ * @param runs 本批按任务和调用序号排列的执行记录
  */
-async function restore(job: JobRow) {
+async function restore(job: JobRow, runs: JobRunRow[]) {
     const state = summary(job);
     let failure: unknown;
     try {
         if (job.worktree_path) {
+            if (state.ready && runs.findLast(run => run.job_id === job.id)?.status !== RUN_STATUS.OK) {
+                state.ready = false;
+                throw new Error("A successful worker run is required for integration");
+            }
             gate(job, state);
             if (job.status === JOB_STATUS.MERGE_PENDING) {
                 return;
@@ -558,12 +603,14 @@ async function drive(batchId: string) {
             }
             continue;
         }
+        let browserKey;
         try {
-            await integrate(first);
+            browserKey = await integrate(first);
         } catch (error) {
             block(first, error);
             return "blocked";
         }
+        await cleanupBrowser(browserKey);
     }
 }
 
@@ -638,7 +685,8 @@ async function stopBatch(batchId: string, cancel: boolean) {
     while (owner && isProcessAlive(owner) && Date.now() < deadline) {
         await Bun.sleep(25);
     }
-    return write(db => {
+    const browserKeys: (string | undefined)[] = [];
+    const action = write(db => {
         const {jobs, runs} = readBatchSnapshot(db, batchId)!;
         if (stillRunning || !workersExited(db, jobs, runs) || !cancel) {
             return "blocked";
@@ -650,11 +698,15 @@ async function stopBatch(batchId: string, cancel: boolean) {
         for (const job of pending) {
             transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.CANCELLED);
             if (job.worktree_path) {
-                cleanupWorktree(treeOf(job), {cancelled: true, workersExited: true});
+                browserKeys.push(cleanupWorktree(treeOf(job), {cancelled: true, workersExited: true}));
             }
         }
         return "cancelled";
     });
+    for (const key of browserKeys) {
+        await cleanupBrowser(key);
+    }
+    return action;
 }
 
 /**
@@ -668,6 +720,9 @@ async function resumeBatch(batchId: string) {
         const state = summary(first);
         if (jobs.some(job => job.status === JOB_STATUS.CANCELLED)) {
             return "cancelled";
+        }
+        if (jobs.some(job => job.status === JOB_STATUS.FAILED)) {
+            return "failed";
         }
         if (jobs.every(job => job.status === JOB_STATUS.COMPLETED)) {
             return "completed";
@@ -687,9 +742,10 @@ async function resumeBatch(batchId: string) {
         return action;
     }
     await openMonitorIfEnabled(batchId);
-    for (const job of readBatchSnapshot(stateRoot, batchId)!.jobs) {
+    const {jobs, runs} = readBatchSnapshot(stateRoot, batchId)!;
+    for (const job of jobs) {
         if (job.status !== JOB_STATUS.COMPLETED && (job.status !== JOB_STATUS.QUEUED || job.worktree_path)) {
-            await restore(job);
+            await restore(job, runs);
         }
     }
     return drive(batchId);

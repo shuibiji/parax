@@ -8,7 +8,9 @@ import {resolve} from "node:path";
 
 import {
     BRANCH_TYPES,
-    isProtectedBranch,
+    detectBase,
+    gitResult,
+    protectionStatus,
     suggestBranchName,
     suggestSmartBranchName,
     validateBranchName,
@@ -59,48 +61,12 @@ const USAGE = [
 ].join("\n");
 
 /**
- * 执行 Git 命令并保留退出状态
- * @param args Git 参数
- * @param cwd 工作目录
- * @param env 本次 Git 查询的环境
- * @returns 退出码、标准输出和错误输出
- */
-function gitResult(args: string[], cwd: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {exitCode: number; stdout: string; stderr: string} {
-    const result = Bun.spawnSync(["git", ...args], {
-        cwd,
-        env: {
-            ...env,
-            GIT_TERMINAL_PROMPT: "0",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 20_000,
-    });
-    return {
-        exitCode: result.exitCode,
-        stdout: result.stdout.toString().trim(),
-        stderr: result.stderr.toString(),
-    };
-}
-
-/**
- * 执行 Git 命令并在成功时返回输出
- * @param args Git 参数
- * @param cwd 工作目录
- * @returns 标准输出或空字符串
- */
-function git(args: string[], cwd: string): string {
-    const result = gitResult(args, cwd);
-    return result.exitCode === 0 ? result.stdout : "";
-}
-
-/**
  * 返回当前仓库根目录
  * @returns 仓库根目录或当前目录
  */
 function defaultProjectRoot(): string {
-    const value = git(["rev-parse", "--show-toplevel"], process.cwd());
-    return resolve(value || process.cwd());
+    const result = gitResult(["rev-parse", "--show-toplevel"], process.cwd());
+    return resolve(result.exitCode === 0 ? result.stdout : process.cwd());
 }
 
 /**
@@ -155,48 +121,6 @@ function parseArgs(argv: readonly string[]): BranchArgs {
 }
 
 /**
- * 查询真实远端的默认分支
- * @param root 仓库根目录
- * @returns 默认分支或空字符串
- */
-function remoteDefaultBranch(root: string): string {
-    const result = gitResult(["ls-remote", "--symref", "origin", "HEAD"], root);
-    if (result.exitCode !== 0) {
-        return "";
-    }
-    return result.stdout.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD$/m)?.[1] ?? "";
-}
-
-/**
- * 从配置、真实远端和本地引用确定默认分支
- * @param root 仓库根目录
- * @param configured 明确配置的分支
- * @returns 默认分支或未知状态
- */
-function detectBase(root: string, configured?: string): string | null {
-    if (configured) {
-        return configured;
-    }
-    const remote = remoteDefaultBranch(root);
-    if (remote) {
-        return remote;
-    }
-    const symbolic = git(["symbolic-ref", "refs/remotes/origin/HEAD"], root);
-    if (symbolic) {
-        return symbolic.replace(/^refs\/remotes\/origin\//, "");
-    }
-    for (const candidate of ["main", "master"]) {
-        if (
-            gitResult(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${candidate}`], root).exitCode === 0
-            || gitResult(["show-ref", "--verify", "--quiet", `refs/heads/${candidate}`], root).exitCode === 0
-        ) {
-            return candidate;
-        }
-    }
-    return null;
-}
-
-/**
  * 读取本地分支名称
  * @param root 仓库根目录
  * @param env 本次 Git 查询的环境
@@ -228,19 +152,6 @@ function remoteBranches(root: string): RemoteBranches {
         }
     }
     return {state: "ready", names};
-}
-
-/**
- * 返回已知保护状态，只有判断依赖未知基线时才返回空值
- * @param name 分支名称
- * @param base 基线分支
- * @param patterns 生效的保护规则
- */
-function protectionStatus(name: string, base: string | null, patterns: readonly string[]): boolean | null {
-    if (isProtectedBranch(name, base, patterns)) {
-        return true;
-    }
-    return base === null ? null : false;
 }
 
 /**

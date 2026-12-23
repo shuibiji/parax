@@ -330,7 +330,13 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
         env: {...process.env, [MONITOR_NESTED_ENV]: "1"}});
     if (owner) {
         owner.state.workerPid = child.pid;
-        save(owner.job, owner.state, JOB_STATUS.RUNNING);
+        try {
+            save(owner.job, owner.state, JOB_STATUS.RUNNING);
+        } catch (error) {
+            child.kill();
+            await child.exited;
+            throw error;
+        }
     }
     const [out, error] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     if (!out) {
@@ -727,14 +733,16 @@ function releaseStep(db: Database, state: State) {
  * @param job 批首任务
  * @param state 修订前的版次与待办
  * @param plan 用户刚签字的正式方案
+ * @param planPath 本次签字的方案引用
  */
-function revise(db: Database, job: JobRow, state: State, plan: PlanRow) {
+function revise(db: Database, job: JobRow, state: State, plan: PlanRow, planPath: string) {
     const {changeType, guard, pending} = state;
     const current = pending[0]!;
     const next = scope(plan);
-    const scopeChanged = !isDeepStrictEqual(next, state.planScope);
+    const replaced = planPath !== state.planPath;
+    const scopeChanged = replaced || !isDeepStrictEqual(next, state.planScope);
     const changed = scopeChanged || state.planVersion !== plan.updated_at || (changeType && changeType !== "wording");
-    if (current !== "plan") {
+    if (replaced || current !== "plan") {
         if (changed) {
             releaseStep(db, state);
             const first = {scope: "plan-review", design: "plan-design-review", behavior: "plan-case-review",
@@ -764,6 +772,7 @@ function revise(db: Database, job: JobRow, state: State, plan: PlanRow) {
                 gateVersion: guard!.anchor.gateVersion, source: APPROVAL_SOURCE.AUTO_POLICY, reason: "No substantive Plan change"}});
         }
     }
+    state.planPath = planPath;
     state.planVersion = plan.updated_at;
     state.planScope = next;
     delete state.awaitingRevision;
@@ -809,14 +818,18 @@ async function drive(job: JobRow, command: string) {
         }
     } else if (state.awaitingRevision) {
         const gateVersion = state.guard.anchor.gateVersion;
+        const prefix = `Plan Accept v${gateVersion} `;
         const signed = filterByScope(readActive(root, slug), {branch: job.worktree_branch ?? undefined})
             .findLast(d => d.source === "user" && d.session === job.batch_id
-                && d.decision === `Plan Accept v${gateVersion} ${state.planPath}` && d.date >= job.updated_at);
-        if (!signed || !state.planPath || (job.status !== JOB_STATUS.GATE_PENDING && job.status !== JOB_STATUS.BLOCKED)) {
+                && d.decision?.startsWith(prefix) && d.date >= job.updated_at);
+        const path = signed?.decision?.slice(prefix.length);
+        const ref = path && projectPlanRef(path, slug);
+        if (!signed || !ref || !state.planPath || (job.status !== JOB_STATUS.GATE_PENDING && job.status !== JOB_STATUS.BLOCKED)) {
             return;
         }
-        const plan = readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey);
-        if (signed.date < plan.updated_at) {
+        const plan = readPlanRow(root, slug, ref.planKey);
+        if (signed.date < plan.updated_at || (path !== state.planPath
+            && plan.supersedes_id !== readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey).id)) {
             return;
         }
         save(job, state, db => {
@@ -825,7 +838,7 @@ async function drive(job: JobRow, command: string) {
             }
             applyJobGuardTx(db, job.id, {type: "approve",
                 decision: {gate: "plan_accept", gateVersion, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
-            revise(db, job, state, plan);
+            revise(db, job, state, plan, path);
             return JOB_STATUS.QUEUED;
         });
     } else if (job.status === JOB_STATUS.BLOCKED && state.reason !== "Stopped"

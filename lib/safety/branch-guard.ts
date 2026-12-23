@@ -86,6 +86,73 @@ function branchMatchesPattern(branch: string, pattern: string): boolean {
 }
 
 /**
+ * 执行 Git 命令并保留退出状态
+ * @param args Git 参数
+ * @param cwd 工作目录
+ * @param env 本次 Git 查询的环境
+ * @returns 退出码、标准输出和错误输出
+ */
+export function gitResult(args: string[], cwd: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {exitCode: number; stdout: string; stderr: string} {
+    const result = Bun.spawnSync(["git", ...args], {
+        cwd,
+        env: {
+            ...env,
+            GIT_TERMINAL_PROMPT: "0",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 20_000,
+    });
+    return {
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString().trim(),
+        stderr: result.stderr.toString(),
+    };
+}
+
+/**
+ * 查询真实远端的默认分支
+ * @param root 仓库根目录
+ * @returns 默认分支或空字符串
+ */
+function remoteDefaultBranch(root: string): string {
+    const result = gitResult(["ls-remote", "--symref", "origin", "HEAD"], root);
+    if (result.exitCode !== 0) {
+        return "";
+    }
+    return result.stdout.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD$/m)?.[1] ?? "";
+}
+
+/**
+ * 从配置、真实远端和本地引用确定默认分支
+ * @param root 仓库根目录
+ * @param configured 明确配置的分支
+ * @returns 默认分支或未知状态
+ */
+export function detectBase(root: string, configured?: string): string | null {
+    if (configured) {
+        return configured;
+    }
+    const remote = remoteDefaultBranch(root);
+    if (remote) {
+        return remote;
+    }
+    const symbolic = gitResult(["symbolic-ref", "refs/remotes/origin/HEAD"], root);
+    if (symbolic.exitCode === 0 && symbolic.stdout) {
+        return symbolic.stdout.replace(/^refs\/remotes\/origin\//, "");
+    }
+    for (const candidate of ["main", "master"]) {
+        if (
+            gitResult(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${candidate}`], root).exitCode === 0
+            || gitResult(["show-ref", "--verify", "--quiet", `refs/heads/${candidate}`], root).exitCode === 0
+        ) {
+            return candidate;
+        }
+    }
+    return null;
+}
+
+/**
  * 检查分支是否属于受保护范围
  * @param branch 分支名称
  * @param base 基线分支
@@ -98,6 +165,19 @@ export function isProtectedBranch(
     patterns: readonly string[],
 ): boolean {
     return branch === base || patterns.some((pattern) => branchMatchesPattern(branch, pattern));
+}
+
+/**
+ * 返回已知保护状态，只有判断依赖未知基线时才返回空值
+ * @param name 分支名称
+ * @param base 基线分支
+ * @param patterns 生效的保护规则
+ */
+export function protectionStatus(name: string, base: string | null, patterns: readonly string[]): boolean | null {
+    if (isProtectedBranch(name, base, patterns)) {
+        return true;
+    }
+    return base === null ? null : false;
 }
 
 /**
