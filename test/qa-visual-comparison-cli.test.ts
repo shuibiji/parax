@@ -36,21 +36,23 @@ const roots: string[] = [];
 
 /**
  * 创建带批准设计和 CASE 的视觉对比夹具
+ * @param slug 项目标识
  * @returns 状态根、计划和批准图片路径
  */
-function fixture(): {root: string; stateRoot: string; planPath: string; imagePath: string} {
+function fixture(slug = "owner-repo"): {root: string; stateRoot: string; planPath: string; imagePath: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-visual-cli-"));
     roots.push(root);
     const stateRoot = join(root, "state");
-    const planPath = "parax-plan://owner-repo/tester--main-plan-20260825-100000.md";
-    const imagePath = join(stateRoot, "projects", "owner-repo", "designs", "dashboard-20260908", "variant-A.png");
-    mkdirSync(join(stateRoot, "projects", "owner-repo", "designs", "dashboard-20260908"), {recursive: true});
+    const planPath = `parax-plan://${slug}/tester--main-plan-20260825-100000.md`;
+    const project = join(stateRoot, "projects", slug);
+    const imagePath = join(project, "designs", "dashboard-20260908", "variant-A.png");
+    mkdirSync(join(project, "designs", "dashboard-20260908"), {recursive: true});
     mkdirSync(join(root, "home"));
     mkdirSync(join(root, "tmp"));
     writeFileSync(imagePath, PNG_A);
-    writePlan(stateRoot, planPath, imagePath, "Then the summary cards are visible");
+    writePlan(project, planPath, imagePath, "Then the summary cards are visible");
     createQaRun({
-        stateRoot, slug: "owner-repo", runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
+        stateRoot, slug, runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
         plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []},
         source: {commit: "c".repeat(40), dirty: false, targetRevision: null},
         requestedTarget: "dashboard", scopeLabels: ["visual"], baselineRunId: null,
@@ -60,13 +62,12 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
 
 /**
  * 写入带批准 Mockup 的计划和对应的独立 CASE
- * @param stateRoot 状态根目录
+ * @param project 项目目录
  * @param planPath 计划路径
  * @param imagePath 批准图片路径
  * @param outcome 场景结果正文
  */
-function writePlan(stateRoot: string, planPath: string, imagePath: string, outcome: string): void {
-    const project = join(stateRoot, "projects", "owner-repo");
+function writePlan(project: string, planPath: string, imagePath: string, outcome: string): void {
     seedPlan(project, planPath, replaceApprovedMockups("# Plan: Dashboard\n", {
         mockups: [{screen: "Dashboard", path: imagePath, direction: "Compact dashboard", notes: "Approved"}],
     }));
@@ -101,6 +102,7 @@ function command(
             HOME: join(fx.root, "home"),
             TMPDIR: join(fx.root, "tmp"),
             PARAX_STATE_ROOT: fx.stateRoot,
+            PARAX_PROJECT_SLUG: "",
             SLUG: "owner-repo",
             VISUAL_COMPARISON_RUN_DIR: runDir,
             VISUAL_COMPARISON_PLAN_FILE: fx.planPath,
@@ -155,6 +157,14 @@ afterEach(() => {
 });
 
 describe("QA visual comparison CLI", () => {
+    test.each(["owner-repo", "_demo"])("uses the database project slug for visual evidence in %s", (slug) => {
+        const fx = fixture(slug);
+        const runDir = join(fx.stateRoot, "projects", slug, "qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        const result = command(fx, "init", runDir, {PARAX_PROJECT_SLUG: ` ${slug} `, SLUG: slug === "_demo" ? slug : "stale"});
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        expect(readVisualComparisonArtifact(runDir).context.plan).toBe(fx.planPath);
+    });
+
     test("rejects a noncanonical Plan reference before reading the selected Plan", () => {
         const fx = fixture();
         const rejected = command(fx, "init", join(fx.root, "run"), {

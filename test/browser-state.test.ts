@@ -27,6 +27,7 @@ const children: Array<ReturnType<typeof Bun.spawn>> = [];
  * @returns 状态根目录
  */
 function fixture(): string {
+    delete process.env.PARAX_CHROMIUM_PROFILE;
     const root = mkdtempSync(join(tmpdir(), "parax-browser-state-"));
     roots.push(root);
     return root;
@@ -62,16 +63,39 @@ afterEach(async () => {
 });
 
 describe("browser state", () => {
-    test("shares the default Profile while isolating private daemon paths and rejecting unsafe slugs", () => {
+    test("uses database slugs for private runtime paths within the browser length limit", () => {
         const root = fixture();
         const first = browserPaths(root, "owner-repo");
         const second = browserPaths(root, "other-repo");
-        expect(first.profileDir).toBe(join(root, "chromium-profile"));
-        expect(second.profileDir).toBe(first.profileDir);
+        expect(first.browserDir).toBe(join(root, "projects", "owner-repo", "browser"));
+        for (const slug of ["_demo", ".demo", "-demo", "worktrees", "x".repeat(128)]) {
+            const {daemonFile} = browserPaths(root, slug);
+            writeBrowserState(daemonFile, daemonState({slug}));
+            expect(readBrowserState(daemonFile)?.slug).toBe(slug);
+        }
         expect(second.daemonFile).not.toBe(first.daemonFile);
-        for (const slug of ["", "../escape", ".", "owner/repo", "x".repeat(129)]) {
+        for (const slug of ["", "../escape", ".", "...", "owner/repo", "x".repeat(129)]) {
             expect(() => browserPaths(root, slug), slug).toThrow(/slug/i);
         }
+    });
+
+    test("isolates linked worktree state and rejects invalid directory keys", () => {
+        const root = fixture();
+        const main = browserPaths(root, "owner-repo");
+        const keys = ["%2Ftmp%2Fa%2Fb", "%2Ftmp%2Fa-b"];
+        for (const key of keys) {
+            const paths = browserPaths(root, "owner-repo", undefined, key);
+            expect(paths.browserDir).toBe(join(main.browserDir, "worktrees", key));
+            expect(paths.profileDir).toBe(join(paths.browserDir, "chromium-profile"));
+            expect(readBrowserState(paths.daemonFile)).toBeNull();
+            writeBrowserState(paths.daemonFile, daemonState());
+            expect(readBrowserState(paths.daemonFile)).toEqual(daemonState());
+        }
+        expect(readBrowserState(main.daemonFile)).toBeNull();
+        for (const key of ["", ".", "..", "a/b", "a\\b", "x".repeat(256)]) {
+            expect(() => browserPaths(root, "owner-repo", undefined, key)).toThrow(/worktree/i);
+        }
+        expect(() => readBrowserState(join(main.browserDir, "worktrees", "a", "b", "daemon.json"))).toThrow(/path/i);
     });
 
     test("atomically persists canonical private daemon state and preserves exact retries", () => {

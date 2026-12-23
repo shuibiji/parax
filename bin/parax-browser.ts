@@ -14,6 +14,7 @@ import {
     type BrowserRequest,
 } from "../lib/browser/browser-commands.ts";
 import {
+    browserDaemonPaths,
     browserDaemonStatus,
     ensureBrowserDaemon,
     sendBrowserCommand,
@@ -28,7 +29,6 @@ import {
     BROWSER_LAUNCH_ENV,
     acquireBrowserProfileLock,
     browserProfileOwner,
-    browserPaths,
     readBrowserState,
     resolveBrowserProfileDir,
     removeBrowserState,
@@ -541,7 +541,7 @@ function daemonEnv(
 ): Record<string, string> {
     const executable = (launch?.executablePath ?? process.env[EXECUTABLE_PATH])?.trim();
     const endpoint = launch?.cdpEndpoint ?? (launch?.executablePath ? "" : process.env[CDP_ENDPOINT]);
-    const profile = launch?.profileDir ?? process.env[CHROMIUM_PROFILE];
+    const profile = launch?.profileDir?.trim() || process.env[CHROMIUM_PROFILE]?.trim();
     const headless = launch?.headless === false ? "0" : process.env[HEADLESS];
     return {
         PARAX_BROWSER_REPO_ROOT: context.repoRoot,
@@ -597,17 +597,16 @@ async function main(argv: readonly string[]): Promise<void> {
         throw new Error(parsed.error);
     }
     const context = runtimeContext();
+    const env = daemonEnv(context, parsed.launch);
     const common = {
+        daemonEnv: env,
         stateRoot: context.stateRoot,
         slug: context.slug,
         runtimeRoot: context.runtimeRoot,
         runtimeVersion: context.runtimeVersion,
     };
-    const paths = browserPaths(context.stateRoot, context.slug);
-
-    const env = daemonEnv(context, parsed.launch);
     if (parsed.command === "status") {
-        const daemon = await browserDaemonStatus({...common, daemonEnv: env});
+        const daemon = await browserDaemonStatus(common);
         const running = daemon.running === true;
         let capability: ReturnType<typeof probeBrowserCapability>;
         if (running) {
@@ -618,11 +617,27 @@ async function main(argv: readonly string[]): Promise<void> {
         console.log(JSON.stringify({...capability, ...daemon}));
         return;
     }
+    if (parsed.request) {
+        const request = parsed.request;
+        if (typeof request.path === "string") {
+            request.path = resolve(process.cwd(), request.path);
+        }
+        const state = await ensureBrowserDaemon({
+            ...common,
+            existingOnly: parsed.command === "state" || parsed.command === "resume" || (!env[CDP_ENDPOINT] && (
+                ["tabs", "snapshot", "accessibility", "text", "links", "forms", "css", "is", "perf"].includes(parsed.command)
+                || (parsed.command === "viewport" && request.width === undefined))),
+            beforeStart: () => requireBrowserCapability(context, parsed.launch),
+        });
+        const result = await sendBrowserCommand(state, request);
+        console.log(JSON.stringify({ok: true, command: parsed.command, result}));
+        return;
+    }
+    const paths = browserDaemonPaths(common);
     if (parsed.command === "daemon-run") {
-        const daemonPaths = browserPaths(context.stateRoot, context.slug, env[CHROMIUM_PROFILE]);
         const executablePath = resolveBrowserExecutablePath({env});
         const manager = new BrowserManager({
-            paths: daemonPaths,
+            paths,
             headless: env[HEADLESS] !== "0",
             executablePath,
             cdpEndpoint: env[CDP_ENDPOINT],
@@ -640,8 +655,9 @@ async function main(argv: readonly string[]): Promise<void> {
                 stateFile: paths.daemonFile,
                 runtimeVersion: context.runtimeVersion,
                 launchTarget: {
+                    PARAX_BROWSER_REPO_ROOT: context.repoRoot,
                     [HEADLESS]: env[HEADLESS] ?? "1",
-                    [CHROMIUM_PROFILE]: daemonPaths.profileDir,
+                    [CHROMIUM_PROFILE]: paths.profileDir,
                     [EXECUTABLE_PATH]: executablePath ?? "",
                     [CDP_ENDPOINT]: env[CDP_ENDPOINT] ?? "",
                 },
@@ -694,7 +710,7 @@ async function main(argv: readonly string[]): Promise<void> {
                 const connection = await chromium.connectOverCDP(env[CDP_ENDPOINT], {timeout: 5000});
                 await connection.close();
             } else {
-                const profileLock = browserPaths(context.stateRoot, context.slug, env[CHROMIUM_PROFILE]).profileLockFile;
+                const profileLock = paths.profileLockFile;
                 if (browserProfileOwner(profileLock) !== old.pid) {
                     const lock = acquireBrowserProfileLock(profileLock);
                     if (!lock) {
@@ -705,10 +721,7 @@ async function main(argv: readonly string[]): Promise<void> {
             }
             await stopBrowserDaemon(old, true);
         }
-        const state = await ensureBrowserDaemon({
-            ...common,
-            daemonEnv: env,
-        });
+        const state = await ensureBrowserDaemon(common);
         console.log(JSON.stringify({
             ok: true,
             restarted: true,
@@ -717,20 +730,6 @@ async function main(argv: readonly string[]): Promise<void> {
         }));
         return;
     }
-    const request = parsed.request!;
-    if (typeof request.path === "string") {
-        request.path = resolve(process.cwd(), request.path);
-    }
-    const state = await ensureBrowserDaemon({
-        ...common,
-        daemonEnv: env,
-        existingOnly: parsed.command === "state" || parsed.command === "resume" || (!env[CDP_ENDPOINT] && (
-            ["tabs", "snapshot", "accessibility", "text", "links", "forms", "css", "is", "perf"].includes(parsed.command)
-            || (parsed.command === "viewport" && request.width === undefined))),
-        beforeStart: () => requireBrowserCapability(context, parsed.launch),
-    });
-    const result = await sendBrowserCommand(state, request);
-    console.log(JSON.stringify({ok: true, command: parsed.command, result}));
 }
 
 if (import.meta.main) {

@@ -51,6 +51,7 @@ const executablePath = [
  * @returns 临时路径和项目标识
  */
 function fixture(): {root: string; stateRoot: string; repo: string; slug: string} {
+    delete process.env.PARAX_CHROMIUM_PROFILE;
     const root = mkdtempSync(join(tmpdir(), "parax-browser-daemon-"));
     roots.push(root);
     return {root, stateRoot: join(root, "state"), repo: join(root, "repo"), slug: "owner-repo"};
@@ -455,6 +456,9 @@ describe("browser daemon process", () => {
         expect(existsSync(join(paths.browserDir, "startup.log"))).toBe(false);
         expect(await sendBrowserCommand(first, {command: "tabs"})).toMatchObject({tabs: expect.any(Array)});
         expect(await browserDaemonStatus(options)).toMatchObject({running: true, pid: first.pid, runtimeVersion});
+        const other = {...options, daemonEnv: {...options.daemonEnv, PARAX_BROWSER_REPO_ROOT: fx.root}};
+        expect(await browserDaemonStatus(other)).toMatchObject({running: true, reason: expect.stringContaining("restart")});
+        await expect(ensureBrowserDaemon(other)).rejects.toThrow("restart");
         await expect(ensureBrowserDaemon({...options, runtimeVersion: "999.0.0"})).rejects.toThrow(/version/i);
         await stopBrowserDaemon(first, true);
         expect(existsSync(paths.daemonFile)).toBe(false);

@@ -23,9 +23,31 @@ describe("sensitive pattern taxonomy", () => {
         expect(SENSITIVE_PATTERNS.filter((pattern) => pattern.tier === "MEDIUM")).toHaveLength(15);
         expect(SENSITIVE_PATTERNS.filter((pattern) => pattern.tier === "LOW")).toHaveLength(2);
         expect(new Set(SENSITIVE_PATTERNS.map((pattern) => pattern.id)).size).toBe(41);
-        for (const id of ["google.oauth_client_secret", "telegram.bot_token"]) {
-            expect(SENSITIVE_PATTERNS.find((pattern) => pattern.id === id)?.validate)
-                .toBeFunction();
+    });
+
+    test("filters placeholders before validating credentials", () => {
+        for (const [id, value] of [
+            ["google.oauth_client_secret", `GOCSPX-${"a".repeat(20)}`],
+            ["telegram.bot_token", `123456:A${"b".repeat(34)}`],
+            ["env.kv", "API_KEY=0123456789abcdefghij"],
+            ["auth.bearer", "Authorization: Bearer 0123456789abcdefghij"],
+        ] as const) {
+            expect(scanSensitive(value).findings.map(item => item.id)).toContain(id);
+            expect(scanSensitive(`${value.slice(0, -7)}example`).findings).toEqual([]);
+        }
+    });
+
+    test("separates an AWS assignment from the key without shifting its column", () => {
+        const result = scanSensitive(`AWS_SECRET_ACCESS_KEY=${"abcdefghij".repeat(4)}`);
+        expect(result.findings).toContainEqual(expect.objectContaining({id: "aws.secret_key", tier: "HIGH", column: 23}));
+    });
+
+    test("matches exactly 40 AWS secret characters including punctuation at either end", () => {
+        for (const edge of ["/", "+", "="]) {
+            const key = `${edge}${"A".repeat(38)}${edge}`;
+            const result = scanSensitive(`AWS_SECRET_ACCESS_KEY: ${key}`);
+            expect(result.findings.map(item => item.id)).toContain("aws.secret_key");
+            expect(scanSensitive(`AWS_SECRET_ACCESS_KEY: ${edge}${"A".repeat(40)}`).counts.HIGH).toBe(0);
         }
     });
 });

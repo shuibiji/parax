@@ -24,6 +24,7 @@ const roots: string[] = [];
  * @returns 临时目录路径
  */
 function fixture(): string {
+    delete process.env.PARAX_CHROMIUM_PROFILE;
     const root = mkdtempSync(join(tmpdir(), "parax-browser-alignment-"));
     roots.push(root);
     return root;
@@ -36,15 +37,15 @@ afterEach(() => {
 });
 
 describe("local Browser profile, address, and untrusted content contract", () => {
-    test("uses one global default Profile while project daemon state stays isolated", () => {
+    test("isolates default Profiles and locks with project daemon state", () => {
         const root = fixture();
         const first = browserPaths(root, "owner-one");
         const second = browserPaths(root, "owner-two");
 
-        expect(first.profileDir).toBe(join(root, "chromium-profile"));
-        expect(second.profileDir).toBe(first.profileDir);
+        expect(first.profileDir).toBe(join(first.browserDir, "chromium-profile"));
+        expect(second.profileDir).toBe(join(second.browserDir, "chromium-profile"));
         expect(first.profileLockFile).toBe(join(first.profileDir, ".parax-profile.lock"));
-        expect(second.profileLockFile).toBe(first.profileLockFile);
+        expect(second.profileLockFile).not.toBe(first.profileLockFile);
         expect(first.browserDir).not.toBe(second.browserDir);
         expect(first.daemonFile).not.toBe(second.daemonFile);
         expect(first.consoleLog).toBe(join(first.browserDir, "console.jsonl"));
@@ -56,14 +57,15 @@ describe("local Browser profile, address, and untrusted content contract", () =>
 
     test("resolves an explicit Profile before the environment and default", () => {
         const root = fixture();
+        const browserDir = join(root, "projects", "owner-repo", "browser");
         const explicit = join(root, "explicit-profile");
         const fromEnv = join(root, "environment-profile");
         const env = {PARAX_CHROMIUM_PROFILE: fromEnv};
 
-        expect(resolveBrowserProfileDir(root, explicit, env)).toBe(explicit);
-        expect(resolveBrowserProfileDir(root, undefined, env)).toBe(fromEnv);
-        expect(resolveBrowserProfileDir(root, undefined, {})).toBe(join(root, "chromium-profile"));
-        expect(() => resolveBrowserProfileDir(root, "relative-profile")).toThrow(/absolute/i);
+        expect(resolveBrowserProfileDir(browserDir, explicit, env)).toBe(explicit);
+        expect(resolveBrowserProfileDir(browserDir, undefined, env)).toBe(fromEnv);
+        expect(resolveBrowserProfileDir(browserDir, undefined, {})).toBe(join(browserDir, "chromium-profile"));
+        expect(() => resolveBrowserProfileDir(browserDir, "relative-profile")).toThrow(/absolute/i);
     });
 
     test("leaves legacy project Profiles untouched and accepts one only by explicit path", () => {
@@ -73,7 +75,7 @@ describe("local Browser profile, address, and untrusted content contract", () =>
         writeFileSync(join(legacy, "Preferences"), "legacy");
 
         const defaults = browserPaths(root, "owner-repo");
-        expect(defaults.profileDir).toBe(join(root, "chromium-profile"));
+        expect(defaults.profileDir).toBe(join(defaults.browserDir, "chromium-profile"));
         expect(existsSync(join(legacy, "Preferences"))).toBe(true);
         expect(existsSync(defaults.profileDir)).toBe(false);
         expect(browserPaths(root, "owner-repo", legacy).profileDir).toBe(legacy);

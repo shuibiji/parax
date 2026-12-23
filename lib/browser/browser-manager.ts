@@ -3,7 +3,7 @@
  */
 
 import {mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 import {isDeepStrictEqual} from "node:util";
 import {
@@ -36,6 +36,7 @@ import {
     markHiddenBrowserElements,
     wrapUntrustedPageContent,
 } from "./browser-content-security.ts";
+import {redactText, redactUrl} from "../safety/sensitive-scan.ts";
 import {appendBrowserLog} from "./browser-logs.ts";
 import {resolveBrowserExecutablePath} from "./browser-chromium.ts";
 import {
@@ -109,60 +110,6 @@ type ScreenshotSize = {
 const MAX_BUFFER_ENTRIES = 500;
 // 快照中不经过页面内容包装的可信字段
 const TRUSTED_SNAPSHOT_FIELDS = new Set(["ref"]);
-// 需要从 URL 查询参数和片段中脱敏的键名
-const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
-
-/**
- * 脱敏普通文本中的凭据与敏感字段
- *
- * @param value 待脱敏的文本
- * @returns 隐去敏感值后的文本
- */
-function redactText(value: string): string {
-    return value
-        .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
-        .replace(/((?:authorization|cookie|password|secret|token|api[_-]?key)\s*[=:]\s*)[^\s,;]+/gi, "$1[REDACTED]");
-}
-
-/**
- * 脱敏 URL 中的身份信息、敏感参数与片段
- *
- * @param value 待脱敏的 URL 文本
- * @returns 可安全记录的 URL 文本
- */
-function redactUrl(value: string): string {
-    try {
-        const url = new URL(value);
-        if (url.username) {
-            url.username = "[REDACTED]";
-        }
-        if (url.password) {
-            url.password = "[REDACTED]";
-        }
-        for (const key of [...url.searchParams.keys()]) {
-            if (SENSITIVE_QUERY_KEY.test(key)) {
-                url.searchParams.set(key, "[REDACTED]");
-            }
-        }
-        const hash = url.hash.slice(1);
-        const route = /^\/[^?]*\??/.exec(hash)?.[0] ?? "";
-        const fragment = new URLSearchParams(hash.slice(route.length));
-        let changedFragment = false;
-        for (const key of [...fragment.keys()]) {
-            if (!SENSITIVE_QUERY_KEY.test(key)) {
-                continue;
-            }
-            fragment.set(key, "[REDACTED]");
-            changedFragment = true;
-        }
-        if (changedFragment) {
-            url.hash = route + fragment.toString();
-        }
-        return url.href;
-    } catch {
-        return redactText(value);
-    }
-}
 
 /**
  * 向有界列表追加一项并移除最旧的溢出项
@@ -398,7 +345,7 @@ export class BrowserManager {
          * @param text 消息正文
          */
         const recordConsole = (type: string, text: string): void => {
-            const entry = {type, text: redactText(text)};
+            const entry = {type, text: redactText(text, "", "log")};
             boundedPush(this.consoleEntries, entry);
             recordLog(this.options.paths.consoleLog, {timestamp: new Date().toISOString(), ...entry});
         };
@@ -430,7 +377,7 @@ export class BrowserManager {
             const entry = requests.get(request);
             const failure = request.failure();
             if (entry && failure) {
-                entry.failure = redactText(failure.errorText);
+                entry.failure = redactText(failure.errorText, "", "log");
             }
         });
         page.on("dialog", (dialog) => void this.handleDialog(dialog));
@@ -489,7 +436,7 @@ export class BrowserManager {
         }
         const action = this.nextDialogAction;
         this.nextDialogAction = null;
-        const base = {type: dialog.type(), message: redactText(dialog.message())};
+        const base = {type: dialog.type(), message: redactText(dialog.message(), "", "log")};
         try {
             if (action?.action === "accept") {
                 await dialog.accept(action.value);
@@ -838,14 +785,15 @@ export class BrowserManager {
             });
             return result;
         } catch (error) {
+            const message = redactText((error as Error).message, "", "log");
             recordLog(this.options.paths.auditLog, {
                 timestamp: new Date().toISOString(),
                 command: request.command,
                 status: "error",
                 durationMs: Date.now() - startedAt,
-                error: redactText((error as Error).message),
+                error: message,
             });
-            throw error;
+            throw new Error(message);
         } finally {
             this.activeCommands--;
         }
@@ -1042,7 +990,7 @@ export class BrowserManager {
                         id,
                         order,
                         url: redactUrl(current.url()),
-                        title: redactText(await current.title()),
+                        title: wrapUntrustedPageContent(redactText(await current.title(), "", "log")),
                     }))),
                 };
             case "tab-new": {
@@ -1361,7 +1309,11 @@ export class BrowserManager {
     ): Promise<{
         captures: Array<{width: number; path: string; bytes: number}>;
     }> {
-        const directory = validateBrowserPath(request.path as string, this.options.allowedDirectories);
+        const {projectBrowserDir, browserDir} = this.options.paths;
+        const requested = request.path as string;
+        // 设计预览在项目目录分配名称，截图随当前工作树保存
+        const preview = dirname(requested) === projectBrowserDir && /^preview-[a-zA-Z0-9]{6}$/.test(basename(requested));
+        const directory = validateBrowserPath(preview ? join(browserDir, basename(requested)) : requested, this.options.allowedDirectories);
         mkdirSync(directory, {recursive: true, mode: 0o700});
         const widths = (request.widths as number[] | undefined) ?? [375, 768, 1024, 1440];
         const height = (request.height as number | undefined) ?? 900;
@@ -1470,7 +1422,7 @@ export class BrowserManager {
         const path = validateBrowserPath(pathInput, this.options.allowedDirectories);
         const context = this.context!;
         const headers = {...this.headers};
-        let needsSeparateClient = Boolean(headers.cookie);
+        let needsSeparateClient = false;
         let redirected: APIRequestContext | undefined;
         let bytes: Buffer;
         try {
@@ -1488,10 +1440,11 @@ export class BrowserManager {
                 const crossOrigin = next.origin !== new URL(url).origin;
                 url = await validateBrowserNavigationUrl(next.href);
                 headers.host = next.host;
-                delete headers.cookie;
-                if (crossOrigin && headers.authorization) {
-                    delete headers.authorization;
-                    needsSeparateClient = true;
+                for (const key of Object.keys(headers)) {
+                    if (crossOrigin ? isSensitiveHeader(key) : key === "cookie") {
+                        delete headers[key];
+                        needsSeparateClient = true;
+                    }
                 }
                 // 共享客户端会补回默认头，只有需要去掉默认头时才隔离本次请求
                 if (!needsSeparateClient) {

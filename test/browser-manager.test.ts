@@ -25,6 +25,7 @@ const executablePath = [
  * @returns 夹具根目录、状态根和仓库路径
  */
 function fixture(): {root: string; stateRoot: string; repo: string} {
+    delete process.env.PARAX_CHROMIUM_PROFILE;
     const root = mkdtempSync(join(tmpdir(), "parax-browser-manager-"));
     roots.push(root);
     const repo = join(root, "repo");
@@ -327,18 +328,26 @@ describe("browser manager", () => {
         expect(releases).toBe(1);
     });
 
-    test.skipIf(!executablePath)("serializes one global Profile across project daemons", async () => {
+    test.skipIf(!executablePath)("locks a Profile within one project and runs another project independently", async () => {
         const fx = fixture();
         const first = manager(fx, "owner-one");
         const second = manager(fx, "owner-two");
-        await first.start();
-        await expect(second.start()).rejects.toThrow(/Profile is locked/i);
-        await first.stop();
-        await second.start();
-        await second.stop();
+        const {origin} = serve();
+        try {
+            await first.start();
+            await expect(manager(fx, "owner-one").start()).rejects.toThrow(/Profile is locked/i);
+            await first.execute({command: "goto", url: `${origin}/second`});
+            await first.execute({command: "cookie", name: "project", value: "first"});
+            await second.start();
+            await second.execute({command: "goto", url: `${origin}/second`});
+            expect(await second.execute({command: "cookies"})).toEqual({cookies: []});
+        } finally {
+            await second.stop();
+            await first.stop();
+        }
     }, 60_000);
 
-    test.skipIf(!executablePath)("persists native Profile state across project daemons without a session sidecar", async () => {
+    test.skipIf(!executablePath)("persists native Profile state across restarts of one project without a session sidecar", async () => {
         const fx = fixture();
         const {origin} = serve();
         const first = manager(fx);
@@ -353,9 +362,8 @@ describe("browser manager", () => {
         const paths = browserPaths(fx.stateRoot, "owner-repo");
         expect(existsSync(join(paths.browserDir, "session.json"))).toBe(false);
 
-        const second = manager(fx, "other-repo");
+        const second = manager(fx);
         try {
-            expect(browserPaths(fx.stateRoot, "other-repo").profileDir).toBe(paths.profileDir);
             await second.start();
             await second.execute({command: "goto", url: `${origin}/page`});
             expect(await second.execute({command: "cookies", valueAccessAuthorized: true})).toMatchObject({
@@ -461,6 +469,24 @@ describe("browser manager", () => {
             await browser.stop();
         }
     }, 60_000);
+
+    test.each(["X-Api-Key", "Proxy-Authorization", "Cookie"])("drops a lone %s header on cross-origin download", async (name) => {
+        const fx = fixture();
+        const browser = manager(fx);
+        const path = join(fx.repo, "result.txt");
+        const target = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: request => new Response(request.headers.get(name) ?? "absent")});
+        const start = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: request =>
+            request.headers.get(name) === "id=fixture" ? Response.redirect(target.url.href) : new Response("missing at source")});
+        servers.push(start, target);
+        try {
+            await browser.start();
+            await browser.execute({command: "header", name, value: "id=fixture", valueAccessAuthorized: true});
+            await browser.execute({command: "download", url: start.url.href, path});
+            expect(readFileSync(path, "utf8")).toBe("absent");
+        } finally {
+            await browser.stop();
+        }
+    });
 
     test("uses the destination host and drops authorization after a cross-origin download redirect", async () => {
         const fx = fixture();
@@ -652,6 +678,11 @@ describe("browser manager", () => {
             await browser.start();
             await browser.execute({command: "goto", url: `${origin}/page`});
 
+            await browser.execute({command: "js", script: "document.title = 'Fixture token=private-title'"});
+            const {tabs} = await browser.execute({command: "tabs"}) as {tabs: Array<{title: string}>};
+            expect(tabs[0]).toMatchObject({id: "tab-1", order: 0, url: `${origin}/page`});
+            expectUntrusted(tabs[0]!.title, "Fixture token=[REDACTED]");
+            expect(tabs[0]!.title).not.toContain("private-title");
             const text = await browser.execute({command: "text", target: "#next"}) as {text: string};
             expectUntrusted(text.text, "Second page");
             const pageText = await browser.execute({command: "text"}) as {text: string};
@@ -687,6 +718,32 @@ describe("browser manager", () => {
             await browser.stop();
         }
     }, 60_000);
+
+    test("redacts full headers and quoted credentials in both thrown and audited errors", async () => {
+        const fx = fixture();
+        const browser = manager(fx);
+        const text = ["Authorization: Basic private-basic", "Authorization: Bearer private-bearer",
+            "Cookie: a=1; b=private-cookie", "Set-Cookie: c=private-session; Path=/",
+            "https://example.test/books/O'Reilly#/callback?code=private-code",
+            "https://example.test/?showCookieBanner=1&cookie=private-id#/callback?token='private route'",
+            "https://example.test/?csrftoken=private-query#/callback?csrftoken=private-route", "password=demo#private&private",
+            '{"accessToken": "private-json"}', "password='private quoted'", 'Bearer token="private value"', "Bearer private-standalone"].join("\n");
+        try {
+            await browser.start();
+            const error = await browser.execute({command: "js", script: `throw new Error(${JSON.stringify(text)})`})
+                .catch((reason: Error) => reason) as Error;
+            const audit = JSON.parse(readFileSync(browserPaths(fx.stateRoot, "owner-repo").auditLog, "utf8"));
+            expect(error.message).toBe(audit.error);
+            expect(error.message).not.toMatch(/private|a=1|Path=/);
+            expect(error.message).toContain('"accessToken": "[REDACTED]"');
+            expect(error.message).toContain("https://example.test/books/O'Reilly#/callback?code=%5BREDACTED%5D");
+            expect(error.message).toContain("showCookieBanner=1&cookie=%5BREDACTED%5D#/callback?token=%5BREDACTED%5D");
+            expect(error.message).toContain("password=[REDACTED]");
+            expect(error.message).toContain("Bearer [REDACTED]");
+        } finally {
+            await browser.stop();
+        }
+    });
 
     test.skipIf(!executablePath)("persists bounded console, network, dialog, and command audit evidence", async () => {
         const fx = fixture();

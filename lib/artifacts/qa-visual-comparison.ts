@@ -252,7 +252,7 @@ function location(runDir: string, ownerId?: string) {
     const root = dirname(dirname(project));
     const slug = basename(project);
     const id = basename(qaDir);
-    if (!ID.test(slug) || (ownerId !== undefined && id !== ownerId)
+    if ((ownerId !== undefined && id !== ownerId)
         || directory !== join(projectStateDir(root, slug), "qa-runs", id, "evidence", "visual")) {
         throw new Error("QA visual comparison directory is invalid");
     }

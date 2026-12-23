@@ -13,9 +13,7 @@ import {type DesignRow, findProject, projectStateDir, withParaxDbReadOnly} from 
 import {designScope, designRow, saveDesign} from "./design-artifact.ts";
 import {projectPlanRef, readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
 import {sanitizeBranch, slugify} from "../config/settings.ts";
-
-// 需要从 URL 中遮蔽的敏感查询键
-const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
+import {redactText, redactUrl} from "../safety/sensitive-scan.ts";
 
 /**
  * 判断值是否为普通记录对象
@@ -28,40 +26,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 遮蔽 URL 查询参数和片段中的敏感值
- *
- * @param value 待处理的浏览器 URL
- * @param inDescription 是否保留页面说明中无敏感值的原文
- * @returns 已遮蔽敏感值的 URL
+ * 校验报告目标地址并遮蔽敏感参数
+ * @param value 报告中的地址字段
  */
-function redactUrl(value: string, inDescription = false): string {
-    const url = inDescription ? URL.parse(value) : new URL(validateBrowserUrl(value));
-    if (!url) {
-        return value;
-    }
-    const original = url.href;
-    url.username = "";
-    url.password = "";
-    for (const key of [...url.searchParams.keys()]) {
-        if (SENSITIVE_QUERY_KEY.test(key)) {
-            url.searchParams.set(key, "[REDACTED]");
-        }
-    }
-    const hash = url.hash.slice(1);
-    const route = /^\/[^?]*\??/.exec(hash)?.[0] ?? "";
-    const fragment = new URLSearchParams(hash.slice(route.length));
-    let changed = false;
-    for (const key of [...fragment.keys()]) {
-        if (!SENSITIVE_QUERY_KEY.test(key)) {
-            continue;
-        }
-        fragment.set(key, "[REDACTED]");
-        changed = true;
-    }
-    if (changed) {
-        url.hash = route + fragment.toString();
-    }
-    return inDescription && url.href === original ? value : url.href;
+function reportUrl(value: unknown): string {
+    return redactUrl(validateBrowserUrl(reportText(value)));
 }
 
 // 主报告的固定节点顺序
@@ -122,6 +91,7 @@ interface ReportBaseline extends ReportGrades {
 // 主报告的准确路径、原文及已完成节点
 interface ReportSnapshot {
     reportPath: string;
+    indexPath?: string;
     content: string;
     sections: Record<string, string>;
     findings: ReportFinding[];
@@ -304,7 +274,7 @@ function reportFinding(value: unknown, reportPath: string): ReportFinding {
             reportText(data[key]);
         }
     }
-    data.page = redactUrl(reportText(data.page));
+    data.page = reportUrl(data.page);
     reportImages(data.evidence, reportPath);
     for (const key of ["before", "after"]) {
         if (Object.hasOwn(data, key)) {
@@ -491,7 +461,7 @@ function renderReportScores(scores: NonNullable<ReportSnapshot["scores"]>): stri
  */
 function reportScope(value: unknown, slug: string, checkFiles = true): Record<string, unknown> {
     const scope = reportObject(value, ["url", "mode", "pages", "references", "limitations"]);
-    scope.url = redactUrl(reportText(scope.url));
+    scope.url = reportUrl(scope.url);
     if (!["Full", "Quick", "Deep", "Diff-aware", "Regression"].includes(scope.mode as string)) {
         throw new Error("invalid design report mode");
     }
@@ -505,8 +475,7 @@ function reportScope(value: unknown, slug: string, checkFiles = true): Record<st
         scope[key] = (scope[key] as unknown[]).map((item) => {
             const text = reportText(item);
             if (key === "pages") {
-                return text.replace(/\((https?:\/\/[^\s<>]+)\)(?=[\s,.;:!?]|$)|https?:\/\/[^\s<>]+/gi,
-                    (match, enclosed) => enclosed ? `(${redactUrl(enclosed, true)})` : redactUrl(match, true));
+                return redactText(text, "", "description");
             }
             if (projectPlanRef(text, slug)) {
                 return text;
@@ -590,7 +559,9 @@ export function readDesignReport(reportPath: string): ReportSnapshot {
     if (!row) {
         throw new Error(`design report not found: ${reportPath}`);
     }
-    return parseDesignReport(reportPath, row.content, slug);
+    const report = parseDesignReport(reportPath, row.content, slug);
+    const {indexPath} = JSON.parse(row.meta_json);
+    return indexPath ? {...report, indexPath} : report;
 }
 
 /**
@@ -662,6 +633,7 @@ function updateDesignReport(reportPath: string, update: (report: ReportSnapshot,
         const planKey = reportPlanKey(scope);
         saveDesign(db, project, user, {
             kind: "audit", runKey, domain, content, planKey, project: projectStateDir(root, slug),
+            meta: {indexPath: index?.indexPath},
             images: report.findings.flatMap((item) => [...item.evidence, ...item.before ?? [], ...item.after ?? []]),
         });
         if (index) {
@@ -814,7 +786,7 @@ function parseBaseline(meta: string): ReportBaseline {
         throw new Error("invalid design baseline date or findings");
     }
     reportGrades({designScore: data.designScore, aiSlopScore: data.aiSlopScore, categoryGrades: data.categoryGrades});
-    if (data.url !== redactUrl(reportText(data.url))) {
+    if (data.url !== reportUrl(data.url)) {
         throw new Error("design baseline URL must omit credentials");
     }
     const ids = new Set<string>();

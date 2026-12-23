@@ -21,7 +21,7 @@ import {
 } from "../lib/artifacts/todos-artifact.ts";
 
 // 待办命令支持的子命令
-export const TODOS_SUBCOMMANDS = [
+const TODOS_SUBCOMMANDS = [
     "check",
     "init",
     "add",
@@ -202,7 +202,7 @@ function writeJson(value: unknown): void {
  * @param argv 命令行参数
  * @returns 进程退出码
  */
-export function dispatchTodos(argv: readonly string[]): number {
+function dispatchTodos(argv: readonly string[]): number {
     const parsed = parseTodosArgv(argv);
     if (!parsed.ok) {
         process.stderr.write(`parax-todos: ${parsed.error}\n`);

@@ -186,11 +186,11 @@ describe("QA run CLI", () => {
         const fx = fixture();
         const result = cli(fx, ["init"], {
             owner: "qa", scopeLabels: ["cli"],
-            requestedTarget: `api-key='first part' private_key="header line\nfixture\nfooter line" ready`,
+            requestedTarget: `api-key='first part' private_key="header line\nfixture\nfooter line" Bearer token="demo value" ready`,
         });
         expect(result.exitCode, result.stderr!.toString()).toBe(0);
         const {runDir} = JSON.parse(result.stdout!.toString());
-        expect(readQaRun(runDir).target.requested).toBe("api-key=[REDACTED] private_key=[REDACTED] ready");
+        expect(readQaRun(runDir).target.requested).toBe("api-key=[REDACTED] private_key=[REDACTED] Bearer token=[REDACTED] ready");
     });
 
     test("does not consume the next authorization header as an empty key value", () => {
@@ -205,7 +205,8 @@ describe("QA run CLI", () => {
 
     test("uses the database project slug for init, read and list without relaxing run IDs", () => {
         const fx = fixture();
-        fx.env.SLUG = "_demo";
+        fx.env.PARAX_PROJECT_SLUG = " ";
+        fx.env.SLUG = " _demo ";
         const result = cli(fx, ["init"], {owner: "qa", scopeLabels: ["cli"], requestedTarget: "check"});
         expect(result.exitCode, result.stderr!.toString()).toBe(0);
         const created = JSON.parse(result.stdout!.toString());
@@ -213,6 +214,90 @@ describe("QA run CLI", () => {
         expect(readQaRun(created.runDir)).toEqual(created.run);
         expect(JSON.parse(cli(fx, ["list"]).stdout!.toString()).runs).toEqual([created]);
         expect(() => readQaRun(join(dirname(created.runDir), "_demo"))).toThrow("invalid QA run directory");
+    });
+
+    test("passes the fallback slug to Plan validation", () => {
+        const fx = fixture();
+        const {plan} = formalInputs(fx);
+        const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["cli"], planPath: plan},
+            {PARAX_PROJECT_SLUG: "", SLUG: "owner-repo"});
+        expect(init.exitCode, init.stderr!.toString()).toBe(0);
+        expect(JSON.parse(init.stdout!.toString()).run.plan.path).toBe(plan);
+    });
+
+    test("passes the trimmed fallback slug to Browser records", () => {
+        const fx = fixture();
+        fx.env.PARAX_PROJECT_SLUG = " ";
+        fx.env.SLUG = " _demo ";
+        const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["cli"]});
+        const {runDir} = JSON.parse(init.stdout!.toString());
+        const record = cli(fx, ["record"], {type: "execute", spec: {
+            id: "status", kind: "browser", scope: "cli", required: true, argv: ["status"], effect: "read",
+            expected: {exitCode: 0, stdoutIncludes: ['"slug":"_demo"']},
+        }}, {QA_RUN_DIR: runDir, PARAX_BROWSER_EXECUTABLE_PATH: join(fx.root, "missing-browser")});
+        expect(record.exitCode, record.stderr!.toString()).toBe(0);
+        expect(JSON.parse(record.stdout!.toString()).status).toBe("PASS");
+    });
+
+    test("prefers the trimmed project slug over SLUG", () => {
+        const fx = fixture();
+        const result = cli(fx, ["init"], {
+            owner: "qa", scopeLabels: ["cli"], requestedTarget: "check",
+        }, {PARAX_PROJECT_SLUG: " .demo ", SLUG: "stale"});
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir, run} = JSON.parse(result.stdout!.toString());
+        expect(runDir).toBe(join(fx.stateRoot, "projects", ".demo", "qa-runs", run.runId));
+    });
+
+    test("redacts query and SPA route credentials in the stored target", () => {
+        const result = cli(fixture(), ["init"], {
+            owner: "qa", scopeLabels: ["cli"], requestedTarget: "https://example.test/?keyword=red&code=demo#/callback?token=private&view=list",
+        });
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(result.stdout!.toString());
+        expect(readQaRun(runDir).target.requested).toBe("https://example.test/?keyword=red&code=%5BREDACTED%5D#/callback?token=%5BREDACTED%5D&view=list");
+    });
+
+    test("keeps surrounding quotes while redacting quoted query and route credentials", () => {
+        const result = cli(fixture(), ["init"], {
+            owner: "qa", scopeLabels: ["cli"],
+            requestedTarget: `visit "https://example.test/?code='demo value'&view=list#/callback?token="one&two#three"&next=end" now`,
+        });
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(result.stdout!.toString());
+        expect(readQaRun(runDir).target.requested).toBe(
+            'visit "https://example.test/?code=%5BREDACTED%5D&view=list#/callback?token=%5BREDACTED%5D&next=end" now',
+        );
+    });
+
+    test("keeps an apostrophe in the URL path and surrounding single quotes when redacting a route code", () => {
+        const result = cli(fixture(), ["init"], {
+            owner: "qa", scopeLabels: ["cli"], requestedTarget: "visit 'https://example.test/books/O'Reilly#/callback?code=demo', then retry",
+        });
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(result.stdout!.toString());
+        expect(readQaRun(runDir).target.requested).toBe("visit 'https://example.test/books/O'Reilly#/callback?code=%5BREDACTED%5D', then retry");
+    });
+
+    test.each(["YQ==", ""])("preserves the next JSON field after a URL token ending in %j", (token) => {
+        const result = cli(fixture(), ["init"], {
+            owner: "qa", scopeLabels: ["cli"], requestedTarget: `{"url":"https://example.test/?token=${token}","status":"ok"}`,
+        });
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(result.stdout!.toString());
+        expect(JSON.parse(readQaRun(runDir).target.requested)).toEqual({url: "https://example.test/?token=%5BREDACTED%5D", status: "ok"});
+    });
+
+    test.each(["record", "annotate", "finalize", "discard"])("rejects another project's open run before %s", (command) => {
+        const fx = fixture();
+        const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["cli"]});
+        const {runDir, run} = JSON.parse(init.stdout!.toString());
+        const input = command === "record" ? {type: "not_applicable", kind: "command", id: "check", scope: "cli"}
+            : {kind: "supersede", value: {executionId: "check"}};
+        const result = cli(fx, [command], input, {QA_RUN_DIR: runDir, PARAX_PROJECT_SLUG: "other"});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr!.toString()).toContain("QA_RUN_DIR must belong to the current project");
+        expect(readQaRun(runDir)).toEqual(run);
     });
 
     test("initializes, executes, finalizes, reads, and checks a standalone run", () => {
@@ -360,8 +445,9 @@ describe("QA run CLI", () => {
         if (!tracked) {
             writeFileSync(path, "generation one\n");
         }
+        const fileTarget = kind === "file" ? path : Bun.pathToFileURL(path).href;
         const initialized = cli(fx, ["init"], {
-            owner: "qa", requestedTarget: kind === "file" ? path : kind === "url" ? "https://example.test/export" : Bun.pathToFileURL(path).href,
+            owner: "qa", requestedTarget: kind === "url" ? "https://example.test/export" : fileTarget,
             scopeLabels: ["export"],
         });
         const {runDir} = JSON.parse(initialized.stdout?.toString() ?? "");

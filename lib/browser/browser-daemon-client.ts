@@ -23,6 +23,7 @@ import {
     removeBrowserState,
     removeStaleBrowserState,
     verifyBrowserProcessIdentity,
+    worktreeBrowserKey,
     type BrowserDaemonState,
 } from "./browser-state.ts";
 
@@ -116,17 +117,28 @@ async function waitForState(path: string, options: EnsureBrowserDaemonOptions, c
     throw new Error("Timed out waiting for browser daemon");
 }
 
+interface BrowserDaemonLocation {
+    stateRoot: string;
+    slug: string;
+    daemonEnv?: Record<string, string>;
+}
+
+/**
+ * 从启动环境确定客户端和守护进程共用的目录
+ * @param options 项目和启动环境
+ */
+export function browserDaemonPaths({stateRoot, slug, daemonEnv}: BrowserDaemonLocation) {
+    const repo = daemonEnv?.PARAX_BROWSER_REPO_ROOT;
+    return browserPaths(stateRoot, slug, daemonEnv?.[BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE], repo && worktreeBrowserKey(repo));
+}
+
 /**
  * 查询项目浏览器守护进程状态
  * @param options 项目标识、状态目录和显式启动配置
  * @returns 可序列化的守护进程状态
  */
-export async function browserDaemonStatus(options: {
-    stateRoot: string;
-    slug: string;
-    daemonEnv?: Record<string, string>;
-}): Promise<Record<string, unknown>> {
-    const paths = browserPaths(options.stateRoot, options.slug);
+export async function browserDaemonStatus(options: BrowserDaemonLocation): Promise<Record<string, unknown>> {
+    const paths = browserDaemonPaths(options);
     const staleRecovered = removeStaleBrowserState(paths.daemonFile);
     const state = readBrowserState(paths.daemonFile);
     if (!state) {
@@ -161,12 +173,9 @@ export async function browserDaemonStatus(options: {
 /**
  * 浏览器守护进程启动选项
  */
-interface EnsureBrowserDaemonOptions {
-    stateRoot: string;
-    slug: string;
+interface EnsureBrowserDaemonOptions extends BrowserDaemonLocation {
     runtimeVersion: string;
     runtimeRoot: string;
-    daemonEnv?: Record<string, string>;
     existingOnly?: boolean;
     beforeStart?: () => void;
 }
@@ -178,6 +187,9 @@ interface EnsureBrowserDaemonOptions {
  */
 function matchesLaunchTarget(status: BrowserHealth, env?: Record<string, string>): boolean {
     const {CDP_ENDPOINT, EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE} = BROWSER_LAUNCH_ENV;
+    if (env?.PARAX_BROWSER_REPO_ROOT && status.launchTarget?.PARAX_BROWSER_REPO_ROOT !== env.PARAX_BROWSER_REPO_ROOT) {
+        return false;
+    }
     const keys = env?.[CDP_ENDPOINT] ? [CDP_ENDPOINT] : [EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE];
     return !keys.some((key) => env?.[key] && (status.launchTarget?.[key] !== env[key]
         || (!env[CDP_ENDPOINT] && status.launchTarget?.[CDP_ENDPOINT])));
@@ -247,7 +259,7 @@ function terminateChild(child: ChildProcess): void {
 export async function ensureBrowserDaemon(
     options: EnsureBrowserDaemonOptions,
 ): Promise<BrowserDaemonState> {
-    const paths = browserPaths(options.stateRoot, options.slug);
+    const paths = browserDaemonPaths(options);
     removeStaleBrowserState(paths.daemonFile);
     const existing = readBrowserState(paths.daemonFile);
     const matched = await matchingDaemon(existing, options);

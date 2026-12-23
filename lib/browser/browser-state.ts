@@ -13,6 +13,8 @@ import {
 } from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
+import {slugCacheKey} from "../config/settings.ts";
+import {assertProjectSlug} from "../db";
 import {
     withFileLock,
     writeFileAtomic,
@@ -33,6 +35,7 @@ export const BROWSER_DAEMON_MARKER = "parax-browser-daemon";
  * 项目浏览器运行时路径
  */
 export interface BrowserPaths {
+    projectBrowserDir: string;
     browserDir: string;
     profileDir: string;
     daemonFile: string;
@@ -58,8 +61,8 @@ export interface BrowserDaemonState {
     controlToken: string;
 }
 
-// 项目标识允许的字符和长度
-const SLUG = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+// 编码后的工作树路径须能放进单个目录名
+const WORKTREE_KEY = /^(?!\.{1,2}$)[A-Za-z0-9_.!~*'()%-]{1,255}$/;
 // 守护进程控制令牌格式
 const CONTROL_TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
 // 守护进程状态的固定字段顺序
@@ -73,13 +76,28 @@ const DAEMON_STATE_FIELDS = [
     "commandMarker",
     "controlToken",
 ] as const;
+
 /**
- * 检查项目标识是否合法
- * @param value 待检查值
- * @returns 是否为合法项目标识
+ * 校验浏览器目录的项目代号和长度
+ * @param slug 项目标识
  */
-function validSlug(value: unknown): value is string {
-    return typeof value === "string" && SLUG.test(value);
+function assertBrowserSlug(slug: string): void {
+    assertProjectSlug(slug);
+    if (slug.length > 128) {
+        throw new Error("Invalid project slug");
+    }
+}
+
+/**
+ * 返回次工作树的浏览器目录键，主工作树沿用项目目录
+ * @param repoRoot 当前仓库根目录
+ */
+export function worktreeBrowserKey(repoRoot: string): string | undefined {
+    const marker = join(repoRoot, ".git");
+    if (lstatSync(marker, {throwIfNoEntry: false})?.isFile()
+        && /^gitdir: .*[/\\]worktrees[/\\][^/\\]+$/.test(readFileSync(marker, "utf8").trim())) {
+        return slugCacheKey(resolve(repoRoot));
+    }
 }
 
 /**
@@ -88,28 +106,30 @@ function validSlug(value: unknown): value is string {
  * @returns 项目标识或空值
  */
 function daemonStateSlug(path: string): string | null {
-    const browserDir = dirname(path);
+    let browserDir = dirname(path);
+    const parent = dirname(browserDir);
+    if (basename(parent) === "worktrees" && basename(dirname(parent)) === "browser" && WORKTREE_KEY.test(basename(browserDir))) {
+        browserDir = dirname(parent);
+    }
     const slugDir = dirname(browserDir);
-    const projectsDir = dirname(slugDir);
+    if (!isAbsolute(path) || basename(path) !== "daemon.json" || basename(browserDir) !== "browser"
+        || basename(dirname(slugDir)) !== "projects") {
+        return null;
+    }
     const slug = basename(slugDir);
-    return isAbsolute(path)
-        && basename(path) === "daemon.json"
-        && basename(browserDir) === "browser"
-        && basename(projectsDir) === "projects"
-        && validSlug(slug)
-        ? slug
-        : null;
+    assertBrowserSlug(slug);
+    return slug;
 }
 
 /**
- * 解析浏览器共享 Profile 目录
- * @param stateRoot ParaX 状态根目录
+ * 优先使用显式指定的 Profile，否则跟随浏览器运行目录
+ * @param browserDir 浏览器运行目录
  * @param explicit 显式 Profile 路径
  * @param env 环境变量
  * @returns 绝对 Profile 路径
  */
 export function resolveBrowserProfileDir(
-    stateRoot: string,
+    browserDir: string,
     explicit?: string,
     env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
@@ -120,7 +140,7 @@ export function resolveBrowserProfileDir(
         }
         return resolve(selected);
     }
-    return join(resolve(stateRoot), "chromium-profile");
+    return join(resolve(browserDir), "chromium-profile");
 }
 
 /**
@@ -128,15 +148,22 @@ export function resolveBrowserProfileDir(
  * @param stateRoot ParaX 状态根目录
  * @param slug 项目标识
  * @param profileDir 可选 Profile 路径
+ * @param worktreeKey 次工作树的目录键
  * @returns 浏览器运行时路径
  */
-export function browserPaths(stateRoot: string, slug: string, profileDir?: string): BrowserPaths {
-    if (!validSlug(slug)) {
-        throw new Error("Invalid project slug");
+export function browserPaths(stateRoot: string, slug: string, profileDir?: string, worktreeKey?: string): BrowserPaths {
+    assertBrowserSlug(slug);
+    const projectBrowserDir = join(stateRoot, "projects", slug, "browser");
+    let browserDir = projectBrowserDir;
+    if (worktreeKey !== undefined) {
+        if (!WORKTREE_KEY.test(worktreeKey)) {
+            throw new Error("Invalid browser worktree key");
+        }
+        browserDir = join(browserDir, "worktrees", worktreeKey);
     }
-    const browserDir = join(stateRoot, "projects", slug, "browser");
-    const resolvedProfile = resolveBrowserProfileDir(stateRoot, profileDir);
+    const resolvedProfile = resolveBrowserProfileDir(browserDir, profileDir);
     return {
+        projectBrowserDir,
         browserDir,
         profileDir: resolvedProfile,
         daemonFile: join(browserDir, "daemon.json"),
@@ -232,7 +259,6 @@ function canonicalDaemonState(
         state === null
         || !exactKeys(state, DAEMON_STATE_FIELDS)
         || state.version !== 1
-        || !validSlug(state.slug)
         || state.slug !== expectedSlug
         || !positiveInt(state.pid)
         || !positiveInt(state.port)

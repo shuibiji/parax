@@ -204,13 +204,25 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath)).toEqual(report);
     });
 
+    test("redacts quoted query and route values in page descriptions without losing surrounding text", () => {
+        const fx = fixture();
+        const pages = [`visit "https://example.test/?code='demo value'&view=list#/callback?token="one&two#three"&next=end" now`];
+        const report = createDesignReport(fx.root, "fixture", {...fx.scope, pages});
+        expect(report.sections.Scope).toContain(
+            'visit "https://example.test/?code=%5BREDACTED%5D&amp;view=list\\#/callback?token=%5BREDACTED%5D&amp;next=end" now',
+        );
+        expect(readDesignReport(fx.reportPath)).toEqual(report);
+    });
+
     test("preserves surrounding punctuation and hash routes when redacting page URLs", () => {
         const fx = fixture();
         const pages = ["Lookup (http://127.0.0.1/lookup?token=sample), then retry.",
-            "http://127.0.0.1/#/lookup?view=grid&token=sample"];
+            "http://127.0.0.1/#/lookup?view=grid&token=sample",
+            "https://example.test/books/O'Reilly#/callback?code=demo"];
         const report = writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, pages});
         expect(report.sections.Scope).toContain("Lookup (http://127.0.0.1/lookup?token=%5BREDACTED%5D), then retry.");
         expect(report.sections.Scope).toContain("http://127.0.0.1/\\#/lookup?view=grid&amp;token=%5BREDACTED%5D");
+        expect(report.sections.Scope).toContain("https://example.test/books/O'Reilly\\#/callback?code=%5BREDACTED%5D");
         expect(readDesignReport(fx.reportPath)).toEqual(report);
     });
 
@@ -518,6 +530,13 @@ describe("Design report structural contract", () => {
         },
     );
 
+    test("preserves cookie banner display parameters in the design baseline", () => {
+        const fx = fixture();
+        fx.scope.url = "https://example.invalid/queue?showCookieBanner=1";
+        const {path} = completeBaseline(fx, "Quick");
+        expect(readDesignBaseline(path).url).toBe("https://example.invalid/queue?showCookieBanner=1");
+    });
+
     test("publishes a Quick report without inventing full-scope nodes or final grades", () => {
         const fx = fixture();
         completeBaseline(fx, "Quick");
@@ -542,8 +561,7 @@ describe("Design report structural contract", () => {
         expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow("actual disposition");
         writeDesignReportFinding(fx.reportPath, "FINDING-001", {fixStatus: "deferred", fixResult: "Report only"});
         const finalized = finalizeDesignReport(fx.reportPath, "tester", "main");
-        expect(readDesignReport(fx.reportPath)).toEqual({reportPath: finalized.reportPath, content: finalized.content,
-            sections: finalized.sections, findings: finalized.findings, scores: finalized.scores});
+        expect(readDesignReport(fx.reportPath)).toEqual(finalized);
         expect(finalized.sections.Summary).toContain("Deferred findings: 1");
         expect(finalized.sections.Summary).toContain("B → not assessed");
         expect(finalized.scores?.final).toBeNull();

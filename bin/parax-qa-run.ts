@@ -5,11 +5,12 @@
 
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
-import {basename, dirname, join} from "node:path";
+import {basename, dirname, join, resolve} from "node:path";
 
 import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
 import {
     annotateQaRun,
+    qaProjectSlug,
     qaSourceCommit,
     qaSourceDirty,
     checkQaRunSnapshot,
@@ -31,7 +32,8 @@ import {
 } from "../lib/artifacts/qa-execution.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
 import {mockupPaths} from "../lib/artifacts/plan-artifact.ts";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {projectStateDir} from "../lib/db";
+import {assertAbsoluteStateRoot, PARAX_ENV, paraxStateRoot} from "../lib/config/settings.ts";
 
 // QA 运行 CLI 支持的命令
 const QA_RUN_COMMANDS = [
@@ -189,14 +191,6 @@ function repositoryRoot(): string {
 }
 
 /**
- * 返回当前项目标识
- * @returns 项目标识
- */
-function slug(): string {
-    return process.env["SLUG"]?.trim() || deriveSlug(process.cwd(), false);
-}
-
-/**
  * 读取必填环境变量
  * @param name 环境变量名
  * @returns 非空环境变量值
@@ -288,9 +282,10 @@ function planEvidence(pathValue: string | null): Pick<QaRun, "plan" | "caseEvide
 /**
  * 初始化 QA 运行
  * @param input 初始化输入
+ * @param slug 当前项目代号
  * @returns 新建的 QA 运行
  */
-function initRun(input: unknown) {
+function initRun(input: unknown, slug: string) {
     if (!isRecord(input)) {
         throw new Error("QA init input must be an object");
     }
@@ -304,7 +299,7 @@ function initRun(input: unknown) {
     const identity = planEvidence(nullableString(input.planPath, "planPath"));
     return createQaRun({
         stateRoot: paraxStateRoot(),
-        slug: slug(),
+        slug,
         owner: input.owner as QaOwner,
         ...identity,
         source: {
@@ -316,6 +311,19 @@ function initRun(input: unknown) {
         scopeLabels: stringArray(input.scopeLabels, "scopeLabels"),
         baselineRunId: nullableString(input.baselineRunId, "baselineRunId"),
     });
+}
+
+/**
+ * 在执行或修改前确认运行目录属于当前项目
+ * @param slug 当前项目代号
+ */
+function writableRunDir(slug: string): string {
+    const runDir = requiredEnv("QA_RUN_DIR");
+    const project = projectStateDir(paraxStateRoot(), slug);
+    if (dirname(resolve(runDir)) !== resolve(join(project, "qa-runs"))) {
+        throw new Error("QA_RUN_DIR must belong to the current project");
+    }
+    return runDir;
 }
 
 /**
@@ -342,13 +350,14 @@ function assertOpenRunIdentity(runDir: string): ReturnType<typeof readQaRun> {
 /**
  * 执行并记录一项 QA 边界
  * @param input QA 记录输入
+ * @param slug 当前项目代号
  * @returns QA 执行记录
  */
-async function record(input: unknown) {
+async function record(input: unknown, slug: string) {
     if (!isRecord(input) || typeof input.type !== "string") {
         throw new Error("QA record input requires a type");
     }
-    const runDir = requiredEnv("QA_RUN_DIR");
+    const runDir = writableRunDir(slug);
     const run = assertOpenRunIdentity(runDir);
     const repoRoot = repositoryRoot();
     const dirty = qaSourceDirty(repoRoot);
@@ -433,18 +442,20 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         process.stderr.write(`parax-qa-run: ${parsed.error}\n`);
         return 2;
     }
-    if (parsed.command !== "help") {
-        assertAbsoluteStateRoot();
+    if (parsed.command === "help") {
+        process.stdout.write(`${JSON.stringify(QA_RUN_HELP, null, 2)}\n`);
+        return 0;
     }
+    assertAbsoluteStateRoot();
+    const slug = qaProjectSlug();
+    // 让正式计划校验与浏览器子进程沿用本次选定的项目
+    process.env[PARAX_ENV.PROJECT_SLUG] = slug;
     switch (parsed.command) {
-        case "help":
-            process.stdout.write(`${JSON.stringify(QA_RUN_HELP, null, 2)}\n`);
-            return 0;
         case "init":
-            process.stdout.write(`${JSON.stringify(initRun(stdinJson()))}\n`);
+            process.stdout.write(`${JSON.stringify(initRun(stdinJson(), slug))}\n`);
             return 0;
         case "record":
-            process.stdout.write(`${JSON.stringify(await record(stdinJson()))}\n`);
+            process.stdout.write(`${JSON.stringify(await record(stdinJson(), slug))}\n`);
             return 0;
         case "annotate": {
             const input = stdinJson();
@@ -452,14 +463,14 @@ async function dispatch(argv: readonly string[]): Promise<number> {
                 throw new Error("QA annotation requires kind and value");
             }
             const run = annotateQaRun(
-                requiredEnv("QA_RUN_DIR"),
+                writableRunDir(slug),
                 input as unknown as Parameters<typeof annotateQaRun>[1],
             );
             process.stdout.write(`${JSON.stringify(run)}\n`);
             return 0;
         }
         case "finalize": {
-            const runDir = requiredEnv("QA_RUN_DIR");
+            const runDir = writableRunDir(slug);
             assertOpenRunIdentity(runDir);
             const repoRoot = repositoryRoot();
             const finalized = finalizeQaRun(runDir, {
@@ -477,7 +488,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             process.stdout.write(`${JSON.stringify(readQaRun(requiredEnv("QA_RUN_DIR")))}\n`);
             return 0;
         case "list":
-            process.stdout.write(`${JSON.stringify({runs: listQaRuns(paraxStateRoot(), slug())})}\n`);
+            process.stdout.write(`${JSON.stringify({runs: listQaRuns(paraxStateRoot(), slug)})}\n`);
             return 0;
         case "check-current": {
             const result = current(requiredEnv("QA_RUN_DIR"));
@@ -485,7 +496,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             return result.current ? 0 : 3;
         }
         case "discard":
-            discardQaRun(requiredEnv("QA_RUN_DIR"));
+            discardQaRun(writableRunDir(slug));
             process.stdout.write('{"discarded":true}\n');
             return 0;
     }

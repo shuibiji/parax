@@ -21,6 +21,10 @@ import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {parseVisualComparison, visualReference} from "./qa-visual-comparison.ts";
 import {writeFileAtomic} from "../atomic-file.ts";
+import {deriveSlug, PARAX_ENV} from "../config/settings.ts";
+import {redactText, sensitiveKey} from "../safety/sensitive-scan.ts";
+
+export {redactText};
 
 // 质量验证运行的所有者
 export type QaOwner = "qa" | "qa-only" | "ship";
@@ -155,22 +159,6 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const COMMIT_ID = /^[a-f0-9]{40}$/;
 // 证据文件名格式
 const EVIDENCE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// 通用敏感字段名格式
-const SENSITIVE_KEY = new RegExp(
-    "(?:^|[-_])(?:authorization|cookie|credentials?|password|secret|session|signature|token"
-    + "|api[-_]?key|private[-_]?key)(?:$|[-_])",
-    "i",
-);
-// 授权码类敏感字段名格式
-const SENSITIVE_CODE_KEY = /^(?:code|auth[-_]?code|authorization[-_]?code|oauth[-_]?code)$/i;
-// 完整匹配网址或请求头，避免把凭据里的键值误当作外层字段
-const SENSITIVE_FIELDS = new RegExp(
-    String.raw`\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s/?#]*@)?[^\s'"<>]+`
-    + String.raw`|\b((?:set-)?cookie|authorization)[ \t]*:[^\r\n]*`
-    + String.raw`|\b(authorization|cookie|password|secret|session|token|api[-_]?key|private[-_]?key)\b[ \t]*[:=][ \t]*(?:(?:Bearer|Basic)[ \t]+)?`
-    + String.raw`(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;&#]+)`,
-    "gi",
-);
 // 报告必须依次包含的标题
 const QA_REPORT_HEADINGS = [
     "# QA Report",
@@ -207,6 +195,13 @@ const QA_FIX_FIELDS = ["issueId", "summary", "files"] as const;
 const QA_REGRESSION_FIELDS = ["issueId", "command", "status", "executionId"] as const;
 const QA_TODO_FIELDS = ["issueId", "id", "status"] as const;
 const QA_COMMIT_FIELDS = ["issueId", "commit"] as const;
+
+/**
+ * 解析 QA 运行和视觉比较共用的项目代号
+ */
+export function qaProjectSlug(): string {
+    return process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env["SLUG"]?.trim() || deriveSlug(process.cwd(), false);
+}
 
 /**
  * 从证据目录定位项目和运行主键
@@ -308,66 +303,6 @@ function validDate(value: unknown): value is string {
     } catch {
         return false;
     }
-}
-
-/**
- * 判断字段名是否表示敏感信息
- * @param value 字段名
- * @returns 字段是否敏感
- */
-function sensitiveKey(value: string): boolean {
-    const normalized = value.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
-    return SENSITIVE_KEY.test(normalized) || SENSITIVE_CODE_KEY.test(normalized);
-}
-
-/**
- * 隐去文本中的敏感字段值
- * @param value 原始文本
- * @param key 文本所属字段名
- * @returns 脱敏后的文本
- */
-export function redactText(value: string, key = ""): string {
-    if (sensitiveKey(key)) {
-        return "[REDACTED]";
-    }
-    const result = value.replace(/("([\w-]+)"\s*:\s*)"(?:\\.|[^"\\])*(?:"|$)/g,
-        (field, prefix: string, name: string) => sensitiveKey(name) ? `${prefix}"[REDACTED]"` : field,
-    );
-    return result.replace(SENSITIVE_FIELDS, (address, header: string | undefined, field: string | undefined) => {
-        if (header || field) {
-            return `${header ?? field}=[REDACTED]`;
-        }
-        const url = URL.parse(address);
-        if (!url) {
-            return address;
-        }
-        let changed = Boolean(url.username || url.password);
-        if (url.username) {
-            url.username = "[REDACTED]";
-        }
-        if (url.password) {
-            url.password = "[REDACTED]";
-        }
-        for (const param of [...url.searchParams.keys()]) {
-            if (sensitiveKey(param)) {
-                url.searchParams.set(param, "[REDACTED]");
-                changed = true;
-            }
-        }
-        const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
-        let fragmentChanged = false;
-        for (const param of [...fragment.keys()]) {
-            if (!sensitiveKey(param)) {
-                continue;
-            }
-            fragment.set(param, "[REDACTED]");
-            fragmentChanged = true;
-        }
-        if (fragmentChanged) {
-            url.hash = fragment.toString();
-        }
-        return changed || fragmentChanged ? url.href : address;
-    });
 }
 
 /**

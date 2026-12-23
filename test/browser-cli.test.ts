@@ -51,6 +51,7 @@ interface CliFixture {
  * @returns 夹具路径和环境变量
  */
 function fixture(): CliFixture {
+    delete process.env.PARAX_CHROMIUM_PROFILE;
     const root = mkdtempSync(join(tmpdir(), "p-br-"));
     roots.push(root);
     const home = join(root, "home");
@@ -101,10 +102,10 @@ async function run(fx: CliFixture, args: string[]): Promise<{status: number; std
  * @returns 解析后的 JSON 对象
  */
 async function runJson(fx: CliFixture, args: string[]): Promise<Record<string, unknown>> {
-    const result = await run(fx, args);
-    expect(result.status, `${args.join(" ")}\n${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(result.stderr, args.join(" ")).toBe("");
-    return JSON.parse(result.stdout) as Record<string, unknown>;
+    const response = await run(fx, args);
+    expect(response.status, `${args.join(" ")}\n${response.stdout}\n${response.stderr}`).toBe(0);
+    expect(response.stderr, args.join(" ")).toBe("");
+    return JSON.parse(response.stdout) as Record<string, unknown>;
 }
 
 /**
@@ -274,13 +275,13 @@ describe("browser CLI parser", () => {
 describe("browser CLI subprocess", () => {
     test("status is structured JSON and never starts a daemon", () => {
         const fx = fixture();
-        const result = spawnSync(process.execPath, [CLI, "status"], {
+        const response = spawnSync(process.execPath, [CLI, "status"], {
             cwd: fx.repo,
             encoding: "utf8",
             env: fx.env,
         });
-        expect(result.status, String(result.stderr)).toBe(0);
-        expect(JSON.parse(String(result.stdout))).toEqual({
+        expect(response.status, String(response.stderr)).toBe(0);
+        expect(JSON.parse(String(response.stdout))).toEqual({
             ok: true,
             running: false,
             slug: "owner-repo",
@@ -292,14 +293,14 @@ describe("browser CLI subprocess", () => {
 
     test("reports an unavailable capability before starting a daemon", async () => {
         const fx = fixture();
-        const result = await run(fx, ["goto", "https://example.test"]);
+        const response = await run(fx, ["goto", "https://example.test"]);
 
-        expect(result.status).toBe(1);
-        expect(result.stderr).toContain(
+        expect(response.status).toBe(1);
+        expect(response.stderr).toContain(
             "Playwright Chromium is not installed or could not be launched. "
             + "Run parax setup to install Playwright Chromium.",
         );
-        expect(result.stderr).not.toContain("browserType.launch");
+        expect(response.stderr).not.toContain("browserType.launch");
         expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
     });
 
@@ -330,6 +331,50 @@ describe("browser CLI subprocess", () => {
         expect(result(await runJson(fx, ["cookies"]))).toEqual({cookies: []});
     }, 30_000);
 
+    test("runs primary and linked worktree daemons independently with shared project evidence", async () => {
+        const fx = fixture();
+        fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
+        const repo = join(fx.root, "linked tree");
+        mkdirSync(repo);
+        writeFileSync(join(repo, ".git"), `gitdir: ${join(fx.repo, ".git", "worktrees", "linked-tree")}\n`);
+        const linked = {...fx, repo, env: {...fx.env, PARAX_BROWSER_REPO_ROOT: repo}};
+        const project = join(fx.stateRoot, "projects", "owner-repo");
+        const key = encodeURIComponent(process.platform === "win32" ? repo.toLowerCase() : repo);
+        const runtime = join(project, "browser", "worktrees", key);
+        const page = join(repo, "page.html");
+        writeFileSync(page, "<title>Linked</title>");
+        try {
+            await runJson(fx, ["js", "document.title = 'Primary'"]);
+            const primary = await runJson(fx, ["status"]);
+            expect(await runJson(linked, ["status"])).toMatchObject({running: false});
+            await runJson(linked, ["load-html", page]);
+            const status = await runJson(linked, ["status"]);
+            expect(status.pid).not.toBe(primary.pid);
+            expect(readBrowserState(join(runtime, "daemon.json"))?.pid).toBe(status.pid as number);
+            expect(existsSync(join(runtime, "chromium-profile", ".parax-profile.lock"))).toBe(true);
+            expect((await run(fx, ["load-html", page])).stderr).toContain("outside the allowed directories");
+            for (const dir of [runtime, join(project, "designs"), join(project, "qa-runs")]) {
+                const path = join(dir, "page.png");
+                expect(result(await runJson(linked, ["screenshot", path]))).toMatchObject({path});
+            }
+            const preview = mkdtempSync(join(project, "browser", "preview-"));
+            const shots = result(await runJson(linked, ["responsive", preview, "--widths", "375,768,1024,1440"]));
+            const directory = join(runtime, basename(preview));
+            expect(shots.captures).toEqual([375, 768, 1024, 1440].map(width => {
+                const path = join(directory, `${width}.png`);
+                return {width, path, bytes: readFileSync(path).length};
+            }));
+            expect(readdirSync(directory).sort()).toEqual(["1024.png", "1440.png", "375.png", "768.png"]);
+            expect(readdirSync(preview)).toEqual([]);
+            const other = join(project, "browser", "worktrees", "other", basename(preview));
+            expect((await run(linked, ["responsive", other])).stderr).toContain("outside the allowed directories");
+            expect(readdirSync(repo).sort()).toEqual([".git", "page.html"]);
+        } finally {
+            await runJson(linked, ["stop", "--force"]);
+        }
+        expect(result(await runJson(fx, ["js", "document.title"]))).toEqual({value: "Primary"});
+    }, 30_000);
+
     test.skipIf(!executablePath)("releases the managed Profile when daemon state publication fails", async () => {
         const fx = fixture();
         const profile = join(fx.root, "explicit-profile");
@@ -357,9 +402,12 @@ describe("browser CLI subprocess", () => {
             const page = owner.pages()[0]!;
             await page.setContent("<title>External page</title>");
             expect(result(await runJson(fx, ["js", "document.title"]))).toEqual({value: "External page"});
+            const other = {...fx, env: {...fx.env, PARAX_BROWSER_REPO_ROOT: fx.root}};
+            expect(await runJson(other, ["status"])).toMatchObject({running: true, reason: expect.stringContaining("restart")});
+            expect((await run(other, ["state"])).stderr).toContain("restart");
             expect(await runJson(fx, ["stop"])).toEqual({ok: true, stopped: true});
             expect(await page.title()).toBe("External page");
-            expect(existsSync(join(fx.stateRoot, "chromium-profile"))).toBe(false);
+            expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").profileDir)).toBe(false);
         } finally {
             await owner.close();
         }

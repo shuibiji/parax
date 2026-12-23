@@ -26,7 +26,8 @@ import {
     type VisualComparisonStatus,
 } from "../lib/artifacts/qa-visual-comparison.ts";
 import {extractCaseVisualTargets} from "../lib/artifacts/case-visual-target.ts";
-import {deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {qaProjectSlug} from "../lib/artifacts/qa-artifact.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git.ts";
 import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {readPlanCase} from "./parax-review-log.ts";
@@ -116,7 +117,7 @@ function contextForPlan(planPath: string, casePath: string): VisualComparisonCon
 function initArtifact(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
     const planPath = requiredEnv("VISUAL_COMPARISON_PLAN_FILE");
-    const ref = projectPlanRef(planPath, optionalEnv("SLUG") ?? deriveSlug(process.cwd(), false));
+    const ref = projectPlanRef(planPath, qaProjectSlug());
     if (!ref) {
         throw new Error("PLAN: INVALID_PLAN_PATH");
     }
