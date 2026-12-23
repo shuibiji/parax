@@ -197,27 +197,40 @@ export function writeFinalizedDesign(options: {
     }
     const content = readContent(options.stagedPath);
     const htmlFile = join(options.designDir, `finalized.${extension}`);
-    const saved = writePlanning(root, slug, (db, project, user) => {
-        const metadata: FinalizedDesignMetadata = {
-            source_mockup: input.source_mockup,
-            source_plan: input.source_plan,
-            mode: input.mode,
-            html_file: htmlFile,
-            pretext_tier: input.pretext_tier,
-            framework: input.framework,
-            iterations: input.iterations,
-            date: new Date().toISOString(),
-            screen: input.screen,
-            branch: options.branch,
-        };
-        saveDesign(db, project, user, {
-            kind: "finalized", runKey, screen: input.screen, branch: options.branch, meta: metadata,
-            planKey: input.source_plan ? basename(input.source_plan) : undefined,
-            project: projectStateDir(root, slug), images: input.source_mockup ? [input.source_mockup] : [],
+    const metadata: FinalizedDesignMetadata = {
+        source_mockup: input.source_mockup,
+        source_plan: input.source_plan,
+        mode: input.mode,
+        html_file: htmlFile,
+        pretext_tier: input.pretext_tier,
+        framework: input.framework,
+        iterations: input.iterations,
+        date: new Date().toISOString(),
+        screen: input.screen,
+        branch: options.branch,
+    };
+    let replaced: string | undefined;
+    let wrote = false;
+    try {
+        writePlanning(root, slug, (db, project, user) => {
+            saveDesign(db, project, user, {
+                kind: "finalized", runKey, screen: input.screen, branch: options.branch, meta: metadata,
+                planKey: input.source_plan ? basename(input.source_plan) : undefined,
+                project: projectStateDir(root, slug), images: input.source_mockup ? [input.source_mockup] : [],
+            });
+            const previous = lstatSync(htmlFile, {throwIfNoEntry: false})?.isFile() ? readFileSync(htmlFile, "utf8") : undefined;
+            writeFileAtomic(htmlFile, content);
+            wrote = true;
+            replaced = previous;
         });
-        writeFileAtomic(htmlFile, content);
-        return {designDir: options.designDir, metadata, content};
-    });
+    } catch (error) {
+        if (replaced !== undefined) {
+            writeFileAtomic(htmlFile, replaced);
+        } else if (wrote) {
+            rmSync(htmlFile, {force: true});
+        }
+        throw error;
+    }
     // 同一界面当天只保留当前格式的成品
     for (const ext of Object.values(EXTENSIONS).flat()) {
         if (ext !== extension) {
@@ -228,7 +241,7 @@ export function writeFinalizedDesign(options: {
             }
         }
     }
-    return saved;
+    return {designDir: options.designDir, metadata, content};
 }
 
 /**

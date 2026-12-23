@@ -167,10 +167,9 @@ describe("TODOS artifact", () => {
             priority: "P0",
             sourceKey: "zulu:earlier",
         }));
-        const body = text(fx.target);
-        expect(body.indexOf("## Alpha")).toBeLessThan(body.indexOf("## Zulu"));
-        expect(body.indexOf(first.id)).toBeLessThan(body.indexOf(low.id));
-        expect(body).toContain(high.id);
+        const {open} = readTodosSnapshot(fx.target);
+        expect(open.map((item) => item.component)).toEqual(["Alpha", "Zulu", "Zulu"]);
+        expect(open.map((item) => item.id)).toEqual([high.id, first.id, low.id]);
     });
 
     test("preserves an existing file mode across point updates", () => {
@@ -488,6 +487,15 @@ describe("TODOS artifact", () => {
         }
     });
 
+    test("rejects a BOM before the root heading and preserves the original bytes", () => {
+        const {target} = fixture();
+        const original = "\uFEFF# TODOS\n\n## Completed\n";
+        writeFileSync(target, original);
+        expect(inspectTodos(target)).toMatchObject({status: "invalid", content: original});
+        expect(() => addTodo(target, input())).toThrow("must start with exactly one '# TODOS' heading");
+        expect(readFileSync(target)).toEqual(Buffer.from(original));
+    });
+
     test("rejects invalid UTF-8, symlinks, and directories", () => {
         const invalidUtf8 = fixture();
         writeFileSync(invalidUtf8.target, Buffer.from([0xc3, 0x28]));
@@ -697,8 +705,8 @@ describe("TODOS artifact", () => {
         }
         completeTodo(fx.target, {id: later.id, version: "2.0.0", date: "2026-08-25"});
         completeTodo(fx.target, {id: earlier.id, version: "1.0.0", date: "2026-08-26"});
-        const body = text(fx.target);
-        expect(body.indexOf(earlier.id)).toBeLessThan(body.indexOf(later.id));
+        const {completed} = readTodosSnapshot(fx.target);
+        expect(completed.map((item) => item.id)).toEqual([earlier.id, later.id]);
     });
 
     test("rejects malformed lifecycle fields in stored content", () => {

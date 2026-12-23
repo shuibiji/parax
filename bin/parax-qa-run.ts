@@ -4,8 +4,8 @@
  */
 
 import {execFileSync} from "node:child_process";
-import {readFileSync} from "node:fs";
-import {basename, dirname, join, resolve} from "node:path";
+import {existsSync, readFileSync} from "node:fs";
+import {basename, dirname, join, normalize, resolve, sep} from "node:path";
 
 import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
 import {
@@ -296,6 +296,14 @@ function initRun(input: unknown, slug: string) {
         throw new Error("requestedTarget is required");
     }
     const repoRoot = repositoryRoot();
+    // 初始化时区分文件和命令标签，文件移走后仍按原路径核对
+    let requestedTarget = input.requestedTarget;
+    if (!requestedTarget.includes("://") && (/^\.[\\/]/.test(requestedTarget) || normalize(requestedTarget).startsWith(`..${sep}`))) {
+        const path = resolve(repoRoot, requestedTarget);
+        if (!/\s/.test(requestedTarget) || existsSync(path)) {
+            requestedTarget = path;
+        }
+    }
     const identity = planEvidence(nullableString(input.planPath, "planPath"));
     return createQaRun({
         stateRoot: paraxStateRoot(),
@@ -307,7 +315,7 @@ function initRun(input: unknown, slug: string) {
             dirty: qaSourceDirty(repoRoot),
             targetRevision: nullableString(input.targetRevision, "targetRevision"),
         },
-        requestedTarget: input.requestedTarget,
+        requestedTarget,
         scopeLabels: stringArray(input.scopeLabels, "scopeLabels"),
         baselineRunId: nullableString(input.baselineRunId, "baselineRunId"),
     });

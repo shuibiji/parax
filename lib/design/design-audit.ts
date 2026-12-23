@@ -121,7 +121,7 @@ function reportHeadings(content: string): ReportHeading[] {
     let comment = false;
     const lines = content.split("\n");
     for (const [index, line] of lines.entries()) {
-        if (comment || /^ {0,3}<!--/.test(line)) {
+        if (fence === null && (comment || /^ {0,3}<!--/.test(line))) {
             comment = !line.includes("-->");
             continue;
         }
@@ -223,9 +223,7 @@ function reportImages(value: unknown, reportPath: string): string[] {
         if (typeof path !== "string" || !isAbsolute(path) || path !== resolve(path) || !lstatSync(path).isFile()) {
             throw new Error("design report screenshot must be an exact regular file");
         }
-        const directory = dirname(reportPath);
-        if (!path.startsWith(join(directory, "screenshots") + sep)
-            || !realpathSync(path).startsWith(join(realpathSync(directory), "screenshots") + sep)) {
+        if (!realpathSync(path).startsWith(join(realpathSync(dirname(reportPath)), "screenshots") + sep)) {
             throw new Error("design report screenshot must be inside this report's screenshots directory");
         }
         const image = readImageMetadata(path);
@@ -469,18 +467,21 @@ function reportScope(value: unknown, slug: string, checkFiles = true): Record<st
     if (!["Full", "Quick", "Deep", "Diff-aware", "Regression"].includes(scope.mode as string)) {
         throw new Error("invalid design report mode");
     }
-    for (const limitation of Array.isArray(scope.limitations) ? scope.limitations : [scope.limitations]) {
-        reportText(limitation);
-    }
+    /**
+     * 遮蔽页面说明和审查限制中的敏感信息
+     * @param item 单条描述
+     */
+    const description = (item: unknown) => redactText(reportText(item), "", "description");
+    scope.limitations = Array.isArray(scope.limitations) ? scope.limitations.map(description) : description(scope.limitations);
     for (const key of ["pages", "references"]) {
         if (!Array.isArray(scope[key])) {
             throw new Error(`design report ${key} must be a list`);
         }
         scope[key] = (scope[key] as unknown[]).map((item) => {
-            const text = reportText(item);
             if (key === "pages") {
-                return redactText(text, "", "description");
+                return description(item);
             }
+            const text = reportText(item);
             if (projectPlanRef(text, slug)) {
                 return text;
             }

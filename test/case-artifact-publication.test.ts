@@ -4,6 +4,7 @@
 import {planProject, planBody, projectRows, seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
 import {findProject, withParaxDbReadOnly} from "../lib/db";
 import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {readPlanCase} from "../lib/artifacts/case-artifact";
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -86,6 +87,24 @@ test("rejects a missing CASE target without creating the database", () => {
     expect(result.stderr).toContain("UNREADABLE_PLAN");
     expect(existsSync(join(env.PARAX_STATE_ROOT, "parax.db"))).toBe(false);
     expect(existsSync(planProject(env, plan))).toBe(false);
+});
+
+test("uses the supplied CASE root even when the environment root is relative", () => {
+    const project = planProject(env, plan);
+    seedCase(project, plan, body);
+    const args = [basename(plan), planBody(project, plan), basename(project)] as const;
+    const prior = process.env.PARAX_STATE_ROOT;
+    process.env.PARAX_STATE_ROOT = "relative";
+    try {
+        expect(() => readPlanCase(...args)).toThrow("state root must be absolute");
+        expect(readPlanCase(...args, join(env.HOME!, ".parax"))?.body).toBe(body);
+    } finally {
+        if (prior === undefined) {
+            delete process.env.PARAX_STATE_ROOT;
+        } else {
+            process.env.PARAX_STATE_ROOT = prior;
+        }
+    }
 });
 
 test("updates one CASE and its search entry beside a same-key Plan in another project", () => {

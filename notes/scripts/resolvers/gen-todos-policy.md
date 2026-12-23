@@ -24,7 +24,7 @@
 
 正式结构：
 
-- 文件以唯一的 `# TODOS` 开头；`## Completed` 只出现一次，是最后一个二级标题；其余每个二级标题是一个组件（Skill 或模块），组件名非空、首尾无空格，全篇唯一，下面放它的未完成条目。
+- 文件从第一个字节起就是唯一的 `# TODOS`，标题前不带 BOM；`## Completed` 只出现一次，是最后一个二级标题；其余每个二级标题是一个组件（Skill 或模块），组件名非空、首尾无空格，全篇唯一，下面放它的未完成条目。
 - 排列顺序：组件按名称的 UTF-16 码元升序排列；组件内的条目按优先级从 P0 到 P4 排列，同一优先级再按标题、编号排列；已完成条目按 Completed 的值、标题、编号排列。
 - 每个条目先有一行 `<!-- parax-todo-id: <稳定编号> -->`，编号由 8 到 64 个小写字母、数字或连字符组成，以字母或数字开头，全篇唯一；紧跟一个非空、前后没有空格的三级标题；必填字段依次是 `**What:**`、`**Why:**`、`**Context:**`、`**Effort:**`（S、M、L、XL）、`**Priority:**`（P0 到 P4）；可选字段 `**Depends on:**`、`**Blocked by:**` 依次跟在后面。每个字段只出现一次，值非空。
 - 确实修好、还没发布的未完成条目可以在依赖字段后面带一行 `**Fixed:** <skill> on <branch> (YYYY-MM-DD), pending ship`。
@@ -39,7 +39,7 @@
 - add：component、title、what、why、context、effort、priority、sourceKey（稳定的来源标识）；dependsOn 和 blockedBy 可选，无值时省略。add 和 reorganize 的 component 不使用保留节名 `Completed`。
 - annotate-fixed：id（准确编号）、skill（小写的 Skill 名）、branch、date（YYYY-MM-DD）。
 - complete：id（准确编号）、version（X.Y.Z）、date（YYYY-MM-DD）。
-- reorganize：open（整理后的全部未完成条目）和 completed（全部已完成条目）。每条字段同 add，但原文里已有编号的条目用 id 照抄原编号、不写 sourceKey；open 里已有 Fixed 的再带 fixed 的 skill、branch、date；completed 里每条再加 version、date。
+- reorganize：open（整理后的全部未完成条目）和 completed（全部已完成条目）。每条字段同 add，但原文里已有编号的条目用 id 照抄原编号、不写 sourceKey；open 里已有 Fixed 的再带 fixed，内含 skill、branch、date 三个必填字符串；completed 里每条再加 version、date。
 
 七个命令：
 
@@ -133,7 +133,7 @@ ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
 
 ## Tests
 
-`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式与安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和两宿主正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。`test/todos-cli.test.ts` 验证命令的退出码、诊断和文件内容；`test/todos-mutation-guards.test.ts` 在隔离副本中移除命令或更改规则，验证实际用例能发现这些改动。
+`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式以及 Claude、Codex、AGY 的安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和 Claude、Codex 的正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。`test/todos-cli.test.ts` 验证命令的退出码、诊断和文件内容；`test/todos-mutation-guards.test.ts` 在隔离副本中移除命令或更改规则，验证实际用例能发现这些改动。
 
 `test/skill-e2e-todos.test.ts` 用实际 Skill、用户选择、命令回执和项目根目录的文件核对待办读写。`test/skill-e2e-dynamic-generators.test.ts` 把生成规则与封闭情境交给模型，核对以下三项决定，不调用工具。这两份付费测试须另行批准后运行。
 

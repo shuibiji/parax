@@ -268,7 +268,7 @@ Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-p
 
 记录与引用都无才是真正缺席。已有记录就完整读取，报告未收尾也要使用现有正文；错指、目标丢失、不可读或结构错误均按错误处理。使用 Case 合同已有接口和检查，不在 QA 新建 parser 或备用字段。
 
-结构与视觉关联分别核对；`checkCaseVisualTargets(caseBody, approvedPaths)` 使用同一严格 Plan 的全部 approvedMockups 路径，不先筛选。
+结构与视觉关联分别核对；`checkCaseVisualTargets(caseBody, approvedPaths)` 使用同一正式 Plan 的全部 `approvedMockups[].path` 原键，不筛选或替换成解析后的路径。
 
 有正式 CASE 时，完整场景和每个 Then 映射实际执行及断言，名称、计数或测试文件存在不算覆盖。实现方式限制仍归代码 Review，不虚构运行断言。没有正式 CASE 就从完整 Plan 或直接需求验证，记录 NOT_PROVIDED，不强制先做 Case，不声明正式 CASE 覆盖。无 Plan 时用户给出的行为描述或用例可以作为直接需求理解，不伪造 Plan 关联或 VALID 的正式 CASE 身份。
 
@@ -286,13 +286,13 @@ Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-p
 
 适用时引用 `DESIGN_SYSTEM_POLICY:consumer`，经 system check 使用完整根 DESIGN.md 和同一次 Plan 快照中的设计文字。根文件正常缺失可继续，格式错误停相关依赖。QA 不创建、导出或更新根系统，不把 Plan 提案自动写成根文件。
 
-Plan 视觉预期取 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 每屏最终采用的一行：准确 PNG、Direction 和 Notes 中仍适用的实施约束一起进入检查。同屏其他已批准组、候选图和目录后来选中的图都不替换该行；只有当前检查需要额外的批准信息时才用 approval read。缺图时该项视觉未验证，其他文字和行为照常检查。
+按 [Upstream Consumption](plan-case-review-doc.md#upstream-consumption)，用所选 Plan 的项目代号调用 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))`，一次按原行顺序解析全部图片。每屏取 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 最终采用行，按该行下标打开返回路径对应的 PNG，结合 Direction 和 Notes 中仍适用的实施约束检查。同屏其他已批准组、候选图和目录后来选中的图都不替换该行；只有当前检查需要额外的批准信息时才用 approval read。缺图时该项视觉未验证，其他文字和行为照常检查。
 
 HTML 成品只有用户指定或明确选择后，才用 finalized read 消费实际源码和严格元数据。它用于理解预期或启动对应成品，实际页面需另行验证；不自动找最新原型，不覆盖设计原件。
 
 已有 Design Review、Review、Implement 的发现和验证说明只作线索。选用正式设计审查报告时走其严格 reader；不重复写它的报告、分数或索引。历史 PASS、设计评分和实施完成仅供选择当前检查。
 
-正式 visual 在复现对应 CASE 状态后按 [Execution Evidence](scripts/resolvers/gen-qa-methodology.md#execution-evidence) 使用准确 sourcePath、viewport 和本轮截图，一次提交全部必需批准映射。缺必需映射保留证据并按整组未验证处理，不提交子集；无正式 CASE 或无此类映射略过比较，正常页面检查继续。
+正式 visual 在复现对应 CASE 状态后按 [Execution Evidence](scripts/resolvers/gen-qa-methodology.md#execution-evidence) 使用原键对应的本地 `sourcePath`、viewport 和本轮截图，一次提交全部必需批准映射。缺必需映射保留证据并按整组未验证处理，不提交子集；无正式 CASE 或无此类映射略过比较，正常页面检查继续。
 
 ## Initialize and Execute
 
@@ -440,7 +440,7 @@ Phase 10 补齐原报告；Phase 11 使用 [TODO Policy](scripts/resolvers/gen-t
 
 stash 后失败、中断或取消时保留准确停点、已有结果及工作树，按原决定处置该 stash。明确保留就交接准确标识；原决定不清或现场阻止恢复时，先取得必要决定，未决定时保留现场。恢复冲突不强行覆盖。运行状态取实际回执；同轮恢复需要且状态未明时按准确目录核实。
 
-对准确 run 执行 `check-current`；有当前部署版本依据时，通过 `QA_TARGET_REVISION` 传入该版本。新取得的版本依据未纳入上次检查时，用它重新检查，消费真实退出和 JSON。0/current=true、3/current=false 是可消费结果，真实错误或无合法输出只停 Ledger 依赖。沿用仍适用的结果，恢复 stash 或输入、代码有变时按实际状态检查；说明 Plan、独立 CASE、设计、checkout、目标及证据的实际覆盖，未知远端版本保持未知。
+对准确 run 执行 `check-current`。初始化时，明确的相对文件目标按仓库根目录解析并记录绝对路径。带空格的相对目标在初始化时按实际文件区分路径和命令标签。检查时用已记录的路径核对 Git 跟踪状态；仓外文件缺少当前目标版本时记 `current=false`，移走文件后仍沿用该判定。有当前目标版本依据时，通过 `QA_TARGET_REVISION` 传入该版本。新取得的版本依据未纳入上次检查时，用它重新检查，消费真实退出和 JSON。0/current=true、3/current=false 是可消费结果，真实错误或无合法输出只停 Ledger 依赖。沿用仍适用的结果，恢复 stash 或输入、代码有变时按实际状态检查；说明 Plan、独立 CASE、设计、checkout、目标及证据的实际覆盖，未知远端版本保持未知。
 
 current=false 保留原因，不作为当前通过；代码或输入改变后重新核对。补充输入是否仍适用还要核对内容，不新增身份字段。调用成功和本次实际状态分别保留，如实登记返回值。
 

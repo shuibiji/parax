@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证独立用例复审读取正式来源并按授权保存原文件
+ * @fileoverview 验证独立用例复审读取正式来源并按授权更新同一条用例记录
  */
 import {planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, expect, test} from "bun:test";
@@ -61,7 +61,7 @@ afterEach(() => {
     }
 });
 
-test("reads the published CASE and saves an authorized correction to the same file", () => {
+test("reads the published CASE and saves an authorized correction to the same CASE record", () => {
     const fx = fixture();
     const intake = block(PRODUCT, "const {readPlanCase}");
     const validate = block(PRODUCT, 'parax-case-validate.ts" "$PLAN_FILE"');
@@ -74,6 +74,7 @@ test("reads the published CASE and saves an authorized correction to the same fi
     expect(output(run(fx, validate))).toBe("VALID_CASE");
     expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(saved.body);
     const input = output(run(fx, block(PRODUCT, "CASE_INPUT=$(mktemp"))).slice("CASE_INPUT=".length);
+    expect(basename(input)).toMatch(/^case-input\.[A-Za-z0-9]{8}$/);
     fx.env.CASE_INPUT = input;
     const save = block(PRODUCT, "const {savePlanCase}");
     writeFileSync(input, "### S1: Incomplete\nGiven two items\nWhen payment fails\n");

@@ -3,9 +3,9 @@
  */
 import {seedPlan, seedCase, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, dirname, join} from "node:path";
+import {basename, dirname, join, normalize} from "node:path";
 
 import {readQaRun} from "../lib/artifacts/qa-artifact";
 import {readVisualComparisonArtifact} from "../lib/artifacts/qa-visual-comparison";
@@ -62,8 +62,8 @@ function fixture(): {root: string; stateRoot: string; env: Record<string, string
     roots.push(container);
     const root = join(container, "repo");
     expect(Bun.spawnSync(["git", "init", "-q", root], {cwd: container}).exitCode).toBe(0);
-    expect(Bun.spawnSync(["git", "-C", root, "rev-parse", "--show-toplevel"], {cwd: container})
-        .stdout.toString().trim()).toBe(root);
+    expect(normalize(Bun.spawnSync(["git", "-C", root, "rev-parse", "--show-toplevel"], {cwd: container})
+        .stdout.toString().trim())).toBe(root);
     writeFileSync(join(root, "tracked.txt"), "initial\n");
     expect(Bun.spawnSync(["git", "-C", root, "add", "tracked.txt"], {cwd: container}).exitCode).toBe(0);
     expect(Bun.spawnSync([
@@ -324,7 +324,7 @@ describe("QA run CLI", () => {
         });
         expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
         const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
-        expect(created.runDir).toContain("/qa-runs/");
+        expect(dirname(created.runDir)).toBe(join(fx.stateRoot, "projects", "owner-repo", "qa-runs"));
         expect(JSON.stringify(readQaRun(created.runDir))).not.toContain("secret");
 
         const recorded = cli(fx, ["record"], {
@@ -450,16 +450,32 @@ describe("QA run CLI", () => {
         expect(saved.executions.map((item: {id: string}) => item.id)).toEqual(["first-read"]);
     });
 
-    test.each(["file", "url", "file-url", "tracked-file-url"])("checks %s command target currentness against its available source", (kind) => {
+    test.each([
+        "file", "url", "file-url", "tracked-file-url", "relative", "relative-spaced", "tracked-relative", "tracked-label", "tracked-command",
+    ] as const)("checks %s command target currentness against its available source", (kind) => {
         const fx = fixture();
-        const tracked = kind === "tracked-file-url";
-        const path = tracked ? join(fx.root, "tracked.txt") : join(dirname(fx.root), "outside.txt");
+        const tracked = kind.startsWith("tracked-");
+        const outside = kind === "relative-spaced" ? "outside file.txt" : "outside.txt";
+        const path = tracked ? join(fx.root, "tracked.txt") : join(dirname(fx.root), outside);
         if (!tracked) {
             writeFileSync(path, "generation one\n");
         }
-        const fileTarget = kind === "file" ? path : Bun.pathToFileURL(path).href;
-        const initialized = cli(fx, ["init"], {
-            owner: "qa", requestedTarget: kind === "url" ? "https://example.test/export" : fileTarget,
+        const fileUrl = Bun.pathToFileURL(path).href;
+        const requestedTarget = {
+            file: path,
+            url: "https://example.test/export",
+            "file-url": fileUrl,
+            "tracked-file-url": fileUrl,
+            relative: "../outside.txt",
+            "relative-spaced": "../outside file.txt",
+            "tracked-relative": "./tracked.txt",
+            "tracked-label": "read src/../tracked.txt and verify output",
+            "tracked-command": "./gradlew test",
+        }[kind];
+        const nested = join(fx.root, "nested");
+        mkdirSync(nested);
+        const initialized = cli({...fx, root: nested}, ["init"], {
+            owner: "qa", requestedTarget,
             scopeLabels: ["export"],
         });
         const {runDir} = JSON.parse(initialized.stdout?.toString() ?? "");
@@ -474,9 +490,15 @@ describe("QA run CLI", () => {
         if (!tracked) {
             writeFileSync(path, "generation two\n");
         }
-        const current = cli(fx, ["check-current"], undefined, env);
+        const current = cli({...fx, root: nested}, ["check-current"], undefined, env);
         expect(current.exitCode).toBe(tracked ? 0 : 3);
         expect(JSON.parse(current.stdout?.toString() ?? "")).toMatchObject({current: tracked, overall: "PASS", reasons: tracked ? [] : ["Current target revision is unknown"]});
+        if (kind === "relative-spaced") {
+            rmSync(path);
+            const missing = cli({...fx, root: nested}, ["check-current"], undefined, env);
+            expect(missing.exitCode).toBe(3);
+            expect(JSON.parse(missing.stdout?.toString() ?? "")).toMatchObject({current: false, reasons: ["Current target revision is unknown"]});
+        }
     });
 
     test.each([
@@ -528,7 +550,7 @@ describe("QA run CLI", () => {
     test("derives and validates exact Plan, CASE, and Design identities", () => {
         const fx = fixture();
         const {plan, body} = formalInputs(fx);
-        const imagePath = join(fx.root, "approved image\\part|health.png");
+        const imagePath = join(fx.root, process.platform === "win32" ? "approved image #health.png" : "approved image\\part|health.png");
         writeFileSync(imagePath, PNG);
         seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, replaceApprovedMockups(body, {mockups: [{
             screen: "Health",
@@ -645,19 +667,33 @@ describe("QA run CLI", () => {
         expect(missing.stderr?.toString() ?? "").toContain("referenced CASE file is missing");
     });
 
-    test("owns an exact visual init, compare, finalize, and QA evidence reference", () => {
+    test.each(["absolute", "relative", "asset"] as const)("runs visual QA with %s image keys under a linked state root", (kind) => {
         const fx = fixture();
         const {plan, body} = formalInputs(fx);
-        const sourcePath = join(fx.root, "approved image\\part|dashboard.png");
+        const alias = join(dirname(fx.root), "linked-state");
+        symlinkSync(fx.stateRoot, alias, "junction");
+        fx.env.PARAX_STATE_ROOT = alias;
+        const project = join(alias, "projects", "owner-repo");
+        const relative = "designs/dashboard.png";
+        const file = process.platform === "win32" ? "approved image #dashboard.png" : "approved image\\part|dashboard.png";
+        const sourcePath = kind === "absolute" ? join(fx.root, file) : join(project, relative);
+        const key = {absolute: sourcePath, relative, asset: "dashboard-id"}[kind];
+        mkdirSync(dirname(sourcePath), {recursive: true});
         writeFileSync(sourcePath, PNG);
-        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, replaceApprovedMockups(body, {mockups: [{
+        if (kind === "asset") {
+            writePlanning(alias, "owner-repo", (db, projectId, user) => db.run(`INSERT INTO parax_assets
+                (id, created_by, created_at, updated_by, updated_at, project_id, rel_path, mime_type, size_bytes, owner_table, owner_id)
+                VALUES (?1, ?2, 'now', ?2, 'now', ?3, ?4, 'image/png', ?5, 'parax_designs', 'design')`,
+            [key, user, projectId, relative, PNG.length]));
+        }
+        seedPlan(project, plan, replaceApprovedMockups(body, {mockups: [{
             screen: "Dashboard",
-            path: sourcePath,
+            path: key,
             direction: "Approved dashboard",
             notes: "Keep the summary visible",
         }]}));
-        seedCase(join(fx.stateRoot, "projects", "owner-repo"), plan, `### S1: Dashboard ready
-<!-- parax-visual-target: ${sourcePath} -->
+        seedCase(project, plan, `### S1: Dashboard ready
+<!-- parax-visual-target: ${key} -->
 Given the dashboard is open
 When data loads
 Then the approved dashboard is visible
@@ -671,7 +707,8 @@ Then the approved dashboard is visible
             baselineRunId: null,
         });
         expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
-        const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
+        const created = JSON.parse(initialized.stdout?.toString() ?? "");
+        expect(created.run.designEvidence.paths).toEqual([sourcePath]);
         const screenshot = join(
             created.runDir,
             "evidence",
@@ -691,7 +728,7 @@ Then the approved dashboard is visible
                 required: true,
                 comparisons: [{
                     scenarioId: "S1",
-                    sourcePath,
+                    sourcePath: created.run.designEvidence.paths[0],
                     screenshotPath: screenshot,
                 }],
             },

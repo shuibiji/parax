@@ -15,7 +15,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, dirname, join} from "node:path";
+import {basename, dirname, join, sep} from "node:path";
 
 import {PLAN_BASE_SECTION_FIELDS} from "../lib/artifacts/plan-artifact.ts";
 import type {DesignSystemInput} from "../lib/design/design-system-artifact.ts";
@@ -89,7 +89,7 @@ function fixture(fields: Record<string, string> = {}): PlanFixture {
  * @returns 子进程结果
  */
 function run(...args: string[]): {status: number; stdout: string; stderr: string} {
-    const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}/`)))
+    const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}${sep}`)))
         ?? fixtures.findLast((candidate) => args.includes(candidate.plan));
     const result = Bun.spawnSync(["bun", CLI, ...args], {
         cwd: fx?.repo ?? ROOT,
@@ -116,7 +116,7 @@ function runWithInput(
     input: string,
     ...args: string[]
 ): {status: number; stdout: string; stderr: string} {
-    const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}/`)))
+    const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}${sep}`)))
         ?? fixtures.findLast((candidate) => args.includes(candidate.plan));
     const result = Bun.spawnSync(["bun", CLI, ...args], {
         cwd: fx?.repo ?? ROOT,
@@ -923,6 +923,22 @@ describe("plan artifact CLI", () => {
         expect(snapshot.proposedDesign).toBeNull();
         expect(snapshot.approvedDesignDirection).toBeNull();
         expect(snapshotResult.stdout.endsWith("\n")).toBe(true);
+    });
+
+    test("preserves literal pipes in task list fields through publication", () => {
+        const {plan, root} = fixture();
+        const {body} = stageRevision(plan);
+        const input = join(root, "tasks.json");
+        const task = {
+            checked: false, priority: "P1", component: "cache | store", title: "Read A | B",
+            surfacedBy: "plan-review — A | B", effortHuman: "~1h", effortCc: "~15min",
+            files: ["src/a|b.ts"], verify: "Check A | B.",
+        };
+        writeFileSync(input, JSON.stringify({tasks: [task], placeholder: null}));
+        const result = run("replace-tasks", body, input);
+        expect(result.status, result.stderr).toBe(0);
+        expect(run("publish-revision", plan, body).status).toBe(0);
+        expect(JSON.parse(run("read-published", plan).stdout).implementationTasks.tasks).toEqual([{id: "T1", ...task}]);
     });
 
     test("replaces the engineering review failure-mode node as a whole and removes it for an empty input", () => {

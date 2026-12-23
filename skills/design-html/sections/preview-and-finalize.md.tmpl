@@ -5,7 +5,8 @@ for a component compile and render it with the installed package. Use the actual
 When automated inspection is available, wait for fonts and layout. At 375, 768, 1024 and 1440 inspect
 screenshots, Console, network, DOM and accessibility. Exercise the primary action, focus, labels,
 states and navigation. Check measured lines, height, wrapping, overflow, dark mode and reduced motion.
-Keep viewport captures in the temporary screenshot directory.
+Match `result.captures[]` entries by `width` and open each returned `path` for inspection and display.
+A linked worktree can redirect these images outside the requested temporary directory.
 
 If the first verification finds clipping, a misplaced control or another concrete issue, correct the
 staged page and recheck the affected areas before you show the preview. If the browser is unavailable,

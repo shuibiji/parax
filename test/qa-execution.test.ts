@@ -48,8 +48,8 @@ function fixture(withPlan = false, owner: "qa" | "qa-only" | "ship" = "qa"): {ro
     roots.push(root);
     const repo = join(root, "repo");
     expect(Bun.spawnSync(["git", "init", "-q", repo], {cwd: root}).exitCode).toBe(0);
-    expect(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"], {cwd: root})
-        .stdout.toString().trim()).toBe(repo);
+    expect(path.normalize(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"], {cwd: root})
+        .stdout.toString().trim())).toBe(repo);
     writeFileSync(join(repo, "tracked.txt"), "initial\n");
     expect(Bun.spawnSync(["git", "-C", repo, "add", "tracked.txt"], {cwd: root}).exitCode).toBe(0);
     expect(Bun.spawnSync([
@@ -582,11 +582,12 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
             comparisons,
         }, context, {runProcess});
 
+        const compare = join(context.runtimeRoot, "bin", "parax-visual-compare.ts");
         expect(calls.map((item) => item.argv)).toEqual([
-            [process.execPath, "/runtime/bin/parax-browser.ts", "snapshot"],
-            [process.execPath, "/runtime/bin/parax-visual-compare.ts", "init"],
-            [process.execPath, "/runtime/bin/parax-visual-compare.ts", "compare"],
-            [process.execPath, "/runtime/bin/parax-visual-compare.ts", "finalize"],
+            [process.execPath, join(context.runtimeRoot, "bin", "parax-browser.ts"), "snapshot"],
+            [process.execPath, compare, "init"],
+            [process.execPath, compare, "compare"],
+            [process.execPath, compare, "finalize"],
         ]);
         expect(calls[1]!.env).toMatchObject({
             VISUAL_COMPARISON_RUN_DIR: visualDir,

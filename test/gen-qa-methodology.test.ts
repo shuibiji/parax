@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 QA 三种模式的执行规则和两种宿主收到的正式片段
+ * @fileoverview 验证 QA 三种模式的执行规则和三种宿主收到的正式片段
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -10,7 +10,7 @@ import {RESOLVERS} from "../scripts/resolvers";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites, rewriteClaudeSkillInvocations, rewriteCodexSkillInvocations, rewriteCrossSkillPaths} from "../scripts/host-docs.ts";
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // 正式模板的四处调用
 const CONSUMERS = [
@@ -42,21 +42,25 @@ describe("gen-qa-methodology", () => {
     test.each([undefined, "", "unknown", "constructor"])("rejects mode %s", (mode) => {
         expect(() => genQaMethodology(mode)).toThrow("QA_METHODOLOGY requires");
     });
-    test.each(["claude", "codex"] as const)("%s delivers each registered fragment to its consumer", (name) => {
+    test.each(["claude", "codex", "agy"] as const)("%s delivers each registered fragment to its consumer", (name) => {
         const host = getHostConfig(name);
         for (const [skill, mode, section] of CONSUMERS) {
             let text = renderTemplate(`{{QA_METHODOLOGY:${mode}}}`, skill, host);
             expect(text).toBe(genQaMethodology(mode));
-            if (name === "codex") {
+            if (name !== "claude") {
                 text = applyPathRewrites(rewriteCrossSkillPaths(text, host), host);
             }
             for (const [from, to] of Object.entries(host.toolRewrites ?? {})) {
                 text = text.replaceAll(from, to);
             }
-            text = name === "claude" ? rewriteClaudeSkillInvocations(text, ["review"])
-                : rewriteCodexSkillInvocations(text, ["review"]);
-            const path = name === "codex" ? codexSkillPath(skill) : join(import.meta.dir, "../skills", skill, "sections", `${section}.md`);
-            expect(readFileSync(path, "utf8").split(text), `${skill}:${mode}`).toHaveLength(2);
+            if (name === "claude") {
+                text = rewriteClaudeSkillInvocations(text, ["review"]);
+            } else if (name === "codex") {
+                text = rewriteCodexSkillInvocations(text, ["review"]);
+            }
+            const body = name === "agy" ? agySkillText(skill) : readFileSync(name === "codex"
+                ? codexSkillPath(skill) : join(import.meta.dir, "../skills", skill, "sections", `${section}.md`), "utf8");
+            expect(body.split(text), `${skill}:${mode}`).toHaveLength(2);
         }
     });
     test.each(["baseline", "repair", "ship"] as const)("%s commands preserve order, input and spaced paths", (mode) => {

@@ -41,8 +41,8 @@ function field(output: string, label: string) {
 }
 
 describe("genContextRecovery", () => {
-    test("the tier-2 preamble carries the section on both hosts", () => {
-        for (const hostName of ["claude", "codex"]) {
+    test("the tier-2 preamble carries the section on all three hosts", () => {
+        for (const hostName of ["claude", "codex", "agy"]) {
             expect(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "implement", undefined, hostName), hostName)
                 .toContain("## Context Recovery (soft directive)");
         }

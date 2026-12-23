@@ -897,6 +897,19 @@ export function replaceEngFailureModes(
 }
 
 /**
+ * 校验实施任务列表中的单行字段
+ * @param value 字段原文
+ * @param label 字段名称
+ */
+function taskLine(value: string, label: string): string {
+    const normalized = value.trim();
+    if (!normalized || /[\r\n\0]/.test(value)) {
+        throw new Error(`${label} must be one non-empty line`);
+    }
+    return normalized;
+}
+
+/**
  * 用结构化记录替换实施任务节点
  * @param text 完整计划正文
  * @param tasks 实施任务记录
@@ -923,30 +936,24 @@ export function replaceImplementationTasks(
             if (!/^(P1|P2|P3)$/.test(task.priority)) {
                 throw new Error(`Implementation Tasks row ${index + 1} has invalid priority`);
             }
-            const component = markdownCell(task.component, `Implementation Tasks row ${index + 1} component`);
+            const component = taskLine(task.component, `Implementation Tasks row ${index + 1} component`);
             if (component.includes("—")) {
                 throw new Error(`Implementation Tasks row ${index + 1} component cannot contain an em dash`);
             }
-            const title = markdownCell(task.title, `Implementation Tasks row ${index + 1} title`);
-            const surfacedBy = markdownCell(task.surfacedBy, `Implementation Tasks row ${index + 1} surfacedBy`);
+            const title = taskLine(task.title, `Implementation Tasks row ${index + 1} title`);
+            const surfacedBy = taskLine(task.surfacedBy, `Implementation Tasks row ${index + 1} surfacedBy`);
             if (!isImplementationEffort(task.effortHuman)) {
                 throw new Error(`Implementation Tasks row ${index + 1} has invalid human effort`);
             }
             if (!isImplementationEffort(task.effortCc)) {
                 throw new Error(`Implementation Tasks row ${index + 1} has invalid Claude Code effort`);
             }
-            const verify = task.verify.trim();
-            if (!verify || /[\r\n\0]/.test(task.verify)) {
-                throw new Error(`Implementation Tasks row ${index + 1} verify must be one non-empty line`);
-            }
+            const verify = taskLine(task.verify, `Implementation Tasks row ${index + 1} verify`);
             if (!Array.isArray(task.files) || task.files.length === 0) {
                 throw new Error(`Implementation Tasks row ${index + 1} requires files`);
             }
             const files = task.files.map((file) => {
-                const normalized = markdownCell(
-                    file,
-                    `Implementation Tasks row ${index + 1} file`,
-                );
+                const normalized = taskLine(file, `Implementation Tasks row ${index + 1} file`);
                 if (normalized.includes(",")) {
                     throw new Error(`Implementation Tasks row ${index + 1} file cannot contain a comma`);
                 }

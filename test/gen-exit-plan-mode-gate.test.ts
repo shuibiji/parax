@@ -68,10 +68,10 @@ describe("genExitPlanModeGate", () => {
         expect(output).toContain("Reuse this run's `REVIEW_OUTPUT`: confirm that `REVIEW_OUTPUT.dashboard` was displayed before the report at `REVIEW_OUTPUT.reportPath` was published. Do not repeat a confirmed write or render a second report.");
     });
 
-    test("Claude codex checks only an authorized Plan report and reuses the strict read after its write", () => {
-        const output = genExitPlanModeGate("codex").replace(/\s+/g, " ");
+    test.each(["claude", "codex", "agy"])("%s checks only an authorized Plan report and reuses the strict read after its write", (host) => {
+        const output = genExitPlanModeGate("codex", host).replace(/\s+/g, " ");
         expect(output).toContain("For this skill, the checks apply only to an authorized report published to the selected Plan. Skip them when this invocation calls for no Plan report. If a required publication failed or its outcome is still unknown, follow the report's recovery instructions and leave the dependent exit pending.");
-        expect(output).toContain("a Runs / Status / Findings table and a VERDICT line (with CODEX / CROSS-MODEL when applicable). In-body prose about outside voice or Codex findings does not count.");
+        expect(output).toContain("a Runs / Status / Findings table and a VERDICT line (with <AGENT> / CROSS-MODEL when applicable). In-body prose about outside voice or external review findings does not count.");
         expect(output).toContain("Confirm this run's `parax-review-log.ts write` succeeded and reuse the strict `parax-review-log.ts read` result obtained after that write. A validated empty array means no review history.");
     });
 

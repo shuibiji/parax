@@ -346,33 +346,32 @@ export function renderDesignSystemInput(
     input: DesignSystemInput,
     existing: ParsedDesignSystem | null = null,
 ): ParsedDesignSystem {
-    const canonicalInput = parseDesignSystemInput(input);
-    const row = `| ${canonicalInput.decision.date} | ${canonicalInput.decision.decision} | ${canonicalInput.decision.rationale} |`;
+    const row = `| ${input.decision.date} | ${input.decision.decision} | ${input.decision.rationale} |`;
     const rows = existing === null ? [] : existing.sections.get("Decisions Log")!.split("\n").slice(2);
     rows.push(row);
     const content = [
-        `# Design System — ${canonicalInput.project}`,
+        `# Design System — ${input.project}`,
         "",
         "## Product Context",
-        canonicalInput.product_context,
+        input.product_context,
         "",
         "## Aesthetic Direction",
-        canonicalInput.aesthetic_direction,
+        input.aesthetic_direction,
         "",
         "## Typography",
-        canonicalInput.typography,
+        input.typography,
         "",
         "## Color",
-        canonicalInput.color,
+        input.color,
         "",
         "## Spacing",
-        canonicalInput.spacing,
+        input.spacing,
         "",
         "## Layout",
-        canonicalInput.layout,
+        input.layout,
         "",
         "## Motion",
-        canonicalInput.motion,
+        input.motion,
         "",
         "## Decisions Log",
         "| Date | Decision | Rationale |",

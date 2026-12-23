@@ -60,7 +60,7 @@ Entry
   ├─ 同轮续做 → 保留准确目标、已有决定与成功回执，直接回到首个未完成步骤；来源有变只复核受影响部分
   └─ 首次审查 → tier 2 Preamble → Base Branch Detect → SECTION_INDEX:review → parax-branch-guard.ts status
       ├─ 策略/默认分支/HEAD 不可确认 → 报告并停止
-      └─ 可确认 → 更新可用基线；当前宿主或会话禁止写 Git 元数据时跳过 fetch，说明限制并沿用已有可解析的基线，无可用基线走下方差异未知分支；在范围与完成度审计前取得基点、有效补丁、未跟踪清单和正文，保留真实读取错误
+      └─ 可确认 → 按探测来源确定 BASE_BRANCH，更新可用基线；当前宿主或会话禁止写 Git 元数据时跳过 fetch，说明限制并沿用已有可解析的基线，无可用基线走下方差异未知分支；在范围与完成度审计前取得基点和授权范围内的补丁、未跟踪清单及正文，保留真实读取错误
           ├─ 确认无差异 → 结束；未开始审查，不写 review 行
           ├─ 差异未知或目标读取失败 → 留存原错及完整性限制，不重读同一失败材料；独立可判的项照查，缺证据的比较留空
           └─ 分支提交/暂存/未暂存/未跟踪变化 → 在当前分支继续
@@ -131,6 +131,7 @@ Entry
   → Verdict Gate
       ├─ 全部适用检查完成、无未解决发现 → APPROVE
       └─ 未解决/检查不完整/目标不可读 → BLOCKED
+  → 已选 QA 且上次核对后工作树有变化（含待办写入）→ 在展示前更新 QA 当前性
   → 展示真实结论、发现及覆盖限制，包括实际 Plan/CASE/QA 结果
   → 已开始审查且 Ledger 可写 → 用同一份结果严格写 review 行，两种结论都记录
       → CASE / QA 实际证据未取得 → 省相应可选字段，如实交接原因；必需检查未成才纳入阻断
@@ -145,7 +146,13 @@ Entry
 
 保护分支有真实待审工作时仍可以审查。是否有工作由分支提交、暂存、未暂存和未跟踪文件共同决定；干净保护分支结束，非保护分支也不因名称自动认定存在差异。批准代码质量不替代 Ship 自己的分支要求。
 
-入口用 fetch 更新可用远端基线。仅当当前宿主或会话禁止写入 Git 元数据时跳过 fetch，说明限制并沿用已有可解析的本地基线；没有可解析基线时按目标未知处理。fetch 失败保留错误和本地基线限制；只使用实际可解析的 merge-base，不伪称已同步。比较目标是 merge-base 到当前工作树，另加未跟踪文件全文，不仅是 `HEAD` 或最后一个提交。差异命令非零、未跟踪清单读取失败和基线未知都按目标未知处理。审查开始时把取得的补丁和未跟踪正文或实际读取失败交给随后两项范围检查。同一目标复用这些结果；目标变化时才更新相应检查。
+保留选定的 PR/MR 目标或实际探测到的基线。只有探测器在 stderr 报告 `BASE_SOURCE: fallback`、默认的 `main` 无可解析基线且 `status.base` 可解析时，才改用 `status.base`。每个 shell 都将 `BASE_BRANCH` 设为最终选定的分支短名，供 fetch、merge-base 和版本队列提示共用。
+
+入口用 fetch 更新可用远端基线。仅当当前宿主或会话禁止写入 Git 元数据时跳过 fetch，说明限制并沿用已有可解析的本地基线。fetch 失败保留错误和本地基线限制，不伪称已同步。与 HEAD 求 merge-base 时先用 `"refs/remotes/origin/$BASE_BRANCH"`，失败再用 `"refs/heads/$BASE_BRANCH"`，避免同名标签干扰。
+
+比较目标是 merge-base 到当前工作树的补丁，另加未跟踪文件全文。限定读取范围时，将授权的仓库相对路径逐个作为位置参数传给入口命令块，`git diff` 与 `git ls-files` 都按字面路径筛选。只有获准全仓读取时才省略路径。范围检查、补读、清单派发和外审都沿用同一边界；命令会越界时跳过该命令，保留可用证据并说明未审范围。
+
+`git diff --exit-code` 退出 0 表示无差异，1 表示有差异；其他退出码、未跟踪清单读取失败和基线未知都按目标未知处理。审查开始时把取得的补丁和未跟踪正文或实际读取失败交给随后两项范围检查。同一目标复用这些结果；目标变化时才更新相应检查。
 
 确认无有效差异时，不运行清单、独立复核或写成功 review 行。目标未知时保留 `review-integrity` 问题；公共质量检查和独立复核按各自防御分支执行，保留已知范围和错误。最终仍取不到完整目标时结论为 BLOCKED。
 
@@ -201,7 +208,7 @@ CASE 没有覆盖到的需求仍逐项检查。CASE 与 Plan 冲突时，问题�
 
 先将 run 绑定的准确 Plan（或无 Plan 来源）、目标与本次需求对照；归属或范围不符时只披露差别，不把它当本轮通过依据。归属适用且当前的 PASS 只是辅助证据。实际 FAIL 作为发现核对；过期或 UNVERIFIED 说明覆盖限制，若本轮明确要求依赖该证据则保持未验证。没有选定 run 时记录 `not_attached / NOT_APPLICABLE / false`，不据此强制先跑 QA；该值只表示未附加，不宣称项目没有 QA 历史。
 
-修复代码或上游产物变化后，重新检查已经选用的 QA 是否仍适用，不把修复前冻结的 true 带进最终日志。本轮仍须对照批准设计和真实页面证据，QA visual 供参考；Review 不接管 QA 的测试清单生产或执行流程。
+修复代码或上游产物变化后，重新检查已经选用的 QA 是否仍适用。展示结论前，若已选 QA 且上次核对后工作树有变化，包括待办写入返回 `changed:true`，再对同一运行执行 `check-current`。保留封存结果，结论和 Ledger 都用最新的 `qa_current`。本轮仍须对照批准设计和真实页面证据，QA visual 供参考；Review 不接管 QA 的测试清单生产或执行流程。
 
 ## Advisory Checks
 
@@ -315,7 +322,8 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Entry or branch evidence invalid | 停止，不改分支策略 | Preamble/Base Branch/parax-branch-guard.ts 既有接口 | 合法退出与 JSON；失败即停 |
-| Protected or feature branch with work | 审实际工作树 | Git 元数据禁写时跳过 fetch，披露限制并采用已有可解析基线；解析失败按目标未知处理。merge-base diff 加未跟踪全文 | 分支提交、暂存、未暂存、未跟踪分别覆盖 |
+| Detected or fallback base | 按[入口规则](#entry-and-review-target)选择基线 | 仅默认回退的 `main` 无法解析时才考虑可解析的 `status.base` | fetch、merge-base 与版本提示使用同一选择 |
+| Protected or feature branch with work | 审授权范围内的实际工作树 | Git 元数据禁写时跳过 fetch，披露限制并采用已有可解析基线；解析失败按目标未知处理。用完整分支引用取共同祖先，核对补丁和未跟踪全文 | 分支提交、暂存、未暂存、未跟踪分别覆盖 |
 | Confirmed no diff | 提前结束，不落成功行 | 真实空差异与空未跟踪清单 | 不派发清单/外审，不写 review |
 | Unknown or unreadable target | 不当零差异；结论为 BLOCKED | 公共防御分支和 review-integrity | 不用 HEAD 差异顶替，不假报无问题 |
 | Plan selection or source change | 明确独立来源直接使用，补充资料保留原主 Plan；选择或换来源只影响对应范围 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 的实际结果 | 必需/可选失败分开，不把旧记录转给新来源 |
@@ -329,7 +337,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Design reference absent or unselected | 不补造 | 正式可选输入规则 | 必要视觉要求缺证据仍未验证 |
 | Selected design reference valid / invalid / stale | 消费实际证据 / 停止读取 / 说明限制 | Plan 最终行准确图及同行方向、备注；选定独立图与成品、报告用相应 reader | 核对实际报告与图片，不伪称浏览器操作 |
 | QA unselected | 零候选或未选择直接略过；记未附加 | 三个既有未附加值 | 不冒称全项目无 QA |
-| QA selected PASS / FAIL / stale / UNVERIFIED | 辅助 / 发现 / 覆盖限制 | 核对准确 run 归属，按需引用报告，按已有目标版本作 check-current | 独立 CASE 和最终 checkout 真实适用 |
+| QA selected PASS / FAIL / stale / UNVERIFIED | 辅助 / 发现 / 覆盖限制 | 核对准确 run 归属，按需引用报告，按已有目标版本作 check-current；之后工作树有变则在展示前按 [QA](#qa) 复核 | 封存结果不变，结论与 Ledger 引用同一当前性结果 |
 | QA reader or identity invalid | 停止依赖并报告 | 不用部分结果或旧内嵌 CASE 兜底 | 保留原错 |
 | Evidence verified / unverified | 提供实际依据；缺证据如实标明，不冒充已验证 | Fix-First 之后核对并展示 | 不先发布未经核实的安全性、已有处理或测试覆盖主张 |
 | Queue offline, invalid or inapplicable | 无可靠信号，不作结论 | parax-next-version 既有只读入口 | 不把失败当 Slot free，不改版本 |
@@ -337,7 +345,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Slop unavailable / diagnostics | 跳过或说明 / advisory | 项目已有脚本 | 不安装工具，不伪报扫描通过 |
 | Prior learning or counter-evidence branches | 按各自公共合同 | 准确关键词；隐私、无结果与不可用出口 | 不将读取当应用、不以零结果证明不存在 |
 | Quality checks small / forced / unknown / failed | 公共选择和降级 | quality-checks Section | 真派发统计；失败不算成功零发现 |
-| Read-only or path-limited authorization | 范围外只报告；获准项目写入受宿主暂限时待可写后续做，先做独立工作 | 沿用用户明确边界，不新增运行模式 | 建议不记作已修复；记录真实未处理状态 |
+| Read-only or path-limited authorization | 读取、派发和外审限于获准路径，披露未审范围；只读时仅报告 | 获准写入受宿主暂限时待可写后续做，先做独立工作 | 建议不记作已修复；记录真实未处理状态 |
 | AUTO-FIX | 机械修复与验证 | 主清单判定和既有测试 | 没有验证不声称修好 |
 | ASK code approved / accepted / unanswered | TDD / skipped / 未决 | 展示 test_stub 的实际目标与代码，使用真实用户决定 | test_stub 记为测试建议；拒绝不冒充接受 |
 | Expected TDD RED | 确认目标行为失败后继续 GREEN | 现有 TDD，不调用失败分流 | 执行错误和无关失败不算有效 RED |

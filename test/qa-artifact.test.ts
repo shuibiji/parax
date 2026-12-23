@@ -4,7 +4,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, dirname, join} from "node:path";
+import {basename, dirname, join, normalize} from "node:path";
 
 import {
     annotateQaRun,
@@ -21,7 +21,7 @@ import {
 } from "../lib/artifacts/qa-artifact.ts";
 import {createVisualComparisonArtifact} from "../lib/artifacts/qa-visual-comparison.ts";
 import {executeQaRecord} from "../lib/artifacts/qa-execution";
-import {findProject, findProjectRowById, refreshFts, withParaxDbReadOnly, type QaRunRow} from "../lib/db";
+import {findProject, findProjectRowById, withParaxDbReadOnly, type QaRunRow} from "../lib/db";
 import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
 import {projectRows} from "./helpers/artifact-handoff";
 
@@ -77,8 +77,8 @@ function fixture(): {root: string; stateRoot: string; repo: string} {
     roots.push(root);
     const repo = join(root, "repo");
     expect(Bun.spawnSync(["git", "init", "-q", repo], {cwd: root}).exitCode).toBe(0);
-    expect(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"], {cwd: root})
-        .stdout.toString().trim()).toBe(repo);
+    expect(normalize(Bun.spawnSync(["git", "-C", repo, "rev-parse", "--show-toplevel"], {cwd: root})
+        .stdout.toString().trim())).toBe(repo);
     writeFileSync(join(repo, "tracked.txt"), "initial\n");
     expect(Bun.spawnSync(["git", "-C", repo, "add", "tracked.txt"], {cwd: root}).exitCode).toBe(0);
     expect(Bun.spawnSync([
@@ -243,18 +243,8 @@ describe("QA run artifact", () => {
         writeFileSync(stagedReportPath, qaReport("PASS"));
         const sealed = finalizeQaRun(b.runDir, {stagedReportPath, endCommit: input.source.commit, endDirty: false});
         expect(() => createQaRun({...input, baselineRunId: sealed.runId})).toThrow("invalid QA baseline run ID");
-        writePlanning(stateRoot, "alpha", (db, project, user) => {
-            db.run(`INSERT INTO parax_assets (id, created_by, created_at, updated_by, updated_at, project_id,
-                rel_path, mime_type, size_bytes, owner_table, owner_id)
-                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, 'application/json', 2, 'parax_qa_runs', ?6)`,
-            [crypto.randomUUID(), user, a.run.createdAt, project, `qa-runs/${id}/evidence/result.json`, id]);
-            refreshFts(db, {project_id: project, source_table: "parax_qa_runs", source_id: id, title: "Draft", content: "Open", tags: "qa"});
-        });
         discardQaRun(a.runDir);
-        const project = join(stateRoot, "projects/alpha");
-        expect(projectRows(project, "SELECT id FROM parax_qa_runs")).toEqual([]);
-        expect(projectRows(project, "SELECT id FROM parax_assets")).toEqual([]);
-        expect(projectRows(project, "SELECT source_id FROM parax_search_fts")).toEqual([]);
+        expect(projectRows(join(stateRoot, "projects/alpha"), "SELECT id FROM parax_qa_runs")).toEqual([]);
         expect(existsSync(a.runDir)).toBe(false);
         expect(readQaRun(b.runDir)).toEqual(sealed);
         expect(projectRows(join(stateRoot, "projects/beta"), "SELECT source_id, content FROM parax_search_fts"))

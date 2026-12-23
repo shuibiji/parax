@@ -80,5 +80,6 @@ describe("genSearchBeforeBuilding", () => {
     test("resolves the guide path for each host", () => {
         expect(applyPathRewrites(RAW, getHostConfig("claude"))).toContain("`${PARAX_ROOT}/PARAX.md`");
         expect(applyPathRewrites(RAW, getHostConfig("codex"))).toContain("`${PARAX_ROOT:-$HOME/.codex/parax}/PARAX.md`");
+        expect(applyPathRewrites(RAW, getHostConfig("agy"))).toContain("`${PARAX_ROOT:-$HOME/.parax/agy-runtime}/PARAX.md`");
     });
 });

@@ -52,7 +52,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 入口 → 公共前言 → 基线分支 → Section index → Setup
   ├─ 同轮恢复 → 从首个未完成处续做；指定 open run 时先沿用该运行的准确 Plan 或 null，再补缺少的输入；已封存只余收尾时直接转入尚未完成的消费，不再初始化
   ├─ 目标、预期、范围或许可不明 → 取得决定；未决定停相关执行
-  ├─ 已有未提交工作 → 保留原状态，明确本轮实际检查的内容
+  ├─ 开始检查 → 留取可读的 checkout 状态和文件内容供收尾对照，说明缺项，保留原有工作
   ├─ 请求修复或测试初始化 → 保存现有结果，按明确选择交 QA；当前入口保持只报告
   └─ 范围明确 → 选择检查模式
        ├─ Full → 系统检查选定范围
@@ -136,11 +136,11 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 
 ## Entry and Read-only Boundary
 
-先确认只报告需求、预期、目标、环境、范围和许可。已有未提交文件属于本轮初始状态，明确实际检查的是哪个 checkout；可以读取项目材料定位入口和启动命令、了解已有测试，也可读取用户选定的 HTML 作为预期材料。纯页面故障以实际观察、影响、复现和证据报告，不作源码诊断或提出修法。QA-only 保持业务 checkout 和 Git 状态不变，不提交、暂存、撤回或覆盖已有工作。
+先确认只报告需求、预期、目标、环境、范围和许可。检查前保留当前分支、HEAD、refs、本地 Git 配置、索引及已跟踪和原有未跟踪文件的可读内容，供[封存前对照](#finalization-and-handoff)；取不到的部分如实说明。可以读取项目材料定位入口和启动命令、了解已有测试，也可读取用户选定的 HTML 作为预期材料。纯页面故障以实际观察、影响、复现和证据报告，不作源码诊断或提出修法。QA-only 保持业务 checkout 和 Git 状态不变，不提交、暂存、撤回或覆盖已有工作。
 
 通过 `BASE_BRANCH_DETECT` 消费真实基线，再使用实际 Git 差异和提交意图定位范围。Git 或 merge-base 失败必须报告，保留原诊断。需要改变源码、测试、配置、文档或待办时，保存现有结果并交由有相应权限的入口；QA-only 的运行 owner 始终保持 qa-only。
 
-目标发现只检查当前项目的 local/test 环境；外部目标由用户明确指定。所有环境的目标与 checkout 全程只读。需写入目标的表单、API 或其他检查交 `/qa`，或记 UNVERIFIED。HTTP 只读方法为 GET、HEAD、OPTIONS。
+目标发现只检查当前项目的 local/test 环境；外部目标由用户明确指定。所有环境的目标与 checkout 全程只读。需写入目标的表单、API 或其他检查交 `/parax-qa`，或记 UNVERIFIED。HTTP 只读方法为 GET、HEAD、OPTIONS。
 
 使用文档、配置和真实就绪信号确定启动与检查命令。命令未知先确认；可能写业务 checkout 且无法沿已有选项保持只读的命令不执行，将受影响检查记为未验证。模型不改项目配置或重写命令来掩盖副作用。
 
@@ -171,7 +171,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | 独立 CASE 存在／报告未收尾 | 复用同一 Plan 的 `readPlanCase` 回执，缺回执时再读。使用原 `path` 和完整 `body`，核对报告链接、结构和同一 Plan 的全部 `approvedMockups` 原键，每个场景、每个 Then 对应真实断言 |
 | 绑定 Plan 的 CASE 错链、引用目标丢失、不可读或校验失败 | `parax-qa-run.ts init` 报告原错，不创建正式 QA 运行目录。保留所选 Plan；主会话只报告无需正式运行目录的独立检查结果。核对图片关联时使用完整批准图集合 |
 | 工程或 Ship 清单存在／多候选／缺席 | 指定 ID 或本轮交接优先，缺席才用 `parax-test-plan.ts list` 发现候选，沿用该清单有效完整 reader 结果。reader 核对来源列和 generatedBy，并核对实际相关性；发现中的坏候选报原错再看其余；多个相关候选尚未选定才问，选定必需清单读错只停依赖项；没有相关清单则继续 |
-| 根设计系统／Plan 设计 | `DESIGN_SYSTEM_POLICY:consumer` 只读适用根文件与同一 Plan 节点；根文件真缺席可继续，坏文件停相关依赖 |
+| 根设计系统／Plan 设计 | `DESIGN_SYSTEM_POLICY:consumer` 只读适用根文件与同一 Plan 节点；根文件真缺席可继续，坏文件停相关依赖。按 [Design and Implementation Evidence](qa-doc.md#design-and-implementation-evidence) 用 `mockupPaths` 按原行解析批准图，按每屏最终行的下标打开返回的 PNG，CASE 关联仍用原键 |
 | Plan 批准图缺失 | 无正式 CASE 时跳过正式比较，缺图屏的视觉要求记 `UNVERIFIED`；正式 CASE 缺必需映射时整组视觉比较记 `UNVERIFIED`，无必需映射则略过正式比较。文字和行为照常检查 |
 | 明确选定 HTML／Design Review 报告 | 经 finalized read／audit report-read 读取真实源码或正文，只作预期材料或问题线索 |
 | 既有 Implement／Review／QA 结果 | 使用实际交付作为线索或准确旧基线，重新验证当前范围 |
@@ -210,7 +210,7 @@ command/http/browser/visual 分别按实际断言留证。无正式 CASE 或无�
 
 与执行穿插：初次观察、执行及证据立即写入同一报告。正常保存使用回执；编辑、恢复、展示缺正文时才读，结果未明且后续依赖时核对原内容。初次更新尚未保存或仍未明时，暂停该问题的复现，继续独立检查；确认已保存后按 [Reproduction and Retries](scripts/resolvers/gen-qa-methodology.md#reproduction-and-retries) 在安全获准的相同条件下再确认一次。
 
-再次出现就写明两次结果和步骤；没有再现就说明尚未稳定复现；重复操作有副作用、许可不足或确认受阻就说明未完成确认。原 FAIL、证据及必需性保留，后一次 PASS 不抹去前一次失败，同一问题只计一次。付款、消息、删除、重置等写检查交 `/qa` 或记 UNVERIFIED。
+再次出现就写明两次结果和步骤；没有再现就说明尚未稳定复现；重复操作有副作用、许可不足或确认受阻就说明未完成确认。原 FAIL、证据及必需性保留，后一次 PASS 不抹去前一次失败，同一问题只计一次。付款、消息、删除、重置等写检查交 `/parax-qa` 或记 UNVERIFIED。
 
 发现包含分类、严重程度、预期与实际、影响、实际复现情况和证据。分类和四级严重度见 [Issue Taxonomy](../skills/qa/references/issue-taxonomy.md#severity)。纯页面故障只报告观察到的行为、影响、复现和证据，不写源码诊断或修法。
 
@@ -220,7 +220,7 @@ command/http/browser/visual 分别按实际断言留证。无正式 CASE 或无�
 
 Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未验证及评分变化。通过内容和证据识别同一问题，不只比编号；旧问题已不出现不表示本轮实施了修复，当前运行也不重演旧修复历史来凑执行记录。不可比或现有接口无法表达真实比较时停止比较依赖并说明限制。
 
-报告采用 [Fixed Report](qa-doc.md#fixed-report) 的格式与字节校验，read/list 无写锁。仅记录普通发现；修复类注记归 `/qa`。使用同一八节报告：Fixes and Regression 如实说明本轮未修复及适用的旧基线比较，Deferred Work 记录未解决问题和原因，TODO 保持只读；open 阶段说明停点，封存时 Final Status 的首个正文值与机器终态一致。报告完整内容向用户展示，同时给出报告路径。
+报告采用 [Fixed Report](qa-doc.md#fixed-report) 的格式与字节校验，read/list 无写锁。仅记录普通发现；修复类注记归 `/parax-qa`。使用同一八节报告：Fixes and Regression 如实说明本轮未修复及适用的旧基线比较，Deferred Work 记录未解决问题和原因，TODO 保持只读；open 阶段说明停点，封存时 Final Status 的首个正文值与机器终态一致。报告完整内容向用户展示，同时给出报告路径。
 
 ## Finalization and Handoff
 
@@ -241,7 +241,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 目标／预期／许可未定 | 先取得决定 | Setup 核对准确范围和副作用 | 未决定停相关执行 |
-| 已有工作区改动 | 保留作为起点 | 读取真实 checkout，不提交或暂存 | 结果指向实际被检查状态 |
+| 初始 checkout | 保留已有工作 | 按[入口规则](#entry-and-read-only-boundary)留取可用对照，不提交或暂存 | 封存前逐项比对，说明缺项 |
 | 请求修复／初始化 | 保存现有结果，按明确选择交 QA | 合法时封存，否则交准确 open 停点 | owner 不改名，无未获准项目写入 |
 | Full／Quick／Diff-aware | 沿共同模式检查 | Quick 查首页及主要导航可见坏链、加载和 console；差异无法定位页面时回落 Quick，并按已有许可操作发现的控件 | 明确要求及 CASE 不漏，纯非页面走真实边界 |
 | Regression | 准确旧 finalized run 作比较 | 当前 Full 后对照真实问题和评分 | 不可比停依赖，不重演旧错误，不冒称本轮修复 |
@@ -303,7 +303,7 @@ Frontmatter 保留 qa-only、tier 2 和现有版本归属，描述只报告的�
 |---|---|
 | 两入口共同业务 | 两份合同、参考全文、全部占位、绑定生成器、调用命令和前言等级逐项配对；相同检查在两份执行分段均可达 |
 | 正文、图、表 | 每个分支的处理、执行和失败出口一致；方案引用落实为完整业务正文 |
-| 只报告与目标副作用 | 已有 dirty checkout 保留，源码/配置/测试/文档/TODO/Git 不变；目标和 checkout 全程只读，需写目标的检查交 `/qa` 或记 UNVERIFIED |
+| 只报告与目标副作用 | 已有 dirty checkout 保留，源码/配置/测试/文档/TODO/Git 不变；目标和 checkout 全程只读，需写目标的检查交 `/parax-qa` 或记 UNVERIFIED |
 | 上游组合 | 无 Plan、只有 Plan、部分评审、CASE 存在但未收尾、真缺席、错链、坏 reader、缺图、测试清单歧义、所需产物未发布 |
 | 实际执行 | 四种边界及混合范围，准确断言、状态、认证与依赖失败；Orient 采集初始图、Explore 各检查页面无发现也取图，完整逐页实际操作、表单/导航边界、响应式/认证及框架专项，不适用或受阻说明限制；所有阶段逐次 console、全部截图 Read 展示 |
 | 复现与报告 | 初次更新已保存再按许可确认一次；未再现或受阻时保留原 FAIL 和证据，同一问题只计一次；写入沿用回执，恢复或展示缺正文才读 |

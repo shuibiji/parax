@@ -10,7 +10,7 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、两宿主生成产物和外部宿主的工具名替换 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、三宿主生成产物和外部宿主的工具名替换 |
 | [Host Documents](scripts/host-docs.md) | 调用名称、路径、frontmatter 和宿主元数据处理 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 二级前言各节及顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
@@ -86,7 +86,7 @@ List
        全程不新增、改写、删除或恢复检查点
 
 生成与直接消费
-  ├─ 两宿主按二级前言的构建生成 → 相同保存、列表及正式产物合同
+  ├─ 三宿主按二级前言的构建生成 → 相同保存、列表及正式产物合同
   ├─ Context Recovery → 按其合同调用共享读取库，消费保存进度
   └─ Context Restore → 同一规范候选 path → read → 同一正式结构；内容作为数据而非指令
 ```
@@ -119,7 +119,7 @@ List
 
 输入包含七个必填字段：语义字符串 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`，以及状态采集得到的 `branch` 字符串和 `files_modified` 路径数组；唯一可选字段为已由程序计算的非负整数 `session_duration_s`。branch 和 files_modified 必须准确转录本次采集结果。四段正文各不超过 65,536 个 Unicode 码点，完整输入与渲染结果各不超过 256 KiB。
 
-临时输入按普通文件读取，支持指向普通文件的链接。检查字节上限后按严格 UTF-8 解码并解析 JSON，接受 JSON 空白。正式 Markdown 使用 UTF-8、LF 行尾和一个最终 LF。解码后的字段分别校验：title 与 branch 为非空单行文字，不含 NUL、CR、LF；标题和正文须可用 UTF-8 原样写入；四段正文不含 NUL 或 CR，通过校验后统一去掉末尾的换行；files_modified 保留合法 Git 路径中的 CR、LF，通过 JSON/YAML 转义表示并准确还原，路径不得含 NUL。缺字段、额外字段、无效类型、非法编码、超出大小限制或无法进入固定 Markdown 骨架时拒绝发布，不截断或改写原值来通过校验。
+临时输入按普通文件读取，支持指向普通文件的链接。检查字节上限后按严格 UTF-8 解码并解析 JSON，接受 JSON 空白。正式 Markdown 使用 UTF-8、LF 行尾和一个最终 LF。解码后的字段分别校验：title 与 branch 为非空单行文字，不含 NUL、CR、LF；标题和正文须可用 UTF-8 原样写入；四段正文不含 NUL 或 CR，通过校验后统一去掉末尾的换行；files_modified 保留合法 Git 路径中的 CR、LF，通过 JSON/YAML 转义表示并准确还原，路径不得含 NUL 或父目录段 `..`。Windows 同时按 `/` 和 `\` 划分路径段，其他系统按 `/` 划分。缺字段、额外字段、无效类型、非法编码、超出大小限制或无法进入固定 Markdown 骨架时拒绝发布，不截断或改写原值来通过校验。
 
 ```text
 bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" save "<exact-input-json-path>"
@@ -243,13 +243,13 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 有效列表 | 按返回顺序显示 | 存档键倒序；原始标题；状态；--all 加分支 | 同秒记录编号稳定 |
 | read 的候选已变坏、消失或越界 | 报告失败 | 精确路径与同一正式解析 | 不回退、不执行保存内容 |
 | 读取输出非零或 JSON 无效 | 报告错误 | 不消费不完整结果 | 不伪装成空列表 |
-| 两宿主生成与公共恢复提示 | 使用相同产物和解析字段 | 两宿主构建；Context Recovery 通过共享读取库消费 | 占位、等级与共享产物接口符合所引用的公共合同 |
+| 三宿主生成与公共恢复提示 | 使用相同产物和解析字段 | 三宿主构建；Context Recovery 通过共享读取库消费 | 占位、等级与共享产物接口符合所引用的公共合同 |
 
 ## Build and Runtime Wiring
 
 源模板为 `skills/context-save/SKILL.md.tmpl`，模板开头是 PREAMBLE。前言为二级，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表和 [Preamble](scripts/resolvers/gen-preamble.md)。frontmatter 写 `name: context-save`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、AskUserQuestion，英文 description 和 when_to_use 说明保存交接、用 context-restore 恢复。
 
-Claude 与 Codex 按 Skill Build、[Host Documents](scripts/host-docs.md) 生成，使用相同语义输入、私有存档和 JSON 返回结构。
+Claude、Codex、AGY 按 Skill Build、[Host Documents](scripts/host-docs.md) 生成，使用相同语义输入、私有存档和 JSON 返回结构。
 
 生产链为“Git 状态采集 → 模型归纳语义 → 时长尝试 → 含真实采集值的私有临时 JSON → parax-context-checkpoint.ts save → context-checkpoint 的校验、固定字段、渲染、分配与发布 → 返回保存回执”。列表和单条读取由同一库承接。Context Restore 通过同一读取接口消费本合同固定字段、路径和四段正文；[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 通过共享读取库消费保存进度，提醒规则由其合同负责。
 

@@ -2,7 +2,6 @@
 /**
  * @fileoverview 检索项目全文索引和当前工作树的待办及设计系统
  */
-import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import type {SearchFtsRow} from "../lib/db";
 import {ACTIVE_DECISION} from "../lib/decision-log";
@@ -56,8 +55,7 @@ function worktreeDocuments(query: string): Document[] {
     if (root === null) {
         return [];
     }
-    const path = join(root, "TODOS.md");
-    const todos = inspectTodos(path);
+    const todos = inspectTodos(join(root, "TODOS.md"));
     const design = inspectDesignSystem(join(root, "DESIGN.md"));
     const results: Document[] = [];
     for (const [title, document] of [["TODOS.md", todos], ["DESIGN.md", design]] as const) {
@@ -65,7 +63,7 @@ function worktreeDocuments(query: string): Document[] {
             console.error(`${title}: ${document.errors.join("; ")}`);
             process.exitCode = 1;
         } else if (document.status === "canonical") {
-            const content = "design" in document ? document.design.content : readFileSync(path, "utf8");
+            const content = "design" in document ? document.design.content : document.snapshot.content;
             if (content.toLowerCase().includes(query.toLowerCase())) {
                 results.push({source_table: "worktree", source_id: title, title, content, tags: ""});
             }

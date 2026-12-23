@@ -62,6 +62,8 @@ describe("QA consumers", () => {
         expect(qa).toContain("With no selection use `not_attached / NOT_APPLICABLE / false`");
         expect(qa).toContain("a selected open/unreadable run without real fields omits the entire QA group");
         expect(qa).toContain("Preserve real errors; block only when required evidence is missing");
+        const verdict = review.slice(review.indexOf("### 2.7 TODOs"), review.indexOf("Present the verdict"));
+        expect(verdict).toMatch(/selected QA.*checkout changed.*TODO.*check-current.*qa_current/i);
         expect(review).toContain("`qa_run_id`, `qa_result`, `qa_current` is all or none");
     });
 

@@ -2,7 +2,7 @@
  * @fileoverview 通过隔离子进程验证经验检索的参数解析与筛选语义
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {chmodSync, mkdtempSync, rmSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, rmSync} from "node:fs";
 import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -23,13 +23,14 @@ function daysAgo(days: number): string {
 
 /**
  * 运行经验检索并保留退出状态
+ * @param root 隔离状态目录
  * @param args 检索命令参数
  * @returns 子进程状态与输出
  */
-function runSearch(...args: string[]): {status: number; stdout: string; stderr: string} {
+function runSearch(root: string, ...args: string[]): {status: number; stdout: string; stderr: string} {
     const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
         cwd: ROOT,
-        env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: join(HOME, ".parax")},
+        env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: root},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -46,7 +47,7 @@ function runSearch(...args: string[]): {status: number; stdout: string; stderr: 
  * @returns 解析后的检索结果
  */
 function search(...args: string[]): Array<Record<string, unknown>> {
-    const child = runSearch(...args);
+    const child = runSearch(DIR, ...args);
     expect(child.status, child.stderr).toBe(0);
     return JSON.parse(child.stdout);
 }
@@ -146,9 +147,19 @@ describe("learning search semantics", () => {
     });
 
     test("reports an unreadable project ledger instead of treating it as empty", () => {
+        if (process.platform === "win32") {
+            // Windows 下用同名目录让 SQLite 拒绝打开账本
+            const root = join(HOME, "blocked");
+            mkdirSync(join(root, "parax.db"), {recursive: true});
+            const result = runSearch(root);
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain("unable to open database file");
+            expect(result.stdout).toBe("");
+            return;
+        }
         chmodSync(DIR, 0o000);
         try {
-            const result = runSearch();
+            const result = runSearch(DIR);
             expect(result.status).not.toBe(0);
             expect(result.stderr).toContain("EACCES");
         } finally {

@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 
@@ -20,6 +20,14 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("Pass 2 and Pass 3 are the same Codex source and cannot confirm each other.");
         expect(output).toContain("If no pass produced usable review evidence, do NOT persist");
         expect(output).toContain("With one usable source both consensus counts are zero.");
+    });
+
+    test("limits the probe, shared prompt and external supplement to authorized paths", () => {
+        const output = genReviewAdversarialStep();
+        expect(output.split("```bash")[0]).toContain("only for a repository-wide target");
+        expect(output.split("### Shared review material")[1]!.split("### Pass 1")[0]).toContain("exact authorized paths");
+        expect(output.split("### Pass 2:")[1]!).toContain("only within that read scope");
+        expect(output.split("### Pass 3")[1]!).toContain("requires repository-wide read permission");
     });
 
     test("reads the external switch and availability before any pass", () => {
@@ -165,7 +173,7 @@ function runStructuredReview(
         HOME: home,
         TMPDIR: join(home, "tmp"),
         PARAX_STATE_ROOT: join(home, ".parax"),
-        PATH: timeoutTools === "system" && mode !== "known-root" ? `${fakeBin}:${process.env["PATH"] ?? ""}` : `${fakeBin}:${toolBin(root)}`,
+        PATH: timeoutTools === "system" && mode !== "known-root" ? `${fakeBin}${delimiter}${process.env["PATH"] ?? ""}` : `${fakeBin}${delimiter}${toolBin(root)}`,
         FAKE_CODEX_MODE: mode,
         _REPO_ROOT: mode === "known-root" ? repo : "",
         EXPECTED_REPO: repo,
@@ -367,8 +375,8 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         writeFileSync(join(repo, "c.ts"), "1\n2\n3\n4\n");
         const fromApp = run(["bash", "-c", `cd app &&\n${script}`]);
         expect(fromApp).toContain("baseState: worktree-only | diffLines: 4");
-        expect(fromApp.split("\n")).toContain("DIFF_BASE_REF: main");
-        expect(fromApp.split("\n")).toContain(`REPO_ROOT: ${repo}`);
+        expect(fromApp.split("\n")).toContain("DIFF_BASE_REF: refs/heads/main");
+        expect(fromApp.split("\n")).toContain(`REPO_ROOT: ${run(["git", "rev-parse", "--show-toplevel"]).trim()}`);
         expect(fromApp.split("\n")).toContain(`DIFF_BASE: ${run(["git", "rev-parse", "main"]).trim()}`);
         writeFileSync(join(repo, "a.ts"), "one\ntwo\nthree\nfour\n");
         run(["git", "commit", "-qam", "branch change"]);
@@ -381,9 +389,9 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
             const probe = run(["bash", "-c", block!.replaceAll("<base>", base)]).split("\n");
             expect(probe).toContain(`DIFF_BASE: ${run(["git", "rev-parse", "HEAD"]).trim()}`);
             const ref = probe.find((line) => line.startsWith("DIFF_BASE_REF: "))?.slice("DIFF_BASE_REF: ".length);
-            expect(ref).toBe(`origin/${base}`);
+            expect(ref).toBe(`refs/remotes/origin/${base}`);
             expect(runStructuredReview("clean", "system", ref).args).toEqual([
-                "review", "--base", `origin/${base}`, "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"',
+                "review", "--base", `refs/remotes/origin/${base}`, "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"',
             ]);
         }
         mkdirSync(join(repo, "test"));
@@ -482,7 +490,7 @@ test.each([
         expect(block).toBeDefined();
         const result = spawnSync(shell, ["-c", block!.replaceAll("<base>", "main")], {
             cwd: root,
-            env: {...process.env, HOME: root, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode,
+            env: {...process.env, HOME: root, PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode,
                 REAL_GIT: spawnSync("bash", ["-c", "command -v git"], {encoding: "utf8"}).stdout.trim()},
             input: "",
             encoding: "utf8",

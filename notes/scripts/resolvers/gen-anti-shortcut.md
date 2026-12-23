@@ -6,7 +6,7 @@
 
 构建时，[占位注册](index.md#flow) 将当前模板所属的 `skillName` 传给 `genAntiShortcut`，用返回的规则替换 `{{ANTI_SHORTCUT}}`。规则提醒评审先处理发现再写报告，实现先验证再报告结果。
 
-`plan-review`、`plan-eng-review`、`plan-case-review` 在各自的 `sections/review-sections.md` 开头加载规则。Claude 按主模板指引读取分段，Codex 在主文档中读到同一段正文。其余三处直接写入主模板对应的 `SKILL.md`：`plan-design-review` 在进入技术设计评审分段前，`review` 在 Audit 开头，`implement` 在 Build 末尾。
+`plan-review`、`plan-eng-review`、`plan-case-review` 在各自的 `sections/review-sections.md` 开头加载规则。Claude 按主模板指引读取分段，Codex 和 AGY 直接读取同一段内联正文。其余三处直接写入主模板对应的 `SKILL.md`：`plan-design-review` 在进入技术设计评审分段前，`review` 在 Audit 开头，`implement` 在 Build 末尾。
 
 ## Flow
 
@@ -31,5 +31,5 @@ Skill 名称由[占位注册](index.md#flow)传入。提问工具缺席、失败
 
 ## Tests
 
-- 免费：`test/gen-anti-shortcut.test.ts` 核对三类正文、占位接线和默认返回值；`test/plan-design-review-build.test.ts` 核对两个宿主的设计评审产物都在处理发现前加载完整规则，且只加载一次。
+- 免费：`test/gen-anti-shortcut.test.ts` 核对三类正文、占位接线和默认返回值；`test/plan-design-review-build.test.ts` 核对 Claude 和 Codex 的设计评审产物都在处理发现前加载完整规则，且只加载一次。
 - 付费：`test/skill-e2e-dynamic-generators.test.ts` 用同一道题核对模型如何处理规划决定、代码评审授权和测试失败。运行须另行批准，本单只做静态检查。

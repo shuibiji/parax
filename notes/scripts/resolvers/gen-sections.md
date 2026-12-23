@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`scripts/resolvers/gen-sections.ts` 在构建时解析 `{{SECTION:id}}` 和 `{{SECTION_INDEX:skill}}`。Claude 主文件保留分段指针和索引，运行到对应步骤时再读分段。其他宿主直接使用内联正文。两个入口省略 `ctx.hostName` 时都按 Claude 处理。
+`scripts/resolvers/gen-sections.ts` 在构建时解析 `{{SECTION:id}}` 和 `{{SECTION_INDEX:skill}}`。Claude 主文件保留分段指针和索引，运行到对应步骤时再读分段。Codex 和 AGY 直接使用内联正文。两个入口省略 `ctx.hostName` 时都按 Claude 处理。
 
 分段清单位于 `skills/<skill>/sections/manifest.json`。`skill` 是所属 Skill 名称，`sections` 按索引显示顺序列出分段。每项有四个非空字符串：`id` 用于查找，`file` 是分段文件名，`title` 是标题，`trigger` 描述何时读这一段。指针的 `Before` 和索引的 `When` 都沿用 `trigger` 原文。
 
@@ -40,7 +40,7 @@ SECTION_INDEX
 
 ## Tests
 
-- `test/sections-resolver.test.ts` 核对指针、模板正文、索引、默认宿主和缺失引用。`test/section-mechanism.test.ts` 验证两个宿主的完整渲染。
+- `test/sections-resolver.test.ts` 核对指针、模板正文、索引、默认宿主和缺失引用。`test/section-mechanism.test.ts` 验证 Claude 和 Codex 的完整渲染。`test/gen-resolvers-index.test.ts` 核对 Codex 和 AGY 均省略分段索引。
 - `test/section-manifest-consistency.test.ts` 检查仓库中的清单结构、字段、id 和文件名的唯一性，以及清单、模板和分段产物是否齐全。
 - `test/carve-inline.test.ts` 检查内联对照的正文、标题和分段引用；`test/carve-ab-fixture.test.ts` 核对评审计划与预期发现。
 - `test/touchfiles.test.ts` 检查生成器变动时选中的付费套件；`test/resolver-coverage.test.ts` 核对生成器的测试登记。

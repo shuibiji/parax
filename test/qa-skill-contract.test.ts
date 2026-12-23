@@ -38,6 +38,19 @@ describe("QA generated contracts", () => {
         expect(text).not.toContain("canonical Plan filename");
     });
 
+    test("QA-only retains the checkout baseline and hands writes to the host QA command", () => {
+        const intake = read("skills/qa-only/sections/intake.md.tmpl");
+        expect(intake.split("\n\n")[1]).toMatch(/HEAD.*refs.*local Git config.*index.*tracked.*untracked.*content/i);
+        for (const [text, command] of [
+            [read("skills/qa-only/sections/intake.md") + read("skills/qa-only/sections/execute-and-report.md"), "/parax:qa"],
+            [readFileSync(codexSkillPath("qa-only"), "utf8"), "$parax-qa"],
+            [agySkillText("qa-only"), "/parax-qa"],
+        ] as const) {
+            expect(text).toContain(`Hand checks requiring target writes to \`${command}\``);
+            expect(text).toContain(`Hand a submission requiring a target write to \`${command}\``);
+        }
+    });
+
     test("Ship loads bounded QA after Plan verification", () => {
         const ship = read("skills/ship/sections/plan-completion.md.tmpl");
         expect(ship.match(/\{\{QA_METHODOLOGY:ship\}\}/g)).toHaveLength(1);

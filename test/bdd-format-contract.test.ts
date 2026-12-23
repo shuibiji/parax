@@ -309,7 +309,7 @@ Examples:
         expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
-    test.each(["##", "####"])("does not let a %s review record complete an incomplete scenario", (level) => {
+    test.each(["#", "##", "####"])("does not let a %s review record complete an incomplete scenario", (level) => {
         const body = `### S1: Only Given and When\nGiven a\nWhen b\n\n${level} Independent Review Evidence\n\nThen this is a review note\n`;
         const problems = checkCaseShape(body);
         expect(problems).toContainEqual({block: null, problem: expect.stringContaining(`Unexpected \`${level}\` group`)});

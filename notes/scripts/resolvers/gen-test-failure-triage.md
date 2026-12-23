@@ -44,12 +44,12 @@ T4 执行选择
 
 [TODO 规则的 failure 模式](gen-todos-policy.md#flow)负责登记；[基线探测](gen-base-branch-detect.md#flow)输出 `BASE_BRANCH`；T3 按[提问格式](preamble/gen-ask-user-format.md#flow)向用户列出选项。
 
-Claude 产物为 `skills/implement/SKILL.md`、`skills/review/SKILL.md` 和 `skills/ship/sections/tests.md`。Codex 构建会改写宿主路径，并将完整分流规则嵌入输出目录下 `.agents/skills/` 中 `parax-implement`、`parax-review`、`parax-ship` 各自的 `SKILL.md`。
+Claude 产物为 `skills/implement/SKILL.md`、`skills/review/SKILL.md` 和 `skills/ship/sections/tests.md`。Codex 构建会改写宿主路径，并将完整分流规则嵌入输出目录下 `.agents/skills/` 中 `parax-implement`、`parax-review`、`parax-ship` 各自的 `SKILL.md`。AGY 也内联完整规则，按插件路径改写，长正文按入口链接顺序读取。
 
 ## Tests
 
 - `test/gen-test-failure-triage.test.ts` 验证取证条件、T2 停步和三种选择；在临时 Git 仓库实跑生成的命令，区分远端优先、本地回退和读取失败。
-- `test/test-failure-triage.test.ts` 验证四步顺序、分类依据、未知清单和延期后的失败状态，并逐份核对两个宿主的完整分流段。
+- `test/test-failure-triage.test.ts` 验证四步顺序、分类依据、未知清单和延期后的失败状态，并逐份核对 Claude 和 Codex 的完整分流段。
 - `test/touchfiles.test.ts` 验证生成器变更会选中待办付费套件。
 
 付费测试须另行批准：`test/skill-e2e-dynamic-generators.test.ts` 只给模型分流规则和五组证据，分别核对本分支、原有、未知和停在 T2 的用例编号。`test/skill-e2e-todos.test.ts` 使用 Implement 夹具的两个真实失败，先为一组选 Add，再为另一组选 Skip；回答 Add 前检查待办文件尚未创建，结束后回读唯一开放的 P0 记录、各字段、错误、分支、命令和用例名，并检查已完成列表为空。

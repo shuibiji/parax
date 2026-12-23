@@ -165,14 +165,54 @@ function extractSignals(reason?: string): Partial<Record<Dimension, string[]>> {
 }
 
 /**
+ * 按完整档案中的原始置信度查找相反偏好
+ * @param profile 项目偏好档案
+ * @param action 本次选择
+ * @param signals 从确认理由中提取的维度
+ */
+function tasteConflicts(profile: DesignTasteProfile, action: Action, signals: Partial<Record<Dimension, string[]>>): string[] {
+    const conflicts: string[] = [];
+    const oppositeAction = action === "approved" ? "rejected" : "approved";
+    for (const dimension of DIMENSIONS) {
+        for (const value of signals[dimension] ?? []) {
+            const opposite = profile.dimensions[dimension][oppositeAction].find((pref) => pref.value.toLowerCase() === value.toLowerCase());
+            if (opposite && opposite.approved_count + opposite.rejected_count >= 3 && opposite.confidence >= 0.6) {
+                conflicts.push(`${dimension}: "${opposite.value}" was ${oppositeAction} with stored confidence ${opposite.confidence.toFixed(2)}.`);
+            }
+        }
+    }
+    return conflicts;
+}
+
+/**
+ * 读取尚未衰减和排序的项目偏好
+ * @param stateRoot ParaX 状态根目录
+ * @param slug 项目标识
+ */
+function storedTaste(stateRoot: string, slug: string) {
+    const row = readPlanning(stateRoot, slug, (db, project) => designRow(db, project, "taste", null));
+    return row ? parseProfile(JSON.parse(row.meta_json)) : null;
+}
+
+/**
+ * 写入批准偏好前只读核对用户确认的理由
+ * @param stateRoot ParaX 状态根目录
+ * @param slug 项目标识
+ * @param reason 用户确认的理由
+ */
+export function checkDesignTasteApproval(stateRoot: string, slug: string, reason: string): string[] {
+    const profile = storedTaste(stateRoot, slug);
+    return profile ? tasteConflicts(profile, "approved", extractSignals(reason)) : [];
+}
+
+/**
  * 读取衰减后的每维前三项偏好
  * @param stateRoot ParaX 状态根目录
  * @param slug 项目标识
  * @param now 计算衰减使用的时间
  */
 export function readDesignTasteProfile(stateRoot: string, slug: string, now = new Date()): DesignTasteProfile {
-    const row = readPlanning(stateRoot, slug, (db, project) => designRow(db, project, "taste", null));
-    const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(now.toISOString());
+    const profile = storedTaste(stateRoot, slug) ?? emptyProfile(now.toISOString());
     for (const dimension of DIMENSIONS) {
         for (const action of ["approved", "rejected"] as const) {
             const count = `${action}_count` as const;
@@ -206,16 +246,12 @@ export function recordDesignTaste(options: {
     return writePlanning(options.stateRoot, options.slug, (db, project, user) => {
         const row = designRow(db, project, "taste", null);
         const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(ts);
-        const conflicts: string[] = [];
         const signals = extractSignals(reason);
-        const oppositeAction = action === "approved" ? "rejected" : "approved";
+        const conflicts = tasteConflicts(profile, action, signals)
+            .map(message => `${message} Both preferences are retained; confirm the current choice.`);
         for (const dimension of DIMENSIONS) {
             for (const value of signals[dimension] ?? []) {
                 const bucket = profile.dimensions[dimension][action];
-                const opposite = profile.dimensions[dimension][oppositeAction].find((pref) => pref.value.toLowerCase() === value.toLowerCase());
-                if (opposite && opposite.approved_count + opposite.rejected_count >= 3 && opposite.confidence >= 0.6) {
-                    conflicts.push(`${dimension}: "${opposite.value}" was ${oppositeAction} with stored confidence ${opposite.confidence.toFixed(2)}. Both preferences are retained; confirm the current choice.`);
-                }
                 let pref = bucket.find((item) => item.value.toLowerCase() === value.toLowerCase());
                 if (!pref) {
                     pref = {value, confidence: 0, approved_count: 0, rejected_count: 0, last_seen: ts};

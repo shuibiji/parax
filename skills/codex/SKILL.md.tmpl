@@ -287,7 +287,8 @@ Review FAIL means issues_found, including a valid zero-findings verification fai
 Advisory is issues_found when there are real findings, otherwise clean. Clean here
 never grants engineering or shipping clearance. Type, gate, and status must agree;
 no plan or mode field belongs in this branch-scoped record. Supply only business
-fields via stdin; the writer owns timestamp, commit, branch file, locking, and publication:
+fields via stdin. The writer sets the timestamp and commit and records the current
+branch in `parax_reviews.branch` in the same database transaction:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-review-log.ts" write <<'PARAX_CODEX_RECORD'

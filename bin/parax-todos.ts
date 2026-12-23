@@ -13,7 +13,6 @@ import {
     completeTodo,
     initializeTodos,
     inspectTodos,
-    readTodosSnapshot,
     reorganizeTodos,
     todoStats,
     type TodoInput,
@@ -39,11 +38,10 @@ export type TodosArgvParseResult =
     | {ok: true; value: {command: TodosSubcommand; input?: string}}
     | {ok: false; error: string};
 
-// 整理输入里一条待办的字段，id 和 sourceKey 二选一
-const REORGANIZE_ITEM_FIELDS = [
-    "component", "title", "what", "why", "context", "effort", "priority",
-    "dependsOn", "blockedBy", "id", "sourceKey",
-] as const;
+// 新增和整理时每条待办的必填字段
+const REQUIRED_ITEM_FIELDS = ["component", "title", "what", "why", "context", "effort", "priority"] as const;
+// 整理时每条已完成待办的额外必填字段
+const COMPLETED_ITEM_FIELDS = ["version", "date"] as const;
 // 已修复标注的字段
 const REORGANIZE_FIXED_FIELDS = ["skill", "branch", "date"] as const;
 
@@ -136,14 +134,29 @@ function readReorganizeInput(path: string): TodosReorganizeInput {
     /**
      * 检查一条待办的字段名和值的类型
      * @param entry 一条待办
-     * @param extra 这一类待办额外的字段
+     * @param state 待办所在分区
      * @returns 校验后的待办
      */
-    const itemFields = (entry: unknown, extra: readonly string[]): Record<string, unknown> => {
-        const record = closedObject(entry, [...REORGANIZE_ITEM_FIELDS, ...extra], "reorganize item");
+    const itemFields = (entry: unknown, state: "open" | "completed"): Record<string, unknown> => {
+        const required = state === "open" ? REQUIRED_ITEM_FIELDS : [...REQUIRED_ITEM_FIELDS, ...COMPLETED_ITEM_FIELDS];
+        const allowed = [...required, "dependsOn", "blockedBy", "id", "sourceKey"];
+        if (state === "open") {
+            allowed.push("fixed");
+        }
+        const record = closedObject(entry, allowed, "reorganize item");
+        for (const key of required) {
+            if (record[key] === undefined) {
+                throw new Error(`reorganize item field '${key}' is required`);
+            }
+        }
         for (const [key, field] of Object.entries(record)) {
             if (key === "fixed") {
-                record[key] = closedObject(field, REORGANIZE_FIXED_FIELDS, "reorganize fixed");
+                const fixed = closedObject(field, REORGANIZE_FIXED_FIELDS, "reorganize fixed");
+                for (const name of REORGANIZE_FIXED_FIELDS) {
+                    if (typeof fixed[name] !== "string") {
+                        throw new Error(`reorganize fixed field '${name}' must be a string`);
+                    }
+                }
             } else if (typeof field !== "string") {
                 throw new Error(`reorganize item field '${key}' must be a string`);
             }
@@ -151,8 +164,8 @@ function readReorganizeInput(path: string): TodosReorganizeInput {
         return record;
     };
     return {
-        open: (root["open"] as unknown[]).map((entry) => itemFields(entry, ["fixed"])),
-        completed: (root["completed"] as unknown[]).map((entry) => itemFields(entry, ["version", "date"])),
+        open: (root["open"] as unknown[]).map((entry) => itemFields(entry, "open")),
+        completed: (root["completed"] as unknown[]).map((entry) => itemFields(entry, "completed")),
     } as unknown as TodosReorganizeInput;
 }
 
@@ -225,7 +238,7 @@ function dispatchTodos(argv: readonly string[]): number {
                     writeJson({status: "missing", target});
                     return 3;
                 }
-                writeJson({status: "canonical", target, ...readTodosSnapshot(target)});
+                writeJson({status: "canonical", target, ...inspection.snapshot});
                 return 0;
             }
             case "init":
@@ -235,24 +248,10 @@ function dispatchTodos(argv: readonly string[]): number {
                 writeJson(todoStats(target));
                 return 0;
             case "add": {
-                const allowed = [
-                    "component",
-                    "title",
-                    "what",
-                    "why",
-                    "context",
-                    "effort",
-                    "priority",
-                    "dependsOn",
-                    "blockedBy",
-                    "sourceKey",
-                ];
-                const required = allowed.filter((field) =>
-                    field !== "dependsOn" && field !== "blockedBy"
-                );
+                const required = [...REQUIRED_ITEM_FIELDS, "sourceKey"];
                 const input = readObject(
                     parsed.value.input!,
-                    allowed,
+                    [...required, "dependsOn", "blockedBy"],
                     required,
                 ) as unknown as TodoInput;
                 writeJson(addTodo(target, input));

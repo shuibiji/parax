@@ -566,7 +566,7 @@ describe("free preflight for complete Ship scenes", () => {
 describe("local bare remote isolation", () => {
     test("allocates distinct bare paths for scenes with the same prefix", () => {
         const marker = mkdtempSync(join(tmpdir(), "parax-scene-id-"));
-        const prefix = `parax-scene-${marker.split("/").pop()}-`;
+        const prefix = `parax-scene-${basename(marker)}-`;
         rmSync(marker, {recursive: true, force: true});
 
         const first = scene(prefix, null);

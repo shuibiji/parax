@@ -72,7 +72,7 @@ DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、�
           ├─ 其余候选或名称无效 → 换名或停止；远端未知 → 停在预检
           └─ 获准且切换成功 → 继续；未切换成功 → 停在预检
     → Step 1 的三级基线子节：在实际交付分支探测一次，传入已校验的 status.base，直接采用输出的平台和基线
-    → git status → 首次 diff/log（只有远端跟踪引用时用 origin/<base>；无可比较引用则报 Git 原错，不提前 fetch）
+    → git status -uall → 首次 diff/log（用 refs/heads/<base>，只有远端跟踪引用时用 refs/remotes/origin/<base>；无可比较引用则报 Git 原错，不提前 fetch）
       ├─ dirty／untracked／范围变化 → 核对归属，不全收、丢弃或自动 stash
       └─ 既无交付差异、也无待推提交和 PR 更新 → 无交付内容，不造版本或 shipped 行
     → 完整输入与 Dashboard
@@ -81,12 +81,12 @@ DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、�
       ├─ 可选清单／设计／历史 QA 缺席 → 略过；选定来源读取失败报原错，只停受影响的核对
       ├─ 部分上游／未收尾报告／旧证据 → 消费仍适用内容；有阶段任务交接时按需用 `run_id` 读取该批记录，设计按每屏最终采用行
       └─ 选定输入坏了／悬空引用／reader 不足 → 停依赖
-    → 分发流水线
+    → 分发流水线：按已确认的全部交付路径核实新增入口，含未跟踪文件
       ├─ 已有或不适用 → 继续
       └─ 缺失 → 明确补充／延期登记根 TODO／不需要，补充只在获准范围
     → fetch 实际 base 并 merge → 仅在权限内处理无歧义的简单冲突；失败、复杂或有歧义保留现场，合并成功才测试
     → tests Section：合并后的代码上准备项目测试，读取项目文档及真实测试证据
-      ├─ 有测试 → 按既有准确命令准备；无测试或命令不明 → 按 QA 测试准备分支和实际权限处理
+      ├─ 有测试 → 使用已有命令，仍不明确才询问；无测试 → 按 QA 测试准备分支和实际权限处理，保留已有 CI
       └─ 真失败或受限 → 报实际原因，只停依赖项；已有测试和成功回执照常使用
     → 有适用且获准的测试套件就经 run 分别执行和记录；无测试或无许可保留未执行
       ├─ 工具参数错误 → 修正调用，不当作测试退出；环境继承，不自动加载认证文件
@@ -102,7 +102,7 @@ DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、�
     → coverage：按实际差异审计和画图；按权限补测，按下文覆盖审计上限执行并说明未审范围
       ├─ 纯测试差异 → 跳过整步覆盖审计及本轮Ship清单，直达完成度
       ├─ 派发或收集依公共协议走 inline 时 → 执行同一审计；仍不完整则报告未知和缺口
-      └─ 实际审计 → 记录补测前测试文件数，逐路径标记覆盖、缺口和测试质量
+      └─ 实际审计 → 交接补测权限、准确命令和标签；记录补测前测试文件数，逐路径标记覆盖、缺口和测试质量
           ├─ 发现本次改动造成的回归 → 获准时优先写回归测试；真实失败仍回处置
           ├─ 跨组件或 mock 遮蔽真实边界等 → 标记 E2E，获准才补测，其他保留未执行
           ├─ 提示词、系统指令、工具定义或关键LLM调用 → 标记EVAL
@@ -161,7 +161,7 @@ DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、�
     → ParaX 在 GitHub Releases 首次正式发布成功前的普通 Ship → 沿用当前版本，不排号、不自动改版，直接按实际版本进入 CHANGELOG；首次正式发布准备使用 1.0.0，实际对外发布另需最终批准
     → 其余适用版本流程：version classify
       ├─ FRESH → 破坏性变更或里程碑询问 major；否则有新增功能信号或差异达到 500 行时询问 patch 或 minor，其余兼容修复、文档或配置用 patch；从 base 排号
-      ├─ ALREADY_BUMPED → 从base核队列；变化则明确重排或保留
+      ├─ ALREADY_BUMPED → 沿用本轮级别，缺失时按首个变化的版本分量取级别；从 base 核队列，变化则明确重排或保留
       ├─ DRIFT_STALE_PKG → repair 对应的 manifest 与已有 npm 锁文件，不再 bump 或排号
       └─ DRIFT_UNEXPECTED／非法结果 → 停止
       → queue：成功用真实槽位；usage错误停；真offline本地计算并警告
@@ -197,6 +197,7 @@ DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、�
       ├─ 无变化 → 不造文档节
       └─ 不可用／失败／非法结果 → 警告，保留部分成功，不冒称同步
     → Step 19：沿用 Step 1 的平台和基线，组装同一份 PR/MR 正文，不加固定署名
+      ├─ 有界 QA 换过运行 → 用最终适用的封存回执更新运行目录与三项 QA 字段，供 PR/MR 和 Step 20 共用
       ├─ Step 7 有覆盖图 → 原样插入；合法跳过 → 披露原因
       ├─ Step 8 成功 → 原样插入摘要一次；双失败选 A → 从原回执取 reason 写入正文；standalone → 使用独立交付固定句
       ├─ 相同源仓、源分支及目标基线的开放条目已有／确认没有 → 用已检查的正文更新／创建；缺必需字段或仍有占位符则停发送
@@ -225,11 +226,11 @@ Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校
 
 原分支已获准，或获准切换且实际成功后，在同一步的 `### Detect platform and base branch` 中展开一次 `BASE_BRANCH_DETECT`。按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)用 `--fallback-base` 传入入口已校验的 `status.base`，直接使用输出的 `PLATFORM` 和 `BASE_BRANCH`。
 
-接着用 `git status` 列出已暂存、未暂存和未跟踪的文件；检查交付范围时按需读取未跟踪文件的实际内容。首次 `git diff <base>...HEAD --stat` 和 `git log <base>..HEAD --oneline` 分别查看本分支自分叉以来的改动概况和基线之外的提交。`diff`、`log`、`merge-base` 只有远端跟踪引用可用时，以 `origin/<base>` 比较；无可比较引用就报告 Git 原错，不提前 fetch。分发检查使用首次比较引用。Step 3 成功合入 `origin/<base>` 后，覆盖审计、CHANGELOG 和 PR 摘要都以这次合入的远端基线比较，排除上游提交。Step 3 的 fetch/merge、后续版本和 Step 19 PR/MR 都沿用同一个基线分支名，平台参数不带 `origin/`。
+接着用 `git status -uall` 列出已暂存、未暂存和未跟踪的文件；检查交付范围时按需读取未跟踪文件的实际内容。首次 `git diff <comparison-ref>...HEAD --stat` 和 `git log <comparison-ref>..HEAD --oneline` 用完整引用 `refs/heads/<base>`，仅有远端跟踪引用时用 `refs/remotes/origin/<base>`；无可比较引用就报告 Git 原错，不提前 fetch。Step 3 成功合入 `refs/remotes/origin/<base>` 后，以该完整引用作为 `<comparison-ref>` 和完成度审计（含子任务）、范围检查的 `DIFF_BASE`，覆盖审计、CHANGELOG 和 PR 摘要都按这次合入的远端基线比较，排除上游提交。fetch、后续版本和 Step 19 PR/MR 都沿用同一个基线分支名，平台参数不带 `origin/`。
 
 用户改动不丢弃、不自动 stash。不把未知或无关改动加入交付。只有既无待交付差异、也无待推提交和 PR 更新时，才结束。按[通用 Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) 读取实际账本，仅以准确 Plan 或独立分支的结果作准备信息；保留本轮对同一 Plan 和 CASE 已取得的完整正文与关联校验结果，供下游直接使用。缺工程记录说明本轮仍做预审，大差异按实际范围提示工程评审；相关前端缺设计记录说明本轮静态检查及可选页面审查。不写规划 Dashboard 或改写 Plan Review Report，历史 clean 不代替本轮评审。
 
-新独立 CLI、库或工具按实际发行要求检查流水线。缺失时选择在授权内补充、延期登记根 TODO 或不需要。延期按已批准的决定使用[根 TODO writer](scripts/resolvers/gen-todos-policy.md#flow)，只在 PR 说明实际保存结果；不借此写回 Plan 或执行发行。在测试前 fetch 实际 base 并 merge；只在已有授权内处理无歧义的简单冲突；fetch 失败、复杂或有歧义的冲突保留现场，不改写历史。
+分发检查覆盖确认交付的全部已提交、已暂存、未暂存和未跟踪路径，不截断列表。新独立 CLI、库或工具按实际发行要求检查流水线。缺失时选择在授权内补充、延期登记根 TODO 或不需要。延期按已批准的决定使用[根 TODO writer](scripts/resolvers/gen-todos-policy.md#flow)，只在 PR 说明实际保存结果；不借此写回 Plan 或执行发行。在测试前 fetch 实际 base 并 merge；只在已有授权内处理无歧义的简单冲突；fetch 失败、复杂或有歧义的冲突保留现场，不改写历史。
 
 Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办不在本入口范围；仅请求这些目标时说明范围，不自行改为仓库交付。混合请求只办理已授权的仓库部分。ParaX 实际发布到 GitHub Releases 须最终批准；其他项目执行 `npm publish` 仍需另获最终批准。
 
@@ -249,7 +250,7 @@ Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办
 
 ### Design and QA Evidence
 
-消费选定 Plan 的设计文字和适用根系统；按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 取每屏最终采用行的准确 PNG、方向和 Notes。同屏其他批准组、目录后来选中的图片均不替代该行。缺图时保留该项未验证，独立文字和行为照常检查；正式 CASE 的关联校验仍用完整列表。
+消费选定 Plan 的设计文字和适用根系统；按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 保留全部原始 `path` 供 CASE 关联，用 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` 按选定 Plan 的项目和原行顺序解析。每屏按最终采用行的下标打开返回的 PNG，结合该行方向和 Notes 核对。同屏其他批准组、目录后来选中的图片均不替代该行。缺图时保留该项未验证，独立文字和行为照常检查；正式 CASE 的关联校验仍用完整列表。
 
 页面报告只取明确选用或准确交接的产物；`parax-design.ts audit report-read <report>`读取完整报告，需要旧基线才用 `audit baseline-read <baseline>`，另读真实截图。核对URL、页面、范围、实现和各项 `verified/best-effort/reverted/deferred`，不从分数或文件存在推导PASS。HTML仅在选作参考时读真实源码和元数据，不当截图，不自动生图或改批准。
 
@@ -290,7 +291,7 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 
 ### Test Preparation
 
-测试准备引用 [Browser and Test Preparation](qa-doc.md#browser-and-test-preparation) 的项目测试分支：从项目文档和真实测试取得准确命令与相邻用例；需初始化时使用同一项目的 bootstrap-status/decline、方案和批准。实际执行、文档和具名提交受本轮权限约束，保留未运行原因、各自回执及独立工作。
+测试准备引用 [Browser and Test Preparation](qa-doc.md#browser-and-test-preparation) 的项目测试分支：已有套件先查项目说明、脚本、构建目标和真实测试，命令仍不明确才询问并沿用本轮答案，得到写入许可才保存到 CLAUDE.md。需初始化时使用同一项目的 bootstrap-status/decline、方案和批准。保留已有 CI，非 GitHub CI 只说明如何接入测试；仅在缺测试工作流且获准时创建 GitHub Actions 工作流。实际执行、文档和具名提交受本轮权限约束，保留未运行原因、各自回执及独立工作。
 
 经 `parax-evidence.ts run` 执行真实测试并保留命令、退出和结果；各套测试分别记录。失败用 `TEST_FAILURE_TRIAGE`：本轮或归属不明停止，确认既有失败才按公共修复、TODO或明确跳过。延期保留未通过状态，最终验证实际失败仍不push。付费、真实服务和破坏性测试按项目及本轮授权。
 
@@ -298,7 +299,7 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 
 ### Coverage Audit
 
-使用 [Ship Subagent Protocol](scripts/resolvers/gen-ship-subagent-protocol.md#flow) 的 `coverage-dispatch/collect`；按所属宿主协议决定派发、收集及需要的 inline，不另建 worktree。任务只授权测试文件，不改生产行为、push 或建 PR。实际未补测时 `tests_added=[]`，静态存在测试不冒充执行通过。
+使用 [Ship Subagent Protocol](scripts/resolvers/gen-ship-subagent-protocol.md#flow) 的 `coverage-dispatch/collect`；按所属宿主协议决定派发、收集及需要的 inline，不另建 worktree。派发时传入测试写入和执行权限、Step 5 的记录命令及各套 `LABEL`、`TEST_COMMAND`。任务只授权测试文件，不改生产行为、push 或建 PR。末行 JSON 前逐套交回测试文件、标签、命令、实际退出和回执或保存错误，未执行时说明原因。`tests_added` 每个通过的补测文件只列一次，长度按文件数报告；实际未补测时 `tests_added=[]`。
 
 检查当前差异的完整代码、调用路径和用户流程，逐路径标记已测、缺口、未知、不适用及对应测试。测试质量按实际断言区分：★★★覆盖行为及边界、错误路径；★★只覆盖正常行为；★只有冒烟、存在性或简单不报错检查。补测前后按同一口径统计已跟踪测试文件数，汇总质量分布及实际缺口。最多审计 30 条代码路径；代码和用户流程合计最多新增 20 个测试。每个测试的探索时间最多 2 分钟，超出上限的范围注明未审或未补测。
 
@@ -345,7 +346,7 @@ Step 8.1 验证同一 `PLAN_PATH`，按[计划验证的入口规则](scripts/res
 
 在同一目录创建并更新 [QA 八节报告](qa-doc.md#fixed-report)，执行和证据进同一 run；按公共报告生命周期处理写入、恢复与封存。正常消费准确 finalized 回执和对应 0/PASS、2/FAIL、3/UNVERIFIED。明确写前拒绝保留诊断；仅结果未明且需续做才读取准确目录。仍适用的 finalized 直接消费，open 且工作区未变才从原停点续做。FAIL 沿同一结果已选的先修或披露继续，未决定才问；UNVERIFIED 直接披露数量和原因并继续。PR 和 Ledger 取同一封存运行的 ID、overall、必需终态未验证数，即使总体 FAIL 仍保留实际数量。
 
-最终待交付的 checkout、源产物或部署版本依据变化时，按[当前性接口](qa-doc.md#finalization-and-ledger)判断；旧结果失效且需验证当前状态才新建只读 run。保留旧身份和证据；只补保存时不重做已成功检查。
+最终待交付的 checkout、源产物或部署版本依据变化时，按[当前性接口](qa-doc.md#finalization-and-ledger)判断；旧结果失效且需验证当前状态才新建只读 run。Step 16 或文档提交后的复验换用新运行时，保留旧身份和证据，从最终适用的封存回执一起更新 `SHIP_QA_RUN_DIR`、`qa_run_id`、`qa_result` 和 `qa_unverified`，PR 与 Ledger 共用该结果。只补保存时不重做已成功检查。
 
 ## Pre-Landing Review and Findings
 
@@ -359,7 +360,7 @@ Step 8.1 验证同一 `PLAN_PATH`，按[计划验证的入口规则](scripts/res
 
 随后执行 `REVIEW_PARALLEL_CHECKLISTS`，共享清单及评审专用材料引用 [Checklists Contract](checklists-doc.md)；选择、强制项、小差异、统计、宿主派发、失败降级、质量分和本轮发现合并沿公共合同，不把失败派发记成功。按实际普通发现输出分级汇总，简化建议单列。
 
-按主清单AUTO-FIX/ASK区分机械修复与真实决定；行为、安全、并发、设计、删除或test_stub先问，未获答复时暂停相关修复。获准修复最小实现并验证，不削弱测试。需求、CASE或批准设计错误按 [Planning Problems and Return](review-doc.md#planning-problems-and-return) 返回生产者，不由 Ship 直接改正式记录。
+按 Step 9 第 1 项读取的主清单 AUTO-FIX/ASK 区分机械修复与真实决定；行为、安全、并发、设计、删除或test_stub先问，未获答复时暂停相关修复。获准修复最小实现并验证，不削弱测试。需求、CASE或批准设计错误按 [Planning Problems and Return](review-doc.md#planning-problems-and-return) 返回生产者，不由 Ship 直接改正式记录。
 
 有修复时按准确文件提交，然后同次调用重新做发布前评审；修复本身要求的验证按原授权经同一 run 执行。适用Plan验收、只读QA和build仍按各自规则更新。最多三轮修复；第三轮仍有修复停止并报告未收敛，不要求用户重新输入Ship。无新增修复且必要处置完成才继续。本次调用内已确认且仍适用的决定继续沿用。
 
@@ -382,7 +383,7 @@ ParaX 在 GitHub Releases 首次正式发布成功前，普通开发、提交、
 | State | Handling |
 |---|---|
 | FRESH | 按下述常规规则确定级别，从未变化baseVersion排号后write |
-| ALREADY_BUMPED | 从baseVersion重核期望槽位，变化时明确重排或保留，不重复加一次 |
+| ALREADY_BUMPED | 沿用本轮已选的 `BUMP_LEVEL`，缺失时取 `baseVersion` 和 `currentVersion` 首个不同的分量（`major/minor/patch`）。从 `baseVersion` 重核期望槽位，变化时明确重排或保留，不重复加一次 |
 | DRIFT_STALE_PKG | repair 同步实际 manifest 及相应已有 npm 锁文件，不 bump、不排号 |
 | DRIFT_UNEXPECTED | 停止并报告VERSION/base/package.json的实际矛盾 |
 
@@ -434,7 +435,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | coverage_pct | 真实百分比，未知-1 |
 | plan_items_total, plan_items_done | 取 [Step 8 交接](#completion-verification-and-bounded-qa)：成功为 `total_items`、`done + changed`，双失败选 A 为 `-1/-1`，standalone 为 `0/0` |
 | verification_result | Plan Verify的真实pass/fail/skipped；不代替项目测试结果 |
-| qa_run_id, qa_result, qa_unverified | 同一封存 Ship run 的 runId、overall 和必需且仍为终态的 UNVERIFIED 数；无适用 QA 时 none/NOT_APPLICABLE/0 |
+| qa_run_id, qa_result, qa_unverified | 取 PR 所用的最终适用封存 Ship run 的 runId、overall 和必需且仍为终态的 UNVERIFIED 数；无适用 QA 时 none/NOT_APPLICABLE/0 |
 
 字段无来源、schema不接通或写读失败停止记录，明确未完成，不删除校验或伪造输入。已push或建PR不因Ledger失败回滚；恢复先核实际平台和记录，只补保存。新一次完整Ship可追加相同plan/version/commit审计行，该行不决定外部动作幂等。
 
@@ -458,7 +459,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | 同轮续做／明确独立来源／Plan 选择或明确换源 | 原停点／standalone／按公共选择结果使用准确主要来源 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) | 补充材料不换主来源；仅对变化的下游更新准确参数和快照 |
 | 入口分支允许／detached、策略基线未知、策略错误或项目禁止所需动作 | 留在原分支／停止 | 冻结主要来源、展开索引后，Step 1 首项查 `status` | 不用另一工作树绕过禁令 |
 | 入口受保护，需创建或复用 | 按[预检的候选回执规则](#selection-branch-and-scope)，仅 `protected: false` 进入确认；创建和复用均须获准 | smart 读 `suggest`，手输名读 `validate`，确认在切换前 | 其余候选或无效名换名或停；远端未知停在预检；冲突不自动复用 |
-| 原分支允许交付／已获准并成功切换 | Step 1 三级子节只探测一次，传入已校验的 `status.base` | 按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)直接用输出，再看工作区、首次 diff/log 和 Dashboard | 仅有远端跟踪引用时比较 `origin/<base>`；无可比较引用报 Git 原错，不提前 fetch |
+| 原分支允许交付／已获准并成功切换 | Step 1 三级子节只探测一次，传入已校验的 `status.base` | 按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)直接用输出，再看工作区、首次 diff/log 和 Dashboard | 完整引用比较，仅有远端跟踪引用时用 `refs/remotes/origin/<base>`；无可比较引用报 Git 原错，不提前 fetch |
 | dirty、untracked或范围变化／无交付内容 | 核归属／说明无事可发 | 完整Git状态与PR状态 | 不全收、丢弃或造版本记录 |
 | 部分上游／材料缺席或可选读取失败 | 复用准确路径和有效快照；缺席略过，真失败报原错只停受影响项 | 各生产者 reader | 不强制规划全链或新加报告门 |
 | CASE存在／真缺席／错误 | 全文场景／全Plan／停依赖 | 复用本轮全文及完整批准列表的校验结果，只补缺项 | 每Then及false保留，不筛图 |

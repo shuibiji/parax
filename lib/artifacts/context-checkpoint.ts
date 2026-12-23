@@ -140,7 +140,7 @@ function parseContextCheckpointInput(value: unknown): ContextCheckpointInput {
     ], "Context checkpoint input", ["session_duration_s"]);
     const paths = value.files_modified;
     if (!Array.isArray(paths) || paths.some((path) => typeof path !== "string" || path.length === 0
-        || path.includes("\0") || isAbsolute(path) || path.split("/").includes(".."))) {
+        || path.includes("\0") || isAbsolute(path) || path.split(sep === "\\" ? /[\\/]/ : "/").includes(".."))) {
         throw new Error("Context checkpoint files_modified must contain repository-relative paths without NUL");
     }
     const input: ContextCheckpointInput = {

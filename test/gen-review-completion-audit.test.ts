@@ -283,7 +283,7 @@ describe("ship audit", () => {
         expect(output).toContain("Include the actual read error in the skip reason.");
     });
 
-    test.each([["claude", "CLAUDE.md"], ["codex", "AGENTS.md"]] as const)("%s names only its own project instructions", (name, file) => {
+    test.each([["claude", "CLAUDE.md"], ["codex", "AGENTS.md"], ["agy", "AGENTS.md"]] as const)("%s names only its own project instructions", (name, file) => {
         const host = getHostConfig(name);
         const text = applyPathRewrites(renderTemplate("{{SHIP_PLAN_VERIFICATION}}", "ship", host), host);
         expect(text.match(/(?:CLAUDE|AGENTS)\.md/g)).toEqual([file]);

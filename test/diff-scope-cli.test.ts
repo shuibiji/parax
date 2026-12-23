@@ -194,6 +194,16 @@ describe("parax-diff-scope", () => {
         expect(scope.SCOPE_AUTH).toBe("true");
     });
 
+    test("includes both old and new scopes when Git detects a rename", () => {
+        const dir = createRepo(["db/migrate/015.rb"]);
+        git(dir, "config", "diff.renames", "true");
+        git(dir, "mv", "db/migrate/015.rb", "archive.txt");
+        const result = run(dir, "feature/test");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.scope.SCOPE_MIGRATIONS).toBe("true");
+        expect(result.scope.SCOPE_DOCS).toBe("true");
+    });
+
     test("classifies against a remote-only base branch", () => {
         const dir = createRepo(["src/auth/session.ts"]);
         const remote = tempDir("parax-diff-origin-");

@@ -40,6 +40,15 @@ describe("Codex generated mode contract", () => {
         expect(entry).toContain("skip the ledger, timeout learning, Consult pointer changes, Plan report");
         expect(entry).toContain("Ordinary read-only code review retains authorized bookkeeping");
     });
+    test("custom commit review includes cleanly merged changes relative to the first parent", () => {
+        const review = readFileSync(join(claudeProductRoot(), "skills/codex/sections/review-mode.md"), "utf8");
+        const commit = review.split('scope === "commit"')[1]!.split("} else")[0]!;
+        expect(commit).toMatch(/git\(\["show", .*"--diff-merges=first-parent".*ref, "--"\]\)/);
+    });
+    test("the review writer stores the branch in the database", () => {
+        expect(entry).toContain("`parax_reviews.branch`");
+        expect(entry).not.toContain("branch file");
+    });
     test("preserves incomplete output and limits model migration to one retry", () => {
         expect(entry).toContain("label it partial and show it in full");
         expect(entry).toContain("retry the selected mode once");

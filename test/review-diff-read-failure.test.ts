@@ -41,15 +41,16 @@ function fixture() {
  * @param fx 夹具仓库
  * @param base 基线分支
  * @param failStage 要模拟失败的 Git 子命令
+ * @param paths 授权读取的仓库相对路径
  */
-function target(fx: ReturnType<typeof fixture>, base = "main", failStage = "") {
-    const block = caseReviewBlock(file, "inventory=partial").replaceAll("<base>", base);
+function target(fx: ReturnType<typeof fixture>, base = "main", failStage = "", paths: string[] = []) {
+    const block = caseReviewBlock(file, "inventory=partial");
     const inject = failStage ? `git() {
         if [[ "$1" == "$FAIL_STAGE" ]]; then printf 'fixture read failure: %s\\n' "$1" >&2; return 42; fi
         command git "$@"
     }\n` : "";
-    return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", inject + block], {
-        cwd: fx.repo, env: {...process.env, FAIL_STAGE: failStage}, encoding: "utf8",
+    return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", inject + block, "review", ...paths], {
+        cwd: fx.repo, env: {...process.env, BASE_BRANCH: base, FAIL_STAGE: failStage}, encoding: "utf8",
     });
 }
 
@@ -77,6 +78,33 @@ test("a clean base has no target; a feature patch includes commits, index, workt
     for (const value of ["+branch change", "+index change", "+worktree change", "UNTRACKED_PATH: new\\ file", "TRACKED: changed | UNTRACKED: changed | INVENTORY: complete"]) {
         expect(result.stdout).toContain(value);
     }
+});
+
+test("a restricted review reads only authorized tracked and untracked paths", () => {
+    const fx = fixture();
+    writeFileSync(join(fx.repo, "tracked"), "private change\n");
+    writeFileSync(join(fx.repo, "draft"), "private draft\n");
+    writeFileSync(join(fx.repo, "new file"), "authorized\n");
+    const added = target(fx, "main", "", ["new file"]);
+    expect(added.status, added.stderr).toBe(0);
+    expect(added.stdout).toContain("UNTRACKED_PATH: new\\ file");
+    expect(added.stdout).toContain("TRACKED: none | UNTRACKED: changed | INVENTORY: complete");
+    expect(added.stdout).not.toMatch(/private change|draft/);
+    const changed = target(fx, "main", "", ["tracked"]);
+    expect(changed.status, changed.stderr).toBe(0);
+    expect(changed.stdout).toContain("+private change");
+    expect(changed.stdout).toContain("TRACKED: changed | UNTRACKED: none | INVENTORY: complete");
+});
+
+test("a tag named like the remote branch does not hide committed changes", () => {
+    const fx = fixture();
+    fx.git("update-ref", "refs/remotes/origin/main", "HEAD");
+    writeFileSync(join(fx.repo, "tracked"), "committed change\n");
+    fx.git("commit", "-qam", "feature");
+    fx.git("tag", "origin/main");
+    const result = target(fx);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("+committed change");
 });
 
 test("starting below the repository root still finds untracked work elsewhere", () => {

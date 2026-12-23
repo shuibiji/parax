@@ -176,7 +176,7 @@ DROP the current type's row; emit the sentinel only when both are zero.
 ### Write to the plan file
 
 Stage the complete report BODY without the \`## PARAX REVIEW REPORT\` heading in one unique
-file under \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Use the Write tool, not a shell heredoc,
+file under \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Use the host's file editor, not a shell heredoc,
 so report content is never interpreted by the shell. Keep all second-level headings out of the report body.
 
 Prepare a complete revision from the selected Plan:
@@ -203,7 +203,7 @@ printf 'REVIEW_REPORT_PUBLISHED=%s\\n' "$PLAN_FILE"
 Retain the successful \`read-published\` object as \`REPORT_PLAN_SNAPSHOT\`.
 \`replace-review-report\` validates the complete revision and builds the next staged content.
 \`publish-revision\` atomically replaces that one published Plan. The unique Review Report is the last second-level section;
-there is no \`## PARAX CASE REPORT\` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the Edit or Write tool.
+there is no \`## PARAX CASE REPORT\` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the host's file editor.
 
 ${PUBLISH_FAILURE}`;
 }

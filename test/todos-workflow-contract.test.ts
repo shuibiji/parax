@@ -145,9 +145,14 @@ describe("TODOS workflow contract", () => {
         expect(version).toBe("1.2.4");
         expect(completeTodo(fx.target, {id: proven.id, version, date: "2026-08-25"}).changed).toBe(true);
         expect(completeTodo(fx.target, {id: proven.id, version, date: "2026-08-25"}).changed).toBe(false);
-        const body = readFileSync(fx.target, "utf8");
-        expect(body).toContain("**Completed:** v1.2.4 (2026-08-25)");
-        expect(body.indexOf(uncertain.id)).toBeLessThan(body.indexOf("## Completed"));
+        const inspection = inspectTodos(fx.target);
+        if (inspection.status !== "canonical") {
+            throw new Error(`Expected canonical TODOs: ${inspection.errors.join("; ")}`);
+        }
+        const {content, open, completed} = inspection.snapshot;
+        expect(content).toContain("**Completed:** v1.2.4 (2026-08-25)");
+        expect(open.map((item) => item.id)).toEqual([uncertain.id]);
+        expect(completed.map((item) => item.id)).toEqual([proven.id]);
     });
 
     test("the release summary is derived from post-maintenance statistics", () => {

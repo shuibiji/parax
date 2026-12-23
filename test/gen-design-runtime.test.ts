@@ -7,7 +7,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, delimiter, dirname, join} from "node:path";
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import type {BuildContext} from "../scripts/resolvers";
@@ -32,7 +32,7 @@ function block(text: string, marker: string): string {
 }
 
 /**
- * 创建带一次提交的仓库、隔离状态目录、三张合成图片和记录打开地址的替身
+ * 创建带一次提交的仓库、隔离状态目录和三张合成图片
  */
 function fixture() {
     const root = mkdtempSync(join(tmpdir(), "gen-design-runtime-"));
@@ -41,7 +41,7 @@ function fixture() {
     const bin = join(root, "fake-bin");
     symlinkSync(ROOT, join(root, "runtime with spaces"), "dir");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
-        TMPDIR: join(root, "tmp"), PARAX_ROOT: join(root, "runtime with spaces"), PATH: `${bin}:${process.env.PATH}`,
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: join(root, "runtime with spaces"), PATH: `${bin}${delimiter}${process.env.PATH}`,
         GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
         GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
     for (const path of [repo, env.HOME!, env.TMPDIR!, bin]) {
@@ -56,13 +56,6 @@ function fixture() {
     const design = join(project, "designs", "sample-queue-20260910");
     mkdirSync(design, {recursive: true});
     const opened = join(root, "opened.txt");
-    writeFileSync(join(bin, process.platform === "darwin" ? "open" : "xdg-open"), `#!/usr/bin/env bun
-/**
- * @fileoverview 记录地址而不打开操作者的浏览器
- */
-import {appendFileSync} from "node:fs";
-appendFileSync(${JSON.stringify(opened)}, process.argv[2] + "\\n");
-`, {mode: 0o755});
     for (const label of ["A", "B", "C"]) {
         writeFileSync(join(design, `variant-${label}.png`), Buffer.concat([PNG, Buffer.from(label)]));
     }
@@ -244,7 +237,11 @@ describe("gen-design-runtime", () => {
         const consume = output.indexOf("consume and clear only the current request after retaining its full");
         const remove = output.indexOf('feedback clear-pending "$_DESIGN_DIR" "$BOARD_ID"');
         const regenerate = output.indexOf("Merge confirmed feedback into each complete brief");
-        const compare = output.indexOf('parax-design.ts" compare \\\n  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?');
+        const compare = output.indexOf('parax-design.ts" compare \\\n  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" || exit $?');
+        for (const command of [block(output, "--serve"), block(output, "board reload")]) {
+            expect(command).toContain('join(process.argv[1], "design-board.html")');
+            expect(command).toContain('--output "$_DESIGN_BOARD"');
+        }
         const reload = output.indexOf('parax-design.ts" board reload');
         expect(consume).toBeGreaterThan(-1);
         expect(remove).toBeGreaterThan(consume);
@@ -361,6 +358,8 @@ describe("gen-design-runtime", () => {
         expect(ask).toBeGreaterThan(show);
         expect(write).toBeGreaterThan(ask);
         expect(output.match(/parax-design\.ts" taste show/g)).toHaveLength(1);
+        expect(output.slice(show, ask)).toContain("taste show --reason '<confirmed reason>'");
+        expect(output.slice(show, ask)).toContain("`conflicts`");
         expect(output).toContain("Only this time: keep the saved approval and write no Taste.");
         expect(output).toContain("keep the rejection and continue with regeneration or final confirmation");
         expect(output).toContain("skip the remaining Taste operation and return the approved image");
@@ -486,6 +485,7 @@ printf 'called' > "${called}"
         ["imagegen", "--brief", "<complete confirmed brief>"],
         ["taste rejected", "--reason", "<confirmed reason>"],
         ["taste approved", "--reason", "<confirmed reason>"],
+        ["taste show", "--reason", "<confirmed reason>"],
     ])("%s passes confirmed copy as one literal argument", (command, option, placeholder) => {
         const shotgun = {...ctx, skillName: "design-shotgun"};
         const text = command === "imagegen" ? genDesignSetup(shotgun) : genDesignShotgunLoop(shotgun);
@@ -499,6 +499,19 @@ printf 'called' > "${called}"
         const fx = fixture();
         const loop = genDesignShotgunLoop({...ctx, skillName});
         const shotgun = skillName === "design-shotgun";
+        const systemOpener = process.platform === "darwin" ? "open" : "xdg-open";
+        const opener = join(fx.bin, process.platform === "win32" ? "opened.ts" : systemOpener);
+        writeFileSync(opener, `#!/usr/bin/env bun
+/**
+ * @fileoverview 记录地址而不打开操作者的浏览器
+ */
+import {appendFileSync} from "node:fs";
+appendFileSync(${JSON.stringify(fx.opened)}, process.argv.at(-1) + "\\n");
+`, {mode: 0o755});
+        if (process.platform === "win32") {
+            const result = spawnSync(process.execPath, ["build", "--compile", opener, "--outfile", join(fx.bin, "cmd.exe")], {encoding: "utf8"});
+            expect(result.status, result.stderr).toBe(0);
+        }
         const images = ["A", "B", "C"].map((label) => join(fx.design, `variant-${label}.png`));
         const env: Record<string, string> = {_DESIGN_IMAGES: images.join(",")};
         const published = ok(fx, block(loop, "--serve"), env).trim().split("\n").map((line) => JSON.parse(line));
@@ -528,7 +541,7 @@ printf 'called' > "${called}"
         const final = {preferred: "C", ratings: {...ratings, C: 5}, comments: {C: "Keep recovery"}, overall: null, regenerated: false};
         expect((await post(board.url, final)).status).toBe(200);
         expect(JSON.parse(ok(fx, read, env))).toMatchObject({...final, boardId: board.id});
-        const input = marker(ok(fx, block(loop, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
+        const input = marker(ok(fx, block(loop, "DESIGN_APPROVAL_INPUT=$(")), "DESIGN_APPROVAL_INPUT");
         const confirmed = {approved_variant: "C", feedback: "Keep recovery", screen: "Sample queue"};
         writeFileSync(input, JSON.stringify(confirmed));
         const approval = last(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));
@@ -545,10 +558,25 @@ printf 'called' > "${called}"
         }
     });
 
+    test("approval input reservation creates distinct managed JSON files without BSD mktemp suffixes", () => {
+        const fx = fixture();
+        const loop = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"});
+        const reserve = block(loop, "DESIGN_APPROVAL_INPUT=$(");
+        const first = marker(ok(fx, reserve), "DESIGN_APPROVAL_INPUT");
+        writeFileSync(first, "saved");
+        const second = marker(ok(fx, reserve), "DESIGN_APPROVAL_INPUT");
+        expect(dirname(second)).toBe(join(fx.env.PARAX_STATE_ROOT!, "tmp"));
+        expect(second).toEndWith(".json");
+        expect(readFileSync(second, "utf8")).toBe("");
+        expect(readFileSync(first, "utf8")).toBe("saved");
+        expect(reserve).not.toContain("mktemp");
+        expect(loop).toContain("Use the host's file editor at that exact path");
+    });
+
     test("approval input reservation returns the failing command status without a path", () => {
         const fx = fixture();
-        const reserve = block(genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}), "design-approval.XXXXXXXX.json");
-        const failedFile = run(fx, `mktemp() { return 9; }\n${reserve}`);
+        const reserve = block(genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}), "DESIGN_APPROVAL_INPUT=$(");
+        const failedFile = run(fx, `bun() { return 9; }\n${reserve}`);
         expect(failedFile.status).toBe(9);
         expect(failedFile.stdout).toBe("");
         const occupied = join(fx.root, "occupied");
@@ -599,7 +627,7 @@ process.exit(status === "failed" ? 7 : status === "no_content" ? 1 : 0);
     test("Autoplan PDR approval saves its actual automatic rationale using the existing five fields", () => {
         const fx = fixture();
         const loop = genDesignShotgunLoop({...ctx, skillName: "plan-design-review"});
-        const input = marker(ok(fx, block(loop, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
+        const input = marker(ok(fx, block(loop, "DESIGN_APPROVAL_INPUT=$(")), "DESIGN_APPROVAL_INPUT");
         const choice = {approved_variant: "C", feedback: "Automatic Taste choice: C keeps recovery visible.", screen: "Sample queue"};
         writeFileSync(input, JSON.stringify(choice));
         const approval = JSON.parse(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));

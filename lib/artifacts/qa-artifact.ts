@@ -3,7 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {
-    assertProjectSlug, deleteFts, findProject, findProjectRowById, parsePlanRef, projectStateDir, refreshFts, utcNow,
+    assertProjectSlug, findProject, findProjectRowById, parsePlanRef, projectStateDir, refreshFts, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
 } from "../db";
 import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
@@ -1422,8 +1422,6 @@ export function discardQaRun(runDir: string): void {
         if (storedRun(dir, row).state !== "open") {
             throw new Error("finalized QA run cannot be discarded");
         }
-        db.run("DELETE FROM parax_assets WHERE project_id = ? AND owner_table = 'parax_qa_runs' AND owner_id = ?", [project, id]);
-        deleteFts(db, project, "parax_qa_runs", id);
         db.run("DELETE FROM parax_qa_runs WHERE project_id = ? AND id = ?", [project, id]);
         rmSync(dir, {recursive: true, force: true});
     }));

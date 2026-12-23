@@ -5,9 +5,9 @@ import {findProject, withParaxDbReadOnly} from "../lib/db";
 import {writePlanning} from "../lib/artifacts/plan-artifact";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, test} from "bun:test";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, dirname, join} from "node:path";
+import {basename, delimiter, dirname, join} from "node:path";
 
 import {
     createDesignReport, finalizeDesignReport, readDesignBaseline, readDesignReport,
@@ -77,9 +77,9 @@ function completeBaseline(fx: ReturnType<typeof fixture>, mode = "Full") {
 function finalizeFixture() {
     const fx = fixture();
     completeBaseline(fx, "Quick");
-    const git = join(fx.root, "git");
+    const git = join(fx.root, process.platform === "win32" ? "git.cmd" : "git");
     const args = [process.execPath, join(import.meta.dir, "../bin/parax-design.ts"), "audit", "report-finalize", fx.reportPath];
-    const env = {...process.env, PARAX_STATE_ROOT: fx.root, PARAX_PROJECT_SLUG: "fixture", PATH: `${fx.root}:${process.env.PATH}`};
+    const env = {...process.env, PARAX_STATE_ROOT: fx.root, PARAX_PROJECT_SLUG: "fixture", PATH: `${fx.root}${delimiter}${process.env.PATH}`};
     return {fx, git, args, env};
 }
 
@@ -96,7 +96,7 @@ describe("Design report structural contract", () => {
         setSystemTime(new Date("2026-01-01T03:04:05Z"));
         try {
             const fx = fixture();
-            expect(fx.reportPath).toContain("/design-audit-20251231/");
+            expect(basename(dirname(fx.reportPath))).toBe("design-audit-20251231");
             expect(completeBaseline(fx, "Quick").baseline.date).toBe("2025-12-31");
             const {indexPath} = finalizeDesignReport(fx.reportPath, "tester", "main");
             expect(indexPath).toBe(join(fx.project, "tester-main-design-audit-20251231-190405.md"));
@@ -153,7 +153,9 @@ describe("Design report structural contract", () => {
 
     test("rejects a rev-parse error without publishing the audit index", () => {
         const {fx, git, args, env} = finalizeFixture();
-        writeFileSync(git, '#!/bin/sh\nif [ "$1" = rev-parse ]; then echo "permission denied" >&2; exit 128; fi\n', {mode: 0o755});
+        writeFileSync(git, process.platform === "win32"
+            ? '@echo off\r\nif "%1"=="rev-parse" (echo permission denied 1>&2 & exit /b 128)\r\n'
+            : '#!/bin/sh\nif [ "$1" = rev-parse ]; then echo "permission denied" >&2; exit 128; fi\n', {mode: 0o755});
         const failed = Bun.spawnSync(args, {cwd: fx.root, env});
         expect(failed.exitCode).toBe(1);
         expect(failed.stderr.toString()).toContain("permission denied");
@@ -162,12 +164,16 @@ describe("Design report structural contract", () => {
 
     test("rejects a branch lookup error and publishes under HEAD for a detached checkout", () => {
         const {fx, git, args, env} = finalizeFixture();
-        writeFileSync(git, '#!/bin/sh\nif [ "$1" = rev-parse ]; then pwd; else echo "branch lookup failed" >&2; exit 1; fi\n', {mode: 0o755});
+        writeFileSync(git, process.platform === "win32"
+            ? '@echo off\r\nif "%1"=="rev-parse" (cd & exit /b 0)\r\necho branch lookup failed 1>&2\r\nexit /b 1\r\n'
+            : '#!/bin/sh\nif [ "$1" = rev-parse ]; then pwd; else echo "branch lookup failed" >&2; exit 1; fi\n', {mode: 0o755});
         const failed = Bun.spawnSync(args, {cwd: fx.root, env});
         expect(failed.exitCode).toBe(1);
         expect(failed.stderr.toString()).toContain("branch lookup failed");
         expect(fx.content("audit_index")).toBeUndefined();
-        writeFileSync(git, '#!/bin/sh\nif [ "$1" = rev-parse ]; then pwd; fi\n');
+        writeFileSync(git, process.platform === "win32"
+            ? '@echo off\r\nif "%1"=="rev-parse" cd\r\nexit /b 0\r\n'
+            : '#!/bin/sh\nif [ "$1" = rev-parse ]; then pwd; fi\n');
         const detached = Bun.spawnSync(args, {cwd: fx.root, env});
         expect(detached.exitCode, detached.stderr.toString()).toBe(0);
         expect(projectRows(fx.project, "SELECT branch FROM parax_designs WHERE kind = 'audit_index'"))
@@ -252,6 +258,20 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath)).toEqual(report);
     });
 
+    test("accepts physical screenshots under a linked state root and registers their relative paths", () => {
+        const fx = fixture();
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-design-link-"));
+        roots.push(sandbox);
+        const linked = join(sandbox, "state");
+        symlinkSync(fx.root, linked, "junction");
+        const {reportPath} = createDesignReport(linked, "fixture", fx.scope);
+        const evidence = [realpathSync(fx.image)];
+        writeDesignReportFinding(reportPath, "FINDING-001", {...fx.finding, evidence});
+        expect(readDesignReport(reportPath).findings[0]?.evidence).toEqual(evidence);
+        expect(projectRows(fx.project, "SELECT rel_path FROM parax_assets"))
+            .toEqual([{rel_path: `designs/${basename(dirname(reportPath))}/screenshots/synthetic.png`}]);
+    });
+
     test("renders screenshot links and reads their exact paths without changing the file list", () => {
         const fx = fixture();
         const image = join(dirname(fx.image), "Lookup (after) #1.png");
@@ -278,6 +298,18 @@ describe("Design report structural contract", () => {
         const valid = writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
         fx.replace(valid.content.replace(Bun.pathToFileURL(fx.image).href, Bun.pathToFileURL(outside).href));
         expect(() => readDesignReport(fx.reportPath)).toThrow("screenshots");
+    });
+
+    test("redacts URLs in both text and list limitations", () => {
+        const fx = fixture();
+        const text = "Stopped at https://example.invalid/login?token=sample-credit&view=grid";
+        const created = createDesignReport(fx.root, "fixture", {...fx.scope, limitations: text});
+        const updated = writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, limitations: [text]});
+        for (const report of [created, updated]) {
+            expect(report.content).toContain("Stopped at https://example.invalid/login?token=%5BREDACTED%5D&amp;view=grid");
+            expect(report.content).not.toContain("sample-credit");
+        }
+        expect(readDesignReport(fx.reportPath)).toEqual(updated);
     });
 
     test("preserves limitation text and lists through creation, updates, and strict readback", () => {
@@ -332,6 +364,13 @@ describe("Design report structural contract", () => {
         expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow();
         expect(fx.content()).toEqual(bytes);
         expect(readDesignReport(fx.reportPath)).toEqual(created);
+    });
+
+    test("treats an HTML comment opener inside a fenced example as literal text", () => {
+        const fx = fixture();
+        const body = "```html\n<!--\n```\n\nObserved state";
+        writeDesignReportSection(fx.reportPath, "First Impression", {body});
+        expect(readDesignReport(fx.reportPath).sections["First Impression"]).toBe(body);
     });
 
     test("updates one section without interpreting quoted or fenced headings as nodes", () => {

@@ -66,7 +66,7 @@ Entry → Prior Decisions / immediate decision rule
          exact target → Plan output
          no Plan → ask for an exact target or explicit root output; wait if undecided
        discovery or strict read fails → report error; skip optional material or pause only work requiring the selected Plan
-       adopted mockup row → match screen, direction and notes; read its exact PNG before using visual evidence
+       adopted mockup row → keep the original CASE key; match screen, direction and notes; read the resolved PNG at the same row index before using visual evidence
   → empty project and unclear purpose → suggest /plan; the user may run it first or continue
   → existing public image capability check only / browser status
   → Prior Learnings → product details (prefill the name; ask for it here if missing) and memorable feature
@@ -125,7 +125,7 @@ Entry → Prior Decisions / immediate decision rule
 | 明确 Plan 输入 | 用户直接提供 Plan 默认采用 Plan 输出；明确仅作参考或上游只交背景时保持项目文件输出 | 用准确路径 `read-published`，消费同一次完整快照，不再自动搜索 | 说明实际输出目标；参考输入不授权写 Plan |
 | 要求 Plan 输出但未指定路径 | 先完成已获准且不依赖目标的取材，再选择准确目标 | 引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的 choose 模式；成功后保留同一准确 Plan 和快照 | 无 Plan 时请用户提供准确目标或明确改用项目文件输出，提问后等待；不重读取过的资料 |
 | Plan 背景或目标读取失败 | 报原错；可选材料略过，必需 Plan 只停依赖项 | 枚举失败弃用部分引用，枚举成功后逐份保留可读候选；已选目标不换 | 继续独立咨询，不把错误报为查无候选 |
-| 采用 Plan 中的页面参考 | 按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 读同一快照的适用行 | 按页面采用方向和备注，依据画面前实际读取该行的 PNG | 读图失败只停依赖画面的判断；不改四列表，不形成本轮批准 |
+| 采用 Plan 中的页面参考 | 按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 读同一快照的适用行 | 按[资料读取规则](#consultation-workflow)保留原键，读取同一行解析出的 PNG，结合方向和备注判断 | 读图失败只停依赖画面的判断；不改四列表，不形成本轮批准 |
 | 空项目 | 目的不清楚时推荐 /plan | 先读已有项目资料，不重复问已知信息 | 产品背景来自实际资料；用户可先运行 /plan 或直接继续 |
 | 已有系统 | 按现有系统调整、重提或取消 | 完整读取，保留原文件与有效决定至最终发布 | 根规范读取失败报原错，只停依赖它的判断与写入；选择取消就结束咨询，保留原文件 |
 | 资料与特点 | 预填资料（含产品名），在原有问题里补缺项并询问研究意愿，再确认特点 | 已有明确答复直接使用 | 回答进入差异化理由 |
@@ -156,7 +156,7 @@ Plan output affects earlier reviews → 正式设计节点改变后说明影响�
 明确 Plan 输入 → 严格读取准确路径；用户直接提供 Plan 默认 Plan 输出，仅作参考或上游只交背景时保持项目文件输出
 要求 Plan 输出但未指定路径 → 先完成不依赖目标且已获准的取材，再走公共 choose；无 Plan 时提供准确目标或明确改用项目文件输出，未决定则等待
 Plan 背景或目标读取失败 → 报原错，略过坏的可选资料；必需 Plan 保留准确目标，只停依赖项
-采用 Plan 中的页面参考 → 按页面使用方向和备注；实际读该行 PNG 才作画面判断，只读原引用
+采用 Plan 中的页面参考 → 保留原键，按页面使用方向和备注；读取原行对应的本地 PNG 后再判断画面
 空项目 → 目的不清楚时推荐 /plan
 已有系统 → 调整或重提继续，取消即结束咨询
 资料与特点 → 预填资料（含产品名），在原有问题里补缺项并询问研究意愿，再确认特点
@@ -195,7 +195,7 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 
    发现或读取报错时按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 报告实际来源和原因。枚举失败弃用部分引用；枚举成功才逐份读取，略过读坏的可选材料，使用其余可用资料继续。必需 Plan 读取失败时保留既定需求和目标，只停依赖这份 Plan 的步骤。
 
-   采用的产品问题、用户、范围和设计节点均取自同一次完整快照；背景路径不自动成为输出目标。采用某一页的 `approvedMockups` 参考时，按 `screen` 对应页面，沿用该行 `direction`、`notes` 的约束；引用画面前实际读取 `path` 的准确 PNG。图读失败报告原错，只暂停依赖画面的判断，文字约束仍保留。空列表照常咨询，不更新四列表或重新批准旧图。
+   采用的产品问题、用户、范围和设计节点均取自同一次完整快照；背景路径不自动成为输出目标。采用 `approvedMockups` 时，保留每行 `path` 原键供 CASE 关联。用该快照所属 Plan 的 `slug` 调用 `lib/artifacts/plan-artifact.ts` 的 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))`，按原行顺序一次解析本地路径。按 `screen` 匹配页面，沿用该行 `direction`、`notes` 的约束；引用画面前打开返回列表中同一行的 PNG。图读失败报告原错，只暂停依赖画面的判断，文字约束仍保留。空列表照常咨询，不更新四列表或重新批准旧图。
 3. 代码库为空且产品目的不清楚时，建议先运行 `/parax:plan`，用户也可以直接继续。随后只执行 `DESIGN_SETUP` 中已有图片能力检查，并调用已有 `bun ${PARAX_ROOT}/bin/parax-browser.ts status`，保留 `available` 与 `reason` 供研究步骤使用。
 4. 已有系统、项目资料、可选 Plan 背景和能力检查处理完成后、第一次产品问题之前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 的 `PRIOR_LEARNINGS`。核实其与本轮任务和已读资料的关系，实际用于提案才报告应用；读取与失败边界直接按公共合同。
 5. 在第一次产品问题中预填已经取得的产品名、用途、目标用户、领域及产品类型，产品名缺失时就在这一问补齐；同时询问是否进行领域研究，并明确告诉用户：随时可以直接在对话里讨论任何一项，按对话需要灵活提问。用户只补齐或更正缺项。随后用一个具体问题确认最希望用户记住的产品特点或体验；已有明确答复时直接使用。该答复进入完整提案的差异化理由。使用已核实的 Learning，不重复询问资料里已经明确的信息。

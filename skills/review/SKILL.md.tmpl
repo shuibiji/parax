@@ -38,19 +38,21 @@ Review the authorized target on its current branch. Respect report-only, path, h
 bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status
 ```
 
-Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base. On an unknown base, detached HEAD or malformed policy, report the diagnostic and stop before review. Both protected and feature branches can have work. Keep the selected PR/MR target or the detector's resolvable `BASE_BRANCH`. Only when the detector fell back to `main` and that fallback has no resolvable baseline, use the branch-guard status result's `base` (`status.base`) if it has a resolvable baseline. Use that selection for both fetch and merge-base: substitute it for `<base>` as one shell-quoted argument. In the repository root, run `git fetch origin <base> --quiet` unless the host or session forbids Git metadata writes. On restriction or failure, disclose it and use the resolvable local baseline for the same selection.
+Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base. On an unknown base, detached HEAD or malformed policy, report the diagnostic and stop before review. Both protected and feature branches can have work. Keep the selected PR/MR target or the detector's resolvable `BASE_BRANCH`. Only when the detector reported `BASE_SOURCE: fallback` on stderr and the default `main` has no resolvable baseline, use `status.base` if it has a resolvable baseline. Set `BASE_BRANCH` in each shell to the final selection for fetch, merge-base and version advice. In the repository root, run `git fetch origin "$BASE_BRANCH" --quiet` unless the host or session forbids Git metadata writes. On restriction or failure, disclose it and use the resolvable local baseline for the same selection.
 
 ### Effective review target
+
+For a path-limited review, pass the exact authorized repository-relative paths as separate positional arguments to this Bash block (for example, `set -- 'src/a.ts'` in the same shell). Use no arguments only for an authorized repository-wide review. If the scope cannot be expressed by those paths, use only the permitted evidence and disclose missing coverage. Keep that same scope for all subsequent reads, delegated checks and external review; skip any broader command and report what was not reviewed.
 
 ```bash
 root=$(git rev-parse --show-toplevel) || exit $?
 cd "$root" || exit $?
-if ! DIFF_BASE=$(git merge-base origin/<base> HEAD); then
-  DIFF_BASE=$(git merge-base <base> HEAD) || DIFF_BASE=''
+if ! DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD); then
+  DIFF_BASE=$(git merge-base "refs/heads/$BASE_BRANCH" HEAD) || DIFF_BASE=''
 fi
 tracked=unknown
 if [ -n "$DIFF_BASE" ]; then
-  if git diff --exit-code --no-ext-diff --no-textconv "$DIFF_BASE" --; then
+  if GIT_LITERAL_PATHSPECS=1 git diff --exit-code --no-ext-diff --no-textconv "$DIFF_BASE" -- "$@"; then
     tracked=none
   else
     status=$?
@@ -70,14 +72,14 @@ while IFS= read -r -d '' path; do
   fi
   untracked=changed
   printf 'UNTRACKED_PATH: %q\n' "$path"
-done < <(git ls-files --others --exclude-standard -z && printf '\0')
+done < <(GIT_LITERAL_PATHSPECS=1 git ls-files --others --exclude-standard -z -- "$@" && printf '\0')
 printf 'DIFF_BASE: %s\nTRACKED: %s | UNTRACKED: %s | INVENTORY: %s\n' "$DIFF_BASE" "$tracked" "$untracked" "$inventory"
 if [ "$tracked" = unknown ] || [ "$inventory" = partial ]; then
   printf '%s\n' REVIEW_DIFF_UNRESOLVABLE
 fi
 ```
 
-Only `none / none / complete` means nothing to review: finish without checklists, outside review or a review row. Keep the actual patch, inventory and diagnostics. Before scope and completion, Read every untracked file in full using its path relative to the repository root (for a symlink use the link text). Preserve source errors. If an untracked body cannot be read, report `REVIEW_DIFF_UNRESOLVABLE` with its path and error. On that marker pass BLOCKED (`review-integrity`) to Scope Drift and completion, mark comparisons that need the missing evidence N/A and continue independent checks. Do not use `git diff HEAD` as a substitute, retry unchanged failed inputs or use zero as an unknown size.
+Only `none / none / complete` means nothing to review: finish without checklists, outside review or a review row. Keep the actual patch, inventory and diagnostics. Pass the reported `DIFF_BASE`, even when empty, to Scope Drift and the completion audit. Before scope and completion, Read every authorized untracked file in full using its path relative to the repository root (for a symlink use the link text). Preserve source errors. If an untracked body cannot be read, report `REVIEW_DIFF_UNRESOLVABLE` with its path and error. On that marker pass BLOCKED (`review-integrity`) to Scope Drift and completion, mark comparisons that need the missing evidence N/A and continue independent checks. Do not use `git diff HEAD` as a substitute, retry unchanged failed inputs or use zero as an unknown size.
 
 <!-- parax-decision:route:standalone -->
 Use an explicitly selected direct requirement or exact non-Plan source without historical Plan discovery. Additional material supplements a selected primary Plan. Otherwise follow the selector below. Preserve the strict snapshot and exact path; report a real read failure and stop only dependent checks. In standalone mode review the actual requirement against the diff, with no Plan clearance.
@@ -96,7 +98,7 @@ Read the entire `${PARAX_ROOT}/skills/review/checklist.md`. If unreadable, repor
 
 ### Current implementation and planning inputs
 
-Reuse the effective patch and untracked bodies; read the full changed files not already read (for deletions use the baseline). If the target changes, update only affected inputs, classification, scope and completion. From Implement, verify the exact target and committed/uncommitted changes against the handed-off commands, exits, key output, coverage and unfinished work; run only missing applicable verification.
+Reuse the effective patch and untracked bodies; read the full authorized changed files not already read (for deletions use the baseline). If the target changes, update only affected inputs, classification, scope and completion. From Implement, verify the exact target and committed/uncommitted changes against the handed-off commands, exits, key output, coverage and unfinished work; run only missing applicable verification.
 
 <!-- parax-decision:route:pipeline -->
 For a formal Plan use `PLAN_SNAPSHOT.body` in full, `failureModes` for requirement failures, `engFailureModes` for engineering failures and `implementationTasks` for implementation. Optional nodes can be absent. No list replaces full requirements. `TEST?=no` or a known failure does not make broken behavior desirable. Reuse applicable prior phase readbacks; only when task provenance matters read the delivered run by its exact `path` ID with `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_FILE"`. Check `metadata.phase`, `metadata.plan`, complete `tasks`, and relevant `files` and `verify`; P3 follow-ups are outside current delivery. Do not publish or aggregate tasks here.
@@ -219,6 +221,8 @@ Only if this host ran the independent review:
 APPROVE only when all applicable checks are complete and ordinary findings have verified fixes or explicit acceptance. BLOCKED for any unresolved defect, missing required check, or incomplete target. An accepted skip never converts an unreadable target into a completed review. Deduplicate findings across sources. Report optional limitations and low-confidence suggestions separately.
 
 ## Step 4 — Verdict + log
+
+For selected QA evidence, if the checkout changed since the last check (including a TODO write with `changed:true`), rerun `check-current` before presenting the verdict. Use the updated `qa_current` in both the verdict and Ledger, preserving the sealed result.
 
 Present the verdict, evidence, findings, limits, and actual Plan/CASE/QA coverage first. Do not ask for a second approval. This review writes **no report file**. After a review has begun, use the same displayed result for the formal record on both APPROVE and BLOCKED. Pure preflight exits write no review row.
 

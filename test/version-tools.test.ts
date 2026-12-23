@@ -3,7 +3,6 @@
  */
 import {describe, expect, test} from "bun:test";
 import {
-    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -525,23 +524,37 @@ test("uses host-specific source branches and keeps malformed queue responses dis
     const dir = mkdtempSync(join(tmpdir(), "ship-queue-"));
     try {
         const env = {...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GIT_ALLOW_PROTOCOL: "file"};
-        const gh = join(dir, "gh");
-        const glab = join(dir, "glab");
-        writeFileSync(gh, `#!/bin/sh
-case "$1 $2" in
-  'pr list') cat "$PWD/list" ;;
-  'api repos/{owner}/{repo}/contents/pkg/ver%23%3F?ref=topic%2Fa') printf 'MS4yLjQK' ;;
-  *) exit 1 ;;
-esac\n`);
-        writeFileSync(glab, `#!/bin/sh
-case "$1 $2" in
-  'mr view') printf '{"iid":10}' ;;
-  'mr list') cat "$PWD/list" ;;
-  'api projects/77/repository/files/pkg%2Fver%23%3F?ref=topic%2Fa') printf '{"content":"MS4yLjQK"}' ;;
-  *) exit 1 ;;
-esac\n`);
-        chmodSync(gh, 0o755);
-        chmodSync(glab, 0o755);
+        const [versionPath, encodedName]: [string, string] = process.platform === "win32"
+            ? ["pkg/ver# tag", "ver%23%20tag"] : ["pkg/ver#?", "ver%23%3F"];
+        for (const name of ["gh", "glab"]) {
+            const stub = join(dir, name);
+            const script = `#!/usr/bin/env node
+const request = process.argv.slice(2, 4).join(" ");
+switch ("${name} " + request) {
+    case "gh pr list":
+    case "glab mr list":
+        process.stdout.write(require("node:fs").readFileSync("list"));
+        break;
+    case "glab mr view":
+        console.log('{"iid":10}');
+        break;
+    case "gh api repos/{owner}/{repo}/contents/pkg/${encodedName}?ref=topic%2Fa":
+        console.log("MS4yLjQK");
+        break;
+    case "glab api projects/77/repository/files/pkg%2F${encodedName}?ref=topic%2Fa":
+        console.log('{"content":"MS4yLjQK"}');
+        break;
+    default:
+        process.exit(1);
+}
+`;
+            if (process.platform === "win32") {
+                writeFileSync(`${stub}.cjs`, script);
+                writeFileSync(`${stub}.cmd`, `@node "%~dp0${name}.cjs" %*\r\n`);
+            } else {
+                writeFileSync(stub, script, {mode: 0o755});
+            }
+        }
         /**
          * 在临时仓库执行版本队列命令
          * @param args 工具参数
@@ -554,7 +567,7 @@ esac\n`);
         const git = (...args: string[]) => expect(Bun.spawnSync(["git", ...args], {cwd: dir, env}).exitCode).toBe(0);
         git("init", "-qb", "main");
         git("remote", "add", "origin", "https://gitlab.invalid/example/fx");
-        const args = ["--current-version", "1.2.3", "--version-path", "pkg/ver#?"];
+        const args = ["--current-version", "1.2.3", "--version-path", versionPath];
         const list = join(dir, "list");
         writeFileSync(list, JSON.stringify([{iid: 10, source_branch: "self", source_project_id: 1, target_project_id: 1}, {iid: 12, source_branch: "topic/a", source_project_id: 77, target_project_id: 1}]));
         const mr = JSON.parse(queue(...args).stdout.toString());
@@ -564,7 +577,7 @@ esac\n`);
         const sibling = join(dir, "sibling");
         git("worktree", "add", "-qb", "topic/a", sibling);
         mkdirSync(join(sibling, "pkg"));
-        writeFileSync(join(sibling, "pkg/ver#?"), "1.2.5\n");
+        writeFileSync(join(sibling, versionPath), "1.2.5\n");
         const fork = JSON.parse(queue(...args).stdout.toString());
         expect(fork).toMatchObject({version: "1.2.6", active_siblings: [{branch: "topic/a", has_open_pr: false}]});
         git("worktree", "remove", "--force", sibling);
@@ -592,6 +605,8 @@ esac\n`);
         git("add", "VERSION");
         git("-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "base");
         git("update-ref", "refs/remotes/origin/main", "HEAD");
+        git("tag", "origin/main", "HEAD~1");
+        writeFileSync(list, "[]");
         const invalid = queue();
         expect(invalid.exitCode).toBe(2);
         expect(invalid.stderr.toString()).toContain("VERSION at origin/main is not a canonical VERSION artifact");

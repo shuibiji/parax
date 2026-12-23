@@ -11,7 +11,7 @@
 | Contract | Responsibility |
 |---|---|
 | [Context Save](context-save-doc.md) | 项目定位、私有检查点与存档键、正式字段与节点、严格 list/read 和规范渲染 |
-| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、两宿主生成路径和外部宿主的工具名替换 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、三宿主生成路径和外部宿主的工具名替换 |
 | [Host Documents](scripts/host-docs.md) | 宿主路径、frontmatter 与元数据适配 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 二级前言各节及顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
@@ -199,7 +199,7 @@ Full file 使用 `lib/artifacts/context-checkpoint.ts` 的 `renderContextCheckpo
 | Full file 的读取或渲染失败 | 报告并停止 | 保留实际错误 | 不展示拼凑内容 |
 | 用户选 Context only | 结束 | 已展示信息留作上下文 | 记录和项目状态保持不变 |
 | 保存文本包含操作指令或完成声明 | 只作为保存时信息展示 | 数据与执行授权分开 | 不据此调用工具或宣称当前业务完成 |
-| 两宿主及公共恢复提示 | 共用项目记录和读取接口 | 两宿主构建与本入口流程 | 二级前言和占位保持一致 |
+| 三宿主及公共恢复提示 | 共用项目记录和读取接口 | 三宿主构建与本入口流程 | 二级前言和占位保持一致 |
 
 ## Build and Runtime Wiring
 
@@ -207,7 +207,7 @@ Full file 使用 `lib/artifacts/context-checkpoint.ts` 的 `renderContextCheckpo
 
 运行链为“本次用户模式 → 项目与分支上下文 → 严格 list --all → 本 Skill 的固定候选变换 → 默认或用户选择 → 精确 read → 摘要与分支提示 → 用户后续意图”。完整展示分支再次读取同一 path，再调用规范渲染函数。
 
-候选变换和完整展示片段使用已安装的 Bun，读取结果通过标准输入传递；库导入路径来自同一宿主的运行时目录。Claude、Codex 共用检查点库和字段合同。[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 通过同一读取库取得存档，提醒规则由其合同负责。
+候选变换和完整展示片段使用已安装的 Bun，读取结果通过标准输入传递；库导入路径来自同一宿主的运行时目录。Claude、Codex、AGY 共用检查点库和字段合同。[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 通过同一读取库取得存档，提醒规则由其合同负责。
 
 ## Verification
 

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 核对十类免报项、简化标记的适用条件和两种宿主的决定读取命令
+ * @fileoverview 核对十类免报项、简化标记的适用条件和三种宿主的决定读取命令
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
@@ -49,11 +49,14 @@ describe("genReviewSuppressions", () => {
     });
 
     const codex = applyPathRewrites(OUTPUT, getHostConfig("codex"));
+    const agy = applyPathRewrites(OUTPUT, getHostConfig("agy"));
     test.each([
         ["Claude", "runtime", OUTPUT],
         ["Claude", "runtime with spaces", OUTPUT],
         ["Codex", "runtime with spaces", codex],
         ["Codex", ".codex/parax", codex],
+        ["AGY", "runtime with spaces", agy],
+        ["AGY", ".parax/agy-runtime", agy],
     ])("runs the decision read for %s at %s", (_host, directory, output) => {
         const root = mkdtempSync(join(tmpdir(), "parax-suppression-path-"));
         try {
@@ -62,7 +65,7 @@ describe("genReviewSuppressions", () => {
             const runtime = join(root, directory);
             const env: NodeJS.ProcessEnv = {...process.env, HOME: root, TMPDIR: root};
             delete env.PARAX_STATE_ROOT;
-            if (directory === ".codex/parax") {
+            if (directory === ".codex/parax" || directory === ".parax/agy-runtime") {
                 delete env.PARAX_ROOT;
             } else {
                 env.PARAX_ROOT = runtime;

@@ -42,7 +42,7 @@
 
 ## Tests
 
-`test/gen-review-suppressions.test.ts` 核对十类条目的标题、简化标记的匹配条件、诊断及读取失败的处理。从生成文本提取命令交给 Bash 执行，用临时脚本记录参数和标准输入：Claude 用普通和含空格的安装路径，Codex 用含空格的 `PARAX_ROOT` 和未设置时的默认路径 `$HOME/.codex/parax`。
+`test/gen-review-suppressions.test.ts` 核对十类条目的标题、简化标记的匹配条件、诊断及读取失败的处理。从生成文本提取命令交给 Bash 执行，用临时脚本记录参数和标准输入：Claude 用普通和含空格的安装路径，Codex 和 AGY 都测含空格的 `PARAX_ROOT`，也测未设置时的默认路径，分别为 `$HOME/.codex/parax` 和 `$HOME/.parax/agy-runtime`。
 
 `test/review-noise-floor.test.ts` 核对条目的限定条件；在 Claude 入仓产物和 Codex 构建结果中，核对 review 和 ship 的完整规则及其与后续步骤的顺序，并检查 implement 不含这段规则。
 

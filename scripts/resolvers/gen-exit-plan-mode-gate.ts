@@ -13,7 +13,7 @@ export function genExitPlanModeGate(skillName: string, host = "claude"): string 
     const writer = skillName === "plan-review" || skillName === "plan-design-review" ? `write-${skillName} "$PLAN_FILE"` : "write";
     const reportCheck = planning || skillName === "autoplan"
         ? "Confirm the report has a Runs / Status / Findings table and VERDICT, MODE, and SCOPE lines."
-        : "Confirm the report has a Runs / Status / Findings table and a VERDICT line (with CODEX / CROSS-MODEL when applicable). In-body prose about outside voice or Codex findings does not count.";
+        : "Confirm the report has a Runs / Status / Findings table and a VERDICT line (with <AGENT> / CROSS-MODEL when applicable). In-body prose about outside voice or external review findings does not count.";
     let ledgerCheck: string;
     if (skillName === "autoplan") {
         ledgerCheck = `Use the \`ledgerPath\` and \`records\` returned by \`parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"\` to confirm this Plan's batch was saved. \`ledgerPath\` identifies \`parax.db\` in the ParaX state root. Separately confirm the Case \`parax-review-log.ts write\` saved the \`plan-case-review\` record with \`via:"autoplan"\` and any applicable Case outside-voice record. If the Case record is missing, do not repeat the batch. Check the report's exact independent CASE link in the published snapshot.`;

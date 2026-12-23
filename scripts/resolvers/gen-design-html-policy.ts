@@ -160,6 +160,8 @@ PREVIEW_BASE="\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/\${PARAX_PROJECT_SLUG:
   bun "\${PARAX_ROOT}/bin/parax-browser.ts" responsive "$PREVIEW_SHOTS" --widths "375,768,1024,1440"
 \`\`\`
 
+Match each entry in \`result.captures[]\` by \`width\` and open the returned \`path\`.
+A linked worktree can redirect captures outside \`$PREVIEW_SHOTS\`.
 Inspect screenshots, Console, network and DOM at each width. Exercise the primary interaction,
 keyboard focus, labels, required states, navigation, text wrapping and overflow. During the browser check for
 standalone HTML, temporarily lengthen the text in one editable element and check that it reflows without clipping.

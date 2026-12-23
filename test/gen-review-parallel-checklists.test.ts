@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {genChecklistSelection, genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 
 describe("gen-review-parallel-checklists", () => {
@@ -104,10 +104,24 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("**Parallel dispatch.** With nonempty `REPO_ROOT` and `DIFF_BASE`");
     });
 
+    test("only a complete NUL-terminated inventory establishes the checklist size", () => {
+        const block = genReviewParallelChecklists("review").match(/```bash\n([\s\S]*?)```/)![1]!;
+        expect(block).toContain("git ls-files --others --exclude-standard -z && printf '\\0'");
+        expect(block).not.toContain('wait "$!"');
+    });
+
+    test("selection and both checklist prompts inherit the authorized read scope", () => {
+        const output = genReviewParallelChecklists("review");
+        expect(output.split("```bash")[0]).toContain("only for a repository-wide target");
+        expect(output.match(/Authorized paths: \{exact read scope\}/g)).toHaveLength(2);
+        expect(output.match(/use only the authorized patch and untracked inventory/g)).toHaveLength(2);
+    });
+
     test("keeps the selected base for both readers and skips only unavailable history", () => {
         const output = genReviewParallelChecklists("review");
         expect(output.match(/Repository root: \{REPO_ROOT\}/g)).toHaveLength(2);
         expect(output.match(/git merge-base/g)).toHaveLength(2);
+        expect(output).toContain('git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD');
         expect(output).toContain("skip historical gating for this run");
         expect(output).toContain("Skip this lookup if there is no in-scope checklist that history could remove.");
     });
@@ -281,7 +295,8 @@ test.each([50, 200])("counts %i added and removed increment lines in generated B
         expect(run(["git", "diff", "--numstat", "HEAD"]).trim())
             .toBe(`${count / 2}\t${count / 2}\tcounter.ts`);
         const result = run(["bash", "-c", script]);
-        expect(result).toContain(`REPO_ROOT: ${repo}\nDIFF_BASE: ${run(["git", "rev-parse", "HEAD"]).trim()}`);
+        const gitRoot = run(["git", "rev-parse", "--show-toplevel"]).trim();
+        expect(result).toContain(`REPO_ROOT: ${gitRoot}\nDIFF_BASE: ${run(["git", "rev-parse", "HEAD"]).trim()}`);
         expect(result).toContain(`baseState: worktree-only | diffLines: ${count + 1}`);
     } finally {
         rmSync(root, {recursive: true, force: true});
@@ -471,7 +486,7 @@ for (const consumer of ["review", "ship"]) {
             expect(block).toBeDefined();
             const result = spawnSync("bash", ["-c", block!], {
                 cwd: root,
-                env: {...process.env, HOME: root, DIFF_BASE: "fixture-base", PARAX_ROOT: runtime, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode},
+                env: {...process.env, HOME: root, DIFF_BASE: "fixture-base", PARAX_ROOT: runtime, PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode},
                 input: "",
                 encoding: "utf8",
                 timeout: 10000,

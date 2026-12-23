@@ -14,7 +14,7 @@ for (const host of ["claude", "codex", "agy"]) {
 
     test(`${host} uses the merged base and passes the selected Plan snapshot to the audit`, () => {
         const merge = skill.slice(skill.indexOf("## Step 3: Merge"));
-        expect(merge).toContain("set `<comparison-ref>` to `origin/<base>`");
+        expect(merge).toContain("set `<comparison-ref>` to `refs/remotes/origin/<base>`");
         expect(merge).toContain("Keep `<base>` as the short branch name");
         for (const [name, step] of [["test-coverage", 7], ["changelog", 13], ["pr-body", 19]] as const) {
             const section = cli ? readFileSync(join(dir, `sections/${name}.md`), "utf8")

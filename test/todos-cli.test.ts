@@ -314,6 +314,24 @@ describe("TODOS CLI", () => {
         expect(readFileSync(fx.target, "utf8")).toBe(before);
     });
 
+    test.each([
+        ["open", {title: undefined}, "item field 'title'"],
+        ["completed", {date: "2026-10-01"}, "item field 'version'"],
+        ["completed", {version: "1.0.0"}, "item field 'date'"],
+        ["open", {fixed: {skill: 7, branch: "main", date: "2026-10-01"}}, "fixed field 'skill'"],
+        ["open", {fixed: {skill: "review", date: "2026-10-01"}}, "fixed field 'branch'"],
+        ["open", {fixed: {skill: "review", branch: "main", date: ["2026-10-01"]}}, "fixed field 'date'"],
+    ] as const)("reorganize names invalid %s fields in %j and preserves the original", (state, changes, field) => {
+        const fx = fixture();
+        const original = "# TODO\n\n- [ ] keep this item\n";
+        writeFileSync(fx.target, original);
+        const input = {open: [], completed: [], [state]: [{...item(), ...changes}]};
+        const result = run(fx, ["reorganize", writeInput(fx, "invalid.json", input)]);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain(`reorganize ${field}`);
+        expect(readFileSync(fx.target, "utf8")).toBe(original);
+    });
+
     test("reorganize refuses a missing file, duplicate IDs, bad identities, and unlisted fields", () => {
         const missing = fixture();
         const {sourceKey, ...fields} = item();

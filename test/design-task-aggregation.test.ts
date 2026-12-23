@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证设计评审通过同一个严格写入器发布阶段任务
+ * @fileoverview 验证规划设计评审通过同一个严格写入器发布阶段任务
  */
 
 import {describe, expect, test} from "bun:test";
@@ -18,7 +18,7 @@ function text(relative: string): string {
 }
 
 describe("design and engineering task aggregation", () => {
-    test("Design Review publishes through the same strict family writer", () => {
+    test("Plan Design Review publishes through the same strict family writer", () => {
         const product = text("skills/plan-design-review/sections/review-sections.md");
         expect(product).toContain(`parax-phase-tasks.ts" publish 'plan-design-review' "$PLAN_FILE" "$PLAN_FILE"`);
         expect(product).toContain('parax-plan.ts" replace-tasks');

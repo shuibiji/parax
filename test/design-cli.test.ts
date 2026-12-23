@@ -5,7 +5,7 @@ import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {delimiter, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
@@ -110,14 +110,20 @@ function comparison(fx: Fixture, screen = "checkout", labels = ["A", "B", "C"]) 
     const bin = join(fx.root, "bin");
     mkdirSync(bin, {recursive: true});
     const opened = join(fx.root, "opened-urls.txt");
-    writeFileSync(join(bin, process.platform === "darwin" ? "open" : "xdg-open"), `#!/usr/bin/env bun
+    const systemOpener = process.platform === "darwin" ? "open" : "xdg-open";
+    const opener = join(bin, process.platform === "win32" ? "opened.ts" : systemOpener);
+    writeFileSync(opener, `#!/usr/bin/env bun
 /**
  * @fileoverview 记录测试命令打开的地址而不启动浏览器
  */
 import {appendFileSync} from "node:fs";
-appendFileSync(process.env.TEST_OPENED_URLS, process.argv[2] + "\\n");
+appendFileSync(process.env.TEST_OPENED_URLS, process.argv.at(-1) + "\\n");
 `, {mode: 0o755});
-    fx.env.PATH = `${bin}:${process.env.PATH}`;
+    if (process.platform === "win32") {
+        const build = spawnSync(process.execPath, ["build", "--compile", opener, "--outfile", join(bin, "cmd.exe")], {encoding: "utf8"});
+        expect(build.status, build.stderr).toBe(0);
+    }
+    fx.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
     fx.env.TEST_OPENED_URLS = opened;
     const output = join(designDir, "design-board.html");
     return {designDir, images, output, opened, args: ["compare", "--images", images.join(","), "--output", output]};
@@ -308,7 +314,6 @@ describe("design artifact CLI", () => {
             ["approval", "read", "/designs/checkout-20260910"],
             ["approval", "write", "/designs/checkout-20260910", "/tmp/approval.json"],
             ["board", "reload", "/designs/checkout-20260910", "board-id"],
-            ["board", "list"],
             ["system", "check"],
             ["system", "write"],
             ["finalized", "prepare", "checkout"],
@@ -330,13 +335,12 @@ describe("design artifact CLI", () => {
             ["taste", "show"],
             ["taste", "approved", "/designs/variant-C.png"],
             ["taste", "rejected", "/designs/variant-C.png", "--reason", "fonts: Geist"],
-            ["daemon", "status"],
-            ["daemon", "stop"],
+            ["daemon-run", "--state-file", "state.json", "--runtime-version", "test-version"],
         ]) {
             expect(parseDesignArgv(args)).toMatchObject({ok: true});
         }
         for (const args of [
-            ["run", "create"], ["system", "check", "extra"], ["daemon", "status", "--force"], ["daemon", "stop", "extra"],
+            ["run", "create"], ["system", "check", "extra"],
             ["feedback", "unknown"],
             ["approval", "unknown"],
             ["board", "unknown"],
@@ -346,7 +350,7 @@ describe("design artifact CLI", () => {
             ["audit", "unknown"],
             ["audit", "add-screenshot", "/report.md"],
             ["taste", "unknown"],
-            ["daemon", "unknown"],
+            ["daemon-run"],
         ]) {
             expect(parseDesignArgv(args)).toMatchObject({ok: false});
         }
@@ -365,28 +369,6 @@ describe("design artifact CLI", () => {
         }
     });
 
-    test("treats repeated daemon stop without state as already stopped", () => {
-        const fx = fixture();
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const stopped = run(fx, ["daemon", "stop"], {});
-            expect(stopped.status, stopped.stderr).toBe(0);
-            expect(JSON.parse(stopped.stdout)).toEqual({stopped: false, running: false});
-        }
-    });
-
-    test("reports stale or unreachable daemon endpoints as stopped", () => {
-        const fx = fixture();
-        const dir = join(fx.stateRoot, "projects/owner-repo");
-        mkdirSync(dir, {recursive: true});
-        const stateFile = join(dir, "design.json");
-        for (const pid of [2147483647, process.pid]) {
-            writeFileSync(stateFile, JSON.stringify({pid, port: 1, cmdlineMarker: "parax-design-daemon",
-                version: "test", serverPath: CLI, startedAt: new Date().toISOString()}));
-            expect(json(run(fx, ["daemon", "status"], {}))).toEqual({running: false});
-        }
-        rmSync(stateFile);
-    });
-
     test("rejects invalid target and screenshot before requesting analysis", () => {
         const fx = fixture();
         writeFileSync(fx.image, TINY_PNG);
@@ -397,6 +379,15 @@ describe("design artifact CLI", () => {
             expect(result.status).toBe(1);
             expect(result.stderr).toContain("unsupported or invalid image media bytes");
         }
+    });
+
+    test("stops system commands on a real Git error instead of using the current directory", () => {
+        const fx = fixture();
+        writeFileSync(join(fx.root, ".git"), "invalid gitfile\n");
+        const result = run(fx, ["system", "check"], {});
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("invalid gitfile format");
+        expect(result.stdout).toBe("");
     });
 
     test("always resolves the design system target from the project root", () => {
@@ -437,7 +428,7 @@ describe("design artifact CLI", () => {
         const fx = fixture();
         const board = comparison(fx);
         for (const args of [
-            ["taste", "show", "extra"], ["taste", "approved"],
+            ["taste", "show", "extra"], ["taste", "show", "--reason", ""], ["taste", "approved"],
             ["taste", "rejected", board.images[0]!, "--reason"],
             ["taste", "approved", board.images[0]!, "--reason", ""],
             ["taste", "rejected", board.images[0]!, "--other", "reason"],
@@ -463,6 +454,27 @@ describe("design artifact CLI", () => {
         expect(result.status).not.toBe(0);
         expect(result.stdout).toBe("");
         expect(projectRows(project, "SELECT meta_json FROM parax_designs")).toEqual([{meta_json: "{broken"}]);
+    });
+
+    test("checks the full stored taste before approving a choice without writing it", () => {
+        const fx = fixture();
+        const args = ["taste", "show", "--reason", "fonts: GEIST"];
+        expect(json(run(fx, args, {}))).toEqual({conflicts: []});
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
+        const ts = "2020-01-01T00:00:00.000Z";
+        const rejected = ["One", "Two", "Three", "Geist"].map(value => ({
+            value, confidence: 0.75, last_seen: ts, approved_count: 0, rejected_count: 3,
+        }));
+        const empty = {approved: [], rejected: []};
+        const meta = {version: 1, updated_at: ts, sessions: [],
+            dimensions: {fonts: {approved: [], rejected}, colors: empty, layouts: empty, aesthetics: empty}};
+        writePlanning(fx.stateRoot, "owner-repo", (db, project, user) =>
+            saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
+        const check = json(run(fx, args, {}));
+        expect(check.conflicts).toEqual([expect.stringContaining('"Geist" was rejected with stored confidence 0.75')]);
+        expect(json(run(fx, ["taste", "show", "--reason", "fonts: Other"], {}))).toEqual({conflicts: []});
+        expect(projectRows(join(fx.stateRoot, "projects", "owner-repo"), "SELECT meta_json FROM parax_designs"))
+            .toEqual([{meta_json: JSON.stringify(meta)}]);
     });
 
     test("prints a taste conflict while preserving both confirmed actions", () => {

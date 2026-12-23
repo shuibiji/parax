@@ -55,16 +55,13 @@ import {
 } from "../lib/design/design-audit.ts";
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {
-    designDaemonStatus,
     ensureDesignDaemon,
-    listDesignBoards,
     publishDesignBoard,
     reloadDesignBoard,
-    stopDesignDaemon,
 } from "../lib/design/design-daemon-client.ts";
 import {startDesignDaemon} from "../lib/design/design-daemon.ts";
-import {designDaemonPaths, isProcessAlive, readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
-import {readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
+import {designDaemonPaths, readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {checkDesignTasteApproval, readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
 import {writeFileAtomic} from "../lib/atomic-file.ts";
 
 // 设计 CLI 支持的子命令
@@ -79,7 +76,6 @@ const DESIGN_SUBCOMMANDS = [
     "finalized",
     "audit",
     "taste",
-    "daemon",
     "daemon-run",
 ] as const;
 
@@ -92,8 +88,7 @@ type DesignArgs =
     | {cmd: "approval"; action: "list"}
     | {cmd: "approval"; action: "read"; designDir: string}
     | {cmd: "approval"; action: "write"; designDir: string; input: string}
-    | {cmd: "board"; action: "list"}
-    | {cmd: "board"; action: "reload"; open?: string}
+    | {cmd: "board"; action: "reload"; designDir: string; id: string}
     | {cmd: "system"; action: "check" | "render" | "write"}
     | {cmd: "finalized"; action: "list"}
     | {cmd: "finalized"; action: "prepare"; screen: string}
@@ -104,9 +99,8 @@ type DesignArgs =
     | {cmd: "audit"; action: "report-read" | "report-finalize" | "baseline-write"; reportPath: string}
     | {cmd: "audit"; action: "baseline-read"; baselinePath: string}
     | {cmd: "audit"; action: "report-section" | "report-finding" | "report-scores"; reportPath: string; target: string; input: string}
-    | {cmd: "taste"; action: "show"}
+    | {cmd: "taste"; action: "show"; reason?: string}
     | {cmd: "taste"; action: "approved" | "rejected"; variant: string; reason?: string}
-    | {cmd: "daemon"; action: "status" | "stop"; force: boolean}
     | {cmd: "daemon-run"; stateFile: string; runtimeVersion: string};
 
 // 设计 CLI 参数解析结果
@@ -185,19 +179,10 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         return {ok: false, error: "approval requires list, read <design-dir> or write <design-dir> <input.json>"};
     }
     if (cmd === "board") {
-        const action = argv[1] ?? "";
-        if (action === "list" && argv.length === 2) {
-            return {ok: true, value: {cmd, action}};
+        if (argv[1] !== "reload" || !argv[2] || !argv[3] || argv.length !== 4) {
+            return {ok: false, error: "board requires reload <design-dir> <board-id>"};
         }
-        if (action === "reload" && argv[2] && argv[3]) {
-            if (argv.length === 4) {
-                return {ok: true, value: {cmd, action}};
-            }
-            if (argv.length === 6 && argv[4] === "--open" && argv[5]?.trim()) {
-                return {ok: true, value: {cmd, action, open: argv[5]}};
-            }
-        }
-        return {ok: false, error: "board requires reload <design-dir> <board-id> [--open <board-url>] or list"};
+        return {ok: true, value: {cmd, action: argv[1], designDir: argv[2], id: argv[3]}};
     }
     if (cmd === "system") {
         const action = argv[1] ?? "";
@@ -257,6 +242,9 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         if (action === "show" && argv.length === 2) {
             return {ok: true, value: {cmd, action}};
         }
+        if (action === "show" && argv.length === 4 && argv[2] === "--reason" && argv[3]?.trim()) {
+            return {ok: true, value: {cmd, action, reason: argv[3]}};
+        }
         if ((action === "approved" || action === "rejected") && argv[2] && !argv[2].startsWith("--")) {
             if (argv.length === 3) {
                 return {ok: true, value: {cmd, action, variant: argv[2]}};
@@ -265,17 +253,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
                 return {ok: true, value: {cmd, action, variant: argv[2], reason: argv[4]}};
             }
         }
-        return {ok: false, error: "taste requires show or approved|rejected <variant-path> [--reason <text>]"};
-    }
-    if (cmd === "daemon") {
-        const action = argv[1] ?? "status";
-        if (
-            (action !== "status" && action !== "stop")
-            || (argv.length > 2 && !(action === "stop" && argv.length === 3 && argv[2] === "--force"))
-        ) {
-            return {ok: false, error: "daemon requires status or stop"};
-        }
-        return {ok: true, value: {cmd, action, force: argv.includes("--force")}};
+        return {ok: false, error: "taste requires show [--reason <text>] or approved|rejected <variant-path> [--reason <text>]"};
     }
     const stateFile = flag(argv, "--state-file");
     const version = flag(argv, "--runtime-version");
@@ -328,7 +306,8 @@ function repositoryRoot() {
     if (result.exitCode === 0) {
         return {cwd: resolve(result.stdout.toString().trim()), error: null};
     }
-    return {cwd: resolve(process.cwd()), error: result.stderr.toString().trim()};
+    const error = result.stderr.toString().trim();
+    return {cwd: resolve(process.cwd()), error, nonGit: /^(?:fatal: )?not a git repository(?: \(|$)/.test(error)};
 }
 
 /**
@@ -336,9 +315,9 @@ function repositoryRoot() {
  * @param allowNonGit 是否允许在非 Git 目录用 HEAD 发布审计索引
  */
 function currentBranch(allowNonGit = false): string {
-    const {cwd, error} = repositoryRoot();
+    const {cwd, error, nonGit} = repositoryRoot();
     if (error !== null) {
-        if (allowNonGit && /^(?:fatal: )?not a git repository(?: \(|$)/.test(error)) {
+        if (allowNonGit && nonGit) {
             return "HEAD";
         }
         throw new Error(`cannot read current branch: ${error}`);
@@ -357,7 +336,11 @@ function currentBranch(allowNonGit = false): string {
  * @returns 当前项目根目录的设计系统路径
  */
 function designSystemTarget(): string {
-    return collaborationPaths(repositoryRoot().cwd, slug()).designSystem;
+    const {cwd, error, nonGit} = repositoryRoot();
+    if (error !== null && !nonGit) {
+        throw new Error(`cannot locate repository root: ${error}`);
+    }
+    return collaborationPaths(cwd, slug()).designSystem;
 }
 
 /**
@@ -455,7 +438,7 @@ async function daemonForProject() {
 
 /**
  * 打开看板地址并报告浏览器命令的实际结果
- * @param url 已成功发布或重新加载的准确看板地址
+ * @param url 已成功发布的准确看板地址
  */
 async function openDesignBoard(url: string): Promise<void> {
     try {
@@ -632,7 +615,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     }
     if (args.cmd === "taste") {
         if (args.action === "show") {
-            process.stdout.write(`${JSON.stringify(readDesignTasteProfile(stateRoot(), slug()))}\n`);
+            const result = args.reason ? {conflicts: checkDesignTasteApproval(stateRoot(), slug(), args.reason)}
+                : readDesignTasteProfile(stateRoot(), slug());
+            process.stdout.write(`${JSON.stringify(result)}\n`);
         } else {
             const result = recordDesignTaste({
                 stateRoot: stateRoot(),
@@ -747,55 +732,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     }
     const paths = designDaemonPaths(stateRoot(), slug());
     const state = readDesignDaemonState(paths.stateFile);
-    const daemon = state === null ? null : {
-        port: state.port,
-        pid: state.pid,
-        version: state.version,
-        stateFile: paths.stateFile,
-        spawned: false,
-    };
-    if (args.cmd === "board" && args.action === "reload") {
-        if (daemon === null) {
-            throw new Error("design board reload requires a running design daemon");
-        }
-        const designDir = argv[2]!;
-        const id = argv[3]!;
-        const board = {id, url: args.open ?? `http://127.0.0.1:${daemon.port}/boards/${id}/`, sourceDir: designDir};
-        const result = await reloadDesignBoard({daemon, board, html: join(designDir, "design-board.html")});
-        process.stdout.write(`${JSON.stringify(result)}\n`);
-        if (args.open) {
-            await openDesignBoard(args.open);
-        }
-        return 0;
+    if (state === null) {
+        throw new Error("design board reload requires a running design daemon");
     }
-    if (args.cmd === "board" && args.action === "list") {
-        const boards = daemon === null ? [] : await listDesignBoards(daemon);
-        process.stdout.write(`${JSON.stringify({boards})}\n`);
-        return 0;
-    }
-    if (args.cmd !== "daemon") {
-        throw new Error("unreachable design command");
-    }
-    if (daemon === null) {
-        if (args.action === "status") {
-            process.stdout.write('{"running":false}\n');
-        } else {
-            process.stdout.write('{"stopped":false,"running":false}\n');
-        }
-        return 0;
-    }
-    if (args.action === "status") {
-        const health = isProcessAlive(daemon.pid) ? await designDaemonStatus(daemon).catch((error) => {
-            if (error instanceof Error && error.message === "design daemon is not responding") {
-                return null;
-            }
-            throw error;
-        }) : null;
-        process.stdout.write(`${JSON.stringify(health ? {running: true, ...health} : {running: false})}\n`);
-        return 0;
-    }
-    await stopDesignDaemon({daemon, force: args.force});
-    process.stdout.write('{"stopped":true}\n');
+    const result = await reloadDesignBoard({port: state.port, id: args.id, html: join(args.designDir, "design-board.html")});
+    process.stdout.write(`${JSON.stringify(result)}\n`);
     return 0;
 }
 

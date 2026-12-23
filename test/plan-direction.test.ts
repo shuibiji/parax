@@ -40,6 +40,7 @@ function run(fixture: Fixture, command: string[]) {
         env: {
             ...process.env,
             HOME: fixture.home,
+            PARAX_PROJECT_SLUG: undefined,
             PARAX_STATE_ROOT: fixture.state,
             TMPDIR: fixture.tmp,
         },
@@ -393,6 +394,52 @@ describe("Plan Direction artifact", () => {
         const read = run(value, ["bun", CLI, "read", path]);
         expect(read.exitCode, read.stderr.toString()).toBe(0);
         expect(read.stdout.toString()).toBe(content);
+    });
+
+    test("keeps heading examples inside fenced vision text on write and read", () => {
+        const value = fixture();
+        const vision = {
+            tenXCheck: "```markdown\n# Example\n### Platonic Ideal\n\n## Scope Decisions\n```",
+            platonicIdeal: "~~~\n### Platonic Ideal\n~~~",
+        };
+        const written = run(value, ["bun", CLI, "write", input(value, {vision})]);
+        expect(written.exitCode, written.stderr.toString()).toBe(0);
+        const read = run(value, ["bun", CLI, "read", outputPath(written.stdout.toString(), "PLAN_DIRECTION")]);
+        expect(read.exitCode, read.stderr.toString()).toBe(0);
+        expect(read.stdout.toString()).toContain(`### 10x Check\n${vision.tenXCheck}\n\n### Platonic Ideal\n${vision.platonicIdeal}`);
+    });
+
+    test("rejects unclosed vision fences before they hide the next section", () => {
+        const value = fixture();
+        const unclosed = "~~~text\nexample";
+        for (const vision of [
+            {tenXCheck: unclosed, platonicIdeal: "Reliable"},
+            {tenXCheck: "Reliable", platonicIdeal: unclosed},
+            {tenXCheck: `## Scope Decisions\n${unclosed}`, platonicIdeal: "Reliable"},
+        ]) {
+            const write = run(value, ["bun", CLI, "write", input(value, {vision})]);
+            expect(write.exitCode).toBe(1);
+            expectNoDatabase(value);
+        }
+        const written = run(value, ["bun", CLI, "write", input(value)]);
+        const id = outputPath(written.stdout.toString(), "PLAN_DIRECTION");
+        projectRows(value.project, "UPDATE parax_plan_directions SET content = ? WHERE id = ?",
+            String(direction(value, id).content).replace("Every cache path has deterministic recovery.", unclosed), id);
+        expect(run(value, ["bun", CLI, "read", id]).exitCode).toBe(1);
+    });
+
+    test("rejects Setext headings in vision input and stored directions", () => {
+        const value = fixture();
+        const tenXCheck = "Recovery\n---\nRetry once.";
+        const rejected = run(value, ["bun", CLI, "write", input(value, {vision: {tenXCheck, platonicIdeal: "Reliable"}})]);
+        expect(rejected.exitCode).toBe(1);
+        expect(rejected.stderr.toString()).toContain("vision.tenXCheck must be non-empty Markdown without headings");
+        expectNoDatabase(value);
+        const written = run(value, ["bun", CLI, "write", input(value)]);
+        const id = outputPath(written.stdout.toString(), "PLAN_DIRECTION");
+        projectRows(value.project, "UPDATE parax_plan_directions SET content = ? WHERE id = ?",
+            String(direction(value, id).content).replace("Every cache path has deterministic recovery.", tenXCheck), id);
+        expect(run(value, ["bun", CLI, "read", id]).exitCode).toBe(1);
     });
 
     test("rejects invalid semantic input before creating an artifact", () => {

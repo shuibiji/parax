@@ -223,7 +223,7 @@ Taste 的结构、算法、命令、读写、确认和失败规则由 [Design Ru
 
 概念形成前用 `taste show` 读取偏好，并按 [Existing Designs](#shotgun-existing) 的范围和顺序取最多十份项目批准记录 作为选择与反馈背景。复用入口的 `approval list` 结果。枚举或单份读取出错沿用同节的处理；`taste show` 失败时报告原错，略过该档案，用可用的批准背景与当前约束继续。
 
-公共反馈过程按真实确认处理拒绝；收到最终批准回执后处理偏好，再消费实际返回结果。是否更新长期偏好按 [Design Runtime](scripts/resolvers/gen-design-runtime.md#purpose) 的冲突确认与失败规则处理，当前明确选择继续生效；读取旧输入不冒充本轮新的批准。
+公共反馈过程按真实确认处理拒绝；收到最终批准回执后，有确认理由时用 `taste show --reason` 只读核对完整偏好档案，按返回的 `conflicts` 处理冲突。概念阶段展示的每维前三项只作背景。是否更新长期偏好按 [Design Runtime](scripts/resolvers/gen-design-runtime.md#purpose) 的冲突确认与失败规则处理，当前明确选择继续生效；读取旧输入不冒充本轮新的批准。
 
 本 Skill 用这些适用的实际结果继续当前视觉循环，或按调用方式交回调用方、进入独立结尾选择；Taste 不代替图片批准。
 

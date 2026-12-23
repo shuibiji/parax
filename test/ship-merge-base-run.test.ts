@@ -130,7 +130,8 @@ describe("fetch failure classification", () => {
 });
 
 describe("base merge behavior", () => {
-    test("merges a new base commit", () => {
+    test("merges the fetched base even when a tag shadows the tracking branch", () => {
+        git(repo, "tag", "origin/main", "HEAD");
         writeFileSync(join(remote, "base.txt"), "v2\n");
         git(remote, "add", ".");
         git(remote, "commit", "-qm", "base v2");

@@ -50,7 +50,7 @@
 
 Standalone 只提议一次；拒绝后用现有证据继续，不反复劝说。Autoplan 内的重梳提议、业务回答和候选决定沿父流程的自动决定、Taste 和 User Challenge 规则；涉及改变用户原方向或尚未确认的要求时，保留原方向，交给父流程处理。隐私和外部动作的授权仍按各公共合同执行，不由自动决定替代；是否运行独立复核按父流程的自动决定规则处理。
 
-读取完整 Plan Skill：Claude 使用 `${PARAX_ROOT}/skills/plan/SKILL.md`，Codex 使用 `${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md`。Claude 在 Phase 5 前读取完整的 plan-writing 分段，已经读过就沿用；Codex 和 AGY 直接使用 Skill 里内联的完整 Phase 5。自检只涉及实际借用的步骤，不因外置文件缺席重做内联步骤。沿用前提挑战已有答案，相关 Plan 不改变本轮目标，只在是否复用会影响方案时按父流程处理这个选择。按 Plan 各阶段的顺序和触发时机执行 Phase 1、Phase 2（取得需求陈述后立即做 Phase 2.5，再继续剩余澄清）、Phase 2.75、Phase 3、Independent Review、Phase 4、Phase 4.5，以及 Phase 5 的 Spec Review、完整候选展示和决定处理。独立复核的可选性、宿主差异和不可用出口沿 [Plan Independent Review](gen-plan-independent-review.md#purpose)。Spec Review 的检查、停止条件和不可用时的处理均按 [Plan Phase 5](../../plan-doc.md#phase-5-formal-plan) 执行。 AGY 按本家路径加载 Plan，独立评审用 `ask_question` 询问一次是否重梳；Autoplan 沿用父级决定。
+读取完整 Plan Skill：Claude 使用 `${PARAX_ROOT}/skills/plan/SKILL.md`，Codex 使用 `${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md`，AGY 使用 `${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}/parax-plan/SKILL.md`。Claude 在 Phase 5 前读取完整的 plan-writing 分段，已经读过就沿用；Codex 和 AGY 直接使用 Skill 里内联的完整 Phase 5。自检只涉及实际借用的步骤，不因外置文件缺席重做内联步骤。沿用前提挑战已有答案，相关 Plan 不改变本轮目标，只在是否复用会影响方案时按父流程处理这个选择。按 Plan 各阶段的顺序和触发时机执行 Phase 1、Phase 2（取得需求陈述后立即做 Phase 2.5，再继续剩余澄清）、Phase 2.75、Phase 3、Independent Review、Phase 4、Phase 4.5，以及 Phase 5 的 Spec Review、完整候选展示和决定处理。独立复核的可选性、宿主差异和不可用出口沿 [Plan Independent Review](gen-plan-independent-review.md#purpose)。Spec Review 的检查、停止条件和不可用时的处理均按 [Plan Phase 5](../../plan-doc.md#phase-5-formal-plan) 执行。AGY 独立评审用 `ask_question` 询问一次是否重梳；Autoplan 沿用父级决定。
 
 前言、Prior Decisions、Prior Learnings、正式发布、决定记录、经验、退出和交接由父流程统一处理，重梳时不再执行；不运行 Plan 的独立 `publish`，不新选 `PLAN_FILE`，不执行 Phase 6 的下一 Skill 启动。相关 Plan 只作证据。借用文档中任何超出这些权限的动作都交回父流程，不因读到了完整 Skill 就取得全部写入或启动权限。加载失败时，报告实际错误，用当前工作稿继续。接纳候选前中止或取消时，说明未采用的内容，不写候选，把同一 `PLAN_TEMP` 最近一次确认的快照交回父流程。保留 Autoplan 已记的决定审计和本次已记的统计；工作稿没有新写入时沿用原稿。写入或严格读回失败时，保留工作稿、本次输入和诊断，说明已成功的操作，停止依赖未确认版本的步骤，不宣称已回滚。
 
@@ -109,6 +109,6 @@ Spec Review 没有可用轮次时，说明本次候选未审；先有有效轮�
 
 ## Tests
 
-`test/gen-plan-review-requirement-clarification.test.ts` 检查借用顺序、候选与统计规则、字段权限，并执行生成的写回命令块，核对缺参、读回、失败保留输入与成功清理。`test/resolver-sections-contract.test.ts` 检查两种宿主的 Plan 路径和 Phase 5 读取方式；`test/plan-review-premise-gate.test.ts` 检查父流程中的占位和顺序；`test/touchfiles.test.ts` 检查生成器、Plan 主模板或写作分段单独改动时的选测结果。
+`test/gen-plan-review-requirement-clarification.test.ts` 检查借用顺序、候选与统计规则、字段权限，并执行生成的写回命令块，核对缺参、读回、失败保留输入与成功清理。`test/resolver-sections-contract.test.ts` 检查三家宿主的 Plan 路径和 Phase 5 读取方式；`test/plan-review-premise-gate.test.ts` 检查父流程中的占位和顺序；`test/touchfiles.test.ts` 检查生成器、Plan 主模板或写作分段单独改动时的选测结果。
 
 获准运行付费测试时，`test/skill-e2e-dynamic-generators.test.ts` 检查无工具问答中的分支选择；`test/skill-e2e-plan-review-interruption-recovery.test.ts` 在真实夹具中检查接纳后的工作稿、严格读回和父流程恢复，以及拒绝后沿用原稿、继续分析已有代码的行为。

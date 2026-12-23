@@ -13,12 +13,13 @@ import {
 
 describe("ship subagent execution checks", () => {
     test("the prompt permits required sections without leaving the fixture skills", () => {
+        const root = join(import.meta.dir, "fx");
         const scope = shipSkillReadScope({
-            root: "/tmp/fx",
-            skillPath: "/tmp/fx/skills/ship/SKILL.md",
+            root,
+            skillPath: join(root, "skills", "ship", "SKILL.md"),
         }).join("\n");
         expect(scope).toContain(
-            "ONLY skill files you may read are under: /tmp/fx/skills",
+            `ONLY skill files you may read are under: ${join(root, "skills")}`,
         );
         expect(scope).toContain(
             "follow every section pointer required by the requested step",

@@ -6,10 +6,10 @@ import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join, relative} from "node:path";
+import {join, relative, sep} from "node:path";
 
 import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-artifact.ts";
-import {designDaemonStatus, ensureDesignDaemon, publishDesignBoard, reloadDesignBoard, stopDesignDaemon, type EnsuredDesignDaemon} from "../lib/design/design-daemon-client.ts";
+import {ensureDesignDaemon, publishDesignBoard, reloadDesignBoard, stopDesignDaemon, type EnsuredDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, verifyDesignDaemonIdentity, writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -72,7 +72,7 @@ async function submit(url: string, regenerated = false): Promise<Response> {
 
 afterEach(async () => {
     for (const daemon of daemons.splice(0)) {
-        if (!sandboxes.some((root) => daemon.stateFile.startsWith(`${root}/`))) {
+        if (!sandboxes.some((root) => daemon.stateFile.startsWith(`${root}${sep}`))) {
             throw new Error("daemon cleanup escaped the test sandbox");
         }
         await stopDesignDaemon({daemon, force: true});
@@ -95,8 +95,12 @@ describe("design daemon feedback round-trip", () => {
             },
         });
         try {
-            const daemon = {pid: process.pid, port: server.port!, version: "test-version", stateFile: "", spawned: false};
-            await expect(designDaemonStatus(daemon)).rejects.toThrow("invalid design daemon health response");
+            const options = fixture();
+            writeDesignDaemonState(designDaemonPaths(options.stateRoot, options.slug).stateFile, {
+                pid: process.pid, port: server.port!, startedAt: new Date().toISOString(), version: options.runtimeVersion,
+                serverPath: join(ROOT, "bin", "parax-design.ts"), cmdlineMarker: DESIGN_DAEMON_MARKER,
+            });
+            await expect(ensureDesignDaemon(options)).rejects.toThrow("invalid design daemon health response");
         } finally {
             server.stop(true);
         }
@@ -132,18 +136,6 @@ describe("design daemon feedback round-trip", () => {
             expect(readFileSync(paths.stateFile)).toEqual(before);
             expect(requests).toEqual(path === "attach" ? ["/health"] : ["/health", "/health"]);
             expect(existsSync(join(paths.projectDir, "design-daemon-startup.log"))).toBe(false);
-            const child = Bun.spawn([process.execPath, join(ROOT, "bin", "parax-design.ts"), "daemon", "status"], {
-                cwd: options.daemonEnv.HOME,
-                env: {...process.env, ...options.daemonEnv, SLUG: options.slug, PARAX_PROJECT_SLUG: options.slug},
-                stdout: "pipe", stderr: "pipe",
-            });
-            const [code, stdout, stderr] = await Promise.all([
-                child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
-            ]);
-            expect(code).toBe(1);
-            expect(stdout).toBe("");
-            expect(stderr).toContain("invalid design daemon health response");
-            expect(readFileSync(paths.stateFile)).toEqual(before);
             expect((await fetch(`http://127.0.0.1:${server.port}/health`)).status).toBe(200);
         } finally {
             lock?.release();
@@ -223,13 +215,14 @@ describe("design daemon feedback round-trip", () => {
         expect(readDesignFeedback(other.sourceDir, other.id)).toBeNull();
         expect(clearPendingFeedback(current.sourceDir, current.id)).toBe(true);
         boardHtml(options.stateRoot, "checkout", "round two");
-        expect(await reloadDesignBoard({daemon: first, board: current, html})).toEqual({reloaded: true});
+        expect(await reloadDesignBoard({port: first.port, id: current.id, html})).toEqual({reloaded: true});
         expect(await (await fetch(current.url)).text()).toContain("round two");
         expect((await submit(current.url)).status).toBe(200);
         expect(readDesignFeedback(current.sourceDir, current.id)).toEqual({
             ...feedback(), boardId: current.id, publishedAt: expect.any(String),
         });
-        expect((await designDaemonStatus(first)).activeBoards).toBe(1);
+        const health = await fetch(`http://127.0.0.1:${first.port}/health`);
+        expect(await health.json()).toMatchObject({activeBoards: 1});
         await expect(stopDesignDaemon({daemon: first})).rejects.toThrow(/active|409/i);
         expect((await submit(other.url)).status).toBe(200);
     }, 20_000);

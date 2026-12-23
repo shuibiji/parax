@@ -1,10 +1,10 @@
 /**
- * @fileoverview 验证设计命令重新加载原看板后按需打开准确地址
+ * @fileoverview 验证设计命令首开看板并在原地址重载新内容
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
@@ -18,7 +18,6 @@ let designDir: string;
 let images: string[];
 let html: string;
 let opened: string;
-let opener: string;
 let env: Record<string, string | undefined>;
 let server: ReturnType<typeof Bun.serve>;
 let reloads: number;
@@ -40,16 +39,16 @@ beforeEach(() => {
     mkdirSync(bin);
     mkdirSync(join(root, "home"));
     mkdirSync(join(root, "tmp"));
-    symlinkSync(process.execPath, join(bin, "bun"));
     opened = join(root, "opened.txt");
     writeFileSync(opened, "");
-    opener = join(bin, process.platform === "darwin" ? "open" : "xdg-open");
+    const systemOpener = process.platform === "darwin" ? "open" : "xdg-open";
+    const opener = join(bin, process.platform === "win32" ? "opened.ts" : systemOpener);
     writeFileSync(opener, `#!/usr/bin/env bun
 /**
  * @fileoverview 记录打开地址时实际可读取的看板内容和命令退出结果
  */
 import {appendFileSync} from "node:fs";
-const url = process.argv[2];
+const url = process.argv.at(-1);
 const html = await (await fetch(url)).text();
 appendFileSync(process.env.TEST_OPENED, JSON.stringify({url, html}) + "\\n");
 if (process.env.TEST_OPEN_EXIT) {
@@ -57,8 +56,12 @@ if (process.env.TEST_OPEN_EXIT) {
     process.exit(5);
 }
 `, {mode: 0o755});
+    if (process.platform === "win32") {
+        const build = Bun.spawnSync([process.execPath, "build", "--compile", opener, "--outfile", join(bin, "cmd.exe")]);
+        expect(build.exitCode, build.stderr.toString()).toBe(0);
+    }
     env = {...process.env, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), PARAX_STATE_ROOT: stateRoot,
-        SLUG: "owner-repo", PARAX_PROJECT_SLUG: "owner-repo", PATH: `${bin}:${process.env.PATH}`, TEST_OPENED: opened};
+        SLUG: "owner-repo", PARAX_PROJECT_SLUG: "owner-repo", PATH: `${bin}${delimiter}${process.env.PATH}`, TEST_OPENED: opened};
     reloads = 0;
     failure = "";
     const runtime = createDesignDaemonRuntime({runtimeVersion: version});
@@ -119,46 +122,37 @@ async function publish(): Promise<{id: string; url: string}> {
 }
 
 describe("design board reload CLI", () => {
-    test("parses only the optional open URL after the exact reload arguments", () => {
+    test("requires the exact reload arguments", () => {
         const args = ["board", "reload", "/designs/checkout-20260910", "b-20260910-120000-abcdef"];
         expect(parseDesignArgv(args).ok).toBe(true);
-        expect(parseDesignArgv([...args, "--open", "http://127.0.0.1:4321/boards/b-20260910-120000-abcdef/"])).toMatchObject({ok: true});
-        for (const tail of [["--open"], ["--open", ""], ["--unknown", "url"], ["--open", "url", "extra"]]) {
-            expect(parseDesignArgv([...args, ...tail]).ok).toBe(false);
-        }
+        expect(parseDesignArgv([...args, "extra"]).ok).toBe(false);
+        expect(parseDesignArgv(args.slice(0, -1)).ok).toBe(false);
     });
 
-    test.each([false, true])("reloads new image bytes and opens only when explicitly requested: %s", async (open) => {
+    test("reloads new image bytes without reopening the browser", async () => {
         const board = await publish();
         const changed = Buffer.concat([PNG, Buffer.from("next round")]);
         writeFileSync(images[0]!, changed);
         const rendered = await run(["compare", "--images", images.join(","), "--output", html]);
         expect(rendered.code, rendered.stderr).toBe(0);
-        const result = await run(["board", "reload", designDir, board.id, ...(open ? ["--open", board.url] : [])]);
+        const result = await run(["board", "reload", designDir, board.id]);
         expect(result.code, result.stderr).toBe(0);
         expect(result.stdout).toBe('{"reloaded":true}\n');
         expect(reloads).toBe(1);
         const served = await (await fetch(board.url)).text();
         expect(served).toContain(changed.toString("base64"));
-        expect(readFileSync(opened, "utf8")).toBe(open ? `${JSON.stringify({url: board.url, html: served})}\n` : "");
-        expect(result.stderr.includes("BROWSER_OPENED:")).toBe(open);
+        expect(readFileSync(opened, "utf8")).toBe("");
+        expect(result.stderr).not.toContain("BROWSER_OPENED:");
     });
 
-    test.each(["exit", "missing"])("retains reload success and reports the exact URL when the browser fails: %s", async (kind) => {
-        const board = await publish();
-        if (kind === "missing") {
-            rmSync(opener);
-            env.PATH = join(root, "bin");
-        } else {
-            env.TEST_OPEN_EXIT = "5";
-        }
-        const result = await run(["board", "reload", designDir, board.id, "--open", board.url]);
+    test("retains the publication URL when the browser refuses to open", async () => {
+        env.TEST_OPEN_EXIT = "5";
+        const result = await run(["compare", "--images", images.join(","), "--output", html, "--serve"]);
         expect(result.code, result.stderr).toBe(0);
-        expect(result.stdout).toBe('{"reloaded":true}\n');
-        expect(result.stderr).toContain(board.url);
-        expect(result.stderr).toMatch(kind === "missing" ? /ENOENT|Executable not found/ : /Browser launch refused by test fixture/);
+        const board = JSON.parse(result.stdout.trim().split("\n")[1]!);
+        expect(result.stderr).toContain(`Open this URL in your browser: ${board.url}`);
+        expect(result.stderr).toContain("Browser launch refused by test fixture");
         expect(result.stderr).not.toContain("BROWSER_OPENED:");
-        expect(reloads).toBe(1);
     });
 
     test.each(["refused", "unconfirmed"])("does not open or retry when reload is %s", async (kind) => {
@@ -169,7 +163,7 @@ describe("design board reload CLI", () => {
         });
         expect(pending.status).toBe(200);
         failure = kind;
-        const result = await run(["board", "reload", designDir, board.id, "--open", board.url]);
+        const result = await run(["board", "reload", designDir, board.id]);
         expect(result.code).not.toBe(0);
         expect(result.stdout).toBe("");
         expect(result.stderr).toContain(kind === "refused" ? "HTTP 403" : "JSON");

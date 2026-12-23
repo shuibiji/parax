@@ -6,7 +6,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {delimiter, dirname, join} from "node:path";
 
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
@@ -135,15 +135,21 @@ function fixture() {
     const git = spawnSync("git", ["init", "-q", "-b", "main"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
     const opened = join(root, "opened.txt");
-    writeFileSync(join(bin, process.platform === "darwin" ? "open" : "xdg-open"), `#!/usr/bin/env bun
+    const systemOpener = process.platform === "darwin" ? "open" : "xdg-open";
+    const opener = join(bin, process.platform === "win32" ? "opened.ts" : systemOpener);
+    writeFileSync(opener, `#!/usr/bin/env bun
 /**
  * @fileoverview 记录地址而不打开操作者的浏览器
  */
 import {appendFileSync} from "node:fs";
-appendFileSync(${JSON.stringify(opened)}, process.argv[2] + "\\n");
+appendFileSync(${JSON.stringify(opened)}, process.argv.at(-1) + "\\n");
 `, {mode: 0o755});
+    if (process.platform === "win32") {
+        const build = spawnSync(process.execPath, ["build", "--compile", opener, "--outfile", join(bin, "cmd.exe")], {encoding: "utf8"});
+        expect(build.status, build.stderr).toBe(0);
+    }
     const fx = {root, repo, project, design, inputDir, opened,
-        env: {...env, PATH: `${bin}:${process.env.PATH}`, _DESIGN_DIR: design}};
+        env: {...env, PATH: `${bin}${delimiter}${process.env.PATH}`, _DESIGN_DIR: design}};
     roots.push(fx);
     for (const label of ["A", "B", "C"]) {
         writeFileSync(join(design, `variant-${label}.png`), Buffer.concat([PNG, Buffer.from(label)]));
@@ -159,7 +165,7 @@ appendFileSync(${JSON.stringify(opened)}, process.argv[2] + "\\n");
  * @param skill 发起本次批准的入口
  */
 function approve(fx: ReturnType<typeof fixture>, visual: string, label: string, skill: string) {
-    const input = marker(ok(fx, block(visual, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
+    const input = marker(ok(fx, block(visual, "DESIGN_APPROVAL_INPUT=$(")), "DESIGN_APPROVAL_INPUT");
     const confirmed = {approved_variant: label, feedback: "Keep the compact recovery action", screen: "Sample queue"};
     writeFileSync(input, JSON.stringify(confirmed));
     const approval = last(ok(fx, block(visual, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: input}));

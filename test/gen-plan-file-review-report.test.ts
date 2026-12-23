@@ -69,7 +69,9 @@ describe("gen-plan-file-review-report", () => {
             expect(pdr).not.toContain(field);
         }
         expect(output.replace(/\s+/g, " ")).toContain("If no Plan was selected or the user requested read-only output, skip this section silently.");
-        expect(output).toContain("Never delete, append, or reorder");
+        expect(output).toContain("Use the host's file editor, not a shell heredoc");
+        expect(output).toContain("Never delete, append, or reorder these sections with the host's file editor.");
+        expect(output).not.toContain("Write tool");
     });
     test("generic reporting shows Plan Review scope counts, or mode and critical gaps without scope changes", () => {
         const output = genPlanFileReviewReport("codex");

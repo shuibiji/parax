@@ -41,5 +41,5 @@
 ## Tests
 
 - `test/gen-context-health.test.ts`：检查开头标题、两种入口的指引和进度小结的 Git 约束。
-- `test/preamble-assembly.test.ts`：检查两个宿主的一级前言均无本节，二级前言按约定顺序包含本节。
+- `test/preamble-assembly.test.ts`：检查三家宿主的一级前言均无本节，二级前言按约定顺序包含本节。
 - `test/gen-resolvers-index.test.ts`：分别从前言入口传入 `context-save` 和 `review`，检查保存建议是否随入口名变化。

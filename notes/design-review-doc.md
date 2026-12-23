@@ -158,7 +158,7 @@ stash 与交付 → 建报前正常结束或报告收尾，按当前写权限只
 
 PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Handoff and Exit](plan-deisgn-review-doc.md#pdr-24)。
 
-正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的准确图片路径和文字约束。
+正式 Plan 的 Approved Mockups 节点、字段和写入规则直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。消费对象是当前 `PLAN_FILE` 中的图片关联键和文字约束。
 
 本轮选定正式 Plan 时，复用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 的准确 `PLAN_FILE` 和完整 `PLAN_SNAPSHOT`；尚未取得快照才对选定路径调用 `parax-plan.ts read-published`。从同一快照取需求和流程；把适用的 `## Eng Review Failure Modes` 用于检查对应页面状态，和需求分开。`proposedDesign` 与 `approvedDesignDirection` 提供设计约束。本入口只读正式 Plan，不创建修订。
 
@@ -181,7 +181,7 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 **正式 Plan 与批准图**
 
 - **来源：** 正式 Plan 和 `/plan-design-review`／`/design-shotgun` 写入的 Approved Mockups，**仅当明确选定 Plan**
-- **正式读取的结果：** 从[同一正式快照](plan-doc.md#formal-plan)的 `approvedMockups` 按 `screen` 匹配当前页面，另读该行 `path` 的准确 PNG，以 `direction` 和 `notes` 对照目标方向与实施约束。四列归 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 定义；没有适用行时继续使用有效的 Plan 文字。
+- **正式读取的结果：** 保留[同一正式快照](plan-doc.md#formal-plan)中 `approvedMockups` 每行的 `path` 原键供 CASE 关联。按 `screen` 匹配当前页面，复用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md#branches) 的 `mockupPaths` 结果，打开原行对应的本地 PNG，以 `direction` 和 `notes` 对照目标方向与实施约束。四列归 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 定义；没有适用行时继续使用有效的 Plan 文字。
 - **审查时怎样使用：** Setup 阶段、`audit report-create` 之前取快照并判断图片是否适用；页面审查及最终核验时，将图中可观察约束与**真实浏览器截图**比较。参考图与实测截图分开记录，按图中内容判断适用性。
   报告 `Scope/References` 只记实际读过的 Plan/图片，观察正文对应截图并写明比较限制
 
@@ -484,7 +484,7 @@ HTML 生成仍使用 [自身的页面内容规则](design-html-doc.md#html-5-3)�
 
 准备工作发生在正式页面审查前；本节只规定 Skill 的准备行为，具体安装、写盘、测试和提交仍需相应授权。
 
-Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resolvers/gen-browser-capability-probe.md)（由 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 内嵌），不提前导航。浏览器不可用、拒绝准备等情况按公共合同在建报前结束时，不建报告，走[本轮 stash 恢复](#review-5-4)。运行认证沿既有真实会话边界，不读、复制、输出或持久化凭证。
+Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resolvers/gen-browser-capability-probe.md)（由 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 内嵌），不提前导航。浏览器不可用、拒绝准备等情况按公共合同在建报前结束时，不建报告，走[本轮 stash 恢复](#review-5-4)。默认 Profile 随[浏览器运行目录](browse-doc.md#runtime)按项目和工作树隔离。运行认证沿既有真实会话边界，不读、复制、输出或持久化凭证。
 
 测试准备和单图后端检查完成后，按 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 创建带本轮 Scope 的主报告，随后读取 Prior Learnings 并使用 UX 输出，再首次导航。遇到登录、2FA 等受阻时，沿同一公共规则执行 handoff → 用户确认 → resume；用 resume 返回的落地 URL 与快照确认目标页，再取证；仍受阻就略过该页证据，保留其余审查。URL 与输出脱敏，不用源码推断或伪造截图替代浏览器证据。
 

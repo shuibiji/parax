@@ -55,8 +55,11 @@ function caseReceipt(planBody: string, path: string, body?: string) {
  * @param slug 项目代号
  * @param root 状态根目录
  */
-export function readPlanCase(planBasename: string, planBody: string, slug: string, root = paraxStateRoot()) {
-    assertAbsoluteStateRoot();
+export function readPlanCase(planBasename: string, planBody: string, slug: string, root?: string) {
+    if (root === undefined) {
+        assertAbsoluteStateRoot();
+        root = paraxStateRoot();
+    }
     const body = readPlanning(root, slug, (db, projectId) => db.query<{content: string}, string[]>(`
         SELECT c.content FROM parax_cases c JOIN parax_plans p ON p.id = c.plan_id AND p.project_id = c.project_id
         WHERE p.project_id = ? AND p.plan_key = ?`)

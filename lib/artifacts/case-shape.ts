@@ -24,7 +24,7 @@ interface Block {
 const SCENARIO_HEADING = /^ {0,3}###(?:[ \t]|$)/;
 
 // 场景外的分组标题和独立评审记录标题
-const GROUP_HEADING = /^ {0,3}(?:##(?:[ \t]|$)|#{4,6}[ \t]+Independent Review Evidence(?:[ \t]+#+)?[ \t]*$)/;
+const GROUP_HEADING = /^ {0,3}(?:#{1,2}(?:[ \t]|$)|#{4,6}[ \t]+Independent Review Evidence(?:[ \t]+#+)?[ \t]*$)/;
 
 /**
  * 标记 Markdown 围栏和 Gherkin 文档字符串内的非结构行

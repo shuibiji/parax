@@ -49,7 +49,7 @@ function fixture(): {root: string; runDir: string; target: string} {
         "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
     );
     mkdirSync(runDir, {recursive: true});
-    const target = join(root, "approved image\\part|target.png");
+    const target = join(root, process.platform === "win32" ? "approved image #target.png" : "approved image\\part|target.png");
     writeFileSync(target, PNG_A);
     createQaRun({
         stateRoot: root, slug: "owner-repo", runId: "10000000-0000-4000-8000-000000000001", owner: "qa",

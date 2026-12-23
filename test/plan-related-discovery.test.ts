@@ -84,6 +84,7 @@ function run(
         env: {
             ...process.env,
             HOME: fx.home,
+            PARAX_PROJECT_SLUG: undefined,
             PARAX_STATE_ROOT: fx.state,
         },
         encoding: "utf8",

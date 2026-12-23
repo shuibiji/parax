@@ -78,13 +78,13 @@ const git = (cwd: string, ...args: string[]): void => {
  * @returns 命令计算出的 DIFF_BASE
  */
 function runDiffBase(base: string): string {
-    const line = extractDiffBaseLine().replaceAll("<base>", base);
+    const line = extractDiffBaseLine();
     // 单独输出赋值命令的退出码，避免后续 printf 掩盖失败
     const result = Bun.spawnSync(
         ["bash", "-c", `${line}\n_rc=$?\nprintf '%s\\n%s' "$_rc" "$DIFF_BASE"`],
         {
             cwd: repo,
-            env: {...process.env, GIT_TERMINAL_PROMPT: "0"},
+            env: {...process.env, GIT_TERMINAL_PROMPT: "0", BASE_BRANCH: base},
             stdout: "pipe",
             stderr: "pipe",
         },
@@ -141,6 +141,20 @@ describe.serial("progress detection distinguishes all three baseline results", (
             runDiffBase("no-such-branch-anywhere"),
             "An unresolvable baseline did not fall back to an empty string",
         ).toBe("");
+    });
+
+    test("preflight lists every new path even when Git hides untracked files", () => {
+        git(repo, "config", "status.showUntrackedFiles", "no");
+        writeFileSync(join(repo, "new file.txt"), "untracked\n");
+        const command = skill().match(/\*\*New invocation:\*\* run `(git status [^`]+)`/)![1]!;
+        const result = Bun.spawnSync(["bash", "-c", command], {cwd: repo});
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString()).toContain("new file.txt");
+    });
+
+    test("a baseline containing parentheses is passed literally", () => {
+        git(repo, "branch", "release(2026)");
+        expect(runDiffBase("release(2026)")).toBe(head());
     });
 
     test("a local base is used when origin/base is unavailable", () => {

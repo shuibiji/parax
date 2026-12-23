@@ -4,7 +4,7 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, dirname, join, sep} from "node:path";
+import {basename, delimiter, dirname, join, sep} from "node:path";
 import type {ContextCheckpoint} from "../lib/artifacts/context-checkpoint";
 import {withParaxDb, withParaxDbReadOnly} from "../lib/db";
 
@@ -246,7 +246,8 @@ describe("Context Save entry", () => {
         git("mv", "old name.ts", "new name.ts");
         rmSync(join(workdir, "removed.ts"));
         writeFileSync(join(workdir, "README.md"), "changed\n");
-        writeFileSync(join(workdir, "line\nreturn\r.ts"), "untracked\n");
+        const untracked = process.platform === "win32" ? "line return.ts" : "line\nreturn\r.ts";
+        writeFileSync(join(workdir, untracked), "untracked\n");
         const subdir = join(workdir, "nested");
         mkdirSync(subdir);
         writeFileSync(join(subdir, "todo"), "note");
@@ -255,7 +256,7 @@ describe("Context Save entry", () => {
         const gathered = execute("### Step 1 — Gather current state");
         expect(gathered.status, gathered.stderr).toBe(0);
         const state = JSON.parse(gathered.stdout);
-        expect(state).toMatchObject({git_applicable: true, branch: "main", files_modified: ["README.md", "line\nreturn\r.ts", "nested/todo", "new name.ts", "removed.ts"]});
+        expect(state).toMatchObject({git_applicable: true, branch: "main", files_modified: ["README.md", untracked, "nested/todo", "new name.ts", "removed.ts"]});
         expect(state.status).toContain("README.md");
         expect(state.diff_stat).toContain("removed.ts");
         expect(state.staged_diff_stat).toContain("old name.ts");
@@ -305,10 +306,12 @@ describe("Context Save entry", () => {
         const prepared = execute("### Step 4 — Prepare private input");
         expect(prepared.status, prepared.stderr).toBe(0);
         const path = prepared.stdout.replace("CONTEXT_INPUT=", "");
-        expect(lstatSync(path).mode & 0o777).toBe(0o600);
+        if (process.platform !== "win32") {
+            expect(lstatSync(path).mode & 0o777).toBe(0o600);
+        }
         writeFileSync(path, `${JSON.stringify(input())}\n`);
         const runtime = join(home, "runtime with spaces");
-        symlinkSync(ROOT, runtime);
+        symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
         const result = execute("### Step 5 — Publish and report", {PARAX_ROOT: runtime, CONTEXT_INPUT: path});
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toMatchObject({changed: true, checkpoint: input()});
@@ -325,7 +328,7 @@ describe("Context Save entry", () => {
         mkdirSync(bin);
         writeFileSync(join(bin, "rm"), "#!/bin/sh\nexit 9\n", {mode: 0o700});
         const retained = inputFile(input());
-        const success = execute("### Step 5 — Publish and report", {CONTEXT_INPUT: retained, PATH: `${bin}:${process.env.PATH}`});
+        const success = execute("### Step 5 — Publish and report", {CONTEXT_INPUT: retained, PATH: `${bin}${delimiter}${process.env.PATH}`});
         expect(success.status, success.stderr).toBe(0);
         expect(JSON.parse(success.stdout).changed).toBe(true);
         expect(success.stderr).toContain("Temporary input cleanup failed");
@@ -337,7 +340,7 @@ describe("Context Save entry", () => {
         mkdirSync(bin);
         writeFileSync(join(bin, "ps"), "#!/bin/sh\nprintf 'Fixture process start\\n'\n", {mode: 0o700});
         writeFileSync(join(bin, "date"), "#!/bin/sh\ncase \"$1\" in\n-d|-j) printf '100\\n' ;;\n*) printf '%s\\n' \"$FIXTURE_NOW\" ;;\nesac\n", {mode: 0o700});
-        const env = {PATH: `${bin}:${process.env.PATH}`, FIXTURE_NOW: "160"};
+        const env = {PATH: `${bin}${delimiter}${process.env.PATH}`, FIXTURE_NOW: "160"};
         expect(execute("### Step 3 — Try to determine session duration", env).stdout).toContain("SESSION_DURATION_S=60");
         expect(execute("### Step 3 — Try to determine session duration", {...env, FIXTURE_NOW: "99"}).stdout).toContain("SESSION_DURATION_S=unknown");
     });
@@ -346,7 +349,7 @@ describe("Context Save entry", () => {
         const bin = join(home, "bin");
         mkdirSync(bin);
         writeFileSync(join(bin, "ps"), "#!/bin/sh\nexit 1\n", {mode: 0o700});
-        const result = execute("### Step 3 — Try to determine session duration", {PATH: `${bin}:${process.env.PATH}`});
+        const result = execute("### Step 3 — Try to determine session duration", {PATH: `${bin}${delimiter}${process.env.PATH}`});
         expect(result.stdout).toContain("SESSION_DURATION_S=unknown");
     });
 });
@@ -359,8 +362,10 @@ describe("Context checkpoint writer", () => {
         const text = withParaxDbReadOnly(stateRoot, (db) =>
             db.query<{content: string}, []>("SELECT content FROM parax_context_checkpoints").get()!.content)!;
         expect(text.startsWith('---\nstatus: in-progress\nbranch: "main"\ntimestamp: "2026-08-12T12:00:00.000Z"\nsession_duration_s: 125\nfiles_modified:\n  - "a.ts"\n  - "z.ts"\n---\n')).toBe(true);
-        expect(lstatSync(join(stateRoot, "parax.db")).mode & 0o777).toBe(0o600);
-        expect(lstatSync(stateRoot).mode & 0o777).toBe(0o700);
+        if (process.platform !== "win32") {
+            expect(lstatSync(join(stateRoot, "parax.db")).mode & 0o777).toBe(0o600);
+            expect(lstatSync(stateRoot).mode & 0o777).toBe(0o700);
+        }
         expect(JSON.parse(run(["read", result.path]).stdout)).toEqual({path: result.path, checkpoint: result.checkpoint});
     });
 
@@ -503,10 +508,18 @@ describe("Context checkpoint list and read", () => {
     });
 
     test("reports an unreadable database as a failure", () => {
-        save();
-        chmodSync(join(stateRoot, "parax.db"), 0);
+        const db = join(stateRoot, "parax.db");
+        if (process.platform === "win32") {
+            // Windows 下用同名目录让 SQLite 拒绝打开数据库
+            mkdirSync(db, {recursive: true});
+        } else {
+            save();
+            chmodSync(db, 0);
+        }
         const result = run(["list"]);
-        chmodSync(join(stateRoot, "parax.db"), 0o600);
+        if (process.platform !== "win32") {
+            chmodSync(db, 0o600);
+        }
         expect(result.status).toBe(2);
         expect(result.stdout).toBe("");
         expect(result.stderr).toContain("unable to open database file");
@@ -519,12 +532,15 @@ describe("Context checkpoint list and read", () => {
         expect(existsSync(project)).toBe(false);
         mkdirSync(project, {recursive: true});
         renameSync(project, relocated);
-        chmodSync(relocated, 0o750);
-        symlinkSync(relocated, project);
+        if (process.platform !== "win32") {
+            chmodSync(relocated, 0o750);
+        }
+        const mode = lstatSync(relocated).mode;
+        symlinkSync(relocated, project, "dir");
         expect(save().changed).toBe(true);
         expect(run(["read", first.path]).status).toBe(0);
         const next = save(input(), {PARAX_STATE_ROOT: `${home}//state///`});
-        expect(lstatSync(relocated).mode & 0o777).toBe(0o750);
+        expect(lstatSync(relocated).mode & 0o777).toBe(process.platform === "win32" ? mode & 0o777 : 0o750);
         expect(dirname(next.path)).toBe(checkpointDir());
         expect(run(["read", next.path], undefined, {PARAX_STATE_ROOT: `${home}//state///`}).status).toBe(0);
         expect(JSON.parse(run(["list", "--all"]).stdout).checkpoints).toHaveLength(3);

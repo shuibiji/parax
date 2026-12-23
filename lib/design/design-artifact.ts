@@ -222,8 +222,8 @@ export function saveDesign(db: Database, projectId: string, userId: string, row:
         });
     }
     if (row.images && row.project) {
-        const project = row.project;
-        const images = [...new Set(row.images)].filter((path) => path.startsWith(project + sep)).map((path) => ({
+        const project = realpathSync(row.project);
+        const images = [...new Set(row.images.map(path => realpathSync(path)))].filter((path) => path.startsWith(project + sep)).map((path) => ({
             id: newId(), path: relative(project, path).split(sep).join("/"), size: statSync(path).size,
         }));
         const data = JSON.stringify(images);

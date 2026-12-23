@@ -10,7 +10,7 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | Learn 的二级前言、模板展开、两宿主生成路径和外部宿主的工具名替换 |
+| [Skill Build](scripts/gen-skill-docs.md) | Learn 的二级前言、模板展开、三宿主生成路径和各宿主的工具名适配 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 启动、项目定位、交互和收尾规则及其顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
 | [Host Documents](scripts/host-docs.md) | 宿主名称、运行时路径、frontmatter 和元数据适配 |
@@ -261,7 +261,7 @@ log 成功以退出零为准，无需返回 JSON。remove 校验输入后，`par
 
 直接生产消费链为“上游公共捕获或本入口 log → `parax.db:parax_learnings` → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后各消费者按各自接口读取同一账本，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读取账本，收尾是否另有经验写入按公共合同如实区分。
 
-导出固定片段在 Bash/Bun 中运行，搜索结果的 JSON 经标准输入传递。Learn 的管理操作只用 search、log、remove、stats 四个命令和公共占位。Claude 与 Codex 使用同一账本、字段和操作效果；需要用户决定时使用宿主实际可用工具或交互消息，无法取得必要授权或内容时停止。
+导出固定片段在 Bash/Bun 中运行，搜索结果的 JSON 经标准输入传递。Learn 的管理操作只用 search、log、remove、stats 四个命令和公共占位。Claude、Codex 和 AGY 使用同一账本、字段和操作效果；需要用户决定时使用宿主实际可用工具或交互消息，无法取得必要授权或内容时停止。
 
 ## Project Search and Export
 
@@ -275,7 +275,7 @@ export → 查询可见索引 → 有匹配则输出 Markdown，否则报告找�
 | Branch | Behavior |
 |---|---|
 | `parax.db` 缺席 | 索引结果为空，搜索仍检查工作树 |
-| 仓根文档 | 用 `inspectTodos`、`inspectDesignSystem` 检查 `TODOS.md`、`DESIGN.md`，按不区分大小写的子串匹配，命中标为 `worktree`，不入库、不作为索引导出 |
+| 仓根文档 | 用 `inspectTodos`、`inspectDesignSystem` 检查 `TODOS.md`、`DESIGN.md`，直接在检查返回的正文中按不区分大小写的子串匹配，命中标为 `worktree`，不入库、不作为索引导出 |
 | 缺文件或无工作树 | 跳过缺席项 |
 | 文件格式无效 | 报告错误，保留其他命中，退出 1 |
 | 索引无匹配或无权读取 | 搜索无该项，导出报错退出 1 |

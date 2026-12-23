@@ -61,6 +61,60 @@ afterEach(() => {
     rmSync(root, {recursive: true, force: true});
 });
 
+test("Ship includes untracked entries even when the project hides them by default", () => {
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md.tmpl"), "utf8");
+    const command = ship.match(/2\. Run `(git status[^`]*)`/)![1]!;
+    expect(exec(["git", "config", "status.showUntrackedFiles", "no"]).rc).toBe(0);
+    mkdirSync(join(repo, "bin"));
+    writeFileSync(join(repo, "bin/worker"), "");
+    expect(exec(["bash", "-c", command]).out).toContain("bin/worker");
+});
+
+test("distribution checks every delivery path, including pending work", () => {
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md.tmpl"), "utf8");
+    const distribution = ship.split("## Step 2:")[1]!.split("## Step 3:")[0]!;
+    expect(distribution).toMatch(/committed, staged, unstaged and untracked/);
+    expect(distribution).not.toContain("head -5");
+});
+
+test("completion and scope audits inherit the merged remote base", () => {
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md.tmpl"), "utf8");
+    const merge = ship.split("## Step 3:")[1]!.split("{{SECTION:tests}}")[0]!;
+    expect(merge).toMatch(/`DIFF_BASE`.*Completion Audit.*Scope Drift/);
+});
+
+test("existing suites resolve unclear commands before skipping bootstrap", () => {
+    const tests = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md.tmpl"), "utf8");
+    const existing = tests.split("**If an existing suite is found**")[1]!.split("When no tests are found")[0]!;
+    expect(existing).toMatch(/command.*unclear.*ask/i);
+    expect(existing).toMatch(/save.*only with permission/i);
+});
+
+test("bootstrap preserves existing CI before creating a workflow", () => {
+    const tests = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md.tmpl"), "utf8");
+    const ci = tests.split("### B5.5.")[1]!.split("### B6.")[0]!;
+    expect(ci).toMatch(/preserve existing CI/i);
+    expect(ci).toMatch(/non-GitHub CI.*skip/i);
+    expect(ci).toMatch(/missing.*authorized.*create/i);
+});
+
+test("coverage dispatch carries permission and returns test receipts before its four-field result", () => {
+    const coverage = readFileSync(join(import.meta.dir, "../skills/ship/sections/test-coverage.md.tmpl"), "utf8");
+    const dispatch = coverage.split("**Subagent prompt:**")[1]!.split("After your analysis")[0]!;
+    expect(dispatch).toMatch(/permission.*LABEL.*TEST_COMMAND/);
+    expect(dispatch).toContain('parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"');
+    expect(dispatch).toMatch(/command.*exit.*receipt/);
+    expect(coverage).toContain("{tests_added.length} test files");
+});
+
+test("replacement QA runs update both delivery consumers from one final receipt", () => {
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md.tmpl"), "utf8");
+    const gate = ship.split("## Step 16:")[1]!.split("## Step 17:")[0]!;
+    expect(gate).toMatch(/SHIP_QA_RUN_DIR.*qa_run_id.*qa_result.*qa_unverified/);
+    expect(gate).toMatch(/documentation commit.*PR.*ledger/i);
+    expect(ship.split("## Step 20:")[1]!).toMatch(/qa_unverified\*\*:.*final applicable.*PR/);
+});
+
 test("Step 4 detects Maven, Gradle and Django projects and offers offline test frameworks", () => {
     const template = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md.tmpl"), "utf8");
     const step = template.split("## Step 5:")[0]!;

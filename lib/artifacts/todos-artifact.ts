@@ -41,11 +41,10 @@ export interface TodoMutationResult {
 }
 
 // 待办文档检查结果
-export interface TodosInspection {
-    status: TodosStatus;
-    errors: string[];
-    content?: string;
-}
+export type TodosInspection =
+    | {status: "missing"; errors: []}
+    | {status: "canonical"; errors: []; snapshot: TodosSnapshot}
+    | {status: "invalid"; errors: string[]; content?: string};
 
 // 整理时一条待办共有的字段，已有编号的条目用 id，没有编号的用 sourceKey
 interface TodoReorganizeFields extends Omit<TodoInput, "sourceKey"> {
@@ -179,7 +178,7 @@ function readTodosFile(target: string): TodosFile | null {
     const bytes = readFileSync(target);
     let content: string;
     try {
-        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+        content = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes);
     } catch {
         throw new Error(`TODOS.md is not valid UTF-8: ${target}`);
     }
@@ -1035,7 +1034,7 @@ export function todoId(component: string, sourceKey: string): string {
 /**
  * 检查待办文档是否存在并符合规范
  * @param target 待办文档路径
- * @returns 文档状态和错误列表
+ * @returns 文档状态、错误列表及校验通过的快照
  */
 export function inspectTodos(target: string): TodosInspection {
     try {
@@ -1045,7 +1044,7 @@ export function inspectTodos(target: string): TodosInspection {
         }
         const status = parsedStatus(file.parsed);
         if (status === "canonical") {
-            return {status, errors: []};
+            return {status, errors: [], snapshot: readTodosSnapshot(file)};
         }
         return {status, errors: file.parsed.errors, content: file.content};
     } catch (error) {
@@ -1054,12 +1053,12 @@ export function inspectTodos(target: string): TodosInspection {
 }
 
 /**
- * 严格读取完整待办内容供下游消费
- * @param target 待办文档路径
+ * 从待办文档或已校验的解析结果取得完整快照
+ * @param source 待办文档路径或已通过规范检查的文档
  * @returns 规范正文及开放和已完成记录
  */
-export function readTodosSnapshot(target: string): TodosSnapshot {
-    const {content, parsed} = ensureCanonical(readTodosFile(target));
+export function readTodosSnapshot(source: string | TodosFile): TodosSnapshot {
+    const {content, parsed} = typeof source === "string" ? ensureCanonical(readTodosFile(source)) : source;
     return {
         content,
         open: parsed.items.filter((item) => item.state === "open").map(todoRecord),

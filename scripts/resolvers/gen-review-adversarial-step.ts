@@ -15,6 +15,7 @@ export function genReviewAdversarialStep(host = "claude"): string {
     const {local, dispatch, ask} = reviewParticipants(host);
     const structured = host !== "codex" ? `### Pass 3 — Codex Structured Review (large diff or review target unresolved)
 
+This unfiltered check requires repository-wide read permission. For a restricted target, this pass is unavailable. Do not run it; report the scope limit and record \`gate: informational\` if the check was required for Codex.
 When the size or user override calls for Pass 3 (including unknown size), run it only if \`REVIEW_AGENT = codex\`, the switch read returned \`enabled\` and the probe succeeded.
 If Pass 2 returned \`auth_failed\` or \`unavailable\`, do not invoke Codex again; record \`gate: informational\` when Pass 3 was required.
 In this shell, set \`_REPO_ROOT\` to this review target's reported \`REPO_ROOT\` (empty if unavailable) and \`DIFF_BASE_REF\` to the exact reference printed by the probe.
@@ -107,14 +108,16 @@ into the verdict, not after it.
 
 ### Detect diff scale
 
+Run the probe below only for a repository-wide target. For a restricted review, reuse the parent's root, base, and authorized tracked and untracked evidence. Measure only those changes, keep unknown size unresolved, and report exclusions as unreviewed. Every pass inherits the same read scope, even on a user override.
+
 Replace \`<base>\` with the final target selected by the parent workflow as one shell-quoted word. In Review this includes a selected \`status.base\` fallback.
 
 \`\`\`bash
 _REPO_ROOT=$(git rev-parse --show-toplevel) || _REPO_ROOT=""
 _base=<base>
-DIFF_BASE_REF="origin/$_base"
+DIFF_BASE_REF="refs/remotes/origin/$_base"
 if ! DIFF_BASE=$(git merge-base "$DIFF_BASE_REF" HEAD 2>/dev/null); then
-  DIFF_BASE_REF="$_base"
+  DIFF_BASE_REF="refs/heads/$_base"
   DIFF_BASE=$(git merge-base "$DIFF_BASE_REF" HEAD) || {
     printf 'git merge-base failed (exit %s)\\n' "$?" >&2
     DIFF_BASE=""
@@ -199,7 +202,7 @@ the file first sets \`ADVERSARIAL_PROMPT_FILE\` to that path.
 Pass 1 and Pass 2 read this same material. It contains, in order:
 
 1. Start with this filesystem boundary: "${FILESYSTEM_BOUNDARY}"
-2. Give both reviewers the probe's \`REPO_ROOT\`, \`baseState\`, and \`DIFF_BASE\`. From the repository root, list untracked files with
+2. Give both reviewers the exact authorized paths, \`REPO_ROOT\`, \`baseState\`, and \`DIFF_BASE\`. For a restricted target replace every repository-wide command in items 2 and 3 with reads limited to those paths, preserving the source and fixture rules. Include only authorized material. For repository-wide reviews, from the repository root, list untracked files with
    \`git ls-files --others --exclude-standard\`. For untracked symlinks, review the link text without opening the target. Report unreadable ranges, and do not substitute \`git diff HEAD\` or claim a clean review of an unreadable target.
 3. Use the repository's test and fixture conventions for both tracked and untracked paths. For example, from the repository root:
    - Source (full patch): \`git diff --no-ext-diff --no-textconv "$DIFF_BASE" -- . ':(exclude,glob)**/test/**' ':(exclude,glob)**/tests/**' ':(exclude,glob)**/fixtures/**' ':(exclude)*.test.*' ':(exclude)*.spec.*'\`. Read untracked source files in full.
@@ -236,11 +239,11 @@ or timed-out subagent is non-blocking: tag \`[subagent-unavailable]\` and contin
 
 When \`REVIEW_AGENT\` is \`claude\` or \`agy\`, the reviewer has no shell. Keep the shared prompt unchanged.
 For Pass 2 only, copy it to a separate private file and append the full tracked patch, untracked inventory and link text
-from the parent's Git commands. Give the reviewer paths to read untracked regular files in full. Never give
+from the parent's Git commands only within that read scope. Give the reviewer only authorized paths to read untracked regular files in full. Never give
 this supplement to Pass 1. Use the copy as the prompt below and remove it after recording the result.
 
 Only if available, set \`REVIEW_AGENT\` from preflight, \`ADVERSARIAL_PROMPT_FILE\` to the exact Pass 2 prompt path and
-\`_REPO_ROOT\` to the probe's printed \`REPO_ROOT\` (empty if unavailable) in this Bash call:
+\`_REPO_ROOT\` to the parent's scoped \`REPO_ROOT\` or the full probe's printed root (empty if unavailable) in this Bash call:
 \`REPO_ROOT="$_REPO_ROOT" bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run challenge --agent "$REVIEW_AGENT" < "$ADVERSARIAL_PROMPT_FILE"\`.
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Parse the JSON:
 a successful command with \`status:"ok"\` and non-empty \`agent_text\` returned a response. Count it as a review source only if it reviewed changes.

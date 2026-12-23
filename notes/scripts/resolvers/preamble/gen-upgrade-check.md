@@ -34,7 +34,7 @@ SESSION_KIND 是 spawned ─▶ 静默跳过
 ## Tests
 
 - `test/gen-upgrade-check.test.ts`：核对跳过条件、两种通知的文字与顺序、传入的运行时路径和返回原任务的指引。
-- `test/preamble-assembly.test.ts`：核对本节在两种宿主的一级、二级前言中的位置。
-- `test/upgrade-skill-contract.test.ts`：核对 `review` 在两种宿主上指向的升级路径，以及目标文档的内联章节和选项。
+- `test/preamble-assembly.test.ts`：核对本节在三家宿主的一级、二级前言中的位置。
+- `test/upgrade-skill-contract.test.ts`：核对 Claude 和 Codex 的 `review` 升级路径，以及三家宿主升级正文的内联章节和选项。
 - `test/preamble-bash-execution.test.ts`：执行启动块，核对它输出的升级通知。
 - `test/upgrade-check.test.ts`：直接运行检查器，核对升级标记、缓存和通知输出。

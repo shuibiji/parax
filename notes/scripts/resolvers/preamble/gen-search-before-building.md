@@ -52,7 +52,7 @@ Skill 有搜索步骤 ─▶ 按它规定的流程和权限执行；用户拒绝
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 组装前言 | 一级略过本节；二级把本节放在 `Context Health` 之后、`Completion Status` 之前 | `genPreamble` | `test/preamble-assembly.test.ts`：核对两个等级的小节顺序 |
-| 引用理念文档 | 用传入的运行时目录拼出 `PARAX.md` 路径，构建时按宿主配置处理 | `genSearchBeforeBuilding`、`applyPathRewrites` | `test/gen-search-before-building.test.ts`：自定义目录和双宿主路径 |
+| 引用理念文档 | 用传入的运行时目录拼出 `PARAX.md` 路径，构建时按宿主配置处理 | `genSearchBeforeBuilding`、`applyPathRewrites` | `test/gen-search-before-building.test.ts`：自定义目录和三家宿主路径 |
 | 代码行为、技术事实、可行性、风险、执行结果 | 要证据：直接确认的事实按有效证据引用，其余结论说明来源和把握程度 | `genSearchBeforeBuilding` | `test/gen-search-before-building.test.ts`：证据要求 |
 | 用户的目标、偏好和约束 | 当作需求，无需用户举证；技术问题按证据处理，需要用户取舍的冲突交给用户 | 同上 | `test/gen-search-before-building.test.ts`：用户需求不要求证明，冲突时请用户决定 |
 | 有效证据 | 四种证据各自要给的内容 | 同上 | `test/gen-search-before-building.test.ts`：有效证据表 |
@@ -71,11 +71,11 @@ Skill 有搜索步骤 ─▶ 按它规定的流程和权限执行；用户拒绝
 
 ## Dependencies
 
-唯一入参 `runtimeRootVar` 是运行时目录表达式，本节用它拼出 `${runtimeRootVar}/PARAX.md`。正式构建传入 `${PARAX_ROOT}`；Claude 和 Codex 对该路径的处理见[宿主文档](../../host-docs.md#flow)。两种宿主都将 `PARAX.md` 声明为运行时资源，安装时复制到各自的持久运行时目录，见[宿主配置](../../host-config.md#purpose)。
+唯一入参 `runtimeRootVar` 是运行时目录表达式，本节用它拼出 `${runtimeRootVar}/PARAX.md`。正式构建传入 `${PARAX_ROOT}`；Claude、Codex 和 AGY 对该路径的处理见[宿主文档](../../host-docs.md#flow)。三家宿主都将 `PARAX.md` 声明为运行时资源，安装时复制到各自的持久运行时目录，见[宿主配置](../../host-config.md#purpose)。
 
 ## Tests
 
-- `test/gen-search-before-building.test.ts`：核对小节标题、证据要求、复用顺序、修复根因和提问时机，以及自定义目录和双宿主的理念文档路径。
-- `test/preamble-assembly.test.ts`：核对两种宿主的一级、二级前言各有哪些小节，以及小节的顺序。
-- `test/parax-ethos-contract.test.ts`：核对二级前言对理念文档的引用，以及[发布归档](../../../install-doc.md#release-assets)与两种宿主的运行时资源清单。
-- `test/resolver-render-matrix.test.ts`：检查两种宿主渲染模板后有无未展开的占位符，并检查 Codex 改写后有无残留的 `${PARAX_ROOT}` 原式。
+- `test/gen-search-before-building.test.ts`：核对小节标题、证据要求、复用顺序、修复根因和提问时机，以及自定义目录和三家宿主的理念文档路径。
+- `test/preamble-assembly.test.ts`：核对三家宿主的一级、二级前言各有哪些小节，以及小节的顺序。
+- `test/parax-ethos-contract.test.ts`：核对二级前言对理念文档的引用，以及[发布归档](../../../install-doc.md#release-assets)与 Claude 和 Codex 的运行时资源清单。
+- `test/resolver-render-matrix.test.ts`：检查三家宿主渲染模板后有无未展开的占位符，并检查 Codex 改写后有无残留的 `${PARAX_ROOT}` 原式。

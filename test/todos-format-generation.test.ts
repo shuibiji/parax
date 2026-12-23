@@ -62,10 +62,10 @@ describe("TODOS format generation", () => {
             + "- **P4** — Someday: a good idea with no urgency.");
     });
 
-    test("npm and both host runtimes expose docs through their declared roots", () => {
+    test("the release package and all three host runtimes expose docs through their declared roots", () => {
         const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {files?: string[]};
         expect(pkg.files?.some((entry) => entry.replace(/\/$/, "") === "docs")).toBe(true);
-        for (const hostName of ["claude", "codex"] as const) {
+        for (const hostName of ["claude", "codex", "agy"] as const) {
             expect(getHostConfig(hostName).runtimeRoot.globalSymlinks).toContain("docs");
         }
     });

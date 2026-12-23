@@ -6,7 +6,7 @@ import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 import {
     listFinalizedDesigns,
@@ -63,7 +63,7 @@ describe("finalized design", () => {
         try {
             process.env.TZ = "America/Los_Angeles";
             setSystemTime(new Date("2026-01-01T01:00:00Z"));
-            expect(fixture().designDir).toEndWith("/dashboard-20251231");
+            expect(basename(fixture().designDir)).toBe("dashboard-20251231");
         } finally {
             setSystemTime();
             if (tz === undefined) {
@@ -198,20 +198,21 @@ describe("finalized design", () => {
         expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.vue"]);
     });
 
-    test("keeps the previous format when the replacement fails at commit", () => {
+    test.each([["vanilla", "html"], ["vue", "vue"]])("preserves the old page when the %s replacement fails at commit", (framework, extension) => {
         const fx = fixture();
         const saved = writeFinalizedDesign(fx);
-        // 延迟外键检查，让格式切换在提交时失败
+        // 延迟外键检查，让成品替换在提交时失败
         writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
             db.run(`CREATE UNIQUE INDEX saved_meta ON parax_designs(meta_json);
                 CREATE TABLE pending (meta TEXT REFERENCES parax_designs(meta_json) DEFERRABLE INITIALLY DEFERRED)`);
             db.run("INSERT INTO pending SELECT meta_json FROM parax_designs WHERE project_id = ?", [id]);
         });
-        const stagedPath = join(fx.root, "page.vue");
+        const stagedPath = join(fx.root, `page.${extension}`);
         writeFileSync(stagedPath, "<template>Replacement</template>");
-        expect(() => writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework: "vue"}}))
+        expect(() => writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework, iterations: 1}}))
             .toThrow("FOREIGN KEY constraint failed");
         expect(readFinalizedDesign(fx.designDir)).toEqual(saved);
+        expect(readdirSync(fx.designDir)).toEqual(["finalized.html"]);
     });
 
     test("reports a cleanup error and delivers the newly saved page", () => {

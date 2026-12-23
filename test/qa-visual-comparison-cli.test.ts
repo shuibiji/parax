@@ -5,7 +5,6 @@ import {seedPlan, seedCase} from "./helpers/artifact-handoff.ts";
 import {createQaRun} from "../lib/artifacts/qa-artifact";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
-    chmodSync,
     copyFileSync,
     existsSync,
     mkdirSync,
@@ -136,18 +135,21 @@ function fakeCodex(root: string, body: string, exitCode = 0): {bin: string; args
     const bin = join(root, "bin");
     mkdirSync(bin, {recursive: true});
     const argsPath = join(root, "codex-args.txt");
-    const script = join(bin, "codex");
-    writeFileSync(script, `#!/bin/sh
-printf '%s\\n' "$@" > "$FAKE_CODEX_ARGS"
-out=""
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = "--output-last-message" ]; then shift; out="$1"; fi
-  shift
-done
-if [ -n "$out" ]; then printf '%s' '${body}' > "$out"; fi
-exit ${exitCode}
+    const script = join(bin, "codex.cjs");
+    writeFileSync(script, `const {writeFileSync} = require("node:fs");
+const args = process.argv.slice(2);
+writeFileSync(process.env.FAKE_CODEX_ARGS, args.join("\\n") + "\\n");
+const out = args.indexOf("--output-last-message");
+if (out !== -1) {
+    writeFileSync(args[out + 1], ${JSON.stringify(body)});
+}
+process.exit(${exitCode});
 `);
-    chmodSync(script, 0o755);
+    if (process.platform === "win32") {
+        writeFileSync(join(bin, "codex.cmd"), `@"${process.execPath}" "${script}" %*\r\n`);
+    } else {
+        writeFileSync(join(bin, "codex"), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, {mode: 0o755});
+    }
     return {bin, argsPath};
 }
 
@@ -284,7 +286,7 @@ describe("QA visual comparison CLI", () => {
             summary: "Visible layout drift",
         }));
         const compared = command(fx, "compare", runDir, {
-            PATH: `${fake.bin}:${process.env.PATH ?? ""}`,
+            PATH: fake.bin,
             FAKE_CODEX_ARGS: fake.argsPath,
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
             VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
@@ -312,7 +314,7 @@ describe("QA visual comparison CLI", () => {
         writeFileSync(screenshot, PNG_B);
         const fake = fakeCodex(fx.root, "", 9);
         const compared = command(fx, "compare", runDir, {
-            PATH: `${fake.bin}:${process.env.PATH ?? ""}`,
+            PATH: fake.bin,
             FAKE_CODEX_ARGS: fake.argsPath,
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
             VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,

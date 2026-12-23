@@ -41,11 +41,11 @@ New review → Preamble → Prior Decisions before investigation or the first bu
             ├─ Report only, no permission or declined fix → leave formal business artifacts unchanged
             └─ Authorized source-consistent fix → read current complete CASE → complete checks for this save
                  ├─ Still invalid or beyond permission → do not save; explain remaining work
-                 └─ Shared same-path CASE save → actual-file comparison and recheck; no whole-run copy
+                 └─ Save the same CASE record → compare the stored body with the receipt and recheck; no whole-run copy
        → explain actual findings, saved fixes, open issues and affected earlier Engineering → existing shared learning and completion rules
 Publication failure or cancellation → stop subsequent writes, preserve actual results and diagnostics
 Continuation:
-  writer succeeded / readback pending → only actual-file comparison and recheck
+  writer succeeded / readback pending → only compare the stored body with the receipt and recheck
   review incomplete → retain completed checks and answers, continue remaining scope
   missing identity / permission / required evidence → NEEDS_CONTEXT or existing waiting rule; no guessed approval
   unreadable input / invalid claimed result → actual error and stop; readable malformed CASE awaiting review remains reviewable
@@ -58,7 +58,7 @@ Continuation:
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Missing Plan or absent CASE | 缺 Plan，或对应 CASE 和报告链接都没有时停止 | 说明缺少的输入，不自动生成 | 不转成主审或创建空 CASE |
-| Existing CASE | 从准确正式 Plan 名称取得唯一用例路径；有报告链接时核对指向 | 即使报告尚无链接，也读取已有文件全文 | 不将文件存在当作主审已完成 |
+| Existing CASE | 从准确正式 Plan 名称取得唯一用例路径；有报告链接时核对指向 | 即使报告尚无链接，也读取已有 CASE 全文 | 不将记录存在当作主审已完成 |
 | Broken link, unclear ownership or I/O failure | 链接错指、链接目标缺失或必要文件不可读时报告实际错误，停止依赖步骤；归属不明时询问准确输入 | 保留原路径，不另选文件 | 不按相似标题、mtime、当前分支或复审时间猜来源 |
 | Applicable upstream tasks | 按 [Primary Inputs](plan-case-review-doc.md#upstream-consumption) 读取同一 Plan 的适用任务 | 用 `TASK_FILE` 中的 `run_id` 读取交接批次；需要跨阶段汇总时读单独的临时来源视图 | 任务只作行为检查的来源，不覆盖正式 Plan |
 | Malformed readable CASE | 错误内容也是评审对象 | 使用原文和现有校验器的真实结果 | 不把格式错当作没有文件 |
@@ -68,7 +68,7 @@ Continuation:
 | No finding | 不编造问题 | 说明实际检查范围 | 不伪造修正或应用测试结果 |
 | Requirement or source conflict | 不替用户决定新需求，也不替未完成主审发布 Plan | 正式来源明确时，普通用例错误按授权修正；涉及未发布业务决定或来源自身矛盾时报告所属评审并停止依赖改写 | 不拿未发布工作稿或旧报告覆盖正式来源，也不把普通用例错误误作禁止修正的来源冲突 |
 | Report only or declined fix | 不修改 CASE、正式 Plan 及其他业务产物 | 交付发现和建议；临时文件与公共经验记录按已有规则处理 | 不进入 CASE 保存流程，不扩大其他产物的写入权限 |
-| Authorized fix | 只改符合已确认来源的内容 | 读取当前完整文件，完整检查后同路径保存、比对与复查，不留整轮副本 | 未涉及内容保留，正式 Plan 不变 |
+| Authorized fix | 只改符合已确认来源的内容 | 重读完整 CASE，检查后保存到同一条记录，读回比对与复查，不留整轮副本 | 未涉及内容保留，正式 Plan 不变 |
 | Invalid or excessive change | 不扩大修复权限 | 说明仍需要的决定或修改范围 | 不发布非法完整正文 |
 | Failure or cancellation | 不继续未完成写入 | 保留真实结果及诊断 | 不称回滚、不编造已保存报告 |
 | Same-run continuation | 只续做本次自身检查与获准修正 | 核对原 Plan／CASE、范围、实际答案和保存结果；已成功 writer 只补读回 | 不重问已答，不重复成功保存或公共经验记录，不接管主审 Plan／任务／日志／报告 |
@@ -80,7 +80,7 @@ Continuation:
 
 使用主审实际交接或用户明确指定的准确正式 Plan。按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 用当前项目和正式 Plan 的 `plan_key` 定位 `plan_id`，由 `readPlanCase` 读取该项目和 Plan 对应的完整 CASE。交接或用户给出的 CASE 引用、报告已有的链接都须与返回的 `path` 一致。报告尚无链接也照常读取已有记录。不按当前用户或复审时间另选 CASE，也不从 Plan 快照取用例正文。缺少明确来源时先补齐，不把需求覆盖检查降成无来源的格式检查。
 
-读取完整正式 Plan、实际完整 CASE，以及同一 Plan 的适用任务、两类失败模式、设计文字和批准图片。即使主审尚未完成也可复审已有 CASE；不读取主审尚未发布的工作稿来替代正式要求，也不因旧报告曾通过就跳过当前内容。上游任务按 `run_id` 读取，或使用临时 Plan 聚合视图；不向单批次 reader 传 Plan 引用，不创建新的读取模式。
+读取完整正式 Plan、实际完整 CASE，以及同一 Plan 的适用任务、两类失败模式、设计文字和批准图片。按 [Upstream Consumption](plan-case-review-doc.md#upstream-consumption) 用 `mockupPaths` 按原行顺序解析 `approvedMockups[].path`，逐行打开对应返回路径的 PNG。缺图时说明限制，按已确认文字继续检查；完整关联校验保留全部原键。即使主审尚未完成也可复审已有 CASE；不读取主审尚未发布的工作稿来替代正式要求，也不因旧报告曾通过就跳过当前内容。上游任务按 `run_id` 读取，或使用临时 Plan 聚合视图；不向单批次 reader 传 Plan 引用，不创建新的读取模式。
 
 默认检查整份用例。用户只要求检查部分（包括只出报告的局部复审）时，仍先按正式 Plan 完整的 `approvedMockups` 核对图片关联，再明确局部范围并将语义审查限定在该范围及受影响关系；写权限保持不变，未检查部分不说通过。检查遗漏、擅自增加需求、前后矛盾、含糊预期、重复场景、独立性、抽象层级和视觉关联。
 
@@ -96,7 +96,7 @@ Continuation:
 
 修改前按同一正式 Plan 重读当前完整 CASE，只整理本次要保存的完整正文，保留未涉及内容和用户修改，不维护整轮副本。保存前检查完整机器结构、正式快照的全部批准图关联和受影响语义；仅获局部授权时须保留其余正文。尚未合法或超出授权时不保存。
 
-复用主审 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 的 `savePlanCase`。事务内按项目和 `plan_id` 读取旧记录、核对报告引用，正文相同时复用，变更时一并保存正文和索引。只复用保存步骤，不执行主审的产物生成、反证、双声、Plan／任务发布和收尾。正式 Plan 的需求、任务、引用和评审报告保持不变。复审方用 `readPlanCase` 按同一正式 Plan 读回 CASE，与本次成功回执中的 `body` 全文比对并完成复查，再报告修正。通过后只清理本次保存新建的临时 `CASE_INPUT`，保留正式 CASE、待核输入和失败诊断。
+获准保存时，在状态根的 `tmp` 目录用 `mktemp` 创建 `case-input.XXXXXXXX`，随机占位符放在末尾。把完整正文写到返回的 `CASE_INPUT`，复用主审 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 的 `savePlanCase`。事务内按项目和 `plan_id` 读取旧记录、核对报告引用，正文相同时复用，变更时一并保存正文和索引。只复用保存步骤，不执行主审的产物生成、反证、双声、Plan／任务发布和收尾。正式 Plan 的需求、任务、引用和评审报告保持不变。复审方用 `readPlanCase` 按同一正式 Plan 读回 CASE，与本次成功回执中的 `body` 全文比对并完成复查，再报告修正。通过后只清理本次保存新建的临时 `CASE_INPUT`，保留正式 CASE、待核输入和失败诊断。
 
 ## Review Output
 
@@ -116,6 +116,6 @@ Continuation:
 
 ## Verification
 
-定向检查准确 Plan 派生的对应命名、实际报告链接、正式 Plan 与已保存用例冲突的处理，以及 report-only 不修改正式业务产物、受管临时文件和公共经验记录遵守既有规则、获准修改不越权、实际用例被读取、上游任务来源准确、坏格式能够被报告、图片不可用如实说明、局部范围不冒充整份通过，以及写入失败和取消时的实际结果。取消部分功能时，获准修正同一 CASE 并保留有效内容；需求或图片引用未同步时只报告归属、不代改来源、不缩小完整校验的图片列表。 获准修改直接保存同一文件；同轮保存成功只补读回、已答不重问、证据缺失停止、当前内容变化按授权复查，新复审重新读取来源；不加整轮 CASE 副本或主审收尾步骤。
+定向检查准确 Plan 派生的对应命名、实际报告链接、正式 Plan 与已保存用例冲突的处理，以及 report-only 不修改正式业务产物、受管临时文件和公共经验记录遵守既有规则、获准修改不越权、实际用例被读取、上游任务来源准确、坏格式能够被报告、图片不可用如实说明、局部范围不冒充整份通过，以及写入失败和取消时的实际结果。取消部分功能时，获准修正同一 CASE 并保留有效内容；需求或图片引用未同步时只报告归属、不代改来源、不缩小完整校验的图片列表。获准修改保存到同一条 CASE 记录；同轮保存成功只补读回、已答不重问、证据缺失停止、当前内容变化按授权复查，新复审重新读取来源；不加整轮 CASE 副本或主审收尾步骤。
 
 程序行为和模型语义分别验证；先查同类测试，付费单独批准。只在实现和真实验证完成后报告实现完成，不以合同存在、草稿文字或生成器输出冒充工具已经支持。

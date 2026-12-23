@@ -89,7 +89,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 1. 收集验证项：沿用同一 PLAN_PATH 的快照。Plan 读不了就说明实际原因，跳过本步并记 verification_result 为 skipped。可读取时提取本轮的 Success Criteria、P1 和 P2 任务的 Verify 行、验证或测试小节的检查，包括只写了预期结果的项
    其他小节的地址、页面和操作只在用于验证时纳入；略过明确推迟的项、Non-goals 和 P3 后续任务
    没有验证项 ─▶ 跳过，说明 `No verification steps found in plan — skipping auto-verification.`
-2. 查找页面目标：同一项已有明确、仍适用的确认目标就沿用；缺地址才依次查项目说明（Claude 用 CLAUDE.md，Codex 用 AGENTS.md；读取其中的开发地址或开发命令指定的地址、端口）、该 Plan 验证项写明的地址、常用本地端口
+2. 查找页面目标：同一项已有明确、仍适用的确认目标就沿用；缺地址才依次查项目说明（Claude 用 CLAUDE.md，Codex 和 AGY 用 AGENTS.md；读取其中的开发地址或开发命令指定的地址、端口）、该 Plan 验证项写明的地址、常用本地端口
    端口探针用 curl 依次检查 3000、8080、5173、4000、4321、8000；连接被拒（7）继续，curl 无法执行（126、127）保留原错并以原码退出；其他请求错误保留诊断后继续
    首个 HTTP 响应 ─▶ 输出 DEV_SERVER: <地址> (<状态码>)，退出 0，即使前一端口报错也将此地址作为候选交第 3 节；此处不提问、不用候选访问页面
    未得到响应 ─▶ 全部连接被拒时输出 NO_SERVER，退出 0；有其他请求错误时返回最后一次该类错误的退出码。按无服务或实际错误只跳过依赖探针的项，保留独立命令和另有明确地址的检查
@@ -127,20 +127,20 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 | ship 关卡四级 | 按优先级处理，沿用仍适用的同项选择和手工确认；B 推迟的逐条记 P1 待办并列进 PR，C、D 有意去掉的写进 PR；尚待手工确认的 UNVERIFIABLE 项默认逐条问，剩余超过 5 条时先列出这些项再选确认方式；任何 N 按 NOT DONE 停下；有 PARTIAL 且没有 NOT DONE 或 UNVERIFIABLE 时，在 PR 注明缺口并继续 | `SHIP_GATE` | `test/gen-review-completion-audit.test.ts`：ship 关卡顺序 |
 | Ship 计划验证 | 从冻结的 Plan 收集本轮 Success Criteria、P1/P2 Verify 和验证或测试检查；其他小节只收用于验证的内容，排除推迟项、Non-goals 和 P3 | `genShipPlanVerification` 生成 Step 8.1 及五个小节；无验证项直接说明原因 | 核对生成文本的标题层级、顺序和验证范围 |
 | Step 8.1 的 Plan 读不了 | 说明实际原因，整步跳过 | 沿用同一路径的快照，台账记 `skipped` | 直接单测核对跳过原因和台账值 |
-| 页面目标 | 沿用同项仍适用的确认目标；缺地址才看当前宿主的项目说明、该 Plan 验证项、常用端口 | 首个响应只产出 `DEV_SERVER` 候选；前一端口报错仍保留诊断 | 双宿主渲染各自只列一份说明；实际运行探针，核对候选地址、状态码、诊断及退出码 |
+| 页面目标 | 沿用同项仍适用的确认目标；缺地址才看当前宿主的项目说明、该 Plan 验证项、常用端口 | 首个响应只产出 `DEV_SERVER` 候选；前一端口报错仍保留诊断 | 三家宿主渲染各自只列一份说明；实际运行探针，核对候选地址、状态码、诊断及退出码 |
 | 无服务或探针失败 | 区分 `NO_SERVER` 与原错，只跳过依赖探针的项；独立命令和另有明确地址的检查继续 | 已无待验项才略过 qa-only 加载并报告原因 | 执行探针核对连接被拒、请求错误和 curl 执行失败；核对生成文本的依赖范围 |
 | QA-only 接手 | 即使只剩依赖候选的页面项也进入 intake；沿用已有决定，缺决定才问一次。归属和许可确认后才用候选解析相对路径、导航、取证；归属未确认或属于别处只跳过依赖项 | 第 3 节读取 qa-only，读取失败附原错；从 intake 开始，沿用 Ship Step 1 的平台和基线，跳过 QA-only 的前言和独立基线探测。只报告不修复，只验 Plan 项 | 核对生成文本指定的入口、复用的基线、先确认后用址和独立项继续；实际询问次数看模型运行记录 |
 | 验证结果与交付 | 有 FAIL 展示证据及已有截图，未决才问先修或披露后发布，均保留 fail；否则有未验证项或全未执行记 skipped，全部适用项通过记 pass | 有执行时 PR 按项计 N/M/K，未验证项注明原因且每项只进 K 一次；整步跳过写实际原因。台账取本次 Verify 结果 | 核对生成文本中 FAIL 与未验证项并存时仍计 K 且整轮记 fail；与后续有界 QA 分开 |
 
 ## Dependencies
 
-[`RESOLVERS`](../../../scripts/resolvers/index.ts) 将三个占位转给本生成器。Review 的 [plan-completion 分段](../../../skills/review/sections/plan-completion.md.tmpl) 在 Step 0 和范围检查后使用；Ship 的[同名分段](../../../skills/ship/sections/plan-completion.md.tmpl) 使用完成度清单与 Step 8.1 验证说明。项目说明文件名由 [Codex 宿主](../../../hosts/codex.ts) 改写。
+[`RESOLVERS`](../../../scripts/resolvers/index.ts) 将三个占位转给本生成器。Review 的 [plan-completion 分段](../../../skills/review/sections/plan-completion.md.tmpl) 在 Step 0 和范围检查后使用；Ship 的[同名分段](../../../skills/ship/sections/plan-completion.md.tmpl) 使用完成度清单与 Step 8.1 验证说明。项目说明文件名由 [Codex](../../../hosts/codex.ts) 和 [AGY](../../../hosts/agy.ts) 的宿主配置改写。
 
 [Scope Drift](gen-review-scope-drift.md#flow) 提供后备证据；推迟项使用[待办规则](gen-todos-policy.md#flow)的 add 模式；`bin/parax-learning.ts log` 及 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 的记录结果处理；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证第 3 节读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行。
 
 ## Tests
 
-`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁、三处注册和双宿主文件名；实跑基点命令、经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts`、`test/learning-application-contract.test.ts` 和 `test/resolver-coverage{,-negative}.test.ts` 覆盖相邻接口与测试登记。
+`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁、三处注册和三家宿主文件名；实跑基点命令、经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts`、`test/learning-application-contract.test.ts` 和 `test/resolver-coverage{,-negative}.test.ts` 覆盖相邻接口与测试登记。
 
 `test/skill-e2e-dynamic-generators.test.ts` 用 Review 和 Ship 的两道既有题分别核对存在性、格式符合或违规、证据缺失、文件缺失、仓库不可达，以及格式符合但另一项交付缺失时的 PARTIAL。两题都只读情境，不执行命令。
 

@@ -110,14 +110,16 @@ describe("version queue exit classification", () => {
      * @param exitCode 假命令退出码
      * @param stdout 假命令标准输出
      * @param stderr 假命令标准错误
+     * @param state 本轮排号使用的版本和级别
      * @returns 可执行脚本
      */
-    function withFakeNextVersion(exitCode: number, stdout: string, stderr = ""): string {
+    function withFakeNextVersion(exitCode: number, stdout: string, stderr = "",
+        state = "STATE=FRESH CURRENT_VERSION=1.0.0 BASE_VERSION=1.0.0 BUMP_LEVEL=patch"): string {
         const block = extractBlock("VERSION_FOR_QUEUE=");
         const fake =
             `_fake() { printf '%s\\n' "$@" > "$HOME/queue-args"; printf '%s' '${stdout}'; printf '%s' '${stderr}' >&2; return ${exitCode}; }`;
         return [
-            "STATE=CLEAN CURRENT_VERSION=1.0.0 BASE_VERSION=0.9.0 BUMP_LEVEL=patch",
+            state,
             fake,
             block.replace('bun "${PARAX_ROOT}/bin/parax-next-version.ts"', "_fake").replace("<base>", "main"),
             'echo "___NEW=$NEW_VERSION"',
@@ -158,6 +160,18 @@ describe("version queue exit classification", () => {
         expect(code).toBe(0);
         expect(out).toContain(`___JSON=${reply}`);
         expect(err).toContain("provider list failed");
+    });
+
+    test.each([
+        ["2.0.0", "", "major"],
+        ["1.3.0", "", "minor"],
+        ["1.2.4", "", "patch"],
+        ["1.3.0", "patch", "patch"],
+    ])("already bumped to %s with saved level '%s' passes %s to the allocator", (version, saved, expected) => {
+        const state = `STATE=ALREADY_BUMPED CURRENT_VERSION=${version} BASE_VERSION=1.2.3 BUMP_LEVEL=${saved}`;
+        const result = shell(withFakeNextVersion(0, '{"version":"1.3.0"}', "", state));
+        expect(result.code, result.err).toBe(0);
+        expect(readFileSync(join(home, "queue-args"), "utf8")).toContain(`--bump\n${expected}\n--current-version\n1.2.3\n`);
     });
 
     test("already-bumped reruns recompute the desired slot from the unchanged base", () => {

@@ -234,7 +234,7 @@ function detectHost(): "github" | "gitlab" | "unknown" {
 function readBaseVersion(base: string, versionPath: string, warnings: string[]): string {
     // 获取失败时继续读取现有远端引用
     runCommand("git", ["fetch", "origin", base, "--quiet"], 10_000);
-    const result = runCommand("git", ["show", `origin/${base}:${versionPath}`]);
+    const result = runCommand("git", ["show", `refs/remotes/origin/${base}:${versionPath}`]);
     if (!result.ok) {
         warnings.push(`could not read ${versionPath} at origin/${base}; assuming 0.0.0`);
         return "0.0.0";

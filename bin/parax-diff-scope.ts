@@ -86,7 +86,7 @@ function main(): void {
             mergeBase = execFileSync("git", ["merge-base", "--", base, "HEAD"], options).trim();
         }
         const tracked = execFileSync(
-            "git", ["diff", mergeBase, "--name-only", "-z"], options,
+            "git", ["diff", mergeBase, "--no-renames", "--name-only", "-z"], options,
         ).split("\0").filter(Boolean);
         const untracked = execFileSync(
             "git", ["ls-files", "--others", "--exclude-standard", "-z"], options,

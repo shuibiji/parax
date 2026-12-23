@@ -283,17 +283,14 @@ export async function listDesignBoards(daemon: EnsuredDesignDaemon): Promise<Lis
 
 /**
  * 在同一个看板上重新加载 HTML
- * @param options 守护进程、当前看板和 HTML 路径
+ * @param options 守护进程端口、当前看板编号和 HTML 路径
  */
 export async function reloadDesignBoard(options: {
-    daemon: EnsuredDesignDaemon;
-    board: PublishedDesignBoard;
+    port: number;
+    id: string;
     html: string;
 }): Promise<{reloaded: true}> {
-    if (options.board.url !== `http://127.0.0.1:${options.daemon.port}/boards/${options.board.id}/`) {
-        throw new Error("reload requires the exact current Board URL");
-    }
-    const response = await fetch(`${options.board.url}api/reload`, {
+    const response = await fetch(`http://127.0.0.1:${options.port}/boards/${options.id}/api/reload`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({html: options.html}),
@@ -303,18 +300,6 @@ export async function reloadDesignBoard(options: {
         throw new Error("reload design board returned an invalid response");
     }
     return {reloaded: true};
-}
-
-/**
- * 读取守护进程健康状态
- * @param daemon 守护进程连接
- */
-export async function designDaemonStatus(daemon: EnsuredDesignDaemon): Promise<Health> {
-    const result = await health(daemon.port);
-    if (result === null) {
-        throw new Error("design daemon is not responding");
-    }
-    return result;
 }
 
 /**

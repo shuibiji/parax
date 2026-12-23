@@ -120,6 +120,18 @@ describe("context checkpoint artifact", () => {
         expect(read(validCheckpoint().replace("status: in-progress", "status: completed").replace('"feature/auth"', "feature/auth")).status).toBe("completed");
     });
 
+    test("recognizes parent segments only at native path separators", () => {
+        const files_modified = ["..\\a.ts", "src/..\\b.ts"];
+        const value = {...input(), files_modified};
+        if (process.platform === "win32") {
+            for (const path of files_modified) {
+                expect(() => save({...value, files_modified: [path]})).toThrow("repository-relative paths");
+            }
+        } else {
+            expect(save(value).checkpoint.files_modified).toEqual(files_modified);
+        }
+    });
+
     test("preserves optional duration and escaped paths", () => {
         const parsed = read(validCheckpoint());
         const checkpoint = {...parsed, session_duration_s: 0, files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"]};

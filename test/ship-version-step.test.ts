@@ -88,6 +88,7 @@ describe("shared checklist step numbers", () => {
             join(ROOT, "skills/ship/sections/pre-merge-review.md"),
             "utf8",
         );
+        expect(preMerge).toMatch(/Fix-First Heuristic in the file read in Step 9 item 1/);
         for (const line of preMerge.split("\n")) {
             if (!line.includes("Step 2.3")) {
                 continue;

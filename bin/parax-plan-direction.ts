@@ -91,6 +91,24 @@ function semanticLine(value: unknown, label: string): string {
 }
 
 /**
+ * 按 Markdown 语法核对愿景标题和下一节的边界
+ * @param text 愿景正文
+ * @param expected 愿景内应出现的标题
+ */
+function matchesVisionHeadings(text: string, expected: string[]): boolean {
+    const headings: string[] = [];
+    const next = "## Scope Decisions";
+    // 末尾必须渲染出下一节标题，正文里的同名标题无法替代它
+    const rendered = Bun.markdown.render(`${text}\n\n${next}`, {
+        heading: (title, {level}) => {
+            headings.push(`${"#".repeat(level)} ${title}`);
+            return "<heading>";
+        },
+    });
+    return rendered.endsWith("<heading>") && JSON.stringify(headings) === JSON.stringify([...expected, next]);
+}
+
+/**
  * 规范允许换行的语义正文
  * @param value 待检查值
  * @param label 错误标签
@@ -105,7 +123,7 @@ function semanticBody(value: unknown, label: string): string {
         text.length === 0
         || text.includes("\r")
         || text.includes("\0")
-        || /^#{1,6}\s/m.test(text)
+        || !matchesVisionHeadings(text, [])
     ) {
         throw new Error(`${label} must be non-empty Markdown without headings`);
     }
@@ -417,7 +435,7 @@ function checkListBody(body: string, label: string): void {
  */
 function sectionBody(content: string, heading: string, nextHeading: string | null): string {
     const marker = `\n${heading}\n`;
-    const start = content.indexOf(marker);
+    const start = nextHeading === null ? content.lastIndexOf(marker) : content.indexOf(marker);
     if (start < 0) {
         throw new Error(`Plan Direction is missing ${heading}`);
     }
@@ -454,9 +472,11 @@ function readMatchingArtifact(row: PlanDirectionRow, identity?: {branch: string;
         throw new Error(`Plan Direction must use LF text without NUL and end with one LF: ${absolute}`);
     }
     const mode = header[4];
-    const headings = [...content.matchAll(/^## .+$/gm)].map((match) => match[0]);
+    // 愿景示例里可能也有同名标题，实际决定表在愿景之后
+    const scopeStart = content.lastIndexOf("\n## Scope Decisions\n");
+    const scope = content.slice(scopeStart);
+    const headings = [...scope.matchAll(/^#{2,3} .+$/gm)].map((match) => match[0]);
     const expectedHeadings = [
-        "## Vision",
         "## Scope Decisions",
         "## Accepted Scope (added to this plan)",
         "## Deferred to TODOS.md",
@@ -465,25 +485,23 @@ function readMatchingArtifact(row: PlanDirectionRow, identity?: {branch: string;
     if (JSON.stringify(headings) !== JSON.stringify(expectedHeadings)) {
         throw new Error(`Plan Direction has invalid section order: ${absolute}`);
     }
-    const subheadings = [...content.matchAll(/^### .+$/gm)].map((match) => match[0]);
-    const expectedSubheadings = mode === "EXPANSION"
-        ? ["### 10x Check", "### Platonic Ideal"]
-        : ["### 10x Check"];
-    if (JSON.stringify(subheadings) !== JSON.stringify(expectedSubheadings)) {
+    const vision = content.slice(header[0].length, scopeStart);
+    const expectedVision = ["## Vision", "### 10x Check", ...(mode === "EXPANSION" ? ["### Platonic Ideal"] : [])];
+    if (!vision.startsWith("## Vision\n") || !matchesVisionHeadings(vision, expectedVision)) {
         throw new Error(`Plan Direction vision headings do not match mode: ${absolute}`);
     }
-    const tenXEnd = mode === "EXPANSION" ? "### Platonic Ideal" : "## Scope Decisions";
-    if (sectionBody(content, "### 10x Check", tenXEnd).length === 0) {
+    const tenXEnd = mode === "EXPANSION" ? "### Platonic Ideal" : null;
+    if (sectionBody(vision, "### 10x Check", tenXEnd).length === 0) {
         throw new Error(`Plan Direction 10x Check is empty: ${absolute}`);
     }
     if (
         mode === "EXPANSION"
-        && sectionBody(content, "### Platonic Ideal", "## Scope Decisions").length === 0
+        && sectionBody(vision, "### Platonic Ideal", null).length === 0
     ) {
         throw new Error(`Plan Direction Platonic Ideal is empty: ${absolute}`);
     }
     const tableLines = sectionBody(
-        content,
+        scope,
         "## Scope Decisions",
         "## Accepted Scope (added to this plan)",
     ).split("\n");
@@ -511,13 +529,13 @@ function readMatchingArtifact(row: PlanDirectionRow, identity?: {branch: string;
         .filter(({decision}) => decision === "DEFERRED")
         .map(({proposal, reasoning}) => `${proposal}: ${reasoning}`);
     if (
-        sectionBody(content, "## Accepted Scope (added to this plan)", "## Deferred to TODOS.md") !== listBody(expectedAccepted)
-        || sectionBody(content, "## Deferred to TODOS.md", headings.at(-1) === "## Reviewer Concerns" ? "## Reviewer Concerns" : null) !== listBody(expectedDeferred)
+        sectionBody(scope, "## Accepted Scope (added to this plan)", "## Deferred to TODOS.md") !== listBody(expectedAccepted)
+        || sectionBody(scope, "## Deferred to TODOS.md", headings.at(-1) === "## Reviewer Concerns" ? "## Reviewer Concerns" : null) !== listBody(expectedDeferred)
     ) {
         throw new Error(`Plan Direction scope lists do not match decisions: ${absolute}`);
     }
     if (headings.at(-1) === "## Reviewer Concerns") {
-        checkListBody(sectionBody(content, "## Reviewer Concerns", null), "Reviewer Concerns");
+        checkListBody(sectionBody(scope, "## Reviewer Concerns", null), "Reviewer Concerns");
     }
     return {
         path: absolute,

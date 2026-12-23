@@ -2,9 +2,9 @@
  * @fileoverview 验证 Implement 安装 Pretext 依赖及对应锁文件
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-pretext-install.ts");
@@ -33,6 +33,22 @@ function lockText(manager: "bun" | "pnpm" | "yarn" | "npm", version = "0.0.8"): 
 }
 
 /**
+ * 在夹具目录写入当前平台可执行的包管理器替身
+ * @param bin 替身目录
+ * @param name 命令名
+ * @param body Node 脚本正文
+ */
+function writeManager(bin: string, name: string, body: string): void {
+    const stub = join(bin, name);
+    if (process.platform === "win32") {
+        writeFileSync(`${stub}.cjs`, body);
+        writeFileSync(`${stub}.cmd`, `@node "%~dp0${name}.cjs" %*\r\n`);
+    } else {
+        writeFileSync(stub, `#!/usr/bin/env node\n${body}\n`, {mode: 0o755});
+    }
+}
+
+/**
  * 创建包管理器安装夹具
  * @param manager 包管理器
  * @returns 项目和命令替身路径
@@ -50,9 +66,7 @@ function fixture(manager: "bun" | "pnpm" | "yarn" | "npm") {
     writeFileSync(join(project, "package.json"), JSON.stringify({name: "fixture", private: true}, null, 2) + "\n");
     const lockName = {bun: "bun.lock", pnpm: "pnpm-lock.yaml", yarn: "yarn.lock", npm: "package-lock.json"}[manager];
     writeFileSync(join(project, lockName), `${manager} lock before\n`);
-    const stub = join(bin, manager);
-    writeFileSync(stub, [
-        "#!/usr/bin/env node",
+    writeManager(bin, manager, [
         "const fs = require('fs'); const path = require('path');",
         "const pkgPath = path.join(process.cwd(), 'package.json');",
         "const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));",
@@ -64,7 +78,6 @@ function fixture(manager: "bun" | "pnpm" | "yarn" | "npm") {
         `fs.writeFileSync(${JSON.stringify(lockName)}, ${JSON.stringify(lockText(manager))});`,
         "fs.writeFileSync(process.env.STUB_LOG, JSON.stringify(process.argv.slice(2)));",
     ].join("\n"));
-    chmodSync(stub, 0o755);
     return {root, project, source, bin, log, manager, lockName};
 }
 
@@ -76,7 +89,7 @@ function fixture(manager: "bun" | "pnpm" | "yarn" | "npm") {
 function run(fx: ReturnType<typeof fixture>) {
     const child = Bun.spawnSync([process.execPath, CLI, "install", fx.source], {
         cwd: fx.project,
-        env: {...process.env, PATH: `${fx.bin}:${process.env.PATH}`, STUB_LOG: fx.log},
+        env: {...process.env, PATH: `${fx.bin}${delimiter}${process.env.PATH}`, STUB_LOG: fx.log},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -148,8 +161,13 @@ describe("Implement Pretext dependency handoff", () => {
         mkdirSync(runtime);
         renameSync(join(fx.project, "node_modules"), join(runtime, "node_modules"));
         writeFileSync(join(fx.project, ".pnp.cjs"), "");
-        const yarn = join(fx.bin, "yarn");
-        writeFileSync(yarn, `#!/bin/sh\n[ "$1" = node ] || exit 42\nshift\ncd '${runtime}' && exec node --unhandled-rejections=warn "$@"\n`);
+        writeManager(fx.bin, "yarn", `
+if (process.argv[2] !== "node") {
+    process.exit(42);
+}
+const result = require("node:child_process").spawnSync(process.execPath,
+    ["--unhandled-rejections=warn", ...process.argv.slice(3)], {cwd: ${JSON.stringify(runtime)}});
+process.exit(result.status ?? 1);`);
         const exact = run(fx);
         expect(exact.exitCode, exact.stderr).toBe(0);
         expect(JSON.parse(exact.stdout).changed).toBe(false);
@@ -168,7 +186,7 @@ describe("Implement Pretext dependency handoff", () => {
         const linked = join(fx.root, "pretext");
         const installed = join(fx.project, "node_modules/@chenglou/pretext");
         renameSync(installed, linked);
-        symlinkSync(linked, installed, "dir");
+        symlinkSync(linked, installed, process.platform === "win32" ? "junction" : "dir");
         const exact = run(fx);
         expect(exact.exitCode, exact.stderr).toBe(0);
         expect(JSON.parse(exact.stdout).changed).toBe(false);
@@ -312,9 +330,7 @@ describe("Implement Pretext dependency handoff", () => {
         expect(migrated.exitCode, migrated.stderr.toString()).toBe(0);
         rmSync(join(fx.project, fx.lockName));
         writeFileSync(pkg, JSON.stringify({workspaces: ["app"], dependencies}));
-        const bun = join(fx.bin, "bun");
-        writeFileSync(bun, "#!/bin/sh\nexit 42\n");
-        chmodSync(bun, 0o755);
+        writeManager(fx.bin, "bun", "process.exit(42);");
         const repair = run(fx);
         expect(repair.exitCode).toBe(2);
         expect(repair.stderr).toContain("bun failed to install Pretext: exit 42");
@@ -340,9 +356,7 @@ describe("Implement Pretext dependency handoff", () => {
         writeFileSync(join(fx.project, "bunfig.toml"), "[install]\nsaveTextLockfile = false\n");
         const locked = Bun.spawnSync([process.execPath, "install", "--offline", "--lockfile-only"], {cwd: fx.project});
         expect(locked.exitCode, locked.stderr.toString()).toBe(0);
-        const bun = join(fx.bin, "bun");
-        writeFileSync(bun, "#!/bin/sh\nexit 42\n");
-        chmodSync(bun, 0o755);
+        writeManager(fx.bin, "bun", "process.exit(42);");
         const ready = run(fx);
         expect(ready.exitCode, ready.stderr).toBe(0);
         expect(JSON.parse(ready.stdout).changed).toBe(false);

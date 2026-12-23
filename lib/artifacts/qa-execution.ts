@@ -603,7 +603,8 @@ async function visualRecord(
         return {scenarioId: comparison.scenarioId.toUpperCase(), sourcePath: comparison.sourcePath, screenshotPath: screenshot};
     });
 
-    const qaRunsDir = dirname(resolvedRunDir);
+    // 批准图按初始化时的状态根解析，截图归属按真实路径核对
+    const qaRunsDir = dirname(path.resolve(context.runDir));
     const projectDir = dirname(qaRunsDir);
     const projectsDir = dirname(projectDir);
     if (basename(qaRunsDir) !== "qa-runs" || basename(projectsDir) !== "projects") {
@@ -648,6 +649,25 @@ async function visualRecord(
         return result;
     };
     const startedAt = new Date().toISOString();
+    /**
+     * 保留已执行的步骤和视觉比较中断的原因
+     * @param result 中断时的进程结果
+     * @param reason 本次中断的原因
+     */
+    const failed = (result: QaProcessResult, reason: string): QaExecutionRecord => ({
+        id: spec.id,
+        kind: "visual",
+        scope: spec.scope,
+        required: spec.required,
+        terminal: true,
+        status: "UNVERIFIED",
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        exitCode: result.exitCode,
+        assertions: [],
+        evidence: [writeQaEvidence(context.runDir, spec.id, "result.json", {steps})],
+        unverifiedReason: redactText(reason),
+    });
     const artifactPath = visualReference(run.runId);
     let artifact = readOptionalVisualComparisonArtifact(visualDir);
     if (artifact?.status === "finalized" && !existsSync(join(context.runDir, "evidence", "executions", spec.id, "result.json"))) {
@@ -657,22 +677,7 @@ async function visualRecord(
         const initialized = await invoke("init");
         const unavailable = processUnverifiedReason(initialized);
         if (unavailable || initialized.exitCode !== 0) {
-            const finishedAt = new Date().toISOString();
-            const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
-            return {
-                id: spec.id,
-                kind: "visual",
-                scope: spec.scope,
-                required: spec.required,
-                terminal: true,
-                status: "UNVERIFIED",
-                startedAt,
-                finishedAt,
-                exitCode: initialized.exitCode,
-                assertions: [],
-                evidence: [evidence],
-                unverifiedReason: redactText(unavailable ?? (initialized.stderr.trim() || "visual comparison initialization failed")),
-            };
+            return failed(initialized, unavailable ?? (initialized.stderr.trim() || "visual comparison initialization failed"));
         }
         artifact = readVisualComparisonArtifact(visualDir);
     }
@@ -703,43 +708,13 @@ async function visualRecord(
             }, pending.length * timeoutMs + 5_000);
             const unavailable = processUnverifiedReason(compared);
             if (unavailable || ![0, 2, 3].includes(compared.exitCode ?? -1) || (compared.exitCode === 3 && !compared.stdout.trim())) {
-                const finishedAt = new Date().toISOString();
-                const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
-                return {
-                    id: spec.id,
-                    kind: "visual",
-                    scope: spec.scope,
-                    required: spec.required,
-                    terminal: true,
-                    status: "UNVERIFIED",
-                    startedAt,
-                    finishedAt,
-                    exitCode: compared.exitCode,
-                    assertions: [],
-                    evidence: [evidence],
-                    unverifiedReason: redactText(unavailable ?? (compared.stderr.trim() || "visual comparison failed")),
-                };
+                return failed(compared, unavailable ?? (compared.stderr.trim() || "visual comparison failed"));
             }
         }
         const finalized = await invoke("finalize");
         const unavailable = processUnverifiedReason(finalized);
         if (unavailable || ![0, 2, 3].includes(finalized.exitCode ?? -1) || (finalized.exitCode === 3 && !finalized.stdout.trim())) {
-            const finishedAt = new Date().toISOString();
-            const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
-            return {
-                id: spec.id,
-                kind: "visual",
-                scope: spec.scope,
-                required: spec.required,
-                terminal: true,
-                status: "UNVERIFIED",
-                startedAt,
-                finishedAt,
-                exitCode: finalized.exitCode,
-                assertions: [],
-                evidence: [evidence],
-                unverifiedReason: redactText(unavailable ?? (finalized.stderr.trim() || "visual comparison finalization failed")),
-            };
+            return failed(finalized, unavailable ?? (finalized.stderr.trim() || "visual comparison finalization failed"));
         }
         artifact = readVisualComparisonArtifact(visualDir);
     }

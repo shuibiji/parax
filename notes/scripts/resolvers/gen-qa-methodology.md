@@ -48,7 +48,7 @@ baseline 发现产品异常时，先把初次观察、实际执行和证据写�
 
 证据归本轮 `evidence/executions/<record-id>/`。baseline 和有界 Ship 的页面检查按 [Initialize and Execute](../../qa-doc.md#initialize-and-execute) 取证，正式视觉比对所用的截图也遵守该节规则。取证失败保留诊断和已得证据；仅展示失败就说明展示限制，保留实际比对结果。Ship 按 CASE 映射之间的实际依赖先后执行，只取映射所需的页面证据，每个 Then 对应实际断言。前置条件未就绪时，保留前项的实际结果，用 `type=unverified` 记录受阻必需项的原因，继续独立项。Browser 直接使用执行回执指向的 `result.json`；只有本次断言需要的内容未包含在结果中，才把相关的有界、脱敏日志片段留在该执行的证据目录。不把可变项目日志当作永久证据。
 
-baseline 和 Ship 都只对正式 CASE 的必需批准图映射做比对。无正式 CASE 或没有这类映射时略过比对，普通页面检查照常进行。每个批准的视觉映射使用 CASE 指定的准确状态、批准图 `sourcePath` 和本轮 `evidence/visual/screenshots/<scenarioId>.png`，文件名大小写与 scenarioId 一致。在所属 run 的目录内准备截图，一次提交全部映射，在内存中比较待处理场景，再一次写回同行 `visual_comparison_json`。比对前有必需映射取不到，或已有信息明确比较器无法启动时，保留已取得的截图和独立检查结果，整组 visual 按已有未验证输入写原因，不提交子集。已启动但结果未明时按原记录处理，不另造记录；Ship 遇到需写操作的状态不执行、不声称已截图。只在实际封存后引用 `parax-qa://<runId>/visual`。已知批准目标任一尺寸超过 2000px 时不启动比对，按既有未验证输入记原因。比较工具不可用或比较失败时，保留已得证据和诊断；已经发起的命令按真实结果处理，不假定已封存，不缩放或替换批准图，不借 Design Review PASS。
+baseline 和 Ship 都只对正式 CASE 的必需批准图映射做比对。无正式 CASE 或没有这类映射时略过比对，普通页面检查照常进行。用 CASE 标记匹配 `approvedMockups[].path` 原键，沿用[输入阶段](../../qa-doc.md#design-and-implementation-evidence)的 `mockupPaths` 结果，按同一行下标打开 PNG，将返回的本地路径填入 `sourcePath`。状态根经过软链时，批准图仍沿用初始化时的状态根，截图归属按物理路径核对。每个映射取 CASE 指定状态的本轮截图 `evidence/visual/screenshots/<scenarioId>.png`，文件名大小写与 scenarioId 一致。在所属 run 的目录内准备截图，一次提交全部映射，在内存中比较待处理场景，再一次写回同行 `visual_comparison_json`。比对前有必需映射取不到，或已有信息明确比较器无法启动时，保留已取得的截图和独立检查结果，整组 visual 按已有未验证输入写原因，不提交子集。已启动但结果未明时按原记录处理，不另造记录；Ship 遇到需写操作的状态不执行、不声称已截图。只在实际封存后引用 `parax-qa://<runId>/visual`。已知批准目标任一尺寸超过 2000px 时不启动比对，按既有未验证输入记原因。比较工具不可用或比较失败时，保留已得证据和诊断；已经发起的命令按真实结果处理，不假定已封存，不缩放或替换批准图，不借 Design Review PASS。
 
 ## Report Lifecycle
 
@@ -193,7 +193,7 @@ parax-qa-run.ts；Browser 运行时；Plan、独立 CASE 与视觉比较；共�
 
 ## Tests
 
-`test/gen-qa-methodology.test.ts` 核对三模式的输入、回执、复现、修复、报告和封存分支，以及四处片段在两种宿主的实际产物。按正文顺序运行提取的命令，用替身检查含空格路径、argv、stdin 和环境。`test/qa-skill-contract.test.ts` 核对生成器源码及三种输出的用词、三种宿主的 QA 分段与权限，以及 Ship 先 Plan Verify 后执行 QA 的模板顺序。
+`test/gen-qa-methodology.test.ts` 核对三模式的输入、回执、复现、修复、报告和封存分支，以及四处片段在 Claude、Codex 和 AGY 的实际产物。按正文顺序运行提取的命令，用替身检查含空格路径、argv、stdin 和环境。`test/mockup-paths-contract.test.ts` 核对入口与执行规则保留 CASE 原键，开图和 `sourcePath` 使用按原行解析的路径。`test/qa-skill-contract.test.ts` 核对生成器源码及三种输出的用词、三种宿主的 QA 分段与权限，以及 Ship 先 Plan Verify 后执行 QA 的模板顺序。
 
 以下付费场景须另行批准：
 

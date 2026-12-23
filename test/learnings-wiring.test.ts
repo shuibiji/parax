@@ -159,6 +159,12 @@ describe("learning search fields", () => {
 });
 
 describe("learning Skill consumers", () => {
+    test("Learn treats a missing database as empty without asking for migration", () => {
+        const template = readFileSync(join(ROOT, "skills/learn/SKILL.md.tmpl"), "utf8");
+        expect(template).toContain("If no database exists, the result is empty.");
+        expect(template).not.toMatch(/legacy databases|migrat/i);
+    });
+
     test("keeps the explicit capture-placeholder consumer set documented", () => {
         const writers = new Set([
             ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),

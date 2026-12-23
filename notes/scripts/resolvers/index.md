@@ -34,4 +34,4 @@
 
 ## Tests
 
-`test/gen-resolvers-index.test.ts` 检查直接分派，`test/resolver-consumer-matrix.test.ts` 检查正式模板的登记和参数写法，`test/gen-skill-docs.test.ts` 检查渲染交接。
+`test/gen-resolvers-index.test.ts` 检查三家宿主的直接分派、前言参数及 Codex 和 AGY 的空分段索引，`test/resolver-consumer-matrix.test.ts` 检查正式模板的登记和参数写法，`test/gen-skill-docs.test.ts` 检查渲染交接。

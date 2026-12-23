@@ -40,12 +40,10 @@ describe("gen-resolvers-index", () => {
         expect(RESOLVERS.PREAMBLE!(own))
             .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", ctx.skillName, "claude"));
     });
-    test("forwards the host to the preamble", () => {
-        expect(RESOLVERS.PREAMBLE!({...ctx, hostName: "codex"}))
-            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, undefined, "codex"));
-    });
-    test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
+    test.each(["claude", "codex", "agy"])("forwards host context on %s", (hostName) => {
         const own = {...ctx, hostName};
+        expect(RESOLVERS.PREAMBLE!(own))
+            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, undefined, hostName));
         expect(RESOLVERS.DESIGN_SETUP!(own)).toBe(genDesignSetup(own));
         expect(RESOLVERS.BROWSE_CAPABILITY_GATE!(own)).toBe(genBrowserCapabilityProbe("browse", hostName));
         expect(RESOLVERS.REVIEW_PARALLEL_CHECKLISTS!({...own, skillName: "review"}))
@@ -62,8 +60,8 @@ describe("gen-resolvers-index", () => {
         expect(RESOLVERS.DESIGN_REVIEW_POLICY!(ctx)).toBe(genDesignReviewPolicy("claude"));
         expect(RESOLVERS.DESIGN_REVIEW_LITE!(ctx)).toBe(genDesignReviewLite("claude"));
     });
-    test("returns an empty section index for codex", () => {
-        expect(RESOLVERS.SECTION_INDEX!({...ctx, hostName: "codex"})).toBe("");
+    test.each(["codex", "agy"])("returns an empty section index for %s", (hostName) => {
+        expect(RESOLVERS.SECTION_INDEX!({...ctx, hostName})).toBe("");
     });
     test("renders the current project's prior learnings", () => {
         expect(RESOLVERS.PRIOR_LEARNINGS!(ctx)).toBe(genPriorLearnings());

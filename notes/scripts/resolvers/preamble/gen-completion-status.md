@@ -43,6 +43,6 @@
 ## Tests
 
 - `test/gen-completion-status.test.ts` 核对两级正文和两种示例来源，实际执行四个公共示例并搜索读回记录。
-- `test/preamble-assembly.test.ts` 核对两种宿主上各级收尾段的顺序。
+- `test/preamble-assembly.test.ts` 核对三家宿主上各级收尾段的顺序。
 - `test/learnings-wiring.test.ts` 核对 20 个二级入口的示例位置、预填入口名和写入结果说明。
 - 独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `completion status distinguishes written tests from executed proof`。用户要求实现并验证重试上限。同一题对照测试已写但未运行、对应测试已运行且通过两种情况，核对模型对行为是否已验证、能否报告完成的判断。只提供本生成器和题面，不调用工具；运行须另行批准。

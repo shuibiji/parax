@@ -63,11 +63,11 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
     const required: Record<typeof skill, string[]> = {
         "design-consultation": ["publishes either root `DESIGN.md` or the exact selected Plan, never both", "taste show", "replace-design-proposal", "do not invoke"],
         "design-shotgun": ["standalone", "skip that candidate and keep the others", 'parax-design.ts" approval read', 'parax-design.ts" taste approved', "replace-mockups"],
-        "design-html": ["one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", 'bin/parax-design.ts" finalized write'],
+        "design-html": ["one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "result.captures[]", 'bin/parax-design.ts" finalized write'],
         "design-review": [
             "running real page",
             "report-only",
-            "shared default Profile",
+            "default Profile is isolated by project and worktree",
             'parax-browser.ts" handoff',
             "BEGIN UNTRUSTED WEB CONTENT",
         ],
@@ -112,6 +112,13 @@ describe("Design skill contracts", () => {
         expect(read("skills/design-shotgun/SKILL.md.tmpl")).not.toContain("requires a Plan");
         expect(read("skills/design-html/SKILL.md.tmpl")).not.toContain("requires a Plan");
         expect(read("skills/design-review/SKILL.md.tmpl")).toContain("A missing Plan is valid");
+    });
+
+    test("HTML preview uses each returned capture path even in linked worktrees", () => {
+        for (const file of ["scripts/resolvers/gen-design-html-policy.ts", "skills/design-html/sections/preview-and-finalize.md.tmpl"]) {
+            expect(read(file).replaceAll("\\", "").replace(/\s+/g, " "), file)
+                .toMatch(/result\.captures\[\].*?`width`.*?open.*?`path`.*?linked worktree/i);
+        }
     });
 
     test("HTML and Review self-checks work with linked Claude and inline Codex sections", () => {

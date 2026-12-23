@@ -4,7 +4,7 @@
 import {expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {extname, join} from "node:path";
+import {extname, join, relative, sep} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 
@@ -70,10 +70,13 @@ const lines${typed ? ": number" : ""} = layout(prepare("Queue ready", "16px Aria
 }
 
 test("React TSX/JSX and Svelte/Vue TS/JS compile and render in the real Browser", async () => {
-    const root = mkdtempSync(join(tmpdir(), "parax-framework-browser-"));
+    const sandbox = mkdtempSync(join(tmpdir(), "parax-framework-browser-"));
+    const root = join(sandbox, "app");
+    mkdirSync(root);
     const browserTmp = mkdtempSync(join(tmpdir(), "px-browser-"));
-    const home = join(root, "home");
-    mkdirSync(home);
+    const home = join(sandbox, "home");
+    const design = join(home, ".parax", "projects", "fixture", "designs", "queue-20260910");
+    mkdirSync(design, {recursive: true});
     const env = {...process.env, HOME: home, TMPDIR: browserTmp,
         PARAX_STATE_ROOT: join(home, ".parax"), SLUG: "fixture", PARAX_PROJECT_SLUG: "fixture"} as Record<string, string>;
     writeFileSync(join(root, "package.json"), JSON.stringify({private: true, type: "module", dependencies: {
@@ -84,7 +87,10 @@ test("React TSX/JSX and Svelte/Vue TS/JS compile and render in the real Browser"
     writeFileSync(join(root, "vite.config.mjs"), `import {defineConfig} from "vite";
 import vue from "@vitejs/plugin-vue";
 import {svelte} from "@sveltejs/vite-plugin-svelte";
-export default defineConfig({plugins: [vue(), svelte()], esbuild: {jsx: "automatic"}});\n`);
+export default defineConfig({
+    plugins: [vue(), svelte()], esbuild: {jsx: "automatic"},
+    resolve: {dedupe: ["@chenglou/pretext", "react", "svelte", "vue"]},
+});\n`);
     const page = Bun.serve({hostname: "127.0.0.1", port: 0,
         /**
          * 返回本轮实际编译产物
@@ -104,13 +110,14 @@ export default defineConfig({plugins: [vue(), svelte()], esbuild: {jsx: "automat
         await run(root, env, process.execPath, "install", "--no-progress");
         await run(root, env, process.execPath, join(ROOT, "bin/parax-browser.ts"), "status");
         for (const format of FORMATS) {
-            const source = `finalized.${format.extension}`;
-            writeFileSync(join(root, source), component(format.framework, format.language));
+            const source = join(design, `finalized.${format.extension}`);
+            writeFileSync(source, component(format.framework, format.language));
+            const path = relative(root, source).split(sep).join("/");
             const entry = format.framework === "react"
-                ? `import {createRoot} from "react-dom/client"; import App from "./${source}"; createRoot(document.getElementById("app")).render(<App/>);`
+                ? `import {createRoot} from "react-dom/client"; import App from "${path}"; createRoot(document.getElementById("app")).render(<App/>);`
                 : format.framework === "svelte"
-                    ? `import {mount} from "svelte"; import App from "./${source}"; mount(App, {target: document.getElementById("app")});`
-                    : `import {createApp} from "vue"; import App from "./${source}"; createApp(App).mount("#app");`;
+                    ? `import {mount} from "svelte"; import App from "${path}"; mount(App, {target: document.getElementById("app")});`
+                    : `import {createApp} from "vue"; import App from "${path}"; createApp(App).mount("#app");`;
             writeFileSync(join(root, "entry.jsx"), entry);
             writeFileSync(join(root, "index.html"), '<!doctype html><html><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><div id="app"></div><script type="module" src="/entry.jsx"></script></html>');
             await run(root, env, process.execPath, "node_modules/vite/bin/vite.js", "build");
@@ -137,7 +144,7 @@ export default defineConfig({plugins: [vue(), svelte()], esbuild: {jsx: "automat
         Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-browser.ts"), "stop", "--force"],
             {cwd: root, env, stdout: "ignore", stderr: "ignore"});
         page.stop(true);
-        rmSync(root, {recursive: true, force: true});
+        rmSync(sandbox, {recursive: true, force: true});
         rmSync(browserTmp, {recursive: true, force: true});
     }
 }, 300_000);
