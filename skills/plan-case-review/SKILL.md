@@ -396,6 +396,8 @@ Report any write error, identify the affected decision, and continue the current
 
 **Autoplan inline:** use the parent's exact formal `PLAN_FILE`, latest complete shared `PLAN_TEMP`, its real preceding decisions and retained phase task inputs. Skip standalone selection, preparation of a revision, and standalone closeout. Start with the shared sources below, then prepare and save the actual CASE, obtain counter-evidence and independent review, and execute the full behavior review. Return this round's verified CASE path, phase result and task input to Engineering and the parent. With no lawful reviewed CASE from this run, stop dependent Engineering. The parent owns decision classification, orchestration, publication and continuation.
 
+**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. Publish this stage's Plan revision, phase tasks and review record using `parax-review-log.ts write` for the main row (`via: "autoplan"`) and return the publication receipt to the parent.
+
 ## Select and prepare the Plan (standalone)
 
 Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.

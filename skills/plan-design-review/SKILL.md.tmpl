@@ -119,6 +119,8 @@ On a same-run return, go directly to **Same-run Continuation** below. Resume an 
 
 In Autoplan, use the parent’s exact `PLAN_FILE`, shared `PLAN_TEMP`, and latest strict snapshot. Start at the system audit; skip standalone context, selection, and preparation. Keep the Capture Decisions rules active for durable decisions throughout the inline review. For all intermediate business decisions, including Focus, findings, TODO choices, pass-end feedback and image selection/approval, follow the parent’s decision rules. A pending User Challenge does not change scope. Preserve actual image checks and approval write/read results. Stage changes only in the shared revision. Publication, durable phase tasks, main ledger, report, handoff, and exit belong to the parent.
 
+**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. For UI work, publish this stage's Plan revision, phase tasks and review record; instead of the standalone wrapper, send one flat JSON object to `parax-review-log.ts write` for the main row (`via: "autoplan"`, `type: "plan-design-review"`, `plan` set to the Plan basename, `status` of `clean` or `issues_found`, `unresolved`, `issues_found` and `visual_status`) and return the publication receipt to the parent.
+
 ## Phase 1: Context and Scope
 
 {{BASE_BRANCH_DETECT}}

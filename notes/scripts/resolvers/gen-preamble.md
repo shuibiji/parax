@@ -29,8 +29,8 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 一级（`tier = 1`） | 按一级顺序拼各段并透传 `hostName`、`binDir`、`runtimeRootVar`、`skillName` | `genPreamble(1, ...)` | `test/preamble-assembly.test.ts`：双宿主核对一级各段顺序与启动参数透传 |
-| 二级（`tier = 2`） | 按二级顺序拼各段，提问格式使用传入宿主；模型补充段有内容时只出现一次，放在提问格式之后 | `genPreamble(2, ...)` | `test/preamble-assembly.test.ts`：双宿主核对二级各段顺序、启动参数透传与模型补充段位置 |
+| 一级（`tier = 1`） | 按一级顺序拼各段并透传 `hostName`、`binDir`、`runtimeRootVar`、`skillName` | `genPreamble(1, ...)` | `test/preamble-assembly.test.ts`：三宿主核对一级各段顺序与启动参数透传 |
+| 二级（`tier = 2`） | 按二级顺序拼各段，提问格式使用传入宿主；模型补充段有内容时只出现一次，放在提问格式之后 | `genPreamble(2, ...)` | `test/preamble-assembly.test.ts`：三宿主核对二级各段顺序、启动参数透传与模型补充段位置 |
 | 直接调用未传模型 | 省去模型补充段。正式构建省略 `--model` 时，[构建入口](../gen-skill-docs.md#purpose)传入宿主默认模型 | `genModelOverlay` 未收到模型时返回空串 | `test/preamble-assembly.test.ts`：直接调用未传模型时无模型补充段 |
 | 某段返回空串 | 略过该段，相邻两段只隔一行空白 | `sections.filter(Boolean).join("\n\n")` | `test/preamble-assembly.test.ts`：一、二级均过滤空段且不留多余空行 |
 | 占位注册拒绝非法等级 | 抛错拦截，不调用组装器 | [占位注册的 Flow](index.md#flow) | `test/preamble-assembly.test.ts`、`test/gen-resolvers-index.test.ts`：非法等级报错 |

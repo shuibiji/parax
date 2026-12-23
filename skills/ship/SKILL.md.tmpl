@@ -72,7 +72,7 @@ Never skip a verification step because a prior Ship run already performed it.
 1. Capture `BRANCH_STATUS=$(bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status)` before changing any file.
    Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
    exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
-   Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
+   Read and update project branch settings only through `parax-branch-guard.ts`. Never query or patch `~/.parax/parax.db` directly or recover partial settings with shell text tools.
    - Exit 3 or `base: null` → STOP before switching branches or editing release files. The default
      branch could not be established. Restore origin access or configure `base_branch`; never infer
      that the current branch is unprotected.

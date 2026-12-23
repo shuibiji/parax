@@ -24,9 +24,10 @@ Use for an explicit cross-model second opinion. Available on Claude, Codex and A
 If the user explicitly forbids writes to ParaX state, this restriction applies from startup.
 Skip state-writing preamble and staging commands. Use `deriveSlug(process.cwd(), false)` from
 the installed `lib/config/settings.ts` to obtain the project slug without saving it. Read existing inputs from
-their original locations. Use a private system temporary directory for prompt/result files
-and as `PARAX_STATE_ROOT` for the model probe only; remove it after the invocation. Export
-`CODEX_SAVE_SESSION=0` for Consult. Skip all ledger, learning, pointer and report writes.
+their original locations. Keep the original `PARAX_STATE_ROOT` so review settings and routes stay available.
+Use `PARAX_CODEX_NO_PROBE_CACHE=1 PARAX_CODEX_EXPLICIT=1` for `bin/parax-agent.ts` preflight to prevent probe cache writes.
+Use a private system temporary directory only for prompt and result files and remove it after the invocation.
+Export `CODEX_SAVE_SESSION=0` for Consult. Skip all ledger, learning, pointer and report writes.
 Ordinary read-only repository review keeps its authorized state operations.
 
 ## Preamble (run first)

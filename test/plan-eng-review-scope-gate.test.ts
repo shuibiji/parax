@@ -34,6 +34,7 @@ test("scope choice precedes the four sections and accepted reductions are staged
 
 test("standalone CASE validation uses the staged snapshot and inline tasks exist before handoff", () => {
     const inline = entry.slice(entry.indexOf("**Autoplan inline:**"), entry.indexOf("**Standalone:**"));
+    expectOrder(inline, ["`readPlanCase`", "`CASE_FILE`", "`caseBody`", "checkPlanCaseBody("]);
     expect(inline.match(/checkPlanCaseBody\(/g)).toHaveLength(1);
     expect(inline).toContain("checkPlanCaseBody(caseBody, PLAN_SNAPSHOT.approvedMockups.map(m => m.path))");
     expect(inline).not.toMatch(/parax-case-validate|checkCaseVisualTargets/);

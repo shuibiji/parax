@@ -15,6 +15,7 @@ import {tmpdir, userInfo} from "node:os";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+import type {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
 import {withParaxDb} from "../lib/db";
 import {slugify} from "../lib/config/settings.ts";
 
@@ -26,6 +27,8 @@ const WRITING_TEMPLATE = join(ROOT, "skills", "plan", "sections", "plan-writing.
 const WRITING_GENERATED = join(ROOT, "skills", "plan", "sections", "plan-writing.md");
 const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
+
+type PlanSnapshot = ReturnType<typeof readStoredPlan>;
 
 /**
  * 隔离计划发布测试使用的仓库和状态目录
@@ -171,7 +174,7 @@ function publishPlan(
  */
 function publishedResult(
     result: CommandResult,
-): {planPath: string; snapshot: Record<string, any>} {
+): {planPath: string; snapshot: PlanSnapshot} {
     expect(result.status, result.stderr).toBe(0);
     expect(result.signal).toBeNull();
     const lines = result.stdout.trimEnd().split("\n");
@@ -180,7 +183,7 @@ function publishedResult(
     expect(lines[1]).toMatch(/^PLAN_SNAPSHOT=\{.+\}$/);
     return {
         planPath: lines[0]!.slice("PLAN_PUBLISHED=".length),
-        snapshot: JSON.parse(lines[1]!.slice("PLAN_SNAPSHOT=".length)) as Record<string, any>,
+        snapshot: JSON.parse(lines[1]!.slice("PLAN_SNAPSHOT=".length)) as PlanSnapshot,
     };
 }
 
@@ -209,10 +212,10 @@ function formalPlans(fx: Fixture): string[] {
  * @param plan 正式计划路径
  * @returns 解析后的计划快照
  */
-function snapshot(fx: Fixture, plan: string): Record<string, any> {
+function snapshot(fx: Fixture, plan: string): PlanSnapshot {
     const result = runPlanCli(fx, ["read-published", plan]);
     expect(result.status, result.stderr).toBe(0);
-    return JSON.parse(result.stdout) as Record<string, any>;
+    return JSON.parse(result.stdout) as PlanSnapshot;
 }
 
 afterAll(() => {
@@ -296,7 +299,8 @@ describe("Plan confirmation and publication contract", () => {
         expect(result.snapshot.body).not.toContain("Supersedes:");
     });
 
-    test("rejects an invalid project slug before opening the database", () => {
+    test("publishes to the repository project when the slug override contains only dots", () => {
+        delete process.env.PARAX_PROJECT_SLUG;
         const fx = fixture();
         const result = spawnSync("bun", [PLAN_CLI, "publish"], {
             cwd: fx.repo,
@@ -304,9 +308,12 @@ describe("Plan confirmation and publication contract", () => {
             input: JSON.stringify(planInput()),
             encoding: "utf8",
         });
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain("Invalid project slug");
-        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
+        const published = publishedResult(result);
+        const key = basename(published.planPath);
+        expect(result.stderr).toBe("");
+        expect(published.planPath).toBe(`parax-plan://${basename(fx.planDir)}/${key}`);
+        expect(formalPlans(fx)).toEqual([key]);
+        expect(snapshot(fx, published.planPath)).toEqual(published.snapshot);
     });
 
     test("rejects an invalid title without creating the database", () => {

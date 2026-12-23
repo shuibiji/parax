@@ -27,6 +27,9 @@ function generated(skill: typeof WORKFLOWS[number]): string {
 }
 
 describe("shared branch guard wiring", () => {
+    const settingsRule = "Read and update project branch settings only through `parax-branch-guard.ts`. "
+        + "Never query or patch `~/.parax/parax.db` directly or recover partial settings with shell text tools.";
+
     test("Implement keeps the selected requirement before branch preflight and production writes", () => {
         const text = template("implement");
         const selection = text.indexOf("{{PLAN_SELECTION_POLICY");
@@ -37,7 +40,7 @@ describe("shared branch guard wiring", () => {
         expect(text.slice(policy)).toContain("retaining the chosen Plan");
         expect(text).toContain("Use the closed JSON only on exit 0 or 3");
         expect(text).toContain("report the actual settings/read error and stop production writes");
-        expect(text).toContain("Never repair or parse the settings file manually");
+        expect(text).toContain(settingsRule);
         expect(text).toContain("Exit 3 or `base: null`: stop production writes");
     });
 
@@ -55,7 +58,7 @@ describe("shared branch guard wiring", () => {
         expect(normalized).toContain("Exit 3 or `base: null` → STOP");
         expect(normalized).toContain("Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON");
         expect(normalized).toContain("Any other non-zero exit means the project branch settings are malformed or unreadable: STOP");
-        expect(normalized).toContain("Never read `~/.parax/projects/$SLUG/config.json` directly");
+        expect(normalized).toContain(settingsRule);
         expect(normalized).toContain("configure `base_branch`");
         expect(normalized).toContain("never infer that the current branch is unprotected");
     });

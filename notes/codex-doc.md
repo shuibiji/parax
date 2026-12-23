@@ -226,7 +226,7 @@ Review 在综合建议之后，对照当前会话已完成的同目标 `/review`
 
 记录沿用 `codex-review` 类型，并带上实际 `host` 和 `agent`。
 
-普通只读代码评审保留已授权的记账。若用户明确禁止 ParaX 状态写入，从前言起跳过会落盘的步骤，只读推导项目标识，沿原路径读取已有输入。私有临时目录用于本次输入输出及预检缓存，完成后清理。跳过 Review 记账、超时经验、Consult 指针保存与清除、Plan 报告及依赖退出步骤，照常展示实际结果。
+普通只读代码评审保留已授权的记账。若用户明确禁止 ParaX 状态写入，从前言起跳过会落盘的步骤，只读推导项目标识，沿原路径读取已有输入。保留原状态根 `PARAX_STATE_ROOT`，使评审配置和路由仍可读取。预检时同时设置 `PARAX_CODEX_EXPLICIT=1` 和 `PARAX_CODEX_NO_PROBE_CACHE=1`，禁止写入预检缓存。私有临时目录仅存放本次输入输出，调用结束后清理。跳过 Review 记账、超时经验、Consult 指针保存与清除、Plan 报告及依赖退出步骤，照常展示实际结果。
 
 Review 在获准的实际尝试后写一条 `type=codex-review`。输入字段为 type、status、gate、findings、findings_fixed、host、agent；写入器生成 ts、取得当前 commit，将 Git 返回的当前分支名写入 `parax_reviews.branch`，记录不添加 plan 或 mode。gate 为 pass、fail 或 advisory，findings 与 findings_fixed 为非负整数且 fixed 不超过 findings。
 

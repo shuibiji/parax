@@ -4,7 +4,7 @@
 
 Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确认最终结果。本入口编排 Plan Review、适用的 Plan Design Review、Plan Case Review 和 Plan Eng Review；不另建 Plan，不实现应用，不运行可选 Case Review、Design HTML、实际页面 Review、QA 或 Ship。
 
-下文的四阶段流程、Case 主审及其交接要求适用于常规 Autoplan。通过[受管自动档](orchestration-doc.md#m4-automatic-modes)派发时，只有 `autopilot` 按小修规则明确裁剪 Case 才走例外分支；`auto` 和显式调用的完整 Autoplan 仍须执行 Case。
+[受管自动档](orchestration-doc.md#m4-automatic-modes) `auto` 和 `autopilot` 沿用同一评审顺序：需求评审、涉及 UI 时的设计评审、用例评审、工程评审。需求评审和用例主审每轮都要完成。
 
 本入口使用现有 TS 保证严格读写，保留已定业务并引用 ParaX 自有动态构建。Case 主审维护采用 BDD 表达的产品／业务行为用例，按自己的合同作为独立行为评审接入四阶段编排。
 
@@ -17,7 +17,7 @@ Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确�
 | [Plan](plan-doc.md#formal-plan) | 选择一个准确正式路径，取得完整快照和修订 | 同一 Plan 从入口贯穿到最终交付；不创建替代 Plan |
 | [Plan Review](plan-review-doc.md) | 完整需求、范围、方案及十一项检查 | 已接受修改进入工作稿；七列 Failure Modes 不改成工程表 |
 | [Plan Design Review](plan-deisgn-review-doc.md) | 核对受影响的原图片引用；有 UI 时执行完整设计流程和七项检查 | 引用与设计语义进入同一工作稿；无 UI 只做必要的原引用更新，不产生设计任务或主审结果 |
-| [Plan Case Review](plan-case-review-doc.md) | 常规四阶段每轮包含完整 BDD 主审 | 同一 Plan 的已保存并读回复查的独立 CASE、需求变化、任务和真实主审结果；不要求先有工程结果 |
+| [Plan Case Review](plan-case-review-doc.md) | 每轮包含完整 BDD 主审 | 同一 Plan 的已保存并读回复查的独立 CASE、需求变化、任务和真实主审结果；不要求先有工程结果 |
 | [Plan Eng Review](plan-eng-review-doc.md) | 最后评审最新工作稿及本轮准确实际 CASE | 五列工程失败模式、工程任务及独立 Test Plan Artifact |
 | [Case Review](case-review-doc.md) | 不自动调用 | 用户可单独选用，Autoplan 无此前置要求 |
 | Consultation / Shotgun | 仅使用 Plan 和 PDR 已实际采用的产物 | 不因引用设计合同而嵌套运行两个独立 Skill |
@@ -28,8 +28,8 @@ Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确�
 ## Flow and Branches
 
 ```text
-Managed autopilot small fix with Case pruned → applicable design review → engineering on the current Plan → QA remains required
-Regular Autoplan:
+Managed auto / autopilot → Plan Review → Design Review (UI only) → Plan Case Review → Plan Eng Review
+Autoplan inline:
 Same-run return → Same-run Continuation → parent resumes the first unfinished step
 New review → Entry → required Plan Selection → exact formal Plan
   NO_PLAN (no candidate / default candidate does not match the goal) → Benefits From → user accepts Plan → take exact returned path
@@ -52,7 +52,7 @@ New review → Entry → required Plan Selection → exact formal Plan
                     no → cancelled reference: Phase 1 Merge Approved Mockups only; unchanged references: skip Section → retain shared draft; no visual review, design tasks or design completion record
         → phase handoff: verified design outputs or actual no-UI/reference-only result
         → Plan Case Review: latest Plan + applicable sources + exact existing CASE → prepare the actual case artifact
-             existing CASE → read fully, handle readable malformed content in preparation; missing file and no link → draft; broken link/read error → stop dependent steps
+             existing CASE → read fully, handle readable malformed content in preparation; missing record and no link → draft; broken link/read error → stop dependent steps
              unchanged and applicable, new or authorized changes → savePlanCase / same-path readback / recheck
              counter-evidence → independent review of the actual CASE → full Section / Anti Shortcut / Learning
              full structure / coverage / semantic checks and outside findings → authorized changes → same-path save / readback / recheck
@@ -103,7 +103,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Managed autopilot small fix | 父控按[小修裁剪规则](orchestration-doc.md#m4-automatic-modes)略过需求审和用例审 | 按 UI 范围决定是否设计评审，保留工审和 QA | 记录裁剪理由，不补造 Case 任务、主审记录或本轮 CASE |
+| Managed auto / autopilot | 父控逐阶段派发，只有设计评审按 UI 范围决定 | 各阶段直接读取指定正式 Plan，完成全部检查，发布本阶段的 Plan 修订、任务和评审记录 | 向父控交回发布回执；用例主审交接完成后才进入工程评审 |
 | No Plan | 使用 required 选择结果 | 仅 NO_PLAN（无候选或自动候选目标不符）进入 Benefits From | 实际返回的准确 Plan 严格读回后继续，不重新扫描替换 |
 | Bad required input | 保留错误与指定目标 | 枚举失败、候选全不可读或选定路径读取失败，报告原错 | 列候选时按公共规则保留其余可读项；不另挑文件代替读坏的指定 Plan |
 | Restore | 首次修改前保存原 Plan | 首次用既有 capture 和 set-restore-point；同轮已成功则沿原路径补未完元数据或读回 | 原正文、项目、分支、路径及回读吻合；不重建备份、不自动恢复 |
@@ -118,10 +118,10 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | Image choice and approval | 逐组选择后，依父级决定规则确定同屏最终采用组 | 沿 PDR 原批准回执取准确 PNG、方向与 Notes，每屏只交最终采用的一行 | 改既定方向的图仅作建议；接受后回 PDR，未接受不进采用列表、CASE 或工程输入 |
 | Outside voices | 三家均先由本家全新子代理盲审，外部目标再做带上下文复核，同一基础材料，固定上下文差异 | 复用各自公共协议；三家宿主的设计外审经 Design Runtime 使用父级预检及前序需求发现；适用调用只做一次 | 真实终态、降级和来源；缺一方无双路共识 |
 | No UI or no image | 不伪造视觉证据 | 无 UI 只保留实际需要的 PDR 原引用写回；有 UI 的 text-only/unavailable 沿 PDR 出口 | Case 使用同步后的完整图片目标和确认文字；不猜像素，不从旧图恢复取消功能 |
-| Existing CASE | 准确路径读取全文并检查当前适用性 | 未变且适用时以原文件作 savePlanCase 输入；获准修正时提交新正文；两者均读回原路径复查 | 两条路径都做反证、独立复核和完整主审；不重写未变正文或用旧结论代替本轮检查 |
-| Missing CASE | 准确文件与原报告引用均无时从确认行为起草 | 准备阶段完整检查、同路径保存并读回复查后再反证与独立复核 | 没有明确行为不造空文件；有引用却缺文件按断链报错 |
-| Bad CASE | 区分内容问题和 I/O/归属问题 | 可读格式错误先处理准备阶段的保存阻塞，再进入完整主审；错引用或不可读停止 | 不把错误文件当不存在 |
-| Case completion | 常规四阶段必须完成主审，不用可选复审或文件存在代替 | 先产物准备及反证、独立复核，再完整主审结构、来源、覆盖、语义及视觉关联；交准确实际 CASE，无本轮合法且完成应做检查的文件就停依赖工程和发布 | 不用旧文件顶替；另取测试实现、覆盖及运行凭证 |
+| Existing CASE | 准确路径读取全文并检查当前适用性 | 未变且适用时以原正文作 savePlanCase 输入；获准修正时提交新正文；两者均读回原路径复查 | 两条路径都做反证、独立复核和完整主审；不重写未变正文或用旧结论代替本轮检查 |
+| Missing CASE | 记录与原报告引用均无时从确认行为起草 | 准备阶段完整检查、同路径保存并读回复查后再反证与独立复核 | 没有明确行为不造空记录；有引用却缺记录按断链报错 |
+| Bad CASE | 区分内容问题和 I/O/归属问题 | 可读格式错误先处理准备阶段的保存阻塞，再进入完整主审；错引用或不可读停止 | 不把错误记录当不存在 |
+| Case completion | 每轮必须完成用例主审，不用可选复审或已有记录代替 | 先产物准备及反证、独立复核，再完整主审结构、来源、覆盖、语义及视觉关联；缺少本轮核验通过的 CASE 就暂停依赖它的工程评审和发布 | 不用旧记录顶替；另取测试实现、覆盖及运行凭证 |
 | Engineering changes behavior | 不让旧 CASE 充当修改后的行为约定 | 受影响内容交回 Case；涉及范围或设计时从更早阶段处理；工程再次最后执行 | Plan、CASE 和最后清单描述同一最终要求 |
 | Test Plan Artifact | Tests 段生成，后续变化更新受影响部分 | 工程合同既定 write/read | 非 UI、无测试框架也不省略；最后交准确成功路径 |
 | Zero tasks | 零工作也是实际阶段结果 | 保留零任务输入用于预览，最终批准后照常发布该阶段批次，以 `empty-run` 记录零任务 | 不为场景、图片、日志或报告本身制造实施任务 |
@@ -139,7 +139,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | Same-run continuation | 原父级确认同一项目、分支、Plan 和调用关系 | 用原路径、决定、输入、计数、命令结果和实际文件定位首个未完成步骤 | 不重建共享稿或恢复点，不重置三轮修订和缺项补做次数，不转独立 Case 收尾 |
 | Writer succeeded or invocation active | 只补原读回，或等待原调用终态 | Plan、CASE、恢复点、任务和报告各沿原路径；外审用原实际调用 | 不重放成功写入或外审，未确认写入只沿所属工具规则处理 |
 | Missing evidence or changed content | 缺必要证据用 NEEDS_CONTEXT；不可读或非法完成结果报错 | 明示缺项；内容不符时按原决定和最早受影响阶段复查，工程最后 | 不凭文件存在认定完成，不重造成功清理的输入，不用旧批准发布新内容 |
-| Phase or aggregation unfinished | 只补该阶段或聚合的剩余步骤 | 已完成 Case 重读实际文件后继续工程；任务用原保留输入、准确阶段路径和原 TS 聚合 | 不重跑全部阶段补输入，不用历史结果顶替，不重复已完成阶段发布 |
+| Phase or aggregation unfinished | 只补该阶段或聚合的剩余步骤 | Case 已完成时用 `readPlanCase` 读回本轮 CASE 后继续工程；任务用原保留输入、准确阶段路径和原 TS 聚合 | 不重跑全部阶段补输入，不用历史结果顶替，不重复已完成阶段发布 |
 | Gate or records unfinished | 未答等原关口；修订回受影响步骤；明确拒绝则本轮结束 | 批准后仅补未完发布、日志、同次报告；根 TODO 原先禁写时保留输入，实际退出后按原决定 add | 不重放成功写入、不重问已准事项；待写 TODO 不挡独立收尾和退出 |
 | New review | 用户明确重新发起才新建一轮 | 从正式 Plan 新入口，重读同归属实际 CASE | 不沿用旧轮通过结论，CASE 身份不随临时稿或重跑时间改变 |
 | Completion | 交真实产物与限制 | 报告以本轮最后工程阶段为当前评审，只传工程逐项未决及适用对照，其他阶段未决沿账本汇总；同次报告、经验和准确路径交付 | 不重复汇总未决，不自动运行下游，不把 Autoplan 记录当 Ship 准入 |
@@ -183,7 +183,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | 中间业务问题与段末反馈 | 自动决定或排队最终关口；记录依据，不跳过分析 |
 | 外部复核 | 需求在前提、备选和范围判断后、十一项检查前；工程在 Scope Challenge 后、四节检查前，使用 Autoplan 公共双路规则，跳过 standalone 末尾的 Outside Voice。Case 在实际用例准备及反证后、完整行为主审前复核；各宿主的 PDR 在视觉步骤结束后、七项检查前，经 Design Runtime 的 Autoplan 分支消费父级已有预检和前序需求发现，替代独立 PDR 的并行外审。按需重梳中的 Plan 独立复核和 Spec Review 有各自职责，沿其公共规则执行，不替代本阶段外审，不套用跳过 standalone Outside Voice 的规则省掉它们 |
 | 任务 emit 和 Case 的任务来源视图 | 各阶段只产生本阶段任务并保留准确语义输入；Case 读取本轮需求和适用设计输入，本轮使用阶段输入，保留历史来源。下一阶段覆盖 Plan 任务节点不丢掉前一阶段输入 |
-| Case 的产物保存、读回及同轮续做 | Case 阶段沿用已核对且未变的实际 CASE，新建或获准修正时走同一保存步骤，工程读取本轮交付的实际文件；父级持有续做停点，不新建独立业务稿或让 Case 独立收尾 |
+| Case 的产物保存、读回及同轮续做 | Case 阶段沿用已核对且未变的实际 CASE，新建或获准修正时走同一保存步骤，工程读回本轮交付的 CASE 记录；父级持有续做停点，不新建独立业务稿或让 Case 独立收尾 |
 | standalone 任务 publish、TODO 写入、主审日志、Dashboard、Plan report、交接与退出 | 由本合同统一编排，不在每个阶段重复收尾；工具自身真实调用记录不冒充最终主审通过 |
 | 学习与长期决定 | 入口消费已有内容；内联阶段已载入的 Capture Decisions 即时规则贯穿本轮，真正形成长期决定时按公共规则处理；暂定自动选择只留本轮审计。适用经验在收尾处理 |
 
@@ -209,13 +209,13 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 读取本方案的唯一有效用例，核对已有报告链接。只在记录和链接都缺席时起草。沿用同一 `savePlanCase` 和 `readPlanCase`，以最新共享稿的全部获批图检查实际正文。反证和独立复核使用同一份已保存正文，工程读取同一引用。
 
-需求修改按允许字段先进入 `PLAN_TEMP` 并严格读回，再保存受影响 CASE。中间决定沿 Mechanical／Taste／User Challenge，尚未接受的挑战保留为提案，不另加 CASE 保存确认关口。工程读取本轮主审交付的准确实际 CASE 及完整正文，不重新发现旧文件。没有明确行为、归属错误或没有本轮合法且完成应做复核的 CASE 时，说明未完成并停止依赖它的工程和发布；不造占位场景，不拿文件存在或旧主审结果冒充本轮完成。需要上游更新时由父级回到同一共享稿的所属阶段，不另开独立流程发布正式 Plan 后续旧稿。
+需求修改按允许字段先进入 `PLAN_TEMP` 并严格读回，再保存受影响 CASE。中间决定沿 Mechanical／Taste／User Challenge，尚未接受的挑战保留为提案，不另加 CASE 保存确认关口。工程读取本轮主审交付的准确实际 CASE 及完整正文，不另找旧记录。没有明确行为、归属错误或没有本轮合法且完成应做复核的 CASE 时，说明未完成并停止依赖它的工程和发布；不造占位场景，不拿已有记录或旧主审结果冒充本轮完成。需要上游更新时由父级回到同一共享稿的所属阶段，不另开独立流程发布正式 Plan 后续旧稿。
 
 独立复核复用 `PLAN_CASE_ADVERSARIAL_REVIEW` 和其公共协议，在本阶段完整主审前使用同一最新 Plan 与实际 CASE 基础材料；准备后已有的观察、真实决定和待核问题只进入规定的上下文一侧，不喂给盲审，不伪造尚未形成的 Case 主审结论。预检结果按公共规则在本轮复用，不额外再启动一套 Autoplan Case 双声。用例任务仅来自真实实施发现，不按每个场景制造任务；保存独立阶段语义输入供统一聚合。
 
 ### Plan Eng Review
 
-工程始终最后执行。常规四阶段先重新取得最新严格工作稿和本轮 Case 主审核对并交付的实际 CASE，缺少必需的 CASE 时停在工程前。受管 `autopilot` 已按[小修规则](orchestration-doc.md#m4-automatic-modes)裁剪 Case 时，工审依据当前正式 Plan、验收条件及适用设计开展，不要求本轮 Case 交接，也不把历史 CASE 当作本轮主审结果。
+工程评审始终最后执行。先严格读回最新 Plan 快照，再用 `readPlanCase` 读回本轮用例主审交付的 CASE。缺少本轮交接或读回失败时，暂停依赖该 CASE 的工程评审。
 
 依[工程 Scope Challenge](plan-eng-review-doc.md#4-scope-challenge) 完成复杂度检查，保留用户已定范围；本阶段提出的缩减只在父级关口由用户决定，接受并完成相应重评才记 `SCOPE_REDUCED`，保留范围记 `FULL_REVIEW`。再执行 Autoplan 既有盲审与带上下文复核，然后依次执行 Architecture、Code Quality、Tests、Performance。外部结果进入对应检查，代码与测试仍需实查。CASE 是产品／业务行为用例，定义实现与验收目标；测试实现、实际覆盖和执行结果仍需各自的真实证据。
 
@@ -235,11 +235,11 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 
 本轮各阶段输入必须反映最终决定，汇总后仍核对最新 Plan 和阶段结果。其他语义不一致按准确来源报告并回到所属业务及既有重评流程处理；不在聚合之后由模型手删任务，不删除历史，也不把结构合法等同于业务已经一致。
 
-从严格快照和实际外部文件核对：需求完整检查与七列失败模式；适用 PDR 的七项检查、设计与图片真实状态；完整合法 CASE 和复核限制；工程四节、架构图、覆盖图、五列失败模式及真实清单；各阶段任务、逐条决定和跨阶段矛盾。需求无失败模式或工程无新代码路径时，接受对应 writer 移除该节点的结果，不列缺项。零发现须说明检查了什么，N/A 须给原因，语义未完成不写通过。可补齐的评审输出最多补做两次；仍有缺项就在关口列明。必需输入缺失或写读失败时，按所属接口停止依赖步骤并保留诊断。即使用户批准，结构错误、归属错误和保存失败仍按原错停止。
+从严格快照和实际已保存产物核对：需求完整检查与七列失败模式；适用 PDR 的七项检查、设计与图片真实状态；完整合法 CASE 和复核限制；工程四节、架构图、覆盖图、五列失败模式及真实清单；各阶段任务、逐条决定和跨阶段矛盾。需求无失败模式或工程无新代码路径时，接受对应 writer 移除该节点的结果，不列缺项。零发现须说明检查了什么，N/A 须给原因，语义未完成不写通过。可补齐的评审输出最多补做两次；仍有缺项就在关口列明。必需输入缺失或写读失败时，按所属接口停止依赖步骤并保留诊断。即使用户批准，结构错误、归属错误和保存失败仍按原错停止。
 
 ## Final Approval and Revisions
 
-仅在[受管自动两档](orchestration-doc.md#m4-automatic-modes)中，由父控按锚点指定适用阶段。各阶段交回真实发布回执，范围内评审取舍及最终批准按 `auto_policy` 留理由，越界、缺权或需本人接受风险时交人。中途不弹分工表。裁剪后只发布本轮实际执行的阶段和记录，保留工审。普通手动与 `guided` 仍按下表由用户决定。
+[受管自动两档](orchestration-doc.md#m4-automatic-modes)按 `auto_policy` 处理范围内的评审取舍和最终批准，逐项记录理由。越界、缺权或需本人接受风险时交回父控，不代签，不在中途弹分工表。普通手动与 `guided` 仍按下表由用户决定。
 
 最终展示 Plan 摘要、全部 User Challenges、Taste 与影响、自动决定及审计位置、各阶段结果和复核来源、至少两个阶段的外审独立指出的共同问题及来源（转述前序意见不重复计入）、当前实际保存的完整 CASE 及已保存产物的影响、工程清单、汇总任务、延期 TODO 和实际未决。展示后按前言的 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md#flow) 提问，等待用户明确决定；未答停在同一关口，不推定批准。零挑战或零偏好时不造条目；一至七项平铺，八项以上按阶段分组并提醒歧义较多。
 
@@ -291,7 +291,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | Stopping point | Handling and execution | Verification |
 |---|---|---|
 | Entry or restore partly complete | 沿已取得的准确 Plan 和共享稿继续；capture 成功后只补未完元数据写入或读回 | 不重选目标、不重建已有稿或原恢复点 |
-| Case or Engineering partly complete | 回原阶段未完检查；Case 已完成则核对实际文件后继续工程 | 核对本轮实际完成的阶段检查；已完成检查和外审不重做，实际变化按最早受影响阶段重评且工程最后 |
+| Case or Engineering partly complete | 回原阶段未完检查；Case 已完成则读回并核对本轮 CASE后继续工程 | 核对本轮实际完成的阶段检查；已完成检查和外审不重做，实际变化按最早受影响阶段重评且工程最后 |
 | Phase tasks or aggregation partly complete | 关口前用原输入补完预览；批准后按原输入和回执补未完成的发布、读回或汇总 | 已发布的任务只补读回；核对汇总结果与批准的预览一致，不用历史文件替代本轮输入 |
 | Final gate unanswered, revised or rejected | 未答复就等原关口；修订就按变更类型接续直接核对或最早受影响阶段；明确 Reject 结束本轮 | 不把“继续”当批准，不重开已拒绝的关口，不清零补做及修订次数 |
 | Approved, business Plan publication unfinished | 核对实际内容仍与批准版本一致，只补未完发布或正式读回 | 不用旧批准覆盖后来修改／拒绝；已发布后不复活旧稿 |
@@ -395,7 +395,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | 重梳 Spec Review 统计 | 公共重梳步骤记录实际有效结果，不等待采用或发布，父流程不重复写；无有效结果不写，统计失败沿公共规则处理，不伪称业务回滚 |
 | 长期决定调用 | 内联阶段的即时规则贯穿全程，真实长期决定形成时处理；暂定自动选择不写，最终收尾不重复已保存记录，失败返回原业务步骤 |
 | UI / 非 UI / 文本视觉出口 | 实际适用阶段、准确图、无虚构设计记录和任务；有 UI 变为无 UI 时只按已确认取消处理旧引用，共享稿不删除、不提前发布，设计输入为 none 且主审对象为 null |
-| 需求 → 设计 → Case → 工程，以及需求 → Case → 工程 | 应用指定的需求模式或编排默认值；各阶段用最新修订，失败模式表允许所属 writer 的合法空结果；Case 在工程前；Case 准备时复用合法原文或保存获准变化，工程看到本轮审过的实际文件，外审不读整轮副本 |
+| 需求 → 设计 → Case → 工程，以及需求 → Case → 工程 | 应用指定的需求模式或编排默认值；各阶段用最新修订，失败模式表允许所属 writer 的合法空结果；Case 在工程前；Case 准备时复用合法原文或保存获准变化，工程读回本轮审过的 CASE，外审不读整轮副本 |
 | 首次 CASE、已有 CASE、可读坏格式、错链接、不可读、无明确行为 | 从准确 Plan 派生命名；断链不当缺席，未变且适用不重写；新建或修正时先准备保存，再反证／独立复核，最后完整主审；真实正文、保留规则和停止／完成边界 |
 | 阶段交接 | 每个适用阶段在下一阶段开始前展示实际交接并核对共享稿、外部产物和本轮任务输入；缺少必需输入不进入依赖阶段；无 UI 不伪造设计完成，最终统一发布顺序不变 |
 | Case 或设计改变后再次工程 | 新增、修改或取消要求后更新同一 CASE 和适用图片引用，工程重新最后执行；最新 BDD、失败模式、清单和任务一致，仍有效内容保留，旧产物不恢复取消项 |

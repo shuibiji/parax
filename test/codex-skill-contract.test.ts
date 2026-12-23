@@ -34,6 +34,9 @@ describe("Codex generated mode contract", () => {
             expect(output).toContain(`--host ${host} preflight`);
             expect(output).not.toContain("Claude Code only");
         }
+        const startup = source.slice(0, source.indexOf("{{PREAMBLE}}"));
+        expect(startup).toContain("Keep the original `PARAX_STATE_ROOT`");
+        expect(startup).toContain("`PARAX_CODEX_NO_PROBE_CACHE=1 PARAX_CODEX_EXPLICIT=1` for `bin/parax-agent.ts` preflight");
         expect(entry).toContain("skip the ledger, timeout learning, Consult pointer changes, Plan report");
         expect(entry).toContain("Ordinary read-only code review retains authorized bookkeeping");
     });

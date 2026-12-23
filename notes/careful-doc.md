@@ -27,7 +27,7 @@
 | Git 上下文 | 本次命令工作目录中的本地 Git 引用 | 默认分支强推判定 | 只读查询；保留完整分支名；无法确定时按普通危险命令处理 |
 | 附加规则 | 账号与项目配置的 `careful_patterns` | 内置规则之后的匹配步骤 | 一行一条 POSIX ERE；规则原文只作模式数据 |
 | 权限结果 | 共享命令规则和宿主适配 | Claude、Codex 或 AGY | `PASS`、`MEDIUM`、`HIGH` 按下文转换成宿主真正识别的输出 |
-| 会话范围 | Claude 由宿主管理本 Skill 挂载的会话作用域；Codex、AGY 由会话 Hook 记录 | 同一宿主、同一会话的后续事件 | 启用后持续生效；会话结束时 Claude 由宿主结束挂载，Codex 在 `SessionEnd` 清理当前会话状态，AGY 在 `SessionStart` 清理超过七天未使用的其他会话 |
+| 会话范围 | Claude 由宿主管理本 Skill 挂载的会话作用域；Codex、AGY 由会话 Hook 记录 | 同一宿主、同一会话的后续事件 | 启用后持续生效；会话结束时 Claude 由宿主结束挂载，Codex 在 `SessionEnd` 清理当前会话状态，AGY 在非受管会话的 `SessionStart` 清理超过七天未使用的其他会话 |
 
 Claude、Codex 可明确识别的非 Bash 检查事件、未激活会话，以及合法 Bash 事件中缺少命令、命令为空或类型有误的输入，均不追加 Careful 命令限制；其他 Hook 仍按各自职责处理。
 
@@ -49,7 +49,7 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
       └─ 激活确认 → 说明保护范围，回到用户原任务
 
 后续 Hook 事件
- ├─ AGY SessionStart → 保留当前和近期会话，清理超过七天未使用的其他会话
+ ├─ AGY SessionStart → 受管会话跳过清理；其余保留当前和近期会话，清理超过七天未使用的其他会话
  ├─ AGY PreToolUse
  │    ├─ 解析失败、身份或标记异常、激活后缺少有效命令或工作目录 → deny
  │    ├─ 规范启用请求 → 按上述激活流程处理
@@ -127,7 +127,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 在 AGY 用运行时的绝对路径替换 `${PARAX_ROOT}`，通过 `run_command` 单独调用 `bun "${PARAX_ROOT}/bin/parax-agy-safety.ts" careful-enable`。`hooks/agy/careful-hook` 将原生事件交给 `safety-hook.ts`。只有安装目录中该入口的独立命令才触发写入。Hook 以 `conversationId` 定位私有目录，原子写入 `careful`，返回 `decision=allow` 和 `overwrite.CommandLine`，在命令末尾追加 `--confirmed-session <conversationId>`。AGY 不用 `additionalContext`，调用方不得自行追加参数。
 
-CLI 核对对应会话的标记后才输出 `mode=careful`、`active=true`、`conversationId`。只接受本次改写后退出零且身份匹配的回执。只有 `requested=true`、执行失败、缺标记或收到旧回执时说明保护未确认，保留原任务。重复启用不授予命令权限。`SessionStart` 只清理超过七天未使用的其他 AGY 会话目录，保留当前会话、近期活跃会话和项目边界；清理失败报告错误。
+CLI 核对对应会话的标记后才输出 `mode=careful`、`active=true`、`conversationId`。只接受本次改写后退出零且身份匹配的回执。只有 `requested=true`、执行失败、缺标记或收到旧回执时说明保护未确认，保留原任务。重复启用不授予命令权限。非受管会话的 `SessionStart` 只清理超过七天未使用的其他 AGY 会话目录，保留当前会话、近期活跃会话和项目边界；清理失败报告错误。
 
 ## Command Policy
 
@@ -237,7 +237,7 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | AGY 独立启用请求 | 本会话原子写入后改写命令 | CLI 核对本会话标记 | 缺回执或身份不符时保留原任务并报告未确认 |
 | AGY 命令检查 | PASS、MEDIUM 或检查失败、HIGH | 分别返回 allow、force_ask、deny | 逐次批准，不留通用许可 |
 | AGY 解析或激活状态异常 | 拒绝执行 | deny；包装器启动或运行失败则 force_ask | 不静默放行 |
-| AGY SessionStart | 清理超过七天未使用的其他会话 | 只处理 AGY 会话目录 | 保留本会话、活跃会话及项目边界 |
+| AGY SessionStart | `PARAX_SUPERVISED_JOB_ID` 去除首尾空白后非空时跳过清理，否则清理超过七天未使用的其他会话 | 只处理 AGY 会话目录 | 保留本会话、活跃会话及项目边界 |
 | Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求；Hook 原子写入成功后返回原生启用确认 | 只认本次原生确认，不只看 CLI exit 0 |
 | 重复启用 | 保持激活 | Claude 沿用同一会话的挂载，Codex、AGY 使用同一会话标记 | 不产生另一会话或通用批准 |
 | 显示文字、其他脚本或复合命令里出现控制命令 | 不当作启用或批准 | 只识别完整的规范入口调用，其余按普通 Bash 检查 | 不借控制分支放行同一条命令里的其他内容 |
@@ -284,7 +284,7 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | 模板与生成正文 | `skills/careful/SKILL.md.tmpl`、公共 Skill Build | 模板承载本合同语义，生成目录与宿主命名按公共合同 |
 | Claude 挂载、事件与输出 | `skills/careful/SKILL.md.tmpl` frontmatter 的 `PreToolUse(Bash)`、`hooks/claude/careful-hook`、`hooks/claude/careful-hook.ts` | 本会话的 Bash 判定；wrapper 交给 Bun |
 | 共享判定 | `lib/safety/careful.ts` 的 `checkCareful` | 完整命令规则、顺序和三种业务结果；各宿主消费相同结果 |
-| AGY 激活与输出 | `bin/parax-agy-safety.ts`、`hooks/agy/careful-hook`、`safety-hook.ts` | 处理本次改写回执和命令检查；`SessionStart` 由 `hooks/agy/recovery-hook.ts` 调用 `cleanAgySessions` 清理过期会话 |
+| AGY 激活与输出 | `bin/parax-agy-safety.ts`、`hooks/agy/careful-hook`、`safety-hook.ts` | 处理本次改写回执和命令检查；非受管会话的 `SessionStart` 由 `hooks/agy/recovery-hook.ts` 调用 `cleanAgySessions` 清理过期会话 |
 | Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hooks/codex/safety-hook.ts` | 控制入口和准确命令的一次批准；HIGH 与普通批准分开 |
 | Codex 注册 | `lib/platform/codex-hooks.ts` 的安装接线 | Bash 与 SessionEnd 指向已安装运行时；共享文件里其他 Hook 各管各的职责 |
 | Codex 正文改写 | 公共 `rewriteCodexSafetySkill`，见 [Host Documents](scripts/host-docs.md) | 在宿主改写阶段输出与三种结果一致的实际执行说明 |

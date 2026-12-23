@@ -6,6 +6,31 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
+test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("%s publishes its own managed stage", skill => {
+    const source = readFileSync(join(import.meta.dir, "../skills", skill, "SKILL.md.tmpl"), "utf8");
+    const stage = source.split("\n\n").find(part => part.startsWith("**Managed single-stage (`auto` / `autopilot`):**"));
+    expect(stage).toContain("read the assigned formal Plan directly and run all stage checks");
+    expect(stage).toContain("routine in-scope choices under `auto_policy` and record the reasons");
+    expect(stage).toContain("return to the parent for scope drift, missing permission or personal risk acceptance");
+    expect(stage).toContain("never sign for the user");
+    expect(stage).toContain("Plan revision, phase tasks and review record");
+    expect(stage).toContain('`parax-review-log.ts write` for the main row (`via: "autoplan"`');
+    if (skill === "plan-review" || skill === "plan-design-review") {
+        expect(stage).toContain("one flat JSON object");
+        expect(stage).toContain(`type: "${skill}"`);
+        expect(stage).toContain("`plan` set to the Plan basename, `status`");
+    }
+    expect(stage).toContain("return the publication receipt");
+});
+
+test("managed reviews keep requirements and CASE even for small fixes", () => {
+    const source = readFileSync(join(import.meta.dir, "../skills/autoplan/SKILL.md.tmpl"), "utf8");
+    const contract = readFileSync(join(import.meta.dir, "../notes/autoplan-doc.md"), "utf8");
+    expect(source).toContain("`auto` or `autopilot` only, follow the parent's selected phases and gates in this order: "
+        + "`plan-review`, `plan-design-review` only for UI, `plan-case-review`, then `plan-eng-review`");
+    expect(source + contract).not.toMatch(/autopilot small[- ]fix|Case pruned|裁剪 Case|略过需求审和用例审/i);
+});
+
 for (const [host, doc] of [
     ["Claude", readFileSync(join(import.meta.dir, "../skills/autoplan/SKILL.md"), "utf8")],
     ["Codex", readFileSync(codexSkillPath("autoplan"), "utf8")],
@@ -34,6 +59,7 @@ for (const [host, doc] of [
         expect(casePhase).toContain("including unchanged text staged as `CASE_INPUT`");
         expect(casePhase).toContain("Reread the same record with `readPlanCase` and compare the returned body");
         expect(doc.slice(positions[3], positions[4])).toContain("complete exact CASE delivered above");
+        expect(doc).toContain("read the CASE back with `readPlanCase` before Engineering");
         expect(doc.slice(positions[10])).toContain("Recommend implementation using the published artifacts");
     });
 }

@@ -154,7 +154,7 @@ Implement 在 [Establish Progress](implement-doc.md#establish-progress) 按本�
 | Rule source | `skills/tdd/SKILL.md.tmpl` 维护规则，`skills/tdd/SKILL.md` 是公共构建生成的运行时读取目标 |
 | Supporting reference | `skills/tdd/writing-good-tests.md` 说明怎样写出能抓住缺陷的测试和怎样使用替身，写或改测试、添加 mock 或测试辅助代码前实际读取 |
 | Dynamic content | 按 [Skill Build](scripts/gen-skill-docs.md) 的前言等级表不带前言 |
-| Host generation | 模板生成、宿主路径与名称改写引用 [Skill Build](scripts/gen-skill-docs.md) 和 [Host Documents](scripts/host-docs.md)，两宿主使用同一规则源 |
+| Host generation | 模板生成、宿主路径与名称改写引用 [Skill Build](scripts/gen-skill-docs.md) 和 [Host Documents](scripts/host-docs.md)，三宿主使用同一规则源 |
 | Implement call site | Implement 核对进度时按测试命令规则取得项目证据；首个实施改动前完整读取 `${PARAX_ROOT}/skills/tdd/SKILL.md`，含写测试、纯重构、获批配置例外和非 TDD 路径，实际循环继续遵守 |
 
 ## Verification
