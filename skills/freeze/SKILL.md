@@ -45,8 +45,9 @@ set and read. Skip the other hosts' mount and slug instructions.
 
 AGY checks `write_file` and `edit_file` using `toolCall.args.Path` or `TargetFile`.
 `allow` preserves host permissions. Outside or unverifiable edits and wrapper failures
-return `deny`. Shell writes are outside this boundary. `SessionStart` removes other
-sessions inactive for over seven days and preserves shared project boundaries.
+return `deny`. Shell writes are outside this boundary. Supervised sessions skip
+`SessionStart` cleanup. Otherwise it removes other sessions inactive for over seven
+days and preserves shared project boundaries.
 
 For the other hosts, follow their activation instructions:
 
@@ -70,6 +71,10 @@ the boundary. Do the same if the user cancels or gives no answer to either kind 
 Never choose a default directory. Use the request's
 working directory and pass the selected path as one safely quoted literal argument.
 A directory outside the repository is allowed; the filesystem root is rejected.
+
+If project detection falls back to `unknown`, stop and ask for an explicit project
+slug before setting the boundary. Never pass that fallback as `SLUG`. An explicit
+`SLUG` or `PARAX_PROJECT_SLUG` of `unknown` remains valid.
 
 For this set, use the legal explicit `SLUG` if supplied. Otherwise, now that the user
 has selected a directory, run `bun "${PARAX_ROOT}/bin/parax-slug.ts"` in the request

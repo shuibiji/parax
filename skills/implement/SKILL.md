@@ -459,7 +459,7 @@ Apply only learnings verified against this task. If the optional learning lookup
 
 ## Step 0 — Pre-flight
 
-**New invocation:** run `git status --porcelain` before selecting the requirement, changing branches or editing project files. If dirty, show the files. Follow an existing explicit decision or ask: commit the shown changes (recommended where authorized), stash them for this invocation, or abort and leave them alone. For commit or stash, execute only the permitted choice and confirm the tree is clean before proceeding. A prohibited or failed action or a still-dirty tree stops entry; do not discard changes, bypass hooks or switch options. An entry commit grants no later commit permission. Stashed changes are excluded from this run's coverage; retain the exact stash for restoration on every exit.
+**New invocation:** run `git status --porcelain -uall` before selecting the requirement, changing branches or editing project files. If dirty, show the files. Follow an existing explicit decision or ask: commit the shown changes (recommended where authorized), stash them for this invocation, or abort and leave them alone. For commit or stash, execute only the permitted choice and confirm the tree is clean with the same status command before proceeding. A prohibited or failed action or a still-dirty tree stops entry; do not discard changes, bypass hooks or switch options. An entry commit grants no later commit permission. Stashed changes are excluded from this run's coverage; retain the exact stash for restoration on every exit.
 
 **Same-run continuation:** resume at the first unfinished step with the exact source, branch, worktree decision, snapshots, current unit, test output, commits and stash disposition. Keep identified current-run edits; do not restart dirty-tree intake, repeat an answered question, or replay a successful write. If only readback is missing, do that read; if an action's result is unknown, check the real target first. Recheck only changed inputs or work. Where the host temporarily restricts an authorized action (including stash restoration or a TODO write), retain the exact input, target and decision as pending, continue independent reads/work and allow normal exit. Resume the pending step when actually writable. A business stop or absent authorization remains in force.
 
@@ -605,7 +605,9 @@ bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
 PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
 If the platform is unknown or neither lookup returns a branch, it tries
-`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main` (`refs/remotes/origin/main`),
+then `origin/master` (`refs/remotes/origin/master`). Only if all probes fail does it
+print `BASE_SOURCE: fallback` on stderr. A detected `main` has no fallback marker.
 If all fail, it falls back to `main`.
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
@@ -613,7 +615,8 @@ It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`.
 If a command already uses `origin/<base>`, replace only `<base>`. For local
 `git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>`
-when only the remote-tracking ref exists.
+when only the remote-tracking ref exists. Spell that ref as `refs/remotes/origin/<base>`
+in Git commands so a tag with the same short name cannot override it.
 
 ## Step 1 — Consume the inputs
 
@@ -720,9 +723,9 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" finalized read "<exact-design-dir>"
 
 ### 2.2 Detect progress (every entry — first run and resume)
 
-Use actual source and assertions, including work already committed. Reuse current evidence on continuation. Compute the comparison point using the base from the final branch:
+Use actual source and assertions, including work already committed. Reuse current evidence on continuation. Set `BASE_BRANCH` in this shell to the base detected for the final branch and compute the comparison point:
 
-`DIFF_BASE=$(git merge-base refs/remotes/origin/<base> HEAD 2>/dev/null || git merge-base refs/heads/<base> HEAD 2>/dev/null || echo "")`
+`DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD 2>/dev/null || echo "")`
 
 - Empty: report “diff base unresolvable”; branch diff is unknown. Read the actual code and tests on disk. Never restart work because the comparison is unavailable.
 - Equal to HEAD: read `git diff HEAD`, the current source and tests; absence of ahead commits leaves existing implementation intact.

@@ -6,7 +6,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, delimiter, join} from "node:path";
 import {PLAN_FILE_PATTERN, replacePlanBase} from "../lib/artifacts/plan-artifact.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
@@ -130,7 +130,7 @@ describe("Generated Plan selection scripts", () => {
         const bin = join(directory, "bin");
         mkdirSync(bin);
         writeFileSync(join(bin, "bun"), "#!/bin/sh\necho partial\necho query-error >&2\nexit 23\n", {mode: 0o755});
-        env.PATH = `${bin}:${env.PATH}`;
+        env.PATH = `${bin}${delimiter}${env.PATH}`;
         const result = run(marker);
         expect(result.exitCode).toBe(23);
         expect(result.stderr.toString()).toContain("query-error");

@@ -1,7 +1,7 @@
 <!-- AUTO-GENERATED from plan/sections/plan-writing.md.tmpl — do not edit directly -->
 ## Phase 5: Formal Plan
 
-Only for an explicitly managed `autopilot` request, keep the locked goal. Use `auto_policy` for in-scope draft choices and publication in place of the manual question below. Return the published Plan, change scope, assumptions and decisions to the parent without asking about dispatch. Stop for any change of direction or missing permission. Never claim human approval.
+For a new Plan assigned by `autopilot`, apply the entry's `auto_policy` decision in place of the manual Accept question below. After publication and checks, return `planPath`, `change.ui`, `assumptions` and new `events` to the parent and skip Phase 6. Never claim human approval.
 
 **Spec Review.** Before showing the first draft, dispatch an independent reviewer with fresh context.
 Give it only the complete draft, with all populated sections in final order. Put the draft in the prompt;

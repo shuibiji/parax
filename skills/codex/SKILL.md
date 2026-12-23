@@ -369,10 +369,13 @@ Run the detector to find the default base branch:
 bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 ```
 
-The command looks up the current PR/MR's target branch with the hosting CLI (gh/glab).
-If it gets no target, it asks for the repo's default branch. If the platform is unknown
-or neither lookup returns a branch, it tries `origin/HEAD`, `origin/main`, then
-`origin/master`. If all fail, it falls back to `main`.
+On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
+PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
+If the platform is unknown or neither lookup returns a branch, it tries
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main` (`refs/remotes/origin/main`),
+then `origin/master` (`refs/remotes/origin/master`). Only if all probes fail does it
+print `BASE_SOURCE: fallback` on stderr. A detected `main` has no fallback marker.
+If all fail, it falls back to `main`.
 
 When a prompt uses the default base, substitute the printed `BASE_BRANCH` for `<base>`.
 If Git cannot resolve that base, it cannot compare the branches.
@@ -750,7 +753,8 @@ Review FAIL means issues_found, including a valid zero-findings verification fai
 Advisory is issues_found when there are real findings, otherwise clean. Clean here
 never grants engineering or shipping clearance. Type, gate, and status must agree;
 no plan or mode field belongs in this branch-scoped record. Supply only business
-fields via stdin; the writer owns timestamp, commit, branch file, locking, and publication:
+fields via stdin. The writer sets the timestamp and commit and records the current
+branch in `parax_reviews.branch` in the same database transaction:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-review-log.ts" write <<'PARAX_CODEX_RECORD'
@@ -883,7 +887,7 @@ DROP the current type's row; emit the sentinel only when both are zero.
 ### Write to the plan file
 
 Stage the complete report BODY without the `## PARAX REVIEW REPORT` heading in one unique
-file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use the Write tool, not a shell heredoc,
+file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use the host's file editor, not a shell heredoc,
 so report content is never interpreted by the shell. Keep all second-level headings out of the report body.
 
 Prepare a complete revision from the selected Plan:
@@ -910,7 +914,7 @@ printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
 `replace-review-report` validates the complete revision and builds the next staged content.
 `publish-revision` atomically replaces that one published Plan. The unique Review Report is the last second-level section;
-there is no `## PARAX CASE REPORT` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the Edit or Write tool.
+there is no `## PARAX CASE REPORT` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the host's file editor.
 
 On failure, keep the report input, any remaining revision file, and the diagnostic.
 If publication never started or the writer explicitly rejected the revision without writing to the Plan, report that this attempt did not publish and skip the readback.
@@ -939,7 +943,7 @@ Before leaving plan mode, check the results from this run. If a required item is
   If that read failed earlier, resolve its error before retrying it.
 - Find this run's `## PARAX REVIEW REPORT` in the snapshot's `body`. The strict read has already verified that the report section
   is unique and last and that the Plan has no `## PARAX CASE REPORT` section.
-- Confirm the report has a Runs / Status / Findings table and a VERDICT line (with CODEX / CROSS-MODEL when applicable). In-body prose about outside voice or Codex findings does not count.
+- Confirm the report has a Runs / Status / Findings table and a VERDICT line (with <AGENT> / CROSS-MODEL when applicable). In-body prose about outside voice or external review findings does not count.
 - Check the report's final non-whitespace line. It must be the exact unbolded `NO UNRESOLVED DECISIONS`,
   or the last line of the final `**UNRESOLVED DECISIONS:**` block: a bullet for a current open item or
   `+ N unresolved from prior reviews` with N > 0. A bolded sentinel, trailing report prose, or a missing status fails this gate.

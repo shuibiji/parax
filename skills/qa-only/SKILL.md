@@ -359,7 +359,9 @@ bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
 PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
 If the platform is unknown or neither lookup returns a branch, it tries
-`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main` (`refs/remotes/origin/main`),
+then `origin/master` (`refs/remotes/origin/master`). Only if all probes fail does it
+print `BASE_SOURCE: fallback` on stderr. A detected `main` has no fallback marker.
 If all fail, it falls back to `main`.
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
@@ -367,7 +369,8 @@ It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`.
 If a command already uses `origin/<base>`, replace only `<base>`. For local
 `git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>`
-when only the remote-tracking ref exists.
+when only the remote-tracking ref exists. Spell that ref as `refs/remotes/origin/<base>`
+in Git commands so a tag with the same short name cannot override it.
 
 ## Section index — Read each section when its situation applies
 

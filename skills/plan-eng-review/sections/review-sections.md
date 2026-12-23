@@ -1,7 +1,7 @@
 <!-- AUTO-GENERATED from plan-eng-review/sections/review-sections.md.tmpl — do not edit directly -->
 ## Review Sections
 
-Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. Pause for feedback at the end of each section before proceeding.
+Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. In standalone review, pause for feedback at the end of each section before proceeding. In managed single-stage review, follow the entry's `auto_policy` instead of manual questions and pauses, including test gaps, outside findings and TODO choices. Return decisions and any required approvals to the parent.
 
 ### Anti-shortcut clause
 
@@ -133,7 +133,7 @@ Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify requi
 
 Check N+1 queries and database access patterns, memory use, caching opportunities, slow paths and high computational complexity. Use the same decision and feedback rules, rechecking affected Tests as necessary.
 
-Autoplan uses its parent’s review after Step 0. For standalone Engineering on every host, stage accepted outside changes and recheck the affected sections.
+Autoplan inline uses its parent's review after Step 0. For managed single-stage review, hand off the prompt through `reviewPath`, exit to release the slot and read `reviewLog` on resume instead of launching a reviewer here. Return outside proposals in `events` for the parent to check. For standalone Engineering on every host, stage accepted outside changes and recheck the affected sections.
 
 ## Outside Voice — Independent Challenge
 
@@ -178,7 +178,11 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    directory. Retain its absolute path as `OUTSIDE_VOICE_PROMPT_FILE`. If you cannot create the
    directory, read the required Plan, or save or open the shared prompt, report the error and take
    the no-result path in step 5. Both reviewers need that same input.
-3. If the external reviewer is available, invoke it exactly once; in that same Bash call, set
+3. Managed single-stage: when external review is available, skip the direct call below.
+   Save the prompt's absolute path as `reviewPath` with current events in `receiptPath`, keep the prompt
+   and exit to release the slot. On resume read the parent's `reviewLog` for the actual answer instead
+   of adapter JSON. Omit `reviewPath` and report only new events. Never repeat the call.
+   Standalone only: if the external reviewer is available, invoke it exactly once; in that same Bash call, set
    `REVIEW_AGENT` from preflight and `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
    `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
@@ -276,7 +280,7 @@ Analyze implementation steps in the **whole current Plan**, even when this revie
 
 ### Implementation Tasks
 
-Use only this review's final accepted work, including test paths in `files` and verification commands in `verify`. Do not convert the entire Plan into new findings or import another phase's tasks. Retain the task input and strict readback, including a real empty result.
+Use only this review's final accepted work for engineering tasks, including test paths in `files` and verification commands in `verify`. Do not convert the entire Plan into new findings. In managed single-stage review, retain earlier phases' tasks alongside this stage's tasks in `replace-tasks` even if Engineering adds none. The publisher filters by phase. Otherwise, stage only this review's tasks. Retain the task input and strict readback, including a real empty result.
 
 Synthesize findings into build-actionable semantic task records. Rejected and deferred
 findings do not become tasks. The model supplies only the values; the Plan writer owns the
@@ -287,7 +291,12 @@ Create one transient semantic input under the ParaX temporary directory:
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json") || exit $?
+IMPLEMENTATION_TASKS_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "implementation-tasks." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'IMPLEMENTATION_TASKS_INPUT=%s\n' "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
@@ -333,7 +342,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
 
 If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
 a phase batch or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
-after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
+after the complete Plan succeeds; managed single stages do the same. Only inline Autoplan returns the input for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
@@ -343,7 +352,7 @@ PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-Under Autoplan return the refreshed `PLAN_SNAPSHOT` and the actual `IMPLEMENTATION_TASKS_INPUT` path as `PLAN_ENG_REVIEW_TASKS_INPUT`, together with the checklist and phase results. The parent owns publication and closeout. Only standalone continues below.
+For Autoplan inline only, return the refreshed `PLAN_SNAPSHOT` and the actual `IMPLEMENTATION_TASKS_INPUT` path as `PLAN_ENG_REVIEW_TASKS_INPUT`, together with the checklist and phase results. The inline parent owns publication and closeout. Standalone and managed single-stage reviews continue below.
 
 ### Publish the reviewed Plan
 
@@ -355,20 +364,33 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 Stop subsequent publications on failure. Report what actually landed, including any outside TODO already saved; do not undo it or claim the whole run succeeded.
 
-Before publication, use the retained input and the task node from the successful Plan transaction.
+Before publication, use the retained input and the task node from the successful Plan transaction and its strict Plan readback.
 The selected plan-eng-review tasks must match this phase's final decisions. Publish zero tasks only if this
 phase completed with none. If the input belongs to another phase or the results disagree, keep the
 input and resolve the discrepancy before publishing. The publisher checks the Plan's task sources and publishes only this phase's tasks.
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish 'plan-eng-review' "$PLAN_FILE" "$PLAN_FILE" || exit $?
+PHASE_TASKS_PUBLISHED=$(bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish 'plan-eng-review' "$PLAN_FILE" "$PLAN_FILE") || exit $?
+printf '%s\n' "$PHASE_TASKS_PUBLISHED"
+PHASE_TASKS_FILE="${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?
 ```
 
 The publisher strictly reads the supplied complete Plan task source and binds the result to the
 selected durable Plan. Keep the returned `PHASE_TASKS_PUBLISHED=<run_id>`. If publication is unconfirmed,
 keep the input and diagnostic; do not claim success. Resolve the write's status before any needed retry.
+A failed delivery read leaves the published Plan and phase artifact intact. Keep the exact run ID, input and
+read error. Resume the read by that ID without publishing again. Match the returned `path` (run ID) to the publish receipt, the phase to plan-eng-review, and the Plan basename to the selected Plan.
+Compare `task_count` and the ordered rows with this phase's retained tasks: priority, component, title, finding,
+both effort values, files and verification. The phase prefix of `Surfaced by` matches the phase metadata; its finding
+text becomes `source_finding`. Task IDs and checkboxes belong to the Plan, not the task rows.
+The publisher records its checkout's commit and branch. Compare them only with independent evidence from the time of publication;
+otherwise report the values as recorded. A later HEAD is not that evidence. Keep the input and pause the affected handoff on a mismatch.
+Display the exact task run ID and confirmed task list. No separate Git check is required for delivery.
+For a managed single stage, keep the original `runId` in the phase checkpoint and retain the input while checks are pending.
+Set `readBack: true` only after all required comparisons succeed.
 
-After publication succeeds, clean up in a separate step. Set `IMPLEMENTATION_TASKS_INPUT` to the retained path in that shell:
+After the delivery read and required comparisons succeed, clean up in a separate step. Set `IMPLEMENTATION_TASKS_INPUT` to the retained path in that shell:
 
 ```bash
 rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
@@ -413,6 +435,8 @@ Display and freeze these figures; count each proposed TODO once. Only in standal
 List `Unresolved decisions that may bite you later`. Hand off the published Plan reference, phase task run ID, actual phase tasks and last successfully written `TEST_PLAN_FILE`, with limitations. QA consumers can run `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$TEST_PLAN_FILE"`. Do not run QA or claim coverage passed from a checklist.
 
 Now read this branch's `git log`, identify prior review-driven changes or reversions in the same areas and explain how they bear on this Plan.
+
+**Managed single-stage override:** Use the same main Ledger writer and counts below, adding `"via":"autoplan"` to the engineering JSON before calling `write`. The instruction to omit `via` applies only to standalone reviews.
 
 ### Ledger write
 
@@ -460,6 +484,8 @@ Retry at most once, using the same valid input for the original Plan, branch, an
 Downstream skills read the ledger record (not the REPORT) to decide
 whether a review has run; an unlogged review equals an un-run review, regardless
 of what the REPORT says.
+
+**Managed single-stage:** After the main write, save the actual result, `planPath`, new events and verified `checkpoint` (`kind: "phase"`, `planId`, `phase: "plan-eng-review"`, `runId`, `readBack: true`) at `receiptPath` and return to the parent. Report any failed step without claiming completion. Leave next steps and final approval to the parent. The remaining closeout is standalone only.
 
 After a successful Ledger write, save one branch direction summary through the generic writer. Fill the actual architecture outcome and key decision into `{"decision":"Eng review (<MODE>): <summary>","rationale":"<key decision>","scope":"branch","source":"skill","confidence":8}`. Serialize it as `ENG_DIRECTION_JSON` and run:
 

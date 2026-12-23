@@ -1,7 +1,7 @@
 <!-- AUTO-GENERATED from plan-design-review/sections/review-sections.md.tmpl — do not edit directly -->
 Choose the route for the phase that opened this Section:
 
-- **Phase 1:** run only **Merge Approved Mockups**, then return to the UI Scope Gate. Only a standalone no-UI reference change also runs **Publish the Business Plan** before returning. Skip all other steps in this Section on this visit.
+- **Phase 1:** run only **Merge Approved Mockups**, then return to the UI Scope Gate. Only a standalone or managed no-UI reference change also runs **Publish the Business Plan** before returning. Skip all other steps in this Section on this visit.
 - **Phase 4:** start below and follow the review through its applicable handoff.
 
 ## Phase 4: Technical Design Review
@@ -46,7 +46,7 @@ option's cost to specify now; and the risk of deferring it. Offer two or three v
 - **Keep current behavior**: retain that behavior and record the accepted result and rationale in the
   appropriate Plan fields, including any accepted residual risk.
 
-STOP until the finding is answered. Even an obvious correction requires the user's decision. Scores,
+Standalone: STOP until the finding is answered. Even an obvious correction requires the user's decision. Managed single-stage: use the entry's decision rules. Scores,
 image checks, and independent-model judgments are evidence, not approval. Board waits and feedback
 summary confirmations are process gates, not findings or counted design decisions.
 
@@ -271,7 +271,12 @@ Create one transient semantic input under the ParaX temporary directory:
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json") || exit $?
+IMPLEMENTATION_TASKS_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "implementation-tasks." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'IMPLEMENTATION_TASKS_INPUT=%s\n' "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
@@ -317,7 +322,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
 
 If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
 a phase batch or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
-after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
+after the complete Plan succeeds; managed single stages do the same. Only inline Autoplan returns the input for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate. If a finding produced no actionable task, do not invent one.
@@ -337,7 +342,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
 A failed or unconfirmed publication stops before phase task publication, TODOs, or logs. Preserve the exact paths,
-accepted decisions, and actual command outcomes for Same-run Continuation. For a standalone Phase 1 no-UI reference update, return to the UI Scope Gate after readback: compare the list, explain the downstream impact and stop before phase tasks.
+accepted decisions, and actual command outcomes for Same-run Continuation. For a standalone or managed Phase 1 no-UI reference update, return to the UI Scope Gate after readback: compare the list, explain the downstream impact and stop before phase tasks.
 
 ### Publish Independent Phase Tasks
 
@@ -363,7 +368,9 @@ both effort values, files and verification. The phase prefix of `Surfaced by` ma
 text becomes `source_finding`. Task IDs and checkboxes belong to the Plan, not the task rows.
 The publisher records its checkout's commit and branch. Compare them only with independent evidence from the time of publication;
 otherwise report the values as recorded. A later HEAD is not that evidence. Keep the input and pause the affected handoff on a mismatch.
-Display the exact task run ID and confirmed task list. No separate Git check is required for design delivery.
+Display the exact task run ID and confirmed task list. No separate Git check is required for delivery.
+For a managed single stage, keep the original `runId` in the phase checkpoint and retain the input while checks are pending.
+Set `readBack: true` only after all required comparisons succeed.
 
 After the delivery read and required comparisons succeed, clean up in a separate step. Set `IMPLEMENTATION_TASKS_INPUT` to the retained path in that shell:
 
@@ -445,6 +452,8 @@ After implementation, run /parax:design-review for visual QA.
 
 Otherwise name the unresolved content and the user's decisions without claiming design-complete.
 This threshold is separate from Review Log's whole-Plan clean rule.
+
+Managed single-stage: write the flat main row specified at entry with `via: "autoplan"` instead of the standalone score wrapper below.
 
 ### Review Log
 
@@ -586,6 +595,10 @@ skip this optional record, and continue independent work with the results alread
 whether a future session would save time by knowing it. One real insight beats ten generic notes.
 
 ### Handoff
+
+Managed single-stage: after the applicable checks, return the publication receipt, review result and image evidence to the parent without choosing or starting another Skill.
+
+Standalone:
 
 Show the exact `PLAN_FILE` reference for the published Plan, exact task run ID,
 approved mockup paths, directions and Notes from the published snapshot, and the review result. Use the Dashboard and its effective `skip_eng_review` value. Ask for the next step in the shared question format, offering only applicable options:

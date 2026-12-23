@@ -557,18 +557,19 @@ bun "${PARAX_ROOT}/bin/parax-base-branch.ts" --fallback-base "$SHIP_POLICY_BASE"
 On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
 PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
 If the platform is unknown or neither lookup returns a branch, it tries
-`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main` (`refs/remotes/origin/main`),
+then `origin/master` (`refs/remotes/origin/master`). Only if all probes fail does it
+print `BASE_SOURCE: fallback` on stderr. A detected `main` has no fallback marker.
 If all fail, it uses the branch passed with `--fallback-base`.
 Use the printed `PLATFORM` for delivery. Where a delivery step takes a branch name,
 substitute the printed `BASE_BRANCH` for `<base>`. For Git comparisons, use the ref specified in Step 1.
 
-2. Run `git status` to list staged, unstaged and untracked files. Read untracked files as needed to determine scope. Confirm scope when ownership is unclear; never discard, automatically stash or include unrelated changes.
+2. Run `git status -uall` to list staged, unstaged and untracked files. Read untracked files as needed to determine scope. Confirm scope when ownership is unclear; never discard, automatically stash or include unrelated changes.
 
-3. Run `git diff <base>...HEAD --stat` and `git log <base>..HEAD --oneline` to see the branch changes and commits.
-   For local `diff`, `log` and `merge-base` comparisons, use `origin/<base>` when only the remote-tracking ref exists.
-   Use that ref as `<comparison-ref>` until Step 3 merges the remote base.
+3. Use `refs/heads/<base>` as `<comparison-ref>` when the local branch exists, otherwise use `refs/remotes/origin/<base>`. Quote each substituted ref or branch name as one shell argument.
+   Run `git diff <comparison-ref>...HEAD --stat` and `git log <comparison-ref>..HEAD --oneline` to see the branch changes and commits.
    If neither ref is available, report the Git error without fetching ahead of Step 3. Keep the detected branch name for
-   fetch, merge, version commands and the PR/MR target. If there are no changes to deliver, commits to push or PR updates to make, stop without manufacturing a release or ledger row.
+   fetch, version commands and the PR/MR target. If there are no changes to deliver, commits to push or PR updates to make, stop without manufacturing a release or ledger row.
 
 4. Check review readiness:
 
@@ -694,7 +695,7 @@ console.log(JSON.stringify(readPlanCase(basename(plan), snapshot.body, basename(
 
 Only `null` means no CASE record and no link. For a found CASE, retain the returned `path` and complete `body`; if association validation is missing, run `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_PATH"` against the full approved list and require `VALID_CASE`, exit 0. Wrong links, invalid or unreadable sources stop their dependents, not independent checks. Do not replace the selected CASE or require an upstream completion marker.
 
-For each relevant screen read the final approved row's exact PNG, direction and notes. A missing PNG leaves that item unverified; continue other requirements. Only for a selected design report run `parax-design.ts audit report-read <exact-report>` and inspect its actual screenshots; use `audit baseline-read <exact-baseline>` only when needed. For selected HTML use `parax-design.ts finalized read <exact-directory>` and read the actual source. Optional omissions do not gate release. An explicit visual acceptance requirement remains in completion and bounded QA.
+Keep each approved row's original `path` as its CASE key. With the selected Plan's slug and `approvedMockups` from the frozen snapshot, call `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`. For each relevant screen use its final approved row's `direction` and `notes` and open the resolved PNG at the same row index. A missing PNG leaves that item unverified; continue other requirements. Only for a selected design report run `parax-design.ts audit report-read <exact-report>` and inspect its actual screenshots; use `audit baseline-read <exact-baseline>` only when needed. For selected HTML use `parax-design.ts finalized read <exact-directory>` and read the actual source. Optional omissions do not gate release. An explicit visual acceptance requirement remains in completion and bounded QA.
 
 Set `ENG_TEST_PLAN_FILE` to the `path` ID returned for the handed-off or confirmed relevant engineering checklist and run `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$ENG_TEST_PLAN_FILE"`; use all four sections and its body, not age or branch to infer Plan ownership. For selected QA or QA-only evidence use the exact finalized directory with `QA_RUN_DIR="$HISTORY_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` and the applicable QA_TARGET_REVISION. Use the selected receipt or the same run’s `read` for owner, target and scopes; use its `report.body` when citing report evidence. Retain actual currentness reasons, including input read errors; surface FAIL, stale or UNVERIFIED as observed. Do not adopt a historical run as this invocation's owner=ship run. Optional absence skips that source; report actual read failures and pause only dependent checks.
 
@@ -705,10 +706,7 @@ Set `ENG_TEST_PLAN_FILE` to the `path` ID returned for the handed-off or confirm
 If the diff introduces a new standalone artifact (CLI binary, library package, tool) —
 not a web service with existing deployment — verify that a distribution pipeline exists.
 
-1. Check if the diff adds a new `cmd/` directory, `main.go`, or `bin/` entry point:
-   ```bash
-   git diff <comparison-ref>...HEAD --name-only | grep -E '(cmd/.*/main\.go|bin/|Cargo\.toml|setup\.py|package\.json)' | head -5
-   ```
+1. Check every delivery path confirmed in Step 1, including committed, staged, unstaged and untracked changes. If the stat shortened paths, use `git diff <comparison-ref>...HEAD --name-only` for the full committed names. Inspect new `cmd/` directories, `main.go`, `bin/`, `Cargo.toml`, `setup.py` and `package.json` changes in context to identify new entry points or packages.
 
 2. If new artifact detected, check for a release workflow:
    ```bash
@@ -735,7 +733,7 @@ merged state:
 
 ```bash
 if git fetch origin <base>; then
-  git merge origin/<base> --no-edit
+  git merge "refs/remotes/origin/<base>" --no-edit
 else
   echo "FETCH_FAILED"
 fi
@@ -755,8 +753,8 @@ schema.rb, CHANGELOG ordering). If conflicts are complex or ambiguous, **STOP** 
 show them.
 
 After a successful merge, including an already up-to-date result or a completed conflict resolution,
-set `<comparison-ref>` to `origin/<base>`, the remote baseline just merged. Use it for all later diffs
-and logs. Keep `<base>` as the short branch name for version commands and the PR/MR target.
+set `<comparison-ref>` to `refs/remotes/origin/<base>`, the remote baseline just merged. Use it for all later diffs
+and logs. Pass that merged ref as `DIFF_BASE` to the Step 8 Completion Audit (including any subagent) and Scope Drift. Keep `<base>` as the short branch name for version commands and the PR/MR target.
 
 ---
 
@@ -798,7 +796,7 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
 
    Dispatch on `$STATE`:
    - **FRESH** → do the bump (steps 2-4).
-   - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3).
+   - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3). Reuse this invocation's `BUMP_LEVEL` if already chosen; otherwise step 3 derives it from the first changed version component.
      Recompute the desired slot from the unchanged `baseVersion`, excluding this branch's own
      PR, then compare that result with `currentVersion`. If they differ, **AskUserQuestion**:
      rebump to the new version (rewrites CHANGELOG header + PR title) or keep current (a
@@ -822,6 +820,15 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
    Resolve this branch’s existing PR number or GitLab MR IID and bind it as `CURRENT_REQUEST_NUMBER`; leave it unset for a successful empty lookup. Keep lookup errors distinct from absence.
    ```bash
    VERSION_FOR_QUEUE="$BASE_VERSION"
+   if [ "$STATE" = ALREADY_BUMPED ] && [ -z "${BUMP_LEVEL:-}" ]; then
+     if [ "${CURRENT_VERSION%%.*}" != "${BASE_VERSION%%.*}" ]; then
+       BUMP_LEVEL=major
+     elif [ "${CURRENT_VERSION%.*}" != "${BASE_VERSION%.*}" ]; then
+       BUMP_LEVEL=minor
+     else
+       BUMP_LEVEL=patch
+     fi
+   fi
    QUEUE_ERR=$(mktemp)
    EXCLUDE_ARGS=()
    if [ -n "${CURRENT_REQUEST_NUMBER:-}" ]; then EXCLUDE_ARGS=(--exclude-pr "$CURRENT_REQUEST_NUMBER"); fi
@@ -940,6 +947,8 @@ FRESH reuses the actual result. Only a valid MISSING or STALE result with a null
 
 Run the authorized build separately. Follow the existing rules for Plan Verify, static review, required repair checks and bounded QA. For an applicable Ship run use `QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` with the actual target revision. Keep `3/current=false`, its reasons and the original overall. If relevant inputs, scope, checkout or target changed and need testing, start a new read-only run. An unavailable comparison on unchanged inputs stays unverified; do not replay it to obtain true. Surface input-read errors and stop the dependent judgment. Do not push failed or unfinished required verification or subsequent unverified changes.
 
+Whenever a new bounded Ship QA run replaces the earlier one, including after a documentation commit, use its finalized receipt for both the PR and the ledger. Update `SHIP_QA_RUN_DIR`, `qa_run_id`, `qa_result` and `qa_unverified` together using the Step 8 rules. Keep the earlier evidence and apply the failure decision for the new result.
+
 ---
 
 ## Step 17: Push
@@ -1014,7 +1023,7 @@ Never invent a number for these and never leave the literal `PLAN_TOTAL`/`PLAN_D
 JSON. A guessed count makes the ledger row read as if delivery was verified; a leftover
 placeholder makes the JSON invalid, and the row is then silently missing altogether.
 - **verification_result**: "pass", "fail", or "skipped" from Step 8.1
-- **qa_run_id / qa_result / qa_unverified**: exact bounded Ship QA values from Step 8. Use
+- **qa_run_id / qa_result / qa_unverified**: values from the final applicable bounded Ship QA receipt used in the PR. Use
   `none`, `NOT_APPLICABLE`, and `0` only for standalone mode or a valid Plan without CASE. A release-risk
   decision never changes `UNVERIFIED` to PASS.
 - **VERSION**: the actual release version confirmed in Step 12 (`NEW_VERSION`), including keep-current and repair. Use the same value as the changelog and PR title; respect the project’s selected version path.

@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 
 import type {BuildContext} from "../scripts/resolvers";
 import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
@@ -56,7 +56,7 @@ describe("genPlanIndependentReview", () => {
             const command = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].find((match) => match[1]!.includes("get codex_reviews"))![1]!;
             const log = join(dir, "calls");
             writeFileSync(join(dir, "codex"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\necho "codex-cli 1.0.0"\n', {mode: 0o755});
-            const env = {HOME: dir, PATH: `${dir}:${process.env.PATH}`, PARAX_ROOT: join(import.meta.dir, ".."), PARAX_STATE_ROOT: dir,
+            const env = {HOME: dir, PATH: `${dir}${delimiter}${process.env.PATH}`, PARAX_ROOT: join(import.meta.dir, ".."), PARAX_STATE_ROOT: dir,
                 CODEX_HOME: dir, CODEX_API_KEY: "fixture", CALLS: log};
             /**
              * 设置外审偏好并执行生成的探测命令

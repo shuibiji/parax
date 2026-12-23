@@ -1,7 +1,9 @@
 <!-- AUTO-GENERATED from review/sections/quality-checks.md.tmpl — do not edit directly -->
 ### Selection (rules, no script)
 
-**Detect stack and scope.** Use the same merge base for scope detection, line counts and the checklist diff. If the caller has already reported DIFF_BASE for this target, pass that exact value into this shell, even if it is empty, and keep its diagnostic. Otherwise, leave DIFF_BASE unset and pass the detected baseline branch as BASE_BRANCH:
+**Detect stack and scope.** Run this block only for a repository-wide target. For a restricted review, reuse the parent's base and authorized tracked and untracked evidence for scope and size. Leave unavailable signals unknown, apply the failed-count rule if needed, and identify excluded paths as unreviewed. Pass the exact limits and scoped evidence to every reviewer, including the gap sweep. All references to the full diff below mean the full authorized target.
+
+Use the same merge base for scope detection, line counts and the checklist diff. If the caller has already reported DIFF_BASE for this target, pass that exact value into this shell, even if it is empty, and keep its diagnostic. Otherwise, leave DIFF_BASE unset and pass the detected baseline branch as BASE_BRANCH:
 
 ```bash
 if ! REPO_ROOT=$(git rev-parse --show-toplevel) || ! cd -- "$REPO_ROOT"; then
@@ -36,7 +38,7 @@ fi
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection and line counts use the same base
 if [ -z "${DIFF_BASE+x}" ]; then
-  DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD)
+  DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD)
 fi
 if [ -z "$DIFF_BASE" ]; then
   baseState=unresolvable
@@ -56,8 +58,12 @@ else
   else
     _has_untracked=no
     _untracked_lines=0
-    _count_failed=no
+    _count_failed=yes
     while IFS= read -r -d '' _file; do
+      if [ -z "$_file" ]; then
+        _count_failed=no
+        break
+      fi
       _has_untracked=yes
       if [ -L "$_file" ]; then
         _lines=$(set -o pipefail; readlink -n "./$_file" | awk 'END { print NR + 0 }')
@@ -65,14 +71,10 @@ else
         _lines=$(awk 'END { print NR + 0 }' < "$_file")
       fi
       if [ $? -ne 0 ]; then
-        _count_failed=yes
         break
       fi
       _untracked_lines=$((_untracked_lines + _lines))
-    done < <(git ls-files --others --exclude-standard -z)
-    if ! wait "$!"; then
-      _count_failed=yes
-    fi
+    done < <(git ls-files --others --exclude-standard -z && printf '\0')
     _tracked_lines=0
     if [ "$_count_failed" = no ] && [ -n "$_diff" ]; then
       _tracked_lines=$(awk -F '\t' '{ count += $1 + $2 } END { print count + 0 }' <<< "$_diff") || _count_failed=yes
@@ -209,7 +211,8 @@ On a failed lookup, report the actual error, discard the partial output, and dis
   "Domain learnings: {valid records supplied by the parent, if any}.
   Review state: {baseState}. Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}. Selection diagnostic: {actual diagnostic, if any}.
   Apply the full checklist below to the diff.
-  Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
+  Authorized paths: {exact read scope}. For a restricted target, use only the authorized patch and untracked inventory from the parent, read only permitted paths, and omit the repository-wide block below. Report any unreadable part of the authorized target under the same failure rule.
+For a repository-wide target: Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
 
 ```bash
 set -o pipefail
@@ -323,7 +326,8 @@ Prompt: "The first N checklists reported:
 {merged normal findings and simplification suggestions, with any advisory attributes preserved}
 Look for issues they missed. Review state: {baseState}. Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}. Selection diagnostic: {actual diagnostic, if any}. Read the checklist at CHECKLIST PATH in full.
 If the checklist read fails, return the read error instead of findings.
-Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
+Authorized paths: {exact read scope}. For a restricted target, use only the authorized patch and untracked inventory from the parent, read only permitted paths, and omit the repository-wide block below. Report any unreadable part of the authorized target under the same failure rule.
+For a repository-wide target: Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
 
 ```bash
 set -o pipefail

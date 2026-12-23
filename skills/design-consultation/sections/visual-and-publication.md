@@ -116,8 +116,9 @@ order. This list alone supplies the Board's images. Labels come from their filen
 selection retain those identities. Publish the retained images after following the steps above:
 
 ```bash
+_DESIGN_BOARD=$(bun -e 'import {join} from "node:path"; console.log(join(process.argv[1], "design-board.html"))' "$_DESIGN_DIR") || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
-  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" --serve || exit $?
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" --serve || exit $?
 ```
 
 The CLI writes self-contained HTML, starts or attaches to the project's background daemon, publishes
@@ -174,8 +175,9 @@ Without a Board, show the regenerated images in chat and collect the next decisi
 Only with a published Board, render without a new publication and reload the same Board:
 
 ```bash
+_DESIGN_BOARD=$(bun -e 'import {join} from "node:path"; console.log(join(process.argv[1], "design-board.html"))' "$_DESIGN_DIR") || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
-  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" board reload \
   "$_DESIGN_DIR" "$BOARD_ID" || exit $?
 ```
@@ -200,11 +202,16 @@ Reserve a managed semantic input:
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-DESIGN_APPROVAL_INPUT=$(mktemp "$PLAN_TMP_DIR/design-approval.XXXXXXXX.json") || exit $?
+DESIGN_APPROVAL_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "design-approval." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'DESIGN_APPROVAL_INPUT=%s\n' "$DESIGN_APPROVAL_INPUT"
 ```
 
-Use Write at that exact path with only these three fields:
+Use the host's file editor at that exact path with only these three fields:
 
 ```json
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}

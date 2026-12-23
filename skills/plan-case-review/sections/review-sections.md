@@ -24,7 +24,9 @@ Verify relevant learnings against this task; on learning search failure disclose
 
 ### Decide each finding
 
-Ask one AskUserQuestion per real finding, giving the exact passage, source, impact, recommendation and alternatives. Wait for the answer; use the shared question rules if the tool fails. Express already confirmed requirements directly. Apply adopts the agreed change, Keep retains the behavior and accepted reason, and Defer leaves the decision open. Record each answered finding under **Apply the authorized change** in the main Skill, including any unresolved decision and its reason. No answer means wait. Under Autoplan, keep the original parent's decision classification.
+Managed single-stage: use `auto_policy` for routine in-scope findings instead of waiting for an answer. Send changes outside the assignment to the parent before acting.
+
+Standalone: Ask one AskUserQuestion per real finding, giving the exact passage, source, impact, recommendation and alternatives. Wait for the answer; use the shared question rules if the tool fails. Express already confirmed requirements directly. Apply adopts the agreed change, Keep retains the behavior and accepted reason, and Defer leaves the decision open. Record each answered finding under **Apply the authorized change** in the main Skill, including any unresolved decision and its reason. No answer means wait. Under Autoplan, keep the original parent's decision classification.
 
 For out-of-Plan work ask a separate Add / Skip / Build question within that finding. Add retains the approved proposal for later TODO publication; Skip writes nothing; Build brings the accepted change into the current Plan and creates only real implementation work. Do not use a scenario number as a permanent TODO identity. On user stop, preserve the already saved CASE and stop later writes.
 
@@ -45,7 +47,12 @@ Create one transient semantic input under the ParaX temporary directory:
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json") || exit $?
+IMPLEMENTATION_TASKS_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "implementation-tasks." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'IMPLEMENTATION_TASKS_INPUT=%s\n' "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
@@ -91,14 +98,14 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
 
 If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
 a phase batch or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
-after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
+after the complete Plan succeeds; managed single stages do the same. Only inline Autoplan returns the input for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
 
 **Autoplan:** retain this phase's semantic task input; hand the actual CASE path, reviewed behavior, findings, decisions, counts, outside result and limitations to the parent for Engineering and orchestration. Return here without standalone Plan/task publication, final main record, recommendation or exit.
 
-### Publish the same formal Plan and tasks (standalone)
+### Publish the same formal Plan and tasks (standalone and managed single-stage)
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
@@ -132,6 +139,8 @@ text becomes `source_finding`. Task IDs and checkboxes belong to the Plan, not t
 The publisher records its checkout's commit and branch. Compare them only with independent evidence from the time of publication;
 otherwise report the values as recorded. A later HEAD is not that evidence. Keep the input and pause the affected handoff on a mismatch.
 Case requires the commit comparison. If its publication-time evidence is missing, report that the commit comparison is pending. Keep the run ID, readback and input; pause only the handoff that requires it. Once confirmed, retain the run ID and tasks for the caller's completion summary after its approved TODOs.
+For a managed single stage, keep the original `runId` in the phase checkpoint and retain the input while checks are pending.
+Set `readBack: true` only after all required comparisons succeed. Include the independent full commit from publication time as `publicationCommit` in the checkpoint.
 
 After the delivery read and required comparisons succeed, clean up in a separate step. Set `IMPLEMENTATION_TASKS_INPUT` to the retained path in that shell:
 
@@ -161,6 +170,8 @@ If the write result is unclear and a dependent step or retry needs it, pass `che
 ### Completion summary
 
 Show actual paths, confirmed requirement changes, checked coverage, this phase's tasks, findings, unresolved items, outside sources and limitations. Freeze the actual unresolved and issues_found counts and unresolved wording for the ledger, dashboard and unified report. With no usable outside opinion omit its record; one source has zero consensus counts. No design score or engineering mode applies. A saved CASE alone is not a clean result.
+
+For a managed single-stage review, include `via: "autoplan"` in the main row below. Keep the outside record separate.
 
 ### Ledger write
 
@@ -321,5 +332,7 @@ whether a future session would save time by knowing it. One real insight beats t
 ### Handoff
 
 Give the exact published Plan, verified CASE reference and phase task run ID, findings, unresolved behavior and independent-review limits. If a learning write fails, state its error and continue handoff. Implement consumes the behavior contract; Engineering reads the entire existing CASE, validates it with `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"`, then uses applicable behaviors. `/parax:case-review` is an optional recheck after handoff. This review did not implement the application, run its tests, approve images or change shipping gates.
+
+Managed single-stage: return the verified CASE, phase receipt and any unresolved items to the parent. Skip the next-step question and dispatch below.
 
 If an earlier Engineering review and its QA checklist predate a material behavior or scope change, explain what now needs review. Formatting alone does not warrant a rerun. With `skip_eng_review=false`, ask whether to run `/parax:plan-eng-review` with the exact inputs or finish here; wait for an answer. With `skip_eng_review=true`, omit Engineering. Honor an existing explicit choice without asking again; with no remaining choice, explain completion. Return to the section self-check and exit check before giving the chosen command.

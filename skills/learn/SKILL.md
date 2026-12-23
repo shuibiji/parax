@@ -401,7 +401,7 @@ obtained, stop at that choice.
 
 For each management read, consume only a zero exit and complete valid JSON of the
 expected shape. A command error or invalid output means STOP and report the actual
-error, not an empty result. If no database exists, the result is empty. If only legacy databases exist, report the need for an authorized write to migrate them.
+error, not an empty result. If no database exists, the result is empty.
 Search and stats select the latest row by `ts` for each exact `type` +
 `key`; equal timestamps select the later insertion.
 

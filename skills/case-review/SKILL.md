@@ -393,8 +393,11 @@ does not establish that primary review finished. Keep readable malformed text fo
 
 Use the formal requirements, applicable requirement and engineering failure modes, design text,
 approved mockups and actual tasks. Risks and current failures do not prescribe a desired `Then`.
-Read available approved images. When an image is unavailable, use confirmed textual constraints,
-report the missing visual evidence, and leave its path in the association check.
+Keep each row's original `path` as its CASE key. Use the Plan's slug and the complete snapshot's
+`mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` mapping from
+`${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`. For each row, open the resolved PNG at the same row index.
+When an image is unavailable, use confirmed textual constraints, report the missing visual evidence,
+and leave its original key in the association check.
 
 Set `TASK_FILE` to the exact phase-task run ID from the handoff, if supplied, and read that batch's metadata and tasks. Compare `metadata.plan`
 with the exact `PLAN_FILE` basename; report a mismatch and stop using that input:
@@ -475,7 +478,7 @@ body at the returned `CASE_INPUT`, and never edit the formal file directly:
 ```bash
 CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p -- "$CASE_TMP_DIR" || exit $?
-CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
+CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 

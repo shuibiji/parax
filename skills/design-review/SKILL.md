@@ -451,8 +451,10 @@ A running real page is required. A Plan and a prototype are optional; never sear
 as a default prerequisite. Read only references the user actually selects. If a selected reference
 read fails, report the error, keep the selection and continue the independent page audit. Mark the
 affected comparison unfinished; do not silently substitute another source. For a selected formal
-Plan, use one complete `parax-plan.ts read-published` snapshot and read the exact recorded
-Approved Mockups PNG when it applies. For a selected directory approval, use `parax-design.ts
+Plan, use one complete `parax-plan.ts read-published` snapshot. Keep each Approved Mockups row's
+original `path` as its CASE key. Resolve the rows once with the Plan's slug and
+`mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` from
+`${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`. For each applicable row, open the resolved PNG at the same row index. For a selected directory approval, use `parax-design.ts
 approval read` and read its exact PNG. During the audit, compare the selected Plan constraints,
 approved direction, applicable image or directory feedback with actual screenshots of the corresponding
 page and state. Record the specific observations and coverage limits in the report. When the already-read Plan
@@ -534,8 +536,8 @@ Use the returned `reportPath` for this report. On error, report the diagnostic a
 Stop only steps that require the failed operation. Do not read around a malformed report or silently
 select another date directory.
 
-Use the project browser runtime for the entire run. Daemon/log state is project-local; shared default Profile
-authentication persists across projects. Use an absolute `--profile` only when the user selected it. Never copy or delete a legacy Profile automatically. Navigate and inspect with the
+Use the project browser runtime for the entire run. The default Profile is isolated by project and worktree,
+along with the daemon and logs. Use an absolute `--profile` only when the user selected it. Never copy or delete a legacy Profile automatically. Navigate and inspect with the
 production CLI, not ad-hoc Playwright scripts:
 
 ```bash

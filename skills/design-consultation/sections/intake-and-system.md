@@ -29,8 +29,11 @@ assets. Use repository search to find relevant sources. Establish the requiremen
 - Keep each adopted background snapshot with its source path. Bind `PLAN_FILE` and `PLAN_SNAPSHOT`
   only to the exact Plan selected for publication. For each adopted snapshot use its
   requirement, users, scope, `proposedDesign`, `approvedDesignDirection` and applicable `approvedMockups`
-  together. Match each adopted row by `screen`; keep `direction` and `notes`, and Read the exact PNG at
-  `path` before using visual evidence. If the PNG read fails report it, retaining the textual constraints.
+  together. Keep each row's original `path` as its CASE key. With that snapshot's Plan slug, resolve
+  `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` once via
+  `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`. Match each adopted row by `screen`, keep `direction`
+  and `notes`, and open the resolved PNG at the same row index before using visual evidence.
+  Report any failure to read that exact PNG and retain the textual constraints.
   Empty mockups are fine. Do not update the table or treat a background image as this round's approval.
 
 **Plan output requested without an exact target:** finish authorized independent source gathering,

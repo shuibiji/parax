@@ -121,8 +121,8 @@ describe("Ship protected branch boundary", () => {
         expect(text.indexOf(switched)).toBeGreaterThan(lastSwitch);
         const stages = [
             "`PLAN_BASE=none`", "{{SECTION_INDEX:ship}}", "## Step 1: Pre-flight", 'parax-branch-guard.ts" status',
-            `SHIP_POLICY_BASE=$(jq -r '.base' <<<"$BRANCH_STATUS")`, switched, detector, "`git status`",
-            "git diff <base>...HEAD", "git log <base>..HEAD", "{{REVIEW_DASHBOARD}}", "git fetch origin <base>",
+            `SHIP_POLICY_BASE=$(jq -r '.base' <<<"$BRANCH_STATUS")`, switched, detector, "`git status -uall`",
+            "git diff <comparison-ref>...HEAD", "git log <comparison-ref>..HEAD", "{{REVIEW_DASHBOARD}}", "git fetch origin <base>",
         ];
         let previous = -1;
         for (const stage of stages) {
@@ -130,9 +130,9 @@ describe("Ship protected branch boundary", () => {
             expect(position).toBeGreaterThan(previous);
             previous = position;
         }
-        const comparison = text.slice(text.indexOf("git diff <base>...HEAD"), text.indexOf("{{REVIEW_DASHBOARD}}"));
-        expect(comparison).toMatch(/`origin\/<base>` when only the remote-tracking ref exists/);
-        expect(comparison).toMatch(/neither ref is available, report the Git error/);
+        const comparison = text.slice(text.indexOf("`git status -uall`"), text.indexOf("{{REVIEW_DASHBOARD}}"));
+        expect(comparison).toContain("Use `refs/heads/<base>` as `<comparison-ref>` when the local branch exists, otherwise use `refs/remotes/origin/<base>`.");
+        expect(comparison).toContain("If neither ref is available, report the Git error without fetching ahead of Step 3.");
     });
 
     test("rechecks protection immediately before push", () => {

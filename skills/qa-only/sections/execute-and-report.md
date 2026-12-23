@@ -13,7 +13,7 @@ Apply the shared runtime instructions below at the corresponding phase. Keep thi
 ### Full page and framework checks
 
 - Inspect layout, overlap, clipping, alignment, spacing, images and applicable themes in the captured viewport. Exercise real controls and compare visible state; use interactive snapshots for controls omitted from link lists.
-- Check empty, invalid, long and special-character input without writing to the target. Hand a submission requiring a target write to `/qa` or record UNVERIFIED. Check routes in and out, breadcrumbs, Back, deep links and mobile menus. Inspect empty, loading, error, full and overflowing states and feedback. Check phone and tablet layouts and the applicable authorized signed-out, signed-in and account states.
+- Check empty, invalid, long and special-character input without writing to the target. Hand a submission requiring a target write to `/parax:qa` or record UNVERIFIED. Check routes in and out, breadcrumbs, Back, deep links and mobile menus. Inspect empty, loading, error, full and overflowing states and feedback. Check phone and tablet layouts and the applicable authorized signed-out, signed-in and account states.
 - Check truncated or placeholder text, loading and error feedback, confirmations and consistent controls, visible scrolling, layout, request or image delays, alt text, labels, keyboard/focus, ARIA, contrast and screen-reader access. Quantify performance only against an approved budget. State why an item is inapplicable or why coverage was blocked.
 - Next.js: check hydration/text mismatches, `_next/data` errors, click-through client navigation and layout shifts. Rails: look for visible development N+1 warnings, form CSRF tokens, Turbo/Stimulus transitions and flash display/dismissal. WordPress: check plugin-related JS errors, applicable admin bar, actual REST entries and mixed-content warnings. SPA: inspect snapshot controls, revisit for stale state, Back/Forward history and console or memory symptoms during normal use. If no framework applies, retain generic observations and state the limitation.
 
@@ -164,7 +164,9 @@ or a comparator already known to be unavailable before starting, record the requ
 submit a subset, resize or substitute the approved image.
 - Otherwise capture the Browser state named by
 each CASE marker. Save each screenshot at `$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png`
-with the exact scenario ID and case. Use the marker's frozen approved image as `sourcePath`. Submit the
+with the exact scenario ID and case. Keep each row's original `path` as its CASE key. Reuse the frozen Plan's
+`mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` result from intake, using that Plan's slug.
+Match the marker by its key, open the resolved PNG at the same row index and use the resolved path as `sourcePath`. Submit the
 complete mapping in one visual spec. Only reference a finalized comparison when the actual result confirms
 that `parax_qa_runs.visual_comparison_json` was sealed. If comparison already started, use its actual result or,
 if uncertain and needed for recovery or delivery, follow the original record; do not create a second record for that attempt.

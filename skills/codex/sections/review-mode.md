@@ -52,8 +52,9 @@ For any other target or additional instructions, send the complete diff through 
 CODEX_REF to the selected scope, CODEX_FOCUS to the user's exact focus, CODEX_BOUNDARY
 to the full boundary from the entry, and PROMPT_FILE to this invocation's private
 prompt path. The default custom branch scope is `<base>...HEAD`, committed changes
-only, unlike native --base; state that distinction. Build the COMPLETE diff before
-writing the prompt. If any command fails or the range cannot be represented in full,
+only, unlike native --base; state that distinction. For a merge commit, review the
+changes relative to its first parent. Build the COMPLETE diff before writing the
+prompt. If any command fails or the range cannot be represented in full,
 stop and do not send an empty shell of a prompt:
 
 ```bash
@@ -76,7 +77,7 @@ bun -e '
   if (scope === "base") {
     diff = git(["diff", "--binary", ref + "...HEAD", "--"]);
   } else if (scope === "commit") {
-    diff = git(["show", "--format=", "--binary", ref, "--"]);
+    diff = git(["show", "--format=", "--binary", "--diff-merges=first-parent", ref, "--"]);
   } else if (scope === "uncommitted") {
     diff = "Staged:\n" + git(["diff", "--cached", "--binary", "--"])
       + "\nUnstaged:\n" + git(["diff", "--binary", "--"]) + "\nUntracked:\n";

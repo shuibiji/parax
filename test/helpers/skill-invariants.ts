@@ -89,7 +89,6 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
         "parax-doctor",
         "parax-search",
         "parax-export",
-        "parax-platform-detect",
         "parax-uninstall",
     ]);
     const scripts = new Set(skillContents.flatMap((content) =>

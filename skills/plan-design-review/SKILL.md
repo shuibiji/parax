@@ -445,7 +445,7 @@ On a same-run return, go directly to **Same-run Continuation** below. Resume an 
 
 In Autoplan, use the parent’s exact `PLAN_FILE`, shared `PLAN_TEMP`, and latest strict snapshot. Start at the system audit; skip standalone context, selection, and preparation. Keep the Capture Decisions rules active for durable decisions throughout the inline review. For all intermediate business decisions, including Focus, findings, TODO choices, pass-end feedback and image selection/approval, follow the parent’s decision rules. A pending User Challenge does not change scope. Preserve actual image checks and approval write/read results. Stage changes only in the shared revision. Publication, durable phase tasks, main ledger, report, handoff, and exit belong to the parent.
 
-**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. For the formal Plan's `## Implementation Tasks`, override the section's phase-only and zero-task examples: include earlier phases' tasks alongside this stage's tasks in `replace-tasks`, even if this stage adds none. `parax-phase-tasks.ts publish` filters by phase and publishes only this stage's tasks. For UI work, publish this stage's Plan revision, phase tasks and review record; instead of the standalone wrapper, send one flat JSON object to `parax-review-log.ts write` for the main row (`via: "autoplan"`, `type: "plan-design-review"`, `plan` set to the Plan basename, `status` of `clean` or `issues_found`, `unresolved`, `issues_found` and `visual_status`) and return the publication receipt to the parent.
+**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. This replaces manual stops for routine Focus, findings and pass-end decisions: include `{type:"decision",reason}` in `events` for each choice. For the formal Plan's `## Implementation Tasks`, override the section's phase-only and zero-task examples: include earlier phases' tasks alongside this stage's tasks in `replace-tasks`, even if this stage adds none. `parax-phase-tasks.ts publish` filters by phase and publishes only this stage's tasks. For UI work, publish this stage's Plan revision, phase tasks and review record; instead of the standalone wrapper, send one flat JSON object to `parax-review-log.ts write` for the main row (`via: "autoplan"`, `type: "plan-design-review"`, `plan` set to the Plan basename, `status` of `clean` or `issues_found`, `unresolved`, `issues_found` and `visual_status`) and return the publication receipt to the parent.
 
 ## Phase 1: Context and Scope
 
@@ -460,7 +460,9 @@ bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
 PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
 If the platform is unknown or neither lookup returns a branch, it tries
-`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main` (`refs/remotes/origin/main`),
+then `origin/master` (`refs/remotes/origin/master`). Only if all probes fail does it
+print `BASE_SOURCE: fallback` on stderr. A detected `main` has no fallback marker.
 If all fail, it falls back to `main`.
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
@@ -468,7 +470,8 @@ It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`.
 If a command already uses `origin/<base>`, replace only `<base>`. For local
 `git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>`
-when only the remote-tracking ref exists.
+when only the remote-tracking ref exists. Spell that ref as `refs/remotes/origin/<base>`
+in Git commands so a tag with the same short name cannot override it.
 
 ## Prior Decisions
 
@@ -731,13 +734,17 @@ For no UI scope, say:
 This Plan has no UI scope. Plan Design Review is not applicable.
 ```
 
-Inline: leave the shared draft intact, return `designReview=null` and `DESIGN_REVIEW_TASKS_INPUT=none` plus actual reference changes. Standalone with approved changes: show the final list, run only **Publish the Business Plan**, compare the published list, and show the exact Plan reference. Explain which CASE needs revision and which earlier engineering conclusions or QA checklist may be stale. Stop this path on publication/readback failure with its actual diagnostic. Standalone with no changes, discard only this entry’s unpublished business revision:
+Inline: leave the shared draft intact, return `designReview=null` and `DESIGN_REVIEW_TASKS_INPUT=none` plus actual reference changes.
+
+Managed single-stage or standalone: with approved changes, finish `replace-mockups` and its strict readback above. Show the final list, run only **Publish the Business Plan**, compare the complete `read-published` list with the approved list, and show the exact Plan reference. Explain which CASE needs revision and which earlier engineering conclusions or QA checklist may be stale. Stop this path on publication/readback failure or mismatch with its actual diagnostic. With no changes, discard only this entry’s unpublished business revision:
 
 ```bash
 rm -f -- "$PLAN_TEMP" "$PLAN_TEMP.original" || exit $?
 ```
 
-Both no-UI exits produce no visuals, scores, phase tasks (including zero tasks), TODOs, Review Log, Dashboard, or Review Report.
+Managed single-stage: only after the reference checks and any required publication succeed, return `{ui:false}` to the parent without a phase batch or checkpoint. Stop here.
+
+All no-UI exits produce no visuals, scores, phase tasks (including zero tasks), TODOs, Review Log, Dashboard, or Review Report.
 
 With UI in scope, execute only the capability check from **Design Setup** below and report its result now. Defer Generate and Inspect until Focus and the group inputs are settled.
 
@@ -759,6 +766,8 @@ Focus Areas
 ```
 
 ### Focus Confirmation
+
+Managed single-stage: follow `auto_policy` for focus, record the choice in `events` and continue through all seven passes. Inline: follow Autoplan. Only standalone asks and waits below:
 
 AskUserQuestion: "This Plan is {N}/10. The key review targets are {targets}.
 I recommend all seven checks. Do you want that focus, or extra emphasis
@@ -866,8 +875,9 @@ order. This list alone supplies the Board's images. Labels come from their filen
 selection retain those identities. Publish all three generated images once each has an inspection result. A recorded skip is enough when inspection was unavailable. After a failed inspection, include the image if the standalone PDR user chooses to keep it or if the Autoplan parent decides to retain it:
 
 ```bash
+_DESIGN_BOARD=$(bun -e 'import {join} from "node:path"; console.log(join(process.argv[1], "design-board.html"))' "$_DESIGN_DIR") || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
-  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" --serve || exit $?
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" --serve || exit $?
 ```
 
 The CLI writes self-contained HTML, starts or attaches to the project's background daemon, publishes
@@ -933,8 +943,9 @@ Without a Board, show the regenerated images in chat and collect the next decisi
 Only with a published Board, render without a new publication and reload the same Board:
 
 ```bash
+_DESIGN_BOARD=$(bun -e 'import {join} from "node:path"; console.log(join(process.argv[1], "design-board.html"))' "$_DESIGN_DIR") || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
-  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" board reload \
   "$_DESIGN_DIR" "$BOARD_ID" || exit $?
 ```
@@ -961,11 +972,16 @@ Reserve a managed semantic input:
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-DESIGN_APPROVAL_INPUT=$(mktemp "$PLAN_TMP_DIR/design-approval.XXXXXXXX.json") || exit $?
+DESIGN_APPROVAL_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "design-approval." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'DESIGN_APPROVAL_INPUT=%s\n' "$DESIGN_APPROVAL_INPUT"
 ```
 
-Use Write at that exact path with only these three fields:
+Use the host's file editor at that exact path with only these three fields:
 
 ```json
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
@@ -989,6 +1005,8 @@ unverified approval.
 Run the shared flow separately for every group, with its own A/B/C list, Board or shared fallback, feedback and strict approval receipt. Match its actual `approved_variant` to the retained successful PNG in that group. For one group use its approved choice directly. For multiple groups of the same screen, finish every group first. Reuse the final group named in this round’s feedback; if undecided, settle only that choice in the same feedback conversation (inline: parent Taste). Do not generate again, open another Board, or repeat approval. Retain the selected group’s actual PNG, direction, and constraints under the original screen name.
 
 After the visual choices or text exit, offer the standalone text check on every host; if declined, continue without a call, result or audit. For an accepted standalone check or the automatic inline check, supply the current complete Plan. Inline also supplies the parent's preflight and actual requirement-stage findings. Use the actual comparison and sources in the passes and, when inline, the parent summary.
+
+Managed single-stage: for an authorized text check, use the standalone inputs, preflight and local check below. Replace direct external dispatch with the parent handoff. When available, save the complete external prompt in the ParaX temporary directory, include its absolute path as `reviewPath` with current events in `receiptPath` and exit to release the slot. On resume, read the actual answer from `reviewLog` instead of adapter output, keep the local result for synthesis, omit `reviewPath` and report only new events.
 
 ### Independent Design Checks
 

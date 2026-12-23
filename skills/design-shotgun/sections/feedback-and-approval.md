@@ -70,8 +70,9 @@ order. This list alone supplies the Board's images. Labels come from their filen
 selection retain those identities. Publish the retained images after following the steps above:
 
 ```bash
+_DESIGN_BOARD=$(bun -e 'import {join} from "node:path"; console.log(join(process.argv[1], "design-board.html"))' "$_DESIGN_DIR") || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
-  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" --serve || exit $?
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" --serve || exit $?
 ```
 
 The CLI writes self-contained HTML, starts or attaches to the project's background daemon, publishes
@@ -143,8 +144,9 @@ Without a Board, show the regenerated images in chat and collect the next decisi
 Only with a published Board, render without a new publication and reload the same Board:
 
 ```bash
+_DESIGN_BOARD=$(bun -e 'import {join} from "node:path"; console.log(join(process.argv[1], "design-board.html"))' "$_DESIGN_DIR") || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
-  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
+  --images "$_DESIGN_IMAGES" --output "$_DESIGN_BOARD" || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" board reload \
   "$_DESIGN_DIR" "$BOARD_ID" || exit $?
 ```
@@ -169,11 +171,16 @@ Reserve a managed semantic input:
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-DESIGN_APPROVAL_INPUT=$(mktemp "$PLAN_TMP_DIR/design-approval.XXXXXXXX.json") || exit $?
+DESIGN_APPROVAL_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "design-approval." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'DESIGN_APPROVAL_INPUT=%s\n' "$DESIGN_APPROVAL_INPUT"
 ```
 
-Use Write at that exact path with only these three fields:
+Use the host's file editor at that exact path with only these three fields:
 
 ```json
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
@@ -191,13 +198,14 @@ Check that it matches the confirmed label, feedback, and screen, and locate `var
 in `$_DESIGN_DIR`. Only then remove `DESIGN_APPROVAL_INPUT`.
 
 After verifying this round's approval write result, handle Taste before returning to the entry.
-Read the current preferences:
+Read the current preferences for conflicts with the confirmed reason. Omit `--reason` when none was confirmed:
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
+bun "${PARAX_ROOT}/bin/parax-design.ts" taste show --reason '<confirmed reason>' || exit $?
 ```
 
-When the approved choice conflicts with an existing strong preference, explain the conflict and ask
+With a reason, use the returned `conflicts` from the complete preference history. Without one, plain `taste show` displays the top three and the choice has no dimensions to check.
+If there are conflicts, explain them and ask
 the user whether to update the long-term preference or use this choice only this time. Only this
 time: keep the saved approval and write no Taste. Update, or no conflict: record the approval with the
 exact selected PNG:

@@ -341,7 +341,9 @@ bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
 PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
 If the platform is unknown or neither lookup returns a branch, it tries
-`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main` (`refs/remotes/origin/main`),
+then `origin/master` (`refs/remotes/origin/master`). Only if all probes fail does it
+print `BASE_SOURCE: fallback` on stderr. A detected `main` has no fallback marker.
 If all fail, it falls back to `main`.
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
@@ -349,7 +351,8 @@ It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`.
 If a command already uses `origin/<base>`, replace only `<base>`. For local
 `git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>`
-when only the remote-tracking ref exists.
+when only the remote-tracking ref exists. Spell that ref as `refs/remotes/origin/<base>`
+in Git commands so a tag with the same short name cannot override it.
 
 # Plan Case Review
 
@@ -396,7 +399,7 @@ Report any write error, identify the affected decision, and continue the current
 
 **Autoplan inline:** use the parent's exact formal `PLAN_FILE`, latest complete shared `PLAN_TEMP`, its real preceding decisions and retained phase task inputs. Skip standalone selection, preparation of a revision, and standalone closeout. Start with the shared sources below, then prepare and save the actual CASE, obtain counter-evidence and independent review, and execute the full behavior review. Return this round's verified CASE path, phase result and task input to Engineering and the parent. With no lawful reviewed CASE from this run, stop dependent Engineering. The parent owns decision classification, orchestration, publication and continuation.
 
-**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. For the formal Plan's `## Implementation Tasks`, override the section's phase-only and zero-task examples: include earlier phases' tasks alongside this stage's tasks in `replace-tasks`, even if this stage adds none. `parax-phase-tasks.ts publish` filters by phase and publishes only this stage's tasks. Publish this stage's Plan revision, phase tasks and review record using `parax-review-log.ts write` for the main row (`via: "autoplan"`) and return the publication receipt to the parent.
+**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. Apply this rule instead of the manual questions and stops during preparation and review, including each `{type:"decision",reason}` in `events`. Use the preparation, audit, preflight and publication steps below on the assigned Plan, without standalone selection or next-step dispatch. For the formal Plan's `## Implementation Tasks`, override the section's phase-only and zero-task examples: include earlier phases' tasks alongside this stage's tasks in `replace-tasks`, even if this stage adds none. `parax-phase-tasks.ts publish` filters by phase and publishes only this stage's tasks. Publish this stage's Plan revision, phase tasks and review record using `parax-review-log.ts write` for the main row (`via: "autoplan"`) and return the publication receipt to the parent.
 
 ## Select and prepare the Plan (standalone)
 
@@ -648,7 +651,7 @@ Compare the returned fields before changing the CASE. For a scenario-only change
 ```bash
 CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p -- "$CASE_TMP_DIR" || exit $?
-CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
+CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
@@ -752,7 +755,11 @@ give an explicit judgment and its evidence; if evidence is insufficient, say tha
 do not invent conclusions from the complete behavioral primary review that follows this pass.
    Do not include the blind reviewer's output in the contextual prompt.
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
-   When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
+   Managed single-stage: when external review is available, skip the direct call below.
+   Save the prompt's absolute path as `reviewPath` with current events in `receiptPath`, keep the prompt
+   and exit to release the slot. On resume read the parent's `reviewLog` for the actual answer instead
+   of adapter JSON. Omit `reviewPath` and report only new events. Never repeat the call.
+   Outside managed single-stage: When the external reviewer is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    set `REVIEW_AGENT` from preflight and `CONTEXTUAL_PROMPT_FILE` to that exact path:
    `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$CONTEXTUAL_PROMPT_FILE"`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the

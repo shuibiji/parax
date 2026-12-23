@@ -30,8 +30,8 @@ git ls-files | grep -E '(^|/)test_[^/]+\.py$|_test\.(go|py|rb|ts|js|exs)$|\.(tes
 
 **If an existing suite is found** from its documented command, build target, test files or configuration:
 Print "Test framework detected: {name} ({N} existing tests). Skipping bootstrap."
-Read 2-3 existing test files to learn conventions (naming, imports, assertion style,
-setup patterns). Store conventions as prose context for Step 7. **Skip the rest of
+Read project test instructions, scripts, build targets and 2-3 existing test files. Keep their conventions for Step 7.
+Use the known suite command. Only if it remains unclear, ask the user for the exact command and use the answer this run. Save it in CLAUDE.md `## Testing` only with permission and write access. **Skip the rest of
 bootstrap.**
 
 When no tests are found, read `parax-design.ts audit bootstrap-status`. Report read errors and pause bootstrap only. If previously declined: Print "Test bootstrap previously declined —
@@ -122,21 +122,15 @@ If tests fail → debug once. If still failing → revert all bootstrap changes 
 ### B5.5. CI/CD pipeline
 
 ```bash
-# Check CI provider
-ls -d .github/ 2>/dev/null && echo "CI:github"
-ls .gitlab-ci.yml .circleci/ bitrise.yml 2>/dev/null
+ls .github/workflows/ .gitlab-ci.yml .circleci/ bitrise.yml 2>/dev/null
 ```
 
-If `.github/` exists (or no CI detected — default to GitHub Actions):
-Create `.github/workflows/test.yml` with:
+Preserve existing CI. For non-GitHub CI, skip generation and explain how to add the verified command to that pipeline, even if `.github/` exists.
+Otherwise, only if a GitHub Actions test workflow is missing and creation is authorized, create `.github/workflows/test.yml` without overwriting an existing file:
 - `runs-on: ubuntu-latest`
 - Appropriate setup action for the runtime (setup-node, setup-ruby, setup-python, etc.)
 - The same test command verified in B5
 - Trigger: push + pull_request
-
-If non-GitHub CI detected → skip CI generation with note: "Detected {provider} — CI
-pipeline generation supports GitHub Actions only. Add test step to your existing
-pipeline manually."
 
 ### B6. Create TESTING.md
 
@@ -168,7 +162,7 @@ Append a `## Testing` section:
 ### B8. Commit
 
 ```bash
-git status --porcelain
+git status --porcelain -uall
 ```
 
 Only commit if there are changes. Stage all bootstrap files (config, test directory,
@@ -179,7 +173,7 @@ Use the parent’s named-file commit rule (Step 15); keep unrelated index entrie
 
 ## Step 5: Run tests (on merged code)
 
-Run each authorized suite after the merge using its actual documented command and stable label:
+Run each authorized suite after the merge using its documented or confirmed command and stable label:
 
 ```bash
 bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"

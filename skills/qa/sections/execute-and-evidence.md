@@ -146,7 +146,9 @@ or a comparator already known to be unavailable before starting, record the requ
 submit a subset, resize or substitute the approved image.
 - Otherwise capture the Browser state named by
 each CASE marker. Save each screenshot at `$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png`
-with the exact scenario ID and case. Use the marker's frozen approved image as `sourcePath`. Submit the
+with the exact scenario ID and case. Keep each row's original `path` as its CASE key. Reuse the frozen Plan's
+`mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` result from intake, using that Plan's slug.
+Match the marker by its key, open the resolved PNG at the same row index and use the resolved path as `sourcePath`. Submit the
 complete mapping in one visual spec. Only reference a finalized comparison when the actual result confirms
 that `parax_qa_runs.visual_comparison_json` was sealed. If comparison already started, use its actual result or,
 if uncertain and needed for recovery or delivery, follow the original record; do not create a second record for that attempt.

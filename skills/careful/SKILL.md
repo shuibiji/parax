@@ -42,8 +42,9 @@ leaves activation unconfirmed. Explain the limit and preserve the original task.
 AGY checks `toolCall.args.CommandLine` with the same policy. PASS returns `allow`
 under normal host permissions. HIGH or an unreadable active event returns `deny`.
 MEDIUM, failed policy checks and wrapper failures return `force_ask` for this
-command only. Rejection or silence leaves it unexecuted. `SessionStart` removes
-other sessions inactive for over seven days, preserving project boundaries.
+command only. Rejection or silence leaves it unexecuted. Supervised sessions skip
+`SessionStart` cleanup. Otherwise it removes other sessions inactive for over seven
+days, preserving project boundaries.
 
 For the other hosts, follow their activation instructions:
 

@@ -340,7 +340,9 @@ bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
 PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
 If the platform is unknown or neither lookup returns a branch, it tries
-`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main` (`refs/remotes/origin/main`),
+then `origin/master` (`refs/remotes/origin/master`). Only if all probes fail does it
+print `BASE_SOURCE: fallback` on stderr. A detected `main` has no fallback marker.
 If all fail, it falls back to `main`.
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
@@ -348,7 +350,8 @@ It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`.
 If a command already uses `origin/<base>`, replace only `<base>`. For local
 `git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>`
-when only the remote-tracking ref exists.
+when only the remote-tracking ref exists. Spell that ref as `refs/remotes/origin/<base>`
+in Git commands so a tag with the same short name cannot override it.
 
 # Plan Review
 
@@ -412,11 +415,11 @@ Show the command's actual error when it fails. Do not claim the summary was save
 
 ## Review rules
 
-Review one existing formal Plan; do not implement code. Outside Autoplan, ask about each unsettled substantive issue separately. Reuse applicable decisions. The user controls each addition and removal; raise scope concerns in Phases 2–3 and respect the selected mode thereafter.
+Review one existing formal Plan; do not implement code. In a standalone review, ask about each unsettled substantive issue separately. Reuse applicable decisions. The user controls each addition and removal; raise scope concerns in Phases 2–3 and respect the selected mode thereafter.
 
 In Autoplan, use its selected Plan and latest shared `PLAN_TEMP`. Skip standalone selection and preparation. Run the full investigation, approach and scope analysis, eleven checks at their specified depth, Failure Modes and phase task preparation. Route decisions through Autoplan; after choosing scope and before the checks, use its planning voices in place of standalone Phase 5. Return the latest revision and exact phase task input to Autoplan without standalone publication, exit or handoff.
 
-**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. Publish this stage's Plan revision, phase tasks and review record; instead of the standalone wrapper, send one flat JSON object to `parax-review-log.ts write` for the main row (`via: "autoplan"`, `type: "plan-review"`, `plan` set to the Plan basename, `status` from the main review rule and the seven `planReview` fields) and return the publication receipt with the `ui` decision to the parent.
+**Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. This replaces manual questions and stops for routine choices throughout this review, including clarification and findings. Include `{type:"decision",reason}` in `events` for each choice. Publish this stage's Plan revision, phase tasks and review record; instead of the standalone wrapper, send one flat JSON object to `parax-review-log.ts write` for the main row (`via: "autoplan"`, `type: "plan-review"`, `plan` set to the Plan basename, `status` from the main review rule and the seven `planReview` fields) and return the publication receipt with the `ui` decision to the parent.
 
 Name each failure, its trigger, handler, user-visible result and test. Treat silent failures as serious defects. Trace normal, missing, empty and upstream-error paths and visible interaction states (repeated actions, navigation, slow network, stale state, Back). Include observability, alerts and runbooks in scope. Use ASCII diagrams for new flows, state machines, pipelines, dependencies and decisions; update diagrams the change makes stale. Record approved deferrals in TODOS.md. Consider the six-month cost and propose replacing the approach when a fundamentally better one exists.
 
@@ -831,13 +834,13 @@ Plan-review example:
 `[HIGH] (confidence: 9/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
 > "We have not measured client versions. We assume every client uses v2."
 
-Apply those rules to premises, reuse, ideal state and alternatives. Give `RECOMMENDATION: Choose [X] because [reason].` tied to an engineering preference. Reuse the same concrete approach explicitly chosen by the user in this run. Otherwise present the approaches in one AskUserQuestion and **STOP before Phase 3 until the user chooses**, even if the recommendation keeps the current direction.
+Apply those rules to premises, reuse, ideal state and alternatives. Give `RECOMMENDATION: Choose [X] because [reason].` tied to an engineering preference. Reuse the same concrete approach explicitly chosen by the user in this run. For an unsettled choice in a managed single-stage review, follow `auto_policy` within scope and return any change of direction to the parent before proceeding. In standalone review, otherwise present the approaches in one AskUserQuestion and **STOP before Phase 3 until the user chooses**, even if the recommendation keeps the current direction.
 
 ## Phase 3: Scope Review and Plan Direction
 
 ### Select one scope mode
 
-Recommend `SCOPE_EXPANSION` for a new feature, `SELECTIVE_EXPANSION` for an iteration, `HOLD_SCOPE` for a fix or refactor, and `SCOPE_REDUCTION` for over 15 affected files unless the user objects. Adopt an explicitly requested mode without asking again; otherwise use one categorical AskUserQuestion with a recommendation, without completeness scores. Check the chosen approach against the mode. If expansion is first selected here, collect and report the style references from Phase 1 now; do not repeat an earlier investigation.
+Recommend `SCOPE_EXPANSION` for a new feature, `SELECTIVE_EXPANSION` for an iteration, `HOLD_SCOPE` for a fix or refactor, and `SCOPE_REDUCTION` for over 15 affected files unless the user objects. Adopt an explicitly requested mode without asking again; otherwise apply the invocation's decision rules (standalone: use one categorical AskUserQuestion with a recommendation, without completeness scores). Check the chosen approach against the mode. If expansion is first selected here, collect and report the style references from Phase 1 now; do not repeat an earlier investigation.
 
 ### Run the selected scope review
 
@@ -1023,4 +1026,4 @@ Before leaving plan mode, check the results from this run. If a required item is
 A malformed, ambiguous, or unreadable ledger blocks exit. Report its error; do not treat it as empty history.
 Leave plan mode only after the applicable checks pass. Review prose elsewhere in the Plan does not replace the structured final report.
 
-After actually leaving restricted plan mode, save any pending approved TODOs using the same add inputs and decisions. Report actual receipts. Then execute the selected handoff, or finish if the user chose to stop.
+After actually leaving restricted plan mode, save any pending approved TODOs using the same add inputs and decisions. Report actual receipts. Then execute the selected standalone handoff, or finish if the user chose to stop. Managed single-stage returns to the parent without launching another Skill.

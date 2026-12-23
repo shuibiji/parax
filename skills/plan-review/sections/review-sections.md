@@ -105,7 +105,12 @@ Create one transient semantic input under the ParaX temporary directory:
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json") || exit $?
+IMPLEMENTATION_TASKS_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "implementation-tasks." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'IMPLEMENTATION_TASKS_INPUT=%s\n' "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
@@ -151,7 +156,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
 
 If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
 a phase batch or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
-after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
+after the complete Plan succeeds; managed single stages do the same. Only inline Autoplan returns the input for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
@@ -204,7 +209,11 @@ its exact absolute path; the repository root; and the complete current Plan Dire
    directory. Retain its absolute path as `OUTSIDE_VOICE_PROMPT_FILE`. If you cannot create the
    directory, read the required Plan, or save or open the shared prompt, report the error and take
    the no-result path in step 5. Both reviewers need that same input.
-3. If the external reviewer is available, invoke it exactly once; in that same Bash call, set
+3. Managed single-stage: when external review is available, skip the direct call below.
+   Save the prompt's absolute path as `reviewPath` with current events in `receiptPath`, keep the prompt
+   and exit to release the slot. On resume read the parent's `reviewLog` for the actual answer instead
+   of adapter JSON. Omit `reviewPath` and report only new events. Never repeat the call.
+   Standalone only: if the external reviewer is available, invoke it exactly once; in that same Bash call, set
    `REVIEW_AGENT` from preflight and `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
    `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
@@ -324,6 +333,8 @@ Keep the input, original diagnostic, decisions, and confirmed receipts when a TO
 If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
 ### Persist the Review Ledger transaction
+
+Managed single-stage: use the entry's flat main record with `via: "autoplan"` instead of the standalone transaction below. Keep any usable outside result separate.
 
 ### Ledger write
 
@@ -458,7 +469,9 @@ may you finish the unfinished steps, at most once. If that attempt fails, apply 
 
 ### Next review choice
 
-Use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:plan-design-review` first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer `/parax:plan-design-review` to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
+Managed single-stage: skip this choice and all next-skill dispatch. After the applicable closing checks, return the publication receipt and current `ui` to the parent.
+
+Standalone: use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:plan-design-review` first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer `/parax:plan-design-review` to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
 
 Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Unless `skip_eng_review=true`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case; allow a direct engineering choice. When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
 
