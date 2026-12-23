@@ -1,5 +1,5 @@
 /**
- * @fileoverview 用隔离作业验证全自动直启、评审裁剪、PR 披露和停手条件
+ * @fileoverview 用隔离作业验证全自动直启、评审顺序、PR 披露和停手条件
  */
 import {Database} from "bun:sqlite";
 import {afterAll, beforeAll, beforeEach, expect, test} from "bun:test";
@@ -7,7 +7,7 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {applyJobGuard} from "../lib/orchestrator/mode-guard";
-import {applyAutopilot, AUTOPILOT_PRUNE_THRESHOLDS, formatAutopilotPrHeader} from "../lib/orchestrator/mode-autopilot";
+import {applyAutopilot, formatAutopilotPrHeader} from "../lib/orchestrator/mode-autopilot";
 import {createJobBatch, findJob} from "../lib/orchestrator/runtime-store";
 
 const root = mkdtempSync(join(tmpdir(), "pilot-"));
@@ -71,18 +71,16 @@ test("outside review cannot drop locked acceptance criteria", () => {
     expect(send({type: "outside_review", proposal: {acceptanceCriteria}})).toMatchObject({outcome: "drift_blocked", status: "blocked"});
 });
 
-const minimum = ["plan-eng-review", "qa"] as const;
-const large = ["plan-review", "plan-case-review", ...minimum] as const;
-const boundary = {files: 3, changedLines: 120, ui: false};
+const noUi = ["plan-review", "plan-case-review", "plan-eng-review", "qa"] as const;
+const full = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "qa"] as const;
+const small = {files: 1, changedLines: 1, ui: false};
 
 test.each([
-    ["at both limits", boundary, minimum, ["plan-review", "plan-design-review", "plan-case-review"]],
-    ["small UI", {...boundary, ui: true}, ["plan-design-review", ...minimum], ["plan-review", "plan-case-review"]],
-    ["over the file limit", {...boundary, files: 4}, large, ["plan-design-review"]],
-    ["UI over the line limit", {...boundary, changedLines: 121, ui: true}, ["plan-review", "plan-design-review", "plan-case-review", ...minimum], []],
-    ["schema", {...boundary, schema: true}, large, ["plan-design-review"]],
-    ["architecture", {...boundary, architecture: true}, large, ["plan-design-review"]],
-    ["public API", {...boundary, publicApi: true}, large, ["plan-design-review"]],
+    ["small fix", small, noUi, ["plan-design-review"]],
+    ["UI", {...small, ui: true}, full, []],
+    ["unspecified", {}, full, []],
+    ["undefined", {ui: undefined}, full, []],
+    ["null", {ui: null}, full, []],
 ] as const)("selects ordered reviews and explains every omission: %s", (_, change, expected, skipped) => {
     send(start);
     const result = send({type: "reviews", change});
@@ -93,14 +91,13 @@ test.each([
     expect(result.prunedReviews.map(item => item.review)).toEqual([...skipped]);
     for (const item of result.prunedReviews) {
         expect(item.source).toBe("auto_policy");
-        expect(item.reason).toContain(item.review === "plan-design-review" ? "No UI" : "Small fix");
+        expect(item.reason).toContain("No UI");
     }
 });
 
 test("PR header puts every assumption, decision, gate reason and skipped review before the unchanged body", () => {
-    expect(AUTOPILOT_PRUNE_THRESHOLDS).toEqual({maxFiles: 3, maxChangedLines: 120});
     const locked = send(start);
-    const plan = send({type: "reviews", change: boundary});
+    const plan = send({type: "reviews", change: small});
     if (!("lane" in locked) || !("reviews" in plan)) {
         throw new Error("Expected a dispatch lane and review selection");
     }
@@ -122,7 +119,7 @@ test("PR header puts every assumption, decision, gate reason and skipped review 
     expect(formatted.endsWith(`\n\n${prBody}`)).toBe(true);
     const header = formatted.slice(0, formatted.indexOf("## Changes"));
     expect(header.startsWith("## Autopilot (auto_policy, no human sign-off)")).toBe(true);
-    for (const text of [...assumptions, ...autoDecisions, "Execution lane: single", "Selected reviews: plan-eng-review, qa",
+    for (const text of [...assumptions, ...autoDecisions, "Execution lane: single", "Selected reviews: plan-review, plan-case-review, plan-eng-review, qa",
         `autoplan_final_approve (v1): ${approval.reason}`, ...plan.prunedReviews.map(item => `${item.review}: ${item.reason}`)]) {
         expect(header).toContain(`- ${text}`);
     }
@@ -130,11 +127,21 @@ test("PR header puts every assumption, decision, gate reason and skipped review 
     expect(send(verified)).toMatchObject({action: "stop", verifiedPrUrl: verified.url});
 });
 
+test("a revised Plan needs its own final approval before a verified PR can close", () => {
+    send(start);
+    send(approval);
+    send({type: "plan_revision", gateVersion: 1});
+    applyJobGuard(root, jobId, {type: "approve", decision: {gate: "plan_accept", gateVersion: 2, source: "human_signed"}});
+    expect(send(verified)).not.toHaveProperty("verifiedPrUrl");
+    send({...approval, gateVersion: 2});
+    expect(send(verified)).toMatchObject({verifiedPrUrl: verified.url});
+});
+
 test("PR disclosure distinguishes a signed revision from automatic approval", () => {
     send(start);
     applyJobGuard(root, jobId, {type: "approve", decision: {gate: "plan_accept", gateVersion: 1, source: "human_signed"}});
     send(approval);
-    const result = send({type: "prepare_pr", lane: "single", reviews: minimum, prunedReviews: [],
+    const result = send({type: "prepare_pr", lane: "single", reviews: noUi, prunedReviews: [],
         assumptions: [], autoDecisions: [], prBody: "## Summary"});
     if (!("prBody" in result)) {
         throw new Error(`Missing PR body: ${result.outcome}`);
@@ -171,5 +178,5 @@ test("two cross-stage reworks survive resume and the next request stops before a
     }
     expect(send({type: "resume"}).crossStageReworks).toBe(2);
     expect(send({type: "cross_stage_rework"})).toMatchObject({status: "blocked", tripped: "cross_stage_rework_limit", crossStageReworks: 2});
-    expect(send({type: "reviews", change: boundary})).not.toHaveProperty("reviews");
+    expect(send({type: "reviews", change: small})).not.toHaveProperty("reviews");
 });

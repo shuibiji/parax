@@ -7,6 +7,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
+import {appendEvent, createDecision} from "../lib/decision-log";
 import {applyAutopilot} from "../lib/orchestrator/mode-autopilot";
 import {isProcessAlive} from "../lib/orchestrator/runtime-process";
 import {
@@ -108,6 +109,8 @@ if (external) {
     if (scenario === 'wait-gate') {
         await Bun.sleep(3000);
     }
+} else if (input.skill === 'plan-design-review') {
+    save(JSON.parse(process.env.DESIGN));
 } else if (input.skill === 'plan-review') {
     save({checkpoint:JSON.parse(process.env.PHASE)});
 } else if (input.skill === 'plan' && scenario === 'wrong-plan') {
@@ -213,7 +216,7 @@ if (external) {
     const status = unverified ? 'UNVERIFIED' : failed ? 'FAIL' : 'PASS';
     const selected = input.plan ?? 'parax-plan://app/${key}';
     const {run,runDir}=createQaRun({stateRoot,slug:'app',owner,plan:{path:selected,basename:'${key}'},
-        caseEvidence:{status:'VALID',path:'parax-case://app/${key}'},designEvidence:{paths:[]},source:{commit:qaCommit,dirty:false,targetRevision:scenario==='no-version' ? null : input.qa?.action==='start_readonly_run' ? 'v2' : 'v1'},
+        caseEvidence:{status:'VALID',path:'parax-case://app/${key}'},designEvidence:{paths:[]},source:{commit:qaCommit,dirty:owner==='qa' && scenario==='qa-dirty',targetRevision:scenario==='no-version' ? null : input.qa?.action==='start_readonly_run' ? 'v2' : 'v1'},
         requestedTarget:scenario==='no-version' ? 'https://example.test' : 'Search',scopeLabels:['search'],baselineRunId:null});
     recordQaExecution(runDir,{id:'test',kind:'command',scope:'search',required:true,terminal:true,status,startedAt:run.createdAt,
         finishedAt:run.createdAt,exitCode:unverified ? null : Number(failed),unverifiedReason:unverified ? 'Permission required' : null,evidence:[],
@@ -226,7 +229,7 @@ if (external) {
         '## Scenario Coverage','S1','## Executions','test','## Findings',failed ? 'Missing search result' : 'None','## Fixes and Regression','None',
         '## Deferred Work','None','## Final Status',status,''].join('\\n'));
     finalizeQaRun(runDir,{stagedReportPath,endCommit:qaCommit,endDirty:false});
-    save({checkpoint:{kind:'qa',runId:run.runId},planPath:selected,targetRevision:scenario==='no-version' ? null : scenario==='stale' ? 'v2' : 'v1'});
+    save({checkpoint:{kind:'qa',runId:run.runId},planPath:selected,targetRevision:scenario==='no-version' ? null : (scenario==='stale' && owner==='ship') || (scenario==='qa-stale' && owner==='qa') ? 'v2' : 'v1'});
     if (scenario==='qa-fail' || scenario==='lost-qa') {
         process.exit(1);
     }
@@ -445,7 +448,7 @@ test.each(["standard", "guided"])("%s queues the external review with its receip
     const job = result.jobs.at(-1)!;
     expect(job).toMatchObject({status: "queued", skill_name: "review"});
     expect(JSON.parse(job.result_summary_json!)).toMatchObject({receipt: {reviewPath: join(box, "artifact")}, stepSessionId: "claude-session"});
-    expect(result.runs.filter(run => run.job_id === job.id)).toMatchObject([{run_kind: "step", status: "ok"}]);
+    expect(result.runs.filter(row => row.job_id === job.id)).toMatchObject([{run_kind: "step", status: "ok"}]);
     expect(result.active).toBe(1);
 });
 
@@ -508,7 +511,7 @@ test("guided waits for publication and chains through a single slot to the verif
     expect(log[2].instruction).toBe(`Review this artifact read-only, report findings with evidence. No writes or commands.\n${join(box, "artifact")}`);
     expect(log[2].args).toContain('sandbox_mode="read-only"');
     expect(log[3].args.slice(-2)).toEqual(["--resume", "claude-session"]);
-    expect(log.map(item => item.job)).toEqual(result.runs.map(run => run.job_id));
+    expect(log.map(item => item.job)).toEqual(result.runs.map(row => row.job_id));
     const final = JSON.parse(result.jobs[3]!.result_summary_json!);
     expect(git("rev-list", "--count", "HEAD")).toBe("2");
     expect(git("ls-remote", "origin", "refs/heads/feature")).toBe(`${git("rev-parse", "HEAD")}\trefs/heads/feature`);
@@ -557,7 +560,14 @@ test("live resume only observes; stop reaps the tree and preserves logs and the 
     const status = run(0, "status", "--json");
     expect(status.active).toBe(1);
     const job = status.jobs[0]!;
+    env.TMUX = "test";
+    withParaxDb(state, db => {
+        setMaxConcurrency(db, 1);
+        db.run("UPDATE parax_user_configs SET monitor_enabled=1");
+    });
+    writeFileSync(join(box, "tmux"), '#!/bin/sh\ntouch "$HOME/monitor"\n', {mode: 0o755});
     expect(run(0, "resume", job.id).action).toBe("observe_live");
+    expect(existsSync(join(box, "monitor"))).toBeFalse();
     const stopped = run(0, "stop", job.batch_id);
     expect(stopped.jobs[0]?.status).toBe("blocked");
     expect(stopped.active).toBe(0);
@@ -575,7 +585,9 @@ test("resume never approves a draft, even if the worker supplies an approval", (
     env.SCENARIO = "gate";
     const job = run(0, "orchestrate").jobs[0]!;
     expect(job.status).toBe("gate_pending");
+    appendEvent(state, slug, createDecision({source: "user", scope: "branch", branch: "other", session: job.id, decision: "Approve gate 1"}, {}));
     expect(run(0, "resume", job.id).action).toBe("gate_pending");
+    expect(calls()).toHaveLength(1);
     writeFileSync(join(box, "draft"), "# Plan: Revised\n");
     const changed = run(0, "resume", job.id).jobs[0]!;
     expect(JSON.parse(changed.result_summary_json!).receipt.checkpoint).toMatchObject({version: 2, approvedVersion: null});
@@ -681,6 +693,7 @@ function managedShip(summary: object) {
         return {id: parent!.id, step: child!.id};
     });
     applyAutopilot(state, id, {type: "start", mode: "autopilot", rawPrompt: "Search"});
+    applyAutopilot(state, id, {type: "approve", gate: "autoplan_final_approve", gateVersion: 1, reason: "Reviewed"});
     return {id, step};
 }
 
@@ -839,6 +852,25 @@ test("disabled external reviews stay disabled after resume", () => {
     expect(calls()).toHaveLength(1);
 });
 
+test("a disabled review stops before external route resolution", () => {
+    const reviewPath = join(box, "artifact");
+    writeFileSync(reviewPath, "Review material");
+    const id = interrupted("review", {reviewPath});
+    withParaxDb(state, db => {
+        setMaxConcurrency(db, 1);
+        db.run("UPDATE parax_user_configs SET external_reviews='disabled'");
+    });
+    const preload = join(box, "route.js");
+    writeFileSync(preload, `import {mock} from "bun:test";
+mock.module("${root}/lib/agents/routes.ts", () => ({resolveExternalRoute() {
+    throw new Error("Unexpected route lookup");
+}}));`);
+    const result = Bun.spawnSync([process.execPath, "--preload", preload, join(root, "lib/orchestrator/runtime-runner.ts"), "resume", id], {env, cwd: repo});
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).not.toContain("Unexpected route lookup");
+    expect(JSON.parse(JSON.parse(result.stdout.toString()).jobs[0].result_summary_json).reason).toBe("External review unavailable");
+});
+
 test("a missing design batch keeps a UI plan pending", () => {
     publish(true);
     const result = run(0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
@@ -912,6 +944,27 @@ test("a Ship-selected Plan preserves the disclosed unverified checks in the ledg
 test("an unrelated published Plan does not complete the requested Plan", () => {
     env.SCENARIO = "wrong-plan";
     expect(run(1, "orchestrate", "--skill", "plan").jobs[0]?.status).toBe("blocked");
+});
+
+test("design review accepts explicit no-UI completion and rejects absent or fabricated phase evidence", () => {
+    env.DESIGN = JSON.stringify({ui: false});
+    expect(run(0, "orchestrate", "--skill", "plan-design-review").jobs[0]?.status).toBe("completed");
+    for (const receipt of [{}, {ui: false, checkpoint: {kind: "phase", phase: "plan-design-review", planId: "missing", runId: "fake"}}]) {
+        env.DESIGN = JSON.stringify(receipt);
+        const result = run(1, "orchestrate", "--skill", "plan-design-review");
+        expect(JSON.parse(result.jobs[0]!.result_summary_json!).reason).toBe("Missing published phase batch");
+    }
+});
+
+test.each(["qa-dirty", "qa-stale"])("a noncurrent QA PASS blocks Ship even on ledger backfill: %s", scenario => {
+    publish();
+    env.SCENARIO = scenario;
+    const result = run(1, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    const job = result.jobs.at(-1)!;
+    expect(job).toMatchObject({skill_name: "qa", status: "blocked"});
+    expect(JSON.parse(job.result_summary_json!).evidence.overall).toBe("PASS");
+    expect(run(1, "resume", job.id).jobs.at(-1)).toMatchObject({id: job.id, status: "blocked"});
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT kind FROM parax_reviews WHERE kind IN ('qa','ship')").all())).toEqual([{kind: "qa"}]);
 });
 
 test("a reused unchanged published phase is valid in normal execution", () => {

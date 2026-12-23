@@ -22,7 +22,7 @@ const scenario = "### S1: Search\nGiven a book exists\nWhen I search by title\nT
 const unit = {kind: "implement", label: "unit", command: "bun test search"} as const;
 const authorized = {
     kind: "step" as const, approvedDecisions: ["Use title search"], remainingScope: "Verify search",
-    sameMachine: true, requireSameThread: false, resumeNative: async () => null,
+    sameMachine: true, resumeNative: async () => null,
 };
 let root: string;
 let stateRoot: string;
@@ -58,7 +58,7 @@ afterEach(() => {
  * 保存任务的原目标和工作树，返回对账定位参数
  * @param overrides 本例的任务约定
  */
-function job(overrides: Partial<Pick<JobRow, "worktree_path" | "worktree_branch" | "skill_name" | "agent_code">>
+function job(overrides: Partial<Pick<JobRow, "worktree_path" | "worktree_branch" | "skill_name" | "agent_code" | "result_summary_json">>
     & {status?: "gate_pending"} = {}) {
     const row = withParaxDb(stateRoot, db => createJobBatch(db, {
         project_id: ensureProject(db, {slug}).id, workflow_mode: "guided",
@@ -177,7 +177,10 @@ test("a verified local commit and an exact remote tip are recorded without repla
     git("init", "--bare", "-q", empty);
     const push = {kind: "push", remote, commit} as const;
     expect(await reconcileJob({...ctx, checkpoint: {kind: "commit", commit}})).toEqual({action: "backfill_only", evidence: {commit}});
-    expect(await reconcileJob({...ctx, checkpoint: {...push, remote: empty}, authorized}))
+    const first = {...ctx, checkpoint: {...push, remote: empty}};
+    expect(await reconcileJob({...first, authorized})).toMatchObject({action: "new_session", handoff: {firstStep: "push"}});
+    expect((await reconcileJob({...first, authorized: {...authorized, canPush: () => false}})).action).toBe("blocked");
+    expect(await reconcileJob({...first, authorized: {...authorized, canPush: () => true}}))
         .toMatchObject({action: "new_session", handoff: {firstStep: "push", evidence: {commit, remote: empty}}});
     expect(git("ls-remote", empty)).toBe("");
     expect((await reconcileJob({...ctx, checkpoint: push, authorized})).action).toBe("blocked");
@@ -252,15 +255,13 @@ test("ambiguous flags and sessions from another machine never reach the native a
     expect(resumeNative).not.toHaveBeenCalled();
 });
 
-test("unavailable native sessions fall back except for mandatory same-thread reviews", async () => {
+test("an unavailable native session falls back to a new session", async () => {
     const ctx = job();
     start(ctx.jobId, "review-1", "review");
     const resumeNative = mock(async () => null);
     const review = {...authorized, kind: "review" as const, resumeNative};
     expect((await reconcileJob({...ctx, checkpoint: unit, authorized: review})).action).toBe("new_session");
-    expect(await reconcileJob({...ctx, checkpoint: unit, authorized: {...review, requireSameThread: true}}))
-        .toEqual({action: "blocked", reason: "Required review thread unavailable"});
-    expect(resumeNative).toHaveBeenCalledTimes(2);
+    expect(resumeNative).toHaveBeenCalledTimes(1);
 });
 
 /**
@@ -317,9 +318,22 @@ test("QA resumes the open run and backfills a sealed run without hiding unresolv
     expect(decideShipQaReuse(failed.input).action).toBe("stop_error");
 });
 
+test.each(["older run", "different Plan"])("QA rejects a mismatched checkpoint (%s) before continuation and backfill", async mismatch => {
+    const ctx = job({skill_name: "qa", result_summary_json: JSON.stringify({planPath: `parax-plan://${slug}/${mismatch === "older run" ? key : "other.md"}`})});
+    const qa = openQa(true, "qa");
+    if (mismatch === "older run") {
+        const later = new Date(Date.parse(qa.run.createdAt) + 1).toISOString();
+        withParaxDb(stateRoot, db => db.run("UPDATE parax_jobs SET created_at=? WHERE id=?", [later, ctx.jobId]));
+    }
+    const input = {...ctx, checkpoint: {kind: "qa" as const, runId: qa.run.runId}, authorized};
+    expect((await reconcileJob(input)).action).toBe("blocked");
+    seal(qa);
+    expect((await reconcileJob(input)).action).toBe("blocked");
+});
+
 test("ordinary QA rejects both open and sealed Ship runs", async () => {
-    const ship = openQa();
     const ctx = job({skill_name: "qa"});
+    const ship = openQa();
     const checkpoint = {kind: "qa" as const, runId: ship.run.runId};
     expect(await reconcileJob({...ctx, checkpoint, authorized})).toEqual({action: "blocked", reason: "QA owner mismatch"});
     seal(ship, true);
@@ -386,8 +400,9 @@ test("a new CASE selection invalidates a sealed run without a newer input timest
 });
 
 test("open QA resumes only its approved pending diff and recorded repair commits", async () => {
+    const ctx = job({skill_name: "qa"});
     const {runDir, run} = openQa(true, "qa");
-    const input = {...job({skill_name: "qa"}), checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
+    const input = {...ctx, checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
     recordQaExecution(runDir, {id: "red", kind: "command", scope: "search", required: true, terminal: true, status: "FAIL",
         startedAt: run.createdAt, finishedAt: run.createdAt, exitCode: 1, unverifiedReason: null, evidence: [],
         assertions: [{name: "match", passed: false, expected: "1", actual: "0"}]});
@@ -429,16 +444,18 @@ test("open QA resumes only its approved pending diff and recorded repair commits
 });
 
 test("a changed checkout blocks an open Ship run", async () => {
+    const ctx = job();
     const {run} = openQa();
-    const input = {...job(), checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
+    const input = {...ctx, checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
     expect((await reconcileJob(input)).action).toBe("new_session");
     git("commit", "--allow-empty", "-qm", "Changed checkout");
     expect((await reconcileJob(input)).action).toBe("blocked");
 });
 
 test("a confirmed withdrawal resumes ordinary QA without clearing the historical dirty flag", async () => {
+    const ctx = job({skill_name: "qa"});
     const {runDir, run} = openQa(true, "qa");
-    const input = {...job({skill_name: "qa"}), checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
+    const input = {...ctx, checkpoint: {kind: "qa" as const, runId: run.runId}, authorized};
     const failure: QaExecutionRecord = {id: "red", kind: "command", scope: "search", required: true, terminal: true, status: "FAIL",
         startedAt: run.createdAt, finishedAt: run.createdAt, exitCode: 1, unverifiedReason: null, evidence: [],
         assertions: [{name: "match", passed: false, expected: "1", actual: "0"}]};
@@ -463,6 +480,7 @@ test("a pending push requires the recorded remote tip to remain an ancestor of t
     const target = git("rev-parse", "HEAD");
     const checkpoint = {kind: "push", remote, commit: target, pendingTip: commit} as const;
     const grant = {...authorized, canPush: () => true};
+    expect((await reconcileJob({...ctx, checkpoint, authorized: {...authorized, canPush: () => false}})).action).toBe("blocked");
     expect(await reconcileJob({...ctx, checkpoint, authorized: grant})).toMatchObject({action: "new_session", handoff: {firstStep: "push"}});
     const sibling = git("-C", remote, "commit-tree", "HEAD^{tree}", "-p", commit, "-m", "Other work");
     git("-C", remote, "update-ref", "HEAD", sibling);

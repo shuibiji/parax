@@ -1,6 +1,7 @@
 /**
  * @fileoverview 锁定作业目标和审批版本，限制重复修复、规划修订和跨阶段返工
  */
+import type {Database} from "bun:sqlite";
 import {ensureLocalIdentity, withParaxDb, withTransaction} from "../db";
 import {findJob, saveSummary, transitionJobStatus} from "./runtime-store";
 import {JOB_STATUS, type JobStatus} from "./runtime-types";
@@ -38,7 +39,7 @@ export type GoalGate = {anchor: GoalAnchor; approvals: Approval[]; stop?: HardSt
 type GateEvent =
     | HardStop
     | {type: "outside_review"; proposal: Partial<GoalAnchor>}
-    | {type: "plan_revision"; gateVersion: number}
+    | {type: "plan_revision"; gateVersion: number; changeType?: "scope" | "design" | "behavior" | "architecture" | "wording"}
     | {type: "approve"; decision: Approval};
 
 /**
@@ -152,67 +153,86 @@ function advance(guard: Guard, event: RoundEvent) {
 
 /**
  * 合并作业回执并在触限时停手，跨阶段交接时由下一步沿用回执中的 guard
- * @param stateRoot 状态根目录
+ * @param stateRoot 状态根目录或父控事务连接
  * @param jobId 当前任务标识
  * @param event 首次锁定、续跑或本轮事件
  */
-export function applyJobGuard(stateRoot: string, jobId: string, event: GuardEvent): GuardResult {
-    return withParaxDb(stateRoot, db => withTransaction(db, () => {
-        const job = findJob(db, jobId);
-        if (!job) {
-            throw new Error(`Job not found: ${jobId}`);
+export function applyJobGuard(stateRoot: string | Database, jobId: string, event: GuardEvent): GuardResult {
+    if (typeof stateRoot !== "string") {
+        return applyJobGuardTx(stateRoot, jobId, event);
+    }
+    return withParaxDb(stateRoot, db => withTransaction(db, () => applyJobGuardTx(db, jobId, event)));
+}
+
+/**
+ * 在父控写事务内更新关口和作业状态
+ * @param db 当前写连接
+ * @param jobId 当前任务标识
+ * @param event 当前关口事件
+ */
+export function applyJobGuardTx(db: Database, jobId: string, event: GuardEvent): GuardResult {
+    const job = findJob(db, jobId);
+    if (!job) {
+        throw new Error(`Job not found: ${jobId}`);
+    }
+    const summary: {guard?: Guard} = JSON.parse(job.result_summary_json ?? "{}");
+    let guard = summary.guard;
+    let status = job.status;
+    let outcome: string;
+    if (event.type === "lock") {
+        if (guard) {
+            throw new Error("Goal anchor already locked");
         }
-        const summary: {guard?: Guard} = JSON.parse(job.result_summary_json ?? "{}");
-        let guard = summary.guard;
-        let status = job.status;
-        let outcome: string;
-        if (event.type === "lock") {
-            if (guard) {
-                throw new Error("Goal anchor already locked");
-            }
-            guard = {
-                anchor: freezeAnchor(event.anchor), approvals: [], failures: {},
-                planRevisions: 0, crossStageReworks: 0, technicalRetries: 0,
-            };
-            outcome = "locked";
+        guard = {
+            anchor: freezeAnchor(event.anchor), approvals: [], failures: {},
+            planRevisions: 0, crossStageReworks: 0, technicalRetries: 0,
+        };
+        outcome = "locked";
+    } else {
+        if (!guard) {
+            throw new Error("Goal anchor not locked");
+        }
+        guard.anchor = freezeAnchor(guard.anchor);
+        let reply;
+        if (event.type === "approve") {
+            reply = event.decision;
+        } else if (event.type === "outside_review") {
+            reply = event.proposal;
         } else {
-            if (!guard) {
-                throw new Error("Goal anchor not locked");
-            }
-            guard.anchor = freezeAnchor(guard.anchor);
-            let reply;
-            if (event.type === "approve") {
-                reply = event.decision;
-            } else if (event.type === "outside_review") {
-                reply = event.proposal;
-            } else {
-                reply = event;
-            }
-            if ("gateVersion" in reply && reply.gateVersion !== guard.anchor.gateVersion) {
-                return {...guard, status, outcome: "stale_gate_version"};
-            }
-            if (event.type === "resume" || guard.stop || guard.tripped) {
-                return {...guard, status, outcome: guard.stop?.type ?? (guard.tripped ? "tripped" : "resumed")};
-            }
-            outcome = advance(guard, event);
-            if (outcome === "reviewed") {
-                return {...guard, status, outcome};
-            }
-            if (guard.stop || guard.tripped) {
-                status = JOB_STATUS.BLOCKED;
-            } else if (outcome === "gate_pending") {
-                status = JOB_STATUS.GATE_PENDING;
-            } else if (outcome === "approved" && status === JOB_STATUS.GATE_PENDING) {
-                status = JOB_STATUS.QUEUED;
-            }
+            reply = event;
         }
-        const json = JSON.stringify({...summary, guard});
-        if (status !== job.status) {
-            transitionJobStatus(db, jobId, job.status, status, json);
-        } else {
-            // 状态表没有原地流转，单纯记账时沿用当前事务的写锁
-            saveSummary(db, jobId, json, ensureLocalIdentity(db).userId);
+        if ("gateVersion" in reply && reply.gateVersion !== guard.anchor.gateVersion) {
+            return {...guard, status, outcome: "stale_gate_version"};
         }
-        return {...guard, status, outcome: guard.tripped ? "tripped" : outcome};
-    }));
+        if (event.type === "resume" || guard.stop || guard.tripped) {
+            return {...guard, status, outcome: guard.stop?.type ?? (guard.tripped ? "tripped" : "resumed")};
+        }
+        outcome = advance(guard, event);
+        if (outcome === "reviewed") {
+            return {...guard, status, outcome};
+        }
+        if (guard.stop || guard.tripped) {
+            status = JOB_STATUS.BLOCKED;
+        } else if (outcome === "gate_pending") {
+            status = JOB_STATUS.GATE_PENDING;
+        } else if (outcome === "approved" && status === JOB_STATUS.GATE_PENDING) {
+            status = JOB_STATUS.QUEUED;
+        }
+    }
+    const json = JSON.stringify({...summary, guard});
+    if (status !== job.status) {
+        transitionJobStatus(db, jobId, job.status, status, json);
+    } else {
+        // 状态表没有原地流转，单纯记账时沿用当前事务的写锁
+        saveSummary(db, jobId, json, ensureLocalIdentity(db).userId);
+    }
+    return {...guard, status, outcome: guard.tripped ? "tripped" : outcome};
+}
+
+/**
+ * 核对当前版次的最终评审批准
+ * @param gate 本批目标关口
+ */
+export function hasFinalApproval(gate: GoalGate) {
+    return gate.approvals.some(a => a.gate === "autoplan_final_approve" && a.gateVersion === gate.anchor.gateVersion);
 }

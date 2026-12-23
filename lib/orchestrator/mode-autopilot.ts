@@ -1,22 +1,14 @@
 /**
- * @fileoverview 按用户原话直启全自动作业，裁剪评审并在 PR 顶部披露自动决定
+ * @fileoverview 按用户原话直启全自动作业，选择适用评审并在 PR 顶部披露自动决定
  */
+import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync} from "node:fs";
-import {applyGate, applyJobGuard, APPROVAL_SOURCE, type GoalGate, type GuardEvent, type GuardResult} from "./mode-guard";
+import {PLAN_REVIEW_PHASES} from "../artifacts/plan-artifact";
+import {applyGate, applyJobGuard, APPROVAL_SOURCE, hasFinalApproval, type GoalGate, type GuardEvent, type GuardResult} from "./mode-guard";
 import {findJob, readBatchSnapshot} from "./runtime-store";
 import {JOB_STATUS, type JobSkill, type WorkflowMode} from "./runtime-types";
 
-// 文件数和变更行数都在上限内才算小修
-export const AUTOPILOT_PRUNE_THRESHOLDS = {maxFiles: 3, maxChangedLines: 120} as const;
-
-type Change = {
-    files: number;
-    changedLines: number;
-    ui: boolean;
-    architecture?: boolean;
-    schema?: boolean;
-    publicApi?: boolean;
-};
+type Change = {ui?: boolean | null};
 type PolicyNote = {source: typeof APPROVAL_SOURCE.AUTO_POLICY; text: string};
 type PrunedReview = {source: typeof APPROVAL_SOURCE.AUTO_POLICY; review: JobSkill; reason: string};
 type AutopilotResult =
@@ -61,30 +53,15 @@ export type AutopilotEvent =
     | {type: "verified_pr"; url: string};
 
 /**
- * 根据实际改动选择评审，为每个省略项留下理由
- * @param change 文件和行数统计及受影响的范围
+ * 仅在明确无界面改动时略过设计评审
+ * @param change 方案回执中的界面适用性
  */
 function selectReviews(change: Change) {
-    const {maxFiles, maxChangedLines} = AUTOPILOT_PRUNE_THRESHOLDS;
-    const small = change.files <= maxFiles && change.changedLines <= maxChangedLines
-        && !change.architecture && !change.schema && !change.publicApi;
-    const reviews: JobSkill[] = [];
-    const prunedReviews: PrunedReview[] = [];
-    const reason = `Small fix (${change.files} files, ${change.changedLines} changed lines)`
-        + " without architecture, schema or public API changes";
-    const candidates = [
-        ["plan-review", small && reason],
-        ["plan-design-review", !change.ui && "No UI changes"],
-        ["plan-case-review", small && reason],
-    ] as const;
-    for (const [review, skipReason] of candidates) {
-        if (skipReason) {
-            prunedReviews.push({source: APPROVAL_SOURCE.AUTO_POLICY, review, reason: skipReason});
-        } else {
-            reviews.push(review);
-        }
-    }
-    reviews.push("plan-eng-review", "qa");
+    const noUi = change?.ui === false;
+    const reviews: JobSkill[] = PLAN_REVIEW_PHASES.filter(phase => phase !== "plan-design-review" || !noUi);
+    reviews.push("qa");
+    const prunedReviews: PrunedReview[] = noUi
+        ? [{source: APPROVAL_SOURCE.AUTO_POLICY, review: "plan-design-review", reason: "No UI changes"}] : [];
     return {reviews, prunedReviews};
 }
 
@@ -118,11 +95,11 @@ function policyNote(text: string): PolicyNote {
 
 /**
  * 首步锁定原话，后续沿用作业关口，收到平台核实的 PR 地址后停手
- * @param stateRoot 状态根目录
+ * @param stateRoot 状态根目录或父控事务连接
  * @param jobId 当前作业标识
  * @param event 启动请求、实际改动、关口事件或交付回执
  */
-export function applyAutopilot(stateRoot: string, jobId: string, event: AutopilotEvent): AutopilotResult {
+export function applyAutopilot(stateRoot: string | Database, jobId: string, event: AutopilotEvent): AutopilotResult {
     if (findJob(stateRoot, jobId)?.workflow_mode !== "autopilot") {
         throw new Error("Autopilot requires an autopilot job");
     }
@@ -156,6 +133,9 @@ export function applyAutopilot(stateRoot: string, jobId: string, event: Autopilo
         return {...guard, source: APPROVAL_SOURCE.AUTO_POLICY, reviews, prunedReviews};
     }
     if (event.type === "verified_pr") {
+        if (!hasFinalApproval(guard)) {
+            return guard;
+        }
         if (!event.url.trim()) {
             throw new Error("A verified PR URL is required");
         }
@@ -183,6 +163,8 @@ type ShipState = Pick<PreparePrEvent, "lane" | "reviews" | "prunedReviews" | "as
 export type ManagedEvent = Exclude<GuardEvent, {type: "approve" | "lock" | "resume"}>
     | {type: "decision"; reason: string; proposal?: Partial<GoalGate["anchor"]>};
 type ShipReceipt = {
+    planPath?: string;
+    reviewPath?: string;
     assumptions?: string[];
     events?: ManagedEvent[];
     body?: string;
@@ -197,7 +179,9 @@ type ShipReceipt = {
 export function hasShipGate(state: ShipState, receipt: ShipReceipt) {
     return receipt.events?.some(event => {
         if (event.type === "decision" || event.type === "outside_review") {
-            return event.proposal && applyGate({...state.guard!}, {type: "outside_review", proposal: event.proposal}) === "drift_blocked";
+            const proposal = event.proposal;
+            return proposal && (("gateVersion" in proposal && proposal.gateVersion !== state.guard!.anchor.gateVersion)
+                || applyGate({...state.guard!}, {type: "outside_review", proposal}) === "drift_blocked");
         }
         return event.type === "hard_stop" || event.type === "plan_revision";
     });
@@ -205,12 +189,12 @@ export function hasShipGate(state: ShipState, receipt: ShipReceipt) {
 
 /**
  * 派发和验收共用披露格式，发送前补入 Ship 尚未交回的假设和决定
- * @param stateRoot 状态根目录
+ * @param stateRoot 状态根目录或父控事务连接
  * @param jobId 批首任务编号
  * @param state 已归档的交付材料
  * @param receipt 发送前的 Ship 回执
  */
-export function shipHeader(stateRoot: string, jobId: string, state: ShipState, receipt: ShipReceipt = {}) {
+export function shipHeader(stateRoot: string | Database, jobId: string, state: ShipState, receipt: ShipReceipt = {}) {
     const decisions = receipt.events?.filter(event => event.type === "decision") ?? [];
     const prepared = applyAutopilot(stateRoot, jobId, {
         type: "prepare_pr", lane: state.lane, reviews: state.reviews, prunedReviews: state.prunedReviews,
@@ -224,33 +208,47 @@ export function shipHeader(stateRoot: string, jobId: string, state: ShipState, r
 }
 
 /**
- * 单路恢复前先交回硬停事件，交付记账前核对最新披露
+ * 单路续跑前交回关口和熔断事件，交付记账前核对最新披露
  * @param stateRoot 状态根目录
  * @param stepId 受管步骤编号
+ * @param resuming 父控正在对账尚未完成的步骤
  */
-export function checkManagedReceipt(stateRoot: string, stepId: string) {
+export function checkManagedReceipt(stateRoot: string, stepId: string, resuming = false) {
     const step = findJob(stateRoot, stepId)!;
     if (step.workflow_mode !== "autopilot" && step.workflow_mode !== "auto") {
         return;
     }
-    const {receiptPath, receipt: archived} = JSON.parse(step.result_summary_json!);
-    const receipt: ShipReceipt | undefined = receiptPath && existsSync(receiptPath)
-        ? JSON.parse(readFileSync(receiptPath, "utf8")) : archived;
-    if (!receipt) {
+    const {receiptPath, receipt: archived, eventRun, planPath} = JSON.parse(step.result_summary_json!);
+    if (receiptPath && !existsSync(receiptPath)) {
         return;
     }
-    if (step.skill_name !== "ship" || step.workflow_mode !== "autopilot") {
-        return receipt.events?.some(event => event.type === "hard_stop") ? receipt.events : undefined;
+    const receipt: ShipReceipt | undefined = receiptPath ? JSON.parse(readFileSync(receiptPath, "utf8")) : archived;
+    if (!receipt) {
+        return;
     }
     const {jobs, runs} = readBatchSnapshot(stateRoot, step.batch_id)!;
     const job = jobs[0]!;
     const state: ShipState = JSON.parse(job.result_summary_json!);
-    if (hasShipGate(state, receipt)) {
-        return receipt.events;
+    const calls = runs.filter(run => run.job_id === stepId);
+    const fresh = calls.slice(calls.findIndex(run => run.id === state.lastRun) + 1);
+    const recorded = state.lastRun && (!fresh.length || (!receiptPath && eventRun && !fresh.some(run => run.id === eventRun)));
+    // 首次发布时，父控须先按正式排除项和验收条件裁决提案
+    const firstProposal = step.skill_name === "plan" && (receipt.planPath ?? planPath) && receipt.reviewPath
+        && receipt.events?.some(event => (event.type === "decision" || event.type === "outside_review") && event.proposal);
+    if (!recorded && (firstProposal || hasShipGate(state, receipt)
+        || receipt.events?.some(event => event.type === "repair_failed" || event.type === "cross_stage_rework"))) {
+        return receipt;
+    }
+    if (step.skill_name !== "ship" || step.workflow_mode !== "autopilot") {
+        return;
+    }
+    // 签字后先对账提交、推送和平台状态，补账前再核对披露
+    if (resuming && recorded && receipt.checkpoint?.kind !== "ledger"
+        && receipt.events?.some(event => event.type === "plan_revision")) {
+        return;
     }
     if (receipt.body || receipt.checkpoint?.kind === "pr" || receipt.checkpoint?.kind === "ledger") {
         // 父控已记过本次决定时，补账只需带上验收后才归档的假设
-        const recorded = state.lastRun && state.lastRun === runs.findLast(run => run.job_id === stepId)?.id;
         const header = shipHeader(stateRoot, job.id, state, recorded ? {assumptions: receipt.assumptions} : receipt);
         if (!receipt.body?.startsWith(header)) {
             throw new Error("Missing verified PR or disclosure");

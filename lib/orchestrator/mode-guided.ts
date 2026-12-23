@@ -3,7 +3,7 @@
  */
 import {checkPlanCaseBody, readPlanCase} from "../artifacts/case-artifact";
 import {withParaxDbReadOnly, type JobRow} from "../db";
-import {readActive} from "../decision-log";
+import {filterByScope, readActive} from "../decision-log";
 import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
 import type {QaRun} from "../artifacts/qa-artifact";
 import {caseUpdate, latestPhase, planReviews} from "./runtime-evidence";
@@ -33,8 +33,8 @@ export function guidedSkill(skill = "implement"): JobSkill | undefined {
  * @param state 随核对进度写入方案路径、版本和阶段批次的共享状态
  */
 export function guidedReady(stateRoot: string, slug: string, job: JobRow, state: GuidedState): boolean {
-    const selected = state.planPath ?? readActive(stateRoot, slug).findLast(item => item.source === "user"
-        && item.session === job.batch_id && item.decision?.startsWith("parax-plan://"))?.decision;
+    const selected = state.planPath ?? filterByScope(readActive(stateRoot, slug), {branch: job.worktree_branch ?? undefined})
+        .findLast(item => item.source === "user" && item.session === job.batch_id && item.decision?.startsWith("parax-plan://"))?.decision;
     const key = selected && projectPlanRef(selected, slug)?.planKey;
     if (!key) {
         return false;

@@ -1,7 +1,8 @@
 /**
  * @fileoverview 在用户接受计划后选择执行路线，记录范围内的自动决定并在关口或已核实的 PR 停手
  */
-import {applyJobGuard, APPROVAL_SOURCE, freezeAnchor, type GoalGate, type Guard, type GuardEvent} from "./mode-guard";
+import type {Database} from "bun:sqlite";
+import {applyJobGuard, APPROVAL_SOURCE, freezeAnchor, hasFinalApproval, type GoalGate, type Guard, type GuardEvent} from "./mode-guard";
 import {findJob} from "./runtime-store";
 import {JOB_STATUS, type JobSkill} from "./runtime-types";
 
@@ -29,11 +30,11 @@ type AutoLaunch = {
 
 /**
  * 启动时选定路线，按交付顺序消费事件，遇到停手条件立即交回当前审计记录
- * @param stateRoot 状态根目录
+ * @param stateRoot 状态根目录或父控事务连接
  * @param jobId 持有目标关口的作业标识
  * @param launch 启动时的分工约定和本次推进的事件
  */
-export function runAuto(stateRoot: string, jobId: string, launch: AutoLaunch = {}): AutoResult {
+export function runAuto(stateRoot: string | Database, jobId: string, launch: AutoLaunch = {}): AutoResult {
     const job = findJob(stateRoot, jobId);
     const {guard}: {guard?: Guard} = JSON.parse(job?.result_summary_json ?? "{}");
     if (job?.status === JOB_STATUS.BLOCKED || guard?.stop || guard?.tripped) {
@@ -53,7 +54,7 @@ export function runAuto(stateRoot: string, jobId: string, launch: AutoLaunch = {
     for (const event of launch.events ?? []) {
         if (event.type === "delivery") {
             // 平台回读由交付层完成，自动档到此结束
-            if (!event.verified || !URL.canParse(event.prUrl)) {
+            if (!hasFinalApproval(guard) || !event.verified || !URL.canParse(event.prUrl)) {
                 return {status: "gate_pending", lane, audit};
             }
             return {status: "completed", lane, audit, prUrl: event.prUrl};

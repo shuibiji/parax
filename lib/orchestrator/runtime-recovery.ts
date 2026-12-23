@@ -32,7 +32,6 @@ export type Checkpoint =
 export type Continuation = {
     kind: RunKind;
     sameMachine: boolean;
-    requireSameThread: boolean;
     approvedDecisions: string[];
     confirmedRepair?: {
         runId: string;
@@ -156,9 +155,6 @@ async function continueStep(job: JobRow, runs: JobRunRow[], next: Continuation |
             return {action: "resume_native", session_id: id, firstStep, evidence};
         }
     }
-    if (next.requireSameThread) {
-        return {action: "blocked", reason: "Required review thread unavailable"};
-    }
     return {action: "new_session", handoff: {goal: job.assignment, approvedDecisions: next.approvedDecisions,
         worktree: tree, evidence, remainingScope: next.remainingScope, firstStep}};
 }
@@ -212,9 +208,8 @@ async function reconcileDelivery(job: JobRow, runs: JobRunRow[], authorized: Con
     if (remote !== `${commit}\t${ref}`) {
         if (point.kind === "push") {
             const tip = point.pendingTip;
-            const pending = tip ? remote === `${tip}\t${ref}` && authorized?.canPush?.()
-                && git(path, "merge-base", "--", tip, commit) === tip : !remote;
-            if (pending) {
+            const pending = tip ? remote === `${tip}\t${ref}` && git(path, "merge-base", "--", tip, commit) === tip : !remote;
+            if (pending && (authorized?.canPush?.() ?? !tip)) {
                 return continueStep(job, runs, authorized, tree, "push", {commit, remote: point.remote});
             }
         }
@@ -295,6 +290,10 @@ export async function reconcileJob(input: {
             const run = readQaRun(join(projectStateDir(stateRoot, row.slug), "qa-runs", point.runId));
             if (run.owner !== job.skill_name) {
                 return {action: "blocked", reason: "QA owner mismatch"};
+            }
+            const {planPath} = JSON.parse(job.result_summary_json ?? "{}");
+            if (run.createdAt < job.created_at || (planPath && run.plan?.path !== planPath)) {
+                return {action: "blocked", reason: "QA run does not match this job or Plan"};
             }
             const openIssues = run.issues.filter(issue => issue.disposition === "open").map(issue => issue.id);
             const evidence = {runId: run.runId, state: run.state, overall: run.overall, openIssues};

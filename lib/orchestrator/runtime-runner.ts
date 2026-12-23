@@ -12,11 +12,11 @@ import {
     ensureProject, findProject, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
     withSqliteBusyRetry, withTransaction, type JobRow, type JobRunRow,
 } from "../db";
-import {readActive} from "../decision-log";
+import {filterByScope, readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
 import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
 import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
-import {checkManagedReceipt} from "./mode-autopilot";
+import {checkManagedReceipt, type ManagedEvent} from "./mode-autopilot";
 import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "./mode-guided";
 import {isSingleStep, standardSkill} from "./mode-standard";
 import {reclaimDeadSlots} from "./runtime-slots";
@@ -56,6 +56,8 @@ type LaunchResult = {run: JobRunRow; call: Call; resumeSessionId?: string} | "fu
 interface Receipt {
     checkpoint?: Point & {remote?: string};
     gate?: string;
+    ui?: boolean;
+    events?: ManagedEvent[];
     reviewPath?: string;
     requireSameThread?: boolean;
     base?: string;
@@ -150,7 +152,8 @@ function locate(id: string) {
  * @param decision 带版本或准确对象的决定
  */
 function approved(job: JobRow, decision: string) {
-    return readActive(stateRoot, slug).some(item => item.source === "user" && item.session === job.id && item.decision === decision);
+    return filterByScope(readActive(stateRoot, slug), {branch: job.worktree_branch ?? undefined})
+        .some(item => item.source === "user" && item.session === job.id && item.decision === decision);
 }
 
 /**
@@ -216,6 +219,20 @@ function platform(job: JobRow, point: Point, state: State): Point {
  */
 function latestReview(job: JobRow) {
     return withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job));
+}
+
+/**
+ * 取出属于本步、当前提交和指定方案的有效评审
+ * @param job 当前评审任务
+ * @param state 本步交接材料
+ */
+function cleanReview(job: JobRow, state: State) {
+    const row = latestReview(job);
+    if (row?.status === "clean" && row.id !== state.priorReviewId
+        && row.commit_sha === query(job.worktree_path!, "git", "rev-parse", "--short", "HEAD")
+        && (!state.planPath || (JSON.parse(row.details_json) as ReviewDetails).plan === projectPlanRef(state.planPath, slug)!.planKey)) {
+        return row;
+    }
 }
 
 /**
@@ -307,12 +324,12 @@ function writeLedger(cwd: string, input: object) {
 function recordQa(job: JobRow, state: State, run: QaRun) {
     claimLedger(job, state);
     const exists = withParaxDbReadOnly(stateRoot, db => hasQaReview(db, job, run.runId));
-    if (exists) {
-        return;
-    }
     const cwd = job.worktree_path!;
-    const {current} = checkQaRunSnapshot(run, {repoRoot: cwd, casePath: run.caseEvidence.path, designPaths: run.designEvidence.paths,
+    const {current, reasons} = checkQaRunSnapshot(run, {repoRoot: cwd, casePath: run.caseEvidence.path, designPaths: run.designEvidence.paths,
         commit: run.source.commit, dirty: false, targetRevision: state.receipt?.targetRevision ?? null});
+    if (exists) {
+        return reasons;
+    }
     const unverified = run.executions.filter(item => item.required && item.terminal && item.status === "UNVERIFIED").length;
     let status = "unverified";
     if (run.overall === "PASS") {
@@ -322,6 +339,7 @@ function recordQa(job: JobRow, state: State, run: QaRun) {
     }
     writeLedger(cwd, {type: "qa", owner: "qa", run_id: run.runId, qa_result: run.overall, plan: run.plan?.basename,
         status, unverified, current});
+    return reasons;
 }
 
 /**
@@ -356,7 +374,7 @@ function recordShip(job: JobRow, state: State) {
  * 沿用用户已确认的切支，拒绝在未知工作树重新派发
  * @param job 原任务
  */
-function currentBranch(job: JobRow) {
+export function currentBranch(job: JobRow) {
     const cwd = job.worktree_path!;
     if (realpathSync(cwd) !== realpathSync(query(cwd, "git", "rev-parse", "--show-toplevel"))) {
         throw new Error("Worktree changed");
@@ -397,6 +415,9 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         }
         state.planPath = storedSnapshot(slug, plan).planPath;
     } else if (skill.startsWith("plan-")) {
+        if (skill === "plan-design-review" && !point && receipt?.ui === false) {
+            return;
+        }
         if (point?.kind !== "phase" || point.phase !== skill
             || !withParaxDbReadOnly(stateRoot, db => hasPhaseRun(db, job.project_id, point.planId, skill, point.runId))) {
             throw new Error("Missing published phase batch");
@@ -428,10 +449,8 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         state.evidence = {testId: test.id};
         return guided ? guidedNext(skill) : undefined;
     } else if (skill === "review") {
-        const row = latestReview(job);
-        if (row?.status !== "clean" || row.id === state.priorReviewId
-            || row.commit_sha !== query(cwd, "git", "rev-parse", "--short", "HEAD")
-            || (state.planPath && (JSON.parse(row.details_json) as ReviewDetails).plan !== projectPlanRef(state.planPath, slug)!.planKey)) {
+        const row = cleanReview(job, state);
+        if (!row) {
             throw new Error("Missing clean review of this revision");
         }
         state.evidence = {reviewId: row.id};
@@ -447,8 +466,9 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             throw new Error("QA not cleared");
         }
         state.evidence = {runId: run.runId, overall: run.overall};
-        recordQa(job, state, run);
-        if (run.overall !== "PASS" || run.issues.some(issue => issue.disposition === "open")) {
+        const reasons = recordQa(job, state, run);
+        if (run.overall !== "PASS" || run.issues.some(issue => issue.disposition === "open")
+            || reasons.some(reason => reason !== "Plan-bound input contents at execution are unavailable for comparison")) {
             throw new Error("QA not cleared");
         }
         if (!guided) {
@@ -496,6 +516,7 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
         "For a Plan draft gate use {checkpoint:{kind:'gate',draftPath}}. Never approve."
             + " For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog."
             + " Set requireSameThread only for a mandatory follow-up.",
+        "For a design review without UI return {ui:false} without a phase batch or checkpoint.",
         "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence;"
             + " qa needs runId. Publish Plan and review via the normal writers and save the exact published planPath.",
         "For tests before commit, save git diff --binary HEAD to a private file before testing"
@@ -600,12 +621,12 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
     if (job.skill_name === "qa") {
         state.qaBase ??= qaSourceCommit(job.worktree_path!);
     }
-    const external = kind === "review" ? resolveExternalRoute(stateRoot, job.agent_code) : null;
-    if (external && (readUserConfig()?.external_reviews === "disabled" || !state.receipt?.reviewPath
+    if (kind === "review" && (readUserConfig()?.external_reviews === "disabled" || !state.receipt?.reviewPath
         || !existsSync(state.receipt.reviewPath))) {
         save(job, {...state, reason: "External review unavailable"}, JOB_STATUS.BLOCKED);
         return "blocked";
     }
+    const external = kind === "review" ? resolveExternalRoute(stateRoot, job.agent_code) : null;
     const previous = external && resumeSessionId ? listJobRuns(stateRoot, job.id).findLast(row => row.run_kind === "review") : null;
     const agent = previous?.agent_code ?? external?.target ?? job.agent_code;
     const claim = await withSqliteBusyRetry(() => withParaxDb(stateRoot, db => withTransaction(db, () => {
@@ -722,6 +743,10 @@ function readReceipt(state: State) {
         return;
     }
     const receipt: Receipt = JSON.parse(readFileSync(state.receiptPath, "utf8"));
+    const previous = state.receipt;
+    // 产物读取失败也要交回本次业务事件，原路径留给恢复时重读
+    state.eventRun = "events" in receipt ? basename(state.receiptPath, ".json") : undefined;
+    state.receipt = {events: receipt.events};
     const point = receipt.checkpoint;
     if (receipt.planPath) {
         if (!projectPlanRef(receipt.planPath, slug) || (state.planPath && receipt.planPath !== state.planPath)) {
@@ -730,17 +755,15 @@ function readReceipt(state: State) {
         state.planPath = receipt.planPath;
     }
     if (point?.kind === "gate") {
-        const old = state.receipt?.checkpoint;
+        const old = previous?.checkpoint;
         receipt.checkpoint = old?.kind === "gate" && old.draftPath === point.draftPath ? old : {
             kind: "gate", draftPath: point.draftPath,
             draft: readFileSync(point.draftPath, "utf8"), version: (state.gateVersion ?? 0) + 1, approvedVersion: null};
     }
-    if (receipt.gate && receipt.gate !== state.receipt?.gate) {
+    if (receipt.gate && receipt.gate !== previous?.gate) {
         state.gateVersion = (state.gateVersion ?? 0) + 1;
     }
     state.receipt = receipt;
-    // 外审和续跑会沿用这份回执，保留交回事件的主步调用编号
-    state.eventRun = "events" in receipt ? basename(state.receiptPath, ".json") : undefined;
     delete state.receiptPath;
 }
 
@@ -762,6 +785,10 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
     try {
         if (isMain) {
             loadReceipt(state);
+            if ((call.jobStatus || call.status !== RUN_STATUS.OK) && !escapedDescendants.length && !state.receiptPath
+                && state.receipt?.events?.length && (job.skill_name === "implement" || job.skill_name === "ship")) {
+                currentBranch(locate(job.id));
+            }
         }
         if (findJob(stateRoot, job.id)?.status === JOB_STATUS.BLOCKED) {
             target = JOB_STATUS.BLOCKED;
@@ -770,7 +797,12 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             target = JOB_STATUS.BLOCKED;
             state.reason = escapedDescendants.length ? "Supervised descendants still active" : call.status;
         } else if (call.jobStatus === JOB_STATUS.GATE_PENDING) {
-            target = JOB_STATUS.GATE_PENDING;
+            if (state.receipt?.reviewPath) {
+                delete state.reviewLog;
+            }
+            const breaker = state.receipt?.events?.some(event => event.type === "repair_failed" || event.type === "cross_stage_rework");
+            const waiting = state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate";
+            target = breaker && !waiting ? JOB_STATUS.BLOCKED : JOB_STATUS.GATE_PENDING;
         } else if (!isMain) {
             state.reviewLog = stdoutPath;
             if (job.skill_name === "review") {
@@ -874,9 +906,9 @@ function savedDelivery(state: State) {
  * @param job 本轮要调度的任务
  * @param state 已核实的续接信息
  * @param handoff 新会话的已核实材料
- * @param resumeReview 首次派发是否续接中断的外审
+ * @param resumeCall 首次派发是否续接原调用
  */
-async function drive(job: JobRow, state = summary(job), handoff?: object, resumeReview = false) {
+async function drive(job: JobRow, state = summary(job), handoff?: object, resumeCall = false) {
     const initialJobId = job.id;
     while (true) {
         try {
@@ -891,7 +923,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         }
         const kind = state.receipt?.reviewPath && !state.reviewLog ? "review" : "step";
         const strict = kind === "review" && state.receipt?.requireSameThread;
-        const continuing = kind === "review" ? strict || resumeReview : state.reviewLog || state.qa || state.approvedDecisions;
+        const continuing = resumeCall || (kind === "review" ? strict : state.reviewLog || state.qa || state.approvedDecisions);
         const original = kind === "review" ? state.reviewSessionId : state.stepSessionId;
         const session = continuing && !handoff
             ? original ?? listJobRuns(stateRoot, job.id).findLast(item => item.run_kind === kind)?.cli_session_id
@@ -911,7 +943,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         const {run, call} = result;
         const transient = call.status === RUN_STATUS.RATE_LIMITED || (call.status === RUN_STATUS.FAILED
             && TRANSIENT_FAILURE_PATTERN.test(readFileSync(call.stderrPath, "utf8")));
-        const retry = transient && !state.retryUsed && readUserConfig()?.api_recovery_enabled !== 0;
+        const retry = transient && !call.jobStatus && !state.retryUsed && readUserConfig()?.api_recovery_enabled !== 0;
         if (retry) {
             state.retryUsed = true;
         }
@@ -939,7 +971,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         }
         job = next;
         state = summary(job);
-        resumeReview = false;
+        resumeCall = false;
         handoff = undefined;
     }
 }
@@ -948,8 +980,9 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
  * 把已核实的业务成果入账，按正常验收结果衔接尚未执行的下一步
  * @param job 当前任务
  * @param state 对账证据
+ * @param reviewId 本次恢复已核实的评审记录
  */
-async function backfill(job: JobRow, state: State) {
+async function backfill(job: JobRow, state: State, reviewId?: string) {
     delete state.reason;
     let next: JobSkill | undefined;
     let failure: State | undefined;
@@ -963,9 +996,14 @@ async function backfill(job: JobRow, state: State) {
             if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger") || !state.url) {
                 failure = {...state, reason: "Missing verified delivery"};
             } else {
+                if (point.kind === "pr" && job.workflow_mode === "autopilot") {
+                    checkManagedReceipt(stateRoot, job.id);
+                }
                 receipt.checkpoint = {...point, kind: "ledger"};
                 recordShip(job, state);
             }
+        } else if (reviewId) {
+            state.evidence = {reviewId};
         } else if (point?.kind !== "phase") {
             next = await verify(job, state, true);
         }
@@ -1020,6 +1058,10 @@ async function resumeGate(job: JobRow, state: State, receipt: Receipt) {
         save(job, state, JOB_STATUS.GATE_PENDING);
         return "gate_pending";
     }
+    if ((job.workflow_mode === "auto" || job.workflow_mode === "autopilot")
+        && receipt.events?.some(event => event.type === "cross_stage_rework")) {
+        return "cross_stage_rework";
+    }
     state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
     state.gateVersion = version;
     delete receipt.gate;
@@ -1056,7 +1098,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
     const skill = job.skill_name;
     let launching: Promise<LaunchResult> | undefined;
     const authorized: Continuation = {
-        kind: "step", requireSameThread: false, sameMachine: true, remainingScope: job.skill_name,
+        kind: "step", sameMachine: true, remainingScope: job.skill_name,
         approvedDecisions: state.approvedDecisions ?? (state.planVersion ? [state.planPath!, state.planVersion] : []),
         confirmedRepair: receipt.confirmedRepair,
         sessionId: state.stepSessionId,
@@ -1189,6 +1231,7 @@ async function resume(original: JobRow): Promise<string> {
     if (action) {
         return action;
     }
+    await openMonitorIfEnabled(job.batch_id);
     try {
         currentBranch(job);
         loadReceipt(state);
@@ -1198,6 +1241,12 @@ async function resume(original: JobRow): Promise<string> {
     }
     const receipt = state.receipt;
     const point = receipt?.checkpoint;
+    const managed = job.workflow_mode === "auto" || job.workflow_mode === "autopilot";
+    const revised = managed && job.skill_name !== "plan" && receipt?.events?.some(event => event.type === "plan_revision");
+    // 纯措辞修订已由本版 Plan 签字放行，沿用当前任务和原会话
+    if (revised && receipt?.gate) {
+        delete receipt.gate;
+    }
     if (receipt && (point?.kind === "gate" || receipt.gate)) {
         return resumeGate(job, state, receipt);
     }
@@ -1212,10 +1261,20 @@ async function resume(original: JobRow): Promise<string> {
         await drive(job, state, undefined, last?.run_kind === "review");
         return locate(job.id).status;
     }
+    // 同次失败已由父控计数，恢复时先继续修复，不用该次成果补账
+    if (managed && last && last.id === state.eventRun && last.status !== RUN_STATUS.OK
+        && receipt?.events?.some(event => event.type === "repair_failed")) {
+        await drive(job, state, undefined, true);
+        return locate(job.id).status;
+    }
     if (!point || !receipt) {
-        if (job.status === JOB_STATUS.QUEUED
+        const review = revised && job.skill_name === "review" ? cleanReview(job, state) : undefined;
+        if (review || (job.skill_name === "plan-design-review" && receipt?.ui === false)) {
+            return backfill(job, state, review?.id);
+        }
+        if (revised || job.status === JOB_STATUS.QUEUED
             || (!last && (job.status === JOB_STATUS.BLOCKED || job.status === JOB_STATUS.GATE_PENDING))) {
-            await drive(job, state);
+            await drive(job, state, undefined, revised);
             return locate(job.id).status;
         }
         if (job.skill_name === "plan" || job.skill_name === "review") {
@@ -1283,7 +1342,6 @@ async function main(argv: string[]) {
         } else if (command === "stop") {
             await stop(job);
         } else {
-            await openMonitorIfEnabled(job.batch_id);
             action = await resume(job);
         }
     } else {

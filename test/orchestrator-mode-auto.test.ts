@@ -72,6 +72,8 @@ test("an Autoplan approval on a revised plan leaves the old Accept behind", () =
 
 test("single lane reaches the verified PR with no dispatch prompt or follow-up action", () => {
     acceptPlan();
+    expect(runAuto(root, jobId, {events: [delivery]}).status).toBe("gate_pending");
+    applyJobGuard(root, jobId, {type: "approve", decision: {...accepted, gate: "autoplan_final_approve"}});
     using prompt = spyOn(globalThis, "prompt").mockReturnValue(null);
     const result = runAuto(root, jobId, {events: [decision, delivery, failure]});
     expect(prompt).toHaveBeenCalledTimes(0);
@@ -159,6 +161,7 @@ test("a new revision needs fresh acceptance and the third revision trips the gua
 
 test("delivery waits for a verified PR URL", () => {
     acceptPlan();
+    applyJobGuard(root, jobId, {type: "approve", decision: {...accepted, gate: "autoplan_final_approve"}});
     for (const event of [{...delivery, verified: false}, {...delivery, prUrl: ""}]) {
         expect(runAuto(root, jobId, {events: [event]})).toEqual({status: "gate_pending", lane: "single", audit: []});
     }
