@@ -46,6 +46,7 @@ beforeEach(() => {
     mkdirSync(sandbox, {recursive: true});
     env = lifecycleEnvironment(guardRoot, {
         HOME: home,
+        USERPROFILE: home,
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: stateRoot,
     });
@@ -71,7 +72,7 @@ function run(
     overrides: Record<string, string> = {},
 ) {
     const childEnv = {...env, PARAX_STATE_ROOT: targetStateRoot, ...overrides};
-    assertLifecycleIsolation(guardRoot, childEnv);
+    assertLifecycleIsolation(guardRoot, {...childEnv, PARAX_STATE_ROOT: childEnv.PARAX_STATE_ROOT || join(childEnv.HOME, ".parax")});
     const result = Bun.spawnSync([process.execPath, BIN, ...args], {
         cwd: ROOT,
         env: {PATH: process.env.PATH, ...childEnv},
@@ -274,6 +275,53 @@ describe("parax-uninstall", () => {
         expect(result.exitCode, result.stderr).toBe(0);
         expect(readFileSync(join(install, "private"), "utf8")).toBe("keep");
         expect(existsSync(join(state, "parax.db"))).toBe(false);
+    });
+
+    test("an empty state root removes the default database", () => {
+        const state = join(home, ".parax");
+        mkdirSync(state, {recursive: true});
+        writeFileSync(join(state, "parax.db"), "state");
+        const result = run(["--force"], undefined, "");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(join(state, "parax.db"))).toBe(false);
+    });
+
+    test("cleaning state leaves an absent Codex home untouched", () => {
+        mkdirSync(stateRoot);
+        rmSync(env.CODEX_HOME, {recursive: true});
+        const result = run(["--force"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(stateRoot)).toBe(false);
+        expect(existsSync(env.CODEX_HOME)).toBe(false);
+    });
+
+    test("removes both design logs but preserves unrelated files in a shared skills root", () => {
+        mkdirSync(stateRoot);
+        for (const file of ["design-daemon.log", "design-daemon.log.1", "private"]) {
+            writeFileSync(join(stateRoot, file), "log");
+        }
+        const result = run(["--force"], undefined, stateRoot, {PARAX_SKILLS_ROOT: stateRoot});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(readdirSync(stateRoot)).toEqual(["private"]);
+    });
+
+    test.each([false, true])("uninstall without Codex requires a CLI only for a legacy marketplace: %s", (marketplace) => {
+        const legacy = join(env.CODEX_HOME, "skills", "parax");
+        mkdirSync(legacy, {recursive: true});
+        writeFileSync(join(legacy, ".parax-owned.json"), JSON.stringify({
+            package: "parax-skills", version: "1.0.0", host: "codex",
+            installation: {method: "release", baseUrl: "https://example.test/releases"},
+        }));
+        if (marketplace) {
+            mkdirSync(join(legacy, "codex-marketplace"));
+        }
+        const result = run(["--force"], undefined, stateRoot, {PATH: sandbox});
+        expect(result.exitCode, result.stderr).toBe(marketplace ? 1 : 0);
+        expect(result.stdout.includes("Codex plugin registration parax@parax-local")).toBe(marketplace);
+        expect(existsSync(legacy)).toBe(marketplace);
+        if (marketplace) {
+            expect(result.stderr).toContain("could not remove Codex plugin");
+        }
     });
 
     test("protects a recorded Git source inside state before removing runtimes", () => {

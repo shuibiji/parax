@@ -250,13 +250,14 @@ describe("uninstall daemon shutdown", () => {
         }
     }, 30_000);
 
-    test.each(["default", "--keep-state"])("skips corrupt records and stops both verified peers: %s", async (mode) => {
+    test.each(["default", "--keep-state"])("skips corrupt records and stops verified daemons across worktrees: %s", async (mode) => {
         const keepState = mode === "--keep-state";
         const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-corrupt-"));
         const script = writeControlledDaemonScript(sandbox);
         const {PARAX_STATE_ROOT: root} = lifecycleEnvironment(sandbox);
         const browserProject = join(root, "projects", "browser-project");
         const designProject = join(root, "projects", "design-project");
+        const linkedState = join(browserProject, "browser", "worktrees", "feature", "daemon.json");
         const badBrowser = join(designProject, "browser", "daemon.json");
         const badDesign = join(browserProject, "design.json");
         const pids: number[] = [];
@@ -265,6 +266,9 @@ describe("uninstall daemon shutdown", () => {
             pids.push(browser.pid);
             const design = await startControlledProcess(sandbox, script, "design", "parax-design-daemon");
             pids.push(design.pid);
+            const linked = await startControlledProcess(sandbox, script, "browser", "parax-browser-daemon");
+            pids.push(linked.pid);
+            writeBrowserState(linkedState, linked);
             writeBrowserState(join(browserProject, "browser", "daemon.json"), browser);
             writeDesignState(join(designProject, "design.json"), design);
             mkdirSync(dirname(badBrowser), {recursive: true});
@@ -273,6 +277,10 @@ describe("uninstall daemon shutdown", () => {
 
             const result = uninstall(sandbox, keepState ? ["--keep-state"] : []);
             expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+            expect(result.stdout).toContain(linkedState);
+            expect(result.stdout).toContain("Stopped: 3 daemons");
+            await waitFor(() => !isAlive(linked.pid), "linked browser daemon shutdown");
+            expect(existsSync(linkedState)).toBe(false);
             expect(result.stderr).toContain(`  warning: skipped Browser daemon state ${badBrowser}: Invalid browser daemon state schema`);
             expect(result.stderr).toContain(`  warning: skipped Design daemon state ${badDesign}: JSON Parse error: Expected '}'`);
             await waitFor(() => !isAlive(browser.pid), "browser daemon shutdown");
@@ -304,7 +312,13 @@ describe("uninstall daemon shutdown", () => {
             writeBrowserState(browserState, browser);
             writeDesignState(designState, design);
             if (readOnly) {
-                chmodSync(dirname(browserState), 0o555);
+                if (process.platform === "win32") {
+                    // 拒绝在状态目录里创建清理所需的目录锁
+                    const acl = Bun.spawnSync(["icacls", dirname(browserState), "/deny", "*S-1-1-0:(AD)"]);
+                    expect(acl.exitCode, acl.stderr.toString()).toBe(0);
+                } else {
+                    chmodSync(dirname(browserState), 0o555);
+                }
             }
 
             const result = uninstall(sandbox);
@@ -323,7 +337,7 @@ describe("uninstall daemon shutdown", () => {
             expect(result.stderr).toContain("Skipping the rest of uninstall");
             expect(result.stderr).not.toContain("No files were removed");
         } finally {
-            if (readOnly && existsSync(browserState)) {
+            if (readOnly && process.platform !== "win32" && existsSync(browserState)) {
                 chmodSync(dirname(browserState), 0o755);
             }
             cleanupProcesses(pids);

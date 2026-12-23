@@ -16,6 +16,7 @@ import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
 import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
@@ -41,6 +42,7 @@ import {
     removeCodexHooks,
 } from "../lib/platform/codex-hooks.ts";
 import {
+    codexMarketplaceRoot,
     codexPluginId,
     legacyCodexPluginIdentity,
     legacyCodexRuntimeRoot,
@@ -105,7 +107,7 @@ const KEEP_STATE = ARGS.includes("--keep-state");
 // 当前用户主目录
 const HOME = homedir();
 // ParaX 状态目录
-const STATE_DIR = process.env["PARAX_STATE_ROOT"] ?? join(HOME, ".parax");
+const STATE_DIR = paraxStateRoot(AGY_ONLY ? {} : process.env);
 // Claude 配置目录
 const CLAUDE_CONFIG_DIR = hostConfigRoot("claude", AGY_ONLY ? {} : process.env);
 // Claude 技能目录
@@ -389,8 +391,21 @@ function collectDaemons(): DaemonShutdown[] {
             continue;
         }
         const project = join(projects, entry.name);
-        const browserStateFile = join(project, "browser", "daemon.json");
-        if (regularFile(browserStateFile)) {
+        const browser = join(project, "browser");
+        const worktrees = join(browser, "worktrees");
+        const browserDirs = [browser];
+        if (regularDirectory(worktrees)) {
+            for (const tree of readdirSync(worktrees, {withFileTypes: true})) {
+                if (tree.isDirectory()) {
+                    browserDirs.push(join(worktrees, tree.name));
+                }
+            }
+        }
+        for (const dir of browserDirs) {
+            const browserStateFile = join(dir, "daemon.json");
+            if (!regularFile(browserStateFile)) {
+                continue;
+            }
             try {
                 const state = readBrowserState(browserStateFile);
                 if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
@@ -582,7 +597,7 @@ function collectTargets() {
             const entries = shared ? [
                 "parax.db", "parax.db-wal", "parax.db-shm", "projects", "tmp", "claude-recovery", "codex-recovery",
                 "slug-cache", "codex-hooks", "hook-errors.log", "chromium-profile",
-                "agy-hooks", "design-daemon.log", ".codex-model-probe", ...Object.values(UPDATE_STATE_FILES),
+                "agy-hooks", "design-daemon.log", "design-daemon.log.1", ".codex-model-probe", ...Object.values(UPDATE_STATE_FILES),
             ].filter(name => pathEntryExists(join(state, name))) : readdirSync(state);
             targets.push(...entries.map(name => join(state, name))
                 .filter(path => !foreign.some(root => pathContains(path, root))));
@@ -662,7 +677,8 @@ async function main(): Promise<void> {
 
     const preview = daemons.map((daemon) => `Stop ${daemon.label} (${daemon.stateFile})`);
     preview.push(...targets);
-    const pluginId = legacyCodexOwned ? codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY) : null;
+    const pluginId = legacyCodexOwned && (Bun.which("codex") || existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME)))
+        ? codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY) : null;
     if (pluginId) {
         preview.push(`Codex plugin registration ${pluginId}`);
     }

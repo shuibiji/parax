@@ -18,7 +18,7 @@ import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
 import {inspectClaudeRecovery} from "../lib/recovery/claude-recovery.ts";
 import {inspectCodexHooks, isOwnedCodexSkill} from "../lib/platform/codex-hooks.ts";
-import {resolveExternalRoute} from "../lib/agents/routes";
+import {readExternalRoutes} from "../lib/agents/routes";
 import {type AgentName, runtimeBinEnv} from "../lib/agents/driver";
 import {codexChildEnv} from "../lib/agents/codex.ts";
 import {paraxStateRoot} from "../lib/config/settings";
@@ -26,6 +26,7 @@ import {codexSkillsRoot, hostConfigRoot, readRoutingInstructions, routingInstruc
 import {
     codexPluginId,
     codexPluginPaths,
+    hostEnvironment,
     legacyCodexPluginIdentity,
     legacyCodexRuntimeRoot,
     listCodexMarketplaces,
@@ -35,9 +36,9 @@ import {
 } from "../lib/platform/codex-plugin.ts";
 import {
     agyPluginRoot,
-    isOwnedRuntime,
     isOwnedRuntimeRoot,
-    isParaxPackageName,
+    readParaxPackageName,
+    readRuntimeOwnership,
     pathEntryExists,
     RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
@@ -68,19 +69,6 @@ interface PackageMetadata {
     version?: unknown;
 }
 
-// 运行时所有权标记
-interface OwnershipMarker {
-    package?: unknown;
-    version?: unknown;
-    host?: unknown;
-}
-
-// 所有权标记的读取状态
-interface MarkerState {
-    kind: "missing" | "invalid" | "valid";
-    marker?: OwnershipMarker;
-}
-
 // 钩子中的单条命令
 interface HookCommand {
     command?: unknown;
@@ -109,9 +97,9 @@ interface ExpectedSkill {
 interface HostState {
     host: HostConfig;
     root: string;
-    owned: boolean;
+    version?: string;
     rootExists: boolean;
-    marker: MarkerState;
+    repairBlocked?: boolean;
     expectedSkills: ExpectedSkill[];
 }
 
@@ -170,30 +158,13 @@ function warn(text: string): void {
 }
 
 /**
- * 读取并校验运行时所有权标记
- *
- * @param root 宿主运行时目录
- * @returns 所有权标记状态
+ * 记录会让 Setup 拒绝修复当前宿主的问题
+ * @param state 宿主状态
+ * @param text 诊断说明
  */
-function readMarker(root: string): MarkerState {
-    const markerPath = join(root, RUNTIME_OWNERSHIP_FILE);
-    if (!pathEntryExists(markerPath)) {
-        return {kind: "missing"};
-    }
-    try {
-        const parsed = JSON.parse(readFileSync(markerPath, "utf8")) as unknown;
-        if (
-            !parsed
-            || typeof parsed !== "object"
-            || Array.isArray(parsed)
-            || !isParaxPackageName((parsed as OwnershipMarker).package)
-        ) {
-            return {kind: "invalid"};
-        }
-        return {kind: "valid", marker: parsed as OwnershipMarker};
-    } catch {
-        return {kind: "invalid"};
-    }
+function blockRepair(state: HostState, text: string): void {
+    state.repairBlocked = true;
+    fail(text);
 }
 
 /**
@@ -281,43 +252,24 @@ function expectedCanonical(state: HostState, skill: ExpectedSkill): string {
 }
 
 /**
- * 检查宿主所有权标记并记录结论
- *
+ * 按 Setup 的降级规则核对归属标记和包版本
  * @param state 宿主状态
- * @returns 标记中的版本，缺失或无效时返回 unknown
+ * @param root 受管运行时目录
+ * @param markerVersion 归属标记中的版本
  */
-function inspectMarker(state: HostState): string {
-    if (state.marker.kind === "missing") {
-        fail(`${state.host.displayName} ownership marker is missing`, state.owned);
-        return "unknown";
+function inspectDowngrade(state: HostState, root: string, markerVersion: string): void {
+    let installed: unknown;
+    try {
+        installed = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+    } catch {
+        // 缺失或损坏的清单仍可凭有效标记修复
     }
-    if (state.marker.kind === "invalid") {
-        fail(`${state.host.displayName} ownership marker is invalid`, state.owned);
-        return "unknown";
-    }
-
-    const marker = state.marker.marker!;
-    let version = "unknown";
-    if (typeof marker.version === "string") {
-        version = marker.version;
-    }
-    if (typeof marker.version !== "string" || typeof marker.host !== "string") {
-        fail(`${state.host.displayName} ownership marker missing version or host`, true);
-    } else {
-        if (marker.host !== state.host.name) {
-            fail(
-                `${state.host.displayName} ownership marker names host ${String(marker.host)}`,
-                true,
-            );
-        }
-        if (marker.version !== packageVersion) {
-            fail(
-                `${state.host.displayName} runtime has stale version ${marker.version} (current ${packageVersion})`,
-                true,
-            );
+    for (const version of [markerVersion, installed]) {
+        if (typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) && Bun.semver.order(version, packageVersion) > 0) {
+            blockRepair(state, `${state.host.displayName} runtime version ${version} is newer than ${packageVersion}`);
+            return;
         }
     }
-    return version;
 }
 
 /**
@@ -406,13 +358,16 @@ function expectedClaudeSectionFiles(skill: ExpectedSkill): string[] {
 /**
  * 检查 Claude 本地插件链接和清单
  * @param state Claude 宿主状态
- * @returns 插件根目录是否有效
  */
-function inspectClaudePlugin(state: HostState): boolean {
+function inspectClaudePlugin(state: HostState): void {
     const canonical = join(state.root, "claude-plugin");
     if (linkedSource(CLAUDE_PLUGIN_ROOT) !== canonical) {
-        fail("Claude Code plugin link broken: parax", true);
-        return false;
+        if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
+            blockRepair(state, "Claude Code foreign plugin conflict: parax");
+        } else {
+            fail("Claude Code plugin link broken: parax", true);
+        }
+        return;
     }
     try {
         const manifest = JSON.parse(readFileSync(
@@ -426,85 +381,81 @@ function inspectClaudePlugin(state: HostState): boolean {
             || Object.hasOwn(manifest, "hooks")
         ) {
             fail("Claude Code plugin manifest is missing, stale, or declares duplicate hooks", true);
-            return false;
+            return;
         }
     } catch {
         fail("Claude Code plugin manifest is missing or invalid", true);
-        return false;
+        return;
     }
     pass("Claude Code plugin parax@skills-dir");
-    return true;
 }
 
 /**
  * 检查旧版 Codex 插件和递归运行时是否已经移除
- * @returns 旧版安装是否完全清理
+ * @param state Codex 宿主状态
  */
-function inspectLegacyCodexInstallation(): boolean {
+function inspectLegacyCodexInstallation(state: HostState): void {
     const identity = legacyCodexPluginIdentity(packageVersion);
     const legacyRoot = legacyCodexRuntimeRoot();
     const paths = codexPluginPaths(legacyRoot, identity);
-    let healthy = true;
-    if (isOwnedRuntimeRoot(legacyRoot, "codex")) {
-        fail(`Codex legacy recursive runtime remains: ${legacyRoot}`, true);
-        healthy = false;
+    const codexEnv = hostEnvironment("codex");
+    const legacy = readRuntimeOwnership(legacyRoot);
+    if (legacy?.host === "codex") {
+        inspectDowngrade(state, legacyRoot, legacy.version);
+        fail(`Codex legacy recursive runtime remains: ${legacyRoot}`, Boolean(codexEnv) || !existsSync(paths.marketplaceRoot));
     } else if (pathEntryExists(legacyRoot)) {
         warn(`Unmanaged directory at ${legacyRoot} was preserved`);
     } else {
         pass("Codex legacy recursive runtime absent");
     }
+    if (!codexEnv) {
+        warn("Codex CLI not detected; install codex manually to check legacy plugin registrations");
+        return;
+    }
 
     try {
-        const marketplace = listCodexMarketplaces(ROOT)
+        const marketplace = listCodexMarketplaces(ROOT, codexEnv)
             .find((row) => row.name === identity.marketplace);
         if (marketplace) {
-            const kind = marketplaceMatches(marketplace, paths, identity)
-                ? "legacy"
-                : "foreign";
-            fail(`Codex ${kind} marketplace remains: ${identity.marketplace}`, true);
-            healthy = false;
+            if (marketplaceMatches(marketplace, paths, identity)) {
+                fail(`Codex legacy marketplace remains: ${identity.marketplace}`, true);
+            } else {
+                blockRepair(state, `Codex foreign marketplace conflict: ${identity.marketplace}`);
+            }
         }
         const pluginId = codexPluginId(identity);
-        const plugin = listInstalledCodexPlugins(ROOT, process.env, identity.marketplace)
+        const plugin = listInstalledCodexPlugins(ROOT, codexEnv, identity.marketplace)
             .find((row) => row.pluginId === pluginId);
         if (plugin) {
-            const kind = pluginMatches(plugin, paths, identity) ? "legacy" : "foreign";
-            fail(`Codex ${kind} plugin remains: ${pluginId}`, true);
-            healthy = false;
+            if (pluginMatches(plugin, paths, identity)) {
+                fail(`Codex legacy plugin remains: ${pluginId}`, true);
+            } else {
+                blockRepair(state, `Codex foreign plugin conflict: ${pluginId}`);
+            }
         }
         if (!marketplace && !plugin) {
             pass("Codex legacy plugin registration absent");
         }
     } catch (error) {
-        fail(`Codex plugin registry cannot be inspected: ${(error as Error).message}`, true);
-        healthy = false;
+        blockRepair(state, `Codex plugin registry cannot be inspected: ${(error as Error).message}`);
     }
-    return healthy;
 }
 
 /**
  * 检查宿主技能、链接与生成产物
  *
  * @param state 宿主状态
- * @returns 宿主技能是否存在阻止修复的冲突
  */
-function inspectSkills(state: HostState): boolean {
-    let conflict = false;
+function inspectSkills(state: HostState): void {
     let healthySkills = 0;
     let healthyArtifacts = 0;
     const checksMetadata = state.host.generation.generateMetadata
         && typeof state.host.generation.metadataFormat === "string";
-    let integrationHealthy = true;
-    if (state.host.name === "claude") {
-        integrationHealthy = inspectClaudePlugin(state);
-    } else if (state.host.name === "codex") {
-        integrationHealthy = inspectLegacyCodexInstallation();
-    }
 
     for (const skill of state.expectedSkills) {
         const canonical = expectedCanonical(state, skill);
         const canonicalSkillFile = join(canonical, "SKILL.md");
-        let canonicalHealthy = integrationHealthy;
+        let canonicalHealthy = true;
         if (!existsSync(canonicalSkillFile)) {
             fail(
                 `${state.host.displayName} canonical skill missing: ${skill.externalName}/SKILL.md`,
@@ -528,7 +479,8 @@ function inspectSkills(state: HostState): boolean {
         }
 
         if (state.host.name === "claude") {
-            for (const relative of expectedClaudeSectionFiles(skill)) {
+            const sections = expectedClaudeSectionFiles(skill);
+            for (const relative of sections) {
                 if (!existsSync(join(canonical, relative))) {
                     fail(
                         `${state.host.displayName} canonical skill missing: ${skill.externalName}/${relative}`,
@@ -545,7 +497,7 @@ function inspectSkills(state: HostState): boolean {
                 );
                 canonicalHealthy = false;
             }
-            for (const relative of expectedClaudeSectionFiles(skill)) {
+            for (const relative of sections) {
                 if (!existsSync(join(exposed, relative))) {
                     fail(
                         `${state.host.displayName} exposed skill missing: ${skill.externalName}/${relative}`,
@@ -558,8 +510,7 @@ function inspectSkills(state: HostState): boolean {
             const exposed = join(CODEX_SKILLS_DIR, skill.externalName);
             if (linkedSource(exposed) !== canonical) {
                 if (pathEntryExists(exposed) && !isOwnedCodexSkill(exposed, dirname(canonical))) {
-                    fail(`${state.host.displayName} foreign skill conflict: ${skill.externalName}`);
-                    conflict = true;
+                    blockRepair(state, `${state.host.displayName} foreign skill conflict: ${skill.externalName}`);
                     continue;
                 }
                 fail(
@@ -597,8 +548,15 @@ function inspectSkills(state: HostState): boolean {
         if (legacyRegistrations.length === 0) {
             pass("Claude Code legacy flat skill registrations absent");
         } else {
+            const legacyRoot = join(state.root, "claude-skills");
             for (const name of legacyRegistrations) {
-                fail(`Claude Code legacy flat skill registration remains: ${name}`, true);
+                const target = join(CLAUDE_SKILLS_DIR, name);
+                const source = linkedSource(join(target, "SKILL.md"))?.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
+                if (linkedSource(target)?.startsWith(`${legacyRoot}${sep}`) || (source && readParaxPackageName(source[1]!))) {
+                    fail(`Claude Code legacy flat skill registration remains: ${name}`, true);
+                } else {
+                    blockRepair(state, `Claude Code foreign skill conflict: ${name}`);
+                }
             }
         }
     } else if (state.host.name === "codex") {
@@ -645,7 +603,6 @@ function inspectSkills(state: HostState): boolean {
             );
         }
     }
-    return conflict;
 }
 
 /**
@@ -679,52 +636,43 @@ function canonicalJson(value: unknown): string {
 }
 
 /**
- * 读取并校验 Claude Code 设置
- *
- * @returns 设置内容及其有效性状态
- */
-function readClaudeSettings(): {settings?: ClaudeSettings; invalid: boolean} {
-    if (!existsSync(CLAUDE_SETTINGS)) {
-        return {settings: {}, invalid: false};
-    }
-    try {
-        const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            return {invalid: true};
-        }
-        return {settings: parsed as ClaudeSettings, invalid: false};
-    } catch {
-        return {invalid: true};
-    }
-}
-
-/**
- * 收集设置中由 ParaX 管理的钩子条目
- *
- * @param settings Claude Code 设置
+ * 统计 Claude 设置中的旧钩子并识别会阻断迁移的配置
  * @param runtime Claude 持久运行时目录
- * @returns 带事件名的 ParaX 钩子条目
  */
-function ownedHookRows(
-    settings: ClaudeSettings,
-    runtime: string,
-): Array<{event: string; entry: HookEntry}> {
-    const rows: Array<{event: string; entry: HookEntry}> = [];
+function legacyClaudeHooks(runtime: string): {count: number; error?: string} {
+    if (!existsSync(CLAUDE_SETTINGS)) {
+        return {count: 0};
+    }
+    let settings: ClaudeSettings;
+    try {
+        settings = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8"));
+    } catch {
+        return {count: 0, error: "Claude settings are invalid JSON"};
+    }
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+        return {count: 0, error: "Claude settings must contain a JSON object"};
+    }
+    let count = 0;
+    let invalid = false;
     const command = new RegExp(`^["']?${RegExp.escape(runtime)}["']?/hosts/claude/hooks/`);
-    for (const [event, entries] of Object.entries(settings.hooks ?? {})) {
+    for (const entries of Object.values(settings.hooks ?? {})) {
         if (!Array.isArray(entries)) {
+            invalid = true;
             continue;
         }
         for (const entry of entries) {
-            const ownedByCommand = (entry?.hooks ?? []).some(
-                (hook) => typeof hook.command === "string" && command.test(hook.command),
-            );
-            if (ownedByCommand) {
-                rows.push({event, entry});
+            const hooks = entry?.hooks ?? [];
+            if (!Array.isArray(hooks)) {
+                invalid = true;
+                continue;
+            }
+            invalid ||= hooks.some(hook => hook === null);
+            if (hooks.some(hook => typeof hook?.command === "string" && command.test(hook.command))) {
+                count++;
             }
         }
     }
-    return rows;
+    return invalid ? {count, error: "Claude settings contain invalid hooks"} : {count};
 }
 
 /**
@@ -733,6 +681,15 @@ function ownedHookRows(
  * @param state Claude 宿主状态
  */
 function inspectClaudeHooks(state: HostState): void {
+    const legacy = legacyClaudeHooks(state.root);
+    if (legacy.error) {
+        blockRepair(state, legacy.error);
+    } else if (legacy.count === 0) {
+        pass("Claude Code settings hook copy absent");
+    } else {
+        fail(`Claude settings contain ${legacy.count} legacy ParaX hooks`, true);
+    }
+
     let actualHooks: Record<string, HookEntry[]>;
     try {
         actualHooks = (JSON.parse(readFileSync(
@@ -765,18 +722,6 @@ function inspectClaudeHooks(state: HostState): void {
         pass(`Claude Code plugin hooks ${matched}/${desired.length}`);
     } else {
         fail(`Claude Code plugin hook missing or stale (${matched}/${desired.length} matched)`, true);
-    }
-
-    const settingsState = readClaudeSettings();
-    if (settingsState.invalid) {
-        fail("Claude settings are invalid JSON");
-        return;
-    }
-    const legacy = ownedHookRows(settingsState.settings ?? {}, state.root);
-    if (legacy.length === 0) {
-        pass("Claude Code settings hook copy absent");
-    } else {
-        fail(`Claude settings contain ${legacy.length} legacy ParaX hooks`, true);
     }
 }
 
@@ -816,16 +761,15 @@ function inspectCodexHookConfiguration(state: HostState): void {
         }
         warn("Codex hook trust: review the ParaX definitions in /hooks");
     } catch (error) {
-        fail(`Codex hooks are invalid: ${(error as Error).message}`, true);
+        blockRepair(state, `Codex hooks are invalid: ${(error as Error).message}`);
     }
 }
 
 /**
  * 核对 AGY 插件清单、原生钩子和路由
  * @param state AGY 宿主状态
- * @param start 此宿主首条诊断的位置
  */
-function inspectAgyPlugin(state: HostState, start: number): void {
+function inspectAgyPlugin(state: HostState): void {
     const plugin = agyPluginRoot();
     if (Bun.which("agy")) {
         pass("AGY CLI available");
@@ -834,11 +778,7 @@ function inspectAgyPlugin(state: HostState, start: number): void {
     }
     if (!isOwnedRuntimeRoot(plugin, "agy")) {
         if (pathEntryExists(plugin)) {
-            // 同名冲突会阻止本宿主修复，保留诊断和其他宿主的修复建议
-            for (const finding of findings.slice(start)) {
-                finding.repairable = false;
-            }
-            fail(`foreign AGY plugin at ${plugin}`);
+            blockRepair(state, `foreign AGY plugin at ${plugin}`);
         } else {
             fail(`AGY plugin missing at ${plugin}`, true);
         }
@@ -887,34 +827,26 @@ function inspectAgyPlugin(state: HostState, start: number): void {
  * @param state 宿主状态
  */
 function inspectOwnedHost(state: HostState): void {
-    const start = findings.length;
-    const version = inspectMarker(state);
-    const markerHealthy = state.marker.kind === "valid"
-        && typeof state.marker.marker?.version === "string"
-        && typeof state.marker.marker?.host === "string"
-        && state.marker.marker.version === packageVersion
-        && state.marker.marker.host === state.host.name;
-    if (markerHealthy) {
+    const version = state.version!;
+    inspectDowngrade(state, state.root, version);
+    if (version === packageVersion) {
         pass(`${state.host.displayName} runtime ${version}`);
-    } else {
-        fail(`${state.host.displayName} runtime ${version}`, true);
+    } else if (!state.repairBlocked) {
+        fail(`${state.host.displayName} runtime has stale version ${version} (current ${packageVersion})`, true);
     }
     inspectRuntimeAssets(state);
     inspectHookFiles(state);
     if (state.host.name === "agy") {
-        inspectAgyPlugin(state, start);
+        inspectAgyPlugin(state);
         return;
     }
-    const conflict = inspectSkills(state);
+    inspectSkills(state);
     if (state.host.name === "claude") {
+        inspectClaudePlugin(state);
         inspectClaudeHooks(state);
     } else {
+        inspectLegacyCodexInstallation(state);
         inspectCodexHookConfiguration(state);
-        if (conflict) {
-            for (const finding of findings.slice(start)) {
-                finding.repairable = false;
-            }
-        }
     }
 }
 
@@ -926,11 +858,8 @@ function inspectOwnedHost(state: HostState): void {
 function inspectUnownedHost(state: HostState): void {
     if (state.rootExists) {
         fail(`unverified ${state.host.displayName} runtime at ${state.root}`);
-        if (state.marker.kind === "invalid") {
-            fail(`${state.host.displayName} ownership marker is invalid`);
-        } else if (state.marker.kind === "missing") {
-            fail(`${state.host.displayName} ownership marker is missing`);
-        }
+        const reason = pathEntryExists(join(state.root, RUNTIME_OWNERSHIP_FILE)) ? "invalid" : "missing";
+        fail(`${state.host.displayName} ownership marker is ${reason}`);
     }
 
     if (state.host.name === "agy") {
@@ -972,13 +901,11 @@ function inspectUnownedHost(state: HostState): void {
                 fail(`${state.host.displayName} foreign skill conflict: ${name}`);
             }
         }
-        const settings = readClaudeSettings();
-        if (!settings.invalid) {
-            hookRemnants = ownedHookRows(settings.settings ?? {}, state.root).length;
-        }
+        hookRemnants = legacyClaudeHooks(state.root).count;
     } else {
         const legacyRuntime = legacyCodexRuntimeRoot();
-        const migratable = !state.rootExists && isOwnedRuntimeRoot(legacyRuntime, "codex");
+        const legacy = !state.rootExists ? readRuntimeOwnership(legacyRuntime) : null;
+        const migratable = legacy?.host === "codex";
         const canonicalSkillsRoot = join(state.root, "codex-skills");
         for (const skill of state.expectedSkills) {
             const target = join(CODEX_SKILLS_DIR, skill.externalName);
@@ -996,10 +923,10 @@ function inspectUnownedHost(state: HostState): void {
 
         const identity = legacyCodexPluginIdentity(packageVersion);
         const paths = codexPluginPaths(legacyRuntime, identity);
-        const cliAvailable = migratable && Boolean(Bun.which("codex"));
-        if (state.rootExists || cliAvailable || pathEntryExists(paths.configFile)) {
+        const codexEnv = hostEnvironment("codex");
+        if (codexEnv && (state.rootExists || migratable || pathEntryExists(paths.configFile))) {
             try {
-                const marketplace = listCodexMarketplaces(ROOT)
+                const marketplace = listCodexMarketplaces(ROOT, codexEnv)
                     .find((row) => row.name === identity.marketplace);
                 if (marketplace) {
                     if (marketplaceMatches(marketplace, paths, identity)) {
@@ -1010,7 +937,7 @@ function inspectUnownedHost(state: HostState): void {
                     }
                 }
                 const pluginId = codexPluginId(identity);
-                const plugin = listInstalledCodexPlugins(ROOT, process.env, identity.marketplace)
+                const plugin = listInstalledCodexPlugins(ROOT, codexEnv, identity.marketplace)
                     .find((row) => row.pluginId === pluginId);
                 if (plugin) {
                     if (pluginMatches(plugin, paths, identity)) {
@@ -1021,13 +948,15 @@ function inspectUnownedHost(state: HostState): void {
                     }
                 }
             } catch (error) {
-                if (state.rootExists || cliAvailable) {
+                if (state.rootExists || migratable) {
                     conflicts++;
                     fail(`Codex plugin registry cannot be inspected: ${(error as Error).message}`);
                 } else {
                     warn(`Codex plugin registry could not be checked: ${(error as Error).message}`);
                 }
             }
+        } else if (!codexEnv && (state.rootExists || pathEntryExists(paths.configFile))) {
+            warn("Codex CLI not detected; install codex manually to check legacy plugin registrations");
         }
         try {
             hookRemnants = inspectCodexHooks(
@@ -1044,7 +973,8 @@ function inspectUnownedHost(state: HostState): void {
             }
         }
         if (migratable) {
-            const canRemove = !existsSync(paths.marketplaceRoot) || cliAvailable;
+            inspectDowngrade(state, legacyRuntime, legacy.version);
+            const canRemove = !existsSync(paths.marketplaceRoot) || Boolean(codexEnv);
             fail(`Codex legacy recursive runtime remains: ${legacyRuntime}`, conflicts === 0 && canRemove);
             return;
         }
@@ -1091,9 +1021,10 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
 
     const targets = new Set<AgentName>();
     try {
-        const root = paraxStateRoot();
-        for (const host of installedHosts) {
-            targets.add(resolveExternalRoute(root, host).target);
+        for (const {host, target} of readExternalRoutes(paraxStateRoot())) {
+            if (installedHosts.includes(host)) {
+                targets.add(target);
+            }
         }
     } catch (error) {
         fail(`Review routing: ${(error as Error).message}`);
@@ -1118,8 +1049,8 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
     }
     if (targets.has("codex")) {
         // 版本命令会写入 Codex 临时目录，体检只查命令和登录凭据是否存在
-        const env = codexChildEnv();
-        if (!Bun.which("codex", {PATH: env.PATH})) {
+        const env = hostEnvironment("codex", codexChildEnv());
+        if (!env) {
             warn("Codex second voice is not installed; install the Codex CLI manually");
             return;
         }
@@ -1157,16 +1088,16 @@ function main(): void {
 
     const states = ALL_HOST_CONFIGS.map((host): HostState => {
         const root = runtimeRoot(host);
+        const marker = readRuntimeOwnership(root);
         return {
             host,
             root,
-            owned: isOwnedRuntime(host),
+            version: marker?.host === host.name ? marker.version : undefined,
             rootExists: pathEntryExists(root),
-            marker: readMarker(root),
             expectedSkills: expectedSkills(host),
         };
     });
-    const installedHosts = states.filter(({owned}) => owned).map(({host}) => host.name);
+    const installedHosts = states.filter(({version}) => version).map(({host}) => host.name);
 
     let installedHostList = "none";
     if (installedHosts.length > 0) {
@@ -1177,6 +1108,7 @@ function main(): void {
     console.log();
 
     for (const state of states) {
+        const start = findings.length;
         try {
             if (state.host.name === "claude") {
                 const root = hostConfigRoot("claude");
@@ -1187,13 +1119,18 @@ function main(): void {
                 CODEX_HOME = hostConfigRoot("codex");
                 CODEX_SKILLS_DIR = codexSkillsRoot(CODEX_HOME);
             }
-            if (state.owned) {
+            if (state.version) {
                 inspectOwnedHost(state);
             } else {
                 inspectUnownedHost(state);
             }
         } catch (error) {
             fail(`${state.host.displayName} inspection failed: ${(error as Error).message}`);
+        }
+        if (state.repairBlocked) {
+            for (const finding of findings.slice(start)) {
+                finding.repairable = false;
+            }
         }
     }
     inspectClaudeRecoveryState();

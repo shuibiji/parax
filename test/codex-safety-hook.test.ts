@@ -327,12 +327,15 @@ describe("Codex careful hook", () => {
         enable();
         approve(pending(command).token);
         const event = {session_id: "session-a", turn_id: "turn-a", cwd: sandbox};
-        const env = {...process.env, HOME: sandbox, PARAX_STATE_ROOT: stateRoot};
+        const env = {...process.env, HOME: sandbox, USERPROFILE: sandbox, PARAX_STATE_ROOT: stateRoot,
+            PARAX_SUPERVISED_JOB_ID: undefined};
         const skill = join(sandbox, ".codex/parax/codex-skills/parax-review");
         mkdirSync(skill, {recursive: true});
         writeFileSync(join(skill, "SKILL.md"), "# Review\n");
-        const result = Bun.spawnSync([join(ROOT, "hooks/codex/recovery-hook")], {
-            cwd: sandbox, env,
+        const hook = join(ROOT, "hooks/codex/recovery-hook");
+        const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${hook}.cmd""`] : [hook];
+        const result = Bun.spawnSync(args, {
+            cwd: sandbox, env, windowsVerbatimArguments: WINDOWS,
             stdin: Buffer.from(JSON.stringify({...event, hook_event_name: "UserPromptSubmit", prompt: "$parax-review"})),
         });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
@@ -479,8 +482,9 @@ describe("Codex careful hook", () => {
         expect(missing.status).toBe(2);
         expect(missing.stdout).toBe("");
         expect(missing.stderr).toContain("[parax] Codex safety checks could not run");
-        writeFileSync(join(sandbox, "bun"), "#!/bin/sh\necho 'runtime failure' >&2\nexit 1\n", {mode: 0o755});
-        const failed = runHook(event, {PATH: sandbox});
+        const preload = join(sandbox, "failure.ts");
+        writeFileSync(preload, 'console.error("runtime failure"); process.exit(1);');
+        const failed = runHook(event, {BUN_OPTIONS: `--preload=${preload}`});
         expect(failed.status).toBe(2);
         expect(failed.stdout).toBe("");
         expect(failed.stderr).toContain("runtime failure");
@@ -521,7 +525,7 @@ describe("Codex freeze hook", () => {
             "apply_patch",
             "*** Begin Patch\n*** Update File: README.md\n*** End Patch",
         ))).toMatchObject({
-            decision: "block", reason: `[freeze] Target "README.md" is outside the frozen boundary "${boundary}/".`,
+            decision: "block", reason: `[freeze] Target "README.md" is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}.`,
         });
     });
 
@@ -545,7 +549,7 @@ describe("Codex freeze hook", () => {
             "*** Begin Patch\n*** Update File: src/app.ts\n*** Update File: README.md\n*** End Patch",
         ]) {
             expect(output(preTool("session-a", "apply_patch", patch)))
-                .toEqual({decision: "block", reason: `[freeze] Target "README.md" is outside the frozen boundary "${boundary}/".`});
+                .toEqual({decision: "block", reason: `[freeze] Target "README.md" is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}.`});
         }
     });
 
@@ -716,7 +720,7 @@ describe("Codex Freeze session scope", () => {
         expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
         publishBoundary(second);
         expect(output(preTool("session-b", "apply_patch", patch))).toEqual({decision: "block",
-            reason: `[freeze] Target "first/new" is outside the frozen boundary "${second}/".`,
+            reason: `[freeze] Target "first/new" is outside the frozen boundary ${JSON.stringify(`${second}/`)}.`,
         });
         const cleared = Bun.spawnSync([process.execPath, FREEZE_CLI, "clear"], {
             cwd: sandbox, env: {...process.env, HOME: sandbox, SLUG, PARAX_STATE_ROOT: stateRoot},
@@ -743,13 +747,13 @@ describe("Codex Freeze session scope", () => {
         publishBoundary(inside); activateFreeze();
         for (const operation of ["*** Delete File: outside/link", "*** Update File: outside/link\n*** Move to: inside/new"] ) {
             expect(output(preTool("session-a", "apply_patch", `*** Begin Patch\n${operation}\n*** End Patch`))).toEqual({
-                decision: "block", reason: `[freeze] Target "outside/link" is outside the frozen boundary "${inside}/".`,
+                decision: "block", reason: `[freeze] Target "outside/link" is outside the frozen boundary ${JSON.stringify(`${inside}/`)}.`,
             });
         }
         expect(output(preTool("session-a", "apply_patch", "*** Begin Patch\n*** Update File: outside/link\n@@\n-inside\n+changed\n*** End Patch"))).toEqual({});
         expect(output(preTool("session-a", "apply_patch", "*** Begin Patch\n*** Delete File: inside/link\n*** End Patch"))).toEqual({});
         expect(output(preTool("session-a", "apply_patch", "*** Begin Patch\n*** Update File: inside/file\n*** Move to: inside/link\n@@\n-inside\n+changed\n*** End Patch"))).toEqual({
-            decision: "block", reason: `[freeze] Target "inside/link" is outside the frozen boundary "${inside}/".`,
+            decision: "block", reason: `[freeze] Target "inside/link" is outside the frozen boundary ${JSON.stringify(`${inside}/`)}.`,
         });
         expect(readFileSync(join(outside, "file"), "utf8")).toBe("outside");
     });
@@ -771,7 +775,7 @@ describe("Codex Freeze session scope", () => {
         ]) {
             const result = output(preTool("session-a", "apply_patch", `*** Begin Patch\n${operation}\n*** End Patch`));
             expect(result).toEqual({decision: "block",
-                reason: `[freeze] Target ${JSON.stringify(outside)} is outside the frozen boundary "${inside}/".`,
+                reason: `[freeze] Target ${JSON.stringify(outside)} is outside the frozen boundary ${JSON.stringify(`${inside}/`)}.`,
             });
         }
     });
@@ -795,7 +799,7 @@ describe("Codex Freeze session scope", () => {
         }
         const blocked = output(preTool("session-a", "apply_patch",
             " \n*** Begin Patch \n  *** Add File: outside\n+ok\n*** End Patch \n "));
-        expect(blocked).toEqual({decision: "block", reason: `[freeze] Target "outside" is outside the frozen boundary "${inside}/".`});
+        expect(blocked).toEqual({decision: "block", reason: `[freeze] Target "outside" is outside the frozen boundary ${JSON.stringify(`${inside}/`)}.`});
     });
 
     test("checks indented file and move headers in their native positions", () => {
@@ -809,7 +813,7 @@ describe("Codex Freeze session scope", () => {
         ]) {
             const event = preTool("session-a", "apply_patch", ["*** Begin Patch", ...headers, "*** End Patch"].join("\n"));
             expect(output(event)).toEqual({decision: "block",
-                reason: `[freeze] Target "other/missing" is outside the frozen boundary "${inside}/".`,
+                reason: `[freeze] Target "other/missing" is outside the frozen boundary ${JSON.stringify(`${inside}/`)}.`,
             });
         }
     });
@@ -835,6 +839,33 @@ describe("Codex Freeze session scope", () => {
 });
 
 describe("Codex Freeze request context", () => {
+    test("confirms the HOME boundary even when the system user directory differs", () => {
+        const preload = join(sandbox, "system-home.ts");
+        writeFileSync(preload, `import {mock} from "bun:test";
+import * as os from "node:os";
+mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));`);
+        const env = {PARAX_STATE_ROOT: undefined, USERPROFILE: sandbox, BUN_OPTIONS: `--preload=${preload}`};
+        const result = output(preTool("session-a", "Bash", `bun "${FREEZE_CLI}" activate`), env);
+        const receipt = JSON.parse((result.hookSpecificOutput as {additionalContext: string}).additionalContext);
+        const home = join(sandbox, "home");
+        expect(receipt.state_root).toBe(join(home, ".parax"));
+        writeFreezeBoundary(SLUG, home, sandbox, {HOME: home});
+        const patch = "*** Begin Patch\n*** Add File: outside\n+text\n*** End Patch";
+        expect(output(preTool("session-a", "apply_patch", patch), env)).toMatchObject({decision: "block",
+            reason: `[freeze] Target "outside" is outside the frozen boundary ${JSON.stringify(`${home}/`)}.`,
+        });
+    });
+
+    test("rejects a fallback identity before issuing the activation receipt", () => {
+        const cwd = join(sandbox, "项目");
+        mkdirSync(cwd);
+        const event = {...preTool("session-a", "Bash", `bun "${FREEZE_CLI}" activate`), cwd};
+        expect(output(event, {SLUG: undefined, PARAX_PROJECT_SLUG: undefined})).toEqual({
+            decision: "block", reason: "[parax] Codex safety Hook failed: Freeze cannot identify the current project",
+        });
+        expect(existsSync(sessionDirectory())).toBe(false);
+    });
+
     test("switches projects using the event cwd rather than the edit target or process cwd", () => {
         const first = join(sandbox, "project-first");
         const second = join(sandbox, "project-second");
@@ -851,7 +882,7 @@ describe("Codex Freeze request context", () => {
         const patch = `*** Begin Patch\n*** Add File: ${first}/new.ts\n+text\n*** End Patch`;
         expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
         expect(output({...preTool("session-a", "apply_patch", patch), cwd: second}, env)).toEqual({decision: "block",
-            reason: `[freeze] Target ${JSON.stringify(`${first}/new.ts`)} is outside the frozen boundary "${second}/".`,
+            reason: `[freeze] Target ${JSON.stringify(`${first}/new.ts`)} is outside the frozen boundary ${JSON.stringify(`${second}/`)}.`,
         });
         expect(existsSync(join(stateRoot, "slug-cache"))).toBe(false);
     });

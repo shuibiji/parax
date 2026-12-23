@@ -6,7 +6,9 @@
 const LOOKUP_ORDER = `On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
 PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
 If the platform is unknown or neither lookup returns a branch, it tries
-\`git symbolic-ref refs/remotes/origin/HEAD\`, \`origin/main\`, then \`origin/master\`.`;
+\`git symbolic-ref refs/remotes/origin/HEAD\`, \`origin/main\` (\`refs/remotes/origin/main\`),
+then \`origin/master\` (\`refs/remotes/origin/master\`). Only if all probes fail does it
+print \`BASE_SOURCE: fallback\` on stderr. A detected \`main\` has no fallback marker.`;
 
 // 常规开发流程使用的基线分支探测规则
 const GENERIC_SECTION = `## Detect platform and base branch
@@ -25,7 +27,8 @@ It prints \`PLATFORM: github|gitlab|unknown\` and \`BASE_BRANCH: <name>\`.
 commands that take a branch name, substitute the printed \`BASE_BRANCH\` for \`<base>\`.
 If a command already uses \`origin/<base>\`, replace only \`<base>\`. For local
 \`git diff\`, \`git log\`, \`git merge-base\`, and \`git merge\`, use \`origin/<base>\`
-when only the remote-tracking ref exists.`;
+when only the remote-tracking ref exists. Spell that ref as \`refs/remotes/origin/<base>\`
+in Git commands so a tag with the same short name cannot override it.`;
 
 // Ship 预检在实际交付分支上使用的基线探测规则
 const SHIP_SECTION = `### Detect platform and base branch
@@ -50,10 +53,8 @@ Run the detector to find the default base branch:
 bun "\${PARAX_ROOT}/bin/parax-base-branch.ts"
 \`\`\`
 
-The command looks up the current PR/MR's target branch with the hosting CLI (gh/glab).
-If it gets no target, it asks for the repo's default branch. If the platform is unknown
-or neither lookup returns a branch, it tries \`origin/HEAD\`, \`origin/main\`, then
-\`origin/master\`. If all fail, it falls back to \`main\`.
+${LOOKUP_ORDER}
+If all fail, it falls back to \`main\`.
 
 When a prompt uses the default base, substitute the printed \`BASE_BRANCH\` for \`<base>\`.
 If Git cannot resolve that base, it cannot compare the branches.`;
@@ -71,6 +72,12 @@ export function genBaseBranchDetect(skillName: string): string {
     }
     if (skillName === "ship") {
         return SHIP_SECTION;
+    }
+    if (skillName === "review") {
+        return `${GENERIC_SECTION}
+Only treat \`main\` as a fallback when stderr includes \`BASE_SOURCE: fallback\`.
+If Step 0 selects \`status.base\`, set \`BASE_BRANCH\` to that selection for fetch,
+merge-base and version advice.`;
     }
     return GENERIC_SECTION;
 }

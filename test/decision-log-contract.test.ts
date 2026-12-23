@@ -26,7 +26,7 @@ interface Fixture {
     stateRoot: string;
     tmp: string;
     project: string;
-    env: Record<string, string>;
+    env: NodeJS.ProcessEnv;
 }
 
 /**
@@ -64,13 +64,15 @@ function fixture(): Fixture {
     git(repo, "add", "README.md");
     git(repo, "commit", "-qm", "fixture");
     git(repo, "remote", "add", "origin", "https://example.test/acme/decision-fixture.git");
+    const env: NodeJS.ProcessEnv = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot, TMPDIR: tmp};
+    delete env.PARAX_PROJECT_SLUG;
     return {
         root,
         repo,
         stateRoot,
         tmp,
         project: join(stateRoot, "projects", "acme-decision-fixture"),
-        env: {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot, TMPDIR: tmp},
+        env,
     };
 }
 

@@ -92,6 +92,18 @@ function assertBrowserSlug(slug: string): void {
 }
 
 /**
+ * 按物理路径比较浏览器目录和程序，尚未创建的路径沿用原拼写
+ * @param path 本地路径
+ */
+export function browserPathKey(path: string): string {
+    try {
+        return slugCacheKey(realpathSync.native(path));
+    } catch {
+        return slugCacheKey(path);
+    }
+}
+
+/**
  * 返回次工作树的浏览器目录键，主工作树沿用项目目录
  * @param repoRoot 当前仓库根目录
  */
@@ -99,13 +111,7 @@ export function worktreeBrowserKey(repoRoot: string): string | undefined {
     const marker = join(repoRoot, ".git");
     if (lstatSync(marker, {throwIfNoEntry: false})?.isFile()
         && /^gitdir: .*[/\\]worktrees[/\\][^/\\]+$/.test(readFileSync(marker, "utf8").trim())) {
-        let root: string;
-        try {
-            root = realpathSync.native(repoRoot);
-        } catch {
-            root = resolve(repoRoot);
-        }
-        return slugCacheKey(root);
+        return browserPathKey(resolve(repoRoot));
     }
 }
 

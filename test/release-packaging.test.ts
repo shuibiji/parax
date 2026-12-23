@@ -108,6 +108,8 @@ test("packs one offline runtime and verifies its GitHub release download locally
         expect(existsSync(join(generated, ".agents/skills/parax-plan/SKILL.md"))).toBe(true);
         expect(execFileSync(process.execPath, [join(repo, "scripts/verify-release.ts"), "--dist", dist], opts).trim())
             .toBe(`RELEASE_PACKAGE_OK ${manifest.name} ${manifest.version}`);
+        rmSync(join(fixture, "install.ps1"));
+        expect(() => packRelease(dist, fixture, env)).toThrow("install.ps1");
         expect(readdirSync(tmp)).toEqual([]);
     } finally {
         rmSync(root, {recursive: true, force: true});

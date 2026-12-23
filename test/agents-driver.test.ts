@@ -1,8 +1,8 @@
 /**
  * @fileoverview 用隔离的命令行替身验证原生外审驱动
  */
-import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
+import {linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {AGENT_NAMES, resolveExternalAgent, runtimeBinEnv} from "../lib/agents/driver";
@@ -16,17 +16,15 @@ import claude from "./fixtures/claude-exec-ok.json";
 const drivers = {codex: codexDriver, claude: claudeDriver, agy: agyDriver};
 const prompt = "Review this\nsecond line";
 const original = {...process.env};
+const WINDOWS = process.platform === "win32";
+let fakeBin: string;
 let repoRoot: string;
 
-beforeEach(() => {
-    repoRoot = mkdtempSync(join(tmpdir(), "parax-drivers-"));
-    Object.assign(process.env, {
-        HOME: repoRoot, PATH: `${repoRoot}${delimiter}${original.PATH}`, CODEX_HOME: repoRoot,
-        OPENAI_API_KEY: " fake-key ", CODEX_API_KEY: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "test",
-        ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", ANTHROPIC_AUTH_TOKEN: "",
-    });
+beforeAll(async () => {
+    fakeBin = mkdtempSync(join(tmpdir(), "drivers-bin-"));
     for (const name of AGENT_NAMES) {
-        writeFileSync(join(repoRoot, name), `#!${process.execPath}
+        const script = join(fakeBin, WINDOWS ? `${name}.ts` : name);
+        writeFileSync(script, `#!${process.execPath}
 /**
  * @fileoverview 记录驱动实参并回放原生输出
  */
@@ -41,6 +39,10 @@ if (args[0] === "--version") {
 } else {
     writeFileSync(env.HOME + "/call", JSON.stringify({args, stdin: await Bun.stdin.text(),
         code: env.CLAUDECODE, entry: env.CLAUDE_CODE_ENTRYPOINT, key: env.CODEX_API_KEY, other: env.OPENAI_API_KEY}));
+    if ("${name}" === "agy" && args.at(-1) === "-p") {
+        console.error("flag needs an argument: -p");
+        process.exit(2);
+    }
     if (env.FAKE_PNG) {
         writeFileSync(env.FAKE_PNG, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64"));
     }
@@ -57,7 +59,23 @@ if (args[0] === "--version") {
     }
 }
 `, {mode: 0o755});
+        if (WINDOWS) {
+            await Bun.build({entrypoints: [script], compile: {outfile: join(fakeBin, `${name}.exe`)}});
+        }
     }
+});
+
+afterAll(() => {
+    rmSync(fakeBin, {recursive: true, force: true});
+});
+
+beforeEach(() => {
+    repoRoot = mkdtempSync(join(tmpdir(), "parax-drivers-"));
+    Object.assign(process.env, {
+        HOME: repoRoot, USERPROFILE: repoRoot, PATH: `${fakeBin}${delimiter}${original.PATH}`, CODEX_HOME: repoRoot,
+        OPENAI_API_KEY: " fake-key ", CODEX_API_KEY: "", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "test",
+        ANTHROPIC_API_KEY: "", CLAUDE_CODE_OAUTH_TOKEN: "", ANTHROPIC_AUTH_TOKEN: "",
+    });
 });
 
 afterEach(() => {
@@ -105,8 +123,10 @@ test("routes to one external agent and rejects invalid names and self selection"
 });
 
 test("prepends the user bin directories once and retains PATH", () => {
-    expect(runtimeBinEnv({HOME: "/home/test", PATH: "/usr/bin:/home/test/.local/bin"}, "linux").PATH)
-        .toBe("/home/test/.local/bin:/home/test/.codex/bin:/usr/bin");
+    const local = join(repoRoot, ".local", "bin");
+    const system = join(repoRoot, "system");
+    expect(runtimeBinEnv({HOME: repoRoot, PATH: `${system}${delimiter}${local}`}).PATH)
+        .toBe([local, join(repoRoot, ".codex", "bin"), system].join(delimiter));
 });
 
 for (const name of AGENT_NAMES) {
@@ -123,11 +143,11 @@ for (const name of AGENT_NAMES) {
             expect(result.agent_text.trim()).toBe("violet-482");
             expect(result.tokens?.input_tokens).toBe({codex: 10, claude: 2463, agy: 14176}[name]);
             const {args, stdin} = call();
+            expect(stdin).toBe(prompt);
             if (name === "agy") {
-                expect(args).toEqual(expect.arrayContaining(["--mode", "plan", "--sandbox", "--disable-slash-commands", `-p=${prompt}`]));
+                expect(args.slice(0, 7)).toEqual(["--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands", "--settings"]);
+                expect(args).not.toContain("-p");
                 expect(JSON.parse(args[args.indexOf("--settings") + 1]).permissions.deny).toEqual(["write_file(*)", "command(*)"]);
-            } else {
-                expect(stdin).toBe(prompt);
             }
             if (name === "claude") {
                 expect(args.join(" ")).toContain("--permission-mode dontAsk --tools Read,Glob,Grep --allowedTools Read,Glob,Grep --strict-mcp-config --disable-slash-commands");
@@ -178,8 +198,8 @@ for (const name of AGENT_NAMES) {
                             expect(args.slice(args.indexOf("--json") + 1)).toEqual(expected);
                         } else {
                             const start = name === "agy" ? args.indexOf("--settings") + 2 : args.indexOf("--disable-slash-commands") + 1;
-                            expect(args.slice(start)).toEqual([...(resume ? ["--resume", sessionId] : []), ...expected,
-                                ...(name === "agy" ? [`-p=${prompt}`] : [])]);
+                            expect(args.slice(start)).toEqual([...(resume ? ["--resume", sessionId] : []), ...expected]);
+                            expect(call().stdin).toBe(prompt);
                         }
                     }
                 }
@@ -197,6 +217,14 @@ for (const name of AGENT_NAMES) {
         });
     });
 }
+
+test("AGY reads an entire large review prompt from stdin", () => {
+    const large = `Review this diff:\n${"+change\n".repeat(140_000)}End of diff`;
+    process.env.FAKE_OUTPUT = JSON.stringify(agy);
+    const result = agyDriver.run({repoRoot, prompt: large});
+    expect(result.status, result.reason).toBe("ok");
+    expect(call().stdin).toBe(large);
+});
 
 test("rejects native error envelopes even at exit zero", () => {
     process.env.FAKE_OUTPUT = JSON.stringify({...claude, is_error: true});
@@ -256,7 +284,8 @@ test("image generation diagnoses a missing marker after a completed empty respon
 test("visual comparison finds the CLI in the user installation directory", () => {
     const bin = join(repoRoot, ".local", "bin");
     mkdirSync(bin, {recursive: true});
-    renameSync(join(repoRoot, "codex"), join(bin, "codex"));
+    const codex = WINDOWS ? "codex.exe" : "codex";
+    linkSync(join(fakeBin, codex), join(bin, codex));
     const result = Bun.spawnSync([process.execPath, "-e", `
         import {codexAnalysis} from "./bin/parax-visual-compare.ts";
         console.log(codexAnalysis("first.png", "second.png").reason);

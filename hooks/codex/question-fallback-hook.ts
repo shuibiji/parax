@@ -13,8 +13,14 @@ async function main(): Promise<void> {
         return;
     }
     // Codex 把答案对象序列化为字符串，问题列表仍是原生数组
-    const raw = input.tool_response;
-    const response = typeof raw === "string" && raw.trim() ? JSON.parse(raw) : raw;
+    let response = input.tool_response;
+    if (typeof response === "string") {
+        try {
+            response = JSON.parse(response);
+        } catch {
+            response = null;
+        }
+    }
     const questions: {id: string}[] = input.tool_input?.questions ?? [];
     if (!isEmptyCodexAnswerResponse(response) && questions.every(({id}) => Object.hasOwn(response.answers, id))) {
         return;

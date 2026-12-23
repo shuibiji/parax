@@ -127,7 +127,7 @@ describe("validateAllConfigs", () => {
 });
 
 describe("entry points with an invalid host config", () => {
-    test("setup, uninstall and platform detect print every error, exit 1 and leave the installation alone", () => {
+    test("setup and uninstall print every error, exit 1 and leave the installation alone", () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-host-config-"));
         try {
             const source = join(sandbox, "source");
@@ -155,7 +155,7 @@ describe("entry points with an invalid host config", () => {
             }
             const before = [listTree(env.HOME), listTree(env.PARAX_STATE_ROOT)];
 
-            for (const entry of ["setup.ts", "bin/parax-uninstall.ts", "bin/parax-platform-detect.ts"]) {
+            for (const entry of ["setup.ts", "bin/parax-uninstall.ts"]) {
                 const result = Bun.spawnSync([process.execPath, join(source, entry)], {
                     cwd: source,
                     env: {...process.env, ...env},

@@ -4,12 +4,13 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 
 import {applyConfigChanges} from "../bin/parax-config.ts";
 import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/recovery/codex-recovery.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
+const WINDOWS = process.platform === "win32";
 const HOOK = join(import.meta.dir, "../hooks/codex/recovery-hook");
 const submit = {hook_event_name: "UserPromptSubmit", prompt: "$parax-plan draft"};
 const request = {kind: "sampling", request_id: "request-a", attempt_number: 1};
@@ -22,14 +23,18 @@ let env: NodeJS.ProcessEnv;
 
 beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "recovery-"));
-    env = {...process.env, HOME: dir, PARAX_STATE_ROOT: dir, PATH: `${dir}:${process.env.PATH}`};
+    env = {...process.env, HOME: dir, USERPROFILE: dir, PARAX_STATE_ROOT: dir, PATH: `${dir}${delimiter}${process.env.PATH}`};
     delete env.PARAX_SUPERVISED_JOB_ID;
     for (const name of ["plan", "bdd"]) {
         const skill = join(dir, ".codex/parax/codex-skills", `parax-${name}`);
         mkdirSync(skill, {recursive: true});
         writeFileSync(join(skill, "SKILL.md"), `# ${name}\n`);
     }
-    writeFileSync(join(dir, "codex"), '#!/bin/sh\ntouch "$PARAX_STATE_ROOT/resumed"\n', {mode: 0o755});
+    if (WINDOWS) {
+        writeFileSync(join(dir, "codex.cmd"), '@type nul > "%PARAX_STATE_ROOT%\\resumed"\r\n');
+    } else {
+        writeFileSync(join(dir, "codex"), '#!/bin/sh\ntouch "$PARAX_STATE_ROOT/resumed"\n', {mode: 0o755});
+    }
 });
 
 afterEach(() => {
@@ -41,7 +46,9 @@ afterEach(() => {
  * @param input 本次事件及覆盖字段
  */
 function send(input: Record<string, unknown>): void {
-    const result = Bun.spawnSync([HOOK], {
+    const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${HOOK}.cmd""`] : [HOOK];
+    const result = Bun.spawnSync(args, {
+        windowsVerbatimArguments: WINDOWS,
         cwd: dir, env,
         stdin: Buffer.from(JSON.stringify({session_id: "session-a", turn_id: "turn-a", cwd: dir, ...input})),
     });

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证浏览器守护进程的请求边界、状态和恢复流程
  */
-import {afterEach, describe, expect, spyOn, test} from "bun:test";
+import {afterEach, describe, expect, mock, spyOn, test} from "bun:test";
 import childProcess from "node:child_process";
 import {
     existsSync,
@@ -14,8 +14,8 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {chromium} from "playwright";
 
+import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {type BrowserRequest} from "../lib/browser/browser-commands.ts";
 import {
     browserDaemonStatus,
@@ -39,12 +39,8 @@ const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
 const daemonStates: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const executablePath = [
-    process.env.PARAX_TEST_BROWSER_EXECUTABLE,
-    chromium.executablePath(),
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
+const testExecutable = process.env.PARAX_TEST_BROWSER_EXECUTABLE;
+const executablePath = testExecutable && existsSync(testExecutable) ? testExecutable : resolveBrowserExecutablePath();
 
 /**
  * 创建浏览器守护进程的测试环境
@@ -122,11 +118,15 @@ describe("browser daemon runtime", () => {
         expect((await runtime.fetch(new Request("http://127.0.0.1/health", {headers: {origin: "http://attacker.test"}}))).status).toBe(403);
         expect((await runtime.fetch(new Request("http://127.0.0.1/command", {method: "POST", body: "{}"}))).status).toBe(403);
 
-        const health = await runtime.fetch(new Request("http://127.0.0.1/health"));
+        const timeout = mock();
+        const health = await runtime.fetch(new Request("http://127.0.0.1/health"), {timeout});
         expect(await health.json()).toMatchObject({ok: true, runtimeVersion: "1.0.0", active: false});
-        const response = await runtime.fetch(authorized({command: "tabs"}));
+        expect(timeout).not.toHaveBeenCalled();
+        const request = authorized({command: "wait", ms: 300_000});
+        const response = await runtime.fetch(request, {timeout});
         expect(response.status).toBe(200);
-        expect(calls).toEqual([{command: "tabs"}]);
+        expect(timeout).toHaveBeenCalledWith(request, 0);
+        expect(calls).toEqual([{command: "wait", ms: 300_000}]);
     });
 
     test("rejects malformed, oversized, and schema-invalid request bodies", async () => {
@@ -349,7 +349,7 @@ describe("browser daemon process", () => {
     test("matches Windows drive and UNC aliases but keeps distinct roots separate", async () => {
         const fx = fixture();
         const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
-        const launchTarget = {PARAX_BROWSER_REPO_ROOT: "C:\\Code\\App"};
+        const launchTarget = {PARAX_BROWSER_REPO_ROOT: "C:\\Code\\App", PARAX_BROWSER_EXECUTABLE_PATH: "C:\\Tools\\Chrome.exe"};
         const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => Response.json({
             ok: true, runtimeVersion: "1", active: false, stopping: false, launchTarget,
         })});
@@ -359,7 +359,7 @@ describe("browser daemon process", () => {
                 version: 1, pid: child.pid, port: server.port!, slug: fx.slug, controlToken: "local-test-control",
                 commandMarker: BROWSER_DAEMON_MARKER, startedAt: new Date().toISOString(), runtimeVersion: "1",
             });
-            const daemonEnv = {PARAX_BROWSER_REPO_ROOT: "c:/code/app"};
+            const daemonEnv = {PARAX_BROWSER_REPO_ROOT: "c:/code/app", PARAX_BROWSER_EXECUTABLE_PATH: "c:/tools/chrome.exe"};
             const options = {...fx, runtimeRoot: ROOT, runtimeVersion: "1", existingOnly: true, daemonEnv};
             expect((await ensureBrowserDaemon(options)).pid).toBe(child.pid);
             daemonEnv.PARAX_BROWSER_REPO_ROOT = "C:/Code/Other";
@@ -454,6 +454,18 @@ describe("browser daemon process", () => {
         }
     });
 
+    test("detaches the browser daemon from its caller's supervised job", async () => {
+        const fx = fixture();
+        process.env.PARAX_SUPERVISED_JOB_ID = "fixture-job";
+        mkdirSync(join(fx.root, "bin"));
+        writeFileSync(join(fx.root, "bin", "parax-browser.ts"), `await Bun.write("env.json", JSON.stringify({
+            job: process.env.PARAX_SUPERVISED_JOB_ID, slug: process.env.PARAX_PROJECT_SLUG,
+        }));`);
+        await expect(ensureBrowserDaemon({...fx, runtimeRoot: fx.root, runtimeVersion: "1"})).rejects.toThrow("exited during startup");
+        expect(JSON.parse(readFileSync(join(fx.root, "env.json"), "utf8"))).toEqual({slug: fx.slug});
+        expect(process.env.PARAX_SUPERVISED_JOB_ID).toBe("fixture-job");
+    });
+
     test("reports a child exiting before it publishes state", async () => {
         const fx = fixture();
         const options = {...fx, runtimeRoot: fx.root, runtimeVersion: "1"};
@@ -474,6 +486,7 @@ describe("browser daemon process", () => {
             runtimeVersion,
             runtimeRoot: ROOT,
             daemonEnv: {
+                PARAX_BROWSER_CDP_ENDPOINT: "",
                 PARAX_BROWSER_EXECUTABLE_PATH: executablePath!,
                 PARAX_BROWSER_REPO_ROOT: fx.repo,
             },
@@ -518,6 +531,7 @@ describe("browser daemon process", () => {
             runtimeVersion,
             runtimeRoot: ROOT,
             daemonEnv: {
+                PARAX_BROWSER_CDP_ENDPOINT: "",
                 PARAX_BROWSER_EXECUTABLE_PATH: executablePath!,
                 PARAX_BROWSER_REPO_ROOT: fx.repo,
             },

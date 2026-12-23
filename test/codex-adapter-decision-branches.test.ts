@@ -743,16 +743,18 @@ describe("Codex shared baseline detection", () => {
             git("update-ref", "refs/remotes/origin/release", "release");
             git("branch", "-f", "release", "HEAD");
         }
+        git("tag", location === "remote" ? "origin/release" : "release");
         const result = runCli(["detect"], "", {BASE_BRANCH: "release"});
         expect(result.exitCode, result.stderr).toBe(0);
         expect(result.json).toEqual({diff_exists: true, suggested_mode: "review"});
     });
 
-    test("an unresolved supplied baseline cannot fall back to main", () => {
+    test("an unresolved supplied baseline cannot fall back to a tag or main", () => {
+        git("tag", "missing-branch");
         const result = runCli(["detect"], "", {BASE_BRANCH: "missing-branch"});
         expect(result.exitCode).toBe(1);
         expect(result.json).not.toHaveProperty("diff_exists");
-        expect(result.json.reason).toContain("fatal: Not a valid object name missing-branch");
+        expect(result.json.reason).toContain("fatal: Not a valid object name refs/heads/missing-branch");
     });
 });
 

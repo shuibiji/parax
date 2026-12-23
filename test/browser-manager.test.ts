@@ -8,17 +8,14 @@ import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {chromium, type BrowserContext, type Route} from "playwright";
 
+import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {BrowserManager} from "../lib/browser/browser-manager.ts";
 import {browserPaths} from "../lib/browser/browser-state.ts";
 
 const roots: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const executablePath = [
-    process.env.PARAX_TEST_BROWSER_EXECUTABLE,
-    chromium.executablePath(),
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
+const testExecutable = process.env.PARAX_TEST_BROWSER_EXECUTABLE;
+const executablePath = testExecutable && existsSync(testExecutable) ? testExecutable : resolveBrowserExecutablePath();
 
 /**
  * 创建浏览器管理器使用的隔离目录
@@ -450,7 +447,7 @@ describe("browser manager", () => {
         }
     }, 60_000);
 
-    test("excludes hidden descendants from label and button names without changing refs", async () => {
+    test.skipIf(!executablePath)("excludes hidden descendants from label and button names without changing refs", async () => {
         const browser = manager(fixture());
         try {
             await browser.start();
@@ -470,7 +467,7 @@ describe("browser manager", () => {
         }
     }, 60_000);
 
-    test.each(["X-Api-Key", "Proxy-Authorization", "Cookie"])("drops a lone %s header on cross-origin download", async (name) => {
+    test.skipIf(!executablePath).each(["X-Api-Key", "Proxy-Authorization", "Cookie"])("drops a lone %s header on cross-origin download", async (name) => {
         const fx = fixture();
         const browser = manager(fx);
         const path = join(fx.repo, "result.txt");
@@ -488,7 +485,7 @@ describe("browser manager", () => {
         }
     });
 
-    test("uses the destination host and drops authorization after a cross-origin download redirect", async () => {
+    test.skipIf(!executablePath)("uses the destination host and drops authorization after a cross-origin download redirect", async () => {
         const fx = fixture();
         const browser = manager(fx);
         const path = join(fx.repo, "redirect.json");
@@ -549,7 +546,7 @@ describe("browser manager", () => {
         }
     }, 60_000);
 
-    test.each(["goto", "tab-new", "download", "handoff"] as const)("blocks a second redirect to a forbidden DNS result during %s", async (command) => {
+    test.skipIf(!executablePath).each(["goto", "tab-new", "download", "handoff"] as const)("blocks a second redirect to a forbidden DNS result during %s", async (command) => {
         const fx = fixture();
         const {origin} = serve();
         const browser = manager(fx);
@@ -719,7 +716,7 @@ describe("browser manager", () => {
         }
     }, 60_000);
 
-    test("redacts full headers and quoted credentials in both thrown and audited errors", async () => {
+    test.skipIf(!executablePath)("redacts full headers and quoted credentials in both thrown and audited errors", async () => {
         const fx = fixture();
         const browser = manager(fx);
         const text = ["Authorization: Basic private-basic", "Authorization: Bearer private-bearer",
@@ -771,6 +768,7 @@ describe("browser manager", () => {
             expect(networkLog).not.toContain("network-secret");
             const network = await browser.execute({command: "network"}) as {entries: Array<{url: string; headers: {referer?: string}}>};
             const referer = `${origin}/page?view=grid&code=%5BREDACTED%5D&cookie=%5BREDACTED%5D&showCookieBanner=1`;
+            expect(await browser.execute({command: "perf"})).toMatchObject({timing: {name: referer, duration: expect.any(Number)}});
             expect(networkLog).toContain(`"url":"${referer}"`);
             expect(networkLog).not.toContain("private-id");
             expectUntrusted(network.entries.find((entry) => entry.url.includes("/asset"))!.headers.referer, referer);
@@ -1073,6 +1071,22 @@ describe("browser manager", () => {
     }, 60_000);
 
     const handoffTest = test.skipIf(!executablePath);
+    handoffTest("rejects resume without creating a blank page after the last tab closes", async () => {
+        const {owner, browser} = await cdpBrowser(fixture());
+        try {
+            await browser.start();
+            await browser.execute({command: "handoff"});
+            const {context} = browser as unknown as {context: BrowserContext};
+            await context.pages()[0]!.close();
+            await expect(browser.execute({command: "resume"})).rejects.toThrow("No active browser session");
+            expect(context.pages()).toHaveLength(0);
+            expect(browser.isActive()).toBe(false);
+        } finally {
+            await browser.stop();
+            await owner.close();
+        }
+    });
+
     handoffTest.each([true, false])("reports a failed handoff target with a surviving side tab: %j", async (sideTab) => {
         const {origin} = serve();
         const browser = manager(fixture());
@@ -1171,8 +1185,10 @@ describe("browser manager", () => {
             await browser.execute({command: "click", target: byName("Continue")});
             const text = await browser.execute({command: "text", target: "#result"}) as {text: string};
             expectUntrusted(text.text, "Ada:b");
+            await browser.execute({command: "js", script: "document.body.tabIndex = -1"});
             await browser.execute({command: "type", target: "#name", value: " Lovelace"});
             await browser.execute({command: "press", key: "Tab"});
+            expect(await browser.execute({command: "js", script: "document.activeElement.id"})).toEqual({value: "choice"});
             await browser.execute({command: "scroll", x: 0, y: 500});
             await browser.execute({command: "wait", ms: 25});
             await browser.execute({command: "upload", target: "#upload", path: upload});

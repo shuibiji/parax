@@ -14,8 +14,9 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {join} from "node:path";
 import {chromium} from "playwright";
+import {inspectCodexHooks} from "../lib/platform/codex-hooks.ts";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -82,9 +83,12 @@ let afterStatus = "";
  * @returns 命令结果
  */
 function run(command: string[], cwd: string, env: Record<string, string> = {}, input?: string): RunResult {
+    const childEnv = {...process.env, ...env};
+    delete childEnv.PARAX_INSTALL_METHOD;
+    delete childEnv.PARAX_INSTALL_SOURCE;
     const result = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...env},
+        env: childEnv,
         stdin: input === undefined ? undefined : Buffer.from(input),
         stdout: "pipe",
         stderr: "pipe",
@@ -94,6 +98,25 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}, i
         stdout: result.stdout.toString(),
         stderr: result.stderr.toString(),
     };
+}
+
+/**
+ * 切换技能目录和插件链接的删除权限
+ * @param skillsDir 隔离的技能目录
+ * @param deny 是否拒绝删除插件链接
+ */
+function setDeletionDenied(skillsDir: string, deny: boolean): void {
+    if (process.platform !== "win32") {
+        chmodSync(skillsDir, deny ? 0o555 : 0o755);
+        return;
+    }
+    // Windows 可通过父目录或链接本身的权限删除目录联接
+    for (const path of [skillsDir, join(skillsDir, "parax")]) {
+        const permission = path === skillsDir ? "(DC)" : "D";
+        const args = deny ? ["/deny", `*S-1-1-0:${permission}`] : ["/remove:d", "*S-1-1-0"];
+        const result = Bun.spawnSync(["icacls", path, "/L", ...args]);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+    }
 }
 
 /**
@@ -118,6 +141,12 @@ function git(...args: string[]): string {
 function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvironment {
     return lifecycleEnvironment(sandbox, {
         HOME: targetHome,
+        USERPROFILE: targetHome,
+        LOCALAPPDATA: join(targetHome, "AppData", "Local"),
+        GEMINI_HOME: join(targetHome, ".gemini"),
+        PARAX_SKILLS_ROOT: "",
+        PARAX_INSTALL_ROOT: "",
+        PARAX_BIN_DIR: "",
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
@@ -136,7 +165,7 @@ type InstallState = {
     codexMarketplace: boolean;
     codexCache: boolean;
     ownedHooks: number;
-    codexHooks: number;
+    codexHooks: {owned: number; expected: number};
     state: boolean;
 };
 
@@ -150,7 +179,7 @@ const UNMEASURED: InstallState = {
     codexMarketplace: false,
     codexCache: false,
     ownedHooks: -1,
-    codexHooks: -1,
+    codexHooks: {owned: -1, expected: -1},
     state: false,
 };
 
@@ -190,21 +219,6 @@ function ownedHookCount(settingsPath: string): number {
 }
 
 /**
- * 统计 Codex 配置中的 ParaX 安全 Hook
- * @param hooksPath Codex Hook 配置路径
- * @returns ParaX Hook 数量
- */
-function codexHookCount(hooksPath: string): number {
-    if (!existsSync(hooksPath)) {
-        return 0;
-    }
-    const hooks: Record<string, {hooks: {command: string}[]}[]> = JSON.parse(readFileSync(hooksPath, "utf8")).hooks ?? {};
-    const path = join(dirname(hooksPath), "parax/hooks/codex/safety-hook");
-    const safety = JSON.stringify(process.platform === "win32" ? `${path.replaceAll("\\", "/")}.cmd` : path);
-    return Object.values(hooks).flat().flatMap(group => group.hooks).filter(hook => hook.command === safety).length;
-}
-
-/**
  * 读取 Codex 插件和市场登记状态
  * @param environment 隔离环境变量
  * @returns Codex 登记状态
@@ -218,9 +232,8 @@ function readCodexRegistrations(
         sandbox,
         environment,
     );
-    if (plugins.exitCode !== 0 || marketplaces.exitCode !== 0) {
-        return {plugin: false, marketplace: false};
-    }
+    expect(plugins.exitCode, plugins.stderr).toBe(0);
+    expect(marketplaces.exitCode, marketplaces.stderr).toBe(0);
     const installed = (JSON.parse(plugins.stdout) as {installed?: Array<{pluginId?: unknown}>})
         .installed ?? [];
     const listed = (JSON.parse(marketplaces.stdout) as {marketplaces?: Array<{name?: unknown}>})
@@ -244,6 +257,7 @@ function readInstallState(
     environment: LifecycleEnvironment,
 ): InstallState {
     const registrations = readCodexRegistrations(environment);
+    const {owned, expected} = inspectCodexHooks(join(targetHome, ".codex", "parax"), environment.CODEX_HOME);
     return {
         claudeRuntime: existsSync(join(targetHome, ".parax", "runtime")),
         codexRuntime: existsSync(join(targetHome, ".codex", "parax")),
@@ -261,7 +275,7 @@ function readInstallState(
             PACKAGE_VERSION,
         )),
         ownedHooks: ownedHookCount(join(targetHome, ".claude", "settings.json")),
-        codexHooks: codexHookCount(join(targetHome, ".codex", "hooks.json")),
+        codexHooks: {owned, expected},
         state: existsSync(targetState),
     };
 }
@@ -400,7 +414,7 @@ beforeAll(() => {
         );
         if (failedRemovalSetup.exitCode === 0) {
             const skillsDir = join(failedRemovalHome, ".claude", "skills");
-            chmodSync(skillsDir, 0o555);
+            setDeletionDenied(skillsDir, true);
             try {
                 failedRemovalUninstall = run(
                     [cli, "uninstall", "--force", "--keep-state"],
@@ -408,7 +422,7 @@ beforeAll(() => {
                     isolatedEnv(failedRemovalHome),
                 );
             } finally {
-                chmodSync(skillsDir, 0o755);
+                setDeletionDenied(skillsDir, false);
             }
         } else {
             failedRemovalUninstall = failedRemovalSetup;
@@ -583,13 +597,12 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
     });
 
     test("target deletion failure reports an incomplete uninstall and continues", () => {
-        expect(failedRemovalUninstall.exitCode).not.toBe(0);
-        expect(`${failedRemovalUninstall.stdout}\n${failedRemovalUninstall.stderr}`)
-            .toContain("incomplete");
+        expect(failedRemovalUninstall.exitCode).toBe(1);
+        const plugin = join(failedRemovalHome, ".claude", "skills", "parax");
+        expect(failedRemovalUninstall.stderr).toContain(`could not remove ${plugin}`);
+        expect(failedRemovalUninstall.stderr).toContain("incomplete: 1 operation(s) failed");
         expect(failedRemovalUninstall.stdout).not.toContain("parax uninstalled");
-        expect(lstatSync(
-            join(failedRemovalHome, ".claude", "skills", "parax"),
-        ).isSymbolicLink()).toBe(true);
+        expect(lstatSync(plugin).isSymbolicLink()).toBe(true);
         expect(existsSync(join(failedRemovalHome, ".parax", "runtime"))).toBe(false);
     });
 
@@ -626,7 +639,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterFirstSetup.codexMarketplace).toBe(false);
         expect(afterFirstSetup.codexCache).toBe(false);
         expect(afterFirstSetup.ownedHooks).toBe(0);
-        expect(afterFirstSetup.codexHooks).toBe(2);
+        expect(afterFirstSetup.codexHooks).toEqual({owned: 9, expected: 9});
 
         expect(afterFullUninstall.claudeRuntime).toBe(false);
         expect(afterFullUninstall.codexRuntime).toBe(false);
@@ -636,7 +649,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterFullUninstall.codexMarketplace).toBe(false);
         expect(afterFullUninstall.codexCache).toBe(false);
         expect(afterFullUninstall.ownedHooks).toBe(0);
-        expect(afterFullUninstall.codexHooks).toBe(0);
+        expect(afterFullUninstall.codexHooks).toEqual({owned: 0, expected: 0});
         expect(afterFullUninstall.state).toBe(false);
     });
 
@@ -660,7 +673,7 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterReinstall.codexMarketplace).toBe(afterFirstSetup.codexMarketplace);
         expect(afterReinstall.codexCache).toBe(afterFirstSetup.codexCache);
         expect(afterReinstall.ownedHooks).toBe(afterFirstSetup.ownedHooks);
-        expect(afterReinstall.codexHooks).toBe(afterFirstSetup.codexHooks);
+        expect(afterReinstall.codexHooks).toEqual({owned: 9, expected: 9});
     });
 
     test("the install/setup/uninstall chain never mutates the real repository", () => {

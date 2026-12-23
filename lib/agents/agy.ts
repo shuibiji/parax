@@ -11,7 +11,7 @@ function probe() {
 }
 
 /**
- * 通过具名提示参数发起或续接 AGY 会话
+ * 通过标准输入发起或续接 AGY 会话
  * @param request 调用参数
  * @param sessionId 要求续接的会话
  */
@@ -20,9 +20,8 @@ function run(request: AgentRequest, sessionId?: string) {
     const settings = {permissions: {deny: ["write_file(*)", "command(*)"]}};
     const argv = ["agy", "--output-format", "json", "--mode", "plan", "--sandbox", "--disable-slash-commands",
         "--settings", JSON.stringify(settings), ...(sessionId ? ["--resume", sessionId] : []),
-        ...(request.effort ? ["--effort", request.effort] : []), ...(request.model ? ["--model", request.model] : []),
-        `-p=${request.prompt}`];
-    return jsonAgentResult("agy", spawnWithTimeout(argv, {...request, prompt: ""}), sessionId);
+        ...(request.effort ? ["--effort", request.effort] : []), ...(request.model ? ["--model", request.model] : [])];
+    return jsonAgentResult("agy", spawnWithTimeout(argv, request), sessionId);
 }
 
 export const agyDriver: AgentDriver = {probe, run, resume: (sessionId, request) => run(request, sessionId)};

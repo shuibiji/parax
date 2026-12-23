@@ -4,6 +4,7 @@
 import {expect, test} from "bun:test";
 import {join} from "node:path";
 
+const WINDOWS = process.platform === "win32";
 const HOOK = join(import.meta.dir, "../hooks/codex/question-fallback-hook");
 const event = {
     hook_event_name: "PostToolUse",
@@ -18,7 +19,9 @@ const answer = {answers: {choice: {answers: ["Blue"]}}};
  * @param kind 会话类型
  */
 function run(input: unknown, kind = "interactive"): string {
-    const result = Bun.spawnSync([HOOK], {
+    const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${HOOK}.cmd""`] : [HOOK];
+    const result = Bun.spawnSync(args, {
+        windowsVerbatimArguments: WINDOWS,
         env: {...process.env, PARAX_SESSION_KIND: kind},
         stdin: Buffer.from(JSON.stringify(input)),
     });
@@ -39,6 +42,12 @@ test("returns interactive guidance for missing, empty and blank answers", () => 
         expect(output.hookSpecificOutput.hookEventName).toBe("PostToolUse");
         expect(output.hookSpecificOutput.additionalContext).toContain("SESSION_KIND=interactive. Ask the same question in chat and wait.");
     }
+});
+
+test("returns guidance for a plain text tool failure", () => {
+    const output = JSON.parse(run({...event, tool_response: "Tool result missing"}));
+    expect(output.hookSpecificOutput.hookEventName).toBe("PostToolUse");
+    expect(output.hookSpecificOutput.additionalContext).toContain("SESSION_KIND=interactive");
 });
 
 test("detects omitted question IDs and respects spawned session boundaries", () => {

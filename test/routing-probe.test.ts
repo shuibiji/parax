@@ -196,6 +196,7 @@ describe("routing probe", () => {
         const child = Bun.spawnSync(["bash", "-c", routingProbe("agy")], {
             cwd: sandbox,
             env: {...process.env, HOME: cold, GEMINI_HOME: join(cold, ".gemini"), PARAX_SESSION_KIND: kind,
+                PARAX_STATE_ROOT: join(cold, ".parax"),
                 PARAX_RELEASE_BASE_URL: "http://127.0.0.1:1"},
         });
         expect(child.exitCode, child.stderr.toString()).toBe(0);

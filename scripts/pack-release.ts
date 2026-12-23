@@ -3,7 +3,7 @@
  * @fileoverview 将运行文件和生产依赖打成一个跨平台发布包
  */
 import {execFileSync} from "node:child_process";
-import {chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {parseArgs} from "node:util";
@@ -71,9 +71,7 @@ export function packRelease(outDir = "dist", root = join(import.meta.dir, ".."),
             "-czf", resolve(outDir, `parax-${manifest.version}.tar.gz`), "package.json", ...files, "node_modules"], {cwd: stage, env});
         writeFileSync(join(outDir, "VERSION"), version);
         for (const file of ["install.sh", "install.ps1"]) {
-            if (existsSync(join(root, file))) {
-                copyFileSync(join(root, file), join(outDir, file));
-            }
+            copyFileSync(join(root, file), join(outDir, file));
         }
     } finally {
         rmSync(stage, {recursive: true, force: true});

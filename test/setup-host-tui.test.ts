@@ -406,6 +406,10 @@ esac`, {mode: 0o755});
             },
             multiline: async () => replies.shift(),
             async text({message, validate}) {
+                if (message === "Base branch") {
+                    expect(validate("bad name")).toBeTruthy();
+                    expect(validate("trunk")).toBeUndefined();
+                }
                 if (message !== "Concurrency") {
                     return replies.shift();
                 }

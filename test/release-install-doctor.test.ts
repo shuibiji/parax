@@ -63,9 +63,12 @@ function run(
     cwd: string,
     env: Record<string, string> = {},
 ): Result {
+    const childEnv = {...process.env, ...env};
+    delete childEnv.PARAX_INSTALL_METHOD;
+    delete childEnv.PARAX_INSTALL_SOURCE;
     const child = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...env},
+        env: childEnv,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -312,6 +315,58 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("Codex hook trust: review the ParaX definitions in /hooks");
         expect(result.stdout).toContain("HEALTHY");
     });
+
+    test("counts installed Codex skills separately from CLI availability and registry errors", () => {
+        const value = fixture("offline-codex");
+        value.env.PATH = (process.env.PATH ?? "").split(delimiter)
+            .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
+        const installed = setup(value, "codex");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const offline = doctorWithoutWrites(value);
+        expect(offline.exitCode, output(offline)).toBe(0);
+        expect(offline.stdout).toContain("Codex CLI not detected");
+        expect(offline.stdout).toContain("OpenAI Codex CLI skills 29/29");
+        expect(offline.stdout).not.toContain("Repair:");
+
+        const bin = join(value.root, "bin");
+        mkdirSync(bin);
+        symlinkSync(process.execPath, join(bin, process.platform === "win32" ? "codex.exe" : "codex"), "file");
+        value.env.PATH = `${bin}${delimiter}${value.env.PATH}`;
+        const broken = doctorWithoutWrites(value);
+        expect(broken.exitCode).toBe(1);
+        expect(broken.stdout).toContain("Codex plugin command failed");
+        expect(broken.stdout).toContain("OpenAI Codex CLI skills 29/29");
+        expect(broken.stdout).not.toContain("Repair:");
+    });
+
+    if (process.platform === "linux") {
+        test("setup, repair and doctor skip the Windows Codex shim on WSL", () => {
+            const value = fixture("wsl-codex");
+            const windows = join(value.root, "windows");
+            const linux = join(value.root, "linux");
+            mkdirSync(windows);
+            mkdirSync(linux);
+            writeFileSync(join(windows, "codex"), '#!/bin/sh\ntouch "$HOME/invoked"\nexit 9\n', {mode: 0o755});
+            writeFileSync(join(linux, "wslpath"), `#!/bin/sh
+case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2" ;; esac\n`, {mode: 0o755});
+            writeFileSync(join(linux, "codex"), `#!/bin/sh\necho '{"marketplaces":[],"installed":[]}'\n`, {mode: 0o755});
+            value.env.PATH = `${windows}:${linux}:${process.env.PATH}`;
+            writeFileSync(join(value.env.CODEX_HOME, "config.toml"), "");
+            const before = doctorWithoutWrites(value);
+            expect(before.exitCode, output(before)).toBe(0);
+            expect(before.stdout).toContain("NOT INSTALLED");
+            const installed = setup(value, "codex");
+            expect(installed.exitCode, output(installed)).toBe(0);
+            expect(installed.stdout).toContain("OpenAI Codex CLI: ready");
+            const repair = parax(value, "setup", "--repair", "--quiet");
+            expect(repair.exitCode, output(repair)).toBe(0);
+            expect(repair.stdout).toContain("OpenAI Codex CLI: ready");
+            const checked = doctorWithoutWrites(value);
+            expect(checked.exitCode, output(checked)).toBe(0);
+            expect(checked.stdout).toContain("Codex legacy plugin registration absent");
+            expect(existsSync(join(value.home, "invoked"))).toBe(false);
+        }, 30_000);
+    }
 
     test("reports both selected hosts as one healthy installation", () => {
         const value = fixture("healthy-both");
@@ -582,6 +637,51 @@ describe("release archive parax doctor", () => {
         expect(text).toContain("UNHEALTHY");
     });
 
+    test("withholds repair for foreign Claude entries but keeps it for an independent host", () => {
+        const value = fixture("blocked-claude");
+        const installed = setup(value, "both");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const skills = join(value.configDir, "skills");
+        const flat = join(skills, "parax-plan");
+        mkdirSync(flat);
+        const legacy = doctorWithoutWrites(value);
+        expect(legacy.exitCode).toBe(1);
+        expect(legacy.stdout).toContain("foreign skill conflict: parax-plan");
+        expect(legacy.stdout).not.toContain("Repair:");
+        rmSync(flat, {recursive: true});
+        const plugin = join(skills, "parax");
+        rmSync(plugin);
+        mkdirSync(plugin);
+        const foreign = doctorWithoutWrites(value);
+        expect(foreign.exitCode).toBe(1);
+        expect(foreign.stdout).toContain("foreign plugin conflict: parax");
+        expect(foreign.stdout).not.toContain("Repair:");
+        rmSync(join(value.env.CODEX_HOME, "skills/parax-plan"));
+        expect(doctorWithoutWrites(value).stdout).toContain("Repair: parax setup --repair");
+        writeFileSync(join(value.env.CODEX_HOME, "hooks.json"), "{");
+        const invalid = doctorWithoutWrites(value);
+        expect(invalid.stdout).toContain("invalid Codex hooks file");
+        expect(invalid.stdout).not.toContain("Repair:");
+    }, 30_000);
+
+    test("withholds repair for newer versions in either the runtime package or marker", () => {
+        const value = fixture("newer-runtime");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const runtime = join(value.home, ".parax/runtime");
+        rmSync(join(runtime, "bin"), {recursive: true});
+        for (const name of [".parax-owned.json", "package.json"]) {
+            const path = join(runtime, name);
+            const before = readFileSync(path, "utf8");
+            writeFileSync(path, JSON.stringify({...JSON.parse(before), version: "999.0.0"}));
+            const newer = doctorWithoutWrites(value);
+            expect(newer.exitCode).toBe(1);
+            expect(newer.stdout).toContain("999.0.0");
+            expect(newer.stdout).not.toContain("Repair:");
+            writeFileSync(path, before);
+        }
+    });
+
     test("reports a package-only marker as unverified without offering repair", () => {
         const value = fixture("legacy-marker");
         const installed = setup(value, "claude");
@@ -628,17 +728,48 @@ describe("release archive parax doctor", () => {
         expect(output(result)).toContain("skill links remain without an owned runtime");
     });
 
+    test.each([true, false])("reports orphaned Claude hooks with a malformed event first: %j", (badFirst) => {
+        const value = fixture(`orphaned-hooks-${badFirst}`);
+        const command = `"${join(value.home, ".parax/runtime")}"/hosts/claude/hooks/recovery-hook`;
+        const owned = [{hooks: [{command}]}];
+        const hooks = badFirst ? {PostToolUse: {}, PreToolUse: owned} : {PreToolUse: owned, PostToolUse: {}};
+        writeFileSync(join(value.configDir, "settings.json"), JSON.stringify({hooks}));
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode, output(result)).toBe(1);
+        expect(result.stdout).toContain("partial Claude Code installation");
+        expect(result.stdout).toContain("owned hooks remain without an owned runtime");
+        expect(result.stdout).not.toContain("Repair:");
+    });
+
+    test("withholds repair when a Claude hook event cannot be migrated", () => {
+        const value = fixture("malformed-claude-hooks");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        rmSync(join(value.home, ".parax/runtime/claude-plugin/.claude-plugin/plugin.json"));
+        for (const entries of [{}, [{hooks: "invalid"}], [{hooks: [null]}]]) {
+            writeFileSync(join(value.configDir, "settings.json"), JSON.stringify({hooks: {PreToolUse: entries}}));
+            const result = doctorWithoutWrites(value);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout).not.toContain("Repair:");
+            expect(result.stdout).toContain("Claude settings contain invalid hooks");
+            expect(result.stdout).toContain("plugin hooks 7/7");
+        }
+    }, 30_000);
+
     test("reports unreadable Claude settings for an installed Claude host", () => {
         const value = fixture("invalid-settings");
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
         writeFileSync(join(value.configDir, "settings.json"), "not json\n");
+        rmSync(join(value.home, ".parax/runtime/claude-plugin/.claude-plugin/plugin.json"));
 
         const result = doctorWithoutWrites(value);
 
         expect(result.exitCode).toBe(1);
         expect(output(result)).toContain("Claude settings are invalid JSON");
         expect(output(result)).toContain("plugin hooks 7/7");
+        expect(output(result)).toContain("Claude Code skills 29/29");
+        expect(output(result)).not.toContain("Repair:");
     });
 
     test("ignores foreign same-prefix siblings but reports exact-name and runtime conflicts", () => {

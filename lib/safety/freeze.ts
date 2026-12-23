@@ -16,6 +16,7 @@ import {homedir} from "node:os";
 import {dirname, isAbsolute, join, parse, relative, resolve, sep} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+import {deriveSlug} from "../config/settings.ts";
 
 // 冻结边界文件允许的最大字节数
 const MAX_FREEZE_BOUNDARY_BYTES = 4097;
@@ -54,6 +55,21 @@ function safeSlug(slug: string): string {
 }
 
 /**
+ * 确定 Freeze 项目，避免推导失败时共用同一份边界
+ * @param cwd 本次请求的工作目录
+ */
+export function freezeProjectSlug(cwd: string): string {
+    if (process.env.SLUG !== undefined) {
+        return process.env.SLUG;
+    }
+    const slug = deriveSlug(cwd);
+    if (slug === "unknown" && process.env.PARAX_PROJECT_SLUG !== "unknown") {
+        throw new Error("Freeze cannot identify the current project");
+    }
+    return slug;
+}
+
+/**
  * 计算项目级 Freeze 状态文件路径
  * @param slug 项目标识
  * @param env 进程环境
@@ -86,13 +102,13 @@ function parseFreezeBoundary(content: string): string | null {
         return null;
     }
     const boundary = content.slice(0, -1);
+    const directory = resolve(boundary);
     if (
-        boundary === "/"
-        || boundary === "//"
+        directory === parse(directory).root
         || !boundary.endsWith("/")
         || !isAbsolute(boundary)
         || /[\0\r\n]/.test(boundary)
-        || `${resolve(boundary)}/` !== boundary
+        || `${directory}/` !== boundary
     ) {
         return null;
     }

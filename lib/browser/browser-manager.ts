@@ -41,6 +41,7 @@ import {appendBrowserLog} from "./browser-logs.ts";
 import {resolveBrowserExecutablePath} from "./browser-chromium.ts";
 import {
     acquireBrowserProfileLock,
+    browserPathKey,
     cleanBrowserSingletonLocks,
     type BrowserPaths,
     type BrowserProfileLock,
@@ -399,6 +400,7 @@ export class BrowserManager {
             this.removePage(id, page);
         }
         if (existingOnly && (!this.context || this.pages.size === 0)) {
+            this.handoffActive = false;
             throw new Error("No active browser session");
         }
         if (this.pages.size === 0 && this.context) {
@@ -775,7 +777,7 @@ export class BrowserManager {
         const startedAt = Date.now();
         this.activeCommands++;
         try {
-            await this.preparePages(request.command === "state");
+            await this.preparePages(request.command === "state" || request.command === "resume");
             const result = await this.executeReady(request);
             recordLog(this.options.paths.auditLog, {
                 timestamp: new Date().toISOString(),
@@ -909,7 +911,7 @@ export class BrowserManager {
                 await this.target(request.target).pressSequentially(request.value as string);
                 return {typed: true};
             case "press":
-                await page.locator("body").press(request.key as string);
+                await page.keyboard.press(request.key as string);
                 return {pressed: true};
             case "scroll":
                 await page.evaluate(
@@ -951,13 +953,13 @@ export class BrowserManager {
                     ),
                 };
             }
-            case "perf":
-                return {
-                    timing: await page.evaluate(() => {
-                        const entries = performance.getEntriesByType("navigation");
-                        return entries[0]?.toJSON() ?? {};
-                    }),
-                };
+            case "perf": {
+                const timing = await page.evaluate(() => performance.getEntriesByType("navigation")[0]?.toJSON() ?? {});
+                if (typeof timing.name === "string") {
+                    timing.name = redactUrl(timing.name, "log");
+                }
+                return {timing};
+            }
             case "dialog": {
                 let last: DialogRecord | null = null;
                 if (this.lastDialog) {
@@ -1287,7 +1289,7 @@ export class BrowserManager {
     ): Promise<{path: string; bytes: number} & ScreenshotSize> {
         const {projectBrowserDir, browserDir} = this.options.paths;
         const requested = request.path as string;
-        const flatPng = dirname(requested) === projectBrowserDir && /\.png$/i.test(requested);
+        const flatPng = /\.png$/i.test(requested) && browserPathKey(dirname(requested)) === browserPathKey(projectBrowserDir);
         const output = flatPng ? join(browserDir, basename(requested)) : requested;
         const path = validateBrowserPath(output, this.options.allowedDirectories);
         const original = await page.screenshot({fullPage: request.fullPage === true});
@@ -1316,7 +1318,8 @@ export class BrowserManager {
         const {projectBrowserDir, browserDir} = this.options.paths;
         const requested = request.path as string;
         // 设计预览在项目目录分配名称，截图随当前工作树保存
-        const preview = dirname(requested) === projectBrowserDir && /^preview-[a-zA-Z0-9]{6}$/.test(basename(requested));
+        const preview = /^preview-[a-zA-Z0-9]{6}$/.test(basename(requested))
+            && browserPathKey(dirname(requested)) === browserPathKey(projectBrowserDir);
         const directory = validateBrowserPath(preview ? join(browserDir, basename(requested)) : requested, this.options.allowedDirectories);
         mkdirSync(directory, {recursive: true, mode: 0o700});
         const widths = (request.widths as number[] | undefined) ?? [375, 768, 1024, 1440];

@@ -53,7 +53,7 @@ describe("Codex call-site boundary coverage", () => {
     for (const path of callSites()) {
         const relativePath = path.slice(REPO.length + 1);
         test(`${relativePath} carries a mandatory complete boundary`, () => {
-            const entry = path.includes("/codex/sections/")
+            const entry = path.startsWith(join(REPO, "skills/codex/sections/"))
                 ? readFileSync(join(REPO, "skills/codex/SKILL.md"), "utf8") : "";
             const text = flat(entry + "\n" + readFileSync(path, "utf8"));
             expect(text, `${relativePath} sends a prompt without the filesystem boundary`)

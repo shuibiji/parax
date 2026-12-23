@@ -69,7 +69,7 @@ describe("platform runtime ownership marker", () => {
             package: "parax",
             version: "1.0.0",
             host: "codex",
-            installation: {method: "git", source: "/srv/parax"},
+            installation: {method: "git", source: temporaryRoot()},
         }))).toBe(true);
     });
 
@@ -174,7 +174,7 @@ mkdirSync(runtimeRoot(host), {recursive: true});
 writeRuntimeOwnership(host, sourceRoot, {method: "git", source: sourceRoot});
 process.stdout.write(runtimeRoot(host));
 `);
-        const env = {...process.env, HOME: home};
+        const env = {...process.env, HOME: home, USERPROFILE: home};
         const first = Bun.spawnSync([process.execPath, runner, source], {
             cwd: root,
             env,

@@ -109,7 +109,7 @@ export function redactText(value: string, key = "", source: "qa" | "log" | "desc
         (field, prefix: string, name: string) => sensitiveKey(name) ? `${prefix}"[REDACTED]"` : field,
     );
     let fields = source === "log" ? BROWSER_FIELDS : QA_FIELDS;
-    if (source === "qa" && /^\s*[[{]/.test(result) && /\\[nr]/.test(result)) {
+    if (source === "qa" && /^\s*[[{]/.test(result)) {
         fields = QA_JSON_FIELDS;
     }
     return result.replace(fields, (address, header: string | undefined, field: string | undefined, bearer: string | undefined) => {

@@ -13,6 +13,7 @@ import {rewriteClaudeSkill} from "../setup.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const WINDOWS = process.platform === "win32";
 const HOOK = join(ROOT, "hooks/claude/freeze-hook");
 const SLUG = "fixture";
 let home = UNINITIALIZED_DIR;
@@ -58,7 +59,9 @@ function editInput(filePath: unknown, cwd = home, toolName = "Edit"): Record<str
  * @param overrides 环境覆盖值
  */
 function output(input: unknown, overrides: NodeJS.ProcessEnv = {}): {hookSpecificOutput?: {hookEventName?: string; permissionDecision?: string; permissionDecisionReason?: string}} {
-    const result = spawnSync("/bin/bash", [HOOK], {
+    const args = WINDOWS ? ["/d", "/s", "/c", `""${HOOK}.cmd""`] : [HOOK];
+    const result = spawnSync(WINDOWS ? process.env.ComSpec! : "/bin/bash", args, {
+        windowsVerbatimArguments: WINDOWS,
         input: typeof input === "string" ? input : JSON.stringify(input),
         cwd: home, encoding: "utf8", timeout: 5000, env: environment(overrides),
     });

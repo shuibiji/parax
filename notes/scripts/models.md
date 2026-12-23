@@ -12,7 +12,7 @@
 
 用到它的地方：
 
-- 生成技能时可以用 `--model` 指定模型。显式传入的模型名为空或不认识时，生成命令报错退出。没指定就用宿主的默认值：Claude 默认 `claude`，Codex 默认 `gpt`（`hosts/claude.ts:13`、`hosts/codex.ts:13`）。
+- 生成技能时可以用 `--model` 指定模型。显式传入的模型名为空或不认识时，生成命令报错退出。没指定就用宿主的默认值：[Claude](../../hosts/claude.ts#L17) 默认 `claude`，[Codex](../../hosts/codex.ts#L14) 默认 `gpt`，[AGY](../../hosts/agy.ts#L13) 默认 `gemini`。
 - 宿主配置检查默认模型时，用它确认这个名字是认识的模型类别（见[宿主配置](host-config.md#flow)）。
 - 安装 Codex 技能时，安装程序取得模型名后，用 `resolveModel` 判断类别，再按选定的类别生成技能。参数、配置和默认值的选择见下文。
 

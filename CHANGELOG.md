@@ -7,12 +7,12 @@ All notable changes to ParaX are documented in this file.
 ### Added
 
 - Prepared a single cross-platform archive for the first ParaX release on GitHub Releases.
-- Install the Runtime and Skills for Claude Code and Codex using curl, PowerShell, or a local Git checkout.
+- Install the Runtime and Skills for Claude Code, Codex, and Antigravity (AGY) using curl, PowerShell, or a local Git checkout.
 - Planning, implementation, review, QA, Browser, Design, learning, checklist, and Ship workflows with generated host-specific products.
 - Read-only Doctor diagnostics, owned-only Uninstall with verified daemon shutdown, and installation-mode-preserving Upgrade.
 - Browser automation with project state isolation, persistent profiles, execution evidence, and Playwright Chromium verification.
 - Machine-readable plan, review, QA, design, TODO, learning, and release evidence used by downstream workflow gates.
-- Host-native automatic Skill routing metadata for Claude Code and Codex, including Codex companion metadata with real Skill invocation names.
+- Host-native automatic Skill routing metadata for Claude Code, Codex, and Antigravity (AGY), including Codex companion metadata with real Skill invocation names.
 - Meaning-first language rules for natural target-language prose while preserving fixed machine structures in English.
 
 ### Safety

@@ -436,8 +436,14 @@ describe("Careful additive patterns", () => {
 
     test("asks when the pattern matcher cannot run", () => {
         patterns("terraform\n");
-        writeFileSync(join(sandbox, "grep"), "#!/bin/sh\nexit 3\n", {mode: 0o755});
-        env.PATH = `${sandbox}${delimiter}${process.env.PATH}`;
+        if (WINDOWS) {
+            const preload = join(sandbox, "missing-grep.ts");
+            writeFileSync(preload, "process.env.PATH = process.cwd();");
+            env.BUN_OPTIONS = `--preload=${preload}`;
+        } else {
+            writeFileSync(join(sandbox, "grep"), "#!/bin/sh\nexit 3\n", {mode: 0o755});
+            env.PATH = `${sandbox}${delimiter}${process.env.PATH}`;
+        }
         const result = commandResult("terraform destroy").hookSpecificOutput!;
         expect(result.permissionDecision).toBe("ask");
         expect(result.permissionDecisionReason).toContain("could not complete");

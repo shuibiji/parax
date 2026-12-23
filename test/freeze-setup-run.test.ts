@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
-import {dirname, join} from "node:path";
+import {basename, dirname, join, parse} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -46,14 +46,16 @@ function stateFile(stateRoot = join(home, ".parax")): string {
  * 执行 Freeze 状态命令
  * @param args 命令参数
  * @param overrides 环境变量覆盖值
+ * @param cwd 请求所在项目目录
  * @returns 完整子进程结果
  */
 function run(
     args: string[],
     overrides: NodeJS.ProcessEnv = {},
+    cwd = workdir,
 ): CommandResult {
     const result = Bun.spawnSync([process.execPath, CLI, ...args], {
-        cwd: workdir,
+        cwd,
         env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: undefined, PARAX_PROJECT_SLUG: undefined, SLUG, ...overrides},
         stdout: "pipe",
         stderr: "pipe",
@@ -266,9 +268,9 @@ describe("valid Freeze paths", () => {
         expect(existsSync(stateFile())).toBe(false);
     });
 
-    test("rejects a duplicated root separator and clears it as corrupt state", () => {
+    test("rejects the filesystem root and clears it as corrupt state", () => {
         expect(runSetup(workdir).status).toBe(0);
-        writeFileSync(stateFile(), "//\n");
+        writeFileSync(stateFile(), `${parse(workdir).root}/\n`);
         const inspected = run(["read"]);
         expect(inspected).toEqual({status: 1, stdout: "", stderr: "parax-freeze: Freeze state contains a non-canonical boundary"});
         const cleared = runUnfreeze();
@@ -319,9 +321,25 @@ describe("valid Freeze paths", () => {
 });
 
 describe("Unfreeze state removal", () => {
+    test("rejects fallback project identity but preserves explicit unknown for set, read and clear", () => {
+        const project = join(workdir, "项目");
+        mkdirSync(project);
+        const explicit = {SLUG: "unknown"};
+        const initial = run(["set", workdir], explicit, project);
+        expect(initial.status, initial.stderr).toBe(0);
+        for (const args of [["set", project], ["read"], ["clear"]]) {
+            expect(run(args, {SLUG: undefined}, project)).toEqual({
+                status: 1, stdout: "", stderr: "parax-freeze: Freeze cannot identify the current project",
+            });
+        }
+        const read = run(["read"], {SLUG: undefined, PARAX_PROJECT_SLUG: "unknown"}, project);
+        expect(JSON.parse(read.stdout).boundary).toBe(`${workdir}/`);
+        expect(JSON.parse(run(["clear"], explicit, project).stdout).removed).toBe("valid");
+    });
+
     test("read and clear derive the project without creating state or a slug cache", () => {
         const root = join(home, ".parax");
-        const path = join(root, "projects", workdir.split("/").at(-1)!, "freeze-dir.txt");
+        const path = join(root, "projects", basename(workdir), "freeze-dir.txt");
         for (const action of ["read", "clear"]) {
             const result = run([action], {SLUG: undefined});
             expect(result.status, result.stderr).toBe(0);

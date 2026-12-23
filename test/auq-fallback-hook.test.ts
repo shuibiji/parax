@@ -2,7 +2,7 @@
  * @fileoverview 验证提问工具失败后的会话类型回退指令
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
@@ -10,6 +10,7 @@ import {isEmptyCodexAnswerResponse, isErrorResponse} from "../lib/question-fallb
 import {isTransientApiErrorMessage} from "../lib/recovery/recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const WINDOWS = process.platform === "win32";
 const HOOK = join(ROOT, "hooks", "claude", "auq-error-fallback-hook");
 
 let home = "";
@@ -22,7 +23,9 @@ let state = "";
  * @returns 子进程结果
  */
 function runHook(input: unknown, env: Record<string, string> = {}) {
-    const result = spawnSync(HOOK, [], {
+    const args = WINDOWS ? ["/d", "/s", "/c", `""${HOOK}.cmd""`] : [];
+    const result = spawnSync(WINDOWS ? process.env.ComSpec! : HOOK, args, {
+        windowsVerbatimArguments: WINDOWS,
         input: typeof input === "string" ? input : JSON.stringify(input),
         encoding: "utf8",
         timeout: 5000,
@@ -96,6 +99,16 @@ describe("AUQ failure fallback", () => {
                 hookSpecificOutput: {hookEventName},
             });
         }
+    });
+
+    test("logs malformed input below HOME when the state root is empty", () => {
+        const preload = join(home, "system-home.ts");
+        writeFileSync(preload, `import {mock} from "bun:test";
+import * as os from "node:os";
+mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));`);
+        expect(runHook("not-json", {PARAX_STATE_ROOT: "", USERPROFILE: state, BUN_OPTIONS: `--preload=${preload}`}))
+            .toEqual({status: 0, stdout: "", stderr: ""});
+        expect(readFileSync(join(home, ".parax", "hook-errors.log"), "utf8")).toContain("stdin parse:");
     });
 
     test("injects only for native and MCP AUQ failures, and echoes event", () => {

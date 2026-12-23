@@ -19,6 +19,7 @@ import {spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
+import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
     BROWSER_DAEMON_MARKER,
@@ -33,12 +34,8 @@ const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-browser.ts");
 const roots: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const executablePath = [
-    process.env.PARAX_TEST_BROWSER_EXECUTABLE,
-    chromium.executablePath(),
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
+const testExecutable = process.env.PARAX_TEST_BROWSER_EXECUTABLE;
+const executablePath = testExecutable && existsSync(testExecutable) ? testExecutable : resolveBrowserExecutablePath();
 
 interface CliFixture {
     root: string;
@@ -69,6 +66,7 @@ function fixture(): CliFixture {
             PARAX_STATE_ROOT: stateRoot,
             PARAX_PROJECT_SLUG: "owner-repo",
             PARAX_BROWSER_REPO_ROOT: repo,
+            PARAX_BROWSER_CDP_ENDPOINT: "",
             PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-browser-test-chromium",
             PARAX_BROWSER_VALUE_AUTHORIZED: "1",
         },
@@ -305,6 +303,14 @@ describe("browser CLI subprocess", () => {
         expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
     });
 
+    test("keeps startup locks under HOME when the state root is empty", async () => {
+        const fx = fixture();
+        fx.env.PARAX_STATE_ROOT = "";
+        expect((await run(fx, ["js", "1"])).stderr).toContain("Playwright Chromium is not installed");
+        expect(existsSync(join(fx.repo, "projects"))).toBe(false);
+        expect(existsSync(join(fx.env.HOME!, ".parax", "projects", "owner-repo", "browser"))).toBe(true);
+    });
+
     test("trims project overrides in priority order and rejects dot-only slugs", async () => {
         const fx = fixture();
         fx.env.PARAX_PROJECT_SLUG = " owner-repo ";
@@ -323,6 +329,12 @@ describe("browser CLI subprocess", () => {
         expect((await runJson(fx, ["status"])).slug).toEqual(expect.stringMatching(/.+/));
     });
 
+    test.skipIf(!executablePath)("keeps the daemon connection open throughout a long wait", async () => {
+        const fx = fixture();
+        fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
+        expect(result(await runJson(fx, ["wait", "20000"]))).toEqual({waitedMs: 20_000});
+    }, 30_000);
+
     test.skipIf(!executablePath)("cold starts public commands and restarts with the normalized executable", async () => {
         const fx = fixture();
         fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
@@ -333,6 +345,17 @@ describe("browser CLI subprocess", () => {
         const previous = readBrowserState(path)!;
         symlinkSync(dirname(executablePath!), join(fx.repo, "tools"), "junction");
         const relativeExecutable = join("tools", basename(executablePath!));
+        const repoAlias = join(fx.root, "repo-alias");
+        const stateAlias = join(fx.root, "state-alias");
+        symlinkSync(fx.repo, repoAlias, "junction");
+        symlinkSync(fx.stateRoot, stateAlias, "junction");
+        const target = {...fx, env: {...fx.env,
+            PARAX_BROWSER_REPO_ROOT: repoAlias,
+            PARAX_CHROMIUM_PROFILE: join(stateAlias, "projects", "owner-repo", "browser", "chromium-profile"),
+            PARAX_BROWSER_EXECUTABLE_PATH: relativeExecutable,
+        }};
+        expect(await runJson(target, ["status"])).toMatchObject({pid: previous.pid, reason: "browser daemon is running"});
+        expect(result(await runJson(target, ["state"]))).toMatchObject({url: "about:blank"});
         const restarted = await runJson(fx, ["restart", "--headed", "--executable-path", `${relativeExecutable} `]);
         expect(restarted.restarted).toBe(true);
         expect(restarted.pid).not.toBe(previous.pid);
@@ -343,7 +366,7 @@ describe("browser CLI subprocess", () => {
         expect(result(await runJson(fx, ["cookies"]))).toEqual({cookies: []});
     }, 30_000);
 
-    test("runs primary and linked worktree daemons independently with shared project evidence", async () => {
+    test.skipIf(!executablePath)("runs primary and linked worktree daemons independently with shared project evidence", async () => {
         const fx = fixture();
         fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
         const repo = join(fx.root, "linked tree");
@@ -370,6 +393,9 @@ describe("browser CLI subprocess", () => {
                 const path = join(dir, "page.png");
                 expect(result(await runJson(linked, ["screenshot", path]))).toMatchObject({path});
             }
+            const alias = join(fx.root, "browser-alias");
+            symlinkSync(join(project, "browser"), alias, "junction");
+            expect(result(await runJson(linked, ["screenshot", join(alias, "alias.png")]))).toMatchObject({path: join(runtime, "alias.png")});
             const flat = join(project, "browser", "flat.png");
             const saved = join(runtime, "flat.png");
             const shot = result(await runJson(linked, ["screenshot", flat]));
@@ -388,6 +414,8 @@ describe("browser CLI subprocess", () => {
             }));
             expect(readdirSync(directory).sort()).toEqual(["1024.png", "1440.png", "375.png", "768.png"]);
             expect(readdirSync(preview)).toEqual([]);
+            expect(result(await runJson(linked, ["responsive", join(alias, basename(preview)), "--widths", "375"])))
+                .toMatchObject({captures: [{width: 375, path: join(directory, "375.png")}]});
             const other = join(project, "browser", "worktrees", "other", basename(preview));
             expect((await run(linked, ["responsive", other])).stderr).toContain("outside the allowed directories");
             expect(readdirSync(repo).sort()).toEqual([".git", "page.html"]);

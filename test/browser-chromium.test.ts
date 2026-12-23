@@ -105,6 +105,7 @@ exports.chromium = {launch() {
     test("returns an unavailable capability without exposing the launch stack", () => {
         const status = probeBrowserCapability(import.meta.dir, {
             ...process.env,
+            PARAX_BROWSER_CDP_ENDPOINT: "",
             PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-browser-test-chromium",
         });
         expect(status).toEqual({

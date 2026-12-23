@@ -3,7 +3,6 @@
  * @fileoverview 解析浏览器命令并管理项目级浏览器守护进程
  */
 import {readFileSync} from "node:fs";
-import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
@@ -34,7 +33,7 @@ import {
     removeBrowserState,
     removeStaleBrowserState,
 } from "../lib/browser/browser-state.ts";
-import {PARAX_ENV, deriveSlug} from "../lib/config/settings.ts";
+import {PARAX_ENV, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git.ts";
 
 const {CDP_ENDPOINT, EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE} = BROWSER_LAUNCH_ENV;
@@ -520,7 +519,7 @@ function runtimeContext(): {
 } {
     const runtimeRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
     return {
-        stateRoot: resolve(process.env[PARAX_ENV.STATE_ROOT] ?? join(homedir(), ".parax")),
+        stateRoot: paraxStateRoot(),
         slug: process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env.SLUG?.trim() || deriveSlug(),
         runtimeRoot,
         runtimeVersion: packageVersion(runtimeRoot),
@@ -607,6 +606,10 @@ async function main(argv: readonly string[]): Promise<void> {
     };
     if (parsed.command === "status") {
         const daemon = await browserDaemonStatus(common);
+        if (process.env.PARAX_BROWSER_DAEMON_ONLY === "1") {
+            console.log(JSON.stringify(daemon));
+            return;
+        }
         const running = daemon.running === true;
         let capability: ReturnType<typeof probeBrowserCapability>;
         if (running) {

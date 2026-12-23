@@ -94,7 +94,7 @@
 | AGY 安装与离线构建 | 替换已提供的安装路径再计量；两根齐全时按实际限制，离线预留 1,024 字节 | `agyDocuments` | 变更两根长度，检查正文和跨 Skill 引用 |
 | AGY 成品超限 | 入口正文上限 24,000 字节；所有文件上限 46,080 字节、800 行。超限正文完整移到有序引用块，独立计算空行，不拆普通与列表围栏、缩进代码、引用表格、命令替换、续行命令和 heredoc；单块或索引仍超限则报错 | `agyBlocks`、`agyDocuments` | 核对 UTF-8、行数、顺序、拼回原文和超大围栏失败 |
 | 外部宿主没指定 `PARAX_GENERATED_ROOT` | 报错，退出 1，不写盘 | 宿主配置校验后、准备公共内容和读取模板前 | 不设输出目录时 Codex 构建失败，仓库里不出现 `.agents` |
-| Codex 和 AGY 遇到 `SECTION` | 内联分段并继续解析其中的占位，输出 `SKILL.md` 时统一成 LF | `genSection`（[gen-sections](resolvers/gen-sections.md#flow)） | `test/section-mechanism.test.ts`：Codex 和 AGY 内联分段并解析嵌套占位 |
+| Codex 和 AGY 遇到 `SECTION` | 内联分段并继续解析其中的占位，输出 `SKILL.md` 时统一成 LF | `genSection`（[gen-sections](resolvers/gen-sections.md#flow)） | `test/section-mechanism.test.ts` 核对 Codex 内联分段和嵌套占位；`test/host-suppression.test.ts` 核对 AGY Review 的内联对抗评审内容 |
 | 宿主配置了工具名映射 | Claude 在替换占位后、调用名改写前替换工具名；外部宿主在路径替换之后再替换工具名 | `applyToolRewrites` | 路径和工具名映射有重叠时，按先路径后工具名得到结果 |
 | 外部宿主的输出目录指回同一源 Skill 目录 | 跳过该 Skill 的主文件和元数据，打印跳过说明，不计入已构建或已比对的 Skill 数 | 按目录判断，无需先有 Claude 主文件 | 原构建遇到回指目录时保留 Claude 产物；主文件尚未生成时也能认出同一目录 |
 | 三家宿主写 `llms.txt` 和 `docs/TODOS-format.md` | 内容在构建开始时生成；普通构建等本次的技能文件都写完后才写入，生成技能文件时报错就不写；`--dry-run` 与磁盘比较 | `main()` 两个分支在技能文件之后的公共产物写入 | `test/gen-skill-docs.test.ts`：Codex 临时构建写出两个公共文件；`test/llms-txt-shape.test.ts`：已提交的 `llms.txt` 与模板一致；模板含未知占位时构建失败，两个公共文件保持原样 |

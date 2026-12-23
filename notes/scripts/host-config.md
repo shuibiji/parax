@@ -8,7 +8,7 @@
 
 - 按名称取配置时只认登记表里登记的宿主名；命令行参数先按宿主名、再按别名解析；都对不上就报错并列出合法宿主。
 - [构建入口](gen-skill-docs.md#flow)在检查输出目录前调用 `validateHostConfig` 校验非 Claude 宿主配置；有错就逐条打印 `host-config [<宿主名>]: <错误>` 并以 1 退出，不检查输出目录或写文件。
-- 安装入口处理帮助请求、检查技能目录后再调用 `validateAllConfigs`；卸载和平台探测在实际操作前调用它。三个入口有错就逐条打印 `host-config: <错误>` 并以 1 结束，不再往下执行（`setup.ts`、`bin/parax-uninstall.ts`、`bin/parax-platform-detect.ts`）；体检只读配置（`bin/parax-doctor.ts`）。
+- 安装入口处理帮助请求、检查技能目录后再调用 `validateAllConfigs`；卸载在实际操作前调用它。两个入口有错就逐条打印 `host-config: <错误>` 并以 1 结束，不再往下执行（`setup.ts`、`bin/parax-uninstall.ts`）；体检只读配置（`bin/parax-doctor.ts`）。
 
 字段按用途分：
 
@@ -59,7 +59,7 @@
 ```text
 每个配置先单独校验，错误前加 [宿主名]
 继续检查 name、hostSubdir、globalRoot，有重复就记错
-安装、卸载、平台探测拿到结果
+安装和卸载入口拿到结果
  ├─ 没有错误 ─▶ 继续执行
  └─ 有错误 ─▶ 逐条打印 host-config: <错误>，以 1 结束
 ```
@@ -84,7 +84,7 @@
 | 全部宿主一起校验 | 没有错误 | `validateAllConfigs` | `test/host-config.test.ts`：已注册宿主一起通过 |
 | `name`、`hostSubdir` 或 `globalRoot` 重复 | 记错，写明两个宿主 | 同上 | `test/host-config.test.ts`：报告三种重复 |
 | 单个配置有错 | 错误前加宿主名 | 同上 | `test/host-config.test.ts`：错误带宿主名前缀 |
-| `validateAllConfigs` 返回错误 | 逐条打印 `host-config: <错误>`，以 1 结束，不再继续 | `setup.ts` 先处理帮助请求，继续安装时检查技能目录，再校验配置；`bin/parax-uninstall.ts` 和 `bin/parax-platform-detect.ts` 在实际操作前校验 | 三个入口各自在校验报错后以 1 结束，安装目录不变 |
+| `validateAllConfigs` 返回错误 | 逐条打印 `host-config: <错误>`，以 1 结束，不再继续 | `setup.ts` 先处理帮助请求，继续安装时检查技能目录，再校验配置；`bin/parax-uninstall.ts` 在实际操作前校验 | 两个入口各自在校验报错后以 1 结束，安装目录不变 |
 
 ## Dependencies
 

@@ -87,10 +87,10 @@ function gitNativeBase(): string {
     if (symbolic) {
         return symbolic.replace(/^refs\/remotes\/origin\//, "");
     }
-    if (sh("git", ["rev-parse", "--verify", "origin/main"])) {
+    if (sh("git", ["rev-parse", "--verify", "refs/remotes/origin/main"])) {
         return "main";
     }
-    if (sh("git", ["rev-parse", "--verify", "origin/master"])) {
+    if (sh("git", ["rev-parse", "--verify", "refs/remotes/origin/master"])) {
         return "master";
     }
     return "";
@@ -112,7 +112,11 @@ function detectBaseBranch(platform: Platform, fallbackBase = "main"): string {
     if (!base) {
         base = gitNativeBase();
     }
-    return base || fallbackBase;
+    if (base) {
+        return base;
+    }
+    process.stderr.write("BASE_SOURCE: fallback\n");
+    return fallbackBase;
 }
 
 /**

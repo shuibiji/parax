@@ -4,8 +4,8 @@
  */
 
 import {appendFileSync, mkdirSync} from "node:fs";
-import {homedir} from "node:os";
 import {join} from "node:path";
+import {paraxStateRoot} from "../../lib/config/settings.ts";
 import {directiveFor, isErrorResponse, readSessionKind} from "../../lib/question-fallback.ts";
 
 /**
@@ -23,27 +23,19 @@ interface HookStdin {
 type FallbackEvent = "PostToolUse" | "PostToolUseFailure";
 
 /**
- * 计算 ParaX 状态根目录
- * @returns 状态根目录
- */
-function stateRoot(): string {
-    return process.env.PARAX_STATE_ROOT || join(homedir(), ".parax");
-}
-
-/**
  * 将钩子错误追加到本地日志
  * @param message 错误信息
  */
 function logHookError(message: string): void {
     try {
-        const root = stateRoot();
+        const root = paraxStateRoot();
         mkdirSync(root, {recursive: true});
         appendFileSync(
             join(root, "hook-errors.log"),
             `${new Date().toISOString()} auq-error-fallback-hook: ${message}\n`,
         );
     } catch {
-        // 钩子日志失败不能阻断宿主会话
+        // 写日志失败时继续宿主会话
     }
 }
 

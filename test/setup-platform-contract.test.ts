@@ -87,7 +87,7 @@ describe("Setup platform contract", () => {
         for (const [file, roots] of [
             ["lib/platform/codex-hooks.ts", ["canonical"]],
             ["setup.ts", ["canonical"]],
-            ["bin/parax-doctor.ts", ["legacyRoot"]],
+            ["bin/parax-doctor.ts", ["legacyRoot", "legacyRoot"]],
             ["bin/parax-uninstall.ts", ["legacySkills"]],
         ] as const) {
             const code = source(file);

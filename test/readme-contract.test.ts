@@ -79,6 +79,7 @@ describe("split bilingual README contract", () => {
             expect(text).toContain('srcset="assets/readme/parax-hero-light.svg"');
             expect(text).toContain('src="assets/readme/parax-hero-light.svg"');
             expect(text).not.toContain("img.shields.io");
+            expect(text).not.toContain("](notes/");
         }
     });
 
@@ -129,6 +130,7 @@ describe("split bilingual README contract", () => {
     test("both documents retain the supported installation and lifecycle commands", () => {
         for (const text of DOCUMENTS) {
             const base = "https://github.com/shuibiji/parax/releases/latest/download";
+            expect(text).toMatch(/Windows.*Node\.js/);
             const lines = text.split("\n");
             for (const command of [
                 `curl -fsSL ${base}/install.sh | sh`,
@@ -137,7 +139,7 @@ describe("split bilingual README contract", () => {
                 '$f = Join-Path $env:TEMP "parax-install.ps1"',
                 `irm ${base}/install.ps1 -OutFile $f`,
                 "& $f -TargetHost claude -Version 1.0.0",
-                "git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts",
+                "git clone https://github.com/shuibiji/parax.git parax && cd parax && bun install --frozen-lockfile && bun setup.ts",
                 "parax setup --host both",
                 "parax setup --host agy",
                 "parax setup --host all",

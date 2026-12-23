@@ -399,7 +399,7 @@ function nearestExisting(path: string): {existing: string; suffix: string[]} {
         suffix.unshift(cursor.slice(parent.length + (parent.endsWith(sep) ? 0 : 1)));
         cursor = parent;
     }
-    return {existing: realpathSync(cursor), suffix};
+    return {existing: realpathSync.native(cursor), suffix};
 }
 
 /**

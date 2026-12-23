@@ -14,7 +14,7 @@ import {
 } from "@clack/prompts";
 import {compareEfforts, type AgentCatalog, type previewAgentCatalog} from "../agents/catalog";
 import {AGENT_NAMES, type AgentName} from "../agents/driver";
-import {DEFAULT_PROTECTED_BRANCHES} from "../safety/branch-guard";
+import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "../safety/branch-guard";
 import type {ProjectSettingsChange, ProjectSettings, readProjectSnapshot} from "./settings";
 
 /**
@@ -410,7 +410,8 @@ async function editProject(state: ConfigMenuState, selected: ConfigMenuSpec[], b
                 {value: "custom branch", label: "Custom"},
             ]});
             if (value === "custom branch") {
-                value = await api.text({message, initialValue: "", validate: input => input ? undefined : "Enter a branch name"});
+                value = await api.text({message, initialValue: "",
+                    validate: input => input && validateBranchName(input).valid ? undefined : "Enter a valid Git branch name"});
             }
             if (api.isCancel(value)) {
                 return false;

@@ -12,7 +12,6 @@ import {
     rmSync,
     statSync,
 } from "node:fs";
-import {homedir} from "node:os";
 import {isAbsolute, join, resolve} from "node:path";
 
 import {
@@ -22,10 +21,11 @@ import {
 import {writeFileAtomic} from "../../lib/atomic-file.ts";
 import {
     checkFreezeBoundary,
+    freezeProjectSlug,
     freezeStatePath,
     readFreezeBoundary,
 } from "../../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "../../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, paraxStateRoot} from "../../lib/config/settings.ts";
 
 /**
  * Codex Hook 输入字段
@@ -49,14 +49,6 @@ interface PendingApproval {
 }
 
 /**
- * 返回 ParaX 状态根目录
- * @returns 状态根目录
- */
-function stateRoot(): string {
-    return resolve(process.env.PARAX_STATE_ROOT || join(homedir(), ".parax"));
-}
-
-/**
  * 将原生会话编号转换为独立的安全目录名
  * @param sessionId Codex 会话编号
  */
@@ -65,7 +57,7 @@ function sessionStateDir(sessionId: unknown): string {
         throw new Error("current session identity is unavailable");
     }
     assertAbsoluteStateRoot();
-    return join(stateRoot(), "codex-hooks", "sessions", `session-${encodeURIComponent(sessionId)}`);
+    return join(paraxStateRoot(), "codex-hooks", "sessions", `session-${encodeURIComponent(sessionId)}`);
 }
 
 /**
@@ -260,7 +252,7 @@ function handleFreezeControl(input: CodexHookInput, command: string): boolean {
     if (typeof input.cwd !== "string" || !isAbsolute(input.cwd) || !statSync(input.cwd).isDirectory()) {
         throw new Error("Freeze activation requires the native request cwd");
     }
-    const slug = process.env.SLUG ?? deriveSlug(input.cwd, false);
+    const slug = freezeProjectSlug(input.cwd);
     freezeStatePath(slug);
     mkdirSync(dir, {recursive: true, mode: 0o700});
     chmodSync(dir, 0o700);
@@ -268,7 +260,7 @@ function handleFreezeControl(input: CodexHookInput, command: string): boolean {
     process.stdout.write(JSON.stringify({hookSpecificOutput: {
         hookEventName: "PreToolUse",
         additionalContext: JSON.stringify({
-            mode: "freeze", active: true, session_id: input.session_id, slug, state_root: stateRoot(),
+            mode: "freeze", active: true, session_id: input.session_id, slug, state_root: resolve(paraxStateRoot()),
         }),
     }}));
     return true;
@@ -336,7 +328,7 @@ function enforceFreeze(input: CodexHookInput, command: string): boolean {
     if (typeof cwd !== "string" || !isAbsolute(cwd)) {
         throw new Error("Freeze request cwd must be absolute");
     }
-    const slug = process.env.SLUG ?? deriveSlug(cwd, false);
+    const slug = freezeProjectSlug(cwd);
     const boundary = readFreezeBoundary(freezeStatePath(slug));
     if (boundary === null) {
         return false;

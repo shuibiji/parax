@@ -57,6 +57,7 @@ beforeEach(() => {
         ...process.env,
         HOME: home,
         PARAX_STATE_ROOT: stateRoot,
+        PARAX_SUPERVISED_JOB_ID: undefined,
     };
 });
 

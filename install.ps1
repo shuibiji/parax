@@ -105,18 +105,26 @@ if (Test-Path -LiteralPath $ReleaseDir) {
         }
     }
 }
-$env:PARAX_INSTALL_METHOD = 'release'
-$env:PARAX_INSTALL_SOURCE = $Base
-& $BunExe "$ReleaseDir\setup.ts" @SetupArgs
-if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
+$PreviousMethod = $env:PARAX_INSTALL_METHOD
+$PreviousSource = $env:PARAX_INSTALL_SOURCE
+try {
+    $env:PARAX_INSTALL_METHOD = 'release'
+    $env:PARAX_INSTALL_SOURCE = $Base
+    & $BunExe "$ReleaseDir\setup.ts" @SetupArgs
+    $SetupExit = $LASTEXITCODE
+} finally {
+    $env:PARAX_INSTALL_METHOD = $PreviousMethod
+    $env:PARAX_INSTALL_SOURCE = $PreviousSource
+}
+if ($SetupExit -ne 0) {
+    exit $SetupExit
 }
 
 [IO.Directory]::CreateDirectory($BinDir) | Out-Null
 Set-Content -LiteralPath $Launcher -Encoding Oem -Value @(
     '@rem parax-managed-launcher'
     '@set /p "v="<"%USERPROFILE%\.parax\install\current-version"'
-    "`"$BunExe`" `"%USERPROFILE%\.parax\install\releases\%v%\bin\parax.ts`" %*"
+    "@`"$BunExe`" `"%USERPROFILE%\.parax\install\releases\%v%\bin\parax.ts`" %*"
 )
 $Pointer = "$InstallRoot\current-version"
 [IO.File]::WriteAllText("$Pointer.$PID", "$Version`n", [Text.Encoding]::ASCII)

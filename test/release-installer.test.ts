@@ -251,15 +251,25 @@ test("PowerShell binds named switches, gates activation and emits the Windows la
     ]);
     expect(ps).not.toMatch(/\$Host\b|Add-Type|SHA-?256/i);
     expect(ps).toContain('& "$env:SystemRoot\\System32\\tar.exe" -xzf');
-    expect(ps).toMatch(/& \$BunExe "\$ReleaseDir\\setup\.ts" @SetupArgs\s+if \(\$LASTEXITCODE -ne 0\) \{\s+exit \$LASTEXITCODE\s+\}/);
-    const gate = ps.indexOf("exit $LASTEXITCODE");
+    const setup = ps.indexOf('& $BunExe "$ReleaseDir\\setup.ts" @SetupArgs');
+    expect(setup).toBeGreaterThan(0);
+    expect(ps.slice(setup)).toMatch(/@SetupArgs\s+\$SetupExit = \$LASTEXITCODE\s+\} finally \{/);
+    expect(ps).toMatch(/if \(\$SetupExit -ne 0\) \{\s+exit \$SetupExit\s+\}/);
+    const gate = ps.indexOf("exit $SetupExit");
+    for (const [name, saved] of [["METHOD", "$PreviousMethod"], ["SOURCE", "$PreviousSource"]]) {
+        const variable = `$env:PARAX_INSTALL_${name}`;
+        const save = ps.indexOf(`${saved} = ${variable}`);
+        expect(save).toBeGreaterThan(0);
+        expect(ps.indexOf(`${variable} = `)).toBeGreaterThan(save);
+        expect(ps.slice(setup, gate)).toContain(`${variable} = ${saved}`);
+    }
     expect(ps.indexOf("[IO.File]::WriteAllText(")).toBeGreaterThan(gate);
     expect(ps).toContain('"$Version`n", [Text.Encoding]::ASCII)');
     expect(ps).toContain('[IO.File]::Replace("$Pointer.$PID", $Pointer,');
     expect(ps.indexOf("Set-Content -LiteralPath $Launcher")).toBeGreaterThan(gate);
     expect(ps.match(/-Value @\(\r?\n([\s\S]*?)\r?\n\)/)?.[1]?.split(/\r?\n/).map(line => line.trim())).toEqual([
         "'@rem parax-managed-launcher'", "'@set /p \"v=\"<\"%USERPROFILE%\\.parax\\install\\current-version\"'",
-        '"`"$BunExe`" `"%USERPROFILE%\\.parax\\install\\releases\\%v%\\bin\\parax.ts`" %*"',
+        '"@`"$BunExe`" `"%USERPROFILE%\\.parax\\install\\releases\\%v%\\bin\\parax.ts`" %*"',
     ]);
     const shell = Bun.which("pwsh") ?? Bun.which("powershell");
     if (shell) {

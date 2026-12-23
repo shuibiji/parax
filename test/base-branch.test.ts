@@ -245,6 +245,25 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: master\n");
     });
 
+    test("ignores tags named like remote branches and marks only the fallback", () => {
+        const fx = fixture();
+        fakeCommand(fx, "gh", "exit 1");
+        fakeCommand(fx, "glab", "exit 1");
+        git(fx.repo, "tag", "origin/main");
+        git(fx.repo, "tag", "origin/master");
+        expect(run(fx, "--fallback-base", "trunk")).toEqual({
+            exitCode: 0,
+            stdout: "PLATFORM: unknown\nBASE_BRANCH: trunk\n",
+            stderr: "BASE_SOURCE: fallback\n",
+        });
+        git(fx.repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+        expect(run(fx)).toEqual({
+            exitCode: 0,
+            stdout: "PLATFORM: unknown\nBASE_BRANCH: main\n",
+            stderr: "",
+        });
+    });
+
     test.each([
         [[], "main"],
         [["--fallback-base", "trunk"], "trunk"],
@@ -256,7 +275,7 @@ esac`);
         expect(run(fx, ...args)).toEqual({
             exitCode: 0,
             stdout: `PLATFORM: unknown\nBASE_BRANCH: ${expected}\n`,
-            stderr: "",
+            stderr: "BASE_SOURCE: fallback\n",
         });
     });
 });

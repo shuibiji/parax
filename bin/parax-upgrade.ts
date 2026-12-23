@@ -203,6 +203,10 @@ function requireCommand(
     if (result.exitCode !== 0) {
         throw new Error(`${label} failed with exit ${result.exitCode}${result.stderr ? `: ${result.stderr}` : ""}`);
     }
+    // 两种安装方式的 Repair 成功后仍可能报告模型回退
+    if (env.PARAX_INSTALL_METHOD && result.stderr) {
+        console.warn(result.stderr);
+    }
     return result.stdout;
 }
 
@@ -474,9 +478,10 @@ function upgradeRequired(hosts: readonly OwnedHost[], local: string, target: str
  */
 function retireOldBrowser(root: string, version: string): void {
     const cli = [process.execPath, join(root, "bin", "parax-browser.ts")];
+    const env = {PARAX_STATE_ROOT: STATE_ROOT, PARAX_BROWSER_DAEMON_ONLY: "1"};
     const warning = "parax upgrade: browser check or stop was not completed: ";
     try {
-        const status = JSON.parse(requireCommand("browser status", [...cli, "status"], process.cwd()));
+        const status = JSON.parse(requireCommand("browser status", [...cli, "status"], process.cwd(), env));
         if (!status || status.ok !== true || typeof status.running !== "boolean") {
             return console.warn(`${warning}browser status is unknown`);
         }
@@ -505,7 +510,7 @@ function retireOldBrowser(root: string, version: string): void {
             );
             return;
         }
-        const stopped = JSON.parse(requireCommand("browser stop", [...cli, "stop"], process.cwd()));
+        const stopped = JSON.parse(requireCommand("browser stop", [...cli, "stop"], process.cwd(), env));
         if (!stopped || stopped.ok !== true || stopped.stopped !== true) {
             return console.warn(`${warning}browser stop did not confirm shutdown`);
         }

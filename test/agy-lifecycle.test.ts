@@ -94,7 +94,6 @@ test("installs final paths before splitting, passes strict AGY validation and pr
     expect(listed).toMatchObject({name: "parax", enabled: true, path: plugin, rules: ["AGENTS.md"]});
     expect(listed.skills).toHaveLength(29);
     expect(listed.hooks).toHaveLength(4);
-    expect(run([process.execPath, join(ROOT, "bin/parax-platform-detect.ts")])).toContain(`${skills} INSTALLED`);
     const alternate = join(sandbox, "alternate");
     const installed = Bun.spawnSync(["agy", "plugin", "install", plugin], {
         cwd: sandbox, env: {...env, HOME: alternate, USERPROFILE: alternate, GEMINI_HOME: join(alternate, ".gemini")},

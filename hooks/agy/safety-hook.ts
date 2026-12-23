@@ -5,10 +5,9 @@
 import {mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join, resolve} from "node:path";
 import {agyActive, agySessionDir} from "../../bin/parax-agy-safety.ts";
-import {deriveSlug} from "../../lib/config/settings.ts";
 import {CAREFUL_VERDICT, checkCareful} from "../../lib/safety/careful.ts";
 import {writeFileAtomic} from "../../lib/atomic-file.ts";
-import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
+import {checkFreezeBoundary, freezeProjectSlug, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
 
 interface SafetyEvent {
     hookEventName: string;
@@ -28,7 +27,7 @@ function boundaryPath(cwd: string): string {
     if (!isAbsolute(cwd) || !statSync(cwd).isDirectory()) {
         throw new Error("Freeze requires the native working directory");
     }
-    return freezeStatePath(process.env.SLUG ?? deriveSlug(cwd, false));
+    return freezeStatePath(freezeProjectSlug(cwd));
 }
 
 /**

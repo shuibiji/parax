@@ -324,10 +324,10 @@ export function removeCodexHooks(
     codexHome: string,
 ): CodexHooksChange {
     const path = join(resolve(codexHome), "hooks.json");
+    if (!existsSync(path)) {
+        return {path, changed: false, removed: 0, fileRemoved: false};
+    }
     return withFileLock(path, "Codex hooks", () => {
-        if (!existsSync(path)) {
-            return {path, changed: false, removed: 0, fileRemoved: false};
-        }
         const before = readFileSync(path, "utf8");
         const config = readHooksConfig(path);
         const removed = stripOwnedHooks(config, runtimeRoots);

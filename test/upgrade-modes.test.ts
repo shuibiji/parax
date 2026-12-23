@@ -37,6 +37,7 @@ if (process.env.FAKE_BROWSER_CALLS) {
     appendFileSync(process.env.FAKE_BROWSER_CALLS, JSON.stringify({
         command, args: process.argv.slice(2), cwd: process.cwd(),
         version: JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8")).version,
+        stateRoot: process.env.PARAX_STATE_ROOT,
         markerExists: existsSync(join(process.env.PARAX_STATE_ROOT, "just-upgraded-from")),
         slug: process.env.PARAX_PROJECT_SLUG ?? process.env.SLUG,
     }) + "\\n");
@@ -159,6 +160,9 @@ if (isOwnedRuntimeRoot(legacy) && process.env.FAKE_REPAIR_CASE !== "retained-leg
     rmSync(legacy, {recursive: true});
 }
 writeFileSync(join(process.env.TMPDIR, "REPAIR_APPLIED"), "applied");
+if (process.env.FAKE_REPAIR_WARNING) {
+    console.warn(process.env.FAKE_REPAIR_WARNING);
+}
 ${fail ? "process.exit(73);" : ""}
 `);
 }
@@ -318,6 +322,7 @@ function failFilesystem(fx: Fixture, operation: "cpSync" | "rmSync" | "renameSyn
     writeFileSync(preload, `
 import {mock} from "bun:test";
 import * as fs from "node:fs";
+import {sep} from "node:path";
 const original = {...fs};
 mock.module("node:fs", () => ({...original,
     ${operation}: (...args) => {
@@ -408,11 +413,15 @@ describe("installation-mode preserving upgrade", () => {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             prepareRelease(fx);
             fx.env.PARAX_STATE_ROOT = blank;
+            fx.env.FAKE_BROWSER_CALLS = join(fx.sandbox, "browser.jsonl");
+            fx.env.FAKE_BROWSER_STATUS = JSON.stringify({ok: true, running: true, runtimeVersion: PACKAGE.version, active: false, stopping: false});
             const root = join(fx.env.HOME, ".parax");
             writeFileSync(join(root, "last-update-check"), "old");
             writeFileSync(join(fx.sandbox, "last-update-check"), "keep");
             const result = run(fx, [process.execPath, UPGRADE, "--version", REMOTE_VERSION]);
             expect(result.exitCode, result.stderr).toBe(0);
+            const events = readFileSync(fx.env.FAKE_BROWSER_CALLS, "utf8").trim().split("\n").map(line => JSON.parse(line));
+            expect(events.map(event => [event.command, event.stateRoot])).toEqual([["status", root], ["stop", root]]);
             expect(existsSync(join(fx.sandbox, blank, "just-upgraded-from"))).toBe(false);
             expect(readFileSync(join(fx.sandbox, "last-update-check"), "utf8")).toBe("keep");
             expect(readFileSync(join(root, "just-upgraded-from"), "utf8")).toBe(`${PACKAGE.version}\n`);
@@ -435,9 +444,11 @@ describe("installation-mode preserving upgrade", () => {
         try {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             prepareRelease(fx);
+            fx.env.FAKE_REPAIR_WARNING = "Codex model fallback";
             const mirror = site.baseUrl + "/mirror";
             const result = run(fx, [process.execPath, UPGRADE, "--base-url", mirror]);
             expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.stderr).toContain("Codex model fallback");
             expect(JSON.parse(readFileSync(join(fx.runtime, ".parax-owned.json"), "utf8")).installation).toEqual({method: "release", baseUrl: mirror});
             expect(run(fx, [process.execPath, UPGRADE]).stdout).toBe(`PARAX_ALREADY_CURRENT ${REMOTE_VERSION} ${REMOTE_VERSION}\n`);
             expect(calls(fx)).toEqual(["/mirror/latest/download/VERSION", "/mirror/latest/download/VERSION"]);
@@ -815,7 +826,7 @@ describe("installation-mode preserving upgrade", () => {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             secondRuntime(fx, PACKAGE.version);
             prepareRelease(fx);
-            const result = run(fx, failFilesystem(fx, "cpSync", 'String(args[0]).includes("/.codex/")'));
+            const result = run(fx, failFilesystem(fx, "cpSync", 'String(args[0]).includes(sep + ".codex" + sep)'));
             expect(existsSync(join(fx.sandbox, "FAULT_APPLIED"))).toBe(true);
             expect(result.exitCode).not.toBe(0);
             expect(existsSync(join(fx.env.TMPDIR, "REPAIR_APPLIED"))).toBe(false);
@@ -866,7 +877,7 @@ describe("installation-mode preserving upgrade", () => {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             const second = secondRuntime(fx, PACKAGE.version);
             prepareRelease(fx);
-            const result = run(fx, failFilesystem(fx, "rmSync", 'String(args[0]).includes("/.codex/") && String(args[0]).includes(".parax-upgrade-backup-")'));
+            const result = run(fx, failFilesystem(fx, "rmSync", 'String(args[0]).includes(sep + ".codex" + sep) && String(args[0]).includes(".parax-upgrade-backup-")'));
             expect(existsSync(join(fx.sandbox, "FAULT_APPLIED"))).toBe(true);
             expect(result.exitCode, result.stderr).toBe(0);
             expect(result.stdout).toContain("PARAX_UPGRADE_OK");
@@ -1043,7 +1054,19 @@ describe("upgrade through the real browser CLI", () => {
             writeRepair(join(fx.env.HOME, ".parax/install/releases", REMOTE_VERSION, "setup.ts"), false, readFileSync(join(ROOT, "bin", "parax-browser.ts"), "utf8"));
             mkdirSync(join(fx.runtime, "bin"), {recursive: true});
             cpSync(join(ROOT, "lib"), join(fx.runtime, "lib"), {recursive: true});
-            symlinkSync(join(ROOT, "node_modules"), join(fx.runtime, "node_modules"), "dir");
+            const probe = join(fx.sandbox, "chromium-launched");
+            if (scenario === "absent") {
+                const playwright = join(fx.runtime, "node_modules", "playwright");
+                mkdirSync(playwright, {recursive: true});
+                writeFileSync(join(playwright, "index.js"), `
+exports.request = {};
+exports.chromium = {executablePath: () => "", launch() {
+    require("node:fs").writeFileSync(${JSON.stringify(probe)}, "launched");
+    return {close() {}};
+}};`);
+            } else {
+                symlinkSync(join(ROOT, "node_modules"), join(fx.runtime, "node_modules"), "dir");
+            }
             fx.env.PARAX_PROJECT_SLUG = "upgrade-http";
             const stateFile = join(fx.env.PARAX_STATE_ROOT, "projects", "upgrade-http", "browser", "daemon.json");
             if (scenario !== "absent") {
@@ -1058,6 +1081,7 @@ describe("upgrade through the real browser CLI", () => {
             expect(result.exitCode, result.stderr).toBe(0);
             expect(result.stdout).toContain("PARAX_UPGRADE_OK");
             expect(result.stderr).not.toContain("Cannot find");
+            expect(existsSync(probe)).toBe(false);
             const requests = server ? readFileSync(server.requests, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
             const stops = requests.filter((request) => request.path === "/stop");
             expect(stops).toEqual(["idle", "stop-failed"].includes(scenario) ? [{path: "/stop", body: {force: false}}] : []);

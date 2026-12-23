@@ -12,11 +12,11 @@ import {
 } from "node:fs";
 import {join} from "node:path";
 
-import {slugCacheKey} from "../config/settings.ts";
 import type {BrowserRequest} from "./browser-commands.ts";
 import {
     acquireBrowserProfileLock,
     BROWSER_LAUNCH_ENV,
+    browserPathKey,
     browserPaths,
     browserProfileOwner,
     isProcessAlive,
@@ -186,15 +186,21 @@ interface EnsureBrowserDaemonOptions extends BrowserDaemonLocation {
  * @param status 已有实例的健康响应
  * @param env 启动环境
  */
-function matchesLaunchTarget(status: BrowserHealth, env?: Record<string, string>): boolean {
+function matchesLaunchTarget(status: BrowserHealth, env: Record<string, string> = {}): boolean {
     const {CDP_ENDPOINT, EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE} = BROWSER_LAUNCH_ENV;
-    const repo = env?.PARAX_BROWSER_REPO_ROOT;
-    if (repo && slugCacheKey(status.launchTarget?.PARAX_BROWSER_REPO_ROOT ?? "") !== slugCacheKey(repo)) {
+    const target = status.launchTarget;
+    const keys = env[CDP_ENDPOINT] ? [CDP_ENDPOINT] : [EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE];
+    if (!env[CDP_ENDPOINT] && target?.[CDP_ENDPOINT] && keys.some(key => env[key])) {
         return false;
     }
-    const keys = env?.[CDP_ENDPOINT] ? [CDP_ENDPOINT] : [EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE];
-    return !keys.some((key) => env?.[key] && (status.launchTarget?.[key] !== env[key]
-        || (!env[CDP_ENDPOINT] && status.launchTarget?.[CDP_ENDPOINT])));
+    return ["PARAX_BROWSER_REPO_ROOT", ...keys].every(key => {
+        const expected = env[key];
+        const actual = target?.[key];
+        if (!expected || actual === expected) {
+            return true;
+        }
+        return key !== CDP_ENDPOINT && key !== HEADLESS && !!actual && browserPathKey(actual) === browserPathKey(expected);
+    });
 }
 
 /**
@@ -303,6 +309,7 @@ export async function ensureBrowserDaemon(
                 PARAX_STATE_ROOT: options.stateRoot,
                 PARAX_PROJECT_SLUG: options.slug,
             };
+            delete env.PARAX_SUPERVISED_JOB_ID;
             if (!env[BROWSER_LAUNCH_ENV.CDP_ENDPOINT]) {
                 delete env[BROWSER_LAUNCH_ENV.CDP_ENDPOINT];
             }

@@ -4,15 +4,16 @@
 import {execFileSync, spawnSync} from "node:child_process";
 import {readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
+import {join} from "node:path";
 import {readExternalRoutes, resolveExternalRoute} from "../lib/agents/routes";
 import {readAgentCatalog} from "../lib/agents/catalog";
 import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents/driver";
 import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
 import {codexDriver} from "../lib/agents/codex.ts";
-import {withParaxDbReadOnly} from "../lib/db";
-import {expandTilde, writeJson} from "../lib/atomic-file.ts";
-import {assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot, projectDir} from "../lib/config/settings.ts";
+import {projectStateDir, withParaxDbReadOnly} from "../lib/db";
+import {writeJson} from "../lib/atomic-file.ts";
+import {deriveSlug, getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
 
 const drivers = {agy: agyDriver, claude: claudeDriver, codex: codexDriver};
 
@@ -174,12 +175,12 @@ function detect(): number {
         const requested = process.env.BASE_BRANCH?.trim();
         const preferred = requested || git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], true)
             .replace(/^refs\/remotes\/origin\//, "");
-        const candidates = preferred ? [`origin/${preferred}`, preferred] : [];
+        const candidates = preferred ? [`refs/remotes/origin/${preferred}`, `refs/heads/${preferred}`] : [];
         if (!requested) {
-            candidates.push("origin/main", "origin/master", "main", "master");
+            candidates.push("refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main", "refs/heads/master");
         }
-        const base = candidates.find((ref) => ref && git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], true));
-        const ancestor = git(["merge-base", base ?? requested ?? "main", "HEAD"]);
+        const base = candidates.find(ref => git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], true));
+        const ancestor = git(["merge-base", base ?? `refs/heads/${requested || "main"}`, "HEAD"]);
         const committed = git(["diff", "--name-only", ancestor, "HEAD", "--"]);
         const working = git(["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
         const diffExists = Boolean(committed || working);
@@ -206,8 +207,7 @@ function repositoryRoot(): string {
  * @param agent 外审目标
  */
 function sessionFile(repoRoot: string, agent: AgentName): string {
-    assertAbsoluteStateRoot();
-    return expandTilde(`${projectDir(deriveSlug(repoRoot))}/${agent}-session.json`);
+    return join(projectStateDir(paraxStateRoot(), deriveSlug(repoRoot)), `${agent}-session.json`);
 }
 
 /**

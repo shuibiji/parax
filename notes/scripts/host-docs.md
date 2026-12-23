@@ -4,13 +4,13 @@
 
 ## Purpose
 
-把模板渲染出来的 Skill 文字改写成各宿主需要的样子：Skill 名字、Skill 调用写法、frontmatter、Codex 版的安全 Skill 说明、Codex 元数据和路径。外审禁读清单保留[仓库边界](../codex-doc.md)中与 `agents/openai.yaml` 并列的 `.claude/skills/` 原文。其余安装路径按宿主改写。这些函数只处理传入的文字和配置，返回改写结果，不读写文件；需要警告时打印警告。
+把模板渲染出来的 Skill 文字改写成各宿主需要的样子：Skill 名字、Skill 调用写法、frontmatter、Codex 版的安全 Skill 说明、Codex 元数据和路径。外审禁读清单保留[仓库边界](../codex-doc.md)中与 `agents/openai.yaml` 并列的 `.claude/skills/` 原文。其余安装路径按宿主改写。路径改写还会读取 Codex 安装目录环境变量。各函数返回改写结果，不读写文件；需要警告时打印警告。
 
 谁在用：
 
 - [构建入口](gen-skill-docs.md#flow)：接收改写后的 Skill、分段和元数据内容，负责写入文件。
 - [技能索引](gen-llms-txt.md#flow)：读原模板头部的名字和说明，并按索引的严格或非严格模式处理解析错误。
-- `setup.ts`、`bin/parax-doctor.ts`、`bin/parax-platform-detect.ts`：只用取 Skill 名字的两个函数。
+- `setup.ts`、`bin/parax-doctor.ts`：用 `externalSkillName` 和 `generatedSkillName` 取 Skill 名字，用 `claudeRuntimePaths` 安装和核对 Claude Hook 命令。
 
 ## Flow
 
@@ -71,10 +71,12 @@ generateOpenAIYaml：interface 下写 display_name、short_description、default
 rewriteCrossSkillPaths：${PARAX_ROOT}/skills/<名字>/SKILL.md ─▶ <安装目录>/<生成的名字>/SKILL.md
   只改完整的 SKILL.md 文件名，SKILL.md.tmpl 保留源模板路径。返回的路径在使用时取 PARAX_SKILLS_ROOT；未设置或为空时，用 $HOME 下的 globalSkillRoot，缺这项配置就用 globalRoot 的上一级目录
 
+claudeRuntimePaths：把 ${PARAX_ROOT} 换成持久运行时目录；Windows 先把 Claude Hook 改成整段带引号的 .cmd 路径，运行时目录用正斜杠
+
 applyPathRewrites：保留外审清单中与 agents/openai.yaml 并列的禁读目录，其余路径按配置顺序逐条替换
  ├─ Claude：没有替换项
  ├─ AGY：运行时改为 ${PARAX_ROOT:-$HOME/.parax/agy-runtime}，技能目录为 .gemini/config/plugins/parax/skills，项目说明为 AGENTS.md
- └─ Codex：先把 ${PARAX_ROOT} 换成 ${PARAX_ROOT:-$HOME/.codex/parax}，再把 .claude/skills 换成 .agents/skills，最后把项目说明文件 CLAUDE.md 换成 AGENTS.md
+ └─ Codex：先把 ${PARAX_ROOT} 换成 ${PARAX_ROOT:-$HOME/.codex/parax}，再把 .claude/skills 换成 .agents/skills，再把项目说明文件 CLAUDE.md 换成 AGENTS.md。若设置了 PARAX_CODEX_INSTALL_SKILLS_ROOT，最后把 PARAX_SKILLS_ROOT 的默认目录改为该安装目录
 ```
 
 ## Branches
@@ -104,11 +106,13 @@ applyPathRewrites：保留外审清单中与 agents/openai.yaml 并列的禁读�
 | 跨 Skill 路径指向 `SKILL.md` | 返回安装路径；使用时优先取 `PARAX_SKILLS_ROOT`，未设置或为空时用 `$HOME` 下的 `globalSkillRoot`；缺这项配置则用 `globalRoot` 的上一级目录 | `rewriteCrossSkillPaths` | `test/host-docs.test.ts`：核对配置与缺省 `globalSkillRoot` 时的生成名和根目录回退表达式 |
 | 跨 Skill 路径指向 `SKILL.md.tmpl` | 本步保留源模板路径 | `rewriteCrossSkillPaths` | `test/host-docs.test.ts`：同一输入中的模板路径保留，正式文件路径改写 |
 | 外审提示中的仓库禁读目录 | 保留与 `agents/openai.yaml` 并列的 `.claude/skills/` | `CLAUDE_SKILL_INSTALL_PATH` 与检查器共用 | `test/host-docs.test.ts`：两家外部宿主的 codex 与 plan 提示原文和安装路径分别核对 |
+| Claude 本机路径 | 使用运行时绝对路径，Windows 的 Hook 使用 `.cmd` 包装器 | `claudeRuntimePaths` | `test/setup-platform-contract.test.ts`、`test/release-install-doctor.test.ts` |
+| Codex 安装构建指定 `PARAX_CODEX_INSTALL_SKILLS_ROOT` | 用实际安装目录替换默认目录，运行时仍优先用 `PARAX_SKILLS_ROOT` | `applyPathRewrites` | `test/release-install-codex.test.ts` |
 | 宿主路径替换 | 按 Flow 中的配置顺序逐项替换 | `applyPathRewrites` | `test/host-docs.test.ts`：按顺序替换路径；Codex 产物里的项目说明文件写作 `AGENTS.md` |
 
 ## Dependencies
 
-`scripts/host-config.ts` 的 `HostConfig` 类型。
+`scripts/host-config.ts` 的 `HostConfig` 类型和 `setup.ts` 传入的 `PARAX_CODEX_INSTALL_SKILLS_ROOT`。
 
 ## Tests
 

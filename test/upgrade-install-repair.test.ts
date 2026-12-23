@@ -59,9 +59,12 @@ let afterStatus = "";
  */
 function run(command: string[], cwd: string, childEnv: Record<string, string> = {}): Result {
     process.stderr.write(`[fixture] start ${command.join(" ")}\n`);
+    const environment = {...process.env, ...childEnv};
+    delete environment.PARAX_INSTALL_METHOD;
+    delete environment.PARAX_INSTALL_SOURCE;
     const p = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...childEnv},
+        env: environment,
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -106,6 +109,7 @@ function env(
         PARAX_SKILLS_ROOT: "",
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
+        PARAX_INSTALL_ROOT: join(targetHome, ".parax", "install"),
         PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });

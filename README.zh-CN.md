@@ -17,7 +17,7 @@
   <a href="README.md">English</a>
 </p>
 
-ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过的交付流程。需求、决定、实现、测试、QA 和发布状态都会留下可继续读取的产物，下一阶段不必靠聊天记录猜上一阶段到底做了什么。
+ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过的交付流程。需求、决定、实现、测试、QA 和发布状态都记录在本机数据库和相关文件中，下一阶段不必靠聊天记录猜上一阶段到底做了什么。
 
 ## 为什么使用 ParaX
 
@@ -44,7 +44,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 </tr>
 </table>
 
-> **交接时要拿出实际成果。** ParaX 使用明确的 Markdown、JSON、JSONL 和真实命令结果，把已经完成的工作交给下一阶段。
+> **交接时要拿出实际成果。** ParaX 把项目记录保存在同一个本机数据库中（默认 `~/.parax/parax.db`），下一阶段可对照截图、日志和真实命令结果核验。
 
 运行原则很简单：
 
@@ -173,7 +173,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 `Git` · `Bun 1.3.8+` · 自动检测要求本机已安装 Claude Code、Codex、Antigravity 中至少一家的 CLI
 
-发布版安装脚本会在 Bun 缺失或版本过低时自动安装所需版本。
+发布版安装脚本会在 Bun 缺失或版本过低时自动安装所需版本。原生 Windows 请先安装 Node.js，Setup 会用 `node` 检查 Playwright Chromium。
 
 ### macOS / Linux / WSL2
 
@@ -204,7 +204,7 @@ irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 -OutF
 ### 从 Git 源码安装（开发用）
 
 ```bash
-git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts
+git clone https://github.com/shuibiji/parax.git parax && cd parax && bun install --frozen-lockfile && bun setup.ts
 ```
 
 从源码安装后，在源码目录中用 `bun bin/parax.ts` 代替下文命令中的 `parax`。例如，用 `bun setup.ts --host claude` 选择 Claude Code，用 `bun bin/parax.ts upgrade` 从 Git 上游升级。
@@ -233,7 +233,7 @@ parax setup --host all
 | 跳过手动工程评审建议（`skip_eng_review`） | 关闭 |
 | 自动打开任务监控（`monitor_enabled`） | 关闭 |
 
-在交互终端运行 `parax monitor [--batch <id>]`，可只读查看当前项目或指定批次。第 18 项 `monitor_enabled` 默认关闭，手动查看不受影响。脚本可用 `parax status --json`。运行 `parax --help` 可查看全部 [14 项公共命令](notes/orchestration-doc.md#entry-points)。
+在交互终端运行 `parax monitor [--batch <id>]`，可只读查看当前项目或指定批次。第 18 项 `monitor_enabled` 默认关闭，手动查看不受影响。脚本可用 `parax status --json`。运行 `parax --help` 可查看全部 14 项公共命令。
 
 执行 `parax config set monitor_enabled true` 后，在 tmux 中启动或恢复批次时会自动打开监视器。受管主步启动后可为任务打开只读 viewer，跟读标准输出和标准错误。外审不开 viewer，关闭 viewer 不影响任务。批次完成或取消时关闭本批自动窗格，失败或阻塞时留窗供排查。原生 Windows、无 tmux、窗格已放大或尺寸过小时，任务照常在后台运行。
 
@@ -348,7 +348,7 @@ parax config
 
 - **找不到 Skill：** 先运行 Doctor，确认所有权后再运行 Repair。
 - **Codex 需要登录：** 运行 `codex login`；Setup 不读取也不复制凭据内容。
-- **Browser 无法启动：** 运行 `parax setup` 按需补装 Playwright Chromium，修复模式会跳过下载。要使用已有的 Chrome 或 Chromium，可用 `PARAX_BROWSER_EXECUTABLE_PATH` 指定可执行文件。
+- **Browser 无法启动：** 原生 Windows 先检查 `PATH` 中能否找到 `node`。运行 `parax setup` 按需补装 Playwright Chromium，修复模式会跳过下载。要使用已有的 Chrome 或 Chromium，可用 `PARAX_BROWSER_EXECUTABLE_PATH` 指定可执行文件。
 - **Git 升级被拒绝：** 提交或 stash ParaX 源码目录中的改动，并确认当前分支已经关联上游分支。
 - **已经存在不属于 ParaX 的同名安装：** 请自行移动或删除那项注册。ParaX 不会覆盖它。
 

@@ -11,6 +11,7 @@ import {
     readFileSync,
     rmSync,
     symlinkSync,
+    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -47,9 +48,13 @@ let beforeStatus = "";
  * @param cwd 工作目录
  */
 function run(command: string[], cwd: string): Result {
+    const childEnv = {...process.env, ...env};
+    delete childEnv.PARAX_SKILLS_ROOT;
+    delete childEnv.PARAX_INSTALL_METHOD;
+    delete childEnv.PARAX_INSTALL_SOURCE;
     const result = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...env},
+        env: childEnv,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -77,6 +82,7 @@ beforeAll(() => {
     sandbox = mkdtempSync(join(tmpdir(), "p-src-"));
     source = join(sandbox, "source");
     env = lifecycleEnvironment(sandbox, {
+        USERPROFILE: join(sandbox, "home"),
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
         GEMINI_HOME: join(sandbox, "home/.gemini"),
         CODEX_API_KEY: "test-only-key",
@@ -219,6 +225,12 @@ describe("Git source installation", () => {
         expect(existsSync(join(source, ".agents"))).toBe(false);
     });
 
+    test("setup subprocesses use the temporary home for the Windows user profile", () => {
+        const profile = run([process.execPath, "-e", "process.stdout.write(process.env.USERPROFILE ?? '')"], source);
+        expect(profile.exitCode, profile.stderr).toBe(0);
+        expect(profile.stdout).toBe(env.HOME);
+    });
+
     test("normal rerun preserves explicit user configuration",() => {
         expect(JSON.parse(configAfterRerun).filter((row: {source: string}) => row.source === "set")).toEqual([
             {key: "routing_declined", value: "true", source: "set"},
@@ -238,4 +250,19 @@ describe("Git source installation", () => {
             expect(value.installation).toEqual({method: "git", source});
         }
     });
+
+    test("failed runtime copies preserve every existing ownership marker", () => {
+        const markers = [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]
+            .map(dir => join(env.HOME, dir, ".parax-owned.json"));
+        const before = markers.map(path => readFileSync(path, "utf8"));
+        const manifest = join(source, "package.json");
+        const pkg = JSON.parse(readFileSync(manifest, "utf8"));
+        pkg.version = "999.0.0";
+        pkg.dependencies["parax-missing-dependency"] = "1.0.0";
+        writeFileSync(manifest, JSON.stringify(pkg));
+        const repair = run([process.execPath, join(source, "setup.ts"), "--repair", "--quiet"], source);
+        expect(repair.exitCode, repair.stderr).toBe(1);
+        expect(repair.stderr.match(/cannot resolve runtime dependency parax-missing-dependency/g)).toHaveLength(3);
+        expect(markers.map(path => readFileSync(path, "utf8"))).toEqual(before);
+    }, 30_000);
 });

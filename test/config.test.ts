@@ -288,7 +288,18 @@ esac`, {mode: 0o755});
         });
     });
 
-    test("v2 snapshots stay unseeded and a failed batch rolls back settings and route changes", () => {
+    test.each([
+        [{project: {slug: "team-repo", branch: {base_branch: "bad name"}}}, "invalid base_branch"],
+        [{project: {slug: "../other"}}, "invalid project slug"],
+        [{concurrency: 0}, "positive integer"],
+    ] as const)("invalid batch %j leaves a cold database absent", (batch, message) => {
+        fixture(({env, state}) => {
+            expect(() => applyConfigChanges([], env, batch)).toThrow(message);
+            expect(existsSync(state)).toBe(false);
+        });
+    });
+
+    test("v2 snapshots stay unseeded and an invalid batch preserves settings and routes", () => {
         fixture(({state, run, env}) => {
             withParaxDb(state, db => db.run(`DROP TABLE parax_job_runs; DROP TABLE parax_jobs;
                 DROP TABLE parax_agent_model_efforts; DROP TABLE parax_agent_models; DROP TABLE parax_agents;
@@ -315,11 +326,13 @@ esac`, {mode: 0o755});
             const catalog = withParaxDbReadOnly(state, readAgentCatalog);
             writeFileSync(cache, JSON.stringify({models: [{slug: "gamma", visibility: "list", supported_reasoning_levels: []}]}));
             const catalogs = prepareAgentCatalog("codex", true, env);
+            withParaxDb(state, db => db.run(`CREATE TRIGGER fail_limit BEFORE UPDATE OF max_concurrency ON parax_user_configs
+                BEGIN SELECT RAISE(ABORT, 'concurrency write failed'); END`));
             expect(() => applyConfigChanges([{key: "update_check", label: "Update", action: "reset", previous: "false"}], env,
                 {refresh: "codex", catalogs, reviews: [{host: "agy", target: "codex", model: "gamma"}], globalPatterns: "one",
                     project: {slug: "rollback", cwd: env.HOME, branch: {base_branch: "main"}, carefulPatterns: "two", noTestBootstrap: true},
-                    concurrency: 0}))
-                .toThrow("positive integer");
+                    concurrency: 8}))
+                .toThrow("concurrency write failed");
             expect(withParaxDbReadOnly(state, readAgentCatalog)).toEqual(catalog);
             expect(run(0, "careful-patterns", "get", "--global")).toBe("");
             expect(withParaxDbReadOnly(state, db => db.query("SELECT * FROM parax_projects").all())).toEqual([]);

@@ -22,6 +22,12 @@ test.each(["\n", "\r", "\r\n"])("QA redaction stops at a JSON-escaped line break
     expect(JSON.parse(output).text).toBe(`entry token=[REDACTED]${lineBreak}password=[REDACTED]${lineBreak}═══ END UNTRUSTED WEB CONTENT ═══`);
 });
 
+test("QA preserves single-line JSON strings when redacting and reprocessing text", () => {
+    const output = redactText('{"text":"entry token=private","count":1}');
+    expect(output).toBe('{"text":"entry token=[REDACTED]","count":1}');
+    expect(redactText(output)).toBe(output);
+});
+
 test("QA redacts URL keys in JSON with escaped line breaks", () => {
     const value = JSON.stringify({"https://a.test/?token=demo": "a\nb"});
     expect(JSON.parse(redactText(value))).toEqual({"https://a.test/?token=%5BREDACTED%5D": "a\nb"});

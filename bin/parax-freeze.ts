@@ -5,11 +5,12 @@
 
 import {
     clearFreezeBoundary,
+    freezeProjectSlug,
     freezeStatePath,
     readFreezeBoundary,
     writeFreezeBoundary,
 } from "../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, paraxStateRoot} from "../lib/config/settings.ts";
 
 // Freeze 命令支持的操作
 const ACTIONS = ["activate", "set", "read", "clear"] as const;
@@ -59,7 +60,7 @@ function parseArgs(argv: readonly string[]): FreezeArgs {
  */
 function currentSlug(): string {
     assertAbsoluteStateRoot();
-    return process.env.SLUG ?? deriveSlug(process.cwd(), false);
+    return freezeProjectSlug(process.cwd());
 }
 
 /**

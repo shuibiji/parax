@@ -17,7 +17,7 @@
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-ParaX turns work done with AI into a delivery process you can inspect, resume, and verify. It records requirements, decisions, implementation, testing, QA, and release state in files and command results that the next phase can read instead of relying on chat memory.
+ParaX turns work done with AI into a delivery process you can inspect, resume, and verify. It records requirements, decisions, implementation, testing, QA, and release state in a local database and supporting files that the next phase can read instead of relying on chat memory.
 
 ## Why ParaX
 
@@ -44,7 +44,7 @@ Ship checks artifacts, tests, repository state, commits, and the remote result. 
 </tr>
 </table>
 
-> **“Done” is not evidence.** ParaX carries work between phases through explicit Markdown, JSON, JSONL, and real command results.
+> **“Done” is not evidence.** ParaX stores project records in one local database (`~/.parax/parax.db` by default). Screenshots, logs, and command results provide the supporting evidence.
 
 The operating rules are simple:
 
@@ -173,7 +173,7 @@ For an explicit second opinion, `/parax:codex` and `/parax-codex` ask Codex by d
 
 `Git` · `Bun 1.3.8+` · at least one host CLI (Claude Code, Codex, or Antigravity) for automatic host detection
 
-The release installers set up Bun automatically if it is missing or too old.
+The release installers set up Bun automatically if it is missing or too old. On native Windows, install Node.js first: Setup uses `node` to check Playwright Chromium.
 
 ### macOS / Linux / WSL2
 
@@ -204,7 +204,7 @@ irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 -OutF
 ### Install from Git for development
 
 ```bash
-git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts
+git clone https://github.com/shuibiji/parax.git parax && cd parax && bun install --frozen-lockfile && bun setup.ts
 ```
 
 In the checkout, use `bun bin/parax.ts` in place of `parax` in the commands below. For example, use `bun setup.ts --host claude` to select Claude Code or `bun bin/parax.ts upgrade` to update from Git.
@@ -233,7 +233,7 @@ The seven global keys have built-in defaults. Setup does not write a ParaX prefe
 | Skip manual engineering review recommendations (`skip_eng_review`) | Off |
 | Automatically open the task monitor (`monitor_enabled`) | Off |
 
-Run `parax monitor [--batch <id>]` in an interactive terminal to watch the current project or one batch. The monitor is read-only and works even when item 18 (`monitor_enabled`) is off. Use `parax status --json` in scripts. `parax --help` lists all 14 [public commands](notes/orchestration-doc.md#entry-points).
+Run `parax monitor [--batch <id>]` in an interactive terminal to watch the current project or one batch. The monitor is read-only and works even when item 18 (`monitor_enabled`) is off. Use `parax status --json` in scripts. `parax --help` lists all 14 public commands.
 
 Run `parax config set monitor_enabled true` to open a monitor automatically in tmux when starting or resuming a batch. Each managed main step can open a read-only viewer for its job's stdout and stderr. External reviews open no viewer. Closing a viewer leaves the job running. Completion or cancellation closes the batch's automatic panes; failures and blocked jobs leave them open for inspection. On native Windows, outside tmux, or in a zoomed or small pane, jobs continue in the background.
 
@@ -348,7 +348,7 @@ parax config
 
 - **A Skill is missing:** run Doctor, then Repair after ownership is confirmed.
 - **Codex needs authentication:** run `codex login`; Setup never reads or copies credential contents.
-- **Browser checks cannot start:** run `parax setup` to install Playwright Chromium if needed. Repair skips this download. To use an existing Chrome or Chromium executable, set `PARAX_BROWSER_EXECUTABLE_PATH`.
+- **Browser checks cannot start:** on native Windows, check that `node` is on `PATH`. Run `parax setup` to install Playwright Chromium if needed. Repair skips this download. To use an existing Chrome or Chromium executable, set `PARAX_BROWSER_EXECUTABLE_PATH`.
 - **Git upgrade is refused:** commit or stash changes in the recorded ParaX checkout and verify that the branch has an upstream.
 - **A same-name foreign installation exists:** move or remove that registration yourself. ParaX will not overwrite it.
 

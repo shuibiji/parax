@@ -3,7 +3,7 @@
  */
 
 import {Database} from "bun:sqlite";
-import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
     existsSync,
@@ -16,7 +16,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -29,6 +29,8 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hooks", "claude", "recovery-hook");
+const WINDOWS = process.platform === "win32";
+const HOOK_COMMAND = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${HOOK}.cmd""`] : [HOOK];
 const HOOKS_CONFIG = join(ROOT, "hooks", "claude", "hooks.json");
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
 
@@ -36,6 +38,7 @@ let home = "";
 let project = UNINITIALIZED_DIR;
 let transcript = "";
 let fakeBin = "";
+let fakeClaude = "";
 let callLog = "";
 let env: NodeJS.ProcessEnv;
 
@@ -89,7 +92,8 @@ function runHook(
     input: unknown,
     overrides: NodeJS.ProcessEnv = {},
 ): {status: number | null; stdout: string; stderr: string} {
-    const result = spawnSync(HOOK, [], {
+    const result = spawnSync(HOOK_COMMAND[0]!, HOOK_COMMAND.slice(1), {
+        windowsVerbatimArguments: WINDOWS,
         input: typeof input === "string" ? input : JSON.stringify(input),
         encoding: "utf8",
         timeout: 5000,
@@ -160,17 +164,10 @@ function processAlive(pid: number): boolean {
     }
 }
 
-beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), "parax-claude-recovery-hook-"));
-    project = join(home, "project");
-    transcript = join(home, "transcript.jsonl");
-    fakeBin = join(home, "bin");
-    callLog = join(home, "claude-calls.jsonl");
-    mkdirSync(project, {recursive: true});
-    mkdirSync(fakeBin, {recursive: true});
-    writeFileSync(transcript, "");
-    const fakeClaude = join(fakeBin, "claude");
-    writeFileSync(fakeClaude, `#!/usr/bin/env bun
+beforeAll(async () => {
+    fakeBin = mkdtempSync(join(tmpdir(), "parax-fake-cli-"));
+    const script = join(fakeBin, WINDOWS ? "claude.ts" : "claude");
+    writeFileSync(script, `#!/usr/bin/env bun
 import {appendFileSync, readFileSync} from "node:fs";
 const delay = Number(process.env.PARAX_FAKE_CLAUDE_DELAY_MS ?? "0");
 if (process.env.PARAX_FAKE_CLAUDE_IGNORE_TERM === "true") {
@@ -189,7 +186,8 @@ const callCount = readFileSync(process.env.PARAX_FAKE_CLAUDE_LOG!, "utf8")
     .filter(Boolean)
     .length;
 if (process.env.PARAX_FAKE_CLAUDE_REFAIL === "true" && callCount === 1) {
-    Bun.spawnSync([process.env.PARAX_FAKE_RECOVERY_HOOK!], {
+    Bun.spawnSync(JSON.parse(process.env.PARAX_FAKE_RECOVERY_HOOK!), {
+        windowsVerbatimArguments: process.platform === "win32",
         stdin: Buffer.from(process.env.PARAX_FAKE_FAILURE_PAYLOAD!),
         stdout: "ignore",
         stderr: "ignore",
@@ -202,12 +200,33 @@ if (delay > 0) {
 }
 process.exit(Number(process.env.PARAX_FAKE_CLAUDE_EXIT ?? "0"));
 `);
-    chmodSync(fakeClaude, 0o755);
+    // 直接启动替身进程，让超时测试检查的进程号与工作进程持有的相同
+    if (WINDOWS) {
+        fakeClaude = join(fakeBin, "claude.exe");
+        await Bun.build({entrypoints: [script], compile: {outfile: fakeClaude}});
+    } else {
+        fakeClaude = script;
+        chmodSync(script, 0o755);
+    }
+});
+
+afterAll(() => {
+    rmSync(fakeBin, {recursive: true, force: true});
+});
+
+beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "parax-claude-recovery-hook-"));
+    project = join(home, "project");
+    transcript = join(home, "transcript.jsonl");
+    callLog = join(home, "claude-calls.jsonl");
+    mkdirSync(project, {recursive: true});
+    writeFileSync(transcript, "");
     env = {
         ...process.env,
         HOME: home,
         PARAX_STATE_ROOT: join(home, ".parax"),
-        PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+        PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
+        PARAX_CLAUDE_RECOVERY_CLI: fakeClaude,
         PARAX_FAKE_CLAUDE_LOG: callLog,
         PARAX_CLAUDE_RECOVERY_DELAYS_MS: "0,0,0",
     };
@@ -686,7 +705,7 @@ describe("Claude recovery failure handling", () => {
         const failure = payload({hook_event_name: "StopFailure", error: "server_error"});
         runHook(failure, {
             PARAX_FAKE_CLAUDE_REFAIL: "true",
-            PARAX_FAKE_RECOVERY_HOOK: HOOK,
+            PARAX_FAKE_RECOVERY_HOOK: JSON.stringify(HOOK_COMMAND),
             PARAX_FAKE_FAILURE_PAYLOAD: JSON.stringify(failure),
         });
 

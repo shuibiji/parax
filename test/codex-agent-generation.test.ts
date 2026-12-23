@@ -17,7 +17,7 @@ import {
     generatedCodexSkillDocuments,
 } from "./helpers/codex-agent-contract.ts";
 
-const ROOT = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
+const ROOT = join(import.meta.dir, "..");
 const DOCUMENTS = generatedCodexSkillDocuments(ROOT);
 const CLAUDE_CONTEXT: BuildContext = {
     skillName: "review",

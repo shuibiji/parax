@@ -32,7 +32,7 @@ interface BrowserDaemonRuntimeOptions {
  * 浏览器守护进程请求和空闲检查接口
  */
 interface BrowserDaemonRuntime {
-    fetch(request: Request): Promise<Response>;
+    fetch(request: Request, server?: Pick<Bun.Server<unknown>, "timeout">): Promise<Response>;
     idleCheck(): boolean;
 }
 
@@ -129,9 +129,10 @@ export function createBrowserDaemonRuntime(options: BrowserDaemonRuntimeOptions)
         /**
          * 处理守护进程 HTTP 请求
          * @param request HTTP 请求
+         * @param server 当前请求所属的服务
          * @returns HTTP 响应
          */
-        async fetch(request): Promise<Response> {
+        async fetch(request, server): Promise<Response> {
             const url = new URL(request.url);
             const origin = request.headers.get("origin");
             if (![LOOPBACK, "localhost"].includes(url.hostname) || (origin && origin !== url.origin)) {
@@ -163,7 +164,10 @@ export function createBrowserDaemonRuntime(options: BrowserDaemonRuntimeOptions)
                 }
                 try {
                     lastActivity = now();
-                    const result = await options.execute(parseBrowserRequest(requestBody));
+                    const command = parseBrowserRequest(requestBody);
+                    // 合法等待最长 300 秒，超过 Bun 的 255 秒上限，执行期间由客户端控制超时
+                    server?.timeout(request, 0);
+                    const result = await options.execute(command);
                     return Response.json({ok: true, result});
                 } catch (error) {
                     return jsonError(400, (error as Error).message);

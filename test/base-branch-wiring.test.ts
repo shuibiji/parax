@@ -84,6 +84,9 @@ describe("base branch detector contract", () => {
             const text = read(`skills/${skill}/SKILL.md`);
             const args = skill === "ship" ? ' --fallback-base "$SHIP_POLICY_BASE"' : "";
             expect(text).toContain(`\`\`\`bash\nbun "\${PARAX_ROOT}/${DETECT_CALL}"${args}\n\`\`\``);
+            expect(text).toContain("BASE_SOURCE: fallback");
+            expect(text).toContain("refs/remotes/origin/main");
+            expect(text).toContain("refs/remotes/origin/master");
             expect(text).toMatch(/substitute\s+the\s+printed\s+`BASE_BRANCH`/i);
         });
     }

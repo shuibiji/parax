@@ -45,7 +45,7 @@ function probe(): AgentCheck {
                 };
             }
         } catch (error) {
-            return {available: false, exitCode: AGENT_CHECK_EXIT.AUTH_FAILED, reason: (error as Error).message};
+            return {available: false, exitCode: AGENT_CHECK_EXIT.PROBE_ERROR, reason: (error as Error).message};
         }
     }
     const check = probeCli("codex", env);

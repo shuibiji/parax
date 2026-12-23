@@ -4,7 +4,7 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {ensureProject, withParaxDb} from "../lib/db";
 import {readPlanning} from "../lib/artifacts/plan-artifact";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
@@ -138,6 +138,23 @@ describe("project slug from the Git remote", () => {
         writeFileSync(join(fx.state, "parax.db"), "broken");
         expect(run(repo, fx, read)).toEqual({code: 0, out: "alias-project", err: ""});
         expect(readFileSync(join(fx.state, "parax.db"), "utf8")).toBe("broken");
+    });
+
+    test.each([false, true])("a different origin requires an explicit slug even with a matching name (cached: %s)", cached => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "clone"), "https://example.test/b/team/app.git");
+        withParaxDb(fx.state, db => ensureProject(db, {
+            slug: "team-app", gitRemote: "https://example.test/a/team/app.git", mirrorRemotes: ["git@mirror.test:team/app.git"],
+        }));
+        if (cached) {
+            seedCache(fx.state, repo, "team-app");
+        }
+        const rejected = run(repo, fx, [process.execPath, BIN]);
+        expect(rejected).toMatchObject({code: 1, out: "", err: expect.stringContaining("PARAX_PROJECT_SLUG")});
+        expect(existsSync(cacheFile(fx.state, repo))).toBe(cached);
+        expect(slugIn(repo, fx, {PARAX_PROJECT_SLUG: "team-app"})).toBe("team-app");
+        git(["-C", repo, "remote", "set-url", "origin", "https://mirror.test/team/app"]);
+        expect(slugIn(repo, fx)).toBe("team-app");
     });
 
     test("https and ssh remotes with or without .git give owner-repo", () => {
@@ -360,20 +377,21 @@ describe("project slug records", () => {
 
 describe("project directories", () => {
     test("project directories keep valid slugs as given and drop path separators", () => {
+        delete process.env.PARAX_STATE_ROOT;
         for (const slug of ["skills-parax", "owner-repo", "my--repo", "a.b_c-d", "unknown"]) {
-            expect(projectDir(slug)).toBe(`~/.parax/projects/${slug}`);
+            expect(projectDir(slug)).toBe(join("~", ".parax", "projects", slug));
         }
-        expect(projectDir("../../../etc")).toBe("~/.parax/projects/......etc");
-        expect(projectDir("..")).toBe("~/.parax/projects/unknown");
+        expect(projectDir("../../../etc")).toBe(join("~", ".parax", "projects", "......etc"));
+        expect(projectDir("..")).toBe(join("~", ".parax", "projects", "unknown"));
     });
 
     test("project directories follow the current state root", () => {
         const original = process.env.PARAX_STATE_ROOT;
         try {
-            process.env.PARAX_STATE_ROOT = "/tmp/parax-custom-state";
-            expect(projectDir("owner-repo")).toBe("/tmp/parax-custom-state/projects/owner-repo");
+            process.env.PARAX_STATE_ROOT = join(tmpdir(), "parax-custom-state");
+            expect(projectDir("owner-repo")).toBe(join(tmpdir(), "parax-custom-state", "projects", "owner-repo"));
             process.env.PARAX_STATE_ROOT = "";
-            expect(projectDir("owner-repo")).toBe("~/.parax/projects/owner-repo");
+            expect(projectDir("owner-repo")).toBe(join("~", ".parax", "projects", "owner-repo"));
         } finally {
             if (original === undefined) {
                 delete process.env.PARAX_STATE_ROOT;
@@ -383,7 +401,7 @@ describe("project directories", () => {
         }
     });
 
-    test("every command that writes project state lands in the directory the startup script prints", () => {
+    test("every command that writes project state lands in the directory the startup script prints", async () => {
         const fx = sandbox();
         const outer = makeRepo(join(fx.fixtures, "outer"), "https://github.com/acme/outer.git");
         const inner = makeRepo(join(outer, "vendor", "own"), "https://github.com/other/inner.git");
@@ -392,8 +410,9 @@ describe("project directories", () => {
         mkdirSync(subdir, {recursive: true});
         const fakeBin = join(fx.home, "bin");
         mkdirSync(fakeBin);
-        writeFileSync(join(fakeBin, "codex"), [
-            "#!/usr/bin/env bun",
+        const script = join(fakeBin, process.platform === "win32" ? "codex.ts" : "codex");
+        writeFileSync(script, [
+            `#!${process.execPath}`,
             "if (process.argv[2] === \"--version\") {",
             "    console.log(\"codex-cli 1.0.0\");",
             "    process.exit(0);",
@@ -403,13 +422,18 @@ describe("project directories", () => {
             "console.log(JSON.stringify({type: \"turn.completed\", usage: {input_tokens: 1, cached_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0}}));",
             "",
         ].join("\n"), {mode: 0o755});
+        if (process.platform === "win32") {
+            await Bun.build({entrypoints: [script], compile: {outfile: join(fakeBin, "codex.exe")}});
+        }
         mkdirSync(join(fx.home, ".codex"));
         writeFileSync(join(fx.home, ".codex", "auth.json"), "{}\n");
         const slug = slugIn(subdir, fx);
         expect(slug).toBe("acme-outer");
         const project = join(fx.state, "projects", slug);
 
-        const plan = publishCasePlan(ROOT, subdir, {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.state},
+        const env: NodeJS.ProcessEnv = {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.state};
+        delete env.PARAX_PROJECT_SLUG;
+        const plan = publishCasePlan(ROOT, subdir, env,
             "Publish from a subdirectory.", "Every writer uses the printed project directory.");
         const cli = join(ROOT, "bin/parax-plan.ts");
         const revision = run(subdir, fx, ["bun", cli, "prepare-revision", plan]);
@@ -424,7 +448,7 @@ describe("project directories", () => {
         const restore = run(subdir, fx, ["bun", join(ROOT, "bin/parax-plan-restore.ts"), "capture", plan]);
         expect(restore.code, restore.err).toBe(0);
         const codex = run(subdir, fx, ["bun", join(ROOT, "bin/parax-codex.ts"), "run", "consult", "low"], {
-            PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+            PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
             CODEX_HOME: join(fx.home, ".codex"),
             REPO_ROOT: inner,
             PARAX_CODEX_EXPLICIT: "1",

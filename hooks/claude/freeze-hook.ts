@@ -2,8 +2,8 @@
  * @fileoverview 检查当前会话的编辑目标是否位于项目 Freeze 边界内
  */
 import {isAbsolute} from "node:path";
-import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot, deriveSlug} from "../../lib/config/settings.ts";
+import {checkFreezeBoundary, freezeProjectSlug, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
+import {assertAbsoluteStateRoot} from "../../lib/config/settings.ts";
 
 /**
  * 输出宿主能识别的拒绝决定
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
         throw new Error("request cwd must be an absolute directory");
     }
     assertAbsoluteStateRoot();
-    const slug = process.env.SLUG ?? deriveSlug(cwd, false);
+    const slug = freezeProjectSlug(cwd);
     const boundary = readFreezeBoundary(freezeStatePath(slug));
     if (boundary !== null) {
         const path = input.tool_input?.file_path;

@@ -11,7 +11,7 @@ import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "../safety/branch-g
 import {
     ensureLocalIdentity, ensureProject, findProject, newId, normalizeGitRemote, paraxDbPath, projectStateDir, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction,
-    type ProjectConfigRow, type UserConfigRow,
+    type ProjectConfigRow, type ProjectRow, type UserConfigRow,
 } from "../db";
 import {DEFAULT_MAX_CONCURRENCY} from "../orchestrator/runtime-types";
 
@@ -223,19 +223,43 @@ function remoteSlug(url: string): string {
 }
 
 /**
- * 按主仓和镜像匹配已登记的项目
+ * 判断当前远端与已登记的主仓或镜像是否相符
+ * @param project 已登记项目
+ * @param remote 规范化的远端地址
+ */
+function matchesProjectRemote(project: ProjectRow | null, remote: string): boolean {
+    const remotes = project ? [project.git_remote, ...JSON.parse(project.mirror_remotes_json)].filter(Boolean) : [];
+    return !remotes.length || remotes.includes(remote);
+}
+
+/**
+ * 按缓存或完整远端匹配项目，拒绝自动复用异源项目的代号
  * @param root 状态根目录
  * @param url 最外层仓库的远端地址
+ * @param cached 当前目录记录的代号
  */
-function registeredSlug(root: string, url: string): string | undefined {
+function registeredSlug(root: string, url: string, cached: string): string {
+    const candidate = cached || remoteSlug(url);
+    let slug;
     try {
         const remote = normalizeGitRemote(url);
-        return withParaxDbReadOnly(root, (db) => db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
-            WHERE git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json))`)
-            .get(remote), "snapshot")?.slug;
+        slug = withParaxDbReadOnly<string | false>(root, db => {
+            if (!cached) {
+                const match = db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
+                    WHERE git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json))`).get(remote);
+                if (match) {
+                    return keepSlugCharacters(match.slug) || candidate;
+                }
+            }
+            return matchesProjectRemote(findProject(db, candidate), remote) ? candidate : false;
+        }, "snapshot");
     } catch {
-        return undefined;
+        return candidate;
     }
+    if (slug === false) {
+        throw new Error(`Project slug "${candidate}" belongs to a different Git remote. Set PARAX_PROJECT_SLUG explicitly.`);
+    }
+    return slug ?? candidate;
 }
 
 /**
@@ -336,31 +360,20 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false, en
     const cacheFile = join(root, "slug-cache", slugCacheKey(cwd));
     if (slug === "") {
         const cached = keepSlugCharacters(readCache(cacheFile));
+        const remote = outermostRemoteRepo(cwd, env);
         if (cached !== "") {
             // 两种记录要重新算：子目录记成了自己的名字；上层空 .git 的目录名盖住了下面带 origin 的仓库
             const subdirShape = cached === keepSlugCharacters(basename(cwd))
                 && projectRoot !== ""
                 && projectRoot !== cwd;
-            let strayRepoShape = false;
-            if (
-                !subdirShape
-                && projectRoot !== ""
-                && cached === keepSlugCharacters(basename(projectRoot))
-                && existsSync(join(projectRoot, ".git"))
-                && originUrl(projectRoot, env) === ""
-            ) {
-                const remote = outermostRemoteRepo(cwd, env);
-                strayRepoShape = remote.url !== "" && remote.root !== projectRoot;
-            }
+            const strayRepoShape = cached === keepSlugCharacters(basename(projectRoot))
+                && existsSync(join(projectRoot, ".git")) && remote.url !== "" && remote.root !== projectRoot;
             if (!subdirShape && !strayRepoShape) {
                 slug = cached;
             }
         }
-    }
-    if (slug === "") {
-        const remote = outermostRemoteRepo(cwd, env);
         if (remote.url) {
-            slug = keepSlugCharacters(registeredSlug(root, remote.url) ?? "") || remoteSlug(remote.url);
+            slug = registeredSlug(root, remote.url, slug);
         }
     }
     if (slug === "" && projectRoot !== "") {
@@ -634,21 +647,29 @@ export function readMaxConcurrency(stateRoot: string): number {
 }
 
 /**
- * 设置当前用户的并发上限，保留其他偏好和显式键
- * @param db 写连接
+ * 校验并发上限，单独写入或交给整批配置的事务保存
+ * @param db 单独写入时的连接，批量保存前传 null
  * @param limit 并发上限
  */
-export function setMaxConcurrency(db: Database, limit: number): void {
+export function setMaxConcurrency(db: Database | null, limit: number) {
     if (!Number.isInteger(limit) || limit <= 0) {
         throw new Error("Concurrency must be a positive integer");
     }
-    withTransaction(db, () => {
-        const {userId} = ensureLocalIdentity(db);
-        db.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, user_id, max_concurrency)
+    /**
+     * 只更新当前用户的并发上限
+     * @param connection 写事务连接
+     */
+    function save(connection: Database) {
+        const {userId} = ensureLocalIdentity(connection);
+        connection.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, user_id, max_concurrency)
             VALUES (?1, ?2, ?3, ?2, ?3, ?2, ?4) ON CONFLICT(user_id) DO UPDATE SET
             max_concurrency = excluded.max_concurrency, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
         [newId(), userId, utcNow(), limit]);
-    });
+    }
+    if (db) {
+        withTransaction(db, save);
+    }
+    return save;
 }
 
 /**
@@ -734,8 +755,7 @@ export function mergeProjectSettings(db: Database, change: ProjectSettingsChange
     const path = paraxDbPath(root);
     const remote = cwd ? outermostRemoteRepo(cwd, env) : undefined;
     const existing = findProject(db, slug);
-    const remotes = existing ? [existing.git_remote, ...JSON.parse(existing.mirror_remotes_json)].filter(Boolean) : [];
-    const matches = !remote?.url || !remotes.length || remotes.includes(normalizeGitRemote(remote.url));
+    const matches = !remote?.url || matchesProjectRemote(existing, normalizeGitRemote(remote.url));
     const localPath = !existing?.local_path && matches && cwd && remote?.root
         ? mainWorktree(root, cwd, remote.root, env) : undefined;
     const project = ensureProject(db, {slug, gitRemote: existing ? undefined : remote?.url, localPath});
@@ -777,14 +797,24 @@ export function mergeProjectSettings(db: Database, change: ProjectSettingsChange
 }
 
 /**
+ * 在首次或整批写入前校验项目代号和分支设置
+ * @param change 项目标识和本次修改
+ * @param env 状态目录环境
+ * @param batch 是否整批保存
+ */
+export function validateProjectChange(change: ProjectSettingsChange, env: Readonly<NodeJS.ProcessEnv>, batch: boolean) {
+    const path = projectSettingsPath(change.slug, env);
+    return change.branch && (batch || !existsSync(path))
+        ? parseProjectSettings({...change.branch, version: 1}, path).base_branch : undefined;
+}
+
+/**
  * 为独立项目命令打开写事务
  * @param change 项目标识和本次修改
  * @param env 状态目录环境
  */
 function updateProjectSettings(change: ProjectSettingsChange, env: Readonly<NodeJS.ProcessEnv>) {
-    const path = projectSettingsPath(change.slug, env);
-    const checkedBase = change.branch && !existsSync(path)
-        ? parseProjectSettings({...change.branch, version: 1}, path).base_branch : undefined;
+    const checkedBase = validateProjectChange(change, env, false);
     return withParaxDb(paraxStateRoot(env), db => withTransaction(db, () => mergeProjectSettings(db, change, env, checkedBase)));
 }
 

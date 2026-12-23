@@ -1,45 +1,70 @@
 /**
  * @fileoverview 用本地命令替身验证外审选择、回执和咨询会话
  */
-import {afterEach, beforeEach, expect, test} from "bun:test";
+import {afterAll, afterEach, beforeAll, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {setExternalRoute} from "../lib/agents/routes";
 import {withParaxDb, withTransaction} from "../lib/db";
 
 const bin = join(import.meta.dir, "../bin");
 const id = "12345678-1234-1234-1234-123456789abc";
+const WINDOWS = process.platform === "win32";
+let fakeBin: string;
 let repo: string;
 let env: NodeJS.ProcessEnv;
+
+beforeAll(async () => {
+    fakeBin = mkdtempSync(join(tmpdir(), "agent-bin-"));
+    for (const name of ["codex", "claude", "agy"]) {
+        const script = join(fakeBin, WINDOWS ? `${name}.ts` : name);
+        writeFileSync(script, `#!${process.execPath}
+/**
+ * @fileoverview 记录外审命令并回放对应工具的登录、模型和会话结果
+ */
+import {appendFileSync, writeFileSync} from "node:fs";
+const args = process.argv.slice(2);
+appendFileSync("calls", ["${name}", ...args].join(" ") + "\\n");
+if (args[0] === "--version") {
+    console.log("1.0.0");
+    process.exit(0);
+}
+if (args[0] === "auth" || args[0] === "login") {
+    console.log('{"loggedIn":true}');
+    process.exit(Number(process.env.LOGIN_EXIT ?? 0));
+}
+writeFileSync("argv", args.join("\\n") + "\\n");
+if ("${name}" === "codex") {
+    if (process.env.REJECT_MODEL === "1") {
+        console.error("model not supported");
+        process.exit(1);
+    }
+    console.log('{"type":"thread.started","thread_id":"${id}"}');
+    console.log('{"type":"item.completed","item":{"type":"agent_message","text":"answer"}}');
+    console.log('{"type":"turn.completed"}');
+} else if ("${name}" === "claude") {
+    console.log('{"type":"result","subtype":"success","result":"answer","session_id":"${id}"}');
+} else {
+    console.log('{"status":"SUCCESS","response":"answer","conversation_id":"${id}"}');
+}
+`, {mode: 0o755});
+        if (WINDOWS) {
+            await Bun.build({entrypoints: [script], compile: {outfile: join(fakeBin, `${name}.exe`)}});
+        }
+    }
+});
+
+afterAll(() => {
+    rmSync(fakeBin, {recursive: true, force: true});
+});
 
 beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), "agent-"));
     mkdirSync(join(repo, "bin"));
-    env = {HOME: repo, TMPDIR: repo, PATH: `${repo}/bin:${process.env.PATH}`, CODEX_API_KEY: "fixture", REPO_ROOT: repo};
+    env = {HOME: repo, USERPROFILE: repo, TMPDIR: repo, PATH: `${fakeBin}${delimiter}${process.env.PATH}`, CODEX_API_KEY: "fixture", REPO_ROOT: repo};
     for (const args of [["init", "-b", "main"], ["remote", "add", "origin", "https://github.com/acme/widget.git"]]) {
         expect(Bun.spawnSync(["git", ...args], {cwd: repo, env}).exitCode).toBe(0);
-    }
-    for (const name of ["codex", "claude", "agy"]) {
-        writeFileSync(join(repo, "bin", name), `#!/bin/sh
-echo '${name}' "$@" >> calls
-case "$1" in
-  --version) echo '1.0.0'; exit 0 ;;
-  auth|login) echo '{"loggedIn":true}'; exit "\${LOGIN_EXIT:-0}" ;;
-esac
-printf '%s\\n' "$@" > argv
-case ${name} in
-  codex) if [ "$REJECT_MODEL" = 1 ]; then
-           echo 'model not supported' >&2
-           exit 1
-         fi
-         echo '{"type":"thread.started","thread_id":"${id}"}'
-         echo '{"type":"item.completed","item":{"type":"agent_message","text":"answer"}}'
-         echo '{"type":"turn.completed"}' ;;
-  claude) echo '{"type":"result","subtype":"success","result":"answer","session_id":"${id}"}' ;;
-  agy) echo '{"status":"SUCCESS","response":"answer","conversation_id":"${id}"}' ;;
-esac
-`, {mode: 0o755});
     }
 });
 
@@ -115,6 +140,15 @@ test("a preflight exception reports the internal probe exit code", () => {
         exit_code: 4, exitCode: 4, available: false, model: null, effort: null, reason: expect.stringContaining("state root must be absolute")});
 });
 
+test("preflight reports an inaccessible Codex home as a probe error", () => {
+    delete env.CODEX_API_KEY;
+    env.CODEX_HOME = join(repo, "file");
+    writeFileSync(env.CODEX_HOME, "not a directory");
+    expect(call(["preflight", "--host", "claude"], 4)).toMatchObject({
+        status: "unavailable", auth_failed: false, exit_code: 4, exitCode: 4, reason: expect.stringContaining("ENOTDIR"),
+    });
+});
+
 test("consult resumes only the chosen agent and reset preserves the other pointer", () => {
     env.PARAX_CODEX_EXPLICIT = "1";
     env.CODEX_SAVE_SESSION = "1";
@@ -134,6 +168,7 @@ test("consult resumes only the chosen agent and reset preserves the other pointe
     expect(existsSync(join(dir, "claude-session.json"))).toBe(false);
     expect(existsSync(join(dir, "codex-session.json"))).toBe(true);
     expect(existsSync(join(dir, "agy-session.json"))).toBe(true);
+    expect(existsSync(join(repo, "~"))).toBe(false);
 });
 
 /**

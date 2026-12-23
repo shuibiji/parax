@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
-import {delimiter, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/atomic-file.ts";
 import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
@@ -50,6 +50,7 @@ import {
     codexMarketplaceRoot,
     codexPluginId,
     codexPluginPaths,
+    hostEnvironment,
     legacyCodexPluginIdentity,
     legacyCodexRuntimeRoot,
     listCodexMarketplaces,
@@ -146,8 +147,6 @@ function installationForHost(target: HostConfig): RuntimeInstallation {
 // 本次 Setup 的安装来源和降级授权
 let INSTALLATION: RuntimeInstallation | null;
 let allowDowngrade = false;
-// auto 模式用于识别 Windows 盘命令的工具
-let wslpath: string | null = null;
 
 // Claude Hook 事件条目
 interface HookEntry {
@@ -517,29 +516,11 @@ function installableCodexSkills(host: HostConfig): Array<{name: string; external
 }
 
 /**
- * 为指定宿主优先选用原生命令，保留子进程需要的其他搜索目录
- * @param command 宿主命令
- * @param env 子进程环境
- */
-function hostEnvironment(command: string, env = process.env): NodeJS.ProcessEnv | null {
-    if (!wslpath) {
-        return env;
-    }
-    for (const dir of (env.PATH ?? "").split(delimiter)) {
-        const candidate = Bun.which(command, {PATH: dir});
-        if (candidate && !/^[A-Za-z]:\\/.test(spawnSync(wslpath, ["-w", candidate], {encoding: "utf8"}).stdout ?? "")) {
-            return {...env, PATH: `${dirname(candidate)}${delimiter}${env.PATH}`};
-        }
-    }
-    return null;
-}
-
-/**
  * 检查宿主命令是否可用
  * @param command 宿主命令
  */
 function cliOnPath(command: string): boolean {
-    return wslpath ? hostEnvironment(command) !== null : Bun.which(command) !== null;
+    return hostEnvironment(command) !== null;
 }
 
 /**
@@ -677,12 +658,13 @@ function assertSkillsAvailable(host: HostConfig): void {
     }
 
     const hostSkills = codexSkillsRoot(CODEX_HOME);
-    if (cliOnPath("codex")) {
+    const codexEnv = hostEnvironment("codex");
+    if (codexEnv) {
         const legacyPaths = codexPluginPaths(
             LEGACY_CODEX_RUNTIME_ROOT,
             LEGACY_CODEX_PLUGIN_IDENTITY,
         );
-        const marketplace = listCodexMarketplaces(REPO_ROOT, hostEnvironment("codex")!)
+        const marketplace = listCodexMarketplaces(REPO_ROOT, codexEnv)
             .find((row) => row.name === LEGACY_CODEX_PLUGIN_IDENTITY.marketplace);
         if (
             marketplace
@@ -695,7 +677,7 @@ function assertSkillsAvailable(host: HostConfig): void {
         const pluginId = codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY);
         const plugin = listInstalledCodexPlugins(
             REPO_ROOT,
-            hostEnvironment("codex")!,
+            codexEnv,
             LEGACY_CODEX_PLUGIN_IDENTITY.marketplace,
         ).find((row) => row.pluginId === pluginId);
         if (plugin && !pluginMatches(plugin, legacyPaths, LEGACY_CODEX_PLUGIN_IDENTITY)) {
@@ -884,10 +866,6 @@ function installClaude(host: HostConfig): void {
             + `(refused: ${recovery.refused}, stale: ${recovery.stale})`,
         );
     }
-    if (isOwnedRuntime(host)) {
-        // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明
-        writeRuntimeOwnership(host, REPO_ROOT, installation);
-    }
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
     copyHostRuntimeAssets(host, CLAUDE_RUNTIME_ROOT);
     copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
@@ -967,10 +945,6 @@ function installGeneratedHost(host: HostConfig): void {
         }
         if (build.stderr) {
             process.stderr.write(build.stderr);
-        }
-        if (isOwnedRuntime(host)) {
-            // 复制运行时前先保留所有权证据
-            writeRuntimeOwnership(host, REPO_ROOT, installation);
         }
 
         mkdirSync(root, {recursive: true});
@@ -1205,7 +1179,6 @@ async function main(): Promise<void> {
 
     let targets: HostConfig[];
     if (hostArg === "auto") {
-        wslpath = process.platform === "linux" ? Bun.which("wslpath") : null;
         targets = ALL_HOST_CONFIGS.filter(hostCliAvailable);
         if (targets.length === 0) {
             throw new Error("--host auto found no supported host CLI; choose --host claude, codex, agy, both, or all");

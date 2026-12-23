@@ -207,7 +207,9 @@ describe("Codex safety Skills", () => {
         const claude = renderTemplate(template, "freeze", getHostConfig("claude"));
         const codex = rewriteCodexSafetySkill(renderTemplate(template, "freeze", getHostConfig("codex")), "freeze");
         for (const [body, setup] of [[claude, "Confirm that the host mounted"], [codex, 'parax-freeze.ts" activate']] as const) {
-            const positions = [setup, "### Choose the directory", 'parax-freeze.ts" set'].map((anchor) => body.indexOf(anchor));
+            const start = body.indexOf(body === codex ? "Use the trusted native `PreToolUse(Bash|apply_patch)` Hook" : "## Setup");
+            expect(start).toBeGreaterThanOrEqual(0);
+            const positions = [setup, "### Choose the directory", 'parax-freeze.ts" set'].map((anchor) => body.indexOf(anchor, start));
             for (const position of positions) {
                 expect(position).toBeGreaterThanOrEqual(0);
             }

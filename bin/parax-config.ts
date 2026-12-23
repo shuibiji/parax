@@ -25,7 +25,7 @@ import {
     CONFIG_KEYS, CONFIG_SETTINGS, MONITOR_SETTING,
     deriveSlug, explicitValue, getConfigValue, isKnownKey, publicKey, resolveGet, validatedSettings, validateSet,
     mergeProjectSettings, paraxStateRoot, readProjectCarefulPatterns, readProjectSnapshot, readUserConfig, writeProjectCarefulPatterns,
-    readMaxConcurrency, setMaxConcurrency,
+    readMaxConcurrency, setMaxConcurrency, validateProjectChange,
 } from "../lib/config/settings.ts";
 import {DEFAULT_MAX_CONCURRENCY} from "../lib/orchestrator/runtime-types.ts";
 
@@ -277,6 +277,8 @@ type SettingChange = {key: string; action: "reset"} | {key: string; action: "set
  * @param batch 同批确认的其他配置
  */
 function saveChanges(changes: readonly SettingChange[], env = process.env, batch?: ConfigMenuBatch) {
+    const checkedBase = batch?.project ? validateProjectChange(batch.project, env, true) : undefined;
+    const saveConcurrency = batch?.concurrency === undefined ? undefined : setMaxConcurrency(null, batch.concurrency);
     const root = paraxStateRoot(env);
     const reviews = batch?.reviews ?? [];
     let prepared = batch?.catalogs;
@@ -308,11 +310,9 @@ function saveChanges(changes: readonly SettingChange[], env = process.env, batch
             writeSettings(db, changes, batch?.globalPatterns);
         }
         if (batch?.project) {
-            mergeProjectSettings(db, batch.project, env);
+            mergeProjectSettings(db, batch.project, env, checkedBase);
         }
-        if (batch?.concurrency !== undefined) {
-            setMaxConcurrency(db, batch.concurrency);
-        }
+        saveConcurrency?.(db);
         return result;
     }));
 }
