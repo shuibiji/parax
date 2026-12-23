@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 
 import {writeBrowserState, isProcessAlive} from "../lib/browser/browser-state.ts";
 
@@ -66,16 +66,16 @@ interface Fixture {
 
 /**
  * 在隔离环境执行命令
- * @param fixture 生命周期夹具
+ * @param fx 生命周期夹具
  * @param command 命令及参数
  * @param cwd 工作目录
  */
-function run(fixture: Fixture, command: string[], cwd = fixture.sandbox): Result {
+function run(fx: Fixture, command: string[], cwd = fx.sandbox): Result {
     const child = Bun.spawnSync(command, {
         cwd,
         env: {
-            ...fixture.env,
-            PATH: `${fixture.fakeBin}:${process.env.PATH ?? ""}`,
+            ...fx.env,
+            PATH: `${fx.fakeBin}${delimiter}${process.env.PATH ?? ""}`,
         },
         stdin: "ignore",
         stdout: "pipe",
@@ -96,12 +96,12 @@ function fixture(prefix: string): Fixture {
     const sandbox = mkdtempSync(join(tmpdir(), prefix));
     const env = lifecycleEnvironment(sandbox);
     const fakeBin = join(sandbox, "fake-bin");
-    const calls = join(sandbox, "requests");
+    const requests = join(sandbox, "requests");
     site = releaseServer(sandbox);
     const runtime = join(env.HOME, ".parax", "runtime");
     mkdirSync(fakeBin, {recursive: true});
     mkdirSync(runtime, {recursive: true});
-    return {sandbox, env, fakeBin, calls, runtime};
+    return {sandbox, env, fakeBin, calls: requests, runtime};
 }
 
 /**
@@ -345,7 +345,38 @@ function ttyPreload(fx: Fixture): string {
 }
 
 describe("installation-mode preserving upgrade", () => {
-    test.each(["absent", "missing-manifest"])("downloads the verified archive for a %s cache", (cache) => {
+    test.each(["missing", "foreign", "wrong version", "wrong case"])("rejects a %s manifest before downloading the release", kind => {
+        const fx = fixture("pu-conflict-");
+        try {
+            writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
+            const target = join(fx.env.HOME, ".parax/install/releases", REMOTE_VERSION);
+            mkdirSync(target, {recursive: true});
+            writeFileSync(join(target, "private"), "keep");
+            if (kind === "wrong case") {
+                writeFileSync(join(target, "package.json"), JSON.stringify({Name: PACKAGE.name, Version: REMOTE_VERSION}));
+            } else if (kind !== "missing") {
+                writeFileSync(join(target, "package.json"), JSON.stringify(kind === "foreign"
+                    ? {name: "other", version: REMOTE_VERSION} : PACKAGE));
+            }
+            const installer = process.platform === "win32"
+                ? ["powershell.exe", "-File", join(ROOT, "install.ps1"), "-TargetHost", "claude", "-Version", REMOTE_VERSION]
+                : ["sh", join(ROOT, "install.sh"), "--host", "claude", "--version", REMOTE_VERSION];
+            fx.env.USERPROFILE = fx.env.HOME;
+            fx.env.LOCALAPPDATA = join(fx.env.HOME, "Local");
+            fx.env.PARAX_RELEASE_BASE_URL = site.baseUrl;
+            for (const command of [[process.execPath, UPGRADE, "--version", REMOTE_VERSION], installer]) {
+                const result = run(fx, command);
+                expect(result.exitCode).toBe(1);
+                expect(result.stderr).toContain("Release conflict");
+                expect(calls(fx)).toEqual([]);
+                expect(readFileSync(join(target, "private"), "utf8")).toBe("keep");
+            }
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test("downloads the verified archive for an absent cache", () => {
         const fx = fixture("parax-upgrade-release-");
         try {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
@@ -353,12 +384,7 @@ describe("installation-mode preserving upgrade", () => {
             const cached = join(fx.env.HOME, ".parax/install/releases", REMOTE_VERSION);
             const archive = `parax-${REMOTE_VERSION}.tar.gz`;
             expect(run(fx, ["tar", "-czf", join(fx.sandbox, archive), "-C", cached, "."]).exitCode).toBe(0);
-            if (cache === "absent") {
-                rmSync(cached, {recursive: true});
-            } else {
-                rmSync(join(cached, "package.json"));
-                writeFileSync(join(cached, "incomplete"), "old");
-            }
+            rmSync(cached, {recursive: true});
             for (const file of ["last-update-check", "update-snoozed"]) {
                 writeFileSync(join(fx.env.PARAX_STATE_ROOT, file), "old");
             }
@@ -366,7 +392,7 @@ describe("installation-mode preserving upgrade", () => {
             expect(result.exitCode, result.stderr).toBe(0);
             expect(result.stdout).toContain(`PARAX_UPGRADE_OK release ${PACKAGE.version} ${REMOTE_VERSION}`);
             expect(calls(fx)).toEqual(["/latest/download/VERSION", `/download/v${REMOTE_VERSION}/${archive}`]);
-            expect(existsSync(join(cached, "incomplete"))).toBe(false);
+            expect(existsSync(join(cached, "package.json"))).toBe(true);
             expect(readFileSync(join(fx.env.PARAX_STATE_ROOT, "just-upgraded-from"), "utf8")).toBe(`${PACKAGE.version}\n`);
             expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "last-update-check"))).toBe(false);
             expect(existsSync(join(fx.env.PARAX_STATE_ROOT, "update-snoozed"))).toBe(false);
@@ -808,6 +834,7 @@ describe("installation-mode preserving upgrade", () => {
             expect(existsSync(join(fx.sandbox, "FAULT_APPLIED"))).toBe(true);
             expect(result.exitCode).not.toBe(0);
             expect(result.stderr).toContain("runtime restore failed");
+            expect(result.stderr).toContain("package/source changes and other host registrations were not rolled back");
             expect(result.stderr).toContain(backups(fx)[0]!);
             expect(readFileSync(join(backups(fx)[0]!, "runtime-sentinel"), "utf8")).toBe("old\n");
             expect(result.stdout).not.toContain("PARAX_UPGRADE_OK");

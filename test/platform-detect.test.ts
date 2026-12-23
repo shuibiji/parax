@@ -203,7 +203,7 @@ describe("parax-platform-detect", () => {
         expect(dataRows(result.stdout)[0]).toContain("claude");
         expect(dataRows(result.stdout)[0]).toContain("Claude Code 5.0");
         expect(dataRows(result.stdout)[0]).toContain(join(fx.home, ".claude", "skills"));
-        expect(dataRows(result.stdout)[0]).toContain("INSTALLED");
+        expect(dataRows(result.stdout)[0]).toMatch(/skills +INSTALLED$/);
     });
 
     test("Claude follows CLAUDE_CONFIG_DIR for plugin registration", () => {
@@ -216,7 +216,21 @@ describe("parax-platform-detect", () => {
 
         const row = dataRows(run(fx, {CLAUDE_CONFIG_DIR: configDir}).stdout)[0]!;
         expect(row).toContain(join(configDir, "skills"));
-        expect(row).toContain("INSTALLED");
+        expect(row).toMatch(/skills +INSTALLED$/);
+    });
+
+    test.each(["{", '{"name":"other"}', null])("Claude rejects an invalid plugin manifest: %j", content => {
+        const fx = fixture();
+        fakeCli(fx, "claude", "echo claude");
+        const dir = join(fx.home, ".claude/skills/parax/.claude-plugin");
+        mkdirSync(dir, {recursive: true});
+        const file = join(dir, "plugin.json");
+        if (content === null) {
+            mkdirSync(file);
+        } else {
+            writeFileSync(file, content);
+        }
+        expect(dataRows(run(fx).stdout)[0]).toMatch(/skills +NOT INSTALLED$/);
     });
 
     test("shows unknown and NOT INSTALLED when Codex emits no version text", () => {

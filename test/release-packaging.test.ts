@@ -92,6 +92,13 @@ test("packs one offline runtime and verifies its GitHub release download locally
             "hooks/claude/auq-error-fallback-hook", "hooks/claude/careful-hook", "hooks/claude/freeze-hook", "hooks/claude/recovery-hook",
             "hooks/codex/question-fallback-hook", "hooks/codex/recovery-hook", "hooks/codex/safety-hook"]) {
             expect(statSync(join(unpacked, file)).mode & 0o111).not.toBe(0);
+            if (file.startsWith("hooks/")) {
+                const entry = file.replace(/agy\/(careful|freeze)-hook$/, "agy/safety-hook");
+                expect(entries).toContain(`${entry}.ts`);
+                const cmd = readFileSync(join(unpacked, `${file}.cmd`), "utf8");
+                expect(cmd).toContain(`bun "%~dp0${entry.split("/").at(-1)}.ts"`);
+                expect(cmd).not.toMatch(/\bbash\b/i);
+            }
         }
         expect(execFileSync(process.execPath, ["--no-install", join(unpacked, "node_modules/playwright/cli.js"), "--version"], opts)).toContain("Version");
         expect(execFileSync(process.execPath, ["--no-install", join(unpacked, "bin/parax.ts"), "--help"], opts)).toContain("Usage: parax");

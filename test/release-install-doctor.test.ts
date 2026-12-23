@@ -3,6 +3,7 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -104,6 +105,9 @@ function fixture(name: string): Fixture {
     }
     const env = lifecycleEnvironment(root, {
         HOME: home,
+        USERPROFILE: home,
+        GEMINI_HOME: join(home, ".gemini"),
+        PARAX_SKILLS_ROOT: "",
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: join(root, "parax-state"),
         TMPDIR: join(root, "t"),
@@ -137,7 +141,7 @@ function parax(value: Fixture, ...args: string[]): Result {
  * @param host 目标宿主
  * @returns 命令结果
  */
-function setup(value: Fixture, host: "claude" | "codex" | "both"): Result {
+function setup(value: Fixture, host: "claude" | "codex" | "both" | "all"): Result {
     return parax(value, "setup", "--host", host, "--quiet");
 }
 
@@ -322,6 +326,130 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("OpenAI Codex CLI runtime");
         expect(result.stdout).toContain("HEALTHY");
     });
+
+    test("uses the selected discovery root and ignores user directories and links", () => {
+        const value = fixture("custom-skills");
+        const skills = join(value.root, "custom skills");
+        value.env.PARAX_SKILLS_ROOT = skills;
+        const installed = setup(value, "both");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        value.env.CLAUDE_CONFIG_DIR = "";
+        value.env.CODEX_HOME = "";
+        mkdirSync(join(skills, "plan"));
+        mkdirSync(join(skills, "parax-private"));
+        symlinkSync(join(skills, "plan"), join(skills, "parax-user"), "dir");
+        const healthy = doctorWithoutWrites(value);
+        expect(healthy.exitCode, output(healthy)).toBe(0);
+        expect(healthy.stdout).toContain("OpenAI Codex CLI skills 29/29");
+        value.env.PARAX_SKILLS_ROOT = "relative";
+        const invalid = doctorWithoutWrites(value);
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stdout).toContain("PARAX_SKILLS_ROOT must be an absolute path");
+        expect(invalid.stdout).toContain("Claude Code skills 29/29");
+        expect(invalid.stdout).toContain("Google Antigravity not installed");
+    }, 30_000);
+
+    test("offers repair only for Codex skill links that setup removes", () => {
+        const value = fixture("codex-link-ownership");
+        const installed = setup(value, "codex");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const skills = join(value.env.CODEX_HOME, "skills");
+        const source = join(value.home, ".codex/parax/codex-skills/parax-plan");
+        symlinkSync(source, join(skills, "plan"), "dir");
+        const unprefixed = doctorWithoutWrites(value);
+        expect(unprefixed.exitCode).toBe(1);
+        expect(unprefixed.stdout).toContain("Codex unprefixed skill registration remains: plan");
+        expect(unprefixed.stdout).not.toContain("Repair:");
+        symlinkSync(source, join(skills, "parax-retired"), "dir");
+        const stale = doctorWithoutWrites(value);
+        expect(stale.stdout).toContain("unexpected ParaX skill registration remains: parax-retired");
+        expect(stale.stdout).toContain("Repair: parax setup --repair");
+        rmSync(join(skills, "parax-plan"));
+        mkdirSync(join(skills, "parax-plan"));
+        const conflict = doctorWithoutWrites(value);
+        expect(conflict.exitCode).toBe(1);
+        expect(conflict.stdout).toContain("foreign skill conflict: parax-plan");
+        expect(conflict.stdout).not.toContain("Repair:");
+    }, 30_000);
+
+    test("recognizes a migratable Codex link with only the legacy runtime installed", () => {
+        const value = fixture("legacy-codex");
+        const skills = join(value.env.CODEX_HOME, "skills");
+        const legacy = join(skills, "parax");
+        mkdirSync(legacy, {recursive: true});
+        writeFileSync(join(legacy, ".parax-owned.json"), JSON.stringify({
+            package: "parax-skills", version: packageVersion, host: "codex",
+            installation: {method: "release", baseUrl: "https://example.test/releases"},
+        }));
+        const source = join(value.root, "source");
+        const plan = join(source, ".agents/skills/parax-plan");
+        mkdirSync(plan, {recursive: true});
+        writeFileSync(join(source, "package.json"), '{"name":"parax-skills"}');
+        symlinkSync(plan, join(skills, "parax-plan"), "dir");
+        value.env.PATH = (process.env.PATH ?? "").split(delimiter)
+            .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
+        const marketplace = join(legacy, "codex-marketplace");
+        mkdirSync(marketplace);
+        const blocked = doctorWithoutWrites(value);
+        expect(blocked.exitCode).toBe(1);
+        expect(blocked.stdout).toContain("Codex legacy recursive runtime remains");
+        expect(blocked.stdout).not.toContain("Repair:");
+        rmSync(marketplace, {recursive: true});
+        const hooks = join(value.env.CODEX_HOME, "hooks.json");
+        writeFileSync(hooks, "{broken");
+        const invalid = doctorWithoutWrites(value);
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stdout).toContain("invalid Codex hooks file");
+        expect(invalid.stdout).not.toContain("Repair:");
+        rmSync(hooks);
+        const path = value.env.PATH;
+        const bin = join(value.root, "bin");
+        mkdirSync(bin);
+        symlinkSync(process.execPath, join(bin, process.platform === "win32" ? "codex.exe" : "codex"), "file");
+        value.env.PATH = `${bin}${delimiter}${path}`;
+        writeFileSync(join(value.env.CODEX_HOME, "config.toml"), "");
+        const unavailable = doctorWithoutWrites(value);
+        expect(unavailable.exitCode).toBe(1);
+        expect(unavailable.stdout).toContain("Codex plugin command failed");
+        expect(unavailable.stdout).not.toContain("Repair:");
+        value.env.PATH = path;
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).not.toContain("foreign skill conflict");
+        expect(result.stdout).toContain("Repair: parax setup --repair");
+        const repair = parax(value, "setup", "--repair", "--quiet");
+        expect(repair.exitCode, output(repair)).toBe(0);
+        expect(existsSync(join(skills, "parax-plan/SKILL.md"))).toBe(true);
+    });
+
+    test("checks native hook wrappers, POSIX execute permissions and companion entries for all hosts", () => {
+        const value = fixture("broken-hooks");
+        const installed = setup(value, "all");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const suffix = process.platform === "win32" ? ".cmd" : "";
+        const claude = join(value.home, `.parax/runtime/hooks/claude/freeze-hook${suffix}`);
+        if (process.platform === "win32") {
+            rmSync(claude);
+        } else {
+            chmodSync(claude, 0o644);
+            chmodSync(join(value.home, ".parax/runtime/hooks/claude/careful-hook"), 0o655);
+        }
+        rmSync(join(value.home, `.codex/parax/hooks/codex/recovery-hook${suffix}`));
+        rmSync(join(value.home, ".parax/agy-runtime/hooks/agy/safety-hook.ts"));
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode, output(result)).toBe(1);
+        expect(result.stdout).toContain(`hooks/claude/freeze-hook${suffix}`);
+        if (process.platform !== "win32" && process.getuid?.() !== 0) {
+            expect(result.stdout).toContain("hooks/claude/careful-hook");
+        }
+        expect(result.stdout).toContain(`hooks/codex/recovery-hook${suffix}`);
+        expect(result.stdout).toContain("hooks/agy/safety-hook.ts");
+        expect(result.stdout).toContain("Repair: parax setup --repair");
+        const repair = parax(value, "setup", "--repair", "--quiet");
+        expect(repair.exitCode, output(repair)).toBe(0);
+        const fixed = doctorWithoutWrites(value);
+        expect(fixed.exitCode, output(fixed)).toBe(0);
+    }, 30_000);
 
     test("checks a shared AGY review target once without probing or writing", () => {
         const value = fixture("shared-agy");

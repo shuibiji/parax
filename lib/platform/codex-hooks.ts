@@ -1,16 +1,40 @@
 /**
- * @fileoverview 合并和移除用户级 Codex Hook 配置中的 ParaX 条目
+ * @fileoverview 识别 Codex 技能链接并维护用户级 ParaX Hook 登记
  */
 
 import {
     existsSync,
+    lstatSync,
+    readlinkSync,
     readFileSync,
     rmSync,
 } from "node:fs";
-import {join, resolve} from "node:path";
+import {dirname, join, resolve, sep, win32} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
+import {readParaxPackageName} from "./ownership.ts";
 import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+
+/**
+ * 判断技能链接是否指向自管 Codex 运行时或旧版 ParaX 包
+ * @param path 技能发现目录中的入口
+ * @param canonical 已确认归属的技能目录，未安装时为空
+ */
+export function isOwnedCodexSkill(path: string, canonical: string | null): boolean {
+    try {
+        if (!lstatSync(path).isSymbolicLink()) {
+            return false;
+        }
+        const source = resolve(dirname(path), readlinkSync(path));
+        if (canonical && (source === canonical || source.startsWith(`${canonical}${sep}`))) {
+            return true;
+        }
+        const match = source.match(/^(.*)[/\\]\.agents[/\\]skills[/\\]parax-[^/\\]+$/);
+        return Boolean(match && readParaxPackageName(match[1]!) !== null);
+    } catch {
+        return false;
+    }
+}
 
 /**
  * Codex Hook 生命周期结果
@@ -78,25 +102,31 @@ function readHooksConfig(path: string): CodexHooksConfig {
     return value as CodexHooksConfig;
 }
 
+// 原生注册和旧版命令清理共用的入口名
+const CODEX_HOOKS = {safety: "safety-hook", question: "question-fallback-hook", recovery: "recovery-hook"};
+
 /**
  * 按原生事件生成 ParaX 的命令和匹配条件
  * @param runtimeRoot Codex ParaX 运行时目录
- * @param directory 相对于运行时根目录的钩子目录
+ * @param platform 运行平台
  */
-function paraxHookEntries(runtimeRoot: string, directory = "hooks/codex") {
+function paraxHookEntries(runtimeRoot: string, platform = process.platform) {
     /**
      * 生成单条命令配置
      * @param name 可执行入口名
      * @param statusMessage 宿主显示的运行提示
      */
     function entry(name: string, statusMessage: string) {
-        const command = JSON.stringify(join(resolve(runtimeRoot), directory, name));
+        const path = platform === "win32"
+            ? win32.resolve(runtimeRoot, "hooks/codex", `${name}.cmd`).replaceAll("\\", "/")
+            : join(resolve(runtimeRoot), "hooks/codex", name);
+        const command = JSON.stringify(path);
         return {hooks: [{type: "command", command, timeout: 10, statusMessage}]};
     }
 
-    const safety = entry("safety-hook", "Checking ParaX safety mode");
-    const question = entry("question-fallback-hook", "Checking ParaX answers");
-    const recovery = entry("recovery-hook", "Tracking ParaX API failures");
+    const safety = entry(CODEX_HOOKS.safety, "Checking ParaX safety mode");
+    const question = entry(CODEX_HOOKS.question, "Checking ParaX answers");
+    const recovery = entry(CODEX_HOOKS.recovery, "Tracking ParaX API failures");
     return {
         PreToolUse: [{matcher: "Bash|apply_patch", ...safety}],
         PostToolUse: [{matcher: "request_user_input", ...question}],
@@ -112,29 +142,43 @@ function paraxHookEntries(runtimeRoot: string, directory = "hooks/codex") {
 /**
  * 从登记表取出当前和旧运行时拥有的命令
  * @param runtimeRoots 可确认所有权的运行时目录
+ * @param platform 运行平台
  */
-function ownedCommands(runtimeRoots: readonly string[]): Set<string> {
-    return new Set(runtimeRoots.flatMap((root) => [
-        ...Object.values(paraxHookEntries(root)),
-        ...Object.values(paraxHookEntries(root, "hosts/codex/hooks")),
-    ].flatMap((entries) => entries.flatMap((entry) => entry.hooks.map((hook) => hook.command)))));
+function ownedCommands(runtimeRoots: readonly string[], platform = process.platform): Set<string> {
+    const commands = new Set<string>();
+    for (const root of runtimeRoots) {
+        const groups = Object.values(paraxHookEntries(root, platform)).flat();
+        for (const {hooks} of groups) {
+            commands.add(hooks[0]!.command);
+        }
+        for (const name of Object.values(CODEX_HOOKS)) {
+            const path = platform === "win32" ? win32.resolve : resolve;
+            commands.add(JSON.stringify(path(root, "hosts/codex/hooks", name)));
+            if (platform === "win32") {
+                commands.add(JSON.stringify(path(root, "hooks/codex", name)));
+            }
+        }
+    }
+    return commands;
 }
 
 /**
  * 从配置中删除指定 ParaX 运行时的 Hook 命令
  * @param config Codex Hook 配置
  * @param runtimeRoots 可确认所有权的运行时目录
+ * @param platform 运行平台
  * @returns 删除的命令数量
  */
 function stripOwnedHooks(
     config: CodexHooksConfig,
     runtimeRoots: readonly string[],
+    platform = process.platform,
 ): number {
     const hooks = config.hooks;
     if (!hooks) {
         return 0;
     }
-    const owned = ownedCommands(runtimeRoots);
+    const owned = ownedCommands(runtimeRoots, platform);
     let removed = 0;
     for (const [event, rawEntries] of Object.entries(hooks)) {
         if (!rawEntries.length) {
@@ -236,21 +280,23 @@ export function inspectCodexHooks(
  * @param runtimeRoot 当前 Codex ParaX 运行时目录
  * @param codexHome Codex 配置根目录
  * @param legacyRuntimeRoots 可迁移的旧运行时目录
+ * @param platform 运行平台
  * @returns 写入状态
  */
 export function installCodexHooks(
     runtimeRoot: string,
     codexHome: string,
     legacyRuntimeRoots: readonly string[] = [],
+    platform = process.platform,
 ): CodexHooksChange {
     const path = join(resolve(codexHome), "hooks.json");
     return withFileLock(path, "Codex hooks", () => {
         const before = existsSync(path) ? readFileSync(path, "utf8") : "";
         const config = readHooksConfig(path);
         const roots = [runtimeRoot, ...legacyRuntimeRoots];
-        const removed = stripOwnedHooks(config, roots);
+        const removed = stripOwnedHooks(config, roots, platform);
         const hooks = config.hooks ?? {};
-        for (const [event, entries] of Object.entries(paraxHookEntries(runtimeRoot))) {
+        for (const [event, entries] of Object.entries(paraxHookEntries(runtimeRoot, platform))) {
             hooks[event] = [...(hooks[event] ?? []), ...entries];
         }
         config.hooks = hooks;

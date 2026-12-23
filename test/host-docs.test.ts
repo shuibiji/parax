@@ -196,7 +196,8 @@ describe("Codex safety Skills", () => {
     });
 
     test("fails when an anchor is missing or appears twice", () => {
-        const anchor = " Use for extra command safety. Claude Code only.";
+        const template = readFileSync(join(ROOT, "skills/careful/SKILL.md.tmpl"), "utf8");
+        const anchor = renderTemplate(template, "careful", getHostConfig("codex"));
         expect(() => rewriteCodexSafetySkill("nothing here", "careful")).toThrow("missing Codex safety rewrite anchor in careful");
         expect(() => rewriteCodexSafetySkill(anchor + anchor, "careful")).toThrow("duplicate Codex safety rewrite anchor in careful");
     });

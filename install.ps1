@@ -76,14 +76,15 @@ function Test-Package($Dir) {
     if (-not (Test-Path -LiteralPath "$Dir\package.json")) {
         return $false
     }
-    try {
-        $pkg = Get-Content -Raw -LiteralPath "$Dir\package.json" | ConvertFrom-Json
-        return $pkg.name -is [string] -and $pkg.name -ceq 'parax-skills' -and $pkg.version -is [string] -and $pkg.version -ceq $Version
-    } catch {
-        return $false
-    }
+    & $BunExe -e 'const p = await Bun.file(process.argv[1]).json();
+        process.exit(p?.name === process.argv[2] && p.version === process.argv[3] ? 0 : 1)' -- "$Dir\package.json" parax-skills $Version
+    return $LASTEXITCODE -eq 0
 }
-if (-not (Test-Package $ReleaseDir)) {
+if (Test-Path -LiteralPath $ReleaseDir) {
+    if (-not (Test-Package $ReleaseDir)) {
+        throw "Release conflict at ${ReleaseDir}: expected parax-skills $Version."
+    }
+} else {
     $Stage = "$InstallRoot\releases\.staging.$Version.$PID"
     $Archive = [IO.Path]::GetTempFileName()
     try {
@@ -95,9 +96,6 @@ if (-not (Test-Package $ReleaseDir)) {
         }
         if (-not (Test-Package $Stage)) {
             throw 'Unexpected release package name or version.'
-        }
-        if (Test-Path -LiteralPath $ReleaseDir) {
-            Remove-Item -LiteralPath $ReleaseDir -Force -Recurse
         }
         [IO.Directory]::Move($Stage, $ReleaseDir)
     } finally {

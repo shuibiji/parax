@@ -38,6 +38,20 @@ export function skillInvocationPattern(skillNames: readonly string[]): RegExp {
 }
 
 /**
+ * 将 Claude 插件和技能中的命令指向本机运行时
+ * @param source 技能内容或插件命令
+ * @param runtime 持久运行时根目录
+ * @param platform 运行平台
+ */
+export function claudeRuntimePaths(source: string, runtime: string, platform = process.platform): string {
+    if (platform === "win32") {
+        source = source.replace(/"\$\{PARAX_ROOT\}"(\/hooks\/claude\/[\w-]+-hook)/g, '"${PARAX_ROOT}$1.cmd"');
+        runtime = runtime.replaceAll("\\", "/");
+    }
+    return source.replaceAll("${PARAX_ROOT}", () => runtime);
+}
+
+/**
  * 将 Claude Skill 调用改写为本地插件命名空间
  * @param content 待改写文档
  * @param skillNames 内部 Skill 名称
@@ -193,9 +207,6 @@ function replaceRequired(
  * @returns 按宿主改写后的 Skill 内容
  */
 export function rewriteCodexSafetySkill(content: string, skillName: string): string {
-    if (["careful", "freeze", "unfreeze"].includes(skillName) && content.includes(" Claude Code only.")) {
-        content = replaceRequired(content, " Claude Code only.", "", skillName);
-    }
     if (skillName === "careful") {
         content = replaceRequired(
             content,

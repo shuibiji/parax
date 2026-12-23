@@ -222,13 +222,72 @@ describe("parax-uninstall", () => {
         mkdirSync(bin, {recursive: true});
         mkdirSync(stateRoot, {recursive: true});
         writeFileSync(join(stateRoot, "plan"), "keep");
-        writeFileSync(launcher, owned ? (process.platform === "win32" ? "@rem parax-managed-launcher\r\n" : "#!/bin/sh\n# parax-managed-launcher\n") : "third party\n");
+        const managed = process.platform === "win32" ? "@rem parax-managed-launcher\r\n" : "#!/bin/sh\n# parax-managed-launcher\n";
+        writeFileSync(launcher, owned ? managed : "third party\n");
         const result = run(["--force", ...(keep ? ["--keep-state"] : [])], undefined, stateRoot, {LOCALAPPDATA: join(home, "Local")});
         expect(result.exitCode, result.stderr).toBe(0);
         expect(result.stdout).toContain(install);
         expect(existsSync(install)).toBe(false);
         expect(existsSync(launcher)).toBe(!owned);
         expect(existsSync(join(stateRoot, "plan"))).toBe(keep);
+    });
+
+    test("removes only owned versions from a mixed default install inside the state root", () => {
+        const state = join(home, ".parax");
+        const install = join(state, "install");
+        const releases = join(install, "releases");
+        for (const version of ["1.0.0", "2.0.0"]) {
+            const dir = join(releases, version);
+            mkdirSync(dir, {recursive: true});
+            writeFileSync(join(dir, "package.json"), JSON.stringify({name: "parax-skills", version: "1.0.0"}));
+        }
+        writeFileSync(join(install, "current-version"), "1.0.0\n");
+        writeFileSync(join(install, "private"), "keep");
+        const result = run(["--force"], undefined, state);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(readdirSync(releases)).toEqual(["2.0.0"]);
+        expect(existsSync(join(install, "current-version"))).toBe(false);
+        expect(readFileSync(join(install, "private"), "utf8")).toBe("keep");
+    });
+
+    test("keeps state while removing owned releases from a shared install root", () => {
+        const install = join(home, ".parax", "install");
+        const release = join(install, "releases", "1.0.0");
+        mkdirSync(release, {recursive: true});
+        writeFileSync(join(release, "package.json"), '{"name":"parax-skills","version":"1.0.0"}');
+        writeFileSync(join(install, "current-version"), "1.0.0\n");
+        writeFileSync(join(install, "parax.db"), "state");
+        const result = run(["--force", "--keep-state"], undefined, install);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(release)).toBe(false);
+        expect(existsSync(join(install, "current-version"))).toBe(false);
+        expect(readFileSync(join(install, "parax.db"), "utf8")).toBe("state");
+    });
+
+    test("preserves user files in the default install tree when another install root is active", () => {
+        const state = join(home, ".parax");
+        const install = join(state, "install");
+        mkdirSync(install, {recursive: true});
+        writeFileSync(join(install, "private"), "keep");
+        writeFileSync(join(state, "parax.db"), "state");
+        const result = run(["--force"], undefined, state, {PARAX_INSTALL_ROOT: join(home, "custom")});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(readFileSync(join(install, "private"), "utf8")).toBe("keep");
+        expect(existsSync(join(state, "parax.db"))).toBe(false);
+    });
+
+    test("protects a recorded Git source inside state before removing runtimes", () => {
+        const {runtime} = createLayout();
+        const source = join(stateRoot, "checkout");
+        mkdirSync(source);
+        writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
+            package: "parax-skills", version: "1.0.0", host: "claude", installation: {method: "git", source},
+        }));
+        const result = run(["--force"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("unsafe PARAX_STATE_ROOT");
+        expect(existsSync(source)).toBe(true);
+        expect(existsSync(runtime)).toBe(true);
     });
 
     test("clean isolated HOME and state root report nothing to remove", () => {

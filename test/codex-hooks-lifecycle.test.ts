@@ -71,7 +71,30 @@ function commands(groups: HookGroups) {
     return Object.values(groups).flat().flatMap(group => group.hooks.map(hook => hook.command));
 }
 
+/**
+ * 按当前平台给出 Codex 应登记的完整命令
+ * @param name 包装器名称
+ */
+function expectedCommand(name: string): string {
+    const path = join(runtimeRoot, "hooks/codex", name);
+    return JSON.stringify(process.platform === "win32" ? `${path.replaceAll("\\", "/")}.cmd` : path);
+}
+
 describe("Codex Hook lifecycle", () => {
+    test("Windows installs one native command set and removes prior extensionless commands", () => {
+        const root = "C:\\Para X\\runtime";
+        const legacy = JSON.stringify(`${root}\\hooks\\codex\\safety-hook`);
+        writeFileSync(join(codexHome, "hooks.json"), JSON.stringify({hooks: {SessionEnd: [{hooks: [{command: legacy}]}]}}));
+        expect(installCodexHooks(root, codexHome, [], "win32").removed).toBe(1);
+        const installed = commands(hooksConfig().hooks as HookGroups);
+        expect(new Set(installed)).toEqual(new Set([
+            '"C:/Para X/runtime/hooks/codex/safety-hook.cmd"',
+            '"C:/Para X/runtime/hooks/codex/recovery-hook.cmd"',
+            '"C:/Para X/runtime/hooks/codex/question-fallback-hook.cmd"',
+        ]));
+        expect(installCodexHooks(root, codexHome, [], "win32")).toMatchObject({changed: false, removed: 9});
+    });
+
     test("installs one ParaX hook set and preserves foreign hooks on rerun", () => {
         mkdirSync(codexHome, {recursive: true});
         writeFileSync(join(codexHome, "hooks.json"), JSON.stringify({
@@ -105,15 +128,15 @@ describe("Codex Hook lifecycle", () => {
         expect(config.hooks.SessionEnd).toHaveLength(2);
         expect(config.hooks.PostToolUse).toMatchObject([{
             matcher: "request_user_input",
-            hooks: [{command: JSON.stringify(join(runtimeRoot, "hooks/codex/question-fallback-hook"))}],
+            hooks: [{command: expectedCommand("question-fallback-hook")}],
         }]);
         for (const event of ["UserPromptSubmit", "PreModelRequest", "PostModelRequest", "Stop", "Interrupt", "SessionEnd"]) {
             expect(config.hooks[event]?.flatMap(group => group.hooks.map(hook => hook.command)))
-                .toContain(JSON.stringify(join(runtimeRoot, "hooks/codex/recovery-hook")));
+                .toContain(expectedCommand("recovery-hook"));
         }
         expect(config.hooks.PreToolUse?.[1]?.matcher).toBe("Bash|apply_patch");
         expect(JSON.stringify(config)).toContain("/opt/user-hook");
-        const safety = JSON.stringify(join(runtimeRoot, "hooks/codex/safety-hook"));
+        const safety = expectedCommand("safety-hook");
         expect(commands(config.hooks).filter(command => command === safety)).toHaveLength(2);
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
             owned: 9,
@@ -158,7 +181,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
             results.map((result) => result.stderr).join("\n"),
         ).toEqual([0, 0]);
         const config = hooksConfig();
-        const safety = JSON.stringify(join(runtimeRoot, "hooks/codex/safety-hook"));
+        const safety = expectedCommand("safety-hook");
         expect(commands(config.hooks as HookGroups).filter(command => command === safety)).toHaveLength(2);
         expect(config).toHaveProperty("description", "user hooks");
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
@@ -215,7 +238,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
         const previous = JSON.parse(current) as {hooks: HookGroups};
         for (const group of Object.values(previous.hooks).flat()) {
             for (const hook of group.hooks) {
-                const name = basename(JSON.parse(hook.command));
+                const name = basename(JSON.parse(hook.command), ".cmd");
                 hook.command = JSON.stringify(join(runtimeRoot, "hosts/codex/hooks", name));
             }
         }

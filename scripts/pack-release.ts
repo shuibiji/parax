@@ -8,6 +8,13 @@ import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {parseArgs} from "node:util";
 
+// 各宿主随发布包交付的 Hook 包装器
+export const HOST_HOOKS: Record<string, string[]> = {
+    claude: ["careful", "freeze", "recovery", "auq-error-fallback"],
+    codex: ["safety", "recovery", "question-fallback"],
+    agy: ["careful", "freeze", "recovery", "question-fallback"],
+};
+
 interface ReleaseManifest {
     name: string;
     version: string;
@@ -53,8 +60,11 @@ export function packRelease(outDir = "dist", root = join(import.meta.dir, ".."),
         for (const file of files) {
             cpSync(join(root, file), join(stage, file), {recursive: true, dereference: true});
         }
-        const cli = join(stage, "bin", "parax.ts");
-        chmodSync(cli, statSync(cli).mode | 0o111);
+        const wrappers = Object.entries(HOST_HOOKS).flatMap(([host, names]) =>
+            names.map(name => join(stage, "hooks", host, `${name}-hook`)));
+        for (const executable of [join(stage, "bin", "parax.ts"), ...wrappers]) {
+            chmodSync(executable, statSync(executable).mode | 0o111);
+        }
 
         mkdirSync(outDir, {recursive: true});
         execFileSync("tar", ["-h", "--exclude=*/fsevents", "--exclude=*.node", "--exclude=*/.bin",

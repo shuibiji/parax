@@ -33,12 +33,22 @@ const MEDIUM_RULES: readonly [RegExp, string][] = [
 ];
 
 /**
- * 去掉强推参数的外层引号，保留引号、命令替换和重定向里的分隔符
+ * 按命令边界分行，保留引号、命令替换和重定向里的分隔符
  * @param command 完整 Bash 命令
+ * @param unquote 检查强推参数时去掉外层引号
  */
-function pushCommandText(command: string): string {
-    return command.replace(/\\\r?\n/g, "").replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^)]*\)|[<>]&|&>|>\||[;&|]/g,
-        (part) => part.length === 1 ? "\n" : part.replace(/^(["'])(.*)\1$/, "$2"));
+function commandLines(command: string, unquote: boolean): string {
+    return command.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^)]*\)|[<>]&|&>>?|>\||>>?|<|[;&|]/g,
+        (part) => {
+            if (part === ";" || part === "&" || part === "|") {
+                return "\n";
+            }
+            // 删除选项可以紧挨重定向，目标文件名也可能以短横线开头
+            if (!unquote && /^[<>&]/.test(part)) {
+                return " > ";
+            }
+            return unquote ? part.replace(/^(["'])(.*)\1$/, "$2") : part.replaceAll("\n", " ");
+        });
 }
 
 /**
@@ -196,16 +206,18 @@ export function checkCareful(command: string | null, cwd = process.cwd()): {verd
         }
         // 跳过行尾注释，保留引号和转义字符里的井号
         const commandText = command.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|(^|[ \t;&|])#[^\n]*/gm,
-            (part, separator) => separator ?? part);
-        for (const match of commandText.matchAll(/\brm["']?\s+/g)) {
-            const args = commandText.slice(match.index + match[0].length).split(/[;&|\n]/, 1)[0]!;
-            const tokens = args.match(/"(?:[^"\\]|\\.)*"|'[^']*'|\S+/g) ?? [];
-            if (recursiveTargets(tokens.map((token) => token.replace(/^(["'])(.*)\1$/, "$2")))) {
+            (part, separator) => separator ?? part).replace(/\\\r?\n/g, "");
+        for (const match of commandText.matchAll(/\brm["']?[ \t]+/g)) {
+            // 从 rm 的参数开始扫描，避免外层引号遮住内层命令的结束位置
+            const tail = commandText.slice(match.index + match[0].length);
+            const args = commandLines(tail, false).split("\n", 1)[0]!;
+            const tokens = args.match(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|\$\([^)]*\)|\S)+/g) ?? [];
+            if (recursiveTargets(tokens.map(token => token.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'/g, "$1$2")))) {
                 return {verdict: CAREFUL_VERDICT.MEDIUM, reason: "Destructive: recursive delete permanently removes files."};
             }
         }
         for (const [pattern, reason] of MEDIUM_RULES) {
-            const text = pattern === FORCE_PUSH ? pushCommandText(commandText) : command;
+            const text = pattern === FORCE_PUSH ? commandLines(commandText, true) : command;
             if (pattern.test(text)) {
                 return {verdict: CAREFUL_VERDICT.MEDIUM, reason};
             }

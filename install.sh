@@ -102,7 +102,9 @@ matches_package() {
     [ -f "$1/package.json" ] && "$BUN_BIN" -e 'const p = await Bun.file(process.argv[1]).json();
         process.exit(p?.name === "parax-skills" && p.version === process.argv[2] ? 0 : 1)' -- "$1/package.json" "$VER"
 }
-if ! matches_package "$release"; then
+if [ -e "$release" ] || [ -L "$release" ]; then
+    matches_package "$release" || fail "Release conflict at $release: expected parax-skills $VER."
+else
     (
         stage=$INSTALL_ROOT/releases/.staging.$VER.$$
         mkdir -p "$INSTALL_ROOT/releases"
@@ -112,7 +114,6 @@ if ! matches_package "$release"; then
         curl -fsSL "$BASE/download/v$VER/parax-$VER.tar.gz" -o "$archive"
         tar -xzf "$archive" -C "$stage"
         matches_package "$stage" || fail 'Unexpected release package name or version.'
-        rm -rf "$release"
         mv "$stage" "$release"
     )
 fi

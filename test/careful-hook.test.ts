@@ -4,7 +4,7 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {rewriteClaudeSkill} from "../setup.ts";
@@ -12,6 +12,7 @@ import {rewriteClaudeSkill} from "../setup.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const WINDOWS = process.platform === "win32";
 const HOOK = join(ROOT, "hooks", "claude", "careful-hook");
 let sandbox = UNINITIALIZED_DIR;
 let env: NodeJS.ProcessEnv;
@@ -44,7 +45,10 @@ afterEach(() => {
  * @param input Hook 标准输入
  */
 function runHook(input: unknown): HookOutput {
-    const result = spawnSync("/bin/bash", [HOOK], {
+    const shell = WINDOWS ? process.env.ComSpec! : "/bin/bash";
+    const args = WINDOWS ? ["/d", "/s", "/c", `""${HOOK}.cmd""`] : [HOOK];
+    const result = spawnSync(shell, args, {
+        windowsVerbatimArguments: WINDOWS,
         input: typeof input === "string" ? input : JSON.stringify(input),
         encoding: "utf8",
         timeout: 5000,
@@ -125,9 +129,26 @@ describe("Claude Careful input and wiring", () => {
             hooks: {PreToolUse: Array<{hooks: Array<{command: string}>}>};
         };
         expect(installed.hooks.PreToolUse[0]?.hooks[0]?.command)
-            .toBe(`"${sandbox}"/hooks/claude/careful-hook`);
+            .toBe(WINDOWS ? `"${sandbox.replaceAll("\\", "/")}/hooks/claude/careful-hook.cmd"` : `"${sandbox}"/hooks/claude/careful-hook`);
         const plugin = readFileSync(join(ROOT, "hooks/claude/hooks.json"), "utf8");
         expect(plugin).not.toContain("careful-hook");
+    });
+
+    test("Windows quotes the entire Claude command for plugin and skill hooks", () => {
+        const root = "C:\\Para X\\runtime";
+        for (const name of ["careful", "freeze"]) {
+            const skill = readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8");
+            const installed = rewriteClaudeSkill(skill, root, "win32");
+            const header = Bun.YAML.parse(installed.split("---\n")[1]!) as {
+                hooks: {PreToolUse: Array<{hooks: [{command: string}]}>};
+            };
+            for (const group of header.hooks.PreToolUse) {
+                expect(group.hooks[0].command).toBe(`"C:/Para X/runtime/hooks/claude/${name}-hook.cmd"`);
+            }
+        }
+        const hooks = JSON.parse(readFileSync(join(ROOT, "hooks/claude/hooks.json"), "utf8")).hooks;
+        expect(rewriteClaudeSkill(hooks.Stop[0].hooks[0].command, root, "win32"))
+            .toBe('"C:/Para X/runtime/hooks/claude/recovery-hook.cmd"');
     });
 
     test("allows empty input, absent commands and identifiable non-Bash events", () => {
@@ -198,6 +219,9 @@ describe("Careful command policy", () => {
     });
 
     test.each([
+        "rm \\\n -rf data", 'rm "foo&bar" -rf', "rm 2>&1 -rf data", "rm $(echo a | head -n 1) -rf",
+        'rm "-r"f data', "bash -c 'rm data -rf; echo done'", "rm -r&>log data", "rm -rf>|log data", "rm -rf>log data",
+        "rm $(realpath -- data) -rf", "rm $(echo a |\n head -n 1) -rf", 'rm "foo\nbar" -rf',
         "rm -rf ~/subdir", "rm -rf / src", "rm -rf target", "rm -rf node_modules /var/data",
         "rm -rf /; rm -rf node_modules", "rm -rf / && rm -rf dist",
         "rm -rf node_modules || rm -rf /", "rm -rf / # rm -rf node_modules",
@@ -262,12 +286,13 @@ describe("Careful command policy", () => {
 
     test("treats a quoted file name containing -r as one operand", () => {
         expect(commandResult('rm "report -r draft"')).toEqual({});
+        expect(commandResult("rm $(realpath -r data)")).toEqual({});
     });
 
     test("ignores recursive flags in comments but keeps quoted file names and later commands", () => {
         expect(commandResult("rm file # -r")).toEqual({});
         expect(commandResult("rm file # rm -r other")).toEqual({});
-        for (const command of ['rm "file # tag" -r', "rm file # note\nrm other -r"]) {
+        for (const command of ['rm "file # tag" -r', "rm file # note\nrm other -r", "# cleanup \\\nrm -rf data", "# note \\\ngit push -f origin topic"]) {
             expect(commandResult(command).hookSpecificOutput?.permissionDecision).toBe("ask");
         }
     });
@@ -275,7 +300,7 @@ describe("Careful command policy", () => {
     test("leaves commands outside the built-in families to additive rules", () => {
         for (const command of ["rm --force file", "DROP SCHEMA public", "docker container rm box",
             "docker rmi -f image", "docker volume rm volume", "docker network rm network", "rm -- / -r",
-            "rm > -r /", "rm /foo -- -r", "echo $IFS_FOO"]) {
+            "rm > -r /", "rm &> -r data", "rm /foo -- -r", "echo $IFS_FOO"]) {
             expect(commandResult(command), command).toEqual({});
         }
     });
@@ -412,7 +437,7 @@ describe("Careful additive patterns", () => {
     test("asks when the pattern matcher cannot run", () => {
         patterns("terraform\n");
         writeFileSync(join(sandbox, "grep"), "#!/bin/sh\nexit 3\n", {mode: 0o755});
-        env.PATH = `${sandbox}:${process.env.PATH}`;
+        env.PATH = `${sandbox}${delimiter}${process.env.PATH}`;
         const result = commandResult("terraform destroy").hookSpecificOutput!;
         expect(result.permissionDecision).toBe("ask");
         expect(result.permissionDecisionReason).toContain("could not complete");

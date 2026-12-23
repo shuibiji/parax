@@ -40,9 +40,11 @@ import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";
 import {codexSkillsRoot, hostConfigRoot} from "./lib/platform/skill-routing-files.ts";
-import {externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
+import {hasGeneratedHeader} from "./scripts/gen-skill-docs.ts";
+import {claudeRuntimePaths, externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
 import {
     installCodexHooks,
+    isOwnedCodexSkill,
 } from "./lib/platform/codex-hooks.ts";
 import {
     codexMarketplaceRoot,
@@ -627,55 +629,12 @@ function linkOwnedPlugin(src: string, dst: string): void {
 }
 
 /**
- * 判断 Codex 技能链接是否属于当前 ParaX 运行时
- * @param skillDir 技能目录
- * @param host Codex 宿主配置
- * @returns 是否属于当前运行时
- */
-function isCurrentCodexSkill(skillDir: string, host: HostConfig): boolean {
-    try {
-        if (!lstatSync(skillDir).isSymbolicLink()) {
-            return false;
-        }
-        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
-        const canonical = join(runtimeRoot(host), "codex-skills");
-        return isOwnedRuntime(host)
-            && (source === canonical || source.startsWith(`${canonical}${sep}`));
-    } catch {
-        return false;
-    }
-}
-
-/**
- * 判断 Codex 技能链接是否来自旧版 ParaX 包
- * @param skillDir 技能目录
- * @returns 是否属于旧版 ParaX 安装
- */
-function isLegacyCodexSkill(skillDir: string): boolean {
-    try {
-        if (!lstatSync(skillDir).isSymbolicLink()) {
-            return false;
-        }
-        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
-        const match = source.match(/^(.*)[/\\]\.agents[/\\]skills[/\\]parax-[^/\\]+$/);
-        return Boolean(match && readParaxPackageName(match[1]!) !== null);
-    } catch {
-        return false;
-    }
-}
-
-/**
  * 在目标缺失或确属 ParaX 时建立 Codex Skill 链接
  * @param src Skill 源路径
  * @param dst Skill 目标路径
- * @param host Codex 宿主配置
  */
-function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
-    if (
-        pathEntryExists(dst)
-        && !isCurrentCodexSkill(dst, host)
-        && !isLegacyCodexSkill(dst)
-    ) {
+function linkOwnedCodexSkill(src: string, dst: string): void {
+    if (pathEntryExists(dst) && !isOwnedCodexSkill(dst, dirname(src))) {
         throw new Error(
             `refusing to replace foreign Codex skill at ${dst}; move it before setup`,
         );
@@ -744,13 +703,10 @@ function assertSkillsAvailable(host: HostConfig): void {
         }
     }
 
+    const canonical = isOwnedRuntime(host) ? join(runtimeRoot(host), "codex-skills") : null;
     for (const {externalName} of installableCodexSkills(host)) {
         const target = join(hostSkills, externalName);
-        if (
-            pathEntryExists(target)
-            && !isCurrentCodexSkill(target, host)
-            && !isLegacyCodexSkill(target)
-        ) {
+        if (pathEntryExists(target) && !isOwnedCodexSkill(target, canonical)) {
             throw new Error(
                 `refusing to replace foreign Codex skill at ${target}; move it before setup`,
             );
@@ -762,13 +718,15 @@ function assertSkillsAvailable(host: HostConfig): void {
  * 将 Claude 技能中的运行时占位符改写为持久路径
  * @param source 原始技能内容
  * @param runtimeDir 持久运行时根目录
+ * @param platform 运行平台
  * @returns 保留原始 Skill 名称的安装内容
  */
 export function rewriteClaudeSkill(
     source: string,
     runtimeDir = CLAUDE_RUNTIME_ROOT,
+    platform = process.platform,
 ): string {
-    return source.split("${PARAX_ROOT}").join(runtimeDir);
+    return claudeRuntimePaths(source, runtimeDir, platform);
 }
 
 /**
@@ -878,40 +836,38 @@ function writeClaudePluginHooks(pluginRoot: string): void {
     writeFileSync(
         target,
         JSON.stringify(JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "claude", "hooks.json"), "utf8"),
-            (_key, value) => typeof value === "string" ? value.replaceAll("${PARAX_ROOT}", () => CLAUDE_RUNTIME_ROOT) : value), null, 2) + "\n",
+            (_key, value) => typeof value === "string" ? rewriteClaudeSkill(value) : value), null, 2) + "\n",
         "utf8",
     );
 }
 
 /**
  * 删除旧版 settings 中的 ParaX Hook
+ * @param settings 锁内读取的 Claude 设置
  */
-function removeLegacyClaudeHooks(): void {
-    withFileLock(CLAUDE_SETTINGS, "parax setup", () => {
-        const settings = readSettings();
-        const hooks = settings.hooks ?? {};
-        const command = new RegExp(`^["']?${RegExp.escape(CLAUDE_RUNTIME_ROOT)}["']?/hosts/claude/hooks/`);
-        let changed = false;
-        for (const event of Object.keys(hooks)) {
-            const entries = hooks[event] ?? [];
-            hooks[event] = entries.filter((entry) => {
-                if (!entry?.hooks?.length) {
-                    return true;
-                }
-                const before = entry.hooks.length;
-                entry.hooks = entry.hooks.filter(hook => typeof hook.command !== "string" || !command.test(hook.command));
-                changed ||= entry.hooks.length !== before;
-                return entry.hooks.length > 0;
-            });
-            if (hooks[event]!.length === 0) {
-                delete hooks[event];
+function removeLegacyClaudeHooks(settings: ClaudeSettings): void {
+    const hooks = settings.hooks ?? {};
+    const command = new RegExp(`^["']?${RegExp.escape(CLAUDE_RUNTIME_ROOT)}["']?/hosts/claude/hooks/`);
+    let changed = false;
+    for (const event of Object.keys(hooks)) {
+        const entries = hooks[event] ?? [];
+        hooks[event] = entries.filter((entry) => {
+            if (!entry?.hooks?.length) {
+                return true;
             }
+            const before = entry.hooks.length;
+            entry.hooks = entry.hooks.filter(hook => typeof hook.command !== "string" || !command.test(hook.command));
+            changed ||= entry.hooks.length !== before;
+            return entry.hooks.length > 0;
+        });
+        if (hooks[event]!.length === 0) {
+            delete hooks[event];
         }
-        if (changed) {
-            settings.hooks = hooks;
-            writeSettings(settings);
-        }
-    });
+    }
+    if (changed) {
+        settings.hooks = hooks;
+        writeSettings(settings);
+    }
 }
 
 /**
@@ -919,6 +875,7 @@ function removeLegacyClaudeHooks(): void {
  * @param host Claude 宿主配置
  */
 function installClaude(host: HostConfig): void {
+    const settings = readSettings();
     const installation = installationForHost(host);
     const recovery = stopAllClaudeRecoveryWorkers();
     if (recovery.refused > 0 || recovery.stale > 0) {
@@ -934,9 +891,9 @@ function installClaude(host: HostConfig): void {
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
     copyHostRuntimeAssets(host, CLAUDE_RUNTIME_ROOT);
     copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
-    const installed = installClaudeSkills();
-    removeLegacyClaudeHooks();
     writeRuntimeOwnership(host, REPO_ROOT, installation);
+    const installed = installClaudeSkills();
+    removeLegacyClaudeHooks(settings);
     log(`parax: installed ${installed} Claude skills at ${CLAUDE_PLUGIN_ROOT}`);
     log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
 }
@@ -959,15 +916,9 @@ function removeOwnedCodexBuildOutput(host: HostConfig): void {
             continue;
         }
         const content = readFileSync(skillFile, "utf8");
-        const source = content.match(/<!-- AUTO-GENERATED from ([^/]+)\/SKILL\.md\.tmpl/);
-        if (!source) {
-            continue;
-        }
-        const sourceName = source[1]!;
-        if (
-            !existsSync(join(SKILLS_DIR, sourceName, "SKILL.md.tmpl"))
-            || (entry.name !== sourceName && entry.name !== externalSkillName(sourceName))
-        ) {
+        const sourceName = entry.name.replace(/^parax-/, "");
+        if (!hasGeneratedHeader(content, `${sourceName}/SKILL.md.tmpl`)
+            || !existsSync(join(SKILLS_DIR, sourceName, "SKILL.md.tmpl"))) {
             continue;
         }
         rmSync(join(skillsRoot, entry.name), {recursive: true, force: true});
@@ -1044,10 +995,7 @@ function installGeneratedHost(host: HostConfig): void {
 
         for (const entry of readdirSync(hostSkills)) {
             const target = join(hostSkills, entry);
-            if (
-                entry.startsWith("parax-")
-                && (isCurrentCodexSkill(target, host) || isLegacyCodexSkill(target))
-            ) {
+            if (entry.startsWith("parax-") && isOwnedCodexSkill(target, canonicalRoot)) {
                 rmSync(target, {recursive: true, force: true});
             }
         }
@@ -1060,7 +1008,7 @@ function installGeneratedHost(host: HostConfig): void {
             }
             const canonical = join(canonicalRoot, externalName);
             copyForce(generatedSkill, canonical);
-            linkOwnedCodexSkill(canonical, join(hostSkills, externalName), host);
+            linkOwnedCodexSkill(canonical, join(hostSkills, externalName));
             linked++;
         }
 
@@ -1105,7 +1053,7 @@ function installGeneratedHost(host: HostConfig): void {
  */
 function installFor(host: HostConfig): void {
     if (host.name === "claude") {
-        installClaude(host);
+        withFileLock(CLAUDE_SETTINGS, "parax setup", () => installClaude(host));
     } else {
         installGeneratedHost(host);
     }

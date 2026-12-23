@@ -3,11 +3,11 @@
  * @fileoverview 通过发布下载路径核验归档身份和包内命令
  */
 import {execFileSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {parseArgs} from "node:util";
-import {packRelease, readReleaseManifest} from "./pack-release";
+import {HOST_HOOKS, packRelease, readReleaseManifest} from "./pack-release";
 
 /**
  * 下载指定附件并报告 HTTP 错误
@@ -74,6 +74,14 @@ async function verifyRelease(dist = "dist", baseUrl?: string): Promise<void> {
         const installed: {name?: unknown; version?: unknown} = await Bun.file(join(unpacked, "package.json")).json();
         if (installed.name !== name || installed.version !== version) {
             throw new Error(`Downloaded package does not match ${name} ${version}`);
+        }
+        for (const [host, names] of Object.entries(HOST_HOOKS)) {
+            for (const hook of names) {
+                const wrapper = join(unpacked, "hooks", host, `${hook}-hook.cmd`);
+                if (!statSync(wrapper).isFile()) {
+                    throw new Error(`Invalid Windows hook wrapper: ${wrapper}`);
+                }
+            }
         }
         const help = execFileSync(process.execPath, ["--no-install", join(unpacked, "bin/parax.ts"), "--help"], {cwd: root, env, encoding: "utf8"});
         if (!help.includes("Usage: parax")) {

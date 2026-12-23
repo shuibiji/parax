@@ -2,6 +2,7 @@
  * @fileoverview 验证 AGY 原生事件、会话回执、提问回退和单次续跑
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -9,6 +10,7 @@ import {RECOVERY_PROMPT} from "../lib/recovery/recovery.ts";
 import {directiveFor} from "../lib/question-fallback.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const WINDOWS = process.platform === "win32";
 const HOOKS = join(ROOT, "hooks/agy");
 const CAREFUL = join(ROOT, "bin/parax-agy-safety.ts");
 const FREEZE = join(ROOT, "bin/parax-freeze.ts");
@@ -19,7 +21,7 @@ let sessions: string;
 
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "agy-"));
-    env = {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: undefined, SLUG: "demo"};
+    env = {...process.env, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home, PARAX_STATE_ROOT: undefined, SLUG: "demo"};
     delete env.PARAX_SUPERVISED_JOB_ID;
     sessions = join(home, ".parax/agy-hooks/sessions");
 });
@@ -35,11 +37,13 @@ afterEach(() => {
  * @param overrides 本次进程的环境覆盖
  */
 function hook(name: string, input: unknown, overrides: NodeJS.ProcessEnv = {}) {
-    const result = Bun.spawnSync([join(HOOKS, name)], {
-        cwd: home, env: {...env, ...overrides}, stdout: "pipe", stderr: "pipe",
-        stdin: Buffer.from(typeof input === "string" ? input : JSON.stringify(input)),
+    const file = join(HOOKS, name);
+    const args = WINDOWS ? ["/d", "/s", "/c", `""${file}.cmd""`] : [];
+    const result = spawnSync(WINDOWS ? process.env.ComSpec! : file, args, {
+        cwd: home, env: {...env, ...overrides}, windowsVerbatimArguments: WINDOWS,
+        input: typeof input === "string" ? input : JSON.stringify(input),
     });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.status, result.stderr.toString()).toBe(0);
     return JSON.parse(result.stdout.toString());
 }
 
@@ -78,8 +82,9 @@ function activate(mode: "careful" | "freeze") {
     const command = mode === "careful" ? `bun "${CAREFUL}" careful-enable` : `bun "${FREEZE}" activate`;
     const result = pre("run_command", {CommandLine: command});
     expect(result).toEqual({decision: "allow", overwrite: {CommandLine: `${command} --confirmed-session one`}});
-    const run = Bun.spawnSync(["/bin/sh", "-c", result.overwrite.CommandLine], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
-    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    const args = WINDOWS ? ["/d", "/s", "/c", `"${result.overwrite.CommandLine}"`] : ["-c", result.overwrite.CommandLine];
+    const run = spawnSync(WINDOWS ? process.env.ComSpec! : "/bin/sh", args, {cwd: home, env, windowsVerbatimArguments: WINDOWS});
+    expect(run.status, run.stderr.toString()).toBe(0);
     expect(JSON.parse(run.stdout.toString())).toEqual({
         mode, active: true, conversationId: "one",
         ...(mode === "freeze" ? {slug: "demo", state_root: join(home, ".parax")} : {}),
@@ -100,6 +105,12 @@ describe("AGY native safety", () => {
         activate("freeze");
         cli([FREEZE, "activate", "--confirmed-session", "one", "extra"], 1);
         cli([FREEZE, "clear", "--confirmed-session", "one"], 1);
+    });
+
+    test("normalizes the installed entry before activating Careful", () => {
+        const command = `bun "${ROOT}/bin/../bin/parax-agy-safety.ts" careful-enable`;
+        expect(pre("run_command", {CommandLine: command}).overwrite).toEqual({CommandLine: `${command} --confirmed-session one`});
+        expect(pre("run_command", {CommandLine: "rm 2>&1 -rf data"}).decision).toBe("force_ask");
     });
 
     test("denies HIGH and malformed active commands and forces a fresh decision for every MEDIUM", () => {
@@ -155,9 +166,11 @@ describe("AGY native safety", () => {
         for (const [name, decision] of [["careful-hook", "force_ask"], ["freeze-hook", "deny"]] as const) {
             expect(hook(name, {}, {PATH: home}).decision).toBe(decision);
         }
-        writeFileSync(join(home, "bun"), "#!/bin/sh\necho partial\nexit 1\n", {mode: 0o755});
-        expect(hook("careful-hook", {}, {PATH: home}).decision).toBe("force_ask");
-        expect(hook("freeze-hook", {}, {PATH: home}).decision).toBe("deny");
+        const preload = join(home, "partial.ts");
+        writeFileSync(preload, 'console.log("partial"); process.exit(1);');
+        const failure = {BUN_OPTIONS: `--preload=${preload}`};
+        expect(hook("careful-hook", {}, failure).decision).toBe("force_ask");
+        expect(hook("freeze-hook", {}, failure).decision).toBe("deny");
     });
 
     test("the recovery hook prunes only stale sessions on SessionStart", () => {

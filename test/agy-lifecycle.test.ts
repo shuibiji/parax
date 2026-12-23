@@ -20,6 +20,7 @@ beforeEach(() => {
     const home = join(sandbox, "home");
     const gemini = join(home, ".gemini");
     env = lifecycleEnvironment(sandbox, {
+        USERPROFILE: home,
         GEMINI_HOME: gemini,
         PATH: process.env.PATH!,
         PARAX_INSTALL_METHOD: "release",
@@ -67,23 +68,24 @@ test("installs final paths before splitting, passes strict AGY validation and pr
         }
         content += text;
     }
-    expect(content).toContain(`${runtime}/bin/`);
-    expect(content).toContain(`${skills}/parax-plan-review/SKILL.md`);
+    expect(content).toContain(`${runtime.replaceAll("\\", "/")}/bin/`);
+    expect(content).toContain(`${skills.replaceAll("\\", "/")}/parax-plan-review/SKILL.md`);
     expect(content).not.toContain("${PARAX_ROOT:-$HOME/.parax/agy-runtime}");
     expect(content).not.toContain("${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}");
     // 短路径下首块能放下的正文，换成长路径后必须重新分块
     const longHome = join(sandbox, "x".repeat(108));
     const longGemini = join(longHome, ".gemini");
     const long = Bun.spawnSync([...CLI, "setup", "--host", "agy"], {
-        cwd: sandbox, env: {...env, HOME: longHome, GEMINI_HOME: longGemini},
+        cwd: sandbox, env: {...env, HOME: longHome, USERPROFILE: longHome, GEMINI_HOME: longGemini},
     });
     expect(long.exitCode, long.stderr.toString()).toBe(0);
     const first = "config/plugins/parax/skills/parax-plan/references/part-01.md";
-    const expanded = readFileSync(join(env.GEMINI_HOME!, first), "utf8").replaceAll(env.HOME, longHome);
+    const longPath = longHome.replaceAll("\\", "/");
+    const expanded = readFileSync(join(env.GEMINI_HOME!, first), "utf8").replaceAll(env.HOME.replaceAll("\\", "/"), longPath);
     const installedPart = readFileSync(join(longGemini, first), "utf8");
     expect(Buffer.byteLength(expanded)).toBeGreaterThan(46_080);
     expect(Buffer.byteLength(installedPart)).toBeLessThanOrEqual(46_080);
-    expect(installedPart).toContain(`${longHome}/.parax/agy-runtime/bin/`);
+    expect(installedPart).toContain(`${longPath}/.parax/agy-runtime/bin/`);
     expect(expanded.startsWith(installedPart)).toBe(true);
     const validation = JSON.parse(run(["agy", "plugin", "validate", plugin, "--strict", "--json"]));
     expect(validation.components).toMatchObject({hooks: 4, rules: 1, skills: 29});
@@ -95,7 +97,7 @@ test("installs final paths before splitting, passes strict AGY validation and pr
     expect(run([process.execPath, join(ROOT, "bin/parax-platform-detect.ts")])).toContain(`${skills} INSTALLED`);
     const alternate = join(sandbox, "alternate");
     const installed = Bun.spawnSync(["agy", "plugin", "install", plugin], {
-        cwd: sandbox, env: {...env, HOME: alternate, GEMINI_HOME: join(alternate, ".gemini")},
+        cwd: sandbox, env: {...env, HOME: alternate, USERPROFILE: alternate, GEMINI_HOME: join(alternate, ".gemini")},
     });
     expect(installed.exitCode, installed.stderr.toString()).toBe(0);
     expect(existsSync(join(alternate, ".gemini/config/plugins/parax/plugin.json"))).toBe(true);
@@ -207,6 +209,15 @@ test("rejects relative Gemini roots and protects a Gemini home inside the state 
     expect(run([...CLI, "uninstall", "--force"], 1)).toContain("unsafe PARAX_STATE_ROOT");
     expect(readFileSync(rules, "utf8")).toBe("keep");
 }, 30_000);
+
+test("protects the Gemini home inside a release even with keep-state", () => {
+    const release = join(env.HOME, ".parax/install/releases/1.0.0");
+    env.GEMINI_HOME = join(release, "gemini");
+    mkdirSync(env.GEMINI_HOME, {recursive: true});
+    writeFileSync(join(release, "package.json"), '{"name":"parax-skills","version":"1.0.0"}');
+    expect(run([...CLI, "uninstall", "--force", "--keep-state"], 1)).toContain("unsafe PARAX_INSTALL_ROOT");
+    expect(existsSync(env.GEMINI_HOME)).toBe(true);
+});
 
 test("checks the Codex sign-in file without reading credentials or invoking a version probe", () => {
     run([...CLI, "setup", "--host", "agy"]);

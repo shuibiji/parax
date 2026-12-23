@@ -3,6 +3,8 @@
  * @fileoverview 只读诊断受管的 ParaX 安装、技能与宿主接线
  */
 import {
+    accessSync,
+    constants,
     existsSync,
     lstatSync,
     readFileSync,
@@ -15,12 +17,12 @@ import {dirname, join, resolve, sep} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
 import {inspectClaudeRecovery} from "../lib/recovery/claude-recovery.ts";
-import {inspectCodexHooks} from "../lib/platform/codex-hooks.ts";
+import {inspectCodexHooks, isOwnedCodexSkill} from "../lib/platform/codex-hooks.ts";
 import {resolveExternalRoute} from "../lib/agents/routes";
 import {type AgentName, runtimeBinEnv} from "../lib/agents/driver";
 import {codexChildEnv} from "../lib/agents/codex.ts";
 import {paraxStateRoot} from "../lib/config/settings";
-import {readRoutingInstructions, routingInstructionPath} from "../lib/platform/skill-routing-files.ts";
+import {codexSkillsRoot, hostConfigRoot, readRoutingInstructions, routingInstructionPath} from "../lib/platform/skill-routing-files.ts";
 import {
     codexPluginId,
     codexPluginPaths,
@@ -40,7 +42,9 @@ import {
     RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
 } from "../lib/platform/ownership.ts";
-import {externalSkillName, generatedSkillName} from "../scripts/host-docs.ts";
+import {agyHooks} from "../scripts/gen-skill-docs.ts";
+import {HOST_HOOKS} from "../scripts/pack-release.ts";
+import {claudeRuntimePaths, externalSkillName, generatedSkillName} from "../scripts/host-docs.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // 当前 ParaX 包根目录
@@ -51,16 +55,12 @@ const SKILLS_DIR = join(ROOT, "skills");
 const RUNTIME_DEPENDENCIES = ["@clack/prompts", "playwright", "playwright-core"] as const;
 // 必须存在于持久运行时中的静态文件
 const RUNTIME_FILES = ["assets/pretext/pretext.js", "assets/pretext/LICENSE"] as const;
-// Claude Code 配置目录
-const CLAUDE_CONFIG_DIR = process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude");
-// Claude Code 技能安装目录
-const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
-// ParaX 本地插件目录
-const CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
-// Claude Code 设置文件
-const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
-// Codex 配置目录
-const CODEX_HOME = resolve(process.env["CODEX_HOME"] ?? join(homedir(), ".codex"));
+// 在各宿主的诊断范围内解析路径，单个配置错误只影响对应宿主
+let CLAUDE_SKILLS_DIR: string;
+let CLAUDE_PLUGIN_ROOT: string;
+let CLAUDE_SETTINGS: string;
+let CODEX_HOME: string;
+let CODEX_SKILLS_DIR: string;
 
 // 包元数据中参与诊断的字段
 interface PackageMetadata {
@@ -245,19 +245,6 @@ function linkedSource(path: string): string | null {
 }
 
 /**
- * 返回 Codex 全局 Skill 发现目录
- * @param host Codex 宿主配置
- * @returns 全局 Skill 目录
- */
-function codexSkillsRoot(host: HostConfig): string {
-    const root = host.install.globalSkillRoot;
-    if (!root) {
-        throw new Error(`${host.displayName} does not declare a global Skill root`);
-    }
-    return join(CODEX_HOME, "skills");
-}
-
-/**
  * 返回宿主的规范技能根目录
  *
  * @param state 宿主状态
@@ -375,6 +362,32 @@ function inspectRuntimeAssets(state: HostState): void {
 }
 
 /**
+ * 检查当前平台实际调用的包装器和对应的 TypeScript 入口
+ * @param state 宿主状态
+ */
+function inspectHookFiles(state: HostState): void {
+    const host = state.host.name;
+    const files = new Set<string>();
+    for (const name of HOST_HOOKS[host]!) {
+        const entry = host === "agy" && (name === "careful" || name === "freeze") ? "safety" : name;
+        files.add(`hooks/${host}/${name}-hook${process.platform === "win32" ? ".cmd" : ""}`);
+        files.add(`hooks/${host}/${entry}-hook.ts`);
+    }
+    for (const file of files) {
+        const path = join(state.root, file);
+        try {
+            if (lstatSync(path).isFile()) {
+                accessSync(path, file.endsWith("-hook") ? constants.X_OK : constants.R_OK);
+                continue;
+            }
+        } catch {
+            // 缺失和权限不足都由重新安装入口修复
+        }
+        fail(`${state.host.displayName} hook missing or broken: ${file}`, true);
+    }
+}
+
+/**
  * 列出 Claude 宿主技能应包含的分段文件
  *
  * @param skill 预期技能
@@ -473,19 +486,19 @@ function inspectLegacyCodexInstallation(): boolean {
  * 检查宿主技能、链接与生成产物
  *
  * @param state 宿主状态
+ * @returns 宿主技能是否存在阻止修复的冲突
  */
-function inspectSkills(state: HostState): void {
+function inspectSkills(state: HostState): boolean {
+    let conflict = false;
     let healthySkills = 0;
     let healthyArtifacts = 0;
     const checksMetadata = state.host.generation.generateMetadata
         && typeof state.host.generation.metadataFormat === "string";
     let integrationHealthy = true;
-    let codexExposedRoot: string | null = null;
     if (state.host.name === "claude") {
         integrationHealthy = inspectClaudePlugin(state);
     } else if (state.host.name === "codex") {
         integrationHealthy = inspectLegacyCodexInstallation();
-        codexExposedRoot = codexSkillsRoot(state.host);
     }
 
     for (const skill of state.expectedSkills) {
@@ -542,8 +555,13 @@ function inspectSkills(state: HostState): void {
                 }
             }
         } else if (state.host.name === "codex") {
-            const exposed = join(codexExposedRoot!, skill.externalName);
+            const exposed = join(CODEX_SKILLS_DIR, skill.externalName);
             if (linkedSource(exposed) !== canonical) {
+                if (pathEntryExists(exposed) && !isOwnedCodexSkill(exposed, dirname(canonical))) {
+                    fail(`${state.host.displayName} foreign skill conflict: ${skill.externalName}`);
+                    conflict = true;
+                    continue;
+                }
                 fail(
                     `${state.host.displayName} exposed skill link is missing or stale: ${skill.externalName}`,
                     true,
@@ -560,7 +578,7 @@ function inspectSkills(state: HostState): void {
             const relative = join("agents", state.host.generation.metadataFormat!);
             const sourceExists = existsSync(join(canonical, relative));
             const exposedExists = state.host.name !== "codex"
-                || existsSync(join(codexExposedRoot!, skill.externalName, relative));
+                || existsSync(join(CODEX_SKILLS_DIR, skill.externalName, relative));
             if (sourceExists && exposedExists) {
                 healthyArtifacts++;
             } else {
@@ -584,18 +602,18 @@ function inspectSkills(state: HostState): void {
             }
         }
     } else if (state.host.name === "codex") {
-        const exposedRoot = codexSkillsRoot(state.host);
         const unprefixed = state.expectedSkills
             .filter(({name, externalName}) => name !== externalName)
             .map(({name}) => name)
-            .filter((name) => pathEntryExists(join(exposedRoot, name)));
+            .filter(name => isOwnedCodexSkill(join(CODEX_SKILLS_DIR, name), canonicalRoot(state)));
         for (const name of unprefixed) {
-            fail(`Codex unprefixed skill registration remains: ${name}`, true);
+            fail(`Codex unprefixed skill registration remains: ${name}`);
         }
         const expectedNames = new Set(state.expectedSkills.map(({externalName}) => externalName));
-        const unexpected = existsSync(exposedRoot)
-            ? readdirSync(exposedRoot)
-                .filter((name) => name.startsWith("parax-") && !expectedNames.has(name))
+        const unexpected = existsSync(CODEX_SKILLS_DIR)
+            ? readdirSync(CODEX_SKILLS_DIR)
+                .filter(name => name.startsWith("parax-") && !expectedNames.has(name)
+                    && isOwnedCodexSkill(join(CODEX_SKILLS_DIR, name), canonicalRoot(state)))
             : [];
         for (const name of unexpected) {
             fail(`Codex unexpected ParaX skill registration remains: ${name}`, true);
@@ -627,6 +645,7 @@ function inspectSkills(state: HostState): void {
             );
         }
     }
+    return conflict;
 }
 
 /**
@@ -637,7 +656,7 @@ function inspectSkills(state: HostState): void {
  */
 function desiredClaudePluginHooks(runtime: string): Record<string, HookEntry[]> {
     const source = readFileSync(join(ROOT, "hooks", "claude", "hooks.json"), "utf8");
-    return (JSON.parse(source, (_key, value) => typeof value === "string" ? value.replaceAll("${PARAX_ROOT}", () => runtime) : value) as {hooks: Record<string, HookEntry[]>}).hooks;
+    return (JSON.parse(source, (_key, value) => typeof value === "string" ? claudeRuntimePaths(value, runtime) : value) as {hooks: Record<string, HookEntry[]>}).hooks;
 }
 
 /**
@@ -838,20 +857,9 @@ function inspectAgyPlugin(state: HostState, start: number): void {
     }
     try {
         const hooks = JSON.parse(readFileSync(join(plugin, "hooks.json"), "utf8"));
-        let matched = 0;
-        for (const [name, event, matcher] of [
-            ["careful", "PreToolUse", "run_command"],
-            ["freeze", "PreToolUse", "write_file|edit_file"],
-            ["question-fallback", "PostToolUse", "ask_question"],
-            ["recovery", "Stop", ""],
-        ] as const) {
-            const path = `${state.root}/hooks/agy/${name}-hook`;
-            const commands = [{type: "command", command: `"${path}"`, timeout: 10}];
-            const expected = matcher ? {[event]: [{matcher, hooks: commands}]} : {Stop: commands, SessionStart: commands};
-            if (existsSync(path) && canonicalJson(hooks[`parax-${name}`]) === canonicalJson(expected)) {
-                matched++;
-            }
-        }
+        const expected = agyHooks(state.root);
+        const matched = Object.entries(expected).filter(([name, entry]) =>
+            canonicalJson(hooks[name]) === canonicalJson(entry)).length;
         if (matched === 4 && Object.keys(hooks).length === 4) {
             pass("AGY plugin hooks 4/4");
         } else {
@@ -892,15 +900,21 @@ function inspectOwnedHost(state: HostState): void {
         fail(`${state.host.displayName} runtime ${version}`, true);
     }
     inspectRuntimeAssets(state);
+    inspectHookFiles(state);
     if (state.host.name === "agy") {
         inspectAgyPlugin(state, start);
         return;
     }
-    inspectSkills(state);
+    const conflict = inspectSkills(state);
     if (state.host.name === "claude") {
         inspectClaudeHooks(state);
     } else {
         inspectCodexHookConfiguration(state);
+        if (conflict) {
+            for (const finding of findings.slice(start)) {
+                finding.repairable = false;
+            }
+        }
     }
 }
 
@@ -931,6 +945,7 @@ function inspectUnownedHost(state: HostState): void {
         return;
     }
     let remnants = 0;
+    let hookRemnants = 0;
     let conflicts = 0;
     if (state.host.name === "claude") {
         if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
@@ -957,16 +972,21 @@ function inspectUnownedHost(state: HostState): void {
                 fail(`${state.host.displayName} foreign skill conflict: ${name}`);
             }
         }
+        const settings = readClaudeSettings();
+        if (!settings.invalid) {
+            hookRemnants = ownedHookRows(settings.settings ?? {}, state.root).length;
+        }
     } else {
-        const exposedRoot = codexSkillsRoot(state.host);
+        const legacyRuntime = legacyCodexRuntimeRoot();
+        const migratable = !state.rootExists && isOwnedRuntimeRoot(legacyRuntime, "codex");
         const canonicalSkillsRoot = join(state.root, "codex-skills");
         for (const skill of state.expectedSkills) {
-            const target = join(exposedRoot, skill.externalName);
+            const target = join(CODEX_SKILLS_DIR, skill.externalName);
             if (!pathEntryExists(target)) {
                 continue;
             }
             const source = linkedSource(target);
-            if (source === join(canonicalSkillsRoot, skill.externalName)) {
+            if (isOwnedCodexSkill(target, null) || (!migratable && source === join(canonicalSkillsRoot, skill.externalName))) {
                 remnants++;
             } else {
                 conflicts++;
@@ -975,9 +995,9 @@ function inspectUnownedHost(state: HostState): void {
         }
 
         const identity = legacyCodexPluginIdentity(packageVersion);
-        const legacyRuntime = legacyCodexRuntimeRoot();
         const paths = codexPluginPaths(legacyRuntime, identity);
-        if (state.rootExists || pathEntryExists(paths.configFile)) {
+        const cliAvailable = migratable && Boolean(Bun.which("codex"));
+        if (state.rootExists || cliAvailable || pathEntryExists(paths.configFile)) {
             try {
                 const marketplace = listCodexMarketplaces(ROOT)
                     .find((row) => row.name === identity.marketplace);
@@ -1001,23 +1021,14 @@ function inspectUnownedHost(state: HostState): void {
                     }
                 }
             } catch (error) {
-                if (state.rootExists) {
+                if (state.rootExists || cliAvailable) {
+                    conflicts++;
                     fail(`Codex plugin registry cannot be inspected: ${(error as Error).message}`);
                 } else {
                     warn(`Codex plugin registry could not be checked: ${(error as Error).message}`);
                 }
             }
         }
-    }
-
-    let hookRemnants = 0;
-    if (state.host.name === "claude") {
-        const settings = readClaudeSettings();
-        if (!settings.invalid) {
-            hookRemnants = ownedHookRows(settings.settings ?? {}, state.root).length;
-        }
-    } else {
-        const legacyRuntime = legacyCodexRuntimeRoot();
         try {
             hookRemnants = inspectCodexHooks(
                 state.root,
@@ -1025,11 +1036,17 @@ function inspectUnownedHost(state: HostState): void {
                 [legacyRuntime],
             ).owned;
         } catch (error) {
-            if (state.rootExists) {
+            if (state.rootExists || migratable) {
+                conflicts++;
                 fail(`Codex hooks are invalid: ${(error as Error).message}`);
             } else {
                 warn(`Codex hooks could not be inspected: ${(error as Error).message}`);
             }
+        }
+        if (migratable) {
+            const canRemove = !existsSync(paths.marketplaceRoot) || cliAvailable;
+            fail(`Codex legacy recursive runtime remains: ${legacyRuntime}`, conflicts === 0 && canRemove);
+            return;
         }
     }
 
@@ -1161,6 +1178,15 @@ function main(): void {
 
     for (const state of states) {
         try {
+            if (state.host.name === "claude") {
+                const root = hostConfigRoot("claude");
+                CLAUDE_SKILLS_DIR = join(root, "skills");
+                CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax");
+                CLAUDE_SETTINGS = join(root, "settings.json");
+            } else if (state.host.name === "codex") {
+                CODEX_HOME = hostConfigRoot("codex");
+                CODEX_SKILLS_DIR = codexSkillsRoot(CODEX_HOME);
+            }
             if (state.owned) {
                 inspectOwnedHost(state);
             } else {

@@ -4,7 +4,7 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {existsSync} from "node:fs";
+import {existsSync, lstatSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
@@ -49,7 +49,12 @@ function skillPath(host: HostConfig): string {
  */
 function paraxInstalled(host: HostConfig, directory: string): boolean {
     if (host.name === "claude") {
-        return existsSync(join(directory, "parax", ".claude-plugin", "plugin.json"));
+        const manifest = join(directory, "parax", ".claude-plugin", "plugin.json");
+        try {
+            return lstatSync(manifest).isFile() && JSON.parse(readFileSync(manifest, "utf8"))?.name === "parax";
+        } catch {
+            return false;
+        }
     }
     return isOwnedRuntime(host)
         && (host.name !== "agy" || isOwnedRuntimeRoot(agyPluginRoot(), "agy"))

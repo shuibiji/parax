@@ -36,13 +36,18 @@ function boundaryPath(cwd: string): string {
  * @param command 宿主收到的原始命令
  */
 function activation(command: string): "careful" | "freeze" | null {
-    const match = command.match(/^[ \t]*bun[ \t]+(?:"([^"$`\\]+)"|'([^']+)'|([^ \t"'$`;|&()<>]+))[ \t]+(careful-enable|activate)[ \t]*$/);
+    const match = command.match(/^[ \t]*bun[ \t]+(?:"([^"$`]+)"|'([^']+)'|([^ \t"'$`;|&()<>]+))[ \t]+(careful-enable|activate)[ \t]*$/);
     if (!match || command.includes("\n")) {
         return null;
     }
     const careful = match[4] === "careful-enable";
     const entry = resolve(import.meta.dir, "../../bin", careful ? "parax-agy-safety.ts" : "parax-freeze.ts");
-    if ((match[1] ?? match[2] ?? match[3]) !== entry) {
+    const path = match[1] ?? match[2] ?? match[3]!;
+    if (!isAbsolute(path)) {
+        return null;
+    }
+    const target = resolve(path);
+    if (process.platform === "win32" ? target.toLowerCase() !== entry.toLowerCase() : target !== entry) {
         return null;
     }
     return careful ? "careful" : "freeze";

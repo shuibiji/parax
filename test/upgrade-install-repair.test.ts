@@ -2,12 +2,13 @@
  * @fileoverview 验证归档升级会刷新所有 ParaX 自有宿主安装
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
 import {
     appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync,
     rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {delimiter, dirname, join} from "node:path";
 import {chromium} from "playwright";
 import {readClaudeRecoverySession} from "../lib/recovery/claude-recovery.ts";
 import {packFixture, PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -53,14 +54,14 @@ let afterStatus = "";
  * 运行子进程并收集结果
  * @param command 命令及参数
  * @param cwd 工作目录
- * @param env 环境变量
+ * @param childEnv 环境变量
  * @returns 进程结果
  */
-function run(command: string[], cwd: string, env: Record<string, string> = {}): Result {
+function run(command: string[], cwd: string, childEnv: Record<string, string> = {}): Result {
     process.stderr.write(`[fixture] start ${command.join(" ")}\n`);
     const p = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...env},
+        env: {...process.env, ...childEnv},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -100,9 +101,12 @@ function env(
 ): LifecycleEnvironment {
     return lifecycleEnvironment(sandbox, {
         HOME: targetHome,
+        USERPROFILE: targetHome,
+        GEMINI_HOME: join(targetHome, ".gemini"),
+        PARAX_SKILLS_ROOT: "",
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
-        PATH: `${fakeBin}:${process.env.PATH ?? ""}`,
+        PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });
 }
@@ -254,7 +258,8 @@ function installedSkills(path: string): string[] {
 function codexSafetyCount(targetHome: string): number {
     const dir = join(targetHome, ".codex");
     const hooks: Record<string, {hooks: {command: string}[]}[]> = JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8")).hooks;
-    const safety = JSON.stringify(join(dir, "parax/hooks/codex/safety-hook"));
+    const path = join(dir, "parax/hooks/codex/safety-hook");
+    const safety = JSON.stringify(process.platform === "win32" ? `${path.replaceAll("\\", "/")}.cmd` : path);
     return Object.values(hooks).flat().flatMap(group => group.hooks).filter(hook => hook.command === safety).length;
 }
 
@@ -391,6 +396,7 @@ describe("release upgrade repairs every installed host", () => {
         );
         expect(result.exitCode).not.toBe(0);
         expect(result.stderr).toContain("fixture repair failed after runtime write");
+        expect(result.stderr).toContain("package/source changes and other host registrations were not rolled back");
         expect(result.stdout).not.toContain("PARAX_UPGRADE_OK");
         expect(readFileSync(join(runtime, "sentinel"), "utf8")).toBe("old\n");
         expect(existsSync(join(failureState, "just-upgraded-from"))).toBe(false);
@@ -452,6 +458,23 @@ describe("release upgrade repairs every installed host", () => {
                 .filter((name) => name.endsWith(".md")).length,
         ).toBeGreaterThan(0);
     });
+
+    test("repair cleans Codex build output only when the generated header names the matching template", () => {
+        const skills = join(packageRoot, ".agents/skills");
+        const header = "<!-- AUTO-GENERATED from plan/SKILL.md.tmpl -->\n";
+        for (const [name, content] of [
+            ["plan", `---\nname: plan\n---\n${header}`],
+            ["parax-plan", `# My notes\n${header}`],
+            ["parax-review", `<!-- AUTO-GENERATED from other -->\n${header.replace("plan/", "review/")}`],
+        ] as const) {
+            mkdirSync(join(skills, name), {recursive: true});
+            writeFileSync(join(skills, name, "SKILL.md"), content);
+        }
+        const result = run([process.execPath, join(packageRoot, "setup.ts"), "--repair", "--quiet"], sandbox,
+            env(join(sandbox, "fake-bin")));
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(readdirSync(skills).sort()).toEqual(["parax-plan", "parax-review"]);
+    }, PACK_INSTALL_TIMEOUT_MS);
 
     test("repair removes installed question tuning and preserves user history and foreign registrations", () => {
         expect(bothSetup.exitCode, bothSetup.stderr).toBe(0);
@@ -546,10 +569,14 @@ describe("release upgrade repairs every installed host", () => {
             [safety.PreToolUse!, {hook_event_name: "PreToolUse", session_id: session, tool_name: "Bash", tool_input: {command: "pwd"}}],
         ] as const;
         const outputs = inputs.map(([entries, payload]) => {
-            const hook = Bun.spawnSync(["sh", "-c", entries[0]!.hooks[0]!.command], {
-                cwd: sandbox, env: {...process.env, ...isolated, PARAX_SESSION_KIND: "interactive"}, stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe",
+            const command = entries[0]!.hooks[0]!.command;
+            const windows = process.platform === "win32";
+            const args = windows ? ["/d", "/s", "/c", `"${command}"`] : ["-c", command];
+            const hook = spawnSync(windows ? process.env.ComSpec! : "sh", args, {
+                cwd: sandbox, env: {...process.env, ...isolated, PARAX_SESSION_KIND: "interactive"},
+                input: JSON.stringify(payload), windowsVerbatimArguments: windows,
             });
-            expect(hook.exitCode, hook.stderr.toString()).toBe(0);
+            expect(hook.status, hook.stderr.toString()).toBe(0);
             return hook.stdout.toString();
         });
         expect(readClaudeRecoverySession(session, isolated)?.status).toBe("active");

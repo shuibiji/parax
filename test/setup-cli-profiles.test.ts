@@ -146,6 +146,39 @@ afterEach(() => {
 });
 
 describe("non-interactive Setup", () => {
+    test("invalid Claude settings leave the runtime and plugin untouched and allow retry", () => {
+        const fx = fixture();
+        const dir = join(fx.home, ".claude");
+        mkdirSync(dir);
+        const settings = join(dir, "settings.json");
+        writeFileSync(settings, "{");
+        const args = ["--host", "claude"];
+        const failed = runSetup(args, BROWSER_EXECUTABLE, {}, fx);
+        expect(failed.exitCode).toBe(1);
+        expect(failed.stderr).toContain("JSON");
+        const runtime = join(fx.home, ".parax/runtime");
+        expect(existsSync(runtime)).toBe(false);
+        expect(existsSync(join(dir, "skills/parax"))).toBe(false);
+        writeFileSync(settings, "{}");
+        const retry = runSetup(args, BROWSER_EXECUTABLE, {}, fx);
+        expect(retry.exitCode, retry.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(join(runtime, ".parax-owned.json"), "utf8")).host).toBe("claude");
+    });
+
+    test("a failed Claude plugin link leaves a repairable owned runtime", () => {
+        const fx = fixture();
+        const dir = join(fx.home, ".claude");
+        mkdirSync(dir);
+        const skills = join(dir, "skills");
+        writeFileSync(skills, "occupied");
+        expect(runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx).exitCode).toBe(1);
+        expect(readFileSync(skills, "utf8")).toBe("occupied");
+        rmSync(skills);
+        const repair = runSetup(["--repair"], BROWSER_EXECUTABLE, {}, fx);
+        expect(repair.exitCode, repair.stderr).toBe(0);
+        expect(existsSync(join(skills, "parax/.claude-plugin/plugin.json"))).toBe(true);
+    });
+
     test("Setup and Repair keep unrelated Claude hooks and private settings", () => {
         const fx = fixture();
         const dir = join(fx.home, ".claude");

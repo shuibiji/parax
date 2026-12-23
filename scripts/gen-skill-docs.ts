@@ -430,11 +430,13 @@ interface GeneratedFile {
 /**
  * 判断生成标记是否位于构建写入的位置
  * @param content 文件内容
+ * @param source 需要核对的模板相对路径
  */
-export function hasGeneratedHeader(content: string): boolean {
+export function hasGeneratedHeader(content: string, source?: string): boolean {
+    const marker = source ? `${GENERATED_MARKER}${source} ` : GENERATED_MARKER;
     const opening = /^---\r?\n/.exec(content);
     if (!opening) {
-        return content.startsWith(GENERATED_MARKER);
+        return content.startsWith(marker);
     }
     const start = opening[0].length;
     const close = content.slice(start).match(/^---[ \t]*(?:\r?\n|$)/m);
@@ -442,7 +444,7 @@ export function hasGeneratedHeader(content: string): boolean {
         return false;
     }
     const lineEnd = content.indexOf("\n", start + close.index);
-    return lineEnd !== -1 && content.startsWith(GENERATED_MARKER, lineEnd + 1);
+    return lineEnd !== -1 && content.startsWith(marker, lineEnd + 1);
 }
 
 /**
@@ -579,6 +581,14 @@ function* agyBlocks(body: string): Generator<string> {
 }
 
 /**
+ * 统一 AGY 文档和命令里的 Windows 路径分隔符
+ * @param path 安装路径
+ */
+function agyPath(path: string): string {
+    return process.platform === "win32" || /^[A-Za-z]:\\/.test(path) ? path.replaceAll("\\", "/") : path;
+}
+
+/**
  * 在安装路径确定后按 AGY 的正文和文件上限生成入口与有序分块
  * @param content 带生成头的完整 Skill
  * @param host AGY 宿主配置
@@ -588,10 +598,10 @@ function agyDocuments(content: string, host: HostConfig, name: string): Record<s
     const runtime = process.env.PARAX_AGY_INSTALL_RUNTIME_ROOT;
     const skills = process.env.PARAX_AGY_INSTALL_SKILLS_ROOT;
     if (runtime) {
-        content = content.replaceAll(`\${PARAX_ROOT:-$HOME/${host.globalRoot}}`, () => runtime);
+        content = content.replaceAll(`\${PARAX_ROOT:-$HOME/${host.globalRoot}}`, () => agyPath(runtime));
     }
     if (skills) {
-        content = content.replaceAll(`\${PARAX_SKILLS_ROOT:-$HOME/${host.install.globalSkillRoot}}`, () => skills);
+        content = content.replaceAll(`\${PARAX_SKILLS_ROOT:-$HOME/${host.install.globalSkillRoot}}`, () => agyPath(skills));
     }
     // 离线构建为路径展开留出余量，安装构建直接计量最终字节
     const reserve = runtime && skills ? 0 : 1024;
@@ -641,6 +651,26 @@ function agyDocuments(content: string, host: HostConfig, name: string): Record<s
 }
 
 /**
+ * 生成 AGY 插件和体检共用的事件登记表
+ * @param root 运行时根目录
+ * @param platform 运行平台
+ */
+export function agyHooks(root: string, platform = process.platform) {
+    const suffix = platform === "win32" ? ".cmd" : "";
+    /**
+     * 调用运行时中对应的 Hook 包装器
+     * @param name 包装器名称
+     */
+    const command = (name: string) => ({type: "command", command: `"${agyPath(root)}/hooks/agy/${name}-hook${suffix}"`, timeout: 10});
+    return {
+        "parax-careful": {PreToolUse: [{matcher: "run_command", hooks: [command("careful")]}]},
+        "parax-freeze": {PreToolUse: [{matcher: "write_file|edit_file", hooks: [command("freeze")]}]},
+        "parax-question-fallback": {PostToolUse: [{matcher: "ask_question", hooks: [command("question-fallback")]}]},
+        "parax-recovery": {Stop: [command("recovery")], SessionStart: [command("recovery")]},
+    };
+}
+
+/**
  * 生成原生插件清单、事件登记和内置路由
  * @param host AGY 宿主配置
  * @param repoRoot 包根目录
@@ -648,20 +678,9 @@ function agyDocuments(content: string, host: HostConfig, name: string): Record<s
 function agyPlugin(host: HostConfig, repoRoot: string): Record<string, string> {
     const {version} = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
     const root = process.env.PARAX_AGY_INSTALL_RUNTIME_ROOT || `$HOME/${host.globalRoot}`;
-    /**
-     * 调用运行时中对应的 Hook 包装器
-     * @param name 包装器名称
-     */
-    const command = (name: string) => ({type: "command", command: `"${root}/hooks/agy/${name}-hook"`, timeout: 10});
-    const hooks = {
-        "parax-careful": {PreToolUse: [{matcher: "run_command", hooks: [command("careful")]}]},
-        "parax-freeze": {PreToolUse: [{matcher: "write_file|edit_file", hooks: [command("freeze")]}]},
-        "parax-question-fallback": {PostToolUse: [{matcher: "ask_question", hooks: [command("question-fallback")]}]},
-        "parax-recovery": {Stop: [command("recovery")], SessionStart: [command("recovery")]},
-    };
     return {
         "plugin.json": JSON.stringify({name: "parax", version, description: "ParaX workflows for Antigravity."}, null, 2),
-        "hooks.json": JSON.stringify(hooks, null, 2),
+        "hooks.json": JSON.stringify(agyHooks(root), null, 2),
         "rules/AGENTS.md": routingBlockForHost("agy"),
     };
 }
@@ -697,8 +716,7 @@ export function buildExternalSkill(
     content = applyToolRewrites(content, host);
     const names = skillNames ?? templateDirectories(repoRoot);
     if (host.name === "agy") {
-        content = content.replace(skillInvocationPattern(names), `${host.skillPrefix}$2`)
-            .replace(" Claude Code only.", "");
+        content = content.replace(skillInvocationPattern(names), `${host.skillPrefix}$2`);
     } else {
         content = rewriteCodexSkillInvocations(content, names);
     }

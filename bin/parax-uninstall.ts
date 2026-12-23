@@ -13,7 +13,7 @@ import {
     rmSync,
 } from "node:fs";
 import {homedir} from "node:os";
-import {basename, dirname, join, resolve, sep} from "node:path";
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
 import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
@@ -37,6 +37,7 @@ import {
 } from "../lib/design/design-daemon-state.ts";
 import {
     inspectCodexHooks,
+    isOwnedCodexSkill,
     removeCodexHooks,
 } from "../lib/platform/codex-hooks.ts";
 import {
@@ -50,9 +51,8 @@ import {
     agyPluginRoot,
     pathEntryExists,
     runtimeRoot,
-    isOwnedRuntime,
-    isOwnedRuntimeRoot,
     readParaxPackageName,
+    readRuntimeOwnership,
     UPDATE_STATE_FILES,
 } from "../lib/platform/ownership.ts";
 import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
@@ -186,7 +186,6 @@ function isCurrentClaudeSkill(path: string): boolean {
     const plugin = join(CLAUDE_RUNTIME, "claude-plugin");
     const legacySkills = join(CLAUDE_RUNTIME, "claude-skills");
     return source !== null
-        && isOwnedRuntime(CLAUDE_HOST)
         && (
             source === plugin
             || source === legacySkills
@@ -211,55 +210,34 @@ function isLegacyClaudeSkill(path: string): boolean {
 }
 
 /**
- * 判断 Codex 技能链接是否属于 ParaX 运行时
- *
- * @param path 技能链接路径
- * @returns 是否属于当前或旧版 ParaX 运行时
- */
-function isOwnedCodexSkill(path: string): boolean {
-    const source = linkedSource(path);
-    if (!source) {
-        return false;
-    }
-    const canonical = join(CODEX_RUNTIME, "codex-skills");
-    if (
-        isOwnedRuntime(CODEX_HOST)
-        && (source === canonical || source.startsWith(`${canonical}${sep}`))
-    ) {
-        return true;
-    }
-    const match = source.match(/^(.*)[/\\]\.agents[/\\]skills[/\\]parax-[^/\\]+$/);
-    return Boolean(match && readParaxPackageName(match[1]!) !== null);
-}
-
-/**
  * 收集归 ParaX 所有的 Claude 技能路径
- *
+ * @param owned 当前运行时是否归 Claude 管理
  * @returns 可安全删除的 Claude 技能路径
  */
-function ownedClaudeSkills(): string[] {
+function ownedClaudeSkills(owned: boolean): string[] {
     if (!existsSync(CLAUDE_SKILLS_DIR)) {
         return [];
     }
     return readdirSync(CLAUDE_SKILLS_DIR)
         .filter((entry) => entry === "parax" || entry.startsWith("parax-"))
         .map((entry) => join(CLAUDE_SKILLS_DIR, entry))
-        .filter((path) => isCurrentClaudeSkill(path) || isLegacyClaudeSkill(path));
+        .filter((path) => (owned && isCurrentClaudeSkill(path)) || isLegacyClaudeSkill(path));
 }
 
 /**
  * 收集归 ParaX 所有的 Codex 技能路径
  * @param directory 生效的技能发现目录
+ * @param canonical 自管运行时的技能目录
  * @returns 可安全删除的 Codex 技能路径
  */
-function ownedCodexSkills(directory: string): string[] {
+function ownedCodexSkills(directory: string, canonical: string | null): string[] {
     if (!existsSync(directory)) {
         return [];
     }
     return readdirSync(directory)
         .filter((entry) => entry.startsWith("parax-"))
         .map((entry) => join(directory, entry))
-        .filter(isOwnedCodexSkill);
+        .filter(path => isOwnedCodexSkill(path, canonical));
 }
 
 // 旧设置可单独引用运行时根目录，也可引用完整命令路径
@@ -354,27 +332,18 @@ function removeOwnedHooks(): number {
  * @returns 子路径是否等于或位于父路径内
  */
 function pathContains(parent: string, child: string): boolean {
-    if (child === parent) {
-        return true;
-    }
-    const parentPrefix = parent.endsWith(sep) ? parent : `${parent}${sep}`;
-    return child.startsWith(parentPrefix);
+    const path = relative(parent, child);
+    return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 }
 
 /**
  * 校验状态目录是否可由卸载器安全删除
+ * @param protectedPaths 需要保留的目录
  */
-function assertSafeStateRoot(): void {
+function assertSafeStateRoot(protectedPaths: string[]): void {
     const target = resolve(STATE_DIR);
     const parent = dirname(target);
     const paraxNamed = /^\.?parax(?:$|[-_.])/.test(basename(target));
-    const protectedPaths = [
-        resolve(HOME),
-        CLAUDE_CONFIG_DIR,
-        CODEX_HOME,
-        agyPluginRoot(),
-        resolve(process.cwd()),
-    ];
     if (
         !paraxNamed
         || dirname(parent) === parent
@@ -524,41 +493,49 @@ async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<boolean>
 /**
  * 收集归 ParaX 所有且可安全删除的目标
  *
- * @returns 去重后的删除目标路径
+ * @returns 删除目标和旧版 Codex 插件归属
  */
-function collectTargets(): string[] {
+function collectTargets() {
     const targets: string[] = [];
     const agy = getHostConfig("agy");
     const plugin = agyPluginRoot();
-    if (isOwnedRuntimeRoot(plugin, "agy")) {
-        targets.push(plugin);
+    const protectedPaths = [HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, hostConfigRoot("agy"), plugin, process.cwd()];
+    /**
+     * 用同一份归属标记确定删除目标和需要保留的源码目录
+     * @param root 运行时或插件目录
+     * @param host 预期宿主名
+     */
+    function collectRuntime(root: string, host: string): boolean {
+        const marker = readRuntimeOwnership(root);
+        if (marker?.installation.method === "git") {
+            protectedPaths.push(marker.installation.source);
+        }
+        if (marker?.host !== host) {
+            return false;
+        }
+        targets.push(root);
+        return true;
     }
-    if (isOwnedRuntime(agy)) {
-        targets.push(runtimeRoot(agy));
-    }
+    collectRuntime(plugin, "agy");
+    collectRuntime(runtimeRoot(agy), "agy");
     if (AGY_ONLY) {
-        return targets;
+        return {targets, legacyCodexOwned: false};
     }
     const skills = codexSkillsRoot(CODEX_HOME);
-    targets.push(...ownedClaudeSkills(), ...ownedCodexSkills(skills));
-    if (isOwnedRuntime(CLAUDE_HOST)) {
-        targets.push(CLAUDE_RUNTIME);
-    }
-    if (isOwnedRuntime(CODEX_HOST)) {
-        targets.push(CODEX_RUNTIME);
-    }
-    if (isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME, "codex")) {
-        targets.push(LEGACY_CODEX_RUNTIME);
-    }
+    const claudeOwned = collectRuntime(CLAUDE_RUNTIME, "claude");
+    const codexOwned = collectRuntime(CODEX_RUNTIME, "codex");
+    const legacyCodexOwned = collectRuntime(LEGACY_CODEX_RUNTIME, "codex");
+    targets.unshift(...ownedClaudeSkills(claudeOwned), ...ownedCodexSkills(skills, codexOwned ? join(CODEX_RUNTIME, "codex-skills") : null));
     const windows = process.platform === "win32";
     const defaultRoot = join(HOME, ".parax", "install");
     const installRoot = !windows && process.env.PARAX_INSTALL_ROOT ? resolve(process.env.PARAX_INSTALL_ROOT) : defaultRoot;
-    if (installRoot === defaultRoot && existsSync(installRoot)) {
-        targets.push(installRoot);
-    } else if (ROOT === join(installRoot, "releases", PACKAGE_VERSION)) {
-        // 自定义目录可能还放着其他程序，只删除受管版本和指针
+    if (existsSync(join(ROOT, ".git"))) {
+        protectedPaths.push(ROOT);
+    }
+    if (regularDirectory(installRoot) && (installRoot === defaultRoot || ROOT === join(installRoot, "releases", PACKAGE_VERSION))) {
+        // 混用目录只清理自管版本和版本指针
         const releases = join(installRoot, "releases");
-        const versions = readdirSync(releases).map(name => join(releases, name));
+        const versions = regularDirectory(releases) ? readdirSync(releases).map(name => join(releases, name)) : [];
         const owned = versions.filter(path => {
             const version = basename(path);
             if (!VERSION_PATTERN.test(version) || existsSync(join(path, ".git"))) {
@@ -571,11 +548,20 @@ function collectTargets(): string[] {
                 return false;
             }
         });
-        if (owned.length === versions.length && readdirSync(installRoot).every(name => name === "releases" || name === "current-version")) {
-            targets.push(installRoot);
-        } else {
-            targets.push(...owned, join(installRoot, "current-version"));
+        const pointer = join(installRoot, "current-version");
+        const hasPointer = regularFile(pointer);
+        const wholeRoot = owned.length === versions.length && readdirSync(installRoot).every(name =>
+            (name === "releases" && regularDirectory(releases)) || (name === "current-version" && hasPointer)
+        );
+        const removals = wholeRoot ? [installRoot] : owned;
+        if (!wholeRoot && hasPointer) {
+            removals.push(pointer);
         }
+        const keep = [...protectedPaths, skills, ...(KEEP_STATE ? [STATE_DIR] : [])];
+        if (removals.some(target => keep.some(path => pathContains(target, path)))) {
+            throw new Error(`unsafe PARAX_INSTALL_ROOT ${installRoot}; remove managed releases manually`);
+        }
+        targets.push(...removals);
     }
     const launcher = windows ? join(process.env.LOCALAPPDATA ?? join(HOME, "AppData", "Local"), "parax", "bin", "parax.cmd")
         : resolve(process.env.PARAX_BIN_DIR || join(HOME, ".local", "bin"), "parax");
@@ -584,10 +570,10 @@ function collectTargets(): string[] {
         targets.push(launcher);
     }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
-        assertSafeStateRoot();
+        assertSafeStateRoot(protectedPaths);
         // 清理状态时保留外来运行时、混用的安装目录和第三方入口所在的子树
         const state = resolve(STATE_DIR);
-        const foreign = [CLAUDE_RUNTIME, runtimeRoot(agy), installRoot, dirname(launcher), skills].filter(root =>
+        const foreign = [...new Set([CLAUDE_RUNTIME, runtimeRoot(agy), installRoot, defaultRoot, dirname(launcher), skills])].filter(root =>
             pathContains(state, root) && pathEntryExists(root) && !targets.includes(root)
         );
         if (foreign.length) {
@@ -606,7 +592,7 @@ function collectTargets(): string[] {
     } else if (KEEP_STATE && existsSync(recoveryPaths().root)) {
         targets.push(recoveryPaths().root);
     }
-    return [...new Set(targets)];
+    return {targets: [...new Set(targets)], legacyCodexOwned};
 }
 
 /**
@@ -659,8 +645,7 @@ async function main(): Promise<void> {
     }
 
     const daemons = AGY_ONLY ? [] : collectDaemons();
-    const legacyCodexOwned = !AGY_ONLY && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME, "codex");
-    const targets = collectTargets();
+    const {targets, legacyCodexOwned} = collectTargets();
     let hookCount = 0;
     if (!AGY_ONLY) {
         hookCount = ownedHookCount();

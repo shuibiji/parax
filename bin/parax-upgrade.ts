@@ -22,6 +22,7 @@ import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
+    pathEntryExists,
     readRuntimeOwnership,
     releaseBaseUrl,
     RUNTIME_OWNERSHIP_FILE,
@@ -437,13 +438,14 @@ async function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => vo
     try {
         await action();
     } catch (error) {
+        const unchanged = "package/source changes and other host registrations were not rolled back";
         try {
             restoreBackups(backups);
         } catch (restoreError) {
-            throw new Error(`${(error as Error).message}; ${(restoreError as Error).message}; package/source changes were not rolled back`);
+            throw new Error(`${(error as Error).message}; ${(restoreError as Error).message}; ${unchanged}`);
         }
         const restored = hosts.some(({host}) => host.name === "agy") ? "Runtime copies and the AGY plugin" : "Runtime copies";
-        throw new Error(`${(error as Error).message}; only ${restored} were restored; package/source changes were not rolled back`);
+        throw new Error(`${(error as Error).message}; only ${restored} were restored; ${unchanged}`);
     }
     return backups;
 }
@@ -581,9 +583,20 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
 
     const releases = join(install, "releases");
     const target = join(releases, version);
+    const cached = pathEntryExists(target);
+    if (cached) {
+        let matches = false;
+        try {
+            matches = readManifest(join(target, "package.json")).version === version;
+        } catch {
+            // 缺失或无效的清单也按目录冲突处理
+        }
+        if (!matches) {
+            throw new Error(`Release conflict at ${target}: expected parax-skills ${version}.`);
+        }
+    }
     const backups = await withRuntimeRollback(hosts, async () => {
-        const manifest = join(target, "package.json");
-        if (!existsSync(manifest)) {
+        if (!cached) {
             const stage = join(releases, `.staging.${version}.${process.pid}`);
             mkdirSync(releases, {recursive: true});
             mkdirSync(stage);
@@ -598,13 +611,10 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
                 if (readManifest(join(stage, "package.json")).version !== version) {
                     throw new Error("release archive does not match the requested version");
                 }
-                rmSync(target, {recursive: true, force: true});
                 renameSync(stage, target);
             } finally {
                 rmSync(stage, {recursive: true, force: true});
             }
-        } else if (readManifest(manifest).version !== version) {
-            throw new Error("cached release does not match the requested version");
         }
         requireCommand(
             "host repair",

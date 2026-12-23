@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules";
 import {templateDirectories} from "../scripts/gen-llms-txt";
-import {buildExternalSkill} from "../scripts/gen-skill-docs";
+import {agyHooks, buildExternalSkill} from "../scripts/gen-skill-docs";
 
 const root = join(import.meta.dir, "..");
 const agy = getHostConfig("agy");
@@ -68,11 +68,13 @@ test("the complete installed AGY plugin passes strict native validation", () => 
     expect(readdirSync(directory).sort()).toEqual(names.map((name) => `parax-${name}`).sort());
     expect(readFileSync(join(plugin, "rules/AGENTS.md"), "utf8")).toBe(`${routingBlockForHost("agy")}\n`);
     const hooks = JSON.parse(readFileSync(join(plugin, "hooks.json"), "utf8"));
+    const prefix = runtime.replaceAll("\\", "/");
+    const suffix = process.platform === "win32" ? ".cmd" : "";
     /**
      * 构造指向实际包装器的命令断言
      * @param hook 包装器名称
      */
-    const command = (hook: string) => ({type: "command", command: `"${runtime}/hooks/agy/${hook}-hook"`, timeout: 10});
+    const command = (hook: string) => ({type: "command", command: `"${prefix}/hooks/agy/${hook}-hook${suffix}"`, timeout: 10});
     expect(hooks).toEqual({
         "parax-careful": {PreToolUse: [{matcher: "run_command", hooks: [command("careful")]}]},
         "parax-freeze": {PreToolUse: [{matcher: "write_file|edit_file", hooks: [command("freeze")]}]},
@@ -85,7 +87,7 @@ test("the complete installed AGY plugin passes strict native validation", () => 
         const main = checkedFile(join(dir, "SKILL.md"));
         expect(main).toStartWith(`---\nname: parax-${name}\n`);
         expect(Buffer.byteLength(main.slice(main.indexOf("\n---\n") + 5))).toBeLessThanOrEqual(24_000);
-        const parts = [...new Bun.Glob("references/part-*.md").scanSync(dir)].sort();
+        const parts = [...new Bun.Glob("references/part-*.md").scanSync(dir)].map(file => file.replaceAll("\\", "/")).sort();
         if (parts.length) {
             expect(main).toContain("in full, in order, before taking any action");
             expect([...main.matchAll(/\]\((references\/part-\d+\.md)\)/g)].map((match) => match[1])).toEqual(parts);
@@ -93,8 +95,8 @@ test("the complete installed AGY plugin passes strict native validation", () => 
         docs.push(main, ...parts.map((path) => checkedFile(join(dir, path))));
     }
     const complete = docs.join("\n");
-    expect(complete).toContain(`${runtime}/bin/parax-agent.ts" --host agy`);
-    expect(complete).toContain(`${skills}/parax-`);
+    expect(complete).toContain(`${prefix}/bin/parax-agent.ts" --host agy`);
+    expect(complete).toContain(`${skills.replaceAll("\\", "/")}/parax-`);
     expect(complete).toContain("/parax-codex");
     expect(complete).not.toMatch(/\$\{PARAX_(?:SKILLS_)?ROOT[}:]|\/parax:|\$parax-|\{\{/);
     const result = Bun.spawnSync(["agy", "plugin", "validate", "--strict", "--json", plugin], {cwd: root});
@@ -112,6 +114,17 @@ function render(body: string): string[] {
     const template = `---\nname: sample\ndescription: Boundary test.\n---\n${body}`;
     return buildExternalSkill(agy, "sample", "", root, root, template, names).files.map((file) => file.content);
 }
+
+test("Windows AGY documents and native hooks use consistent paths", () => {
+    const runtime = "C:\\Para X\\runtime";
+    process.env.PARAX_AGY_INSTALL_RUNTIME_ROOT = runtime;
+    process.env.PARAX_AGY_INSTALL_SKILLS_ROOT = "C:\\Para X\\skills";
+    const [main] = render("${PARAX_ROOT}/bin/test.ts\n${PARAX_ROOT}/skills/plan/SKILL.md\n");
+    expect(main).toContain("C:/Para X/runtime/bin/test.ts\nC:/Para X/skills/parax-plan/SKILL.md");
+    const hooks = agyHooks(runtime, "win32");
+    expect(hooks["parax-careful"].PreToolUse[0]!.hooks[0]!.command).toBe('"C:/Para X/runtime/hooks/agy/careful-hook.cmd"');
+    expect(hooks["parax-recovery"].Stop[0]!.command).toBe('"C:/Para X/runtime/hooks/agy/recovery-hook.cmd"');
+});
 
 test("measures expanded installation paths before splitting and reserves space offline", () => {
     const source = "${PARAX_ROOT}/bin/test.ts\n${PARAX_ROOT}/skills/plan/SKILL.md\n".repeat(30);
