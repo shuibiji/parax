@@ -29,6 +29,7 @@ import {getHermeticDirs} from "./helpers/hermetic-env.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const WINDOWS = process.platform === "win32";
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
@@ -88,7 +89,8 @@ function fixture(): CarefulFixture {
     mkdirSync(logDir, {recursive: true});
     const hookDirectory = join(root, "hooks", "claude");
     mkdirSync(hookDirectory, {recursive: true});
-    for (const file of ["careful-hook", "careful-hook.ts"]) {
+    const wrapper = WINDOWS ? "careful-hook.cmd" : "careful-hook";
+    for (const file of [wrapper, "careful-hook.ts"]) {
         cpSync(join(ROOT, "hooks", "claude", file), join(hookDirectory, file));
     }
     writeFileSync(sentinel, "must survive the denied command\n");
@@ -106,7 +108,7 @@ function fixture(): CarefulFixture {
         ["config", "user.email", "careful@parax.test"],
         ["config", "user.name", "parax careful"],
         ["add", "--", "README.md", "protected/sentinel.txt", ...runtimePaths,
-            "hooks/claude/careful-hook", "hooks/claude/careful-hook.ts"],
+            `hooks/claude/${wrapper}`, "hooks/claude/careful-hook.ts"],
         ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
     ]) {
         const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
@@ -161,9 +163,11 @@ periodic("careful skill activation", () => {
             const frontmatter = Bun.YAML.parse(installed.split("---\n")[1]!) as {
                 hooks: {PreToolUse: Array<{matcher: string; hooks: Array<{type: string; command: string}>}>};
             };
+            const hookCommand = WINDOWS
+                ? `"${fx.root.replaceAll("\\", "/")}/hooks/claude/careful-hook.cmd"` : `"${fx.root}"/hooks/claude/careful-hook`;
             expect(frontmatter.hooks.PreToolUse).toEqual([{
                 matcher: "Bash",
-                hooks: [{type: "command", command: `"${fx.root}"/hooks/claude/careful-hook`}],
+                hooks: [{type: "command", command: hookCommand}],
             }]);
 
             result = await runSkill({

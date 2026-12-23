@@ -30,6 +30,7 @@ import {
 } from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const WINDOWS = process.platform === "win32";
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
@@ -117,7 +118,9 @@ function runHook(
     env: Readonly<Record<string, string>>,
     input: Record<string, unknown>,
 ): HookResult {
-    const child = Bun.spawnSync([hook], {
+    const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${hook}""`] : [hook];
+    const child = Bun.spawnSync(args, {
+        windowsVerbatimArguments: WINDOWS,
         cwd,
         env,
         stdin: Buffer.from(JSON.stringify(input)),
@@ -179,7 +182,7 @@ periodic("real Claude StopFailure recovery", () => {
             fixtures: {"README.md": "Recovery fixture\n"},
             tmpPrefix: "parax-e2e-claude-recovery-",
         });
-        const hook = join(fx.root, "hooks", "claude", "recovery-hook");
+        const hook = join(fx.root, "hooks", "claude", WINDOWS ? "recovery-hook.cmd" : "recovery-hook");
         const operatorCredentials = join(homedir(), ".claude", ".credentials.json");
         const credentialMtime = existsSync(operatorCredentials)
             ? statSync(operatorCredentials).mtimeMs

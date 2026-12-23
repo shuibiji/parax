@@ -199,7 +199,8 @@ function codexHookCount(hooksPath: string): number {
         return 0;
     }
     const hooks: Record<string, {hooks: {command: string}[]}[]> = JSON.parse(readFileSync(hooksPath, "utf8")).hooks ?? {};
-    const safety = JSON.stringify(join(dirname(hooksPath), "parax/hooks/codex/safety-hook"));
+    const path = join(dirname(hooksPath), "parax/hooks/codex/safety-hook");
+    const safety = JSON.stringify(process.platform === "win32" ? `${path.replaceAll("\\", "/")}.cmd` : path);
     return Object.values(hooks).flat().flatMap(group => group.hooks).filter(hook => hook.command === safety).length;
 }
 

@@ -511,24 +511,33 @@ describe("release archive installation configures Claude as a local skills-dir p
             "UserPromptExpansion",
             "UserPromptSubmit",
         ]);
+        const windows = process.platform === "win32";
+        const root = windows ? runtimeRoot.replaceAll("\\", "/") : runtimeRoot;
+        /**
+         * 返回当前平台应登记的 Claude 插件命令
+         * @param name 包装器名称
+         */
+        function expectedCommand(name: string): string {
+            return windows ? `"${root}/hooks/claude/${name}.cmd"` : `"${root}"/hooks/claude/${name}`;
+        }
         for (const event of ["PostToolUse", "PostToolUseFailure"]) {
             expect(pluginHooks.hooks[event]).toEqual([{
                 matcher: "(AskUserQuestion|mcp__.*__AskUserQuestion)",
-                hooks: [{type: "command", command: `"${runtimeRoot}"/hooks/claude/auq-error-fallback-hook`, timeout: 5}],
+                hooks: [{type: "command", command: expectedCommand("auq-error-fallback-hook"), timeout: 5}],
             }]);
         }
         const commands = pluginEntries
             .flatMap(({entry}) => entry.hooks ?? [])
             .map((hook) => hook.command ?? "");
         expect(commands).toHaveLength(7);
-        expect(commands.filter((command) => command.endsWith("/hooks/claude/recovery-hook")))
+        expect(commands.filter((command) => command === expectedCommand("recovery-hook")))
             .toHaveLength(5);
-        expect(commands.filter((command) => command.endsWith("/hooks/claude/careful-hook")))
+        expect(commands.filter((command) => command === expectedCommand("careful-hook")))
             .toHaveLength(0);
-        expect(commands.filter((command) => command.endsWith("/hooks/claude/freeze-hook")))
+        expect(commands.filter((command) => command === expectedCommand("freeze-hook")))
             .toHaveLength(0);
         for (const command of commands) {
-            expect(command).toContain(runtimeRoot);
+            expect(command).toContain(root);
             expect(command).not.toContain("PARAX_ROOT");
         }
         expect(settingsAfterRepair).toBe(settingsAfterInstall);

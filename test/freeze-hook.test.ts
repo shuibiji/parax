@@ -93,8 +93,10 @@ describe("Claude freeze hook wrapper", () => {
         const template = readFileSync(join(ROOT, "skills/freeze/SKILL.md.tmpl"), "utf8");
         const installed = rewriteClaudeSkill(template, home);
         const frontmatter = Bun.YAML.parse(installed.split("---\n")[1]!) as {hooks: {PreToolUse: Array<{matcher: string; hooks: Array<{type: string; command: string}>}>}};
+        const command = process.platform === "win32"
+            ? `"${home.replaceAll("\\", "/")}/hooks/claude/freeze-hook.cmd"` : `"${home}"/hooks/claude/freeze-hook`;
         expect(frontmatter.hooks.PreToolUse).toEqual(["Edit", "Write"].map((matcher) => ({
-            matcher, hooks: [{type: "command", command: `"${home}"/hooks/claude/freeze-hook`}],
+            matcher, hooks: [{type: "command", command}],
         })));
         const config = JSON.parse(readFileSync(join(ROOT, "hooks/claude/hooks.json"), "utf8"));
         expect(JSON.stringify(config)).not.toContain("freeze-hook");

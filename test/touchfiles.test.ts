@@ -422,7 +422,11 @@ describe("paid test selection by changed files", () => {
             [["codex-recovery", "ship-section-loading"], ["bin/parax-slug.ts", "lib/config/settings.ts"]],
             [[...seeded, "auq-invocation", "careful-activation"], ["lib/safety/branch-guard.ts"]],
             [codex, ["bin/parax-agent.ts", "lib/agents/codex.ts"]],
-            [["codex-recovery", "review-dual-voice", "plan-design-review", "design-consultation"], ["bin/parax-agent.ts"]],
+            [[
+                "codex-recovery", "review-dual-voice", "plan-design-review", "design-consultation",
+                "design-review-lite", "design-review-source", "autoplan-dual-voice",
+                "plan-case-outside-review", "plan-common-mechanisms", "planning-voice-phases",
+            ], ["bin/parax-agent.ts"]],
             [[...agents, "careful-activation", "claude-recovery", "learn", "qa", "plan-design-review", "review-dual-voice",
                 "design-consultation", "context-checkpoint", "ship-release-steps", "design-review-handoff", "ship-changelog-partial-recovery"], ["lib/db/connection.ts", "lib/db/schema.ts"]],
             [["codex-real"], ["lib/safety/freeze.ts", "hooks/codex/safety-hook", "hooks/codex/safety-hook.ts"]],

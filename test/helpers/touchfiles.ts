@@ -153,7 +153,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
 
     "test/skill-e2e-design-review-lite.test.ts": [
-        "bin/parax-codex.ts",
+        "bin/parax-agent.ts", "bin/parax-codex.ts",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
         "lib/design/design-system-artifact.ts", "test/helpers/transcript-analysis.ts", "test/helpers/command-file-operands.ts",
         "bin/parax-evidence.ts",
@@ -325,7 +325,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/design-html-e2e-fixture.ts",
     ],
     "test/skill-e2e-design-review-source.test.ts": [
-        "bin/parax-config.ts", "bin/parax-codex.ts",
+        "bin/parax-config.ts", "bin/parax-agent.ts", "bin/parax-codex.ts",
         "scripts/resolvers/gen-design-review-lite.ts",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
         "skills/design-review/**", "scripts/resolvers/gen-design-runtime.ts", "bin/parax-review-log.ts", "lib/git.ts",
@@ -388,7 +388,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts", "test/fixtures/autoplan-chain.ts",
         "skills/autoplan/**", "skills/plan-review/**",
         "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-autoplan-voice-rules.ts",
-        "bin/parax-config.ts", "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
+        "bin/parax-config.ts", "bin/parax-agent.ts", "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
         "bin/parax-plan.ts", "lib/artifacts/plan-artifact.ts",
         "bin/parax-slug.ts", "lib/config/settings.ts",
     ],
@@ -707,7 +707,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-case-review/**", "skills/bdd/**",
         "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-plan-case-adversarial-review.ts",
         "scripts/resolvers/gen-parax-review-log.ts", "bin/parax-config.ts",
-        "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
+        "bin/parax-agent.ts", "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
         "bin/parax-plan.ts", "lib/artifacts/plan-artifact.ts", "bin/parax-review-log.ts", "lib/git.ts",
         "bin/parax-slug.ts", "lib/config/settings.ts", "bin/parax-case-validate.ts", "lib/artifacts/case-shape.ts", "lib/artifacts/case-artifact.ts",
         "test/helpers/autoplan-dual-voice.ts",
@@ -715,7 +715,7 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-plan-common-mechanisms.test.ts": [
         "scripts/resolvers/gen-prior-learnings.ts",
         "scripts/resolvers/gen-prior-decisions.ts", "bin/parax-decision.ts", "lib/decision-log.ts", "lib/git.ts",
-        "scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-planning-voice-protocol.ts", "bin/parax-codex.ts",
+        "scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-planning-voice-protocol.ts", "bin/parax-agent.ts", "bin/parax-codex.ts",
         "skills/plan/**", "bin/parax-config.ts", "bin/parax-learning.ts",
         "scripts/resolvers/gen-todos-policy.ts", "bin/parax-plan.ts", "bin/parax-todos.ts", "lib/artifacts/todos-artifact.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
@@ -745,7 +745,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/bdd/**",
         "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-outside-voice.ts",
         "scripts/resolvers/gen-autoplan-voice-rules.ts", "bin/parax-config.ts",
-        "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
+        "bin/parax-agent.ts", "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
         "bin/parax-plan.ts", "lib/artifacts/plan-artifact.ts", "bin/parax-review-log.ts", "lib/git.ts",
         "bin/parax-slug.ts", "lib/config/settings.ts", "bin/parax-case-validate.ts",
         "test/helpers/autoplan-dual-voice.ts",

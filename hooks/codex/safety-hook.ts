@@ -115,6 +115,24 @@ function readPending(path: string): PendingApproval | null {
 }
 
 /**
+ * 按当前平台的路径规则核对控制命令的绝对入口
+ * @param captured 控制命令的匹配结果
+ * @param entry 安装目录中的入口绝对路径
+ */
+function sameEntryPath(captured: RegExpMatchArray, entry: string): boolean {
+    const path = captured[1] ?? captured[2] ?? captured[3]!;
+    if (!isAbsolute(path)) {
+        return false;
+    }
+    if (process.platform === "win32") {
+        // resolve 会合并路径内的重复分隔符，双引号里转义的 UNC 前缀需先还原
+        const native = captured[1] ? path.replace(/^\\{4}/, "\\\\") : path;
+        return resolve(native).toLowerCase() === entry.toLowerCase();
+    }
+    return resolve(path) === entry;
+}
+
+/**
  * 处理安装目录中控制入口的完整独立调用
  * @param input Hook 输入
  * @param command Bash 命令
@@ -125,7 +143,7 @@ function handleCarefulControl(input: CodexHookInput, command: string): boolean {
     }
     const control = command.match(/^[ \t]*bun[ \t]+(?:"([^"$`]+)"|'([^']+)'|([^ \t"'$`;|&()<>]+))[ \t]+(careful-enable|careful-approve)(?:[ \t]+([A-Za-z0-9-]+))?[ \t]*$/);
     const entry = resolve(import.meta.dir, "../../bin/parax-codex-safety.ts");
-    if (!control || (control[1] ?? control[2] ?? control[3]) !== entry) {
+    if (!control || !sameEntryPath(control, entry)) {
         return false;
     }
     const [, , , , action, token] = control;
@@ -194,12 +212,13 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
         writeFileAtomic(pendingPath, `${JSON.stringify({command, token})}\n`);
     }
     const entry = resolve(import.meta.dir, "../../bin/parax-codex-safety.ts");
+    const quotedEntry = JSON.stringify(process.platform === "win32" ? entry.replaceAll("\\", "/") : entry);
     const reason = result.checkFailed
         ? result.reason : `potentially destructive command blocked. ${result.reason}`;
     block(
         `[careful] ${reason} Pending explicit user approval.\n`
         + `Exact command: ${command}\n`
-        + `Only after the user approves this exact command, run bun ${JSON.stringify(entry)} careful-approve ${token}, `
+        + `Only after the user approves this exact command, run bun ${quotedEntry} careful-approve ${token}, `
         + "then retry the unchanged command once.",
     );
     return true;
@@ -234,7 +253,7 @@ function freezeActive(dir: string): boolean {
 function handleFreezeControl(input: CodexHookInput, command: string): boolean {
     const control = command.match(/^[ \t]*bun[ \t]+(?:"([^"$`]+)"|'([^']+)'|([^ \t"'$`;|&()<>]+))[ \t]+activate[ \t]*$/);
     const entry = resolve(import.meta.dir, "../../bin/parax-freeze.ts");
-    if (command.includes("\n") || !control || (control[1] ?? control[2] ?? control[3]) !== entry) {
+    if (command.includes("\n") || !control || !sameEntryPath(control, entry)) {
         return false;
     }
     const dir = sessionStateDir(input.session_id);

@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 import {cancelCodexRecovery} from "../lib/recovery/codex-recovery.ts";
 import {
@@ -15,6 +15,7 @@ import {
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const WINDOWS = process.platform === "win32";
 const HOOK = join(ROOT, "hooks", "codex", "safety-hook");
 const SAFETY_CLI = join(ROOT, "bin", "parax-codex-safety.ts");
 const FREEZE_CLI = join(ROOT, "bin", "parax-freeze.ts");
@@ -72,7 +73,9 @@ interface HookResult {
  * @returns 进程状态和输出
  */
 function runHook(input: unknown, overrides: NodeJS.ProcessEnv = {}): HookResult {
-    const result = Bun.spawnSync([HOOK], {
+    const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${HOOK}.cmd""`] : [HOOK];
+    const result = Bun.spawnSync(args, {
+        windowsVerbatimArguments: WINDOWS,
         cwd: sandbox,
         env: {
             ...process.env,
@@ -159,6 +162,30 @@ afterEach(() => {
 });
 
 describe("Codex safety control CLI", () => {
+    test("matches absolute control paths with native separators and casing", () => {
+        for (const [entry, action, mode] of [[SAFETY_CLI, "careful-enable", "careful"], [FREEZE_CLI, "activate", "freeze"]] as const) {
+            const forward = entry.replaceAll("\\", "/");
+            for (const [path, accepted] of [
+                [forward, true],
+                [forward.replace("/bin/", "/bin/../bin/"), true],
+                [forward.replace("/bin/", "\\bin/"), WINDOWS],
+                [forward.toUpperCase(), WINDOWS],
+                [forward.replaceAll("/", "\\"), WINDOWS],
+                [forward.replaceAll("/", "\\\\"), WINDOWS],
+                [`bin/${basename(entry)}`, false],
+            ] as const) {
+                const result = output(preTool("session-a", "Bash", `bun "${path}" ${action}`));
+                if (accepted) {
+                    expect(result, path).toHaveProperty("hookSpecificOutput.hookEventName", "PreToolUse");
+                    const receipt = result.hookSpecificOutput as {additionalContext: string};
+                    expect(JSON.parse(receipt.additionalContext)).toMatchObject({mode, active: true, session_id: "session-a"});
+                } else {
+                    expect(result, path).toEqual({});
+                }
+            }
+        }
+    });
+
     test("accepts activation and an exact approval token", () => {
         const enabled = runSafetyCli(["careful-enable"]);
         expect(enabled.status, enabled.stderr).toBe(0);
@@ -201,7 +228,8 @@ function sessionDirectory(sessionId = "session-a"): string {
  * @param sessionId 会话编号
  */
 function enable(sessionId = "session-a"): void {
-    const result = output(preTool(sessionId, "Bash", `bun ${SAFETY_CLI} careful-enable`)) as {
+    const entry = WINDOWS ? `"${SAFETY_CLI}"` : SAFETY_CLI;
+    const result = output(preTool(sessionId, "Bash", `bun ${entry} careful-enable`)) as {
         hookSpecificOutput: {hookEventName: string; additionalContext: string};
     };
     expect(result.hookSpecificOutput.hookEventName).toBe("PreToolUse");
@@ -259,6 +287,19 @@ describe("Codex careful hook", () => {
         enable();
         expect(output(preTool("session-a", "Bash", `rm -rf src; bun ${SAFETY_CLI} careful-enable`)))
             .toMatchObject({decision: "block"});
+    });
+
+    test("accepts the emitted approval command verbatim for a single retry", () => {
+        const command = 'psql -c "DROP TABLE users"';
+        enable();
+        const blocked = output(preTool("session-a", "Bash", command));
+        expect(blocked.decision).toBe("block");
+        const approval = String(blocked.reason).match(/run (bun .+ careful-approve [\w-]+), then retry/)?.[1];
+        const record = JSON.parse(readFileSync(join(sessionDirectory(), "pending.json"), "utf8"));
+        expect(approval).toBe(`bun "${SAFETY_CLI.replaceAll("\\", "/")}" careful-approve ${record.token}`);
+        expect(output(preTool("session-a", "Bash", approval!))).toEqual({});
+        expect(output(preTool("session-a", "Bash", command))).toEqual({});
+        expect(output(preTool("session-a", "Bash", command))).toMatchObject({decision: "block"});
     });
 
     test("allows one exact command after approval and keeps unrelated PASS commands separate", () => {

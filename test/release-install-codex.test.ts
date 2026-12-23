@@ -310,16 +310,24 @@ describe("release archive installation selects Codex", () => {
             entries.map((entry) => ({event, entry}))
         ));
         const hooks = join(home, ".codex/parax/hooks/codex");
+        /**
+         * 返回当前平台应登记的 Codex 命令
+         * @param name 包装器名称
+         */
+        function expectedCommand(name: string): string {
+            const path = join(hooks, name);
+            return JSON.stringify(process.platform === "win32" ? `${path.replaceAll("\\", "/")}.cmd` : path);
+        }
         expect(rows.map(({event, entry}) => {
             expect(entry.hooks).toHaveLength(1);
             return [event, entry.matcher, entry.hooks?.[0]?.command];
         })).toEqual([
-            ["PreToolUse", "Bash|apply_patch", JSON.stringify(join(hooks, "safety-hook"))],
-            ["PostToolUse", "request_user_input", JSON.stringify(join(hooks, "question-fallback-hook"))],
+            ["PreToolUse", "Bash|apply_patch", expectedCommand("safety-hook")],
+            ["PostToolUse", "request_user_input", expectedCommand("question-fallback-hook")],
             ...["UserPromptSubmit", "PreModelRequest", "PostModelRequest", "Stop", "Interrupt"]
-                .map(event => [event, undefined, JSON.stringify(join(hooks, "recovery-hook"))]),
-            ["SessionEnd", undefined, JSON.stringify(join(hooks, "safety-hook"))],
-            ["SessionEnd", undefined, JSON.stringify(join(hooks, "recovery-hook"))],
+                .map(event => [event, undefined, expectedCommand("recovery-hook")]),
+            ["SessionEnd", undefined, expectedCommand("safety-hook")],
+            ["SessionEnd", undefined, expectedCommand("recovery-hook")],
         ]);
     });
 
