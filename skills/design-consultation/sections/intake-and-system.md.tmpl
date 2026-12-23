@@ -89,8 +89,9 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<exact-research-png>"
 bun "${PARAX_ROOT}/bin/parax-browser.ts" snapshot
 ```
 
-Use `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-research-<site-name>.png`.
-Check actual results. Read the actual screenshot and use the snapshot's visible text and structure.
+Request `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-research-<site-name>.png`.
+In a linked worktree, `parax-browser.ts screenshot` redirects flat `<project>/browser/*.png` requests to the active worktree's `browser` runtime directory.
+Read the actual screenshot at the returned `path` and use the snapshot's visible text and structure.
 For each site record the URL, fonts, palette, layout, spacing density and aesthetic, their evidence,
 actual screenshot path and which steps succeeded. Mark observations you could not verify, especially
 exact fonts or values. Research images are references, not design variants or approvals.

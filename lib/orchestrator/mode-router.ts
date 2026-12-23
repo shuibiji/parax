@@ -11,7 +11,7 @@ import {
     type JobRow, type JobRunRow, type PlanRow,
 } from "../db";
 import {filterByScope, readActive} from "../decision-log";
-import {PLAN_REVIEW_PHASES, planRow, projectPlanRef, readPlanRow} from "../artifacts/plan-artifact";
+import {PLAN_REVIEW_PHASES, planRow, projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
 import {deriveSlug, mainWorktree, paraxStateRoot} from "../config/settings";
 import {applyJobGuardTx, APPROVAL_SOURCE, freezeAnchor, hasFinalApproval, type Guard} from "./mode-guard";
 import {branchReviews} from "./runtime-evidence";
@@ -22,7 +22,7 @@ import {
     applyAutopilot, checkManagedReceipt, hasShipGate, shipHeader, type AutopilotEvent, type ManagedEvent as Event,
 } from "./mode-autopilot";
 import {isProcessAlive} from "./runtime-process";
-import {currentBranch, reconcileStepOwner} from "./runtime-runner";
+import {currentBranch, hasReviewDecision, reconcileStepOwner} from "./runtime-runner";
 import {
     countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
     replaceJobSummary, transitionJobStatus, updateJobBranch, workerBatch,
@@ -219,20 +219,37 @@ function acceptPlan(job: JobRow, state: State, accept?: string) {
 }
 
 /**
- * 按绑定的方案和当前执行分支核对本轮工程结论
+ * 核对当前阶段的评审记录，工审还须覆盖本轮全部适用阶段
+ * @param job 批首任务
+ * @param state 本轮评审范围
+ * @param skill 当前评审阶段
+ * @param rows 本分支适用的评审记录
+ */
+function reviewIssue(job: JobRow, state: State, skill: JobSkill, rows: ReturnType<typeof branchReviews>) {
+    const selected = skill === "plan-eng-review" ? state.reviews : [skill];
+    if (selected.some(phase => phase !== "qa" && !rows.some(r => r.kind === phase))) {
+        return "Missing selected phase review";
+    }
+    if (skill === "plan-eng-review") {
+        const row = rows.find(r => r.kind === skill);
+        if (row?.status !== "clean" || Date.now() - Date.parse(row.created_at) > ENG_REVIEW_MAX_AGE_MS
+            || row.commit_sha !== git(job.worktree_path!, "rev-parse", "--short", "HEAD").trim()) {
+            return "Current clean engineering review required";
+        }
+    }
+}
+
+/**
+ * 实施启动前重查本分支工审
  * @param job 批首任务
  * @param state 记录评审结果的本轮回执
  */
 function engineeringReady(job: JobRow, state: State) {
     const plan = readPlanRow(root, slug, projectPlanRef(state.planPath!, slug)!.planKey);
     const rows = withParaxDbReadOnly(root, db => branchReviews(db, job, plan.id, state.parallel ? "" : state.reviewSince ?? job.created_at))!;
-    const row = rows.find(r => r.kind === "plan-eng-review");
-    if (state.reviews.some(phase => phase !== "qa" && !rows.some(r => r.kind === phase))) {
-        throw new Error("Missing selected phase review");
-    }
-    if (row?.status !== "clean" || Date.now() - Date.parse(row.created_at) > ENG_REVIEW_MAX_AGE_MS
-        || row.commit_sha !== git(job.worktree_path!, "rev-parse", "--short", "HEAD").trim()) {
-        throw new Error("Current clean engineering review required");
+    const issue = reviewIssue(job, state, "plan-eng-review", rows);
+    if (issue) {
+        throw new Error(issue);
     }
     state.planVersion = plan.updated_at;
 }
@@ -416,12 +433,33 @@ function collectRunEvents(db: Database, job: JobRow, state: State, calls: JobRun
  * @param state 本轮关口与待执行步骤
  * @param skill 已验收的步骤
  * @param result 步骤回执与交付地址
+ * @param handoff 本轮事件、返工要求与已核实的正式方案
  */
-function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, result: StepResult): JobStatus {
+function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, result: StepResult,
+    handoff: {events: Event[]; rework: boolean; repair: boolean; plan?: ReturnType<typeof planRow>}): JobStatus {
     const {receipt = {}, url} = result;
+    const {events, rework, repair, plan} = handoff;
     const pilot = job.workflow_mode === "autopilot";
-    if (skill === "plan-eng-review") {
-        engineeringReady(job, state);
+    const noDesign = skill === "plan-design-review" && receipt.ui === false;
+    if (plan && !noDesign && !repair && !rework) {
+        const rows = branchReviews(db, job, plan.id, state.reviewSince ?? job.created_at);
+        const issue = reviewIssue(job, state, skill, rows);
+        if (issue) {
+            // 保留已核实的方案版次和当前步骤，补账后从这里重验
+            state.reason = issue;
+            return JOB_STATUS.BLOCKED;
+        }
+    }
+    delete state.step;
+    // 原停点直接补账时，签字前已收录的假设沿用一次
+    if (skill === "plan" || events.length || !receipt.events?.some(event => event.type === "plan_revision")) {
+        state.assumptions.push(...receipt.assumptions ?? []);
+    }
+    if (rework) {
+        return routeRework(state, skill);
+    }
+    if (repair) {
+        return JOB_STATUS.RUNNING;
     }
     state.pending.shift();
     if (skill === "plan") {
@@ -435,7 +473,8 @@ function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, r
         if (state.guard!.anchor.gateVersion === 1) {
             applyAutopilot(db, job.id, {type: "approve", gate: "plan_accept", gateVersion: 1, reason: "Plan within the locked request"});
         }
-    } else if (receipt.ui === false && ((skill === "plan-review" && (!pilot || state.reviewSince)) || (skill === "plan-design-review" && !receipt.checkpoint))) {
+    } else if ((noDesign && !receipt.checkpoint) || (skill === "plan-review" && receipt.ui === false && (!pilot || state.reviewSince)
+        && !storedSnapshot(slug, plan!).approvedMockups.length)) {
         state.reviews = state.reviews.filter(s => s !== "plan-design-review");
         state.pending = state.pending.filter(s => s !== "plan-design-review");
         if (pilot) {
@@ -630,7 +669,10 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
         state.reason = reason ?? last?.status;
         return "blocked";
     }
-    if (last?.status === RUN_STATUS.OK && receipt.reviewPath && !rework && (repair || (skill === "plan" && events.length))) {
+    const decisionHandoff = step.status === JOB_STATUS.GATE_PENDING && hasReviewDecision(step, events)
+        && (last?.status === RUN_STATUS.OK || last?.status === RUN_STATUS.INTERRUPTED);
+    if (receipt.reviewPath && !rework && (decisionHandoff
+        || (last?.status === RUN_STATUS.OK && (repair || (skill === "plan" && events.length))))) {
         return "running";
     }
     if (step.status !== JOB_STATUS.COMPLETED
@@ -638,13 +680,8 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
         state.reason = reason ?? step.status;
         return step.status === JOB_STATUS.GATE_PENDING ? "gate_pending" : "blocked";
     }
-    delete state.step;
-    // 原停点直接补账时，签字前已收录的假设沿用一次
-    if (skill === "plan" || events.length || !receipt.events?.some(event => event.type === "plan_revision")) {
-        state.assumptions.push(...receipt.assumptions ?? []);
-    }
-    if (skill.startsWith("plan-") && state.planPath) {
-        const plan = readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey);
+    const plan = skill.startsWith("plan-") ? planRow(db, job.project_id, projectPlanRef(state.planPath!, slug)!.planKey) : undefined;
+    if (plan) {
         if (state.planScope && ((pilot && state.planScope.goals.some(goal => !scope(plan).goals.includes(goal)))
             || state.planScope.exclusions.some(item => !plan.non_goals?.includes(item))
             || state.planScope.acceptanceCriteria.some(item => !plan.success_criteria?.includes(item)))) {
@@ -657,13 +694,7 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
         }
         state.planVersion = plan.updated_at;
     }
-    if (rework) {
-        return routeRework(state, skill);
-    }
-    if (repair) {
-        return "running";
-    }
-    return finishStage(db, job, state, skill, result);
+    return finishStage(db, job, state, skill, result, {events, rework, repair, plan});
 }
 
 /**

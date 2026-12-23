@@ -11,7 +11,7 @@ import {appendEvent, createDecision} from "../lib/decision-log";
 import {
     claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
-import {replaceImplementationTasks} from "../lib/artifacts/plan-artifact";
+import {readStoredPlan, replaceApprovedMockups, replaceImplementationTasks} from "../lib/artifacts/plan-artifact";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
 const root = join(import.meta.dir, "..");
@@ -108,6 +108,10 @@ if (skill===process.env.UNPUBLISHED) {
         seedPlan(project,'${key}',${JSON.stringify(scoped)},'feature');
         seedCase(project,'${ref}',${JSON.stringify(sample)});
     }
+    if (scenario==='failed-proposal' && !input.reviewLog) {
+        save({planPath:'${ref}',reviewPath:h+'/calls',events:[{...decide,proposal:{exclusions:['No API changes']}}]});
+        process.exit(1);
+    }
     if (scenario==='plan-retry') {
         save({planPath:'${ref}',change:{ui:false},events:[failure]});
         console.error('HTTP 503');
@@ -116,7 +120,13 @@ if (skill===process.env.UNPUBLISHED) {
     const events = process.env.PLAN_EVENTS && !input.reviewLog ? JSON.parse(process.env.PLAN_EVENTS) : [decide];
     save({planPath:'${ref}',reviewPath:(scenario==='plan-proposal' || scenario==='repeat-proposal') && !input.reviewLog ? h+'/calls' : undefined,change:JSON.parse(process.env.CHANGE),assumptions:['Use case-sensitive search'],events:scenario==='revise' ? [{type:'plan_revision',gateVersion:1}] : events});
 } else if (skill.startsWith('plan-')) {
-    if (skill==='plan-design-review' && scenario==='no-ui') {
+    if (skill==='plan-design-review' && scenario==='clear-mockups') {
+        const {readStoredPlan,replaceApprovedMockups}=await import('${root}/lib/artifacts/plan-artifact');
+        const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
+        const revised=replaceApprovedMockups(readStoredPlan(stateRoot,plan).body,{mockups:[]});
+        seedPlan(stateRoot+'/projects/app','${key}',revised,'feature');
+        save({ui:false});
+    } else if (skill==='plan-design-review' && scenario==='no-ui') {
         save({ui:false,events:JSON.parse(process.env.DESIGN_EVENTS ?? '[]')});
     } else if (process.env.STOP_EVENT) {
         save({gate:'Return to user',events:[JSON.parse(process.env.STOP_EVENT)]});
@@ -125,6 +135,10 @@ if (skill===process.env.UNPUBLISHED) {
             const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
             const replacement = scenario==='drop' ? ${JSON.stringify(body)} : ${JSON.stringify(scoped.replace("Search", "Publish ads"))};
             seedPlan(stateRoot+'/projects/app','${key}',replacement,'feature');
+        }
+        if (skill===process.env.OMIT && scenario==='revise-tasks') {
+            const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
+            seedPlan(stateRoot+'/projects/app','${key}',${JSON.stringify(body.replace('_No tasks_', '_No new tasks from plan-case-review._'))},'feature');
         }
         writer('phase-tasks',['publish',skill,plan,plan]);
         const point=withParaxDbReadOnly(stateRoot,db=>db.query('SELECT plan_id AS planId,run_id AS runId FROM parax_phase_tasks WHERE phase=? ORDER BY rowid DESC').get(skill));
@@ -149,7 +163,7 @@ if (skill===process.env.UNPUBLISHED) {
                 setMaxConcurrency(db,1);
             });
         }
-        save({checkpoint:{kind:'phase',phase:skill,...point},ui:scenario==='no-ui' || scenario==='open-ui' ? undefined : false,events:skill==='plan-review' ? [decide] : []});
+        save({checkpoint:{kind:'phase',phase:skill,...point},ui:skill==='plan-review' && scenario!=='no-ui' && scenario!=='open-ui' ? false : undefined,events:skill==='plan-review' ? [decide] : []});
     }
 } else if (skill==='implement') {
     const checkpoint={kind:'implement',label:'unit',command:'bun test feature.test.ts'};
@@ -172,7 +186,7 @@ if (skill===process.env.UNPUBLISHED) {
     const switching = (scenario==='switch' || scenario==='switch-repair') && git('branch','--show-current')==='feature';
     if (switching) {
         const {createDecision,appendEvent}=await import('${root}/lib/decision-log');
-        appendEvent(stateRoot,'app',createDecision({decision:'Switch to topic',source:'user',session:process.env.PARAX_SUPERVISED_JOB_ID},{}));
+        appendEvent(stateRoot,'app',createDecision({decision:'Switch to topic',source:'user',scope:'branch',branch:'feature',session:input.jobId},{}));
         git('switch','-qc','topic');
         git('-C',h+'/origin.git','branch','topic',commit);
     }
@@ -192,6 +206,8 @@ if (skill===process.env.UNPUBLISHED) {
     } else {
         save({checkpoint,events:scenario==='again' ? [{...failure,failureKind:'exact-match',title:'Renamed',patch:'two.patch',failureLog:'two.log'}] : []});
     }
+} else if (skill==='review' && scenario==='review-decision' && !input.reviewLog) {
+    save({reviewPath:h+'/calls',events:[{type:'decision',reason:'Check exact titles first'}]});
 } else if (skill==='review') {
     writer('review-log',['write'],{type:'review',status:'clean',plan:'${key}',issues_found:0,critical:0,informational:0,quality_score:10});
     const twice=scenario==='twice' && withParaxDbReadOnly(stateRoot,db=>db.query("SELECT count(*) AS n FROM parax_jobs WHERE skill_name='review'").get().n)<=2;
@@ -493,7 +509,23 @@ test("stop and resume cannot bypass an open engineering review or a missing Case
     const missing = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
     expect(missing.summary.reason).toBe("Missing selected phase review");
     expect(missing.summary.guard.approvals).toHaveLength(1);
+    expect(missing.summary.pending[0]).toBe("plan-case-review");
+    expect(missing.jobs.some(job => job.skill_name === "plan-eng-review")).toBeFalse();
 });
+
+test("a missing Case record can be supplied after the stage publishes a Plan revision", () => {
+    publish();
+    env.SCENARIO = "revise-tasks";
+    env.OMIT = "plan-case-review";
+    const waiting = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
+    expect(waiting.summary.reason).toBe("Missing selected phase review");
+    expect(waiting.jobs.at(-1)).toMatchObject({skill_name: "plan-case-review", status: "completed"});
+    execFileSync(process.execPath, [join(root, "bin/parax-review-log.ts"), "write"], {cwd: repo, env, stdio: "pipe",
+        input: JSON.stringify({type: "plan-case-review", plan: key, via: "autoplan", status: "clean", unresolved: 0, issues_found: 0})});
+    const resumed = run(0, "resume", waiting.first.id);
+    expect(resumed.jobs.slice(waiting.jobs.length).map(job => job.skill_name)).toEqual(["plan-eng-review", ...delivery]);
+    expect(resumed.summary.url).toBe(url);
+}, 15000);
 
 test("stop releases the active worker and resume reconciles the saved unit checkpoint", async () => {
     publish();
@@ -1067,6 +1099,44 @@ console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',tex
 console.log(JSON.stringify({type:'turn.completed'}));`, {mode: 0o755});
 }
 
+test.each(["plan", "review"])("autopilot discloses an ordinary %s decision from before external review exactly once", skill => {
+    env.SCENARIO = skill === "plan" ? "plan-proposal" : "review-decision";
+    mockReview();
+    const reason = skill === "plan" ? "Rank exact titles first" : "Check exact titles first";
+    const {summary, jobs, runs} = run(0, ...pilot(skill === "plan" ? [{type: "decision", reason}] : undefined));
+    const step = jobs.slice(1).find(job => job.skill_name === skill)!;
+    expect(runs.filter(row => row.job_id === step.id).map(row => row.run_kind)).toEqual(["step", "review", "step"]);
+    expect(summary.audit.filter((entry: {reason: string}) => entry.reason === reason)).toMatchObject([{stage: skill, source: "auto_policy"}]);
+    const pr = readFileSync(join(home, "pr"), "utf8");
+    expect(pr).toBe(`${summary.prHeader}## Summary\nSearch`);
+    expect(pr.split(`- ${reason}\n`)).toHaveLength(2);
+}, 15000);
+
+test("resume collects a decision from an interrupted step before launching its external review", () => {
+    const {first, runs} = pendingRun("review", 2147483647);
+    mockReview();
+    const path = join(state, "projects/app/logs", `${runs.at(-1)!.id}.json`);
+    writeFileSync(path, JSON.stringify({reviewPath: join(home, "calls"), events: [{type: "decision", reason: "Keep exact titles"}]}));
+    const resumed = run(0, "resume", first.id);
+    expect(resumed.summary.audit.filter((entry: {stage: string}) => entry.stage === "review")).toMatchObject([{reason: "Keep exact titles"}]);
+    expect(readFileSync(join(home, "pr"), "utf8").split("- Keep exact titles\n")).toHaveLength(2);
+}, 15000);
+
+test("resume recovers an external review decision after the parent audit write fails", () => {
+    env.SCENARIO = "review-decision";
+    mockReview();
+    withParaxDb(state, db => db.run(`CREATE TRIGGER reject_audit BEFORE UPDATE ON parax_jobs
+        WHEN NEW.job_no=1 AND json_extract(NEW.result_summary_json,'$.audit[#-1].stage')='review'
+        BEGIN SELECT RAISE(ABORT,'audit refused'); END`));
+    const waiting = run(1, ...pilot());
+    expect(waiting.summary.reason).toBe("audit refused");
+    expect(waiting.jobs.at(-1)).toMatchObject({skill_name: "review", status: "gate_pending"});
+    withParaxDb(state, db => db.run("DROP TRIGGER reject_audit"));
+    const resumed = run(0, "resume", waiting.first.id);
+    expect(resumed.summary.audit.filter((entry: {stage: string}) => entry.stage === "review")).toMatchObject([{reason: "Check exact titles first"}]);
+    expect(readFileSync(join(home, "pr"), "utf8").split("- Check exact titles first\n")).toHaveLength(2);
+}, 15000);
+
 test.each(["review-breaker", "repeat-review"])("a repair failure is counted before each external review handoff: %s", scenario => {
     publish();
     env.SCENARIO = scenario;
@@ -1189,6 +1259,24 @@ test.each([
     expect(result.summary.url).toBe(url);
 }, 15000);
 
+test("a no-UI scope revision keeps design review to remove approved references before Case", () => {
+    env.REVIEW_EVENTS = JSON.stringify([{...revision, changeType: "scope"}]);
+    const waiting = run(0, ...pilot());
+    delete env.REVIEW_EVENTS;
+    const mockup = {screen: "Search", path: "/designs/search/variant-A.png", direction: "Compact", notes: "Inline"};
+    seedPlan(join(state, "projects/app"), key, replaceApprovedMockups(scoped, {mockups: [mockup]}), "feature");
+    appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
+    env.SCENARIO = "clear-mockups";
+    const result = run(0, "resume", waiting.first.id);
+    expect(result.jobs.slice(waiting.jobs.length).map(job => job.skill_name)).toEqual([
+        "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", ...delivery,
+    ]);
+    expect(readStoredPlan(state, ref).approvedMockups).toEqual([]);
+    expect(result.summary.reviews).toEqual([...phases, "qa"]);
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT run_id FROM parax_phase_tasks WHERE phase='plan-design-review'").all())).toEqual([]);
+    expect(result.summary.url).toBe(url);
+}, 15000);
+
 test("only a signed direct successor releases the old step and rewinds all reviews", () => {
     publish();
     env.REVIEW_EVENTS = JSON.stringify([{...revision, changeType: "architecture"}]);
@@ -1247,6 +1335,15 @@ test("a failed parent checkpoint rolls back the revision, run cursor and pending
     expect(resumed.summary).toMatchObject({awaitingRevision: true, remainingEvents: [], lastRun: resumed.runs[0]!.id,
         guard: {planRevisions: 1, anchor: {gateVersion: 2}}});
     expect(resumed.runs).toHaveLength(1);
+});
+
+test("a failed Plan with an in-scope proposal waits before launching external review", () => {
+    env.SCENARIO = "failed-proposal";
+    mockReview();
+    const waiting = run(0, ...pilot());
+    expect(waiting.first.status).toBe("gate_pending");
+    expect(waiting.runs).toMatchObject([{run_kind: "step", status: "failed", exit_code: 1}]);
+    expect(waiting.summary.audit).toMatchObject([{stage: "plan", reason: "Use the existing search index"}]);
 });
 
 test("an initial Plan proposal dropping exclusions stops before external review", () => {
@@ -1536,11 +1633,11 @@ test("a missing gate draft blocks while counting its repair failure once", () =>
 }, 15000);
 
 test("an architecture revision before final approval restores the first missing review", () => {
-    env.OMIT = "plan-case-review";
     env.UNPUBLISHED = "plan-eng-review";
     env.UNPUBLISHED_EVENTS = JSON.stringify([{...revision, changeType: "architecture"}]);
     const waiting = run(0, ...pilot());
-    delete env.OMIT;
+    expect(waiting.jobs.at(-1)!.skill_name).toBe("plan-eng-review");
+    withParaxDb(state, db => expect(db.run("DELETE FROM parax_reviews WHERE kind='plan-case-review'").changes).toBe(1));
     delete env.UNPUBLISHED;
     appendEvent(state, "app", createDecision({source: "user", session: waiting.first.batch_id, decision: `Plan Accept v2 ${ref}`}, {}));
     const result = run(0, "resume", waiting.first.id);

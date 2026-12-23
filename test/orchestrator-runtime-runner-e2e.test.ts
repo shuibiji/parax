@@ -112,7 +112,7 @@ if (external) {
 } else if (input.skill === 'plan-design-review') {
     save(JSON.parse(process.env.DESIGN));
 } else if (input.skill === 'plan-review') {
-    save({checkpoint:JSON.parse(process.env.PHASE)});
+    save({checkpoint:{planId:input.planId,...JSON.parse(process.env.PHASE)}});
 } else if (input.skill === 'plan' && scenario === 'wrong-plan') {
     const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
     seedPlan(stateRoot+'/projects/app','${key}','# Plan: Unrelated\\n','feature');
@@ -965,6 +965,17 @@ test.each(["qa-dirty", "qa-stale"])("a noncurrent QA PASS blocks Ship even on le
     expect(JSON.parse(job.result_summary_json!).evidence.overall).toBe("PASS");
     expect(run(1, "resume", job.id).jobs.at(-1)).toMatchObject({id: job.id, status: "blocked"});
     expect(withParaxDbReadOnly(state, db => db.query("SELECT kind FROM parax_reviews WHERE kind IN ('qa','ship')").all())).toEqual([{kind: "qa"}]);
+});
+
+test("the selected Plan and job IDs reach the worker and its phase checkpoint verifies", () => {
+    const planId = publish();
+    const plan = `parax-plan://${slug}/${key}`;
+    const runId = withParaxDbReadOnly(state, db => db.query<{run_id: string}, []>("SELECT run_id FROM parax_phase_tasks WHERE phase='plan-review'").get()!.run_id);
+    env.PHASE = JSON.stringify({kind: "phase", phase: "plan-review", runId});
+    const [job] = run(0, "orchestrate", "--skill", "plan-review", "--assignment", plan).jobs;
+    expect(calls()[0].input).toMatchObject({jobId: job!.id, plan, planId});
+    expect(JSON.parse(job!.result_summary_json!).receipt.checkpoint.planId).toBe(planId);
+    expect(job!.status).toBe("completed");
 });
 
 test("a reused unchanged published phase is valid in normal execution", () => {

@@ -28,7 +28,7 @@ Autoplan 对一份已有正式 Plan 执行完整规划评审，再由用户确�
 ## Flow and Branches
 
 ```text
-Managed auto / autopilot → Plan Review → Design Review (UI only) → Plan Case Review → Plan Eng Review
+Managed auto / autopilot → Plan Review → Design Review (UI or existing mockup references to check) → Plan Case Review → Plan Eng Review
 Autoplan inline:
 Same-run return → Same-run Continuation → parent resumes the first unfinished step
 New review → Entry → required Plan Selection → exact formal Plan
@@ -103,7 +103,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Managed auto / autopilot | 父控逐阶段派发，只有设计评审按 UI 范围决定 | 各阶段直接读取指定正式 Plan，完成全部检查，发布本阶段的 Plan 修订、任务和评审记录 | 向父控交回发布回执；用例主审交接完成后才进入工程评审 |
+| Managed auto / autopilot | 父控按[受管评审顺序](orchestration-doc.md#m4-automatic-modes)逐阶段派发，无 UI 时按需核对原批准图引用 | 设计、用例和工程评审更新正式 Plan 的 `## Implementation Tasks` 时保留前序任务，合入本阶段任务。工审零任务也保留上游任务。`parax-phase-tasks.ts publish` 按阶段筛选，只发布本阶段任务 | 各适用阶段交回发布回执，父控核实本轮评审记录后再推进；仅核对无 UI 引用时免发设计批次和评审记录 |
 | No Plan | 使用 required 选择结果 | 仅 NO_PLAN（无候选或自动候选目标不符）进入 Benefits From | 实际返回的准确 Plan 严格读回后继续，不重新扫描替换 |
 | Bad required input | 保留错误与指定目标 | 枚举失败、候选全不可读或选定路径读取失败，报告原错 | 列候选时按公共规则保留其余可读项；不另挑文件代替读坏的指定 Plan |
 | Restore | 首次修改前保存原 Plan | 首次用既有 capture 和 set-restore-point；同轮已成功则沿原路径补未完元数据或读回 | 原正文、项目、分支、路径及回读吻合；不重建备份、不自动恢复 |

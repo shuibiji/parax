@@ -158,7 +158,7 @@ flowchart TD
     D[autopilot] --> E[Lock original request and publish Plan]
     E --> G[Plan Review]
     C --> G
-    G --> F{Explicitly no UI?}
+    G --> F{No UI and no mockup references to check?}
     F -->|Yes| O[Case Review]
     F -->|No| P[Design Review]
     P --> O
@@ -189,7 +189,8 @@ flowchart TD
 | [Auto](../lib/orchestrator/mode-auto.ts) | 默认单路执行需求、适用设计、用例和工程评审。只替代锚点内的评审取舍及 [Autoplan 最终关口](autoplan-doc.md#final-approval-and-revisions)，逐项记 `auto_policy`、阶段、理由与时间。工审须为本分支当前提交、七天内的最新 clean 记录。两档均不在中途弹分工表 |
 | `auto --parallel <dispatch.json> --approve` | 仅启动时显式点名并确认分工，保留当次分工输入。对已发布且工审通过的同一 Plan，由 [M3](#m3-parallel-dispatch) 读回正式 Plan 与各阶段批次并执行。父控登记 `workerPid` 失败或发现父任务已停派时，终止刚启动的子进程并等它退出。并行完成后接 Review、QA、Ship |
 | `parax orchestrate --mode autopilot --assignment "<request>"` | [Autopilot](../lib/orchestrator/mode-autopilot.ts) 先锁用户原话再派发 Plan。范围内的 Plan 发布和最终评审批准均记 `auto_policy`，不记人工签字。按 Plan 回执的 `change.ui` 判断设计适用性，收集 `assumptions` 和决定 |
-| Review order | `auto` 和 `autopilot` 只自动处理选择。无论改动大小，均按 `plan-review → plan-design-review → plan-case-review → plan-eng-review` 执行。仅 `ui === false` 略过设计审，缺失、`undefined`、`null` 均保留。`auto` 由 Plan Review 回报 `ui`。设计审明确无 UI 时交 `{ui:false}`，不发布阶段批次或设计完成记录，不接受虚构批次 |
+| Review order | `auto` 和 `autopilot` 只自动处理选择。无论改动大小，均按 `plan-review → plan-design-review → plan-case-review → plan-eng-review` 执行。仅 `ui === false` 略过设计审，缺失、`undefined`、`null` 均保留。`auto` 和范围修订后的 `autopilot` 由 Plan Review 回报 `ui`；即使明确无 UI，正式 Plan 仍有 `approvedMockups` 时也先交设计审核对并按确认结果更新引用。设计审明确无 UI 时交 `{ui:false}`，不发布阶段批次或设计完成记录，不接受虚构批次 |
+| Managed publication | 设计、用例和工程评审更新正式 Plan 的 `## Implementation Tasks` 时，保留前序评审的任务，合入本阶段任务。工审零任务也保留上游任务。`parax-phase-tasks.ts publish` 按阶段筛选，只发布本阶段任务。父控推进前核对 `parax_reviews` 同项目、Plan、分支和阶段的记录，时间从 `reviewSince` 或批次创建时算起；无 UI 设计审直接退出时免查 |
 | Revision | `plan_revision` 带 `gateVersion`，可附 `changeType`。签字可指向原 Plan 或本项目直接接替它的新 Plan。新 Plan 的 `supersedes_id` 须指向原 Plan 主键，无关方案保留待签关口。新签字须覆盖所选正式版的更新时间。换版时更新 `planPath`、释放旧步骤，从需求审重走适用评审和完整交付。两种签字均同步正式版次、目标、排除项和验收，保留原话。评审中途或 `implement`、`review`、`qa`、`ship` 期间，正式 Plan 版次未变且仅格式或措辞调整（`wording`）时续当前步，保留可恢复的业务停点和原会话；已通过的终审按新关口版次记明沿用理由。`updated_at` 改变或有实质变更时，按 [Autoplan 修订表](autoplan-doc.md#final-approval-and-revisions)从最早受影响或尚未完成的阶段重走：目标、前提、范围、验收（`scope`）及未分类变更从需求审起，设计（`design`）从设计审起，行为（`behavior`）从用例审起，架构（`architecture`）从工审起。范围或未分类变更重新判断 UI，剩余决定仍按原步骤记账。工审最后，随后重走 `implement → review → qa → ship` |
 | Delivery | 交付各步均须本版 `autoplan_final_approve`。单路首次实施尚无调用时，启动前重新核对工审。获准的实施或交付切支由父任务传给后续步骤。两档均先处理关口再记 `shipped`，仅 `autopilot` 核对 PR 披露 |
 | [目标关口](../lib/orchestrator/mode-guard.ts) | 冻结原话、目标、排除项、验收与版次。子步骤在回执 `events` 返回决定或外审提案，无权批准、代签或宣告交付。硬停、修订、越界、修复失败和跨阶段返工须先交父控，再进行外审、续跑、重试或交付。父控在同一写事务记录关口、状态、待签、剩余事件、调用位置和待办。外审改向、删减排除或验收、目标冲突、方向不可行、缺权、未知脏树、需本人接受风险或降低断言时，立即停在 `gate_pending` 或 `blocked`。修订递增版次，拒收旧版答复，未答保留关口。新答复须为同批用户在关口后给出的 `Plan Accept v<version> <PLAN_FILE>` |

@@ -36,7 +36,7 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" goto "$URL"
 bun "${PARAX_ROOT}/bin/parax-browser.ts" snapshot
 ```
 
-Take a snapshot before interacting; `accessibility` returns the same snapshot. Use a ref such as `@e1` from the current snapshot. Take a fresh snapshot after navigation, switching tabs, or a change to the controls. Capture the resting state before hovering; hover can scroll the target into view. After saving a PNG, open the returned file with Read or this host's image viewer before describing the image.
+Take a snapshot before interacting; `accessibility` returns the same snapshot. Use a ref such as `@e1` from the current snapshot. Take a fresh snapshot after navigation, switching tabs, or a change to the controls. Capture the resting state before hovering; hover can scroll the target into view. In a linked worktree, `parax-browser.ts screenshot` redirects flat `<project>/browser/*.png` requests to the active worktree's `browser` runtime directory. Open the saved PNG at the returned `path` with Read or this host's image viewer before describing it.
 
 Use an absolute file path in the repository or this project's `browser`, `designs`, or `qa-runs` directory. For example, a new screenshot can go to `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/browser/page.png`. Substitute the actual `slug` from the browser status result; the CLI uses the project override before the preamble slug. Choose a fresh name unless the user requested a replacement.
 

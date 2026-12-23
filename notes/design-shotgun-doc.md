@@ -106,7 +106,7 @@ public feedback / confirmed rejection Taste → final approval → public Taste 
 | Plan 背景或已选图片 | 可选背景读错报告并略过；选定某一行时实际读图 | 明确背景路径失败不另选；枚举失败弃部分路径；单份读错保留其余有效快照 | 从同一快照取选定行的 PNG、方向及约束；选定 PNG 读错只停依赖该图的步骤 |
 | 偏好与概念 | 应用入口 UX 规则；采用可用 Taste 及最多十份批准背景 | 与入口候选重叠的沿用本轮严格结果；枚举或单份读取出错只略过受影响资料 | 两种历史用途各按原上限；无记录照常形成概念；只在未固定的设计元素上区分方案，过于相似时重做较弱项 |
 | 概念调整 | 修改概念最多两轮；也可增减方案 | 更新完整列表和 briefs 后重新确认 | 达到轮数上限仍需用户批准生成后才花费图片额度 |
-| 原图获取 | 概念与 briefs 确认后、生成前，取得运行页面真实截图或用户准确图片 | 受管截图后复制 current.png；与生成目标重合的输入先留副本；实际分析写入每个已确认的完整 brief，分析改变已确认选择时重新确认改变的 brief | 实际读取像素，失败不采用旧同名文件 |
+| 原图获取 | 概念与 briefs 确认后、生成前，取得运行页面真实截图或用户准确图片 | 用截图返回的 `path` 复制到 `current.png`；与生成目标重合的输入先留副本；实际分析写入每个已确认的完整 brief，分析改变已确认选择时重新确认改变的 brief | 实际读取像素，失败不采用旧同名文件 |
 | 原图缺失 | 提供准确图、切换到新探索并按已确认文字 briefs 出图、只保留文字并跳过出图，或停止 | 停在原图输入，保留已确认上下文与 briefs | 不声称已完成截图分析 |
 | Revisit | 复用当前磁盘实际图片，不先生成 | 读图检查、原标签与路径确认后引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 首次重选不做新生成数量/费用确认；不宣称恢复上轮整套图，参考输入不新记批准 |
 | Revisit 后再生成 | 先确认参考用途及完整 briefs | 再进入新探索或原图改进 | 不把任意新方案自动当原图 |
@@ -159,14 +159,19 @@ Plan 写回 → 保留其他 screen，替换或确认移除后写完整列表，
 
 每个概念明确名称、主要布局和与其他概念的差异。先遵守根规范、已选 Plan 和用户要求保留的部分（原图改进默认保留布局结构），用户明确同意的偏离按其决定执行。只在未固定的设计元素上拉开差异：字体家族、配色和布局中可变的部分各自采用不同处理。两个方案互换标题后仍应明显可辨，过于相似时调整较弱方案的可变部分。每个最终 brief 完整包含 screen、产品任务、内容和主行动、布局、响应式、字体、语义颜色、交互状态、无障碍与 motion、固定约束以及本方案的差异。把本轮数量、每个方向对应的原标签（A 至 H）和完整 briefs 一起确认；用户增减或修改概念后先更新并确认列表，再开始生成；修改现有概念最多两轮，达到轮数上限时仍须等用户批准生成后才花费图片额度。原图改进在这一确认之后、生成之前取得并分析原图（见下文）。
 
-用户明确表示“改进现在这个页面”时，在上下文阶段确认准确页面 URL 或用户提供的准确原图；概念、数量／费用和 briefs 确认之后、生成之前，再截取或读取该原图。使用运行中页面时，使用入口开头 `parax-browser.ts status` 的结果，可用时 `goto "<exact-current-url>"`，消费 snapshot 确认当前页面和状态，再截图。浏览器截图先写入其既有受管路径，成功后复制到本次设计目录的固定输入 `current.png`：
+用户明确表示“改进现在这个页面”时，在上下文阶段确认准确页面 URL 或用户提供的准确原图；概念、数量／费用和 briefs 确认之后、生成之前，再截取或读取该原图。使用运行中页面时，使用入口开头 `parax-browser.ts status` 的结果，可用时 `goto "<exact-current-url>"`，消费 snapshot 确认当前页面和状态，再截图。请求路径为 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/browser/design-current.png`：
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<exact-browser-input-png>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<requested-browser-png>" || exit $?
+```
+
+在次工作树中，`parax-browser.ts screenshot` 会将 `<project>/browser/*.png` 这类直属文件写入[当前工作树的浏览器运行目录](browse-doc.md#runtime)。复制时将 `<exact-browser-input-png>` 替换为命令返回的 `path`：
+
+```bash
 cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png" || exit $?
 ```
 
-`<exact-browser-input-png>` 使用 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/browser/design-current.png`。复制后实际读取 `$_DESIGN_DIR/current.png`，确认文件可读且画面确实对应本次目标；命令失败时略过旧同名文件。用户直接提供图片时，先读取其准确路径；若该输入 PNG 与本轮 `variant-<LABEL>.png` 目标重合，生成前先复制到 `current.png` 并读取副本，保留与目标分离的原图。该路径来自用户明确选定的输入。
+复制后实际读取 `$_DESIGN_DIR/current.png`，确认文件可读且画面确实对应本次目标；命令失败时略过旧同名文件。用户直接提供图片时，先读取其准确路径；若该输入 PNG 与本轮 `variant-<LABEL>.png` 目标重合，生成前先复制到 `current.png` 并读取副本，保留与目标分离的原图。该路径来自用户明确选定的输入。
 
 画面分析必须来自实际图片内容，包括总体布局、可见内容、层级、颜色、字体特征、间距和对齐，以及用户要求保留与修改的部分。尚待确认的字体名称和数值按观察或待确认项表达。把分析内容本身连同原图准确路径、明确修改要求和保留约束写入每个已确认的完整 brief；分析导致已确认的选择需要改变时，展示改变后的 brief 并重新确认，否则直接进入生成；只写一个图片路径不算完成原图消费。原图读取或分析失败时停在原图输入，让用户提供可读图片、切换到新探索并按已确认文字 briefs 出图、只保留文字并跳过出图，或停止，不把文字猜测称为已经分析的截图。
 

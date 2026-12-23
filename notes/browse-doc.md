@@ -8,7 +8,7 @@ Claude Code 使用 `/parax:browse`，Codex 使用 `$parax-browse`。输入是获
 
 每个项目的浏览器运行目录为 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/browser/`。主工作树直接使用该目录，次工作树使用其中的 `worktrees/<key>/`，键由工作树根路径可逆编码得到。守护进程状态、日志和默认 `chromium-profile/` 随目录隔离。`--profile` 优先于 `PARAX_CHROMIUM_PROFILE`，两者都要求绝对路径。
 
-浏览器可使用当前仓库、当前运行目录及项目的 `designs/` 和 `qa-runs/`。Design HTML 在项目 `browser/` 下分配的 `preview-XXXXXX` 名称由 `responsive` 在当前运行目录中使用，截图位置以返回的 `captures[].path` 为准。清理次工作树的浏览器目录时保留项目证据和状态根目录下的 `parax.db`。
+浏览器可使用当前仓库、当前运行目录及项目的 `designs/` 和 `qa-runs/`。在次工作树中，`parax-browser.ts screenshot` 会将 `<project>/browser/*.png` 这类直属文件写入当前工作树的浏览器运行目录。用返回的 `path` 读取或复制实际截图。Design HTML 在项目 `browser/` 下分配的 `preview-XXXXXX` 名称由 `responsive` 在当前运行目录中使用，截图位置以返回的 `captures[].path` 为准。清理次工作树的浏览器目录时保留项目证据和状态根目录下的 `parax.db`。
 
 ## Flow
 

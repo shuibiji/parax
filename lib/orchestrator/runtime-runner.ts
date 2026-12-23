@@ -505,16 +505,19 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
     if (kind === "review") {
         return `Review this artifact read-only, report findings with evidence. No writes or commands.\n${state.receipt!.reviewPath}`;
     }
-    const context = {skill: job.skill_name, assignment: job.assignment, plan: state.planPath, checkpoint: state.receipt?.checkpoint,
+    const planId = state.planPath && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id;
+    const context = {jobId: job.id, skill: job.skill_name, assignment: job.assignment, plan: state.planPath, planId,
+        checkpoint: state.receipt?.checkpoint,
         approvedDecisions: state.approvedDecisions, gateVersion: state.gateVersion, receipt: state.receipt,
         reviewLog: state.reviewLog, qa: state.qa, handoff, receiptPath: state.receiptPath};
     return [
         JSON.stringify(context),
         `Execute only ${getHostConfig(job.agent_code).skillPrefix}${job.skill_name} under the existing authorizations. Never merge, force push or release.`,
+        "After user confirmation and before switching branches, record 'Switch to <branch>' on the original branch with source: user and session: <jobId>.",
         "Save a JSON object at receiptPath before side effects and at exit."
             + " Return a native final answer. Stop for human decisions: {gate:question}.",
         "For a Plan draft gate use {checkpoint:{kind:'gate',draftPath}}. Never approve."
-            + " For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog."
+            + " For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog and report only new events."
             + " Set requireSameThread only for a mandatory follow-up.",
         "For a design review without UI return {ui:false} without a phase batch or checkpoint.",
         "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence;"
@@ -768,6 +771,16 @@ function readReceipt(state: State) {
 }
 
 /**
+ * 外审续跑会替换回执，受管主步须先把普通决定交给父控
+ * @param job 当前任务
+ * @param events 外审交接事件
+ */
+export function hasReviewDecision(job: JobRow, events?: ManagedEvent[]) {
+    return (job.workflow_mode === "auto" || job.workflow_mode === "autopilot")
+        && events?.some(event => event.type === "decision" && !event.proposal);
+}
+
+/**
  * 先验原生结果和业务产物，再原子结清或交回池中
  * @param job 原任务
  * @param state 本次回执
@@ -825,6 +838,9 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
                 state.reason = "External review unavailable";
             } else {
                 delete state.reviewLog;
+                if (hasReviewDecision(job, state.receipt.events)) {
+                    target = JOB_STATUS.GATE_PENDING;
+                }
             }
         } else {
             if (state.receipt?.checkpoint) {
@@ -1255,6 +1271,12 @@ async function resume(original: JobRow): Promise<string> {
         return "gate_pending";
     }
     if (receipt?.reviewPath) {
+        // 父控中断时按调用位置补交一次，已入账的决定随原外审继续
+        if (state.eventRun && state.eventRun === last?.id && hasReviewDecision(job, receipt.events)
+            && JSON.parse(jobs[0]!.result_summary_json!).lastRun !== state.eventRun) {
+            save(job, state, JOB_STATUS.GATE_PENDING);
+            return "gate_pending";
+        }
         if (last?.run_kind === "step" && reviewPublished(job, state)) {
             return backfill(job, state);
         }

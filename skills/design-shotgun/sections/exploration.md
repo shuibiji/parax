@@ -130,11 +130,15 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" goto "<exact-page-url>" || exit $?
 bun "${PARAX_ROOT}/bin/parax-browser.ts" snapshot || exit $?
 ```
 
-The managed screenshot path is `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-current.png`.
-After checking the page, capture and copy:
+After checking the page, request `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-current.png`:
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<exact-browser-input-png>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<requested-browser-png>" || exit $?
+```
+
+In a linked worktree, `parax-browser.ts screenshot` redirects flat `<project>/browser/*.png` requests to the active worktree's `browser` runtime directory. Use the returned `path` as `<exact-browser-input-png>` for the copy:
+
+```bash
 cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png" || exit $?
 ```
 
