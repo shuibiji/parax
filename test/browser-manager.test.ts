@@ -752,7 +752,7 @@ describe("browser manager", () => {
         const paths = browserPaths(fx.stateRoot, "owner-repo");
         try {
             await browser.start();
-            await browser.execute({command: "goto", url: `${origin}/page?view=grid&code=ref-secret`});
+            await browser.execute({command: "goto", url: `${origin}/page?view=grid&code=ref-secret&cookie=private-id&showCookieBanner=1`});
             await browser.execute({command: "wait", ms: 50});
             await browser.execute({command: "dialog-dismiss"});
             await browser.execute({command: "click", target: "#prompt"});
@@ -770,7 +770,9 @@ describe("browser manager", () => {
             expect(networkLog).toContain("token=%5BREDACTED%5D");
             expect(networkLog).not.toContain("network-secret");
             const network = await browser.execute({command: "network"}) as {entries: Array<{url: string; headers: {referer?: string}}>};
-            const referer = `${origin}/page?view=grid&code=%5BREDACTED%5D`;
+            const referer = `${origin}/page?view=grid&code=%5BREDACTED%5D&cookie=%5BREDACTED%5D&showCookieBanner=1`;
+            expect(networkLog).toContain(`"url":"${referer}"`);
+            expect(networkLog).not.toContain("private-id");
             expectUntrusted(network.entries.find((entry) => entry.url.includes("/asset"))!.headers.referer, referer);
             expect(networkLog).toContain(`"referer":"${referer}"`);
             expect(networkLog).not.toContain("ref-secret");

@@ -139,7 +139,7 @@ export function cleanupWorktree(tree: Worktree, result: Cleanup) {
         throw new Error("Refusing to remove an unmanaged worktree");
     }
     const {repoRoot, branchName} = tree;
-    const browserKey = worktreeBrowserKey(tree.worktreePath);
+    const browserKey = worktreeBrowserKey(path);
     // Git 要求用两次 force 显式移除带锁的工作树
     git(repoRoot, "worktree", "remove", "--force", "--force", path);
     git(repoRoot, "branch", "-D", "--", branchName);

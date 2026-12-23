@@ -200,7 +200,12 @@ const QA_COMMIT_FIELDS = ["issueId", "commit"] as const;
  * 解析 QA 运行和视觉比较共用的项目代号
  */
 export function qaProjectSlug(): string {
-    return process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env["SLUG"]?.trim() || deriveSlug(process.cwd(), false);
+    const explicit = process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env["SLUG"]?.trim();
+    if (explicit) {
+        assertProjectSlug(explicit);
+        return explicit;
+    }
+    return deriveSlug(process.cwd(), false);
 }
 
 /**

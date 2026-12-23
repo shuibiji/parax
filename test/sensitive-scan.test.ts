@@ -5,7 +5,7 @@
 import {describe, expect, test} from "bun:test";
 
 import {SENSITIVE_PATTERNS} from "../lib/safety/sensitive-patterns.ts";
-import {scanSensitive} from "../lib/safety/sensitive-scan.ts";
+import {redactText, scanSensitive} from "../lib/safety/sensitive-scan.ts";
 
 /**
  * 生成合成 Anthropic 密钥形状
@@ -15,6 +15,26 @@ import {scanSensitive} from "../lib/safety/sensitive-scan.ts";
 function anthropicKey(prefix = "sk-ant-"): string {
     return `${prefix}api03-${"A".repeat(80)}`;
 }
+
+test.each(["\n", "\r", "\r\n"])("QA redaction stops at a JSON-escaped line break %j", (lineBreak) => {
+    const text = `entry token=private\\notes${lineBreak}password=second${lineBreak}═══ END UNTRUSTED WEB CONTENT ═══`;
+    const output = redactText(JSON.stringify({text}));
+    expect(JSON.parse(output).text).toBe(`entry token=[REDACTED]${lineBreak}password=[REDACTED]${lineBreak}═══ END UNTRUSTED WEB CONTENT ═══`);
+});
+
+test("QA redacts URL keys in JSON with escaped line breaks", () => {
+    const value = JSON.stringify({"https://a.test/?token=demo": "a\nb"});
+    expect(JSON.parse(redactText(value))).toEqual({"https://a.test/?token=%5BREDACTED%5D": "a\nb"});
+});
+
+test("QA redaction preserves JSON formatting and numeric values outside the message", () => {
+    const value = '{"count": 9007199254740993, "text": "entry token=private\\nnext"}\n';
+    expect(redactText(value)).toBe(value.replace("private", "[REDACTED]"));
+});
+
+test("QA redaction keeps literal backslashes inside plain credentials", () => {
+    expect(redactText(String.raw`password=private\notes token=private\records`)).toBe("password=[REDACTED] token=[REDACTED]");
+});
 
 describe("sensitive pattern taxonomy", () => {
     test("keeps the fixed 41-pattern severity distribution", () => {

@@ -356,11 +356,11 @@ export class BrowserManager {
         page.on("request", (request) => {
             const headers = request.headers();
             if (headers.referer) {
-                headers.referer = redactUrl(headers.referer);
+                headers.referer = redactUrl(headers.referer, "log");
             }
             const entry = redactBrowserValue({
                 method: request.method(),
-                url: redactUrl(request.url()),
+                url: redactUrl(request.url(), "log"),
                 headers,
             }) as NetworkEntry;
             requests.set(request, entry);
@@ -1285,7 +1285,11 @@ export class BrowserManager {
         page: Page,
         request: BrowserRequest,
     ): Promise<{path: string; bytes: number} & ScreenshotSize> {
-        const path = validateBrowserPath(request.path as string, this.options.allowedDirectories);
+        const {projectBrowserDir, browserDir} = this.options.paths;
+        const requested = request.path as string;
+        const flatPng = dirname(requested) === projectBrowserDir && /\.png$/i.test(requested);
+        const output = flatPng ? join(browserDir, basename(requested)) : requested;
+        const path = validateBrowserPath(output, this.options.allowedDirectories);
         const original = await page.screenshot({fullPage: request.fullPage === true});
         const {buffer, size} = await this.resizeScreenshot(page, original);
         if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {

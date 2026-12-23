@@ -3,9 +3,9 @@
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
-import {worktreeBrowserKey} from "../lib/browser/browser-state";
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {basename, join} from "node:path";
+import {BROWSER_DAEMON_MARKER, worktreeBrowserKey, writeBrowserState} from "../lib/browser/browser-state";
 import {setMaxConcurrency, writeProjectSettings} from "../lib/config/settings";
 import {ensureProject, withParaxDb, type JobRow, type JobRunRow} from "../lib/db";
 import {isProcessAlive} from "../lib/orchestrator/runtime-process";
@@ -55,6 +55,14 @@ if (basename(process.argv[1]) === 'codex') {
     console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Evidence: clean'}}));
     console.log(JSON.stringify({type:'turn.completed'}));
     process.exit(0);
+}
+if (scenario === 'browser') {
+    const {browserDaemonPaths} = await import('${root}/lib/browser/browser-daemon-client.ts');
+    const {deriveSlug} = await import('${root}/lib/config/settings.ts');
+    const {PARAX_PROJECT_SLUG: slug, PARAX_BROWSER_REPO_ROOT: parent} = process.env;
+    const {browserDir} = browserDaemonPaths({stateRoot:state, slug:deriveSlug(), daemonEnv:{PARAX_BROWSER_REPO_ROOT:parent ?? git('rev-parse','--show-toplevel')}});
+    mkdirSync(browserDir,{recursive:true});
+    writeFileSync(home+'/browser',JSON.stringify({slug,parent,browserDir}));
 }
 if (scenario === 'waves' && key === 'T1') {
     while (listProjectJobs(state, project)[1].status !== 'merge_pending') {
@@ -165,7 +173,7 @@ afterEach(() => {
  * @param first 首项的优先级或授权路径
  */
 function prepare(modes: ExecutionMode[] = ["worker_worktree"], first?: Partial<Pick<ImplementationTaskDraft, "priority" | "files">>) {
-    const project = join(state, "projects/app");
+    const project = join(state, "projects", env.PARAX_PROJECT_SLUG ?? basename(repo));
     const tasks = modes.map((mode, i) => ({checked: false, priority: "P1" as const, component: "app", title: `Change ${i + 1}`,
         surfacedBy: "plan-eng-review \u2014 issue", effortHuman: "~1h" as const, effortCc: "~1min" as const,
         files: [i === 0 ? "src/" : `file${i}`], verify: "Check results", ...i === 0 ? first : {}}));
@@ -465,6 +473,56 @@ test.each(["merge", "cancel"])("%s removes only the managed worktree browser dir
     }
     expect(existsSync(join(state, "parax.db"))).toBeTrue();
     expect(listProjectJobs(state, projectId)[0]!.id).toBe(job.id);
+});
+
+test.each(["symlinked state root", "local repository"])("a worker uses the batch browser directory with a %s", scenario => {
+    if (scenario === "symlinked state root") {
+        env.PARAX_STATE_ROOT = join(box, "alias");
+        symlinkSync(state, env.PARAX_STATE_ROOT, "junction");
+    } else {
+        delete env.PARAX_PROJECT_SLUG;
+        env.PARAX_BROWSER_REPO_ROOT = repo;
+    }
+    env.SCENARIO = "browser";
+    prepare();
+    expect(run(0, "orchestrate", "--parallel", file, "--approve").action).toBe("completed");
+    const worker = JSON.parse(readFileSync(join(box, "browser"), "utf8"));
+    const slug = scenario === "symlinked state root" ? "app" : "repo";
+    expect(worker.slug).toBe(slug);
+    expect(worker.parent).toBeUndefined();
+    expect(worker.browserDir).toStartWith(join(env.PARAX_STATE_ROOT!, "projects", slug, "browser/worktrees/"));
+    expect(existsSync(worker.browserDir)).toBeFalse();
+    cleaned();
+});
+
+test.each(["slug", "encoded path"])("integration completes when the browser %s is too long", field => {
+    if (field === "slug") {
+        env.PARAX_PROJECT_SLUG = "a".repeat(129);
+    } else {
+        const longer = join(box, "项".repeat(30));
+        renameSync(state, longer);
+        state = longer;
+        env.PARAX_STATE_ROOT = state;
+    }
+    prepare();
+    expect(run(0, "orchestrate", "--parallel", file, "--approve").action).toBe("completed");
+    cleaned();
+});
+
+test("cancellation removes both browser directories after corrupt state and a recycled PID", () => {
+    env.SCENARIO = "offline";
+    prepare(["worker_worktree", "worker_worktree"]);
+    const {jobs} = run(1, "orchestrate", "--parallel", file, "--approve");
+    const dirs = jobs.map(job => join(state, "projects/app/browser/worktrees", worktreeBrowserKey(job.worktree_path!)!));
+    mkdirSync(dirs[0]!, {recursive: true});
+    writeFileSync(join(dirs[0]!, "daemon.json"), "{");
+    writeBrowserState(join(dirs[1]!, "daemon.json"), {
+        version: 1, slug: "app", pid: process.pid, port: 43123, startedAt: new Date().toISOString(),
+        runtimeVersion: "1.0.0", commandMarker: BROWSER_DAEMON_MARKER, controlToken: "test-control-token",
+    });
+    expect(run(0, "stop", jobs[0]!.batch_id, "--cancel").action).toBe("cancelled");
+    expect(dirs.map(dir => existsSync(dir))).toEqual([false, false]);
+    cleaned();
 });
 
 test("uncommitted authorized work survives instead of being discarded after merging", () => {

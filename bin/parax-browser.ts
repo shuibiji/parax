@@ -521,7 +521,7 @@ function runtimeContext(): {
     const runtimeRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
     return {
         stateRoot: resolve(process.env[PARAX_ENV.STATE_ROOT] ?? join(homedir(), ".parax")),
-        slug: process.env[PARAX_ENV.PROJECT_SLUG] || process.env.SLUG || deriveSlug(),
+        slug: process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env.SLUG?.trim() || deriveSlug(),
         runtimeRoot,
         runtimeVersion: packageVersion(runtimeRoot),
         repoRoot: resolve(process.env.PARAX_BROWSER_REPO_ROOT ?? repositoryRoot()),

@@ -8,6 +8,7 @@ import {
     mkdtempSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -304,6 +305,17 @@ describe("browser CLI subprocess", () => {
         expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
     });
 
+    test("trims project overrides in priority order and rejects dot-only slugs", async () => {
+        const fx = fixture();
+        fx.env.PARAX_PROJECT_SLUG = " owner-repo ";
+        fx.env.SLUG = " fallback ";
+        expect((await runJson(fx, ["status"])).slug).toBe("owner-repo");
+        fx.env.PARAX_PROJECT_SLUG = " ";
+        expect((await runJson(fx, ["status"])).slug).toBe("fallback");
+        fx.env.SLUG = " .. ";
+        expect(await run(fx, ["status"])).toMatchObject({status: 1, stderr: expect.stringContaining("Invalid project slug")});
+    });
+
     test("derives the project slug when both environment overrides are empty", async () => {
         const fx = fixture();
         fx.env.PARAX_PROJECT_SLUG = "";
@@ -339,7 +351,8 @@ describe("browser CLI subprocess", () => {
         writeFileSync(join(repo, ".git"), `gitdir: ${join(fx.repo, ".git", "worktrees", "linked-tree")}\n`);
         const linked = {...fx, repo, env: {...fx.env, PARAX_BROWSER_REPO_ROOT: repo}};
         const project = join(fx.stateRoot, "projects", "owner-repo");
-        const key = encodeURIComponent(process.platform === "win32" ? repo.toLowerCase() : repo);
+        const physical = realpathSync.native(repo);
+        const key = encodeURIComponent(process.platform === "win32" ? physical.toLowerCase() : physical);
         const runtime = join(project, "browser", "worktrees", key);
         const page = join(repo, "page.html");
         writeFileSync(page, "<title>Linked</title>");
@@ -357,6 +370,15 @@ describe("browser CLI subprocess", () => {
                 const path = join(dir, "page.png");
                 expect(result(await runJson(linked, ["screenshot", path]))).toMatchObject({path});
             }
+            const flat = join(project, "browser", "flat.png");
+            const saved = join(runtime, "flat.png");
+            const shot = result(await runJson(linked, ["screenshot", flat]));
+            expect(shot).toMatchObject({path: saved, bytes: readFileSync(saved).length});
+            expect(existsSync(flat)).toBe(false);
+            const log = join(project, "browser", "network.jsonl");
+            expect((await run(linked, ["screenshot", log])).stderr).toContain("outside the allowed directories");
+            const sibling = join(project, "browser", "worktrees", "other", "flat.png");
+            expect((await run(linked, ["screenshot", sibling])).stderr).toContain("outside the allowed directories");
             const preview = mkdtempSync(join(project, "browser", "preview-"));
             const shots = result(await runJson(linked, ["responsive", preview, "--widths", "375,768,1024,1440"]));
             const directory = join(runtime, basename(preview));

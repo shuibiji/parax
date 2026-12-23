@@ -36,10 +36,11 @@ const roots: string[] = [];
 
 /**
  * 创建带批准设计和 CASE 的视觉对比夹具
- * @param slug 项目标识
+ * @param slug 计划所属项目
+ * @param runSlug QA 运行所属项目
  * @returns 状态根、计划和批准图片路径
  */
-function fixture(slug = "owner-repo"): {root: string; stateRoot: string; planPath: string; imagePath: string} {
+function fixture(slug = "owner-repo", runSlug = slug): {root: string; stateRoot: string; planPath: string; imagePath: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-visual-cli-"));
     roots.push(root);
     const stateRoot = join(root, "state");
@@ -52,7 +53,7 @@ function fixture(slug = "owner-repo"): {root: string; stateRoot: string; planPat
     writeFileSync(imagePath, PNG_A);
     writePlan(project, planPath, imagePath, "Then the summary cards are visible");
     createQaRun({
-        stateRoot, slug, runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
+        stateRoot, slug: runSlug, runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
         plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []},
         source: {commit: "c".repeat(40), dirty: false, targetRevision: null},
         requestedTarget: "dashboard", scopeLabels: ["visual"], baselineRunId: null,
@@ -163,6 +164,22 @@ describe("QA visual comparison CLI", () => {
         const result = command(fx, "init", runDir, {PARAX_PROJECT_SLUG: ` ${slug} `, SLUG: slug === "_demo" ? slug : "stale"});
         expect(result.exitCode, result.stderr!.toString()).toBe(0);
         expect(readVisualComparisonArtifact(runDir).context.plan).toBe(fx.planPath);
+    });
+
+    test("rejects another project's visual directory before writing targets", () => {
+        const fx = fixture("owner-repo", "other");
+        const runDir = join(fx.stateRoot, "projects/other/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        const result = command(fx, "init", runDir, {PARAX_PROJECT_SLUG: "owner-repo"});
+        expect(result.exitCode).toBe(3);
+        expect(result.stderr!.toString()).toContain("VISUAL_COMPARISON_RUN_DIR must belong to the current project");
+        expect(existsSync(runDir)).toBe(false);
+    });
+
+    test("rejects a dot-only project override before resolving the visual Plan", () => {
+        const fx = fixture();
+        const result = command(fx, "init", join(fx.root, "run"), {PARAX_PROJECT_SLUG: " .. "});
+        expect(result.exitCode).toBe(3);
+        expect(result.stderr!.toString()).toContain("Invalid project slug");
     });
 
     test("rejects a noncanonical Plan reference before reading the selected Plan", () => {

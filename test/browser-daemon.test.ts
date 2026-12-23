@@ -346,6 +346,37 @@ describe("browser daemon process", () => {
         }
     });
 
+    test("matches Windows drive and UNC aliases but keeps distinct roots separate", async () => {
+        const fx = fixture();
+        const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
+        const launchTarget = {PARAX_BROWSER_REPO_ROOT: "C:\\Code\\App"};
+        const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => Response.json({
+            ok: true, runtimeVersion: "1", active: false, stopping: false, launchTarget,
+        })});
+        try {
+            await waitUntil(() => verifyBrowserProcessIdentity(child.pid, BROWSER_DAEMON_MARKER));
+            writeBrowserState(browserPaths(fx.stateRoot, fx.slug).daemonFile, {
+                version: 1, pid: child.pid, port: server.port!, slug: fx.slug, controlToken: "local-test-control",
+                commandMarker: BROWSER_DAEMON_MARKER, startedAt: new Date().toISOString(), runtimeVersion: "1",
+            });
+            const daemonEnv = {PARAX_BROWSER_REPO_ROOT: "c:/code/app"};
+            const options = {...fx, runtimeRoot: ROOT, runtimeVersion: "1", existingOnly: true, daemonEnv};
+            expect((await ensureBrowserDaemon(options)).pid).toBe(child.pid);
+            daemonEnv.PARAX_BROWSER_REPO_ROOT = "C:/Code/Other";
+            await expect(ensureBrowserDaemon(options)).rejects.toThrow("restart");
+            launchTarget.PARAX_BROWSER_REPO_ROOT = "\\\\localhost\\Share\\App";
+            daemonEnv.PARAX_BROWSER_REPO_ROOT = "//localhost/share/app";
+            expect(await browserDaemonStatus(options)).not.toHaveProperty("reason");
+            launchTarget.PARAX_BROWSER_REPO_ROOT = "/code/App";
+            daemonEnv.PARAX_BROWSER_REPO_ROOT = "/code/app";
+            await expect(ensureBrowserDaemon(options)).rejects.toThrow("restart");
+        } finally {
+            server.stop(true);
+            child.kill();
+            await child.exited;
+        }
+    });
+
     test("forces the Windows process tree after a failed stop request", async () => {
         const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
         const platform = process.platform;

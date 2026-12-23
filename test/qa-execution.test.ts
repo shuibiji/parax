@@ -7,6 +7,7 @@ import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
 import {tmpdir} from "node:os";
 import path, {basename, dirname, join, win32} from "node:path";
 
+import {wrapUntrustedPageContent} from "../lib/browser/browser-content-security.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {replaceApprovedMockups} from "../lib/artifacts/plan-artifact.ts";
 import {
@@ -361,6 +362,32 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         }
     });
 
+    test.each([false, true])("preserves Browser end markers in QA evidence with truncation: %j", async (truncate) => {
+        const fx = fixture();
+        const entries = ["entry token=[REDACTED]", "visit https://example.test/?token=%5BREDACTED%5D"]
+            .map(message => ({type: "error", text: wrapUntrustedPageContent(message)}));
+        const output = truncate ? [...entries, {type: "log", text: "x".repeat(530_000)}] : entries;
+        const stdout = JSON.stringify({ok: true, command: "console", result: {entries: output}});
+        const record = await executeQaRecord({
+            id: "console-marker", kind: "browser", scope: "browser", required: true,
+            argv: ["console"], effect: "read", expected: {exitCode: 0},
+        }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir}, {
+            /**
+             * 返回浏览器已脱敏的控制台记录
+             */
+            runProcess: async () => ({started: true, exitCode: 0, stdout, stderr: "", timedOut: false, error: null}),
+        });
+        const evidence = JSON.parse(readFileSync(record.evidence[0]!.path, "utf8"));
+        if (truncate) {
+            expect(evidence.stdout).toEndWith("[TRUNCATED]");
+            for (const entry of entries) {
+                expect(evidence.stdout).toContain(JSON.stringify(entry));
+            }
+        } else {
+            expect(JSON.parse(evidence.stdout).result.entries).toEqual(entries);
+        }
+    });
+
     test("bounds and redacts Browser result slices before they become QA evidence", async () => {
         const fx = fixture();
         const record = await executeQaRecord({
@@ -507,9 +534,10 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
                 return {started: true, exitCode: 0, stdout: "compared", stderr: "", timedOut: false, error: null};
             }
             const artifact = finalizeVisualComparisonArtifact(visualDir);
+            const failureCode = artifact.overall === "FAIL" ? 2 : 3;
             return {
                 started: true,
-                exitCode: artifact.overall === "PASS" ? 0 : artifact.overall === "FAIL" ? 2 : 3,
+                exitCode: artifact.overall === "PASS" ? 0 : failureCode,
                 stdout: JSON.stringify(artifact), stderr: "", timedOut: false, error: null,
             };
         };

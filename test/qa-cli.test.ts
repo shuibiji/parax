@@ -216,6 +216,18 @@ describe("QA run CLI", () => {
         expect(() => readQaRun(join(dirname(created.runDir), "_demo"))).toThrow("invalid QA run directory");
     });
 
+    test.each(["read", "check-current"])("%s rejects a dot-only project override before reading a valid run", (command) => {
+        const fx = fixture();
+        const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["cli"]});
+        const {runDir} = JSON.parse(init.stdout!.toString());
+        const result = cli(fx, [command], undefined, {
+            QA_RUN_DIR: runDir, PARAX_PROJECT_SLUG: command === "read" ? " .. " : " ", SLUG: " .. ",
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr!.toString()).toContain("Invalid project slug");
+        expect(result.stdout!.toString()).toBe("");
+    });
+
     test("passes the fallback slug to Plan validation", () => {
         const fx = fixture();
         const {plan} = formalInputs(fx);

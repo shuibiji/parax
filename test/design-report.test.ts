@@ -204,6 +204,32 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath)).toEqual(report);
     });
 
+    test.each(["https://example.invalid", "example.invalid"])("redacts entire quoted report parameters for %s", (host) => {
+        const fx = fixture();
+        const url = `${host}/queue?code="first&second#third"&view=grid#/callback?token='a&b#c'&next=end`;
+        fx.scope.url = url;
+        writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding, page: url});
+        const {path} = completeBaseline(fx, "Quick");
+        const expected = "https://example.invalid/queue?code=%5BREDACTED%5D&view=grid#/callback?token=%5BREDACTED%5D&next=end";
+        expect(readDesignBaseline(path).url).toBe(expected);
+        expect(readDesignReport(fx.reportPath).findings[0]!.page).toBe(expected);
+        expect(fx.content()).not.toMatch(/first|second|third/);
+    });
+
+    test("keeps a trailing path space before a report query", () => {
+        const fx = fixture();
+        const report = createDesignReport(fx.root, "fixture", {...fx.scope, url: "https://example.invalid/queue ?view=grid"});
+        expect(report.sections.Scope).toContain("https://example.invalid/queue%20?view=grid");
+    });
+
+    test("still rejects invalid report URLs with quoted parameters", () => {
+        const fx = fixture();
+        for (const url of ['file:///queue?code="a&b"', 'https://user@example.invalid/?token="a&b"',
+            'https://bad host/?code="a&b"', 'https://example.invalid ?code="a&b"']) {
+            expect(() => createDesignReport(fx.root, "fixture", {...fx.scope, url})).toThrow(/URL/);
+        }
+    });
+
     test("redacts quoted query and route values in page descriptions without losing surrounding text", () => {
         const fx = fixture();
         const pages = [`visit "https://example.test/?code='demo value'&view=list#/callback?token="one&two#three"&next=end" now`];

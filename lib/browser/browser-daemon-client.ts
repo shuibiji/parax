@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import {join} from "node:path";
 
+import {slugCacheKey} from "../config/settings.ts";
 import type {BrowserRequest} from "./browser-commands.ts";
 import {
     acquireBrowserProfileLock,
@@ -187,7 +188,8 @@ interface EnsureBrowserDaemonOptions extends BrowserDaemonLocation {
  */
 function matchesLaunchTarget(status: BrowserHealth, env?: Record<string, string>): boolean {
     const {CDP_ENDPOINT, EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE} = BROWSER_LAUNCH_ENV;
-    if (env?.PARAX_BROWSER_REPO_ROOT && status.launchTarget?.PARAX_BROWSER_REPO_ROOT !== env.PARAX_BROWSER_REPO_ROOT) {
+    const repo = env?.PARAX_BROWSER_REPO_ROOT;
+    if (repo && slugCacheKey(status.launchTarget?.PARAX_BROWSER_REPO_ROOT ?? "") !== slugCacheKey(repo)) {
         return false;
     }
     const keys = env?.[CDP_ENDPOINT] ? [CDP_ENDPOINT] : [EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE];

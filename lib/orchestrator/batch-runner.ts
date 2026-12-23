@@ -11,7 +11,7 @@ import {
 } from "../db";
 import {parsePlanArtifact, PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../artifacts/plan-artifact";
 import {stopBrowserDaemon} from "../browser/browser-daemon-client";
-import {browserPaths, readBrowserState} from "../browser/browser-state";
+import {BROWSER_SLUG_LIMIT, browserPaths, readBrowserState, removeStaleBrowserState, WORKTREE_KEY} from "../browser/browser-state";
 import {deriveSlug, paraxStateRoot, readUserConfig, resolveBranchSettings} from "../config/settings";
 import {detectBase, protectionStatus} from "../safety/branch-guard";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
@@ -517,13 +517,18 @@ async function integrate(job: JobRow) {
  * @param browserKey 删除工作树前取得的浏览器目录键
  */
 async function cleanupBrowser(browserKey: string | undefined) {
-    if (!browserKey) {
+    if (slug.length > BROWSER_SLUG_LIMIT || !browserKey || !WORKTREE_KEY.test(browserKey)) {
         return;
     }
     const paths = browserPaths(stateRoot, slug, undefined, browserKey);
-    const state = readBrowserState(paths.daemonFile);
-    if (state) {
-        await stopBrowserDaemon(state, true);
+    try {
+        removeStaleBrowserState(paths.daemonFile);
+        const state = readBrowserState(paths.daemonFile);
+        if (state) {
+            await stopBrowserDaemon(state, true);
+        }
+    } catch (error) {
+        console.error((error as Error).message);
     }
     rmSync(paths.browserDir, {recursive: true, force: true});
 }

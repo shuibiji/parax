@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, spyOn, test} from "bun:test";
 import childProcess from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -15,6 +15,7 @@ import {
     removeBrowserState,
     removeStaleBrowserState,
     verifyBrowserProcessIdentity,
+    worktreeBrowserKey,
     writeBrowserState,
     type BrowserDaemonState,
 } from "../lib/browser/browser-state.ts";
@@ -77,6 +78,17 @@ describe("browser state", () => {
         for (const slug of ["", "../escape", ".", "...", "owner/repo", "x".repeat(129)]) {
             expect(() => browserPaths(root, slug), slug).toThrow(/slug/i);
         }
+    });
+
+    test("a linked worktree and its directory alias use the same browser key", () => {
+        const root = fixture();
+        const tree = join(root, "tree");
+        const alias = join(root, "alias");
+        mkdirSync(tree);
+        writeFileSync(join(tree, ".git"), `gitdir: ${join(root, ".git/worktrees/tree")}\n`);
+        symlinkSync(tree, alias, "junction");
+        expect(worktreeBrowserKey(tree)).toBeDefined();
+        expect(worktreeBrowserKey(alias)).toBe(worktreeBrowserKey(tree));
     });
 
     test("isolates linked worktree state and rejects invalid directory keys", () => {

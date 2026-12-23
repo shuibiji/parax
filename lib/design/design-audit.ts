@@ -30,7 +30,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @param value 报告中的地址字段
  */
 function reportUrl(value: unknown): string {
-    return redactUrl(validateBrowserUrl(reportText(value)));
+    const input = reportText(value);
+    const validated = validateBrowserUrl(input);
+    // 沿用完整地址校验后的协议、主机和路径，把转义前的参数交给脱敏器
+    const params = input.search(/[?#]/);
+    return params < 0 ? validated : redactUrl(validated.slice(0, validated.search(/[?#]/)) + input.slice(params));
 }
 
 // 主报告的固定节点顺序

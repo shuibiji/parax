@@ -8,6 +8,7 @@ import {
     chmodSync,
     lstatSync,
     readFileSync,
+    realpathSync,
     rmSync,
     existsSync,
 } from "node:fs";
@@ -61,8 +62,10 @@ export interface BrowserDaemonState {
     controlToken: string;
 }
 
+// 浏览器运行目录允许的项目代号长度上限
+export const BROWSER_SLUG_LIMIT = 128;
 // 编码后的工作树路径须能放进单个目录名
-const WORKTREE_KEY = /^(?!\.{1,2}$)[A-Za-z0-9_.!~*'()%-]{1,255}$/;
+export const WORKTREE_KEY = /^(?!\.{1,2}$)[A-Za-z0-9_.!~*'()%-]{1,255}$/;
 // 守护进程控制令牌格式
 const CONTROL_TOKEN = /^[A-Za-z0-9_-]{16,128}$/;
 // 守护进程状态的固定字段顺序
@@ -83,7 +86,7 @@ const DAEMON_STATE_FIELDS = [
  */
 function assertBrowserSlug(slug: string): void {
     assertProjectSlug(slug);
-    if (slug.length > 128) {
+    if (slug.length > BROWSER_SLUG_LIMIT) {
         throw new Error("Invalid project slug");
     }
 }
@@ -96,7 +99,13 @@ export function worktreeBrowserKey(repoRoot: string): string | undefined {
     const marker = join(repoRoot, ".git");
     if (lstatSync(marker, {throwIfNoEntry: false})?.isFile()
         && /^gitdir: .*[/\\]worktrees[/\\][^/\\]+$/.test(readFileSync(marker, "utf8").trim())) {
-        return slugCacheKey(resolve(repoRoot));
+        let root: string;
+        try {
+            root = realpathSync.native(repoRoot);
+        } catch {
+            root = resolve(repoRoot);
+        }
+        return slugCacheKey(root);
     }
 }
 

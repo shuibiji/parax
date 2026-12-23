@@ -73,6 +73,8 @@ function credentialFields(browser: boolean): RegExp {
 }
 
 const QA_FIELDS = credentialFields(false);
+// 逐个处理完整的 JSON 字符串，截断处的剩余文本仍走普通字段规则
+const QA_JSON_FIELDS = new RegExp(String.raw`"(?:\\.|[^"\\])*"|${QA_FIELDS.source}`, "gi");
 const BROWSER_FIELDS = credentialFields(true);
 // 浏览器地址中的授权参数也可能带业务前后缀
 const SENSITIVE_QUERY_KEY = /auth|code|credential|key|password|secret|session|signature|token/i;
@@ -106,8 +108,21 @@ export function redactText(value: string, key = "", source: "qa" | "log" | "desc
     const result = value.replace(/("([\w-]+)"\s*:\s*)"(?:\\.|[^"\\])*(?:"|$)/g,
         (field, prefix: string, name: string) => sensitiveKey(name) ? `${prefix}"[REDACTED]"` : field,
     );
-    const fields = source === "log" ? BROWSER_FIELDS : QA_FIELDS;
+    let fields = source === "log" ? BROWSER_FIELDS : QA_FIELDS;
+    if (source === "qa" && /^\s*[[{]/.test(result) && /\\[nr]/.test(result)) {
+        fields = QA_JSON_FIELDS;
+    }
     return result.replace(fields, (address, header: string | undefined, field: string | undefined, bearer: string | undefined) => {
+        if (address.startsWith('"')) {
+            let text: string;
+            try {
+                text = JSON.parse(address);
+            } catch {
+                return redactText(address);
+            }
+            const redacted = redactText(text);
+            return redacted === text ? address : JSON.stringify(redacted);
+        }
         if (header || field) {
             return `${header ?? field}=[REDACTED]`;
         }

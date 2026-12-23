@@ -11,7 +11,7 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import {join} from "node:path";
+import {basename, join, resolve} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {codexChildEnv} from "../lib/agents/codex.ts";
@@ -120,6 +120,10 @@ function initArtifact(): number {
     const ref = projectPlanRef(planPath, qaProjectSlug());
     if (!ref) {
         throw new Error("PLAN: INVALID_PLAN_PATH");
+    }
+    // 从 qa-runs/<id>/evidence/visual 回到项目目录
+    if (basename(resolve(runDir, "../../../..")) !== ref.slug) {
+        throw new Error("VISUAL_COMPARISON_RUN_DIR must belong to the current project");
     }
     const {body: plan, approvedMockups: design} = readStoredPlan(paraxStateRoot(), planPath);
     const selectedCase = selectedPlanCase(ref.planKey, plan, ref.slug);
