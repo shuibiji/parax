@@ -19,12 +19,11 @@ function main(): void {
     }
     try {
         assertAbsoluteStateRoot();
+        process.stdout.write(deriveSlug(process.cwd(), true));
     } catch (error) {
         console.error((error as Error).message);
         process.exitCode = 1;
-        return;
     }
-    process.stdout.write(deriveSlug(process.cwd(), true));
 }
 
 if (import.meta.main) {

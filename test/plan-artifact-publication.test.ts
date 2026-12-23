@@ -299,8 +299,7 @@ describe("Plan confirmation and publication contract", () => {
         expect(result.snapshot.body).not.toContain("Supersedes:");
     });
 
-    test("publishes to the repository project when the slug override contains only dots", () => {
-        delete process.env.PARAX_PROJECT_SLUG;
+    test("rejects an invalid project slug before opening the database", () => {
         const fx = fixture();
         const result = spawnSync("bun", [PLAN_CLI, "publish"], {
             cwd: fx.repo,
@@ -308,12 +307,9 @@ describe("Plan confirmation and publication contract", () => {
             input: JSON.stringify(planInput()),
             encoding: "utf8",
         });
-        const published = publishedResult(result);
-        const key = basename(published.planPath);
-        expect(result.stderr).toBe("");
-        expect(published.planPath).toBe(`parax-plan://${basename(fx.planDir)}/${key}`);
-        expect(formalPlans(fx)).toEqual([key]);
-        expect(snapshot(fx, published.planPath)).toEqual(published.snapshot);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("Invalid project slug");
+        expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
     test("rejects an invalid title without creating the database", () => {

@@ -231,7 +231,15 @@ describe("project slug without a remote", () => {
 });
 
 describe("project slug records", () => {
-    test.each([".", "..", "..."])("ignores a dot-only override %s without writing the fallback", (value) => {
+    test.each([".", "..", "..."])("rejects a dot-only override %s without writing a record", (value) => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        expect(run(repo, fx, ["bun", BIN], {PARAX_PROJECT_SLUG: value}))
+            .toEqual({code: 1, out: "", err: "Invalid project slug\n"});
+        expect(existsSync(cacheFile(fx.state, repo))).toBe(false);
+    });
+
+    test.each(["", " ", "!!!"])("falls back without writing a record when override %s cleans to empty", (value) => {
         const fx = sandbox();
         const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
         expect(slugIn(repo, fx, {PARAX_PROJECT_SLUG: value})).toBe("acme-widgets");

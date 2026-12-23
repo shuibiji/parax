@@ -895,7 +895,9 @@ async function drive(job: JobRow, command: string) {
                 });
             }
             if (delivery.includes(skill) && !hasFinalApproval(state.guard!)) {
-                throw new Error("Current Autoplan final approval required");
+                state.reason = "Current Autoplan final approval required";
+                result = "blocked";
+                break;
             }
             if (skill === "implement" && state.lane === "single") {
                 const {jobs, runs} = readBatchSnapshot(root, job.batch_id)!;

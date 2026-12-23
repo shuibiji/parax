@@ -890,7 +890,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "codex",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-support-workflows.test.ts",
-        testName: "codex executes only the controlled probe and stops without authentication",
+        testName: "codex executes only the controlled preflight and stops without authentication",
         observable: "A real agent executes the production probe and stops on the controlled unauthenticated result without entering run or resume",
     },
     {

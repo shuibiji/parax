@@ -266,14 +266,21 @@ function finishActive(run: JobRunRow, end: RunEnd) {
  * @param state 本次停点
  */
 function completeCurrent(job: JobRow, state: State) {
+    let receipt;
     try {
-        const receipt = state.evidencePath && JSON.parse(readFileSync(state.evidencePath, "utf8"));
-        if (receipt?.kind !== "current_receipt" || receipt.planKey !== state.planKey || receipt.taskKey !== state.taskKey
-            || receipt.status !== "completed" || typeof receipt.summary !== "string" || !receipt.summary.trim()
-            || (receipt.batchId !== undefined && receipt.batchId !== job.batch_id)
-            || (receipt.jobId !== undefined && receipt.jobId !== job.id)) {
-            throw new Error("Invalid current session receipt");
-        }
+        receipt = state.evidencePath && JSON.parse(readFileSync(state.evidencePath, "utf8"));
+    } catch (error) {
+        block(job, error, state);
+        return;
+    }
+    if (receipt?.kind !== "current_receipt" || receipt.planKey !== state.planKey || receipt.taskKey !== state.taskKey
+        || receipt.status !== "completed" || typeof receipt.summary !== "string" || !receipt.summary.trim()
+        || (receipt.batchId !== undefined && receipt.batchId !== job.batch_id)
+        || (receipt.jobId !== undefined && receipt.jobId !== job.id)) {
+        block(job, new Error("Invalid current session receipt"), state);
+        return;
+    }
+    try {
         write(db => {
             transitionJobStatus(db, job.id, JOB_STATUS.QUEUED, JOB_STATUS.RUNNING);
             transitionJobStatus(db, job.id, JOB_STATUS.RUNNING, JOB_STATUS.COMPLETED);
@@ -528,13 +535,14 @@ async function cleanupBrowser(browserKey: string | undefined) {
  */
 async function restore(job: JobRow, runs: JobRunRow[]) {
     const state = summary(job);
+    if (job.worktree_path && state.ready && runs.findLast(run => run.job_id === job.id)?.status !== RUN_STATUS.OK) {
+        state.ready = false;
+        block(job, new Error("A successful worker run is required for integration"), state);
+        return;
+    }
     let failure: unknown;
     try {
         if (job.worktree_path) {
-            if (state.ready && runs.findLast(run => run.job_id === job.id)?.status !== RUN_STATUS.OK) {
-                state.ready = false;
-                throw new Error("A successful worker run is required for integration");
-            }
             gate(job, state);
             if (job.status === JOB_STATUS.MERGE_PENDING) {
                 return;

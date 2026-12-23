@@ -326,8 +326,11 @@ export function slugCacheKey(cwd: string): string {
  * @returns 当前项目代号
  */
 export function deriveSlug(cwd: string = process.cwd(), persistCache = false, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
-    const fromEnv = (env[PARAX_ENV.PROJECT_SLUG] ?? "") !== "";
-    let slug = keepSlugCharacters(env[PARAX_ENV.PROJECT_SLUG] ?? "");
+    const override = env[PARAX_ENV.PROJECT_SLUG];
+    let slug = (override ?? "").replace(/[^A-Za-z0-9._-]/g, "");
+    if (/^\.+$/.test(slug)) {
+        throw new Error("Invalid project slug");
+    }
     const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
     const root = paraxStateRoot(env);
     const cacheFile = join(root, "slug-cache", slugCacheKey(cwd));
@@ -366,7 +369,7 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false, en
     if (slug === "") {
         slug = keepSlugCharacters(basename(cwd));
     }
-    if (persistCache && slug !== "" && !fromEnv && readCache(cacheFile) !== slug) {
+    if (persistCache && slug !== "" && override === undefined && readCache(cacheFile) !== slug) {
         writeCache(cacheFile, slug);
     }
     return slug !== "" ? slug : "unknown";

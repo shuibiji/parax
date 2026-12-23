@@ -245,7 +245,7 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "codex-subcommand:probe",
         "agent-e2e",
         "test/skill-e2e-support-workflows.test.ts",
-        "codex executes only the controlled probe and stops without authentication",
+        "codex executes only the controlled preflight and stops without authentication",
         "A real agent invokes the production probe command and stops on its controlled unauthenticated result.",
     ),
     covered(

@@ -85,9 +85,10 @@ describe("Setup platform contract", () => {
 
     test("managed link comparisons use the native separator on all lifecycle paths", () => {
         for (const [file, roots] of [
-            ["setup.ts", ["canonical", "canonical"]],
+            ["lib/platform/codex-hooks.ts", ["canonical"]],
+            ["setup.ts", ["canonical"]],
             ["bin/parax-doctor.ts", ["legacyRoot"]],
-            ["bin/parax-uninstall.ts", ["canonical", "legacySkills"]],
+            ["bin/parax-uninstall.ts", ["legacySkills"]],
         ] as const) {
             const code = source(file);
             for (const root of new Set(roots)) {

@@ -250,19 +250,19 @@ describe("Claude settings", () => {
       .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md"))).length;
 
     const pluginSkills = join(configDir, "skills", "parax", "skills");
-    await waitFor(() => isDone() || (
-      existsSync(pluginSkills)
-      && readdirSync(pluginSkills).length === expectedSkills
-    ));
-    await Bun.sleep(150);
+    await waitFor(() => existsSync(join(home, ".parax", "setup.lock", "owner.json")));
+    await Bun.sleep(500);
     const finishedWhileLocked = isDone();
     const changedWhileLocked = readFileSync(settingsFile, "utf8") !== before;
+    const skillsCreatedWhileLocked = existsSync(pluginSkills);
     release();
     const result = await finish(setup);
 
     expect(finishedWhileLocked, "setup ignored the live settings lock").toBe(false);
     expect(changedWhileLocked, "setup rewrote settings before lock release").toBe(false);
+    expect(skillsCreatedWhileLocked, "setup installed skills before lock release").toBe(false);
     expect(result.exitCode, result.stderr).toBe(0);
+    expect(readdirSync(pluginSkills).length).toBe(expectedSkills);
     expect(statSync(settingsFile).ino).not.toBe(inodeBefore);
     expect(readFileSync(foreignTemp, "utf8")).toBe("foreign writer\n");
     const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as typeof original;
