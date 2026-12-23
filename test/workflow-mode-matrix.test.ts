@@ -114,7 +114,7 @@ describe("pipeline evidence", () => {
     test("no-UI skips visual review and records only applicable reference changes", () => {
         const design = skill("plan-design-review");
         expect(design).toContain("return designReview=null and DESIGN_REVIEW_TASKS_INPUT=none plus actual reference changes");
-        expect(design).toContain("Both no-UI exits produce no visuals, scores, phase tasks (including zero tasks), TODOs, Review Log, Dashboard, or Review Report.");
+        expect(design).toContain("All no-UI exits produce no visuals, scores, phase tasks (including zero tasks), TODOs, Review Log, Dashboard, or Review Report.");
     });
 
     test("Autoplan runs four phases in order and publishes only after approval", () => {

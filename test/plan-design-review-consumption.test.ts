@@ -301,7 +301,8 @@ describe("Approved Mockups publication wiring", () => {
         expect(review).toContain("No optional material: skip");
         expect(review).toContain("Ship reads the current review row and decides its own clearance");
         const ship = product("ship");
-        expect(ship).toContain("For each relevant screen read the final approved row's exact PNG, direction and notes");
+        expect(ship).toContain("With the selected Plan's slug and `approvedMockups` from the frozen snapshot, call `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`.");
+        expect(ship).toContain("For each relevant screen use its final approved row's `direction` and `notes` and open the resolved PNG at the same row index.");
         expect(ship).toContain("Optional omissions do not gate release");
         expect(ship).toContain("prior clearance never replaces the current pre-landing review");
     });

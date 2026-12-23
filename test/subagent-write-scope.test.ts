@@ -21,7 +21,7 @@ describe("Ship worker write permissions", () => {
             const text = read(`skills/ship/sections/test-coverage${suffix}`);
             expect(text).toContain("Write authorized tests only; never commit, edit production, push or create a PR. The parent owns named commits.");
             expect(text).not.toMatch(/report only|create and commit test files|\bcommit as `?test:/i);
-            expect(text).toContain("Keep the passing, named `tests_added` for the parent’s commit.");
+            expect(text).toContain("Match each `tests_added` path to its passing result before including it in the parent’s commit.");
             expect(text).toContain("Group tests with any pending implementation they require in Step 15");
         });
     }

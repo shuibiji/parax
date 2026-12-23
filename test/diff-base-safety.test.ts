@@ -53,9 +53,9 @@ function unsafeDiffBases(text: string): string[] {
             continue;
         }
         if (
-            /(?:^|\n)DIFF_BASE_REF="origin\/\$_base"\nif ! $/.test(prefix)
+            /(?:^|\n)DIFF_BASE_REF="refs\/remotes\/origin\/\$_base"\nif ! $/.test(prefix)
             && command === 'DIFF_BASE=$(git merge-base "$DIFF_BASE_REF" HEAD 2>/dev/null)'
-            && /^; then\n[ \t]+DIFF_BASE_REF="\$_base"\n[ \t]+DIFF_BASE=\$\(git merge-base "\$DIFF_BASE_REF" HEAD\) \|\| \{\n/.test(after)
+            && /^; then\n[ \t]+DIFF_BASE_REF="refs\/heads\/\$_base"\n[ \t]+DIFF_BASE=\$\(git merge-base "\$DIFF_BASE_REF" HEAD\) \|\| \{\n/.test(after)
         ) {
             continue;
         }

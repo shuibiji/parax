@@ -241,7 +241,8 @@ describe("generated Bash execution", () => {
             const localCli = cli && LOCAL_CLI.has(`${cli[1]} ${cli[2]}`);
             const listPlans = block.trim() === 'bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?';
             const selectPlan = block.startsWith("# PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
-            const localStep = listPlans || selectPlan || ["# PARAX_PLAN_CANDIDATE_LIST_BEGIN", 'parax-config.ts" get codex_reviews',
+            const reviewDiff = skill === "review" && block.includes('if ! DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD); then');
+            const localStep = listPlans || selectPlan || reviewDiff || ["# PARAX_PLAN_CANDIDATE_LIST_BEGIN", 'parax-config.ts" get codex_reviews',
                 "if DIFF_BASE=$(git merge-base", "_INPUT=$(mktemp", '"$DECISION_JSON" | bun', 'REVIEW_RECORD" | bun',
                 'QA_RUN_DIR="$QA_RUN_DIR" bun', 'CHECK_ARGS=(--label'].some((marker) => block.includes(marker));
             if (!local && !localCli && !localStep) {
@@ -262,6 +263,8 @@ describe("generated Bash execution", () => {
                 expect(JSON.parse(out), name).toMatchObject(JSON.parse(env.DECISION_JSON));
             } else if (block.includes("parax-case-validate.ts")) {
                 expect(out, name).toContain("VALID_CASE");
+            } else if (reviewDiff) {
+                expect(out, name).toMatch(/^DIFF_BASE: \S+\nTRACKED: none \| UNTRACKED: none \| INVENTORY: complete$/);
             } else if (selectPlan) {
                 expect(out.split("\n")[0], name).toBe(`PLAN_SELECTED=${plan}`);
             } else if (listPlans || block.includes("PARAX_PLAN_CANDIDATE_LIST_BEGIN")) {
