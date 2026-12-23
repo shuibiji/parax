@@ -177,9 +177,10 @@ interface CodexAuth {
  * @returns 隔离目录信息
  */
 function isolatedCodexHome(prefix: string, override?: string): CodexAuth {
+    const sourceCodexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
     let login: CodexAuth["login"];
     if (!process.env.CODEX_API_KEY?.trim() && !process.env.OPENAI_API_KEY?.trim()) {
-        const sourceAuth = join(homedir(), ".codex", "auth.json");
+        const sourceAuth = join(sourceCodexHome, "auth.json");
         if (!existsSync(sourceAuth)) {
             throw new Error(`Codex credentials not found at ${sourceAuth}; run codex login or configure CODEX_API_KEY`);
         }
@@ -189,7 +190,7 @@ function isolatedCodexHome(prefix: string, override?: string): CodexAuth {
     const codexHome = join(home, ".codex");
     try {
         mkdirSync(codexHome, {recursive: true});
-        const routeKeys = installTestRoute(process.env.CODEX_HOME?.trim() || join(homedir(), ".codex"), codexHome, override);
+        const routeKeys = installTestRoute(sourceCodexHome, codexHome, override);
         if (login) {
             symlinkSync(login.sourceAuth, join(codexHome, "auth.json"));
         }

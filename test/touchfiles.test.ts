@@ -422,6 +422,9 @@ describe("paid test selection by changed files", () => {
             [["codex-recovery", "ship-section-loading"], ["bin/parax-slug.ts", "lib/config/settings.ts"]],
             [[...seeded, "auq-invocation", "careful-activation"], ["lib/safety/branch-guard.ts"]],
             [codex, ["bin/parax-agent.ts", "lib/agents/codex.ts"]],
+            [["codex-recovery", "review-dual-voice", "plan-design-review", "design-consultation"], ["bin/parax-agent.ts"]],
+            [[...agents, "careful-activation", "claude-recovery", "learn", "qa", "plan-design-review", "review-dual-voice",
+                "design-consultation", "context-checkpoint", "ship-release-steps", "design-review-handoff", "ship-changelog-partial-recovery"], ["lib/db/connection.ts", "lib/db/schema.ts"]],
             [["codex-real"], ["lib/safety/freeze.ts", "hooks/codex/safety-hook", "hooks/codex/safety-hook.ts"]],
             [["careful-activation"], ["hooks/claude/careful-hook", "hooks/claude/careful-hook.ts"]],
             [["claude-recovery"], ["hooks/claude/recovery-hook", "hooks/claude/recovery-hook.ts", "hooks/claude/hooks.json"]],
@@ -442,6 +445,12 @@ describe("paid test selection by changed files", () => {
             expect(config.selected).toContain(`test/skill-e2e-${suite}.test.ts`);
         }
         expect(config.selected).not.toContain("test/skill-e2e-codex-continuity.test.ts");
+    });
+
+    test("database changes leave text-only scenarios out of the selection", () => {
+        const {selected} = selectTests(["lib/db/records.ts"]);
+        expect(selected).not.toContain("test/skill-e2e-dynamic-generators.test.ts");
+        expect(selected).not.toContain("test/skill-e2e-design-auq.test.ts");
     });
 
     test("selects support workflows through shared runtime dependencies and their own test file", () => {

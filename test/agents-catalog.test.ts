@@ -187,18 +187,32 @@ test("cold refresh fetches the target once, seeds missing peers and never substi
     });
 });
 
-test("an unlisted cache omits auto-review and a failed AGY seed falls back without inventing efforts", () => {
+test("an all-hidden cache rejects the seed and a failed AGY seed falls back without inventing efforts", () => {
     env.CODEX_HOME = " ";
     mkdirSync(join(sandbox, ".codex"));
     cache = join(sandbox, ".codex", "models_cache.json");
     publish({...model("codex-auto-review"), visibility: "hide"}, {...model("private"), visibility: "hide"});
     cli("agy", "models", "exit 2");
     withParaxDb(root, db => {
+        expect(() => ensureAgentCatalog(db, env)).toThrow("codex: Empty model list");
+        publish(model("listed"));
         ensureAgentCatalog(db, env);
-        expect(route(db, "claude")).toMatchObject(choice(db, "private", null, 0, 0));
-        expect(db.query("SELECT id FROM parax_agent_models WHERE code = 'codex-auto-review'").all()).toEqual([]);
+        expect(route(db, "claude")).toMatchObject(choice(db, "listed", null, 0, 0));
+        expect(db.query("SELECT id FROM parax_agent_models WHERE code IN ('codex-auto-review', 'private')").all()).toEqual([]);
         setExternalRoute(db, "codex", "agy");
         expect(route(db, "codex")).toMatchObject(choice(db, "orchestrator", null, 0, 0));
+    });
+});
+
+test("an all-hidden refresh preserves the catalog and manual review route without writes", () => {
+    publish(model("pinned", ["high"]));
+    withParaxDb(root, db => {
+        ensureAgentCatalog(db, env);
+        setExternalRoute(db, "claude", "codex", choice(db, "pinned", "high", 1, 1));
+        const before = snapshot(db);
+        publish({...model("private"), visibility: "hide"});
+        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow("codex: Empty model list");
+        expect(snapshot(db)).toEqual(before);
     });
 });
 

@@ -187,12 +187,13 @@ periodic("real Codex production continuity", () => {
                 mkdirSync(dir, {recursive: true});
             }
 
-            installTestRoute(process.env.CODEX_HOME?.trim() || join(homedir(), ".codex"), codexHome, evalsModel());
+            const sourceCodexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+            installTestRoute(sourceCodexHome, codexHome, evalsModel());
             const key = process.env.CODEX_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || "";
             const linkedAuth = join(codexHome, "auth.json");
             let login: {sourceAuth: string; sourceAuthMtimeMs: number} | undefined;
             if (!key) {
-                const sourceAuth = join(homedir(), ".codex", "auth.json");
+                const sourceAuth = join(sourceCodexHome, "auth.json");
                 expect(existsSync(sourceAuth), `Codex login is required: ${sourceAuth}`).toBe(true);
                 login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
                 symlinkSync(sourceAuth, linkedAuth);

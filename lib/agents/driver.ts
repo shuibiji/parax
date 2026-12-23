@@ -238,6 +238,25 @@ export function agentResult(child: ReturnType<typeof spawnWithTimeout>, output: 
 type AgentResult = ReturnType<typeof agentResult>;
 
 /**
+ * 解析完整且有限的令牌用量
+ * @param raw 原始用量值
+ * @returns 实际返回的用量，必需字段缺失或数值无效时返回 null
+ */
+export function parseUsage(raw: unknown): AgentTokens | null {
+    if (!raw || typeof raw !== "object") {
+        return null;
+    }
+    const usage = raw as Record<string, unknown>;
+    const required = ["input_tokens", "output_tokens"];
+    const optional = ["cached_input_tokens", "reasoning_output_tokens"];
+    const keys = [...required, ...optional.filter((key) => usage[key] !== undefined)];
+    if (keys.some((key) => typeof usage[key] !== "number" || !Number.isFinite(usage[key]) || (usage[key] as number) < 0)) {
+        return null;
+    }
+    return Object.fromEntries(keys.map((key) => [key, usage[key]])) as unknown as AgentTokens;
+}
+
+/**
  * 解析单份原生 JSON 回执并统一令牌字段
  * @param name 回执所属命令
  * @param child 原生命令的执行结果
@@ -256,14 +275,11 @@ export function jsonAgentResult(name: "claude" | "agy", child: ReturnType<typeof
     const returnedSessionId = claude ? data?.session_id : data?.conversation_id;
     const ok = claude ? data?.type === "result" && data.subtype === "success" && data.is_error !== true : data?.status === "SUCCESS";
     const usage = data?.usage;
-    let tokens: AgentTokens | null = null;
-    if (usage) {
-        tokens = {
-            input_tokens: usage.input_tokens, output_tokens: usage.output_tokens,
-            cached_input_tokens: claude ? usage.cache_read_input_tokens : usage.cache_read_tokens,
-            reasoning_output_tokens: usage.thinking_tokens,
-        };
-    }
+    const tokens = parseUsage({
+        input_tokens: usage?.input_tokens, output_tokens: usage?.output_tokens,
+        cached_input_tokens: claude ? usage?.cache_read_input_tokens : usage?.cache_read_tokens,
+        reasoning_output_tokens: usage?.thinking_tokens,
+    });
     return agentResult(child, {
         completed: ok, terminal_failed: !ok, session_id: typeof returnedSessionId === "string" ? returnedSessionId : null,
         agent_text: ok && typeof text === "string" ? text : "",

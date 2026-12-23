@@ -112,11 +112,11 @@ describe("config settings storage", () => {
         }, env);
 
         const settings: ProjectSettings = {version: 1, branch_naming: {mode: "smart", pattern: "{ticket}-{slug}"},
-            base_branch: "trunk", protected_branches: ["production", "main"]};
+            base_branch: "trunk", protected_branches: ["production"]};
         expect(first).toEqual({changed: true, path: projectSettingsPath("owner-repo", env), settings});
         expect(second).toEqual({...first, changed: false});
         expect(stored()).toMatchObject({base_branch: "trunk", branch_naming_mode: "smart",
-            branch_naming_pattern: "{ticket}-{slug}", protected_branches_json: '["production","main"]'});
+            branch_naming_pattern: "{ticket}-{slug}", protected_branches_json: '["production"]'});
         expect(statSync(first.path).mode & 0o777).toBe(0o600);
     });
 
@@ -163,6 +163,8 @@ describe("config settings storage", () => {
         const before = stored();
         expect(resolveBranchSettings("owner-repo", env).baseBranch).toBe("trunk");
         expect(writeProjectSettings("owner-repo", {base_branch: "trunk", protected_branches: []}, env))
+            .toEqual({...first, changed: false});
+        expect(writeProjectSettings("owner-repo", {protected_branches: [" main ", "master", "develop", "developer", "uat", "test"]}, env))
             .toEqual({...first, changed: false});
         expect(stored()).toEqual(before);
     });

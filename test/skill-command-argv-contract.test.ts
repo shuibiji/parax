@@ -2,6 +2,12 @@
  * @fileoverview 验证生产 CLI 解析器的完整参数合同和兼容边界
  */
 import {describe, expect, test} from "bun:test";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {parseAgentArgv} from "../bin/parax-agent";
+import {agySkillsRoot, codexSkillsRoot} from "./helpers/generated-host-products";
+import {checkCommandContracts, CLOSED_SETS, extractInvocations} from "./helpers/skill-command-checks";
 import {parseConfigArgv} from "../bin/parax-config.ts";
 import {parseCodexArgv} from "../bin/parax-codex.ts";
 import {parseLearningArgv} from "../bin/parax-learning.ts";
@@ -47,6 +53,50 @@ describe("config argv", () => {
             ok: true,
             value: {cmd: "list", ignoredArgs: ["extra"]},
         });
+    });
+});
+
+describe("agent argv", () => {
+    test("accepts document placeholders and rejects invalid host, target and mode arguments", () => {
+        const host = ["--host", "claude"];
+        ok(parseAgentArgv([...host, "consult", "--resume", "$SESSION_ID", "--agent", "$REVIEW_AGENT"], {allowPlaceholders: true}));
+        bad(parseAgentArgv(["preflight"]));
+        bad(parseAgentArgv([...host, "review", "--agent", "claude"]));
+        bad(parseAgentArgv([...host, "unknown"]));
+        bad(parseAgentArgv([...host, "preflight", "--resume", "$SESSION_ID"]));
+        bad(parseAgentArgv([...host, "run", "review", "--effort"]));
+        bad(parseAgentArgv([...host, "reset-session", "extra"]));
+    });
+
+    const root = join(import.meta.dir, "..");
+
+    test("rejects invalid agent commands after a multiline prompt in a pipeline", () => {
+        const dir = mkdtempSync(join(tmpdir(), "agent-argv-"));
+        try {
+            const doc = join(dir, "SKILL.md");
+            writeFileSync(doc, [
+                "```bash",
+                'printf "%s" "Review',
+                `the repository's source." | CODEX_TIMEOUT_MS=300000 bun "bin/parax-agent.ts" --host claude run review --bad`,
+                "```",
+            ].join("\n"));
+            expect(checkCommandContracts(root, [doc])).toEqual([expect.stringContaining('unknown option "--bad"')]);
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
+    test("validates agent invocations across all three generated hosts", () => {
+        expect(CLOSED_SETS["parax-agent"]).toContain("preflight");
+        const docs = new Bun.Glob("**/*.md");
+        for (const [host, cwd] of Object.entries({claude: join(root, "skills"), codex: codexSkillsRoot(), agy: agySkillsRoot()})) {
+            const files = [...docs.scanSync({cwd, absolute: true})];
+            const calls = extractInvocations(cwd, files).filter(call => call.cmd === "parax-agent");
+            expect(calls.length, cwd).toBeGreaterThan(0);
+            for (const {args, file, line} of calls) {
+                expect(parseAgentArgv(args, {allowPlaceholders: true}), `${file}:${line}`).toMatchObject({ok: true, host});
+            }
+        }
     });
 });
 

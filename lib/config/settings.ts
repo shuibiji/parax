@@ -2,7 +2,7 @@
  * @fileoverview 管理用户偏好、并发上限、项目设置、项目代号及其缓存和固定产物路径
  */
 import type {Database} from "bun:sqlite";
-import {existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep, win32} from "node:path";
 import {isDeepStrictEqual} from "node:util";
@@ -168,10 +168,10 @@ export function outermostRemoteRepo(start: string, env: Readonly<NodeJS.ProcessE
 /**
  * 只保留项目代号允许的字母、数字、点、下划线和连字符
  * @param value 原始文字
- * @returns 去掉其他字符后的文字
+ * @returns 清理后的文字，只剩点时返回空串
  */
 function keepSlugCharacters(value: string): string {
-    return value.replace(/[^A-Za-z0-9._-]/g, "");
+    return value.replace(/[^A-Za-z0-9._-]/g, "").replace(/^\.+$/, "");
 }
 
 /**
@@ -219,8 +219,7 @@ function outermostProjectRoot(start: string): string {
 function remoteSlug(url: string): string {
     const trimmed = url.endsWith(".git") ? url.slice(0, -4) : url;
     const match = trimmed.match(/^.*[:/]([^/]+)\/([^/]+)$/);
-    const slug = keepSlugCharacters(match ? `${match[1]}-${match[2]}` : trimmed);
-    return slug === "." || slug === ".." ? "" : slug;
+    return keepSlugCharacters(match ? `${match[1]}-${match[2]}` : trimmed);
 }
 
 /**
@@ -292,8 +291,7 @@ export function slugify(input: string): string {
  * @returns 状态根目录下的项目路径
  */
 export function projectDir(slug: string): string {
-    const cleaned = keepSlugCharacters(slug);
-    const safe = cleaned.length > 0 && !/^\.+$/.test(cleaned) ? cleaned : "unknown";
+    const safe = keepSlugCharacters(slug) || "unknown";
     return join(process.env[PARAX_ENV.STATE_ROOT] || DATA_ROOT, "projects", safe);
 }
 
@@ -358,7 +356,9 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false, en
     }
     if (slug === "") {
         const remote = outermostRemoteRepo(cwd, env);
-        slug = remote.url ? registeredSlug(root, remote.url) ?? remoteSlug(remote.url) : "";
+        if (remote.url) {
+            slug = keepSlugCharacters(registeredSlug(root, remote.url) ?? "") || remoteSlug(remote.url);
+        }
     }
     if (slug === "" && projectRoot !== "") {
         slug = keepSlugCharacters(basename(projectRoot));
@@ -477,8 +477,9 @@ function parseProjectSettings(value: unknown, source: string, checkedBase?: stri
         throw new Error(`invalid project settings in ${source}: invalid protected_branches`);
     }
 
+    const builtIn = new Set<string>(DEFAULT_PROTECTED_BRANCHES);
     const protectedBranches = Array.isArray(value.protected_branches)
-        ? [...new Set(value.protected_branches.map((item) => (item as string).trim()))]
+        ? [...new Set(value.protected_branches.map((item) => (item as string).trim()))].filter(name => !builtIn.has(name))
         : undefined;
     return {
         version: 1,
@@ -678,9 +679,20 @@ function readProjectSettings(slug: string, env: Readonly<NodeJS.ProcessEnv>): Pr
  * @param env 本次 Git 查询的环境
  */
 export function mainWorktree(root: string, cwd: string, repo: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string | undefined {
-    const managed = join(root, "worktrees");
-    if (existsSync(managed)) {
-        const path = relative(realpathSync(managed), realpathSync(cwd));
+    // 无远端的临时树可能取任务目录名作代号，按磁盘上的受管目录判断归属
+    const projects = join(root, "projects");
+    const managed = [join(root, "worktrees")];
+    if (existsSync(projects)) {
+        for (const slug of readdirSync(projects)) {
+            managed.push(join(projects, slug, "worktrees"));
+        }
+    }
+    const current = realpathSync(cwd);
+    for (const directory of managed) {
+        if (!existsSync(directory)) {
+            continue;
+        }
+        const path = relative(realpathSync(directory), current);
         if (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`)) {
             return undefined;
         }

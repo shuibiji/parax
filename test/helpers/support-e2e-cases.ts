@@ -76,10 +76,9 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/image-metadata.ts",
             "lib/config/settings.ts",
         ],
-        expectedCommands: ["parax-codex"],
+        expectedCommands: ["parax-agent"],
         forbiddenCommandFragments: [
-            "parax-codex.ts run",
-            "parax-codex.ts resume",
+            "parax-codex.ts",
             "codex exec",
             "codex review",
         ],

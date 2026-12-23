@@ -124,7 +124,7 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/gen-design-system-policy.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "bin/parax-config.ts",
-        "bin/parax-codex.ts",
+        "bin/parax-agent.ts", "bin/parax-codex.ts",
         "lib/design/design-system-artifact.ts", "lib/image-metadata.ts", "lib/design/design-daemon-client.ts",
         "lib/design/design-daemon-state.ts", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "test/helpers/transcript-analysis.ts",
@@ -177,7 +177,7 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-design-consultation.test.ts": [
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "bin/parax-config.ts",
-        "bin/parax-codex.ts", "bin/parax-review-log.ts", "lib/git.ts",
+        "bin/parax-agent.ts", "bin/parax-codex.ts", "bin/parax-review-log.ts", "lib/git.ts",
         "lib/design/design-daemon-client.ts", "lib/design/design-daemon-state.ts", "test/helpers/plan-case-fixture.ts",
         "test/helpers/generated-host-products.ts", "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
         "scripts/host-docs.ts", "scripts/resolvers/index.ts",
@@ -402,7 +402,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-base-branch.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
         "bin/parax-plan.ts", "lib/artifacts/plan-artifact.ts",
         "bin/parax-slug.ts", "lib/config/settings.ts",
-        "bin/parax-case-validate.ts", "bin/parax-config.ts", "bin/parax-codex.ts",
+        "bin/parax-case-validate.ts", "bin/parax-config.ts", "bin/parax-agent.ts", "bin/parax-codex.ts",
         "lib/artifacts/case-shape.ts", "test/helpers/autoplan-dual-voice.ts",
     ],
 
@@ -671,7 +671,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-slug.ts", "bin/parax-context-checkpoint.ts",
         "lib/artifacts/context-checkpoint.ts", "lib/atomic-file.ts", "lib/config/settings.ts",
         "lib/orchestrator/runtime-types.ts",
-        "lib/db/**", "lib/artifacts/plan-artifact.ts",
+        "lib/artifacts/plan-artifact.ts",
         "test/helpers/command-file-operands.ts",
     ],
 
@@ -698,7 +698,7 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-codex-recovery.test.ts": [
         "test/helpers/skill-coverage-registry.ts", "test/helpers/checkout-state.ts",
         "test/helpers/e2e-finalization.ts", "test/helpers/autoplan-dual-voice.ts",
-        "skills/codex/**", "bin/parax-codex.ts", "bin/parax-slug.ts", "lib/**",
+        "skills/codex/**", "bin/parax-agent.ts", "bin/parax-codex.ts", "bin/parax-slug.ts", "lib/**",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-case-outside-review.test.ts": [
@@ -843,8 +843,17 @@ const suiteDependencies: Record<string, string[]> = {
     ],
 };
 
-// 按各套件关联的 Skill 层级补入启动和恢复命令
+// 这些配置、产物和测试夹具入口直接读写单库
+const dbConsumers = [
+    "lib/config/settings.ts", "lib/artifacts/plan-artifact.ts", "bin/parax-config.ts", "bin/parax-review-log.ts",
+    "bin/parax-design.ts", "bin/parax-evidence.ts", "test/helpers/complete-ship-fixture.ts",
+];
+
+// 按套件实际使用的入口和 Skill 层级补齐依赖
 for (const [suite, patterns] of Object.entries(suiteDependencies)) {
+    if (!patterns.includes("lib/**") && dbConsumers.some(path => patterns.includes(path))) {
+        patterns.push("lib/db/**");
+    }
     // QA 夹具从正文开始，未装入前言
     if (suite === "test/skill-e2e-qa.test.ts") {
         continue;

@@ -697,10 +697,10 @@ describe("Claude recovery failure handling", () => {
 
     test("stops scheduling after three failed recovery catches", async () => {
         arm();
-        writeClaudeRecoverySession({...state(), failures: 3, status: "failed"}, env);
+        writeClaudeRecoverySession({...state(), failures: 3, status: "active"}, env);
         runHook(payload({hook_event_name: "StopFailure", error: "server_error"}));
         await Bun.sleep(100);
         expect(calls()).toEqual([]);
-        expect(state()).toMatchObject({status: "failed", failures: 3});
+        expect(state()).toMatchObject({status: "failed", failures: 3, lastError: "server_error", worker: null});
     });
 });

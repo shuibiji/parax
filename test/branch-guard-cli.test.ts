@@ -192,7 +192,7 @@ describe("branch guard CLI", () => {
         });
     });
 
-    test.each(["external", "nested", "symlink"])("skips managed worktrees under a %s state root and registers the main path from an ordinary linked worktree", (layout) => {
+    test.each(["external", "nested", "symlink", "worktrees-link"])("skips managed worktrees under a %s state root and registers the main path from an ordinary linked worktree", (layout) => {
         if (layout === "nested") {
             env.PARAX_STATE_ROOT = join(repo, ".parax");
         }
@@ -201,7 +201,15 @@ describe("branch guard CLI", () => {
             env.PARAX_STATE_ROOT = join(sandbox, "state-link");
             symlinkSync(root, env.PARAX_STATE_ROOT, "junction");
         }
-        const managed = join(root, process.platform === "win32" ? "WORKTREES" : "worktrees", "owner-repo", "job");
+        const projectDir = join(root, "projects", "owner-repo");
+        const trees = join(projectDir, process.platform === "win32" ? "WORKTREES" : "worktrees");
+        if (layout === "worktrees-link") {
+            mkdirSync(projectDir, {recursive: true});
+            const target = join(sandbox, "jobs");
+            mkdirSync(target);
+            symlinkSync(target, trees, "junction");
+        }
+        const managed = join(trees, "job");
         const linked = join(sandbox, "linked");
         for (const dir of [managed, linked]) {
             git(repo, "worktree", "add", "--detach", dir);
@@ -210,6 +218,16 @@ describe("branch guard CLI", () => {
             const project = withParaxDbReadOnly(root, (db) => findProject(db, "owner-repo"));
             expect(project!.local_path).toBe(dir === managed ? null : realpathSync(repo));
         }
+    });
+
+    test("skips a managed checkout without an origin or explicit slug", () => {
+        git(repo, "remote", "remove", "origin");
+        const root = env.PARAX_STATE_ROOT!;
+        const managed = join(root, "projects", "demo", "worktrees", "job");
+        git(repo, "worktree", "add", "--detach", managed);
+        const result = invoke(["configure"], managed, '{"base_branch":"main"}');
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(withParaxDbReadOnly(root, db => findProject(db, "job"))!.local_path).toBeNull();
     });
 
     test("reports a failed main worktree lookup before saving the first config", () => {

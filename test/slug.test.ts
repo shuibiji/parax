@@ -174,9 +174,9 @@ describe("project slug from the Git remote", () => {
         expect(slugIn(makeRepo(join(strayHome, "git", "proj"), "https://github.com/acme/widgets"), fx)).toBe("acme-widgets");
     });
 
-    test("an origin of .. falls back to the directory name", () => {
+    test.each(["..", "..."])("an origin of %s falls back to the directory name", (origin) => {
         const fx = sandbox();
-        const repo = makeRepo(join(fx.fixtures, "dotty"), "..");
+        const repo = makeRepo(join(fx.fixtures, "dotty"), origin);
         expect(slugIn(repo, fx)).toBe("dotty");
         expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("dotty");
     });
@@ -231,6 +231,31 @@ describe("project slug without a remote", () => {
 });
 
 describe("project slug records", () => {
+    test.each([".", "..", "..."])("ignores a dot-only override %s without writing the fallback", (value) => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        expect(slugIn(repo, fx, {PARAX_PROJECT_SLUG: value})).toBe("acme-widgets");
+        expect(existsSync(cacheFile(fx.state, repo))).toBe(false);
+    });
+
+    test("replaces a dot-only record with the remote slug", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        seedCache(fx.state, repo, "..");
+        expect(slugIn(repo, fx)).toBe("acme-widgets");
+        expect(readFileSync(cacheFile(fx.state, repo), "utf8")).toBe("acme-widgets");
+    });
+
+    test("skips dot-only project and current directory names after cleaning", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "...!"));
+        const web = join(repo, "web");
+        mkdirSync(web);
+        expect(slugIn(web, fx)).toBe("web");
+        expect(slugIn(repo, fx)).toBe("unknown");
+        expect(existsSync(cacheFile(fx.state, repo))).toBe(false);
+    });
+
     test("underscores and directory separators keep distinct slug records", () => {
         const fx = sandbox();
         const first = makeRepo(join(fx.fixtures, "a_b", "c"), "https://example.com/team/first.git");

@@ -23,6 +23,8 @@ export const CODEX_SUBCOMMANDS = [
     "run",
     "resume",
 ] as const;
+// 外审入口还支持直接指定模式和清除会话
+export const AGENT_SUBCOMMANDS = [...CODEX_SUBCOMMANDS, "preflight", "review", "consult", "reset-session"] as const;
 // 单个 Codex 子命令
 type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
 
@@ -259,14 +261,82 @@ function hasNoEffort(agent: AgentName, model: string): boolean {
 }
 
 /**
+ * 解析外审入口的宿主、目标和各模式参数
+ * @param argv 命令行参数
+ * @param options 旧入口和文档占位符选项
+ */
+export function parseAgentArgv(argv: readonly string[], options: {legacy?: boolean; allowPlaceholders?: boolean} = {}) {
+    const {legacy, allowPlaceholders} = options;
+    let host = legacy ? "claude" : "";
+    const args: string[] = [];
+    let target: string | undefined;
+    let resume: string | undefined;
+    for (let i = 0; i < argv.length; i++) {
+        const flag = argv[i]!;
+        if (legacy || !["--host", "--agent", "--resume"].includes(flag)) {
+            args.push(flag);
+            continue;
+        }
+        if (VALUE_FLAGS.includes(args.at(-1) ?? "")) {
+            args.push("");
+        }
+        const value = argv[++i] ?? "";
+        if (flag === "--host") {
+            host = value;
+        } else if (flag === "--agent") {
+            target = value;
+        } else {
+            resume = value;
+        }
+    }
+    const command = args[0] ?? "";
+    let mode = command === "resume" ? "consult" : command || "consult";
+    if (command === "preflight") {
+        args[0] = "probe";
+    } else if (command === "consult" && resume !== undefined) {
+        args.splice(0, 1, "resume", resume);
+    } else if (command === "review" || command === "consult") {
+        args.unshift("run");
+    }
+    const parsed = command === "reset-session" ? {ok: true as const, value: null} : parseCodexArgv(args, options);
+    if (parsed.ok && parsed.value?.cmd === "run") {
+        mode = parsed.value.mode;
+    } else if (!parsed.ok) {
+        mode = parsed.mode ?? mode;
+    }
+    let agent: AgentName;
+    try {
+        agent = resolveExternalAgent(host, allowPlaceholders && target && isPlaceholder(target) ? undefined : target);
+    } catch (error) {
+        return {host, target, command, mode, agent: null, ok: false as const, error: (error as Error).message};
+    }
+    const context = {host, target, command, mode, agent};
+    /**
+     * 让参数错误沿用本次调用的回执字段
+     * @param error 参数诊断
+     */
+    const invalid = (error: string) => ({...context, ok: false as const, error});
+    if (!(AGENT_SUBCOMMANDS as readonly string[]).includes(command)) {
+        return invalid(`unknown subcommand (${AGENT_SUBCOMMANDS.join(" | ")})`);
+    }
+    if (resume !== undefined && command !== "consult") {
+        return invalid("--resume requires consult");
+    }
+    if (command === "reset-session" && args.length > 1) {
+        return invalid(`unexpected reset-session argument "${args[1]}"`);
+    }
+    return {...parsed, ...context};
+}
+
+/**
  * 分派外审命令，旧入口沿用原来的探测和差异输出
  * @param argv 命令行参数
  * @param legacy 是否由旧版 Codex 入口调用
  */
 export function agentMain(argv: readonly string[], legacy = false): number {
-    let host = legacy ? "claude" : "";
+    const parsed = parseAgentArgv(argv, {legacy});
+    const {host, target, command, mode} = parsed;
     let agent: AgentName | null = null;
-    let mode = "consult";
     let model: string | undefined;
     let effort: string | undefined;
     const explicit = process.env.PARAX_CODEX_EXPLICIT === "1";
@@ -302,52 +372,16 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         if (process.env.HOME === "") {
             process.env.HOME = homedir();
         }
-        const args: string[] = [];
-        let target: string | undefined;
-        let resume: string | undefined;
-        for (let i = 0; i < argv.length; i++) {
-            const flag = argv[i]!;
-            if (legacy || !["--host", "--agent", "--resume"].includes(flag)) {
-                args.push(flag);
-                continue;
-            }
-            if (VALUE_FLAGS.includes(args.at(-1) ?? "")) {
-                args.push("");
-            }
-            const value = argv[++i] ?? "";
-            if (flag === "--host") {
-                host = value;
-            } else if (flag === "--agent") {
-                target = value;
-            } else {
-                resume = value;
-            }
-        }
-        if (legacy && !(CODEX_SUBCOMMANDS as readonly string[]).includes(args[0] ?? "")) {
+        if (legacy && !(CODEX_SUBCOMMANDS as readonly string[]).includes(command)) {
             process.stderr.write(`codex: unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})\n`);
             return 1;
         }
-        const command = args[0];
-        mode = command === "resume" ? "consult" : command ?? "consult";
-        if (command === "preflight") {
-            args[0] = "probe";
-        } else if (command === "consult" && resume !== undefined) {
-            args.splice(0, 1, "resume", resume);
-        } else if (command === "review" || command === "consult") {
-            args.unshift("run");
-        }
-        const parsed = command === "reset-session" ? null : parseCodexArgv(args);
-        if (parsed?.ok && parsed.value.cmd === "run") {
-            mode = parsed.value.mode;
-        } else if (parsed && !parsed.ok) {
-            mode = parsed.mode ?? mode;
-        }
-        const disabled = parsed && !explicit && command !== "detect" && !(legacy && command === "probe")
+        const disabled = command !== "reset-session" && !explicit && command !== "detect" && !(legacy && command === "probe")
             && getConfigValue("codex_reviews") === "disabled";
         let route;
         try {
             if (!disabled && command !== "detect") {
-                route = externalRoute(host, parsed?.ok ? parsed.value : undefined);
+                route = externalRoute(host, parsed.ok ? parsed.value ?? undefined : undefined);
             }
         } catch (error) {
             // 旧入口的显式咨询已锁定 Codex，配置读取失败时仍可使用本次参数
@@ -356,17 +390,10 @@ export function agentMain(argv: readonly string[], legacy = false): number {
             }
             process.stderr.write(`Review routing: ${(error as Error).message}\n`);
         }
-        agent = resolveExternalAgent(host, legacy ? "codex" : target ?? route?.target);
-        if (resume !== undefined && command !== "consult") {
-            return send({reason: "--resume requires consult"});
+        if (parsed.agent === null) {
+            return fail(new Error(parsed.error));
         }
-        if (!parsed) {
-            if (args.length > 1) {
-                return send({reason: `unexpected reset-session argument "${args[1]}"`});
-            }
-            rmSync(sessionFile(repositoryRoot(), agent), {force: true});
-            return send({status: "ok"}, 0);
-        }
+        agent = !legacy && target === undefined && route ? resolveExternalAgent(host, route.target) : parsed.agent;
         if (disabled) {
             return send({
                 reason: 'codex_reviews disabled; re-enable: bun "${PARAX_ROOT}/bin/parax-config.ts"'
@@ -377,6 +404,10 @@ export function agentMain(argv: readonly string[], legacy = false): number {
             return send({reason: parsed.error});
         }
         const request = parsed.value;
+        if (!request) {
+            rmSync(sessionFile(repositoryRoot(), agent), {force: true});
+            return send({status: "ok"}, 0);
+        }
         if (request.cmd === "detect") {
             return detect();
         }

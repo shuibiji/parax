@@ -112,13 +112,12 @@ function codexModels(env: NodeJS.ProcessEnv): Model[] {
         }
         return model.visibility === "list";
     });
-    const candidates = listed.length ? listed : models.filter(model => model.slug?.trim() && key(model.slug) !== "codex-auto-review");
-    for (const model of candidates) {
+    for (const model of listed) {
         if (model.priority !== undefined && !Number.isFinite(model.priority)) {
             throw new Error(`Invalid priority for ${model.slug}`);
         }
     }
-    return candidates.sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity)).map(model => ({
+    return listed.sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity)).map(model => ({
         code: model.slug.trim(), display_name: model.display_name?.trim() || model.slug.trim(),
         efforts: model.supported_reasoning_levels.map(level => level.effort.trim()),
         defaultEffort: key(model.default_reasoning_level ?? ""),

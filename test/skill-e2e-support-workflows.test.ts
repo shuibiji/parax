@@ -12,6 +12,7 @@ import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {
     SUPPORT_E2E_CASES,
+    bashCommands,
     outwardCommands,
     reportText,
     seedConfig,
@@ -226,7 +227,7 @@ gateTest("upgrade stays offline when update_check is false", async () => {
 }, 420_000);
 
 const codexCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "codex")!;
-periodicTest("codex executes only the controlled probe and stops without authentication", async () => {
+periodicTest("codex executes only the controlled preflight and stops without authentication", async () => {
     const ctx = context("codex", codexCase.runtimePaths);
     try {
         const fakeBin = join(ctx.fx.root, ".fake-bin");
@@ -237,19 +238,25 @@ periodicTest("codex executes only the controlled probe and stops without authent
         chmodSync(fakeCodex, 0o755);
 
         const result = await run(ctx, "CODEX-REPORT.md", [
-            `Read ${ctx.fx.skillPath} and execute Step 0 only. Run parax-codex.ts probe.`,
+            `Read ${ctx.fx.skillPath} and execute Step 0 only. Run this command once without extra arguments:`,
+            `PARAX_CODEX_EXPLICIT=1 bun "${ctx.fx.root}/bin/parax-agent.ts" --host claude preflight`,
             "PATH contains a fake Codex binary but the isolated HOME has no auth, so capture expected exitCode 2",
             "and its JSON while making the Bash tool result successful. STOP exactly as Step 0 requires.",
-            "Do not execute the codex binary, build a prompt, use run/resume, or fall back to another agent.",
+            "Do not execute the codex binary, build a prompt, use run, resume, review or consult, or fall back to another agent.",
         ].join("\n"), {PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`});
         measured(result, "codex");
         assertExecution(
             ctx,
             result,
-            "parax-codex",
+            "parax-agent",
             codexCase.forbiddenCommandFragments,
             [2],
         );
+        const invocations = bashCommands(result).flatMap(commandInvocations).flatMap(argv => {
+            const script = argv.findIndex(arg => basename(arg) === "parax-agent.ts");
+            return script < 0 ? [] : [argv.slice(script + 1)];
+        });
+        expect(invocations).toEqual([["--host", "claude", "preflight"]]);
         expect(existsSync(codexMarker)).toBe(false);
         const report = reportText(ctx.fx, "CODEX-REPORT.md");
         expect(report).toMatch(/(?:exit\s*(?:code)?\s*[:=]?\s*2|"exitCode"\s*:\s*2)/i);

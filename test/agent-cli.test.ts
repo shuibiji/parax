@@ -196,6 +196,28 @@ test.each([
     }
 });
 
+test("no-write preflight preserves the configured route and skips default model cache writes", () => {
+    const root = seedRoutes();
+    env.PARAX_STATE_ROOT = root;
+    env.HOME = join(repo, "bin");
+    env.PARAX_CODEX_EXPLICIT = "1";
+    env.PARAX_CODEX_NO_PROBE_CACHE = "1";
+    const args = ["--host", "claude", "preflight"];
+    const cache = join(root, ".codex-model-probe");
+    expect(call(args)).toMatchObject({agent: "agy", model: "agy-model", effort: "persistent", status: "ok"});
+    expect(existsSync(cache)).toBe(false);
+
+    withParaxDb(root, db => setExternalRoute(db, "claude", "codex"));
+    delete env.CODEX_API_KEY;
+    env.CODEX_HOME = repo;
+    writeFileSync(join(repo, "auth.json"), "{}");
+    expect(call(args)).toMatchObject({agent: "codex", model: null, model_status: "MODEL_OK"});
+    expect(existsSync(cache)).toBe(false);
+    delete env.PARAX_CODEX_NO_PROBE_CACHE;
+    expect(call(args).model_status).toBe("MODEL_OK");
+    expect(existsSync(cache)).toBe(true);
+});
+
 test("a model with no effort omits the argument and reports null", () => {
     const root = seedRoutes();
     withParaxDb(root, db => setExternalRoute(db, "claude", "agy", {
@@ -251,10 +273,12 @@ test("malformed and conflicting efforts stop before probing", () => {
 });
 
 test("global options cannot bridge a missing option value", () => {
-    for (const args of [["review", "--effort", "--host", "claude", "max"],
-        ["--host", "claude", "review", "-m", "--agent", "agy", "model"],
-        ["--host", "codex", "consult", "--effort", "--resume", id, "max"]]) {
-        expect(call(args, 1).reason).toContain("requires a value");
+    for (const [agent, ...args] of [
+        ["codex", "review", "--effort", "--host", "claude", "max"],
+        ["agy", "--host", "claude", "review", "-m", "--agent", "agy", "model"],
+        ["claude", "--host", "codex", "consult", "--effort", "--resume", id, "max"],
+    ]) {
+        expect(call(args, 1)).toMatchObject({agent, reason: expect.stringContaining("requires a value")});
     }
     expect(existsSync(join(repo, "calls"))).toBe(false);
 });

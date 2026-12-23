@@ -9,7 +9,7 @@ import {readImageMetadata} from "../image-metadata.ts";
 import {paraxStateRoot} from "../config/settings.ts";
 import {
     AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentCheck, type AgentDriver, type AgentRequest, type AgentTokens,
-    agentResult, authFailureReason, capText, probeCli, runtimeBinEnv, spawnWithTimeout,
+    agentResult, authFailureReason, capText, parseUsage, probeCli, runtimeBinEnv, spawnWithTimeout,
 } from "./driver.ts";
 
 /**
@@ -141,7 +141,7 @@ function probeModel(model?: string): AgentCheck {
     } else {
         modelStatus = "MODEL_PROBE_INCONCLUSIVE";
     }
-    if (times && modelStatus !== "MODEL_PROBE_INCONCLUSIVE") {
+    if (times && modelStatus !== "MODEL_PROBE_INCONCLUSIVE" && process.env.PARAX_CODEX_NO_PROBE_CACHE !== "1") {
         try {
             writeFileAtomic(cache, `${modelStatus} ${now} ${times}\n`);
         } catch (error) {
@@ -307,25 +307,6 @@ function imageFromAnswer(answer: string, root: string): string {
         throw new Error("Codex imagegen marker must point to a file");
     }
     return imagePath;
-}
-
-/**
- * 解析完整且有限的令牌用量
- * @param raw 原始用量值
- * @returns 实际返回的用量，必需字段缺失或数值无效时返回 null
- */
-function parseUsage(raw: unknown): AgentTokens | null {
-    if (!raw || typeof raw !== "object") {
-        return null;
-    }
-    const usage = raw as Record<string, unknown>;
-    const required = ["input_tokens", "output_tokens"];
-    const optional = ["cached_input_tokens", "reasoning_output_tokens"];
-    const keys = [...required, ...optional.filter((key) => usage[key] !== undefined)];
-    if (keys.some((key) => typeof usage[key] !== "number" || !Number.isFinite(usage[key]) || (usage[key] as number) < 0)) {
-        return null;
-    }
-    return Object.fromEntries(keys.map((key) => [key, usage[key]])) as unknown as AgentTokens;
 }
 
 /**

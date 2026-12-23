@@ -3,6 +3,7 @@
  */
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
+import {AGENT_SUBCOMMANDS, parseAgentArgv} from "../../bin/parax-agent";
 import {CODEX_SUBCOMMANDS, parseCodexArgv} from "../../bin/parax-codex.ts";
 import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../../bin/parax-config.ts";
 import {LEARNING_SUBCOMMANDS, parseLearningArgv} from "../../bin/parax-learning.ts";
@@ -15,6 +16,7 @@ import {
 
 // 子命令闭集直接引用生产入口常量
 export const CLOSED_SETS: Record<string, readonly string[]> = {
+    "parax-agent": AGENT_SUBCOMMANDS,
     "parax-config": CONFIG_SUBCOMMANDS,
     "parax-codex": CODEX_SUBCOMMANDS,
     "parax-learning": LEARNING_SUBCOMMANDS,
@@ -24,6 +26,11 @@ export const CLOSED_SETS: Record<string, readonly string[]> = {
 
 // 完整参数检查直接调用生产解析器
 const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; error?: string}> = {
+    /**
+     * 解析外审入口参数
+     * @param args 命令参数
+     */
+    "parax-agent": (args) => parseAgentArgv(args, {allowPlaceholders: true}),
     /**
      * 解析 parax-config 参数
      * @param args 命令参数
@@ -196,7 +203,8 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
             while (inBash && line.endsWith("\\") && i + 1 < lines.length) {
                 line = line.slice(0, -1) + lines[++i]!;
             }
-            const tokens = tokenizeLine(line);
+            // 单独解析管道右侧的 Bun 命令，避免跨行提示词的引号吞掉参数
+            const tokens = line.split(/(?=\|\s*(?:\w+=\S+\s+)*bun\s+)/).flatMap(tokenizeLine);
             for (let index = 0; index < tokens.length; index += 1) {
                 if (tokens[index] !== "bun" && !tokens[index]!.endsWith("$(bun")) {
                     continue;
@@ -218,6 +226,10 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
                     if (cleaned) {
                         args.push(cleaned);
                     }
+                }
+                // 散文里单独介绍宿主前缀时还没有具体命令
+                if (!inBash && match[1] === "parax-agent" && args.length === 2 && args[0] === "--host") {
+                    continue;
                 }
                 output.push({
                     file: path.replace(`${root}/`, ""),

@@ -80,12 +80,13 @@ function call() {
 /**
  * 构造带用量的完整事件流
  * @param text 最终答复
+ * @param usage 原生令牌用量
  */
-function events(text: string): string {
+function events(text: string, usage: object = {input_tokens: 10, output_tokens: 4}): string {
     return [
         {type: "thread.started", thread_id: claude.session_id},
         {type: "item.completed", item: {type: "agent_message", text}},
-        {type: "turn.completed", usage: {input_tokens: 10, output_tokens: 4}},
+        {type: "turn.completed", usage},
     ].map((event) => JSON.stringify(event)).join("\n");
 }
 
@@ -150,6 +151,14 @@ for (const name of AGENT_NAMES) {
                 expect(resumed[resumed.indexOf("--resume") + 1]).toBe(sessionId);
             }
             expect(driver.resume("33333333-3333-4333-8333-333333333333", options).status).toBe("failed");
+        });
+
+        test("returns null for incomplete or invalid token counts without losing the answer", () => {
+            for (const usage of [{}, {input_tokens: 1}, {input_tokens: -1, output_tokens: 0}, {input_tokens: 1, output_tokens: "2"}]) {
+                process.env.FAKE_OUTPUT = name === "codex" ? events("answer", usage)
+                    : JSON.stringify({...(name === "claude" ? claude : agy), usage});
+                expect(driver.run({repoRoot, prompt})).toMatchObject({status: "ok", tokens: null});
+            }
         });
 
         test("run and resume pass only the selected model and effort", () => {
