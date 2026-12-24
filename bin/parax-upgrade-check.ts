@@ -1,14 +1,14 @@
 /**
  * @fileoverview 检测并缓存 ParaX 的发布版本
  */
-import {DEFAULT_RELEASE_BASE_URL, PARAX_PACKAGE_NAME, readRuntimeOwnership, UPDATE_STATE_FILES} from "../lib/platform/ownership.ts";
+import {DEFAULT_RELEASE_BASE_URL, PARAX_PACKAGE_NAME, readRuntimeOwnership, UPDATE_STATE_FILES} from "../lib/platform/host-install.ts";
 import {cmpVersion, VERSION_PATTERN} from "../lib/services/version.ts";
 import {existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 
-import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 
 import {PARAX_ENV, getConfigValue} from "../lib/config/settings.ts";
 

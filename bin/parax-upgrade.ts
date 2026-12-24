@@ -18,7 +18,7 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {codexMarketplaceRoot, legacyCodexRuntimeRoot} from "../lib/platform/codex-plugin.ts";
-import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
@@ -30,7 +30,7 @@ import {
     runtimeRoot,
     type RuntimeInstallation,
     UPDATE_STATE_FILES,
-} from "../lib/platform/ownership.ts";
+} from "../lib/platform/host-install.ts";
 import {PARAX_ENV} from "../lib/config/settings.ts";
 import {cmpVersion, VERSION_PATTERN} from "../lib/services/version.ts";
 import type {HostConfig} from "../scripts/host-config.ts";

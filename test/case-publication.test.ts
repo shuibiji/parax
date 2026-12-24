@@ -2,8 +2,7 @@
  * @fileoverview 验证独立用例从正式计划到阶段任务、统一报告和下游读取的完整路径
  */
 import {planProject, planBody, projectRows, seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
-import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/services/plan";
+import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {readPlanCase} from "../lib/services/case";
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
@@ -243,7 +242,7 @@ test("reads a malformed CASE for review and stops on a broken or mismatched repo
         expect(result.stderr).toContain(error);
     }
     expectLinkError(`${path}.other`, "does not match");
-    writePlanning(join(env.HOME!, ".parax"), basename(dirname(plan)), (db, project) => {
+    withProjectWrite(join(env.HOME!, ".parax"), basename(dirname(plan)), (db, project) => {
         db.run("DELETE FROM parax_cases WHERE project_id = ?", [project]);
     });
     expectLinkError(path, "referenced CASE file is missing");

@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {copyFileSync, mkdirSync} from "node:fs";
 import {join} from "node:path";
 
-import {readPlanning} from "../lib/services/plan.ts";
+import {withProjectRead} from "../lib/db";
 import {
     createDesignReport, readDesignBaseline, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
     writeDesignReportScores, writeDesignReportSection,
@@ -76,7 +76,7 @@ describeE2E("standalone Design Review report-only handoff", () => {
             /**
              * 读取当前项目的评审索引
              */
-            const readIndexes = () => readPlanning(env.PARAX_STATE_ROOT, env.SLUG, (db, project) =>
+            const readIndexes = () => withProjectRead(env.PARAX_STATE_ROOT, env.SLUG, (db, project) =>
                 db.query<{run_key: string; content: string}, [string]>(
                     "SELECT run_key, content FROM parax_designs WHERE project_id = ? AND kind = 'audit_index'",
                 ).all(project))!;

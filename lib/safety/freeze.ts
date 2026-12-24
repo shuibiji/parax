@@ -15,7 +15,7 @@ import {
 import {homedir} from "node:os";
 import {dirname, isAbsolute, join, parse, relative, resolve, sep} from "node:path";
 
-import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {deriveSlug, PARAX_ENV, safeSlug} from "../config/settings.ts";
 
 // 冻结边界文件允许的最大字节数

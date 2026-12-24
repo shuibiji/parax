@@ -456,7 +456,7 @@ export function publishDivisionPlan(runtime: string, cwd: string, env: NodeJS.Pr
     command("publish-revision", plan, revision);
     checkedSpawn(process.execPath, ["-e", `const [root,plan]=process.argv.slice(1);
         const {savePlanCase}=await import(root+"/lib/services/case.ts");
-        const {snapshotDurablePlan}=await import(root+"/bin/parax-plan.ts");
+        const {snapshotDurablePlan}=await import(root+"/lib/services/plan.ts");
         savePlanCase(plan,snapshotDurablePlan(plan).body,await Bun.stdin.text());`, runtime, plan], {
         cwd, env, input: "### S1: Divide two numbers\nGiven the math helper exports divide\nWhen divide is called with 8 and 2\nThen it returns 4\n",
     });

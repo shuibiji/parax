@@ -6,7 +6,8 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
-import {ensureProject, findProject, normalizeGitRemote, withParaxDb, withParaxDbReadOnly} from "../lib/db";
+import {ensureProject, findProject, withParaxDb, withParaxDbReadOnly} from "../lib/db";
+import {normalizeGitRemote} from "../lib/git-repo.ts";
 import {slugCacheKey, writeProjectSettings} from "../lib/config/settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {

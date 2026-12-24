@@ -10,9 +10,8 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import type {DecisionRow} from "../lib/db";
-import {readPlanning} from "../lib/services/plan";
-import {appendEvent, readActive} from "../lib/decision-log";
+import {withProjectRead, type DecisionRow} from "../lib/db";
+import {appendEvent, readActive} from "../lib/services/decision-log";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -138,7 +137,7 @@ function decision(overrides: Record<string, unknown> = {}): Record<string, unkno
  * @param fx 测试环境
  */
 function events(fx: Fixture) {
-    return readPlanning(fx.stateRoot, "acme-decision-fixture", (db, id) =>
+    return withProjectRead(fx.stateRoot, "acme-decision-fixture", (db, id) =>
         db.query<DecisionRow, [string]>("SELECT * FROM parax_decisions WHERE project_id = ? ORDER BY rowid").all(id))!;
 }
 

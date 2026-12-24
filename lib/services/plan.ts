@@ -1,14 +1,16 @@
 /**
- * @fileoverview 读取并改写同一份计划产物里的生成段落
+ * @fileoverview 校验计划引用与工作稿，读写正式计划及其生成段落
  */
 
-import {lstatSync, readFileSync} from "node:fs";
-import {isAbsolute, join} from "node:path";
+import {execFileSync} from "node:child_process";
+import {existsSync, lstatSync, readFileSync} from "node:fs";
+import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 import type {Database} from "bun:sqlite";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 import {isVisualTarget} from "./case-visual-target.ts";
 import {
-    assertProjectSlug, ensureLocalIdentity, ensureProject, findProjectRowById, formatPlanRef, newAuditFields, parsePlanRef,
-    projectStateDir, refreshFts, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type AssetRow, type PlanRow,
+    findProjectRowById, formatPlanRef, newAuditFields, parsePlanRef, projectStateDir, refreshFts, utcNow,
+    withProjectRead, type AssetRow, type PlanRow,
 } from "../db";
 import {parseDesignSystem} from "../design/design-system.ts";
 
@@ -1327,39 +1329,6 @@ export function parsePlan(text: string) {
     throw new Error(problems.join("\n"));
 }
 
-/**
- * 在同一项目事务中写入规划记录和索引
- * @param root 状态根目录
- * @param slug 项目代号
- * @param write 使用当前身份和项目主键的写入操作
- */
-export function writePlanning<T>(root: string, slug: string,
-    write: (db: Database, projectId: string, userId: string) => T): T {
-    assertProjectSlug(slug);
-    return withParaxDb(root, db => withTransaction(db, () => {
-        const project = ensureProject(db, {slug});
-        const {userId} = ensureLocalIdentity(db);
-        return write(db, project.id, userId);
-    }));
-}
-
-/**
- * 在同一只读快照中查询已登记的项目和规划记录
- * @param root 状态根目录
- * @param slug 项目代号
- * @param read 项目查询
- */
-export function readPlanning<T>(root: string, slug: string,
-    read: (db: Database, projectId: string, userId: string) => T): T | null {
-    assertProjectSlug(slug);
-    return withParaxDbReadOnly(root, db => db.transaction(() => {
-        const project = db.query<{id: string; userId: string}, [string]>(`
-            SELECT p.id, s.state_value AS userId FROM parax_projects p
-            JOIN parax_local_state s ON s.state_key = 'current_user_id' WHERE p.slug = ?`).get(slug);
-        return project && read(db, project.id, project.userId);
-    })());
-}
-
 // 需求字段和库列按固定章节顺序对应
 const BASE_COLUMNS = [
     "problem_statement", "motivation", "constraints", "narrowest_wedge", "non_goals", "premises",
@@ -1399,13 +1368,83 @@ export function projectPlanRef(ref: string, slug: string) {
 }
 
 /**
+ * 读取 Git 命令输出
+ * @param args Git 参数
+ * @param cwd Git 工作目录
+ * @returns 成功时的输出或失败时的空值
+ */
+export function planGitOutput(args: string[], cwd: string): string | null {
+    try {
+        return execFileSync("git", args, {
+            cwd,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+        }).trim();
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 读取当前仓库最上层目录
+ * @returns 仓库最上层目录的规范路径
+ */
+export function repositoryRoot(): string {
+    const root = planGitOutput(["rev-parse", "--show-toplevel"], process.cwd());
+    if (!root) {
+        throw new Error("PLAN: NOT_GIT_REPOSITORY");
+    }
+    return resolve(root);
+}
+
+/**
+ * 获取当前规划项目代号
+ */
+export function projectSlug(): string {
+    assertAbsoluteStateRoot();
+    return deriveSlug(process.cwd(), false);
+}
+
+/**
+ * 核对正式引用所属的当前项目
+ * @param rawPlanPath 待选方案引用
+ */
+export function validateExistingPlanPath(rawPlanPath: string): string {
+    repositoryRoot();
+    const slug = projectSlug();
+    if (!projectPlanRef(rawPlanPath, slug)) {
+        throw new Error("PLAN: INVALID_PLAN_PATH");
+    }
+    return rawPlanPath;
+}
+
+/**
+ * 按项目和源计划定位该计划的工作稿目录
+ * @param planPath 正式计划路径
+ */
+export function revisionDirectory(planPath: string): string {
+    return join(paraxStateRoot(), "tmp", "plan-revisions", basename(dirname(planPath)), basename(planPath));
+}
+
+/**
+ * 核对工作稿所属的正式计划和文件名
+ * @param stagedPath 工作稿的绝对路径
+ * @param planPath 已校验的正式计划路径
+ */
+export function isPlanRevisionFor(stagedPath: string, planPath: string): boolean {
+    return dirname(stagedPath) === revisionDirectory(planPath)
+        && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/.test(basename(stagedPath))
+        && existsSync(stagedPath);
+}
+
+/**
  * 只读查找已登记项目的正式方案
  * @param root 状态根目录
  * @param slug 项目代号
  * @param key 方案编号
  */
 export function readPlanRow(root: string, slug: string, key: string) {
-    const row = readPlanning(root, slug, (db, projectId) => planRow(db, projectId, key));
+    const row = withProjectRead(root, slug, (db, projectId) => planRow(db, projectId, key));
     if (!row) {
         throw new Error(`UNREADABLE_PLAN: ${formatPlanRef(slug, key)}`);
     }
@@ -1464,6 +1503,15 @@ export function readStoredPlan(root: string, ref: string) {
 }
 
 /**
+ * 读取并解析当前项目中的规范计划
+ * @param rawPlanPath 规范计划路径
+ * @returns 固定字段顺序的计划快照
+ */
+export function snapshotDurablePlan(rawPlanPath: string) {
+    return readStoredPlan(paraxStateRoot(), validateExistingPlanPath(rawPlanPath));
+}
+
+/**
  * 写入整份方案，修订沿用原主键和创建信息
  * @param db 当前连接
  * @param projectId 项目主键
@@ -1515,7 +1563,7 @@ export function mockupPaths(root: string, slug: string, targets: string[]): stri
     if (!ids.length) {
         return targets;
     }
-    const rows = readPlanning(root, slug, (db, projectId) => db.query<Pick<AssetRow, "id" | "rel_path">, string[]>(`
+    const rows = withProjectRead(root, slug, (db, projectId) => db.query<Pick<AssetRow, "id" | "rel_path">, string[]>(`
         SELECT id, rel_path FROM parax_assets WHERE project_id = ?
         AND id IN (SELECT value FROM json_each(?))`).all(projectId, JSON.stringify(ids))) ?? [];
     const paths = new Map(rows.map((row) => [row.id, row.rel_path]));

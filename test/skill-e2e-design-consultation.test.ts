@@ -10,7 +10,8 @@ import {chromium} from "playwright";
 import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {designRow} from "../lib/design/design-records.ts";
-import {readPlanning, readStoredPlan} from "../lib/services/plan.ts";
+import {withProjectRead} from "../lib/db";
+import {readStoredPlan} from "../lib/services/plan.ts";
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import {parseDesignSystem, readDesignSystemInputFile, renderDesignSystemInput} from "../lib/design/design-system.ts";
@@ -64,7 +65,7 @@ function fixture() {
  * @param project 夹具的项目目录
  */
 function expectNoTaste(project: string) {
-    expect(readPlanning(dirname(dirname(project)), basename(project), (db, id) => designRow(db, id, "taste", null))).toBeNull();
+    expect(withProjectRead(dirname(dirname(project)), basename(project), (db, id) => designRow(db, id, "taste", null))).toBeNull();
 }
 
 /**

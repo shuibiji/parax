@@ -7,7 +7,7 @@ import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, wri
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {RECOVERY_PROMPT} from "../lib/recovery/recovery.ts";
-import {directiveFor} from "../lib/question-fallback.ts";
+import {directiveFor} from "../lib/platform/question-fallback.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const WINDOWS = process.platform === "win32";

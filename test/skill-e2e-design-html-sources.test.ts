@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {copyFileSync, mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {writePlanning} from "../lib/services/plan.ts";
+import {withProjectWrite} from "../lib/db";
 import {readFinalizedDesign} from "../lib/design/design-finalized.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
@@ -74,7 +74,7 @@ function sources(fx: ReturnType<typeof fixture>, scenario: typeof scenarios[numb
             copyFileSync(image, join(older, "variant-A.png"));
             cli(fx, "approval", "write", older, input);
             // 让记录更新时间与目录日期和写入顺序相反
-            writePlanning(join(fx.root, ".parax"), DESIGN_FIXTURE_SLUG, (db, project) => {
+            withProjectWrite(join(fx.root, ".parax"), DESIGN_FIXTURE_SLUG, (db, project) => {
                 db.run(`UPDATE parax_designs SET updated_at = CASE run_key
                     WHEN 'checkout-20260925' THEN '2026-09-22T00:00:00.000Z' ELSE '2026-09-23T00:00:00.000Z' END
                     WHERE project_id = ? AND kind = 'approval' AND run_key IN ('checkout-20260924', 'checkout-20260925')`, [project]);

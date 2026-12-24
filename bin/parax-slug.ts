@@ -1,7 +1,8 @@
 /**
  * @fileoverview 输出当前项目代号或清理后的分支名
  */
-import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "../lib/config/settings.ts";
+import {sanitizeBranch} from "../lib/git-repo.ts";
 
 /**
  * 输出当前项目代号，或用 branch 子命令清理分支名

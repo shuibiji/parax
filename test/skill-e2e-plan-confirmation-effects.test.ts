@@ -6,7 +6,7 @@ import {spawnSync} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {parsePlanRef, withParaxDb} from "../lib/db";
-import {readActive} from "../lib/decision-log.ts";
+import {readActive} from "../lib/services/decision-log.ts";
 import {extractPlanBase, readStoredPlan} from "../lib/services/plan.ts";
 import {
     type AgentSdkResult, passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,

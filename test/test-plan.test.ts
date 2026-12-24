@@ -6,7 +6,7 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, chmodSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {readPlanning, writePlanning} from "../lib/services/plan";
+import {withProjectRead, withProjectWrite} from "../lib/db";
 import {parseTestPlanInput} from "../lib/services/test-plan.ts";
 
 const cli = join(import.meta.dir, "../bin/parax-test-plan.ts");
@@ -123,7 +123,7 @@ test.each([
     const {path, body} = snapshot("write", "--source", "eng-review");
     const changed = body.replace(before, after);
     expect(changed).not.toBe(body);
-    writePlanning(join(env.HOME!, ".parax"), "fixture-lookup", (db, project) => {
+    withProjectWrite(join(env.HOME!, ".parax"), "fixture-lookup", (db, project) => {
         db.run("UPDATE parax_test_plans SET content = ? WHERE project_id = ? AND id = ?", [changed, project, path]);
     });
     rejected(["read", path]);
@@ -144,7 +144,7 @@ test("lists distinct publications without creating storage on cold or invalid re
     expect(snapshot("list")).toEqual([]);
     rejected(["read", first.path]);
     const peer = snapshot("write", "--source", "eng-review");
-    expect(readPlanning(state, "peer", (db, project) => db.query(`SELECT source_id, content FROM parax_search_fts
+    expect(withProjectRead(state, "peer", (db, project) => db.query(`SELECT source_id, content FROM parax_search_fts
         WHERE project_id = ? AND source_table = 'parax_test_plans'`).all(project)))
         .toEqual([{source_id: peer.path, content: peer.body}]);
     delete env.PARAX_PROJECT_SLUG;

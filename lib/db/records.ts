@@ -5,7 +5,8 @@ import type {Database} from "bun:sqlite";
 import {readFileSync} from "node:fs";
 import {hostname} from "node:os";
 import {isAbsolute, join} from "node:path";
-import {assertProjectSlug} from "./connection";
+import {normalizeGitRemote} from "../git-repo.ts";
+import {assertProjectSlug, withParaxDb, withParaxDbReadOnly} from "./connection";
 import {withTransaction} from "./transaction";
 import type {AuditFields, LocalStateRow, ProjectRow, SearchFtsRow} from "./types";
 
@@ -106,23 +107,6 @@ export function ensureLocalIdentity(db: Database): {userId: string; machineId: s
 }
 
 /**
- * 将 Git 远端统一成小写主机名和保留大小写的仓库路径
- * @param raw 远端地址
- */
-export function normalizeGitRemote(raw: string): string {
-    const remote = raw.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/\.git$/, "");
-    if (remote.includes("://")) {
-        const url = new URL(remote);
-        return url.host.toLowerCase() + url.pathname;
-    }
-    const scp = /^[^/@]+@([^/:]+):(.*)$/.exec(remote);
-    if (scp) {
-        return `${scp[1]!.toLowerCase()}/${scp[2]!.replace(/^\/+/, "")}`;
-    }
-    return remote.replace(/^(?:[^/@]+@)?([^/:]+(?::\d+)?)(?::\/*|\/)/, (_, host: string) => `${host.toLowerCase()}/`);
-}
-
-/**
  * 按代号查询项目
  * @param db 当前连接
  * @param slug 项目代号
@@ -191,6 +175,39 @@ export function ensureProject(db: Database, input: ProjectInput): ProjectRow {
         }
         return findProject(db, slug)!;
     });
+}
+
+/**
+ * 在同一项目事务中写入记录和索引
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param write 使用当前身份和项目主键的写入操作
+ */
+export function withProjectWrite<T>(root: string, slug: string,
+    write: (db: Database, projectId: string, userId: string) => T): T {
+    assertProjectSlug(slug);
+    return withParaxDb(root, db => withTransaction(db, () => {
+        const project = ensureProject(db, {slug});
+        const {userId} = ensureLocalIdentity(db);
+        return write(db, project.id, userId);
+    }));
+}
+
+/**
+ * 在同一只读快照中查询已登记项目的记录
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param read 项目查询
+ */
+export function withProjectRead<T>(root: string, slug: string,
+    read: (db: Database, projectId: string, userId: string) => T): T | null {
+    assertProjectSlug(slug);
+    return withParaxDbReadOnly(root, db => db.transaction(() => {
+        const project = db.query<{id: string; userId: string}, [string]>(`
+            SELECT p.id, s.state_value AS userId FROM parax_projects p
+            JOIN parax_local_state s ON s.state_key = 'current_user_id' WHERE p.slug = ?`).get(slug);
+        return project && read(db, project.id, project.userId);
+    })());
 }
 
 /**

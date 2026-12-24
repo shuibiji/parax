@@ -19,7 +19,7 @@ import {isCanonicalIsoTimestamp} from "../db/records.ts";
 import {
     withFileLock,
     writeFileAtomic,
-} from "../atomic-file.ts";
+} from "../file-write.ts";
 import {isProcessAlive, processCommand} from "../platform/process.ts";
 
 export {isProcessAlive};

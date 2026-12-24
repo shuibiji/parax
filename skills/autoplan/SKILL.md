@@ -1019,7 +1019,7 @@ PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan, expected] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const {readPlanCase} = await import(`${root}/lib/services/case.ts`);
 const {checkPlanCaseBody} = await import(`${root}/lib/services/case.ts`);
 const snapshot = await Bun.stdin.json();
 const actual = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));

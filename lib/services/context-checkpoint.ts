@@ -4,8 +4,7 @@
 
 import {randomInt} from "node:crypto";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
-import {newId, projectStateDir, refreshFts, type CheckpointRow} from "../db";
-import {readPlanning, writePlanning} from "./plan";
+import {newId, projectStateDir, refreshFts, withProjectRead, withProjectWrite, type CheckpointRow} from "../db";
 import {PARAX_ENV, paraxStateRoot} from "../config/settings";
 
 // 检查点正文的固定节点顺序
@@ -326,7 +325,7 @@ type CheckpointContent = Pick<CheckpointRow, "checkpoint_key" | "content">;
 function withCheckpointRows<T>(directory: string, key: string | null, read: (rows: Iterable<CheckpointContent>) => T) {
     const root = dirname(dirname(directory));
     const slug = basename(directory);
-    return readPlanning(root, slug, (db, projectId, user) => {
+    return withProjectRead(root, slug, (db, projectId, user) => {
         const query = db.query<CheckpointContent, [string, string, string | null]>(`
             SELECT checkpoint_key, content FROM parax_context_checkpoints
             WHERE project_id = ?1 AND user_id = ?2 AND (?3 IS NULL OR checkpoint_key = ?3)
@@ -429,7 +428,7 @@ export function writeContextCheckpoint(
     if (Buffer.byteLength(content, "utf8") > MAX_CHECKPOINT_BYTES) {
         throw new Error("Context checkpoint exceeds the 256 KiB limit");
     }
-    return writePlanning(root, slug, (db, projectId, user) => {
+    return withProjectWrite(root, slug, (db, projectId, user) => {
         const base = `${checkpointTimestamp(checkpoint.timestamp)}-${titleSlug(checkpoint.title)}`;
         const occupied = new Set(db.query<{checkpoint_key: string}, [string, string, string]>(`SELECT checkpoint_key
             FROM parax_context_checkpoints WHERE project_id = ? AND user_id = ?

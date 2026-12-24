@@ -2,7 +2,7 @@
 /**
  * @fileoverview 在 Codex 提问回执缺少答案时补充当前会话的提问指引
  */
-import {directiveFor, isEmptyCodexAnswerResponse, readSessionKind} from "../../lib/question-fallback.ts";
+import {directiveFor, isEmptyCodexAnswerResponse, readSessionKind} from "../../lib/platform/question-fallback.ts";
 
 /**
  * 根据原始问题编号核对工具回执

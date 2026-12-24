@@ -5,7 +5,7 @@ import {spawnSync} from "node:child_process";
 import {listContextCheckpoints} from "../lib/services/context-checkpoint";
 import {projectStateDir} from "../lib/db";
 import {searchLearnings} from "./parax-learning";
-import {filterByScope, readActive} from "../lib/decision-log";
+import {filterByScope, readActive} from "../lib/services/decision-log";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 import {countBranchReviews} from "./parax-review-log.ts";
 import {listRecentPlanDirections} from "./parax-plan-direction.ts";

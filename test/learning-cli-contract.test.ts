@@ -6,8 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
-import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/services/plan";
+import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 // 仓库最上层目录与隔离的用户目录
@@ -183,7 +182,7 @@ describe("visible learning statistics", () => {
         expect(runResult(["log"], JSON.stringify(old), env).status).toBe(0);
         expect(runResult(["log"], JSON.stringify({...old, confidence: 7, source: "user-stated"}), env).status).toBe(0);
         expect(runResult(["log"], JSON.stringify({type: "tool", key: "same", insight: "new", confidence: 6}), env).status).toBe(0);
-        writePlanning(join(HOME, ".parax"), env.PARAX_PROJECT_SLUG, (db, project, user) => {
+        withProjectWrite(join(HOME, ".parax"), env.PARAX_PROJECT_SLUG, (db, project, user) => {
             db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
                 project_id, category, topic_key, insight, confidence, source)
                 SELECT column2, ?1, ?2, ?1, ?2, ?3, column1, column2, 'sample', column3, column4 FROM (VALUES

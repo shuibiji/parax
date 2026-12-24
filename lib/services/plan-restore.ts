@@ -1,8 +1,8 @@
 /**
  * @fileoverview 保存和读取绑定正式方案的自动规划恢复点
  */
-import {newId, parsePlanRef, utcNow, type PlanRestoreRow} from "../db";
-import {parsePlan, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "./plan.ts";
+import {newId, parsePlanRef, utcNow, withProjectRead, withProjectWrite, type PlanRestoreRow} from "../db";
+import {parsePlan, planRow, readPlanRow, storedSnapshot} from "./plan.ts";
 
 /**
  * 在同一事务内捕获当前正式正文
@@ -14,7 +14,7 @@ import {parsePlan, planRow, readPlanning, readPlanRow, storedSnapshot, writePlan
 export function captureRestore(root: string, ref: string, branch: string, commit: string): string {
     const {slug, planKey} = parsePlanRef(ref);
     readPlanRow(root, slug, planKey);
-    return writePlanning(root, slug, (db, projectId, user) => {
+    return withProjectWrite(root, slug, (db, projectId, user) => {
         const plan = planRow(db, projectId, planKey);
         const id = newId();
         const now = utcNow();
@@ -34,7 +34,7 @@ export function captureRestore(root: string, ref: string, branch: string, commit
  * @param key 暂存方案的编号
  */
 export function readRestore(root: string, slug: string, id: string, key?: string) {
-    const row = readPlanning(root, slug, (db, projectId) => db.query<PlanRestoreRow & {plan_key: string}, [string, string]>(`
+    const row = withProjectRead(root, slug, (db, projectId) => db.query<PlanRestoreRow & {plan_key: string}, [string, string]>(`
         SELECT r.*, p.plan_key FROM parax_plan_restores r JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
         WHERE r.project_id = ? AND r.id = ?`).get(projectId, id));
     if (!row) {

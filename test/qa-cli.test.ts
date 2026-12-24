@@ -10,7 +10,8 @@ import {basename, dirname, join, normalize} from "node:path";
 import {readQaRun} from "../lib/services/qa";
 import {readVisualComparison} from "../lib/services/qa-visual-comparison";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {replaceApprovedMockups, writePlanning} from "../lib/services/plan.ts";
+import {withProjectWrite} from "../lib/db";
+import {replaceApprovedMockups} from "../lib/services/plan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from(
@@ -659,7 +660,7 @@ describe("QA run CLI", () => {
         expect(unknownTarget.exitCode).not.toBe(0);
         expect(unknownTarget.stderr?.toString() ?? "").toContain("INVALID_CASE_VISUAL_TARGET");
 
-        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project) => {
             db.run("DELETE FROM parax_cases WHERE project_id = ?", [project]);
         });
         const missing = init();
@@ -681,7 +682,7 @@ describe("QA run CLI", () => {
         mkdirSync(dirname(sourcePath), {recursive: true});
         writeFileSync(sourcePath, PNG);
         if (kind === "asset") {
-            writePlanning(alias, "owner-repo", (db, projectId, user) => db.run(`INSERT INTO parax_assets
+            withProjectWrite(alias, "owner-repo", (db, projectId, user) => db.run(`INSERT INTO parax_assets
                 (id, created_by, created_at, updated_by, updated_at, project_id, rel_path, mime_type, size_bytes, owner_table, owner_id)
                 VALUES (?1, ?2, 'now', ?2, 'now', ?3, ?4, 'image/png', ?5, 'parax_designs', 'design')`,
             [key, user, projectId, relative, PNG.length]));
@@ -786,7 +787,7 @@ Then the approved dashboard is visible
             },
         };
 
-        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project) => {
             db.run("UPDATE parax_plans SET title = '' WHERE project_id = ?", [project]);
         });
         const stale = cli(fx, ["record"], recordInput, {QA_RUN_DIR: first.runDir});
@@ -806,7 +807,7 @@ Then the approved dashboard is visible
 
         const report = join(fx.stateRoot, "resume-report.md");
         writeFileSync(report, qaReport("PASS"));
-        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project) => {
             db.run("UPDATE parax_plans SET title = '' WHERE project_id = ?", [project]);
         });
         const staleFinalize = cli(fx, ["finalize"], undefined, {
@@ -894,7 +895,7 @@ Then the approved dashboard is visible
         const fx = fixture();
         const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["cli"]});
         const {runDir} = JSON.parse(init.stdout!.toString());
-        writePlanning(fx.stateRoot, "owner-repo", (db, project) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project) => {
             db.run("UPDATE parax_qa_runs SET details_json = '{}' WHERE project_id = ? AND id = ?", [project, basename(runDir)]);
         });
         const env: Record<string, string> = command === "list"

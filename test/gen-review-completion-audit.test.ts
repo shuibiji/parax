@@ -8,8 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {getHostConfig} from "../hosts";
-import {withParaxDb} from "../lib/db";
-import {readPlanning} from "../lib/services/plan.ts";
+import {withParaxDb, withProjectRead} from "../lib/db";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {RESOLVERS} from "../scripts/resolvers";
@@ -420,7 +419,7 @@ test.each(["invalid JSON", "database write failure"] as const)("keeps prior lear
         /**
          * 读取当前项目的完整经验记录
          */
-        const learnings = () => readPlanning(state, "fixture", (db, projectId) =>
+        const learnings = () => withProjectRead(state, "fixture", (db, projectId) =>
             db.query("SELECT * FROM parax_learnings WHERE project_id = ?").all(projectId));
         const before = learnings();
         expect(before).toEqual([expect.objectContaining({topic_key: "plan-delivery-gap-retained-learning"})]);

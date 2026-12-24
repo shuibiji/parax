@@ -3,8 +3,8 @@
  */
 import {join} from "node:path";
 import {checkPlanCaseBody, readPlanCase} from "../services/case";
-import {projectStateDir} from "../db";
-import {mockupPaths, projectPlanRef, readPlanning, readPlanRow, storedSnapshot} from "../services/plan";
+import {projectStateDir, withProjectRead} from "../db";
+import {mockupPaths, projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import {
     checkQaRunSnapshot, QA_PLAN_INPUTS_UNAVAILABLE, QA_RUNS_DIR, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun,
 } from "../services/qa";
@@ -67,7 +67,7 @@ export function decideShipQaReuse(input: {
         if (run.plan?.path !== planPath) {
             return {action: "stop_error", error: "Ship QA does not belong to the selected Plan"};
         }
-        const row = readPlanning(stateRoot, slug, (db, project) => caseUpdate(db, project, plan.id));
+        const row = withProjectRead(stateRoot, slug, (db, project) => caseUpdate(db, project, plan.id));
         if (!row || new Date(plan.updated_at).toISOString() !== plan.updated_at
             || new Date(row.updated_at).toISOString() !== row.updated_at) {
             return {action: "stop_error", error: "Invalid Plan or CASE update time"};

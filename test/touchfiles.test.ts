@@ -98,7 +98,7 @@ describe("paid test selection by changed files", () => {
             [["dynamic-generators", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-plan-review-requirement-clarification.ts"]],
             [["plan-review-interruption-recovery"], ["skills/plan/SKILL.md.tmpl", "skills/plan/sections/plan-writing.md.tmpl"]],
             [["plan-common-mechanisms"], ["scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-prior-decisions.ts", "bin/parax-codex.ts"]],
-            [["plan-common-mechanisms", "plan-confirmation-effects", "context-checkpoint"], ["bin/parax-decision.ts", "lib/decision-log.ts"]],
+            [["plan-common-mechanisms", "plan-confirmation-effects", "context-checkpoint"], ["bin/parax-decision.ts", "lib/services/decision-log.ts"]],
             [["dynamic-generators", "planning-voice-phases", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-outside-voice.ts"]],
             [["plan-case-outside-review", "plan-case-review-combinations"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
             [["qa"], ["lib/services/case.ts"]],
@@ -136,8 +136,8 @@ describe("paid test selection by changed files", () => {
             .not.toContain("test/skill-e2e-planning-question-contract.test.ts");
         expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).selected)
             .not.toContain("test/skill-e2e-autoplan-chain.test.ts");
-        for (const cli of ["bin/parax-preamble-start.ts", "bin/parax-context-recovery.ts"]) {
-            const {selected} = selectTests([cli]);
+        for (const path of ["bin/parax-preamble-start.ts", "lib/platform/question-fallback.ts", "bin/parax-context-recovery.ts"]) {
+            const {selected} = selectTests([path]);
             expect(selected).toContain("test/skill-e2e-auq-invocation.test.ts");
             expect(selected).toContain("test/skill-e2e-context-checkpoint.test.ts");
             expect(selected).not.toContain("test/skill-e2e-qa.test.ts");
@@ -353,7 +353,7 @@ describe("paid test selection by changed files", () => {
         const file = "test/skill-e2e-context-checkpoint.test.ts";
         for (const dependency of [
             "bin/parax-context-checkpoint.ts", "bin/parax-slug.ts",
-            "lib/services/context-checkpoint.ts", "lib/atomic-file.ts", "lib/config/settings.ts", "test/helpers/command-file-operands.ts", file,
+            "lib/services/context-checkpoint.ts", "lib/file-write.ts", "lib/config/settings.ts", "test/helpers/command-file-operands.ts", file,
         ]) {
             const result = selectTests([dependency]);
             expect(result.selected).toContain(file);
@@ -368,7 +368,7 @@ describe("paid test selection by changed files", () => {
         const codex = "test/skill-e2e-codex-real.test.ts";
         for (const dependency of ["skills/config/SKILL.md.tmpl", "skills/config/SKILL.md", "bin/parax-config.ts",
             "bin/parax-branch-guard.ts", "bin/parax-slug.ts", "lib/safety/branch-guard.ts", "lib/config/settings.ts",
-            "lib/atomic-file.ts", "setup.ts"]) {
+            "lib/file-write.ts", "setup.ts"]) {
             const selected = selectTests([dependency]);
             expect(selected.reason).toBe("diff");
             expect(selected.selected).toContain(claude);
@@ -387,7 +387,7 @@ describe("paid test selection by changed files", () => {
         for (const dependency of [
             "skills/learn/SKILL.md.tmpl", "skills/learn/SKILL.md",
             "bin/parax-learning.ts", "bin/parax-slug.ts",
-            "lib/decision-log.ts", "lib/atomic-file.ts",
+            "lib/services/decision-log.ts", "lib/file-write.ts",
             "test/helpers/transcript-analysis.ts", "test/helpers/autoplan-dual-voice.ts", file,
         ]) {
             const result = selectTests([dependency]);
@@ -400,10 +400,10 @@ describe("paid test selection by changed files", () => {
 
     test("selects learning, Codex and upgrade suites for changes to their runtime dependencies", () => {
         for (const [suite, paths] of [
-            ["learning-consumption", ["lib/decision-log.ts", "lib/atomic-file.ts"]],
-            ["codex-continuity", ["bin/parax-slug.ts", "lib/config/settings.ts", "lib/atomic-file.ts"]],
-            ["codex-real", ["lib/atomic-file.ts", "lib/decision-log.ts"]],
-            ["upgrade", ["bin/parax-config.ts", "lib/atomic-file.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts",
+            ["learning-consumption", ["lib/services/decision-log.ts", "lib/file-write.ts"]],
+            ["codex-continuity", ["bin/parax-slug.ts", "lib/config/settings.ts", "lib/file-write.ts"]],
+            ["codex-real", ["lib/file-write.ts", "lib/services/decision-log.ts"]],
+            ["upgrade", ["bin/parax-config.ts", "lib/file-write.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts",
                 "bin/parax-browser.ts", "bin/parax-slug.ts", "lib/browser/browser-daemon-client.ts", "lib/browser/browser-state.ts", "lib/browser/browser-chromium.ts",
                 "lib/browser/browser-daemon.ts", "lib/browser/browser-manager.ts"]],
         ] as const) {
@@ -437,7 +437,10 @@ describe("paid test selection by changed files", () => {
                 "artifact-handoff", "pipeline-handoffs", "plan-case-ledger-recovery", "ship-subagent-steps",
                 "context-checkpoint", "plan-case-outside-review", "plan-common-mechanisms", "plan-confirmation-effects",
                 "planning-voice-phases",
-            ], ["lib/git.ts"]],
+            ], ["lib/git-repo.ts"]],
+            [["config", "careful-activation", "ship-release-steps"], ["lib/git-repo.ts"]],
+            [["codex-real", "learning-consumption", "context-checkpoint", "plan-common-mechanisms", "plan-confirmation-effects",
+                "learn", "support-workflows", "design-consultation", "checklist-consumption", "ship-subagent-steps"], ["lib/safety/prompt-injection.ts"]],
             [["codex-recovery", "ship-section-loading"], ["bin/parax-slug.ts", "lib/config/settings.ts"]],
             [[...seeded, "auq-invocation", "careful-activation"], ["lib/safety/branch-guard.ts"]],
             [codex, ["bin/parax-agent.ts", "lib/agents/codex.ts"]],
@@ -451,7 +454,7 @@ describe("paid test selection by changed files", () => {
             [["codex-real"], ["lib/safety/freeze.ts", "hooks/codex/safety-hook", "hooks/codex/safety-hook.ts"]],
             [["careful-activation"], ["hooks/claude/careful-hook", "hooks/claude/careful-hook.ts"]],
             [["claude-recovery"], ["hooks/claude/recovery-hook", "hooks/claude/recovery-hook.ts", "hooks/claude/hooks.json"]],
-            [["claude-recovery"], ["lib/recovery/recovery.ts", "lib/atomic-file.ts"]],
+            [["claude-recovery"], ["lib/recovery/recovery.ts", "lib/file-write.ts"]],
             [["support-workflows"], ["lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"]],
         ] as const) {
             for (const path of paths) {
@@ -478,8 +481,8 @@ describe("paid test selection by changed files", () => {
 
     test("selects support workflows through shared runtime dependencies and their own test file", () => {
         const file = "test/skill-e2e-support-workflows.test.ts";
-        for (const dependency of ["bin/parax-slug.ts", "lib/decision-log.ts", "lib/atomic-file.ts", "test/helpers/fixture-dirs.ts",
-            "test/helpers/command-file-operands.ts", "lib/platform/ownership.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", file]) {
+        for (const dependency of ["bin/parax-slug.ts", "lib/services/decision-log.ts", "lib/file-write.ts", "test/helpers/fixture-dirs.ts",
+            "test/helpers/command-file-operands.ts", "lib/platform/host-install.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", file]) {
             expect(selectTests([dependency]).selected).toContain(file);
         }
     });

@@ -2,8 +2,11 @@
  * @fileoverview 校验视觉比较分析并管理 QA 视觉证据
  */
 
-import {findProject, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, utcNow, withParaxDbReadOnly, type QaRunRow} from "../db";
-import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan.ts";
+import {
+    findProject, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, utcNow, withParaxDbReadOnly,
+    withProjectRead, withProjectWrite, type QaRunRow,
+} from "../db";
+import {PLAN_FILE_PATTERN} from "./plan.ts";
 import {randomUUID} from "node:crypto";
 import {
     chmodSync,
@@ -403,7 +406,7 @@ function updateVisual(
     if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`missing QA run: ${id}`);
     }
-    return writePlanning(root, slug, (db, project, user) => {
+    return withProjectWrite(root, slug, (db, project, user) => {
         const row = db.query<VisualRow, [string, string]>(VISUAL_SQL).get(project, id);
         if (!row) {
             throw new Error(`missing QA run: ${id}`);
@@ -928,7 +931,7 @@ export function readVisualComparison(runDir: string): VisualComparison {
  */
 function readVisualContent(runDir: string): string | null {
     const {root, slug, id} = location(runDir);
-    return readPlanning(root, slug, (db, project) =>
+    return withProjectRead(root, slug, (db, project) =>
         db.query<VisualRow, [string, string]>(VISUAL_SQL).get(project, id)?.visual_comparison_json ?? null,
     );
 }

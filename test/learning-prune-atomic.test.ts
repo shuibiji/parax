@@ -5,8 +5,7 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {withParaxDb} from "../lib/db";
-import {readPlanning} from "../lib/services/plan";
+import {withParaxDb, withProjectRead} from "../lib/db";
 
 const CLI = join(import.meta.dir, "../bin/parax-learning.ts");
 const target = {type: "pitfall", key: "stale"};
@@ -37,7 +36,7 @@ async function run(command: string, value: unknown) {
  * 核对经验与全文索引的对应关系
  */
 function rows() {
-    return readPlanning(root, "project", (db, id) => db.query(`SELECT l.insight, f.content FROM parax_learnings l
+    return withProjectRead(root, "project", (db, id) => db.query(`SELECT l.insight, f.content FROM parax_learnings l
         FULL JOIN (SELECT * FROM parax_search_fts WHERE source_table = 'parax_learnings') f
             ON f.project_id = l.project_id AND f.source_id = l.id
         WHERE coalesce(l.project_id, f.project_id) = ? ORDER BY l.rowid`).all(id));

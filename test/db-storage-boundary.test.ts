@@ -6,7 +6,7 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {readPlanning} from "../lib/services/plan.ts";
+import {withProjectRead} from "../lib/db";
 import {publishCasePlan} from "./helpers/plan-case-fixture";
 
 const ROOT = join(import.meta.dir, "..");
@@ -84,7 +84,7 @@ test("first writes persist in one database with only test logs and QA evidence d
     cli("design", ["taste", "approved", join(home, "variant-A.png")]);
 
     expect(readdirSync(state).sort()).toEqual(["parax.db", "projects"]);
-    expect(readPlanning(state, "fixture", (db, projectId, userId) => db.query(`SELECT
+    expect(withProjectRead(state, "fixture", (db, projectId, userId) => db.query(`SELECT
         (SELECT count(*) FROM parax_plans WHERE project_id = ?1),
         (SELECT count(*) FROM parax_learnings WHERE project_id = ?1),
         (SELECT count(*) FROM parax_decisions WHERE project_id = ?1),

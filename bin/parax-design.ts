@@ -62,7 +62,7 @@ import {
 import {startDesignDaemon} from "../lib/design/design-daemon.ts";
 import {designDaemonPaths, readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import {checkDesignTasteApproval, readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
-import {writeFileAtomic} from "../lib/atomic-file.ts";
+import {writeFileAtomic} from "../lib/file-write.ts";
 
 // 设计 CLI 支持的子命令
 const DESIGN_SUBCOMMANDS = [

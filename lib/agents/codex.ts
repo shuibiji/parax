@@ -4,7 +4,7 @@
 import {readFileSync, realpathSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
-import {writeFileAtomic} from "../atomic-file.ts";
+import {writeFileAtomic} from "../file-write.ts";
 import {readImageMetadata} from "../image-metadata.ts";
 import {paraxStateRoot} from "../config/settings.ts";
 import {

@@ -47,7 +47,7 @@ import {
     pathEntryExists,
     RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
-} from "../lib/platform/ownership.ts";
+} from "../lib/platform/host-install.ts";
 import {agyHooks} from "../scripts/gen-skill-docs.ts";
 import {HOST_HOOKS} from "../scripts/pack-release.ts";
 import {claudeRuntimePaths, externalSkillName, generatedSkillName} from "../scripts/host-docs.ts";

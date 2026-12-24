@@ -18,7 +18,7 @@ import {
     CAREFUL_VERDICT,
     checkCareful,
 } from "../../lib/safety/careful.ts";
-import {writeFileAtomic} from "../../lib/atomic-file.ts";
+import {writeFileAtomic} from "../../lib/file-write.ts";
 import {
     checkFreezeBoundary,
     freezeProjectSlug,

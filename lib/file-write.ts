@@ -1,5 +1,5 @@
 /**
- * @fileoverview 提供跨进程目录锁、路径展开和文件原子写入
+ * @fileoverview 用目录锁协调跨进程写入，原子替换文件和 JSON 数据
  */
 
 import {randomUUID} from "node:crypto";
@@ -240,7 +240,7 @@ export function writeFileAtomic(target: string, content: string, mode?: number):
  * @param path 原始路径
  * @returns 展开后的路径
  */
-export function expandTilde(path: string): string {
+function expandTilde(path: string): string {
     if (path === "~") {
         return homedir();
     }
@@ -258,7 +258,7 @@ export function expandTilde(path: string): string {
 export function writeJson(path: string, value: unknown): void {
     const text = JSON.stringify(value);
     if (typeof text !== "string") {
-        throw new TypeError("atomic-file: value is not JSON-serializable (undefined/function/symbol)");
+        throw new TypeError("file-write: value is not JSON-serializable (undefined/function/symbol)");
     }
     const real = expandTilde(path);
     writeFileAtomic(real, `${text}\n`);

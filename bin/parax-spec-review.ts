@@ -10,9 +10,8 @@ import {
 import {resolve} from "node:path";
 
 import {paraxStateRoot} from "../lib/config/settings.ts";
-import {newId, parsePlanRef, utcNow} from "../lib/db";
-import {planRow, readPlanRow, storedSnapshot, writePlanning} from "../lib/services/plan.ts";
-import {validateExistingPlanPath} from "./parax-plan.ts";
+import {newId, parsePlanRef, utcNow, withProjectWrite} from "../lib/db";
+import {planRow, readPlanRow, storedSnapshot, validateExistingPlanPath} from "../lib/services/plan.ts";
 
 // 可以写入 Spec Review 统计的 Skill
 const SPEC_REVIEW_SKILLS = ["plan", "plan-review"] as const;
@@ -157,7 +156,7 @@ function writeMetrics(
     const input = readInput(inputPath);
     const root = paraxStateRoot();
     readPlanRow(root, slug, planKey);
-    return writePlanning(root, slug, (db, projectId, user) => {
+    return withProjectWrite(root, slug, (db, projectId, user) => {
         const plan = planRow(db, projectId, planKey);
         storedSnapshot(slug, plan);
         const ts = utcNow();

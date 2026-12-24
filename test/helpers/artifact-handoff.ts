@@ -4,8 +4,8 @@
 import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
 import {basename, dirname, join, resolve} from "node:path";
-import {findProjectRowById, formatPlanRef} from "../../lib/db";
-import {parsePlan, readPlanning, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/services/plan.ts";
+import {findProjectRowById, formatPlanRef, withProjectRead, withProjectWrite} from "../../lib/db";
+import {parsePlan, readStoredPlan, storePlan, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/services/plan.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 
@@ -105,9 +105,8 @@ export function handoffCase(cwd: string, planPath: string, body?: string, home?:
     const state = join(fixtureHome, ".parax");
     const script = `
         import {parsePlanRef} from "${ROOT}/lib/db";
-        import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
-        import {readPlanCase} from "${ROOT}/bin/parax-review-log.ts";
-        import {savePlanCase} from "${ROOT}/lib/services/case.ts";
+        import {snapshotDurablePlan} from "${ROOT}/lib/services/plan.ts";
+        import {readPlanCase, savePlanCase} from "${ROOT}/lib/services/case.ts";
         const [path, body] = await Bun.stdin.json();
         const snapshot = snapshotDurablePlan(path);
         const {planKey, slug} = parsePlanRef(path);
@@ -230,7 +229,7 @@ export function checkPlanArtifactShape(text: string): string[] {
 export function seedPlan(project: string, key: string, body: string, branch = "main"): string {
     const slug = basename(project);
     const name = basename(key);
-    writePlanning(resolve(project, "../.."), slug, (db, id, user) => {
+    withProjectWrite(resolve(project, "../.."), slug, (db, id, user) => {
         const fields = parsePlan(body);
         const {supersedes, restorePoint} = fields.planBase;
         if (restorePoint && !findProjectRowById(db, "parax_plan_restores", id, restorePoint)) {
@@ -266,7 +265,7 @@ export function planBody(project: string, ref: string): string {
 export function projectRows(project: string, sql: string, ...args: (string | number)[]) {
     const action = /^\s*(?:WITH\b.*?\)\s*)?(INSERT|UPDATE|DELETE|CREATE)\b(?:\s+(?:INTO|FROM))?\s+["`[]?(\w+)/is.exec(sql);
     const write = action?.[1]?.toUpperCase();
-    const run = write ? writePlanning : readPlanning;
+    const run = write ? withProjectWrite : withProjectRead;
     return run(resolve(project, "../.."), basename(project), (db, id) => {
         // 修改目标始终是原表，用当前连接的临时触发器限定行，避开子查询里的 WHERE
         if (action && write !== "CREATE") {
@@ -314,7 +313,7 @@ export function planProject(env: NodeJS.ProcessEnv, plan: string): string {
  * @param body 用例正文
  */
 export function seedCase(project: string, plan: string, body: string): void {
-    writePlanning(resolve(project, "../.."), basename(project), (db, id) => {
+    withProjectWrite(resolve(project, "../.."), basename(project), (db, id) => {
         db.run(`INSERT INTO parax_cases (id, created_by, created_at, updated_by, updated_at, project_id, plan_id, content)
             SELECT ?, created_by, created_at, updated_by, updated_at, project_id, id, ? FROM parax_plans
             WHERE project_id = ? AND plan_key = ? ON CONFLICT(project_id, plan_id) DO UPDATE SET content = excluded.content`,
@@ -329,7 +328,7 @@ export function seedCase(project: string, plan: string, body: string): void {
  * @param details 各行的原始明细
  */
 export function seedReviews(project: string, branch: string, details: string[]): void {
-    writePlanning(resolve(project, "../.."), basename(project), (db, id, user) => {
+    withProjectWrite(resolve(project, "../.."), basename(project), (db, id, user) => {
         db.run("DELETE FROM parax_reviews WHERE project_id = ? AND branch = ?", [id, branch]);
         db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, project_id,
             kind, branch, details_json)

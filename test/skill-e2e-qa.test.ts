@@ -102,7 +102,7 @@ async function execute(options: {
     if (options.withPlan) {
         planPath = publishCasePlan(ROOT, fx.root, env, "Return the sum of two operands.", "Adding 2 and 3 returns 5.");
         const saved = Bun.spawnSync([process.execPath, "-e", `
-            import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
+            import {snapshotDurablePlan} from "${ROOT}/lib/services/plan.ts";
             import {savePlanCase} from "${ROOT}/lib/services/case.ts";
             const [plan, body] = process.argv.slice(1);
             console.log(JSON.stringify(savePlanCase(plan, snapshotDurablePlan(plan).body, body)));

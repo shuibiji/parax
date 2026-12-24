@@ -21,8 +21,7 @@ import {
 } from "../lib/services/qa.ts";
 import {createVisualComparison} from "../lib/services/qa-visual-comparison.ts";
 import {executeQaRecord} from "../lib/services/qa-execution";
-import {findProject, findProjectRowById, withParaxDbReadOnly, type QaRunRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/services/plan";
+import {findProject, findProjectRowById, withParaxDbReadOnly, withProjectRead, withProjectWrite, type QaRunRow} from "../lib/db";
 import {projectRows} from "./helpers/artifact-handoff";
 
 const ROOT = join(import.meta.dir, "..");
@@ -121,7 +120,7 @@ function passingRecord(evidence: ReturnType<typeof writeQaEvidence>): QaExecutio
  */
 function stored(runDir: string) {
     const root = dirname(dirname(dirname(dirname(runDir))));
-    return readPlanning(root, basename(dirname(dirname(runDir))), (db, project) =>
+    return withProjectRead(root, basename(dirname(dirname(runDir))), (db, project) =>
         findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, basename(runDir)))!;
 }
 
@@ -131,7 +130,7 @@ function stored(runDir: string) {
  * @param content 明细正文
  */
 function replaceDetails(runDir: string, content: string) {
-    writePlanning(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db, project) => {
+    withProjectWrite(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db, project) => {
         db.run("UPDATE parax_qa_runs SET details_json = ? WHERE project_id = ? AND id = ?", [content, project, basename(runDir)]);
     });
 }
@@ -142,7 +141,7 @@ function replaceDetails(runDir: string, content: string) {
  * @param executions 按发生顺序排列的执行记录
  */
 function seedExecutions(runDir: string, executions: QaExecutionRecord[]) {
-    writePlanning(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db, project) => {
+    withProjectWrite(dirname(dirname(dirname(dirname(runDir)))), "owner-repo", (db, project) => {
         db.run("UPDATE parax_qa_runs SET details_json = json_set(details_json, '$.executions', json(?)) WHERE project_id = ? AND id = ?",
             [JSON.stringify(executions), project, basename(runDir)]);
     });

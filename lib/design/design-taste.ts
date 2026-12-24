@@ -3,9 +3,8 @@
  */
 import {isAbsolute, resolve} from "node:path";
 
-import {isCanonicalIsoTimestamp} from "../db";
+import {isCanonicalIsoTimestamp, withProjectRead, withProjectWrite} from "../db";
 import {designRow, saveDesign} from "./design-records.ts";
-import {readPlanning, writePlanning} from "../services/plan.ts";
 
 // 设计偏好支持的固定维度
 const DIMENSIONS = ["fonts", "colors", "layouts", "aesthetics"] as const;
@@ -179,7 +178,7 @@ function tasteConflicts(profile: DesignTasteProfile, action: Action, signals: Pa
  * @param slug 项目标识
  */
 function storedTaste(stateRoot: string, slug: string) {
-    const row = readPlanning(stateRoot, slug, (db, project) => designRow(db, project, "taste", null));
+    const row = withProjectRead(stateRoot, slug, (db, project) => designRow(db, project, "taste", null));
     return row ? parseProfile(JSON.parse(row.meta_json)) : null;
 }
 
@@ -232,7 +231,7 @@ export function recordDesignTaste(options: {
         throw new Error("design taste requires an action, an exact PNG path, and an optional reason");
     }
     const ts = (options.now ?? new Date()).toISOString();
-    return writePlanning(options.stateRoot, options.slug, (db, project, user) => {
+    return withProjectWrite(options.stateRoot, options.slug, (db, project, user) => {
         const row = designRow(db, project, "taste", null);
         const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(ts);
         const signals = extractSignals(reason);

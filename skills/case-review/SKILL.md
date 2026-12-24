@@ -376,8 +376,8 @@ and its actual CASE together:
 bun -e '
 const [root, file] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {snapshotDurablePlan} = await import(`${root}/bin/parax-plan.ts`);
-const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const {snapshotDurablePlan} = await import(`${root}/lib/services/plan.ts`);
+const {readPlanCase} = await import(`${root}/lib/services/case.ts`);
 const plan = snapshotDurablePlan(file);
 const found = readPlanCase(basename(plan.planPath), plan.body, basename(dirname(plan.planPath)));
 console.log(JSON.stringify({plan, case: found}));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
@@ -489,7 +489,7 @@ link, and reuses identical content or saves the body and search index together. 
 ```bash
 bun -e '
 const [root, file, input] = process.argv.slice(1);
-const {snapshotDurablePlan} = await import(`${root}/bin/parax-plan.ts`);
+const {snapshotDurablePlan} = await import(`${root}/lib/services/plan.ts`);
 const {savePlanCase} = await import(`${root}/lib/services/case.ts`);
 const plan = snapshotDurablePlan(file);
 console.log(JSON.stringify(savePlanCase(plan.planPath, plan.body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?

@@ -8,7 +8,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
 import {validateBranchName} from "../lib/safety/branch-guard.ts";
-import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     containedPath,
     parseVersionContent,

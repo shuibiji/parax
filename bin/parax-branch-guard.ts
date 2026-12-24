@@ -6,10 +6,10 @@
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 
+import {gitResult} from "../lib/git-repo.ts";
 import {
     BRANCH_TYPES,
     detectBase,
-    gitResult,
     protectionStatus,
     suggestBranchName,
     suggestSmartBranchName,

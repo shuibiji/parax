@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {writePlanning} from "../lib/services/plan";
+import {withProjectWrite} from "../lib/db";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
@@ -67,7 +67,7 @@ function run(args: string[], overrides: NodeJS.ProcessEnv = {}, input?: string) 
  * @param slug 项目代号
  */
 function seed(rows: object[], slug = "learn-fixture"): void {
-    writePlanning(env.PARAX_STATE_ROOT!, slug, (db, project, user) => {
+    withProjectWrite(env.PARAX_STATE_ROOT!, slug, (db, project, user) => {
         db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
             project_id, category, topic_key, insight, confidence, source, is_trusted)
             SELECT ?3 || key, ?1, ?2, ?1, ?2, ?3, value->>'$.type', value->>'$.key', value->>'$.insight',

@@ -3,7 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {realpathSync} from "node:fs";
-import {readSessionKind} from "../lib/question-fallback.ts";
+import {readSessionKind} from "../lib/platform/question-fallback.ts";
 import {inspectRoutingInstructions} from "../lib/platform/skill-routing-files.ts";
 import {assertAbsoluteStateRoot, deriveSlug, getConfigValue} from "../lib/config/settings.ts";
 import {runUpgradeCheck} from "./parax-upgrade-check.ts";

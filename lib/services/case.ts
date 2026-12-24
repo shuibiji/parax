@@ -2,11 +2,11 @@
  * @fileoverview 校验并保存正式计划对应的独立用例
  */
 
-import {findProject, newId, refreshFts, utcNow, withParaxDbReadOnly} from "../db";
+import {findProject, newId, refreshFts, utcNow, withParaxDbReadOnly, withProjectRead, withProjectWrite} from "../db";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 import {checkCaseShape} from "./case-shape.ts";
 import {checkCaseVisualTargets} from "./case-visual-target.ts";
-import {extractReviewReport, parsePlan, planRow, projectPlanRef, readPlanning, writePlanning} from "./plan.ts";
+import {extractReviewReport, parsePlan, planRow, projectPlanRef} from "./plan.ts";
 
 /**
  * 检查完整用例的结构和批准图关联
@@ -60,7 +60,7 @@ export function readPlanCase(planBasename: string, planBody: string, slug: strin
         assertAbsoluteStateRoot();
         root = paraxStateRoot();
     }
-    const body = readPlanning(root, slug, (db, projectId) => db.query<{content: string}, string[]>(`
+    const body = withProjectRead(root, slug, (db, projectId) => db.query<{content: string}, string[]>(`
         SELECT c.content FROM parax_cases c JOIN parax_plans p ON p.id = c.plan_id AND p.project_id = c.project_id
         WHERE p.project_id = ? AND p.plan_key = ?`)
         .get(projectId, planBasename)?.content);
@@ -89,7 +89,7 @@ export function savePlanCase(planPath: string, planBody: string, body: string): 
     if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`UNREADABLE_PLAN: ${planPath}`);
     }
-    return writePlanning(root, slug, (db, projectId, user) => {
+    return withProjectWrite(root, slug, (db, projectId, user) => {
         const plan = planRow(db, projectId, planKey);
         const existing = db.query<{id: string; content: string}, [string, string]>(
             "SELECT id, content FROM parax_cases WHERE project_id = ? AND plan_id = ?").get(projectId, plan.id);

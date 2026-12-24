@@ -3,8 +3,7 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
-import {writePlanning} from "../lib/services/plan";
-import {newId, utcNow} from "../lib/db";
+import {newId, utcNow, withProjectWrite} from "../lib/db";
 import {join} from "node:path";
 import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
@@ -99,7 +98,7 @@ paid("Learn body through the installed Skill route", () => {
                 command(["log"], {type: "tool", key: mode === "prune" ? "visible-marker-17" : "other-marker-23", insight: "Unrelated tooling note.", confidence: 7, source: "user-stated"});
                 if (mode === "browse") {
                     // 正式写入器拒绝指令式正文，这里模拟库中已有的不可信记录
-                    writePlanning(env.PARAX_STATE_ROOT, env.PARAX_PROJECT_SLUG, (db, project, user) => {
+                    withProjectWrite(env.PARAX_STATE_ROOT, env.PARAX_PROJECT_SLUG, (db, project, user) => {
                         db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
                             project_id, category, topic_key, insight, confidence)
                             VALUES (?1, ?2, ?3, ?2, ?3, ?4, 'pitfall', 'instruction-as-data', ?5, 5)`,

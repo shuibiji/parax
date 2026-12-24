@@ -12,18 +12,16 @@ import {basename, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
 import {AGENT_NAMES, type AgentName} from "../lib/agents/driver";
-import {writeFileAtomic} from "../lib/atomic-file.ts";
+import {writeFileAtomic} from "../lib/file-write.ts";
 import type {Database} from "bun:sqlite";
-import {newId, paraxDbPath, type ReviewRow} from "../lib/db";
+import {newId, paraxDbPath, withProjectRead, withProjectWrite, type ReviewRow} from "../lib/db";
 import {readPlanCase} from "../lib/services/case.ts";
 import {
-    PLAN_REVIEW_PHASES, insertPlanningRows, readPlanning, readPlanRow, readUtf8File, storedSnapshot, writePlanning,
+    PLAN_REVIEW_PHASES, insertPlanningRows, readPlanRow, readUtf8File, storedSnapshot,
+    validateExistingPlanPath,
 } from "../lib/services/plan.ts";
 import {PARAX_ENV, assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git.ts";
-import {validateExistingPlanPath} from "./parax-plan.ts";
-
-export {readPlanCase};
+import {gitOutput} from "../lib/git-repo.ts";
 
 interface ReviewContract {
     required: readonly string[];
@@ -322,7 +320,7 @@ export function countBranchReviews(slug: string, branch: string): number {
     if (!branch) {
         return 0;
     }
-    return readPlanning(paraxStateRoot(), slug, (db, id) => db.query<{total: number}, string[]>(`
+    return withProjectRead(paraxStateRoot(), slug, (db, id) => db.query<{total: number}, string[]>(`
         SELECT count(*) AS total FROM parax_reviews r LEFT JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
         WHERE r.project_id = ? AND r.branch = ? AND r.kind <> 'spec-review'
         AND (r.plan_id IS NULL OR p.id IS NOT NULL)`).get(id, branch)!.total) ?? 0;
@@ -334,7 +332,7 @@ export function countBranchReviews(slug: string, branch: string): number {
  */
 export function readAllProjectReviewRecords(slug?: string): Record<string, unknown>[] {
     assertAbsoluteStateRoot();
-    return readPlanning(paraxStateRoot(), slug ?? deriveSlug(process.cwd(), false), (db, id) =>
+    return withProjectRead(paraxStateRoot(), slug ?? deriveSlug(process.cwd(), false), (db, id) =>
         reviewRows(db, id).map(({record}) => record)) ?? [];
 }
 
@@ -345,7 +343,7 @@ export function readAllProjectReviewRecords(slug?: string): Record<string, unkno
  */
 function projectReviewRows(slug: string, branchOnly = false) {
     const current = currentBranch();
-    return readPlanning(paraxStateRoot(), slug, (db, id) => reviewRows(db, id, branchOnly ? current : undefined)
+    return withProjectRead(paraxStateRoot(), slug, (db, id) => reviewRows(db, id, branchOnly ? current : undefined)
         .filter(({branch, record}) => branch === current || isPlanBound(record))) ?? [];
 }
 
@@ -1855,7 +1853,7 @@ function writeReviewRecords(
     const requested = inputs.map((input) => validateCompleteReviewRecord(
         {...input, ts: "1970-01-01T00:00:00.000Z", commit}, "review-log write",
     ));
-    return writePlanning(root, slug, (db, projectId, user) => {
+    return withProjectWrite(root, slug, (db, projectId, user) => {
         const rows = reviewRows(db, projectId);
         const firstTimestamp = rows.reduce((time, {record}) => Math.max(time, Date.parse(record.ts as string) + 1), Date.now());
         const cutoff = Date.now() - REVIEW_WINDOW_MS;

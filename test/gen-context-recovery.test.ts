@@ -6,8 +6,7 @@ import {chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utim
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {renderContextCheckpoint} from "../lib/services/context-checkpoint";
-import {withParaxDb} from "../lib/db";
-import {writePlanning} from "../lib/services/plan";
+import {withParaxDb, withProjectWrite} from "../lib/db";
 
 /**
  * 一次写入项目和分支范围的决定
@@ -16,7 +15,7 @@ import {writePlanning} from "../lib/services/plan";
  * @param rows 决定样本
  */
 function seedDecisions(state: string, slug: string, rows: object[]) {
-    writePlanning(state, slug, (db, project, user) => {
+    withProjectWrite(state, slug, (db, project, user) => {
         db.run(`INSERT INTO parax_decisions (id, created_by, created_at, updated_by, updated_at,
             project_id, action, decision, scope, branch, issue_ref, decided_at, source)
             SELECT value->>'$.id', ?1, ?2, ?1, ?2, ?3, 'decide', value->>'$.decision', value->>'$.scope',
@@ -153,7 +152,7 @@ describe("generated recovery commands", () => {
                 remaining_work: "1. Finish the rest.",
                 notes: "- None.",
             });
-            writePlanning(env.PARAX_STATE_ROOT, slug, (db, project, user) => {
+            withProjectWrite(env.PARAX_STATE_ROOT, slug, (db, project, user) => {
                 db.run(`INSERT INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at,
                     user_id, project_id, checkpoint_key, branch, title, status, content) VALUES
                     (?1, ?2, ?3, ?2, ?3, ?2, ?4, ?1, 'feat-x', 'Recovery fixture', 'in-progress', 'not a checkpoint\n'),
@@ -280,7 +279,7 @@ describe("generated recovery commands", () => {
             const dir = join(state, "projects", "owner.repo");
             const {seedPlan} = require("./helpers/artifact-handoff.ts");
             seedPlan(dir, "tester--main-plan-20261010-000000.md", "# Plan: Context\n");
-            writePlanning(state, "owner.repo", (db, id) => db.run(`INSERT INTO parax_plan_directions
+            withProjectWrite(state, "owner.repo", (db, id) => db.run(`INSERT INTO parax_plan_directions
                 (id, created_by, created_at, updated_by, updated_at, project_id, feature_name, feature_slug, mode, branch, direction_date, content)
                 SELECT 'direction', created_by, created_at, updated_by, updated_at, project_id, 'Test', 'test', 'SCOPE_EXPANSION', branch, '2026-10-01', 'Direction' FROM parax_plans WHERE project_id = ?`, [id]));
             const env = {...process.env, HOME: sandbox, PARAX_STATE_ROOT: state};
@@ -465,7 +464,7 @@ describe("generated recovery commands", () => {
             const result = run(["bun", `${root}/bin/parax-plan-direction.ts`, "write", input]);
             expect(result.code, result.err).toBe(0);
             const archived = result.out.trim().replace("PLAN_DIRECTION=", "");
-            writePlanning(env.PARAX_STATE_ROOT, slug.out.trim(), (db, id) => {
+            withProjectWrite(env.PARAX_STATE_ROOT, slug.out.trim(), (db, id) => {
                 db.run(`INSERT INTO parax_plan_directions
                     (id, created_by, created_at, updated_by, updated_at, project_id, feature_name,
                      feature_slug, mode, branch, direction_date, content)

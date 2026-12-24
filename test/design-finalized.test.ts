@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证设计成品的十字段结构、源码回读和本轮迭代
  */
-import {writePlanning} from "../lib/services/plan";
+import {withProjectWrite} from "../lib/db";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
@@ -123,7 +123,7 @@ describe("finalized design", () => {
         writeFileSync(png, PNG);
         const initial = writeFinalizedDesign({...fx, input: {...fx.input, mode: "approved-mockup", source_mockup: png, source_plan: plan}});
         rmSync(png);
-        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run("DELETE FROM parax_plans WHERE project_id = ?", [id]);
         });
         writeFileSync(initial.metadata.html_file, "<main>User edit</main>");
@@ -177,7 +177,7 @@ describe("finalized design", () => {
         const fx = fixture("dashboard-wide");
         const {metadata} = writeFinalizedDesign(fx);
         const invalid = "html_file" in patch ? {html_file: fx.stagedPath} : patch;
-        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ?", [JSON.stringify({...metadata, ...invalid}), id]);
         });
         expect(() => readFinalizedDesign(fx.designDir)).toThrow();
@@ -187,7 +187,7 @@ describe("finalized design", () => {
     test("starts fresh over corrupt metadata and retires the previous format", () => {
         const fx = fixture();
         writeFinalizedDesign(fx);
-        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run("UPDATE parax_designs SET meta_json = '{' WHERE project_id = ?", [id]);
         });
         const stagedPath = join(fx.root, "page.vue");
@@ -202,7 +202,7 @@ describe("finalized design", () => {
         const fx = fixture();
         const saved = writeFinalizedDesign(fx);
         // 延迟外键检查，让成品替换在提交时失败
-        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run(`CREATE UNIQUE INDEX saved_meta ON parax_designs(meta_json);
                 CREATE TABLE pending (meta TEXT REFERENCES parax_designs(meta_json) DEFERRABLE INITIALLY DEFERRED)`);
             db.run("INSERT INTO pending SELECT meta_json FROM parax_designs WHERE project_id = ?", [id]);
@@ -248,7 +248,7 @@ describe("finalized design", () => {
         try {
             expect(list()).toEqual([{designDir: betaDir, metadata: beta.metadata, mtimeMs: 200_000}]);
             expect(warn.mock.calls.flat().join(" ")).toContain(alpha.metadata.html_file);
-            writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+            withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
                 db.run("DELETE FROM parax_designs WHERE project_id = ? AND screen = 'alpha'", [id]);
             });
             writeFileSync(beta.metadata.html_file, "");

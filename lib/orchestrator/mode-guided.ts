@@ -3,7 +3,7 @@
  */
 import {checkPlanCaseBody, readPlanCase} from "../services/case";
 import {withParaxDbReadOnly, type JobRow} from "../db";
-import {filterByScope, readActive} from "../decision-log";
+import {filterByScope, readActive} from "../services/decision-log";
 import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import type {QaRun} from "../services/qa";
 import {caseUpdate, latestPhase, planReviews} from "./runtime-evidence";

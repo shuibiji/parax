@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -201,7 +201,7 @@ describe("shared atomic file operations", () => {
         console.log((original.statSync(path).mode & 0o777).toString(8));
       }}));
       process.umask(0o022);
-      const {writeFileAtomic} = await import("./lib/atomic-file.ts");
+      const {writeFileAtomic} = await import("./lib/file-write.ts");
       writeFileAtomic(process.argv[1], "new");
     `, target], {cwd: ROOT, env: childEnv()});
     expect(result.exitCode, result.stderr.toString()).toBe(0);

@@ -5,8 +5,10 @@ import {lstatSync, realpathSync, statSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import type {Database} from "bun:sqlite";
-import {assertProjectSlug, deleteFts, type DesignRow, isCanonicalIsoTimestamp, newId, projectStateDir, refreshFts, utcNow} from "../db";
-import {readPlanning, writePlanning} from "../services/plan.ts";
+import {
+    assertProjectSlug, deleteFts, isCanonicalIsoTimestamp, newId, projectStateDir, refreshFts, utcNow,
+    withProjectRead, withProjectWrite, type DesignRow,
+} from "../db";
 import {readImageMetadata} from "../image-metadata.ts";
 
 // 设计批准的固定字段
@@ -232,7 +234,7 @@ export function saveDesign(db: Database, projectId: string, userId: string, row:
 export function writeDesignFeedback(designDir: string, feedback: StoredDesignFeedback): void {
     const stored = normalizeStoredDesignFeedback(feedback);
     const {root, slug, runKey} = designScope(designDir);
-    writePlanning(root, slug, (db, project, user) => saveDesign(db, project, user, {
+    withProjectWrite(root, slug, (db, project, user) => saveDesign(db, project, user, {
         kind: stored.regenerated ? "feedback-pending" : "feedback", runKey, boardId: stored.boardId, meta: stored,
     }));
 }
@@ -247,7 +249,7 @@ export function readDesignFeedback(designDir: string, boardId: string): StoredDe
     if (!BOARD_ID.test(boardId)) {
         throw new Error("design feedback requires the current board ID");
     }
-    const row = readPlanning(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT * FROM parax_designs
+    const row = withProjectRead(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT * FROM parax_designs
         WHERE project_id = ? AND run_key = ? AND board_id = ? AND kind IN ('feedback', 'feedback-pending')
         ORDER BY kind LIMIT 1`).get(project, runKey, boardId));
     if (!row) {
@@ -270,11 +272,11 @@ export function clearPendingFeedback(designDir: string, boardId: string): boolea
     if (!BOARD_ID.test(boardId)) {
         throw new Error("design feedback requires the current board ID");
     }
-    const matches = readPlanning(root, slug, (db, project) => designRow(db, project, "feedback-pending", runKey)?.board_id === boardId);
+    const matches = withProjectRead(root, slug, (db, project) => designRow(db, project, "feedback-pending", runKey)?.board_id === boardId);
     if (!matches) {
         return false;
     }
-    return writePlanning(root, slug, (db, project) => {
+    return withProjectWrite(root, slug, (db, project) => {
         const pending = db.query<{id: string}, string[]>(`DELETE FROM parax_designs
             WHERE project_id = ? AND kind = 'feedback-pending' AND run_key = ? AND board_id = ? RETURNING id`)
             .get(project, runKey, boardId);
@@ -346,7 +348,7 @@ function parseApproval(designDir: string, value: unknown): StoredDesignApproval 
  */
 export function readDesignApproval(designDir: string): StoredDesignApproval {
     const {root, slug, runKey} = designScope(designDir);
-    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "approval", runKey));
+    const row = withProjectRead(root, slug, (db, project) => designRow(db, project, "approval", runKey));
     return parseApproval(designDir, row && JSON.parse(row.meta_json));
 }
 
@@ -364,7 +366,7 @@ export function writeDesignApproval(designDir: string, value: unknown, branch: s
     }
     const {root, slug, runKey} = designScope(designDir);
     const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: utcNow(), screen: input.screen, branch};
-    writePlanning(root, slug, (db, project, user) => saveDesign(db, project, user, {
+    withProjectWrite(root, slug, (db, project, user) => saveDesign(db, project, user, {
         kind: "approval", runKey, screen: input.screen, branch, meta: approval,
         project: projectStateDir(root, slug), images: [join(designDir, `variant-${input.approved_variant}.png`)],
     }));
@@ -380,7 +382,7 @@ export function writeDesignApproval(designDir: string, value: unknown, branch: s
  */
 export function listDesignRecords<T extends object>(root: string, slug: string, kind: "approval" | "finalized",
     parse: (designDir: string, value: unknown) => {row: T; file?: string}): (T & {mtimeMs: number})[] {
-    const records = readPlanning(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT run_key, meta_json, updated_at
+    const records = withProjectRead(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT run_key, meta_json, updated_at
         FROM parax_designs WHERE project_id = ? AND kind = ?`).all(project, kind)) ?? [];
     const rows: {row: T; dir: string; mtimeMs: number}[] = [];
     let lastError: Error | undefined;

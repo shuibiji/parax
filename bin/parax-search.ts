@@ -3,12 +3,11 @@
  * @fileoverview 检索项目全文索引和当前工作树的待办及设计系统
  */
 import {join} from "node:path";
-import type {SearchFtsRow} from "../lib/db";
-import {ACTIVE_DECISION} from "../lib/decision-log";
+import {withProjectRead, type SearchFtsRow} from "../lib/db";
+import {ACTIVE_DECISION} from "../lib/services/decision-log";
 import {inspectDesignSystem} from "../lib/design/design-system";
-import {readPlanning} from "../lib/services/plan";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings";
-import {gitOutput} from "../lib/git";
+import {gitOutput} from "../lib/git-repo";
 import {inspectTodos} from "../lib/services/todos";
 
 // 搜索结果沿用项目内的五个公开字段
@@ -20,7 +19,7 @@ type Document = Omit<SearchFtsRow, "project_id">;
  */
 export function indexedDocuments(query: string | [string, string]): Document[] {
     assertAbsoluteStateRoot();
-    return readPlanning(paraxStateRoot(), deriveSlug(), (db, projectId, user) => {
+    return withProjectRead(paraxStateRoot(), deriveSlug(), (db, projectId, user) => {
         const search = typeof query === "string";
         const where = search ? "parax_search_fts MATCH ?" : "source_table = ? AND source_id = ?";
         return db.query<Document, string[]>(`SELECT source_table, source_id, title, content, tags

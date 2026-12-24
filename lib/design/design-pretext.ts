@@ -4,7 +4,7 @@
 
 import {existsSync, readFileSync, statSync} from "node:fs";
 
-import {writeFileAtomic} from "../atomic-file.ts";
+import {writeFileAtomic} from "../file-write.ts";
 
 // Pretext 资源版本
 export const PRETEXT_VERSION = "0.0.8";

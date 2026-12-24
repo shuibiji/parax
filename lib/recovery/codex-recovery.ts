@@ -6,9 +6,9 @@ import {join} from "node:path";
 
 import codex from "../../hosts/codex.ts";
 import {isApiRecoveryEnabled, isSupervisedSession, isTransientApiErrorMessage, MAX_RECOVERY_FAILURES} from "./recovery.ts";
-import {writeFileAtomic} from "../atomic-file.ts";
+import {writeFileAtomic} from "../file-write.ts";
 import {paraxStateRoot} from "../config/settings.ts";
-import {HOST_DIR, runtimeRoot} from "../platform/ownership.ts";
+import {HOST_DIR, runtimeRoot} from "../platform/host-install.ts";
 
 interface CodexEvent {
     hook_event_name: string;

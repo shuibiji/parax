@@ -6,11 +6,11 @@ import {execFileSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ensureProject, withParaxDb, type JobRow} from "../lib/db";
+import {ensureProject, withParaxDb, withProjectWrite, type JobRow} from "../lib/db";
 import {decideShipQaReuse} from "../lib/orchestrator/runtime-qa-reuse";
 import {reconcileJob} from "../lib/orchestrator/runtime-recovery";
 import {claimJobForRun, createJobBatch, findJob, listJobRuns, markJobRunRunning} from "../lib/orchestrator/runtime-store";
-import {readPlanRow, writePlanning} from "../lib/services/plan";
+import {readPlanRow} from "../lib/services/plan";
 import {type QaExecutionRecord, annotateQaRun, createQaRun, finalizeQaRun, readQaRun, recordQaExecution} from "../lib/services/qa";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
@@ -131,7 +131,7 @@ test.each(["empty-run", "task"])("a published %s is counted only for the selecte
     seedPlan(project, key, draft, branch);
     const planId = readPlanRow(stateRoot, slug, key).id;
     const checkpoint = {kind: "phase", planId, phase: "plan-review", runId: "batch"} as const;
-    writePlanning(stateRoot, slug, (db, id, user) => db.run(`INSERT INTO parax_phase_tasks
+    withProjectWrite(stateRoot, slug, (db, id, user) => db.run(`INSERT INTO parax_phase_tasks
         (id, created_by, created_at, updated_by, updated_at, project_id, run_id, record_kind, task_order, phase, plan_id, branch, commit_sha)
         VALUES ('row', ?1, ?2, ?1, ?2, ?3, 'batch', ?4, ?5, 'plan-review', ?6, ?7, ?8)`,
     [user, new Date().toISOString(), id, record, record === "task" ? 1 : 0, planId, branch, commit]));
@@ -147,7 +147,7 @@ test("implementation checks the latest matching unit receipt against the clean c
     const created = findJob(stateRoot, input.jobId)!.created_at;
     const older = new Date(Date.parse(created) - 1).toISOString();
     for (const [testId, time, exit] of [["old", older, 0], ["test-0", created, 0], ["test-1", created, 1]] as const) {
-        writePlanning(stateRoot, slug, (db, id, user) => db.run(`INSERT INTO parax_test_evidence
+        withProjectWrite(stateRoot, slug, (db, id, user) => db.run(`INSERT INTO parax_test_evidence
             (id, created_by, created_at, updated_by, updated_at, project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty)
             VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, 'unit', ?6, 0, ?7, 1, ?8, 0)`,
         [testId, user, time, id, branch, unit.command, exit, commit]));
@@ -391,7 +391,7 @@ test.each(["parax_plans", "parax_cases"])("Ship checks strict UTC freshness of %
     const {createdAt, runId} = qa.run;
     const later = new Date(Date.parse(createdAt) + 1).toISOString();
     for (const [time, action] of [[createdAt, "reuse"], [later, "start_readonly_run"], ["2020-01-01", "stop_error"]] as const) {
-        writePlanning(stateRoot, slug, (db, id) => db.run(`UPDATE ${table} SET updated_at = ? WHERE project_id = ?`, [time, id]));
+        withProjectWrite(stateRoot, slug, (db, id) => db.run(`UPDATE ${table} SET updated_at = ? WHERE project_id = ?`, [time, id]));
         const result = decideShipQaReuse(qa.input);
         expect(result.action).toBe(action);
         if (action !== "stop_error") {

@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {writePlanning} from "../lib/services/plan.ts";
+import {withProjectWrite} from "../lib/db";
 import {
     checkCaseVisualTargets,
     extractCaseVisualTargets,
@@ -64,7 +64,7 @@ describe("CASE visual target binding", () => {
         const command = [...template.matchAll(/```bash\n([\s\S]*?)```/g)].find(match => match[1]!.includes("mockupPaths"))![1]!;
         const state = mkdtempSync(join(tmpdir(), "parax-case-images-"));
         try {
-            writePlanning(state, "demo", (db, project, user) => db.run(`INSERT INTO parax_assets
+            withProjectWrite(state, "demo", (db, project, user) => db.run(`INSERT INTO parax_assets
                 (id, created_by, created_at, updated_by, updated_at, project_id, rel_path, mime_type, size_bytes, owner_table, owner_id)
                 VALUES ('image-id', ?1, 'now', ?1, 'now', ?2, 'designs/empty.png', 'image/png', 1, 'parax_designs', 'design')`, [user, project]));
             const keys = [READY, "designs/ready.png", "image-id"];

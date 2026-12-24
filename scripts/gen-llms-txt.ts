@@ -5,7 +5,7 @@
 import {existsSync, readFileSync, readdirSync, type Dirent} from "node:fs";
 import {join} from "node:path";
 
-import {writeFileAtomic} from "../lib/atomic-file.ts";
+import {writeFileAtomic} from "../lib/file-write.ts";
 import {extractNameAndDescription} from "./host-docs.ts";
 
 // 仓库最上层目录和生成目标

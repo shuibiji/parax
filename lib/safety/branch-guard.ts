@@ -2,6 +2,8 @@
  * @fileoverview 校验受保护分支并生成项目感知的分支名称
  */
 
+import {gitResult} from "../git-repo.ts";
+
 // 默认精确保护的分支名称
 export const DEFAULT_PROTECTED_BRANCHES = [
     "main",
@@ -83,31 +85,6 @@ function branchSegment(value: string, preserveCase = false): string {
 function branchMatchesPattern(branch: string, pattern: string): boolean {
     const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
     return new RegExp(`^${escaped}$`).test(branch);
-}
-
-/**
- * 执行 Git 命令并保留退出状态
- * @param args Git 参数
- * @param cwd 工作目录
- * @param env 本次 Git 查询的环境
- * @returns 退出码、标准输出和错误输出
- */
-export function gitResult(args: string[], cwd: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {exitCode: number; stdout: string; stderr: string} {
-    const result = Bun.spawnSync(["git", ...args], {
-        cwd,
-        env: {
-            ...env,
-            GIT_TERMINAL_PROMPT: "0",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 20_000,
-    });
-    return {
-        exitCode: result.exitCode,
-        stdout: result.stdout.toString().trim(),
-        stderr: result.stderr.toString(),
-    };
 }
 
 /**

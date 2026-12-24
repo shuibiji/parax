@@ -11,23 +11,23 @@ import {
 import {basename, join, resolve} from "node:path";
 
 import type {Database} from "bun:sqlite";
-import {newId, parsePlanRef, utcNow, type PhaseTaskRow} from "../lib/db";
-import {writeFileAtomic} from "../lib/atomic-file.ts";
+import {newId, parsePlanRef, utcNow, withProjectRead, withProjectWrite, type PhaseTaskRow} from "../lib/db";
+import {writeFileAtomic} from "../lib/file-write.ts";
 import {
     type ImplementationEffort,
     type ImplementationTaskDraft,
     PLAN_REVIEW_PHASES, type PlanReviewPhase,
-    insertPlanningRows, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning,
+    insertPlanningRows, planRow, readPlanRow, storedSnapshot,
     extractImplementationTasks,
     isImplementationEffort,
     parsePlan,
     readImplementationTaskDrafts,
     readUtf8File,
     replaceImplementationTasks,
+    isPlanRevisionFor, validateExistingPlanPath, snapshotDurablePlan,
 } from "../lib/services/plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git.ts";
-import {isPlanRevisionFor, validateExistingPlanPath, snapshotDurablePlan} from "./parax-plan.ts";
+import {gitOutput} from "../lib/git-repo.ts";
 
 /**
  * 阶段完成记录
@@ -363,7 +363,7 @@ function publishBatch(
     const {slug} = parsePlanRef(planPath);
     readPlanRow(paraxStateRoot(), slug, plan);
     const stagedTasks = sourcePath === planPath ? null : tasksFromSource(readText(sourcePath, "Plan"), phase);
-    return writePlanning(paraxStateRoot(), slug, (db, projectId, user) => {
+    return withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
         const current = planRow(db, projectId, plan);
         const tasks = stagedTasks ?? tasksFromSource(storedSnapshot(slug, current), phase);
         const [latest] = batches(db, projectId, `t.run_id = (
@@ -495,7 +495,7 @@ function aggregateBatches(
         tasks = mergeTasks(groups);
     } else {
         const phases = operands.length === 0 ? PLAN_REVIEW_PHASES : operands.map(parsePhase);
-        const history = readPlanning(paraxStateRoot(), parsePlanRef(planPath).slug, (db, id) =>
+        const history = withProjectRead(paraxStateRoot(), parsePlanRef(planPath).slug, (db, id) =>
             batches(db, id, "p.plan_key = ?", [basename(planPath)])) ?? [];
         tasks = selectTasks(history, basename(planPath), currentBranch(root), recentCommits(root), phases);
     }
@@ -592,7 +592,7 @@ function dispatch(argv: readonly string[]): number {
         }
         if (command === "read" && argv.length === 2) {
             assertAbsoluteStateRoot();
-            const batch = readPlanning(paraxStateRoot(), deriveSlug(root, false), (db, id) =>
+            const batch = withProjectRead(paraxStateRoot(), deriveSlug(root, false), (db, id) =>
                 batches(db, id, "t.run_id = ?", [argv[1]!])[0]);
             if (!batch) {
                 process.stderr.write("phase-tasks: Unknown phase task run\n");

@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {listContextCheckpoints, readContextCheckpoint, renderContextCheckpoint, writeContextCheckpoint, type ContextCheckpoint} from "../lib/services/context-checkpoint";
 
-import {writePlanning} from "../lib/services/plan";
+import {withProjectWrite} from "../lib/db";
 
 const NAME = "20260812-120000-authentication-refactor.md";
 let root: string;
@@ -19,7 +19,7 @@ afterEach(() => rmSync(root, {recursive: true, force: true}));
  * @param rows 存档键和正文
  */
 function seed(rows: {name: string; content: string}[]) {
-    writePlanning(root, "project", (db, project, user) => {
+    withProjectWrite(root, "project", (db, project, user) => {
         db.run(`INSERT OR REPLACE INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at,
             user_id, project_id, checkpoint_key, branch, title, status, content)
             SELECT value->>'$.name', ?1, ?2, ?1, ?2, ?1, ?3, value->>'$.name', 'feature/auth',

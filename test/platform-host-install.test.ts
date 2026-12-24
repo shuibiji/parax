@@ -14,7 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {isOwnedRuntimeRoot} from "../lib/platform/ownership.ts";
+import {isOwnedRuntimeRoot} from "../lib/platform/host-install.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -24,7 +24,7 @@ const roots: string[] = [];
  * @param prefix 临时目录前缀
  * @returns 临时目录
  */
-function temporaryRoot(prefix = "parax-platform-ownership-"): string {
+function temporaryRoot(prefix = "parax-platform-host-install-"): string {
     const root = mkdtempSync(join(tmpdir(), prefix));
     roots.push(root);
     return root;
@@ -152,10 +152,10 @@ describe("platform runtime ownership marker", () => {
     });
 
     test("publishes a validated canonical marker and preserves it after rejection", () => {
-        const root = temporaryRoot("parax-platform-ownership-writer-");
+        const root = temporaryRoot("parax-platform-host-install-writer-");
         const home = join(root, "home");
         const source = join(root, "source");
-        const runner = join(root, "write-platform-ownership.ts");
+        const runner = join(root, "write-platform-host-install.ts");
         mkdirSync(source, {recursive: true});
         writeFileSync(
             join(source, "package.json"),
@@ -167,7 +167,7 @@ import {getHostConfig} from ${JSON.stringify(join(ROOT, "hosts", "index.ts"))};
 import {
     runtimeRoot,
     writeRuntimeOwnership,
-} from ${JSON.stringify(join(ROOT, "lib", "platform", "ownership.ts"))};
+} from ${JSON.stringify(join(ROOT, "lib", "platform", "host-install.ts"))};
 const sourceRoot = process.argv[2];
 const host = getHostConfig("claude");
 mkdirSync(runtimeRoot(host), {recursive: true});

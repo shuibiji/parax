@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证项目代号命令导入时保持静默，相关接口由配置模块提供
+ * @fileoverview 验证项目代号命令导入时保持静默，并核对配置和 Git 模块的公开接口
  */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
@@ -21,15 +21,16 @@ describe("parax-slug import safety", () => {
         expect(process.stderr.toString()).toBe("");
     });
 
-    test("settings exports the state root and public slug functions", () => {
+    test("settings and git-repo export the state root and public slug functions", () => {
         const process = Bun.spawnSync(
             [
                 "bun",
                 "-e",
                 `const m = await import("./lib/config/settings.ts");
+                const {sanitizeBranch} = await import("./lib/git-repo.ts");
                 process.stdout.write(JSON.stringify([
                     typeof m.paraxStateRoot, typeof m.assertAbsoluteStateRoot, typeof m.deriveSlug,
-                    typeof m.sanitizeBranch, typeof m.slugCacheKey, typeof m.slugify,
+                    typeof sanitizeBranch, typeof m.slugCacheKey, typeof m.slugify,
                 ]));`,
             ],
             {cwd: ROOT, stdout: "pipe", stderr: "pipe"},

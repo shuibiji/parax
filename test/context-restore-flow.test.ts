@@ -6,8 +6,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {writePlanning} from "../lib/services/plan";
-import {withParaxDb} from "../lib/db";
+import {withParaxDb, withProjectWrite} from "../lib/db";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
@@ -89,7 +88,7 @@ function sample(index: number, branch = "main", overrides: Partial<ContextCheckp
  * @param items 存档样本
  */
 function insert(items: ReturnType<typeof sample>[]) {
-    writePlanning(env.PARAX_STATE_ROOT!, "restore-project", (db, project, user) => {
+    withProjectWrite(env.PARAX_STATE_ROOT!, "restore-project", (db, project, user) => {
         db.run(`INSERT OR REPLACE INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at,
             user_id, project_id, checkpoint_key, branch, title, status, content)
             SELECT value->>'$.key', ?1, value->>'$.timestamp', ?1, value->>'$.timestamp', ?1, ?2,

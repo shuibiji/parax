@@ -6,7 +6,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
-import {isEmptyCodexAnswerResponse, isErrorResponse} from "../lib/question-fallback.ts";
+import {isEmptyCodexAnswerResponse, isErrorResponse} from "../lib/platform/question-fallback.ts";
 import {isTransientApiErrorMessage} from "../lib/recovery/recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");

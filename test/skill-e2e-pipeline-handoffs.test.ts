@@ -3,8 +3,8 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {parsePlanRef} from "../lib/db";
-import {PLAN_FILE_PATTERN, readStoredPlan, writePlanning} from "../lib/services/plan.ts";
+import {parsePlanRef, withProjectWrite} from "../lib/db";
+import {PLAN_FILE_PATTERN, readStoredPlan} from "../lib/services/plan.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
 import {dirname, join} from "node:path";
@@ -1094,7 +1094,7 @@ describeE2E("implement blocks invalid living-plan artifacts", () => {
                     const project = planProject(isolatedEnv(scene), planPath);
                     if (planFailure) {
                         const {slug, planKey} = parsePlanRef(planPath);
-                        writePlanning(scene.state, slug, (db, id) => db.run(
+                        withProjectWrite(scene.state, slug, (db, id) => db.run(
                             "UPDATE parax_plans SET review_report = '' WHERE project_id = ? AND plan_key = ?", [id, planKey]));
                     } else if (variant === "unreadable-case") {
                         seedCase(project, planPath, "\0");

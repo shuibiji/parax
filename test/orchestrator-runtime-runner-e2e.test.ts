@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
-import {appendEvent, createDecision} from "../lib/decision-log";
+import {appendEvent, createDecision} from "../lib/services/decision-log";
 import {applyAutopilot} from "../lib/orchestrator/mode-autopilot";
 import {isProcessAlive} from "../lib/orchestrator/runtime-process";
 import {

@@ -8,10 +8,11 @@ import {tmpdir} from "node:os";
 import {join, posix, win32} from "node:path";
 import {
     deleteFts, ensureLocalIdentity, ensureProject, findProject, findProjectRowById, formatPlanRef,
-    newAuditFields, newId, normalizeGitRemote, paraxDbPath, parsePlanRef, projectStateDir, refreshFts,
-    utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
+    newAuditFields, newId, paraxDbPath, parsePlanRef, projectStateDir, refreshFts,
+    utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, withProjectRead, withProjectWrite, type QaRunRow,
 } from "../lib/db";
-import {mockupPaths, parsePlan, planRow, readPlanning, storePlan, writePlanning} from "../lib/services/plan.ts";
+import {normalizeGitRemote} from "../lib/git-repo.ts";
+import {mockupPaths, parsePlan, planRow, storePlan} from "../lib/services/plan.ts";
 import {planBody, projectRows, reviewDetails, seedCase, seedPlan, seedReviews} from "./helpers/artifact-handoff.ts";
 
 let sandbox: string;
@@ -82,7 +83,7 @@ test("all path and connection entries reject relative roots before touching disk
 
 test("cold reads return null only for missing files and leave the directory untouched", () => {
     expect(withParaxDbReadOnly(root, schema)).toBeNull();
-    expect(readPlanning(root, "demo", () => true)).toBeNull();
+    expect(withProjectRead(root, "demo", () => true)).toBeNull();
     expect(readdirSync(sandbox)).toEqual([]);
     writeFileSync(root, "not a directory");
     expect(() => withParaxDbReadOnly(root, schema)).toThrow(/ENOTDIR/);
@@ -260,6 +261,7 @@ test("audit fields preserve creation data and local identity survives reopening"
 
 test("local identity uses fallback names in a runtime without VERSION", () => {
     cpSync(join(import.meta.dir, "../lib/db"), join(sandbox, "lib/db"), {recursive: true});
+    cpSync(join(import.meta.dir, "../lib/git-repo.ts"), join(sandbox, "lib/git-repo.ts"));
     const code = `
         import {ensureLocalIdentity, withParaxDb} from "./lib/db";
         withParaxDb(process.env.DB_ROOT, ensureLocalIdentity);
@@ -444,11 +446,11 @@ test("only new projects enroll the initiating user and the first main path fills
 });
 
 test("a failed planning write rolls back the local identity, project and membership together", () => {
-    expect(() => writePlanning(root, "demo", (db, projectId, userId) => {
+    expect(() => withProjectWrite(root, "demo", (db, projectId, userId) => {
         expect(db.query("SELECT project_id, user_id FROM parax_project_members").values()).toEqual([[projectId, userId]]);
         throw new Error("cancel");
     })).toThrow("cancel");
-    expect(readPlanning(root, "demo", () => true)).toBeNull();
+    expect(withProjectRead(root, "demo", () => true)).toBeNull();
     expect(withParaxDbReadOnly(root, db => db.query(`SELECT (SELECT count(*) FROM parax_local_state),
         (SELECT count(*) FROM parax_projects), (SELECT count(*) FROM parax_project_members)`).values())).toEqual([[0, 0, 0]]);
 });
@@ -534,7 +536,7 @@ test("planning reads one snapshot and a foreign plan id cannot update the body o
     const key = "tester--main-plan-20261010-000000.md";
     const first = projectStateDir(root, "first");
     const ref = seedPlan(first, key, "# Plan: Original\n");
-    const id = readPlanning(root, "first", (db, projectId, userId) => {
+    const id = withProjectRead(root, "first", (db, projectId, userId) => {
         const row = planRow(db, projectId, key);
         expect(row.created_by).toBe(userId);
         seedPlan(first, key, "# Plan: Revised\n");
@@ -542,7 +544,7 @@ test("planning reads one snapshot and a foreign plan id cannot update the body o
         return row.id;
     });
     expect(id).toBeString();
-    writePlanning(root, "second", (db, projectId, userId) => {
+    withProjectWrite(root, "second", (db, projectId, userId) => {
         const body = "# Plan: Wrong project\n";
         storePlan(db, projectId, userId, {id: id!, key, branch: "main", body, fields: parsePlan(body), supersedesId: null});
         expect(db.query("SELECT source_id FROM parax_search_fts WHERE project_id = ?").all(projectId)).toEqual([]);
@@ -579,7 +581,7 @@ test("a plan fixture accepts only a restore point in its own project", () => {
     const b = projectStateDir(root, "b");
     const body = "# Plan: B\n\n<!-- /autoplan restore point: saved -->\n";
     seedPlan(b, key, "# Plan: B\n");
-    writePlanning(root, "b", (db, id) => {
+    withProjectWrite(root, "b", (db, id) => {
         db.run(`INSERT INTO parax_plan_restores (${COMMON}, plan_id, branch, commit_sha, captured_at, original_plan)
             VALUES (${VALUES}, ?, 'main', 'commit', 'now', ?)`, ["saved", id, planRow(db, id, key).id, "# Plan: B\n"]);
     });

@@ -23,7 +23,7 @@ import {basename, isAbsolute, join, resolve} from "node:path";
 import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./recovery.ts";
 import {paraxDbPath} from "../db";
 import {isCanonicalIsoTimestamp} from "../db/records.ts";
-import {writeFileAtomic} from "../atomic-file.ts";
+import {writeFileAtomic} from "../file-write.ts";
 import {paraxStateRoot} from "../config/settings.ts";
 import {isProcessAlive, processCommand} from "../platform/process.ts";
 

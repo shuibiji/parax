@@ -6,7 +6,7 @@ import {randomUUID} from "node:crypto";
 import {existsSync, readFileSync, unlinkSync} from "node:fs";
 import {join} from "node:path";
 
-import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {safeSlug} from "../config/settings.ts";
 import {isProcessAlive, processCommand} from "../platform/process.ts";
 

@@ -12,8 +12,8 @@ import {
 import {dirname, join, resolve, sep, win32} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
-import {readParaxPackageName} from "./ownership.ts";
-import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+import {readParaxPackageName} from "./host-install.ts";
+import {withFileLock, writeFileAtomic} from "../file-write.ts";
 
 /**
  * 判断技能链接是否指向自管 Codex 运行时或旧版 ParaX 包

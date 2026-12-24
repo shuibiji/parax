@@ -6,7 +6,7 @@
 import {readFileSync, realpathSync} from "node:fs";
 
 import {collaborationPaths, deriveSlug} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git.ts";
+import {gitOutput} from "../lib/git-repo.ts";
 import {
     addTodo,
     annotateTodoFixed,

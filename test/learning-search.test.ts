@@ -3,7 +3,7 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {chmodSync, mkdirSync, mkdtempSync, rmSync} from "node:fs";
-import {readPlanning, writePlanning} from "../lib/services/plan";
+import {withProjectRead, withProjectWrite} from "../lib/db";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -73,7 +73,7 @@ beforeAll(() => {
  * @param rows 经验样本
  */
 function seed(rows: object[]): void {
-    writePlanning(join(HOME, ".parax"), SLUG, (db, project, user) => {
+    withProjectWrite(join(HOME, ".parax"), SLUG, (db, project, user) => {
         db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
             project_id, category, topic_key, insight, confidence, source, skill_name, files_json, is_trusted)
             SELECT value->>'$.key' || key, ?1, value->>'$.ts', ?1, value->>'$.ts', ?2, value->>'$.type',
@@ -201,7 +201,7 @@ test("logging after a clock rollback indexes the visible learning and its tags",
     });
     expect(child.exitCode, child.stderr.toString()).toBe(0);
     expect(search("--query", "clock")[0]?.insight).toBe("visible");
-    expect(readPlanning(DIR, SLUG, (db, project) => db.query(`SELECT source_id, content, tags
+    expect(withProjectRead(DIR, SLUG, (db, project) => db.query(`SELECT source_id, content, tags
         FROM parax_search_fts WHERE project_id = ? AND source_table = 'parax_learnings' AND title = 'clock'`)
         .values(project))).toEqual([["clock0", "visible", "tool plan source.ts"]]);
 });

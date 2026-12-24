@@ -7,7 +7,7 @@ import {dirname, join, resolve} from "node:path";
 
 import {getHostConfig} from "../hosts";
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
-import {writeFileAtomic} from "../lib/atomic-file.ts";
+import {writeFileAtomic} from "../lib/file-write.ts";
 import {generateLlmsTxt, skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
 import {CODEX_METADATA_FILE, validateHostConfig, type HostConfig} from "./host-config.ts";
 import {

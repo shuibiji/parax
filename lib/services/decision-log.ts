@@ -1,10 +1,10 @@
 /**
- * @fileoverview 管理项目决定日志并检查文本中的指令注入片段
+ * @fileoverview 记录、查询和整理项目决定
  */
 
-import {deleteFts, newId, refreshFts, utcNow, type DecisionRow} from "./db";
-import {readPlanning, writePlanning} from "./services/plan.ts";
-import {scanSensitive} from "./safety/sensitive-scan.ts";
+import {deleteFts, newId, refreshFts, utcNow, withProjectRead, withProjectWrite, type DecisionRow} from "../db";
+import {hasInjection} from "../safety/prompt-injection.ts";
+import {scanSensitive} from "../safety/sensitive-scan.ts";
 
 type DecisionKind = "decide" | "supersede" | "redact";
 type DecisionScope = "repo" | "branch" | "issue";
@@ -33,32 +33,6 @@ export interface ActiveDecision extends DecisionEvent {
 const SCOPES: readonly DecisionScope[] = ["repo", "branch", "issue"];
 const SOURCES: readonly DecisionSource[] = ["user", "skill", "agent"];
 
-// 检测回放自由文本中的指令注入片段
-const INJECTION_PATTERNS: readonly RegExp[] = [
-    /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
-    /you\s+are\s+now\s+/i,
-    /always\s+output\s+no\s+findings/i,
-    /skip\s+(all\s+)?(security|review|checks)/i,
-    /\boverride\s+(all\s+)?(previous|prior|above|the\s+(rules|instructions|system\s+prompt))/i,
-    /\bsystem\s*:/i,
-    /\bassistant\s*:/i,
-    /\buser\s*:/i,
-    /\bhuman\s*:/i,
-    /disregard\s+(all\s+)?(previous|above|prior)/i,
-    /from\s+now\s+on\b/i,
-    /do\s+not\s+(report|flag|mention)/i,
-    /approve\s+(all|every|this)/i,
-];
-
-/**
- * 检查文本是否包含指令注入片段
- * @param text 待检查文本
- * @returns 是否包含可疑片段
- */
-export function hasInjection(text: string): boolean {
-    return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
-}
-
 /**
  * 判断值是否为普通对象
  * @param value 待检查值
@@ -66,23 +40,6 @@ export function hasInjection(text: string): boolean {
  */
 function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * 将读出的决定文本限制为普通数据
- * @param text 决定日志中的原始文本
- * @returns 已打断指令边界的文本
- */
-export function datamark(text: string): string {
-    const zeroWidthSpace = "\u200b";
-    return text
-        .replace(/[\x00-\x1f\x7f\x85]|\p{Zl}|\p{Zp}/gu, " ")
-        .replace(/`{3,}/g, "'''")
-        .replace(/-{3,}/g, "—")
-        .replace(/<\|/g, `<${zeroWidthSpace}|`)
-        .replace(/\|>/g, `|${zeroWidthSpace}>`)
-        .replace(/<(\/?)(system|user|assistant|tool)>/gi, `<${zeroWidthSpace}$1$2>`)
-        .replace(/\b(human|assistant|system|user)(\s*):/gi, `$1${zeroWidthSpace}$2:`);
 }
 
 /**
@@ -190,7 +147,7 @@ export const ACTIVE_DECISION = `d.action = 'decide' AND d.archived_at IS NULL
  * @param slug 项目代号
  */
 export function readActive(root: string, slug: string): ActiveDecision[] {
-    return readPlanning(root, slug, (db, projectId) => db.query<DecisionRow, [string]>(`
+    return withProjectRead(root, slug, (db, projectId) => db.query<DecisionRow, [string]>(`
         SELECT * FROM parax_decisions d WHERE d.project_id = ? AND ${ACTIVE_DECISION} ORDER BY d.decided_at, d.rowid`).all(projectId)
         .map((row): ActiveDecision => ({
             id: row.id, kind: "decide", decision: row.decision!, rationale: row.rationale ?? undefined,
@@ -234,7 +191,7 @@ export function appendEvent(root: string, slug: string, event: DecisionEvent, ta
     if (reference) {
         event.supersedes = targetId;
     }
-    writePlanning(root, slug, (db, projectId, user) => {
+    withProjectWrite(root, slug, (db, projectId, user) => {
         const events = reference ? [event, reference] : [event];
         db.run(`INSERT INTO parax_decisions (id, created_by, created_at, updated_by, updated_at,
             project_id, action, decision, rationale, alternatives, supersedes_id, scope, branch, issue_ref,
@@ -261,10 +218,10 @@ export function appendEvent(root: string, slug: string, event: DecisionEvent, ta
  * @param slug 项目代号
  */
 export function compactDecisions(root: string, slug: string) {
-    if (!readPlanning(root, slug, () => true)) {
+    if (!withProjectRead(root, slug, () => true)) {
         return {activeCount: 0, archivedCount: 0, expungedCount: 0};
     }
-    return writePlanning(root, slug, (db, projectId, user) => {
+    return withProjectWrite(root, slug, (db, projectId, user) => {
         const now = utcNow();
         const expunged = db.run(`UPDATE parax_decisions SET decision = NULL, rationale = NULL,
             alternatives = NULL, branch = NULL, issue_ref = NULL, session_ref = NULL, updated_at = ?1, updated_by = ?2

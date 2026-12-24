@@ -7,7 +7,8 @@ import {dirname, join} from "node:path";
 
 import {designRow, designScope} from "../../lib/design/design-records.ts";
 import {readImageMetadata} from "../../lib/image-metadata.ts";
-import {mockupPaths, readPlanning, type readStoredPlan} from "../../lib/services/plan.ts";
+import {withProjectRead} from "../../lib/db";
+import {mockupPaths, type readStoredPlan} from "../../lib/services/plan.ts";
 import type {SkillFixture} from "./e2e-fixture.ts";
 
 // 设计与正式方案共用的测试项目代号
@@ -20,7 +21,7 @@ export const DESIGN_FIXTURE_SLUG = "fixture";
  */
 export function fixtureDesignRow(designDir: string, kind: "approval" | "finalized" | "taste" | "feedback-pending") {
     const {root, slug, runKey} = designScope(designDir);
-    return readPlanning(root, slug, (db, project) => designRow(db, project, kind, kind === "taste" ? null : runKey));
+    return withProjectRead(root, slug, (db, project) => designRow(db, project, kind, kind === "taste" ? null : runKey));
 }
 
 /**

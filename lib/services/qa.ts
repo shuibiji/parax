@@ -4,9 +4,9 @@
 import {spawnSync} from "node:child_process";
 import {
     assertProjectSlug, findProject, findProjectRowById, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, refreshFts, utcNow,
-    withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
+    withParaxDb, withParaxDbReadOnly, withTransaction, withProjectRead, withProjectWrite, type QaRunRow,
 } from "../db";
-import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan.ts";
+import {PLAN_FILE_PATTERN} from "./plan.ts";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {
@@ -20,7 +20,7 @@ import {
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {parseVisualComparison, visualReference} from "./qa-visual-comparison.ts";
-import {writeFileAtomic} from "../atomic-file.ts";
+import {writeFileAtomic} from "../file-write.ts";
 import {deriveSlug, PARAX_ENV} from "../config/settings.ts";
 import {redactText, sensitiveKey} from "../safety/sensitive-scan.ts";
 
@@ -261,7 +261,7 @@ function withQaRunTransaction<T>(runDir: string, action: (run: QaRun, save: () =
     if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`cannot read QA run in ${dir}`);
     }
-    return writePlanning(root, slug, (db, project, user) => {
+    return withProjectWrite(root, slug, (db, project, user) => {
         const row = findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, id);
         const run = storedRun(dir, row);
         return action(run, () => {
@@ -811,7 +811,7 @@ export function createQaRun(options: {
     if (existsSync(runDir) && !lstatSync(runDir).isDirectory()) {
         throw new Error(`invalid QA run candidate: ${runDir}`);
     }
-    return writePlanning(options.stateRoot, options.slug, (db, project, user) => {
+    return withProjectWrite(options.stateRoot, options.slug, (db, project, user) => {
         const row = findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, runId);
         if (row) {
             const existing = storedRun(runDir, row);
@@ -903,7 +903,7 @@ function storedRun(dir: string, row: QaRunRow | null): QaRun {
  */
 export function readQaRun(runDir: string): QaRun {
     const {dir, root, slug, id} = qaLocation(runDir);
-    return storedRun(dir, readPlanning(root, slug, (db, project) => findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, id)));
+    return storedRun(dir, withProjectRead(root, slug, (db, project) => findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, id)));
 }
 
 /**
@@ -1388,7 +1388,7 @@ export function checkQaRunSnapshot(run: QaRun, expected: QaCurrentExpectation): 
  */
 export function listQaRuns(stateRoot: string, slug: string): ListedQaRun[] {
     const root = join(projectStateDir(stateRoot, slug), QA_RUNS_DIR);
-    const rows = readPlanning(stateRoot, slug, (db, project) => db.query<QaRunRow, [string]>(
+    const rows = withProjectRead(stateRoot, slug, (db, project) => db.query<QaRunRow, [string]>(
         "SELECT * FROM parax_qa_runs WHERE project_id = ? ORDER BY created_at, id",
     ).all(project)) ?? [];
     return rows.map((row) => {

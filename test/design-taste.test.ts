@@ -9,7 +9,7 @@ import {dirname, join} from "node:path";
 
 import {saveDesign} from "../lib/design/design-records.ts";
 import {readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
-import {writePlanning} from "../lib/services/plan.ts";
+import {withProjectWrite} from "../lib/db";
 
 const roots: string[] = [];
 const NOW = new Date("2026-09-10T10:00:00.000Z");
@@ -61,7 +61,7 @@ function seedFonts(fx: ReturnType<typeof fixture>, action: "approved" | "rejecte
     const dimensions = emptyDimensions();
     const meta = {version: 1, updated_at: NOW.toISOString(), sessions,
         dimensions: {...dimensions, fonts: {...dimensions.fonts, [action]: fonts}}};
-    writePlanning(fx.stateRoot, fx.slug, (db, project, user) =>
+    withProjectWrite(fx.stateRoot, fx.slug, (db, project, user) =>
         saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
 }
 
@@ -225,7 +225,7 @@ describe("design taste profile", () => {
             profile.sessions.fill(profile.sessions[0]!);
         }
         const content = typeof patch === "string" ? patch : JSON.stringify(profile);
-        writePlanning(fx.stateRoot, fx.slug, (db, project) => {
+        withProjectWrite(fx.stateRoot, fx.slug, (db, project) => {
             db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ?", [content, project]);
         });
         expect(() => readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toThrow();

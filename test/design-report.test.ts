@@ -1,8 +1,7 @@
 /**
  * @fileoverview 验证设计报告的准确节点更新、结构边界和基线消费
  */
-import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/services/plan";
+import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, test} from "bun:test";
 import {mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
@@ -37,7 +36,7 @@ function fixture() {
         evidence: [image], observation: "Synthetic touch-target observation", recommendation: "Use a 44px target"};
     const project = join(root, "projects", "fixture");
     const content = (kind = "audit") => projectRows(project, "SELECT content FROM parax_designs WHERE kind = ?", kind)[0]?.content as string;
-    const replace = (text: string) => writePlanning(root, "fixture", (db, id) => {
+    const replace = (text: string) => withProjectWrite(root, "fixture", (db, id) => {
         db.run("UPDATE parax_designs SET content = ? WHERE project_id = ? AND kind = 'audit'", [text, id]);
     });
     const baselineJson = () => projectRows(project, `SELECT meta_json FROM parax_designs
@@ -408,7 +407,7 @@ describe("Design report structural contract", () => {
         const project = join(root, "projects", "fixture");
         const reportPath = join(project, "designs/design-audit-20260822/design-audit-example.invalid.md");
         expect(projectRows(project, "SELECT kind FROM parax_designs")).toEqual([]);
-        writePlanning(root, "other", () => {});
+        withProjectWrite(root, "other", () => {});
         expect(() => writeDesignReportSection(reportPath, "First Impression", {body: "Queue layout"}))
             .toThrow(`design report not found: ${reportPath}`);
         expect(withParaxDbReadOnly(root, db => findProject(db, "fixture"))).toBeNull();
@@ -571,7 +570,7 @@ describe("Design report structural contract", () => {
     test("requires the persisted Phase 6 baseline before writing an index", () => {
         const fx = fixture();
         completeBaseline(fx);
-        writePlanning(fx.root, "fixture", (db, id) => {
+        withProjectWrite(fx.root, "fixture", (db, id) => {
             db.run("DELETE FROM parax_designs WHERE project_id = ? AND kind = 'baseline'", [id]);
         });
         const bytes = fx.content();
@@ -585,7 +584,7 @@ describe("Design report structural contract", () => {
             const fx = fixture();
             const baseline = completeBaseline(fx);
             const bytes = fx.content();
-            writePlanning(fx.root, "fixture", (db, id) => {
+            withProjectWrite(fx.root, "fixture", (db, id) => {
                 db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ? AND kind = 'baseline'",
                     [JSON.stringify({...baseline.baseline, ...patch}), id]);
             });

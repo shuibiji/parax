@@ -7,9 +7,10 @@ import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Database} from "bun:sqlite";
-import {readPlanning} from "../lib/services/plan";
-import {appendEvent, compactDecisions, createDecision, createReference, datamark, filterByScope,
-    readActive, type ActiveDecision} from "../lib/decision-log";
+import {withProjectRead} from "../lib/db";
+import {appendEvent, compactDecisions, createDecision, createReference, filterByScope,
+    readActive, type ActiveDecision} from "../lib/services/decision-log";
+import {datamark} from "../lib/safety/prompt-injection.ts";
 
 /**
  * 生成固定决定事件
@@ -181,7 +182,7 @@ test("rolls back the replacement and both indexes when retiring the original fai
             Database.prototype.run = run;
         }
         expect(readActive(root, "project")).toEqual([original]);
-        expect(readPlanning(root, "project", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id)))
+        expect(withProjectRead(root, "project", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id)))
             .toEqual([{title: "First"}]);
     } finally {
         rmSync(root, {recursive: true, force: true});
@@ -207,7 +208,7 @@ test("references and compaction affect only decisions in their own project", () 
         expect(readActive(root, "a")).toEqual([]);
         expect(compactDecisions(root, "a")).toEqual({activeCount: 0, archivedCount: 0, expungedCount: 1});
         expect(compactDecisions(root, "a")).toEqual({activeCount: 0, archivedCount: 0, expungedCount: 0});
-        expect(readPlanning(root, "a", (db, id) => db.query(`SELECT action, decision, supersedes_id FROM parax_decisions
+        expect(withProjectRead(root, "a", (db, id) => db.query(`SELECT action, decision, supersedes_id FROM parax_decisions
             WHERE project_id = ? ORDER BY rowid`).all(id))).toEqual([
             {action: "decide", decision: first.decision, supersedes_id: null},
             {action: "decide", decision: null, supersedes_id: first.id},
@@ -215,8 +216,8 @@ test("references and compaction affect only decisions in their own project", () 
             {action: "redact", decision: null, supersedes_id: peer.id},
             {action: "redact", decision: null, supersedes_id: next.id},
         ]);
-        expect(readPlanning(root, "a", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id))).toEqual([]);
-        expect(readPlanning(root, "b", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id)))
+        expect(withProjectRead(root, "a", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id))).toEqual([]);
+        expect(withProjectRead(root, "b", (db, id) => db.query("SELECT title FROM parax_search_fts WHERE project_id = ?").all(id)))
             .toEqual([{title: peer.decision}]);
     } finally {
         rmSync(root, {recursive: true, force: true});

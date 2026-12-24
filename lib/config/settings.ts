@@ -9,10 +9,11 @@ import {isDeepStrictEqual} from "node:util";
 
 import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "../safety/branch-guard.ts";
 import {
-    ensureLocalIdentity, ensureProject, findProject, newId, normalizeGitRemote, paraxDbPath, projectStateDir, utcNow,
+    ensureLocalIdentity, ensureProject, findProject, newId, paraxDbPath, projectStateDir, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction,
     type ProjectConfigRow, type ProjectRow, type UserConfigRow,
 } from "../db";
+import {normalizeGitRemote} from "../git-repo.ts";
 import {DEFAULT_MAX_CONCURRENCY} from "../orchestrator/runtime-types";
 
 // 状态根目录和项目代号共用的环境变量名
@@ -302,19 +303,6 @@ export function slugify(input: string): string {
         .replace(/-+/g, "-")
         .replace(/^-|-$/g, "");
     return s.length > 0 && !/^\.+$/.test(s) ? s : "unknown";
-}
-
-/**
- * 将 Git 分支名转换为安全文件名片段
- * @param raw 原始分支名
- * @returns 清理后的分支名或 unknown
- */
-export function sanitizeBranch(raw: string): string {
-    const cleaned = raw
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-    return cleaned.length ? cleaned : "unknown";
 }
 
 /**

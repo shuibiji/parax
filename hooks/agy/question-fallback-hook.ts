@@ -2,7 +2,7 @@
 /**
  * @fileoverview 为 AGY 未能取得答案的原生提问返回公共降级指引
  */
-import {directiveFor, hasAgyAnswers, isErrorResponse, readSessionKind} from "../../lib/question-fallback.ts";
+import {directiveFor, hasAgyAnswers, isErrorResponse, readSessionKind} from "../../lib/platform/question-fallback.ts";
 
 /**
  * 保留用户取消和有效答复，识别单题或多题中跳过的答案

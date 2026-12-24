@@ -16,8 +16,7 @@ import {
 import {continueCapturedSession, mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {listContextCheckpoints, readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/services/context-checkpoint";
-import {readPlanning, writePlanning} from "../lib/services/plan";
-import {newId, projectStateDir} from "../lib/db";
+import {newId, projectStateDir, withProjectRead, withProjectWrite} from "../lib/db";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands";
 
 const REPO = join(import.meta.dir, "..");
@@ -97,7 +96,7 @@ function checkpointCalls(result: SkillRunResult, action: string) {
  * @param checkpoint 检查点正文和元数据
  */
 function seedCheckpoint(directory: string, key: string, checkpoint: ContextCheckpoint) {
-    writePlanning(dirname(dirname(directory)), basename(directory), (db, project, user) => {
+    withProjectWrite(dirname(dirname(directory)), basename(directory), (db, project, user) => {
         db.run(`INSERT INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at,
             user_id, project_id, checkpoint_key, branch, title, status, content)
             VALUES (?1, ?2, ?3, ?2, ?3, ?2, ?4, ?5, ?6, ?7, ?8, ?9)`,
@@ -113,7 +112,7 @@ function seedCheckpoint(directory: string, key: string, checkpoint: ContextCheck
  */
 function storedBody(path: string) {
     const dir = dirname(path);
-    return readPlanning(dirname(dirname(dir)), basename(dir), (db, project, user) => db.query<{content: string}, string[]>(
+    return withProjectRead(dirname(dirname(dir)), basename(dir), (db, project, user) => db.query<{content: string}, string[]>(
         "SELECT content FROM parax_context_checkpoints WHERE project_id = ? AND user_id = ? AND checkpoint_key = ?",
     ).get(project, user, basename(path))!.content)!;
 }
@@ -208,7 +207,7 @@ async function checkChoice(first: SkillRunResult, path: string, body: string, ch
     if (choice === "Full file") {
         body = renderContextCheckpoint({...readContextCheckpoint(path, dirname(path)), notes: "A note saved after the question."});
         const dir = dirname(path);
-        writePlanning(env.PARAX_STATE_ROOT!, basename(dir), (db, project, user) => {
+        withProjectWrite(env.PARAX_STATE_ROOT!, basename(dir), (db, project, user) => {
             db.run(`UPDATE parax_context_checkpoints SET content = ?
                 WHERE project_id = ? AND user_id = ? AND checkpoint_key = ?`,
             [body.replace('branch: "branch-b"', "branch: branch-b"), project, user, basename(path)]);

@@ -10,7 +10,7 @@ import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
 import {saveDesign} from "../lib/design/design-records.ts";
-import {writePlanning} from "../lib/services/plan.ts";
+import {withProjectWrite} from "../lib/db";
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
@@ -298,7 +298,7 @@ describe("design artifact CLI", () => {
         expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
         writeFileSync(board.images[0]!, TINY_PNG);
         json(run(fx, ["approval", "write", board.designDir, input], {}));
-        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run("UPDATE parax_designs SET meta_json = '{broken' WHERE project_id = ?", [id]);
         });
         expect(run(fx, ["approval", "read", board.designDir], {}).status).not.toBe(0);
@@ -446,7 +446,7 @@ describe("design artifact CLI", () => {
         const board = comparison(fx);
         const project = join(fx.stateRoot, "projects/owner-repo");
         json(run(fx, ["taste", "approved", board.images[0]!], {}));
-        writePlanning(fx.stateRoot, "owner-repo", (db, id) => {
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run("UPDATE parax_designs SET meta_json = '{broken' WHERE project_id = ?", [id]);
         });
         const args = action === "show" ? ["taste", action] : ["taste", action, board.images[0]!];
@@ -468,7 +468,7 @@ describe("design artifact CLI", () => {
         const empty = {approved: [], rejected: []};
         const meta = {version: 1, updated_at: ts, sessions: [],
             dimensions: {fonts: {approved: [], rejected}, colors: empty, layouts: empty, aesthetics: empty}};
-        writePlanning(fx.stateRoot, "owner-repo", (db, project, user) =>
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project, user) =>
             saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
         const check = json(run(fx, args, {}));
         expect(check.conflicts).toEqual([expect.stringContaining('"Geist" was rejected with stored confidence 0.75')]);
@@ -486,7 +486,7 @@ describe("design artifact CLI", () => {
         const empty = {approved: [], rejected: []};
         const meta = {version: 1, updated_at: ts, sessions,
             dimensions: {fonts: {approved: [], rejected}, colors: empty, layouts: empty, aesthetics: empty}};
-        writePlanning(fx.stateRoot, "owner-repo", (db, project, user) =>
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project, user) =>
             saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
         const result = run(fx, ["taste", "approved", board.images[2]!, "--reason", "fonts: GEIST"], {});
         const payload = json(result);

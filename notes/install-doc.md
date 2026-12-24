@@ -55,7 +55,7 @@ irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
 
 ## Ownership and Commands
 
-`lib/platform/ownership.ts` 只记录 `{method:"release", baseUrl}` 或 `{method:"git", source}`。`setup.ts --help` 先于来源解析返回。Git 源码直接运行 `bun setup.ts`：未设 `PARAX_INSTALL_METHOD` 且源码根目录有 `.git` 时，`source` 取源码根的绝对路径。新终端从 release 归档运行 `parax setup` 且没有来源环境时，沿用宿主记录的 `baseUrl`，无记录用默认基址。Git 安装无需写 release 的版本指针。
+`lib/platform/host-install.ts` 只记录 `{method:"release", baseUrl}` 或 `{method:"git", source}`。`setup.ts --help` 先于来源解析返回。Git 源码直接运行 `bun setup.ts`：未设 `PARAX_INSTALL_METHOD` 且源码根目录有 `.git` 时，`source` 取源码根的绝对路径。新终端从 release 归档运行 `parax setup` 且没有来源环境时，沿用宿主记录的 `baseUrl`，无记录用默认基址。Git 安装无需写 release 的版本指针。
 
 Setup 和 CLI 启动 Bun 子进程时使用 `process.execPath`。浏览器安装从包内运行 `node_modules/playwright/cli.js install chromium`；Windows 浏览器探针缺 Node 时照实报错。Setup、Doctor、Uninstall 判断受管路径时采用本机路径分隔符。安装与卸载使用 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` 和 `${CODEX_HOME:-$HOME/.codex}`，拒绝相对写入根。Codex 的 Hooks 位于配置根，Skills 优先取显式 `PARAX_SKILLS_ROOT`，缺省取配置根下的 `skills`。Setup 通过 `PARAX_CODEX_INSTALL_SKILLS_ROOT` 把实际发现目录交给生成器，安装正文中的跨技能引用优先取运行时 `PARAX_SKILLS_ROOT`，缺省用该发现目录。写 Claude `hooks.json` 时先解析再序列化，保留 Windows 路径的含义。
 

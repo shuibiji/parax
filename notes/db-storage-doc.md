@@ -141,8 +141,8 @@ flowchart TD
 | Identity | `ensureLocalIdentity(db)` 复用 `current_user_id`、`current_machine_id`。首次在同一事务写入用户、设备和两条 KV，返回 `{userId, machineId}`。用户名依次取 `USER`、`USERNAME` 或 `local`，版本缺失或为空记为 `unknown` |
 | Project | `findProject(db, slug)` 纯读，缺席返回 `null`。`ensureProject(db, input)` 校验代号并在同一事务确认远端归属。新项目登记发起人为成员，复用项目保留原成员。省略主仓或镜像时保留对应地址，首次缺省为 `NULL` 和 `[]` |
 | Local path | 调用方仅在授权写入时传主仓绝对路径 `localPath`，受管临时树省略该值。拒绝空串、纯空白与相对路径。新项目可留空，已有项目只在 `local_path IS NULL` 且传入路径时同连接回填，已有路径保持原值 |
-| Remote ownership | `normalizeGitRemote(raw)` 去协议、用户信息和 `.git` 后缀，主机名小写，路径保留大小写，SSH 简写分隔符转为斜杠，保留端口。一次查询检查其他项目的主仓和镜像，按输入顺序报首个冲突 |
+| Remote ownership | [Git 仓库](../lib/git-repo.ts)的 `normalizeGitRemote(raw)` 去协议、用户信息和 `.git` 后缀，主机名小写，路径保留大小写，SSH 简写分隔符转为斜杠，保留端口。一次查询检查其他项目的主仓和镜像，按输入顺序报首个冲突 |
 | Project records | `findProjectRowById(db, table, projectId, id)` 仅接受上述 15 张项目产物表，按项目和主键查询，缺席返回 `null`。成员表、全局表、运行表和全文索引均排除 |
-| Planning | [规划入口](../lib/services/plan.ts)的 `writePlanning` 与 `readPlanning` 均传 `(db, projectId, userId)`。写入时身份、项目、成员、方案和索引共用一次事务；读取时用同一只读快照。按项目取前件、修订原行及定位附图，未命中修订目标时不写索引 |
+| Project access | [项目读写入口](../lib/db/records.ts)的 `withProjectWrite` 与 `withProjectRead` 均传 `(db, projectId, userId)`。写入时身份、项目、成员、方案和索引共用一次事务；读取时用同一只读快照。按项目取前件、修订原行及定位附图，未命中修订目标时不写索引 |
 | Plan reference | `formatPlanRef(slug, planKey)` 生成 `parax-plan://<slug>/<plan_key>`，`parsePlanRef(ref)` 返回 `{slug, planKey}`。两段均遵循项目代号字符规则。POSIX 和 Win32 均可用 `basename` 取编号，用 `basename(dirname(ref))` 取项目代号 |
 | Full text | 正文和索引同事务维护。`deleteFts(db, projectId, sourceTable, sourceId)` 按三列撤下记录；`refreshFts(db, row)` 按同一组键先删后插，检索时同样限定项目 |

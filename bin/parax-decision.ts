@@ -10,13 +10,13 @@ import {
     compactDecisions,
     createDecision,
     createReference,
-    datamark,
     filterByScope,
     readActive,
     type ActiveDecision,
-} from "../lib/decision-log.ts";
+} from "../lib/services/decision-log.ts";
+import {datamark} from "../lib/safety/prompt-injection.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git.ts";
+import {gitOutput} from "../lib/git-repo.ts";
 
 // 读出决定时需要限制为普通数据的字段
 const DATAMARK_FIELDS = [

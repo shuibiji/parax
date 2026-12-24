@@ -47,7 +47,7 @@ import {
     legacyCodexRuntimeRoot,
     removeCodexPlugin,
 } from "../lib/platform/codex-plugin.ts";
-import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
     pathEntryExists,
@@ -59,7 +59,7 @@ import {
     PARAX_PACKAGE_NAME,
     readRuntimeOwnership,
     UPDATE_STATE_FILES,
-} from "../lib/platform/ownership.ts";
+} from "../lib/platform/host-install.ts";
 import {VERSION_PATTERN} from "../lib/services/version.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 

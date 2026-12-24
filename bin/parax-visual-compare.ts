@@ -28,9 +28,9 @@ import {
 import {extractCaseVisualTargets} from "../lib/services/case-visual-target.ts";
 import {qaProjectSlug} from "../lib/services/qa.ts";
 import {paraxStateRoot} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git.ts";
+import {gitOutput} from "../lib/git-repo.ts";
 import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/services/plan.ts";
-import {readPlanCase} from "./parax-review-log.ts";
+import {readPlanCase} from "../lib/services/case.ts";
 
 /**
  * 读取必填环境变量

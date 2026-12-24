@@ -96,7 +96,7 @@ flowchart TD
 
 写事务内，`findJob`、`readBatchSnapshot` 和 `listActiveJobRuns` 直接使用当前 `db`，可见本事务尚未提交的更新。事务外按绝对路径 `stateRoot` 查询运行表时使用[只读快照](db-storage-doc.md#connection-flow)，仅查看已提交的数据。定位并行批次的项目归属也使用只读快照。
 
-[业务证据查询](../lib/orchestrator/runtime-evidence.ts)只使用调用方传入的连接，读取项目、方案、阶段任务、CASE、评审、QA 和测试凭证。分工确认随建批事务读回，Ship QA 复用通过 `readPlanning` 读取 CASE 时间。
+[业务证据查询](../lib/orchestrator/runtime-evidence.ts)只使用调用方传入的连接，读取项目、方案、阶段任务、CASE、评审、QA 和测试凭证。分工确认随建批事务读回，Ship QA 复用通过 [`withProjectRead`](../lib/db/records.ts) 读取 CASE 时间。
 
 | API | Contract and consumer |
 |---|---|

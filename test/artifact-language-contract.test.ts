@@ -10,7 +10,7 @@ import {
     DESIGN_SYSTEM_HEADINGS,
     parseDesignSystem,
 } from "../lib/design/design-system.ts";
-import {writeJson} from "../lib/atomic-file.ts";
+import {writeJson} from "../lib/file-write.ts";
 import {
     addTodo,
     TODO_OPTIONAL_FIELDS,

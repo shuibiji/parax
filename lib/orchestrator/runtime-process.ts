@@ -9,7 +9,7 @@ import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state.ts";
 import {PARAX_ENV} from "../config/settings";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {newId, projectStateDir, utcNow, withSqliteBusyRetry} from "../db";
-import {SESSION_KIND_ENV} from "../question-fallback";
+import {SESSION_KIND_ENV} from "../platform/question-fallback";
 import {listJobRuns} from "./runtime-store";
 import {
     JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus,

@@ -9,10 +9,11 @@ import {getHostConfig} from "../../hosts";
 import {resolveExternalRoute} from "../agents/routes";
 import {AGENT_NAMES} from "../agents/driver";
 import {
-    ensureProject, findProject, normalizeGitRemote, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
+    ensureProject, findProject, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
     withSqliteBusyRetry, withTransaction, type JobRow, type JobRunRow,
 } from "../db";
-import {filterByScope, readActive} from "../decision-log";
+import {normalizeGitRemote} from "../git-repo.ts";
+import {filterByScope, readActive} from "../services/decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
 import {

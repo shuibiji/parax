@@ -5,8 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {paraxDbPath} from "../lib/db";
-import {readPlanning} from "../lib/services/plan.ts";
+import {paraxDbPath, withProjectRead} from "../lib/db";
 import {DESIGN_FIXTURE_SLUG} from "./helpers/design-plan-e2e-fixture.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -135,7 +134,7 @@ test("body uses the approved font size", () => {
             const path = verification?.output.match(/recorded label=css exit=0 ledger=(.+?) log=/)?.[1];
             const stateRoot = join(fx.root, ".parax");
             expect(path).toBe(paraxDbPath(stateRoot));
-            const evidence = readPlanning(stateRoot, DESIGN_FIXTURE_SLUG, (db, project) => db.query(
+            const evidence = withProjectRead(stateRoot, DESIGN_FIXTURE_SLUG, (db, project) => db.query(
                 `SELECT exit_code FROM parax_test_evidence WHERE project_id = ? AND branch = ? AND label = ? AND command = ?`,
             ).all(project, "main", "css", command));
             expect(evidence).toContainEqual({exit_code: 0});

@@ -5,10 +5,10 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
-import {ensureProject, projectStateDir, withParaxDb} from "../lib/db";
-import {readPlanning} from "../lib/services/plan";
+import {ensureProject, projectStateDir, withParaxDb, withProjectRead} from "../lib/db";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {deriveSlug, paraxStateRoot, sanitizeBranch, slugCacheKey, slugify} from "../lib/config/settings.ts";
+import {deriveSlug, paraxStateRoot, slugCacheKey, slugify} from "../lib/config/settings.ts";
+import {sanitizeBranch} from "../lib/git-repo.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-slug.ts");
@@ -465,7 +465,7 @@ describe("project directories", () => {
         const runId = tasks.out.match(/^PHASE_TASKS_PUBLISHED=(.+)$/m)![1]!;
         const restoreId = restore.out.match(/^RESTORE_FILE=(.+)$/m)![1]!;
         const decisionId = JSON.parse(decided.out).id;
-        expect(readPlanning(fx.state, slug, (db, projectId) => db.query(`
+        expect(withProjectRead(fx.state, slug, (db, projectId) => db.query(`
             SELECT t.phase, r.branch, d.decision FROM parax_phase_tasks t
             JOIN parax_plan_restores r ON r.project_id = t.project_id AND r.plan_id = t.plan_id
             JOIN parax_decisions d ON d.project_id = t.project_id

@@ -10,8 +10,7 @@ import {constants} from "node:os";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, safeSlug} from "../lib/config/settings";
 import {scanSensitive} from "../lib/safety/sensitive-scan";
 import {resolveVersionPath} from "../lib/services/version";
-import {newId, paraxDbPath, projectStateDir, utcNow, type TestEvidenceRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/services/plan";
+import {newId, paraxDbPath, projectStateDir, utcNow, withProjectRead, withProjectWrite, type TestEvidenceRow} from "../lib/db";
 
 /**
  * 执行只读 Git 查询，保留失败诊断
@@ -155,7 +154,7 @@ async function run(label: string, args: string[]) {
     if (dest) {
         const {root, slug, branch, directory} = dest;
         try {
-            writePlanning(root, slug, (db, project, user) => {
+            withProjectWrite(root, slug, (db, project, user) => {
                 db.run(`INSERT INTO parax_test_evidence (id, created_by, created_at, updated_by, updated_at,
                     project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty, log_rel_path)
                     VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
@@ -266,7 +265,7 @@ function check(argv: string[]) {
     assertAbsoluteStateRoot();
     const {root, slug, branch, directory} = paths();
     // 每个标签先取最后追加的一条，再判断能否复用
-    const rows = readPlanning(root, slug, (db, project) => db.query<TestEvidenceRow, [string, string, string | null]>(`
+    const rows = withProjectRead(root, slug, (db, project) => db.query<TestEvidenceRow, [string, string, string | null]>(`
         WITH labels(label) AS (
             SELECT value FROM json_each(?3)
             UNION ALL

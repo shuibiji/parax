@@ -6,7 +6,7 @@ import {mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join, resolve} from "node:path";
 import {agyActive, agySessionDir} from "../../bin/parax-agy-safety.ts";
 import {CAREFUL_VERDICT, checkCareful} from "../../lib/safety/careful.ts";
-import {writeFileAtomic} from "../../lib/atomic-file.ts";
+import {writeFileAtomic} from "../../lib/file-write.ts";
 import {checkFreezeBoundary, freezeProjectSlug, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
 
 interface SafetyEvent {

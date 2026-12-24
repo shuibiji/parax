@@ -161,7 +161,7 @@ printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
 const {pathToFileURL} = await import("node:url");
-const {readPlanCase} = await import(pathToFileURL(`${root}/bin/parax-review-log.ts`).href);
+const {readPlanCase} = await import(pathToFileURL(`${root}/lib/services/case.ts`).href);
 const snapshot = await Bun.stdin.json();
 const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?

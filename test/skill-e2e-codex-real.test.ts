@@ -20,7 +20,7 @@ import {delimiter, isAbsolute, join, relative} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 import {applyConfigChanges, currentConfigMenuSpecs} from "../bin/parax-config.ts";
-import {readPlanning} from "../lib/services/plan.ts";
+import {withProjectRead} from "../lib/db";
 import {readUserConfig, writeProjectSettings} from "../lib/config/settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
@@ -337,8 +337,8 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     function configRows() {
         return {
             user: readUserConfig(env),
-            agents: readPlanning(state, env.PARAX_PROJECT_SLUG, db => db.query("SELECT * FROM parax_agents ORDER BY code").all()),
-            project: readPlanning(state, env.PARAX_PROJECT_SLUG, (db, id) =>
+            agents: withProjectRead(state, env.PARAX_PROJECT_SLUG, db => db.query("SELECT * FROM parax_agents ORDER BY code").all()),
+            project: withProjectRead(state, env.PARAX_PROJECT_SLUG, (db, id) =>
                 db.query("SELECT * FROM parax_project_configs WHERE project_id = ?").get(id)),
         };
     }

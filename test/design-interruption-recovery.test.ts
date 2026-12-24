@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证设计产物从中断状态恢复到完整元数据
  */
-import {writePlanning} from "../lib/services/plan";
+import {withProjectWrite} from "../lib/db";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -46,7 +46,7 @@ describe("Design artifact interruption recovery", () => {
             pretext_tier: "Simple layout", framework: "vanilla", iterations: 0, screen: "dashboard"};
         writeFileSync(staged, "<!doctype html><title>Dashboard</title>\n");
         const first = writeFinalizedDesign({designDir, input, stagedPath: staged, branch: "main"});
-        writePlanning(stateRoot, "owner-repo", (db, project) => {
+        withProjectWrite(stateRoot, "owner-repo", (db, project) => {
             db.run("DELETE FROM parax_designs WHERE project_id = ?", [project]);
         });
         expect(existsSync(first.metadata.html_file)).toBe(true);

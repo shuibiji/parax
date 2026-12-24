@@ -3,8 +3,7 @@
  */
 import {describe, test, expect, beforeEach, afterEach} from "bun:test";
 import {mkdtempSync, rmSync, existsSync} from "node:fs";
-import type {LearningRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/services/plan";
+import {withProjectRead, withProjectWrite, type LearningRow} from "../lib/db";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 
@@ -72,7 +71,7 @@ function search(...args: string[]): Array<Record<string, unknown>> {
  * 读取当前项目的所有经验行
  */
 function persistedRows() {
-    return readPlanning(join(HOME, ".parax"), SLUG, (db, project) =>
+    return withProjectRead(join(HOME, ".parax"), SLUG, (db, project) =>
         db.query<LearningRow, [string]>("SELECT * FROM parax_learnings WHERE project_id = ?").all(project))!;
 }
 
@@ -224,7 +223,7 @@ describe("learning input validation and stored-record reading", () => {
     });
 
     test("matches only string insights and string array members without rewriting stored values", () => {
-        writePlanning(join(HOME, ".parax"), SLUG, (db, project, user) => {
+        withProjectWrite(join(HOME, ".parax"), SLUG, (db, project, user) => {
             db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
                 project_id, category, topic_key, insight, confidence, files_json) VALUES
                 ('old', ?1, ?2, ?1, ?2, ?3, 'tool', 'old', X'39', 8, '"not-an-array"'),

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 核对并记录宿主运行时目录的 ParaX 所有权
+ * @fileoverview 管理宿主安装目录、安装来源和运行时归属标记
  */
 
 import {lstatSync, readFileSync, readlinkSync} from "node:fs";
@@ -7,7 +7,7 @@ import {homedir} from "node:os";
 import {dirname, isAbsolute, join, resolve} from "node:path";
 import type {HostConfig} from "../../scripts/host-config.ts";
 import {routingInstructionPath} from "./skill-routing-files.ts";
-import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../file-write.ts";
 
 // 正式发行包名
 export const PARAX_PACKAGE_NAME = "parax-skills";
@@ -154,7 +154,7 @@ function parseRuntimeOwnership(value: unknown): RuntimeOwnershipMarker | null {
  * @param value 待检查值
  * @returns 是否为已知 ParaX 包名
  */
-export function isParaxPackageName(value: unknown): value is string {
+function isParaxPackageName(value: unknown): value is string {
     return typeof value === "string" && ["parax", PARAX_PACKAGE_NAME].includes(value);
 }
 

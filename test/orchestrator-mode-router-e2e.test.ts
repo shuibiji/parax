@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
-import {appendEvent, createDecision} from "../lib/decision-log";
+import {appendEvent, createDecision} from "../lib/services/decision-log";
 import {
     claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
@@ -236,7 +236,7 @@ if (skill===process.env.UNPUBLISHED) {
     }
     const switching = (scenario==='switch' || scenario==='switch-repair') && git('branch','--show-current')==='feature';
     if (switching) {
-        const {createDecision,appendEvent}=await import('${root}/lib/decision-log');
+        const {createDecision,appendEvent}=await import('${root}/lib/services/decision-log');
         appendEvent(stateRoot,'app',createDecision({decision:'Switch to topic',source:'user',scope:'branch',branch:'feature',session:input.jobId},{}));
         git('switch','-qc','topic');
         git('-C',h+'/origin.git','branch','topic',commit);

@@ -9,10 +9,11 @@ import {fileURLToPath, pathToFileURL} from "node:url";
 import {validateBrowserUrl} from "../browser/browser-commands.ts";
 import {readImageMetadata} from "../image-metadata.ts";
 import type {Database} from "bun:sqlite";
-import {type DesignRow, findProject, projectStateDir, withParaxDbReadOnly} from "../db";
+import {type DesignRow, findProject, projectStateDir, withParaxDbReadOnly, withProjectRead, withProjectWrite} from "../db";
 import {designScope, designRow, saveDesign} from "./design-records.ts";
-import {projectPlanRef, readPlanning, writePlanning} from "../services/plan.ts";
-import {sanitizeBranch, slugify} from "../config/settings.ts";
+import {projectPlanRef} from "../services/plan.ts";
+import {slugify} from "../config/settings.ts";
+import {sanitizeBranch} from "../git-repo.ts";
 import {redactText, redactUrl} from "../safety/sensitive-scan.ts";
 
 /**
@@ -560,7 +561,7 @@ function parseDesignReport(reportPath: string, content: string, slug: string): R
  */
 export function readDesignReport(reportPath: string): ReportSnapshot {
     const {root, slug, runKey, domain} = reportLocation(reportPath);
-    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "audit", runKey, domain));
+    const row = withProjectRead(root, slug, (db, project) => designRow(db, project, "audit", runKey, domain));
     if (!row) {
         throw new Error(`design report not found: ${reportPath}`);
     }
@@ -611,7 +612,7 @@ function withDesignReport<T>(reportPath: string, location: ReturnType<typeof rep
     if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`design report not found: ${reportPath}`);
     }
-    return writePlanning(root, slug, (db, project, user) => {
+    return withProjectWrite(root, slug, (db, project, user) => {
         const row = designRow(db, project, "audit", runKey, domain);
         if (!row) {
             throw new Error(`design report not found: ${reportPath}`);
@@ -667,7 +668,7 @@ export function createDesignReport(stateRoot: string, slug: string, input: unkno
     const content = `# Design Audit\n\n## Scope\n\n${renderReportFields(scope, SCOPE_LABELS, ["pages", "references"])}\n`;
     const {runKey} = reportLocation(reportPath);
     const report = parseDesignReport(reportPath, content, slug);
-    return writePlanning(stateRoot, slug, (db, project, user) => {
+    return withProjectWrite(stateRoot, slug, (db, project, user) => {
         const previous = designRow(db, project, "audit", runKey, domain);
         if (previous) {
             parseDesignReport(reportPath, previous.content, slug);
@@ -814,7 +815,7 @@ function parseBaseline(meta: string): ReportBaseline {
  * @param slug 当前项目代号
  */
 export function listDesignBaselines(root: string, slug: string) {
-    const rows = readPlanning(root, slug, (db, project) => db.query<DesignRow, [string]>(`SELECT run_key, meta_json
+    const rows = withProjectRead(root, slug, (db, project) => db.query<DesignRow, [string]>(`SELECT run_key, meta_json
         FROM parax_designs WHERE project_id = ? AND kind = 'baseline' ORDER BY run_key DESC`).all(project)) ?? [];
     return rows.map((row) => {
         const {date, url} = parseBaseline(row.meta_json);
@@ -831,7 +832,7 @@ export function readDesignBaseline(path: string): ReportBaseline {
     if (path !== resolve(path) || basename(path) !== "design-baseline.json" || !/^design-audit-\d{8}$/.test(runKey)) {
         throw new Error("invalid design baseline path");
     }
-    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "baseline", runKey));
+    const row = withProjectRead(root, slug, (db, project) => designRow(db, project, "baseline", runKey));
     if (!row) {
         throw new Error(`design baseline not found: ${path}`);
     }

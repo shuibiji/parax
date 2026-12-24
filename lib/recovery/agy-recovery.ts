@@ -2,7 +2,7 @@
  * @fileoverview 判断 AGY 主会话遇到瞬时错误后是否可以原地续跑
  */
 import {readFileSync} from "node:fs";
-import {hasAgyAnswers} from "../question-fallback.ts";
+import {hasAgyAnswers} from "../platform/question-fallback.ts";
 import {isApiRecoveryEnabled, isTransientApiErrorMessage, RECOVERY_PROMPT} from "./recovery.ts";
 
 interface AgyRecoveryHookInput {

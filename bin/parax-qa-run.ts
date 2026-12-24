@@ -31,8 +31,7 @@ import {
     qaUnverifiedRecord,
     type QaExecutionSpec,
 } from "../lib/services/qa-execution.ts";
-import {snapshotDurablePlan} from "./parax-plan.ts";
-import {mockupPaths} from "../lib/services/plan.ts";
+import {mockupPaths, snapshotDurablePlan} from "../lib/services/plan.ts";
 import {projectStateDir} from "../lib/db";
 import {assertAbsoluteStateRoot, PARAX_ENV, paraxStateRoot} from "../lib/config/settings.ts";
 

@@ -649,7 +649,7 @@ bun "${PARAX_ROOT}/bin/parax-review-log.ts" read
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const {readPlanCase} = await import(`${root}/lib/services/case.ts`);
 const snapshot = await Bun.stdin.json();
 const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?

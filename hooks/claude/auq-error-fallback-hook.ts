@@ -6,7 +6,7 @@
 import {appendFileSync, mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {paraxStateRoot} from "../../lib/config/settings.ts";
-import {directiveFor, isErrorResponse, readSessionKind} from "../../lib/question-fallback.ts";
+import {directiveFor, isErrorResponse, readSessionKind} from "../../lib/platform/question-fallback.ts";
 
 /**
  * AskUserQuestion 钩子的输入字段

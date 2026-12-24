@@ -1,8 +1,7 @@
 /**
  * @fileoverview 验证看板反馈和五字段批准产物
  */
-import {findProject, refreshFts, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/services/plan";
+import {findProject, refreshFts, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -50,7 +49,7 @@ function stateRoot(): string {
  * @param value 待验证的记录
  */
 function replaceMetadata(project: string, value: object) {
-    writePlanning(resolve(project, "../.."), "owner-repo", (db, id) => {
+    withProjectWrite(resolve(project, "../.."), "owner-repo", (db, id) => {
         db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ?", [JSON.stringify(value), id]);
     });
 }
@@ -99,7 +98,7 @@ describe("design run artifacts", () => {
         const root = stateRoot();
         const project = join(root, "projects/owner-repo");
         const dir = join(project, "designs/dashboard-20260822");
-        writePlanning(root, "other", () => {});
+        withProjectWrite(root, "other", () => {});
         expect(readDesignFeedback(dir, "b-20260822-123456-abc123")).toBeNull();
         expect(clearPendingFeedback(dir, "b-20260822-123456-abc123")).toBe(false);
         expect(withParaxDbReadOnly(root, db => findProject(db, "owner-repo"))).toBeNull();
@@ -125,7 +124,7 @@ describe("design run artifacts", () => {
         const otherPending = {...pending, overall: "Keep the original"};
         writeDesignFeedback(designDir, pending);
         writeDesignFeedback(sibling, otherPending);
-        writePlanning(root, "owner-repo", (db, project) => {
+        withProjectWrite(root, "owner-repo", (db, project) => {
             const {id} = db.query<{id: string}, [string]>("SELECT id FROM parax_designs WHERE project_id = ?").get(project)!;
             refreshFts(db, {project_id: project, source_table: "parax_designs", source_id: id, title: boardId, content: pending.overall, tags: "feedback-pending"});
         });

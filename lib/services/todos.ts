@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import {basename, dirname, join} from "node:path";
 
-import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {VERSION_PATTERN} from "./version.ts";
 
 // 待办工作量等级

@@ -6,7 +6,7 @@
 import {readFileSync} from "node:fs";
 import {basename, dirname} from "node:path";
 import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
-import {snapshotDurablePlan} from "./parax-plan.ts";
+import {snapshotDurablePlan} from "../lib/services/plan.ts";
 
 /**
  * 输出校验错误并终止进程

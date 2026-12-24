@@ -124,7 +124,7 @@ For the selected Plan, reuse the Dashboard's `readPlanCase` receipt (including `
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const {readPlanCase} = await import(`${root}/lib/services/case.ts`);
 const snapshot = await Bun.stdin.json();
 console.log(JSON.stringify(readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)))));' "${PARAX_ROOT}" "$PLAN_PATH" || exit $?
 ```

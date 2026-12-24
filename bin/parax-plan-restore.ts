@@ -6,8 +6,8 @@
 import {resolve} from "node:path";
 import {captureRestore, readRestore} from "../lib/services/plan-restore.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git.ts";
-import {validateExistingPlanPath} from "./parax-plan.ts";
+import {gitOutput} from "../lib/git-repo.ts";
+import {validateExistingPlanPath} from "../lib/services/plan.ts";
 
 /**
  * 返回当前仓库根目录

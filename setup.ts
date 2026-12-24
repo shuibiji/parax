@@ -17,7 +17,7 @@ import {
 import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
-import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/atomic-file.ts";
+import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-write.ts";
 import {cmpVersion} from "./lib/services/version.ts";
 import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
@@ -37,7 +37,7 @@ import {
     runtimeRoot,
     writeRuntimeOwnership,
     type RuntimeInstallation,
-} from "./lib/platform/ownership.ts";
+} from "./lib/platform/host-install.ts";
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
 import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";

@@ -2,14 +2,14 @@
  * @fileoverview 按界面和日期保存、读取与列出设计成品
  */
 
-import {projectPlanRef, readPlanning, writePlanning} from "../services/plan.ts";
+import {projectPlanRef} from "../services/plan.ts";
 import {lstatSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 
 import {designRow, designScope, listDesignRecords, saveDesign} from "./design-records.ts";
-import {writeFileAtomic} from "../atomic-file.ts";
+import {writeFileAtomic} from "../file-write.ts";
 import {readImageMetadata} from "../image-metadata.ts";
-import {projectStateDir} from "../db";
+import {projectStateDir, withProjectRead, withProjectWrite} from "../db";
 
 // 成品输入方式
 const MODES = ["approved-mockup", "plan-driven", "freeform", "evolve"] as const;
@@ -170,7 +170,7 @@ function readMetadata(designDir: string, meta: unknown): FinalizedDesignMetadata
  */
 export function readFinalizedDesign(designDir: string): FinalizedDesign {
     const {root, slug, runKey} = checkDirectory(designDir);
-    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "finalized", runKey));
+    const row = withProjectRead(root, slug, (db, project) => designRow(db, project, "finalized", runKey));
     const metadata = readMetadata(designDir, row && JSON.parse(row.meta_json));
     return {designDir, metadata, content: readContent(metadata.html_file)};
 }
@@ -212,7 +212,7 @@ export function writeFinalizedDesign(options: {
     let replaced: string | undefined;
     let wrote = false;
     try {
-        writePlanning(root, slug, (db, project, user) => {
+        withProjectWrite(root, slug, (db, project, user) => {
             saveDesign(db, project, user, {
                 kind: "finalized", runKey, screen: input.screen, branch: options.branch, meta: metadata,
                 planKey: input.source_plan ? basename(input.source_plan) : undefined,

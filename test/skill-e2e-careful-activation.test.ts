@@ -82,7 +82,7 @@ function fixture(): CarefulFixture {
         '{"name":"parax","version":"1.0.0"}\n',
     );
     // 安装 Hook 读取项目设置和数据库所需的模块
-    const runtimePaths = ["lib/safety/careful.ts", "bin/parax-slug.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/db", "lib/orchestrator/runtime-types.ts"];
+    const runtimePaths = ["lib/safety/careful.ts", "bin/parax-slug.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/git-repo.ts", "lib/db", "lib/orchestrator/runtime-types.ts"];
     for (const file of runtimePaths) {
         cpSync(join(ROOT, file), join(root, file), {recursive: true});
     }

@@ -135,7 +135,7 @@ function writeRepair(path: string, fail = false, browserScript = BROWSER_SCRIPT)
     writeFileSync(path, `
 import {mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {isOwnedRuntimeRoot} from ${JSON.stringify(join(ROOT, "lib/platform/ownership.ts"))};
+import {isOwnedRuntimeRoot} from ${JSON.stringify(join(ROOT, "lib/platform/host-install.ts"))};
 const codex = join(process.env.HOME, ".codex", "parax");
 const legacy = join(process.env.HOME, ".codex", "skills", "parax");
 const roots = [join(process.env.HOME, ".parax", "runtime"), codex]

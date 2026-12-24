@@ -36,7 +36,7 @@ import {
     removeStaleBrowserState,
 } from "../lib/browser/browser-state.ts";
 import {PARAX_ENV, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git.ts";
+import {gitOutput} from "../lib/git-repo.ts";
 
 const {CDP_ENDPOINT, EXECUTABLE_PATH, HEADLESS, CHROMIUM_PROFILE} = BROWSER_LAUNCH_ENV;
 

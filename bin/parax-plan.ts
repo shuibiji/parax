@@ -3,27 +3,27 @@
  * @fileoverview 校验并原子更新计划产物中的固定区段
  */
 
-import {execFileSync} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {
-    existsSync,
     lstatSync,
     readFileSync,
     rmSync,
 } from "node:fs";
 import {userInfo} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
-import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
+import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     parseDesignSystem,
     readDesignSystemInputFile,
     renderDesignSystemInput,
 } from "../lib/design/design-system.ts";
 import {readRestore} from "../lib/services/plan-restore.ts";
-import {formatPlanRef, parsePlanRef, type PlanRow} from "../lib/db";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, sanitizeBranch, slugify} from "../lib/config/settings.ts";
+import {sanitizeBranch} from "../lib/git-repo.ts";
+import {formatPlanRef, parsePlanRef, withProjectRead, withProjectWrite, type PlanRow} from "../lib/db";
+import {paraxStateRoot, slugify} from "../lib/config/settings.ts";
 import {
-    planRow, projectPlanRef, readPlanning, readPlanRow, readStoredPlan, storedSnapshot, storePlan, writePlanning,
+    planRow, readPlanRow, readStoredPlan, storedSnapshot, storePlan,
+    isPlanRevisionFor, planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, validateExistingPlanPath,
     type EngFailureMode,
     type FailureMode,
     PLAN_BASE_SECTION_FIELDS,
@@ -68,36 +68,6 @@ interface PlanRevisionPaths {
 type PlanSnapshot = {planPath: string; body: string} & ReturnType<typeof parsePlan>;
 
 /**
- * 读取 Git 命令输出
- * @param args Git 参数
- * @param cwd Git 工作目录
- * @returns 成功时的输出或失败时的空值
- */
-function gitOutput(args: string[], cwd: string): string | null {
-    try {
-        return execFileSync("git", args, {
-            cwd,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-        }).trim();
-    } catch {
-        return null;
-    }
-}
-
-/**
- * 读取当前仓库最上层目录
- * @returns 仓库最上层目录的规范路径
- */
-function repositoryRoot(): string {
-    const root = gitOutput(["rev-parse", "--show-toplevel"], process.cwd());
-    if (!root) {
-        throw new Error("PLAN: NOT_GIT_REPOSITORY");
-    }
-    return resolve(root);
-}
-
-/**
  * 生成计划编号使用的本地时间戳
  * @param value 时间值
  * @returns 十四位计划时间戳
@@ -113,14 +83,6 @@ function planTimestamp(value: Date): string {
 }
 
 /**
- * 获取当前规划项目代号
- */
-function projectSlug(): string {
-    assertAbsoluteStateRoot();
-    return deriveSlug(process.cwd(), false);
-}
-
-/**
  * 读取计划编号使用的系统登录名
  * @returns 清理后的登录名，取不到时为 unknown
  */
@@ -130,38 +92,6 @@ function loginName(): string {
     } catch {
         return "unknown";
     }
-}
-
-/**
- * 核对正式引用所属的当前项目
- * @param rawPlanPath 待选方案引用
- */
-export function validateExistingPlanPath(rawPlanPath: string): string {
-    repositoryRoot();
-    const slug = projectSlug();
-    if (!projectPlanRef(rawPlanPath, slug)) {
-        throw new Error("PLAN: INVALID_PLAN_PATH");
-    }
-    return rawPlanPath;
-}
-
-/**
- * 按项目和源计划定位该计划的工作稿目录
- * @param planPath 正式计划路径
- */
-function revisionDirectory(planPath: string): string {
-    return join(paraxStateRoot(), "tmp", "plan-revisions", basename(dirname(planPath)), basename(planPath));
-}
-
-/**
- * 核对工作稿所属的正式计划和文件名
- * @param stagedPath 工作稿的绝对路径
- * @param planPath 已校验的正式计划路径
- */
-export function isPlanRevisionFor(stagedPath: string, planPath: string): boolean {
-    return dirname(stagedPath) === revisionDirectory(planPath)
-        && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/.test(basename(stagedPath))
-        && existsSync(stagedPath);
 }
 
 /**
@@ -204,11 +134,11 @@ function publishPlan(input: string): PlanSnapshot {
     const initialFields = parsePlan(initialBody);
     const root = repositoryRoot();
     // 不在任何分支上时按 HEAD 处理
-    const branch = gitOutput(["branch", "--show-current"], root) || "HEAD";
+    const branch = planGitOutput(["branch", "--show-current"], root) || "HEAD";
     const user = loginName();
     const branchKey = sanitizeBranch(branch);
     const slug = projectSlug();
-    return writePlanning(paraxStateRoot(), slug, (db, projectId, actor) => {
+    return withProjectWrite(paraxStateRoot(), slug, (db, projectId, actor) => {
         const prior = db.query<ReturnType<typeof planRow>, [string, string]>(`
             SELECT p.*, prior.plan_key AS prior FROM parax_plans p
             LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
@@ -447,15 +377,6 @@ function snapshotPlan(planPath: string): PlanSnapshot {
 }
 
 /**
- * 读取并解析当前项目中的规范计划
- * @param rawPlanPath 规范计划路径
- * @returns 固定字段顺序的计划快照
- */
-export function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
-    return readStoredPlan(paraxStateRoot(), validateExistingPlanPath(rawPlanPath));
-}
-
-/**
  * 校验关键词并生成忽略大小写的字面匹配规则
  * @param values 一至五个固定字符串关键词
  * @returns 匹配正文的关键词表达式
@@ -484,7 +405,7 @@ function relatedPlanPatterns(values: readonly string[]): RegExp[] {
  */
 function candidates(branch?: string) {
     const slug = projectSlug();
-    return readPlanning(paraxStateRoot(), slug, (db, projectId) => {
+    return withProjectRead(paraxStateRoot(), slug, (db, projectId) => {
         const order = branch ? "(branch = ?) DESC, updated_at DESC, plan_key DESC LIMIT 1" : "substr(plan_key, -18) DESC, plan_key DESC";
         return db.query<Pick<PlanRow, "plan_key" | "problem_statement" | "title">, string[]>(`
             SELECT plan_key, title, problem_statement FROM parax_plans
@@ -502,7 +423,7 @@ function candidates(branch?: string) {
 function relatedPlans(values: readonly string[]): PlanSnapshot[] {
     const patterns = relatedPlanPatterns(values);
     const slug = projectSlug();
-    const plans = readPlanning(paraxStateRoot(), slug, (db, id) => db.query<ReturnType<typeof planRow>, [string]>(`
+    const plans = withProjectRead(paraxStateRoot(), slug, (db, id) => db.query<ReturnType<typeof planRow>, [string]>(`
         SELECT p.*, prior.plan_key AS prior FROM parax_plans p
         LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
         WHERE p.project_id = ? ORDER BY p.plan_key`).all(id)
@@ -571,7 +492,7 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
         const fields = validatedFields(revised);
         const {slug, planKey} = parsePlanRef(canonicalPlan);
         readPlanRow(paraxStateRoot(), slug, planKey);
-        writePlanning(paraxStateRoot(), slug, (db, projectId, user) => {
+        withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
             const row = planRow(db, projectId, planKey);
             const current = storedSnapshot(slug, row);
             if (current.body === revised) {
@@ -607,7 +528,7 @@ async function main(): Promise<number> {
     // 列表只给摘要，默认选定后读完整快照
     if (command === "list" || command === "select-default") {
         const branch = command === "list" ? undefined
-            : process.argv[3] || gitOutput(["branch", "--show-current"], repositoryRoot()) || "HEAD";
+            : process.argv[3] || planGitOutput(["branch", "--show-current"], repositoryRoot()) || "HEAD";
         const rows = candidates(branch);
         if (rows.length === 0) {
             console.log("NO_PLAN");

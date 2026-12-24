@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证视觉比较的来源、评分、封存和证据回读
  */
-import {findProject, withParaxDbReadOnly} from "../lib/db";
+import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {createQaRun} from "../lib/services/qa";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -25,7 +25,7 @@ import {
     recordVisualComparison,
 } from "../lib/services/qa-visual-comparison.ts";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
-import {replaceApprovedMockups, writePlanning} from "../lib/services/plan.ts";
+import {replaceApprovedMockups} from "../lib/services/plan.ts";
 
 const PNG_A = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
@@ -112,7 +112,7 @@ function mutateArtifact(
 ): void {
     const value = JSON.parse(JSON.stringify(readVisualComparison(fx.runDir)));
     mutate(value);
-    writePlanning(fx.root, "owner-repo", (db, project) => {
+    withProjectWrite(fx.root, "owner-repo", (db, project) => {
         db.run("UPDATE parax_qa_runs SET visual_comparison_json = ? WHERE project_id = ? AND id = ?", [JSON.stringify(value), project, value.owner.id]);
     });
 }
@@ -558,7 +558,7 @@ describe("QA visual comparison artifact", () => {
         expect(readOptionalVisualComparison(other.runDir)).toBeNull();
         expect(() => create(other)).toThrow("missing QA run");
         expect(withParaxDbReadOnly(fx.root, db => findProject(db, "other"))).toBeNull();
-        writePlanning(fx.root, "other", () => {});
+        withProjectWrite(fx.root, "other", () => {});
         expect(readOptionalVisualComparison(other.runDir)).toBeNull();
         expect(() => create(other)).toThrow("missing QA run");
         expect(existsSync(other.runDir)).toBe(false);
@@ -567,7 +567,7 @@ describe("QA visual comparison artifact", () => {
 
     test("requires an existing QA row before copying approved images", () => {
         const fx = fixture();
-        writePlanning(fx.root, "owner-repo", (db, project) => {
+        withProjectWrite(fx.root, "owner-repo", (db, project) => {
             db.run("DELETE FROM parax_qa_runs WHERE project_id = ?", [project]);
         });
         expect(() => create(fx)).toThrow("missing QA run");

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证真实设计守护进程的发布、反馈读取和版本边界
  */
-import {writePlanning} from "../lib/services/plan";
+import {withProjectWrite} from "../lib/db";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, spyOn, test} from "bun:test";
 import * as fs from "node:fs";
@@ -334,11 +334,11 @@ describe("design daemon feedback round-trip", () => {
         expect(() => readDesignFeedback(relative(process.cwd(), board.sourceDir), board.id)).toThrow();
         expect(() => readDesignFeedback(join(options.stateRoot, "missing"), board.id)).toThrow();
         expect(existsSync(join(options.stateRoot, "missing"))).toBe(false);
-        writePlanning(options.stateRoot, options.slug, (db, project) => {
+        withProjectWrite(options.stateRoot, options.slug, (db, project) => {
             db.run("UPDATE parax_designs SET meta_json = '{' WHERE project_id = ? AND kind = 'feedback-pending'", [project]);
         });
         expect(readDesignFeedback(board.sourceDir, board.id)?.regenerated).toBe(false);
-        writePlanning(options.stateRoot, options.slug, (db, project) => {
+        withProjectWrite(options.stateRoot, options.slug, (db, project) => {
             db.run("DELETE FROM parax_designs WHERE project_id = ? AND kind = 'feedback'", [project]);
         });
         expect(() => readDesignFeedback(board.sourceDir, board.id)).toThrow();

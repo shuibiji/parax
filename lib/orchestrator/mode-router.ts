@@ -10,7 +10,7 @@ import {
     ensureLocalIdentity, ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
     type JobRow, type JobRunRow, type PlanRow,
 } from "../db";
-import {filterByScope, readActive} from "../decision-log";
+import {filterByScope, readActive} from "../services/decision-log";
 import {PLAN_REVIEW_PHASES, planRow, projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import {deriveSlug, mainWorktree, paraxStateRoot} from "../config/settings";
 import {applyJobGuardTx, APPROVAL_GATE, APPROVAL_SOURCE, freezeAnchor, GUARD_EVENT, hasFinalApproval, type Guard} from "./mode-guard";
