@@ -3,10 +3,8 @@
  */
 import {readdirSync, readFileSync, statSync} from "node:fs";
 import {join, relative, sep} from "node:path";
-import {
-    CODEX_RUN_STATUS,
-    CODEX_SUBCOMMANDS,
-} from "../../bin/parax-codex.ts";
+import {CODEX_SUBCOMMANDS} from "../../bin/parax-agent";
+import {AGENT_RUN_STATUS} from "../../lib/agents/driver";
 import {getHostConfig} from "../../hosts";
 import {CAREFUL_VERDICT} from "../../lib/safety/careful.ts";
 import {renderTemplate} from "../../scripts/gen-skill-docs.ts";
@@ -151,7 +149,7 @@ export function discoverProductionDecisionKeys(root = ROOT): string[] {
         `planning-source:${PLANNING_VOICE_SOURCE.UNAVAILABLE}`,
         ...Object.values(CAREFUL_VERDICT).map((verdict) => `careful:${verdict}`),
         ...CODEX_SUBCOMMANDS.map((command) => `codex-subcommand:${command}`),
-        ...Object.values(CODEX_RUN_STATUS).map((status) => `codex-status:${status}`),
+        ...Object.values(AGENT_RUN_STATUS).map((status) => `codex-status:${status}`),
     ];
     return [...new Set([...markerKeys, ...taxonomyKeys])].sort();
 }

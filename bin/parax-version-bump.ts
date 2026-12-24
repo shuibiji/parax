@@ -59,14 +59,10 @@ function readVersionFile(path: string, allowMissing: boolean): string {
 }
 
 /**
- * 读取 package.json 的版本和存在状态
+ * 读取包清单并校验版本
  * @param pkgPath 指定的包清单路径
- * @returns package.json 的存在状态和版本
  */
-function readPkgVersion(pkgPath: string): {exists: boolean; version: string} {
-    if (!existsSync(pkgPath)) {
-        return {exists: false, version: ""};
-    }
+function readPackage(pkgPath: string): {version?: string} {
     let raw: string;
     try {
         raw = readFileSync(pkgPath, "utf8");
@@ -86,7 +82,7 @@ function readPkgVersion(pkgPath: string): {exists: boolean; version: string} {
     if (version !== undefined && (typeof version !== "string" || !parseVersionValue(version))) {
         throw new Error("package.json version must be canonical MAJOR.MINOR.PATCH");
     }
-    return {exists: true, version: typeof version === "string" ? version : ""};
+    return parsed as {version?: string};
 }
 
 /**
@@ -110,8 +106,7 @@ function npmLocks(manifest: string) {
  * @param version 新版本
  */
 function packageWrites(manifest: string, version: string) {
-    readPkgVersion(manifest);
-    const record = JSON.parse(readFileSync(manifest, "utf8"));
+    const record = readPackage(manifest);
     record.version = version;
     const writes = [{path: manifest, content: `${JSON.stringify(record, null, 2)}\n`}];
     for (const {path, lock} of npmLocks(manifest)) {
@@ -271,6 +266,20 @@ export function parseVersionBumpArgv(
 }
 
 /**
+ * 解析版本和包清单路径并检查显式指定的清单
+ * @param args 版本命令参数
+ * @param cwd 仓库目录
+ */
+function versionPaths(args: VersionBumpArgs, cwd: string) {
+    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
+    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
+    if (args.manifest && !existsSync(manifest)) {
+        fail(`selected npm manifest not found: ${manifest}`);
+    }
+    return {artifact, manifest};
+}
+
+/**
  * 输出当前版本分类
  * @param args classify 参数
  * @param cwd 仓库目录
@@ -279,18 +288,15 @@ function cmdClassify(
     args: Extract<VersionBumpArgs, {subcommand: "classify"}>,
     cwd: string,
 ): void {
-    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
-    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
-    if (args.manifest && !existsSync(manifest)) {
-        fail(`selected npm manifest not found: ${manifest}`);
-    }
+    const {artifact, manifest} = versionPaths(args, cwd);
     const base = baseVersion(cwd, args.base, artifact.relativePath);
     let current: string;
     let pkg: {exists: boolean; version: string};
     let lockDrift = false;
     try {
         current = readVersionFile(artifact.absolutePath, true);
-        pkg = readPkgVersion(manifest);
+        const record = existsSync(manifest) ? readPackage(manifest) : null;
+        pkg = {exists: record !== null, version: record?.version ?? ""};
         /**
          * 判断锁文件中的版本是否偏离当前版本
          * @param value 锁文件中的版本值
@@ -329,11 +335,7 @@ function cmdWrite(
     cwd: string,
 ): void {
     const version = args.version;
-    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
-    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
-    if (args.manifest && !existsSync(manifest)) {
-        fail(`selected npm manifest not found: ${manifest}`);
-    }
+    const {artifact, manifest} = versionPaths(args, cwd);
     let versionWritten = false;
     let packageJson = false;
     try {
@@ -367,11 +369,7 @@ function cmdRepair(
     args: Extract<VersionBumpArgs, {subcommand: "repair"}>,
     cwd: string,
 ): void {
-    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
-    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
-    if (args.manifest && !existsSync(manifest)) {
-        fail(`selected npm manifest not found: ${manifest}`);
-    }
+    const {artifact, manifest} = versionPaths(args, cwd);
     if (!existsSync(manifest)) {
         fail("repair: no package.json to sync.", 2);
     }

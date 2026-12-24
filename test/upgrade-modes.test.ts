@@ -1065,7 +1065,7 @@ exports.chromium = {executablePath: () => "", launch() {
     return {close() {}};
 }};`);
             } else {
-                symlinkSync(join(ROOT, "node_modules"), join(fx.runtime, "node_modules"), "dir");
+                symlinkSync(join(ROOT, "node_modules"), join(fx.runtime, "node_modules"), process.platform === "win32" ? "junction" : "dir");
             }
             fx.env.PARAX_PROJECT_SLUG = "upgrade-http";
             const stateFile = join(fx.env.PARAX_STATE_ROOT, "projects", "upgrade-http", "browser", "daemon.json");

@@ -9,11 +9,10 @@ import {
     lstatSync,
     readFileSync,
     readdirSync,
-    readlinkSync,
     statSync,
 } from "node:fs";
 import {homedir} from "node:os";
-import {dirname, join, resolve, sep} from "node:path";
+import {dirname, join, sep} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
 import {inspectClaudeRecovery} from "../lib/recovery/claude-recovery.ts";
@@ -36,7 +35,13 @@ import {
 } from "../lib/platform/codex-plugin.ts";
 import {
     agyPluginRoot,
+    type ClaudeSettings,
+    type HookEntry,
+    HOST_DIR,
     isOwnedRuntimeRoot,
+    legacySkillRoot,
+    linkedSource,
+    PARAX_PACKAGE_NAME,
     readParaxPackageName,
     readRuntimeOwnership,
     pathEntryExists,
@@ -69,24 +74,6 @@ interface PackageMetadata {
     version?: unknown;
 }
 
-// 钩子中的单条命令
-interface HookCommand {
-    command?: unknown;
-    [key: string]: unknown;
-}
-
-// 单个钩子事件条目
-interface HookEntry {
-    hooks?: HookCommand[];
-    [key: string]: unknown;
-}
-
-// Claude Code 设置中参与诊断的字段
-interface ClaudeSettings {
-    hooks?: Record<string, HookEntry[]>;
-    [key: string]: unknown;
-}
-
 // 宿主应安装的技能及其外部名称
 interface ExpectedSkill {
     name: string;
@@ -115,7 +102,7 @@ const packageMetadata = JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as PackageMetadata;
 // 当前包名
-let packageName = "parax-skills";
+let packageName = PARAX_PACKAGE_NAME;
 if (typeof packageMetadata.name === "string") {
     packageName = packageMetadata.name;
 }
@@ -199,23 +186,6 @@ function expectedSkills(host: HostConfig): ExpectedSkill[] {
 }
 
 /**
- * 解析符号链接指向的绝对路径
- *
- * @param path 待检查的路径
- * @returns 符号链接目标，不是链接或无法读取时返回 null
- */
-function linkedSource(path: string): string | null {
-    try {
-        if (!lstatSync(path).isSymbolicLink()) {
-            return null;
-        }
-        return resolve(dirname(path), readlinkSync(path));
-    } catch {
-        return null;
-    }
-}
-
-/**
  * 返回宿主的规范技能根目录
  *
  * @param state 宿主状态
@@ -223,12 +193,12 @@ function linkedSource(path: string): string | null {
  */
 function canonicalRoot(state: HostState): string {
     if (state.host.name === "claude") {
-        return join(state.root, "claude-plugin", "skills");
+        return join(state.root, HOST_DIR.CLAUDE_PLUGIN, "skills");
     }
     if (state.host.name === "agy") {
         return join(agyPluginRoot(), "skills");
     }
-    return join(state.root, "codex-skills");
+    return join(state.root, HOST_DIR.CODEX_SKILLS);
 }
 
 /**
@@ -351,7 +321,7 @@ function expectedClaudeSectionFiles(skill: ExpectedSkill): string[] {
         return [];
     }
     return readdirSync(sections)
-        .filter((file) => file.endsWith(".md") && !file.endsWith(".md.tmpl"))
+        .filter((file) => file.endsWith(".md"))
         .map((file) => join("sections", file));
 }
 
@@ -360,7 +330,7 @@ function expectedClaudeSectionFiles(skill: ExpectedSkill): string[] {
  * @param state Claude 宿主状态
  */
 function inspectClaudePlugin(state: HostState): void {
-    const canonical = join(state.root, "claude-plugin");
+    const canonical = join(state.root, HOST_DIR.CLAUDE_PLUGIN);
     if (linkedSource(CLAUDE_PLUGIN_ROOT) !== canonical) {
         if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
             blockRepair(state, "Claude Code foreign plugin conflict: parax");
@@ -548,11 +518,11 @@ function inspectSkills(state: HostState): void {
         if (legacyRegistrations.length === 0) {
             pass("Claude Code legacy flat skill registrations absent");
         } else {
-            const legacyRoot = join(state.root, "claude-skills");
+            const legacyRoot = join(state.root, HOST_DIR.CLAUDE_SKILLS);
             for (const name of legacyRegistrations) {
                 const target = join(CLAUDE_SKILLS_DIR, name);
-                const source = linkedSource(join(target, "SKILL.md"))?.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
-                if (linkedSource(target)?.startsWith(`${legacyRoot}${sep}`) || (source && readParaxPackageName(source[1]!))) {
+                const root = legacySkillRoot(target);
+                if (linkedSource(target)?.startsWith(`${legacyRoot}${sep}`) || (root !== undefined && readParaxPackageName(root))) {
                     fail(`Claude Code legacy flat skill registration remains: ${name}`, true);
                 } else {
                     blockRepair(state, `Claude Code foreign skill conflict: ${name}`);
@@ -879,14 +849,14 @@ function inspectUnownedHost(state: HostState): void {
     if (state.host.name === "claude") {
         if (pathEntryExists(CLAUDE_PLUGIN_ROOT)) {
             const source = linkedSource(CLAUDE_PLUGIN_ROOT);
-            if (source === join(state.root, "claude-plugin")) {
+            if (source === join(state.root, HOST_DIR.CLAUDE_PLUGIN)) {
                 remnants++;
             } else {
                 conflicts++;
                 fail("Claude Code foreign plugin conflict: parax");
             }
         }
-        const legacyRoot = join(state.root, "claude-skills");
+        const legacyRoot = join(state.root, HOST_DIR.CLAUDE_SKILLS);
         for (const skill of state.expectedSkills) {
             const name = externalSkillName(skill.name);
             const target = join(CLAUDE_SKILLS_DIR, name);
@@ -906,7 +876,7 @@ function inspectUnownedHost(state: HostState): void {
         const legacyRuntime = legacyCodexRuntimeRoot();
         const legacy = !state.rootExists ? readRuntimeOwnership(legacyRuntime) : null;
         const migratable = legacy?.host === "codex";
-        const canonicalSkillsRoot = join(state.root, "codex-skills");
+        const canonicalSkillsRoot = join(state.root, HOST_DIR.CODEX_SKILLS);
         for (const skill of state.expectedSkills) {
             const target = join(CODEX_SKILLS_DIR, skill.externalName);
             if (!pathEntryExists(target)) {

@@ -406,7 +406,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         const request = parsed.value;
         if (!request) {
             rmSync(sessionFile(repositoryRoot(), agent), {force: true});
-            return send({status: "ok"}, 0);
+            return send({status: AGENT_RUN_STATUS.OK}, 0);
         }
         if (request.cmd === "detect") {
             return detect();
@@ -429,12 +429,12 @@ export function agentMain(argv: readonly string[], legacy = false): number {
                 return check.exitCode;
             }
             if (check.available) {
-                return send({...check, status: "ok"}, 0);
+                return send({...check, status: AGENT_RUN_STATUS.OK}, 0);
             }
         }
         if (!check.available) {
             const auth = check.exitCode === AGENT_CHECK_EXIT.AUTH_FAILED;
-            return send({...check, status: auth ? "auth_failed" : "unavailable", auth_failed: auth, exit_code: check.exitCode},
+            return send({...check, status: auth ? AGENT_RUN_STATUS.AUTH_FAILED : AGENT_RUN_STATUS.UNAVAILABLE, auth_failed: auth, exit_code: check.exitCode},
                 command === "preflight" ? check.exitCode : 1);
         }
         if (check.reason) {
@@ -455,13 +455,13 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         const ok = result.status === AGENT_RUN_STATUS.OK;
         const session_saved = ok && explicit && mode === "consult" && process.env.CODEX_SAVE_SESSION === "1"
             && !!result.session_id && SESSION_ID_RE.test(result.session_id) && saveSession(repoRoot, agent, result.session_id);
-        if (result.status === "timeout") {
+        if (result.status === AGENT_RUN_STATUS.TIMEOUT) {
             result.reason += `; ${agent} exceeded ${timeoutMs}ms`;
         }
         if (agent === "codex" && result.auth_failed) {
             result.reason += "; check the configured API key or run codex login";
         }
-        if (agent === "codex" && result.status === "failed" && result.reason.startsWith("incomplete response")) {
+        if (agent === "codex" && result.status === AGENT_RUN_STATUS.FAILED && result.reason.startsWith("incomplete response")) {
             const detail = result.exit_code === 0 ? "missing turn.completed event" : `codex exit ${result.exit_code}; not a timeout`;
             result.reason = result.reason.replace("incomplete response", detail);
         }

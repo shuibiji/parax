@@ -5,10 +5,10 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
-import {ensureProject, withParaxDb} from "../lib/db";
+import {ensureProject, projectStateDir, withParaxDb} from "../lib/db";
 import {readPlanning} from "../lib/artifacts/plan-artifact";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {projectDir, sanitizeBranch, slugCacheKey, slugify} from "../lib/config/settings.ts";
+import {deriveSlug, paraxStateRoot, sanitizeBranch, slugCacheKey, slugify} from "../lib/config/settings.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin/parax-slug.ts");
@@ -376,29 +376,24 @@ describe("project slug records", () => {
 });
 
 describe("project directories", () => {
-    test("project directories keep valid slugs as given and drop path separators", () => {
-        delete process.env.PARAX_STATE_ROOT;
+    test("project directories use valid slugs and reject path separators and dot segments", () => {
+        const {home} = sandbox();
+        const root = paraxStateRoot({HOME: home});
         for (const slug of ["skills-parax", "owner-repo", "my--repo", "a.b_c-d", "unknown"]) {
-            expect(projectDir(slug)).toBe(join("~", ".parax", "projects", slug));
+            expect(projectStateDir(root, slug)).toBe(join(home, ".parax", "projects", slug));
         }
-        expect(projectDir("../../../etc")).toBe(join("~", ".parax", "projects", "......etc"));
-        expect(projectDir("..")).toBe(join("~", ".parax", "projects", "unknown"));
+        const slug = deriveSlug(home, false, {HOME: home, PARAX_PROJECT_SLUG: "../../../etc"});
+        expect(projectStateDir(root, slug)).toBe(join(home, ".parax", "projects", "......etc"));
+        expect(() => projectStateDir(root, "../../../etc")).toThrow("Invalid project slug");
+        expect(() => projectStateDir(root, "..")).toThrow("Invalid project slug");
     });
 
     test("project directories follow the current state root", () => {
-        const original = process.env.PARAX_STATE_ROOT;
-        try {
-            process.env.PARAX_STATE_ROOT = join(tmpdir(), "parax-custom-state");
-            expect(projectDir("owner-repo")).toBe(join(tmpdir(), "parax-custom-state", "projects", "owner-repo"));
-            process.env.PARAX_STATE_ROOT = "";
-            expect(projectDir("owner-repo")).toBe(join("~", ".parax", "projects", "owner-repo"));
-        } finally {
-            if (original === undefined) {
-                delete process.env.PARAX_STATE_ROOT;
-            } else {
-                process.env.PARAX_STATE_ROOT = original;
-            }
-        }
+        const {home, state} = sandbox();
+        const custom = paraxStateRoot({HOME: home, PARAX_STATE_ROOT: state});
+        expect(projectStateDir(custom, "owner-repo")).toBe(join(state, "projects", "owner-repo"));
+        const fallback = paraxStateRoot({HOME: home, PARAX_STATE_ROOT: ""});
+        expect(projectStateDir(fallback, "owner-repo")).toBe(join(home, ".parax", "projects", "owner-repo"));
     });
 
     test("every command that writes project state lands in the directory the startup script prints", async () => {

@@ -8,7 +8,7 @@ import codex from "../../hosts/codex.ts";
 import {isApiRecoveryEnabled, isSupervisedSession, isTransientApiErrorMessage, MAX_RECOVERY_FAILURES} from "./recovery.ts";
 import {writeFileAtomic} from "../atomic-file.ts";
 import {paraxStateRoot} from "../config/settings.ts";
-import {runtimeRoot} from "../platform/ownership.ts";
+import {HOST_DIR, runtimeRoot} from "../platform/ownership.ts";
 
 interface CodexEvent {
     hook_event_name: string;
@@ -98,7 +98,7 @@ export function handleCodexRecoveryHook(input: CodexEvent, env: Readonly<NodeJS.
     const path = sessionFile(sessionId, env);
     if (event === "UserPromptSubmit") {
         const skill = input.prompt?.match(/^\s*\$parax-([a-z0-9-]+)(?:\s|$)/)?.[1];
-        if (!skill || !turnId || !cwd || !existsSync(join(runtimeRoot(codex), "codex-skills", `parax-${skill}`, "SKILL.md"))
+        if (!skill || !turnId || !cwd || !existsSync(join(runtimeRoot(codex), HOST_DIR.CODEX_SKILLS, `parax-${skill}`, "SKILL.md"))
             || !isApiRecoveryEnabled(env)) {
             cancelCodexRecovery(sessionId, env);
             return;

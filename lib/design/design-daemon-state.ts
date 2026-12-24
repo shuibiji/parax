@@ -2,13 +2,15 @@
  * @fileoverview 管理设计守护进程的状态文件锁和进程身份
  */
 
-import childProcess from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {existsSync, readFileSync, unlinkSync} from "node:fs";
 import {join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
 import {safeSlug} from "../config/settings.ts";
+import {isProcessAlive, processCommand} from "../platform/process.ts";
+
+export {isProcessAlive};
 
 // 设计守护进程的命令标记
 export const DESIGN_DAEMON_MARKER = "parax-design-daemon";
@@ -106,69 +108,6 @@ export function removeDesignDaemonState(stateFile: string): void {
     } catch {
         // 状态文件不存在时保持幂等
     }
-}
-
-/**
- * 检查进程是否仍然存活
- * @param pid 进程编号
- * @returns 进程是否存活
- */
-export function isProcessAlive(pid: number): boolean {
-    if (!Number.isInteger(pid) || pid <= 0) {
-        return false;
-    }
-    if (process.platform === "linux") {
-        try {
-            const state = readFileSync(`/proc/${pid}/stat`, "utf8").match(/^.*\)\s+([A-Z])/s)?.[1];
-            if (state === "Z" || state === "X") {
-                return false;
-            }
-        } catch {
-            // 无法读取 proc 状态时继续使用进程信号检查
-        }
-    }
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
-}
-
-/**
- * 读取进程命令行
- * @param pid 进程编号
- * @returns 进程命令行或空字符串
- */
-function processCommand(pid: number): string {
-    if (!isProcessAlive(pid)) {
-        return "";
-    }
-    try {
-        if (process.platform === "linux") {
-            return readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
-        }
-        if (process.platform === "darwin") {
-            return childProcess.execFileSync("ps", ["-p", String(pid), "-o", "command="], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-            }).trim();
-        }
-        if (process.platform === "win32") {
-            const options = {encoding: "utf8" as const, stdio: "pipe" as const};
-            try {
-                return childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-                    `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
-                ], options).trim();
-            } catch {
-                return childProcess.execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
-                    options).trim().replace(/^CommandLine=/i, "");
-            }
-        }
-    } catch {
-        // 无法读取命令行时返回空字符串
-    }
-    return "";
 }
 
 /**

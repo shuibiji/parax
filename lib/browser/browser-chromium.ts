@@ -85,8 +85,8 @@ export function probeBrowserChromiumDetailed(
     env: NodeJS.ProcessEnv = process.env,
 ): BrowserChromiumProbeResult {
     const script = process.platform === "win32"
-        ? "const {chromium}=require('playwright');(async()=>{const executablePath=process.env.PARAX_BROWSER_EXECUTABLE_PATH;const browser=await chromium.launch(executablePath?{executablePath}:{});await browser.close()})().catch((error)=>{console.error(error?.stack||String(error));process.exit(1)})"
-        : "import {chromium} from 'playwright'; const executablePath=process.env.PARAX_BROWSER_EXECUTABLE_PATH; const browser = await chromium.launch(executablePath?{executablePath}:{}); await browser.close();";
+        ? `const {chromium}=require('playwright');(async()=>{const executablePath=process.env.${BROWSER_LAUNCH_ENV.EXECUTABLE_PATH};const browser=await chromium.launch(executablePath?{executablePath}:{});await browser.close()})().catch((error)=>{console.error(error?.stack||String(error));process.exit(1)})`
+        : `import {chromium} from 'playwright'; const executablePath=process.env.${BROWSER_LAUNCH_ENV.EXECUTABLE_PATH}; const browser = await chromium.launch(executablePath?{executablePath}:{}); await browser.close();`;
     const executable = process.platform === "win32" ? "node" : process.execPath;
     const executablePath = resolveBrowserExecutablePath({env});
     const launchEnv = executablePath

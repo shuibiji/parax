@@ -220,26 +220,6 @@ function maskPreview(span: string): string {
 }
 
 /**
- * 计算原始位置对应的行列
- * @param input 原始文本
- * @param offset 字符位置
- * @returns 一起始行列
- */
-function lineAndColumn(input: string, offset: number): {line: number; column: number} {
-    let line = 1;
-    let column = 1;
-    for (let index = 0; index < offset && index < input.length; index++) {
-        if (input[index] === "\n") {
-            line++;
-            column = 1;
-        } else {
-            column++;
-        }
-    }
-    return {line, column};
-}
-
-/**
  * 检查附近窗口是否存在配套内容
  * @param text 规范化文本
  * @param start 匹配开始位置
@@ -308,7 +288,7 @@ export function scanSensitive(input: string): SensitiveScanResult {
 
     const {text, positions} = normalize(input);
     const seen = new Set<string>();
-    const findings: SensitiveFinding[] = [];
+    const hits: Array<{id: string; tier: SensitiveTier; offset: number; preview: string}> = [];
     for (const pattern of SENSITIVE_PATTERNS) {
         const regex = new RegExp(pattern.regex.source, scanFlags(pattern.regex.flags));
         // 等号也能出现在密钥中，仅把 AWS 字段的赋值符换成等长空格
@@ -350,22 +330,31 @@ export function scanSensitive(input: string): SensitiveScanResult {
                 continue;
             }
             seen.add(key);
-            findings.push({
+            hits.push({
                 id: pattern.id,
                 tier: pattern.tier,
-                ...lineAndColumn(input, originalOffset),
+                offset: originalOffset,
                 preview: maskPreview(span),
             });
         }
     }
-    findings.sort((left, right) =>
-        left.line - right.line
-        || left.column - right.column
-        || left.id.localeCompare(right.id)
-    );
+    hits.sort((left, right) => left.offset - right.offset || left.id.localeCompare(right.id));
     const counts = {HIGH: 0, MEDIUM: 0, LOW: 0};
-    for (const finding of findings) {
-        counts[finding.tier]++;
+    const findings: SensitiveFinding[] = [];
+    let cursor = 0;
+    let line = 1;
+    let lineStart = 0;
+    // 按原文的 UTF-16 偏移向前推进，只有 LF 换行
+    for (const {id, tier, offset, preview} of hits) {
+        while (cursor < offset) {
+            if (input[cursor] === "\n") {
+                line++;
+                lineStart = cursor + 1;
+            }
+            cursor++;
+        }
+        findings.push({id, tier, line, column: offset - lineStart + 1, preview});
+        counts[tier]++;
     }
     return {findings, counts, oversize: false};
 }

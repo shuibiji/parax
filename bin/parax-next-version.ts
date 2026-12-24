@@ -8,6 +8,7 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {
+    cmpVersion,
     parseVersionContent,
     parseVersionValue,
     resolveVersionArtifactPath,
@@ -96,22 +97,6 @@ function bumpVersion(version: Version, level: Bump): Version {
         case "patch":
             return [version[0], version[1], version[2] + 1];
     }
-}
-
-/**
- * 比较两个版本元组
- *
- * @param left 左侧版本
- * @param right 右侧版本
- * @returns 负数、零或正数，分别表示左侧更小、相等或更大
- */
-function cmpVersion(left: Version, right: Version): number {
-    for (let index = 0; index < 3; index++) {
-        if (left[index] !== right[index]) {
-            return left[index]! - right[index]!;
-        }
-    }
-    return 0;
 }
 
 /**
@@ -713,13 +698,15 @@ async function main(): Promise<void> {
     }
 
     // 只将版本越过基准的开放请求视为已认领
-    const realClaims = claimed.filter((claim) => {
+    const realClaims: ClaimedPR[] = [];
+    const claimedVersions: Version[] = [];
+    for (const claim of claimed) {
         const version = parseVersion(claim.version);
-        return version !== null && cmpVersion(version, baseParsed) > 0;
-    });
-    const claimedVersions = realClaims
-        .map((claim) => parseVersion(claim.version))
-        .filter((version): version is Version => version !== null);
+        if (version !== null && cmpVersion(version, baseParsed) > 0) {
+            realClaims.push(claim);
+            claimedVersions.push(version);
+        }
+    }
 
     const {version: picked, reason} = pickNextSlot(baseParsed, claimedVersions, args.bump);
 

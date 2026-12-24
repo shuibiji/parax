@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, dirname, join} from "node:path";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {readClaudeRecoverySession} from "../lib/recovery/claude-recovery.ts";
 import {packFixture, PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -23,11 +23,6 @@ const PACKAGE_NAME = PACKAGE_METADATA.name;
 const OLD = "UPGRADE_REPAIR_FIXTURE=old";
 const NEW = "UPGRADE_REPAIR_FIXTURE=new";
 const REMOTE_VERSION = "9.0.0";
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 type Result = {exitCode: number; stdout: string; stderr: string};
 
 let sandbox = UNINITIALIZED_DIR;

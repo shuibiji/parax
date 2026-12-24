@@ -16,12 +16,10 @@ import {homedir} from "node:os";
 import {dirname, isAbsolute, join, parse, relative, resolve, sep} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
-import {deriveSlug} from "../config/settings.ts";
+import {deriveSlug, PARAX_ENV, safeSlug} from "../config/settings.ts";
 
 // 冻结边界文件允许的最大字节数
 const MAX_FREEZE_BOUNDARY_BYTES = 4097;
-// 项目标识允许的字符
-const PROJECT_SLUG = /^[A-Za-z0-9._-]+$/;
 
 /**
  * Freeze 边界写入结果
@@ -43,18 +41,6 @@ interface FreezeClearResult {
 }
 
 /**
- * 校验项目标识并返回目录名
- * @param slug 项目标识
- * @returns 安全项目标识
- */
-function safeSlug(slug: string): string {
-    if (!PROJECT_SLUG.test(slug) || /^\.+$/.test(slug)) {
-        throw new Error(`invalid project slug: ${slug}`);
-    }
-    return slug;
-}
-
-/**
  * 确定 Freeze 项目，避免推导失败时共用同一份边界
  * @param cwd 本次请求的工作目录
  */
@@ -63,7 +49,7 @@ export function freezeProjectSlug(cwd: string): string {
         return process.env.SLUG;
     }
     const slug = deriveSlug(cwd);
-    if (slug === "unknown" && process.env.PARAX_PROJECT_SLUG !== "unknown") {
+    if (slug === "unknown" && process.env[PARAX_ENV.PROJECT_SLUG] !== "unknown") {
         throw new Error("Freeze cannot identify the current project");
     }
     return slug;
@@ -80,7 +66,7 @@ export function freezeStatePath(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): string {
     const home = env.HOME ?? homedir();
-    const root = env.PARAX_STATE_ROOT ?? join(home, ".parax");
+    const root = env[PARAX_ENV.STATE_ROOT] ?? join(home, ".parax");
     if (!isAbsolute(root)) {
         throw new Error("Freeze state root must be absolute");
     }

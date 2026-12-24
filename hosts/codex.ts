@@ -2,7 +2,7 @@
  * @fileoverview 定义 OpenAI Codex CLI 宿主配置
  */
 
-import {type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
+import {CODEX_METADATA_FILE, type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
 
 // Codex Skill 生成安装和运行时配置
 const codex: HostConfig = {
@@ -25,7 +25,7 @@ const codex: HostConfig = {
 
     generation: {
         generateMetadata: true,
-        metadataFormat: "openai.yaml",
+        metadataFormat: CODEX_METADATA_FILE,
     },
 
     pathRewrites: [

@@ -17,6 +17,7 @@ import {
     wrapUntrustedPageContent,
 } from "../lib/browser/browser-content-security.ts";
 
+const originalProfile = process.env.PARAX_CHROMIUM_PROFILE;
 const roots: string[] = [];
 
 /**
@@ -33,6 +34,9 @@ function fixture(): string {
 afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
+    }
+    if (originalProfile !== undefined) {
+        process.env.PARAX_CHROMIUM_PROFILE = originalProfile;
     }
 });
 

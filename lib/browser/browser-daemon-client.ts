@@ -12,10 +12,14 @@ import {
 } from "node:fs";
 import {join} from "node:path";
 
+import {PARAX_ENV} from "../config/settings.ts";
+import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery.ts";
 import type {BrowserRequest} from "./browser-commands.ts";
 import {
     acquireBrowserProfileLock,
+    BROWSER_DAEMON_MARKER,
     BROWSER_LAUNCH_ENV,
+    BROWSER_REPO_ROOT_ENV,
     browserPathKey,
     browserPaths,
     browserProfileOwner,
@@ -129,7 +133,7 @@ interface BrowserDaemonLocation {
  * @param options 项目和启动环境
  */
 export function browserDaemonPaths({stateRoot, slug, daemonEnv}: BrowserDaemonLocation) {
-    const repo = daemonEnv?.PARAX_BROWSER_REPO_ROOT;
+    const repo = daemonEnv?.[BROWSER_REPO_ROOT_ENV];
     return browserPaths(stateRoot, slug, daemonEnv?.[BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE], repo && worktreeBrowserKey(repo));
 }
 
@@ -193,7 +197,7 @@ function matchesLaunchTarget(status: BrowserHealth, env: Record<string, string> 
     if (!env[CDP_ENDPOINT] && target?.[CDP_ENDPOINT] && keys.some(key => env[key])) {
         return false;
     }
-    return ["PARAX_BROWSER_REPO_ROOT", ...keys].every(key => {
+    return [BROWSER_REPO_ROOT_ENV, ...keys].every(key => {
         const expected = env[key];
         const actual = target?.[key];
         if (!expected || actual === expected) {
@@ -306,10 +310,10 @@ export async function ensureBrowserDaemon(
             const env: NodeJS.ProcessEnv = {
                 ...process.env,
                 ...options.daemonEnv,
-                PARAX_STATE_ROOT: options.stateRoot,
-                PARAX_PROJECT_SLUG: options.slug,
+                [PARAX_ENV.STATE_ROOT]: options.stateRoot,
+                [PARAX_ENV.PROJECT_SLUG]: options.slug,
             };
-            delete env.PARAX_SUPERVISED_JOB_ID;
+            delete env[SUPERVISED_JOB_ID_ENV];
             if (!env[BROWSER_LAUNCH_ENV.CDP_ENDPOINT]) {
                 delete env[BROWSER_LAUNCH_ENV.CDP_ENDPOINT];
             }
@@ -317,7 +321,7 @@ export async function ensureBrowserDaemon(
                 join(options.runtimeRoot, "bin", "parax-browser.ts"),
                 "daemon-run",
                 "--marker",
-                "parax-browser-daemon",
+                BROWSER_DAEMON_MARKER,
             ], {
                 cwd: options.runtimeRoot,
                 detached: true,

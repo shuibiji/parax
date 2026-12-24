@@ -3,8 +3,7 @@
  */
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
-import {AGENT_SUBCOMMANDS, parseAgentArgv} from "../../bin/parax-agent";
-import {CODEX_SUBCOMMANDS, parseCodexArgv} from "../../bin/parax-codex.ts";
+import {AGENT_SUBCOMMANDS, CODEX_SUBCOMMANDS, parseAgentArgv, parseCodexArgv} from "../../bin/parax-agent";
 import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../../bin/parax-config.ts";
 import {LEARNING_SUBCOMMANDS, parseLearningArgv} from "../../bin/parax-learning.ts";
 import {parseNextVersionArgv} from "../../bin/parax-next-version.ts";
@@ -77,7 +76,7 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
 /**
  * 产物中的一处命令调用
  */
-export interface Invocation {
+interface Invocation {
     file: string;
     line: number;
     cmd: string;
@@ -91,7 +90,7 @@ export interface Invocation {
  * @param token 参数内容
  * @returns 是否为占位符
  */
-export function isPlaceholder(token: string): boolean {
+function isPlaceholder(token: string): boolean {
     return /^[<{$]/.test(token) || token.includes("{{");
 }
 
@@ -248,7 +247,7 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
 /**
  * 命令合同检查的覆盖计数
  */
-export interface ContractCoverage {
+interface ContractCoverage {
     invocations: number;
     subcommandsChecked: number;
     argvChecked: number;

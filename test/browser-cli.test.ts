@@ -19,6 +19,7 @@ import {spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
+import {readImageMetadata} from "../lib/image-metadata.ts";
 import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
@@ -32,6 +33,7 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-browser.ts");
+const originalProfile = process.env.PARAX_CHROMIUM_PROFILE;
 const roots: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 const testExecutable = process.env.PARAX_TEST_BROWSER_EXECUTABLE;
@@ -146,6 +148,9 @@ afterEach(async () => {
     }
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
+    }
+    if (originalProfile !== undefined) {
+        process.env.PARAX_CHROMIUM_PROFILE = originalProfile;
     }
 });
 
@@ -410,6 +415,7 @@ describe("browser CLI subprocess", () => {
             const directory = join(runtime, basename(preview));
             expect(shots.captures).toEqual([375, 768, 1024, 1440].map(width => {
                 const path = join(directory, `${width}.png`);
+                expect(readImageMetadata(path)).toMatchObject({mimeType: "image/png", width});
                 return {width, path, bytes: readFileSync(path).length};
             }));
             expect(readdirSync(directory).sort()).toEqual(["1024.png", "1440.png", "375.png", "768.png"]);
@@ -635,6 +641,9 @@ throw new Error('cli-page-error token=cli-marker')
         const captures = result(await invoke("responsive", responsive, "--widths", "375,768,1024,1440"));
         expect(captures).toMatchObject({captures: expect.any(Array)});
         expect(readdirSync(responsive).filter((file) => file.endsWith(".png"))).toHaveLength(4);
+        for (const width of [375, 768, 1024, 1440]) {
+            expect(readImageMetadata(join(responsive, `${width}.png`))).toMatchObject({mimeType: "image/png", width});
+        }
         expect(result(await invoke("download", `${origin}/download`, download))).toMatchObject({path: download, bytes: 13});
         expect(readFileSync(download, "utf8")).toBe("download-body");
 

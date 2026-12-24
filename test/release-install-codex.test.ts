@@ -20,16 +20,11 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 const EXPECTED_CODEX_SKILL_COUNT = 29;
 const RETIRED_ASSETS = [
     "lib/retired-capability.ts",

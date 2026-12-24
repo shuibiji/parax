@@ -6,11 +6,9 @@ import {
     copyFileSync,
     cpSync,
     existsSync,
-    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
-    readlinkSync,
     readdirSync,
     rmSync,
     symlinkSync,
@@ -20,6 +18,7 @@ import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/atomic-file.ts";
+import {cmpVersion} from "./lib/artifacts/version-artifact.ts";
 import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
     agyPluginRoot,
@@ -30,7 +29,10 @@ import {
     isOwnedRuntime,
     isOwnedRuntimeRoot,
     pathEntryExists,
-    readParaxPackageName,
+    type ClaudeSettings,
+    HOST_DIR,
+    isLegacyParaxSkill,
+    linkedSource,
     RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
     writeRuntimeOwnership,
@@ -79,7 +81,7 @@ let CLAUDE_PLUGIN_ROOT: string;
 let CLAUDE_SETTINGS: string;
 let CODEX_HOME: string;
 // Claude 插件规范源目录
-const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, "claude-plugin");
+const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, HOST_DIR.CLAUDE_PLUGIN);
 // 旧版 Codex marketplace 运行时目录
 const LEGACY_CODEX_RUNTIME_ROOT = legacyCodexRuntimeRoot();
 // 旧版 Codex marketplace 插件身份
@@ -147,18 +149,6 @@ function installationForHost(target: HostConfig): RuntimeInstallation {
 // 本次 Setup 的安装来源和降级授权
 let INSTALLATION: RuntimeInstallation | null;
 let allowDowngrade = false;
-
-// Claude Hook 事件条目
-interface HookEntry {
-    matcher?: string;
-    hooks?: Array<{command?: unknown}>;
-    [key: string]: unknown;
-}
-// Claude 设置中参与迁移的字段
-interface ClaudeSettings {
-    hooks?: Record<string, HookEntry[]>;
-    [key: string]: unknown;
-}
 
 // 是否隐藏非交互进度
 let QUIET = false;
@@ -407,12 +397,7 @@ function compareReleaseVersions(left: string, right: string): number {
     if (!leftSegments || !rightSegments) {
         throw new Error("cannot compare invalid ParaX release versions");
     }
-    for (let index = 0; index < 3; index++) {
-        if (leftSegments[index] !== rightSegments[index]) {
-            return leftSegments[index]! - rightSegments[index]!;
-        }
-    }
-    return 0;
+    return cmpVersion(leftSegments, rightSegments);
 }
 
 /**
@@ -524,39 +509,13 @@ function cliOnPath(command: string): boolean {
 }
 
 /**
- * 判断旧版技能链接是否来自 ParaX 包
- * @param skillDir 技能目录
- * @returns 是否属于旧版 ParaX 安装
- */
-function isLegacyParaxSkill(skillDir: string): boolean {
-    const skillMd = join(skillDir, "SKILL.md");
-    try {
-        if (!lstatSync(skillMd).isSymbolicLink()) {
-            return false;
-        }
-        const source = resolve(dirname(skillMd), readlinkSync(skillMd));
-        const match = source.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
-        return Boolean(match && readParaxPackageName(match[1]!) !== null);
-    } catch {
-        return false;
-    }
-}
-
-/**
  * 判断 Claude 插件链接是否属于当前 ParaX 运行时
  * @param pluginRoot 插件链接路径
  * @returns 是否属于当前运行时
  */
 function isCurrentClaudePlugin(pluginRoot: string): boolean {
-    try {
-        if (!lstatSync(pluginRoot).isSymbolicLink()) {
-            return false;
-        }
-        const source = resolve(dirname(pluginRoot), readlinkSync(pluginRoot));
-        return isOwnedRuntime(CLAUDE_HOST) && source === CLAUDE_CANONICAL_PLUGIN_ROOT;
-    } catch {
-        return false;
-    }
+    const source = linkedSource(pluginRoot);
+    return source !== null && isOwnedRuntime(CLAUDE_HOST) && source === CLAUDE_CANONICAL_PLUGIN_ROOT;
 }
 
 /**
@@ -565,16 +524,9 @@ function isCurrentClaudePlugin(pluginRoot: string): boolean {
  * @returns 是否属于当前运行时
  */
 function isCurrentFlatClaudeSkill(skillDir: string): boolean {
-    try {
-        if (!lstatSync(skillDir).isSymbolicLink()) {
-            return false;
-        }
-        const source = resolve(dirname(skillDir), readlinkSync(skillDir));
-        const canonical = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
-        return isOwnedRuntime(CLAUDE_HOST) && source.startsWith(`${canonical}${sep}`);
-    } catch {
-        return false;
-    }
+    const source = linkedSource(skillDir);
+    const canonical = join(CLAUDE_RUNTIME_ROOT, HOST_DIR.CLAUDE_SKILLS);
+    return source !== null && isOwnedRuntime(CLAUDE_HOST) && source.startsWith(`${canonical}${sep}`);
 }
 
 /**
@@ -685,7 +637,7 @@ function assertSkillsAvailable(host: HostConfig): void {
         }
     }
 
-    const canonical = isOwnedRuntime(host) ? join(runtimeRoot(host), "codex-skills") : null;
+    const canonical = isOwnedRuntime(host) ? join(runtimeRoot(host), HOST_DIR.CODEX_SKILLS) : null;
     for (const {externalName} of installableCodexSkills(host)) {
         const target = join(hostSkills, externalName);
         if (pathEntryExists(target) && !isOwnedCodexSkill(target, canonical)) {
@@ -759,7 +711,7 @@ function installClaudeSkills(): number {
         const sections = join(SKILLS_DIR, name, "sections");
         if (existsSync(sections)) {
             for (const file of readdirSync(sections)) {
-                if (!file.endsWith(".md") || file.endsWith(".md.tmpl")) {
+                if (!file.endsWith(".md")) {
                     continue;
                 }
                 const target = join(canonical, "sections", file);
@@ -775,7 +727,7 @@ function installClaudeSkills(): number {
         installed++;
     }
 
-    rmSync(join(CLAUDE_RUNTIME_ROOT, "claude-skills"), {recursive: true, force: true});
+    rmSync(join(CLAUDE_RUNTIME_ROOT, HOST_DIR.CLAUDE_SKILLS), {recursive: true, force: true});
     linkOwnedPlugin(CLAUDE_CANONICAL_PLUGIN_ROOT, CLAUDE_PLUGIN_ROOT);
     removeOwnedClaudeSkills();
     return installed;
@@ -962,7 +914,7 @@ function installGeneratedHost(host: HostConfig): void {
             return;
         }
         const generatedDir = join(generated, "skills");
-        const canonicalRoot = join(root, "codex-skills");
+        const canonicalRoot = join(root, HOST_DIR.CODEX_SKILLS);
         rmSync(canonicalRoot, {recursive: true, force: true});
         mkdirSync(canonicalRoot, {recursive: true});
         mkdirSync(hostSkills, {recursive: true});

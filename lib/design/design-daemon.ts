@@ -363,6 +363,12 @@ export function startDesignDaemon(options: {
         }
     }
     /**
+     * 收到退出信号后正常停止服务
+     */
+    function onSignal(): void {
+        stop(0);
+    }
+    /**
      * 停止服务并清理发现文件
      * @param code 退出状态码
      */
@@ -371,6 +377,8 @@ export function startDesignDaemon(options: {
             return;
         }
         stopped = true;
+        process.off("SIGTERM", onSignal);
+        process.off("SIGINT", onSignal);
         if (interval) {
             clearInterval(interval);
         }
@@ -393,17 +401,23 @@ export function startDesignDaemon(options: {
         server.stop();
         throw new Error("design daemon did not receive a listening port");
     }
-    writeDesignDaemonState(options.stateFile, {
-        pid: process.pid,
-        port,
-        startedAt: new Date().toISOString(),
-        version: options.runtimeVersion,
-        serverPath: process.argv[1]!,
-        cmdlineMarker: DESIGN_DAEMON_MARKER,
-    });
+    try {
+        writeDesignDaemonState(options.stateFile, {
+            pid: process.pid,
+            port,
+            startedAt: new Date().toISOString(),
+            version: options.runtimeVersion,
+            serverPath: process.argv[1]!,
+            cmdlineMarker: DESIGN_DAEMON_MARKER,
+        });
+    } catch (error) {
+        server.stop();
+        throw error;
+    }
     interval = setInterval(() => runtime.idleCheck(), options.checkMs ?? 60_000);
+    interval.unref();
     log(`started port=${port} version=${options.runtimeVersion}`);
-    process.on("SIGTERM", () => stop(0));
-    process.on("SIGINT", () => stop(0));
+    process.on("SIGTERM", onSignal);
+    process.on("SIGINT", onSignal);
     return {port, stop};
 }

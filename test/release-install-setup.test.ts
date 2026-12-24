@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture, releaseServer} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -29,11 +29,6 @@ const RETIRED_ASSETS = [
     "skills/retired/SKILL.md",
     "claude-plugin/skills/retired/SKILL.md",
 ] as const;
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 
 type RunResult = {exitCode: number; stdout: string; stderr: string};
 type HookEntry = {

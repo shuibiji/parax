@@ -23,6 +23,8 @@ const MAX_SCREENSHOT_PIXELS = 16_777_216;
 export const MAX_SCREENSHOT_DIMENSION = 2_000;
 // 截图文件大小上限
 export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
+// 响应式截图的默认视口宽度和高度
+export const DEFAULT_RESPONSIVE_VIEWPORT = {widths: [375, 768, 1024, 1440], height: 900} as const;
 // 响应式截图宽度数量上限
 const MAX_RESPONSIVE_WIDTHS = 16;
 
@@ -206,8 +208,8 @@ function validateDimensions(request: Record<string, unknown>): void {
         }
     }
     if (request.command === "responsive") {
-        const widths = (request.widths ?? [375, 768, 1024, 1440]) as number[];
-        const height = (request.height ?? 900) as number;
+        const widths = (request.widths as number[] | undefined) ?? DEFAULT_RESPONSIVE_VIEWPORT.widths;
+        const height = (request.height as number | undefined) ?? DEFAULT_RESPONSIVE_VIEWPORT.height;
         if (!Number.isInteger(height) || height < 1) {
             throw new Error("responsive height must be positive");
         }

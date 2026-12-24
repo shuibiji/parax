@@ -10,6 +10,7 @@ import {
     chromium,
     request as playwrightRequest,
     type APIRequestContext,
+    type APIResponse,
     type Browser,
     type BrowserContext,
     type Dialog,
@@ -19,6 +20,7 @@ import {
 } from "playwright";
 
 import {
+    DEFAULT_RESPONSIVE_VIEWPORT,
     MAX_DOWNLOAD_BYTES,
     MAX_HTML_BYTES,
     MAX_SCREENSHOT_BYTES,
@@ -1322,8 +1324,8 @@ export class BrowserManager {
             && browserPathKey(dirname(requested)) === browserPathKey(projectBrowserDir);
         const directory = validateBrowserPath(preview ? join(browserDir, basename(requested)) : requested, this.options.allowedDirectories);
         mkdirSync(directory, {recursive: true, mode: 0o700});
-        const widths = (request.widths as number[] | undefined) ?? [375, 768, 1024, 1440];
-        const height = (request.height as number | undefined) ?? 900;
+        const widths = (request.widths as number[] | undefined) ?? DEFAULT_RESPONSIVE_VIEWPORT.widths;
+        const height = (request.height as number | undefined) ?? DEFAULT_RESPONSIVE_VIEWPORT.height;
         const previous = page.viewportSize();
         const captures: Array<{width: number; path: string; bytes: number}> = [];
         try {
@@ -1431,6 +1433,7 @@ export class BrowserManager {
         const headers = {...this.headers};
         let needsSeparateClient = false;
         let redirected: APIRequestContext | undefined;
+        let sharedResponse: APIResponse | undefined;
         let bytes: Buffer;
         try {
             let response = await context.request.get(url, {maxRedirects: 0});
@@ -1482,6 +1485,10 @@ export class BrowserManager {
                     await context.addCookies(cookies.filter((cookie) => !previous.some((prior) => isDeepStrictEqual(prior, cookie))));
                 }
             }
+            // 跳转响应已逐次释放，独立客户端负责释放自己的末次响应
+            if (!redirected) {
+                sharedResponse = response;
+            }
             if (!response.ok()) {
                 throw new Error(`Download failed with HTTP ${response.status()}`);
             }
@@ -1494,6 +1501,11 @@ export class BrowserManager {
                 throw new Error("Download exceeds the output size limit");
             }
         } finally {
+            try {
+                await sharedResponse?.dispose();
+            } catch {
+                // 清理共享响应时保留原下载结果和错误
+            }
             await redirected?.dispose();
         }
         mkdirSync(dirname(path), {recursive: true, mode: 0o700});

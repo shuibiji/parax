@@ -2,7 +2,6 @@
  * @fileoverview 管理浏览器守护进程状态路径和独占锁
  */
 
-import childProcess from "node:child_process";
 import {randomBytes} from "node:crypto";
 import {
     chmodSync,
@@ -20,6 +19,9 @@ import {
     withFileLock,
     writeFileAtomic,
 } from "../atomic-file.ts";
+import {isProcessAlive, processCommand} from "../platform/process.ts";
+
+export {isProcessAlive};
 
 // 浏览器启动配置的环境变量名
 export const BROWSER_LAUNCH_ENV = {
@@ -28,6 +30,9 @@ export const BROWSER_LAUNCH_ENV = {
     HEADLESS: "PARAX_BROWSER_HEADLESS",
     CHROMIUM_PROFILE: "PARAX_CHROMIUM_PROFILE",
 } as const;
+
+// 守护进程所用仓库根目录的环境变量名
+export const BROWSER_REPO_ROOT_ENV = "PARAX_BROWSER_REPO_ROOT";
 
 // 浏览器守护进程命令行身份标记
 export const BROWSER_DAEMON_MARKER = "parax-browser-daemon";
@@ -381,82 +386,13 @@ export function removeBrowserState(
 }
 
 /**
- * 检查进程是否仍存活
- * @param pid 进程编号
- * @returns 进程是否存活
- */
-export function isProcessAlive(pid: number): boolean {
-    if (!positiveInt(pid)) {
-        return false;
-    }
-    if (process.platform === "linux") {
-        try {
-            const state = readFileSync(`/proc/${pid}/stat`, "utf8").match(/^.*\)\s+([A-Z])/s)?.[1];
-            if (state === "Z" || state === "X") {
-                return false;
-            }
-        } catch {
-            // 无法读取 proc 时继续使用信号探测
-        }
-    }
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
-}
-
-/**
- * 读取进程命令行
- * @param pid 进程编号
- * @returns 进程命令行或空值
- */
-function processCommand(pid: number): string {
-    if (!isProcessAlive(pid)) {
-        return "";
-    }
-    let command: string | undefined;
-    try {
-        if (process.platform === "linux") {
-            return readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
-        }
-        if (process.platform === "darwin") {
-            return childProcess.execFileSync("ps", ["-p", String(pid), "-o", "command="], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-            }).trim();
-        }
-        if (process.platform === "win32") {
-            const options = {encoding: "utf8" as const, stdio: "pipe" as const};
-            try {
-                command = childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-                    `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
-                ], options).trim();
-            } catch {
-                command = childProcess.execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
-                    options).trim().replace(/^CommandLine=/i, "");
-            }
-        }
-    } catch (error) {
-        if (isProcessAlive(pid)) {
-            throw error;
-        }
-    }
-    if (command === "" && isProcessAlive(pid)) {
-        throw new Error(`Could not read command line for process ${pid}`);
-    }
-    return command ?? "";
-}
-
-/**
  * 核对浏览器守护进程身份
  * @param pid 进程编号
  * @param marker 命令行身份标记
  * @returns 进程身份是否匹配
  */
 export function verifyBrowserProcessIdentity(pid: number, marker: string): boolean {
-    return marker === BROWSER_DAEMON_MARKER && processCommand(pid).includes(BROWSER_DAEMON_MARKER);
+    return marker === BROWSER_DAEMON_MARKER && processCommand(pid, true).includes(BROWSER_DAEMON_MARKER);
 }
 
 /**

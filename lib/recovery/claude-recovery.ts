@@ -24,6 +24,7 @@ import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVE
 import {paraxDbPath} from "../db";
 import {writeFileAtomic} from "../atomic-file.ts";
 import {paraxStateRoot} from "../config/settings.ts";
+import {isProcessAlive, processCommand} from "../platform/process.ts";
 
 // 恢复状态格式版本
 const RECOVERY_VERSION = 1 as const;
@@ -407,79 +408,16 @@ function removeClaudeRecoverySession(
 }
 
 /**
- * 读取进程是否仍然存活
- * @param pid 进程编号
- * @returns 进程是否存活
- */
-function processAlive(pid: number): boolean {
-    if (!positiveInteger(pid)) {
-        return false;
-    }
-    if (process.platform === "linux") {
-        try {
-            const state = readFileSync(`/proc/${pid}/stat`, "utf8").match(/^.*\)\s+([A-Z])/s)?.[1];
-            if (state === "Z" || state === "X") {
-                return false;
-            }
-        } catch {
-            // proc 不可读时继续使用进程信号探测
-        }
-    }
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
-}
-
-/**
- * 读取进程命令行
- * @param pid 进程编号
- * @returns 进程命令行或空字符串
- */
-function processCommand(pid: number): string {
-    if (!processAlive(pid)) {
-        return "";
-    }
-    try {
-        if (process.platform === "linux") {
-            return readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
-        }
-        if (process.platform === "darwin") {
-            return execFileSync("ps", ["-p", String(pid), "-o", "command="], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-            }).trim();
-        }
-        if (process.platform === "win32") {
-            const options = {encoding: "utf8" as const, stdio: "pipe" as const};
-            try {
-                return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-                    `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
-                ], options).trim();
-            } catch {
-                return execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
-                    options).trim().replace(/^CommandLine=/i, "");
-            }
-        }
-    } catch {
-        // 命令行不可读时按身份不明处理
-    }
-    return "";
-}
-
-/**
  * 核对恢复进程身份
  * @param state 恢复会话状态
  * @returns 进程是否仍由 ParaX 管理
  */
 function ownsWorker(state: ClaudeRecoverySession): boolean {
     const worker = state.worker;
-    if (!worker || !processAlive(worker.pid)) {
+    if (!worker || !isProcessAlive(worker.pid)) {
         return false;
     }
-    const command = processCommand(worker.pid);
+    const command = processCommand(worker.pid, false, execFileSync);
     return command.includes(CLAUDE_RECOVERY_WORKER_MARKER)
         && command.includes(state.sessionId)
         && command.includes(worker.token);
@@ -521,7 +459,7 @@ function launchLockActive(lockFile: string): boolean {
     if (!lock) {
         return false;
     }
-    if (processAlive(lock.pid)) {
+    if (isProcessAlive(lock.pid)) {
         return true;
     }
     try {
@@ -1349,7 +1287,7 @@ export function cancelClaudeRecovery(
         return {cancelled: true, reason: "idle state removed"};
     }
     if (!ownsWorker(state)) {
-        if (!processAlive(state.worker.pid)) {
+        if (!isProcessAlive(state.worker.pid)) {
             releaseLaunchLock(paths.lockFile!, state.worker.token);
             removeClaudeRecoverySession(sessionId, env);
             return {cancelled: true, reason: "stale worker state removed"};
@@ -1360,10 +1298,10 @@ export function cancelClaudeRecovery(
         return {cancelled: false, reason: "worker signal failed"};
     }
     const deadline = Date.now() + 2_000;
-    while (Date.now() < deadline && processAlive(state.worker.pid)) {
+    while (Date.now() < deadline && isProcessAlive(state.worker.pid)) {
         Bun.sleepSync(25);
     }
-    if (processAlive(state.worker.pid)) {
+    if (isProcessAlive(state.worker.pid)) {
         return {cancelled: false, reason: "worker did not stop"};
     }
     releaseLaunchLock(paths.lockFile!, state.worker.token);

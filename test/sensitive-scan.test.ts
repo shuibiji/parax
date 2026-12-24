@@ -79,6 +79,15 @@ describe("sensitive pattern taxonomy", () => {
 });
 
 describe("sensitive scan normalization", () => {
+    test("orders findings by original UTF-16 offset and counts only LF as a line break", () => {
+        const input = `😀\r /home/alice/work\r\n😀 AWS_SECRET_ACCESS_KEY=${"abcdefghij".repeat(4)}\n /home/bob/work`;
+        expect(scanSensitive(input).findings).toEqual([
+            {id: "internal.user_path", tier: "LOW", line: 1, column: 5, preview: "/hom********…"},
+            {id: "aws.secret_key", tier: "HIGH", line: 2, column: 26, preview: "abcd********…"},
+            {id: "internal.user_path", tier: "LOW", line: 3, column: 2, preview: "/hom********…"},
+        ]);
+    });
+
     test("detects NFKC, zero-width, and HTML-entity evasions", () => {
         const nfkc = scanSensitive(anthropicKey("ｓｋ-ant-"));
         const zeroWidth = scanSensitive(anthropicKey("sk-​ant-"));

@@ -3,12 +3,14 @@
  */
 import {writePlanning} from "../lib/artifacts/plan-artifact";
 import {projectRows} from "./helpers/artifact-handoff.ts";
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
+import * as fs from "node:fs";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, relative, sep} from "node:path";
 
 import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-artifact.ts";
+import {startDesignDaemon} from "../lib/design/design-daemon.ts";
 import {ensureDesignDaemon, publishDesignBoard, reloadDesignBoard, stopDesignDaemon, type EnsuredDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, verifyDesignDaemonIdentity, writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
@@ -83,6 +85,41 @@ afterEach(async () => {
 });
 
 describe("design daemon feedback round-trip", () => {
+    test("closes the startup log when spawning the daemon fails", async () => {
+        const options = fixture();
+        const open = spyOn(fs, "openSync");
+        const close = spyOn(fs, "closeSync");
+        try {
+            await expect(ensureDesignDaemon({...options, runtimeRoot: "invalid\0path"})).rejects.toThrow();
+            const index = open.mock.calls.findIndex(([path]) => String(path).endsWith("design-daemon-startup.log"));
+            expect(index).toBeGreaterThanOrEqual(0);
+            expect(close).toHaveBeenCalledWith(open.mock.results[index]!.value);
+        } finally {
+            open.mockRestore();
+            close.mockRestore();
+        }
+    });
+
+    test("releases the listening port when writing daemon state fails", async () => {
+        const {stateRoot} = fixture();
+        const stateFile = join(stateRoot, "design.json");
+        const probe = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => new Response()});
+        const port = probe.port!;
+        await probe.stop(true);
+        expect(() => startDesignDaemon({stateFile, port, runtimeVersion: ""})).toThrow("invalid design daemon state");
+        const next = Bun.serve({hostname: "127.0.0.1", port, fetch: () => new Response()});
+        await next.stop(true);
+    });
+
+    test("removes daemon signal handlers on stop", () => {
+        const {stateRoot, runtimeVersion} = fixture();
+        const signals = ["SIGINT", "SIGTERM"] as const;
+        const before = signals.map(signal => process.listenerCount(signal));
+        const daemon = startDesignDaemon({stateFile: join(stateRoot, "design.json"), runtimeVersion});
+        daemon.stop();
+        expect(signals.map(signal => process.listenerCount(signal))).toEqual(before);
+    });
+
     test.each([undefined, null, -1, 0.5, "0"])("rejects invalid health counts instead of reporting no response: %s", async (activeBoards) => {
         const server = Bun.serve({
             hostname: "127.0.0.1",

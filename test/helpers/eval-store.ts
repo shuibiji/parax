@@ -5,8 +5,8 @@ import {existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileS
 import {hostname} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {deriveSlug, projectDir} from "../../lib/config/settings.ts";
-import {expandTilde} from "../../lib/atomic-file.ts";
+import {deriveSlug, paraxStateRoot} from "../../lib/config/settings.ts";
+import {projectStateDir} from "../../lib/db";
 
 /**
  * 评测结果文件格式版本
@@ -65,7 +65,8 @@ export interface EvalResult {
  * @returns 绝对评测目录
  */
 export function evalDir(): string {
-    return expandTilde(join(projectDir(deriveSlug()), "evals"));
+    const slug = deriveSlug();
+    return join(projectStateDir(paraxStateRoot(), slug), "evals");
 }
 
 /**

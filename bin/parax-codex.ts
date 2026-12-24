@@ -5,9 +5,6 @@ import {AGENT_RUN_STATUS} from "../lib/agents/driver";
 import {runCodexImagegen} from "../lib/agents/codex.ts";
 import {agentMain} from "./parax-agent.ts";
 
-export {AGENT_RUN_STATUS as CODEX_RUN_STATUS};
-export {CODEX_SUBCOMMANDS, parseCodexArgv} from "./parax-agent.ts";
-
 /**
  * 将图片需求交给 Codex 并输出回执
  * @param prompt 图片需求

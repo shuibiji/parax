@@ -21,14 +21,14 @@ describe("parax-slug import safety", () => {
         expect(process.stderr.toString()).toBe("");
     });
 
-    test("settings exports the default data root and all six slug functions", () => {
+    test("settings exports the state root and public slug functions", () => {
         const process = Bun.spawnSync(
             [
                 "bun",
                 "-e",
                 `const m = await import("./lib/config/settings.ts");
                 process.stdout.write(JSON.stringify([
-                    m.DATA_ROOT, typeof m.assertAbsoluteStateRoot, typeof m.deriveSlug, typeof m.projectDir,
+                    typeof m.paraxStateRoot, typeof m.assertAbsoluteStateRoot, typeof m.deriveSlug,
                     typeof m.sanitizeBranch, typeof m.slugCacheKey, typeof m.slugify,
                 ]));`,
             ],
@@ -36,7 +36,7 @@ describe("parax-slug import safety", () => {
         );
         expect(process.exitCode).toBe(0);
         expect(JSON.parse(process.stdout.toString())).toEqual([
-            "~/.parax", "function", "function", "function", "function", "function", "function",
+            "function", "function", "function", "function", "function", "function",
         ]);
     });
 });

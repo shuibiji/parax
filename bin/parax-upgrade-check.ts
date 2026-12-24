@@ -1,8 +1,8 @@
 /**
  * @fileoverview 检测并缓存 ParaX 的发布版本
  */
-import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership, UPDATE_STATE_FILES} from "../lib/platform/ownership.ts";
-import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
+import {DEFAULT_RELEASE_BASE_URL, PARAX_PACKAGE_NAME, readRuntimeOwnership, UPDATE_STATE_FILES} from "../lib/platform/ownership.ts";
+import {cmpVersion, VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
 import {existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -79,7 +79,7 @@ function localVersion(warn: (message: string) => void): string {
         warn(`parax-upgrade-check: local package: ${(error as Error).message}`);
         return "";
     }
-    if (pkg?.name !== "parax-skills" || typeof pkg.version !== "string" || !looksLikeVersion(pkg.version)) {
+    if (pkg?.name !== PARAX_PACKAGE_NAME || typeof pkg.version !== "string" || !looksLikeVersion(pkg.version)) {
         warn(`parax-upgrade-check: local package: invalid ParaX package identity at ${PKG_PATH}`);
         return "";
     }
@@ -132,18 +132,7 @@ function looksLikeVersion(s: string): boolean {
 function remoteIsNewer(local: string, remote: string): boolean {
     const localSegments = local.split(".").map(Number);
     const remoteSegments = remote.split(".").map(Number);
-    const segmentCount = Math.max(localSegments.length, remoteSegments.length);
-    for (let index = 0; index < segmentCount; index++) {
-        const localSegment = localSegments[index] ?? 0;
-        const remoteSegment = remoteSegments[index] ?? 0;
-        if (remoteSegment > localSegment) {
-            return true;
-        }
-        if (remoteSegment < localSegment) {
-            return false;
-        }
-    }
-    return false;
+    return cmpVersion(remoteSegments, localSegments) > 0;
 }
 
 /**

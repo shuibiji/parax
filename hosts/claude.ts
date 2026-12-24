@@ -5,7 +5,8 @@
 import {type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
 
 // Claude 先复制文档，再复制宿主和库目录
-const [assets, bin, hosts, lib, docs, ...rest] = RUNTIME_ASSETS;
+const globalSymlinks: string[] = RUNTIME_ASSETS.filter(name => name !== "docs");
+globalSymlinks.splice(globalSymlinks.indexOf("hosts"), 0, "docs");
 
 // Claude Code 宿主配置
 const claude: HostConfig = {
@@ -33,7 +34,7 @@ const claude: HostConfig = {
     toolRewrites: {},
 
     runtimeRoot: {
-        globalSymlinks: [assets, bin, docs, hosts, lib, ...rest],
+        globalSymlinks,
     },
 
     install: {

@@ -26,6 +26,7 @@ import {BrowserManager} from "../lib/browser/browser-manager.ts";
 import {
     BROWSER_DAEMON_MARKER,
     BROWSER_LAUNCH_ENV,
+    BROWSER_REPO_ROOT_ENV,
     acquireBrowserProfileLock,
     browserProfileOwner,
     readBrowserState,
@@ -70,8 +71,8 @@ type ParsedBrowserArgv =
     }
     | {ok: false; error: string};
 
-// 用于快速校验命令名的集合
-const COMMAND_SET = new Set<string>(BROWSER_COMMANDS);
+// 允许携带启动选项的浏览器请求命令
+const REQUEST_COMMAND_SET = new Set<string>(BROWSER_REQUEST_COMMANDS);
 // 不携带值的命令行旗标
 const BOOLEAN_FLAGS = new Set(["--force", "--headed", "--full-page", "--clear"]);
 // 控制浏览器启动方式的旗标
@@ -178,7 +179,7 @@ function requireCount(command: string, values: string[], min: number, max = min)
 function allowedFlags(command: string): Set<string> {
     const allowed = new Set<string>();
     if (
-        BROWSER_REQUEST_COMMANDS.includes(command as never)
+        REQUEST_COMMAND_SET.has(command)
         || command === "restart"
         || command === "daemon-run"
     ) {
@@ -438,9 +439,9 @@ export function parseBrowserArgv(
     argv: readonly string[],
     env: Readonly<Record<string, string | undefined>> = process.env,
 ): ParsedBrowserArgv {
-    const command = argv[0] ?? "";
-    if (!COMMAND_SET.has(command)) {
-        return {ok: false, error: `Unknown browser command: ${command}`};
+    const command = BROWSER_COMMANDS.find(name => name === argv[0]);
+    if (!command) {
+        return {ok: false, error: `Unknown browser command: ${argv[0] ?? ""}`};
     }
     try {
         const parsed = parseTokens(command, argv.slice(1));
@@ -467,7 +468,7 @@ export function parseBrowserArgv(
         }
         return {
             ok: true,
-            command: command as BrowserCommand,
+            command,
             request: requestFrom(command, parsed.positionals, parsed.flags, env),
             launch,
         };
@@ -523,7 +524,7 @@ function runtimeContext(): {
         slug: process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env.SLUG?.trim() || deriveSlug(),
         runtimeRoot,
         runtimeVersion: packageVersion(runtimeRoot),
-        repoRoot: resolve(process.env.PARAX_BROWSER_REPO_ROOT ?? repositoryRoot()),
+        repoRoot: resolve(process.env[BROWSER_REPO_ROOT_ENV] ?? repositoryRoot()),
     };
 }
 
@@ -543,7 +544,7 @@ function daemonEnv(
     const profile = launch?.profileDir?.trim() || process.env[CHROMIUM_PROFILE]?.trim();
     const headless = launch?.headless === false ? "0" : process.env[HEADLESS];
     return {
-        PARAX_BROWSER_REPO_ROOT: context.repoRoot,
+        [BROWSER_REPO_ROOT_ENV]: context.repoRoot,
         ...(endpoint !== undefined ? {[CDP_ENDPOINT]: endpoint} : {}),
         ...(executable !== undefined ? {[EXECUTABLE_PATH]: executable && resolve(executable)} : {}),
         ...(headless ? {[HEADLESS]: headless} : {}),
@@ -658,7 +659,7 @@ async function main(argv: readonly string[]): Promise<void> {
                 stateFile: paths.daemonFile,
                 runtimeVersion: context.runtimeVersion,
                 launchTarget: {
-                    PARAX_BROWSER_REPO_ROOT: context.repoRoot,
+                    [BROWSER_REPO_ROOT_ENV]: context.repoRoot,
                     [HEADLESS]: env[HEADLESS] ?? "1",
                     [CHROMIUM_PROFILE]: paths.profileDir,
                     [EXECUTABLE_PATH]: executablePath ?? "",

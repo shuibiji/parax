@@ -15,18 +15,13 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 
 import {applyConfigChanges} from "../bin/parax-config.ts";
 import {readUserConfig} from "../lib/config/settings.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 type Result = {exitCode: number; stdout: string; stderr: string};
 
 let sandbox = "";
@@ -106,7 +101,7 @@ beforeAll(() => {
     }
     chmodSync(join(source, "hooks", "claude", "recovery-hook"), 0o755);
     chmodSync(join(source, "hooks", "codex", "safety-hook"), 0o755);
-    symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
+    symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"), process.platform === "win32" ? "junction" : "dir");
 
     setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "all", "--quiet"], source);
     if (setupResult.exitCode === 0) {

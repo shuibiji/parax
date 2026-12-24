@@ -22,6 +22,7 @@ import {withFileLock, writeFileAtomic} from "../lib/atomic-file.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
+    PARAX_PACKAGE_NAME,
     pathEntryExists,
     readRuntimeOwnership,
     releaseBaseUrl,
@@ -30,11 +31,12 @@ import {
     type RuntimeInstallation,
     UPDATE_STATE_FILES,
 } from "../lib/platform/ownership.ts";
-import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
+import {PARAX_ENV} from "../lib/config/settings.ts";
+import {cmpVersion, VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录
-const configuredRoot = process.env["PARAX_STATE_ROOT"];
+const configuredRoot = process.env[PARAX_ENV.STATE_ROOT];
 const STATE_ROOT = resolve(
     configuredRoot?.trim() ? configuredRoot : join(process.env.HOME ?? homedir(), ".parax"),
 );
@@ -95,7 +97,7 @@ function readManifest(path: string): PackageManifest {
     }
     const value = parsed as Partial<PackageManifest>;
     if (
-        value.name !== "parax-skills"
+        value.name !== PARAX_PACKAGE_NAME
         || typeof value.version !== "string"
         || !VERSION_PATTERN.test(value.version)
     ) {
@@ -128,7 +130,7 @@ function ownedHost(host: HostConfig, root = runtimeRoot(host), marker = readRunt
         throw new Error(`invalid or unreadable ownership marker ${markerPath}`);
     }
     const installation = marker.installation;
-    if (marker.package !== "parax-skills" || marker.host !== host.name) {
+    if (marker.package !== PARAX_PACKAGE_NAME || marker.host !== host.name) {
         throw new Error(`invalid ownership marker ${markerPath}`);
     }
     const manifest = readManifest(join(root, "package.json"));
@@ -220,12 +222,7 @@ function requireCommand(
 function compareVersions(left: string, right: string): number {
     const leftSegments = left.split(".").map(Number);
     const rightSegments = right.split(".").map(Number);
-    for (let index = 0; index < 3; index++) {
-        if (leftSegments[index]! !== rightSegments[index]!) {
-            return leftSegments[index]! - rightSegments[index]!;
-        }
-    }
-    return 0;
+    return cmpVersion(leftSegments, rightSegments);
 }
 
 /**
@@ -478,7 +475,7 @@ function upgradeRequired(hosts: readonly OwnedHost[], local: string, target: str
  */
 function retireOldBrowser(root: string, version: string): void {
     const cli = [process.execPath, join(root, "bin", "parax-browser.ts")];
-    const env = {PARAX_STATE_ROOT: STATE_ROOT, PARAX_BROWSER_DAEMON_ONLY: "1"};
+    const env = {[PARAX_ENV.STATE_ROOT]: STATE_ROOT, PARAX_BROWSER_DAEMON_ONLY: "1"};
     const warning = "parax upgrade: browser check or stop was not completed: ";
     try {
         const status = JSON.parse(requireCommand("browser status", [...cli, "status"], process.cwd(), env));
@@ -597,7 +594,7 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
             // 缺失或无效的清单也按目录冲突处理
         }
         if (!matches) {
-            throw new Error(`Release conflict at ${target}: expected parax-skills ${version}.`);
+            throw new Error(`Release conflict at ${target}: expected ${PARAX_PACKAGE_NAME} ${version}.`);
         }
     }
     const backups = await withRuntimeRollback(hosts, async () => {
@@ -759,7 +756,7 @@ async function main(): Promise<void> {
     }
     const installation = commonInstallation(hosts);
     const local: PackageManifest = {
-        name: "parax-skills",
+        name: PARAX_PACKAGE_NAME,
         version: hosts.reduce((lowest, host) => compareVersions(host.version, lowest) < 0 ? host.version : lowest, hosts[0]!.version),
     };
     if (HUMAN_TUI) {

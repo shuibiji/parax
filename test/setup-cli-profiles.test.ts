@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join, relative} from "node:path";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 
 import {
     CLAUDE_RECOVERY_WORKER_MARKER,
@@ -30,11 +30,6 @@ import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 const ROOT = join(import.meta.dir, "..");
 const SETUP = join(ROOT, "setup.ts");
 const roots: string[] = [];
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 
 type Result = {exitCode: number; stdout: string; stderr: string};
 

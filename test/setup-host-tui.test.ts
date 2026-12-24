@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {editConfig, resolveConfigMenuSpecs} from "../bin/parax-config.ts";
 import {readExternalRoutes} from "../lib/agents/routes";
 import {getConfigValue, readMaxConcurrency, readProjectSnapshot, readUserConfig, writeProjectSettings} from "../lib/config/settings";
@@ -19,11 +19,6 @@ import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 const ROOT = join(import.meta.dir, "..");
 const SETUP = join(ROOT, "setup.ts");
 const CLI = join(ROOT, "bin", "parax.ts");
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 
 type Result = {exitCode: number; stdout: string; stderr: string};
 const BASE_CONFIG_MENU_API: ConfigMenuApi = {

@@ -21,9 +21,6 @@ export const PARAX_ENV = {
     PROJECT_SLUG: "PARAX_PROJECT_SLUG",
 } as const;
 
-// ParaX 默认数据根目录
-export const DATA_ROOT = "~/.parax";
-
 // 认定项目最外层的标记文件，.git 另外按文件或目录判断
 const STRONG_MARKERS = [".project.yaml", "package.json", "pyproject.toml", "Cargo.toml", "Gemfile", "go.mod"];
 // 没有上面那些标记时用来认项目最外层的文件
@@ -131,7 +128,7 @@ export function paraxStateRoot(env: Readonly<NodeJS.ProcessEnv> = process.env): 
  * @param env 本次 Git 查询的环境
  * @returns origin 地址，没有时为空字符串
  */
-export function originUrl(dir: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
+function originUrl(dir: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
     const result = Bun.spawnSync(["git", "-C", dir, "remote", "get-url", "origin"], {
         env,
         stdout: "pipe",
@@ -146,7 +143,7 @@ export function originUrl(dir: string, env: Readonly<NodeJS.ProcessEnv> = proces
  * @param env 本次 Git 查询的环境
  * @returns 仓库目录和 origin 地址，找不到时都为空字符串
  */
-export function outermostRemoteRepo(start: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {root: string; url: string} {
+function outermostRemoteRepo(start: string, env: Readonly<NodeJS.ProcessEnv> = process.env): {root: string; url: string} {
     let found = {root: "", url: ""};
     let dir = start;
     for (let depth = 0; dir !== "" && dir !== "/" && depth < MAX_DEPTH; depth += 1) {
@@ -305,18 +302,6 @@ export function slugify(input: string): string {
         .replace(/-+/g, "-")
         .replace(/^-|-$/g, "");
     return s.length > 0 && !/^\.+$/.test(s) ? s : "unknown";
-}
-
-/**
- * 生成项目专属状态目录
- *
- * 只保留项目代号允许的字符，避免外部输入逃出项目目录
- * @param slug 项目代号
- * @returns 状态根目录下的项目路径
- */
-export function projectDir(slug: string): string {
-    const safe = keepSlugCharacters(slug) || "unknown";
-    return join(process.env[PARAX_ENV.STATE_ROOT] || DATA_ROOT, "projects", safe);
 }
 
 /**

@@ -5,6 +5,7 @@ import {spawn} from "node:child_process";
 import {closeSync, mkdirSync, openSync, readFileSync, writeFileSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 
+import {PARAX_ENV} from "../config/settings.ts";
 import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, removeDesignDaemonState, verifyDesignDaemonIdentity, type DesignDaemonState} from "./design-daemon-state.ts";
 
 // 守护进程启动等待上限
@@ -194,23 +195,26 @@ export async function ensureDesignDaemon(options: {
         const startupLog = join(paths.projectDir, "design-daemon-startup.log");
         writeFileSync(startupLog, "", {encoding: "utf8", mode: 0o600});
         const logFd = openSync(startupLog, "a");
-        const child = spawn(process.execPath, [
-            join(options.runtimeRoot, "bin", "parax-design.ts"),
-            "daemon-run", "--state-file", paths.stateFile,
-            "--runtime-version", options.runtimeVersion,
-            "--marker", DESIGN_DAEMON_MARKER,
-        ], {
-            detached: true,
-            stdio: ["ignore", logFd, logFd],
-            env: {
-                ...process.env,
-                PARAX_STATE_ROOT: options.stateRoot,
-                PARAX_DESIGN_DAEMON_LOG: join(options.stateRoot, "design-daemon.log"),
-                ...(options.daemonEnv ?? {}),
-            },
-        });
-        child.unref();
-        closeSync(logFd);
+        try {
+            const child = spawn(process.execPath, [
+                join(options.runtimeRoot, "bin", "parax-design.ts"),
+                "daemon-run", "--state-file", paths.stateFile,
+                "--runtime-version", options.runtimeVersion,
+                "--marker", DESIGN_DAEMON_MARKER,
+            ], {
+                detached: true,
+                stdio: ["ignore", logFd, logFd],
+                env: {
+                    ...process.env,
+                    [PARAX_ENV.STATE_ROOT]: options.stateRoot,
+                    PARAX_DESIGN_DAEMON_LOG: join(options.stateRoot, "design-daemon.log"),
+                    ...(options.daemonEnv ?? {}),
+                },
+            });
+            child.unref();
+        } finally {
+            closeSync(logFd);
+        }
         try {
             return connection(await waitForDaemon(paths.stateFile, options.runtimeVersion), paths.stateFile, true);
         } catch (error) {

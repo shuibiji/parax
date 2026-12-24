@@ -2,12 +2,39 @@
  * @fileoverview 核对并记录宿主运行时目录的 ParaX 所有权
  */
 
-import {lstatSync, readFileSync} from "node:fs";
+import {lstatSync, readFileSync, readlinkSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, isAbsolute, join, resolve} from "node:path";
 import type {HostConfig} from "../../scripts/host-config.ts";
 import {routingInstructionPath} from "./skill-routing-files.ts";
 import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
+
+// 正式发行包名
+export const PARAX_PACKAGE_NAME = "parax-skills";
+
+// 宿主运行时中的插件和技能目录
+export const HOST_DIR = {
+    CLAUDE_PLUGIN: "claude-plugin",
+    CLAUDE_SKILLS: "claude-skills",
+    CODEX_SKILLS: "codex-skills",
+} as const;
+
+/**
+ * Claude 钩子事件条目
+ */
+export interface HookEntry {
+    matcher?: string;
+    hooks?: Array<{command?: unknown; [key: string]: unknown}>;
+    [key: string]: unknown;
+}
+
+/**
+ * 安装、体检和卸载共用的 Claude 设置字段
+ */
+export interface ClaudeSettings {
+    hooks?: Record<string, HookEntry[]>;
+    [key: string]: unknown;
+}
 
 // 默认发布地址
 export const DEFAULT_RELEASE_BASE_URL = "https://github.com/shuibiji/parax/releases";
@@ -128,7 +155,7 @@ function parseRuntimeOwnership(value: unknown): RuntimeOwnershipMarker | null {
  * @returns 是否为已知 ParaX 包名
  */
 export function isParaxPackageName(value: unknown): value is string {
-    return typeof value === "string" && ["parax", "parax-skills"].includes(value);
+    return typeof value === "string" && ["parax", PARAX_PACKAGE_NAME].includes(value);
 }
 
 /**
@@ -143,6 +170,40 @@ export function readParaxPackageName(root: string): string | null {
     } catch {
         return null;
     }
+}
+
+/**
+ * 解析符号链接指向的绝对路径
+ * @param path 待检查路径
+ * @returns 链接目标，路径无效或读取失败时返回 null
+ */
+export function linkedSource(path: string): string | null {
+    try {
+        if (!lstatSync(path).isSymbolicLink()) {
+            return null;
+        }
+        return resolve(dirname(path), readlinkSync(path));
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 从旧版技能链接中提取来源包目录
+ * @param skillDir 技能目录
+ */
+export function legacySkillRoot(skillDir: string): string | undefined {
+    const source = linkedSource(join(skillDir, "SKILL.md"));
+    return source?.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/)?.[1];
+}
+
+/**
+ * 判断旧版技能链接是否来自 ParaX 包
+ * @param skillDir 技能目录
+ */
+export function isLegacyParaxSkill(skillDir: string): boolean {
+    const root = legacySkillRoot(skillDir);
+    return root !== undefined && readParaxPackageName(root) !== null;
 }
 
 /**

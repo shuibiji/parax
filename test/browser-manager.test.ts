@@ -8,10 +8,12 @@ import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {chromium, type BrowserContext, type Route} from "playwright";
 
+import {readImageMetadata} from "../lib/image-metadata.ts";
 import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {BrowserManager} from "../lib/browser/browser-manager.ts";
 import {browserPaths} from "../lib/browser/browser-state.ts";
 
+const originalProfile = process.env.PARAX_CHROMIUM_PROFILE;
 const roots: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 const testExecutable = process.env.PARAX_TEST_BROWSER_EXECUTABLE;
@@ -223,6 +225,9 @@ afterEach(() => {
     }
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
+    }
+    if (originalProfile !== undefined) {
+        process.env.PARAX_CHROMIUM_PROFILE = originalProfile;
     }
 });
 
@@ -466,6 +471,34 @@ describe("browser manager", () => {
             await browser.stop();
         }
     }, 60_000);
+
+    test("releases shared download responses once and preserves HTTP errors", async () => {
+        const fx = fixture();
+        const browser = manager(fx);
+        const url = "http://127.0.0.1/file";
+        const path = join(fx.repo, "result.txt");
+        const releases: number[] = [];
+        const statuses = [302, 200, 404];
+        const internal = browser as unknown as {context: unknown; download(url: string, path: string): Promise<unknown>};
+        internal.context = {request: {get: async () => {
+            const status = statuses.shift()!;
+            return {
+                status: () => status,
+                headers: () => status === 302 ? {location: "/target"} : {},
+                ok: () => status === 200,
+                body: async () => Buffer.from("file"),
+                dispose: async () => {
+                    releases.push(status);
+                    if (status === 404) {
+                        throw new Error("cleanup failed");
+                    }
+                },
+            };
+        }}};
+        expect(await internal.download(url, path)).toEqual({path, bytes: 4});
+        await expect(internal.download(url, path)).rejects.toThrow("Download failed with HTTP 404");
+        expect(releases).toEqual([302, 200, 404]);
+    });
 
     test.skipIf(!executablePath).each(["X-Api-Key", "Proxy-Authorization", "Cookie"])("drops a lone %s header on cross-origin download", async (name) => {
         const fx = fixture();
@@ -1233,6 +1266,9 @@ describe("browser manager", () => {
             expect(captures.captures).toHaveLength(4);
             expect(captures.captures.every((capture) => existsSync(capture.path))).toBe(true);
             expect(readdirSync(responsive).filter((file) => file.endsWith(".png"))).toHaveLength(4);
+            for (const width of [375, 768, 1024, 1440]) {
+                expect(readImageMetadata(join(responsive, `${width}.png`))).toMatchObject({mimeType: "image/png", width});
+            }
 
             expect(await browser.execute({command: "download", url: `${origin}/download`, path: download})).toMatchObject({path: download, bytes: 13});
             expect(readFileSync(download, "utf8")).toBe("download-body");

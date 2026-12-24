@@ -8,7 +8,6 @@ import {
     existsSync,
     lstatSync,
     readFileSync,
-    readlinkSync,
     readdirSync,
     rmSync,
 } from "node:fs";
@@ -53,7 +52,11 @@ import {
     agyPluginRoot,
     pathEntryExists,
     runtimeRoot,
-    readParaxPackageName,
+    type ClaudeSettings,
+    HOST_DIR,
+    isLegacyParaxSkill,
+    linkedSource,
+    PARAX_PACKAGE_NAME,
     readRuntimeOwnership,
     UPDATE_STATE_FILES,
 } from "../lib/platform/ownership.ts";
@@ -130,22 +133,6 @@ const LEGACY_CODEX_RUNTIME = legacyCodexRuntimeRoot(HOME);
 const LEGACY_CODEX_PLUGIN_IDENTITY = legacyCodexPluginIdentity(PACKAGE_VERSION);
 
 /**
- * 描述 Claude 设置中的钩子条目
- */
-interface HookEntry {
-    hooks?: Array<{command?: unknown}>;
-    [key: string]: unknown;
-}
-
-/**
- * 描述卸载器读取的 Claude 设置结构
- */
-interface ClaudeSettings {
-    hooks?: Record<string, HookEntry[]>;
-    [key: string]: unknown;
-}
-
-/**
  * 描述待停止的已验证后台服务
  */
 interface DaemonShutdown {
@@ -161,23 +148,6 @@ interface DaemonShutdown {
 }
 
 /**
- * 解析符号链接指向的绝对路径
- *
- * @param path 待检查路径
- * @returns 链接目标；路径不是有效符号链接时返回 null
- */
-function linkedSource(path: string): string | null {
-    try {
-        if (!lstatSync(path).isSymbolicLink()) {
-            return null;
-        }
-        return resolve(dirname(path), readlinkSync(path));
-    } catch {
-        return null;
-    }
-}
-
-/**
  * 判断 Claude 技能链接是否指向当前自管运行时
  *
  * @param path 技能链接路径
@@ -185,30 +155,14 @@ function linkedSource(path: string): string | null {
  */
 function isCurrentClaudeSkill(path: string): boolean {
     const source = linkedSource(path);
-    const plugin = join(CLAUDE_RUNTIME, "claude-plugin");
-    const legacySkills = join(CLAUDE_RUNTIME, "claude-skills");
+    const plugin = join(CLAUDE_RUNTIME, HOST_DIR.CLAUDE_PLUGIN);
+    const legacySkills = join(CLAUDE_RUNTIME, HOST_DIR.CLAUDE_SKILLS);
     return source !== null
         && (
             source === plugin
             || source === legacySkills
             || source.startsWith(`${legacySkills}${sep}`)
         );
-}
-
-/**
- * 判断 Claude 技能目录是否链接到旧版 ParaX 包
- *
- * @param path 技能目录路径
- * @returns 是否属于旧版 ParaX 包
- */
-function isLegacyClaudeSkill(path: string): boolean {
-    const skillMd = join(path, "SKILL.md");
-    const source = linkedSource(skillMd);
-    if (!source) {
-        return false;
-    }
-    const match = source.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/);
-    return Boolean(match && readParaxPackageName(match[1]!) !== null);
 }
 
 /**
@@ -223,7 +177,7 @@ function ownedClaudeSkills(owned: boolean): string[] {
     return readdirSync(CLAUDE_SKILLS_DIR)
         .filter((entry) => entry === "parax" || entry.startsWith("parax-"))
         .map((entry) => join(CLAUDE_SKILLS_DIR, entry))
-        .filter((path) => (owned && isCurrentClaudeSkill(path)) || isLegacyClaudeSkill(path));
+        .filter((path) => (owned && isCurrentClaudeSkill(path)) || isLegacyParaxSkill(path));
 }
 
 /**
@@ -540,7 +494,7 @@ function collectTargets() {
     const claudeOwned = collectRuntime(CLAUDE_RUNTIME, "claude");
     const codexOwned = collectRuntime(CODEX_RUNTIME, "codex");
     const legacyCodexOwned = collectRuntime(LEGACY_CODEX_RUNTIME, "codex");
-    targets.unshift(...ownedClaudeSkills(claudeOwned), ...ownedCodexSkills(skills, codexOwned ? join(CODEX_RUNTIME, "codex-skills") : null));
+    targets.unshift(...ownedClaudeSkills(claudeOwned), ...ownedCodexSkills(skills, codexOwned ? join(CODEX_RUNTIME, HOST_DIR.CODEX_SKILLS) : null));
     const windows = process.platform === "win32";
     const defaultRoot = join(HOME, ".parax", "install");
     const installRoot = !windows && process.env.PARAX_INSTALL_ROOT ? resolve(process.env.PARAX_INSTALL_ROOT) : defaultRoot;
@@ -558,7 +512,7 @@ function collectTargets() {
             }
             try {
                 const pkg = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
-                return pkg?.name === "parax-skills" && pkg.version === version;
+                return pkg?.name === PARAX_PACKAGE_NAME && pkg.version === version;
             } catch {
                 return false;
             }

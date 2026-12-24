@@ -19,6 +19,21 @@ import {
 export const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 /**
+ * 比较已解析的三段版本号
+ * @param left 左侧版本
+ * @param right 右侧版本
+ * @returns 负数、零或正数，分别表示左侧更小、相等或更大
+ */
+export function cmpVersion(left: readonly number[], right: readonly number[]): number {
+    for (let index = 0; index < 3; index++) {
+        if (left[index] !== right[index]) {
+            return left[index]! - right[index]!;
+        }
+    }
+    return 0;
+}
+
+/**
  * 版本产物路径
  */
 export interface VersionArtifactPath {

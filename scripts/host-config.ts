@@ -4,6 +4,9 @@
 
 import {ALL_MODEL_NAMES, type Model} from "./models.ts";
 
+// Codex 技能元数据文件名
+export const CODEX_METADATA_FILE = "openai.yaml";
+
 // 三个宿主安装时共用的运行时资产
 export const RUNTIME_ASSETS = [
     "assets", "bin", "hosts", "lib", "docs", "hooks", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md",

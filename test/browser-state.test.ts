@@ -20,6 +20,7 @@ import {
     type BrowserDaemonState,
 } from "../lib/browser/browser-state.ts";
 
+const originalProfile = process.env.PARAX_CHROMIUM_PROFILE;
 const roots: string[] = [];
 const children: Array<ReturnType<typeof Bun.spawn>> = [];
 
@@ -60,6 +61,9 @@ afterEach(async () => {
     }
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
+    }
+    if (originalProfile !== undefined) {
+        process.env.PARAX_CHROMIUM_PROFILE = originalProfile;
     }
 });
 

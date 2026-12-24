@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {chromium} from "playwright";
+import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {inspectCodexHooks} from "../lib/platform/codex-hooks.ts";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -24,11 +24,6 @@ const ROOT = join(import.meta.dir, "..");
 const PACKAGE_VERSION = (JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as {version: string}).version;
-const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
-    ?? Bun.which("google-chrome")
-    ?? Bun.which("chromium")
-    ?? Bun.which("chromium-browser")
-    ?? chromium.executablePath();
 const EXTERNAL_CLAUDE_MCP = '{"mcpServers":{"repository":{"command":"/opt/repository-mcp","args":[]}}}\n';
 const EXTERNAL_CODEX_MCP = '[mcp_servers.repository]\ncommand = "/opt/repository-mcp"\n';
 type RunResult = {exitCode: number; stdout: string; stderr: string};
