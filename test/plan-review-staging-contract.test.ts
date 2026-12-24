@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {expectOrder} from "./helpers/test-contract-patterns.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -14,20 +15,6 @@ const ROOT = join(import.meta.dir, "..");
  */
 function text(path: string): string {
     return readFileSync(join(ROOT, path), "utf8");
-}
-
-/**
- * 断言标记按给定顺序出现
- * @param source 待检查正文
- * @param markers 有序标记
- */
-function expectOrder(source: string, ...markers: string[]): void {
-    let previous = -1;
-    for (const marker of markers) {
-        const current = source.indexOf(marker, previous + 1);
-        expect(current, `${marker} missing`).toBeGreaterThan(previous);
-        previous = current;
-    }
 }
 
 /**

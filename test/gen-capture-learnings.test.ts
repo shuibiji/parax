@@ -45,9 +45,10 @@ describe("generated learning log command", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-capture-learnings-run-"));
         try {
             const runtime = join(home, "runtime with spaces");
-            symlinkSync(root, runtime);
-            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
+            symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;
+            delete env.PARAX_PROJECT_SLUG;
             const block = [...genCaptureLearnings("plan").matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!.trim());
             expect(block).toHaveLength(1);
             const example = block[0]!.split("\n").find((line) => line.trimStart().startsWith("{"))!;

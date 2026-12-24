@@ -10,8 +10,9 @@ import {chromium, type Browser, type BrowserContext, type Page} from "playwright
 import {clearPendingFeedback, readDesignApproval, readDesignFeedback, writeDesignApproval} from "../lib/design/design-artifact.ts";
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
+import {PNG_1X1_RGBA_BASE64} from "./helpers/test-png-samples.ts";
 
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==", "base64");
+const PNG = Buffer.from(PNG_1X1_RGBA_BASE64, "base64");
 let browser: Browser;
 let context: BrowserContext;
 let page: Page;

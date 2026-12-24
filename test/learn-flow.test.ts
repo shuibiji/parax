@@ -92,7 +92,7 @@ function resultJson(output: string, heading: string, index = 0, overrides: NodeJ
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "parax-learn-flow-"));
     const runtime = join(home, "runtime with spaces");
-    symlinkSync(ROOT, runtime, "dir");
+    symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
     env = {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
         PARAX_STATE_ROOT: join(home, "state"), PARAX_PROJECT_SLUG: "learn-fixture",
         SLUG: undefined, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,

@@ -145,7 +145,7 @@ beforeEach(() => {
     repo = join(home, "repo");
     mkdirSync(repo);
     const runtime = join(home, "runtime with spaces");
-    symlinkSync(ROOT, runtime, "dir");
+    symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
     directory = join(home, "state", "projects", "restore-project");
     env = {
         ...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,

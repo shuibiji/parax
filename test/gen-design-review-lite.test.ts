@@ -8,6 +8,7 @@ import {join} from "node:path";
 
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {genDesignReviewLite} from "../scripts/resolvers/gen-design-review-lite.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 const CLAUDE = genDesignReviewLite("claude");
 const CODEX = genDesignReviewLite("codex");
@@ -134,7 +135,6 @@ describe("genDesignReviewLite", () => {
         expect(text).toContain("keep the findings for disposition and continue the independent design check");
         expect(text).toContain("later external findings go to the same disposition and are never written back into it.");
         expect(CLAUDE).not.toContain("\"plan\":");
-        expect(CLAUDE.indexOf("parax-review-log.ts\" write")).toBeLessThan(CLAUDE.indexOf("### External design check"));
     });
 
     test.each([
@@ -147,7 +147,7 @@ describe("genDesignReviewLite", () => {
         expect(output).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-agent.ts\" --host " + host + " run consult <<'PARAX_DESIGN_LITE'");
         expect(text).toContain("The adapter honors `codex_reviews`. If disabled, skip the opinion and keep the static findings.");
         expect(text).toContain("Never try a third agent");
-        expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+        expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
         expect(text).toContain('Only a `codex` target uses `web_search="cached"`');
         expect(text).toContain("Claude and AGY have no shell");
         expect(text).toContain("Use Bash timeout 360000, above the adapter's internal 300000ms clock.");
@@ -155,8 +155,11 @@ describe("genDesignReviewLite", () => {
         expect(text).toContain('Only `status:"ok"` with non-empty `agent_text`');
         expect(text).toContain("report its actual reason or diagnostic and keep the static findings");
         expect(text).toContain(`Present usable output under \`<AGENT> (design):\`, merged with the static findings above`);
-        expect(output.indexOf('parax-review-log.ts" write')).toBeLessThan(output.indexOf("### External design check"));
-        expect(output.indexOf("### External design check")).toBeLessThan(output.indexOf("Hand AUTO-FIX and ASK findings"));
+        const writer = output.indexOf('parax-review-log.ts" write');
+        const external = output.indexOf("### External design check");
+        expect(writer).toBeGreaterThanOrEqual(0);
+        expect(writer).toBeLessThan(external);
+        expect(external).toBeLessThan(output.indexOf("Hand AUTO-FIX and ASK findings"));
     });
 
     test.each(["claude", "codex", "agy"])("%s sends its prompt to the adapter through standard input", (host) => {

@@ -135,7 +135,7 @@ describe("entry points with an invalid host config", () => {
                 cpSync(join(ROOT, path), join(source, path), {recursive: true});
             }
             mkdirSync(join(source, "skills"));
-            symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
+            symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"), process.platform === "win32" ? "junction" : "dir");
             for (const host of ["claude", "codex"]) {
                 const config = hostConfig(host);
                 config.displayName = "";

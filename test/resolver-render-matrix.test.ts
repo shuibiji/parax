@@ -8,6 +8,7 @@ import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {SKILL_PREAMBLE_TIERS, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -95,7 +96,7 @@ describe("template and host render matrix", () => {
         test(`${hostName} renders every template without unresolved placeholders`, () => {
             for (const rel of templates) {
                 const rendered = renderTemplate(source(rel), skillOf(rel), getHostConfig(hostName), tierOf(rel));
-                expect(rendered).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+                expect(rendered).not.toMatch(LEGACY_AGENT_LEVEL);
                 expect(rendered, `${hostName}:${rel} rendered an empty product`).not.toBe("");
                 expect(rendered, `${hostName}:${rel} retained a placeholder`)
                     .not.toMatch(/\{\{[A-Z_]+(?::[\w-]+)?\}\}/);

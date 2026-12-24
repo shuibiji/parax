@@ -100,7 +100,7 @@ test.each(["claude", "codex"] as const)("%s consumes the same published CASE thr
     delete fx.env.PARAX_ROOT;
     if (host === "codex") {
         mkdirSync(join(fx.env.HOME!, ".codex"));
-        symlinkSync(root, join(fx.env.HOME!, ".codex", "parax"), "dir");
+        symlinkSync(root, join(fx.env.HOME!, ".codex", "parax"), process.platform === "win32" ? "junction" : "dir");
     }
     expect(JSON.parse(output(run(fx, caseReviewBlock(entry, "const {readPlanCase}"))))).toEqual(saved);
 });

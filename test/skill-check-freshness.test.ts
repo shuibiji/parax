@@ -86,7 +86,7 @@ function sandbox(): string {
         cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
     }
     cpSync(join(ROOT, "package.json"), join(root, "package.json"));
-    symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"), "dir");
+    symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"), process.platform === "win32" ? "junction" : "dir");
     mkdirSync(join(root, "home"));
     const baseline = runGenerator(root, "claude");
     expect(baseline.code, baseline.out).toBe(0);

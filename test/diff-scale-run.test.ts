@@ -37,6 +37,7 @@ function git(args: string[]): string {
         stdout: "pipe",
         stderr: "pipe",
     });
+    expect(p.exitCode, p.stderr.toString()).toBe(0);
     return new TextDecoder().decode(p.stdout).trim();
 }
 
@@ -54,6 +55,7 @@ function runBlock(base = "main", diffBase?: string): {state: string; lines: numb
         stdout: "pipe",
         stderr: "pipe",
     });
+    expect(p.exitCode, p.stderr.toString()).toBe(0);
     const out = new TextDecoder().decode(p.stdout);
     const m = /baseState: (\S+) \| diffLines: (\d+)/.exec(out);
     if (!m) {

@@ -48,9 +48,10 @@ describe("generated decision read command", () => {
         const repo = mkdtempSync(join(tmpdir(), "parax-prior-decisions-run-"));
         try {
             const runtime = join(repo, "runtime with spaces");
-            symlinkSync(root, runtime, "dir");
+            symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
             const env = {...process.env, HOME: repo, TMPDIR: repo, PARAX_STATE_ROOT: join(repo, ".state"), PARAX_ROOT: runtime};
-            Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo, env});
+            const initialized = Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo, env});
+            expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
             const written = Bun.spawnSync(["bun", `${root}/bin/parax-decision.ts`, "write"], {
                 cwd: repo, env, stdout: "pipe", stderr: "pipe",
                 stdin: Buffer.from(JSON.stringify({decision: "Keep the cache local", rationale: "test", alternatives_considered: "none", scope: "repo", source: "user", confidence: 8})),

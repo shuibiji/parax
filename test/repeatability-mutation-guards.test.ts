@@ -50,7 +50,7 @@ function copyFixture(): void {
     }
     const dependencies = join(ROOT, "node_modules");
     if (existsSync(dependencies)) {
-        symlinkSync(dependencies, join(sandbox, "node_modules"), "dir");
+        symlinkSync(dependencies, join(sandbox, "node_modules"), process.platform === "win32" ? "junction" : "dir");
     }
 }
 

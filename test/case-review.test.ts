@@ -98,7 +98,7 @@ test.each(["claude", "codex"] as const)("%s reads and repairs the existing CASE 
     const directory = join(fx.env.HOME!, ".codex");
     if (host === "codex") {
         mkdirSync(directory);
-        symlinkSync(ROOT, join(directory, "parax"), "dir");
+        symlinkSync(ROOT, join(directory, "parax"), process.platform === "win32" ? "junction" : "dir");
     }
     delete fx.env.PARAX_ROOT;
     /**

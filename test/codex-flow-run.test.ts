@@ -75,7 +75,7 @@ beforeEach(() => {
     state = join(home, "state's files");
     mkdirSync(repo);
     const runtime = join(home, "runtime's files");
-    symlinkSync(ROOT, runtime, "dir");
+    symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
     env = {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
         PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: "codex-flow", CODEX_HOME: join(home, ".codex"),
         CODEX_API_KEY: undefined, OPENAI_API_KEY: undefined,

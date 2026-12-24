@@ -58,6 +58,7 @@ function git(args: string[], cwd = repo): string {
         stdout: "pipe",
         stderr: "pipe",
     });
+    expect(process.exitCode, process.stderr.toString()).toBe(0);
     return new TextDecoder().decode(process.stdout).trim();
 }
 

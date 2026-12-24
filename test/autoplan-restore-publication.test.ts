@@ -68,17 +68,20 @@ function fixture(): Fixture {
     writeFileSync(join(repo, "README.md"), "fixture\n");
     git(repo, "add", "README.md");
     git(repo, "commit", "-qm", "fixture");
-    const env = {
+    const env: Fixture["env"] = {
         ...process.env,
         HOME: home,
         PARAX_STATE_ROOT: join(home, ".parax"),
     };
-    const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+    delete env.PARAX_PROJECT_SLUG;
+    const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
         cwd: repo,
         env,
         stdout: "pipe",
         stderr: "pipe",
-    }).stdout.toString().trim();
+    });
+    expect(slugResult.exitCode, slugResult.stderr.toString()).toBe(0);
+    const slug = slugResult.stdout.toString().trim();
     const directory = join(home, ".parax", "projects", slug);
     mkdirSync(directory, {recursive: true});
     const plan = seedPlan(directory, "tester--main-plan-20260829-010203.md", "# Plan: Preserve the saved requirement\n\n## Problem Statement\n\nKeep the saved requirement.\n");

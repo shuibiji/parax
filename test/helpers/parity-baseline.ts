@@ -63,7 +63,7 @@ export function readSkillForParity(root: string, skill: string): {
     let text = skeleton;
     let unionBytes = skeletonBytes;
     for (const file of readdirSync(sectionsDir).sort()) {
-        if (!file.endsWith(".md") || file.endsWith(".md.tmpl")) {
+        if (!file.endsWith(".md")) {
             continue;
         }
         const section = readFileSync(join(sectionsDir, file), "utf8");

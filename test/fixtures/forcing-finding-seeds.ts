@@ -5,7 +5,7 @@
 /**
  * plan-review 使用的无依据前提与不可证伪指标夹具
  */
-export const FORCING_FLOOR_PLAN_REVIEW = [
+const FORCING_FLOOR_PLAN_REVIEW = [
     "# Plan",
     "",
     "## Problem Statement",
@@ -25,7 +25,7 @@ export const FORCING_FLOOR_PLAN_REVIEW = [
 /**
  * plan-eng-review 使用的重复实现与无依据理由夹具
  */
-export const FORCING_FLOOR_PLAN_ENG_REVIEW = [
+const FORCING_FLOOR_PLAN_ENG_REVIEW = [
     "# Plan",
     "",
     "## Recommended Approach",

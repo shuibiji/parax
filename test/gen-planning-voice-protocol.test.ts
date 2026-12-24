@@ -7,6 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
@@ -30,7 +31,7 @@ describe("planning voice protocol", () => {
             expect(probe).toContain("`exitCode === 0`");
             const pass = genPlanningVoicePass(input, skillName === "autoplan" ? "plan-review" : skillName);
             expect(pass).toContain(`--host ${hostName} run review --agent "$REVIEW_AGENT"`);
-            expect(pass).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            expect(pass).not.toMatch(LEGACY_AGENT_LEVEL);
             expect(pass).toContain(`host: ${hostName}`);
             expect(pass).toContain("agent: <agent>");
             expect(pass).toContain("source: <agent>-only");
@@ -94,7 +95,7 @@ ${command}`], {
         const home = mkdtempSync(join(tmpdir(), "parax-planning-command-"));
         try {
             const runtime = join(home, "runtime with spaces");
-            symlinkSync(join(import.meta.dir, ".."), runtime);
+            symlinkSync(join(import.meta.dir, ".."), runtime, process.platform === "win32" ? "junction" : "dir");
             const env: Record<string, string | undefined> = {...process.env, HOME: home, TMPDIR: home,
                 CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex"), PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;

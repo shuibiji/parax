@@ -9,9 +9,11 @@ import {join} from "node:path";
 import {renderDesignSystemInput} from "../lib/design/design-system-artifact.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {designBlock as block} from "./helpers/test-contract-patterns.ts";
+import {PNG_1X1_GRAY_ALPHA_BASE64} from "./helpers/test-png-samples.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
+const PNG = Buffer.from(PNG_1X1_GRAY_ALPHA_BASE64, "base64");
 const SYSTEM = {
     project: "Sample Queue", product_context: "Lab operators recover blocked samples.",
     aesthetic_direction: "Compact workbench with visible recovery.", typography: "Display and body: IBM Plex Sans.",
@@ -23,17 +25,6 @@ const DECISION_ROW = "| 2026-09-10 | Keep the compact workbench | Make blocked w
 const roots: string[] = [];
 
 /**
- * 提取唯一命中的生成命令块
- * @param text 生成正文
- * @param marker 命令标记
- */
-function block(text: string, marker: string): string {
-    const matches = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.includes(marker));
-    expect(matches, marker).toHaveLength(1);
-    return matches[0]!;
-}
-
-/**
  * 准备隔离仓库、状态目录和选定的 Plan
  * @param withImageApproval 是否准备本轮获批图片及其批准记录
  */
@@ -42,7 +33,7 @@ function fixture(withImageApproval = false) {
     roots.push(root);
     const repo = join(root, "repo");
     const state = join(root, "state");
-    symlinkSync(ROOT, join(root, "runtime with spaces"), "dir");
+    symlinkSync(ROOT, join(root, "runtime with spaces"), process.platform === "win32" ? "junction" : "dir");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
         TMPDIR: join(root, "tmp"), PARAX_ROOT: join(root, "runtime with spaces"),
         GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
@@ -53,7 +44,10 @@ function fixture(withImageApproval = false) {
     writeFileSync(join(repo, "README.md"), "Sample queue fixture\n");
     const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
-    env.SLUG = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+    delete env.PARAX_PROJECT_SLUG;
+    const slugResult = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"});
+    expect(slugResult.status, slugResult.stderr).toBe(0);
+    env.SLUG = slugResult.stdout.trim();
     env.PARAX_PROJECT_SLUG = env.SLUG;
     const project = join(state, "projects", env.SLUG);
     const design = join(project, "designs", "sample-queue-20260910");
@@ -120,11 +114,12 @@ describe("gen-design-system-policy", () => {
     });
     test("HTML only offers to create a missing root system", () => {
         expect(genDesignSystemPolicy("html")).toContain("only when root DESIGN.md is absent");
-        const review = genDesignSystemPolicy("review");
-        expect(review.indexOf("complete diff")).toBeGreaterThan(review.indexOf('parax-design.ts" system render'));
     });
     test("review skips the export offer after a failed setup read and continues the page audit", () => {
         const policy = genDesignSystemPolicy("review");
+        const render = policy.indexOf('parax-design.ts" system render');
+        expect(render).toBeGreaterThanOrEqual(0);
+        expect(policy.indexOf("complete diff")).toBeGreaterThan(render);
         expect(policy).toContain("If the initial system check failed, skip the export offer and continue the page audit and report.");
         expect(policy).toContain("With `missing` or `canonical`, offer to export the inferred system.");
     });

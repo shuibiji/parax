@@ -34,7 +34,7 @@ export interface SkillBehaviorCoverage {
 }
 
 // 直接执行入口的生产 Skill
-export const DIRECT_EXECUTION_SKILLS = productionRouteSkills("direct");
+const DIRECT_EXECUTION_SKILLS = productionRouteSkills("direct");
 
 // 同时支持流水线和独立模式的生产 Skill
 export const STANDALONE_MODE_SKILLS = productionRouteSkills("standalone");

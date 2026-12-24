@@ -49,7 +49,7 @@ function inlineCtx(skill: string): BuildContext {
  * @param skill Skill 名称
  * @returns 内联分段后的模板正文
  */
-export function inlineSectionPlaceholders(tmpl: string, skill: string): string {
+function inlineSectionPlaceholders(tmpl: string, skill: string): string {
     const ctx = inlineCtx(skill);
     return tmpl.replace(/\{\{SECTION(_INDEX)?:([\w-]+)\}\}/g, (_m, index: string | undefined, arg: string) =>
         index ? genSectionIndex(ctx, arg) : inlineSectionPlaceholders(genSection(ctx, arg), skill));

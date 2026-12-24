@@ -2,7 +2,7 @@
  * @fileoverview 执行 Claude 与 Codex 产物中的 TODOS 生产命令
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -26,7 +26,9 @@ function fixture(): {root: string; repo: string; input: string; home: string; st
     const repo = join(root, "repo");
     const home = join(root, "home");
     const state = join(root, "state");
-    Bun.spawnSync(["mkdir", "-p", repo, home, state]);
+    for (const dir of [repo, home, state]) {
+        mkdirSync(dir, {recursive: true});
+    }
     const initialized = Bun.spawnSync(["git", "init", "-q", repo], {stderr: "pipe"});
     expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
     return {root, repo, input: join(root, "todo.json"), home, state};

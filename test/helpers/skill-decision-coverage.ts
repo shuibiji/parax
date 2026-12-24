@@ -101,7 +101,7 @@ function routeBehaviorEvidence(decision: string): SkillBehaviorCoverage | undefi
  * @param decisions 待匹配的生产决策
  * @returns 已有行为证据的路由决策
  */
-export function routeDecisionCoverage(
+function routeDecisionCoverage(
     decisions: readonly string[] = discoverProductionDecisionKeys(),
 ): CoveredDecision[] {
     return decisions

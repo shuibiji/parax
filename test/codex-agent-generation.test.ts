@@ -237,7 +237,7 @@ describe("Codex generated skills use the native agent protocol", () => {
         const cwd = mkdtempSync(join(tmpdir(), "parax-checklist-ledger-"));
         try {
             const runtime = join(cwd, "runtime with spaces");
-            symlinkSync(ROOT, runtime, "dir");
+            symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
             const env = {...process.env, HOME: cwd, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(cwd, "state"), PARAX_PROJECT_SLUG: "fixture"};
             for (const args of [["init", "-q", "-b", "topic"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "fixture"]]) {
                 const git = Bun.spawnSync(["git", ...args], {cwd, env});

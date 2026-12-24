@@ -123,9 +123,7 @@ export function checkSectionOrphans(root: string): string[] {
         const dir = join(root, "skills", skill, "sections");
         const entries = readdirSync(dir);
         const templates = new Set(entries.filter((file) => file.endsWith(".md.tmpl")));
-        for (const markdown of entries.filter((file) =>
-            file.endsWith(".md") && !file.endsWith(".md.tmpl")
-        )) {
+        for (const markdown of entries.filter((file) => file.endsWith(".md"))) {
             if (!templates.has(`${markdown}.tmpl`)) {
                 failures.push(`${skill}: generated orphan — sections/${markdown} has no ${markdown}.tmpl source`);
             }

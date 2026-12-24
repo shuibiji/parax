@@ -175,7 +175,7 @@ function scene(
     });
     isolateGitHooks(fx.root);
     const bare = `${fx.root}-remote.git`;
-    spawnSync("git", ["init", "--bare", "-b", "main", bare], {encoding: "utf8", timeout: 20_000});
+    git(fx.root, "init", "--bare", "-b", "main", bare);
     git(fx.root, "remote", "add", "origin", bare);
     git(fx.root, "push", "-u", "origin", "main");
 

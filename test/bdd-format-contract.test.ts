@@ -183,7 +183,7 @@ for (const {host, self, command, text} of DOCUMENTS) {
             const fixture = mkdtempSync(join(tmpdir(), "parax-bdd-command-"));
             try {
                 const runtime = join(fixture, directory);
-                symlinkSync(REPO, runtime, "dir");
+                symlinkSync(REPO, runtime, process.platform === "win32" ? "junction" : "dir");
                 const caseFile = join(fixture, "case-body.md");
                 writeFileSync(caseFile, "### S1: Returns the saved value\nGiven a saved value exists\nWhen the value is requested\nThen the saved value is returned\n");
                 const env = {

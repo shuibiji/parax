@@ -7,11 +7,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
+import {PNG_1X1_RGBA_BASE64} from "./helpers/test-png-samples.ts";
 
-const PNG_1X1 = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
-    "base64",
-);
+const PNG_1X1 = Buffer.from(PNG_1X1_RGBA_BASE64, "base64");
 const roots: string[] = [];
 
 /**

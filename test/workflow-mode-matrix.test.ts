@@ -108,6 +108,9 @@ describe("pipeline evidence", () => {
         expect(text).toContain("Compare the complete CASE with the complete Plan");
         expect(text).toContain("A validation failure, conflict or unavailable required interface stops affected work");
         expect(text).toContain("repeat the full read and validation even with unchanged Plan/report/link, then recheck affected assertions and engineering conclusions");
+    });
+
+    test("plan-case-review accepts a Plan without an engineering review", () => {
         expect(skill("plan-case-review")).toContain("A missing engineering review is normal.");
     });
 

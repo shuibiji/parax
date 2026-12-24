@@ -8,11 +8,9 @@ import {join} from "node:path";
 
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {parseDesignFeedback} from "../lib/design/design-artifact.ts";
+import {PNG_1X1_RGBA_BASE64} from "./helpers/test-png-samples.ts";
 
-const TINY_PNG = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
-    "base64",
-);
+const TINY_PNG = Buffer.from(PNG_1X1_RGBA_BASE64, "base64");
 const dirs: string[] = [];
 
 /**

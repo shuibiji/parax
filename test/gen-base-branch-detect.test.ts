@@ -21,7 +21,7 @@ describe("genBaseBranchDetect", () => {
             const runtime = join(home, "runtime with spaces");
             const commands = join(home, "commands");
             mkdirSync(commands);
-            symlinkSync(join(import.meta.dir, ".."), runtime);
+            symlinkSync(join(import.meta.dir, ".."), runtime, process.platform === "win32" ? "junction" : "dir");
             symlinkSync(process.execPath, join(commands, "bun"));
             const result = Bun.spawnSync([Bun.which("bash")!, "-c", command!], {
                 cwd: home,

@@ -67,9 +67,10 @@ describe("hermetic runner wiring", () => {
 
     test("keeps isolation variables out of the pass-through allowlist", () => {
         const source = read("test/helpers/hermetic-env.ts");
-        const block = source.slice(source.indexOf("ALLOW_EXACT"), source.indexOf("ALLOW_PREFIXES"));
+        const block = /^const ALLOW_EXACT\b[^;]*\]\);/m.exec(source);
+        expect(block).not.toBeNull();
         for (const key of ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "PARAX_ROOT"]) {
-            expect(new RegExp(`"${key}"`).test(block), `${key} appears in ALLOW_EXACT`)
+            expect(new RegExp(`"${key}"`).test(block![0]), `${key} appears in ALLOW_EXACT`)
                 .toBe(false);
         }
     });

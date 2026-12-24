@@ -9,6 +9,7 @@ import {basename, join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
@@ -89,7 +90,7 @@ describe("outside voice generator", () => {
         for (const skillName of ["plan-review", "plan-eng-review"]) {
             const output = genOutsideVoice({...ctx, hostName, skillName});
             expect(output).toContain(`--host ${hostName} run review --agent "$REVIEW_AGENT"`);
-            expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
             expect(output).toContain("source: <agent>-only");
         }
         expect(genOutsideVoice({...ctx, hostName, skillName: "plan-eng-review"})).toContain(`"host":"${hostName}","agent":"<agent>"`);
@@ -105,7 +106,7 @@ describe("generated engineering outside-voice ledger command", () => {
         try {
             const repo = join(root, "repo");
             const runtime = join(root, "runtime with spaces");
-            symlinkSync(join(import.meta.dir, ".."), runtime, "dir");
+            symlinkSync(join(import.meta.dir, ".."), runtime, process.platform === "win32" ? "junction" : "dir");
             const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"),
                 PARAX_STATE_ROOT: join(root, "state"), TMPDIR: join(root, "tmp"), PARAX_ROOT: runtime,
                 GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
@@ -120,7 +121,9 @@ describe("generated engineering outside-voice ledger command", () => {
              */
             const run = (command: string) => spawnSync("bash", ["-c", command], {cwd: repo, env, encoding: "utf8"});
             expect(run("git init -q -b main && git add README.md && git commit -qm seed").status).toBe(0);
-            const slug = run('bun "$PARAX_ROOT/bin/parax-slug.ts"').stdout.trim();
+            const slugResult = run('bun "$PARAX_ROOT/bin/parax-slug.ts"');
+            expect(slugResult.status, slugResult.stderr).toBe(0);
+            const slug = slugResult.stdout.trim();
             const project = join(env.PARAX_STATE_ROOT!, "projects", slug);
             mkdirSync(project, {recursive: true});
             const plan = join(project, `${slug}-main-plan-20260910-000000.md`);

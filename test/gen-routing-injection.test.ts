@@ -116,7 +116,7 @@ describe("generated routing commands", () => {
                 const home = join(sandbox, "home");
                 const runtime = join(sandbox, "parax runtime");
                 mkdirSync(home, {recursive: true});
-                symlinkSync(ROOT, runtime);
+                symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
                 const env = {
                     ...process.env,
                     HOME: home,

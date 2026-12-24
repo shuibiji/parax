@@ -47,8 +47,8 @@ For a read-only review, cite what you inspected. To report that behavior works, 
         const home = mkdtempSync(join(tmpdir(), "parax-completion-home-"));
         try {
             const runtime = join(home, "runtime with spaces");
-            symlinkSync(ROOT, runtime);
-            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
+            symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;
             delete env.PARAX_PROJECT_SLUG;
             const write = Bun.spawnSync(["bash", "-c", block], {cwd: home, env, stdout: "pipe", stderr: "pipe"});

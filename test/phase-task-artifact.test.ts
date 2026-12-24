@@ -17,7 +17,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 
 import {genPhaseTasksPublish, genTasksSectionAggregate, genTasksSectionEmit} from "../scripts/resolvers/gen-tasks-section.ts";
 
@@ -76,13 +76,16 @@ function fixture(): Fixture {
     git(repo, "commit", "-qm", "fixture");
     const temp = join(root, "tmp");
     mkdirSync(temp);
-    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot, TMPDIR: temp};
-    const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+    const env: Fixture["env"] = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot, TMPDIR: temp};
+    delete env.PARAX_PROJECT_SLUG;
+    const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
         cwd: repo,
         env,
         stdout: "pipe",
         stderr: "pipe",
-    }).stdout.toString().trim();
+    });
+    expect(slugResult.exitCode, slugResult.stderr.toString()).toBe(0);
+    const slug = slugResult.stdout.toString().trim();
     const directory = join(stateRoot, "projects", slug);
     mkdirSync(directory, {recursive: true});
     const plan = `parax-plan://${slug}/tester--main-plan-20260829-010203.md`;
@@ -758,7 +761,7 @@ describe("phase task aggregation", () => {
             {mode: 0o755},
         );
         for (const subcommand of ["log", "branch"]) {
-            const failing = {...fx, env: {...fx.env, PATH: `${fakeBin}:${fx.env.PATH}`, FAIL_GIT: subcommand}};
+            const failing = {...fx, env: {...fx.env, PATH: `${fakeBin}${delimiter}${fx.env.PATH}`, FAIL_GIT: subcommand}};
             const result = run(failing, "aggregate-staged", fx.plan, staged);
             expect(result.status, subcommand).not.toBe(0);
             expect(result.stderr).toContain("PHASE_TASKS:");

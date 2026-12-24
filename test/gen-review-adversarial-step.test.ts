@@ -8,6 +8,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, s
 import {delimiter, join} from "node:path";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 describe("gen-review-adversarial-step", () => {
 
@@ -516,7 +517,7 @@ test.each([["claude", "Agent tool"], ["agy", "invoke_subagent"], ["codex", "spaw
     expect(output).toContain("`agent` as `REVIEW_AGENT`");
     expect(output).toContain("`exitCode === 0`");
     expect(output).toContain(`--host ${host} run challenge --agent "$REVIEW_AGENT"`);
-    expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+    expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
     expect(output).toContain(tool);
     expect(output).toContain(`"host":"${host}","agent":"<agent>"`);
     expect(output).toContain("source: <agent>+subagent");

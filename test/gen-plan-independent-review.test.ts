@@ -10,6 +10,7 @@ import type {BuildContext} from "../scripts/resolvers";
 import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
 import {genDesignOutsideVoices} from "../scripts/resolvers/gen-design-runtime.ts";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 /**
  * 构造指定宿主的最小构建上下文
@@ -96,7 +97,7 @@ describe("genPlanIndependentReview", () => {
             const output = genPlanIndependentReview(context(host));
             expect(output).toContain("`agent` as `REVIEW_AGENT`");
             expect(output).toContain("`exitCode === 0`");
-            expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
             const run = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].find((match) => match[1]!.includes("CODEX_TIMEOUT_MS=300000"))![1]!;
             const runtime = join(dir, "runtime with spaces");
             mkdirSync(join(runtime, "bin"), {recursive: true});

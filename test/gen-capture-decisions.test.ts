@@ -192,9 +192,10 @@ describe("generated decision write commands", () => {
         const repo = mkdtempSync(join(tmpdir(), "parax-capture-decisions-run-"));
         try {
             const runtime = join(repo, "runtime with spaces");
-            symlinkSync(root, runtime);
+            symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
             const base = {...process.env, HOME: repo, PARAX_STATE_ROOT: join(repo, ".state"), PARAX_ROOT: runtime};
-            Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo});
+            const initialized = Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo});
+            expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
             const [write, supersede] = [...genCaptureDecisions("plan-design-review").matchAll(/```bash\n([\s\S]*?)```/g)]
                 .map((match) => match[1]!.trim()) as [string, string];
             /**

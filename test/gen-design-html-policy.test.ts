@@ -30,7 +30,7 @@ function fixture() {
     const root = mkdtempSync(join(tmpdir(), "gen-design-html-"));
     roots.push(root);
     const runtime = join(root, "runtime with spaces");
-    symlinkSync(ROOT, runtime);
+    symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
     const repo = join(root, "repo");
     const state = join(root, "state");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
@@ -44,7 +44,9 @@ function fixture() {
     const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
     delete env.PARAX_PROJECT_SLUG;
-    const slug = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+    const slugResult = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"});
+    expect(slugResult.status, slugResult.stderr).toBe(0);
+    const slug = slugResult.stdout.trim();
     env.SLUG = slug;
     env.PARAX_PROJECT_SLUG = slug;
     env.DESIGN_DIR = join(state, "projects", slug, "designs", "landing-20261027");

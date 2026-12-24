@@ -18,9 +18,10 @@ describe("genPriorLearnings", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-learning-home-"));
         try {
             const runtime = join(home, "runtime with spaces");
-            symlinkSync(ROOT, runtime, "dir");
-            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
+            symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime};
             delete env.PARAX_STATE_ROOT;
+            delete env.PARAX_PROJECT_SLUG;
             const command = ["bash", "-c", blocks[0]!];
             const empty = Bun.spawnSync(command, {cwd: home, env});
             expect(empty.exitCode, empty.stderr.toString()).toBe(0);

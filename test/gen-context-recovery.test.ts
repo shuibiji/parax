@@ -105,7 +105,7 @@ describe("generated recovery commands", () => {
         try {
             const repo = join(sandbox, "repo");
             const runtime = join(sandbox, "runtime with spaces");
-            symlinkSync(root, runtime, "dir");
+            symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
             mkdirSync(join(sandbox, "home"), {recursive: true});
             mkdirSync(repo);
             const env = {...process.env, PARAX_ROOT: runtime, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state"), TMPDIR: sandbox};
@@ -423,7 +423,7 @@ describe("generated recovery commands", () => {
         try {
             const repo = join(sandbox, "repo");
             const runtime = join(sandbox, "runtime with spaces");
-            symlinkSync(root, runtime, "dir");
+            symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
             mkdirSync(join(sandbox, "home"), {recursive: true});
             mkdirSync(repo);
             const env = {...process.env, PARAX_ROOT: runtime, HOME: join(sandbox, "home"), PARAX_STATE_ROOT: join(sandbox, "state dir"), TMPDIR: sandbox};

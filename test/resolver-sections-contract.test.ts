@@ -15,6 +15,7 @@ import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
 import {genPlanReviewRequirementClarification} from "../scripts/resolvers/gen-plan-review-requirement-clarification.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 /**
  * 折叠动态构建正文中的空白
@@ -82,7 +83,7 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).toContain("same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full");
         const adapter = 'bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"';
         expect(output).toContain(adapter);
-        expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+        expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
         expect(output.match(/parax-agent\.ts["']?\s+--host\s+\w+\s+run\b/g)).toHaveLength(1);
         expect(output).not.toMatch(/parax-codex\.ts["']?\s+run\b/);
         expect(output.indexOf(adapter))

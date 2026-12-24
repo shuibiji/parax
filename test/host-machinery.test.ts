@@ -288,14 +288,22 @@ describe("Claude generated artifact ownership", () => {
     });
 });
 
+/**
+ * 读取规范 Skill 目录的 Git 状态
+ */
+function skillStatus(): string {
+    const result = Bun.spawnSync(["git", "status", "--short", "skills/"], {
+        cwd: ROOT, stdout: "pipe", stderr: "pipe",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return result.stdout.toString().trim();
+}
+
 describe("external host end-to-end build", () => {
     test("Codex output stays isolated and leaves canonical Skills unchanged", () => {
         const outputRoot = mkdtempSync(join(tmpdir(), "parax-host-build-"));
-        const before = Bun.spawnSync(["git", "status", "--short", "skills/"], {
-            cwd: ROOT,
-            stdout: "pipe",
-        }).stdout.toString().trim();
         try {
+            const before = skillStatus();
             const build = Bun.spawnSync(["bun", "scripts/gen-skill-docs.ts"], {
                 cwd: ROOT,
                 env: {
@@ -411,11 +419,7 @@ describe("external host end-to-end build", () => {
             expect(readFileSync(planMd, "utf8")).toBe(content);
             expect(statSync(planMd).ino).not.toBe(inodeBefore);
 
-            const after = Bun.spawnSync(["git", "status", "--short", "skills/"], {
-                cwd: ROOT,
-                stdout: "pipe",
-            }).stdout.toString().trim();
-            expect(after).toBe(before);
+            expect(skillStatus()).toBe(before);
         } finally {
             rmSync(outputRoot, {recursive: true, force: true});
         }

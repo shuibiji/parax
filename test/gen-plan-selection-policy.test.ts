@@ -107,7 +107,8 @@ describe("Generated Plan selection scripts", () => {
         directory = mkdtempSync(join(tmpdir(), "plan-selection-"));
         env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
             PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: join(directory, "runtime with spaces"), _BRANCH: "main"};
-        symlinkSync(ROOT, env.PARAX_ROOT!, "dir");
+        delete env.PARAX_PROJECT_SLUG;
+        symlinkSync(ROOT, env.PARAX_ROOT!, process.platform === "win32" ? "junction" : "dir");
         mkdirSync(env.HOME!, {recursive: true});
         mkdirSync(env.TMPDIR!, {recursive: true});
         const result = Bun.spawnSync(["git", "init", "-q", "-b", "main"], {
@@ -115,9 +116,11 @@ describe("Generated Plan selection scripts", () => {
         });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         // 用代号工具在这个仓库里算出的代号，和 Plan 工具找项目目录的方式一致
-        env.SLUG = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+        const slug = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
             cwd: directory, env, stdout: "pipe", stderr: "pipe",
-        }).stdout.toString().trim();
+        });
+        expect(slug.exitCode, slug.stderr.toString()).toBe(0);
+        env.SLUG = slug.stdout.toString().trim();
         planDirectory = join(env.PARAX_STATE_ROOT!, "projects", env.SLUG!);
         mkdirSync(planDirectory, {recursive: true});
     });

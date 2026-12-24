@@ -11,6 +11,7 @@ import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const {PARAX_PROJECT_SLUG: _parentSlug, ...baseEnv} = process.env;
 
 /**
  * 取出生成器产出的启动脚本
@@ -64,7 +65,7 @@ function prepareGit(directory: string, ...args: string[]): void {
 beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
     mkdirSync(join(home, ".parax"));
-    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "update_check", "false"], {env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")}});
+    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "update_check", "false"], {env: {...baseEnv, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")}});
     expect(set.exitCode, set.stderr.toString()).toBe(0);
     repo = join(home, "repo ");
     mkdirSync(repo);
@@ -75,7 +76,7 @@ beforeAll(() => {
     const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
         cwd,
         env: {
-            ...process.env,
+            ...baseEnv,
             HOME: home,
             TMPDIR: home,
             PARAX_SESSION_KIND: "interactive",
@@ -131,7 +132,7 @@ describe("preamble Bash execution", () => {
             const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
                 cwd: repo,
                 env: {
-                    ...process.env,
+                    ...baseEnv,
                     HOME: isolatedHome,
                     PARAX_ROOT: join(isolatedHome, "missing-runtime"),
                     PARAX_STATE_ROOT: join(isolatedHome, ".parax"),
@@ -170,7 +171,7 @@ describe("preamble output value domains", () => {
     test("prints a non-empty filename-safe SLUG", () => {
         const slug = echoed("SLUG");
         expect(slug).toBeDefined();
-        expect(slug!.length).toBeGreaterThan(0);
+        expect(slug).toBe("repo");
         expect(slug!).not.toContain("/");
         expect(slug!).toMatch(/^[A-Za-z0-9._-]+$/);
     });
@@ -194,7 +195,9 @@ describe("preamble output value domains", () => {
     });
 
     test("prints the real branch name", () => {
-        expect(echoed("BRANCH")).toBe(Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repo}).stdout.toString().trim());
+        const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repo});
+        expect(branch.exitCode, branch.stderr.toString()).toBe(0);
+        expect(echoed("BRANCH")).toBe(branch.stdout.toString().trim());
     });
 
     test("runs from a runtime path that contains a space", () => {
@@ -202,10 +205,10 @@ describe("preamble output value domains", () => {
         try {
             const runtime = join(spaced, "parax runtime");
             mkdirSync(runtime);
-            symlinkSync(join(ROOT, "bin"), join(runtime, "bin"));
+            symlinkSync(join(ROOT, "bin"), join(runtime, "bin"), process.platform === "win32" ? "junction" : "dir");
             const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
                 cwd: repo,
-                env: {...process.env, HOME: home, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(home, ".parax")},
+                env: {...baseEnv, HOME: home, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(home, ".parax")},
                 stdout: "pipe",
                 stderr: "pipe",
             });
@@ -224,7 +227,7 @@ describe("preamble output value domains", () => {
             prepareGit(detached, "checkout", "-q", "--detach", "HEAD");
             const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
                 cwd: detached,
-                env: {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")},
+                env: {...baseEnv, HOME: home, TMPDIR: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")},
                 stdout: "pipe",
                 stderr: "pipe",
             });
@@ -268,7 +271,7 @@ function runPreamble(runtime: string, stateHome: string, extra: Record<string, s
     const child = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
         env: {
-            ...process.env,
+            ...baseEnv,
             PARAX_RELEASE_BASE_URL: "http://127.0.0.1:1",
             HOME: stateHome,
             PARAX_ROOT: runtime,

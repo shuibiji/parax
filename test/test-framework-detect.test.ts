@@ -51,6 +51,7 @@ function detectIn(files: string[]): string {
             stdout: "pipe",
             stderr: "pipe",
         });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
         const output = new TextDecoder().decode(result.stdout).trim();
         const match = /TEST_FW:\s*(.*)$/.exec(output);
         return match ? match[1]!.trim() : `<missing TEST_FW output: ${output}>`;

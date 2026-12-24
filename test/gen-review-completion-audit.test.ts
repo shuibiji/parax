@@ -349,7 +349,12 @@ describe("generated merge-base command", () => {
             expect(baseBlock).toBeDefined();
             const lookup = spawnSync("bash", ["-c", baseBlock!], {cwd: repo, env, encoding: "utf8"});
             expect(lookup.status, lookup.stderr).toBe(0);
-            const expectedBase = unresolved ? "" : spawnSync("git", ["rev-parse", "main"], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+            let expectedBase = "";
+            if (!unresolved) {
+                const revision = spawnSync("git", ["rev-parse", "main"], {cwd: repo, env, encoding: "utf8"});
+                expect(revision.status, revision.stderr).toBe(0);
+                expectedBase = revision.stdout.trim();
+            }
             expect(lookup.stdout.trimEnd()).toBe(`DIFF_BASE:${expectedBase ? ` ${expectedBase}` : ""}`);
             if (unresolved) {
                 expect(lookup.stderr).toContain("missing-base");
@@ -382,7 +387,7 @@ test("preserves learning log arguments and input with a spaced installation path
             writeFileSync(join(runtime, "bin", "parax-learning.ts"), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
             const result = spawnSync("bash", ["-c", command], {
                 cwd: root,
-                env: {...process.env, HOME: root, PARAX_ROOT: runtime},
+                env: {...process.env, HOME: root, TMPDIR: root, PARAX_ROOT: runtime},
                 input: "",
                 encoding: "utf8",
                 timeout: 10000,
@@ -403,8 +408,8 @@ test.each(["invalid JSON", "database write failure"] as const)("keeps prior lear
     try {
         const root = join(import.meta.dir, "..");
         const runtime = join(home, "runtime with spaces");
-        symlinkSync(root, runtime);
-        const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime, PARAX_PROJECT_SLUG: "fixture"};
+        symlinkSync(root, runtime, process.platform === "win32" ? "junction" : "dir");
+        const env: Record<string, string | undefined> = {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime, PARAX_PROJECT_SLUG: "fixture"};
         delete env.PARAX_STATE_ROOT;
         const command = [...REVIEW.matchAll(/```bash\n([\s\S]*?)```/g)]
             .find((match) => match[1]!.includes("parax-learning.ts"))![1]!

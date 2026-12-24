@@ -27,7 +27,7 @@ function fixture() {
     mkdirSync(env.TMPDIR!);
     for (const [dir, runtime] of [[".codex", "parax"], [".parax", "agy-runtime"]] as const) {
         mkdirSync(join(env.HOME!, dir), {recursive: true});
-        symlinkSync(ROOT, join(env.HOME!, dir, runtime), "dir");
+        symlinkSync(ROOT, join(env.HOME!, dir, runtime), process.platform === "win32" ? "junction" : "dir");
     }
     for (const args of [["init", "-q", "-b", "main"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "fixture"]]) {
         const git = spawnSync("git", args, {cwd: repo, env, encoding: "utf8"});

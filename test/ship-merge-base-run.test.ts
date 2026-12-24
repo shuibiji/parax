@@ -58,10 +58,10 @@ function runMerge(base: string): {status: number; stdout: string; stderr: string
  * @param cwd 工作目录
  * @param args Git 参数
  */
-const git = (cwd: string, ...args: string[]): void => {
+const git = (cwd: string, ...args: string[]): string => {
     const result = Bun.spawnSync(["git", ...args], {
         cwd,
-        stdout: "ignore",
+        stdout: "pipe",
         stderr: "pipe",
         env: {
             ...process.env,
@@ -74,14 +74,14 @@ const git = (cwd: string, ...args: string[]): void => {
     if (result.exitCode !== 0) {
         throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString()}`);
     }
+    return result.stdout.toString();
 };
 
 /**
  * 读取当前仓库提交日志
  * @returns 非空提交行
  */
-const log = (): string[] => new TextDecoder()
-    .decode(Bun.spawnSync(["git", "log", "--oneline"], {cwd: repo, stdout: "pipe"}).stdout)
+const log = (): string[] => git(repo, "log", "--oneline")
     .trim()
     .split("\n")
     .filter(Boolean);
@@ -162,9 +162,7 @@ describe("base merge behavior", () => {
         const result = runMerge("main");
         expect(result.stdout, "Merge conflict was reported as a fetch failure")
             .not.toContain("FETCH_FAILED");
-        const status = new TextDecoder().decode(
-            Bun.spawnSync(["git", "status", "--porcelain"], {cwd: repo, stdout: "pipe"}).stdout,
-        );
+        const status = git(repo, "status", "--porcelain");
         expect(status, "Merge conflict is not visible").toMatch(/^(UU|AA)/m);
     });
 });

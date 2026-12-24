@@ -104,7 +104,7 @@ function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] 
         "read",
     ]);
     const [json] = raw.split("\n---HEAD---\n");
-    const value = JSON.parse(json ?? "[]") as unknown;
+    const value = JSON.parse(json!) as unknown;
     if (!Array.isArray(value)) {
         throw new Error("review ledger did not return a JSON array");
     }

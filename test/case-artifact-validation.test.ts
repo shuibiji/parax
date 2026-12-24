@@ -99,11 +99,16 @@ describe("plan-case-review production shape validator", () => {
     });
 
     test("rejects an unreadable path instead of treating it as no case", () => {
-        const missing = Bun.spawnSync(["bun", CLI, join(tmpdir(), "no-such-case-body.md")], {
-            stdout: "pipe", stderr: "pipe",
-        });
-        expect(missing.exitCode).toBe(2);
-        expect(missing.stderr.toString()).toContain("UNREADABLE_CASE");
+        const dir = mkdtempSync(join(tmpdir(), "parax-case-missing-"));
+        try {
+            const missing = Bun.spawnSync(["bun", CLI, join(dir, "no-such-case-body.md")], {
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(missing.exitCode).toBe(2);
+            expect(missing.stderr.toString()).toContain("UNREADABLE_CASE");
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
     });
 
     testUnreadableFile("rejects an existing CASE input without read permission", () => {

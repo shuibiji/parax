@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import type {BuildContext} from "../scripts/resolvers";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
 import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 const fragments = ["setup", "plan-review", "eng-review", "classification", "phase-order",
@@ -17,7 +18,7 @@ describe("Autoplan voice fragments", () => {
             const output = genAutoplanVoiceRules({...ctx, hostName}, fragment);
             expect(output.length).toBeGreaterThan(0);
             expect(output).not.toContain("undefined");
-            expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
         });
         test.each([undefined, "", "unknown", "constructor", "__proto__"])(
             `${hostName} rejects fragment %s`, (fragment) => {

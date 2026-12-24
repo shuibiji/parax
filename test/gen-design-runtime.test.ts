@@ -13,23 +13,14 @@ import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import type {BuildContext} from "../scripts/resolvers";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {designBlock as block, LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
+import {PNG_1X1_GRAY_ALPHA_BASE64} from "./helpers/test-png-samples.ts";
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 import {genDesignCapability, genDesignRuntime, genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices, genUXPrinciples} from "../scripts/resolvers/gen-design-runtime.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
+const PNG = Buffer.from(PNG_1X1_GRAY_ALPHA_BASE64, "base64");
 const fixtures: Array<{root: string; project: string}> = [];
-
-/**
- * 提取唯一命中的生成命令块
- * @param text 生成正文
- * @param marker 命令标记
- */
-function block(text: string, marker: string): string {
-    const matches = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.includes(marker));
-    expect(matches, marker).toHaveLength(1);
-    return matches[0]!;
-}
 
 /**
  * 创建带一次提交的仓库、隔离状态目录和三张合成图片
@@ -39,7 +30,7 @@ function fixture() {
     const repo = join(root, "repo");
     const state = join(root, "state");
     const bin = join(root, "fake-bin");
-    symlinkSync(ROOT, join(root, "runtime with spaces"), "dir");
+    symlinkSync(ROOT, join(root, "runtime with spaces"), process.platform === "win32" ? "junction" : "dir");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
         TMPDIR: join(root, "tmp"), PARAX_ROOT: join(root, "runtime with spaces"), PATH: `${bin}${delimiter}${process.env.PATH}`,
         GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
@@ -51,7 +42,9 @@ function fixture() {
     const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
     delete env.PARAX_PROJECT_SLUG;
-    const slug = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+    const slugResult = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"});
+    expect(slugResult.status, slugResult.stderr).toBe(0);
+    const slug = slugResult.stdout.trim();
     const project = join(state, "projects", slug);
     const design = join(project, "designs", "sample-queue-20260910");
     mkdirSync(design, {recursive: true});
@@ -186,7 +179,7 @@ describe("gen-design-runtime", () => {
             expect(output).toContain("`<agent>+subagent`");
             expect(output).toContain("`<agent>-only`");
             expect(output).not.toMatch(/parax-codex\.ts|--agent (?!"\$REVIEW_AGENT")|\$imagegen/);
-            expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
+            expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
             if (skillName !== "design-review") {
                 expect(output).toContain(question);
             }
