@@ -375,6 +375,7 @@ describe("parax-uninstall", () => {
         const neighbor = {command: `"${runtime}-custom"/hosts/claude/hooks/company-hook`};
         const hooks = [
             neighbor,
+            null,
             {command: `"${runtime}"/hosts/claude/hooks/freeze-hook`},
             foreign,
             {command: `"${runtime}"/hosts/claude/hooks/careful-hook`},
@@ -386,7 +387,7 @@ describe("parax-uninstall", () => {
         expect(result.stdout).toContain("2 ParaX-managed host hook entries");
         expect(result.stdout).toContain("Removed: 2 owned entries");
         expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({
-            hooks: {PreToolUse: [{matcher: "Bash", hooks: [neighbor, foreign]}]},
+            hooks: {PreToolUse: [{matcher: "Bash", hooks: [neighbor, null, foreign]}]},
         });
     });
 
@@ -532,6 +533,29 @@ describe("parax-uninstall", () => {
         expect(result.stderr).toContain("unverified process");
         expect(existsSync(paths.runtime)).toBe(true);
         expect(existsSync(recoveryFile)).toBe(true);
+    });
+
+    test("importing the uninstaller ignores the caller arguments and environment", () => {
+        const result = Bun.spawnSync([process.execPath, "-e", `
+            process.argv.push("--unrelated");
+            await import(process.argv[1]);
+            console.log("imported");
+        `, BIN], {cwd: sandbox, env: {...env, PARAX_STATE_ROOT: "relative"}});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toBe("imported\n");
+    });
+
+    test.each([
+        [["--host"], "--host requires a value"],
+        [["--host", "claude"], '--host only supports agy (got "claude")'],
+        [["--host", "agy", "--host", "codex"], '--host only supports agy (got "codex")'],
+        [["--host", "agy", "--host", "agy"], "--host may only be specified once"],
+    ] as const)("rejects invalid host arguments %j before removal", (args, message) => {
+        const paths = createLayout();
+        const result = run([...args, "--force"]);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain(message);
+        expect(existsSync(paths.runtime)).toBe(true);
     });
 
     test("an unknown argument is rejected before anything is touched", () => {

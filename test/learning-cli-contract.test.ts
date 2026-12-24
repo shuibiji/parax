@@ -133,6 +133,16 @@ describe("search parses flags strictly", () => {
             .toEqual(["command-options"]);
     });
 
+    test("writes a complete large search result through a pipe", () => {
+        const env = {PARAX_PROJECT_SLUG: "large-search"};
+        const insight = "large output ".repeat(65536);
+        const saved = runResult(["log"], JSON.stringify({type: "tool", key: "pipe", insight, confidence: 8}), env);
+        expect(saved.status, saved.stderr).toBe(0);
+        const result = runResult(["search"], undefined, env);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toMatchObject([{key: "pipe", insight}]);
+    });
+
     test("accepts supported flag combinations", () => {
         expect(run(["search"])).toBe(0);
         expect(run(["search", "--limit", "5"])).toBe(0);

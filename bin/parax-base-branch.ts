@@ -65,17 +65,27 @@ function githubBase(): string {
 }
 
 /**
+ * 从 GitLab 返回的顶层对象读取分支名
+ * @param output 命令输出
+ * @param field 分支字段
+ */
+function gitlabBranch(output: string, field: "target_branch" | "default_branch"): string {
+    try {
+        // glab 可能在 JSON 前输出提示行
+        const branch = JSON.parse(output.replace(/^[^{]*\n(?=\{)/, ""))?.[field];
+        return typeof branch === "string" ? branch : "";
+    } catch {
+        return "";
+    }
+}
+
+/**
  * 读取 GitLab 合并请求或仓库的基线分支
  * @returns 基线分支或空字符串
  */
 function gitlabBase(): string {
-    const mergeRequest = sh("glab", ["mr", "view", "-F", "json"]);
-    const target = mergeRequest.match(/"target_branch"\s*:\s*"([^"]+)"/)?.[1];
-    if (target) {
-        return target;
-    }
-    const repository = sh("glab", ["repo", "view", "-F", "json"]);
-    return repository.match(/"default_branch"\s*:\s*"([^"]+)"/)?.[1] ?? "";
+    return gitlabBranch(sh("glab", ["mr", "view", "-F", "json"]), "target_branch")
+        || gitlabBranch(sh("glab", ["repo", "view", "-F", "json"]), "default_branch");
 }
 
 /**

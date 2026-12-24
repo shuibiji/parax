@@ -536,7 +536,7 @@ switch ("${name} " + request) {
         process.stdout.write(require("node:fs").readFileSync("list"));
         break;
     case "glab mr view":
-        console.log('{"iid":10}');
+        process.stdout.write(require("node:fs").readFileSync("view"));
         break;
     case "gh api repos/{owner}/{repo}/contents/pkg/${encodedName}?ref=topic%2Fa":
         console.log("MS4yLjQK");
@@ -569,6 +569,8 @@ switch ("${name} " + request) {
         git("remote", "add", "origin", "https://gitlab.invalid/example/fx");
         const args = ["--current-version", "1.2.3", "--version-path", versionPath];
         const list = join(dir, "list");
+        const view = join(dir, "view");
+        writeFileSync(view, '{"iid":10}');
         writeFileSync(list, JSON.stringify([{iid: 10, source_branch: "self", source_project_id: 1, target_project_id: 1}, {iid: 12, source_branch: "topic/a", source_project_id: 77, target_project_id: 1}]));
         const mr = JSON.parse(queue(...args).stdout.toString());
         expect(mr).toMatchObject({version: "1.2.5", offline: false, claimed: [{pr: 12, branch: "topic/a"}]});
@@ -581,6 +583,15 @@ switch ("${name} " + request) {
         const fork = JSON.parse(queue(...args).stdout.toString());
         expect(fork).toMatchObject({version: "1.2.6", active_siblings: [{branch: "topic/a", has_open_pr: false}]});
         git("worktree", "remove", "--force", sibling);
+        for (const output of ["", "{", "null"]) {
+            writeFileSync(view, output);
+            const result = queue(...args);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(JSON.parse(result.stdout.toString())).toMatchObject({
+                version: "1.2.5", offline: false, claimed: [{pr: 12}], warnings: [expect.stringContaining("MR !10:")],
+            });
+        }
+        writeFileSync(view, '{"iid":10}');
         writeFileSync(list, "[");
         expect(queue(...args).stderr.toString()).toContain("invalid JSON");
         writeFileSync(list, '""');

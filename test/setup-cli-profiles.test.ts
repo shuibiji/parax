@@ -13,6 +13,7 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -141,6 +142,64 @@ afterEach(() => {
 });
 
 describe("non-interactive Setup", () => {
+    test("migrates the legacy ParaX skill at the Claude plugin path and preserves foreign entries", () => {
+        const fx = fixture();
+        const plugin = join(fx.home, ".claude/skills/parax");
+        mkdirSync(plugin, {recursive: true});
+        const skill = join(plugin, "SKILL.md");
+        writeFileSync(skill, "foreign");
+        const blocked = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx);
+        expect(blocked.exitCode).toBe(1);
+        expect(blocked.stderr).toContain("refusing to replace foreign Claude plugin");
+        expect(readFileSync(skill, "utf8")).toBe("foreign");
+        rmSync(skill);
+        symlinkSync(join(ROOT, "skills/plan/SKILL.md"), skill);
+        const installed = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx);
+        expect(installed.exitCode, installed.stderr).toBe(0);
+        expect(existsSync(join(plugin, ".claude-plugin/plugin.json"))).toBe(true);
+        expect(existsSync(skill)).toBe(false);
+    });
+
+    test("removes the hooks key after clearing the last legacy Claude command", () => {
+        const fx = fixture();
+        const dir = join(fx.home, ".claude");
+        mkdirSync(dir);
+        const file = join(dir, "settings.json");
+        const command = `"${join(fx.home, ".parax/runtime")}"/hosts/claude/hooks/freeze-hook`;
+        writeFileSync(file, JSON.stringify({theme: "dark", hooks: {PreToolUse: [{hooks: [{command}]}]}}));
+        const result = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({theme: "dark"});
+    });
+
+    test("Doctor uses the expected AGY hook count for both matching and missing hooks", () => {
+        const fx = fixture();
+        const env = lifecycleEnvironment(fx.sandbox, {
+            HOME: fx.home,
+            GEMINI_HOME: join(fx.home, ".gemini"),
+            PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+            PATH: fx.path,
+        });
+        const installed = runSetup(["--host", "agy"], BROWSER_EXECUTABLE, env, fx);
+        expect(installed.exitCode, installed.stderr).toBe(0);
+        const file = join(env.GEMINI_HOME!, "config/plugins/parax/hooks.json");
+        const hooks = JSON.parse(readFileSync(file, "utf8"));
+        const expected = {"parax-careful": hooks["parax-careful"]};
+        const preload = join(fx.sandbox, "single-hook.ts");
+        writeFileSync(preload, `import {mock} from "bun:test";
+            mock.module(${JSON.stringify(join(ROOT, "scripts/gen-skill-docs.ts"))}, () => ({agyHooks: () => (${JSON.stringify(expected)})}));`);
+        for (const [actual, code, message] of [
+            [expected, 0, "[ok] AGY plugin hooks 1/1"],
+            [{}, 1, "[fail] AGY plugin hooks 0/1 matched"],
+            [hooks, 1, "[fail] AGY plugin hooks 1/1 matched"],
+        ] as const) {
+            writeFileSync(file, JSON.stringify(actual));
+            const result = Bun.spawnSync([process.execPath, "--preload", preload, join(ROOT, "bin/parax-doctor.ts")], {env});
+            expect(result.stdout.toString()).toContain(message);
+            expect(result.exitCode, result.stderr.toString()).toBe(code);
+        }
+    }, 30_000);
+
     test("invalid Claude settings leave the runtime and plugin untouched and allow retry", () => {
         const fx = fixture();
         const dir = join(fx.home, ".claude");
@@ -180,6 +239,7 @@ describe("non-interactive Setup", () => {
         const file = join(dir, "settings.json");
         const runtime = join(fx.home, ".parax", "runtime");
         const keep = [
+            null,
             {type: "prompt", prompt: "Review"},
             {command: `"${runtime}-other"/hosts/claude/hooks/check`},
             {command: "/company/hook"},

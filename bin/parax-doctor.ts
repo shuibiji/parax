@@ -768,12 +768,13 @@ function inspectAgyPlugin(state: HostState): void {
     try {
         const hooks = JSON.parse(readFileSync(join(plugin, "hooks.json"), "utf8"));
         const expected = agyHooks(state.root);
+        const total = Object.keys(expected).length;
         const matched = Object.entries(expected).filter(([name, entry]) =>
             canonicalJson(hooks[name]) === canonicalJson(entry)).length;
-        if (matched === 4 && Object.keys(hooks).length === 4) {
-            pass("AGY plugin hooks 4/4");
+        if (matched === total && Object.keys(hooks).length === total) {
+            pass(`AGY plugin hooks ${matched}/${total}`);
         } else {
-            fail(`AGY plugin hooks ${matched}/4 matched`, true);
+            fail(`AGY plugin hooks ${matched}/${total} matched`, true);
         }
     } catch {
         fail("AGY plugin hooks are missing or invalid", true);

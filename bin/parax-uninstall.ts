@@ -71,62 +71,12 @@ const PACKAGE_VERSION = (JSON.parse(
 ) as {version: string}).version;
 // 卸载命令接受的参数闭集
 const UNINSTALL_FLAGS = ["--force", "--keep-state", "--help", "-h"] as const;
-// 当前命令行参数
-const ARGS = process.argv.slice(2);
-const hostIndex = ARGS.indexOf("--host");
-const AGY_ONLY = hostIndex !== -1 && ARGS[hostIndex + 1] === "agy";
-if (AGY_ONLY) {
-    ARGS.splice(hostIndex, 2);
-}
-// 不在参数闭集中的命令行参数
-const UNKNOWN_ARGS = ARGS.filter(
-    (argument) => !(UNINSTALL_FLAGS as readonly string[]).includes(argument),
-);
-
-if (UNKNOWN_ARGS.length > 0) {
-    process.stderr.write(
-        `parax-uninstall: unknown argument "${UNKNOWN_ARGS[0]}" (accepts ${UNINSTALL_FLAGS.join(" | ")})\n`,
-    );
-    process.exit(2);
-}
-if (ARGS.includes("--help") || ARGS.includes("-h")) {
-    process.stdout.write([
-        "Usage: parax uninstall [--host agy] [--force] [--keep-state]",
-        "",
-        "  --host agy    remove only the AGY runtime and plugin",
-        "  --force       delete without the confirmation preview",
-        "  --keep-state  preserve parax plans, ledgers, learnings, and preferences",
-        "",
-        "This command leaves the shared Bun installation and Git source checkout in place.",
-        "",
-    ].join("\n"));
-    process.exit(0);
-}
-
-// 是否跳过交互确认
-const FORCE = ARGS.includes("--force");
-// 是否保留 ParaX 状态数据
-const KEEP_STATE = ARGS.includes("--keep-state");
 // 当前用户主目录
 const HOME = homedir();
-// ParaX 状态目录
-const STATE_DIR = paraxStateRoot(AGY_ONLY ? {} : process.env);
-// Claude 配置目录
-const CLAUDE_CONFIG_DIR = hostConfigRoot("claude", AGY_ONLY ? {} : process.env);
-// Claude 技能目录
-const CLAUDE_SKILLS_DIR = join(CLAUDE_CONFIG_DIR, "skills");
-// Claude 设置文件路径
-const CLAUDE_SETTINGS = join(CLAUDE_CONFIG_DIR, "settings.json");
-// Claude 宿主配置
-const CLAUDE_HOST = getHostConfig("claude");
-// Codex 宿主配置
-const CODEX_HOST = getHostConfig("codex");
-// Codex 配置目录
-const CODEX_HOME = hostConfigRoot("codex", AGY_ONLY ? {} : process.env);
 // Claude 自管运行时目录
-const CLAUDE_RUNTIME = join(HOME, CLAUDE_HOST.globalRoot);
+const CLAUDE_RUNTIME = runtimeRoot(getHostConfig("claude"));
 // Codex 自管运行时目录
-const CODEX_RUNTIME = join(HOME, CODEX_HOST.globalRoot);
+const CODEX_RUNTIME = runtimeRoot(getHostConfig("codex"));
 // 旧版 Codex 递归运行时目录
 const LEGACY_CODEX_RUNTIME = legacyCodexRuntimeRoot(HOME);
 // 旧版 Codex 插件身份
@@ -167,16 +117,17 @@ function isCurrentClaudeSkill(path: string): boolean {
 
 /**
  * 收集归 ParaX 所有的 Claude 技能路径
+ * @param skillsDir Claude 技能目录
  * @param owned 当前运行时是否归 Claude 管理
  * @returns 可安全删除的 Claude 技能路径
  */
-function ownedClaudeSkills(owned: boolean): string[] {
-    if (!existsSync(CLAUDE_SKILLS_DIR)) {
+function ownedClaudeSkills(skillsDir: string, owned: boolean): string[] {
+    if (!existsSync(skillsDir)) {
         return [];
     }
-    return readdirSync(CLAUDE_SKILLS_DIR)
+    return readdirSync(skillsDir)
         .filter((entry) => entry === "parax" || entry.startsWith("parax-"))
-        .map((entry) => join(CLAUDE_SKILLS_DIR, entry))
+        .map((entry) => join(skillsDir, entry))
         .filter((path) => (owned && isCurrentClaudeSkill(path)) || isLegacyParaxSkill(path));
 }
 
@@ -203,21 +154,21 @@ const CLAUDE_HOOK_COMMAND = new RegExp(`^["']?${RegExp.escape(CLAUDE_RUNTIME)}["
  * 判断命令是否指向 ParaX 的 Claude 钩子
  * @param hook 组内的单条钩子
  */
-function isOwnedHook(hook: {command?: unknown}): boolean {
-    return typeof hook.command === "string" && CLAUDE_HOOK_COMMAND.test(hook.command);
+function isOwnedHook(hook: {command?: unknown} | null): boolean {
+    return typeof hook?.command === "string" && CLAUDE_HOOK_COMMAND.test(hook.command);
 }
 
 /**
  * 统计归 ParaX 所有的 Claude 设置钩子
- *
+ * @param settingsPath Claude 设置文件路径
  * @returns 已识别钩子数量
  */
-function ownedHookCount(): number {
-    if (!existsSync(CLAUDE_SETTINGS)) {
+function ownedHookCount(settingsPath: string): number {
+    if (!existsSync(settingsPath)) {
         return 0;
     }
     try {
-        const settings = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as ClaudeSettings;
+        const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as ClaudeSettings;
         return Object.values(settings.hooks ?? {})
             .flat()
             .flatMap((entry) => entry?.hooks ?? [])
@@ -230,18 +181,18 @@ function ownedHookCount(): number {
 
 /**
  * 从 Claude 设置中删除归 ParaX 所有的钩子
- *
+ * @param settingsPath Claude 设置文件路径
  * @returns 已删除钩子数量
  */
-function removeOwnedHooks(): number {
-    if (!existsSync(CLAUDE_SETTINGS)) {
+function removeOwnedHooks(settingsPath: string): number {
+    if (!existsSync(settingsPath)) {
         return 0;
     }
-    return withFileLock(CLAUDE_SETTINGS, "parax uninstall", () => {
-        if (!existsSync(CLAUDE_SETTINGS)) {
+    return withFileLock(settingsPath, "parax uninstall", () => {
+        if (!existsSync(settingsPath)) {
             return 0;
         }
-        const parsed = JSON.parse(readFileSync(CLAUDE_SETTINGS, "utf8")) as unknown;
+        const parsed = JSON.parse(readFileSync(settingsPath, "utf8")) as unknown;
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
             throw new Error("settings root is not an object");
         }
@@ -274,8 +225,8 @@ function removeOwnedHooks(): number {
             delete settings.hooks;
         }
 
-        copyFileSync(CLAUDE_SETTINGS, `${CLAUDE_SETTINGS}.bak`);
-        writeFileAtomic(CLAUDE_SETTINGS, `${JSON.stringify(settings, null, 2)}\n`);
+        copyFileSync(settingsPath, `${settingsPath}.bak`);
+        writeFileAtomic(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
         return removed;
     });
 }
@@ -294,10 +245,11 @@ function pathContains(parent: string, child: string): boolean {
 
 /**
  * 校验状态目录是否可由卸载器安全删除
+ * @param stateDir ParaX 状态目录
  * @param protectedPaths 需要保留的目录
  */
-function assertSafeStateRoot(protectedPaths: string[]): void {
-    const target = resolve(STATE_DIR);
+function assertSafeStateRoot(stateDir: string, protectedPaths: string[]): void {
+    const target = resolve(stateDir);
     const parent = dirname(target);
     const paraxNamed = /^\.?parax(?:$|[-_.])/.test(basename(target));
     if (
@@ -327,14 +279,14 @@ function regularFile(path: string): boolean {
 
 /**
  * 收集状态目录中身份已验证的后台服务
- *
+ * @param stateDir ParaX 状态目录
  * @returns 待停止的后台服务列表
  */
-function collectDaemons(): DaemonShutdown[] {
-    if (!existsSync(STATE_DIR)) {
+function collectDaemons(stateDir: string): DaemonShutdown[] {
+    if (!existsSync(stateDir)) {
         return [];
     }
-    const projects = join(STATE_DIR, "projects");
+    const projects = join(stateDir, "projects");
     if (!regularDirectory(projects)) {
         return [];
     }
@@ -461,14 +413,21 @@ async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<boolean>
 
 /**
  * 收集归 ParaX 所有且可安全删除的目标
- *
+ * @param options 卸载范围和宿主目录
  * @returns 删除目标和旧版 Codex 插件归属
  */
-function collectTargets() {
+function collectTargets(options: {
+    agyOnly: boolean;
+    keepState: boolean;
+    stateDir: string;
+    claudeConfigDir: string;
+    codexHome: string;
+}) {
+    const {agyOnly, keepState, stateDir, claudeConfigDir, codexHome} = options;
     const targets: string[] = [];
     const agy = getHostConfig("agy");
     const plugin = agyPluginRoot();
-    const protectedPaths = [HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, hostConfigRoot("agy"), plugin, process.cwd()];
+    const protectedPaths = [HOME, claudeConfigDir, codexHome, hostConfigRoot("agy"), plugin, process.cwd()];
     /**
      * 用同一份归属标记确定删除目标和需要保留的源码目录
      * @param root 运行时或插件目录
@@ -487,14 +446,14 @@ function collectTargets() {
     }
     collectRuntime(plugin, "agy");
     collectRuntime(runtimeRoot(agy), "agy");
-    if (AGY_ONLY) {
+    if (agyOnly) {
         return {targets, legacyCodexOwned: false};
     }
-    const skills = codexSkillsRoot(CODEX_HOME);
+    const skills = codexSkillsRoot(codexHome);
     const claudeOwned = collectRuntime(CLAUDE_RUNTIME, "claude");
     const codexOwned = collectRuntime(CODEX_RUNTIME, "codex");
     const legacyCodexOwned = collectRuntime(LEGACY_CODEX_RUNTIME, "codex");
-    targets.unshift(...ownedClaudeSkills(claudeOwned), ...ownedCodexSkills(skills, codexOwned ? join(CODEX_RUNTIME, HOST_DIR.CODEX_SKILLS) : null));
+    targets.unshift(...ownedClaudeSkills(join(claudeConfigDir, "skills"), claudeOwned), ...ownedCodexSkills(skills, codexOwned ? join(CODEX_RUNTIME, HOST_DIR.CODEX_SKILLS) : null));
     const windows = process.platform === "win32";
     const defaultRoot = join(HOME, ".parax", "install");
     const installRoot = !windows && process.env.PARAX_INSTALL_ROOT ? resolve(process.env.PARAX_INSTALL_ROOT) : defaultRoot;
@@ -526,7 +485,7 @@ function collectTargets() {
         if (!wholeRoot && hasPointer) {
             removals.push(pointer);
         }
-        const keep = [...protectedPaths, skills, ...(KEEP_STATE ? [STATE_DIR] : [])];
+        const keep = [...protectedPaths, skills, ...(keepState ? [stateDir] : [])];
         if (removals.some(target => keep.some(path => pathContains(target, path)))) {
             throw new Error(`unsafe PARAX_INSTALL_ROOT ${installRoot}; remove managed releases manually`);
         }
@@ -538,10 +497,10 @@ function collectTargets() {
     if (regularFile(launcher) && readFileSync(launcher, "utf8").split(/\r?\n/).includes(marker)) {
         targets.push(launcher);
     }
-    if (!KEEP_STATE && existsSync(STATE_DIR)) {
-        assertSafeStateRoot(protectedPaths);
+    if (!keepState && existsSync(stateDir)) {
+        assertSafeStateRoot(stateDir, protectedPaths);
         // 清理状态时保留外来运行时、混用的安装目录和第三方入口所在的子树
-        const state = resolve(STATE_DIR);
+        const state = resolve(stateDir);
         const foreign = [...new Set([CLAUDE_RUNTIME, runtimeRoot(agy), installRoot, defaultRoot, dirname(launcher), skills])].filter(root =>
             pathContains(state, root) && pathEntryExists(root) && !targets.includes(root)
         );
@@ -556,9 +515,9 @@ function collectTargets() {
             targets.push(...entries.map(name => join(state, name))
                 .filter(path => !foreign.some(root => pathContains(path, root))));
         } else {
-            targets.push(STATE_DIR);
+            targets.push(stateDir);
         }
-    } else if (KEEP_STATE && existsSync(recoveryPaths().root)) {
+    } else if (keepState && existsSync(recoveryPaths().root)) {
         targets.push(recoveryPaths().root);
     }
     return {targets: [...new Set(targets)], legacyCodexOwned};
@@ -604,6 +563,55 @@ function stopRecoveryWorkers(): boolean {
  * @returns 卸载流程完成后的 Promise
  */
 async function main(): Promise<void> {
+    const args = process.argv.slice(2);
+    let agyOnly = false;
+    for (let index = 0; index < args.length; index++) {
+        const arg = args[index]!;
+        if (arg === "--host") {
+            const host = args[++index];
+            if (!host || host.startsWith("-")) {
+                console.error("parax-uninstall: --host requires a value (agy)");
+                process.exitCode = 2;
+                return;
+            }
+            if (host !== "agy") {
+                console.error(`parax-uninstall: --host only supports agy (got "${host}")`);
+                process.exitCode = 2;
+                return;
+            }
+            if (agyOnly) {
+                console.error("parax-uninstall: --host may only be specified once");
+                process.exitCode = 2;
+                return;
+            }
+            agyOnly = true;
+        } else if (!(UNINSTALL_FLAGS as readonly string[]).includes(arg)) {
+            console.error(`parax-uninstall: unknown argument "${arg}" (accepts --host agy | ${UNINSTALL_FLAGS.join(" | ")})`);
+            process.exitCode = 2;
+            return;
+        }
+    }
+    if (args.includes("--help") || args.includes("-h")) {
+        process.stdout.write([
+            "Usage: parax uninstall [--host agy] [--force] [--keep-state]",
+            "",
+            "  --host agy    remove only the AGY runtime and plugin",
+            "  --force       delete without the confirmation preview",
+            "  --keep-state  preserve parax plans, ledgers, learnings, and preferences",
+            "",
+            "This command leaves the shared Bun installation and Git source checkout in place.",
+            "",
+        ].join("\n"));
+        return;
+    }
+
+    const force = args.includes("--force");
+    const keepState = args.includes("--keep-state");
+    const env = agyOnly ? {} : process.env;
+    const stateDir = paraxStateRoot(env);
+    const claudeConfigDir = hostConfigRoot("claude", env);
+    const settingsPath = join(claudeConfigDir, "settings.json");
+    const codexHome = hostConfigRoot("codex", env);
     const configErrors = validateAllConfigs(ALL_HOST_CONFIGS);
     if (configErrors.length > 0) {
         for (const error of configErrors) {
@@ -613,19 +621,19 @@ async function main(): Promise<void> {
         return;
     }
 
-    const daemons = AGY_ONLY ? [] : collectDaemons();
-    const {targets, legacyCodexOwned} = collectTargets();
+    const daemons = agyOnly ? [] : collectDaemons(stateDir);
+    const {targets, legacyCodexOwned} = collectTargets({agyOnly, keepState, stateDir, claudeConfigDir, codexHome});
     let hookCount = 0;
-    if (!AGY_ONLY) {
-        hookCount = ownedHookCount();
+    if (!agyOnly) {
+        hookCount = ownedHookCount(settingsPath);
         try {
-            hookCount += inspectCodexHooks(CODEX_RUNTIME, CODEX_HOME, [LEGACY_CODEX_RUNTIME]).owned;
+            hookCount += inspectCodexHooks(CODEX_RUNTIME, codexHome, [LEGACY_CODEX_RUNTIME]).owned;
         } catch {
             // 配置损坏时仍继续移除能够确认所有权的其他目标
         }
     }
     if (targets.length === 0 && hookCount === 0 && daemons.length === 0) {
-        console.log(AGY_ONLY ? "Nothing to remove. AGY integration is not installed." : "Nothing to remove — ParaX is not installed.");
+        console.log(agyOnly ? "Nothing to remove. AGY integration is not installed." : "Nothing to remove — ParaX is not installed.");
         return;
     }
 
@@ -639,22 +647,22 @@ async function main(): Promise<void> {
     if (hookCount > 0) {
         preview.push(`${hookCount} ParaX-managed host hook entries`);
     }
-    if (!AGY_ONLY && existsSync(recoveryPaths().root)) {
+    if (!agyOnly && existsSync(recoveryPaths().root)) {
         const recovery = inspectClaudeRecovery();
         preview.push(`Claude recovery workers and local state (${recovery.sessions} sessions)`);
     }
-    const interactive = !FORCE && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+    const interactive = !force && Boolean(process.stdin.isTTY && process.stdout.isTTY);
     if (interactive) {
-        intro(AGY_ONLY ? "Remove ParaX from AGY" : "Remove ParaX");
+        intro(agyOnly ? "Remove ParaX from AGY" : "Remove ParaX");
         note(preview.join("\n"), "Items to remove");
     } else {
-        console.log(AGY_ONLY ? "This will remove ParaX from AGY:" : "This will remove ParaX from your system:");
+        console.log(agyOnly ? "This will remove ParaX from AGY:" : "This will remove ParaX from your system:");
         for (const line of preview) {
             console.log(`  ${line}`);
         }
     }
 
-    if (!FORCE) {
+    if (!force) {
         if (interactive) {
             const approved = await confirm({
                 message: "Continue?",
@@ -673,7 +681,7 @@ async function main(): Promise<void> {
         }
     }
 
-    if (!AGY_ONLY && !stopRecoveryWorkers()) {
+    if (!agyOnly && !stopRecoveryWorkers()) {
         process.exitCode = 1;
         return;
     }
@@ -708,21 +716,21 @@ async function main(): Promise<void> {
         }
         removed += Number(result.pluginRemoved) + Number(result.marketplaceRemoved);
     }
-    if (!AGY_ONLY) {
+    if (!agyOnly) {
         try {
-            removed += removeOwnedHooks();
+            removed += removeOwnedHooks(settingsPath);
         } catch (error) {
             failed++;
-            console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
+            console.error(`  warning: could not update ${settingsPath}: ${(error as Error).message}`);
         }
         try {
             removed += removeCodexHooks(
                 [CODEX_RUNTIME, LEGACY_CODEX_RUNTIME],
-                CODEX_HOME,
+                codexHome,
             ).removed;
         } catch (error) {
             failed++;
-            console.error(`  warning: could not update ${join(CODEX_HOME, "hooks.json")}: ${(error as Error).message}`);
+            console.error(`  warning: could not update ${join(codexHome, "hooks.json")}: ${(error as Error).message}`);
         }
     }
     for (const target of targets) {
@@ -742,7 +750,7 @@ async function main(): Promise<void> {
         process.exitCode = 1;
         return;
     }
-    const complete = AGY_ONLY ? "ParaX AGY integration uninstalled."
+    const complete = agyOnly ? "ParaX AGY integration uninstalled."
         : `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX runtime integration uninstalled.`;
     const sourceKept = "The Git source checkout and shared Bun installation were not removed.";
     if (interactive) {
@@ -758,6 +766,6 @@ if (import.meta.main) {
         await main();
     } catch (error) {
         console.error(`ParaX uninstall failed: ${(error as Error).message}`);
-        process.exit(1);
+        process.exitCode = 1;
     }
 }

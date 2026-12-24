@@ -179,6 +179,40 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
   });
 
+  test("uses the current state root for each check after import", () => {
+    const next = join(sandbox, "next");
+    mkdirSync(next);
+    writeHomeState("last-update-check", cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
+    writeFileSync(join(next, "just-upgraded-from"), "1.1.0\n");
+    writeFileSync(join(next, "update-snoozed"), `1.4.0 1 ${Math.floor(Date.now() / 1000)}\n`);
+    const result = Bun.spawnSync([process.execPath, "-e", `
+      import {runUpgradeCheck} from "./bin/parax-upgrade-check.ts";
+      await runUpgradeCheck(false, console.warn);
+      process.env.PARAX_STATE_ROOT = process.argv[1];
+      await runUpgradeCheck(false, console.warn);
+    `, next], {cwd: fixtureRoot, env: childEnvironment({RELEASE_VERSION: "1.4.0"})});
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toBe("JUST_UPGRADED 1.1.0 1.2.3\nUPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
+    expect(readdirSync(next)).toEqual(["last-update-check"]);
+    expect(JSON.parse(readFileSync(join(next, "last-update-check"), "utf8")).remote).toBe("1.4.0");
+    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("UP_TO_DATE");
+  });
+
+  test("skips a relative state root in the background and rejects it for snooze", () => {
+    const options = {cwd: fixtureRoot, env: {...childEnvironment(), PARAX_STATE_ROOT: "relative"}};
+    const command = [process.execPath, join(fixtureRoot, "bin/parax-upgrade-check.ts")];
+    const background = Bun.spawnSync(command, options);
+    expect(background.exitCode).toBe(0);
+    expect(background.stdout.toString()).toBe("");
+    expect(background.stderr.toString()).toBe("");
+    const snooze = Bun.spawnSync([...command, "--snooze", "1.4.0"], options);
+    expect(snooze.exitCode).not.toBe(0);
+    expect(snooze.stderr.toString()).toContain("ParaX state root must be absolute");
+    expect(invocations(requestLog)).toEqual([]);
+    expect(existsSync(join(fixtureRoot, "relative"))).toBe(false);
+  });
+
   test("a config path under a non-directory state root stays offline", () => {
     const path = join(sandbox, "state-file");
     writeFileSync(path, "state");

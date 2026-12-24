@@ -19,6 +19,9 @@ import {
 // 缺少版本文件时使用的初始版本
 const DEFAULT = "0.0.0";
 
+// CLI 接受的版本子命令
+export const VERSION_BUMP_SUBCOMMANDS = ["classify", "write", "repair"] as const;
+
 // 版本文件和 package.json 的相对状态
 type State = "FRESH" | "ALREADY_BUMPED" | "DRIFT_STALE_PKG" | "DRIFT_UNEXPECTED";
 
@@ -392,9 +395,6 @@ function cmdRepair(
     }
     process.stdout.write(JSON.stringify({repaired: current}) + "\n");
 }
-
-// CLI 接受的版本子命令
-export const VERSION_BUMP_SUBCOMMANDS = ["classify", "write", "repair"] as const;
 
 if (import.meta.main) {
     const parsed = parseVersionBumpArgv(process.argv.slice(2));

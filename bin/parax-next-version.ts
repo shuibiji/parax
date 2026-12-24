@@ -490,7 +490,7 @@ function markActiveSiblings(siblings: Sibling[], baseVersion: Version): Sibling[
 }
 
 // 下一版本命令的已解析参数
-export type NextVersionArgs = {
+type NextVersionArgs = {
     base: string;
     bump: Bump;
     current: string;
@@ -501,7 +501,7 @@ export type NextVersionArgs = {
 };
 
 // 参数解析的成功或失败结果
-export type NextVersionArgvParseResult =
+type NextVersionArgvParseResult =
     | {ok: true; value: NextVersionArgs}
     | {ok: false; error: string};
 
@@ -622,7 +622,17 @@ function autoDetectExcludePR(host: Output["host"]): number | null {
     if (!result.ok) {
         return null;
     }
-    const pullRequestNumber = Number(host === "gitlab" ? JSON.parse(result.stdout).iid : result.stdout.trim());
+    let pullRequestNumber: number;
+    if (host === "gitlab") {
+        try {
+            const parsed = JSON.parse(result.stdout);
+            pullRequestNumber = Number(parsed?.iid);
+        } catch {
+            return null;
+        }
+    } else {
+        pullRequestNumber = Number(result.stdout.trim());
+    }
     if (!Number.isFinite(pullRequestNumber) || pullRequestNumber <= 0) {
         return null;
     }

@@ -153,6 +153,26 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: github\nBASE_BRANCH: trunk\n");
     });
 
+    test("reads only the top-level GitLab target despite the MR description and nested fields", () => {
+        const fx = fixture("https://gitlab.example.test/group/project.git");
+        const mr = {description: '"target_branch":"quoted"', source: {target_branch: "nested"}, target_branch: "stable"};
+        fakeCommand(fx, "glab", `printf '%s' '${JSON.stringify(mr)}'`);
+
+        expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: stable\n");
+        expect(calls(fx, "glab")).toEqual(["mr view -F json"]);
+    });
+
+    test.each(['{"target_branch":"broken"', '{"target_branch":42}', "null"])("uses the top-level repository default for MR output %s", (mr) => {
+        const fx = fixture("https://gitlab.example.test/group/project.git");
+        fakeCommand(fx, "glab", `
+case "$1" in
+  mr) printf '%s' '${mr}' ;;
+  repo) printf '%s' '{"parent":{"default_branch":"other"},"default_branch":"develop"}' ;;
+esac`);
+
+        expect(run(fx).stdout).toBe("PLATFORM: gitlab\nBASE_BRANCH: develop\n");
+    });
+
     test("extracts a GitLab MR target from mixed output", () => {
         const fx = fixture("ssh://git@gitlab.example.test/group/project.git");
         fakeCommand(fx, "gh", "exit 1");

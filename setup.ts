@@ -588,6 +588,7 @@ function assertSkillsAvailable(host: HostConfig): void {
         if (
             pathEntryExists(CLAUDE_PLUGIN_ROOT)
             && !isCurrentClaudePlugin(CLAUDE_PLUGIN_ROOT)
+            && !isLegacyParaxSkill(CLAUDE_PLUGIN_ROOT)
         ) {
             throw new Error(
                 `refusing to replace foreign Claude plugin at ${CLAUDE_PLUGIN_ROOT}; move it before setup`,
@@ -790,7 +791,7 @@ function removeLegacyClaudeHooks(settings: ClaudeSettings): void {
                 return true;
             }
             const before = entry.hooks.length;
-            entry.hooks = entry.hooks.filter(hook => typeof hook.command !== "string" || !command.test(hook.command));
+            entry.hooks = entry.hooks.filter(hook => typeof hook?.command !== "string" || !command.test(hook.command));
             changed ||= entry.hooks.length !== before;
             return entry.hooks.length > 0;
         });
@@ -799,7 +800,9 @@ function removeLegacyClaudeHooks(settings: ClaudeSettings): void {
         }
     }
     if (changed) {
-        settings.hooks = hooks;
+        if (Object.keys(hooks).length === 0) {
+            delete settings.hooks;
+        }
         writeSettings(settings);
     }
 }
