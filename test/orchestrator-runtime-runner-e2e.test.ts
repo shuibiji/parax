@@ -4,7 +4,8 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {delimiter, join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/decision-log";
@@ -275,11 +276,11 @@ if (tool === 'codex') {
 }
 
 beforeEach(() => {
-    box = mkdtempSync("/tmp/p");
+    box = mkdtempSync(join(tmpdir(), "p"));
     repo = join(box, "repo");
     state = join(box, "state");
     mkdirSync(repo);
-    env = {HOME: box, TMPDIR: box, PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: slug, PATH: `${box}:${process.env.PATH}`};
+    env = {HOME: box, TMPDIR: box, PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: slug, PATH: `${box}${delimiter}${process.env.PATH}`};
     git("init", "-q", "-b", branch);
     git("commit", "--allow-empty", "-qm", "Initial");
     commit = git("rev-parse", "HEAD");

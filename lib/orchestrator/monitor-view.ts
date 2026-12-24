@@ -10,7 +10,7 @@ import {inspectCodexRecovery} from "../recovery/codex-recovery";
 import {projectStateDir, withParaxDbReadOnly} from "../db";
 import {deriveSlug, paraxStateRoot} from "../config/settings";
 import {workerBatch} from "./runtime-store";
-import {ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, LOG_TAIL_BYTES, runLogPath} from "./runtime-types";
+import {ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath} from "./runtime-types";
 import {listLiveViewerJobs, MONITOR_AUTO_ENV} from "./monitor-tmux";
 
 interface MonitorJobRow {
@@ -253,16 +253,19 @@ function padRight(s: string, width: number): string {
  * @param status 当前状态
  */
 function statusColor(status: string): string {
-    if (status === "running" || status === "reviewing" || status === "starting") {
+    if (status === JOB_STATUS.RUNNING || status === JOB_STATUS.REVIEWING || status === RUN_STATUS.STARTING) {
         return ANSI.blue;
     }
-    if (status === "blocked" || status === "failed" || status === "interrupted" || status === "auth_failed" || status === "quota_exceeded" || status === "network_error" || status === "unavailable") {
+    if (status === JOB_STATUS.BLOCKED || status === JOB_STATUS.FAILED || status === RUN_STATUS.INTERRUPTED
+        || status === RUN_STATUS.AUTH_FAILED || status === RUN_STATUS.QUOTA_EXCEEDED
+        || status === RUN_STATUS.NETWORK_ERROR || status === RUN_STATUS.UNAVAILABLE) {
         return ANSI.red;
     }
-    if (status === "gate_pending" || status === "merge_pending" || status === "rate_limited" || status === "no_content" || status === "timeout") {
+    if (status === JOB_STATUS.GATE_PENDING || status === JOB_STATUS.MERGE_PENDING
+        || status === RUN_STATUS.RATE_LIMITED || status === RUN_STATUS.NO_CONTENT || status === RUN_STATUS.TIMEOUT) {
         return ANSI.amber;
     }
-    if (status === "completed" || status === "ok") {
+    if (status === JOB_STATUS.COMPLETED || status === RUN_STATUS.OK) {
         return ANSI.green;
     }
     return ANSI.dim;
@@ -305,10 +308,10 @@ function summaryBadges(snap: MonitorSnapshot): string[] {
      * @param status 任务状态
      */
     const count = (status: string) => snap.jobs.filter(j => j.status === status).length;
-    const blocked = count("blocked");
-    const gate = count("gate_pending");
-    const merge = count("merge_pending");
-    const failed = count("failed");
+    const blocked = count(JOB_STATUS.BLOCKED);
+    const gate = count(JOB_STATUS.GATE_PENDING);
+    const merge = count(JOB_STATUS.MERGE_PENDING);
+    const failed = count(JOB_STATUS.FAILED);
     const parts: string[] = [];
     if (blocked) {
         parts.push(`${ANSI.bgRedPill} ${blocked} blocked ${ANSI.reset}`);
@@ -336,7 +339,7 @@ function reviewSummary(snap: MonitorSnapshot): string {
     const counts = new Map<string, number>();
     for (const {reviewStatus} of snap.jobs) {
         if (reviewStatus) {
-            const status = reviewStatus === "starting" ? "running" : reviewStatus;
+            const status = reviewStatus === RUN_STATUS.STARTING ? RUN_STATUS.RUNNING : reviewStatus;
             counts.set(status, (counts.get(status) ?? 0) + 1);
         }
     }

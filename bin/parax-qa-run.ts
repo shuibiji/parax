@@ -9,6 +9,7 @@ import {basename, dirname, join, normalize, resolve, sep} from "node:path";
 
 import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
 import {
+    QA_RUNS_DIR,
     annotateQaRun,
     qaProjectSlug,
     qaSourceCommit,
@@ -328,7 +329,7 @@ function initRun(input: unknown, slug: string) {
 function writableRunDir(slug: string): string {
     const runDir = requiredEnv("QA_RUN_DIR");
     const project = projectStateDir(paraxStateRoot(), slug);
-    if (dirname(resolve(runDir)) !== resolve(join(project, "qa-runs"))) {
+    if (dirname(resolve(runDir)) !== resolve(join(project, QA_RUNS_DIR))) {
         throw new Error("QA_RUN_DIR must belong to the current project");
     }
     return runDir;

@@ -15,7 +15,11 @@ import {
 import {filterByScope, readActive} from "../decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
 import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
-import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
+import {
+    checkQaRunSnapshot, QA_NOT_APPLICABLE, QA_PLAN_INPUTS_UNAVAILABLE, QA_RUNS_DIR, QA_UNVERIFIED, QA_WORKTREE_CHANGED,
+    qaSourceCommit, qaSourceDirty, readQaRun, type QaRun,
+} from "../artifacts/qa-artifact";
+import {GUARD_EVENT} from "./mode-guard";
 import {checkManagedReceipt, type ManagedEvent} from "./mode-autopilot";
 import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "./mode-guided";
 import {isSingleStep, standardSkill} from "./mode-standard";
@@ -332,7 +336,7 @@ function recordQa(job: JobRow, state: State, run: QaRun) {
     if (exists) {
         return reasons;
     }
-    const unverified = run.executions.filter(item => item.required && item.terminal && item.status === "UNVERIFIED").length;
+    const unverified = run.executions.filter(item => item.required && item.terminal && item.status === QA_UNVERIFIED).length;
     let status = "unverified";
     if (run.overall === "PASS") {
         status = "clean";
@@ -365,7 +369,7 @@ function recordShip(job: JobRow, state: State) {
         return;
     }
     const input = {...ledger, type: "ship", status: "shipped", plan: key, qa_run_id: runId,
-        qa_result: exempt ? "NOT_APPLICABLE" : qa.overall, qa_unverified: exempt ? 0 : state.qaUnverified};
+        qa_result: exempt ? QA_NOT_APPLICABLE : qa.overall, qa_unverified: exempt ? 0 : state.qaUnverified};
     writeLedger(cwd, input);
 }
 
@@ -460,7 +464,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         if (point?.kind !== "qa") {
             throw new Error("Missing QA run");
         }
-        const run = readQaRun(join(directory, "qa-runs", point.runId));
+        const run = readQaRun(join(directory, QA_RUNS_DIR, point.runId));
         if (run.owner !== "qa" || run.state !== "finalized" || run.createdAt < job.created_at
             || (state.planPath && run.plan?.path !== state.planPath)
             || run.source.commit !== qaSourceCommit(cwd) || qaSourceDirty(cwd)) {
@@ -473,8 +477,8 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             && run.commits.some(item => item.commit === run.source.commit && run.issues.some(issue => issue.id === item.issueId
                 && issue.disposition === "fixed" && run.executions.some(step => step.id === issue.executionId && !step.terminal)));
         if (run.overall !== "PASS" || run.issues.some(issue => issue.disposition === "open")
-            || reasons.some(reason => reason !== "Plan-bound input contents at execution are unavailable for comparison"
-                && !(repaired && reason === "Worktree changes at execution or in the current checkout are outside the recorded commit"))) {
+            || reasons.some(reason => reason !== QA_PLAN_INPUTS_UNAVAILABLE
+                && !(repaired && reason === QA_WORKTREE_CHANGED))) {
             throw new Error("QA not cleared");
         }
         if (!guided) {
@@ -847,7 +851,8 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             if (state.receipt?.reviewPath) {
                 delete state.reviewLog;
             }
-            const breaker = state.receipt?.events?.some(event => event.type === "repair_failed" || event.type === "cross_stage_rework");
+            const breaker = state.receipt?.events?.some(event =>
+                event.type === GUARD_EVENT.REPAIR_FAILED || event.type === GUARD_EVENT.CROSS_STAGE_REWORK);
             const waiting = state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate";
             target = breaker && !waiting ? JOB_STATUS.BLOCKED : JOB_STATUS.GATE_PENDING;
         } else if (!isMain) {
@@ -1098,19 +1103,19 @@ async function resumeGate(job: JobRow, state: State, receipt: Receipt) {
         if (gate.action === "gate_pending") {
             receipt.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
             save(job, state, JOB_STATUS.GATE_PENDING);
-            return "gate_pending";
+            return JOB_STATUS.GATE_PENDING;
         }
         if (gate.action !== "backfill_only") {
             save(job, {...state, reason: gate.action === "blocked" ? gate.reason : gate.action}, JOB_STATUS.BLOCKED);
-            return "blocked";
+            return JOB_STATUS.BLOCKED;
         }
     } else if (!answered) {
         save(job, state, JOB_STATUS.GATE_PENDING);
-        return "gate_pending";
+        return JOB_STATUS.GATE_PENDING;
     }
     if ((job.workflow_mode === "auto" || job.workflow_mode === "autopilot")
-        && receipt.events?.some(event => event.type === "cross_stage_rework")) {
-        return "cross_stage_rework";
+        && receipt.events?.some(event => event.type === GUARD_EVENT.CROSS_STAGE_REWORK)) {
+        return GUARD_EVENT.CROSS_STAGE_REWORK;
     }
     state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
     state.gateVersion = version;
@@ -1190,11 +1195,11 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
             const latest = locate(job.id);
             // 已收到交付回执时保留实际停点，避免新会话按写前状态重试
             if (savedDelivery(state) || result.action === "resume_native" || native.call.status !== RUN_STATUS.FAILED
-                || native.call.escapedDescendants.length || summary(latest).reason !== "failed") {
+                || native.call.escapedDescendants.length || summary(latest).reason !== RUN_STATUS.FAILED) {
                 if (native.call.status === RUN_STATUS.OK) {
                     return result.action;
                 }
-                return latest.status === JOB_STATUS.GATE_PENDING ? "gate_pending" : "blocked";
+                return latest.status === JOB_STATUS.GATE_PENDING ? JOB_STATUS.GATE_PENDING : JOB_STATUS.BLOCKED;
             }
             job = latest;
             authorized.sameMachine = false;
@@ -1292,7 +1297,7 @@ async function resume(original: JobRow): Promise<string> {
     const receipt = state.receipt;
     const point = receipt?.checkpoint;
     const managed = job.workflow_mode === "auto" || job.workflow_mode === "autopilot";
-    const revised = managed && job.skill_name !== "plan" && receipt?.events?.some(event => event.type === "plan_revision");
+    const revised = managed && job.skill_name !== "plan" && receipt?.events?.some(event => event.type === GUARD_EVENT.PLAN_REVISION);
     // 纯措辞修订已由本版 Plan 签字放行，沿用当前任务和原会话
     if (revised && receipt?.gate) {
         delete receipt.gate;
@@ -1319,7 +1324,7 @@ async function resume(original: JobRow): Promise<string> {
     }
     // 同次失败已由父控计数，恢复时先继续修复，不用该次成果补账
     if (managed && last && last.id === state.eventRun && last.status !== RUN_STATUS.OK
-        && receipt?.events?.some(event => event.type === "repair_failed")) {
+        && receipt?.events?.some(event => event.type === GUARD_EVENT.REPAIR_FAILED)) {
         await drive(job, state, undefined, true);
         return locate(job.id).status;
     }

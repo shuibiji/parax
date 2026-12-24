@@ -2,7 +2,7 @@
  * @fileoverview 验证 QA 终态证据在 Review、Ship 和台账中的消费方式
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -99,26 +99,33 @@ describe("QA consumers", () => {
     test("review ledger accepts valid QA rows and rejects malformed identities", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-qa-ledger-"));
         roots.push(root);
-        Bun.spawnSync(["git", "init", "-q", root]);
+        const env = {...process.env, HOME: root, TMPDIR: join(root, "tmp"),
+            PARAX_STATE_ROOT: join(root, "state"), PARAX_PROJECT_SLUG: "qa-ledger"};
+        mkdirSync(env.TMPDIR);
         writeFileSync(join(root, "tracked.txt"), "initial\n");
-        Bun.spawnSync(["git", "-C", root, "add", "tracked.txt"]);
-        Bun.spawnSync([
-            "git", "-C", root, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test",
-            "commit", "-qm", "initial",
-        ]);
+        for (const args of [
+            ["init", "-q"],
+            ["add", "tracked.txt"],
+            ["-c", "user.name=QA Test", "-c", "user.email=qa@example.test", "commit", "-qm", "initial"],
+        ]) {
+            const result = Bun.spawnSync(["git", ...args], {cwd: root, env});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+        }
+        const cli = [process.execPath, join(ROOT, "bin", "parax-review-log.ts")];
+        /**
+         * 读取当前分支的台账记录
+         */
+        function readLedger() {
+            const result = Bun.spawnSync([...cli, "read", "--branch"], {cwd: root, env});
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            return JSON.parse(result.stdout.toString().split("\n---HEAD---")[0]!) as Record<string, unknown>[];
+        }
         /**
          * 写入一条 QA 台账记录
          * @param record QA 记录
-         * @returns 子进程结果
          */
-        const command = (record: unknown) => Bun.spawnSync([
-            process.execPath, join(ROOT, "bin", "parax-review-log.ts"), "write",
-        ], {
-            cwd: root,
-            env: {...process.env, HOME: root},
-            stdin: Buffer.from(`${JSON.stringify(record)}\n`),
-            stdout: "pipe",
-            stderr: "pipe",
+        const command = (record: unknown) => Bun.spawnSync([...cli, "write"], {
+            cwd: root, env, stdin: Buffer.from(`${JSON.stringify(record)}\n`),
         });
         const base = {
             type: "qa",
@@ -129,16 +136,27 @@ describe("QA consumers", () => {
             unverified: 0,
             current: true,
         };
+        const planned = {...base, plan: "qa-main-plan-20260825-100000.md", run_id: "123e4567-e89b-42d3-a456-426614174001"};
         expect(command(base).exitCode).toBe(0);
-        expect(command({
-            ...base,
-            plan: "qa-main-plan-20260825-100000.md",
-            run_id: "123e4567-e89b-42d3-a456-426614174001",
-        }).exitCode).toBe(0);
-        expect(command({...base, status: "issues", run_id: "123e4567-e89b-42d3-a456-426614174002"}).exitCode)
-            .not.toBe(0);
+        expect(command(planned).exitCode).toBe(0);
+        const saved = readLedger();
+        expect(saved).toHaveLength(2);
+        expect(saved[0]).toMatchObject(base);
+        expect(saved[0]).not.toHaveProperty("plan");
+        expect(saved[1]).toMatchObject(planned);
+        for (const [fields, diagnostic] of [
+            [{status: "issues"}, "QA record status"],
+            [{plan: "/tmp/plan.md"}, "canonical plan basename"],
+            [{run_id: "not-a-uuid"}, "UUID run_id"],
+            [{qa_result: "clean"}, "qa_result must be one of"],
+        ] as const) {
+            const result = command({...base, run_id: "123e4567-e89b-42d3-a456-426614174002", ...fields});
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr.toString()).toContain(diagnostic);
+        }
         const invalid = command({...base, plan: "/tmp/plan.md", run_id: "not-a-uuid", qa_result: "clean"});
         expect(invalid.exitCode).not.toBe(0);
         expect(invalid.stderr.toString()).toMatch(/QA|plan|run|result/i);
+        expect(readLedger()).toEqual(saved);
     });
 });

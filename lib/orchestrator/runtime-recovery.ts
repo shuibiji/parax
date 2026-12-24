@@ -6,7 +6,7 @@ import {readFileSync, realpathSync} from "node:fs";
 import {join} from "node:path";
 import {projectStateDir, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
 import {parsePlanArtifact} from "../artifacts/plan-artifact";
-import {qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
+import {QA_RUNS_DIR, qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
 import {latestTest, planPhaseRun, qaProject} from "./runtime-evidence";
 import type {ProcessOwner} from "./runtime-process";
 import {finishJobRun, readBatchSnapshot} from "./runtime-store";
@@ -309,7 +309,7 @@ export async function reconcileJob(input: {
             if (!row) {
                 return {action: "blocked", reason: "Missing QA project"};
             }
-            const run = readQaRun(join(projectStateDir(stateRoot, row.slug), "qa-runs", point.runId));
+            const run = readQaRun(join(projectStateDir(stateRoot, row.slug), QA_RUNS_DIR, point.runId));
             if (run.owner !== job.skill_name) {
                 return {action: "blocked", reason: "QA owner mismatch"};
             }

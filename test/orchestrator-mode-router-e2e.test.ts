@@ -4,7 +4,8 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {delimiter, join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
 import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/decision-log";
@@ -345,10 +346,10 @@ function exec(command: string, ...args: string[]) {
 }
 
 beforeEach(() => {
-    home = mkdtempSync("/tmp/p");
+    home = mkdtempSync(join(tmpdir(), "p"));
     repo = join(home, "repo");
     state = join(home, "state");
-    env = {HOME: home, TMPDIR: home, PATH: `${home}:${process.env.PATH}`, PARAX_PROJECT_SLUG: "app", PARAX_STATE_ROOT: state};
+    env = {HOME: home, TMPDIR: home, PATH: `${home}${delimiter}${process.env.PATH}`, PARAX_PROJECT_SLUG: "app", PARAX_STATE_ROOT: state};
     mkdirSync(repo);
     exec("git", "init", "-q", "-b", "feature");
     writeFileSync(join(repo, "feature.test.ts"), 'import {test,expect} from "bun:test"; test("match",()=>expect("Search".startsWith("S")).toBeTrue());');

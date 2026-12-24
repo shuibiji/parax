@@ -4,7 +4,8 @@
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
-import {basename, join} from "node:path";
+import {tmpdir} from "node:os";
+import {delimiter, basename, join} from "node:path";
 import {BROWSER_DAEMON_MARKER, worktreeBrowserKey, writeBrowserState} from "../lib/browser/browser-state";
 import {setMaxConcurrency, writeProjectSettings} from "../lib/config/settings";
 import {ensureProject, withParaxDb, type JobRow, type JobRunRow} from "../lib/db";
@@ -115,12 +116,12 @@ console.log(JSON.stringify({type:'result',subtype:'success',result:'Done',sessio
 }
 
 beforeEach(() => {
-    box = mkdtempSync("/tmp/p");
+    box = mkdtempSync(join(tmpdir(), "p"));
     repo = join(box, "repo");
     state = join(box, "state");
     file = join(box, "dispatch.json");
     mkdirSync(repo);
-    env = {HOME: box, TMPDIR: box, PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: "app", PATH: `${box}:${process.env.PATH}`};
+    env = {HOME: box, TMPDIR: box, PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: "app", PATH: `${box}${delimiter}${process.env.PATH}`};
     git("init", "-q", "-b", "feature");
     git("config", "user.name", "Test");
     git("config", "user.email", "test@example.test");

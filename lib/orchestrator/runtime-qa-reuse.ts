@@ -5,7 +5,9 @@ import {join} from "node:path";
 import {checkPlanCaseBody, readPlanCase} from "../artifacts/case-artifact";
 import {projectStateDir} from "../db";
 import {mockupPaths, projectPlanRef, readPlanning, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
-import {checkQaRunSnapshot, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
+import {
+    checkQaRunSnapshot, QA_PLAN_INPUTS_UNAVAILABLE, QA_RUNS_DIR, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun,
+} from "../artifacts/qa-artifact";
 import {caseUpdate} from "./runtime-evidence";
 
 export type ShipQaDecision = {action: "exempt_no_run"} | {action: "stop_error"; error: string}
@@ -58,7 +60,7 @@ export function decideShipQaReuse(input: {
         if (sameRoundRunId === null) {
             return {action: "stop_error", error: "Missing same-round Ship QA receipt"};
         }
-        const run = readQaRun(join(projectStateDir(stateRoot, slug), "qa-runs", sameRoundRunId));
+        const run = readQaRun(join(projectStateDir(stateRoot, slug), QA_RUNS_DIR, sameRoundRunId));
         if (run.owner !== "ship" || run.state !== "finalized") {
             return {action: "stop_error", error: `Expected a finalized Ship QA run: ${sameRoundRunId}`};
         }
@@ -76,7 +78,7 @@ export function decideShipQaReuse(input: {
         });
         // 封存时未保存计划正文，只有这一项可由同轮输入的更新时间判定
         const fresh = plan.updated_at <= run.createdAt && row.updated_at <= run.createdAt
-            && snapshot.reasons.every(reason => reason === "Plan-bound input contents at execution are unavailable for comparison");
+            && snapshot.reasons.every(reason => reason === QA_PLAN_INPUTS_UNAVAILABLE);
         let action: ShipQaDecision["action"] = "reuse";
         if (!fresh) {
             action = needsCurrent ? "start_readonly_run" : "backfill_only";

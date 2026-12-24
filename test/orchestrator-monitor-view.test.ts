@@ -18,9 +18,11 @@ import {buildMonitorSnapshot, renderMonitorFrame, runMonitor, type MonitorViewSt
 
 const view: MonitorViewState = {mode: "dock", cols: 200, rows: 42, scroll: 0, selectedJobId: null};
 let root: string;
+let previousEnv: [string, string | undefined][];
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "monitor-"));
+    previousEnv = ["PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", "TMUX", "TMUX_PANE"].map(key => [key, process.env[key]]);
     process.env.PARAX_STATE_ROOT = root;
     process.env.PARAX_PROJECT_SLUG = "local";
     delete process.env.TMUX;
@@ -28,6 +30,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    for (const [key, value] of previousEnv) {
+        if (value === undefined) {
+            delete process.env[key];
+        } else {
+            process.env[key] = value;
+        }
+    }
     rmSync(root, {recursive: true});
 });
 

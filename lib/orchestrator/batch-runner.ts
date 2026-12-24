@@ -19,6 +19,7 @@ import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInpu
 import {planReviews, published} from "./runtime-evidence";
 import {checkIntegrationGate, type Violation} from "./batch-merge-gate";
 import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
+import {GUARD_EVENT} from "./mode-guard";
 import type {ManagedEvent} from "./mode-autopilot";
 import {reconcileJob} from "./runtime-recovery";
 import {
@@ -361,7 +362,8 @@ function workerReceipt(state: State, receiptPath: string, handoff: WorkerHandoff
         return reply;
     }
     if (result !== JOB_STATUS.RUNNING || reply.gate
-        || events.some(e => e.type === "hard_stop" || e.type === "plan_revision" || e.type === "repair_failed" || e.type === "cross_stage_rework")) {
+        || events.some(e => e.type === "hard_stop" || e.type === GUARD_EVENT.PLAN_REVISION
+            || e.type === GUARD_EVENT.REPAIR_FAILED || e.type === GUARD_EVENT.CROSS_STAGE_REWORK)) {
         return new Error("Worker stopped before integration");
     }
     return reply;

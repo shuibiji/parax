@@ -7,7 +7,7 @@ import {isProcessAlive, type ProcessOwner} from "./runtime-process";
 import {
     claimJobForRun, clearProcessOwner, findJob, finishJobRun, listActiveJobRuns, transitionJobStatus, type RunClaim, type RunReceipt,
 } from "./runtime-store";
-import {RUN_STATUS, type ExecutionMode, type ProcessLivenessProbe, type RunKind} from "./runtime-types";
+import {JOB_STATUS, RUN_STATUS, type ExecutionMode, type ProcessLivenessProbe, type RunKind} from "./runtime-types";
 
 type SlotResult = {status: "bypass_current"} | (RunClaim & {reclaimed: Pick<JobRunRow, "job_id" | "run_no">[]});
 interface SlotRequest {
@@ -61,7 +61,7 @@ export function claimSlot(stateRoot: string, request: SlotRequest, probe?: Proce
     // 持有写锁核对进程归属，避免两个派发方同时结清同一槽位
     return withParaxDb(stateRoot, db => withTransaction(db, () => {
         const reclaimed = reclaimDeadSlots(db, probe);
-        const result = claimJobForRun(db, request.jobId, "queued", request.kind, request.agent);
+        const result = claimJobForRun(db, request.jobId, JOB_STATUS.QUEUED, request.kind, request.agent);
         if (result.status === "claimed") {
             clearProcessOwner(db, request.jobId);
         }
@@ -81,8 +81,9 @@ export function releaseSlotForNextStage(stateRoot: string, run: JobRunRow, recei
             return false;
         }
         // 执行态经阻塞态重新入队，事务外只看到已释放的排队任务
-        transitionJobStatus(db, run.job_id, run.run_kind === "step" ? "running" : "reviewing", "blocked");
-        transitionJobStatus(db, run.job_id, "blocked", "queued");
+        transitionJobStatus(db, run.job_id,
+            run.run_kind === "step" ? JOB_STATUS.RUNNING : JOB_STATUS.REVIEWING, JOB_STATUS.BLOCKED);
+        transitionJobStatus(db, run.job_id, JOB_STATUS.BLOCKED, JOB_STATUS.QUEUED);
         return true;
     }));
 }

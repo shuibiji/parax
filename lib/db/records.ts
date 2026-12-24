@@ -24,6 +24,18 @@ export function utcNow(): string {
 }
 
 /**
+ * 判断时间是否符合带毫秒的 UTC 标准格式
+ * @param value 待检查的时间
+ */
+export function isCanonicalIsoTimestamp(value: unknown): value is string {
+    if (typeof value !== "string") {
+        return false;
+    }
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString() === value;
+}
+
+/**
  * 分配记录标识
  */
 export function newId(): string {

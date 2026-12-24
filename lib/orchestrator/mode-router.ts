@@ -13,7 +13,7 @@ import {
 import {filterByScope, readActive} from "../decision-log";
 import {PLAN_REVIEW_PHASES, planRow, projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
 import {deriveSlug, mainWorktree, paraxStateRoot} from "../config/settings";
-import {applyJobGuardTx, APPROVAL_SOURCE, freezeAnchor, hasFinalApproval, type Guard} from "./mode-guard";
+import {applyJobGuardTx, APPROVAL_GATE, APPROVAL_SOURCE, freezeAnchor, GUARD_EVENT, hasFinalApproval, type Guard} from "./mode-guard";
 import {branchReviews} from "./runtime-evidence";
 import {dispatch as dispatchParallel, handleParallel, reconcilePendingWorkers, type Dispatch} from "./batch-runner";
 import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openMonitorIfEnabled} from "./monitor-tmux";
@@ -70,7 +70,7 @@ interface State {
     workerPid?: number;
     workerEventRuns?: string[];
     awaitingRevision?: boolean;
-    changeType?: Extract<Event, {type: "plan_revision"}>["changeType"];
+    changeType?: Extract<Event, {type: typeof GUARD_EVENT.PLAN_REVISION}>["changeType"];
     remainingEvents?: Event[];
     remainingStage?: JobSkill;
     reworkPending?: boolean;
@@ -123,7 +123,7 @@ function save(job: JobRow, state: State, update: JobStatus | ((db: Database) => 
         state.guard = latest.guard;
         if (state.guard && state.planScope) {
             const {anchor} = state.guard;
-            const signed = state.guard.approvals.some(a => a.gate === "plan_accept" && a.gateVersion === anchor.gateVersion
+            const signed = state.guard.approvals.some(a => a.gate === APPROVAL_GATE.PLAN_ACCEPT && a.gateVersion === anchor.gateVersion
                 && a.source === APPROVAL_SOURCE.HUMAN_SIGNED);
             const goals = signed ? state.planScope.goals : anchor.goals;
             state.guard.anchor = freezeAnchor({...anchor, ...state.planScope, goals});
@@ -219,10 +219,10 @@ function acceptPlan(job: JobRow, state: State, accept?: string) {
     save(job, state, db => {
         applyJobGuardTx(db, job.id, {type: "lock", anchor});
         applyJobGuardTx(db, job.id, {type: "approve",
-            decision: {gate: "plan_accept", gateVersion: 1, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
+            decision: {gate: APPROVAL_GATE.PLAN_ACCEPT, gateVersion: 1, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
         const route = runAuto(db, job.id, {explicitParallelDispatch: !!tasks,
             assignments: tasks?.map(t => ({agent_code: t.agentCode, assignment: t.taskKey}))});
-        if (route.status !== "running" || (state.parallel && route.lane !== "parallel")) {
+        if (route.status !== JOB_STATUS.RUNNING || (state.parallel && route.lane !== "parallel")) {
             throw new Error("Missing approved assignments");
         }
         state.lane = route.lane;
@@ -278,14 +278,15 @@ function engineeringReady(job: JobRow, state: State) {
  * @param event 子步骤上报的事件
  */
 function record(db: Database, job: JobRow, state: State, stage: JobSkill, event: Event) {
-    if (!["decision", "hard_stop", "outside_review", "repair_failed", "technical_retry", "cross_stage_rework", "plan_revision"]
+    if (!["decision", "hard_stop", "outside_review", GUARD_EVENT.REPAIR_FAILED, "technical_retry",
+        GUARD_EVENT.CROSS_STAGE_REWORK, GUARD_EVENT.PLAN_REVISION]
         .includes(event.type)) {
         throw new Error("Invalid managed event");
     }
     if (job.workflow_mode === "auto") {
         const phase = stage === "plan" || stage.startsWith("plan-") ? "autoplan" : stage;
         const result = runAuto(db, job.id, {events: [event.type === "decision" ? {...event, stage: phase} : event]});
-        if (result.status === "running") {
+        if (result.status === JOB_STATUS.RUNNING) {
             state.audit.push(...result.audit);
             return true;
         }
@@ -324,7 +325,7 @@ function recordEvents(db: Database, job: JobRow, state: State, skill: JobSkill, 
         return JOB_STATUS.BLOCKED;
     }
     // 返工和其他决定等本版获批后再执行，保留它们的相对顺序
-    const revision = events.find(event => event.type === "plan_revision");
+    const revision = events.find(event => event.type === GUARD_EVENT.PLAN_REVISION);
     const ordered = revision ? [revision, ...events.filter(event => event !== revision)] : events;
     for (const [index, event] of ordered.entries()) {
         if (!record(db, job, state, skill, event)) {
@@ -332,7 +333,7 @@ function recordEvents(db: Database, job: JobRow, state: State, skill: JobSkill, 
                 return JOB_STATUS.BLOCKED;
             }
             state.awaitingRevision = true;
-            state.changeType = event.type === "plan_revision" ? event.changeType : undefined;
+            state.changeType = event.type === GUARD_EVENT.PLAN_REVISION ? event.changeType : undefined;
             state.remainingStage = skill;
             state.remainingEvents = ordered.slice(index + 1);
             return JOB_STATUS.GATE_PENDING;
@@ -425,11 +426,11 @@ async function advanceParallel(job: JobRow, state: State & {parallelBatch: strin
     }
     if (batch.action !== "completed") {
         state.reason = batch.action;
-        return "blocked";
+        return JOB_STATUS.BLOCKED;
     }
     state.pending.shift();
     delete state.parallel;
-    return "running";
+    return JOB_STATUS.RUNNING;
 }
 
 /**
@@ -486,7 +487,7 @@ function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, r
     }
     delete state.step;
     // 原停点直接补账时，签字前已收录的假设沿用一次
-    if (skill === "plan" || events.length || !receipt.events?.some(event => event.type === "plan_revision")) {
+    if (skill === "plan" || events.length || !receipt.events?.some(event => event.type === GUARD_EVENT.PLAN_REVISION)) {
         state.assumptions.push(...receipt.assumptions ?? []);
     }
     if (rework) {
@@ -505,7 +506,7 @@ function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, r
         state.prunedReviews = choice.prunedReviews;
         state.pending = [...choice.reviews.filter(s => s !== "qa"), ...delivery];
         if (state.guard!.anchor.gateVersion === 1) {
-            applyAutopilot(db, job.id, {type: "approve", gate: "plan_accept", gateVersion: 1, reason: "Plan within the locked request"});
+            applyAutopilot(db, job.id, {type: "approve", gate: APPROVAL_GATE.PLAN_ACCEPT, gateVersion: 1, reason: "Plan within the locked request"});
         }
     } else if (noDesign || (skill === "plan-review" && receipt.ui === false && (!pilot || state.reviewSince)
         && !storedSnapshot(slug, plan!).approvedMockups.length)) {
@@ -516,7 +517,7 @@ function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, r
         }
     } else if (skill === "plan-eng-review") {
         const decision: Guard["approvals"][number] = {
-            gate: "autoplan_final_approve", gateVersion: state.guard!.anchor.gateVersion,
+            gate: APPROVAL_GATE.AUTOPLAN_FINAL_APPROVE, gateVersion: state.guard!.anchor.gateVersion,
             source: APPROVAL_SOURCE.AUTO_POLICY, reason: "Selected reviews published and engineering clean",
         };
         applyJobGuardTx(db, job.id, {type: "approve", decision});
@@ -548,12 +549,12 @@ function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, r
  * @param state 本批待办
  * @param skill 交回返工的阶段
  */
-function routeRework(state: State, skill: JobSkill) {
+function routeRework(state: State, skill: JobSkill): typeof JOB_STATUS.RUNNING {
     if (skill !== "qa" && skill !== "review") {
         throw new Error("Rework requires a Review or QA return");
     }
     state.pending = delivery.slice(skill === "qa" ? 1 : 0);
-    return "running" as const;
+    return JOB_STATUS.RUNNING;
 }
 
 /**
@@ -578,7 +579,7 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<Adva
                 return stopped;
             }
             // 实质修订已安排整段交付，返工只计入原预算
-            if (delivery.includes(skill) && remaining.some(event => event.type === "cross_stage_rework")) {
+            if (delivery.includes(skill) && remaining.some(event => event.type === GUARD_EVENT.CROSS_STAGE_REWORK)) {
                 releaseStep(db, state);
                 return routeRework(state, stage);
             }
@@ -611,12 +612,12 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<Adva
     }
     const {jobs, runs, action} = await invoke(single, ["resume", state.step!]);
     if (findJob(root, job.id)!.status === JOB_STATUS.BLOCKED) {
-        return "blocked";
+        return JOB_STATUS.BLOCKED;
     }
     if (action === "observe_live") {
         return action;
     }
-    if (action === "cross_stage_rework") {
+    if (action === GUARD_EVENT.CROSS_STAGE_REWORK) {
         return save(job, state, db => {
             releaseStep(db, state);
             return routeRework(state, skill);
@@ -654,8 +655,8 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
     const {last} = fresh;
     const events = recovered?.events ?? fresh.events;
     if (skill === "qa" && step.status === JOB_STATUS.COMPLETED && qaBase !== git(job.worktree_path!, "rev-parse", "HEAD").trim()
-        && !events.some(e => e.type === "cross_stage_rework")) {
-        events.push({type: "cross_stage_rework"});
+        && !events.some(e => e.type === GUARD_EVENT.CROSS_STAGE_REWORK)) {
+        events.push({type: GUARD_EVENT.CROSS_STAGE_REWORK});
     }
     if (skill === "plan" && planPath) {
         state.planPath = planPath;
@@ -680,7 +681,7 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
                 state.assumptions.push(...receipt.assumptions ?? []);
             }
             // 失败的尝试须重新修复，外审交接仍沿用原步骤
-            if (!receipt.reviewPath && state.remainingEvents?.some(event => event.type === "repair_failed")) {
+            if (!receipt.reviewPath && state.remainingEvents?.some(event => event.type === GUARD_EVENT.REPAIR_FAILED)) {
                 releaseStep(db, state);
             }
         }
@@ -691,30 +692,30 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
         return JOB_STATUS.BLOCKED;
     }
     if (step.status === JOB_STATUS.QUEUED) {
-        return "queued";
+        return JOB_STATUS.QUEUED;
     }
     if (receipt.gate || receipt.checkpoint?.kind === "gate") {
         return JOB_STATUS.GATE_PENDING;
     }
-    const rework = events.some(e => e.type === "cross_stage_rework");
-    const repair = events.some(e => e.type === "repair_failed");
+    const rework = events.some(e => e.type === GUARD_EVENT.CROSS_STAGE_REWORK);
+    const repair = events.some(e => e.type === GUARD_EVENT.REPAIR_FAILED);
     if (rework && last?.status !== RUN_STATUS.OK) {
         routeRework(state, skill);
         delete state.step;
         state.reworkPending = true;
         state.reason = reason ?? last?.status;
-        return "blocked";
+        return JOB_STATUS.BLOCKED;
     }
     const decisionHandoff = step.status === JOB_STATUS.GATE_PENDING && hasReviewDecision(step, events)
         && (last?.status === RUN_STATUS.OK || last?.status === RUN_STATUS.INTERRUPTED);
     if (receipt.reviewPath && !rework && (decisionHandoff
         || (last?.status === RUN_STATUS.OK && (repair || (skill === "plan" && events.length))))) {
-        return "running";
+        return JOB_STATUS.RUNNING;
     }
     if (step.status !== JOB_STATUS.COMPLETED
         && !(last?.status === RUN_STATUS.OK && step.status === JOB_STATUS.BLOCKED && (rework || repair))) {
         state.reason = reason ?? step.status;
-        return step.status === JOB_STATUS.GATE_PENDING ? "gate_pending" : "blocked";
+        return step.status === JOB_STATUS.GATE_PENDING ? JOB_STATUS.GATE_PENDING : JOB_STATUS.BLOCKED;
     }
     const plan = skill.startsWith("plan-") ? planRow(db, job.project_id, projectPlanRef(state.planPath!, slug)!.planKey) : undefined;
     if (plan) {
@@ -722,11 +723,11 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
             || state.planScope.exclusions.some(item => !plan.non_goals?.includes(item))
             || state.planScope.acceptanceCriteria.some(item => !plan.success_criteria?.includes(item)))) {
             applyJobGuardTx(db, job.id, {type: "hard_stop", reason: "goal_conflict"});
-            return "blocked";
+            return JOB_STATUS.BLOCKED;
         }
         if (!pilot && state.planVersion !== plan.updated_at
             && !record(db, job, state, skill, {type: "outside_review", proposal: scope(plan)})) {
-            return "blocked";
+            return JOB_STATUS.BLOCKED;
         }
         state.planVersion = plan.updated_at;
     }
@@ -835,9 +836,9 @@ function revise(db: Database, job: JobRow, state: State, plan: PlanRow, planPath
             state.lane = "single";
             delete state.prHeader;
             state.reviewSince = utcNow();
-        } else if (delivery.includes(current) && guard!.approvals.some(a => a.gate === "autoplan_final_approve"
+        } else if (delivery.includes(current) && guard!.approvals.some(a => a.gate === APPROVAL_GATE.AUTOPLAN_FINAL_APPROVE
             && a.gateVersion === guard!.anchor.gateVersion - 1)) {
-            applyJobGuardTx(db, job.id, {type: "approve", decision: {gate: "autoplan_final_approve",
+            applyJobGuardTx(db, job.id, {type: "approve", decision: {gate: APPROVAL_GATE.AUTOPLAN_FINAL_APPROVE,
                 gateVersion: guard!.anchor.gateVersion, source: APPROVAL_SOURCE.AUTO_POLICY, reason: "No substantive Plan change"}});
         }
     }
@@ -911,7 +912,7 @@ async function drive(job: JobRow, command: string) {
                 transitionJobStatus(db, job.id, JOB_STATUS.BLOCKED, JOB_STATUS.QUEUED);
             }
             applyJobGuardTx(db, job.id, {type: "approve",
-                decision: {gate: "plan_accept", gateVersion, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
+                decision: {gate: APPROVAL_GATE.PLAN_ACCEPT, gateVersion, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
             revise(db, job, state, plan, path);
             return JOB_STATUS.QUEUED;
         });
@@ -925,7 +926,7 @@ async function drive(job: JobRow, command: string) {
     delete state.reworkPending;
     state.supervisorPid = process.pid;
     save(job, state, JOB_STATUS.RUNNING);
-    let result: AdvanceResult = "running";
+    let result: AdvanceResult = JOB_STATUS.RUNNING;
     try {
         if (git(job.worktree_path!, "status", "--porcelain").trim() && !state.step && !isParallelActive(state)) {
             result = save(job, state, db => applyJobGuardTx(db, job.id, {type: "hard_stop", reason: "unknown_dirty_tree"}).status);
@@ -934,22 +935,22 @@ async function drive(job: JobRow, command: string) {
             const {jobs, runs} = readBatchSnapshot(root, job.batch_id)!;
             const step = jobs.find(row => row.id === state.step)!;
             const calls = runs.filter(run => run.job_id === step.id);
-            result = await reconcileStepOwner(step, calls.at(-1)) ?? "running";
-            if (result === "running") {
+            result = await reconcileStepOwner(step, calls.at(-1)) ?? JOB_STATUS.RUNNING;
+            if (result === JOB_STATUS.RUNNING) {
                 const gate = checkManagedReceipt(root, step.id, true);
                 if (gate) {
                     if ((step.skill_name === "implement" || step.skill_name === "ship")
-                        && gate.events?.some(event => event.type === "plan_revision")) {
+                        && gate.events?.some(event => event.type === GUARD_EVENT.PLAN_REVISION)) {
                         currentBranch(step);
                     }
                     result = save(job, state, db => settleStage(db, job, state, step, calls, gate));
                 }
             }
         }
-        if (result === "running" && !isParallelActive(state)) {
+        if (result === JOB_STATUS.RUNNING && !isParallelActive(state)) {
             await openMonitorIfEnabled(job.batch_id);
         }
-        while (result === "running") {
+        while (result === JOB_STATUS.RUNNING) {
             const skill = state.pending[0]!;
             // 已建的并行批次由子调度先探活，再核对同一份方案版次
             if (!isParallelActive(state) && state.planPath && state.planVersion) {
@@ -957,7 +958,7 @@ async function drive(job: JobRow, command: string) {
                 if (plan.updated_at !== state.planVersion && !(state.step && skill.startsWith("plan-")
                     && publishedPhaseRevision(findJob(root, state.step)!, plan))) {
                     state.reason = "Plan changed after approval";
-                    result = "blocked";
+                    result = JOB_STATUS.BLOCKED;
                     break;
                 }
             }
@@ -971,7 +972,7 @@ async function drive(job: JobRow, command: string) {
                     }
                     state.parallelBatch = batch;
                     const reason = "Use the approved parallel assignments after engineering review";
-                    applyJobGuardTx(db, job.id, {type: "approve", decision: {gate: "autoplan_final_approve",
+                    applyJobGuardTx(db, job.id, {type: "approve", decision: {gate: APPROVAL_GATE.AUTOPLAN_FINAL_APPROVE,
                         gateVersion: state.guard!.anchor.gateVersion, source: APPROVAL_SOURCE.AUTO_POLICY, reason}});
                     record(db, job, state, skill, {type: "decision", reason});
                     return JOB_STATUS.RUNNING;
@@ -982,7 +983,7 @@ async function drive(job: JobRow, command: string) {
             }
             if (delivery.includes(skill) && !hasFinalApproval(state.guard!)) {
                 state.reason = "Current Autoplan final approval required";
-                result = "blocked";
+                result = JOB_STATUS.BLOCKED;
                 break;
             }
             if (skill === "implement" && state.lane === "single") {
@@ -995,7 +996,7 @@ async function drive(job: JobRow, command: string) {
             result = await advance(job, state, skill);
         }
     } catch (error) {
-        result = "blocked";
+        result = JOB_STATUS.BLOCKED;
         state = stateOf(findJob(root, job.id)!);
         state.reason = (error as Error).message;
     }
@@ -1034,7 +1035,7 @@ export async function handleMode(command: string, args: string[]) {
     const action = observed ?? snapshot.jobs[0]!.status;
     await closeBatchPanesIfSettled(job.batch_id, action);
     await Bun.write(Bun.stdout, JSON.stringify({action, active: countActiveJobRuns(root), ...snapshot}) + "\n");
-    if (action === "blocked" && command !== "stop") {
+    if (action === JOB_STATUS.BLOCKED && command !== "stop") {
         process.exitCode = 1;
     }
     return true;

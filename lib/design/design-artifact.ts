@@ -5,7 +5,7 @@ import {lstatSync, realpathSync, statSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import type {Database} from "bun:sqlite";
-import {assertProjectSlug, deleteFts, type DesignRow, newId, projectStateDir, refreshFts, utcNow} from "../db";
+import {assertProjectSlug, deleteFts, type DesignRow, isCanonicalIsoTimestamp, newId, projectStateDir, refreshFts, utcNow} from "../db";
 import {readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
 import {readImageMetadata} from "../image-metadata.ts";
 
@@ -75,23 +75,6 @@ function hasExactFields(
 }
 
 /**
- * 校验值是否为规范的 ISO 时间字符串
- *
- * @param value 待检查的值
- * @returns 时间字符串是否有效且已规范化
- */
-function validDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    try {
-        return new Date(value).toISOString() === value;
-    } catch {
-        return false;
-    }
-}
-
-/**
  * 校验当前设计方案的原标签
  * @param value 待校验的标签
  */
@@ -156,7 +139,7 @@ export function parseDesignFeedback(value: unknown): DesignFeedback {
  * @param value 反馈产物内容
  */
 function normalizeStoredDesignFeedback(value: unknown): StoredDesignFeedback {
-    if (!isRecord(value) || typeof value.boardId !== "string" || !BOARD_ID.test(value.boardId) || !validDate(value.publishedAt)) {
+    if (!isRecord(value) || typeof value.boardId !== "string" || !BOARD_ID.test(value.boardId) || !isCanonicalIsoTimestamp(value.publishedAt)) {
         throw new Error("design feedback boardId or publishedAt is invalid");
     }
     const {boardId, publishedAt, ...input} = value;
@@ -345,7 +328,7 @@ function validateApprovedImage(designDir: string, variant: DesignVariantLabel): 
  */
 function parseApproval(designDir: string, value: unknown): StoredDesignApproval {
     if (!isRecord(value) || !hasExactFields(value, APPROVAL_FIELDS)
-        || !validDate(value.date) || typeof value.branch !== "string" || !value.branch.trim()) {
+        || !isCanonicalIsoTimestamp(value.date) || typeof value.branch !== "string" || !value.branch.trim()) {
         throw new Error(`invalid design approval in ${designDir}`);
     }
     const input = parseApprovalInput({approved_variant: value.approved_variant, feedback: value.feedback, screen: value.screen});

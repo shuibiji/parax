@@ -661,6 +661,7 @@ describe("QA visual comparison artifact", () => {
             ...process.env,
             HOME: join(fx.root, "home"),
             PARAX_STATE_ROOT: fx.root,
+            PARAX_PROJECT_SLUG: "",
             SLUG: "owner-repo",
             TMPDIR: join(fx.root, "tmp"),
             VISUAL_COMPARISON_RUN_DIR: fx.runDir,

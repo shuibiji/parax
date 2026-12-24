@@ -2,7 +2,7 @@
  * @fileoverview 校验视觉比较分析并管理 QA 视觉证据
  */
 
-import {findProject, parsePlanRef, projectStateDir, utcNow, withParaxDbReadOnly, type QaRunRow} from "../db";
+import {findProject, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, utcNow, withParaxDbReadOnly, type QaRunRow} from "../db";
 import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
 import {randomUUID} from "node:crypto";
 import {
@@ -17,10 +17,11 @@ import {
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {MAX_SCREENSHOT_DIMENSION} from "../browser/browser-commands.ts";
-import {readImageMetadata} from "../image-metadata.ts";
+import {QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED} from "./qa-artifact.ts";
+import {readImageMetadata, type SupportedImageMimeType} from "../image-metadata.ts";
 
 // 视觉比较的最终状态
-export type VisualComparisonStatus = "PASS" | "FAIL" | "UNVERIFIED";
+export type VisualComparisonStatus = "PASS" | "FAIL" | typeof QA_UNVERIFIED;
 // 视觉差异的严重程度
 type VisualDifferenceSeverity = "high" | "medium" | "low";
 
@@ -103,8 +104,12 @@ interface RecordVisualComparisonInput {
     comparedAt?: string;
 }
 
-// 产物标识允许的安全字符与长度
-const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// 视觉目标图片的媒体类型与文件扩展名
+const IMAGE_EXTENSIONS: Record<SupportedImageMimeType, string> = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+};
 // Git 提交摘要的格式
 const COMMIT = /^[a-f0-9]{40}$/;
 // 持久化对象的固定字段
@@ -176,41 +181,6 @@ function exactFields(value: Record<string, unknown>, fields: readonly string[]):
 }
 
 /**
- * 返回受支持图像类型的固定扩展名
- * @param mimeType 图像 MIME 类型
- * @returns 固定扩展名或空值
- */
-function imageExtension(mimeType: string): ".png" | ".jpg" | ".webp" | null {
-    if (mimeType === "image/png") {
-        return ".png";
-    }
-    if (mimeType === "image/jpeg") {
-        return ".jpg";
-    }
-    if (mimeType === "image/webp") {
-        return ".webp";
-    }
-    return null;
-}
-
-/**
- * 判断未知值是否为规范的 ISO 时间字符串
- *
- * @param value 待检查的值
- * @returns 值是否为规范的 ISO 时间字符串
- */
-function validDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    try {
-        return new Date(value).toISOString() === value;
-    } catch {
-        return false;
-    }
-}
-
-/**
  * 判断子路径是否位于指定父目录内
  *
  * @param parent 父目录的绝对路径
@@ -234,7 +204,7 @@ function inside(parent: string, child: string): boolean {
  * @returns 通过校验的原始标识
  */
 function safeSegment(value: string): string {
-    if (!ID.test(value)) {
+    if (!QA_INTERNAL_ID.test(value)) {
         throw new Error(`invalid visual comparison ID: ${value}`);
     }
     return value;
@@ -253,7 +223,7 @@ function location(runDir: string, ownerId?: string) {
     const slug = basename(project);
     const id = basename(qaDir);
     if ((ownerId !== undefined && id !== ownerId)
-        || directory !== join(projectStateDir(root, slug), "qa-runs", id, "evidence", "visual")) {
+        || directory !== join(projectStateDir(root, slug), QA_RUNS_DIR, id, "evidence", "visual")) {
         throw new Error("QA visual comparison directory is invalid");
     }
     return {root, slug, id, directory};
@@ -477,8 +447,8 @@ function expectedOverall(results: readonly VisualComparisonResult[]): VisualComp
     if (results.some((item) => item.status === "FAIL")) {
         return "FAIL";
     }
-    if (results.some((item) => item.status === "UNVERIFIED")) {
-        return "UNVERIFIED";
+    if (results.some((item) => item.status === QA_UNVERIFIED)) {
+        return QA_UNVERIFIED;
     }
     return "PASS";
 }
@@ -523,13 +493,10 @@ function parseRequirements(
         keys.add(key);
         try {
             const metadata = readImageMetadata(item.targetPath);
-            const extension = imageExtension(metadata.mimeType);
-            const expectedPath = extension === null
-                ? null
-                : join(runDir, "targets", `${item.scenarioId}${extension}`);
+            const extension = IMAGE_EXTENSIONS[metadata.mimeType];
+            const expectedPath = join(runDir, "targets", `${item.scenarioId}${extension}`);
             if (
-                expectedPath === null
-                || realpathSync(item.targetPath) !== realpathSync(expectedPath)
+                realpathSync(item.targetPath) !== realpathSync(expectedPath)
                 || !inside(root, realpathSync(item.targetPath))
                 || metadata.width !== item.width
                 || metadata.height !== item.height
@@ -573,7 +540,6 @@ function parseResults(
         {item, index},
     ]));
     const results: VisualComparisonResult[] = [];
-    const resultKeys = new Set<string>();
     let lastRequirementIndex = -1;
     let latestComparedAt = createdAt;
     for (const item of items) {
@@ -590,7 +556,6 @@ function parseResults(
             || typeof item.sourcePath !== "string"
             || requirementMatch === undefined
             || requirementMatch.index <= lastRequirementIndex
-            || resultKeys.has(resultKey)
             || typeof item.screenshotPath !== "string"
             || !Number.isInteger(item.width)
             || (item.width as number) < 1
@@ -600,7 +565,7 @@ function parseResults(
             || !(
                 item.status === "PASS"
                 || item.status === "FAIL"
-                || item.status === "UNVERIFIED"
+                || item.status === QA_UNVERIFIED
             )
             || !(
                 item.matchScore === null
@@ -625,7 +590,7 @@ function parseResults(
                 )
             )
             || !(item.comparator === "bytes" || item.comparator === "codex-cli")
-            || !validDate(item.comparedAt)
+            || !isCanonicalIsoTimestamp(item.comparedAt)
             || item.comparedAt < createdAt
         ) {
             return null;
@@ -663,14 +628,14 @@ function parseResults(
                 && item.unverifiedReason === null
             ) || (
                 !sameViewport
-                && item.status === "UNVERIFIED"
+                && item.status === QA_UNVERIFIED
                 && item.matchScore === null
                 && item.differences.length === 0
                 && item.summary === "Viewport does not match the approved target"
                 && item.unverifiedReason === "viewport_mismatch"
             );
         } else if (sameViewport) {
-            if (item.status === "UNVERIFIED") {
+            if (item.status === QA_UNVERIFIED) {
                 consistent = item.matchScore === null
                     && item.differences.length === 0
                     && item.summary === "Visual comparison was unavailable"
@@ -689,7 +654,6 @@ function parseResults(
         if (!consistent) {
             return null;
         }
-        resultKeys.add(resultKey);
         lastRequirementIndex = requirementMatch.index;
         latestComparedAt = item.comparedAt > latestComparedAt
             ? item.comparedAt
@@ -732,22 +696,22 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         || !exactFields(value.owner, OWNER_FIELDS)
         || value.owner.type !== "qa"
         || typeof value.owner.id !== "string"
-        || !ID.test(value.owner.id)
+        || !QA_INTERNAL_ID.test(value.owner.id)
         || !validContext(value.context)
         || !(value.status === "open" || value.status === "finalized")
         || !(
             value.overall === null
             || value.overall === "PASS"
             || value.overall === "FAIL"
-            || value.overall === "UNVERIFIED"
+            || value.overall === QA_UNVERIFIED
         )
         || !Array.isArray(value.requirements)
         || value.requirements.length === 0
         || !Array.isArray(value.results)
-        || !validDate(value.createdAt)
-        || !validDate(value.updatedAt)
+        || !isCanonicalIsoTimestamp(value.createdAt)
+        || !isCanonicalIsoTimestamp(value.updatedAt)
         || value.updatedAt < value.createdAt
-        || !(value.finalizedAt === null || validDate(value.finalizedAt))
+        || !(value.finalizedAt === null || isCanonicalIsoTimestamp(value.finalizedAt))
     ) {
         return null;
     }
@@ -829,7 +793,7 @@ export function createVisualComparisonArtifact(options: {
         !isRecord(options.owner)
         || !exactFields(options.owner, OWNER_FIELDS)
         || typeof options.owner.id !== "string"
-        || !ID.test(options.owner.id)
+        || !QA_INTERNAL_ID.test(options.owner.id)
         || options.owner.type !== "qa"
     ) {
         throw new Error("invalid visual comparison owner");
@@ -883,10 +847,7 @@ export function createVisualComparisonArtifact(options: {
                 key,
             ].join(" "));
         }
-        const extension = imageExtension(metadata.mimeType);
-        if (extension === null) {
-            throw new Error(`unsupported visual target image type: ${key}`);
-        }
+        const extension = IMAGE_EXTENSIONS[metadata.mimeType];
         const targetName = `${safeSegment(scenarioId)}${extension}`;
         prepared.push({
             input,
@@ -1103,7 +1064,7 @@ function mergeComparison(
 ): VisualComparisonResult {
     const scenarioId = input.scenarioId.toUpperCase();
     const comparedAt = input.comparedAt ?? new Date().toISOString();
-    if (!validDate(comparedAt)) {
+    if (!isCanonicalIsoTimestamp(comparedAt)) {
         throw new Error("invalid visual comparison timestamp");
     }
 
@@ -1115,7 +1076,7 @@ function mergeComparison(
             screenshotPath: screenshot.path,
             width: screenshot.width,
             height: screenshot.height,
-            status: "UNVERIFIED",
+            status: QA_UNVERIFIED,
             matchScore: null,
             differences: [],
             summary: "Viewport does not match the approved target",
@@ -1149,7 +1110,7 @@ function mergeComparison(
             screenshotPath: screenshot.path,
             width: screenshot.width,
             height: screenshot.height,
-            status: "UNVERIFIED",
+            status: QA_UNVERIFIED,
             matchScore: null,
             differences: [],
             summary: "Visual comparison was unavailable",
@@ -1231,7 +1192,7 @@ export function finalizeVisualComparisonArtifact(
         if (artifact.status === "finalized") {
             return artifact;
         }
-        if (!validDate(finalizedAt) || finalizedAt < artifact.updatedAt) {
+        if (!isCanonicalIsoTimestamp(finalizedAt) || finalizedAt < artifact.updatedAt) {
             throw new Error("invalid visual comparison finalization timestamp");
         }
         const completed = new Set(artifact.results.map((item) => `${item.scenarioId}:${item.sourcePath}`));

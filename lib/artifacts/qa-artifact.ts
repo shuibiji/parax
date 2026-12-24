@@ -3,7 +3,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {
-    assertProjectSlug, findProject, findProjectRowById, parsePlanRef, projectStateDir, refreshFts, utcNow,
+    assertProjectSlug, findProject, findProjectRowById, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, refreshFts, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
 } from "../db";
 import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
@@ -26,12 +26,23 @@ import {redactText, sensitiveKey} from "../safety/sensitive-scan.ts";
 
 export {redactText};
 
+// 项目下存放 QA 运行的目录名
+export const QA_RUNS_DIR = "qa-runs";
+// 缺少验证结果的状态
+export const QA_UNVERIFIED = "UNVERIFIED";
+// 执行项不适用时的状态
+export const QA_NOT_APPLICABLE = "NOT_APPLICABLE";
+// 核对运行时缺少计划输入快照的原因
+export const QA_PLAN_INPUTS_UNAVAILABLE = "Plan-bound input contents at execution are unavailable for comparison";
+// 核对运行时工作树有改动的原因
+export const QA_WORKTREE_CHANGED = "Worktree changes at execution or in the current checkout are outside the recorded commit";
+
 // 质量验证运行的所有者
 export type QaOwner = "qa" | "qa-only" | "ship";
 // 质量验证运行的终态
-type QaRunStatus = "PASS" | "FAIL" | "UNVERIFIED";
+type QaRunStatus = "PASS" | "FAIL" | typeof QA_UNVERIFIED;
 // 单条执行记录的状态
-type QaRecordStatus = QaRunStatus | "NOT_APPLICABLE";
+type QaRecordStatus = QaRunStatus | typeof QA_NOT_APPLICABLE;
 // 支持的执行类型
 export type QaExecutionKind = "browser" | "http" | "command" | "visual";
 // 用例证据状态
@@ -154,7 +165,7 @@ interface QaCurrentExpectation {
 // 第四版通用唯一标识格式
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // 运行内部标识格式
-const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export const QA_INTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // Git 提交号格式
 const COMMIT_ID = /^[a-f0-9]{40}$/;
 // 证据文件名格式
@@ -219,7 +230,7 @@ function qaLocation(runDir: string) {
     const slug = basename(slugDir);
     if (
         !UUID.test(basename(target))
-        || basename(runsDir) !== "qa-runs"
+        || basename(runsDir) !== QA_RUNS_DIR
         || basename(dirname(slugDir)) !== "projects"
     ) {
         throw new Error(`invalid QA run directory: ${runDir}`);
@@ -292,22 +303,6 @@ function exactFields(
     const expected = [...fields].sort();
     return actual.length === expected.length
         && actual.every((field, index) => field === expected[index]);
-}
-
-/**
- * 判断值是否为规范时间文本
- * @param value 待检查的值
- * @returns 值是否为规范时间文本
- */
-function validDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    try {
-        return new Date(value).toISOString() === value;
-    } catch {
-        return false;
-    }
 }
 
 /**
@@ -458,17 +453,17 @@ function validExecution(
         !isRecord(value)
         || !exactFields(value, QA_EXECUTION_FIELDS)
         || typeof value.id !== "string"
-        || !ID.test(value.id)
+        || !QA_INTERNAL_ID.test(value.id)
         || !["browser", "http", "command", "visual"].includes(value.kind as string)
         || typeof value.scope !== "string"
         || !scopes.includes(value.scope)
         || typeof value.required !== "boolean"
         || typeof value.terminal !== "boolean"
-        || !["PASS", "FAIL", "UNVERIFIED", "NOT_APPLICABLE"].includes(
+        || !["PASS", "FAIL", QA_UNVERIFIED, QA_NOT_APPLICABLE].includes(
             value.status as string,
         )
-        || !validDate(value.startedAt)
-        || !validDate(value.finishedAt)
+        || !isCanonicalIsoTimestamp(value.startedAt)
+        || !isCanonicalIsoTimestamp(value.finishedAt)
         || value.finishedAt < value.startedAt
         || !(value.exitCode === null || Number.isInteger(value.exitCode))
         || !Array.isArray(value.assertions)
@@ -500,7 +495,7 @@ function validExecution(
         return false;
     }
     if (
-        status === "UNVERIFIED"
+        status === QA_UNVERIFIED
         && (
             value.assertions.length !== 0
             || !(value.unverifiedReason as string | null)?.trim()
@@ -509,7 +504,7 @@ function validExecution(
         return false;
     }
     if (
-        status === "NOT_APPLICABLE"
+        status === QA_NOT_APPLICABLE
         && (
             value.required
             || !value.terminal
@@ -535,8 +530,8 @@ function validExecution(
 function validIssue(value: unknown): value is QaIssueRecord {
     return isRecord(value)
         && exactFields(value, QA_ISSUE_FIELDS)
-        && typeof value.id === "string" && ID.test(value.id)
-        && typeof value.executionId === "string" && ID.test(value.executionId)
+        && typeof value.id === "string" && QA_INTERNAL_ID.test(value.id)
+        && typeof value.executionId === "string" && QA_INTERNAL_ID.test(value.executionId)
         && typeof value.summary === "string" && value.summary.trim() !== ""
         && ["open", "fixed", "deferred"].includes(value.disposition as string);
 }
@@ -549,7 +544,7 @@ function validIssue(value: unknown): value is QaIssueRecord {
 function validFix(value: unknown): value is QaFixRecord {
     return isRecord(value)
         && exactFields(value, QA_FIX_FIELDS)
-        && typeof value.issueId === "string" && ID.test(value.issueId)
+        && typeof value.issueId === "string" && QA_INTERNAL_ID.test(value.issueId)
         && typeof value.summary === "string" && value.summary.trim() !== ""
         && Array.isArray(value.files) && value.files.length > 0
         && value.files.every((item) => typeof item === "string" && item.trim() !== "");
@@ -563,10 +558,10 @@ function validFix(value: unknown): value is QaFixRecord {
 function validRegression(value: unknown): value is QaRegressionRecord {
     return isRecord(value)
         && exactFields(value, QA_REGRESSION_FIELDS)
-        && typeof value.issueId === "string" && ID.test(value.issueId)
+        && typeof value.issueId === "string" && QA_INTERNAL_ID.test(value.issueId)
         && typeof value.command === "string" && value.command.trim() !== ""
         && ["RED", "GREEN"].includes(value.status as string)
-        && typeof value.executionId === "string" && ID.test(value.executionId);
+        && typeof value.executionId === "string" && QA_INTERNAL_ID.test(value.executionId);
 }
 
 /**
@@ -577,8 +572,8 @@ function validRegression(value: unknown): value is QaRegressionRecord {
 function validTodo(value: unknown): value is QaTodoRecord {
     return isRecord(value)
         && exactFields(value, QA_TODO_FIELDS)
-        && typeof value.issueId === "string" && ID.test(value.issueId)
-        && typeof value.id === "string" && ID.test(value.id)
+        && typeof value.issueId === "string" && QA_INTERNAL_ID.test(value.issueId)
+        && typeof value.id === "string" && QA_INTERNAL_ID.test(value.id)
         && ["deferred", "pending-ship"].includes(value.status as string);
 }
 
@@ -590,7 +585,7 @@ function validTodo(value: unknown): value is QaTodoRecord {
 function validCommit(value: unknown): value is QaCommitRecord {
     return isRecord(value)
         && exactFields(value, QA_COMMIT_FIELDS)
-        && typeof value.issueId === "string" && ID.test(value.issueId)
+        && typeof value.issueId === "string" && QA_INTERNAL_ID.test(value.issueId)
         && typeof value.commit === "string" && COMMIT_ID.test(value.commit);
 }
 
@@ -611,8 +606,8 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
         || value.runId !== basename(runDir)
         || !["qa", "qa-only", "ship"].includes(value.owner as string)
         || !["open", "finalized"].includes(value.state as string)
-        || !validDate(value.createdAt)
-        || !(value.finalizedAt === null || validDate(value.finalizedAt))
+        || !isCanonicalIsoTimestamp(value.createdAt)
+        || !(value.finalizedAt === null || isCanonicalIsoTimestamp(value.finalizedAt))
         || !validPlan(value.plan)
     ) {
         return null;
@@ -660,20 +655,20 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
     if (
         !Array.isArray(value.scopeLabels)
         || value.scopeLabels.length === 0
-        || !value.scopeLabels.every((item) => typeof item === "string" && ID.test(item))
+        || !value.scopeLabels.every((item) => typeof item === "string" && QA_INTERNAL_ID.test(item))
         || new Set(value.scopeLabels).size !== value.scopeLabels.length
         || !Array.isArray(value.executions)
         || !value.executions.every(
             (item) => validExecution(item, runDir, value.scopeLabels as string[], visual),
         )
-        || new Set(
-            value.executions.map((item) => (item as QaExecutionRecord).id),
-        ).size !== value.executions.length
     ) {
         return null;
     }
+    const executions = value.executions as QaExecutionRecord[];
+    const executionIds = new Set(executions.map((item) => item.id));
     if (
-        !Array.isArray(value.issues)
+        executionIds.size !== executions.length
+        || !Array.isArray(value.issues)
         || !value.issues.every(validIssue)
         || !Array.isArray(value.fixes)
         || !value.fixes.every(validFix)
@@ -689,18 +684,16 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
         )
         || !(
             value.overall === null
-            || ["PASS", "FAIL", "UNVERIFIED"].includes(value.overall as string)
+            || ["PASS", "FAIL", QA_UNVERIFIED].includes(value.overall as string)
         )
     ) {
         return null;
     }
-    const executions = value.executions as QaExecutionRecord[];
     const issues = value.issues as QaIssueRecord[];
     const fixes = value.fixes as QaFixRecord[];
     const regressions = value.regressions as QaRegressionRecord[];
     const todos = value.todos as QaTodoRecord[];
     const commits = value.commits as QaCommitRecord[];
-    const executionIds = new Set(executions.map((item) => item.id));
     const issueIds = new Set(issues.map((item) => item.id));
     if (
         issueIds.size !== issues.length
@@ -723,12 +716,12 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
         }
     } else {
         if (
-            !validDate(value.finalizedAt)
+            !isCanonicalIsoTimestamp(value.finalizedAt)
             || value.finalizedAt < value.createdAt
             || !isRecord(value.report)
             || typeof value.report.body !== "string"
             || !validReportStructure(value.report.body, value.overall as QaRunStatus)
-            || !["PASS", "FAIL", "UNVERIFIED"].includes(value.overall as string)
+            || !["PASS", "FAIL", QA_UNVERIFIED].includes(value.overall as string)
             || value.overall !== overallStatus(executions)
             || !value.scopeLabels.every(
                 (scope) => executions.some(
@@ -804,7 +797,7 @@ export function createQaRun(options: {
     }
     if (
         options.scopeLabels.length === 0
-        || options.scopeLabels.some((item) => !ID.test(item))
+        || options.scopeLabels.some((item) => !QA_INTERNAL_ID.test(item))
         || new Set(options.scopeLabels).size !== options.scopeLabels.length
     ) {
         throw new Error("invalid QA scope labels");
@@ -812,7 +805,7 @@ export function createQaRun(options: {
     if (options.baselineRunId !== null && !UUID.test(options.baselineRunId)) {
         throw new Error("invalid QA baseline run ID");
     }
-    const runDir = join(projectStateDir(options.stateRoot, options.slug), "qa-runs", runId);
+    const runDir = join(projectStateDir(options.stateRoot, options.slug), QA_RUNS_DIR, runId);
     const target = redactText(options.requestedTarget);
     const timestamp = (options.now ?? new Date()).toISOString();
     if (existsSync(runDir) && !lstatSync(runDir).isDirectory()) {
@@ -927,7 +920,7 @@ export function writeQaEvidence(
     fileName: string,
     value: unknown,
 ): QaEvidenceReference {
-    if (!ID.test(recordId) || !EVIDENCE_FILE.test(fileName)) {
+    if (!QA_INTERNAL_ID.test(recordId) || !EVIDENCE_FILE.test(fileName)) {
         throw new Error("invalid QA evidence identity");
     }
     return withQaRunTransaction(runDir, (run) => {
@@ -1027,10 +1020,11 @@ export function annotateQaRun(runDir: string, input: QaAnnotationInput): QaRun {
         if (run.owner !== "qa" && (input.kind !== "issue" || input.value.disposition === "fixed")) {
             throw new Error(`${run.owner} cannot write QA repair annotations`);
         }
+        let serialized: string | undefined;
         switch (input.kind) {
             case "supersede": {
                 if (!isRecord(value)
-                    || typeof value.executionId !== "string" || !ID.test(value.executionId)) {
+                    || typeof value.executionId !== "string" || !QA_INTERNAL_ID.test(value.executionId)) {
                     throw new Error("invalid QA supersede annotation");
                 }
                 const execution = run.executions.find((item) => item.id === value.executionId);
@@ -1066,7 +1060,7 @@ export function annotateQaRun(runDir: string, input: QaAnnotationInput): QaRun {
                 if (!run.issues.some((item) => item.id === value.issueId)) {
                     throw new Error("QA fix must reference an issue");
                 }
-                if (run.fixes.some((item) => JSON.stringify(item) === JSON.stringify(value))) {
+                if (run.fixes.some((item) => JSON.stringify(item) === (serialized ??= JSON.stringify(value)))) {
                     return run;
                 }
                 run.fixes.push(value);
@@ -1081,7 +1075,7 @@ export function annotateQaRun(runDir: string, input: QaAnnotationInput): QaRun {
                 if (!run.executions.some((item) => item.id === value.executionId)) {
                     throw new Error("QA regression must reference an execution record");
                 }
-                if (run.regressions.some((item) => JSON.stringify(item) === JSON.stringify(value))) {
+                if (run.regressions.some((item) => JSON.stringify(item) === (serialized ??= JSON.stringify(value)))) {
                     return run;
                 }
                 run.regressions.push(value);
@@ -1109,7 +1103,7 @@ export function annotateQaRun(runDir: string, input: QaAnnotationInput): QaRun {
                 if (!run.issues.some((item) => item.id === value.issueId)) {
                     throw new Error("QA commit must reference an issue");
                 }
-                if (run.commits.some((item) => JSON.stringify(item) === JSON.stringify(value))) {
+                if (run.commits.some((item) => JSON.stringify(item) === (serialized ??= JSON.stringify(value)))) {
                     return run;
                 }
                 run.commits.push(value);
@@ -1135,8 +1129,8 @@ function overallStatus(records: readonly QaExecutionRecord[]): QaRunStatus {
     if (required.some((item) => item.status === "FAIL")) {
         return "FAIL";
     }
-    if (required.some((item) => item.status === "UNVERIFIED")) {
-        return "UNVERIFIED";
+    if (required.some((item) => item.status === QA_UNVERIFIED)) {
+        return QA_UNVERIFIED;
     }
     return "PASS";
 }
@@ -1274,7 +1268,7 @@ export function finalizeQaRun(runDir: string, options: QaFinalizeOptions): QaRun
             throw new Error("invalid QA final commit");
         }
         const finalizedAt = options.finalizedAt ?? new Date().toISOString();
-        if (!validDate(finalizedAt) || finalizedAt < run.createdAt) {
+        if (!isCanonicalIsoTimestamp(finalizedAt) || finalizedAt < run.createdAt) {
             throw new Error("invalid QA finalization timestamp");
         }
         if (run.owner !== "qa" && (run.source.commit !== options.endCommit || run.source.dirty !== options.endDirty)) {
@@ -1356,13 +1350,13 @@ export function checkQaRunSnapshot(run: QaRun, expected: QaCurrentExpectation): 
         reasons.push("CASE or design selection changed");
     }
     if (run.plan) {
-        reasons.push("Plan-bound input contents at execution are unavailable for comparison");
+        reasons.push(QA_PLAN_INPUTS_UNAVAILABLE);
     }
     if (run.source.commit !== expected.commit) {
         reasons.push("source commit changed");
     }
     if (run.source.dirty || expected.dirty) {
-        reasons.push("Worktree changes at execution or in the current checkout are outside the recorded commit");
+        reasons.push(QA_WORKTREE_CHANGED);
     }
     const target = run.target.requested;
     const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(target) ? URL.parse(target) : null;
@@ -1393,7 +1387,7 @@ export function checkQaRunSnapshot(run: QaRun, expected: QaCurrentExpectation): 
  * @returns 按创建时间排序的运行列表
  */
 export function listQaRuns(stateRoot: string, slug: string): ListedQaRun[] {
-    const root = join(projectStateDir(stateRoot, slug), "qa-runs");
+    const root = join(projectStateDir(stateRoot, slug), QA_RUNS_DIR);
     const rows = readPlanning(stateRoot, slug, (db, project) => db.query<QaRunRow, [string]>(
         "SELECT * FROM parax_qa_runs WHERE project_id = ? ORDER BY created_at, id",
     ).all(project)) ?? [];

@@ -7,7 +7,12 @@ import path, {basename, dirname, isAbsolute, join} from "node:path";
 
 import {validateBrowserNavigationUrl} from "../browser/browser-commands.ts";
 import {BROWSER_LAUNCH_ENV} from "../browser/browser-state.ts";
+import {PARAX_ENV} from "../config/settings.ts";
 import {
+    QA_INTERNAL_ID,
+    QA_NOT_APPLICABLE,
+    QA_RUNS_DIR,
+    QA_UNVERIFIED,
     readQaRun,
     redactText,
     writeQaEvidence,
@@ -124,14 +129,12 @@ const MAX_TIMEOUT_MS = 300_000;
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 // 浏览器执行允许继承的环境变量
 const BROWSER_ENV = [
-    "PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE,
+    PARAX_ENV.STATE_ROOT, PARAX_ENV.PROJECT_SLUG, BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE,
     BROWSER_LAUNCH_ENV.EXECUTABLE_PATH, BROWSER_LAUNCH_ENV.CDP_ENDPOINT, "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
     BROWSER_LAUNCH_ENV.HEADLESS, "PARAX_BROWSER_REPO_ROOT", "XDG_RUNTIME_DIR",
 ] as const;
 // 可在只读目标上执行的请求方法
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-// 执行记录标识格式
-const EXECUTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /**
  * 将普通对象值收窄为键值记录
@@ -221,9 +224,9 @@ function assertExecutionSpec(spec: unknown, run: QaRun): asserts spec is QaExecu
     if (
         !value
         || typeof value.id !== "string"
-        || !EXECUTION_ID.test(value.id)
+        || !QA_INTERNAL_ID.test(value.id)
         || typeof value.scope !== "string"
-        || !EXECUTION_ID.test(value.scope)
+        || !QA_INTERNAL_ID.test(value.scope)
         || typeof value.required !== "boolean"
         || !(
             value.terminal === undefined
@@ -542,7 +545,7 @@ async function processRecord(
             scope: spec.scope,
             required: spec.required,
             terminal: true,
-            status: "UNVERIFIED",
+            status: QA_UNVERIFIED,
             startedAt,
             finishedAt,
             exitCode: result.exitCode,
@@ -591,7 +594,7 @@ async function visualRecord(
     const screenshotRoot = join(visualDir, "screenshots");
     const comparisons = spec.comparisons.map((comparison) => {
         const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
-        if (!EXECUTION_ID.test(comparison.scenarioId) || !isAbsolute(comparison.sourcePath)
+        if (!QA_INTERNAL_ID.test(comparison.scenarioId) || !isAbsolute(comparison.sourcePath)
             || pairs.has(pair) || !existsSync(comparison.screenshotPath)) {
             throw new Error(`invalid QA visual comparison: ${pair}`);
         }
@@ -607,11 +610,11 @@ async function visualRecord(
     const qaRunsDir = dirname(path.resolve(context.runDir));
     const projectDir = dirname(qaRunsDir);
     const projectsDir = dirname(projectDir);
-    if (basename(qaRunsDir) !== "qa-runs" || basename(projectsDir) !== "projects") {
+    if (basename(qaRunsDir) !== QA_RUNS_DIR || basename(projectsDir) !== "projects") {
         throw new Error("QA run directory has an invalid project layout");
     }
     const baseEnv = explicitEnv({
-        PARAX_STATE_ROOT: dirname(projectsDir),
+        [PARAX_ENV.STATE_ROOT]: dirname(projectsDir),
         SLUG: basename(projectDir),
         VISUAL_COMPARISON_RUN_DIR: visualDir,
         VISUAL_COMPARISON_PLAN_FILE: run.plan.path,
@@ -660,7 +663,7 @@ async function visualRecord(
         scope: spec.scope,
         required: spec.required,
         terminal: true,
-        status: "UNVERIFIED",
+        status: QA_UNVERIFIED,
         startedAt,
         finishedAt: new Date().toISOString(),
         exitCode: result.exitCode,
@@ -727,21 +730,21 @@ async function visualRecord(
         visualArtifact: artifactPath,
     });
     const visual = {kind: "visual" as const, path: artifactPath, bytes: Buffer.byteLength(JSON.stringify(artifact))};
-    if (artifact.overall === "UNVERIFIED") {
+    if (artifact.overall === QA_UNVERIFIED) {
         return {
             id: spec.id,
             kind: "visual",
             scope: spec.scope,
             required: spec.required,
             terminal: true,
-            status: "UNVERIFIED",
+            status: QA_UNVERIFIED,
             startedAt,
             finishedAt,
             exitCode: 3,
             assertions: [],
             evidence: [evidence, visual],
             unverifiedReason: redactText(artifact.results.find(
-                (item) => item.status === "UNVERIFIED",
+                (item) => item.status === QA_UNVERIFIED,
             )?.unverifiedReason ?? "visual comparison could not be verified"),
         };
     }
@@ -804,7 +807,7 @@ async function httpRecord(
             scope: spec.scope,
             required: spec.required,
             terminal: true,
-            status: "UNVERIFIED",
+            status: QA_UNVERIFIED,
             startedAt,
             finishedAt,
             exitCode: null,
@@ -906,7 +909,7 @@ export function qaNotApplicableRecord(
         scope,
         required: false,
         terminal: true,
-        status: "NOT_APPLICABLE",
+        status: QA_NOT_APPLICABLE,
         startedAt: at,
         finishedAt: at,
         exitCode: null,
@@ -942,7 +945,7 @@ export function qaUnverifiedRecord(
         scope,
         required: true,
         terminal: true,
-        status: "UNVERIFIED",
+        status: QA_UNVERIFIED,
         startedAt: at,
         finishedAt: at,
         exitCode: null,

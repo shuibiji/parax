@@ -3,6 +3,7 @@
  */
 import {isAbsolute, resolve} from "node:path";
 
+import {isCanonicalIsoTimestamp} from "../db";
 import {designRow, saveDesign} from "./design-artifact.ts";
 import {readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
 
@@ -57,18 +58,6 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
 }
 
 /**
- * 检查规范的 ISO 时间
- * @param value 待检查的时间
- */
-function validIsoDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) && date.toISOString() === value;
-}
-
-/**
  * 检查准确的图片路径
  * @param value 待检查的路径
  */
@@ -107,7 +96,7 @@ function validPreference(value: unknown): value is Preference {
         && value.confidence >= 0 && value.confidence <= 1
         && Number.isSafeInteger(value.approved_count) && (value.approved_count as number) >= 0
         && Number.isSafeInteger(value.rejected_count) && (value.rejected_count as number) >= 0
-        && validIsoDate(value.last_seen);
+        && isCanonicalIsoTimestamp(value.last_seen);
 }
 
 /**
@@ -117,7 +106,7 @@ function validPreference(value: unknown): value is Preference {
 function validSession(value: unknown): value is SessionRecord {
     return isRecord(value)
         && exactKeys(value, Object.hasOwn(value, "reason") ? ["ts", "action", "variant", "reason"] : ["ts", "action", "variant"])
-        && validIsoDate(value.ts) && (value.action === "approved" || value.action === "rejected")
+        && isCanonicalIsoTimestamp(value.ts) && (value.action === "approved" || value.action === "rejected")
         && validVariant(value.variant) && (!Object.hasOwn(value, "reason") || typeof value.reason === "string");
 }
 
@@ -127,7 +116,7 @@ function validSession(value: unknown): value is SessionRecord {
  */
 function parseProfile(value: unknown): DesignTasteProfile {
     if (!isRecord(value) || !exactKeys(value, ["version", "updated_at", "dimensions", "sessions"])
-        || value.version !== 1 || !validIsoDate(value.updated_at)
+        || value.version !== 1 || !isCanonicalIsoTimestamp(value.updated_at)
         || !isRecord(value.dimensions) || !exactKeys(value.dimensions, DIMENSIONS)
         || !Array.isArray(value.sessions) || value.sessions.length > 50 || !value.sessions.every(validSession)) {
         throw new Error("invalid design taste profile");

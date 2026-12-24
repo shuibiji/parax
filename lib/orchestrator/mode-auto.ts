@@ -2,7 +2,9 @@
  * @fileoverview 在用户接受计划后选择执行路线，记录范围内的自动决定并在关口或已核实的 PR 停手
  */
 import type {Database} from "bun:sqlite";
-import {applyJobGuard, APPROVAL_SOURCE, freezeAnchor, hasFinalApproval, type GoalGate, type Guard, type GuardEvent} from "./mode-guard";
+import {
+    applyJobGuard, APPROVAL_GATE, APPROVAL_SOURCE, freezeAnchor, hasFinalApproval, type GoalGate, type Guard, type GuardEvent,
+} from "./mode-guard";
 import {findJob} from "./runtime-store";
 import {JOB_STATUS, type JobSkill} from "./runtime-types";
 
@@ -17,10 +19,10 @@ type AutoEvent = Exclude<GuardEvent, {type: "lock" | "resume" | "approve"}>
     | {type: "delivery"; verified: boolean; prUrl: string};
 type AutoRoute = {lane: "single" | "parallel"; audit: DecisionAuditEntry[]};
 type AutoResult =
-    | {status: "blocked" | "gate_pending"}
+    | {status: typeof JOB_STATUS.BLOCKED | typeof JOB_STATUS.GATE_PENDING}
     | (AutoRoute & (
-        | {status: "running" | "blocked" | "gate_pending"}
-        | {status: "completed"; prUrl: string}
+        | {status: typeof JOB_STATUS.RUNNING | typeof JOB_STATUS.BLOCKED | typeof JOB_STATUS.GATE_PENDING}
+        | {status: typeof JOB_STATUS.COMPLETED; prUrl: string}
     ));
 type AutoLaunch = {
     explicitParallelDispatch?: boolean;
@@ -38,15 +40,15 @@ export function runAuto(stateRoot: string | Database, jobId: string, launch: Aut
     const job = findJob(stateRoot, jobId);
     const {guard}: {guard?: Guard} = JSON.parse(job?.result_summary_json ?? "{}");
     if (job?.status === JOB_STATUS.BLOCKED || guard?.stop || guard?.tripped) {
-        return {status: "blocked"};
+        return {status: JOB_STATUS.BLOCKED};
     }
     if (!guard || job?.status === JOB_STATUS.GATE_PENDING) {
-        return {status: "gate_pending"};
+        return {status: JOB_STATUS.GATE_PENDING};
     }
     const anchor = freezeAnchor(guard.anchor);
-    if (!guard.approvals.some(a => a.gate === "plan_accept"
+    if (!guard.approvals.some(a => a.gate === APPROVAL_GATE.PLAN_ACCEPT
         && a.source === APPROVAL_SOURCE.HUMAN_SIGNED && a.gateVersion === anchor.gateVersion)) {
-        return {status: "gate_pending"};
+        return {status: JOB_STATUS.GATE_PENDING};
     }
 
     const lane = launch.explicitParallelDispatch === true && launch.assignments?.length ? "parallel" : "single";
@@ -55,18 +57,18 @@ export function runAuto(stateRoot: string | Database, jobId: string, launch: Aut
         if (event.type === "delivery") {
             // 平台回读由交付层完成，自动档到此结束
             if (!hasFinalApproval(guard) || !event.verified || !URL.canParse(event.prUrl)) {
-                return {status: "gate_pending", lane, audit};
+                return {status: JOB_STATUS.GATE_PENDING, lane, audit};
             }
-            return {status: "completed", lane, audit, prUrl: event.prUrl};
+            return {status: JOB_STATUS.COMPLETED, lane, audit, prUrl: event.prUrl};
         }
         // 内部提案和外部复核共用锚点约束，常规决定不写入人工审批记录
         const result = applyJobGuard(stateRoot, jobId, event.type === "decision"
             ? {type: "outside_review", proposal: event.proposal ?? {}} : event);
         if (result.status === JOB_STATUS.BLOCKED) {
-            return {status: "blocked", lane, audit};
+            return {status: JOB_STATUS.BLOCKED, lane, audit};
         }
         if (result.status === JOB_STATUS.GATE_PENDING || result.outcome === "stale_gate_version") {
-            return {status: "gate_pending", lane, audit};
+            return {status: JOB_STATUS.GATE_PENDING, lane, audit};
         }
         if (event.type === "decision") {
             if (!event.reason.trim()) {
@@ -75,5 +77,5 @@ export function runAuto(stateRoot: string | Database, jobId: string, launch: Aut
             audit.push({source: APPROVAL_SOURCE.AUTO_POLICY, stage: event.stage, reason: event.reason, timestamp: new Date().toISOString()});
         }
     }
-    return {status: "running", lane, audit};
+    return {status: JOB_STATUS.RUNNING, lane, audit};
 }

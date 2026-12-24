@@ -20,7 +20,20 @@ export const APPROVAL_SOURCE = {
     AUTO_POLICY: "auto_policy",
 } as const;
 
-type Approval = {gate: "plan_accept" | "autoplan_final_approve"; gateVersion: number} & (
+// 需要按版次核对的审批关口
+export const APPROVAL_GATE = {
+    PLAN_ACCEPT: "plan_accept",
+    AUTOPLAN_FINAL_APPROVE: "autoplan_final_approve",
+} as const;
+
+// 各执行路线交回的修复、返工和修订事件
+export const GUARD_EVENT = {
+    REPAIR_FAILED: "repair_failed",
+    CROSS_STAGE_REWORK: "cross_stage_rework",
+    PLAN_REVISION: "plan_revision",
+} as const;
+
+type Approval = {gate: (typeof APPROVAL_GATE)[keyof typeof APPROVAL_GATE]; gateVersion: number} & (
     | {source: typeof APPROVAL_SOURCE.HUMAN_SIGNED}
     | {source: typeof APPROVAL_SOURCE.AUTO_POLICY; reason: string}
 );
@@ -39,7 +52,7 @@ export type GoalGate = {anchor: GoalAnchor; approvals: Approval[]; stop?: HardSt
 type GateEvent =
     | HardStop
     | {type: "outside_review"; proposal: Partial<GoalAnchor>}
-    | {type: "plan_revision"; gateVersion: number; changeType?: "scope" | "design" | "behavior" | "architecture" | "wording"}
+    | {type: typeof GUARD_EVENT.PLAN_REVISION; gateVersion: number; changeType?: "scope" | "design" | "behavior" | "architecture" | "wording"}
     | {type: "approve"; decision: Approval};
 
 /**
@@ -84,7 +97,7 @@ export function applyGate(gate: GoalGate, event: GateEvent) {
         }
         return "reviewed";
     }
-    if (event.type === "plan_revision") {
+    if (event.type === GUARD_EVENT.PLAN_REVISION) {
         gate.anchor = freezeAnchor({...anchor, gateVersion: anchor.gateVersion + 1});
         return "gate_pending";
     }
@@ -108,8 +121,8 @@ export type Guard = GoalGate & {
 };
 type RoundEvent =
     | GateEvent
-    | ({type: "repair_failed"; caseKey: string; failureKind: string; title: string} & Repair)
-    | {type: "cross_stage_rework"}
+    | ({type: typeof GUARD_EVENT.REPAIR_FAILED; caseKey: string; failureKind: string; title: string} & Repair)
+    | {type: typeof GUARD_EVENT.CROSS_STAGE_REWORK}
     | {type: "technical_retry"; reason: "rate_limited" | "5xx" | "network_error"};
 export type GuardResult = Guard & {status: JobStatus; outcome: string};
 export type GuardEvent = RoundEvent | {type: "lock"; anchor: GoalGate["anchor"]} | {type: "resume"};
@@ -121,7 +134,7 @@ export type GuardEvent = RoundEvent | {type: "lock"; anchor: GoalGate["anchor"]}
  */
 function advance(guard: Guard, event: RoundEvent) {
     switch (event.type) {
-        case "repair_failed": {
+        case GUARD_EVENT.REPAIR_FAILED: {
             const kind = event.failureKind.trim().toLowerCase().replace(/[\s_-]+/g, "_");
             const attempts = guard.failures[`${event.caseKey}::${kind}`] ??= [];
             attempts.push({patch: event.patch, failureLog: event.failureLog});
@@ -130,7 +143,7 @@ function advance(guard: Guard, event: RoundEvent) {
             }
             break;
         }
-        case "cross_stage_rework":
+        case GUARD_EVENT.CROSS_STAGE_REWORK:
             if (guard.crossStageReworks === 2) {
                 guard.tripped = "cross_stage_rework_limit";
             } else {
@@ -234,5 +247,5 @@ export function applyJobGuardTx(db: Database, jobId: string, event: GuardEvent):
  * @param gate 本批目标关口
  */
 export function hasFinalApproval(gate: GoalGate) {
-    return gate.approvals.some(a => a.gate === "autoplan_final_approve" && a.gateVersion === gate.anchor.gateVersion);
+    return gate.approvals.some(a => a.gate === APPROVAL_GATE.AUTOPLAN_FINAL_APPROVE && a.gateVersion === gate.anchor.gateVersion);
 }

@@ -4,7 +4,9 @@
 import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync} from "node:fs";
 import {PLAN_REVIEW_PHASES} from "../artifacts/plan-artifact";
-import {applyGate, applyJobGuard, APPROVAL_SOURCE, hasFinalApproval, type GoalGate, type GuardEvent, type GuardResult} from "./mode-guard";
+import {
+    applyGate, applyJobGuard, APPROVAL_SOURCE, GUARD_EVENT, hasFinalApproval, type GoalGate, type GuardEvent, type GuardResult,
+} from "./mode-guard";
 import {findJob, readBatchSnapshot} from "./runtime-store";
 import {JOB_STATUS, type JobSkill, type WorkflowMode} from "./runtime-types";
 
@@ -183,7 +185,7 @@ export function hasShipGate(state: ShipState, receipt: ShipReceipt) {
             return proposal && (("gateVersion" in proposal && proposal.gateVersion !== state.guard!.anchor.gateVersion)
                 || applyGate({...state.guard!}, {type: "outside_review", proposal}) === "drift_blocked");
         }
-        return event.type === "hard_stop" || event.type === "plan_revision";
+        return event.type === "hard_stop" || event.type === GUARD_EVENT.PLAN_REVISION;
     });
 }
 
@@ -236,7 +238,7 @@ export function checkManagedReceipt(stateRoot: string, stepId: string, resuming 
     const firstProposal = step.skill_name === "plan" && (receipt.planPath ?? planPath) && receipt.reviewPath
         && receipt.events?.some(event => (event.type === "decision" || event.type === "outside_review") && event.proposal);
     if (!recorded && (firstProposal || hasShipGate(state, receipt)
-        || receipt.events?.some(event => event.type === "repair_failed" || event.type === "cross_stage_rework"))) {
+        || receipt.events?.some(event => event.type === GUARD_EVENT.REPAIR_FAILED || event.type === GUARD_EVENT.CROSS_STAGE_REWORK))) {
         return receipt;
     }
     if (step.skill_name !== "ship" || step.workflow_mode !== "autopilot") {
@@ -244,7 +246,7 @@ export function checkManagedReceipt(stateRoot: string, stepId: string, resuming 
     }
     // 签字后先对账提交、推送和平台状态，补账前再核对披露
     if (resuming && recorded && receipt.checkpoint?.kind !== "ledger"
-        && receipt.events?.some(event => event.type === "plan_revision")) {
+        && receipt.events?.some(event => event.type === GUARD_EVENT.PLAN_REVISION)) {
         return;
     }
     if (receipt.body || receipt.checkpoint?.kind === "pr" || receipt.checkpoint?.kind === "ledger") {
