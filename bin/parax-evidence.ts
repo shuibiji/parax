@@ -9,9 +9,9 @@ import {join, relative} from "node:path";
 import {constants} from "node:os";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, safeSlug} from "../lib/config/settings";
 import {scanSensitive} from "../lib/safety/sensitive-scan";
-import {resolveVersionArtifactPath} from "../lib/artifacts/version-artifact";
+import {resolveVersionPath} from "../lib/services/version";
 import {newId, paraxDbPath, projectStateDir, utcNow, type TestEvidenceRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/services/plan";
 
 /**
  * 执行只读 Git 查询，保留失败诊断
@@ -189,7 +189,7 @@ function manifestContent(text: string): string {
  */
 function changed(commit: string, allow: string[]): boolean {
     const repo = git("rev-parse", "--show-toplevel").trim();
-    const versionPath = allow.length ? resolveVersionArtifactPath(repo).relativePath : undefined;
+    const versionPath = allow.length ? resolveVersionPath(repo).relativePath : undefined;
     /**
      * 读取 Git 按空字符分隔的文件路径
      * @param args 输出路径列表的 Git 命令参数

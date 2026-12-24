@@ -6,12 +6,12 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 import {withParaxDb} from "../lib/db";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
-import {readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/artifacts/context-checkpoint";
+import {readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/services/context-checkpoint";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills/context-restore/SKILL.md.tmpl");
@@ -175,7 +175,7 @@ describe("context restore production flow", () => {
         }
         expect(outputs[0]).toContain("/parax:context-save list --all");
         expect(outputs[1]).toContain("$parax-context-save list --all");
-        expect(outputs[1]).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/lib/artifacts/context-checkpoint.ts');
+        expect(outputs[1]).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/lib/services/context-checkpoint.ts');
     });
 
     test("states selection, presentation and stopping rules without retired metadata", () => {
@@ -296,7 +296,7 @@ describe("context restore production flow", () => {
         const mock = join(home, "mock runtime");
         mkdirSync(join(mock, "bin"), {recursive: true});
         const cli = join(mock, "bin/parax-context-checkpoint.ts");
-        const library = join(mock, "lib/artifacts/context-checkpoint.ts");
+        const library = join(mock, "lib/services/context-checkpoint.ts");
         mkdirSync(dirname(library), {recursive: true});
         const list = JSON.stringify({branch: "main", checkpoints: [], unreadable: []});
         for (const output of outputs) {

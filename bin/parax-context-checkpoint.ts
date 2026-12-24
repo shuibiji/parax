@@ -9,7 +9,7 @@ import {
     listContextCheckpoints,
     readContextCheckpoint,
     writeContextCheckpoint,
-} from "../lib/artifacts/context-checkpoint.ts";
+} from "../lib/services/context-checkpoint.ts";
 import {projectStateDir} from "../lib/db";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings";
 

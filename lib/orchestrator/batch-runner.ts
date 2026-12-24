@@ -10,7 +10,7 @@ import {resolveExternalRoute} from "../agents/routes";
 import {
     findProject, formatPlanRef, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
 } from "../db";
-import {PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../artifacts/plan-artifact";
+import {PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../services/plan";
 import {stopBrowserDaemon} from "../browser/browser-daemon-client";
 import {BROWSER_SLUG_LIMIT, browserPaths, readBrowserState, removeStaleBrowserState, WORKTREE_KEY} from "../browser/browser-state";
 import {deriveSlug, paraxStateRoot, readUserConfig, resolveBranchSettings} from "../config/settings";

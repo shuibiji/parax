@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";

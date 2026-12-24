@@ -2,11 +2,11 @@
  * @fileoverview 按界面和日期保存、读取与列出设计成品
  */
 
-import {projectPlanRef, readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
+import {projectPlanRef, readPlanning, writePlanning} from "../services/plan.ts";
 import {lstatSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 
-import {designRow, designScope, listDesignArtifacts, saveDesign} from "./design-artifact.ts";
+import {designRow, designScope, listDesignRecords, saveDesign} from "./design-records.ts";
 import {writeFileAtomic} from "../atomic-file.ts";
 import {readImageMetadata} from "../image-metadata.ts";
 import {projectStateDir} from "../db";
@@ -250,7 +250,7 @@ export function writeFinalizedDesign(options: {
  * @param slug 当前项目标识
  */
 export function listFinalizedDesigns(stateRoot: string, slug: string): ListedFinalizedDesign[] {
-    return listDesignArtifacts(stateRoot, slug, "finalized", (designDir, value) => {
+    return listDesignRecords(stateRoot, slug, "finalized", (designDir, value) => {
         const metadata = readMetadata(designDir, value);
         return {row: {designDir, metadata}, file: metadata.html_file};
     });

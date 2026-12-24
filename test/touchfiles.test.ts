@@ -74,14 +74,14 @@ describe("paid test selection by changed files", () => {
             [["no-plan-branches"], ["skills/implement/SKILL.md"]],
             [["exception-branches", "no-plan-branches"], ["test/helpers/plan-case-fixture.ts", "test/helpers/agent-sdk-runner.ts"]],
             [["carve-ab", "review-finding-floor"], ["test/helpers/review-finding-floor.ts", "test/helpers/command-file-operands.ts", "test/helpers/agent-sdk-runner.ts", "bin/parax-review-log.ts"]],
-            [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/artifacts/plan-artifact.ts", "bin/parax-plan.ts"]],
+            [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/services/plan.ts", "bin/parax-plan.ts"]],
             [["planning-question-contract", "plan-confirmation-effects"], ["scripts/resolvers/gen-plan-question-format.ts"]],
-            [["exception-branches", "auq-fallback"], ["lib/artifacts/plan-artifact.ts"]],
+            [["exception-branches", "auq-fallback"], ["lib/services/plan.ts"]],
             [[
                 "autoplan-chain", "ship-subagent-steps", "main-workflows", "pipeline-gates", "artifact-handoff",
                 "design-consultation", "autoplan-dual-voice", "review-dual-voice", "codex-planning-host",
                 "plan-case-outside-review", "planning-voice-phases",
-            ], ["lib/artifacts/plan-artifact.ts"]],
+            ], ["lib/services/plan.ts"]],
             [["auq-fallback", "no-plan-branches"], ["bin/parax-slug.ts"]],
             [["auq-fallback"], ["bin/parax-plan.ts"]],
             [["design-consultation", "design-shotgun", "tdd-branches"], ["test/helpers/command-file-operands.ts"]],
@@ -90,7 +90,7 @@ describe("paid test selection by changed files", () => {
             [["checklist-consumption"], ["scripts/resolvers/gen-review-parallel-checklists.ts", "bin/parax-checklist-stats.ts", "bin/parax-learning.ts"]],
             [["dynamic-generators", "ship-subagent-steps", "ship-complete"], ["scripts/resolvers/gen-review-completion-audit.ts"]],
             [["review-dual-voice", "ship-subagent-steps"], ["scripts/resolvers/gen-review-adversarial-step.ts", "scripts/resolvers/gen-planning-voice-protocol.ts"]],
-            [["review-dual-voice"], ["scripts/resolvers/gen-base-branch-detect.ts", "lib/artifacts/case-artifact.ts", "test/helpers/command-file-operands.ts"]],
+            [["review-dual-voice"], ["scripts/resolvers/gen-base-branch-detect.ts", "lib/services/case.ts", "test/helpers/command-file-operands.ts"]],
             [["todos"], ["scripts/resolvers/gen-test-failure-triage.ts"]],
             [["pipeline-gates"], ["scripts/resolvers/gen-review-scope-drift.ts"]],
             [["dynamic-generators"], ["scripts/resolvers/gen-browser-capability-probe.ts", "scripts/resolvers/gen-design-review-lite.ts", "bin/parax-context-recovery.ts"]],
@@ -101,15 +101,15 @@ describe("paid test selection by changed files", () => {
             [["plan-common-mechanisms", "plan-confirmation-effects", "context-checkpoint"], ["bin/parax-decision.ts", "lib/decision-log.ts"]],
             [["dynamic-generators", "planning-voice-phases", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-outside-voice.ts"]],
             [["plan-case-outside-review", "plan-case-review-combinations"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
-            [["qa"], ["lib/artifacts/case-artifact.ts"]],
+            [["qa"], ["lib/services/case.ts"]],
             [["ship-complete", "ship-interruption-recovery", "ship-ledger-recovery", "ship-outward"], [
                 "skills/qa-only/SKILL.md", "skills/qa/templates/qa-report-template.md", "skills/qa/references/issue-taxonomy.md",
             ]],
             [["autoplan-chain"], ["bin/parax-design.ts", "skills/plan-design-review/SKILL.md", "skills/plan-case-review/SKILL.md", "skills/bdd/SKILL.md", "bin/parax-phase-tasks.ts"]],
-            [["qa", "autoplan-chain", "main-workflows", "pipeline-handoffs"], ["bin/parax-test-plan.ts", "lib/artifacts/test-plan.ts"]],
+            [["qa", "autoplan-chain", "main-workflows", "pipeline-handoffs"], ["bin/parax-test-plan.ts", "lib/services/test-plan.ts"]],
             [["autoplan-chain"], ["skills/plan-design-review/SKILL.md.tmpl"]],
             [["routing"], ["skills/browse/SKILL.md.tmpl"]],
-            [["design-review-lite"], ["lib/design/design-system-artifact.ts"]],
+            [["design-review-lite"], ["lib/design/design-system.ts"]],
             [["auq-invocation", "review-finding-floor", "carve-ab", "main-workflows", "ship-subagent-steps"], ["test/helpers/transcript-analysis.ts"]],
             [["design-review-lite", "ship-release-steps"], ["bin/parax-evidence.ts"]],
             [["auq-format"], ["lib/safety/branch-guard.ts", "bin/parax-branch-guard.ts", "lib/config/settings.ts"]],
@@ -283,7 +283,7 @@ describe("paid test selection by changed files", () => {
             "test/skill-e2e-pipeline-gates.test.ts",
             "test/skill-e2e-pipeline-handoffs.test.ts",
         ];
-        const selected = selectTests(["lib/artifacts/case-artifact.ts"]).selected;
+        const selected = selectTests(["lib/services/case.ts"]).selected;
         expect(selected).toContain("test/skill-e2e-autoplan-chain.test.ts");
         expect(selected).toContain("test/skill-e2e-plan-case-outside-review.test.ts");
         for (const suite of suites) {
@@ -327,8 +327,8 @@ describe("paid test selection by changed files", () => {
                 "scripts/resolvers/gen-browser-capability-probe.ts"]],
             ["test/skill-e2e-design-review-baseline.test.ts", ["test/helpers/design-html-e2e-fixture.ts"]],
             ["test/skill-e2e-design-html-sources.test.ts", [
-                "skills/design-html/sections/source-and-generation.md", "lib/design/design-artifact.ts",
-                "lib/artifacts/plan-artifact.ts", "test/helpers/design-plan-e2e-fixture.ts",
+                "skills/design-html/sections/source-and-generation.md", "lib/design/design-records.ts",
+                "lib/services/plan.ts", "test/helpers/design-plan-e2e-fixture.ts",
             ]],
             ["test/skill-e2e-design-review-intake.test.ts", [
                 "skills/design-review/sections/intake-and-browser.md", "scripts/resolvers/gen-design-review-policy.ts",
@@ -353,7 +353,7 @@ describe("paid test selection by changed files", () => {
         const file = "test/skill-e2e-context-checkpoint.test.ts";
         for (const dependency of [
             "bin/parax-context-checkpoint.ts", "bin/parax-slug.ts",
-            "lib/artifacts/context-checkpoint.ts", "lib/atomic-file.ts", "lib/config/settings.ts", "test/helpers/command-file-operands.ts", file,
+            "lib/services/context-checkpoint.ts", "lib/atomic-file.ts", "lib/config/settings.ts", "test/helpers/command-file-operands.ts", file,
         ]) {
             const result = selectTests([dependency]);
             expect(result.selected).toContain(file);

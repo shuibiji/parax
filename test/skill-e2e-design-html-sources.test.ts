@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {copyFileSync, mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {writePlanning} from "../lib/services/plan.ts";
 import {readFinalizedDesign} from "../lib/design/design-finalized.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";

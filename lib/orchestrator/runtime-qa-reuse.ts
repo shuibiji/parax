@@ -2,12 +2,12 @@
  * @fileoverview 核对同轮 Ship 封存结果与当前检出、计划输入和目标版本
  */
 import {join} from "node:path";
-import {checkPlanCaseBody, readPlanCase} from "../artifacts/case-artifact";
+import {checkPlanCaseBody, readPlanCase} from "../services/case";
 import {projectStateDir} from "../db";
-import {mockupPaths, projectPlanRef, readPlanning, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
+import {mockupPaths, projectPlanRef, readPlanning, readPlanRow, storedSnapshot} from "../services/plan";
 import {
     checkQaRunSnapshot, QA_PLAN_INPUTS_UNAVAILABLE, QA_RUNS_DIR, qaSourceCommit, qaSourceDirty, readQaRun, type QaRun,
-} from "../artifacts/qa-artifact";
+} from "../services/qa";
 import {caseUpdate} from "./runtime-evidence";
 
 export type ShipQaDecision = {action: "exempt_no_run"} | {action: "stop_error"; error: string}

@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import type {SDKMessage} from "@anthropic-ai/claude-agent-sdk";
 
-import {inspectDesignSystem, writeDesignSystemInput} from "../lib/design/design-system-artifact.ts";
+import {inspectDesignSystem, writeDesignSystemInput} from "../lib/design/design-system.ts";
 import {captureDesignCli, fixture as htmlFixture} from "./helpers/design-html-e2e-fixture.ts";
 import {fixture as reviewFixture} from "./helpers/design-review-e2e-fixture.ts";
 import {parentBlocks, visualToolSpan} from "./helpers/design-e2e-stage.ts";

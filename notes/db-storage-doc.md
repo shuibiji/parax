@@ -143,6 +143,6 @@ flowchart TD
 | Local path | 调用方仅在授权写入时传主仓绝对路径 `localPath`，受管临时树省略该值。拒绝空串、纯空白与相对路径。新项目可留空，已有项目只在 `local_path IS NULL` 且传入路径时同连接回填，已有路径保持原值 |
 | Remote ownership | `normalizeGitRemote(raw)` 去协议、用户信息和 `.git` 后缀，主机名小写，路径保留大小写，SSH 简写分隔符转为斜杠，保留端口。一次查询检查其他项目的主仓和镜像，按输入顺序报首个冲突 |
 | Project records | `findProjectRowById(db, table, projectId, id)` 仅接受上述 15 张项目产物表，按项目和主键查询，缺席返回 `null`。成员表、全局表、运行表和全文索引均排除 |
-| Planning | [规划入口](../lib/artifacts/plan-artifact.ts)的 `writePlanning` 与 `readPlanning` 均传 `(db, projectId, userId)`。写入时身份、项目、成员、方案和索引共用一次事务；读取时用同一只读快照。按项目取前件、修订原行及定位附图，未命中修订目标时不写索引 |
+| Planning | [规划入口](../lib/services/plan.ts)的 `writePlanning` 与 `readPlanning` 均传 `(db, projectId, userId)`。写入时身份、项目、成员、方案和索引共用一次事务；读取时用同一只读快照。按项目取前件、修订原行及定位附图，未命中修订目标时不写索引 |
 | Plan reference | `formatPlanRef(slug, planKey)` 生成 `parax-plan://<slug>/<plan_key>`，`parsePlanRef(ref)` 返回 `{slug, planKey}`。两段均遵循项目代号字符规则。POSIX 和 Win32 均可用 `basename` 取编号，用 `basename(dirname(ref))` 取项目代号 |
 | Full text | 正文和索引同事务维护。`deleteFts(db, projectId, sourceTable, sourceId)` 按三列撤下记录；`refreshFts(db, row)` 按同一组键先删后插，检索时同样限定项目 |

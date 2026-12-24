@@ -29,7 +29,7 @@ for (const section of new Bun.Glob("skills/*/sections/*.md").scanSync({cwd: ROOT
  */
 function allGeneratedSkillContents(): string[] {
     const contents = skillDocs.map((entry) => entry.content);
-    contents.push(readFileSync(join(ROOT, "lib/artifacts/qa-execution.ts"), "utf8"));
+    contents.push(readFileSync(join(ROOT, "lib/services/qa-execution.ts"), "utf8"));
     contents.push(readFileSync(join(ROOT, "package.json"), "utf8"));
     contents.push(readFileSync(join(ROOT, "bin/parax.ts"), "utf8"));
     contents.push(readFileSync(join(ROOT, "bin/parax-design.ts"), "utf8"));
@@ -82,7 +82,7 @@ describe("generated Skill structure", () => {
     });
 
     test("reports a missing file in a lib subdirectory with its full path", () => {
-        const path = "lib/artifacts/plan-artifact.ts";
+        const path = "lib/services/plan.ts";
         const gaps = docFileRefOffenders([{skill: "review", content: `Read ${path}`}], () => false);
         expect(gaps).toEqual([{skill: "review", missing: [path]}]);
     });

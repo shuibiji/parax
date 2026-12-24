@@ -7,7 +7,7 @@ import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
 
-import {QA_RUNS_DIR} from "../lib/artifacts/qa-artifact.ts";
+import {QA_RUNS_DIR} from "../lib/services/qa.ts";
 import {
     BROWSER_REQUEST_COMMANDS,
     parseBrowserRequest,

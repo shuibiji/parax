@@ -93,7 +93,7 @@ describe("Plan Decision Log resolver wiring", () => {
 describe("legacy Decision Audit Trail removal", () => {
     test("removes the old node from Plan and Autoplan production contracts", () => {
         const files = [
-            "lib/artifacts/plan-artifact.ts",
+            "lib/services/plan.ts",
             "bin/parax-plan.ts",
             "skills/plan/SKILL.md.tmpl",
             "skills/plan/SKILL.md",

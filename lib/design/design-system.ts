@@ -4,7 +4,7 @@
 
 import {lstatSync, readFileSync} from "node:fs";
 
-import {readDesignApproval} from "./design-artifact.ts";
+import {readDesignApproval} from "./design-records.ts";
 import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
 
 // 设计系统产物要求的二级标题顺序

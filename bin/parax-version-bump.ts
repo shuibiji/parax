@@ -13,8 +13,8 @@ import {
     containedPath,
     parseVersionContent,
     parseVersionValue,
-    resolveVersionArtifactPath,
-} from "../lib/artifacts/version-artifact.ts";
+    resolveVersionPath,
+} from "../lib/services/version.ts";
 
 // 缺少版本文件时使用的初始版本
 const DEFAULT = "0.0.0";
@@ -271,7 +271,7 @@ export function parseVersionBumpArgv(
  * @param cwd 仓库目录
  */
 function versionPaths(args: VersionBumpArgs, cwd: string) {
-    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
+    const artifact = resolveVersionPath(cwd, args.versionPath);
     const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
     if (args.manifest && !existsSync(manifest)) {
         fail(`selected npm manifest not found: ${manifest}`);

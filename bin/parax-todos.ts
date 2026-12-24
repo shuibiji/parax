@@ -17,7 +17,7 @@ import {
     todoStats,
     type TodoInput,
     type TodosReorganizeInput,
-} from "../lib/artifacts/todos-artifact.ts";
+} from "../lib/services/todos.ts";
 
 // 待办命令支持的子命令
 const TODOS_SUBCOMMANDS = [

@@ -5,7 +5,7 @@ import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
 import {basename, dirname, join, resolve} from "node:path";
 import {findProjectRowById, formatPlanRef} from "../../lib/db";
-import {parsePlanArtifact, readPlanning, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/artifacts/plan-artifact.ts";
+import {parsePlan, readPlanning, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/services/plan.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 
@@ -107,7 +107,7 @@ export function handoffCase(cwd: string, planPath: string, body?: string, home?:
         import {parsePlanRef} from "${ROOT}/lib/db";
         import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
         import {readPlanCase} from "${ROOT}/bin/parax-review-log.ts";
-        import {savePlanCase} from "${ROOT}/lib/artifacts/case-artifact.ts";
+        import {savePlanCase} from "${ROOT}/lib/services/case.ts";
         const [path, body] = await Bun.stdin.json();
         const snapshot = snapshotDurablePlan(path);
         const {planKey, slug} = parsePlanRef(path);
@@ -213,7 +213,7 @@ export function engineeringReceivedCase(result: Pick<SkillRunResult, "transcript
  */
 export function checkPlanArtifactShape(text: string): string[] {
     try {
-        parsePlanArtifact(text);
+        parsePlan(text);
         return [];
     } catch (error) {
         return (error as Error).message.split("\n");
@@ -231,7 +231,7 @@ export function seedPlan(project: string, key: string, body: string, branch = "m
     const slug = basename(project);
     const name = basename(key);
     writePlanning(resolve(project, "../.."), slug, (db, id, user) => {
-        const fields = parsePlanArtifact(body);
+        const fields = parsePlan(body);
         const {supersedes, restorePoint} = fields.planBase;
         if (restorePoint && !findProjectRowById(db, "parax_plan_restores", id, restorePoint)) {
             throw new Error("PLAN: RESTORE_POINT_MISMATCH");

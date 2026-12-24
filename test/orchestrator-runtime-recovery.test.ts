@@ -10,8 +10,8 @@ import {ensureProject, withParaxDb, type JobRow} from "../lib/db";
 import {decideShipQaReuse} from "../lib/orchestrator/runtime-qa-reuse";
 import {reconcileJob} from "../lib/orchestrator/runtime-recovery";
 import {claimJobForRun, createJobBatch, findJob, listJobRuns, markJobRunRunning} from "../lib/orchestrator/runtime-store";
-import {readPlanRow, writePlanning} from "../lib/artifacts/plan-artifact";
-import {type QaExecutionRecord, annotateQaRun, createQaRun, finalizeQaRun, readQaRun, recordQaExecution} from "../lib/artifacts/qa-artifact";
+import {readPlanRow, writePlanning} from "../lib/services/plan";
+import {type QaExecutionRecord, annotateQaRun, createQaRun, finalizeQaRun, readQaRun, recordQaExecution} from "../lib/services/qa";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
 const slug = "app";

@@ -7,7 +7,7 @@ import * as sdkRunner from "./helpers/agent-sdk-runner.ts";
 import {hermeticChildEnv} from "./helpers/hermetic-env.ts";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
-import {readDesignApproval, readDesignFeedback} from "../lib/design/design-artifact.ts";
+import {readDesignApproval, readDesignFeedback} from "../lib/design/design-records.ts";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";

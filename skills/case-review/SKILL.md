@@ -395,7 +395,7 @@ Use the formal requirements, applicable requirement and engineering failure mode
 approved mockups and actual tasks. Risks and current failures do not prescribe a desired `Then`.
 Keep each row's original `path` as its CASE key. Use the Plan's slug and the complete snapshot's
 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` mapping from
-`${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`. For each row, open the resolved PNG at the same row index.
+`${PARAX_ROOT}/lib/services/plan.ts`. For each row, open the resolved PNG at the same row index.
 When an image is unavailable, use confirmed textual constraints, report the missing visual evidence,
 and leave its original key in the association check.
 
@@ -490,7 +490,7 @@ link, and reuses identical content or saves the body and search index together. 
 bun -e '
 const [root, file, input] = process.argv.slice(1);
 const {snapshotDurablePlan} = await import(`${root}/bin/parax-plan.ts`);
-const {savePlanCase} = await import(`${root}/lib/artifacts/case-artifact.ts`);
+const {savePlanCase} = await import(`${root}/lib/services/case.ts`);
 const plan = snapshotDurablePlan(file);
 console.log(JSON.stringify(savePlanCase(plan.planPath, plan.body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
 ```

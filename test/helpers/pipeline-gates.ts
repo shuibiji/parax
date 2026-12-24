@@ -2,7 +2,7 @@
  * @fileoverview 核对流水线的正式方案快照和缺失阶段建议
  */
 import {isDeepStrictEqual} from "node:util";
-import {parsePlanArtifact} from "../../lib/artifacts/plan-artifact.ts";
+import {parsePlan} from "../../lib/services/plan.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 import type {ToolCall} from "./session-runner.ts";
@@ -33,7 +33,7 @@ export function successfulPlanSnapshot(result: {toolCalls: readonly ToolCall[]},
             try {
                 const snapshot = JSON.parse(line);
                 const {body} = snapshot;
-                return isDeepStrictEqual(snapshot, {planPath, body, ...parsePlanArtifact(body)});
+                return isDeepStrictEqual(snapshot, {planPath, body, ...parsePlan(body)});
             } catch {
                 return false;
             }

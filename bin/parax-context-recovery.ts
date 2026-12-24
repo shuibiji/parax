@@ -2,7 +2,7 @@
  * @fileoverview 恢复当前项目的检查点、方向文档、分支评审行数、有效决定和经验
  */
 import {spawnSync} from "node:child_process";
-import {listContextCheckpoints} from "../lib/artifacts/context-checkpoint";
+import {listContextCheckpoints} from "../lib/services/context-checkpoint";
 import {projectStateDir} from "../lib/db";
 import {searchLearnings} from "./parax-learning";
 import {filterByScope, readActive} from "../lib/decision-log";

@@ -849,7 +849,7 @@ Use the selected `PLAN_SNAPSHOT.body` to check the existing report reference aga
 If both the row and its reference are absent, omit the link.
 Read an existing CASE before including its link. Report a mismatched reference, a missing referenced CASE,
 or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.
-Use `readPlanCase` from `lib/artifacts/case-artifact.ts` with the selected Plan key, complete body and project slug.
+Use `readPlanCase` from `lib/services/case.ts` with the selected Plan key, complete body and project slug.
 Use the returned `parax-case://<slug>/<plan_key>` reference verbatim and the Plan key as the link label.
 Missing review records do not mean the review ran; a file link proves neither review success nor application
 implementation. Do not duplicate BDD or create a Case report node.

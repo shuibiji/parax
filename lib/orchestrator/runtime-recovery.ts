@@ -5,8 +5,8 @@ import {execFileSync} from "node:child_process";
 import {readFileSync, realpathSync} from "node:fs";
 import {join} from "node:path";
 import {projectStateDir, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow, type PhaseTaskRow} from "../db";
-import {parsePlanArtifact} from "../artifacts/plan-artifact";
-import {QA_RUNS_DIR, qaSourceDirty, readQaRun, type QaRun} from "../artifacts/qa-artifact";
+import {parsePlan} from "../services/plan";
+import {QA_RUNS_DIR, qaSourceDirty, readQaRun, type QaRun} from "../services/qa";
 import {latestTest, planPhaseRun, qaProject} from "./runtime-evidence";
 import type {ProcessOwner} from "./runtime-process";
 import {finishJobRun, readBatchSnapshot} from "./runtime-store";
@@ -279,7 +279,7 @@ export async function reconcileJob(input: {
         }
         if (point.kind === "gate") {
             const draft = readFileSync(point.draftPath, "utf8");
-            parsePlanArtifact(draft);
+            parsePlan(draft);
             const changed = draft !== point.draft;
             if (changed || point.approvedVersion !== point.version) {
                 return {action: "gate_pending", version: point.version + Number(changed), draft,

@@ -6,7 +6,7 @@ import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:
 
 import type {Database} from "bun:sqlite";
 import {assertProjectSlug, deleteFts, type DesignRow, isCanonicalIsoTimestamp, newId, projectStateDir, refreshFts, utcNow} from "../db";
-import {readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
+import {readPlanning, writePlanning} from "../services/plan.ts";
 import {readImageMetadata} from "../image-metadata.ts";
 
 // 设计批准的固定字段
@@ -378,7 +378,7 @@ export function writeDesignApproval(designDir: string, value: unknown, branch: s
  * @param kind 产物类别
  * @param parse 校验候选记录并提供成品路径
  */
-export function listDesignArtifacts<T extends object>(root: string, slug: string, kind: "approval" | "finalized",
+export function listDesignRecords<T extends object>(root: string, slug: string, kind: "approval" | "finalized",
     parse: (designDir: string, value: unknown) => {row: T; file?: string}): (T & {mtimeMs: number})[] {
     const records = readPlanning(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT run_key, meta_json, updated_at
         FROM parax_designs WHERE project_id = ? AND kind = ?`).all(project, kind)) ?? [];
@@ -414,7 +414,7 @@ export function listDesignArtifacts<T extends object>(root: string, slug: string
  * @param slug 项目标识
  */
 export function listDesignApprovals(root: string, slug: string) {
-    return listDesignArtifacts(root, slug, "approval", (designDir, value) => ({
+    return listDesignRecords(root, slug, "approval", (designDir, value) => ({
         row: {designDir, approval: parseApproval(designDir, value)},
     }));
 }

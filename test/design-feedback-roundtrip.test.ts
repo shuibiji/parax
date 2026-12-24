@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证真实设计守护进程的发布、反馈读取和版本边界
  */
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, spyOn, test} from "bun:test";
 import * as fs from "node:fs";
@@ -9,7 +9,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {join, relative, sep} from "node:path";
 
-import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-artifact.ts";
+import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-records.ts";
 import {startDesignDaemon} from "../lib/design/design-daemon.ts";
 import {ensureDesignDaemon, publishDesignBoard, reloadDesignBoard, stopDesignDaemon, type EnsuredDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, verifyDesignDaemonIdentity, writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";

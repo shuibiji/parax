@@ -3,7 +3,7 @@
  */
 
 import {deleteFts, newId, refreshFts, utcNow, type DecisionRow} from "./db";
-import {readPlanning, writePlanning} from "./artifacts/plan-artifact.ts";
+import {readPlanning, writePlanning} from "./services/plan.ts";
 import {scanSensitive} from "./safety/sensitive-scan.ts";
 
 type DecisionKind = "decide" | "supersede" | "redact";

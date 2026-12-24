@@ -4,7 +4,7 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {applyConfigChanges} from "../bin/parax-config.ts";
-import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {readStoredPlan} from "../lib/services/plan.ts";
 import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {
     REVIEW_FINDING_FLOOR_CASES as CASES,

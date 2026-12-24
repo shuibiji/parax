@@ -15,7 +15,7 @@ import {tmpdir, userInfo} from "node:os";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import type {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import type {readStoredPlan} from "../lib/services/plan.ts";
 import {withParaxDb} from "../lib/db";
 import {slugify} from "../lib/config/settings.ts";
 

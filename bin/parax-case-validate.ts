@@ -5,7 +5,7 @@
 
 import {readFileSync} from "node:fs";
 import {basename, dirname} from "node:path";
-import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
+import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
 
 /**

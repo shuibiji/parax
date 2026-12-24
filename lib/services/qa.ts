@@ -6,7 +6,7 @@ import {
     assertProjectSlug, findProject, findProjectRowById, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, refreshFts, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
 } from "../db";
-import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
+import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan.ts";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {

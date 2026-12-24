@@ -5,9 +5,9 @@
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {newId, refreshFts, utcNow, type TestPlanRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/services/plan";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, safeSlug} from "../lib/config/settings.ts";
-import {parseTestPlan, parseTestPlanInput, renderTestPlan, TEST_PLAN_REPO, type TestPlanSource} from "../lib/artifacts/test-plan.ts";
+import {parseTestPlan, parseTestPlanInput, renderTestPlan, TEST_PLAN_REPO, type TestPlanSource} from "../lib/services/test-plan.ts";
 
 /**
  * 从远端地址取不含主机和认证信息的仓库路径

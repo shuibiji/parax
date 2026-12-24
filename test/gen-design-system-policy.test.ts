@@ -6,7 +6,7 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {renderDesignSystemInput} from "../lib/design/design-system-artifact.ts";
+import {renderDesignSystemInput} from "../lib/design/design-system.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {designBlock as block} from "./helpers/test-contract-patterns.ts";

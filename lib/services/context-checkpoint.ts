@@ -5,7 +5,7 @@
 import {randomInt} from "node:crypto";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 import {newId, projectStateDir, refreshFts, type CheckpointRow} from "../db";
-import {readPlanning, writePlanning} from "./plan-artifact";
+import {readPlanning, writePlanning} from "./plan";
 import {PARAX_ENV, paraxStateRoot} from "../config/settings";
 
 // 检查点正文的固定节点顺序

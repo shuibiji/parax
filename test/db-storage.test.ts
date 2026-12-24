@@ -11,7 +11,7 @@ import {
     newAuditFields, newId, normalizeGitRemote, paraxDbPath, parsePlanRef, projectStateDir, refreshFts,
     utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type QaRunRow,
 } from "../lib/db";
-import {mockupPaths, parsePlanArtifact, planRow, readPlanning, storePlan, writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {mockupPaths, parsePlan, planRow, readPlanning, storePlan, writePlanning} from "../lib/services/plan.ts";
 import {planBody, projectRows, reviewDetails, seedCase, seedPlan, seedReviews} from "./helpers/artifact-handoff.ts";
 
 let sandbox: string;
@@ -544,7 +544,7 @@ test("planning reads one snapshot and a foreign plan id cannot update the body o
     expect(id).toBeString();
     writePlanning(root, "second", (db, projectId, userId) => {
         const body = "# Plan: Wrong project\n";
-        storePlan(db, projectId, userId, {id: id!, key, branch: "main", body, fields: parsePlanArtifact(body), supersedesId: null});
+        storePlan(db, projectId, userId, {id: id!, key, branch: "main", body, fields: parsePlan(body), supersedesId: null});
         expect(db.query("SELECT source_id FROM parax_search_fts WHERE project_id = ?").all(projectId)).toEqual([]);
         db.run(`INSERT INTO parax_assets (${COMMON}, rel_path, mime_type, size_bytes, owner_table, owner_id)
             VALUES (${VALUES}, 'images/screen.png', 'image/png', 1, 'parax_plans', 'plan')`, ["screen", projectId]);

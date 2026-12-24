@@ -10,7 +10,7 @@ import {
     PLAN_BASE_SECTION_FIELDS,
     extractPlanBase,
     replacePlanBase,
-} from "../lib/artifacts/plan-artifact.ts";
+} from "../lib/services/plan.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {
     RESOLVERS,

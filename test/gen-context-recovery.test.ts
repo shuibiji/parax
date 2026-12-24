@@ -5,9 +5,9 @@ import {describe, expect, test} from "bun:test";
 import {chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {renderContextCheckpoint} from "../lib/artifacts/context-checkpoint";
+import {renderContextCheckpoint} from "../lib/services/context-checkpoint";
 import {withParaxDb} from "../lib/db";
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 
 /**
  * 一次写入项目和分支范围的决定

@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {ensureProject, projectStateDir, withParaxDb} from "../lib/db";
-import {readPlanning} from "../lib/artifacts/plan-artifact";
+import {readPlanning} from "../lib/services/plan";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {deriveSlug, paraxStateRoot, sanitizeBranch, slugCacheKey, slugify} from "../lib/config/settings.ts";
 

@@ -12,7 +12,7 @@ import {appendEvent, createDecision} from "../lib/decision-log";
 import {
     claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
 } from "../lib/orchestrator/runtime-store";
-import {readStoredPlan, replaceApprovedDesignDirection, replaceApprovedMockups, replaceImplementationTasks} from "../lib/artifacts/plan-artifact";
+import {readStoredPlan, replaceApprovedDesignDirection, replaceApprovedMockups, replaceImplementationTasks} from "../lib/services/plan";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
 const root = join(import.meta.dir, "..");
@@ -39,7 +39,7 @@ import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {basename} from 'node:path';
 import {withParaxDbReadOnly} from '${root}/lib/db';
-import {createQaRun, recordQaExecution, finalizeQaRun} from '${root}/lib/artifacts/qa-artifact';
+import {createQaRun, recordQaExecution, finalizeQaRun} from '${root}/lib/services/qa';
 const {HOME:h, PARAX_STATE_ROOT:stateRoot, SCENARIO:scenario}=process.env;
 const git = (...args) => execFileSync('git',args,{encoding:'utf8',stdio:'pipe'}).trim();
 const commit=git('rev-parse','HEAD');
@@ -148,7 +148,7 @@ if (skill===process.env.UNPUBLISHED) {
     save({planPath:'${ref}',reviewPath:(scenario==='plan-proposal' || scenario==='repeat-proposal') && !input.reviewLog ? h+'/calls' : undefined,change:JSON.parse(process.env.CHANGE),assumptions:['Use case-sensitive search'],events:scenario==='revise' ? [{type:'plan_revision',gateVersion:1}] : events});
 } else if (skill.startsWith('plan-')) {
     if (skill==='plan-design-review' && scenario==='clear-mockups') {
-        const {readStoredPlan,replaceApprovedMockups}=await import('${root}/lib/artifacts/plan-artifact');
+        const {readStoredPlan,replaceApprovedMockups}=await import('${root}/lib/services/plan');
         const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
         const revised=replaceApprovedMockups(readStoredPlan(stateRoot,plan).body,{mockups:[]});
         seedPlan(stateRoot+'/projects/app','${key}',revised,'feature');
@@ -172,7 +172,7 @@ if (skill===process.env.UNPUBLISHED) {
         }
         const paused=scenario==='phase-interrupted' && skill==='plan-case-review';
         if (paused && !input.checkpoint) {
-            const {readStoredPlan}=await import('${root}/lib/artifacts/plan-artifact');
+            const {readStoredPlan}=await import('${root}/lib/services/plan');
             const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
             const revised=readStoredPlan(stateRoot,plan).body.replace('_No tasks_', '_No new tasks from plan-case-review._');
             seedPlan(stateRoot+'/projects/app','${key}',revised,'feature');

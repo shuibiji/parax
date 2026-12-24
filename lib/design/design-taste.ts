@@ -4,8 +4,8 @@
 import {isAbsolute, resolve} from "node:path";
 
 import {isCanonicalIsoTimestamp} from "../db";
-import {designRow, saveDesign} from "./design-artifact.ts";
-import {readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
+import {designRow, saveDesign} from "./design-records.ts";
+import {readPlanning, writePlanning} from "../services/plan.ts";
 
 // 设计偏好支持的固定维度
 const DIMENSIONS = ["fonts", "colors", "layouts", "aesthetics"] as const;

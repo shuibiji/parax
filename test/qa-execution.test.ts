@@ -9,26 +9,26 @@ import path, {basename, dirname, join, win32} from "node:path";
 
 import {wrapUntrustedPageContent} from "../lib/browser/browser-content-security.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {replaceApprovedMockups} from "../lib/artifacts/plan-artifact.ts";
+import {replaceApprovedMockups} from "../lib/services/plan.ts";
 import {
     qaSourceCommit,
     createQaRun,
     readQaRun,
     recordQaExecution,
     writeQaEvidence,
-} from "../lib/artifacts/qa-artifact.ts";
+} from "../lib/services/qa.ts";
 import {
-    createVisualComparisonArtifact,
-    finalizeVisualComparisonArtifact,
-    readVisualComparisonArtifact,
+    createVisualComparison,
+    finalizeVisualComparison,
+    readVisualComparison,
     recordVisualComparison,
     recordVisualComparisons,
-} from "../lib/artifacts/qa-visual-comparison.ts";
+} from "../lib/services/qa-visual-comparison.ts";
 import {
     executeQaRecord,
     qaNotApplicableRecord,
     qaUnverifiedRecord,
-} from "../lib/artifacts/qa-execution.ts";
+} from "../lib/services/qa-execution.ts";
 
 const PNG = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==",
@@ -516,7 +516,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
                 return {started: true, exitCode: 0, stdout: "snapshot", stderr: "", timedOut: false, error: null};
             }
             if (command === "init") {
-                createVisualComparisonArtifact({
+                createVisualComparison({
                     runDir: visualDir,
                     owner: {type: "qa", id: run.runId},
                     context: {
@@ -533,7 +533,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
                 recordVisualComparisons(visualDir, JSON.parse(options.env.VISUAL_COMPARISON_INPUTS!));
                 return {started: true, exitCode: 0, stdout: "compared", stderr: "", timedOut: false, error: null};
             }
-            const artifact = finalizeVisualComparisonArtifact(visualDir);
+            const artifact = finalizeVisualComparison(visualDir);
             const failureCode = artifact.overall === "FAIL" ? 2 : 3;
             return {
                 started: true,
@@ -596,7 +596,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
             VISUAL_COMPARISON_OWNER_ID: run.runId,
         });
         expect(JSON.parse(calls[2]!.env.VISUAL_COMPARISON_INPUTS!)).toEqual(comparisons);
-        expect(readVisualComparisonArtifact(visualDir).results.map((item) => item.scenarioId)).toEqual(["S1", "S2"]);
+        expect(readVisualComparison(visualDir).results.map((item) => item.scenarioId)).toEqual(["S1", "S2"]);
         expect(visual.status).toBe("PASS");
         expect(visual.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
         expect(visual.evidence[1]!.path).toBe(`parax-qa://${run.runId}/visual`);
@@ -618,7 +618,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
-        createVisualComparisonArtifact({
+        createVisualComparison({
             runDir: visualDir,
             owner: {type: "qa", id: run.runId},
             context: {
@@ -647,7 +647,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
              */
             runProcess: async (argv) => {
                 calls.push(argv.at(-1)!);
-                const artifact = finalizeVisualComparisonArtifact(visualDir);
+                const artifact = finalizeVisualComparison(visualDir);
                 return {
                     started: true, exitCode: artifact.overall === "PASS" ? 0 : 2,
                     stdout: JSON.stringify(artifact), stderr: "", timedOut: false, error: null,
@@ -669,7 +669,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
-        createVisualComparisonArtifact({
+        createVisualComparison({
             runDir: visualDir,
             owner: {type: "qa", id: run.runId},
             context: {
@@ -686,7 +686,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         recordVisualComparison(visualDir, {
             scenarioId: "S1", sourcePath: target, screenshotPath: screenshot,
         });
-        finalizeVisualComparisonArtifact(visualDir);
+        finalizeVisualComparison(visualDir);
         const artifactPath = `parax-qa://${run.runId}/visual`;
         writeQaEvidence(fx.runDir, "visual-finalized-resume", "result.json", {
             overall: "PASS",
@@ -705,7 +705,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         });
 
         expect(record.status).toBe("PASS");
-        expect(record.evidence[1]).toEqual({kind: "visual", path: artifactPath, bytes: Buffer.byteLength(JSON.stringify(readVisualComparisonArtifact(visualDir)))});
+        expect(record.evidence[1]).toEqual({kind: "visual", path: artifactPath, bytes: Buffer.byteLength(JSON.stringify(readVisualComparison(visualDir)))});
     });
 
     test("keeps an error-only visual compare receipt unverified without finalizing the open artifact", async () => {
@@ -716,7 +716,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         const screenshot = join(visualDir, "screenshots", "S1.png");
         mkdirSync(dirname(screenshot), {recursive: true});
         writeFileSync(screenshot, PNG.subarray(0, 8));
-        createVisualComparisonArtifact({runDir: visualDir, owner: {type: "qa", id: run.runId}, context: {
+        createVisualComparison({runDir: visualDir, owner: {type: "qa", id: run.runId}, context: {
             plan: run.plan!.path, casePath: run.caseEvidence.path!, commit: run.source.commit, dirty: false,
         }, requirements: [{scenarioId: "S1", sourcePath: target, width: 1, height: 1}]});
         const calls: string[] = [];
@@ -730,7 +730,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         expect(record).toMatchObject({id: "visual-error", status: "UNVERIFIED", unverifiedReason: "invalid screenshot"});
         expect(record.evidence.map((item) => item.kind)).toEqual(["execution"]);
         expect(calls).toEqual(["compare"]);
-        expect(readVisualComparisonArtifact(visualDir).status).toBe("open");
+        expect(readVisualComparison(visualDir).status).toBe("open");
     });
 
     test("records approved visual targets above 2000px as UNVERIFIED without comparison", async () => {
@@ -795,7 +795,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         expect(readQaRun(join(stateRoot, path.relative(alias, runDir))).executions).toEqual([record]);
         expect(record.status).toBe("PASS");
         expect(record.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
-        const visual = readVisualComparisonArtifact(visualDir);
+        const visual = readVisualComparison(visualDir);
         expect(visual.requirements[0]!.sourcePath).toBe(sourcePath);
         expect(visual.results[0]!.sourcePath).toBe(sourcePath);
         expect(visual.overall).toBe("PASS");

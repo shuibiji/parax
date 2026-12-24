@@ -20,11 +20,11 @@ import {
     insertPlanningRows, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning,
     extractImplementationTasks,
     isImplementationEffort,
-    parsePlanArtifact,
+    parsePlan,
     readImplementationTaskDrafts,
     readUtf8File,
     replaceImplementationTasks,
-} from "../lib/artifacts/plan-artifact.ts";
+} from "../lib/services/plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git.ts";
 import {isPlanRevisionFor, validateExistingPlanPath, snapshotDurablePlan} from "./parax-plan.ts";
@@ -59,7 +59,7 @@ interface PhaseTaskRecord {
 /**
  * 严格解析后的单次阶段运行
  */
-interface PhaseTaskArtifact {
+interface PhaseTaskBatch {
     path: string;
     metadata: PhaseCompleteRecord;
     tasks: PhaseTaskRecord[];
@@ -218,12 +218,12 @@ function parseTask(
  * @param filter 批次或方案查询条件
  * @param args 查询值
  */
-function batches(db: Database, projectId: string, filter: string, args: string[]): PhaseTaskArtifact[] {
+function batches(db: Database, projectId: string, filter: string, args: string[]): PhaseTaskBatch[] {
     const rows = db.query<PhaseTaskRow & {plan_key: string}, string[]>(`SELECT t.*, p.plan_key FROM parax_phase_tasks t
         JOIN parax_plans p ON p.id = t.plan_id AND p.project_id = t.project_id
         WHERE t.project_id = ? AND ${filter} ORDER BY t.rowid`)
         .all(projectId, ...args);
-    const groups = new Map<string, PhaseTaskArtifact>();
+    const groups = new Map<string, PhaseTaskBatch>();
     for (const row of rows) {
         let batch = groups.get(row.run_id);
         if (!batch) {
@@ -267,7 +267,7 @@ function tasksFromSource(
 }> {
     let node;
     try {
-        node = (typeof source === "string" ? parsePlanArtifact(source) : source).implementationTasks;
+        node = (typeof source === "string" ? parsePlan(source) : source).implementationTasks;
     } catch (error) {
         throw new Error((error as Error).message.split("\n").map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
     }
@@ -304,8 +304,8 @@ function tasksFromSource(
 }
 
 /**
- * 判断既有阶段产物是否等于本次发布内容
- * @param artifact 已严格解析的阶段产物
+ * 判断已有任务批次是否与本次发布内容一致
+ * @param batch 已校验的阶段任务批次
  * @param phase 当前阶段
  * @param plan 计划文件名
  * @param commit 当前提交
@@ -313,8 +313,8 @@ function tasksFromSource(
  * @param tasks 当前阶段任务
  * @returns 是否为同一发布身份和内容
  */
-function artifactMatches(
-    artifact: PhaseTaskArtifact,
+function batchMatches(
+    batch: PhaseTaskBatch,
     phase: PlanReviewPhase,
     plan: string,
     commit: string,
@@ -322,15 +322,15 @@ function artifactMatches(
     tasks: ReturnType<typeof tasksFromSource>,
 ): boolean {
     if (
-        artifact.metadata.phase !== phase
-        || artifact.metadata.plan !== plan
-        || artifact.metadata.commit !== commit
-        || artifact.metadata.branch !== branch
-        || artifact.tasks.length !== tasks.length
+        batch.metadata.phase !== phase
+        || batch.metadata.plan !== plan
+        || batch.metadata.commit !== commit
+        || batch.metadata.branch !== branch
+        || batch.tasks.length !== tasks.length
     ) {
         return false;
     }
-    return artifact.tasks.every((record, index) => {
+    return batch.tasks.every((record, index) => {
         const task = tasks[index]!;
         return record.priority === task.priority
             && record.component === task.component
@@ -344,14 +344,14 @@ function artifactMatches(
 }
 
 /**
- * 生成一个完整阶段任务产物
+ * 发布当前阶段的任务批次
  * @param phase 评审阶段
  * @param planPath 绑定的规范计划路径
  * @param sourcePath 当前阶段的受管任务来源路径
  * @param root 仓库最上层目录
  * @returns 已发布路径
  */
-function publishArtifact(
+function publishBatch(
     phase: PlanReviewPhase,
     planPath: string,
     sourcePath: string,
@@ -369,7 +369,7 @@ function publishArtifact(
         const [latest] = batches(db, projectId, `t.run_id = (
             SELECT run_id FROM parax_phase_tasks WHERE project_id = ? AND plan_id = ? AND phase = ?
             ORDER BY rowid DESC LIMIT 1)`, [projectId, current.id, phase]);
-        if (latest && artifactMatches(latest, phase, plan, commit, branch, tasks)) {
+        if (latest && batchMatches(latest, phase, plan, commit, branch, tasks)) {
             return latest.path;
         }
         const path = newId();
@@ -389,7 +389,7 @@ function publishArtifact(
 
 /**
  * 选择每个阶段最新且仍然适用的任务
- * @param artifacts 全部严格阶段产物
+ * @param taskBatches 已校验的各阶段任务批次
  * @param plan 选定计划文件名
  * @param branch 当前分支
  * @param commits 最近提交集合
@@ -397,30 +397,30 @@ function publishArtifact(
  * @returns 去重排序后的计划任务输入
  */
 function selectTasks(
-    artifacts: readonly PhaseTaskArtifact[],
+    taskBatches: readonly PhaseTaskBatch[],
     plan: string,
     branch: string,
     commits: ReadonlySet<string>,
     phases: readonly PlanReviewPhase[],
 ): ImplementationTaskDraft[] {
-    const applicable = artifacts.filter((artifact) => (
-        artifact.metadata.plan === plan
-        && artifact.metadata.branch === branch
-        && commits.has(artifact.metadata.commit)
-        && phases.includes(artifact.metadata.phase)
+    const applicable = taskBatches.filter((batch) => (
+        batch.metadata.plan === plan
+        && batch.metadata.branch === branch
+        && commits.has(batch.metadata.commit)
+        && phases.includes(batch.metadata.phase)
     ));
-    const latest = new Map<PlanReviewPhase, PhaseTaskArtifact>();
-    for (const artifact of applicable) {
-        latest.set(artifact.metadata.phase, artifact);
+    const latest = new Map<PlanReviewPhase, PhaseTaskBatch>();
+    for (const batch of applicable) {
+        latest.set(batch.metadata.phase, batch);
     }
-    return mergeTasks([...latest.values()].map((artifact) => ({
-        phase: artifact.metadata.phase,
-        tasks: artifact.tasks.map((task) => ({
+    return mergeTasks([...latest.values()].map((batch) => ({
+        phase: batch.metadata.phase,
+        tasks: batch.tasks.map((task) => ({
             checked: false,
             priority: task.priority,
             component: task.component,
             title: task.title,
-            surfacedBy: `${artifact.metadata.phase} — ${task.source_finding}`,
+            surfacedBy: `${batch.metadata.phase} — ${task.source_finding}`,
             effortHuman: task.effort_human,
             effortCc: task.effort_cc,
             files: task.files,
@@ -462,13 +462,13 @@ function mergeTasks(groups: Array<{phase: PlanReviewPhase; tasks: Implementation
 }
 
 /**
- * 严格聚合阶段产物并生成计划写入输入
+ * 汇总各阶段的任务批次，生成写入计划所需的数据
  * @param planPath 规范计划路径
  * @param root 仓库最上层目录
  * @param operands 适用阶段名称，或本轮阶段名称与暂存输入路径对
  * @returns 聚合状态和临时输入路径
  */
-function aggregateArtifacts(
+function aggregateBatches(
     planPath: string, root: string, operands: readonly string[],
 ): AggregateResult {
     snapshotDurablePlan(planPath);
@@ -530,7 +530,7 @@ function aggregateIntoPlan(
     if (!isPlanRevisionFor(resolve(stagedPath), planPath)) {
         throw new Error("PHASE_TASKS: INVALID_PLAN_REVISION");
     }
-    const result = aggregateArtifacts(planPath, root, operands);
+    const result = aggregateBatches(planPath, root, operands);
     try {
         const merged = Bun.spawnSync([
             process.execPath,
@@ -580,7 +580,7 @@ function dispatch(argv: readonly string[]): number {
             const phase = parsePhase(argv[1]);
             const planPath = validateExistingPlanPath(argv[2]!);
             const sourcePath = validateTaskSourcePath(argv[3]!, planPath);
-            const path = publishArtifact(phase, planPath, sourcePath, root);
+            const path = publishBatch(phase, planPath, sourcePath, root);
             process.stdout.write(`PHASE_TASKS_PUBLISHED=${path}\n`);
             return 0;
         }
@@ -592,13 +592,13 @@ function dispatch(argv: readonly string[]): number {
         }
         if (command === "read" && argv.length === 2) {
             assertAbsoluteStateRoot();
-            const artifact = readPlanning(paraxStateRoot(), deriveSlug(root, false), (db, id) =>
+            const batch = readPlanning(paraxStateRoot(), deriveSlug(root, false), (db, id) =>
                 batches(db, id, "t.run_id = ?", [argv[1]!])[0]);
-            if (!artifact) {
+            if (!batch) {
                 process.stderr.write("phase-tasks: Unknown phase task run\n");
                 return 1;
             }
-            process.stdout.write(`${JSON.stringify(artifact)}\n`);
+            process.stdout.write(`${JSON.stringify(batch)}\n`);
             return 0;
         }
         process.stderr.write(

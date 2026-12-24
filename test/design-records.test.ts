@@ -2,7 +2,7 @@
  * @fileoverview 验证看板反馈和五字段批准产物
  */
 import {findProject, refreshFts, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -24,7 +24,7 @@ import {
     readDesignFeedback,
     writeDesignApproval,
     writeDesignFeedback,
-} from "../lib/design/design-artifact.ts";
+} from "../lib/design/design-records.ts";
 
 // 最小有效 PNG 和临时状态根登记
 const TINY_PNG = Buffer.from(

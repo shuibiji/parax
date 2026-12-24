@@ -10,7 +10,7 @@ import {
     assertProjectSlug, ensureLocalIdentity, ensureProject, findProjectRowById, formatPlanRef, newAuditFields, parsePlanRef,
     projectStateDir, refreshFts, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type AssetRow, type PlanRow,
 } from "../db";
-import {parseDesignSystem} from "../design/design-system-artifact.ts";
+import {parseDesignSystem} from "../design/design-system.ts";
 
 // 规范计划文件名及其时间戳
 export const PLAN_FILE_PATTERN = /^[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)*--[a-z0-9]+(?:-[a-z0-9]+)*-plan-(\d{8}-\d{6})\.md$/;
@@ -1274,7 +1274,7 @@ function orderedSectionProblems(
  * 校验完整计划并提取快照字段
  * @param text 完整计划正文
  */
-export function parsePlanArtifact(text: string) {
+export function parsePlan(text: string) {
     if (!text.trim()) {
         throw new Error("Plan artifact cannot be empty");
     }
@@ -1447,7 +1447,7 @@ export function storedSnapshot(slug: string, row: ReturnType<typeof planRow>) {
         if (row.review_report !== null) {
             body = replaceReviewReport(body, row.review_report);
         }
-        return {planPath, body, ...parsePlanArtifact(body)};
+        return {planPath, body, ...parsePlan(body)};
     } catch (error) {
         throw new Error(`INVALID_PLAN_ARTIFACT: ${planPath}: ${(error as Error).message}`);
     }
@@ -1474,7 +1474,7 @@ export function storePlan(db: Database, projectId: string, userId: string, plan:
     key: string;
     branch: string;
     body: string;
-    fields: ReturnType<typeof parsePlanArtifact>;
+    fields: ReturnType<typeof parsePlan>;
     supersedesId: string | null;
     id?: string;
 }): void {

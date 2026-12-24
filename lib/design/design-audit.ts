@@ -10,8 +10,8 @@ import {validateBrowserUrl} from "../browser/browser-commands.ts";
 import {readImageMetadata} from "../image-metadata.ts";
 import type {Database} from "bun:sqlite";
 import {type DesignRow, findProject, projectStateDir, withParaxDbReadOnly} from "../db";
-import {designScope, designRow, saveDesign} from "./design-artifact.ts";
-import {projectPlanRef, readPlanning, writePlanning} from "../artifacts/plan-artifact.ts";
+import {designScope, designRow, saveDesign} from "./design-records.ts";
+import {projectPlanRef, readPlanning, writePlanning} from "../services/plan.ts";
 import {sanitizeBranch, slugify} from "../config/settings.ts";
 import {redactText, redactUrl} from "../safety/sensitive-scan.ts";
 

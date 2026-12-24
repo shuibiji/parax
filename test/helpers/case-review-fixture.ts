@@ -6,9 +6,9 @@ import {spawnSync} from "node:child_process";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {readPlanCase} from "../../lib/artifacts/case-artifact.ts";
+import {readPlanCase} from "../../lib/services/case.ts";
 import {parsePlanRef} from "../../lib/db";
-import {readStoredPlan} from "../../lib/artifacts/plan-artifact.ts";
+import {readStoredPlan} from "../../lib/services/plan.ts";
 
 const ROOT = join(import.meta.dir, "../..");
 

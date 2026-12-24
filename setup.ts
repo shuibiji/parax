@@ -18,7 +18,7 @@ import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/atomic-file.ts";
-import {cmpVersion} from "./lib/artifacts/version-artifact.ts";
+import {cmpVersion} from "./lib/services/version.ts";
 import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
     agyPluginRoot,

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证设计生成器的后端、消费方、反馈和独立意见分支，并真跑生成的命令
  */
-import {readDesignApproval} from "../lib/design/design-artifact.ts";
+import {readDesignApproval} from "../lib/design/design-records.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";

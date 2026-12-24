@@ -5,9 +5,9 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {listContextCheckpoints, readContextCheckpoint, renderContextCheckpoint, writeContextCheckpoint, type ContextCheckpoint} from "../lib/artifacts/context-checkpoint";
+import {listContextCheckpoints, readContextCheckpoint, renderContextCheckpoint, writeContextCheckpoint, type ContextCheckpoint} from "../lib/services/context-checkpoint";
 
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 
 const NAME = "20260812-120000-authentication-refactor.md";
 let root: string;

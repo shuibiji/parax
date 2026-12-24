@@ -160,7 +160,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 
 Continue 遇到记录明确没有剩余工作时，如实说明没有可建议的待办。该选择用于明确工作起点，不在本入口执行代码、测试、提交或其他 Skill；后续执行按用户任务和相关 Skill 的合同处理。
 
-Full file 使用 `lib/artifacts/context-checkpoint.ts` 的 `renderContextCheckpoint`。固定 Bash/Bun 片段按宿主实际的运行时目录导入该函数，以标准输入传入成功的 read JSON，将本次读到的结构渲染为规范 Markdown，不沿用原记录的 YAML 引号写法。渲染也须成功，才展示结果。完整内容包含所有已存元数据、Working on 和四段正文；可选时长是否存在、真实标题及特殊路径按保存合同准确保留。每次展示以此次严格读取的内容为准，不让模型自行补字段或重建 Markdown。
+Full file 使用 `lib/services/context-checkpoint.ts` 的 `renderContextCheckpoint`。固定 Bash/Bun 片段按宿主实际的运行时目录导入该函数，以标准输入传入成功的 read JSON，将本次读到的结构渲染为规范 Markdown，不沿用原记录的 YAML 引号写法。渲染也须成功，才展示结果。完整内容包含所有已存元数据、Working on 和四段正文；可选时长是否存在、真实标题及特殊路径按保存合同准确保留。每次展示以此次严格读取的内容为准，不让模型自行补字段或重建 Markdown。
 
 用户取消或无法取得选择时，到已展示的上下文为止，说明尚未取得后续选择。无 Plan 或其他上游产物缺席不会改变这三个选项；后续业务是否需要 Plan，由相应 Skill 决定。
 

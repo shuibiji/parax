@@ -36,7 +36,7 @@ export function cmpVersion(left: readonly number[], right: readonly number[]): n
 /**
  * 版本产物路径
  */
-export interface VersionArtifactPath {
+export interface VersionPath {
     absolutePath: string;
     relativePath: string;
 }
@@ -78,7 +78,7 @@ export function containedPath(
     repoRoot: string,
     relativePath: string,
     source: string,
-): VersionArtifactPath {
+): VersionPath {
     const root = realpathSync(repoRoot);
     if (
         relativePath === ""
@@ -125,10 +125,10 @@ export function containedPath(
  * @param explicit 显式相对路径
  * @returns 版本产物路径
  */
-export function resolveVersionArtifactPath(
+export function resolveVersionPath(
     repoRoot: string,
     explicit?: string,
-): VersionArtifactPath {
+): VersionPath {
     if (explicit !== undefined) {
         return containedPath(repoRoot, explicit, "--version-path");
     }

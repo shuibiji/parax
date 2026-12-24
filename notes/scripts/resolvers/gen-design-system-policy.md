@@ -57,6 +57,6 @@ review → 实际页面提取 → 入口读取失败：跳过导出，继续审�
 
 ## Tests
 
-免费测试：`test/gen-design-system-policy.test.ts` 核对生成规则与实际命令，`test/design-system-consumption.test.ts` 核对调用步骤和 Plan 读写，`test/design-system-artifact.test.ts` 核对文档结构、批准方式和决定记录。
+免费测试：`test/gen-design-system-policy.test.ts` 核对生成规则与实际命令，`test/design-system-consumption.test.ts` 核对调用步骤和 Plan 读写，`test/design-system.test.ts` 核对文档结构、批准方式和决定记录。
 
 付费测试：`test/skill-e2e-design-system-export.test.ts` 用实际页面核对导出提议、预览、确认和发布结果。未获批准时只做类型检查，不运行。

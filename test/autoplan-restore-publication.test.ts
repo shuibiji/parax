@@ -2,7 +2,7 @@
  * @fileoverview 验证 Autoplan 恢复点由 TypeScript 原子捕获并严格读取
  */
 
-import {captureRestore, readRestore} from "../lib/artifacts/plan-restore-artifact";
+import {captureRestore, readRestore} from "../lib/services/plan-restore";
 import {seedPlan, projectRows, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {

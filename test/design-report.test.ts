@@ -2,7 +2,7 @@
  * @fileoverview 验证设计报告的准确节点更新、结构边界和基线消费
  */
 import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, test} from "bun:test";
 import {mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";

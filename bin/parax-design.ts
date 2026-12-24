@@ -21,21 +21,21 @@ import {
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
 import {codexAnalysis} from "./parax-visual-compare.ts";
-import {normalizeAnalysis, resultStatus} from "../lib/artifacts/qa-visual-comparison.ts";
+import {normalizeAnalysis, resultStatus} from "../lib/services/qa-visual-comparison.ts";
 import {
     clearPendingFeedback,
     listDesignApprovals,
     readDesignApproval,
     readDesignFeedback,
     writeDesignApproval,
-} from "../lib/design/design-artifact.ts";
+} from "../lib/design/design-records.ts";
 import {
     inspectDesignSystem,
     readDesignSystemInputFile,
     renderDesignSystemInput,
     writeDesignSystemInput,
     type ParsedDesignSystem,
-} from "../lib/design/design-system-artifact.ts";
+} from "../lib/design/design-system.ts";
 import {
     listFinalizedDesigns,
     prepareFinalizedDesign,

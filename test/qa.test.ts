@@ -18,11 +18,11 @@ import {
     recordQaExecution,
     writeQaEvidence,
     type QaExecutionRecord,
-} from "../lib/artifacts/qa-artifact.ts";
-import {createVisualComparisonArtifact} from "../lib/artifacts/qa-visual-comparison.ts";
-import {executeQaRecord} from "../lib/artifacts/qa-execution";
+} from "../lib/services/qa.ts";
+import {createVisualComparison} from "../lib/services/qa-visual-comparison.ts";
+import {executeQaRecord} from "../lib/services/qa-execution";
 import {findProject, findProjectRowById, withParaxDbReadOnly, type QaRunRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/services/plan";
 import {projectRows} from "./helpers/artifact-handoff";
 
 const ROOT = join(import.meta.dir, "..");
@@ -613,7 +613,7 @@ describe("QA run artifact", () => {
                 "bun",
                 "--eval",
                 [
-                    'import {recordQaExecution} from "./lib/artifacts/qa-artifact.ts";',
+                    'import {recordQaExecution} from "./lib/services/qa.ts";',
                     "const worker = Number(process.env.WORKER);",
                     "recordQaExecution(process.env.RUN_DIR, {",
                     "id: `contract-${worker}` ,",
@@ -1161,7 +1161,7 @@ describe("QA run artifact", () => {
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
-        createVisualComparisonArtifact({
+        createVisualComparison({
             runDir: visualDir,
             owner: {type: "qa", id: created.run.runId},
             context: {

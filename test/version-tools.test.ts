@@ -15,7 +15,7 @@ import {
 import {tmpdir} from "node:os";
 import {delimiter, join, win32} from "node:path";
 import {classifyState} from "../bin/parax-version-bump.ts";
-import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
+import {VERSION_PATTERN} from "../lib/services/version.ts";
 import {
     bumpVersion,
     cmpVersion,
@@ -437,9 +437,9 @@ describe("next-version component calculations", () => {
                 import path from "node:path";
                 const native = {...path};
                 mock.module("node:path", () => ({...native, join: native.win32.join}));
-                const {resolveVersionArtifactPath} = await import(process.argv[1]);
-                console.log(resolveVersionArtifactPath(process.cwd()).relativePath);
-            `, join(ROOT, "lib/artifacts/version-artifact.ts")], {cwd: dir});
+                const {resolveVersionPath} = await import(process.argv[1]);
+                console.log(resolveVersionPath(process.cwd()).relativePath);
+            `, join(ROOT, "lib/services/version.ts")], {cwd: dir});
             expect(windowsJoin.exitCode, windowsJoin.stderr.toString()).toBe(0);
             expect(windowsJoin.stdout.toString().trim()).toBe("packages/core/VERSION");
             expect(() => resolveVersionPath(win32.join("packages", "core", "VERSION"), dir)).toThrow("canonical");

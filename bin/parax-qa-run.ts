@@ -7,7 +7,7 @@ import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
 import {basename, dirname, join, normalize, resolve, sep} from "node:path";
 
-import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
+import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
 import {
     QA_RUNS_DIR,
     annotateQaRun,
@@ -24,15 +24,15 @@ import {
     recordQaExecution,
     type QaOwner,
     type QaRun,
-} from "../lib/artifacts/qa-artifact.ts";
+} from "../lib/services/qa.ts";
 import {
     executeQaRecord,
     qaNotApplicableRecord,
     qaUnverifiedRecord,
     type QaExecutionSpec,
-} from "../lib/artifacts/qa-execution.ts";
+} from "../lib/services/qa-execution.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
-import {mockupPaths} from "../lib/artifacts/plan-artifact.ts";
+import {mockupPaths} from "../lib/services/plan.ts";
 import {projectStateDir} from "../lib/db";
 import {assertAbsoluteStateRoot, PARAX_ENV, paraxStateRoot} from "../lib/config/settings.ts";
 

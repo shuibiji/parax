@@ -4,7 +4,7 @@
 import {readFileSync} from "node:fs";
 import {newId, utcNow, type LearningRow} from "../lib/db";
 import {hasInjection} from "../lib/decision-log.ts";
-import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/services/plan";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings";
 
 // 支持的经验类型

@@ -104,7 +104,7 @@ describe("TODOS mutation guards", () => {
         const baseline = run([
             "bun", "test",
             "test/todos-policy.test.ts",
-            "test/todos-artifact.test.ts",
+            "test/todos.test.ts",
             "test/todos-skill-matrix.test.ts",
             "test/todos-prose-commands.test.ts",
         ]);
@@ -130,10 +130,10 @@ describe("TODOS mutation guards", () => {
         expect(missingUncertain.code, missingUncertain.output).not.toBe(0);
         restore(policyFile, originalUncertain);
 
-        const artifactFile = "lib/artifacts/todos-artifact.ts";
+        const artifactFile = "lib/services/todos.ts";
         const dedupAnchor = "const existing = parsed.items.find((item) => item.id === id);";
         const originalArtifact = mutate(artifactFile, dedupAnchor, "const existing = undefined;");
-        const missingDedup = run(["bun", "test", "test/todos-artifact.test.ts"]);
+        const missingDedup = run(["bun", "test", "test/todos.test.ts"]);
         expect(missingDedup.code, missingDedup.output).not.toBe(0);
         restore(artifactFile, originalArtifact);
 
@@ -153,7 +153,7 @@ describe("TODOS mutation guards", () => {
         const recovered = run([
             "bun", "test",
             "test/todos-policy.test.ts",
-            "test/todos-artifact.test.ts",
+            "test/todos.test.ts",
             "test/todos-skill-matrix.test.ts",
             "test/todos-prose-commands.test.ts",
         ]);

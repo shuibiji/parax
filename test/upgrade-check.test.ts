@@ -45,7 +45,7 @@ beforeEach(() => {
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
   for (const file of [
     "lib/db", "bin/parax-config.ts", "lib/atomic-file.ts",
-    "lib/platform/ownership.ts", "lib/artifacts/version-artifact.ts", "lib/config/settings.ts",
+    "lib/platform/ownership.ts", "lib/services/version.ts", "lib/config/settings.ts",
   ]) {
     const dst = join(fixtureRoot, file);
     mkdirSync(dirname(dst), {recursive: true});

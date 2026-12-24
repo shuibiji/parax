@@ -5,7 +5,7 @@ import {randomBytes} from "node:crypto";
 import {appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync} from "node:fs";
 import {dirname, sep} from "node:path";
 
-import {parseDesignFeedback, writeDesignFeedback} from "./design-artifact.ts";
+import {parseDesignFeedback, writeDesignFeedback} from "./design-records.ts";
 import {DESIGN_DAEMON_MARKER, removeDesignDaemonState, writeDesignDaemonState} from "./design-daemon-state.ts";
 
 // 设计看板在守护进程中的状态

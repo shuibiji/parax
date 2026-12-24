@@ -4,7 +4,7 @@
 import {describe, test, expect, beforeEach, afterEach} from "bun:test";
 import {mkdtempSync, rmSync, existsSync} from "node:fs";
 import type {LearningRow} from "../lib/db";
-import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {readPlanning, writePlanning} from "../lib/services/plan";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 

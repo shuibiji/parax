@@ -20,10 +20,10 @@ import {
     type QaExecutionKind,
     type QaRun,
     type QaExecutionRecord,
-} from "./qa-artifact.ts";
+} from "./qa.ts";
 import {
-    readOptionalVisualComparisonArtifact,
-    readVisualComparisonArtifact,
+    readOptionalVisualComparison,
+    readVisualComparison,
     visualReference,
 } from "./qa-visual-comparison.ts";
 
@@ -671,34 +671,34 @@ async function visualRecord(
         evidence: [writeQaEvidence(context.runDir, spec.id, "result.json", {steps})],
         unverifiedReason: redactText(reason),
     });
-    const artifactPath = visualReference(run.runId);
-    let artifact = readOptionalVisualComparisonArtifact(visualDir);
-    if (artifact?.status === "finalized" && !existsSync(join(context.runDir, "evidence", "executions", spec.id, "result.json"))) {
+    const comparisonRef = visualReference(run.runId);
+    let comparison = readOptionalVisualComparison(visualDir);
+    if (comparison?.status === "finalized" && !existsSync(join(context.runDir, "evidence", "executions", spec.id, "result.json"))) {
         return {...qaUnverifiedRecord(spec.id, "visual", spec.scope, "The fixed visual evidence is already sealed; this execution has no independent comparison"), required: spec.required};
     }
-    if (artifact === null) {
+    if (comparison === null) {
         const initialized = await invoke("init");
         const unavailable = processUnverifiedReason(initialized);
         if (unavailable || initialized.exitCode !== 0) {
             return failed(initialized, unavailable ?? (initialized.stderr.trim() || "visual comparison initialization failed"));
         }
-        artifact = readVisualComparisonArtifact(visualDir);
+        comparison = readVisualComparison(visualDir);
     }
-    if (artifact.owner.type !== "qa" || artifact.owner.id !== run.runId
-        || artifact.context.plan !== run.plan.path
-        || artifact.context.casePath !== run.caseEvidence.path) {
+    if (comparison.owner.type !== "qa" || comparison.owner.id !== run.runId
+        || comparison.context.plan !== run.plan.path
+        || comparison.context.casePath !== run.caseEvidence.path) {
         throw new Error("QA visual artifact identity does not match the run");
     }
-    const requiredPairs = new Set(artifact.requirements.map((item) => `${item.scenarioId}:${item.sourcePath}`));
+    const requiredPairs = new Set(comparison.requirements.map((item) => `${item.scenarioId}:${item.sourcePath}`));
     if (requiredPairs.size !== pairs.size || [...requiredPairs].some((pair) => !pairs.has(pair))) {
         throw new Error("QA visual comparisons do not cover the exact CASE visual targets");
     }
-    if (artifact.status === "open") {
-        const completed = new Map(artifact.results.map((item) => [`${item.scenarioId}:${item.sourcePath}`, item]));
-        const pending = comparisons.filter((comparison) => {
-            const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
+    if (comparison.status === "open") {
+        const completed = new Map(comparison.results.map((item) => [`${item.scenarioId}:${item.sourcePath}`, item]));
+        const pending = comparisons.filter((target) => {
+            const pair = `${target.scenarioId.toUpperCase()}:${target.sourcePath}`;
             const existing = completed.get(pair);
-            if (existing && realpathSync(existing.screenshotPath) !== comparison.screenshotPath) {
+            if (existing && realpathSync(existing.screenshotPath) !== target.screenshotPath) {
                 throw new Error(`QA visual recovery screenshot does not match ${pair}`);
             }
             return !existing;
@@ -719,18 +719,18 @@ async function visualRecord(
         if (unavailable || ![0, 2, 3].includes(finalized.exitCode ?? -1) || (finalized.exitCode === 3 && !finalized.stdout.trim())) {
             return failed(finalized, unavailable ?? (finalized.stderr.trim() || "visual comparison finalization failed"));
         }
-        artifact = readVisualComparisonArtifact(visualDir);
+        comparison = readVisualComparison(visualDir);
     }
-    if (artifact.status !== "finalized" || artifact.overall === null) {
+    if (comparison.status !== "finalized" || comparison.overall === null) {
         throw new Error("QA visual artifact did not finalize");
     }
     const finishedAt = new Date().toISOString();
     const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
-        overall: artifact.overall,
-        visualArtifact: artifactPath,
+        overall: comparison.overall,
+        visualArtifact: comparisonRef,
     });
-    const visual = {kind: "visual" as const, path: artifactPath, bytes: Buffer.byteLength(JSON.stringify(artifact))};
-    if (artifact.overall === QA_UNVERIFIED) {
+    const visual = {kind: "visual" as const, path: comparisonRef, bytes: Buffer.byteLength(JSON.stringify(comparison))};
+    if (comparison.overall === QA_UNVERIFIED) {
         return {
             id: spec.id,
             kind: "visual",
@@ -743,16 +743,16 @@ async function visualRecord(
             exitCode: 3,
             assertions: [],
             evidence: [evidence, visual],
-            unverifiedReason: redactText(artifact.results.find(
+            unverifiedReason: redactText(comparison.results.find(
                 (item) => item.status === QA_UNVERIFIED,
             )?.unverifiedReason ?? "visual comparison could not be verified"),
         };
     }
     const assertion = {
         name: "visual comparison overall",
-        passed: artifact.overall === "PASS",
+        passed: comparison.overall === "PASS",
         expected: "PASS",
-        actual: artifact.overall,
+        actual: comparison.overall,
     };
     return {
         id: spec.id,
@@ -760,10 +760,10 @@ async function visualRecord(
         scope: spec.scope,
         required: spec.required,
         terminal: true,
-        status: artifact.overall,
+        status: comparison.overall,
         startedAt,
         finishedAt,
-        exitCode: artifact.overall === "PASS" ? 0 : 2,
+        exitCode: comparison.overall === "PASS" ? 0 : 2,
         assertions: [assertion],
         evidence: [evidence, visual],
         unverifiedReason: null,

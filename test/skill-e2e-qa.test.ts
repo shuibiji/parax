@@ -12,7 +12,7 @@ import {
 import {basename, join, resolve} from "node:path";
 
 import {applyConfigChanges} from "../bin/parax-config.ts";
-import {listQaRuns, type QaRun} from "../lib/artifacts/qa-artifact.ts";
+import {listQaRuns, type QaRun} from "../lib/services/qa.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -103,7 +103,7 @@ async function execute(options: {
         planPath = publishCasePlan(ROOT, fx.root, env, "Return the sum of two operands.", "Adding 2 and 3 returns 5.");
         const saved = Bun.spawnSync([process.execPath, "-e", `
             import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
-            import {savePlanCase} from "${ROOT}/lib/artifacts/case-artifact.ts";
+            import {savePlanCase} from "${ROOT}/lib/services/case.ts";
             const [plan, body] = process.argv.slice(1);
             console.log(JSON.stringify(savePlanCase(plan, snapshotDurablePlan(plan).body, body)));
         `, planPath, ADD_CASE], {cwd: fx.root, env});

@@ -7,9 +7,9 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} 
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {saveDesign} from "../lib/design/design-artifact.ts";
+import {saveDesign} from "../lib/design/design-records.ts";
 import {readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
-import {writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {writePlanning} from "../lib/services/plan.ts";
 
 const roots: string[] = [];
 const NOW = new Date("2026-09-10T10:00:00.000Z");

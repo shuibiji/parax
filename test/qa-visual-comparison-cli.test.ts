@@ -2,7 +2,7 @@
  * @fileoverview 验证视觉对比 CLI 的初始化、比较和定稿
  */
 import {seedPlan, seedCase} from "./helpers/artifact-handoff.ts";
-import {createQaRun} from "../lib/artifacts/qa-artifact";
+import {createQaRun} from "../lib/services/qa";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     copyFileSync,
@@ -18,8 +18,8 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {replaceApprovedMockups} from "../lib/artifacts/plan-artifact.ts";
-import {readVisualComparisonArtifact} from "../lib/artifacts/qa-visual-comparison.ts";
+import {replaceApprovedMockups} from "../lib/services/plan.ts";
+import {readVisualComparison} from "../lib/services/qa-visual-comparison.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-visual-compare.ts");
@@ -165,7 +165,7 @@ describe("QA visual comparison CLI", () => {
         const runDir = join(fx.stateRoot, "projects", slug, "qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
         const result = command(fx, "init", runDir, {PARAX_PROJECT_SLUG: ` ${slug} `, SLUG: slug === "_demo" ? slug : "stale"});
         expect(result.exitCode, result.stderr!.toString()).toBe(0);
-        expect(readVisualComparisonArtifact(runDir).context.plan).toBe(fx.planPath);
+        expect(readVisualComparison(runDir).context.plan).toBe(fx.planPath);
     });
 
     test("rejects another project's visual directory before writing targets", () => {
@@ -266,7 +266,7 @@ describe("QA visual comparison CLI", () => {
         const compared = command(fx, "compare", runDir, env);
         expect(compared.exitCode).toBe(3);
         expect(JSON.parse(compared.stdout!.toString())).toMatchObject({status: "UNVERIFIED", unverifiedReason: "viewport_mismatch"});
-        expect(readVisualComparisonArtifact(runDir).results).toEqual([JSON.parse(compared.stdout!.toString())]);
+        expect(readVisualComparison(runDir).results).toEqual([JSON.parse(compared.stdout!.toString())]);
         expect(existsSync(fake.argsPath)).toBe(false);
     });
 
@@ -298,7 +298,7 @@ describe("QA visual comparison CLI", () => {
         expect(args).toContain("--image");
         expect(args.split("\n")).toContain("--skip-git-repo-check");
         expect(args).toContain("--output-schema");
-        expect(args).toContain(readVisualComparisonArtifact(runDir).requirements[0]!.targetPath);
+        expect(args).toContain(readVisualComparison(runDir).requirements[0]!.targetPath);
         expect(args).toContain(screenshot);
     });
 

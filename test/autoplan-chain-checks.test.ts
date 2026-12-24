@@ -14,8 +14,8 @@ import {
 } from "./helpers/autoplan-chain.ts";
 import {checkPlanArtifactShape, seedPlan} from "./helpers/artifact-handoff.ts";
 import {parsePlanRef} from "../lib/db";
-import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
-import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
+import {readStoredPlan} from "../lib/services/plan.ts";
+import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
 import {publishExistingCase, publishCaseReviewPlan} from "./helpers/case-review-fixture.ts";
 import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
 

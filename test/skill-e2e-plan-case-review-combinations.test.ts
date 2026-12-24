@@ -2,8 +2,8 @@
  * @fileoverview 验证缺少工程评审时在首次外审前准备并读回独立用例
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {inertLines} from "../lib/artifacts/case-shape.ts";
-import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {inertLines} from "../lib/services/case-shape.ts";
+import {readStoredPlan} from "../lib/services/plan.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {caseSavedAndRead} from "./helpers/artifact-handoff.ts";
 import {join} from "node:path";

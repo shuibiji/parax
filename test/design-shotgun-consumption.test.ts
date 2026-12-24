@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {writeDesignApproval} from "../lib/design/design-artifact.ts";
+import {writeDesignApproval} from "../lib/design/design-records.ts";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 

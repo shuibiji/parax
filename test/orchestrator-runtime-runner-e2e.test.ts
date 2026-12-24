@@ -15,7 +15,7 @@ import {
     claimJobForRun, claimJobLedger, completeJobAndEnqueueNext, createJobBatch, findJob, finishJobRun, markJobRunRunning,
     patchJob, readBatchSnapshot, replaceJobSummary, transitionJobStatus, updateJobBranch,
 } from "../lib/orchestrator/runtime-store";
-import {readPlanRow} from "../lib/artifacts/plan-artifact";
+import {readPlanRow} from "../lib/services/plan";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff";
 
 const root = join(import.meta.dir, "..");
@@ -51,7 +51,7 @@ import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {basename} from 'node:path';
 import {countActiveJobRuns} from '${root}/lib/orchestrator/runtime-store.ts';
-import {annotateQaRun, createQaRun, recordQaExecution, finalizeQaRun} from '${root}/lib/artifacts/qa-artifact.ts';
+import {annotateQaRun, createQaRun, recordQaExecution, finalizeQaRun} from '${root}/lib/services/qa.ts';
 const args = process.argv.slice(2);
 const tool = basename(process.argv[1]);
 const {HOME: home, PARAX_STATE_ROOT: stateRoot, SCENARIO: scenario} = process.env;

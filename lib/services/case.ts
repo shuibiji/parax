@@ -6,7 +6,7 @@ import {findProject, newId, refreshFts, utcNow, withParaxDbReadOnly} from "../db
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 import {checkCaseShape} from "./case-shape.ts";
 import {checkCaseVisualTargets} from "./case-visual-target.ts";
-import {extractReviewReport, parsePlanArtifact, planRow, projectPlanRef, readPlanning, writePlanning} from "./plan-artifact.ts";
+import {extractReviewReport, parsePlan, planRow, projectPlanRef, readPlanning, writePlanning} from "./plan.ts";
 
 /**
  * 检查完整用例的结构和批准图关联
@@ -81,7 +81,7 @@ export function savePlanCase(planPath: string, planBody: string, body: string): 
     }
     const {slug, planKey} = ref;
     const path = `parax-case://${slug}/${planKey}`;
-    checkPlanCaseBody(body, parsePlanArtifact(planBody).approvedMockups.map((mockup) => mockup.path));
+    checkPlanCaseBody(body, parsePlan(planBody).approvedMockups.map((mockup) => mockup.path));
     if (body.includes("\0")) {
         throw new Error("CASE contains NUL");
     }

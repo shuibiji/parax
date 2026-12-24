@@ -107,9 +107,9 @@ Review order is evidence to investigate alongside the current Plan and actual fi
 
 | Pause | State that must remain valid | Evidence | Status |
 |---|---|---|---|
-| Stop after `plan` | One selected living plan exists; no review, CASE, implementation, review, or ship evidence is fabricated | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/plan-artifact-publication.test.ts` | Covered |
+| Stop after `plan` | One selected living plan exists; no review, CASE, implementation, review, or ship evidence is fabricated | `test/skill-e2e-plan-confirmation-effects.test.ts`, `test/plan-publication.test.ts` | Covered |
 | Stop after `autoplan` | Applicable approved reviews and phase tasks belong to the selected Plan; its reviewed CASE exists. No implementation or delivery is inferred. | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/autoplan-implementation-readiness.test.ts` | Covered for Plan, CASE and ledger; phase-task publication and consumption in this chain are contract only. |
-| Stop after `plan-case-review` | The selected plan has one validated independent CASE; code and later audit stages remain untouched | `test/case-artifact-publication.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` | Covered |
+| Stop after `plan-case-review` | The selected plan has one validated independent CASE; code and later audit stages remain untouched | `test/case-publication.test.ts`, `test/skill-e2e-plan-case-outside-review.test.ts` | Covered |
 | Stop after `implement` | The worktree contains implementation/test changes; no clean code-review or ship record is inferred | `test/skill-e2e-implement-interruption-recovery.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
 | Stop after `review` | Review evidence exists, but no ship action or ship row exists | `test/skill-e2e-pipeline-handoffs.test.ts`, `test/pipeline-handoff-e2e-contract.test.ts` | Covered |
 
@@ -170,8 +170,8 @@ The recommended workflow is `plan → autoplan → implement → review → ship
 |---|---|---|
 | Plan is project-level; branch filename segment is provenance, not ownership | `test/gen-plan-selection-policy.test.ts`, `test/plan-selection-prose.test.ts` | Covered |
 | Default selection prefers the current branch, then the whole project, ordered by `updated_at DESC, plan_key DESC`; explicit listing requests require a choice | `test/gen-plan-selection-policy.test.ts`, `test/plan-discovery.test.ts` | Covered |
-| PARAX REVIEW REPORT stays last in the Plan; a CASE heading embedded in the Plan is invalid | `test/plan-artifact-sections.test.ts`, `test/codex-flow-run.test.ts` | Covered |
-| The independent CASE contains flat BDD scenarios, not grouped `##` sections | `test/bdd-format-contract.test.ts`, `test/case-artifact-validation.test.ts` | Covered |
+| PARAX REVIEW REPORT stays last in the Plan; a CASE heading embedded in the Plan is invalid | `test/plan-sections.test.ts`, `test/codex-flow-run.test.ts` | Covered |
+| The independent CASE contains flat BDD scenarios, not grouped `##` sections | `test/bdd-format-contract.test.ts`, `test/case-validation.test.ts` | Covered |
 | The approved mockup list is a typed four-column Plan node; review report stays last | `test/plan-design-review-consumption.test.ts` | Covered |
 | Each `run_id` groups `parax_phase_tasks` rows for one Plan and phase. Aggregation filters runs by Plan, branch, commit window and applicable phases | `test/phase-task-artifact.test.ts` | Covered |
 | Engineering inside Autoplan reads the exact reviewed CASE before proceeding; Implement rechecks the current CASE and its approved image targets | `test/autoplan-implementation-readiness.test.ts`, `test/implement-case-staleness-run.test.ts`, `test/case-visual-target.test.ts` | Covered at separate boundaries |
@@ -187,6 +187,6 @@ Plan publication, independent CASE publication and append-only review records ha
 - Ship rerun safety comes from actual outward state: VERSION, local/remote Git SHA, and an existing PR/MR. A completed rerun appends another ship audit row for the same version and commit.
 - Plan publication, CASE publication and review logging commit independently. A later failure leaves earlier commits intact. A rerun reads the stored records and retries only the missing operation.
 
-Evidence: `test/plan-artifact-publication.test.ts`, `test/plan-artifact-cli.test.ts`, `test/plan-design-review-prose-commands.test.ts`, `test/review-log-roundtrip.test.ts`, and `test/skill-e2e-ship-interruption-recovery.test.ts`.
+Evidence: `test/plan-publication.test.ts`, `test/plan-cli.test.ts`, `test/plan-design-review-prose-commands.test.ts`, `test/review-log-roundtrip.test.ts`, and `test/skill-e2e-ship-interruption-recovery.test.ts`.
 
 The deterministic layer proves selection, artifact shapes, exact plan/ledger identity, state ordering, stale-evidence branches, and subprocess behavior. Real-agent and LLM-judge tests cover whether a model follows the prose. They are behavioral evidence, not a claim that free string checks can guarantee semantic obedience.

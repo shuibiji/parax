@@ -15,10 +15,10 @@ import {AGENT_NAMES, type AgentName} from "../lib/agents/driver";
 import {writeFileAtomic} from "../lib/atomic-file.ts";
 import type {Database} from "bun:sqlite";
 import {newId, paraxDbPath, type ReviewRow} from "../lib/db";
-import {readPlanCase} from "../lib/artifacts/case-artifact.ts";
+import {readPlanCase} from "../lib/services/case.ts";
 import {
     PLAN_REVIEW_PHASES, insertPlanningRows, readPlanning, readPlanRow, readUtf8File, storedSnapshot, writePlanning,
-} from "../lib/artifacts/plan-artifact.ts";
+} from "../lib/services/plan.ts";
 import {PARAX_ENV, assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";

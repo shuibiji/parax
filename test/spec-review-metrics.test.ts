@@ -17,7 +17,7 @@ import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
 import {parsePlanRef} from "../lib/db";
-import {PLAN_BASE_SECTION_FIELDS} from "../lib/artifacts/plan-artifact.ts";
+import {PLAN_BASE_SECTION_FIELDS} from "../lib/services/plan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-spec-review.ts");

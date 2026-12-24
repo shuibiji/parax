@@ -3,8 +3,8 @@
  */
 import {expect} from "bun:test";
 import {basename, dirname, join, normalize} from "node:path";
-import {readStoredPlan} from "../../lib/artifacts/plan-artifact.ts";
-import {readQaRun} from "../../lib/artifacts/qa-artifact.ts";
+import {readStoredPlan} from "../../lib/services/plan.ts";
+import {readQaRun} from "../../lib/services/qa.ts";
 import {parsePlanRef} from "../../lib/db/records.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import type {CompleteShipFixture} from "./complete-ship-fixture.ts";

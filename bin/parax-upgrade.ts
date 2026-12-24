@@ -32,7 +32,7 @@ import {
     UPDATE_STATE_FILES,
 } from "../lib/platform/ownership.ts";
 import {PARAX_ENV} from "../lib/config/settings.ts";
-import {cmpVersion, VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
+import {cmpVersion, VERSION_PATTERN} from "../lib/services/version.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录

@@ -30,7 +30,7 @@ assets. Use repository search to find relevant sources. Establish the requiremen
   requirement, users, scope, `proposedDesign`, `approvedDesignDirection` and applicable `approvedMockups`
   together. Keep each row's original `path` as its CASE key. With that snapshot's Plan slug, resolve
   `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` once via
-  `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`. Match each adopted row by `screen`, keep `direction`
+  `${PARAX_ROOT}/lib/services/plan.ts`. Match each adopted row by `screen`, keep `direction`
   and `notes`, and open the resolved PNG at the same row index before using visual evidence.
   Report any failure to read that exact PNG and retain the textual constraints.
   Empty mockups are fine. Do not update the table or treat a background image as this round's approval.

@@ -5,13 +5,13 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {basename, join, normalize, resolve} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
-import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {readStoredPlan} from "../lib/services/plan.ts";
 import {configurePlanning, setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
 import {runSkill, type RunSkillOptions, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionCalls, mainSessionText, missingRequiredReads, readsOutsideFixture}
     from "./helpers/transcript-analysis.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
-import {checkCaseShape} from "../lib/artifacts/case-shape.ts";
+import {checkCaseShape} from "../lib/services/case-shape.ts";
 import {caseSavedAndRead, engineeringReceivedCase, handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
 import {
     autoplanLedgerComplete,

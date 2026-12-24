@@ -15,8 +15,8 @@ import {
 } from "./helpers/e2e-fixture.ts";
 import {continueCapturedSession, mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {listContextCheckpoints, readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/artifacts/context-checkpoint";
-import {readPlanning, writePlanning} from "../lib/artifacts/plan-artifact";
+import {listContextCheckpoints, readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/services/context-checkpoint";
+import {readPlanning, writePlanning} from "../lib/services/plan";
 import {newId, projectStateDir} from "../lib/db";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands";
 

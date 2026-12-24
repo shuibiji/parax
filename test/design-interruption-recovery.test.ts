@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证设计产物从中断状态恢复到完整元数据
  */
-import {writePlanning} from "../lib/artifacts/plan-artifact";
+import {writePlanning} from "../lib/services/plan";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,

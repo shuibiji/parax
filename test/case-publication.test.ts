@@ -3,8 +3,8 @@
  */
 import {planProject, planBody, projectRows, seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
 import {findProject, withParaxDbReadOnly} from "../lib/db";
-import {writePlanning} from "../lib/artifacts/plan-artifact";
-import {readPlanCase} from "../lib/artifacts/case-artifact";
+import {writePlanning} from "../lib/services/plan";
+import {readPlanCase} from "../lib/services/case";
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";

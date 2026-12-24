@@ -140,7 +140,7 @@ PDR、Consultation 或 Shotgun 可推荐本入口；用户明确选做时沿用�
 - **来源：** `/plan` 发布正式 Plan；
   `/plan-design-review` 或经批准的 `/design-shotgun` 写入 Approved Mockups
 - **正式读取的结果：** 默认发现已取得完整快照就复用；其余选定的准确路径由 Plan Selection 用 `parax-plan.ts read-published` 严格读取一次。快照见 [Formal Plan](plan-doc.md#formal-plan)，节点见 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)。
-- **生成前怎样使用：** 选取本页适用的 `screen`、`path`、`direction`、`notes`。保留 `path` 原键，用 `lib/artifacts/plan-artifact.ts` 的 `mockupPaths(stateRoot, slug, [row.path])` 取得当前项目的本地路径，再读真实 PNG，结合文字约束分析布局、颜色和字体。PDR 同屏多组选图时，以正式 Plan 最终采用的该屏一行为准。无适用图片仍可按 Plan 生成；只记录实际采用的 Plan 和 PNG。
+- **生成前怎样使用：** 选取本页适用的 `screen`、`path`、`direction`、`notes`。保留 `path` 原键，用 `lib/services/plan.ts` 的 `mockupPaths(stateRoot, slug, [row.path])` 取得当前项目的本地路径，再读真实 PNG，结合文字约束分析布局、颜色和字体。PDR 同屏多组选图时，以正式 Plan 最终采用的该屏一行为准。无适用图片仍可按 Plan 生成；只记录实际采用的 Plan 和 PNG。
 
 **目录批准图**
 

@@ -11,7 +11,7 @@ import {resolve} from "node:path";
 
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {newId, parsePlanRef, utcNow} from "../lib/db";
-import {planRow, readPlanRow, storedSnapshot, writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {planRow, readPlanRow, storedSnapshot, writePlanning} from "../lib/services/plan.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
 
 // 可以写入 Spec Review 统计的 Skill

@@ -15,7 +15,7 @@ import {
     inspectTodos,
     todoStats,
     type TodoInput,
-} from "../lib/artifacts/todos-artifact.ts";
+} from "../lib/services/todos.ts";
 
 const dirs: string[] = [];
 

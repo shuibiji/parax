@@ -2,7 +2,7 @@
  * @fileoverview 构建评审台账的状态表和发布准入结论
  */
 
-import {PLAN_REVIEW_PHASES} from "../../lib/artifacts/plan-artifact";
+import {PLAN_REVIEW_PHASES} from "../../lib/services/plan";
 
 /**
  * 生成评审台账的状态展示规则
@@ -117,7 +117,7 @@ cross-voice data). They get no table row and no consumer gates on them.
 +===========================================================================+
 \`\`\`
 
-**Independent CASE evidence.** With a current Plan, use the strict \`PLAN_SNAPSHOT\` retained when that Plan was selected. Use \`readPlanCase\` from \`lib/artifacts/case-artifact.ts\` with the selected Plan key, complete body and project slug.
+**Independent CASE evidence.** With a current Plan, use the strict \`PLAN_SNAPSHOT\` retained when that Plan was selected. Use \`readPlanCase\` from \`lib/services/case.ts\` with the selected Plan key, complete body and project slug.
 Use the returned \`parax-case://<slug>/<plan_key>\` reference verbatim and the Plan key as the link label.
 If the Plan Case Review report row links to the CASE, check the target and the Plan key used as its label.
 Use an existing CASE even if the report does not link to it yet.

@@ -5,11 +5,11 @@ import {describe, expect, test} from "bun:test";
 import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {writePlanning} from "../lib/services/plan.ts";
 import {
     checkCaseVisualTargets,
     extractCaseVisualTargets,
-} from "../lib/artifacts/case-visual-target.ts";
+} from "../lib/services/case-visual-target.ts";
 
 const READY = "/designs/dashboard-ready-20260908/variant-A.png";
 const EMPTY = "/designs/dashboard-empty-20260908/variant-B.png";

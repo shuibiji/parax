@@ -195,7 +195,7 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 
    发现或读取报错时按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 报告实际来源和原因。枚举失败弃用部分引用；枚举成功才逐份读取，略过读坏的可选材料，使用其余可用资料继续。必需 Plan 读取失败时保留既定需求和目标，只停依赖这份 Plan 的步骤。
 
-   采用的产品问题、用户、范围和设计节点均取自同一次完整快照；背景路径不自动成为输出目标。采用 `approvedMockups` 时，保留每行 `path` 原键供 CASE 关联。用该快照所属 Plan 的 `slug` 调用 `lib/artifacts/plan-artifact.ts` 的 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))`，按原行顺序一次解析本地路径。按 `screen` 匹配页面，沿用该行 `direction`、`notes` 的约束；引用画面前打开返回列表中同一行的 PNG。图读失败报告原错，只暂停依赖画面的判断，文字约束仍保留。空列表照常咨询，不更新四列表或重新批准旧图。
+   采用的产品问题、用户、范围和设计节点均取自同一次完整快照；背景路径不自动成为输出目标。采用 `approvedMockups` 时，保留每行 `path` 原键供 CASE 关联。用该快照所属 Plan 的 `slug` 调用 `lib/services/plan.ts` 的 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))`，按原行顺序一次解析本地路径。按 `screen` 匹配页面，沿用该行 `direction`、`notes` 的约束；引用画面前打开返回列表中同一行的 PNG。图读失败报告原错，只暂停依赖画面的判断，文字约束仍保留。空列表照常咨询，不更新四列表或重新批准旧图。
 3. 代码库为空且产品目的不清楚时，建议先运行 `/parax:plan`，用户也可以直接继续。随后只执行 `DESIGN_SETUP` 中已有图片能力检查，并调用已有 `bun ${PARAX_ROOT}/bin/parax-browser.ts status`，保留 `available` 与 `reason` 供研究步骤使用。
 4. 已有系统、项目资料、可选 Plan 背景和能力检查处理完成后、第一次产品问题之前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 的 `PRIOR_LEARNINGS`。核实其与本轮任务和已读资料的关系，实际用于提案才报告应用；读取与失败边界直接按公共合同。
 5. 在第一次产品问题中预填已经取得的产品名、用途、目标用户、领域及产品类型，产品名缺失时就在这一问补齐；同时询问是否进行领域研究，并明确告诉用户：随时可以直接在对话里讨论任何一项，按对话需要灵活提问。用户只补齐或更正缺项。随后用一个具体问题确认最希望用户记住的产品特点或体验；已有明确答复时直接使用。该答复进入完整提案的差异化理由。使用已核实的 Learning，不重复询问资料里已经明确的信息。

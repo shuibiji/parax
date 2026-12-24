@@ -3,7 +3,7 @@
  */
 
 import {findProject, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, utcNow, withParaxDbReadOnly, type QaRunRow} from "../db";
-import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan-artifact.ts";
+import {PLAN_FILE_PATTERN, readPlanning, writePlanning} from "./plan.ts";
 import {randomUUID} from "node:crypto";
 import {
     chmodSync,
@@ -17,7 +17,7 @@ import {
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {MAX_SCREENSHOT_DIMENSION} from "../browser/browser-commands.ts";
-import {QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED} from "./qa-artifact.ts";
+import {QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED} from "./qa.ts";
 import {readImageMetadata, type SupportedImageMimeType} from "../image-metadata.ts";
 
 // 视觉比较的最终状态
@@ -73,7 +73,7 @@ interface VisualComparisonResult {
 }
 
 // 一个 QA 运行的完整视觉比较产物
-interface VisualComparisonArtifact {
+interface VisualComparison {
     version: 1;
     owner: {type: "qa"; id: string};
     context: VisualComparisonContext;
@@ -369,7 +369,7 @@ export function visualReference(id: string): string {
  * @param runDir 视觉比较运行目录
  * @param content 视觉比较正文
  */
-export function parseVisualComparison(runDir: string, content: string | null): VisualComparisonArtifact {
+export function parseVisualComparison(runDir: string, content: string | null): VisualComparison {
     if (content === null) {
         throw new Error(`cannot read visual comparison artifact: ${runDir} is missing`);
     }
@@ -379,11 +379,11 @@ export function parseVisualComparison(runDir: string, content: string | null): V
     } catch (error) {
         throw new Error(`cannot parse visual comparison artifact: ${(error as Error).message}`);
     }
-    const artifact = validateArtifact(parsed, runDir);
-    if (!artifact) {
+    const comparison = validateVisualComparison(parsed, runDir);
+    if (!comparison) {
         throw new Error(`invalid visual comparison evidence in ${runDir}`);
     }
-    return artifact;
+    return comparison;
 }
 
 // 视觉比较只读取所属运行的证据列
@@ -397,8 +397,8 @@ type VisualRow = Pick<QaRunRow, "state" | "visual_comparison_json">;
  */
 function updateVisual(
     scope: ReturnType<typeof location>,
-    update: (content: string | null) => VisualComparisonArtifact,
-): VisualComparisonArtifact {
+    update: (content: string | null) => VisualComparison,
+): VisualComparison {
     const {root, slug, id} = scope;
     if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
         throw new Error(`missing QA run: ${id}`);
@@ -411,13 +411,13 @@ function updateVisual(
         if (row.state !== "open") {
             throw new Error("finalized QA run cannot accept visual changes");
         }
-        const artifact = update(row.visual_comparison_json);
-        const content = JSON.stringify(artifact);
+        const comparison = update(row.visual_comparison_json);
+        const content = JSON.stringify(comparison);
         if (content !== row.visual_comparison_json) {
             db.run("UPDATE parax_qa_runs SET visual_comparison_json = ?, updated_by = ?, updated_at = ? WHERE project_id = ? AND id = ?",
                 [content, user, utcNow(), project, id]);
         }
-        return artifact;
+        return comparison;
     });
 }
 
@@ -687,7 +687,7 @@ function parseResults(
  * @param runDir 视觉比较运行目录
  * @returns 有效产物，校验失败时返回空值
  */
-function validateArtifact(value: unknown, runDir: string): VisualComparisonArtifact | null {
+function validateVisualComparison(value: unknown, runDir: string): VisualComparison | null {
     if (
         !isRecord(value)
         || !exactFields(value, ARTIFACT_FIELDS)
@@ -782,13 +782,13 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
  * @param options 运行目录、所有者、上下文、比较要求与可选时间
  * @returns 已写入的视觉比较产物
  */
-export function createVisualComparisonArtifact(options: {
+export function createVisualComparison(options: {
     runDir: string;
-    owner: VisualComparisonArtifact["owner"];
+    owner: VisualComparison["owner"];
     context: VisualComparisonContext;
     requirements: readonly CreateVisualComparisonRequirement[];
     now?: Date;
-}): VisualComparisonArtifact {
+}): VisualComparison {
     if (
         !isRecord(options.owner)
         || !exactFields(options.owner, OWNER_FIELDS)
@@ -888,7 +888,7 @@ export function createVisualComparisonArtifact(options: {
             });
         }
         const now = options.now ?? new Date();
-        const artifact: VisualComparisonArtifact = {
+        const comparison: VisualComparison = {
             version: 1,
             owner: {
                 type: options.owner.type,
@@ -908,7 +908,7 @@ export function createVisualComparisonArtifact(options: {
             updatedAt: now.toISOString(),
             finalizedAt: null,
         };
-        return artifact;
+        return comparison;
     });
 }
 
@@ -918,7 +918,7 @@ export function createVisualComparisonArtifact(options: {
  * @param runDir 视觉比较运行目录
  * @returns 校验通过的视觉比较产物
  */
-export function readVisualComparisonArtifact(runDir: string): VisualComparisonArtifact {
+export function readVisualComparison(runDir: string): VisualComparison {
     return parseVisualComparison(runDir, readVisualContent(runDir));
 }
 
@@ -937,7 +937,7 @@ function readVisualContent(runDir: string): string | null {
  * 读取可选的视觉比较结果
  * @param runDir 视觉比较运行目录
  */
-export function readOptionalVisualComparisonArtifact(runDir: string): VisualComparisonArtifact | null {
+export function readOptionalVisualComparison(runDir: string): VisualComparison | null {
     const content = readVisualContent(runDir);
     return content === null ? null : parseVisualComparison(runDir, content);
 }
@@ -945,12 +945,12 @@ export function readOptionalVisualComparisonArtifact(runDir: string): VisualComp
 /**
  * 在比较前核对截图归属、格式、尺寸和目标图
  * @param runDir 视觉比较运行目录
- * @param artifact 已读取的运行产物
+ * @param comparison 已读取的视觉比较记录
  * @param input 场景、批准图片路径和待比较截图
  */
-function inspectVisualComparisonScreenshot(runDir: string, artifact: VisualComparisonArtifact, input: RecordVisualComparisonInput) {
+function inspectVisualComparisonScreenshot(runDir: string, comparison: VisualComparison, input: RecordVisualComparisonInput) {
     const scenarioId = input.scenarioId.toUpperCase();
-    const requirement = artifact.requirements.find((item) => (
+    const requirement = comparison.requirements.find((item) => (
         item.scenarioId === scenarioId && item.sourcePath === input.sourcePath
     ));
     if (!requirement) {
@@ -1030,7 +1030,7 @@ export function recordVisualComparisons(
         throw new Error("visual comparison requires at least one input");
     }
     inputs.forEach(validateRecordInput);
-    const snapshot = readVisualComparisonArtifact(runDir);
+    const snapshot = readVisualComparison(runDir);
     const prepared = inputs.map((input) => {
         const screenshot = inspectVisualComparisonScreenshot(runDir, snapshot, input);
         if (analyze && screenshot.sameViewport && !screenshot.identical) {
@@ -1042,23 +1042,23 @@ export function recordVisualComparisons(
     });
     const results: VisualComparisonResult[] = [];
     updateVisual(location(runDir), (content) => {
-        const artifact = parseVisualComparison(runDir, content);
+        const comparison = parseVisualComparison(runDir, content);
         for (const {input, screenshot} of prepared) {
-            results.push(mergeComparison(artifact, input, screenshot));
+            results.push(mergeComparison(comparison, input, screenshot));
         }
-        return artifact;
+        return comparison;
     });
     return results;
 }
 
 /**
  * 按原始场景顺序合并一项截图比较结果
- * @param artifact 视觉比较状态
+ * @param comparison 视觉比较状态
  * @param input 场景和比较结论
  * @param screenshot 截图检查结果
  */
 function mergeComparison(
-    artifact: VisualComparisonArtifact,
+    comparison: VisualComparison,
     input: RecordVisualComparisonInput,
     screenshot: ReturnType<typeof inspectVisualComparisonScreenshot>,
 ): VisualComparisonResult {
@@ -1138,7 +1138,7 @@ function mergeComparison(
             comparedAt,
         };
     }
-    const existing = artifact.results.find((item) => (
+    const existing = comparison.results.find((item) => (
         item.scenarioId === scenarioId && item.sourcePath === input.sourcePath
     ));
     const same = existing !== undefined
@@ -1155,24 +1155,24 @@ function mergeComparison(
     if (same) {
         return existing;
     }
-    if (artifact.status !== "open") {
+    if (comparison.status !== "open") {
         throw new Error("finalized visual comparison artifact cannot be changed");
     }
-    if (comparedAt < artifact.updatedAt) {
+    if (comparedAt < comparison.updatedAt) {
         throw new Error("visual comparison timestamp cannot move backward");
     }
-    const order = new Map(artifact.requirements.map((item, index) => [
+    const order = new Map(comparison.requirements.map((item, index) => [
         `${item.scenarioId}:${item.sourcePath}`,
         index,
     ] as const));
-    artifact.results = [
-        ...artifact.results.filter((item) => !(item.scenarioId === scenarioId && item.sourcePath === input.sourcePath)),
+    comparison.results = [
+        ...comparison.results.filter((item) => !(item.scenarioId === scenarioId && item.sourcePath === input.sourcePath)),
         result,
     ].sort((left, right) => (
         order.get(`${left.scenarioId}:${left.sourcePath}`)!
         - order.get(`${right.scenarioId}:${right.sourcePath}`)!
     ));
-    artifact.updatedAt = comparedAt;
+    comparison.updatedAt = comparedAt;
     return result;
 }
 
@@ -1183,29 +1183,29 @@ function mergeComparison(
  * @param finalizedAt 封存时间
  * @returns 已封存的视觉比较产物
  */
-export function finalizeVisualComparisonArtifact(
+export function finalizeVisualComparison(
     runDir: string,
     finalizedAt = new Date().toISOString(),
-): VisualComparisonArtifact {
+): VisualComparison {
     return updateVisual(location(runDir), (content) => {
-        const artifact = parseVisualComparison(runDir, content);
-        if (artifact.status === "finalized") {
-            return artifact;
+        const comparison = parseVisualComparison(runDir, content);
+        if (comparison.status === "finalized") {
+            return comparison;
         }
-        if (!isCanonicalIsoTimestamp(finalizedAt) || finalizedAt < artifact.updatedAt) {
+        if (!isCanonicalIsoTimestamp(finalizedAt) || finalizedAt < comparison.updatedAt) {
             throw new Error("invalid visual comparison finalization timestamp");
         }
-        const completed = new Set(artifact.results.map((item) => `${item.scenarioId}:${item.sourcePath}`));
-        const missing = artifact.requirements
+        const completed = new Set(comparison.results.map((item) => `${item.scenarioId}:${item.sourcePath}`));
+        const missing = comparison.requirements
             .map((item) => `${item.scenarioId}:${item.sourcePath}`)
             .filter((key) => !completed.has(key));
         if (missing.length > 0) {
             throw new Error(`missing visual comparisons: ${missing.join(", ")}`);
         }
-        artifact.status = "finalized";
-        artifact.overall = expectedOverall(artifact.results);
-        artifact.updatedAt = finalizedAt;
-        artifact.finalizedAt = finalizedAt;
-        return artifact;
+        comparison.status = "finalized";
+        comparison.overall = expectedOverall(comparison.results);
+        comparison.updatedAt = finalizedAt;
+        comparison.finalizedAt = finalizedAt;
+        return comparison;
     });
 }

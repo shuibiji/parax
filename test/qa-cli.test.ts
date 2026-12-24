@@ -7,10 +7,10 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {basename, dirname, join, normalize} from "node:path";
 
-import {readQaRun} from "../lib/artifacts/qa-artifact";
-import {readVisualComparisonArtifact} from "../lib/artifacts/qa-visual-comparison";
+import {readQaRun} from "../lib/services/qa";
+import {readVisualComparison} from "../lib/services/qa-visual-comparison";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {replaceApprovedMockups, writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {replaceApprovedMockups, writePlanning} from "../lib/services/plan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from(
@@ -741,7 +741,7 @@ Then the approved dashboard is visible
         expect(record.status).toBe("PASS");
         expect(record.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
         expect(record.evidence[1]!.path).toBe(`parax-qa://${basename(created.runDir)}/visual`);
-        expect(readVisualComparisonArtifact(join(created.runDir, "evidence", "visual"))).toMatchObject({
+        expect(readVisualComparison(join(created.runDir, "evidence", "visual"))).toMatchObject({
             owner: {type: "qa"},
             status: "finalized",
             overall: "PASS",

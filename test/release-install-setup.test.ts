@@ -348,8 +348,8 @@ describe("release archive installation configures Claude as a local skills-dir p
             "lib/browser/browser-state.ts",
             "lib/browser/browser-xvfb.ts",
             "lib/recovery/claude-recovery.ts",
-            "lib/artifacts/qa-artifact.ts",
-            "lib/artifacts/qa-execution.ts",
+            "lib/services/qa.ts",
+            "lib/services/qa-execution.ts",
             "lib/platform/skill-routing-rules.ts",
             "lib/platform/skill-routing-files.ts",
         ]) {

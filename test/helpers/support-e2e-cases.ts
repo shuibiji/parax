@@ -37,7 +37,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/agents/driver.ts",
             "lib/agents/routes.ts",
             "lib/agents/catalog.ts",
-            "lib/artifacts/version-artifact.ts",
+            "lib/services/version.ts",
             "bin/parax-config.ts",
             "lib/orchestrator/runtime-types.ts",
             "lib/db",

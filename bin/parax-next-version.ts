@@ -11,8 +11,8 @@ import {
     cmpVersion,
     parseVersionContent,
     parseVersionValue,
-    resolveVersionArtifactPath,
-} from "../lib/artifacts/version-artifact.ts";
+    resolveVersionPath as resolveVersionFile,
+} from "../lib/services/version.ts";
 
 // 版本提升级别
 type Bump = "major" | "minor" | "patch";
@@ -165,7 +165,7 @@ function runCommand(
  * @returns 相对仓库根目录的版本文件路径
  */
 function resolveVersionPath(override: string | undefined, repoRoot: string): string {
-    return resolveVersionArtifactPath(repoRoot, override).relativePath;
+    return resolveVersionFile(repoRoot, override).relativePath;
 }
 
 /**

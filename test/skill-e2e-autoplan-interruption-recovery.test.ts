@@ -4,7 +4,7 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, writeFileSync} from "node:fs";
 import {basename, join, normalize} from "node:path";
-import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {readStoredPlan} from "../lib/services/plan.ts";
 import {planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {spawnSync} from "node:child_process";

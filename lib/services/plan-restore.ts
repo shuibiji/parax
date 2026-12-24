@@ -2,7 +2,7 @@
  * @fileoverview 保存和读取绑定正式方案的自动规划恢复点
  */
 import {newId, parsePlanRef, utcNow, type PlanRestoreRow} from "../db";
-import {parsePlanArtifact, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "./plan-artifact.ts";
+import {parsePlan, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "./plan.ts";
 
 /**
  * 在同一事务内捕获当前正式正文
@@ -43,7 +43,7 @@ export function readRestore(root: string, slug: string, id: string, key?: string
     if (key && key !== row.plan_key) {
         throw new Error("PLAN: RESTORE_POINT_MISMATCH");
     }
-    parsePlanArtifact(row.original_plan);
+    parsePlan(row.original_plan);
     return {restorePath: id, captured: row.captured_at.replace(/\.\d{3}Z$/, "Z"), branch: row.branch,
         commit: row.commit_sha, originalPlan: row.original_plan};
 }

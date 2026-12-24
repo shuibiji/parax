@@ -9,8 +9,8 @@ import {chromium} from "playwright";
 
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {fixtureDesignRow, reviseDesignMockups} from "./helpers/design-plan-e2e-fixture.ts";
-import {mockupPaths, readStoredPlan, replaceApprovedMockups} from "../lib/artifacts/plan-artifact.ts";
-import {readDesignApproval, readDesignFeedback} from "../lib/design/design-artifact.ts";
+import {mockupPaths, readStoredPlan, replaceApprovedMockups} from "../lib/services/plan.ts";
+import {readDesignApproval, readDesignFeedback} from "../lib/design/design-records.ts";
 import {listDesignBoards, stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import {artifactObservability, imageGenerationIndex, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";

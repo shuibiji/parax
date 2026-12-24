@@ -5,11 +5,11 @@ import {describe, expect, test} from "bun:test";
 import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
-import {readStoredPlan, replaceImplementationTasks} from "../lib/artifacts/plan-artifact.ts";
+import {readStoredPlan, replaceImplementationTasks} from "../lib/services/plan.ts";
 
 import {
     addTodo, annotateTodoFixed, inspectTodos, readTodosSnapshot, todoId, todoStats,
-} from "../lib/artifacts/todos-artifact.ts";
+} from "../lib/services/todos.ts";
 import {
     type AgentSdkResult, type RunAgentSdkOptions, passThroughNonAskUserQuestion, resolveClaudeBinary,
     runAgentSdkTest,

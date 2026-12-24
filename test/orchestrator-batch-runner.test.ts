@@ -13,7 +13,7 @@ import {isProcessAlive} from "../lib/orchestrator/runtime-process";
 import {claimSlot} from "../lib/orchestrator/runtime-slots";
 import {claimJobForRun, createJobBatch, finishJobRun, listProjectJobs, markJobRunRunning, transitionJobStatus} from "../lib/orchestrator/runtime-store";
 import type {ExecutionMode} from "../lib/orchestrator/runtime-types";
-import {replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/artifacts/plan-artifact";
+import {replaceImplementationTasks, type ImplementationTaskDraft} from "../lib/services/plan";
 import {planBody, seedPlan} from "./helpers/artifact-handoff";
 
 const root = join(import.meta.dir, "..");

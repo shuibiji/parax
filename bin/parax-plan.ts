@@ -18,8 +18,8 @@ import {
     parseDesignSystem,
     readDesignSystemInputFile,
     renderDesignSystemInput,
-} from "../lib/design/design-system-artifact.ts";
-import {readRestore} from "../lib/artifacts/plan-restore-artifact.ts";
+} from "../lib/design/design-system.ts";
+import {readRestore} from "../lib/services/plan-restore.ts";
 import {formatPlanRef, parsePlanRef, type PlanRow} from "../lib/db";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, sanitizeBranch, slugify} from "../lib/config/settings.ts";
 import {
@@ -31,7 +31,7 @@ import {
     type PlanBaseDraft,
     type PlanBaseUpdate,
     type PlanBaseUpdateField,
-    parsePlanArtifact,
+    parsePlan,
     extractPlanBase,
     extractProposedDesign,
     closedObject,
@@ -50,7 +50,7 @@ import {
     replaceProposedDesign,
     replaceReviewReport,
     updatePlanBase,
-} from "../lib/artifacts/plan-artifact.ts";
+} from "../lib/services/plan.ts";
 
 // 同一秒内分配计划编号的最大尝试次数
 const PLAN_ALLOCATION_ATTEMPTS = 60;
@@ -65,7 +65,7 @@ interface PlanRevisionPaths {
 /**
  * 单次严格读取返回的完整计划快照
  */
-type PlanSnapshot = {planPath: string; body: string} & ReturnType<typeof parsePlanArtifact>;
+type PlanSnapshot = {planPath: string; body: string} & ReturnType<typeof parsePlan>;
 
 /**
  * 读取 Git 命令输出
@@ -201,7 +201,7 @@ function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
 function publishPlan(input: string): PlanSnapshot {
     const draft = parseAcceptedPlanInput(parseJsonText(input, "PLAN_INPUT"));
     const initialBody = replacePlanBase("", draft);
-    const initialFields = parsePlanArtifact(initialBody);
+    const initialFields = parsePlan(initialBody);
     const root = repositoryRoot();
     // 不在任何分支上时按 HEAD 处理
     const branch = gitOutput(["branch", "--show-current"], root) || "HEAD";
@@ -228,7 +228,7 @@ function publishPlan(input: string): PlanSnapshot {
         if (!available) {
             throw new Error("PLAN: NAME_ALLOCATION_EXHAUSTED");
         }
-        const fields = prior ? parsePlanArtifact(content) : initialFields;
+        const fields = prior ? parsePlan(content) : initialFields;
         storePlan(db, projectId, actor, {
             key: available.value, branch, body: content, fields, supersedesId: prior?.id ?? null,
         });
@@ -423,7 +423,7 @@ function readPlanBaseDraft(path: string): ReturnType<typeof parsePlanBaseDraft> 
  */
 function validatedFields(body: string) {
     try {
-        return parsePlanArtifact(body);
+        return parsePlan(body);
     } catch (error) {
         throw new Error((error as Error).message.split("\n").map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
     }

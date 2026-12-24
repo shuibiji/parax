@@ -5,11 +5,11 @@
 import {join} from "node:path";
 import type {SearchFtsRow} from "../lib/db";
 import {ACTIVE_DECISION} from "../lib/decision-log";
-import {inspectDesignSystem} from "../lib/design/design-system-artifact";
-import {readPlanning} from "../lib/artifacts/plan-artifact";
+import {inspectDesignSystem} from "../lib/design/design-system";
+import {readPlanning} from "../lib/services/plan";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings";
 import {gitOutput} from "../lib/git";
-import {inspectTodos} from "../lib/artifacts/todos-artifact";
+import {inspectTodos} from "../lib/services/todos";
 
 // 搜索结果沿用项目内的五个公开字段
 type Document = Omit<SearchFtsRow, "project_id">;

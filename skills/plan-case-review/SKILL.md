@@ -608,7 +608,7 @@ Resolve the approved keys from the latest working snapshot in order, then open e
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {mockupPaths} = await import(`${root}/lib/artifacts/plan-artifact.ts`);
+const {mockupPaths} = await import(`${root}/lib/services/plan.ts`);
 const {paraxStateRoot} = await import(`${root}/lib/config/settings.ts`);
 const keys = (await Bun.stdin.json()).approvedMockups.map(row => row.path);
 console.log(JSON.stringify(mockupPaths(paraxStateRoot(), basename(dirname(plan)), keys)));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
@@ -660,7 +660,7 @@ Use the formal Plan reference and latest complete strict working snapshot. The w
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan, input] = process.argv.slice(1);
-const {savePlanCase} = await import(`${root}/lib/artifacts/case-artifact.ts`);
+const {savePlanCase} = await import(`${root}/lib/services/case.ts`);
 console.log(JSON.stringify(savePlanCase(plan, (await Bun.stdin.json()).body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
 ```
 

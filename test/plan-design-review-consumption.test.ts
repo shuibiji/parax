@@ -11,7 +11,7 @@ import {
     APPROVED_MOCKUPS_HEADING,
     extractApprovedMockups,
     replaceApprovedMockups,
-} from "../lib/artifacts/plan-artifact.ts";
+} from "../lib/services/plan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan.ts");
@@ -296,12 +296,12 @@ describe("Approved Mockups publication wiring", () => {
     test("review and ship keep design evidence informational rather than granting clearance", () => {
         const review = product("review");
         expect(review).toContain("Keep each approved row's original `path` as its CASE key.");
-        expect(review).toContain("To view images, use `mockupPaths` from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts` with the current `paraxStateRoot()`, the selected Plan's slug and `PLAN_SNAPSHOT.approvedMockups.map(row => row.path)`.");
+        expect(review).toContain("To view images, use `mockupPaths` from `${PARAX_ROOT}/lib/services/plan.ts` with the current `paraxStateRoot()`, the selected Plan's slug and `PLAN_SNAPSHOT.approvedMockups.map(row => row.path)`.");
         expect(review).toContain("For each applicable screen open the resolved PNG at its final row's index and compare the implementation with its `direction` and `notes`.");
         expect(review).toContain("No optional material: skip");
         expect(review).toContain("Ship reads the current review row and decides its own clearance");
         const ship = product("ship");
-        expect(ship).toContain("With the selected Plan's slug and `approvedMockups` from the frozen snapshot, call `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` from `${PARAX_ROOT}/lib/artifacts/plan-artifact.ts`.");
+        expect(ship).toContain("With the selected Plan's slug and `approvedMockups` from the frozen snapshot, call `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` from `${PARAX_ROOT}/lib/services/plan.ts`.");
         expect(ship).toContain("For each relevant screen use its final approved row's `direction` and `notes` and open the resolved PNG at the same row index.");
         expect(ship).toContain("Optional omissions do not gate release");
         expect(ship).toContain("prior clearance never replaces the current pre-landing review");

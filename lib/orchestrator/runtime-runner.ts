@@ -13,12 +13,12 @@ import {
     withSqliteBusyRetry, withTransaction, type JobRow, type JobRunRow,
 } from "../db";
 import {filterByScope, readActive} from "../decision-log";
-import {projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
+import {projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
 import {
     checkQaRunSnapshot, QA_NOT_APPLICABLE, QA_PLAN_INPUTS_UNAVAILABLE, QA_RUNS_DIR, QA_UNVERIFIED, QA_WORKTREE_CHANGED,
     qaSourceCommit, qaSourceDirty, readQaRun, type QaRun,
-} from "../artifacts/qa-artifact";
+} from "../services/qa";
 import {GUARD_EVENT} from "./mode-guard";
 import {checkManagedReceipt, type ManagedEvent} from "./mode-autopilot";
 import {guidedNext, guidedReady, guidedSkill, planContext, type GuidedState} from "./mode-guided";

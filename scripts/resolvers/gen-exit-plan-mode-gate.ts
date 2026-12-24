@@ -2,7 +2,7 @@
  * @fileoverview 构建退出计划模式前的阻断检查
  */
 
-import {PLAN_REVIEW_PHASES} from "../../lib/artifacts/plan-artifact";
+import {PLAN_REVIEW_PHASES} from "../../lib/services/plan";
 
 /**
  * 生成计划评审和 codex 入口使用的退出检查

@@ -60,7 +60,7 @@ import {
     readRuntimeOwnership,
     UPDATE_STATE_FILES,
 } from "../lib/platform/ownership.ts";
-import {VERSION_PATTERN} from "../lib/artifacts/version-artifact.ts";
+import {VERSION_PATTERN} from "../lib/services/version.ts";
 import {validateAllConfigs} from "../scripts/host-config.ts";
 
 // 当前 ParaX 包根目录

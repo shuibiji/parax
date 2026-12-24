@@ -2,7 +2,7 @@
  * @fileoverview 构建评审和实现流程的反捷径规则
  */
 
-import {PLAN_REVIEW_PHASES} from "../../lib/artifacts/plan-artifact";
+import {PLAN_REVIEW_PHASES} from "../../lib/services/plan";
 
 // Review 使用的代码评审规则
 const REVIEW_CLAUSE = `**Anti-shortcut clause:** The recorded review result is the OUTPUT of handling each finding,

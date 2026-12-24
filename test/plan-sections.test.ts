@@ -23,7 +23,7 @@ import {
     replacePlanRestorePoint,
     replaceReviewReport,
     updatePlanBase,
-} from "../lib/artifacts/plan-artifact.ts";
+} from "../lib/services/plan.ts";
 import {checkPlanArtifactShape} from "./helpers/artifact-handoff.ts";
 
 const DESIGN = [

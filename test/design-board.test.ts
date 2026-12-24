@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
-import {parseDesignFeedback} from "../lib/design/design-artifact.ts";
+import {parseDesignFeedback} from "../lib/design/design-records.ts";
 import {PNG_1X1_RGBA_BASE64} from "./helpers/test-png-samples.ts";
 
 const TINY_PNG = Buffer.from(PNG_1X1_RGBA_BASE64, "base64");

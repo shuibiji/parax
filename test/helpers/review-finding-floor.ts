@@ -1,7 +1,7 @@
 /**
  * @fileoverview 提供评审发现底线的报告与台账检查函数
  */
-import {extractPlanBase, readStoredPlan} from "../../lib/artifacts/plan-artifact.ts";
+import {extractPlanBase, readStoredPlan} from "../../lib/services/plan.ts";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import {expect} from "bun:test";
 import {execFileSync} from "node:child_process";

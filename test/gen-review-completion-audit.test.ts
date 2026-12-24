@@ -9,7 +9,7 @@ import {join} from "node:path";
 
 import {getHostConfig} from "../hosts";
 import {withParaxDb} from "../lib/db";
-import {readPlanning} from "../lib/artifacts/plan-artifact.ts";
+import {readPlanning} from "../lib/services/plan.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {RESOLVERS} from "../scripts/resolvers";

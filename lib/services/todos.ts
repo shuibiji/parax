@@ -10,7 +10,7 @@ import {
 import {basename, dirname, join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../atomic-file.ts";
-import {VERSION_PATTERN} from "./version-artifact.ts";
+import {VERSION_PATTERN} from "./version.ts";
 
 // 待办工作量等级
 export type TodoEffort = "S" | "M" | "L" | "XL";

@@ -10,7 +10,7 @@ import {basename, dirname, join} from "node:path";
 import {getHostConfig} from "../hosts/index.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
-import {replaceApprovedMockups, replaceReviewReport} from "../lib/artifacts/plan-artifact.ts";
+import {replaceApprovedMockups, replaceReviewReport} from "../lib/services/plan.ts";
 import {caseReviewBlock as block, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");

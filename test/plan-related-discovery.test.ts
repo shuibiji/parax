@@ -13,7 +13,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {PLAN_BASE_SECTION_FIELDS} from "../lib/artifacts/plan-artifact.ts";
+import {PLAN_BASE_SECTION_FIELDS} from "../lib/services/plan.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan.ts");

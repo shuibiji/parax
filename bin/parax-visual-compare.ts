@@ -16,20 +16,20 @@ import {basename, join, resolve} from "node:path";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {codexChildEnv} from "../lib/agents/codex.ts";
 import {
-    createVisualComparisonArtifact,
-    finalizeVisualComparisonArtifact,
-    readVisualComparisonArtifact,
+    createVisualComparison,
+    finalizeVisualComparison,
+    readVisualComparison,
     recordVisualComparison,
     recordVisualComparisons,
     type VisualComparisonAnalysis,
     type VisualComparisonContext,
     type VisualComparisonStatus,
-} from "../lib/artifacts/qa-visual-comparison.ts";
-import {extractCaseVisualTargets} from "../lib/artifacts/case-visual-target.ts";
-import {qaProjectSlug} from "../lib/artifacts/qa-artifact.ts";
+} from "../lib/services/qa-visual-comparison.ts";
+import {extractCaseVisualTargets} from "../lib/services/case-visual-target.ts";
+import {qaProjectSlug} from "../lib/services/qa.ts";
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git.ts";
-import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/services/plan.ts";
 import {readPlanCase} from "./parax-review-log.ts";
 
 /**
@@ -150,7 +150,7 @@ function initArtifact(): number {
     if (ownerType !== "qa") {
         throw new Error("VISUAL_COMPARISON_OWNER_TYPE must be qa");
     }
-    const artifact = createVisualComparisonArtifact({
+    const artifact = createVisualComparison({
         runDir,
         owner: {type: ownerType, id: requiredEnv("VISUAL_COMPARISON_OWNER_ID")},
         context: contextForPlan(planPath, selectedCase.path),
@@ -292,12 +292,12 @@ function dispatch(argv: readonly string[]): number {
         case "compare":
             return compare();
         case "finalize": {
-            const artifact = finalizeVisualComparisonArtifact(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
+            const artifact = finalizeVisualComparison(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
             process.stdout.write(`${JSON.stringify(artifact)}\n`);
             return exitFor(artifact.overall!);
         }
         case "read": {
-            const artifact = readVisualComparisonArtifact(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
+            const artifact = readVisualComparison(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
             process.stdout.write(`${JSON.stringify(artifact)}\n`);
             return 0;
         }

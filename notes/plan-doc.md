@@ -438,7 +438,7 @@ Section self-check 后引用 [Capture Learnings](scripts/resolvers/gen-capture-l
 
 ## 5. Formal Plan
 
-正式 Plan 由 `/parax:plan` 产出，也是所有规划评审、设计 Skill、plan-case-review 和下游 Skill 共用的读写对象。结构由 `lib/artifacts/plan-artifact.ts` 和 `bin/parax-plan.ts` 保证，模型只提供语义内容。本节拥有整份 Plan 的容器、节点顺序和通用修订接口；基础字段及其标题映射引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md) 对应的现有定义，扩展节点的内容结构引用下表所列生产者合同，不在消费者合同重复定义。
+正式 Plan 由 `/parax:plan` 产出，也是所有规划评审、设计 Skill、plan-case-review 和下游 Skill 共用的读写对象。结构由 `lib/services/plan.ts` 和 `bin/parax-plan.ts` 保证，模型只提供语义内容。本节拥有整份 Plan 的容器、节点顺序和通用修订接口；基础字段及其标题映射引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md) 对应的现有定义，扩展节点的内容结构引用下表所列生产者合同，不在消费者合同重复定义。
 
 正式引用和可读编号：
 

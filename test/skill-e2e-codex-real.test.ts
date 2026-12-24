@@ -20,7 +20,7 @@ import {delimiter, isAbsolute, join, relative} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 import {applyConfigChanges, currentConfigMenuSpecs} from "../bin/parax-config.ts";
-import {readPlanning} from "../lib/artifacts/plan-artifact.ts";
+import {readPlanning} from "../lib/services/plan.ts";
 import {readUserConfig, writeProjectSettings} from "../lib/config/settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";

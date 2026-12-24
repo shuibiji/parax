@@ -1,11 +1,11 @@
 /**
  * @fileoverview 校验半自动档入口和方案准入条件，交接批次上下文并选择下一步
  */
-import {checkPlanCaseBody, readPlanCase} from "../artifacts/case-artifact";
+import {checkPlanCaseBody, readPlanCase} from "../services/case";
 import {withParaxDbReadOnly, type JobRow} from "../db";
 import {filterByScope, readActive} from "../decision-log";
-import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow, storedSnapshot} from "../artifacts/plan-artifact";
-import type {QaRun} from "../artifacts/qa-artifact";
+import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
+import type {QaRun} from "../services/qa";
 import {caseUpdate, latestPhase, planReviews} from "./runtime-evidence";
 import {ENG_REVIEW_MAX_AGE_MS, type JobSkill} from "./runtime-types";
 

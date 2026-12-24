@@ -115,8 +115,8 @@ describe("repeatability mutation guards", () => {
             "test/skill-routing-files.test.ts",
             "test/safety-branch-guard.test.ts",
             "test/setup-cli-profiles.test.ts",
-            "test/qa-artifact.test.ts",
-            "test/design-artifact.test.ts",
+            "test/qa.test.ts",
+            "test/design-records.test.ts",
             "test/design-finalized.test.ts",
         ]);
         expect(baseline.exitCode, baseline.output).toBe(0);
@@ -146,16 +146,16 @@ describe("repeatability mutation guards", () => {
             ["test/setup-cli-profiles.test.ts"],
         );
         expectMutationFailure(
-            "lib/artifacts/qa-artifact.ts",
+            "lib/services/qa.ts",
             "        if (JSON.stringify(existing) === JSON.stringify(record)) {\n            return run;\n        }",
             "        if (false) {\n            return run;\n        }",
-            ["test/qa-artifact.test.ts"],
+            ["test/qa.test.ts"],
         );
         expectMutationFailure(
-            "lib/design/design-artifact.ts",
+            "lib/design/design-records.ts",
             "meta_json = excluded.meta_json",
             "meta_json = parax_designs.meta_json",
-            ["test/design-artifact.test.ts"],
+            ["test/design-records.test.ts"],
         );
         expectMutationFailure(
             "lib/design/design-finalized.ts",

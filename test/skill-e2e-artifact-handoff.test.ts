@@ -5,7 +5,7 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
-import {checkCaseShape} from "../lib/artifacts/case-shape.ts";
+import {checkCaseShape} from "../lib/services/case-shape.ts";
 import {caseReceipt, caseSavedAndRead, handoffCase, publishHandoffPlan, seedHandoffPlanReview} from "./helpers/artifact-handoff.ts";
 import {measureStages} from "./helpers/stage-eval-attribution.ts";
 import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";

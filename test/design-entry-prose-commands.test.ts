@@ -1,7 +1,7 @@
 /**
  * @fileoverview 执行两个设计入口生成正文中的产物读写命令
  */
-import {readDesignApproval} from "../lib/design/design-artifact.ts";
+import {readDesignApproval} from "../lib/design/design-records.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -10,9 +10,9 @@ import {delimiter, dirname, join} from "node:path";
 
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
-import {parseDesignSystem, renderDesignSystemInput} from "../lib/design/design-system-artifact.ts";
+import {parseDesignSystem, renderDesignSystemInput} from "../lib/design/design-system.ts";
 import {planBody, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
-import {readPlanning, replaceApprovedDesignDirection, replaceApprovedMockups, replaceFailureModes, replaceProposedDesign} from "../lib/artifacts/plan-artifact.ts";
+import {readPlanning, replaceApprovedDesignDirection, replaceApprovedMockups, replaceFailureModes, replaceProposedDesign} from "../lib/services/plan.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");

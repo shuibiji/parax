@@ -6,7 +6,7 @@ import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {applyConfigChanges} from "../bin/parax-config.ts";
-import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {readStoredPlan} from "../lib/services/plan.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";

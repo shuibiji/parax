@@ -3,7 +3,7 @@
  */
 import type {Database} from "bun:sqlite";
 import {existsSync, readFileSync} from "node:fs";
-import {PLAN_REVIEW_PHASES} from "../artifacts/plan-artifact";
+import {PLAN_REVIEW_PHASES} from "../services/plan";
 import {
     applyGate, applyJobGuard, APPROVAL_SOURCE, GUARD_EVENT, hasFinalApproval, type GoalGate, type GuardEvent, type GuardResult,
 } from "./mode-guard";

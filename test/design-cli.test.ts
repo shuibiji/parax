@@ -9,8 +9,8 @@ import {delimiter, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
-import {saveDesign} from "../lib/design/design-artifact.ts";
-import {writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {saveDesign} from "../lib/design/design-records.ts";
+import {writePlanning} from "../lib/services/plan.ts";
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
