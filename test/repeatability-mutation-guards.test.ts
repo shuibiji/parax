@@ -30,6 +30,7 @@ const COPY_PATHS = [
     "skills",
     "test",
     "CHANGELOG.md",
+    "PARAX.md",
     "VERSION",
     "eslint.config.mjs",
     "llms.txt",

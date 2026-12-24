@@ -9,7 +9,7 @@ import {fileURLToPath} from "node:url";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 
-import {getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
+import {getConfigValue, PARAX_ENV, paraxStateRoot} from "../lib/config/settings.ts";
 
 // 当前脚本目录
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -17,10 +17,20 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PKG_PATH = join(SCRIPT_DIR, "..", "package.json");
 
 /**
+ * 升级检查时将全空白的状态根目录视为未设置
+ */
+function upgradeStateEnv(): NodeJS.ProcessEnv {
+    if (process.env[PARAX_ENV.STATE_ROOT]?.trim() === "") {
+        return {...process.env, [PARAX_ENV.STATE_ROOT]: ""};
+    }
+    return process.env;
+}
+
+/**
  * 按本次调用的状态根定位升级文件
  */
 function updateFiles() {
-    const root = paraxStateRoot();
+    const root = paraxStateRoot(upgradeStateEnv());
     return {
         cache: join(root, UPDATE_STATE_FILES.cache),
         marker: join(root, UPDATE_STATE_FILES.marker),
@@ -388,7 +398,7 @@ function cacheMinutesOld(entry: CacheEntry): number {
  */
 function updateCheckEnabled(): boolean {
     try {
-        return getConfigValue("update_check") === "true";
+        return getConfigValue("update_check", upgradeStateEnv()) === "true";
     } catch {
         return false;
     }
