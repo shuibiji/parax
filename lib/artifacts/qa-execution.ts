@@ -6,7 +6,7 @@ import {existsSync, realpathSync} from "node:fs";
 import path, {basename, dirname, isAbsolute, join} from "node:path";
 
 import {validateBrowserNavigationUrl} from "../browser/browser-commands.ts";
-import {BROWSER_LAUNCH_ENV} from "../browser/browser-state.ts";
+import {BROWSER_LAUNCH_ENV, BROWSER_REPO_ROOT_ENV} from "../browser/browser-state.ts";
 import {PARAX_ENV} from "../config/settings.ts";
 import {
     QA_INTERNAL_ID,
@@ -131,7 +131,7 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 const BROWSER_ENV = [
     PARAX_ENV.STATE_ROOT, PARAX_ENV.PROJECT_SLUG, BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE,
     BROWSER_LAUNCH_ENV.EXECUTABLE_PATH, BROWSER_LAUNCH_ENV.CDP_ENDPOINT, "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
-    BROWSER_LAUNCH_ENV.HEADLESS, "PARAX_BROWSER_REPO_ROOT", "XDG_RUNTIME_DIR",
+    BROWSER_LAUNCH_ENV.HEADLESS, BROWSER_REPO_ROOT_ENV, "XDG_RUNTIME_DIR",
 ] as const;
 // 可在只读目标上执行的请求方法
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

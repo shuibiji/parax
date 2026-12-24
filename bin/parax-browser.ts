@@ -7,6 +7,7 @@ import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright";
 
+import {QA_RUNS_DIR} from "../lib/artifacts/qa-artifact.ts";
 import {
     BROWSER_REQUEST_COMMANDS,
     parseBrowserRequest,
@@ -649,7 +650,7 @@ async function main(argv: readonly string[]): Promise<void> {
                 context.repoRoot,
                 paths.browserDir,
                 join(context.stateRoot, "projects", context.slug, "designs"),
-                join(context.stateRoot, "projects", context.slug, "qa-runs"),
+                join(context.stateRoot, "projects", context.slug, QA_RUNS_DIR),
             ],
         });
         try {

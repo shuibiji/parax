@@ -22,6 +22,7 @@ import {basename, isAbsolute, join, resolve} from "node:path";
 
 import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./recovery.ts";
 import {paraxDbPath} from "../db";
+import {isCanonicalIsoTimestamp} from "../db/records.ts";
 import {writeFileAtomic} from "../atomic-file.ts";
 import {paraxStateRoot} from "../config/settings.ts";
 import {isProcessAlive, processCommand} from "../platform/process.ts";
@@ -175,22 +176,6 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * 判断文本是否是规范 ISO 时间
- * @param value 待检查值
- * @returns 是否为规范时间
- */
-function validIsoDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    try {
-        return new Date(value).toISOString() === value;
-    } catch {
-        return false;
-    }
-}
-
-/**
  * 判断值是否是正整数
  * @param value 待检查值
  * @returns 是否为正整数
@@ -223,7 +208,7 @@ function validWorker(
         && positiveInteger(worker.pid)
         && typeof worker.token === "string"
         && WORKER_TOKEN.test(worker.token)
-        && validIsoDate(worker.startedAt)
+        && isCanonicalIsoTimestamp(worker.startedAt)
         && worker.startedAt <= updatedAt;
 }
 
@@ -268,7 +253,7 @@ function validSession(value: unknown): value is ClaudeRecoverySession {
         && (state.failures as number) >= 0
         && (state.failures as number) <= MAX_RECOVERY_FAILURES
         && (state.lastError === null || typeof state.lastError === "string")
-        && validIsoDate(state.updatedAt)
+        && isCanonicalIsoTimestamp(state.updatedAt)
         && validWorker(state.worker, state.updatedAt)
         && (
             state.status === "resuming"

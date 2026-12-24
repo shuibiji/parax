@@ -9,7 +9,7 @@ import {getHostConfig} from "../hosts";
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {writeFileAtomic} from "../lib/atomic-file.ts";
 import {generateLlmsTxt, skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
-import {validateHostConfig, type HostConfig} from "./host-config.ts";
+import {CODEX_METADATA_FILE, validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
     condenseOpenAIShortDescription,
@@ -746,8 +746,8 @@ export function buildExternalSkill(
     if (host.generation.generateMetadata) {
         const {description} = extractNameAndDescription(content);
         files.push({
-            path: join(outputDir, "agents", "openai.yaml"),
-            rel: `${host.hostSubdir}/skills/${extName}/agents/openai.yaml`,
+            path: join(outputDir, "agents", CODEX_METADATA_FILE),
+            rel: `${host.hostSubdir}/skills/${extName}/agents/${CODEX_METADATA_FILE}`,
             content: generateOpenAIYaml(
                 formatOpenAIDisplayName(extName),
                 extName,

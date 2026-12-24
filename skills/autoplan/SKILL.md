@@ -1041,7 +1041,7 @@ PHASE_TASKS_FILE=${PHASE_RECEIPT#PHASE_TASKS_PUBLISHED=}
 bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?
 ```
 
-Retain each exact receipt. Compare the run ID in `path`, Plan key, phase, task count and ordered task values with the receipt and input. Preserve zero-task batches (`empty-run`). If publication succeeded but readback failed, reread only that run ID. Stop dependent work on failed comparison/publication. After all reads succeed, use the same applicable phase names for the published-source merge:
+Retain each exact receipt. `PHASE_TASKS_FILE` holds the `run_id` from `PHASE_TASKS_PUBLISHED`. Compare the run ID in `path`, Plan key, phase, task count and ordered task values with the receipt and input. Preserve zero-task batches (`empty-run`). If publication succeeded but readback failed, reread only that run ID. Stop dependent work on failed comparison/publication. After all reads succeed, use the same applicable phase names for the published-source merge:
 
 ```bash
 AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)

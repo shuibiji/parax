@@ -15,6 +15,7 @@ import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {slugCacheKey} from "../config/settings.ts";
 import {assertProjectSlug} from "../db";
+import {isCanonicalIsoTimestamp} from "../db/records.ts";
 import {
     withFileLock,
     writeFileAtomic,
@@ -249,22 +250,6 @@ function positiveInt(value: unknown): value is number {
 }
 
 /**
- * 检查值是否为规范的 ISO 日期
- * @param value 待检查值
- * @returns 是否为规范日期字符串
- */
-function validIsoDate(value: unknown): value is string {
-    if (typeof value !== "string") {
-        return false;
-    }
-    try {
-        return new Date(value).toISOString() === value;
-    } catch {
-        return false;
-    }
-}
-
-/**
  * 校验并规范化浏览器守护进程状态
  * @param value 待检查值
  * @param expectedSlug 状态路径对应的项目标识
@@ -283,7 +268,7 @@ function canonicalDaemonState(
         || !positiveInt(state.pid)
         || !positiveInt(state.port)
         || state.port > 65535
-        || !validIsoDate(state.startedAt)
+        || !isCanonicalIsoTimestamp(state.startedAt)
         || typeof state.runtimeVersion !== "string"
         || state.runtimeVersion.length === 0
         || state.commandMarker !== BROWSER_DAEMON_MARKER

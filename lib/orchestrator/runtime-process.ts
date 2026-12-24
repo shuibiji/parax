@@ -5,6 +5,7 @@ import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, w
 import {join} from "node:path";
 import {type AgentName, authFailureReason, runtimeBinEnv} from "../agents/driver";
 import {codexChildEnv} from "../agents/codex";
+import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state.ts";
 import {PARAX_ENV} from "../config/settings";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {newId, projectStateDir, utcNow, withSqliteBusyRetry} from "../db";
@@ -575,7 +576,7 @@ function spawnTool(options: RunOptions, stop: WatchdogStop, err: number) {
         delete env.CLAUDE_CODE_ENTRYPOINT;
     }
     env[PARAX_ENV.PROJECT_SLUG] = options.slug;
-    delete env.PARAX_BROWSER_REPO_ROOT;
+    delete env[BROWSER_REPO_ROOT_ENV];
     env[SUPERVISED_JOB_ID_ENV] = options.jobId;
     env[SESSION_KIND_ENV] = "spawned";
     if (stop) {

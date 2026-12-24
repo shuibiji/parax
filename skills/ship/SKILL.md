@@ -1013,15 +1013,16 @@ state checked in the earlier steps, never from this ledger.
 
 Substitute from earlier steps:
 - **COVERAGE_PCT**: coverage percentage from Step 7 (integer, or -1 if undetermined)
-- **PLAN_TOTAL**: total plan items extracted in Step 8 (0 if no plan file; **-1 if a plan
-  file exists but the audit never produced counts** — e.g. the Step 8 audit and its inline
-  fallback both failed and the user chose to skip)
-- **PLAN_DONE**: count of DONE + CHANGED items from Step 8 (same rule: 0 with no plan file,
-  **-1 when the audit could not produce counts**)
+- **PLAN_TOTAL / PLAN_DONE**: use the frozen mode and the Step 8 receipt.
+  - For `SHIP_MODE=standalone`, set `PLAN_TOTAL=0` and `PLAN_DONE=0`.
+  - For `SHIP_MODE=pipeline`, use the successful Step 8 receipt, including inline success:
+    `PLAN_TOTAL` is `total_items` and `PLAN_DONE` is `done + changed`.
+  - Only if both the audit and its inline fallback fail and the user explicitly chooses A to continue,
+    set `PLAN_TOTAL=-1` and `PLAN_DONE=-1`. On B or while undecided, do not record `shipped`.
 
 Never invent a number for these and never leave the literal `PLAN_TOTAL`/`PLAN_DONE` in the
 JSON. A guessed count makes the ledger row read as if delivery was verified; a leftover
-placeholder makes the JSON invalid, and the row is then silently missing altogether.
+placeholder makes the JSON invalid and the writer rejects it. Report the ledger error.
 - **verification_result**: "pass", "fail", or "skipped" from Step 8.1
 - **qa_run_id / qa_result / qa_unverified**: values from the final applicable bounded Ship QA receipt used in the PR. Use
   `none`, `NOT_APPLICABLE`, and `0` only for standalone mode or a valid Plan without CASE. A release-risk
