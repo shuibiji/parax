@@ -2,7 +2,7 @@
  * @fileoverview 回放 Codex 主会话事件，验证断流诊断、撤销和手动取消
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 
@@ -97,6 +97,25 @@ test("requires an explicit ParaX skill in the current main turn and project", ()
     send({...submit, turn_id: "turn-b", prompt: "ordinary work"});
     send(failure);
     expect(inspectCodexRecovery(env).sessions).toBe(0);
+});
+
+test("ignores a late failure when the session file is truncated", () => {
+    send(submit);
+    const path = join(dir, "codex-recovery/sessions/session-a.json");
+    writeFileSync(path, '{"turnId":');
+    send(failure);
+    expect(readFileSync(path, "utf8")).toBe('{"turnId":');
+});
+
+test("creates private session files and restores private permissions on failure and retry", () => {
+    const path = join(dir, "codex-recovery/sessions/session-a.json");
+    send(submit);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    for (const event of [failure, {...request, hook_event_name: "PreModelRequest"}]) {
+        chmodSync(path, 0o644);
+        send(event);
+        expect(statSync(path).mode & 0o777).toBe(0o600);
+    }
 });
 
 test("records transient attempts without starting resume and clears each diagnosis on retry", () => {

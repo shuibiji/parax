@@ -15,7 +15,7 @@ interface HookStdin {
     hook_event_name?: string;
     tool_name?: string;
     tool_response?: unknown;
-    error?: string;
+    error?: unknown;
     is_interrupt?: boolean;
 }
 
@@ -102,7 +102,9 @@ async function main(): Promise<void> {
         return defer(event);
     }
     if (event === "PostToolUseFailure") {
-        if (stdin.is_interrupt || !stdin.error?.trim()) {
+        const {error} = stdin;
+        const hasError = typeof error === "string" ? error.trim().length > 0 : Boolean(error);
+        if (stdin.is_interrupt || !hasError) {
             return defer(event);
         }
     } else if (!isErrorResponse(stdin.tool_response)) {

@@ -6,6 +6,7 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {handleAgyRecoveryHook} from "../lib/recovery/agy-recovery.ts";
 import {RECOVERY_PROMPT} from "../lib/recovery/recovery.ts";
 import {directiveFor} from "../lib/platform/question-fallback.ts";
 
@@ -219,15 +220,44 @@ test("AGY question fallback preserves answers and cancellation but replaces erro
         .toEqual({overwriteResult: directiveFor("spawned")});
 });
 
-test("Stop resumes only the interrupted active ParaX main turn once, never during a question", () => {
+test("AGY question fallback checks non-string errors without treating them as cancellations", () => {
+    const event = {hookEventName: "PostToolUse", toolCall: {name: "ask_question"}, result: "A1: Red"};
+    for (const error of [{message: "failed"}, true, ["user cancelled ask_question"]]) {
+        expect(hook("question-fallback-hook", {...event, error}, {PARAX_SESSION_KIND: "interactive"}))
+            .toEqual({overwriteResult: directiveFor("interactive")});
+    }
+    for (const error of [false, "   "]) {
+        expect(hook("question-fallback-hook", {...event, error})).toEqual({});
+    }
+});
+
+/**
+ * 构造 AGY 主会话执行技能时中断的事件和转录记录
+ */
+function interruptedTurn() {
     const transcriptPath = join(home, "transcript_full.jsonl");
     const lastUserInput = "/parax:parax-careful test";
     const user = {type: "USER_INPUT", source: "USER_EXPLICIT", content: `<USER_REQUEST>\n${lastUserInput}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n/parax:parax-careful is a [Slash Command]:\n<SKILL>The user has explicitly invoked the (parax:parax-careful) skill.\n</SKILL>\n</ADDITIONAL_METADATA>`};
     const event = {hookEventName: "Stop", conversationId: "one", rootConversationId: "one", lastUserInput,
         transcriptPath, terminationReason: "ERROR", error: "request failed: HTTP 503", continuationActive: false, executionNum: 0};
+    return {event, user, transcriptPath, lastUserInput};
+}
+
+test("direct recovery declines missing, empty and damaged transcripts", () => {
+    const {event, user, transcriptPath} = interruptedTurn();
+    expect(handleAgyRecoveryHook(event, env)).toEqual({});
+    for (const text of ["", "   ", `${JSON.stringify(user)}\n{`]) {
+        writeFileSync(transcriptPath, text);
+        expect(handleAgyRecoveryHook(event, env)).toEqual({});
+    }
+});
+
+test("Stop resumes only the interrupted active ParaX main turn once, never during a question", () => {
+    const {event, user, transcriptPath, lastUserInput} = interruptedTurn();
     expect(hook("recovery-hook", event)).toEqual({});
     writeFileSync(transcriptPath, JSON.stringify(user));
     expect(hook("recovery-hook", event)).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
+    expect(handleAgyRecoveryHook(event, {...env, PARAX_SUPERVISED_JOB_ID: "job-123"})).toEqual({});
     expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "job-123"})).toEqual({});
     expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "   "})).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
     expect(existsSync(join(home, ".parax"))).toBe(false);

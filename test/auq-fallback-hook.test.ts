@@ -129,8 +129,18 @@ mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));
         }
     });
 
+    test("injects the question fallback for object and boolean errors", () => {
+        for (const error of [{message: "failed"}, true]) {
+            const hook = output({
+                hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion", error,
+            }, {PARAX_SESSION_KIND: "spawned"});
+            expect(hook.hookSpecificOutput?.hookEventName).toBe("PostToolUseFailure");
+            expect(hook.hookSpecificOutput?.additionalContext).toContain("SESSION_KIND=spawned");
+        }
+    });
+
     test("an interrupted question or a failure without an error echoes only the event", () => {
-        for (const payload of [{error: "interrupted", is_interrupt: true}, {tool_response: null}]) {
+        for (const payload of [{error: "interrupted", is_interrupt: true}, {tool_response: null}, {error: false}, {error: "   "}]) {
             for (const kind of ["spawned", "interactive"]) {
                 expect(output({hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion", ...payload}, {PARAX_SESSION_KIND: kind})).toEqual({
                     hookSpecificOutput: {hookEventName: "PostToolUseFailure"},

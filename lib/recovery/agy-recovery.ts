@@ -3,7 +3,7 @@
  */
 import {readFileSync} from "node:fs";
 import {hasAgyAnswers} from "../platform/question-fallback.ts";
-import {isApiRecoveryEnabled, isTransientApiErrorMessage, RECOVERY_PROMPT} from "./recovery.ts";
+import {isApiRecoveryEnabled, isSupervisedSession, isTransientApiErrorMessage, RECOVERY_PROMPT} from "./recovery.ts";
 
 interface AgyRecoveryHookInput {
     hookEventName: string;
@@ -37,22 +37,26 @@ function activeTurn(path: string, prompt: string): boolean {
     }
     let waiting = false;
     let active = false;
-    for (const line of readFileSync(path, "utf8").trim().split("\n")) {
-        const step = JSON.parse(line);
-        if (step.type === "USER_INPUT") {
-            active = step.source === "USER_EXPLICIT"
-                && step.content.startsWith(`<USER_REQUEST>\n${prompt}\n</USER_REQUEST>`)
-                && step.content.includes(`\n${command} is a [Slash Command]:\n<SKILL>`);
-            waiting = false;
-        } else if (active && step.type === "PLANNER_RESPONSE") {
-            for (const call of step.tool_calls ?? []) {
-                if (call.name === "ask_question") {
-                    waiting = true;
+    try {
+        for (const line of readFileSync(path, "utf8").trim().split("\n")) {
+            const step = JSON.parse(line);
+            if (step.type === "USER_INPUT") {
+                active = step.source === "USER_EXPLICIT"
+                    && step.content.startsWith(`<USER_REQUEST>\n${prompt}\n</USER_REQUEST>`)
+                    && step.content.includes(`\n${command} is a [Slash Command]:\n<SKILL>`);
+                waiting = false;
+            } else if (active && step.type === "PLANNER_RESPONSE") {
+                for (const call of step.tool_calls ?? []) {
+                    if (call.name === "ask_question") {
+                        waiting = true;
+                    }
                 }
+            } else if (waiting && step.type === "GENERIC" && step.status === "DONE") {
+                waiting = !hasAgyAnswers(step.content);
             }
-        } else if (waiting && step.type === "GENERIC" && step.status === "DONE") {
-            waiting = !hasAgyAnswers(step.content);
         }
+    } catch {
+        return false;
     }
     return active && !waiting;
 }
@@ -66,7 +70,8 @@ export function handleAgyRecoveryHook(
     input: AgyRecoveryHookInput,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): {decision: "continue"; reason: string} | Record<string, never> {
-    if (input.hookEventName !== "Stop" || !input.conversationId || input.conversationId !== input.rootConversationId
+    if (isSupervisedSession(env) || input.hookEventName !== "Stop"
+        || !input.conversationId || input.conversationId !== input.rootConversationId
         || input.terminationReason !== "ERROR" || input.continuationActive !== false || input.executionNum !== 0
         || !isTransientApiErrorMessage(input.error) || !activeTurn(input.transcriptPath, input.lastUserInput)
         || !isApiRecoveryEnabled(env)) {

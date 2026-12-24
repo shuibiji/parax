@@ -5,6 +5,7 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
+import {buildMonitorSnapshot} from "../lib/orchestrator/monitor-view.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -292,15 +293,21 @@ test("refreshes the AGY release and rolls back both trees on failed repair", () 
     expect(readFileSync(join(install, "current-version"), "utf8").trim()).toBe(manifest.version);
 }, 30_000);
 
-test("routes recovery status and cancellation by host and defaults to Claude", () => {
+test("routes recovery status and cancellation by host and defaults to Claude", async () => {
     const sessions = join(env.PARAX_STATE_ROOT, "codex-recovery/sessions");
     mkdirSync(sessions, {recursive: true});
     const record = {sessionId: "sample", status: "failed"};
     writeFileSync(join(sessions, "sample.json"), JSON.stringify(record));
+    writeFileSync(join(sessions, "broken.json"), '{"sessionId":');
+    writeFileSync(join(sessions, "array.json"), "[]");
+    writeFileSync(join(sessions, "null.json"), "null");
+    writeFileSync(join(sessions, "number.json"), "1");
+    mkdirSync(join(sessions, "unreadable.json"));
     const claude = {sessions: 0, waiting: 0, resuming: 0, stale: 0, malformed: 0, records: []};
     expect(JSON.parse(run([...CLI, "recovery", "status"]))).toEqual(claude);
     expect(JSON.parse(run([...CLI, "recovery", "status", "--host", "claude"]))).toEqual(claude);
     expect(JSON.parse(run([...CLI, "recovery", "--host", "codex", "status"]))).toEqual({sessions: 1, records: [record]});
+    expect((await buildMonitorSnapshot("sample", {}, env)).recovery).toMatchObject([{host: "codex", ...record}]);
     expect(JSON.parse(run([...CLI, "recovery", "cancel", "sample", "--host", "codex"])).cancelled).toBe(true);
     expect(JSON.parse(run([...CLI, "recovery", "status", "--host", "codex"]))).toEqual({sessions: 0, records: []});
     expect(run([...CLI, "recovery", "--host", "unknown", "status"], 2)).toContain("Usage:");

@@ -52,6 +52,19 @@ function sessionFile(sessionId: string, env: Readonly<NodeJS.ProcessEnv>): strin
 }
 
 /**
+ * 读取单份会话诊断，文件缺失或损坏时返回空值
+ * @param path 会话诊断文件路径
+ */
+function readSessionFile(path: string): CodexRecoverySession | null {
+    try {
+        const state = JSON.parse(readFileSync(path, "utf8"));
+        return state !== null && typeof state === "object" && !Array.isArray(state) ? state : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
  * 列出当前活跃的 ParaX 轮次和最近一次请求失败
  * @param env 路径环境变量
  */
@@ -61,7 +74,10 @@ export function inspectCodexRecovery(env: Readonly<NodeJS.ProcessEnv> = process.
     if (existsSync(dir)) {
         for (const name of readdirSync(dir)) {
             if (name.endsWith(".json")) {
-                records.push(JSON.parse(readFileSync(join(dir, name), "utf8")));
+                const state = readSessionFile(join(dir, name));
+                if (state) {
+                    records.push(state);
+                }
             }
         }
     }
@@ -106,18 +122,15 @@ export function handleCodexRecoveryHook(input: CodexEvent, env: Readonly<NodeJS.
         const state: CodexRecoverySession = {
             sessionId, turnId, cwd, skill, status: "active", failures: 0, lastError: null, attemptNumber: null,
         };
-        writeFileAtomic(path, JSON.stringify(state));
+        writeFileAtomic(path, JSON.stringify(state), 0o600);
         return;
     }
     if (event === "SessionEnd") {
         cancelCodexRecovery(sessionId, env);
         return;
     }
-    if (!existsSync(path)) {
-        return;
-    }
-    const state: CodexRecoverySession = JSON.parse(readFileSync(path, "utf8"));
-    if (state.turnId !== turnId || state.cwd !== cwd) {
+    const state = readSessionFile(path);
+    if (!state || state.turnId !== turnId || state.cwd !== cwd) {
         return;
     }
     if (event === "Stop" || event === "Interrupt") {
@@ -135,7 +148,7 @@ export function handleCodexRecoveryHook(input: CodexEvent, env: Readonly<NodeJS.
             if (input.status === "completed") {
                 state.failures = 0;
             }
-            writeFileAtomic(path, JSON.stringify(state));
+            writeFileAtomic(path, JSON.stringify(state), 0o600);
         }
         return;
     }
@@ -155,5 +168,5 @@ export function handleCodexRecoveryHook(input: CodexEvent, env: Readonly<NodeJS.
     state.failures = Math.min(state.failures + 1, MAX_RECOVERY_FAILURES);
     state.lastError = input.error!;
     state.attemptNumber = input.attempt_number ?? null;
-    writeFileAtomic(path, JSON.stringify(state));
+    writeFileAtomic(path, JSON.stringify(state), 0o600);
 }

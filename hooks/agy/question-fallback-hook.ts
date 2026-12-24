@@ -13,12 +13,13 @@ async function fallback() {
         return {};
     }
     const {error, result} = input;
-    if (/user cancel(?:led|ed) ask_question/i.test(error)) {
+    if (typeof error === "string" && /user cancel(?:led|ed) ask_question/i.test(error)) {
         return {};
     }
     const text = typeof result === "string" ? result.trim() : "";
     const answered = /^A\d+:/i.test(text) ? hasAgyAnswers(text) : !isErrorResponse(text) && !/^User Skipped$/i.test(text);
-    if (!error?.trim() && answered) {
+    const hasError = typeof error === "string" ? error.trim().length > 0 : Boolean(error);
+    if (!hasError && answered) {
         return {};
     }
     return {overwriteResult: directiveFor(readSessionKind())};
