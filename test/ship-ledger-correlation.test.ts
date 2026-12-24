@@ -540,12 +540,13 @@ describe("Step 20 ledger fallback values", () => {
         expect(substitutionBlock().length).toBeGreaterThan(200);
     });
 
-    test("covers an existing plan whose audit produced no counts", () => {
-        const block = substitutionBlock();
-        expect(block, "PLAN_TOTAL has no fallback for missing audit counts")
-            .toMatch(/-1 if a plan\s*\n?\s*file exists but the audit never produced counts/);
-        expect(block, "PLAN_DONE has no fallback for missing audit counts")
-            .toMatch(/-1 when the audit could not produce counts/);
+    test("uses the frozen mode and Step 8 receipt for both Plan counts", () => {
+        const block = substitutionBlock().replace(/\s+/g, " ");
+        expect(block).toContain("`SHIP_MODE=standalone`, set `PLAN_TOTAL=0` and `PLAN_DONE=0`");
+        expect(block).toContain("`SHIP_MODE=pipeline`, use the successful Step 8 receipt, including inline success: `PLAN_TOTAL` is `total_items` and `PLAN_DONE` is `done + changed`");
+        expect(block).toContain("Only if both the audit and its inline fallback fail and the user explicitly chooses A to continue, set `PLAN_TOTAL=-1` and `PLAN_DONE=-1`");
+        expect(block).toContain("On B or while undecided, do not record `shipped`");
+        expect(block).not.toMatch(/plan file|silently missing/i);
     });
 
     test("forbids invented values and unresolved placeholders", () => {
@@ -556,7 +557,7 @@ describe("Step 20 ledger fallback values", () => {
         expect(block, "Invented-number consequence is missing")
             .toMatch(/read as if delivery was verified/i);
         expect(block, "Placeholder consequence is missing")
-            .toMatch(/silently missing altogether/i);
+            .toMatch(/placeholder makes the JSON invalid and the writer rejects it\. Report the ledger error/i);
     });
 
     test("failed inline audit routes explicit A to Verify and leaves B or no decision at the audit", () => {

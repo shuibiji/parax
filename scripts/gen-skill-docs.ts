@@ -837,6 +837,9 @@ function main(): void {
                 continue;
             }
             for (const file of generated.files) {
+                if (file.rel.includes("/references/part-")) {
+                    recordSize(sizes, file.rel, file.content);
+                }
                 emit(file);
             }
             built++;

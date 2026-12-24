@@ -20,9 +20,10 @@ function ledgerRepo(): {directory: string; env: Record<string, string>; plan: st
     const directory = mkdtempSync(join(tmpdir(), "review-log-generated-"));
     const env = {...process.env, HOME: join(directory, "home"), TMPDIR: join(directory, "tmp"),
         PARAX_STATE_ROOT: join(directory, "state"), PARAX_ROOT: join(directory, "runtime with spaces")} as Record<string, string>;
+    delete env.PARAX_PROJECT_SLUG;
     mkdirSync(env.HOME!, {recursive: true});
     mkdirSync(env.TMPDIR!, {recursive: true});
-    symlinkSync(ROOT, env.PARAX_ROOT!, "dir");
+    symlinkSync(ROOT, env.PARAX_ROOT!, process.platform === "win32" ? "junction" : "dir");
     for (const args of [
         ["init", "-q", "-b", "main"],
         ["-c", "user.name=Generator Test", "-c", "user.email=generator@example.test", "commit", "--allow-empty", "-qm", "seed"],
@@ -42,15 +43,18 @@ function ledgerRepo(): {directory: string; env: Record<string, string>; plan: st
 }
 
 /**
- * 读取隔离仓库当前分支的账本记录
+ * 读取隔离仓库的账本记录
  * @param directory 仓库目录
  * @param env 隔离环境
+ * @param args 读取范围参数
  * @returns 账本记录
  */
-function readLedger(directory: string, env: Record<string, string>): Record<string, unknown>[] {
-    const read = Bun.spawnSync([process.execPath, CLI, "read", "--branch"], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
+function readLedger(directory: string, env: Record<string, string>, ...args: string[]): Record<string, unknown>[] {
+    const read = Bun.spawnSync([process.execPath, CLI, "read", ...args], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
     expect(read.exitCode, read.stderr.toString()).toBe(0);
-    return JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!) as Record<string, unknown>[];
+    const parts = read.stdout.toString().split("\n---HEAD---\n");
+    expect(parts).toHaveLength(2);
+    return JSON.parse(parts[0]!);
 }
 
 describe("gen-parax-review-log", () => {
@@ -154,11 +158,7 @@ describe("gen-parax-review-log", () => {
                 stdout: "pipe", stderr: "pipe",
             });
             expect(written.exitCode, written.stderr.toString()).toBe(0);
-            const read = Bun.spawnSync([process.execPath, cli, "read"], {
-                cwd: directory, env, stdout: "pipe", stderr: "pipe",
-            });
-            expect(read.exitCode, read.stderr.toString()).toBe(0);
-            const records = JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!);
+            const records = readLedger(directory, env);
             expect(records).toHaveLength(1);
             expect(records[0]).toMatchObject(input);
             expect(records[0]).not.toHaveProperty("design_review_run_id");
@@ -212,7 +212,7 @@ describe("gen-parax-review-log", () => {
             });
             expect(written.exitCode, written.stderr.toString()).toBe(0);
             const returned = JSON.parse(written.stdout.toString());
-            const records = readLedger(directory, env);
+            const records = readLedger(directory, env, "--branch");
             expect(records).toHaveLength(1);
             expect(records[0]).toMatchObject(input);
             expect(records).toEqual(returned.records);
@@ -226,7 +226,7 @@ describe("gen-parax-review-log", () => {
                 });
                 expect(rejected.exitCode).toBe(1);
                 expect(rejected.stderr.toString()).toContain("via must be one of: autoplan");
-                expect(readLedger(directory, env)).toEqual(records);
+                expect(readLedger(directory, env, "--branch")).toEqual(records);
             }
             const rendered = Bun.spawnSync([process.execPath, CLI, "render-report", planPath,
                 "--review", "plan-case-review", "--cross-model", ""], {
@@ -266,9 +266,7 @@ describe("gen-parax-review-log", () => {
                     }})
                     : run(["write"], row);
                 expect(written.exitCode, written.stderr.toString()).toBe(0);
-                const read = run(["read"]);
-                expect(read.exitCode, read.stderr.toString()).toBe(0);
-                const records = JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!) as Record<string, unknown>[];
+                const records = readLedger(directory, env);
                 expect(records.filter((record) => record.type === type).at(-1)).toMatchObject(row);
                 for (const invalid of [{...row, status: "clean"}, {...row, unresolved: -1}, {...row, critical_gaps: 0.5}]) {
                     expect(run(["write"], invalid).exitCode).not.toBe(0);
@@ -300,7 +298,7 @@ describe("gen-parax-review-log", () => {
                 });
                 expect(result.exitCode, result.stderr.toString()).toBe(0);
             }
-            const records = readLedger(directory, env);
+            const records = readLedger(directory, env, "--branch");
             expect(records.map((record) => record.type)).toEqual(types);
             expect(records.every((record) => record.plan === plan)).toBe(true);
             if (skill === "plan-design-review") {
@@ -348,7 +346,7 @@ test("external reviews retain identity through strict writers, readback and rend
         const review = {type: "codex-review", status: "clean", gate: "pass", findings: 0, findings_fixed: 0,
             host: "codex", agent: "agy"};
         expect(run(["write"], review).exitCode).toBe(0);
-        const records = readLedger(directory, env);
+        const records = readLedger(directory, env, "--branch");
         expect(records.find((row) => row.type === "outside-voice")).toMatchObject(outsideVoice);
         expect(records.find((row) => row.type === "design-outside-voices")).toMatchObject(designOutsideVoices);
         expect(records.filter((row) => row.type === "autoplan-voices")).toMatchObject([
@@ -370,7 +368,7 @@ test("external reviews retain identity through strict writers, readback and rend
             {source: "agy-only", agent: "agy", consensus_disagree: 1}, {consensus_confirmed: 1}]) {
             expect(run(["write"], {...audit, ...bad}).exitCode).toBe(1);
         }
-        expect(readLedger(directory, env)).toEqual(records);
+        expect(readLedger(directory, env, "--branch")).toEqual(records);
     } finally {
         rmSync(directory, {recursive: true, force: true});
     }

@@ -16,6 +16,7 @@ import {
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
+import {parsePlanRef} from "../lib/db";
 import {PLAN_BASE_SECTION_FIELDS} from "../lib/artifacts/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -155,6 +156,7 @@ describe("Spec Review analytics", () => {
 
     test("binds both metric rows to the Plan and excludes them from completed reviews", () => {
         const value = fixture();
+        const {planKey} = parsePlanRef(value.plan);
         const first = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
         expect(first.exitCode, first.stderr.toString()).toBe(0);
         const output = JSON.parse(first.stdout.toString()) as {
@@ -164,7 +166,7 @@ describe("Spec Review analytics", () => {
         expect(existsSync(value.analytics)).toBe(false);
         expect(output.record).toMatchObject({
             skill: "plan-review",
-            plan: basename(value.plan),
+            plan: planKey,
             iterations: 2,
             issues_found: 4,
             issues_fixed: 3,
@@ -184,7 +186,7 @@ describe("Spec Review analytics", () => {
         })]);
         expect(second.exitCode, second.stderr.toString()).toBe(0);
         const lines = projectRows(project, `SELECT details_json FROM parax_reviews r JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
-            WHERE kind = 'spec-review' AND status IS NULL AND p.plan_key = ? ORDER BY r.rowid`, basename(value.plan))
+            WHERE kind = 'spec-review' AND status IS NULL AND p.plan_key = ? ORDER BY r.rowid`, planKey)
             .map((row) => String(row.details_json));
         const read = run(value, ["bun", join(ROOT, "bin/parax-review-log.ts"), "read"]);
         expect(read.exitCode).toBe(0);
@@ -213,7 +215,7 @@ describe("Spec Review analytics", () => {
         const output = JSON.parse(result.stdout.toString()) as {record: Record<string, unknown>};
         expect(output.record).toMatchObject({
             skill: "plan",
-            plan: basename(value.plan),
+            plan: parsePlanRef(value.plan).planKey,
         });
     });
 
@@ -258,7 +260,7 @@ describe("Spec Review analytics", () => {
         expect(metricCount(value)).toBe(0);
     });
 
-    test("appends without rewriting history and rejects plans outside the project state directory", () => {
+    test("appends without rewriting history and rejects a file path in place of a formal Plan reference", () => {
         const value = fixture();
         mkdirSync(join(value.state, "analytics"), {recursive: true});
         writeFileSync(value.analytics, "not-json\n");

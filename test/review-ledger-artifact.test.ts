@@ -39,11 +39,13 @@ let planFile = "";
  * @returns 子进程环境
  */
 function childEnv(): Record<string, string> {
-    return {
+    const env = {
         ...process.env,
         HOME: home,
         PARAX_STATE_ROOT: stateRoot,
     } as Record<string, string>;
+    delete env.PARAX_PROJECT_SLUG;
+    return env;
 }
 
 /**
@@ -175,12 +177,14 @@ function readReviews(...args: string[]) {
 
 /**
  * 解析评审读取结果
- * @param output 命令输出
+ * @param result 台账读取命令的结果
  * @returns 评审记录和当前提交
  */
-function parseRead(output: string): {records: Array<Record<string, unknown>>; head: string} {
-    const [records = "[]", head = ""] = output.split("\n---HEAD---\n");
-    return {records: JSON.parse(records), head: head.trim()};
+function parseRead(result: ReturnType<typeof readReviews>): {records: Array<Record<string, unknown>>; head: string} {
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    const parts = result.stdout.toString().split("\n---HEAD---\n");
+    expect(parts).toHaveLength(2);
+    return {records: JSON.parse(parts[0]!), head: parts[1]!.trim()};
 }
 
 /**
@@ -222,9 +226,7 @@ afterEach(() => {
 describe("Review Ledger artifact", () => {
     test("reads an empty ledger without creating the database", () => {
         stateRoot = join(sandbox, "cold");
-        const result = readReviews();
-        expect(result.exitCode, result.stderr.toString()).toBe(0);
-        expect(parseRead(result.stdout.toString()).records).toEqual([]);
+        expect(parseRead(readReviews()).records).toEqual([]);
         expect(existsSync(ledgerFile())).toBe(false);
     });
 
@@ -264,7 +266,7 @@ describe("Review Ledger artifact", () => {
             .toEqual(["action", "file", "confidence"]);
         expect(Object.keys((record.cases as Array<Record<string, unknown>>)[0]!))
             .toEqual(["id", "implemented", "asserted"]);
-        expect(record.commit).toBe(parseRead(readReviews().stdout.toString()).head);
+        expect(record.commit).toBe(parseRead(readReviews()).head);
         expect(String(record.ts)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     });
 
@@ -275,7 +277,7 @@ describe("Review Ledger artifact", () => {
         expect(writeReview(reviewInput({quality_score: 9})).exitCode).toBe(0);
 
         expect(statSync(file).ino).toBe(firstInode);
-        expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(2);
+        expect(parseRead(readReviews()).records).toHaveLength(2);
     });
 
     test("atomically appends an Autoplan batch and deduplicates its exact retry", () => {
@@ -295,7 +297,7 @@ describe("Review Ledger artifact", () => {
         ]);
         expect(existsSync(first.input)).toBe(true);
         const inode = statSync(ledgerFile()).ino;
-        const firstRecords = parseRead(readReviews().stdout.toString()).records;
+        const firstRecords = parseRead(readReviews()).records;
         expect(firstRecords).toHaveLength(5);
         expect(firstRecords.map((record) => record.type)).toEqual([
             "plan-review",
@@ -327,7 +329,7 @@ describe("Review Ledger artifact", () => {
         const repeated = writeAutoplan(input);
         expect(repeated.result.exitCode, repeated.result.stderr.toString()).toBe(0);
         expect(statSync(ledgerFile()).ino).toBe(inode);
-        expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(5);
+        expect(parseRead(readReviews()).records).toHaveLength(5);
     });
 
     test("preserves reduced engineering scope and its unresolved status in Autoplan", () => {
@@ -339,7 +341,7 @@ describe("Review Ledger artifact", () => {
         });
         const {result} = writeAutoplan(input);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
-        expect(parseRead(readReviews().stdout.toString()).records.find((record) => record.type === "plan-eng-review"))
+        expect(parseRead(readReviews()).records.find((record) => record.type === "plan-eng-review"))
             .toMatchObject({status: "issues_open", unresolved: 1, mode: "SCOPE_REDUCED", via: "autoplan"});
     });
 
@@ -348,7 +350,7 @@ describe("Review Ledger artifact", () => {
         input.designReview = null;
         const {result} = writeAutoplan(input);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
-        expect(parseRead(readReviews().stdout.toString()).records.map((record) => record.type))
+        expect(parseRead(readReviews()).records.map((record) => record.type))
             .toEqual([
                 "plan-review",
                 "autoplan-voices",
@@ -411,7 +413,7 @@ describe("Review Ledger artifact", () => {
         writeFileSync(stale, Buffer.from([0xc3, 0x28]));
         symlinkSync(join(project, "missing"), join(project, "other-reviews.jsonl"));
         expect(writeReview().exitCode).toBe(0);
-        expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(1);
+        expect(parseRead(readReviews()).records).toHaveLength(1);
         expect(readFileSync(stale)).toEqual(Buffer.from([0xc3, 0x28]));
         expect(lstatSync(join(project, "other-reviews.jsonl")).isSymbolicLink()).toBe(true);
     });
@@ -425,7 +427,7 @@ describe("Review Ledger artifact", () => {
         const reordered = records.map((row: Record<string, unknown>) =>
             JSON.stringify(Object.fromEntries(Object.entries(row).reverse()))).join("\n") + "\n";
         seedReviews(project, "main", reordered.trimEnd().split("\n"));
-        expect(parseRead(readReviews().stdout.toString()).records).toEqual(records);
+        expect(parseRead(readReviews()).records).toEqual(records);
         expect(reviewDetails(project)).toBe(reordered);
     });
 
@@ -440,8 +442,7 @@ describe("Review Ledger artifact", () => {
         }
         try {
             for (const result of [readReviews(), readReviews("--branch")]) {
-                expect(result.exitCode, result.stderr.toString()).toBe(0);
-                expect(parseRead(result.stdout.toString()).records).toHaveLength(1);
+                expect(parseRead(result).records).toHaveLength(1);
             }
             for (const args of [[CHECKLIST_STATS], [REVIEW_LOG, "render-report", planFile, "--review", "plan-review", "--cross-model", ""]]) {
                 const result = Bun.spawnSync([process.execPath, ...args], {cwd: repo, env: childEnv()});
@@ -494,7 +495,7 @@ describe("Review Ledger artifact", () => {
         git("switch", "-c", "feature/a");
         expect(writeReview().exitCode).toBe(0);
         git("switch", "-c", "feature-a");
-        expect(parseRead(readReviews("--branch").stdout.toString()).records).toEqual([]);
+        expect(parseRead(readReviews("--branch")).records).toEqual([]);
         expect(writeReview().exitCode).toBe(0);
         expect(projectRows(project, "SELECT branch FROM parax_reviews ORDER BY rowid"))
             .toEqual([{branch: "feature/a"}, {branch: "feature-a"}]);
@@ -519,7 +520,7 @@ describe("Review Ledger artifact", () => {
         })));
         expect(results.map((result) => result.exitCode), JSON.stringify(results))
             .toEqual([0, 0, 0]);
-        const records = parseRead(readReviews().stdout.toString()).records;
+        const records = parseRead(readReviews()).records;
         expect(records).toHaveLength(3);
         const timestamps = records.map((record) => String(record.ts));
         expect(new Set(timestamps).size).toBe(3);
@@ -539,9 +540,7 @@ describe("Review Ledger artifact", () => {
     });
 
     test("returns an explicit empty record set when the optional family is absent", () => {
-        const result = readReviews();
-        expect(result.exitCode, result.stderr.toString()).toBe(0);
-        const output = parseRead(result.stdout.toString());
+        const output = parseRead(readReviews());
         expect(output.records).toEqual([]);
         expect(output.head).toMatch(/^[a-f0-9]{7,40}$/);
         expect(reviewDetails(project)).toBe("");

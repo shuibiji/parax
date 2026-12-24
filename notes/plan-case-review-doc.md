@@ -262,7 +262,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 ## Upstream Consumption
 
-取得准确 `PLAN_FILE` 后，使用 `read-published` 返回的完整 `PLAN_SNAPSHOT`。需求正文、两类失败模式、当前任务、设计文字及批准图片记录均来自完整严格快照。主审完成修订准备后，以 `read-revision` 的完整结果继续评审，不用正式文件的旧内容覆盖工作稿中已经确认的修改。CASE 按 [Case Artifact](#case-artifact-and-publication) 从准确 Plan 身份定位，再单独读取全文。
+取得准确 `PLAN_FILE` 后，使用 `read-published` 返回的完整 `PLAN_SNAPSHOT`。需求正文、两类失败模式、当前任务、设计文字及批准图片记录均来自完整严格快照。主审完成修订准备后，以 `read-revision` 的完整结果继续评审，不用正式记录的旧正文覆盖工作稿中已经确认的修改。CASE 按 [Case Artifact](#case-artifact-and-publication) 从准确 Plan 身份定位，再单独读取全文。
 
 来源中没有的可选内容不补造。需求评审结果、设计节点、批准图和工程失败模式都只有存在且适用时才消费；推荐顺序中工程尚未运行属于正常情况，不要求先生成工程产物，也不读取 QA 清单来反向定义 BDD。必要来源不可读、归属不符或严格解析失败时停止，不把错误当作缺席或改换文件。失败模式描述现状和风险，预期行为以确认的需求为准；`TEST?=no` 也遵守这条规则。任务的 Verify 只有描述可观察且符合当前确认范围的行为时才进入用例；构建命令、文件边界和提交要求不转成 BDD。旧任务、旧用例、图片或已有实现不自动覆盖 Plan 已确认的目标，也不恢复已取消的功能。
 
@@ -337,7 +337,7 @@ Autoplan 内由原父级按最早受影响阶段在同一共享稿中处理。�
 
 ## Case Artifact and Publication
 
-完整用例保存于 `parax_cases`，每个 `(project_id, plan_id)` 至多一条记录。`lib/artifacts/case-artifact.ts` 负责读写，`path` 为 `parax-case://<slug>/<plan_key>`，用于交接和报告链接。记录与链接都缺席返回 `null`，错链、悬挂链接、实际读取错误按失败处理。相同内容复用原记录。盲审和带上下文复核的共同输入块使用同一份已保存的完整 CASE 正文。仅在复核需要文件时将正文写入本轮临时目录一次，两路共用同一绝对路径，读完后清理临时副本；正式引用始终不变。
+完整用例保存于 `parax_cases`，每个 `(project_id, plan_id)` 至多一条记录。`lib/artifacts/case-artifact.ts` 负责读写，`path` 为 `parax-case://<slug>/<plan_key>`，用于交接和报告链接。已有记录即使报告尚无链接也返回正式引用和完整正文；仅记录与链接都缺席时返回 `null`。错链、悬挂链接、实际读取错误按失败处理。相同内容复用原记录。盲审和带上下文复核的共同输入块使用同一份已保存的完整 CASE 正文。仅在复核需要文件时将正文写入本轮临时目录一次，两路共用同一绝对路径，读完后清理临时副本；正式引用始终不变。
 
 CASE 正文由现有 BDD 场景组成。首次正文可合法保存时就保存，后续每次获准修正更新同一有效记录。Plan 业务修订、只读任务来源视图、原有语义输入和原子写入内部短暂文件各保留原职责；外审与工程消费本节规定的同一实际 CASE。没有明确行为时不创建空记录或占位场景。
 
@@ -387,7 +387,7 @@ CASE、业务 Plan、任务、TODO、账本和报告是有先后关系的保存�
 | Final consistency check unfinished | 实际完整用例、最新 Plan、逐项决定及任务 | 只补核对；新变化回受影响检查，必需问题未答仍等待 | 按实际逐项决定核对，不用旧结论覆盖当前内容 |
 | Tasks staged, business Plan unpublished | 当前业务稿、准确任务输入、真实逐项决定与最终核对结果 | 只补未完严格读回或发布，保留任务时机 | 必需决定或一致性未完成不发布，不重写已成功字段 |
 | Business Plan published, readback pending | 正式路径和成功发布结果 | 只 read-published，成功后进入阶段任务 | 不重发旧业务稿 |
-| Phase tasks published, comparison pending | 原 `PHASE_TASKS_FILE`、完整任务输入和结果 | 按原 `run_id` 读取批次，按 [Tasks and Review Results](#tasks-and-review-results) 补未完成的核对；缺发布时点的提交依据时保留输入 | 不因中断另发一批任务 |
+| Phase tasks published, comparison pending | 原发布回执中的 `run_id`、完整任务输入和结果 | 按原 `run_id` 读取批次，按 [Tasks and Review Results](#tasks-and-review-results) 补未完成的核对；缺发布时点的提交依据时保留输入 | 不因中断另发一批任务 |
 | Some approved TODOs saved | 原输入、sourceKey、返回 ID/state/changed 和 check 结果 | 核对实际结果，只做未完成批准项 | 不重问 Add，不重复已存条目 |
 | Summary or review records partly complete | 冻结计数、真实来源和成功回执 | 只补未完主审、外声记录或后续报告 | 不重复成功的 Review Log、外声、Decision 或 Learning |
 | Report generated, not staged | 原完整 REVIEW_OUTPUT 及 reportPath | 需要时显示同次 Dashboard，再用同一报告输入 | 不重新读 Ledger 生成另一份报告 |
@@ -404,7 +404,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 
 ## Completion and Verification
 
-报告发布并严格读回后处理适用经验，再交接准确的 Plan、CASE 引用和阶段任务 `run_id`，说明实际需求变化、检查范围、未决问题、外部复核来源和限制。没有长期经验时按公共规则说明，不凑记录；经验保存失败按 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) 报实际错误，略过该条记录，继续交接。用公共完成状态区分真实完成、顾虑、受阻和缺上下文，应用实现和测试各自保留凭证。`/case-review` 是交接后的可选复审，主审按本合同完成。按 [PDR Handoff](plan-deisgn-review-doc.md#pdr-24) 和手动推荐链给适用下一步：`skip_eng_review=false` 时，用公共提问格式提供运行 `/parax:plan-eng-review` 或在此结束的选择，并给准确 Plan 和用例路径，等待用户回答；开关为 true 时不列工程。已有明确选择不重复询问；没有适用下一步时说明本轮结束。用户选择后才执行 Section self-check 和 Exit Check，再给所选入口的准确命令。
+报告发布并严格读回后处理适用经验，再交接准确的 Plan、CASE 引用和阶段任务 `run_id`，说明实际需求变化、检查范围、未决问题、外部复核来源和限制。没有长期经验时按公共规则说明，不凑记录；经验保存失败按 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) 报实际错误，略过该条记录，继续交接。用公共完成状态区分真实完成、顾虑、受阻和缺上下文，应用实现和测试各自保留凭证。`/case-review` 是交接后的可选复审，主审按本合同完成。按 [PDR Handoff](plan-deisgn-review-doc.md#pdr-24) 和手动推荐链给适用下一步：`skip_eng_review=false` 时，用公共提问格式提供运行 `/parax:plan-eng-review` 或在此结束的选择，并给出准确的 Plan 和用例引用，等待用户回答；开关为 true 时不列工程。已有明确选择不重复询问；没有适用下一步时说明本轮结束。用户选择后才执行 Section self-check 和 Exit Check，再给所选入口的准确命令。
 
 用户曾先做工程评审，而本轮确认了需求、行为边界或验收要求的实质变化（包括取消 UI、删减功能）时，说明旧工程结论和已生成的 QA 清单可能未覆盖当前范围，未关闭工程建议时推荐重新工程评审，由用户决定。仅 BDD 格式或措辞整理不一律要求重跑。Case 不更新工程失败模式、工程记录或 QA 清单。
 

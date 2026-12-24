@@ -20,6 +20,9 @@ Two compliant shapes. Pick by reading the options:
    On Codex, four or more alternatives form one complete question in chat in an
    interactive session; keep every choice and wait for the answer. For a spawned
    session without a suitable picker, follow the session rule in `AskUserQuestion Format`.
+   On AGY, explain the tradeoffs once and use `ask_question` to collect the choice.
+   If the tool cannot show every option, including any stop choice, follow the session
+   rule in `AskUserQuestion Format` before displaying the question.
 
 2. **Split per-option** — the options are independent scope items, each
    carrying its own include/defer/cut decision. Examples: "6 plan-review
@@ -59,7 +62,8 @@ D3.1 → D3.2 → D3.3 → D3.4 → D3.5 → D3.final
 ### Per-option call shape
 
 For each item, present the following four actions using the current host's format.
-On interactive Codex, show all four in chat instead of opening the picker:
+On interactive Codex, show all four in chat instead of opening the picker.
+On AGY, use `ask_question` for all four actions or follow the session rule above if they do not fit:
 
 - `D<N>.k` header (e.g. D3.1, D3.2 ... D3.5)
 - ELI10 of just this option's scope, cost, and any dependency it carries
@@ -92,7 +96,7 @@ and validate the assembled set.
 
 **Step 1 — validate dependencies.** If the picked set is incoherent
 (e.g. E3 picked Include but its required E1 was Cut), do NOT silently
-accept. Re-prompt the conflict as a single AskUserQuestion:
+accept. Ask one question about the conflict using the current host's format:
 
 > "E3 needs E1 but you cut E1. Revise:
 > A) keep E1
@@ -114,9 +118,10 @@ then confirm the updated set without rerunning the chain.
 
 ## Sizing rules
 
-- **Up to four alternatives**: ask one question. On Codex follow the host rule above for four.
+- **Up to four alternatives**: ask one question. For four on Codex and for all choices on AGY, follow the host rules above.
 - **Five or more alternatives**: on Claude, show them all before offering batches;
-  on interactive Codex, ask about the full set in chat. For independent items, use the chain above.
+  on interactive Codex, ask about the full set in chat. On AGY, use `ask_question` for
+  the full set if it fits; otherwise follow the session rule above. For independent items, use the chain above.
 - **More than six independent items**: first ask `D<N>.0`:
 
   > "About to ask N per-option questions. Options:

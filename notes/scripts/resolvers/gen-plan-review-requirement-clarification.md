@@ -100,7 +100,7 @@ Spec Review 没有可用轮次时，说明本次候选未审；先有有效轮�
 | Accepted field changes | 只更新允许字段 | 合并有效原文、update-base、严格回读 | 其他节点及决定审计保留 |
 | Accepted section removal | 删除的节设为 `null`，其他未变字段沿用原值 | 一次 `replace-base` 带入已接纳的新独立证据，无新证据则保留原值；严格读回后，仅顾虑有变化时单独更新并读回 | 下游使用最新快照，标题和其他节点保留 |
 | Write or readback failure | 停止依赖未确认版本的步骤，不宣称回滚 | 保留工作稿和该次输入，说明实际错误和已成功的操作 | 每次严格读回成功才清理对应输入，清理失败另报，保留已确认版本 |
-| Spec Review statistics | 有可用轮次且五项数据齐全才记录；缺值不补派 | 循环结束、候选决定前 write plan，传准确路径，记录存文件名 | 无可用结果不写；父流程不重复写 |
+| Spec Review statistics | 有可用轮次且五项数据齐全才记录；缺值不补派 | 循环结束、候选决定前 `write plan`，传正式引用 `PLAN_FILE`，记录的 `plan` 存 `plan_key` | 无可用结果不写；父流程不重复写 |
 | Statistics failure | 继续当前评审 | 暂存或写入失败时报实际错误，保留已有输入和诊断，不自动重试 | 仅清理失败时保留写入回执，另报清理错误 |
 
 ## Dependencies

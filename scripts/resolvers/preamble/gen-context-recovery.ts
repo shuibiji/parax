@@ -2,6 +2,7 @@
  * @fileoverview 生成二级前言里新会话或压缩后检查进度、方向文档、评审记录和决定的恢复一节
  */
 
+import {PLAN_REVIEW_PHASES} from "../../../lib/artifacts/plan-artifact";
 import {DECISION_WRITE} from "../gen-capture-decisions.ts";
 
 /**
@@ -18,7 +19,7 @@ export function genContextRecovery(runtimeRootVar: string, skillName: string): s
     let decisionNote: string;
     if (skillName === "plan") {
         decisionNote = "For a durable decision, use this skill's Capture Decisions section (in `sections/plan-writing.md` when not inline) for the write or replacement command; ordinary Plan decisions wait for publication, while a question rule that requires immediate recording uses that command now and reuses the record and its ID.";
-    } else if (["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "design-consultation", "design-shotgun", "design-html", "design-review"].includes(skillName)) {
+    } else if ([...PLAN_REVIEW_PHASES, "design-consultation", "design-shotgun", "design-html", "design-review"].includes(skillName)) {
         decisionNote = "For a durable decision, use this skill's Capture Decisions section for the write or replacement command and its timing. Reuse the record and its ID if this question already recorded the same decision in full.";
     } else {
         decisionNote = `Record a lasting architecture, scope, tool or vendor choice, or a reversal that should guide future work. Skip choices that matter only for this turn. If this question already recorded the decision in full, reuse the record and its ID.

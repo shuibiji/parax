@@ -30,7 +30,7 @@
 |---|---|---|
 | 独立调用 | 执行本合同完整调查、确认、发布和收尾 | 返回准确 `PLAN_FILE`、完整 `PLAN_SNAPSHOT`；Phase 6 处理下一评审选择 |
 | [受管 autopilot](orchestration-doc.md#m4-automatic-modes) 派发新 Plan | 按原话锁定目标。范围内的前提、方案选择和完整草稿接受用 `auto_policy` 代替手动提问与等待；改向、缺权限、风险签字或降低断言时停下交父控，不代签 | 发布核实后交 `planPath`、`change.ui`、`assumptions` 和 `events`，决定逐项附理由，跳过 Phase 6 |
-| 父流程借用并发布新 Plan | [Benefits From](scripts/resolvers/gen-benefits-from.md)，以及 [Implement](implement-doc.md#planning-gaps)、[Review](review-doc.md#planning-problems-and-return) 的规划返回，跳过本会话已执行的前言和 Phase 6 Handoff | Plan 仍完成自己的业务确认、发布、经过校验的快照、适用统计、决定和经验步骤；返回本次实际路径与快照给父流程，由父流程按准确路径重新消费并续做 |
+| 父流程借用并发布新 Plan | [Benefits From](scripts/resolvers/gen-benefits-from.md)，以及 [Implement](implement-doc.md#planning-gaps)、[Review](review-doc.md#planning-problems-and-return) 的规划返回，跳过本会话已执行的前言和 Phase 6 Handoff | Plan 仍完成自己的业务确认、发布、经过校验的快照、适用统计、决定和经验步骤；将本次正式引用与快照交回父流程，由父流程按该引用读取并续做 |
 | Plan Review／Autoplan 借用需求重梳 | 使用 [Plan Review Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md)；保留父流程同一 `PLAN_FILE`、唯一 `PLAN_TEMP` 和最新严格内容，执行该合同指定的梳理、复核、完整候选及决定步骤 | 接纳候选只表示采用重梳内容，按原规则更新同一工作稿；本次复核统计由公共重梳步骤负责，父流程不重复写；正式发布、决定、经验、退出和交接由父流程负责。父流程接管的前言、历史读取及收尾不在 Plan 中重复执行 |
 
 父流程明确借用时，完整读取 Plan Skill 和必要 Section 不扩大调用权限。加载失败、候选未采用、取消、更新失败或没有所需正式交付时，按所属调用合同返回或停止，如实说明已有结果和未完成步骤。相关旧 Plan 始终只是证据，不替换父流程已经选定的正式目标。
@@ -122,12 +122,12 @@ Spec Review 统计写入失败 → 保留输入并报告错误；仅清理失败
 发布输入或既有 Plan 结构不合法 → 拒绝发布并报告错误
 不在 Git 仓库中发布 → 报告 NOT_GIT_REPOSITORY
 同分支已有正式 Plan → 写入 Supersedes，旧 Plan 不改
-同秒文件名冲突 → 按发布器规则顺延；耗尽时报错
-发布成功 → 保留准确路径和严格快照，写有效复核统计，再记录决定
+同秒方案编号冲突 → 按发布器规则顺延；耗尽时报错
+发布成功 → 保留正式引用和严格快照，写有效复核统计，再记录决定
 发布失败 → 报告原始错误，保留实际写入状态，原因解决前不重试
-发布结果未确认 → 保留接受内容及真实返回，有准确本轮路径才用 read-published 核实
+发布结果未确认 → 保留接受内容及真实返回，取得本轮正式引用后才用 read-published 核实
 恢复确认本轮完整 Plan → 使用严格快照，只续未完成步骤，不重新发布或重放已确认记录
-恢复时路径、归属或内容未确认 → 停止，不按最新文件认领，不宣称未写入或成功
+恢复时正式引用、归属或内容未确认 → 停止，不把最新记录当作本轮结果，不宣称未写入或成功
 确认未写入且原因已解决 → 按原接受内容重试发布
 发布后的决定记录返回 → 独立调用继续 Handoff；借用新 Plan 完成应做收尾后返回父流程
 spawned 交接 → 只推荐 autoplan 后结束
@@ -142,7 +142,7 @@ spawned 交接 → 只推荐 autoplan 后结束
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 只要求计划 | 调查和发布 Plan，不实施 | HARD GATE | 没有代码、脚手架或实现类 Skill 调用 |
-| 父流程借用新 Plan | 完成新 Plan 后返回原流程 | Invocation Boundaries；跳过已执行前言和 Phase 6，保留确认、发布、经过校验的快照及应做记录 | 返回实际路径与完整快照，不启动推荐链，不重新扫描替换来源 |
+| 父流程借用新 Plan | 完成新 Plan 后返回原流程 | Invocation Boundaries；跳过已执行前言和 Phase 6，保留确认、发布、经过校验的快照及应做记录 | 返回正式引用与完整快照，不启动推荐链，不重新扫描替换来源 |
 | 父流程仅借用需求重梳 | 采用候选后返回原评审 | 公共重梳合同指定步骤及统计；同一 PLAN_FILE、PLAN_TEMP | 候选接纳不冒充发布；不补执行父流程接管的历史读取、发布和收尾；父流程不重复写重梳统计 |
 | 借用未完成或失败 | 按所属调用合同返回或停止 | 保留真实产物，说明失败步骤和未完成内容 | 不把加载失败、未采用候选、取消或缺交付说成完成 |
 | 正式 Plan 候选 | 只查当前项目的 `parax_plans` | Phase 1、find-related 和公共选择均以 `plan_key` 标识方案 | 工程清单不参与查询；严格读取发现正文损坏时报告错误 |
@@ -173,17 +173,17 @@ spawned 交接 → 只推荐 autoplan 后结束
 | 统计写入成功但临时输入清理失败 | 保留写入回执，单独报告清理错误并继续交接 | 仅在统计写入成功后清理 `SPEC_REVIEW_INPUT` | 不重写已追加的记录 |
 | 完整草稿已展示但尚未取得发布决定 | 按 Ask User Format 停下等待 | Phase 5 | 工具可用时实际调用；其他情况按公共提问合同；决定返回前不发布、不进入 Handoff |
 | 用户选择 Accept | 冻结已展示内容并发布 | parax-plan.ts publish | 输入恰好 title 和十六字段 |
-| 用户选择 Revise | 只改指定部分，不重跑 Spec Review，重展完整草稿并再问 | Phase 5 | 没有未获接受的正式文件 |
+| 用户选择 Revise | 只改指定部分，不重跑 Spec Review，重展完整草稿并再问 | Phase 5 | 不发布未经接受的正式 Plan |
 | 用户选择 Restart | 放弃草稿和方向，回到 Phase 2 | Phase 5 | 不发布、不写统计、不记录发布后决定 |
-| 发布输入或既有 Plan 结构不合法 | 拒绝发布并报告错误 | Formal Plan | 没有半份文件或伪造快照 |
+| 发布输入或既有 Plan 结构不合法 | 拒绝发布并报告错误 | Formal Plan | 不写入残缺记录，不伪造快照 |
 | 不在 Git 仓库中发布 | 报告 NOT_GIT_REPOSITORY | publish | 没有正式 Plan |
 | 同分支已有正式 Plan | 写入 Supersedes，旧 Plan 不改 | publish | 选择编号时间最新的同分支 Plan |
-| 同秒文件名冲突 | 按发布器规则顺延；耗尽时报错 | publish | 最多 60 次；不覆盖旧文件 |
-| 发布成功 | 保留准确路径和严格快照，写有效复核统计，再记录决定 | Phase 5 → Capture Decisions | 两项成功输出来自同一次发布；没有有效复核结果则不写统计；恢复成功沿 Publication Recovery |
-| 发布失败 | 报告原始错误并区分实际写入状态，原因解决前不重试 | Phase 5；Publication Recovery | 发布尚未确认时不写统计、不执行发布后决定或交接，不承诺文件未落盘 |
-| 发布结果未确认 | 保留接受内容和真实返回，核验准确本轮路径 | 既有 read-published；Publication Recovery | 回执缺项即进入恢复分支，不扫描最新文件代认 |
+| 同秒方案编号冲突 | 按发布器规则顺延；耗尽时报错 | publish | 最多 60 次；不覆盖已有记录 |
+| 发布成功 | 保留正式引用和严格快照，写有效复核统计，再记录决定 | Phase 5 → Capture Decisions | 两项成功输出来自同一次发布；没有有效复核结果则不写统计；恢复成功沿 Publication Recovery |
+| 发布失败 | 报告原始错误并区分实际写入状态，原因解决前不重试 | Phase 5；Publication Recovery | 发布尚未确认时不写统计、不执行发布后决定或交接，不推定记录尚未写入 |
+| 发布结果未确认 | 保留接受内容和真实返回，核验本轮正式引用 | 既有 read-published；Publication Recovery | 回执缺项即进入恢复分支，不把最新记录当作本轮结果 |
 | 恢复确认本轮完整 Plan | 使用严格快照，只续未完成步骤 | 逐项核对归属、接受内容及已执行步骤 | 不重发 Plan；已确认成功的记录不重复，记录结果不明不盲目补写 |
-| 恢复时路径、归属或内容未确认 | 停止并报告真实限制 | Publication Recovery | 不宣称未写入或成功，不覆盖已有文件 |
+| 恢复时正式引用、归属或内容未确认 | 停止并报告真实限制 | Publication Recovery | 不宣称未写入或成功，不覆盖已有记录 |
 | 确认未写入且原因已解决 | 按原接受内容重试发布 | 原 publish | 有明确未写入证据，不以缺少成功输出代替 |
 | 发布后的决定记录返回 | 独立调用继续 Handoff；借用新 Plan 完成应做收尾后返回 | Capture Decisions；Invocation Boundaries | 结果如实展示，不否定已发布 Plan |
 | spawned 交接 | 只推荐 autoplan 后结束 | Phase 6 | 不提问、不自动启动评审 |
@@ -263,9 +263,9 @@ Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 `parax-agent.ts --hos
 bun "${PARAX_ROOT}/bin/parax-plan.ts" find-related '<keyword1>' '<keyword2>' '<keyword3>'
 ```
 
-TypeScript 保证：关键词 1 至 5 个，每个非空、首尾不带空白、忽略大小写后不重复；一次查询本项目所有分支的有效 [Formal Plan](#formal-plan) 及其前件，再逐份严格解析；其他产物不参与匹配，任何一份正式 Plan 结构不合法都让命令失败；在标题、十四个基础字段、`independentReviewEvidence` 和 `reviewerConcerns` 中做不区分大小写的子串匹配；返回 `{"plans":[<完整快照>...]}`，按文件名排序。
+TypeScript 保证：关键词 1 至 5 个，每个非空、首尾不带空白、忽略大小写后不重复；一次查询本项目所有分支的有效 [Formal Plan](#formal-plan) 及其前件，再逐份严格解析；其他产物不参与匹配，任何一份正式 Plan 结构不合法都让命令失败；在标题、十四个基础字段、`independentReviewEvidence` 和 `reviewerConcerns` 中做不区分大小写的子串匹配；返回 `{"plans":[<完整快照>...]}`，按 `plan_key` 升序排列。
 
-没有匹配时继续。有匹配时，显示每个文件名和一句重叠说明，问用户基于其中哪一份继续，还是重新开始；选中的旧 Plan 是证据和延续，不自动成为本次范围。命令失败时显示实际错误，说明本次未取得相关 Plan，继续调查本轮需求，不使用未成功读取的旧 Plan 内容。
+没有匹配时继续。有匹配时，逐个展示快照的正式引用 `planPath`（含 `plan_key`）和一句重叠说明，问用户基于其中哪一份继续，还是重新开始；选中的旧 Plan 是证据和延续，不自动成为本次范围。命令失败时显示实际错误，说明本次未取得相关 Plan，继续调查本轮需求，不使用未成功读取的旧 Plan 内容。
 
 ### Phase 2.75: External Practices
 
@@ -323,7 +323,7 @@ APPROACH A: [Name]
 
 ### Phase 4.5: Plan Synthesis
 
-用本轮选定的方案和每一项已确认的需求、边界、前提、风险、依赖和验证条件，组装 Plan 的标题和字段。语义字段、标题对应、顺序和空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md)；完整字段映射由该合同对应的 [genPlanSections](../scripts/resolvers/gen-plan-sections.ts) 定义，不在本合同再复制十五字段表。路径、文件名、元数据、固定标题、顺序和发布事务由 TypeScript 负责。
+用本轮选定的方案和每一项已确认的需求、边界、前提、风险、依赖和验证条件，组装 Plan 的标题和字段。语义字段、标题对应、顺序和空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md)；完整字段映射由该合同对应的 [genPlanSections](../scripts/resolvers/gen-plan-sections.ts) 定义，不在本合同再复制十五字段表。正式引用、方案编号、元数据、固定标题、顺序和发布事务由 TypeScript 负责。
 
 `title` 是一行文字，说明这份 Plan 要做什么，写在第一行 `# Plan: <title>`；使用非空单行文字，首尾不带空白。
 
@@ -342,7 +342,7 @@ Spec Review 在第一次展示草稿之前运行：
 - 有问题时修改草稿，再派一次，总共最多三轮；没有未解决问题时结束复核。连续两轮出现同样的问题，或三轮结束仍有未解决问题时，停止复核，把当时剩余的每一项问题写进 `reviewerConcerns`，随完整草稿展示，不再派第四轮。
 - 复核方失败、超时或不可用时跳过，说明 `Spec Review unavailable — the draft below is unreviewed.`
 - 结束后告诉用户经过几轮、发现并修正了几个问题、质量分是多少；用户要看时展示复核原文。
-- 保留实际复核轮次、问题数和质量分；新 Plan 的统计只在下述正式发布成功后写入，不提前构造新 Plan 路径或写发布后统计。
+- 保留实际复核轮次、问题数和质量分；新 Plan 的统计只在下述正式发布成功后写入，不提前构造新 Plan 引用或写发布后统计。
 
 然后：
 
@@ -370,7 +370,7 @@ Spec Review 在第一次展示草稿之前运行：
 
 ### Publication Recovery
 
-发布失败或回执不全时，保留已接受内容、实际错误和已知路径。有本次发布的准确路径才用 `read-published` 核对标题和全部语义字段；吻合后复用该快照，仅继续未完成的步骤。结果未确认时停止，不按最新文件认领或重复发布。确认尚未写入且原因已解决后，可重试原已接受内容。
+发布失败或回执不全时，保留已接受内容、实际错误和已知引用。取得本次发布的正式引用后才用 `read-published` 核对标题和全部语义字段；吻合后复用该快照，仅继续未完成的步骤。结果未确认时停止，不把最新记录当作本轮结果，也不重复发布。确认尚未写入且原因已解决后，可重试原已接受内容。
 
 ### Capture Decisions
 
@@ -550,11 +550,11 @@ approvedMockups, proposedDesign, approvedDesignDirection
 | 模板与生成 | 阶段顺序（Phase 2 在 Phase 2.5 之前）；Prior Decisions 在 HARD GATE 之后、Phase 1 之前；Learning 读取在 Phase 1 列出已有 Plan 之后；Capture Decisions 在发布之后、Phase 6 之前；分段边界及 Claude 指针读取、Codex 和 AGY 内联执行；Section self-check 按本宿主方式核对完整正文；Section self-check、Capture Learnings 和 Important Rules 的位置；frontmatter 不含 Edit、前言等级为 2；生成文件与模板同步，没有未解析的占位 |
 | Business branches | 第二节每个业务分支与正文一致；独立调用、借用新 Plan、仅借用重梳的确认、发布、记录、自检和返回边界一致；公共内部行为使用其独立合同的测试 |
 | Plan 字段 | 发布接口要求 `title` 为非空单行且首尾无空白，拒绝缺字段和未知字段。十六个正文字段（含 `reviewerConcerns`）区分 `null` 与 `""`，拒绝纯空白的非空字符串；已接受的各字段内容与其严格回读结果逐项一致，正文不串入其他节点。公共十五字段的标题、顺序与空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md#tests) |
-| 发布 | 目录和文件名（登录名、`head`）；选中上一版后严格读取；同秒顺延与分配耗尽；原子写入后返回准确路径与来自本次正文的快照；回执不全按 Publication Recovery 处理 |
+| 发布 | 正式引用和 `plan_key`（登录名、`head`）；选中上一版后严格读取；同秒顺延与分配耗尽；原子写入后返回正式引用与来自本次正文的快照；回执不全按 Publication Recovery 处理 |
 | Plan 发现与相关搜索 | 历史列表、相关搜索和公共候选只取当前项目 `parax_plans` 中的方案，按 `plan_key` 生成引用；工程清单不参与，严格解析遇到坏正文时报错；关键词校验、全部正式 Plan 严格解析、匹配范围含标题和 `reviewerConcerns`、输出形状保持各自合同 |
 | 严格读取与修订 | 快照字段顺序；`planBase` 含 `title` 和 `reviewerConcerns`；基础文本段严格回读时区分缺席和显式空正文，拒绝纯空白正文、未知标题、重复、乱序和表格格式错误；`publish-revision` 拒绝更改正式标题，保留工作稿和原正式记录；闭合代码围栏中的标题式文本保留，未闭合围栏被拒绝；扩展节点按各自产物合同校验；`update-base` 的局部替换和固定位置插入；按两份生产者合同校验失败模式，并验证通用修订不破坏其他节点 |
 | Independent review integration | Phase 3 后、Phase 4 前调用；实际证据进入 independentReviewEvidence 和方案比较；工具内部行为见独立合同 |
-| Spec Review | 三家宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；新 Plan 至少一轮有效结果且发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写新 Plan 的统计；借用重梳的统计归属按其公共合同，不由父流程重复写 |
+| Spec Review | 三家宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；新 Plan 至少一轮有效结果且发布成功后才写统计，`skill` 为 `plan`，记录的 `plan` 取正式引用中的 `plan_key`；未接受、Restart 或发布尚未确认不写新 Plan 的统计；借用重梳的统计归属按其公共合同，不由父流程重复写 |
 | Handoff | 四个选项、推荐 `/parax:autoplan`、spawned 只推荐不提问；手动链的适用性、Case 用户选择及工程收尾不改成硬前置；Autoplan 选项准确说明需求、适用设计、Case、工程四阶段，不在本 Skill 执行下游验证 |
 | Decision integration | Capture Decisions 只在 Accept 发布成功后执行；独立调用进入 Handoff，借用新 Plan 返回父流程，仅借用重梳由父流程记录；公共记录格式和失败处理由独立合同验证 |
 | Project identity | 正式 Plan 和消费的公共产物使用同一入口返回的项目身份 |

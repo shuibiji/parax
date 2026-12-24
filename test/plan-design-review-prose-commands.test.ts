@@ -477,7 +477,12 @@ describe("plan-design-review executable production prose", () => {
         expect(Object.keys(first.records[0])).toEqual(["type", "ts", "status", "plan", "initial_score", "overall_score", "unresolved", "decisions_made", "commit"]);
         expect(first.records[0].commit).toBe(ok(fx, "git rev-parse --short HEAD").trim());
         expect(first.records[0].ts).not.toBe(second.records[0].ts);
-        const review = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
+        const openItem = "Choose the checkout error layout.";
+        const render = block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"');
+        const review = JSON.parse(ok(fx, unresolved ? render.replace("|| exit $?", '--unresolved "$OPEN_ITEM" || exit $?') : render,
+            {OPEN_ITEM: openItem}));
+        const report = readFileSync(review.reportPath, "utf8").trimEnd();
+        expect(report.split("\n").at(-1)).toBe(unresolved ? `- ${openItem}` : "NO UNRESOLVED DECISIONS");
         expect(review.dashboard).toContain(`| Plan Design Review | 2 |`);
         expect(review.dashboard).toContain(`${status}; score 0 → ${score}; ${unresolved} unresolved; 2 decisions`);
     });

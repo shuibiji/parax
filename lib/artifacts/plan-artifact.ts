@@ -52,12 +52,8 @@ export const PLAN_BASE_SECTION_FIELDS = [
     ["distributionPlan", "## Distribution Plan"],
     ["nextSteps", "## Next Steps"],
 ] as const;
-// 计划正文固定章节的规范顺序
-const PLAN_BODY_HEADINGS = [
-    ...PLAN_BASE_SECTION_FIELDS.slice(0, 6).map(([, heading]) => heading),
-    INDEPENDENT_REVIEW_EVIDENCE_HEADING,
-    ...PLAN_BASE_SECTION_FIELDS.slice(6).map(([, heading]) => heading),
-    REVIEWER_CONCERNS_HEADING,
+// 计划尾部各节的插入和校验顺序
+const PLAN_TAIL_HEADINGS = [
     PROPOSED_DESIGN_HEADING,
     APPROVED_DESIGN_DIRECTION_HEADING,
     APPROVED_MOCKUPS_HEADING,
@@ -65,6 +61,24 @@ const PLAN_BODY_HEADINGS = [
     ENG_FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
     REVIEW_REPORT_HEADING,
+] as const;
+// 计划正文固定章节的规范顺序
+const PLAN_BODY_HEADINGS = [
+    ...PLAN_BASE_SECTION_FIELDS.slice(0, 6).map(([, heading]) => heading),
+    INDEPENDENT_REVIEW_EVIDENCE_HEADING,
+    ...PLAN_BASE_SECTION_FIELDS.slice(6).map(([, heading]) => heading),
+    REVIEWER_CONCERNS_HEADING,
+    ...PLAN_TAIL_HEADINGS,
+] as const;
+// 失败模式表格的固定表头和分隔行
+const FAILURE_MODES_TABLE_HEADER = [
+    "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
+    "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
+] as const;
+// 批准设计稿表格的固定表头和分隔行
+const APPROVED_MOCKUPS_TABLE_HEADER = [
+    "| Screen/Section | Mockup Path | Direction | Notes |",
+    "|----------------|-------------|-----------|-------|",
 ] as const;
 // 工程评审失败模式表格的固定表头和分隔行
 const ENG_FAILURE_MODES_TABLE_HEADER = [
@@ -416,15 +430,7 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
     if (draft.reviewerConcerns !== null) {
         blocks.push(`${REVIEWER_CONCERNS_HEADING}\n\n${semanticSectionBody(draft.reviewerConcerns, "Plan reviewerConcerns")}`);
     }
-    const tailHeadings = new Set([
-        PROPOSED_DESIGN_HEADING,
-        APPROVED_DESIGN_DIRECTION_HEADING,
-        APPROVED_MOCKUPS_HEADING,
-        FAILURE_MODES_HEADING,
-        ENG_FAILURE_MODES_HEADING,
-        IMPLEMENTATION_TASKS_HEADING,
-        REVIEW_REPORT_HEADING,
-    ]);
+    const tailHeadings = new Set<string>(PLAN_TAIL_HEADINGS);
     const tailStart = sections.find((section) => tailHeadings.has(section.heading));
     if (tailStart !== undefined) {
         blocks.push(text.slice(tailStart.start).replace(/\n$/, ""));
@@ -507,8 +513,8 @@ export function extractFailureModes(text: string, sections = secondLevelSections
     const lines = body.trim().split("\n");
     if (
         lines.length < 3
-        || lines[0] !== "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |"
-        || lines[1] !== "|-----------|-------------------|----------|---------------|-----------|-------|---------|"
+        || lines[0] !== FAILURE_MODES_TABLE_HEADER[0]
+        || lines[1] !== FAILURE_MODES_TABLE_HEADER[1]
     ) {
         throw new Error("Failure Modes must start with the fixed seven-column table");
     }
@@ -576,6 +582,35 @@ export function extractEngFailureModes(text: string, sections = secondLevelSecti
             userSees: cells[4] as EngFailureMode["userSees"],
         };
     });
+}
+
+/**
+ * 按严格 UTF-8 编码读取普通文件
+ * @param path 文件路径
+ * @param label 错误标签
+ * @returns 解码后的文本
+ */
+export function readUtf8File(path: string, label: string): string {
+    let stats;
+    try {
+        stats = lstatSync(path);
+    } catch {
+        throw new Error(`${label} is unreadable: ${path}`);
+    }
+    if (!stats.isFile()) {
+        throw new Error(`${label} must be a regular file: ${path}`);
+    }
+    let bytes: Buffer;
+    try {
+        bytes = readFileSync(path);
+    } catch {
+        throw new Error(`${label} is unreadable: ${path}`);
+    }
+    try {
+        return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+    } catch {
+        throw new Error(`${label} must be valid UTF-8: ${path}`);
+    }
 }
 
 /**
@@ -825,8 +860,7 @@ export function replaceFailureModes(
         return removeSection(text, FAILURE_MODES_HEADING);
     }
     const body = [
-        "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
-        "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
+        ...FAILURE_MODES_TABLE_HEADER,
         ...rows.map((row, index) => {
             if (!/^(yes|no|partial)$/.test(row.rescued)) {
                 throw new Error(`Failure Modes row ${index + 1} has invalid rescued value`);
@@ -847,11 +881,7 @@ export function replaceFailureModes(
         }),
     ].join("\n");
     const without = removeSection(text, FAILURE_MODES_HEADING);
-    return insertSectionBefore(without, FAILURE_MODES_HEADING, body, [
-        ENG_FAILURE_MODES_HEADING,
-        IMPLEMENTATION_TASKS_HEADING,
-        REVIEW_REPORT_HEADING,
-    ]);
+    return insertSectionBefore(without, FAILURE_MODES_HEADING, body);
 }
 
 /**
@@ -890,10 +920,7 @@ export function replaceEngFailureModes(
         }),
     ].join("\n");
     const without = removeSection(text, ENG_FAILURE_MODES_HEADING);
-    return insertSectionBefore(without, ENG_FAILURE_MODES_HEADING, body, [
-        IMPLEMENTATION_TASKS_HEADING,
-        REVIEW_REPORT_HEADING,
-    ]);
+    return insertSectionBefore(without, ENG_FAILURE_MODES_HEADING, body);
 }
 
 /**
@@ -970,9 +997,7 @@ export function replaceImplementationTasks(
         }).join("\n");
     }
     const without = removeSection(text, IMPLEMENTATION_TASKS_HEADING);
-    return insertSectionBefore(without, IMPLEMENTATION_TASKS_HEADING, body, [
-        REVIEW_REPORT_HEADING,
-    ]);
+    return insertSectionBefore(without, IMPLEMENTATION_TASKS_HEADING, body);
 }
 
 /**
@@ -1007,17 +1032,15 @@ function appendSection(text: string, heading: string, body: string): string {
  * @param text 完整的计划 Markdown
  * @param heading 要插入的完整二级标题
  * @param body 段落正文
- * @param anchors 按优先级排列的后继标题
  * @returns 插入段落后的计划文本
  */
 function insertSectionBefore(
     text: string,
-    heading: string,
+    heading: (typeof PLAN_TAIL_HEADINGS)[number],
     body: string,
-    anchors: readonly string[],
 ): string {
     const sections = secondLevelSections(text);
-    const anchor = anchors
+    const anchor = PLAN_TAIL_HEADINGS.slice(PLAN_TAIL_HEADINGS.indexOf(heading) + 1)
         .map((candidate) => sections.find((section) => section.heading === candidate))
         .find((section) => section !== undefined);
     if (anchor === undefined) {
@@ -1059,14 +1082,7 @@ export function replaceProposedDesign(text: string, body: string): string {
     }
     const fence = "~".repeat(length);
     const fenced = `${fence}markdown\n${content}\n${fence}`;
-    return insertSectionBefore(without, PROPOSED_DESIGN_HEADING, fenced, [
-        APPROVED_DESIGN_DIRECTION_HEADING,
-        APPROVED_MOCKUPS_HEADING,
-        FAILURE_MODES_HEADING,
-        ENG_FAILURE_MODES_HEADING,
-        IMPLEMENTATION_TASKS_HEADING,
-        REVIEW_REPORT_HEADING,
-    ]);
+    return insertSectionBefore(without, PROPOSED_DESIGN_HEADING, fenced);
 }
 
 /**
@@ -1090,13 +1106,7 @@ export function extractApprovedDesignDirection(text: string, sections = secondLe
 export function replaceApprovedDesignDirection(text: string, body: string): string {
     const content = semanticSectionBody(body, "Approved Design Direction").replace(/\n+$/, "");
     const without = removeSection(text, APPROVED_DESIGN_DIRECTION_HEADING);
-    return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content, [
-        APPROVED_MOCKUPS_HEADING,
-        FAILURE_MODES_HEADING,
-        ENG_FAILURE_MODES_HEADING,
-        IMPLEMENTATION_TASKS_HEADING,
-        REVIEW_REPORT_HEADING,
-    ]);
+    return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content);
 }
 
 /**
@@ -1148,8 +1158,7 @@ function parseApprovedMockupsInput(input: unknown): ApprovedMockup[] {
  */
 function approvedMockupTable(rows: readonly ApprovedMockup[]): string {
     return [
-        "| Screen/Section | Mockup Path | Direction | Notes |",
-        "|----------------|-------------|-----------|-------|",
+        ...APPROVED_MOCKUPS_TABLE_HEADER,
         ...rows.map((row) => {
             const cells = [row.screen, row.path, row.direction, row.notes]
                 .map((value) => value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|"));
@@ -1172,8 +1181,8 @@ export function extractApprovedMockups(text: string, sections = secondLevelSecti
     const lines = body.trim().split("\n");
     if (
         lines.length < 3
-        || lines[0] !== "| Screen/Section | Mockup Path | Direction | Notes |"
-        || lines[1] !== "|----------------|-------------|-----------|-------|"
+        || lines[0] !== APPROVED_MOCKUPS_TABLE_HEADER[0]
+        || lines[1] !== APPROVED_MOCKUPS_TABLE_HEADER[1]
     ) {
         throw new Error("Approved Mockups must start with the fixed four-column table");
     }
@@ -1204,12 +1213,7 @@ export function replaceApprovedMockups(text: string, input: unknown): string {
     if (rows.length === 0) {
         return without;
     }
-    return insertSectionBefore(without, APPROVED_MOCKUPS_HEADING, approvedMockupTable(rows), [
-        FAILURE_MODES_HEADING,
-        ENG_FAILURE_MODES_HEADING,
-        IMPLEMENTATION_TASKS_HEADING,
-        REVIEW_REPORT_HEADING,
-    ]);
+    return insertSectionBefore(without, APPROVED_MOCKUPS_HEADING, approvedMockupTable(rows));
 }
 
 /**

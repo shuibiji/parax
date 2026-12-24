@@ -2,6 +2,8 @@
  * @fileoverview 构建计划文件中的固定评审报告更新规则
  */
 
+import {PLAN_REVIEW_PHASES} from "../../lib/artifacts/plan-artifact";
+
 // 两种报告版本共用的发布失败处理
 const PUBLISH_FAILURE = `On failure, keep the report input, any remaining revision file, and the diagnostic.
 If publication never started or the writer explicitly rejected the revision without writing to the Plan, report that this attempt did not publish and skip the readback.
@@ -28,7 +30,7 @@ may you finish the unfinished steps, at most once. If that attempt fails, apply 
  * @returns 台账汇总报告结构和原子替换规则
  */
 export function genPlanFileReviewReport(skillName: string): string {
-    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
+    if (PLAN_REVIEW_PHASES.some((phase) => phase === skillName)) {
         return `## Plan File Review Report
 
 After displaying the Dashboard from \`REVIEW_OUTPUT\`, publish the already generated body at

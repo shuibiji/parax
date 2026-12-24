@@ -2,6 +2,8 @@
  * @fileoverview 构建评审和实现流程的反捷径规则
  */
 
+import {PLAN_REVIEW_PHASES} from "../../lib/artifacts/plan-artifact";
+
 // Review 使用的代码评审规则
 const REVIEW_CLAUSE = `**Anti-shortcut clause:** The recorded review result is the OUTPUT of handling each finding,
 not a substitute for it. For an ASK finding, use the shared question flow when Fix-First calls for a new
@@ -32,9 +34,6 @@ Mark the work as verified only if all those tests passed.
 Report other failures and their actual disposition. A deferred failure still counts as a failed test.
 For approved non-TDD work, report how the agreed checks actually ran, without claiming a green test suite.`;
 
-// 使用评审报告规则的计划评审
-const PLAN_REVIEW_SKILLS = ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"];
-
 /**
  * 生成评审或实现阶段的反捷径规则
  *
@@ -43,7 +42,7 @@ const PLAN_REVIEW_SKILLS = ["plan-review", "plan-design-review", "plan-eng-revie
  * @returns 当前 Skill 的反捷径规则
  */
 export function genAntiShortcut(skillName: string): string {
-    if (PLAN_REVIEW_SKILLS.includes(skillName)) {
+    if (PLAN_REVIEW_PHASES.some((phase) => phase === skillName)) {
         return PLAN_REVIEW_CLAUSE;
     }
     if (skillName === "implement") {

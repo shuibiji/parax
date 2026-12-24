@@ -5,7 +5,6 @@
 
 import {randomUUID} from "node:crypto";
 import {
-    lstatSync,
     mkdirSync,
     readFileSync,
 } from "node:fs";
@@ -17,7 +16,9 @@ import {writeFileAtomic} from "../lib/atomic-file.ts";
 import type {Database} from "bun:sqlite";
 import {newId, paraxDbPath, type ReviewRow} from "../lib/db";
 import {readPlanCase} from "../lib/artifacts/case-artifact.ts";
-import {insertPlanningRows, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "../lib/artifacts/plan-artifact.ts";
+import {
+    PLAN_REVIEW_PHASES, insertPlanningRows, readPlanning, readPlanRow, readUtf8File, storedSnapshot, writePlanning,
+} from "../lib/artifacts/plan-artifact.ts";
 import {PARAX_ENV, assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
@@ -40,6 +41,8 @@ const PLAN_BASENAME = /^.+-plan-\d{8}-\d{6}\.md$/;
 const ISO_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d{1,9})?Z$/;
 // 第四版通用唯一标识格式
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// 单来源外审适用的规划阶段
+const SINGLE_VOICE_PHASES = ["plan-review", "plan-eng-review"];
 // 外审来源和可选身份字段
 const VOICE_FIELDS = ["host", "agent"] as const;
 const SINGLE_SOURCES = ["subagent-only", ...AGENT_NAMES.map((name) => `${name}-only`)];
@@ -228,37 +231,6 @@ function repositoryRoot(): string | undefined {
 }
 
 /**
- * 读取评审台账机制使用的 UTF-8 文本文件
- * @param path 文件路径
- * @param label 错误标签
- * @returns 解码后的文本
- */
-function readReviewText(path: string, label: string): string {
-    let stats;
-    try {
-        stats = lstatSync(path);
-    } catch {
-        throw new Error(`${label} is unreadable: ${path}`);
-    }
-    if (!stats.isFile()) {
-        throw new Error(`${label} must be a regular file: ${path}`);
-    }
-    let bytes: Buffer;
-    try {
-        bytes = readFileSync(path);
-    } catch {
-        throw new Error(`${label} is unreadable: ${path}`);
-    }
-    let text: string;
-    try {
-        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
-    } catch {
-        throw new Error(`${label} must be valid UTF-8: ${path}`);
-    }
-    return text;
-}
-
-/**
  * 校验评审记录的计划归属
  * @param record 评审记录
  * @returns 校验错误或空值
@@ -271,12 +243,7 @@ function reviewPlanError(record: Record<string, unknown>): string {
         && PLAN_BASENAME.test(plan)
         && basename(plan) === plan;
 
-    if (
-        type === "plan-review"
-        || type === "plan-design-review"
-        || type === "plan-eng-review"
-        || type === "plan-case-review"
-    ) {
+    if (PLAN_REVIEW_PHASES.some((phase) => phase === type)) {
         return validPlan
             ? ""
             : "planning review record requires a valid plan basename in canonical *-plan-YYYYMMDD-HHMMSS.md format";
@@ -655,7 +622,7 @@ function reviewVoiceError(record: Record<string, unknown>, type: string): string
         if (record["source"] === "unavailable") {
             return `${record["phase"]} outside-voice record cannot persist unavailable source`;
         }
-        if (["plan-review", "plan-eng-review"].includes(String(record["phase"])) && isDualSource(record["source"])) {
+        if (SINGLE_VOICE_PHASES.includes(String(record["phase"])) && isDualSource(record["source"])) {
             return `${record["phase"]} outside-voice record requires a single source`;
         }
     }
@@ -798,6 +765,22 @@ function reviewQaAndCountsError(record: Record<string, unknown>, type: string): 
 }
 
 /**
+ * 按未决项和关键缺口推导需求审或工程审状态
+ * @param record 评审计数
+ */
+function planReviewStatus(record: Record<string, unknown>) {
+    return record["unresolved"] === 0 && record["critical_gaps"] === 0 ? "clean" : "issues_open";
+}
+
+/**
+ * 按总分和未决项推导独立设计评审状态
+ * @param record 设计评审数据
+ */
+function designReviewStatus(record: Record<string, unknown>) {
+    return (record["overall_score"] as number) >= 8 && record["unresolved"] === 0 ? "clean" : "issues_open";
+}
+
+/**
  * 按记录类型核对状态和相关字段是否一致
  * @param record 评审记录
  * @param type 已校验的记录类型
@@ -833,17 +816,13 @@ function reviewTypeConsistencyError(record: Record<string, unknown>, type: strin
         ) {
             return "HOLD_SCOPE and SCOPE_REDUCTION require zero scope counts";
         }
-        const expected = record["unresolved"] === 0 && record["critical_gaps"] === 0
-            ? "clean"
-            : "issues_open";
+        const expected = planReviewStatus(record);
         if (record["status"] !== expected) {
             return `plan-review status must be ${expected} for its unresolved and critical_gaps counts`;
         }
     }
     if (type === "plan-design-review" && record["via"] !== "autoplan") {
-        const expected = (record["overall_score"] as number) >= 8 && record["unresolved"] === 0
-            ? "clean"
-            : "issues_open";
+        const expected = designReviewStatus(record);
         if (record["status"] !== expected) {
             return `plan-design-review status must be ${expected} for its overall_score and unresolved`;
         }
@@ -857,14 +836,12 @@ function reviewTypeConsistencyError(record: Record<string, unknown>, type: strin
         }
     }
     if (type === "plan-eng-review") {
-        const expected = record["unresolved"] === 0 && record["critical_gaps"] === 0
-            ? "clean"
-            : "issues_open";
+        const expected = planReviewStatus(record);
         if (record["status"] !== expected) {
             return `plan-eng-review status must be ${expected} for its unresolved and critical_gaps counts`;
         }
     }
-    if (type === "outside-voice" && ["plan-review", "plan-eng-review"].includes(String(record["phase"]))) {
+    if (type === "outside-voice" && SINGLE_VOICE_PHASES.includes(String(record["phase"]))) {
         const expected = record["findings"] === 0 ? "clean" : "issues_found";
         if (record["status"] !== expected) {
             return `${record["phase"]} outside-voice status must be ${expected} for its findings count`;
@@ -1400,7 +1377,7 @@ function voiceIdentity(record: Record<string, unknown>) {
  * @returns 由写入器补齐固定身份后的评审记录
  */
 function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
-    const text = readReviewText(path, "Autoplan review input");
+    const text = readUtf8File(path, "Autoplan review input");
     let parsed: unknown;
     try {
         parsed = JSON.parse(text);
@@ -1442,9 +1419,7 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
     );
     const records: Record<string, unknown>[] = [{
         type: "plan-review",
-        status: planReview["unresolved"] === 0 && planReview["critical_gaps"] === 0
-            ? "clean"
-            : "issues_open",
+        status: planReviewStatus(planReview),
         ...planReview,
         via: "autoplan",
     }, {
@@ -1602,7 +1577,7 @@ function renderReviewDashboard(
     for (const [label, type] of rows) {
         const matching = records.filter((record) => (
             record["type"] === type
-            && (type !== "outside-voice" || ["plan-review", "plan-eng-review"].includes(String(record["phase"])))
+            && (type !== "outside-voice" || SINGLE_VOICE_PHASES.includes(String(record["phase"])))
         ));
         const latest = latestReviewRecord(matching);
         const outside = type === "outside-voice" && latest !== null
@@ -1700,7 +1675,7 @@ function renderReviewReport(
     const byType = (type: string) => records.filter((record) => record["type"] === type);
     const planReviews = byType("plan-review");
     const outsideReviews = byType("outside-voice")
-        .filter((record) => ["plan-review", "plan-eng-review"].includes(String(record["phase"])));
+        .filter((record) => SINGLE_VOICE_PHASES.includes(String(record["phase"])));
     const engineeringReviews = byType("plan-eng-review");
     const designReviews = byType("plan-design-review");
     const caseReviews = byType("plan-case-review");
@@ -1954,7 +1929,7 @@ function dispatch(argv: readonly string[]): number {
             const input = readDesignReviewInput(type);
             let status = input["status"];
             if (type === "plan-design-review") {
-                status = (input["overall_score"] as number) >= 8 && input["unresolved"] === 0 ? "clean" : "issues_open";
+                status = designReviewStatus(input);
             }
             const record = {type, ...input, status};
             const planPath = parsed.value.planPath;
@@ -1973,13 +1948,9 @@ function dispatch(argv: readonly string[]): number {
         try {
             const input = readPlanReviewInput();
             const plan = validateReviewPlan(parsed.value.planPath!, slug);
-            const status = input.planReview["unresolved"] === 0
-                && input.planReview["critical_gaps"] === 0
-                ? "clean"
-                : "issues_open";
             const records: Record<string, unknown>[] = [{
                 type: "plan-review",
-                status,
+                status: planReviewStatus(input.planReview),
                 plan: plan.planBasename,
                 ...input.planReview,
             }];

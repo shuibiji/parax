@@ -264,6 +264,18 @@ function listBody(items: readonly string[]): string {
 }
 
 /**
+ * 按提案顺序生成接受和延期清单
+ * @param decisions 方向中的范围决策
+ */
+function scopeLists(decisions: Omit<PlanDirectionInput["scopeDecisions"][number], "effort">[]) {
+    return {
+        accepted: listBody(decisions.filter(({decision}) => decision === "ACCEPTED").map(({proposal}) => proposal)),
+        deferred: listBody(decisions.filter(({decision}) => decision === "DEFERRED")
+            .map(({proposal, reasoning}) => `${proposal}: ${reasoning}`)),
+    };
+}
+
+/**
  * 渲染固定 Plan Direction Markdown
  * @param input 规范语义输入
  * @param context TypeScript 生成的仓库上下文
@@ -303,17 +315,14 @@ function renderPlanDirection(
             `| ${index + 1} | ${tableCell(decision.proposal)} | ${decision.effort} | ${decision.decision} | ${tableCell(decision.reasoning)} |`,
         );
     });
+    const {accepted, deferred} = scopeLists(input.scopeDecisions);
     lines.push(
         "",
         "## Accepted Scope (added to this plan)",
-        listBody(input.scopeDecisions
-            .filter(({decision}) => decision === "ACCEPTED")
-            .map(({proposal}) => proposal)),
+        accepted,
         "",
         "## Deferred to TODOS.md",
-        listBody(input.scopeDecisions
-            .filter(({decision}) => decision === "DEFERRED")
-            .map(({proposal, reasoning}) => `${proposal}: ${reasoning}`)),
+        deferred,
     );
     if (input.reviewerConcerns.length > 0) {
         lines.push("", "## Reviewer Concerns", listBody(input.reviewerConcerns));
@@ -522,15 +531,10 @@ function readMatchingArtifact(row: PlanDirectionRow, identity?: {branch: string;
             reasoning: decodeTableCell(match[5]!),
         };
     });
-    const expectedAccepted = decisions
-        .filter(({decision}) => decision === "ACCEPTED")
-        .map(({proposal}) => proposal);
-    const expectedDeferred = decisions
-        .filter(({decision}) => decision === "DEFERRED")
-        .map(({proposal, reasoning}) => `${proposal}: ${reasoning}`);
+    const {accepted, deferred} = scopeLists(decisions);
     if (
-        sectionBody(scope, "## Accepted Scope (added to this plan)", "## Deferred to TODOS.md") !== listBody(expectedAccepted)
-        || sectionBody(scope, "## Deferred to TODOS.md", headings.at(-1) === "## Reviewer Concerns" ? "## Reviewer Concerns" : null) !== listBody(expectedDeferred)
+        sectionBody(scope, "## Accepted Scope (added to this plan)", "## Deferred to TODOS.md") !== accepted
+        || sectionBody(scope, "## Deferred to TODOS.md", headings.at(-1) === "## Reviewer Concerns" ? "## Reviewer Concerns" : null) !== deferred
     ) {
         throw new Error(`Plan Direction scope lists do not match decisions: ${absolute}`);
     }

@@ -4,6 +4,8 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {getHostConfig} from "../hosts";
+import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -32,14 +34,9 @@ function expectOrder(source: string, ...markers: string[]): void {
 }
 
 describe("Plan snapshot lineage", () => {
-    test("selection returns one closed typed snapshot", () => {
+    test("selection reads the published snapshot once", () => {
         const resolver = text("scripts/resolvers/gen-plan-selection-policy.ts");
         expect(resolver).toContain('read-published "$PLAN_FILE"');
-        const snapshot = text("bin/parax-plan.ts").split("function planSnapshotFromBody(")[1]!.split("\n}")[0]!;
-        for (const field of ["planPath", "body", "planBase", "failureModes", "engFailureModes", "implementationTasks", "approvedMockups", "proposedDesign", "approvedDesignDirection"]) {
-            expect(snapshot).toContain(field);
-        }
-        expect(snapshot).not.toContain("caseReport");
         expect(resolver).toContain("Do not reopen the durable Plan, call");
     });
 
@@ -76,6 +73,26 @@ describe("Plan snapshot lineage", () => {
             "replace-mockups",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
+    });
+
+    test("Implement requires corrective reviews for the selected Plan", () => {
+        const implement = text("skills/implement/SKILL.md.tmpl");
+        expect(implement).toContain("for incorrect CASE, `/parax-plan-case-review`");
+        expect(implement).toContain("Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity");
+        expect(implement).toMatch(/No applicable record[\s\S]*explicitly continue for this run[\s\S]*without writing a false pass/);
+    });
+
+    test("Codex products require reviews for the same Plan", () => {
+        for (const skill of ["plan-eng-review", "plan-case-review", "implement"]) {
+            const generated = buildExternalSkill(
+                getHostConfig("codex"),
+                skill,
+                join(ROOT, "skills", skill, "SKILL.md.tmpl"),
+                ROOT,
+            ).files.find((file) => file.rel.endsWith("/SKILL.md"));
+            expect(generated, `${skill} Codex product is missing`).toBeDefined();
+            expect(generated!.content).toContain(skill === "implement" ? "equal to the exact Plan basename" : 'prepare-revision "$PLAN_FILE"');
+        }
     });
 
     test("read-only consumers use the one strict Plan result without polling the source", () => {

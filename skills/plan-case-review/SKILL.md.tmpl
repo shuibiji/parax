@@ -108,7 +108,7 @@ const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
 console.log(JSON.stringify(readPlanCase(basename(plan), (await Bun.stdin.json()).body, basename(dirname(plan)))));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
-The reader returns `{path,body}` or `null` only when the stored record and its report link are both absent. A wrong link, missing referenced record, wrong ownership or unreadable required file stops dependent work. A readable malformed or outdated CASE is review input: preserve valid passages and user edits, identify the exact problems, and resolve blocking findings under their existing authority. Never select another file by time or title.
+For an existing CASE record, the reader returns its formal reference and complete body as `{path,body}`, even without a report link. It returns `null` only when the stored record and its report link are both absent. A wrong link, missing referenced record, wrong ownership or read failure stops dependent work. A readable malformed or outdated CASE is review input: preserve valid passages and user edits, identify the exact problems, and resolve blocking findings under their existing authority. Never select another CASE by time or title.
 
 ## Prepare and save scenarios
 

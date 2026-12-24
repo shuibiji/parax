@@ -20,7 +20,6 @@ const ROOT = join(import.meta.dir, "..");
 const source = (relative: string): string => readFileSync(join(ROOT, relative), "utf8");
 
 // 规划流程的生产模板和动态构建源码
-const PLAN = source("skills/plan/SKILL.md.tmpl");
 const PLAN_WRITING = source("skills/plan/sections/plan-writing.md.tmpl");
 const PLAN_REVIEW = source("skills/plan-review/sections/review-sections.md.tmpl");
 const PLAN_ENG = source("skills/plan-eng-review/SKILL.md.tmpl");

@@ -12,8 +12,10 @@ import {
     autoplanLedgerComplete,
     readAutoplanLedgerRecords,
 } from "./helpers/autoplan-chain.ts";
-import {checkPlanArtifactShape, planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
-import {checkPlanCaseBody} from "../lib/artifacts/case-artifact.ts";
+import {checkPlanArtifactShape, seedPlan} from "./helpers/artifact-handoff.ts";
+import {parsePlanRef} from "../lib/db";
+import {readStoredPlan} from "../lib/artifacts/plan-artifact.ts";
+import {checkPlanCaseBody, readPlanCase} from "../lib/artifacts/case-artifact.ts";
 import {publishExistingCase, publishCaseReviewPlan} from "./helpers/case-review-fixture.ts";
 import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
 
@@ -57,7 +59,7 @@ describe("autoplan chain checks", () => {
         expect(observer.hits.map((hit) => hit.phase)).toEqual([3, 2.5]);
     });
 
-    test("Engineering reads the same file and body returned by Case", () => {
+    test("Engineering reads the same reference and body returned by Case", () => {
         const repo = mkdtempSync(join(tmpdir(), "case-handoff-"));
         const env = {...process.env, HOME: repo, TMPDIR: repo, PARAX_STATE_ROOT: join(repo, ".parax")};
         try {
@@ -66,9 +68,11 @@ describe("autoplan chain checks", () => {
             const plan = publishCaseReviewPlan(repo, env);
             const saved = publishExistingCase(repo, env, plan);
             expect(saved.path).toBe(plan.replace("parax-plan:", "parax-case:"));
-            const actual = String(projectRows(planProject(env, plan), "SELECT content FROM parax_cases")[0]!.content);
-            expect(actual).toBe(saved.body);
-            checkPlanCaseBody(actual, []);
+            const {slug, planKey} = parsePlanRef(plan);
+            const snapshot = readStoredPlan(env.PARAX_STATE_ROOT, plan);
+            const actual = readPlanCase(planKey, snapshot.body, slug, env.PARAX_STATE_ROOT);
+            expect(actual).toEqual({path: saved.path, body: saved.body});
+            checkPlanCaseBody(actual!.body, snapshot.approvedMockups.map((mockup) => mockup.path));
         } finally {
             rmSync(repo, {recursive: true, force: true});
         }

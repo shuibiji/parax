@@ -6,8 +6,6 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {getHostConfig} from "../hosts";
-import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
@@ -192,26 +190,6 @@ describe("planning-review interruption recovery", () => {
         expect(records(fx)).toEqual([]);
         const section = readFileSync(join(ROOT, "skills/plan-review/sections/review-sections.md.tmpl"), "utf8");
         expect(section).toContain("retry only `read-published` on that same `PLAN_FILE`");
-    });
-
-    test("Implement requires corrective reviews for the selected Plan", () => {
-        const text = readFileSync(join(ROOT, "skills/implement/SKILL.md.tmpl"), "utf8");
-        expect(text).toContain("for incorrect CASE, `/parax-plan-case-review`");
-        expect(text).toContain("Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity");
-        expect(text).toMatch(/No applicable record[\s\S]*explicitly continue for this run[\s\S]*without writing a false pass/);
-    });
-
-    test("Codex products require reviews for the same Plan", () => {
-        for (const skill of ["plan-eng-review", "plan-case-review", "implement"]) {
-            const generated = buildExternalSkill(
-                getHostConfig("codex"),
-                skill,
-                join(ROOT, "skills", skill, "SKILL.md.tmpl"),
-                ROOT,
-            ).files.find((file) => file.rel.endsWith("/SKILL.md"));
-            expect(generated, `${skill} Codex product is missing`).toBeDefined();
-            expect(generated!.content).toContain(skill === "implement" ? "equal to the exact Plan basename" : 'prepare-revision "$PLAN_FILE"');
-        }
     });
 
     test("standalone Plan Review rejects an invalid Plan path", () => {

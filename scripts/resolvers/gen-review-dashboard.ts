@@ -2,6 +2,8 @@
  * @fileoverview 构建评审台账的状态表和发布准入结论
  */
 
+import {PLAN_REVIEW_PHASES} from "../../lib/artifacts/plan-artifact";
+
 /**
  * 生成评审台账的状态展示规则
  *
@@ -15,7 +17,7 @@
  * @returns 评审记录范围状态表和发布准入规则
  */
 export function genReviewDashboard(skillName: string): string {
-    if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
+    if (PLAN_REVIEW_PHASES.some((phase) => phase === skillName)) {
         return `## Review Status
 
 After writing the current review record, generate the Dashboard and Review Report together. If the host and the external agent both reviewed the Plan and both sets of findings are visible in this session,

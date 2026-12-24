@@ -5,9 +5,7 @@
 
 import {randomUUID} from "node:crypto";
 import {
-    lstatSync,
     mkdirSync,
-    readFileSync,
     rmSync,
 } from "node:fs";
 import {basename, join, resolve} from "node:path";
@@ -24,6 +22,7 @@ import {
     isImplementationEffort,
     parsePlanArtifact,
     readImplementationTaskDrafts,
+    readUtf8File,
     replaceImplementationTasks,
 } from "../lib/artifacts/plan-artifact.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
@@ -93,27 +92,7 @@ function repositoryRoot(): string {
  * @returns 经过字节合同校验的文本
  */
 function readText(path: string, label: string): string {
-    let stats;
-    try {
-        stats = lstatSync(path);
-    } catch {
-        throw new Error(`${label} is unreadable: ${path}`);
-    }
-    if (!stats.isFile()) {
-        throw new Error(`${label} must be a regular file: ${path}`);
-    }
-    let bytes: Buffer;
-    try {
-        bytes = readFileSync(path);
-    } catch {
-        throw new Error(`${label} is unreadable: ${path}`);
-    }
-    let text: string;
-    try {
-        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
-    } catch {
-        throw new Error(`${label} must be valid UTF-8: ${path}`);
-    }
+    const text = readUtf8File(path, label);
     if (text.includes("\0") || text.includes("\r")) {
         throw new Error(`${label} must use LF text without NUL: ${path}`);
     }
@@ -510,9 +489,7 @@ function aggregateArtifacts(
             }
             groups.push({
                 phase,
-                tasks: rows.map(({checked, priority, component, title, surfacedBy, effortHuman, effortCc, files, verify}) => ({
-                    checked, priority, component, title, surfacedBy, effortHuman, effortCc, files, verify,
-                })),
+                tasks: rows.map(({id: _id, ...task}) => task),
             });
         }
         tasks = mergeTasks(groups);

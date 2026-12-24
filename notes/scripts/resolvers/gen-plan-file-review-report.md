@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`scripts/resolvers/gen-plan-file-review-report.ts`：生成 Plan 文件里评审报告的发布规则。
+`scripts/resolvers/gen-plan-file-review-report.ts`：生成正式 Plan 中评审报告的发布规则。
 
 生成器为四种规划评审返回同一版本。plan-review、plan-design-review、plan-case-review 和 plan-eng-review 的模板都引用规划版，各宿主使用同一段规则。规划版直接发布同一次 render-report 返回的 REVIEW_OUTPUT.reportPath，不重复算值。codex Skill 使用通用版。Outside Voice 行与 Dashboard 使用同一组当前 Plan 的 plan-review / plan-eng-review 外部记录，统计次数并展示七天内最新一条；不混入其他 Plan、分支审计或编排过程中两路外审的审计记录。通用版明确列出 outside-voice 的 status、findings、consensus_confirmed、consensus_disagree、commit 字段，Findings 展示发现数、共识确认数、分歧数和实际 `source`。两种版本都有 分支外审行：`codex-review` 记录不带 plan，按当前分支过滤，并注明是本分支的结果。通用调用方沿用已选 Plan 的严格快照和已经读过的账本；无准确 Plan 或用户要求只读时，静默跳过。允许发布时：各行先按下述 Plan 或分支归属筛选，再排除七天前的记录；Runs 统计剩余记录数，Status 和 Findings 取该类最新一条，VERDICT 据这些结果生成；没有剩余记录时显示未运行。Plan 评审行按准确 Plan 过滤，其中 Plan Review 的发现一格写范围提议的提出、接受、延期个数，只要 `scope_proposed` 大于零就显示全部三个计数，包括零；`scope_proposed` 为零才写模式和关键缺口数；独立设计评审使用 initial_score、overall_score、unresolved、decisions_made；via 为 autoplan 的设计评审使用 issues_found、unresolved，不编造分数和决定数。所有写入都走临时完整 Plan 修订，唯一的 PARAX REVIEW REPORT 保持最后；不保留 PARAX CASE REPORT。统一表按同一规则增加 Plan Case Review 行，使用真实账本结果。通用版从选中快照的正文取已有引用，按方案主键核对独立 CASE 记录。记录和引用都没有时省略链接；读到 CASE 正文后，Findings 单元格以方案编号为链接文字，原样使用返回的正式引用 `parax-case://<slug>/<plan_key>`。引用格式和归属见 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication)。错引用、引用目标缺失或读取失败时报告具体错误，保留正式 Plan，不另选 CASE。没有 Case 主审记录时显示未运行；链接用于打开 CASE，实现情况与本轮评审结果各看对应的记录。
 
@@ -49,7 +49,7 @@
 | 通用有计划 | Plan 评审行按准确 Plan、分支外审行按当前分支筛选；Outside Voice 只合计当前 Plan 中 `type:"outside-voice"` 且 `phase` 为 `plan-review` 或 `plan-eng-review` 的记录，排除分支审计和编排过程中两路外审的审计记录；各行均排除七天前记录；Plan Review 的发现写范围提议个数，只要 `scope_proposed` 大于零就显示全部三个计数，包括零；`scope_proposed` 为零才写模式和关键缺口数 | Runs 统计剩余记录数，Status／Findings 取该类最新一条，VERDICT 据此生成；无剩余记录显示未运行；最新一条新鲜工程记录为 clean 时免查配置，其他情况沿用本轮已读值或查询，读失败保留结果、暂不发布；分支外审行注明本分支；Outside Voice 的 Findings 展示发现数、共识确认数、分歧数和实际 `source`，其他评审保留各自字段 | 归属、七天窗口、次数和最新结果的生成指令；各类型字段断言 |
 | 独立设计评审 | 使用真实分数、未决数和决定数 | initial_score、overall_score、unresolved、decisions_made | 独立记录字段断言 |
 | Autoplan 设计评审 | 使用发现数和未决数，不编造分数 | via=autoplan 时使用 issues_found、unresolved | Autoplan 字段分支断言 |
-| Case 结果及链接 | 与其他主审共用固定报告表，消费同一 Plan 的真实记录和准确文件 | 通用版核对实际文件和已有引用；两者都没有时省略链接；文件存在时读取成功后附链接；错引用、引用目标缺失或读取失败时报告具体错误，保留正式 Plan，不另选 CASE；其他评审重写时同样保留正确链接 | 无文件且无引用、实际读取、引用及读取错误的生成指令；缺记录不造成功，重写不丢正确引用 |
+| Case 结果及链接 | 与其他主审共用固定报告表，使用同一 Plan 的评审记录和独立 CASE 正式引用 | 通用版核对 CASE 记录和已有引用；两者都没有时省略链接；已有记录即使尚无链接也读取正文，成功后附上返回的正式引用；错引用、引用目标缺失或读取失败时报告具体错误，保留正式 Plan，不另选 CASE；其他评审重写时同样保留正确链接 | 无 CASE 记录且无引用、实际读取、引用及读取错误的生成指令；缺记录不造成功，重写不丢正确引用 |
 | 正文与未决项 | 规划版：表格加 VERDICT、MODE、SCOPE，需要时 外审摘要、CROSS-MODEL；通用版：表格加 VERDICT，需要时 外审摘要、CROSS-MODEL；最后一个非空行：两版都是 NO UNRESOLVED DECISIONS，或未决块的最后一条 | 本次未决逐条列出，此前的未决只写数量汇总（同一 Plan、其他类七天内最新有效记录，去掉当前一类）；规划版的本次未决来自 render-report 收到的逐条输入；不在正文嵌套二级标题；VERDICT 在工程评审没通过且没有全局跳过时注明还需要工程评审；当前分支七天内有有效的 `codex-review` 记录时，表下用一行外审摘要 概括最新一次评审的修正结果，只有计数时写发现总数和已修数；无有效记录时省略该行。CROSS-MODEL 只在 宿主与所选外审都评审过、本次会话看得到两边发现时写，规划版用 render-report 收到的一行，为空不写，多行报错 | 结构规则；带与不带 CROSS-MODEL 的报告内容，多行输入报错；有无本次未决、有无此前未决的几种结尾 |
 | 发布与清理 | 只改修订副本；唯一报告在末尾，独立 CASE 不变 | 严格读回正式 Plan 后保留快照并清理报告输入；清理出错另报，发布仍成功 | 真实修订链、末尾节点、生成 Bash 的清理失败出口 |
 | 发布失败 | 报实际诊断，保留报告输入和仍在的修订文件 | 已知未发布免读；已发布仅读失败则只补读；发布状态不明才读回比对。符合预期按成功收尾；读失败也报原错；仍不明只停依赖项。确认未发布且原因已解决后最多补一次，按结果收尾，不再写 | 失败分支指令、真实 writer 的拒绝及原稿内容 |

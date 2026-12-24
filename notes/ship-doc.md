@@ -333,10 +333,10 @@ Step 8 的父流程沿用入口冻结的模式，向审计传入正式引用 `PL
 
 | Step 8 result | Handoff to Step 19 | Verify and ledger counts |
 |---|---|---|
-| pipeline 审计成功，含内联成功 | 设 `STEP8_SUMMARY_FILE="$STEP8_AUDIT_FILE"`，不另存副本；仅此分支读取计数字段、按公共规则处理完成度，并保留适用的手工确认证据 | 完成处置后运行 Step 8.1；总数取 `total_items`，完成数取 `done + changed` |
+| pipeline 审计成功，含内联成功 | 设 `STEP8_SUMMARY_FILE="$STEP8_AUDIT_FILE"`，不另存副本；仅此分支读取计数字段、按公共规则处理完成度，并保留适用的手工确认证据 | 完成处置后运行 Step 8.1；从成功回执取 `total_items` 作为 `PLAN_TOTAL`，取 `done + changed` 作为 `PLAN_DONE` |
 | 子任务不可用或失败，内联仍失败，用户明确选 A 继续 | 保留 `audit_failed/reason` 原回执，摘要路径置空；Step 19 从该回执取原因写入正文 | Step 8.1 照常；计数 `-1/-1` |
 | 双失败，选 B 或尚未决定 | 停在审计处理，不进入 PR | 不写 shipped |
-| standalone | 跳过审计，摘要路径置空；Step 19 用独立交付固定句 | Verify `skipped`，计数 `0/0`，Ship QA 为 `none/NOT_APPLICABLE/0`；经验、Scope Drift、评审和交付照常 |
+| 入口已冻结 `SHIP_MODE=standalone` | 跳过审计，摘要路径置空；Step 19 用独立交付固定句 | Verify `skipped`，计数 `0/0`，Ship QA 为 `none/NOT_APPLICABLE/0`；经验、Scope Drift、评审和交付照常 |
 
 已读完 Plan 且确实没有可提取条目时，沿用成功回执，完成度为 `0/0`，`summary` 保留[公共提取规则](scripts/resolvers/gen-review-completion-audit.md#flow)的跳过原文。只审完部分内容时，汇总写明已审和未审范围。两者都由 Step 19 逐字插入，不编造完成清单。读取 Plan 失败则走内联及其失败分支。
 
@@ -433,7 +433,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | plan | 冻结的正式basename，standalone为none |
 | version | 实际版本，不猜测 |
 | coverage_pct | 真实百分比，未知-1 |
-| plan_items_total, plan_items_done | 取 [Step 8 交接](#completion-verification-and-bounded-qa)：成功为 `total_items`、`done + changed`，双失败选 A 为 `-1/-1`，standalone 为 `0/0` |
+| plan_items_total, plan_items_done | 沿用冻结模式和 [Step 8 交接](#completion-verification-and-bounded-qa)：standalone 为 `0/0`；pipeline 成功取回执的 `total_items`、`done + changed`，仅双失败且明确选 A 继续时为 `-1/-1`，选 B 或待决时不写 `shipped` |
 | verification_result | Plan Verify的真实pass/fail/skipped；不代替项目测试结果 |
 | qa_run_id, qa_result, qa_unverified | 取 PR 所用的最终适用封存 Ship run 的 runId、overall 和必需且仍为终态的 UNVERIFIED 数；无适用 QA 时 none/NOT_APPLICABLE/0 |
 

@@ -17,7 +17,9 @@ let TMPDIR = "";
  * @returns 隔离后的进程环境
  */
 function testEnv(): Record<string, string | undefined> {
-    return {...globalThis.process.env, HOME, PARAX_STATE_ROOT, TMPDIR};
+    const env: NodeJS.ProcessEnv = {...globalThis.process.env, HOME, PARAX_STATE_ROOT, TMPDIR};
+    delete env.PARAX_PROJECT_SLUG;
+    return env;
 }
 
 /**
@@ -38,18 +40,19 @@ function write(json: string): {exitCode: number; stderr: string} {
 
 /**
  * 调用评审台账读取命令
- * @returns 退出码和台账记录
+ * @returns 成功读取的台账记录
  */
-function read(): {exitCode: number; records: Array<Record<string, unknown>>} {
+function read(): Array<Record<string, unknown>> {
     const process = Bun.spawnSync(["bun", "bin/parax-review-log.ts", "read"], {
         cwd: ROOT,
         env: testEnv(),
         stdout: "pipe",
-        stderr: "ignore",
+        stderr: "pipe",
     });
-    const output = process.stdout.toString();
-    const records = JSON.parse(output.slice(0, output.indexOf("\n---HEAD---")));
-    return {exitCode: process.exitCode, records};
+    expect(process.exitCode, process.stderr.toString()).toBe(0);
+    const parts = process.stdout.toString().split("\n---HEAD---\n");
+    expect(parts).toHaveLength(2);
+    return JSON.parse(parts[0]!);
 }
 
 /**
@@ -57,11 +60,13 @@ function read(): {exitCode: number; records: Array<Record<string, unknown>>} {
  * @returns 短提交编号
  */
 function currentCommit(): string {
-    return Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
+    const result = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
         cwd: ROOT,
         stdout: "pipe",
-        stderr: "ignore",
-    }).stdout.toString().trim();
+        stderr: "pipe",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return result.stdout.toString().trim();
 }
 
 /**
@@ -149,8 +154,7 @@ afterAll(() => {
 describe("review-log write and read round trip", () => {
     test("reads back a complete record with writer-owned common fields", () => {
         expect(write(JSON.stringify(reviewRecord())).exitCode).toBe(0);
-        const {exitCode, records} = read();
-        expect(exitCode).toBe(0);
+        const records = read();
         expect(records.length).toBe(1);
         expect(records[0]).toMatchObject({
             type: "review",
@@ -170,7 +174,7 @@ describe("review-log write and read round trip", () => {
         expect(child.exitCode, child.stderr.toString()).toBe(0);
         const returned = JSON.parse(child.stdout.toString()) as {records: Array<Record<string, unknown>>};
         expect(returned.records).toHaveLength(1);
-        expect(read().records.at(-1)).toEqual(returned.records[0]);
+        expect(read().at(-1)).toEqual(returned.records[0]);
     });
 
     test("rejects caller-supplied writer-owned common fields", () => {
@@ -197,7 +201,7 @@ describe("review-log write and read round trip", () => {
         });
         expect(write(ship).exitCode).toBe(0);
         expect(write(ship).exitCode).toBe(0);
-        const records = read().records.filter((record) => record.version === "0.1.1");
+        const records = read().filter((record) => record.version === "0.1.1");
         expect(records).toHaveLength(2);
     });
 
@@ -212,7 +216,7 @@ describe("review-log write and read round trip", () => {
         expect(write(JSON.stringify(advisory)).exitCode).toBe(0);
         const unverified = {...advisory, gate: "fail", findings: 0};
         expect(write(JSON.stringify(unverified)).exitCode).toBe(0);
-        expect(read().records.at(-1)).toMatchObject(unverified);
+        expect(read().at(-1)).toMatchObject(unverified);
 
         for (const overrides of [
             {status: "clean", gate: "fail", findings: 1},
@@ -321,7 +325,7 @@ describe("review-log write and read round trip", () => {
                 };
                 const accepted = write(JSON.stringify(record));
                 expect(accepted.exitCode, accepted.stderr).toBe(0);
-                expect(read().records.at(-1)).toMatchObject(record);
+                expect(read().at(-1)).toMatchObject(record);
                 const rejected = write(JSON.stringify({...record, status: status === "clean" ? "issues_open" : "clean"}));
                 expect(rejected.exitCode, JSON.stringify(record)).toBe(1);
                 expect(rejected.stderr).toContain(`plan-eng-review status must be ${status}`);
@@ -359,7 +363,7 @@ describe("review-log write and read round trip", () => {
         }));
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("requires plan");
-        expect(read().records.some((record) => record.type === "plan-review")).toBe(false);
+        expect(read().some((record) => record.type === "plan-review")).toBe(false);
     });
 
     test("rejects invalid JSON", () => {
@@ -401,7 +405,7 @@ describe("review-log write and read round trip", () => {
         for (const invalid of ['"hello"', "[1,2]", "123", "null"]) {
             expect(write(invalid).exitCode).toBe(1);
         }
-        const {records} = read();
+        const records = read();
         for (const record of records) {
             expect(typeof record).toBe("object");
             expect(Array.isArray(record)).toBe(false);
@@ -728,7 +732,7 @@ describe("review-log write and read round trip", () => {
                 "qa_result", "qa_unverified",
             ],
         ];
-        const persisted = read().records.slice(-records.length);
+        const persisted = read().slice(-records.length);
         expect(persisted.map((record) => Object.keys(record))).toEqual(expectedFields);
         for (const [index, record] of records.entries()) {
             expect(persisted[index]).toMatchObject(record);
@@ -882,7 +886,7 @@ describe("finding disposition records", () => {
     test("writes and reads a skipped finding with its actual disposition", () => {
         const finding = {action: "skipped", file: "a.ts", confidence: 7};
         expect(write(record([finding])).exitCode).toBe(0);
-        expect(read().records.at(-1)?.findings).toEqual([finding]);
+        expect(read().at(-1)?.findings).toEqual([finding]);
     });
 
 

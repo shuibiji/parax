@@ -123,7 +123,7 @@ Extract three to five concrete keywords from the user's stated requirement, then
 bun "${PARAX_ROOT}/bin/parax-plan.ts" find-related '<keyword1>' '<keyword2>' '<keyword3>'
 ```
 
-Use the returned Plan snapshots. When none match, continue. When one or more match, show each filename
+Use the returned Plan snapshots. When none match, continue. When one or more match, show each formal reference (`planPath`, which includes the `plan_key`)
 and one concise overlap summary, then ask whether to build on one exact Plan or start fresh. A selected prior
 Plan is evidence and continuity, not automatic scope. If the command fails, show its actual error and
 continue the current investigation without using prior Plans. For borrowed requirement clarification,

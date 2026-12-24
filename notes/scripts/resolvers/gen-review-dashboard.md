@@ -45,7 +45,7 @@
 | 通用 Outside Voice | 必须绑定准确 Plan | 排除别的 Plan；无 Plan 时不展示外审记录 | 归属规则反例 |
 | 通用状态表的行 | 六行：工程评审、Plan Review、设计评审、Plan Case Review、对抗复核、Outside Voice；只有工程评审必须 | 工程评审取 review 和 plan-eng-review 中较新的并标 DIFF／PLAN；设计评审取 plan-design-review 和 design-review-lite 中较新的并标 FULL／LITE；对抗复核取 adversarial-review 和 codex-review 中较新的 | 行名、合并规则和是否必须的文字断言 |
 | 其他记录归属 | 独立 review 的 `plan: "none"` 表示未绑定；只在无选定 Plan 时使用本分支的这类记录。选定 Plan 时只用匹配其方案编号的记录 | 分支类只用本分支 | 规则断言 |
-| CASE 来源 | 引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 的准确 Plan 归属及独立位置，不消费 caseReport | 复用选定 Plan 的严格快照；文件存在时即使报告尚无链接也读取真实 CASE，校验结构、与已批准设计稿的对应关系；读取或校验失败时报告具体错误 | 无 CASE、坏引用、缺文件和实际内容变化 |
+| CASE 来源 | 引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 的 Plan 归属及正式引用，不消费 caseReport | 复用选定 Plan 的严格快照；仅记录和链接均缺时略过。已有记录即使报告尚无链接也读取完整正文，校验结构及与已批准设计稿的对应关系；读取或校验失败时报告具体错误 | 无 CASE、坏引用、链接目标缺失和实际内容变化 |
 | 准入 | 只看工程评审：七天内 review 或 plan-eng-review 有 clean 记录，或 skip_eng_review 为 true，才 CLEARED；设计、Case、分支外审记录只展示 | 按准确 Plan 或分支归属筛选后判断；skip 时显示 SKIPPED (global)；提交距离只作过期提示 | 准入规则 |
 | 配置读取失败 | 报告退出状态和实际错误，保留账本行 | 有有效 clean 仍可得出 CLEARED；否则暂不下准入结论，不把配置当成 false | 配置错误与两种证据条件 |
 | 设置为 false 且窗口内没有 clean | NOT CLEARED，区分无同范围记录、全部过期、窗口内记录均未通过 | CASE 校验错误单独报告，不改变准入结论 | 边界断言 |

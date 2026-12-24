@@ -2,13 +2,15 @@
  * @fileoverview 构建退出计划模式前的阻断检查
  */
 
+import {PLAN_REVIEW_PHASES} from "../../lib/artifacts/plan-artifact";
+
 /**
  * 生成计划评审和 codex 入口使用的退出检查
  * @param skillName 当前 Skill 名称
  * @param host 当前宿主
  */
 export function genExitPlanModeGate(skillName: string, host = "claude"): string {
-    const planning = ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName);
+    const planning = PLAN_REVIEW_PHASES.some((phase) => phase === skillName);
     // 需求和设计评审的写入命令带有所选 Plan 路径
     const writer = skillName === "plan-review" || skillName === "plan-design-review" ? `write-${skillName} "$PLAN_FILE"` : "write";
     const reportCheck = planning || skillName === "autoplan"

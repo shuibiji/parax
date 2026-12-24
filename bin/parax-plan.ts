@@ -435,13 +435,7 @@ function validatedFields(body: string) {
  * @param body 完整计划正文
  */
 function planSnapshotFromBody(planPath: string, body: string): PlanSnapshot {
-    const {
-        planBase, failureModes, engFailureModes, implementationTasks, approvedMockups, proposedDesign, approvedDesignDirection,
-    } = validatedFields(body);
-    return {
-        planPath, body, planBase, failureModes, engFailureModes, implementationTasks,
-        approvedMockups, proposedDesign, approvedDesignDirection,
-    };
+    return {planPath, body, ...validatedFields(body)};
 }
 
 /**

@@ -860,7 +860,9 @@ describe("plan artifact CLI", () => {
             "  - Files: src/storage.ts, test/storage.test.ts\n" +
             "  - Verify: bun test test/storage.test.ts",
         );
-        const engineeringSnapshot = JSON.parse(run("read-revision", staged.body).stdout);
+        const revision = run("read-revision", staged.body);
+        expect(revision.status, revision.stderr).toBe(0);
+        const engineeringSnapshot = JSON.parse(revision.stdout);
         expect(engineeringSnapshot.implementationTasks.tasks).toMatchObject([
             {
                 id: "T1",
@@ -869,8 +871,6 @@ describe("plan artifact CLI", () => {
                 effortCc: "~45min",
             },
         ]);
-        expect(run("read-revision", staged.body).status).toBe(0);
-
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         expect(durableBody(plan)).toBe(rendered);
 
@@ -888,6 +888,8 @@ describe("plan artifact CLI", () => {
             "proposedDesign",
             "approvedDesignDirection",
         ]);
+        expect(Object.keys(engineeringSnapshot)).toEqual(Object.keys(snapshot));
+        expect(engineeringSnapshot).toEqual({...snapshot, planPath: staged.body});
         expect(snapshot.planPath).toBe(plan);
         expect(snapshot.body).toBe(rendered);
         expect(snapshot.planBase).toEqual({
