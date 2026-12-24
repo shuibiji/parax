@@ -1,7 +1,8 @@
 /**
  * @fileoverview 验证 TODOS 规范产物的严格解析和生命周期转换
  */
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
+import * as fs from "node:fs";
 import {
     chmodSync,
     existsSync,
@@ -122,6 +123,20 @@ describe("TODOS artifact", () => {
             "",
         ].join("\n"));
         expect(inspectTodos(fx.target).status).toBe("canonical");
+    });
+
+    test("reads only the existing backlog before publishing an update", () => {
+        const {target} = fixture();
+        const read = spyOn(fs, "readFileSync");
+        try {
+            const added = addTodo(target, input());
+            expect(read.mock.calls.filter(([path]) => path === target)).toHaveLength(0);
+            expect(addTodo(target, input({priority: "P0"}))).toEqual({...added, changed: true});
+            expect(read.mock.calls.filter(([path]) => path === target)).toHaveLength(1);
+        } finally {
+            read.mockRestore();
+        }
+        expect(readTodosSnapshot(target).open[0]?.priority).toBe("P0");
     });
 
     test("keeps an identical rerun byte-for-byte unchanged", () => {

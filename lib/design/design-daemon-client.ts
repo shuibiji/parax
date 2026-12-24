@@ -1,11 +1,12 @@
 /**
  * @fileoverview 管理设计守护进程的客户端通信与生命周期
  */
-import {spawn} from "node:child_process";
-import {closeSync, mkdirSync, openSync, readFileSync, writeFileSync} from "node:fs";
+import {spawn, type ChildProcess} from "node:child_process";
+import {closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 
 import {PARAX_ENV} from "../config/settings.ts";
+import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery.ts";
 import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, removeDesignDaemonState, verifyDesignDaemonIdentity, type DesignDaemonState} from "./design-daemon-state.ts";
 
 // 守护进程启动等待上限
@@ -170,6 +171,7 @@ export async function ensureDesignDaemon(options: {
     if (lock === null) {
         return connection(await waitForDaemon(paths.stateFile, options.runtimeVersion), paths.stateFile, false);
     }
+    const startupLog = join(paths.projectDir, "design-daemon-startup.log");
     try {
         // 锁内重新读取，避免覆盖另一个调用刚启动的进程
         const fresh = readDesignDaemonState(paths.stateFile);
@@ -192,11 +194,18 @@ export async function ensureDesignDaemon(options: {
             removeDesignDaemonState(paths.stateFile);
         }
         mkdirSync(paths.projectDir, {recursive: true});
-        const startupLog = join(paths.projectDir, "design-daemon-startup.log");
         writeFileSync(startupLog, "", {encoding: "utf8", mode: 0o600});
+        const env: NodeJS.ProcessEnv = {
+            ...process.env,
+            [PARAX_ENV.STATE_ROOT]: options.stateRoot,
+            PARAX_DESIGN_DAEMON_LOG: join(options.stateRoot, "design-daemon.log"),
+            ...options.daemonEnv,
+        };
+        delete env[SUPERVISED_JOB_ID_ENV];
+        let child: ChildProcess;
         const logFd = openSync(startupLog, "a");
         try {
-            const child = spawn(process.execPath, [
+            child = spawn(process.execPath, [
                 join(options.runtimeRoot, "bin", "parax-design.ts"),
                 "daemon-run", "--state-file", paths.stateFile,
                 "--runtime-version", options.runtimeVersion,
@@ -204,12 +213,7 @@ export async function ensureDesignDaemon(options: {
             ], {
                 detached: true,
                 stdio: ["ignore", logFd, logFd],
-                env: {
-                    ...process.env,
-                    [PARAX_ENV.STATE_ROOT]: options.stateRoot,
-                    PARAX_DESIGN_DAEMON_LOG: join(options.stateRoot, "design-daemon.log"),
-                    ...(options.daemonEnv ?? {}),
-                },
+                env,
             });
             child.unref();
         } finally {
@@ -218,9 +222,13 @@ export async function ensureDesignDaemon(options: {
         try {
             return connection(await waitForDaemon(paths.stateFile, options.runtimeVersion), paths.stateFile, true);
         } catch (error) {
+            if (child.exitCode === null && child.signalCode === null) {
+                child.kill();
+            }
             throw new Error(`${(error as Error).message}\nStartup log:\n${readFileSync(startupLog, "utf8").slice(-2_000) || "(empty)"}`);
         }
     } finally {
+        rmSync(startupLog, {force: true});
         lock.release();
     }
 }

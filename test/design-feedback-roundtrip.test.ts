@@ -94,6 +94,7 @@ describe("design daemon feedback round-trip", () => {
             const index = open.mock.calls.findIndex(([path]) => String(path).endsWith("design-daemon-startup.log"));
             expect(index).toBeGreaterThanOrEqual(0);
             expect(close).toHaveBeenCalledWith(open.mock.results[index]!.value);
+            expect(existsSync(join(designDaemonPaths(options.stateRoot, options.slug).projectDir, "design-daemon-startup.log"))).toBe(false);
         } finally {
             open.mockRestore();
             close.mockRestore();
@@ -218,7 +219,7 @@ describe("design daemon feedback round-trip", () => {
         expect(first.pid).toBe(second.pid);
         expect(first.port).toBe(second.port);
         expect([first.spawned, second.spawned].filter(Boolean)).toHaveLength(1);
-        expect(existsSync(join(designDaemonPaths(options.stateRoot, options.slug).projectDir, "design-daemon-startup.log"))).toBe(true);
+        expect(existsSync(join(designDaemonPaths(options.stateRoot, options.slug).projectDir, "design-daemon-startup.log"))).toBe(false);
         expect(existsSync(join(options.stateRoot, "design-daemon-startup.log"))).toBe(false);
         const discovery = readDesignDaemonState(first.stateFile)!;
         expect(Object.keys(discovery)).toEqual(["pid", "port", "startedAt", "version", "serverPath", "cmdlineMarker"]);

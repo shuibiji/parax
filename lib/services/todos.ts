@@ -205,21 +205,13 @@ function cleanupTodosTemps(target: string): void {
 }
 
 /**
- * 原子发布并严格读回待办文件
+ * 原子发布待办文件
  * @param target 正式待办文件路径
  * @param content 规范正文
  * @param mode 需要保留的文件权限
  */
 function publishTodos(target: string, content: string, mode: number): void {
     writeFileAtomic(target, content, mode);
-    const verified = readTodosFile(target);
-    if (
-        verified === null
-        || verified.content !== content
-        || parsedStatus(verified.parsed) !== "canonical"
-    ) {
-        throw new Error(`TODOS.md failed strict readback: ${target}`);
-    }
 }
 
 /**

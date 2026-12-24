@@ -12,7 +12,7 @@ import {parseDesignArgv} from "../bin/parax-design.ts";
 import {saveDesign} from "../lib/design/design-records.ts";
 import {withProjectWrite} from "../lib/db";
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
-import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {DESIGN_DAEMON_MARKER, readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -356,10 +356,40 @@ describe("design artifact CLI", () => {
         }
     });
 
-    test("feedback read validates its positional arguments", () => {
+    test("board reload rejects another project's directory before looking up the daemon", () => {
+        const fx = fixture();
+        const other = join(fx.stateRoot, "projects", "other-repo", "designs", "checkout-20260910");
+        const result = run(fx, ["board", "reload", other, "b-20260910-120000-abcdef"], {});
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("expected the exact project design directory");
+        expect(result.stdout).toBe("");
+    });
+
+    test("daemon-run accepts the design marker and rejects invalid or extra arguments", () => {
+        const args = ["daemon-run", "--state-file", "state.json", "--runtime-version", "test-version"];
+        expect(parseDesignArgv([...args, "--marker", DESIGN_DAEMON_MARKER])).toEqual({
+            ok: true, value: {cmd: "daemon-run", stateFile: "state.json", runtimeVersion: "test-version"},
+        });
+        for (const invalid of [
+            [...args, "--marker"],
+            [...args, "--marker", "wrong"],
+            [...args, "--unknown", "value"],
+            [...args, "--marker", DESIGN_DAEMON_MARKER, "extra"],
+            ["daemon-run", "--state-file", "--runtime-version", "test-version", "extra"],
+            ["daemon-run", "--runtime-version", "--state-file", "state.json", "extra"],
+        ]) {
+            expect(parseDesignArgv(invalid).ok).toBe(false);
+        }
+    });
+
+    test("feedback preserves and validates its positional arguments", () => {
         const directory = "/designs/checkout-20260910";
         const boardId = "b-20260910-120000-abcdef";
-        expect(parseDesignArgv(["feedback", "read", directory, boardId])).toEqual({ok: true, value: {cmd: "feedback", action: "read"}});
+        for (const action of ["read", "clear-pending"] as const) {
+            expect(parseDesignArgv(["feedback", action, directory, boardId])).toEqual({
+                ok: true, value: {cmd: "feedback", action, designDir: directory, boardId},
+            });
+        }
         for (const args of [
             ["feedback"], ["feedback", "read"], ["feedback", "read", directory],
             ["feedback", "read", directory, boardId, "extra"],

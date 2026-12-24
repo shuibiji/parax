@@ -3,12 +3,13 @@
  */
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, beforeEach, describe, expect, spyOn, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-records.ts";
 import {ensureDesignDaemon, stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
+import {designDaemonPaths, isProcessAlive} from "../lib/design/design-daemon-state.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
 
 let root = "";
@@ -91,6 +92,39 @@ test("starts the design daemon with the running Bun executable when PATH is empt
         await stopDesignDaemon({daemon});
     }
 }, 15_000);
+
+test("stops a failed starter, omits the supervised job and keeps its diagnostic", async () => {
+    const {projectDir, stateFile} = designDaemonPaths(root, "owner-repo");
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "bin", "parax-design.ts"), `/**
+ * @fileoverview 写入无效状态后等待客户端终止进程
+ */
+import {writeFileSync} from "node:fs";
+console.error("fixture startup failed");
+writeFileSync(process.argv[process.argv.indexOf("--state-file") + 1], JSON.stringify({
+    pid: process.pid, job: process.env.PARAX_SUPERVISED_JOB_ID,
+}));
+await Bun.sleep(10_000);
+`);
+    await expect(ensureDesignDaemon({
+        stateRoot: root, slug: "owner-repo", runtimeRoot: root, runtimeVersion: "test-version",
+        daemonEnv: {PARAX_SUPERVISED_JOB_ID: "fixture-job"},
+    })).rejects.toThrow(/invalid design daemon state: .*\nStartup log:\nfixture startup failed/);
+    const {pid, job} = JSON.parse(readFileSync(stateFile, "utf8"));
+    try {
+        const deadline = Date.now() + 2_000;
+        while (isProcessAlive(pid) && Date.now() < deadline) {
+            await Bun.sleep(20);
+        }
+        expect(isProcessAlive(pid)).toBe(false);
+        expect(job).toBeUndefined();
+        expect(existsSync(join(projectDir, "design-daemon-startup.log"))).toBe(false);
+    } finally {
+        if (isProcessAlive(pid)) {
+            process.kill(pid);
+        }
+    }
+});
 
 describe("design daemon endpoints", () => {
     test("hosts independent boards and derives sourceDir from the HTML realpath", async () => {

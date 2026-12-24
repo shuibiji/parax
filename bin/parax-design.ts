@@ -60,7 +60,7 @@ import {
     reloadDesignBoard,
 } from "../lib/design/design-daemon-client.ts";
 import {startDesignDaemon} from "../lib/design/design-daemon.ts";
-import {designDaemonPaths, readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {DESIGN_DAEMON_MARKER, designDaemonPaths, readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import {checkDesignTasteApproval, readDesignTasteProfile, recordDesignTaste} from "../lib/design/design-taste.ts";
 import {writeFileAtomic} from "../lib/file-write.ts";
 
@@ -84,7 +84,7 @@ type DesignArgs =
     | {cmd: "imagegen"; brief: string; output: string}
     | {cmd: "compare"; images: string[]; output: string; serve: boolean}
     | {cmd: "verify"; mockup: string; screenshot: string}
-    | {cmd: "feedback"; action: "read" | "clear-pending"}
+    | {cmd: "feedback"; action: "read" | "clear-pending"; designDir: string; boardId: string}
     | {cmd: "approval"; action: "list"}
     | {cmd: "approval"; action: "read"; designDir: string}
     | {cmd: "approval"; action: "write"; designDir: string; input: string}
@@ -163,7 +163,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         if ((argv[1] !== "read" && argv[1] !== "clear-pending") || argv.length !== 4) {
             return {ok: false, error: "feedback requires read or clear-pending <design-dir> <board-id>"};
         }
-        return {ok: true, value: {cmd, action: argv[1]}};
+        return {ok: true, value: {cmd, action: argv[1], designDir: argv[2]!, boardId: argv[3]!}};
     }
     if (cmd === "approval") {
         if (argv[1] === "list" && argv.length === 2) {
@@ -257,8 +257,10 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     const stateFile = flag(argv, "--state-file");
     const version = flag(argv, "--runtime-version");
-    if (!stateFile || !version) {
-        return {ok: false, error: "daemon-run requires --state-file and --runtime-version"};
+    const hasMarker = argv.includes("--marker");
+    if (!stateFile || !version || stateFile.startsWith("--") || version.startsWith("--")
+        || argv.length !== (hasMarker ? 7 : 5) || (hasMarker && flag(argv, "--marker") !== DESIGN_DAEMON_MARKER)) {
+        return {ok: false, error: `daemon-run requires --state-file and --runtime-version [--marker ${DESIGN_DAEMON_MARKER}]`};
     }
     return {ok: true, value: {cmd: "daemon-run", stateFile, runtimeVersion: version}};
 }
@@ -664,10 +666,10 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return dispatchAudit(args);
     }
     if (args.cmd === "feedback") {
-        checkProjectDesignDir(argv[2]!);
+        checkProjectDesignDir(args.designDir);
         const result = args.action === "read"
-            ? readDesignFeedback(argv[2]!, argv[3]!)
-            : {cleared: clearPendingFeedback(argv[2]!, argv[3]!)};
+            ? readDesignFeedback(args.designDir, args.boardId)
+            : {cleared: clearPendingFeedback(args.designDir, args.boardId)};
         process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;
     }
@@ -730,6 +732,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         });
         return 0;
     }
+    checkProjectDesignDir(args.designDir);
     const paths = designDaemonPaths(stateRoot(), slug());
     const state = readDesignDaemonState(paths.stateFile);
     if (state === null) {
