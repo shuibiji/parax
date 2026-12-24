@@ -7,12 +7,12 @@ import {join} from "node:path";
 import {isDeepStrictEqual, parseArgs} from "node:util";
 import {AGENT_NAMES} from "../agents/driver";
 import {
-    ensureLocalIdentity, ensureProject, findProject, newId, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
+    ensureLocalIdentity, ensureProject, findProject, newId, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
     type JobRow, type JobRunRow, type PlanRow,
 } from "../db";
 import {filterByScope, readActive} from "../services/decision-log";
 import {PLAN_REVIEW_PHASES, planRow, projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
-import {deriveSlug, mainWorktree, paraxStateRoot} from "../config/settings";
+import {mainWorktree, paraxStateRoot} from "../config/settings";
 import {applyJobGuardTx, APPROVAL_GATE, APPROVAL_SOURCE, freezeAnchor, GUARD_EVENT, hasFinalApproval, type Guard} from "./mode-guard";
 import {branchReviews} from "./runtime-evidence";
 import {dispatch as dispatchParallel, handleParallel, reconcilePendingWorkers, type Dispatch} from "./batch-runner";
@@ -22,7 +22,7 @@ import {
     applyAutopilot, checkManagedReceipt, hasShipGate, shipHeader, type AutopilotEvent, type ManagedEvent as Event,
 } from "./mode-autopilot";
 import {isProcessAlive} from "./runtime-process";
-import {currentBranch, hasReviewDecision, publishedPhaseRevision, reconcileStepOwner} from "./runtime-runner";
+import {currentBranch, hasReviewDecision, publishedPhaseRevision, reconcileStepOwner, runtimeContext, type RuntimeContext} from "./runtime-runner";
 import {
     countActiveJobRuns, createJobBatch, enqueueManagedStage, findJob, readBatchSnapshot,
     replaceJobSummary, transitionJobStatus, updateJobBranch,
@@ -32,8 +32,6 @@ import {
 } from "./runtime-types";
 import {git} from "./batch-worktree";
 
-const root = paraxStateRoot();
-const slug = deriveSlug();
 const single = join(import.meta.dir, "./runtime-runner.ts");
 const cli = join(import.meta.dir, "../../bin/parax.ts");
 type AdvanceResult = JobStatus | "observe_live";
@@ -111,7 +109,7 @@ function isParallelActive(state: State): state is State & {parallel: string; par
  * @param skill 本次新增的子步骤
  */
 function save(job: JobRow, state: State, update: JobStatus | ((db: Database) => JobStatus), skill?: JobSkill) {
-    return withParaxDb(root, db => withTransaction(db, () => {
+    return withParaxDb(paraxStateRoot(), db => withTransaction(db, () => {
         const target = typeof update === "function" ? update(db) : update;
         const current = findJob(db, job.id)!;
         const latest = stateOf(current);
@@ -175,11 +173,12 @@ function scope(plan: PlanRow): PlanScope {
 
 /**
  * 首次发布后先补齐正式约束，再处理同一回执中的提案
+ * @param slug 当前项目代号
  * @param db 父任务写连接
  * @param job 批首任务
  * @param state 本批交接材料
  */
-function bindPlan(db: Database, job: JobRow, state: State) {
+function bindPlan(slug: string, db: Database, job: JobRow, state: State) {
     const plan = planRow(db, job.project_id, projectPlanRef(state.planPath!, slug)!.planKey);
     state.planVersion = plan.updated_at;
     if (!state.planScope) {
@@ -193,11 +192,13 @@ function bindPlan(db: Database, job: JobRow, state: State) {
 
 /**
  * 只认本项目有效的本人决定，绑定本轮正式计划与原话
+ * @param ctx 本次调度的项目和状态目录
  * @param job 持有接受关口的任务
  * @param state 本批分工及审批上下文
  * @param accept 交棒时指定的决定编号
  */
-function acceptPlan(job: JobRow, state: State, accept?: string) {
+function acceptPlan(ctx: RuntimeContext, job: JobRow, state: State, accept?: string) {
+    const {stateRoot: root, slug} = ctx;
     const answer = filterByScope(readActive(root, slug), {branch: job.worktree_branch ?? undefined})
         .findLast(d => d.source === "user" && (accept ? d.id === accept : d.session === job.batch_id)
             && d.decision?.startsWith("Plan Accept parax-plan://"));
@@ -256,10 +257,12 @@ function reviewIssue(job: JobRow, state: State, skill: JobSkill, rows: ReturnTyp
 
 /**
  * 实施启动前重查本分支工审
+ * @param ctx 本次调度的项目和状态目录
  * @param job 批首任务
  * @param state 记录评审结果的本轮回执
  */
-function engineeringReady(job: JobRow, state: State) {
+function engineeringReady(ctx: RuntimeContext, job: JobRow, state: State) {
+    const {stateRoot: root, slug} = ctx;
     const plan = readPlanRow(root, slug, projectPlanRef(state.planPath!, slug)!.planKey);
     const rows = withParaxDbReadOnly(root, db => branchReviews(db, job, plan.id, state.parallel ? "" : state.reviewSince ?? job.created_at))!;
     const issue = reviewIssue(job, state, "plan-eng-review", rows);
@@ -348,7 +351,7 @@ function recordEvents(db: Database, job: JobRow, state: State, skill: JobSkill, 
  * @param events 写工回执中的新事件
  */
 function recordWorkerEvents(parentId: string, runId: string, events: Event[]) {
-    const job = findJob(root, parentId)!;
+    const job = findJob(paraxStateRoot(), parentId)!;
     const state = stateOf(job);
     if (job.status !== JOB_STATUS.RUNNING && !state.awaitingRevision) {
         return job.status;
@@ -365,17 +368,6 @@ function recordWorkerEvents(parentId: string, runId: string, events: Event[]) {
         }
         return recordEvents(db, job, state, "implement", events) ?? JOB_STATUS.RUNNING;
     });
-}
-
-// Ship 在发送前用当前回执生成正文前言，不写平台
-if (import.meta.main) {
-    const job = findJob(root, process.argv[2]!)!;
-    const receipt = JSON.parse(readFileSync(process.argv[3]!, "utf8"));
-    const state = stateOf(job);
-    if (hasShipGate(state, receipt)) {
-        throw new Error("Ship requires a gate decision before delivery");
-    }
-    await Bun.write(Bun.stdout, shipHeader(root, job.id, state, receipt));
 }
 
 /**
@@ -411,7 +403,7 @@ async function invoke(entry: string, args: string[], owner?: {job: JobRow; state
  */
 async function advanceParallel(job: JobRow, state: State & {parallelBatch: string}): Promise<AdvanceResult> {
     const batch = await invoke(cli, ["resume", state.parallelBatch], {job, state});
-    const parent = findJob(root, job.id)!;
+    const parent = findJob(paraxStateRoot(), job.id)!;
     Object.assign(state, stateOf(parent));
     delete state.workerPid;
     if (parent.status === JOB_STATUS.BLOCKED || parent.status === JOB_STATUS.GATE_PENDING) {
@@ -435,13 +427,14 @@ async function advanceParallel(job: JobRow, state: State & {parallelBatch: strin
 
 /**
  * 按上次处理的调用位置收集新事件和技术重试
+ * @param ctx 本次调度的项目和状态目录
  * @param db 父任务写连接
  * @param job 批首任务
  * @param state 上次处理的调用记录
  * @param calls 当前步骤的历次调用
  * @param result 当前步骤的回执和错误信息
  */
-function collectRunEvents(db: Database, job: JobRow, state: State, calls: JobRunRow[], result: StepResult) {
+function collectRunEvents(ctx: RuntimeContext, db: Database, job: JobRow, state: State, calls: JobRunRow[], result: StepResult) {
     const {receipt = {}} = result;
     const last = calls.at(-1);
     const fresh = calls.slice(calls.findIndex(r => r.id === state.lastRun) + 1);
@@ -451,7 +444,7 @@ function collectRunEvents(db: Database, job: JobRow, state: State, calls: JobRun
         if (call.status === RUN_STATUS.NETWORK_ERROR || call.status === RUN_STATUS.RATE_LIMITED) {
             applyJobGuardTx(db, job.id, {type: "technical_retry", reason: call.status});
         } else if (call.status === RUN_STATUS.FAILED) {
-            const log = runLogPath(join(projectStateDir(root, slug), "logs"), call.id, "stderr");
+            const log = runLogPath(join(ctx.directory, "logs"), call.id, "stderr");
             if (existsSync(log) && TRANSIENT_FAILURE_PATTERN.test(readFileSync(log, "utf8"))) {
                 applyJobGuardTx(db, job.id, {type: "technical_retry", reason: "5xx"});
             }
@@ -471,9 +464,9 @@ function collectRunEvents(db: Database, job: JobRow, state: State, calls: JobRun
  * @param handoff 本轮事件、返工要求与已核实的正式方案
  */
 function finishStage(db: Database, job: JobRow, state: State, skill: JobSkill, result: StepResult,
-    handoff: {events: Event[]; rework: boolean; repair: boolean; plan?: ReturnType<typeof planRow>}): JobStatus {
+    handoff: {slug: string; events: Event[]; rework: boolean; repair: boolean; plan?: ReturnType<typeof planRow>}): JobStatus {
     const {receipt = {}, url} = result;
-    const {events, rework, repair, plan} = handoff;
+    const {slug, events, rework, repair, plan} = handoff;
     const pilot = job.workflow_mode === "autopilot";
     const noDesign = skill === "plan-design-review" && receipt.ui === false && !receipt.checkpoint;
     if (plan && !noDesign && !repair && !rework) {
@@ -559,18 +552,20 @@ function routeRework(state: State, skill: JobSkill): typeof JOB_STATUS.RUNNING {
 
 /**
  * 主步退出后先处理停手事件，再按已核实的产物交接
+ * @param ctx 本次调度的项目和状态目录
  * @param job 批首任务
  * @param state 本轮决定与计数
  * @param skill 当前步骤
  */
-async function advance(job: JobRow, state: State, skill: JobSkill): Promise<AdvanceResult> {
+async function advance(ctx: RuntimeContext, job: JobRow, state: State, skill: JobSkill): Promise<AdvanceResult> {
+    const {stateRoot: root, slug} = ctx;
     const pilot = job.workflow_mode === "autopilot";
     if (state.remainingEvents) {
         const remaining = state.remainingEvents;
         const stage = state.remainingStage!;
         return save(job, state, db => {
             if (stage === "plan" && !state.planScope) {
-                bindPlan(db, job, state);
+                bindPlan(slug, db, job, state);
             }
             delete state.remainingEvents;
             delete state.remainingStage;
@@ -625,11 +620,12 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<Adva
     }
     const step = jobs.find(row => row.id === state.step)!;
     const calls = runs.filter(r => r.job_id === step.id);
-    return save(job, state, db => settleStage(db, job, state, step, calls));
+    return save(job, state, db => settleStage(ctx, db, job, state, step, calls));
 }
 
 /**
  * 将本步事件、关口和下次派发位置一起写入批首
+ * @param ctx 本次调度的项目和状态目录
  * @param db 父任务写连接
  * @param job 批首任务
  * @param state 本批交接材料
@@ -637,8 +633,9 @@ async function advance(job: JobRow, state: State, skill: JobSkill): Promise<Adva
  * @param calls 子步骤各次调用
  * @param recovered 中断时尚未归档的关口回执
  */
-function settleStage(db: Database, job: JobRow, state: State, step: JobRow, calls: JobRunRow[],
+function settleStage(ctx: RuntimeContext, db: Database, job: JobRow, state: State, step: JobRow, calls: JobRunRow[],
     recovered?: StepResult["receipt"] & {planPath?: string}): JobStatus {
+    const {slug} = ctx;
     const skill = step.skill_name;
     const pilot = job.workflow_mode === "autopilot";
     if ((skill === "implement" || skill === "ship") && step.worktree_branch && step.worktree_branch !== job.worktree_branch) {
@@ -651,7 +648,7 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
     const {qaBase, reason} = result;
     const receipt = recovered ?? result.receipt ?? {};
     const planPath = recovered?.planPath ?? result.planPath;
-    const fresh = collectRunEvents(db, job, state, calls, result);
+    const fresh = collectRunEvents(ctx, db, job, state, calls, result);
     const {last} = fresh;
     const events = recovered?.events ?? fresh.events;
     if (skill === "qa" && step.status === JOB_STATUS.COMPLETED && qaBase !== git(job.worktree_path!, "rev-parse", "HEAD").trim()
@@ -661,7 +658,7 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
     if (skill === "plan" && planPath) {
         state.planPath = planPath;
         try {
-            bindPlan(db, job, state);
+            bindPlan(slug, db, job, state);
         } catch (error) {
             state.reason = (error as Error).message;
             const independent = events.filter(event => event.type !== "decision" && event.type !== "outside_review");
@@ -731,14 +728,16 @@ function settleStage(db: Database, job: JobRow, state: State, step: JobRow, call
         }
         state.planVersion = plan.updated_at;
     }
-    return finishStage(db, job, state, skill, result, {events, rework, repair, plan});
+    return finishStage(db, job, state, skill, result, {slug, events, rework, repair, plan});
 }
 
 /**
  * 创建自动批次，首行保存关口，子步骤独立认领和验收
+ * @param ctx 本次调度的项目和状态目录
  * @param args 运行选项
  */
-function start(args: string[]) {
+function start(ctx: RuntimeContext, args: string[]) {
+    const {stateRoot: root, slug} = ctx;
     const {values} = parseArgs({args, options: {mode: {type: "string"}, agent: {type: "string", default: "claude"},
         assignment: {type: "string", default: ""}, accept: {type: "string"}, parallel: {type: "string"}, approve: {type: "boolean"}}});
     const {mode, assignment, parallel, approve, accept} = values;
@@ -756,7 +755,7 @@ function start(args: string[]) {
         if (!dispatch.tasks?.length) {
             throw new Error("Missing approved assignments");
         }
-        const logs = join(projectStateDir(root, slug), "logs");
+        const logs = join(ctx.directory, "logs");
         mkdirSync(logs, {recursive: true});
         state.parallel = join(logs, `${newId()}.json`);
         writeFileSync(state.parallel, input);
@@ -777,7 +776,7 @@ function start(args: string[]) {
         return parent;
     }));
     if (accept) {
-        acceptPlan(job, state, accept);
+        acceptPlan(ctx, job, state, accept);
     }
     return findJob(root, job.id)!;
 }
@@ -851,10 +850,12 @@ function revise(db: Database, job: JobRow, state: State, plan: PlanRow, planPath
 
 /**
  * 续接批首关口，已停止或尚未获准时保留原现场
+ * @param ctx 本次调度的项目和状态目录
  * @param job 批首任务
  * @param command 用户请求的动作
  */
-async function drive(job: JobRow, command: string) {
+async function drive(ctx: RuntimeContext, job: JobRow, command: string) {
+    const {stateRoot: root, slug} = ctx;
     let state = stateOf(job);
     if (job.status === JOB_STATUS.COMPLETED || job.status === JOB_STATUS.CANCELLED || job.status === JOB_STATUS.FAILED
         || state.guard?.stop || state.guard?.tripped) {
@@ -879,7 +880,7 @@ async function drive(job: JobRow, command: string) {
                 return JOB_STATUS.GATE_PENDING;
             });
         }
-        if (!acceptPlan(job, state)) {
+        if (!acceptPlan(ctx, job, state)) {
             return;
         }
     } else if (state.awaitingRevision) {
@@ -943,7 +944,7 @@ async function drive(job: JobRow, command: string) {
                         && gate.events?.some(event => event.type === GUARD_EVENT.PLAN_REVISION)) {
                         currentBranch(step);
                     }
-                    result = save(job, state, db => settleStage(db, job, state, step, calls, gate));
+                    result = save(job, state, db => settleStage(ctx, db, job, state, step, calls, gate));
                 }
             }
         }
@@ -963,7 +964,7 @@ async function drive(job: JobRow, command: string) {
                 }
             }
             if (skill === "implement" && state.parallel && !state.parallelBatch) {
-                engineeringReady(job, state);
+                engineeringReady(ctx, job, state);
                 result = save(job, state, db => {
                     const batch = dispatchParallel(state.parallel!, true, {db, id: job.id, planPath: state.planPath!, planVersion: state.planVersion!});
                     if (typeof batch !== "string") {
@@ -990,10 +991,10 @@ async function drive(job: JobRow, command: string) {
                 const {jobs, runs} = readBatchSnapshot(root, job.batch_id)!;
                 if (!jobs.some(step => step.skill_name === skill && step.created_at >= (state.reviewSince ?? job.created_at)
                     && runs.some(run => run.job_id === step.id))) {
-                    engineeringReady(job, state);
+                    engineeringReady(ctx, job, state);
                 }
             }
-            result = await advance(job, state, skill);
+            result = await advance(ctx, job, state, skill);
         }
     } catch (error) {
         result = JOB_STATUS.BLOCKED;
@@ -1014,11 +1015,13 @@ async function drive(job: JobRow, command: string) {
  * @param args 命令参数
  */
 export async function handleMode(command: string, args: string[]) {
+    const ctx = runtimeContext();
+    const {stateRoot: root, slug} = ctx;
     const mode = args.find(a => a.startsWith("--mode="))?.slice(7)
         ?? (args.includes("--mode") ? args[args.indexOf("--mode") + 1] : undefined);
     let job: JobRow | undefined;
     if (command === "orchestrate" && (mode === "auto" || mode === "autopilot")) {
-        job = start(args);
+        job = start(ctx, args);
     } else if ((command === "resume" || command === "stop") && args[0]) {
         job = readBatchSnapshot(root, findJob(root, args[0])?.batch_id ?? args[0])?.jobs[0];
     }
@@ -1030,7 +1033,7 @@ export async function handleMode(command: string, args: string[]) {
         || job.project_id !== withParaxDbReadOnly(root, db => findProject(db, slug)?.id, "snapshot"))) {
         throw new Error("Invalid job or batch");
     }
-    const observed = await drive(job, command);
+    const observed = await drive(ctx, job, command);
     const snapshot = readBatchSnapshot(root, job.batch_id)!;
     const action = observed ?? snapshot.jobs[0]!.status;
     await closeBatchPanesIfSettled(job.batch_id, action);
@@ -1039,4 +1042,23 @@ export async function handleMode(command: string, args: string[]) {
         process.exitCode = 1;
     }
     return true;
+}
+
+// Ship 在发送前用当前回执生成正文前言，不写平台
+if (import.meta.main) {
+    const [, , jobId, receiptPath] = process.argv;
+    if (!jobId || !receiptPath) {
+        throw new Error("Usage: mode-router.ts <job-id> <receipt-path>");
+    }
+    const root = paraxStateRoot();
+    const job = findJob(root, jobId);
+    if (!job) {
+        throw new Error(`Unknown job: ${jobId}`);
+    }
+    const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+    const state = stateOf(job);
+    if (hasShipGate(state, receipt)) {
+        throw new Error("Ship requires a gate decision before delivery");
+    }
+    await Bun.write(Bun.stdout, shipHeader(root, job.id, state, receipt));
 }

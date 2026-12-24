@@ -8,12 +8,12 @@ import {parseArgs} from "node:util";
 import {getHostConfig} from "../../hosts";
 import {resolveExternalRoute} from "../agents/routes";
 import {
-    findProject, formatPlanRef, projectStateDir, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
+    findProject, formatPlanRef, withParaxDb, withParaxDbReadOnly, withTransaction, type JobRow, type JobRunRow, type PhaseTaskRow,
 } from "../db";
 import {PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../services/plan";
 import {stopBrowserDaemon} from "../browser/browser-daemon-client";
 import {BROWSER_SLUG_LIMIT, browserPaths, readBrowserState, removeStaleBrowserState, WORKTREE_KEY} from "../browser/browser-state";
-import {deriveSlug, paraxStateRoot, readUserConfig, resolveBranchSettings} from "../config/settings";
+import {paraxStateRoot, readUserConfig, resolveBranchSettings} from "../config/settings";
 import {detectBase, protectionStatus} from "../safety/branch-guard";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
 import {planReviews, published} from "./runtime-evidence";
@@ -21,6 +21,7 @@ import {checkIntegrationGate, type Violation} from "./batch-merge-gate";
 import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
 import {GUARD_EVENT} from "./mode-guard";
 import type {ManagedEvent} from "./mode-autopilot";
+import {runtimeContext, type RuntimeContext} from "./runtime-runner";
 import {reconcileJob} from "./runtime-recovery";
 import {
     isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, type SupervisedResult,
@@ -32,10 +33,6 @@ import {
 } from "./runtime-store";
 import {ENG_REVIEW_MAX_AGE_MS, JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, type JobStatus} from "./runtime-types";
 import {cleanupWorktree, createWorktree, git, inspectWorktree} from "./batch-worktree";
-
-const stateRoot = paraxStateRoot();
-const slug = deriveSlug();
-const directory = projectStateDir(stateRoot, slug);
 
 type WorkerHandoff = (parentId: string, runId: string, events: ManagedEvent[]) => JobStatus | "consumed";
 type Lane = Omit<WaveTaskInput, "skillName" | "assignment" | "allowedPaths"> & {unit?: string[]; evidencePath?: string};
@@ -79,7 +76,7 @@ interface State extends
  * @param fn 本次写入
  */
 function write<T>(fn: (db: Database) => T) {
-    return withParaxDb(stateRoot, db => withTransaction(db, fn));
+    return withParaxDb(paraxStateRoot(), db => withTransaction(db, fn));
 }
 
 /**
@@ -106,8 +103,9 @@ function record(db: Database, job: Pick<JobRow, "id" | "status">, fields: Partia
  * 仅允许在已确认未受保护的开发分支派发和合入
  * @param repoRoot 开发仓库根目录
  * @param branch 当前开发分支
+ * @param slug 当前项目代号
  */
-function requireDevelopmentBranch(repoRoot: string, branch: string) {
+function requireDevelopmentBranch(repoRoot: string, branch: string, slug: string) {
     const {baseBranch, protectedBranches} = resolveBranchSettings(slug);
     if (protectionStatus(branch, detectBase(repoRoot, baseBranch), protectedBranches) !== false) {
         throw new Error("A development branch is required");
@@ -126,11 +124,12 @@ export function dispatch(file: string, approved: boolean, parent?: {db: Database
     if (!tasks.length) {
         return null;
     }
+    const {stateRoot, slug} = runtimeContext();
     const repoRoot = git(process.cwd(), "rev-parse", "--show-toplevel").trimEnd();
     const branch = git(repoRoot, "symbolic-ref", "--short", "HEAD").trimEnd();
     const baseSha = git(repoRoot, "rev-parse", "HEAD").trim();
     if (tasks.some(task => task.executionMode === "worker_worktree")) {
-        requireDevelopmentBranch(repoRoot, branch);
+        requireDevelopmentBranch(repoRoot, branch, slug);
     }
 
     /**
@@ -307,12 +306,14 @@ function completeCurrent(job: JobRow, state: State) {
 
 /**
  * 按本阶段的权限和续接信息启动工具，登记进程归属
+ * @param ctx 本批次的项目和状态目录
  * @param job 已认领的任务
  * @param state 本次停点
  * @param run 本次占槽记录
  * @param external 只读复核的工具和模型选择，主步为空
  */
-function startWorker(job: JobRow, state: State, run: JobRunRow, external: ReturnType<typeof resolveExternalRoute> | null) {
+function startWorker(ctx: RuntimeContext, job: JobRow, state: State, run: JobRunRow, external: ReturnType<typeof resolveExternalRoute> | null) {
+    const {stateRoot, slug, directory} = ctx;
     const {taskKey, baseSha, repoRoot, reviewPath, reviewLog} = state;
     const agent = run.agent_code;
     const readonly = job.execution_mode === "worker_readonly" || !!external;
@@ -400,10 +401,12 @@ function readWorkerResult(state: State, call: SupervisedResult, external: boolea
 
 /**
  * 认领一个阶段，主步和外声交接时先结清本次调用
+ * @param ctx 本批次的项目和状态目录
  * @param job 当前排队任务
  * @param handoff 交给自动档父控裁决写工事件
  */
-async function execute(job: JobRow, handoff: WorkerHandoff) {
+async function execute(ctx: RuntimeContext, job: JobRow, handoff: WorkerHandoff) {
+    const {stateRoot, directory} = ctx;
     const state = summary(job);
     const {baseSha, repoRoot, reviewPath, reviewLog} = state;
     const mode = job.execution_mode;
@@ -439,7 +442,7 @@ async function execute(job: JobRow, handoff: WorkerHandoff) {
             });
             job = findJob(stateRoot, job.id)!;
         }
-        const worker = startWorker(job, state, run, external);
+        const worker = startWorker(ctx, job, state, run, external);
         const call = await worker.call;
         receipt = {exit_code: call.exitCode, reported_model: call.reportedModel,
             reported_effort: call.reportedEffort, cli_session_id: call.cliSessionId};
@@ -493,13 +496,14 @@ async function execute(job: JobRow, handoff: WorkerHandoff) {
 
 /**
  * 只在原开发分支合入，已由人工解冲突提交的成果直接复验
+ * @param ctx 本批次的项目和状态目录
  * @param job 轮到合入的任务
  */
-async function integrate(job: JobRow) {
+async function integrate(ctx: RuntimeContext, job: JobRow) {
     const state = summary(job);
     const {repoRoot, branch, build, unit, regression} = state;
     const tree = treeOf(job);
-    requireDevelopmentBranch(repoRoot, branch);
+    requireDevelopmentBranch(repoRoot, branch, ctx.slug);
     if (git(repoRoot, "symbolic-ref", "--short", "HEAD").trimEnd() !== branch || git(repoRoot, "status", "--porcelain", "-z")) {
         throw new Error("Development checkout changed or has unresolved changes");
     }
@@ -560,9 +564,11 @@ async function integrate(job: JobRow) {
 
 /**
  * 在工作树清理事务结束后关闭该树的浏览器并移除运行目录
+ * @param ctx 本批次的项目和状态目录
  * @param browserKey 删除工作树前取得的浏览器目录键
  */
-async function cleanupBrowser(browserKey: string | undefined) {
+async function cleanupBrowser(ctx: RuntimeContext, browserKey: string | undefined) {
+    const {stateRoot, slug} = ctx;
     if (slug.length > BROWSER_SLUG_LIMIT || !browserKey || !WORKTREE_KEY.test(browserKey)) {
         return;
     }
@@ -581,11 +587,12 @@ async function cleanupBrowser(browserKey: string | undefined) {
 
 /**
  * 按原调用收取中断写工的事件，阻塞仍需父控裁决的任务
+ * @param ctx 本批次的项目和状态目录
  * @param job 当前写工
  * @param last 本任务最近一次调用
  * @param handoff 交给自动档父控裁决写工事件
  */
-function interruptedWorker(job: JobRow, last: JobRunRow | undefined, handoff: WorkerHandoff) {
+function interruptedWorker(ctx: RuntimeContext, job: JobRow, last: JobRunRow | undefined, handoff: WorkerHandoff) {
     if (!job.worktree_path || last?.run_kind !== "step" || job.status === JOB_STATUS.QUEUED) {
         return false;
     }
@@ -594,7 +601,7 @@ function interruptedWorker(job: JobRow, last: JobRunRow | undefined, handoff: Wo
     if (last.status !== RUN_STATUS.INTERRUPTED && !(state.parentId && last.status === RUN_STATUS.FAILED)) {
         return false;
     }
-    const reply = workerReceipt(state, join(directory, "logs", `${last.id}.json`), handoff);
+    const reply = workerReceipt(state, join(ctx.directory, "logs", `${last.id}.json`), handoff);
     if (reply instanceof Error) {
         block(job, reply);
         return true;
@@ -604,13 +611,14 @@ function interruptedWorker(job: JobRow, last: JobRunRow | undefined, handoff: Wo
 
 /**
  * 同波写工全部退出后逐项交账，旧版停派也保留本轮事件
+ * @param ctx 本批次的项目和状态目录
  * @param batchId 原并行批次
  * @param handoff 交给自动档父控裁决写工事件
  */
-function collectWorkerReceipts(batchId: string, handoff: WorkerHandoff) {
-    const {jobs, runs} = readBatchSnapshot(stateRoot, batchId)!;
+function collectWorkerReceipts(ctx: RuntimeContext, batchId: string, handoff: WorkerHandoff) {
+    const {jobs, runs} = readBatchSnapshot(ctx.stateRoot, batchId)!;
     for (const job of jobs) {
-        interruptedWorker(job, runs.findLast(call => call.job_id === job.id), handoff);
+        interruptedWorker(ctx, job, runs.findLast(call => call.job_id === job.id), handoff);
     }
 }
 
@@ -625,18 +633,19 @@ export function reconcilePendingWorkers(batchId: string, handoff: WorkerHandoff)
         return workersExited(db, jobs, runs);
     });
     if (exited) {
-        collectWorkerReceipts(batchId, handoff);
+        collectWorkerReceipts(runtimeContext(), batchId, handoff);
     }
     return exited;
 }
 
 /**
  * 恢复前先查进程和实盘成果，已交付的写路只回合入队列
+ * @param ctx 本批次的项目和状态目录
  * @param job 当前波次未完任务
  * @param runs 本批按任务和调用序号排列的执行记录
  * @param handoff 将中断写工已保存的事件交回父控
  */
-async function restore(job: JobRow, runs: JobRunRow[], handoff: WorkerHandoff) {
+async function restore(ctx: RuntimeContext, job: JobRow, runs: JobRunRow[], handoff: WorkerHandoff) {
     const state = summary(job);
     const last = runs.findLast(run => run.job_id === job.id);
     if (job.worktree_path && state.ready && last?.status !== RUN_STATUS.OK) {
@@ -647,7 +656,7 @@ async function restore(job: JobRow, runs: JobRunRow[], handoff: WorkerHandoff) {
     let failure: unknown;
     try {
         if (job.worktree_path) {
-            if (interruptedWorker(job, last, handoff)) {
+            if (interruptedWorker(ctx, job, last, handoff)) {
                 return;
             }
             gate(job, state);
@@ -655,7 +664,7 @@ async function restore(job: JobRow, runs: JobRunRow[], handoff: WorkerHandoff) {
                 return;
             }
             if (state.ready) {
-                const result = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
+                const result = await reconcileJob({stateRoot: ctx.stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
                     checkpoint: {kind: "commit", commit: state.baseSha}});
                 if (result.action !== "backfill_only") {
                     failure = new Error(result.action === "blocked" ? result.reason : result.action);
@@ -687,10 +696,12 @@ async function restore(job: JobRow, runs: JobRunRow[], handoff: WorkerHandoff) {
 
 /**
  * 同波并行领取空槽，整波交证后按批内序号逐项合入
+ * @param ctx 本批次的项目和状态目录
  * @param batchId 已批准的批次
  * @param handoff 交给自动档父控裁决写工事件
  */
-async function drive(batchId: string, handoff: WorkerHandoff) {
+async function drive(ctx: RuntimeContext, batchId: string, handoff: WorkerHandoff) {
+    const {stateRoot} = ctx;
     while (true) {
         const jobs = readBatchSnapshot(stateRoot, batchId)!.jobs.filter(job => job.status !== JOB_STATUS.COMPLETED);
         const first = jobs[0];
@@ -713,7 +724,7 @@ async function drive(batchId: string, handoff: WorkerHandoff) {
         }
         const queued = wave.filter(job => job.status === JOB_STATUS.QUEUED);
         if (queued.length) {
-            const progress = await Promise.all(queued.map(job => execute(job, handoff)));
+            const progress = await Promise.all(queued.map(job => execute(ctx, job, handoff)));
             if (!progress.some(Boolean)) {
                 return "queued";
             }
@@ -721,12 +732,12 @@ async function drive(batchId: string, handoff: WorkerHandoff) {
         }
         let browserKey;
         try {
-            browserKey = await integrate(first);
+            browserKey = await integrate(ctx, first);
         } catch (error) {
             block(first, error);
             return "blocked";
         }
-        await cleanupBrowser(browserKey);
+        await cleanupBrowser(ctx, browserKey);
     }
 }
 
@@ -756,10 +767,11 @@ function workersExited(db: Database, jobs: JobRow[], runs: JobRunRow[]) {
 
 /**
  * 先冻结未完任务，回收所有在跑的受管进程，明确取消才清树
+ * @param ctx 本批次的项目和状态目录
  * @param batchId 要停派的批次
  * @param cancel 是否明确取消
  */
-async function stopBatch(batchId: string, cancel: boolean) {
+async function stopBatch(ctx: RuntimeContext, batchId: string, cancel: boolean) {
     const terminal: readonly JobStatus[] = [JOB_STATUS.COMPLETED, JOB_STATUS.FAILED, JOB_STATUS.CANCELLED];
     const batch = write(db => {
         const snapshot = readBatchSnapshot(db, batchId)!;
@@ -820,17 +832,18 @@ async function stopBatch(batchId: string, cancel: boolean) {
         return "cancelled";
     });
     for (const key of browserKeys) {
-        await cleanupBrowser(key);
+        await cleanupBrowser(ctx, key);
     }
     return action;
 }
 
 /**
  * 在写锁内认领唯一集成端，原监督器或子进程仍活时只观察
+ * @param ctx 本批次的项目和状态目录
  * @param batchId 已定位的批次
  * @param handoff 将中断写工已保存的事件交回父控
  */
-async function resumeBatch(batchId: string, handoff: WorkerHandoff) {
+async function resumeBatch(ctx: RuntimeContext, batchId: string, handoff: WorkerHandoff) {
     const action = write(db => {
         const {jobs, runs} = readBatchSnapshot(db, batchId)!;
         const first = jobs[0]!;
@@ -859,17 +872,17 @@ async function resumeBatch(batchId: string, handoff: WorkerHandoff) {
         record(db, first, {supervisorPid: process.pid});
     });
     if (action === "stale") {
-        collectWorkerReceipts(batchId, handoff);
+        collectWorkerReceipts(ctx, batchId, handoff);
         return "blocked";
     }
     if (action) {
         return action;
     }
     await openMonitorIfEnabled(batchId);
-    const {jobs, runs} = readBatchSnapshot(stateRoot, batchId)!;
+    const {jobs, runs} = readBatchSnapshot(ctx.stateRoot, batchId)!;
     for (const job of jobs) {
         if (job.status !== JOB_STATUS.COMPLETED && (job.status !== JOB_STATUS.QUEUED || job.worktree_path)) {
-            await restore(job, runs, handoff);
+            await restore(ctx, job, runs, handoff);
         }
     }
 }
@@ -879,6 +892,7 @@ async function resumeBatch(batchId: string, handoff: WorkerHandoff) {
  * @param args 状态查询参数
  */
 async function parallelStatus(args: string[]) {
+    const {stateRoot, slug} = runtimeContext();
     const {values} = parseArgs({args, options: {batch: {type: "string"}, json: {type: "boolean"}}});
     const project = withParaxDbReadOnly(stateRoot, db => findProject(db, slug), "snapshot");
     const id = values.batch ?? (project && listProjectJobs(stateRoot, project.id).at(-1)?.batch_id);
@@ -912,6 +926,8 @@ export async function handleParallel(command: string, args: string[], onEvents: 
     if (command === "status") {
         return parallelStatus(args);
     }
+    const ctx = runtimeContext();
+    const {stateRoot, slug} = ctx;
     let batchId: string;
     if (command === "orchestrate") {
         const {values} = parseArgs({args, options: {parallel: {type: "string"}, approve: {type: "boolean"}}});
@@ -939,11 +955,11 @@ export async function handleParallel(command: string, args: string[], onEvents: 
     }
     let action;
     if (command === "stop") {
-        action = await stopBatch(batchId, args[1] === "--cancel");
+        action = await stopBatch(ctx, batchId, args[1] === "--cancel");
     } else if (command === "resume") {
-        action = await resumeBatch(batchId, onEvents);
+        action = await resumeBatch(ctx, batchId, onEvents);
     }
-    action ??= await drive(batchId, onEvents);
+    action ??= await drive(ctx, batchId, onEvents);
     await closeBatchPanesIfSettled(batchId, action);
     const handoff = action === "completed" ? ["review", "qa", "ship"] : undefined;
     const response = {action, handoff, active: countActiveJobRuns(stateRoot), ...readBatchSnapshot(stateRoot, batchId)};

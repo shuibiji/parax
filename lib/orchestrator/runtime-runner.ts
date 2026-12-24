@@ -42,10 +42,16 @@ import {
     JOB_STATUS, RUN_STATUS, TERMINATE_GRACE_MS, TRANSIENT_FAILURE_PATTERN, type JobSkill, type RunKind,
 } from "./runtime-types";
 
-const stateRoot = paraxStateRoot();
-const slug = deriveSlug();
-const directory = projectStateDir(stateRoot, slug);
+/**
+ * 按当前工作目录定位编排任务的状态和附件
+ */
+export function runtimeContext() {
+    const stateRoot = paraxStateRoot();
+    const slug = deriveSlug();
+    return {stateRoot, slug, directory: projectStateDir(stateRoot, slug)};
+}
 
+export type RuntimeContext = ReturnType<typeof runtimeContext>;
 type PlatformRow = {
     title: string;
     source_branch?: string; target_branch?: string; source_project_id?: number; target_project_id?: number;
@@ -124,9 +130,11 @@ function query(cwd: string, command: string, ...args: string[]) {
 
 /**
  * 读取指定批次或当前项目最近一批的进度及日志尾部
+ * @param ctx 本次调度的项目和状态目录
  * @param id 批次标识
  */
-async function snapshot(id?: string) {
+async function snapshot(ctx: RuntimeContext, id?: string) {
+    const {stateRoot, slug} = ctx;
     const project = withParaxDbReadOnly(stateRoot, db => findProject(db, slug), "snapshot");
     const batch = id ?? (project && listProjectJobs(stateRoot, project.id).at(-1)?.batch_id);
     const data = batch && readBatchSnapshot(stateRoot, batch);
@@ -141,9 +149,11 @@ async function snapshot(id?: string) {
 
 /**
  * 按任务或批次定位原项目的停点
+ * @param ctx 本次调度的项目和状态目录
  * @param id 任务或批次标识
  */
-function locate(id: string) {
+function locate(ctx: RuntimeContext, id: string) {
+    const {stateRoot, slug} = ctx;
     const job = findJob(stateRoot, id) ?? readBatchSnapshot(stateRoot, id)?.jobs.at(-1);
     if (!job || job.project_id !== withParaxDbReadOnly(stateRoot, db => findProject(db, slug)?.id, "snapshot")) {
         throw new Error(`Unknown job or batch: ${id}`);
@@ -153,10 +163,12 @@ function locate(id: string) {
 
 /**
  * 只读取本任务已有的明确用户决定
+ * @param ctx 本次调度的项目和状态目录
  * @param job 原任务
  * @param decision 带版本或准确对象的决定
  */
-function approved(job: JobRow, decision: string) {
+function approved(ctx: RuntimeContext, job: JobRow, decision: string) {
+    const {stateRoot, slug} = ctx;
     return filterByScope(readActive(stateRoot, slug), {branch: job.worktree_branch ?? undefined})
         .some(item => item.source === "user" && item.session === job.id && item.decision === decision);
 }
@@ -220,21 +232,24 @@ function platform(job: JobRow, point: Point, state: State): Point {
 
 /**
  * 在已选方案内查本轮分支的最新评审
+ * @param ctx 本次调度的项目和状态目录
  * @param job 当前步骤
  * @param state 本步选定的方案
  */
-function latestReview(job: JobRow, state: State) {
+function latestReview(ctx: RuntimeContext, job: JobRow, state: State) {
+    const {stateRoot, slug} = ctx;
     const plan = state.planPath ? projectPlanRef(state.planPath, slug)!.planKey : null;
     return withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job, plan, null));
 }
 
 /**
  * 取出属于本步、当前提交和指定方案的有效评审
+ * @param ctx 本次调度的项目和状态目录
  * @param job 当前评审任务
  * @param state 本步交接材料
  */
-function cleanReview(job: JobRow, state: State) {
-    const row = latestReview(job, state);
+function cleanReview(ctx: RuntimeContext, job: JobRow, state: State) {
+    const row = latestReview(ctx, job, state);
     if (row?.status === "clean" && row.id !== state.priorReviewId
         && row.commit_sha === query(job.worktree_path!, "git", "rev-parse", "--short", "HEAD")) {
         return row;
@@ -243,23 +258,26 @@ function cleanReview(job: JobRow, state: State) {
 
 /**
  * 判断主步是否已在最新外审交接后发布评审记录
+ * @param ctx 本次调度的项目和状态目录
  * @param job 当前任务
  * @param state 外审交接上下文
  */
-function reviewPublished(job: JobRow, state: State) {
+function reviewPublished(ctx: RuntimeContext, job: JobRow, state: State) {
     if (job.skill_name !== "review" || !state.reviewLog) {
         return false;
     }
-    const row = latestReview(job, state);
+    const row = latestReview(ctx, job, state);
     return row && row.id !== state.priorReviewId;
 }
 
 /**
  * 回读同轮封存结果，不把普通 QA 当成交付验证
+ * @param ctx 本次调度的项目和状态目录
  * @param job 交付任务
  * @param state 本轮交付输入
  */
-function checkShipQa(job: JobRow, state: State) {
+function checkShipQa(ctx: RuntimeContext, job: JobRow, state: State) {
+    const {stateRoot, slug} = ctx;
     const receipt = state.receipt!;
     const selected = state.qa && "runId" in state.qa ? state.qa.runId : receipt.ledger?.qa_run_id;
     const id = receipt.checkpoint?.kind === "qa" ? receipt.checkpoint.runId : selected;
@@ -286,7 +304,7 @@ function checkShipQa(job: JobRow, state: State) {
     if (result.action === "start_readonly_run" && result.reasons.includes("Current target revision is unknown")) {
         throw new Error("Current Ship QA target or inputs unresolved");
     }
-    if (result.action === "reuse" && result.overall === "FAIL" && !approved(job, `Disclose QA failure ${result.runId}`)) {
+    if (result.action === "reuse" && result.overall === "FAIL" && !approved(ctx, job, `Disclose QA failure ${result.runId}`)) {
         throw new Error("Ship QA failure needs a user decision");
     }
     return result;
@@ -294,17 +312,18 @@ function checkShipQa(job: JobRow, state: State) {
 
 /**
  * 用原回执认领独立写入器的补账权，避免重复追加
+ * @param ctx 本次调度的项目和状态目录
  * @param job 当前任务
  * @param state 已核实的回执
  */
-function claimLedger(job: JobRow, state: State) {
-    const current = locate(job.id);
+function claimLedger(ctx: RuntimeContext, job: JobRow, state: State) {
+    const current = locate(ctx, job.id);
     const owner = summary(current).ledgerPid;
     if ((owner && isProcessAlive(owner)) || current.status === JOB_STATUS.COMPLETED || current.status === JOB_STATUS.CANCELLED
         || (current.status === JOB_STATUS.BLOCKED && job.status !== JOB_STATUS.BLOCKED)) {
         throw new Error("Ledger ownership changed");
     }
-    const claimed = withParaxDb(stateRoot, db => withTransaction(db, () =>
+    const claimed = withParaxDb(ctx.stateRoot, db => withTransaction(db, () =>
         claimJobLedger(db, current, JSON.stringify({...state, ledgerPid: process.pid}))));
     if (claimed !== 1) {
         throw new Error("Ledger ownership changed");
@@ -323,12 +342,14 @@ function writeLedger(cwd: string, input: object) {
 
 /**
  * 补齐已封存的普通验证记录，保留原始当前性结论
+ * @param ctx 本次调度的项目和状态目录
  * @param job 验证任务
  * @param state 步骤回执
  * @param run 本轮封存结果
  */
-function recordQa(job: JobRow, state: State, run: QaRun) {
-    claimLedger(job, state);
+function recordQa(ctx: RuntimeContext, job: JobRow, state: State, run: QaRun) {
+    const {stateRoot, slug} = ctx;
+    claimLedger(ctx, job, state);
     const exists = withParaxDbReadOnly(stateRoot, db => hasQaReview(db, job, run.runId));
     const cwd = job.worktree_path!;
     const inputs = run.plan && qaPlanInputs(stateRoot, slug, run.plan.path);
@@ -351,20 +372,22 @@ function recordQa(job: JobRow, state: State, run: QaRun) {
 
 /**
  * 平台核实后沿原账本入口补记，保留失败时取得的地址
+ * @param ctx 本次调度的项目和状态目录
  * @param job 交付任务
  * @param state 已核实的交付回执
  */
-function recordShip(job: JobRow, state: State) {
+function recordShip(ctx: RuntimeContext, job: JobRow, state: State) {
+    const {stateRoot, slug} = ctx;
     const cwd = job.worktree_path!;
     const key = state.planPath ? projectPlanRef(state.planPath, slug)!.planKey : "none";
     const ledger = state.receipt?.ledger;
     if (!ledger) {
         throw new Error("Missing Ship ledger inputs");
     }
-    const qa = checkShipQa(job, state);
+    const qa = checkShipQa(ctx, job, state);
     const exempt = qa.action === "exempt_no_run";
     const runId = exempt ? "none" : qa.runId;
-    claimLedger(job, state);
+    claimLedger(ctx, job, state);
     const old = withParaxDbReadOnly(stateRoot, db => latestJobReview(db, job, key, runId));
     if (old?.status === "shipped" && old.commit_sha === query(cwd, "git", "rev-parse", "--short", "HEAD")) {
         return;
@@ -385,11 +408,11 @@ export function currentBranch(job: JobRow) {
     }
     const branch = query(cwd, "git", "symbolic-ref", "--short", "HEAD");
     if (branch !== job.worktree_branch) {
-        if (!["implement", "ship"].includes(job.skill_name) || !approved(job, `Switch to ${branch}`)) {
+        if (!["implement", "ship"].includes(job.skill_name) || !approved(runtimeContext(), job, `Switch to ${branch}`)) {
             throw new Error("Worktree branch changed");
         }
         const updated = utcNow();
-        if (withParaxDb(stateRoot, db => withTransaction(db, () => updateJobBranch(db, job, branch, updated))) !== 1) {
+        if (withParaxDb(paraxStateRoot(), db => withTransaction(db, () => updateJobBranch(db, job, branch, updated))) !== 1) {
             throw new Error("Job state changed");
         }
         job.worktree_branch = branch;
@@ -400,11 +423,13 @@ export function currentBranch(job: JobRow) {
 
 /**
  * 验收本次业务产物，确定获准的下一步
+ * @param ctx 本次调度的项目和状态目录
  * @param job 本步任务
  * @param state 主步交回的产物定位信息
  * @param resuming 恢复实施时只验收已提交的改动
  */
-async function verify(job: JobRow, state: State, resuming = false): Promise<JobSkill | undefined> {
+async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming = false): Promise<JobSkill | undefined> {
+    const {stateRoot, slug, directory} = ctx;
     const cwd = job.worktree_path!;
     const receipt = state.receipt;
     const point = receipt?.checkpoint;
@@ -455,7 +480,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             summary: receipt?.verificationSummary, logPath: test.log_rel_path && join(directory, test.log_rel_path)};
         return guided ? guidedNext(skill) : undefined;
     } else if (skill === "review") {
-        const row = cleanReview(job, state);
+        const row = cleanReview(ctx, job, state);
         if (!row) {
             throw new Error("Missing clean review of this revision");
         }
@@ -472,7 +497,7 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
             throw new Error("QA not cleared");
         }
         state.evidence = {runId: run.runId, overall: run.overall};
-        const reasons = recordQa(job, state, run);
+        const reasons = recordQa(ctx, job, state, run);
         // 提交前的复测会留下脏树记录，已提交的修复须回到评审
         const repaired = job.workflow_mode !== "standard" && state.qaBase && state.qaBase !== run.source.commit
             && run.commits.some(item => item.commit === run.source.commit && run.issues.some(issue => issue.id === item.issueId
@@ -501,21 +526,23 @@ async function verify(job: JobRow, state: State, resuming = false): Promise<JobS
         }
         state.url = url;
         receipt.checkpoint = {...point, kind: "ledger"};
-        recordShip(job, state);
+        recordShip(ctx, job, state);
     }
 }
 
 /**
  * 把业务输入、断点和可写回执位置交给主步，外审只读待审材料
+ * @param ctx 本次调度的项目和状态目录
  * @param job 当前任务
  * @param state 已存档的步骤上下文
  * @param kind 本次调用种类
  * @param handoff 失效线程的交接包
  */
-function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object) {
+function instruction(ctx: RuntimeContext, job: JobRow, state: State, kind: RunKind, handoff?: object) {
     if (kind === "review") {
         return `Review this artifact read-only, report findings with evidence. No writes or commands.\n${state.receipt!.reviewPath}`;
     }
+    const {stateRoot, slug} = ctx;
     const planId = state.planPath && readPlanRow(stateRoot, slug, projectPlanRef(state.planPath, slug)!.planKey).id;
     const context = {jobId: job.id, skill: job.skill_name, assignment: job.assignment, plan: state.planPath, planId,
         checkpoint: state.receipt?.checkpoint, batches: state.batches, verification: state.verification,
@@ -562,7 +589,7 @@ function instruction(job: JobRow, state: State, kind: RunKind, handoff?: object)
  * @param run 清理进程前读到的调用
  */
 function interruptIfOpen(run: JobRunRow) {
-    withParaxDb(stateRoot, db => withTransaction(db, () => {
+    withParaxDb(paraxStateRoot(), db => withTransaction(db, () => {
         if (isRunOpen(db, run.id)) {
             finishJobRun(db, run, {status: RUN_STATUS.INTERRUPTED, exit_code: null});
         }
@@ -571,16 +598,18 @@ function interruptIfOpen(run: JobRunRow) {
 
 /**
  * 停派后只回收当前调用，父控仍在时由它排空日志并写实际退出码
+ * @param ctx 本次调度的项目和状态目录
  * @param job 要停止的任务
  */
-async function stop(job: JobRow) {
+async function stop(ctx: RuntimeContext, job: JobRow) {
+    const {stateRoot} = ctx;
     save(job, {...summary(job), reason: "Stopped"}, JOB_STATUS.BLOCKED);
     const last = listJobRuns(stateRoot, job.id).at(-1);
-    const {pid, processGroupId} = summary(locate(job.id));
+    const {pid, processGroupId} = summary(locate(ctx, job.id));
     if (last?.status === RUN_STATUS.RUNNING && pid) {
         const {escapedDescendants} = await terminateProcessTree(pid, processGroupId, TERMINATE_GRACE_MS, `${SUPERVISED_JOB_ID_ENV}=${job.id}`);
         if (escapedDescendants.length || isProcessAlive(pid, processGroupId)) {
-            const stopped = locate(job.id);
+            const stopped = locate(ctx, job.id);
             save(stopped, {...summary(stopped), escapedDescendants, reason: "Supervised descendants still active"}, JOB_STATUS.BLOCKED);
             if (isProcessAlive(pid, processGroupId)) {
                 throw new Error("Supervised process still active");
@@ -607,7 +636,7 @@ async function stop(job: JobRow) {
  * @param next 已验收停点的后继任务
  */
 function save(job: JobRow, state: State, target: SaveTarget, next?: JobSkill) {
-    withParaxDb(stateRoot, db => withTransaction(db, () => {
+    withParaxDb(paraxStateRoot(), db => withTransaction(db, () => {
         const text = JSON.stringify(state);
         let from = job.status;
         if (from === target) {
@@ -631,13 +660,16 @@ function save(job: JobRow, state: State, target: SaveTarget, next?: JobSkill) {
 
 /**
  * 按原任务认领一个槽位，满载或失去认领权时直接返回
+ * @param ctx 本次调度的项目和状态目录
  * @param job 当前任务
  * @param state 本步已核实的上下文
  * @param kind 主步或外审
  * @param resumeSessionId 原生精确线程
  * @param handoff 新会话最小交接包
  */
-async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?: string, handoff?: object): Promise<LaunchResult> {
+async function launch(ctx: RuntimeContext, job: JobRow, state: State, kind: RunKind,
+    resumeSessionId?: string, handoff?: object): Promise<LaunchResult> {
+    const {stateRoot, slug, directory} = ctx;
     if (job.skill_name === "qa") {
         state.qaBase ??= qaSourceCommit(job.worktree_path!);
     }
@@ -700,7 +732,7 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
         call = await runSupervised({stateRoot, slug, repoRoot: job.worktree_path!, jobId: job.id, agent,
             command: external ? readonlyCommand(agent) : undefined, signal: controller.signal, gateSignal: gate.signal, idleMs: 120000,
             modelOverride: external ? route?.model : job.model_override, effortOverride: external ? route?.effort : job.effort_override,
-            prompt: instruction(job, state, kind, handoff), resumeSessionId,
+            prompt: instruction(ctx, job, state, kind, handoff), resumeSessionId,
             onStart: owner => {
                 Object.assign(state, owner, {supervisorPid: process.pid});
                 withParaxDb(stateRoot, db => markJobRunRunning(db, run, undefined, JSON.stringify(state)));
@@ -744,6 +776,7 @@ async function launch(job: JobRow, state: State, kind: RunKind, resumeSessionId?
  * @param plan 当前正式方案
  */
 export function publishedPhaseRevision(step: JobRow, plan: {id: string; updated_at: string}) {
+    const stateRoot = paraxStateRoot();
     const state = summary(step);
     // 停派会刷新任务时间，已归档回执以原主步的结算时间为准
     const finished = !state.receiptPath && listJobRuns(stateRoot, step.id).findLast(item => item.run_kind === "step")?.finished_at;
@@ -751,7 +784,7 @@ export function publishedPhaseRevision(step: JobRow, plan: {id: string; updated_
     if (!savedAt || plan.updated_at < step.created_at || Date.parse(plan.updated_at) > savedAt) {
         return false;
     }
-    readReceipt(state);
+    readReceipt(state, deriveSlug());
     const point = state.receipt?.checkpoint;
     if (step.skill_name === "plan-design-review" && state.receipt?.ui === false && !point) {
         return true;
@@ -762,10 +795,12 @@ export function publishedPhaseRevision(step: JobRow, plan: {id: string; updated_
 
 /**
  * 读主步检查点，人工决定只沿用父控保存的原版答复
+ * @param ctx 本次调度的项目和状态目录
  * @param state 当前回执
  */
-function loadReceipt(state: State) {
-    readReceipt(state);
+function loadReceipt(ctx: RuntimeContext, state: State) {
+    const {stateRoot, slug} = ctx;
+    readReceipt(state, slug);
     const point = state.receipt?.checkpoint;
     if (point && "url" in point) {
         state.url ??= point.url;
@@ -779,8 +814,9 @@ function loadReceipt(state: State) {
 /**
  * 读取新回执，沿用父控保存的关口版次
  * @param state 当前回执
+ * @param slug 当前项目代号
  */
-function readReceipt(state: State) {
+function readReceipt(state: State, slug: string) {
     if (!state.receiptPath || !existsSync(state.receiptPath)) {
         return;
     }
@@ -821,13 +857,15 @@ export function hasReviewDecision(job: JobRow, events?: ManagedEvent[]) {
 
 /**
  * 先验原生结果和业务产物，再原子结清或交回池中
+ * @param ctx 本次调度的项目和状态目录
  * @param job 原任务
  * @param state 本次回执
  * @param run 已认领的调用
  * @param call 原生退出证据
  * @param expected 精确续接时的原线程标识
  */
-async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, expected?: string) {
+async function settle(ctx: RuntimeContext, job: JobRow, state: State, run: JobRunRow, call: Call, expected?: string) {
+    const {stateRoot} = ctx;
     const isMain = run.run_kind === "step";
     const stage = isMain ? JOB_STATUS.RUNNING : JOB_STATUS.REVIEWING;
     const {pid, processGroupId, stdoutPath, stderrPath, escapedDescendants} = call;
@@ -836,10 +874,10 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
     let target: SaveTarget | undefined;
     try {
         if (isMain) {
-            loadReceipt(state);
+            loadReceipt(ctx, state);
             if ((call.jobStatus || call.status !== RUN_STATUS.OK) && !escapedDescendants.length && !state.receiptPath
                 && state.receipt?.events?.length && (job.skill_name === "implement" || job.skill_name === "ship")) {
-                currentBranch(locate(job.id));
+                currentBranch(locate(ctx, job.id));
             }
         }
         if (findJob(stateRoot, job.id)?.status === JOB_STATUS.BLOCKED) {
@@ -860,7 +898,7 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             state.reviewLog = stdoutPath;
             if (job.skill_name === "review") {
                 // 主步消费外审后发布的记录须晚于这次交接
-                state.priorReviewId = latestReview(job, state)?.id;
+                state.priorReviewId = latestReview(ctx, job, state)?.id;
             }
         } else if (state.receipt?.gate || state.receipt?.checkpoint?.kind === "gate") {
             target = JOB_STATUS.GATE_PENDING;
@@ -870,7 +908,7 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
                 target = JOB_STATUS.BLOCKED;
                 state.reason = "Missing new Ship QA receipt or session";
             } else {
-                checkShipQa(job, state);
+                checkShipQa(ctx, job, state);
             }
         } else if (state.receipt?.reviewPath) {
             if (state.receiptPath || !existsSync(state.receipt.reviewPath)) {
@@ -886,8 +924,8 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
             if (state.receipt?.checkpoint) {
                 state.receipt.checkpoint = platform(job, state.receipt.checkpoint, state);
             }
-            const active = locate(job.id);
-            next = await verify(active, state);
+            const active = locate(ctx, job.id);
+            next = await verify(ctx, active, state);
             job.worktree_branch = active.worktree_branch;
             target = JOB_STATUS.COMPLETED;
         }
@@ -922,7 +960,7 @@ async function settle(job: JobRow, state: State, run: JobRunRow, call: Call, exp
         return current;
     })));
     if (owned && (next || !target)) {
-        const pending = locate(next ? job.batch_id : job.id);
+        const pending = locate(ctx, next ? job.batch_id : job.id);
         if (pending.status === (next ? JOB_STATUS.QUEUED : stage)) {
             return pending;
         }
@@ -959,12 +997,14 @@ function savedDelivery(state: State) {
 
 /**
  * 单路依次认领，主步与只读外声均在上一段释槽后启动
+ * @param ctx 本次调度的项目和状态目录
  * @param job 本轮要调度的任务
  * @param state 已核实的续接信息
  * @param handoff 新会话的已核实材料
  * @param resumeCall 首次派发是否续接原调用
  */
-async function drive(job: JobRow, state = summary(job), handoff?: object, resumeCall = false) {
+async function drive(ctx: RuntimeContext, job: JobRow, state = summary(job), handoff?: object, resumeCall = false) {
+    const {stateRoot, slug} = ctx;
     const initialJobId = job.id;
     while (true) {
         try {
@@ -991,7 +1031,7 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         if (continuing && !session) {
             handoff ??= handoffFor(job, state);
         }
-        const result = await launch(job, state, kind, session ?? undefined, handoff);
+        const result = await launch(ctx, job, state, kind, session ?? undefined, handoff);
         if (typeof result === "string") {
             // 后继任务的启动状态留在批次快照中，保留原任务的恢复动作
             return job.id === initialJobId ? result : undefined;
@@ -1003,18 +1043,18 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
         if (retry) {
             state.retryUsed = true;
         }
-        const next = await settle(job, state, run, call, result.resumeSessionId);
+        const next = await settle(ctx, job, state, run, call, result.resumeSessionId);
         if (!next) {
-            const current = locate(job.id);
+            const current = locate(ctx, job.id);
             const saved = summary(current);
             if (current.status === JOB_STATUS.BLOCKED && saved.reason === call.status && !call.escapedDescendants.length) {
                 if (retry && saved.receipt?.checkpoint) {
                     await Bun.sleep(1000);
-                    if (locate(job.id).updated_at === current.updated_at) {
-                        await resume(current);
+                    if (locate(ctx, job.id).updated_at === current.updated_at) {
+                        await resume(ctx, current);
                     }
                 } else if (session && !strict && !transient && call.status === RUN_STATUS.FAILED && call.cliSessionId !== session) {
-                    if (kind === "step" && (reviewPublished(current, saved) || savedDelivery(saved))) {
+                    if (kind === "step" && (reviewPublished(ctx, current, saved) || savedDelivery(saved))) {
                         return;
                     }
                     job = current;
@@ -1034,11 +1074,12 @@ async function drive(job: JobRow, state = summary(job), handoff?: object, resume
 
 /**
  * 把已核实的业务成果入账，按正常验收结果衔接尚未执行的下一步
+ * @param ctx 本次调度的项目和状态目录
  * @param job 当前任务
  * @param state 对账证据
  * @param reviewId 本次恢复已核实的评审记录
  */
-async function backfill(job: JobRow, state: State, reviewId?: string) {
+async function backfill(ctx: RuntimeContext, job: JobRow, state: State, reviewId?: string) {
     delete state.reason;
     let next: JobSkill | undefined;
     let failure: State | undefined;
@@ -1047,21 +1088,21 @@ async function backfill(job: JobRow, state: State, reviewId?: string) {
     const shipQa = job.skill_name === "ship" && point?.kind === "qa";
     try {
         if (shipQa) {
-            checkShipQa(job, state);
+            checkShipQa(ctx, job, state);
         } else if (job.skill_name === "ship") {
             if (!receipt || (point?.kind !== "pr" && point?.kind !== "ledger") || !state.url) {
                 failure = {...state, reason: "Missing verified delivery"};
             } else {
                 if (point.kind === "pr" && job.workflow_mode === "autopilot") {
-                    checkManagedReceipt(stateRoot, job.id);
+                    checkManagedReceipt(ctx.stateRoot, job.id);
                 }
                 receipt.checkpoint = {...point, kind: "ledger"};
-                recordShip(job, state);
+                recordShip(ctx, job, state);
             }
         } else if (reviewId) {
             state.evidence = {reviewId};
         } else if (point?.kind !== "phase") {
-            next = await verify(job, state, true);
+            next = await verify(ctx, job, state, true);
         }
     } catch (error) {
         const reason = (error as Error).message;
@@ -1075,13 +1116,13 @@ async function backfill(job: JobRow, state: State, reviewId?: string) {
         return "blocked";
     }
     if (shipQa) {
-        return await drive(job, state) ?? "backfill_only";
+        return await drive(ctx, job, state) ?? "backfill_only";
     }
     save(job, state, JOB_STATUS.COMPLETED, next);
     if (next) {
-        const pending = locate(job.batch_id);
+        const pending = locate(ctx, job.batch_id);
         if (pending.status === JOB_STATUS.QUEUED) {
-            await drive(pending);
+            await drive(ctx, pending);
         }
     }
     return "backfill_only";
@@ -1089,17 +1130,18 @@ async function backfill(job: JobRow, state: State, reviewId?: string) {
 
 /**
  * 核对关口版次和本人答复，获批后续接原任务
+ * @param ctx 本次调度的项目和状态目录
  * @param job 待恢复的任务
  * @param state 原任务上下文
  * @param receipt 含关口的主步回执
  */
-async function resumeGate(job: JobRow, state: State, receipt: Receipt) {
+async function resumeGate(ctx: RuntimeContext, job: JobRow, state: State, receipt: Receipt) {
     const point = receipt.checkpoint;
     const version = point?.kind === "gate" ? point.version : state.gateVersion;
     const decision = `Approve gate ${version}`;
-    const answered = !!version && approved(job, decision);
+    const answered = !!version && approved(ctx, job, decision);
     if (point?.kind === "gate") {
-        const gate = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
+        const gate = await reconcileJob({stateRoot: ctx.stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
             checkpoint: {...point, approvedVersion: answered ? version : point.approvedVersion}});
         if (gate.action === "gate_pending") {
             receipt.checkpoint = {...point, draft: gate.draft, version: gate.version, approvedVersion: null};
@@ -1121,8 +1163,8 @@ async function resumeGate(job: JobRow, state: State, receipt: Receipt) {
     state.approvedDecisions = [...(state.approvedDecisions ?? []), decision];
     state.gateVersion = version;
     delete receipt.gate;
-    await drive(job, state);
-    return locate(job.id).status;
+    await drive(ctx, job, state);
+    return locate(ctx, job.id).status;
 }
 
 /**
@@ -1145,12 +1187,15 @@ function matchesSkill(point: Point, skill: JobSkill) {
 
 /**
  * 从业务停点对账，原线程失效时交接已核实的材料
+ * @param ctx 本次调度的项目和状态目录
  * @param job 待恢复的任务
  * @param state 原任务上下文
  * @param receipt 已读取的主步回执
  * @param point 当前业务停点
  */
-async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, point: NonNullable<Receipt["checkpoint"]>): Promise<string> {
+async function resumeCheckpoint(ctx: RuntimeContext, job: JobRow, state: State, receipt: Receipt,
+    point: NonNullable<Receipt["checkpoint"]>): Promise<string> {
+    const {stateRoot} = ctx;
     const skill = job.skill_name;
     let launching: Promise<LaunchResult> | undefined;
     const authorized: Continuation = {
@@ -1159,7 +1204,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
         confirmedRepair: receipt.confirmedRepair,
         sessionId: state.stepSessionId,
         canPush: () => {
-            if (point.kind !== "push" || !approved(job, `Push ${point.commit} to ${point.remote}/${job.worktree_branch}`)) {
+            if (point.kind !== "push" || !approved(ctx, job, `Push ${point.commit} to ${point.remote}/${job.worktree_branch}`)) {
                 return false;
             }
             const policy = JSON.parse(query(job.worktree_path!, process.execPath,
@@ -1168,9 +1213,9 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
         },
         resumeNative: async sessionId => {
             if (skill === "ship" && point.kind !== "qa") {
-                checkShipQa(job, state);
+                checkShipQa(ctx, job, state);
             }
-            launching = launch(job, state, "step", sessionId);
+            launching = launch(ctx, job, state, "step", sessionId);
             const native = await launching;
             return typeof native === "string" ? null : {session_id: native.call.cliSessionId};
         },
@@ -1189,11 +1234,11 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
             if (typeof native === "string") {
                 return native;
             }
-            const next = await settle(job, state, native.run, native.call, native.resumeSessionId);
+            const next = await settle(ctx, job, state, native.run, native.call, native.resumeSessionId);
             if (next) {
-                await drive(next);
+                await drive(ctx, next);
             }
-            const latest = locate(job.id);
+            const latest = locate(ctx, job.id);
             // 已收到交付回执时保留实际停点，避免新会话按写前状态重试
             if (savedDelivery(state) || result.action === "resume_native" || native.call.status !== RUN_STATUS.FAILED
                 || native.call.escapedDescendants.length || summary(latest).reason !== RUN_STATUS.FAILED) {
@@ -1211,19 +1256,19 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
             if (point.kind === "qa" && result.reason === "Open QA issues"
                 && "evidence" in result && result.evidence && "overall" in result.evidence && result.evidence.overall === "FAIL") {
                 state.evidence = result.evidence;
-                return backfill(job, state);
+                return backfill(ctx, job, state);
             }
             save(job, {...state, reason: result.reason}, JOB_STATUS.BLOCKED);
         } else if (result.action === "new_session") {
             if (skill === "ship" && point.kind !== "qa") {
                 try {
-                    checkShipQa(job, state);
+                    checkShipQa(ctx, job, state);
                 } catch (error) {
                     save(job, {...state, reason: (error as Error).message}, JOB_STATUS.BLOCKED);
                     return "blocked";
                 }
             }
-            return await drive(job, state, result.handoff) ?? result.action;
+            return await drive(ctx, job, state, result.handoff) ?? result.action;
         } else if (result.action === "backfill_only") {
             state.evidence = result.evidence;
             if (point.kind === "commit" || point.kind === "push") {
@@ -1237,7 +1282,7 @@ async function resumeCheckpoint(job: JobRow, state: State, receipt: Receipt, poi
                 receipt.checkpoint = point;
                 continue;
             }
-            return backfill(job, state);
+            return backfill(ctx, job, state);
         }
         return result.action;
     }
@@ -1276,9 +1321,11 @@ export async function reconcileStepOwner(job: JobRow, last: JobRunRow | undefine
 
 /**
  * 先核实原进程和业务停点，精确续接失败后才交接已核实的材料
+ * @param ctx 本次调度的项目和状态目录
  * @param original 待恢复的任务
  */
-async function resume(original: JobRow): Promise<string> {
+async function resume(ctx: RuntimeContext, original: JobRow): Promise<string> {
+    const {stateRoot, slug} = ctx;
     const {jobs, runs} = readBatchSnapshot(stateRoot, original.batch_id)!;
     const job = jobs.find(row => row.id === original.id)!;
     const state = summary(job);
@@ -1290,7 +1337,7 @@ async function resume(original: JobRow): Promise<string> {
     await openMonitorIfEnabled(job.batch_id);
     try {
         currentBranch(job);
-        loadReceipt(state);
+        loadReceipt(ctx, state);
     } catch (error) {
         save(job, {...state, reason: (error as Error).message}, JOB_STATUS.BLOCKED);
         return "blocked";
@@ -1304,7 +1351,7 @@ async function resume(original: JobRow): Promise<string> {
         delete receipt.gate;
     }
     if (receipt && (point?.kind === "gate" || receipt.gate)) {
-        return resumeGate(job, state, receipt);
+        return resumeGate(ctx, job, state, receipt);
     }
     if (job.workflow_mode === "guided" && last && !guidedReady(stateRoot, slug, job, state)) {
         save(job, {...state, reason: "Plan approval required"}, JOB_STATUS.GATE_PENDING);
@@ -1317,30 +1364,30 @@ async function resume(original: JobRow): Promise<string> {
             save(job, state, JOB_STATUS.GATE_PENDING);
             return "gate_pending";
         }
-        if (last?.run_kind === "step" && reviewPublished(job, state)) {
-            return backfill(job, state);
+        if (last?.run_kind === "step" && reviewPublished(ctx, job, state)) {
+            return backfill(ctx, job, state);
         }
-        await drive(job, state, undefined, last?.run_kind === "review");
-        return locate(job.id).status;
+        await drive(ctx, job, state, undefined, last?.run_kind === "review");
+        return locate(ctx, job.id).status;
     }
     // 同次失败已由父控计数，恢复时先继续修复，不用该次成果补账
     if (managed && last && last.id === state.eventRun && last.status !== RUN_STATUS.OK
         && receipt?.events?.some(event => event.type === GUARD_EVENT.REPAIR_FAILED)) {
-        await drive(job, state, undefined, true);
-        return locate(job.id).status;
+        await drive(ctx, job, state, undefined, true);
+        return locate(ctx, job.id).status;
     }
     if (!point || !receipt) {
-        const review = revised && job.skill_name === "review" ? cleanReview(job, state) : undefined;
+        const review = revised && job.skill_name === "review" ? cleanReview(ctx, job, state) : undefined;
         if (review || (job.skill_name === "plan-design-review" && receipt?.ui === false)) {
-            return backfill(job, state, review?.id);
+            return backfill(ctx, job, state, review?.id);
         }
         if (revised || job.status === JOB_STATUS.QUEUED
             || (!last && (job.status === JOB_STATUS.BLOCKED || job.status === JOB_STATUS.GATE_PENDING))) {
-            await drive(job, state, undefined, revised);
-            return locate(job.id).status;
+            await drive(ctx, job, state, undefined, revised);
+            return locate(ctx, job.id).status;
         }
         if (job.skill_name === "plan" || job.skill_name === "review") {
-            return backfill(job, state);
+            return backfill(ctx, job, state);
         }
         save(job, {...state, reason: state.reason ?? "Missing checkpoint"}, JOB_STATUS.BLOCKED);
         return "blocked";
@@ -1350,16 +1397,18 @@ async function resume(original: JobRow): Promise<string> {
         return "blocked";
     }
     if (point.kind === "implement" && receipt.testedPatch) {
-        return backfill(job, state);
+        return backfill(ctx, job, state);
     }
-    return resumeCheckpoint(job, state, receipt, point);
+    return resumeCheckpoint(ctx, job, state, receipt, point);
 }
 
 /**
  * 按本批模式建首个任务，标准档只运行所选一步
+ * @param ctx 本次调度的项目和状态目录
  * @param args 命令行参数
  */
-function create(args: string[]) {
+function create(ctx: RuntimeContext, args: string[]) {
+    const {stateRoot, slug} = ctx;
     const {values} = parseArgs({args, options: {mode: {type: "string", default: "standard"}, agent: {type: "string", default: "claude"},
         skill: {type: "string"}, assignment: {type: "string", default: ""}}});
     const mode = values.mode;
@@ -1385,31 +1434,32 @@ function create(args: string[]) {
  * @param argv 子命令和参数
  */
 async function main(argv: string[]) {
+    const ctx = runtimeContext();
     const [command, ...args] = argv;
     if (command === "status") {
         const {values} = parseArgs({args, options: {batch: {type: "string"}, json: {type: "boolean"}}});
-        await Bun.write(Bun.stdout, JSON.stringify(await snapshot(values.batch), null, values.json ? 0 : 2) + "\n");
+        await Bun.write(Bun.stdout, JSON.stringify(await snapshot(ctx, values.batch), null, values.json ? 0 : 2) + "\n");
         return;
     }
     let job: JobRow;
     let action: string | undefined;
     if (command === "orchestrate") {
-        job = create(args);
+        job = create(ctx, args);
         await openMonitorIfEnabled(job.batch_id);
-        await drive(job);
+        await drive(ctx, job);
     } else if ((command === "stop" || command === "resume") && args.length === 1) {
-        job = locate(args[0]!);
+        job = locate(ctx, args[0]!);
         if (job.status === JOB_STATUS.COMPLETED || job.status === JOB_STATUS.CANCELLED || job.status === JOB_STATUS.FAILED) {
             action = job.status === JOB_STATUS.COMPLETED ? "backfill_only" : job.status;
         } else if (command === "stop") {
-            await stop(job);
+            await stop(ctx, job);
         } else {
-            action = await resume(job);
+            action = await resume(ctx, job);
         }
     } else {
         throw new Error("Expected orchestrate, status, stop <id> or resume <id>");
     }
-    const data = await snapshot(job.batch_id);
+    const data = await snapshot(ctx, job.batch_id);
     // 自动档的子步骤和父控共用批次，收窗由父控负责
     if (process.env[MONITOR_NESTED_ENV] !== "1") {
         // 恢复动作描述本步的续接方式，整批是否完成看最后一步

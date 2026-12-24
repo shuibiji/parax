@@ -443,6 +443,32 @@ function publish(reviewed = false, second = false) {
         agentCode: "claude", dependsOn: [], evidencePath}]}));
 }
 
+test("orchestrator imports defer project and state lookup until the command runs", () => {
+    delete env.PARAX_PROJECT_SLUG;
+    const {first} = run(0, "orchestrate", "--mode", "auto");
+    const child = Bun.spawnSync([process.execPath, "-e", `
+        await import("${root}/lib/orchestrator/batch-runner.ts");
+        await import("${root}/lib/orchestrator/runtime-runner.ts");
+        const {handleMode} = await import("${root}/lib/orchestrator/mode-router.ts");
+        process.chdir("repo");
+        process.env.PARAX_STATE_ROOT = process.env.HOME + "/state";
+        await handleMode("resume", ["${first.id}"]);
+    `], {cwd: home, env: {...env, PARAX_STATE_ROOT: "relative"}});
+    expect(child.exitCode, child.stderr.toString()).toBe(0);
+    expect(JSON.parse(child.stdout.toString())).toMatchObject({action: "gate_pending", jobs: [{id: first.id}]});
+});
+
+test.each([
+    [[], "Usage: mode-router.ts <job-id> <receipt-path>"],
+    [["missing"], "Usage: mode-router.ts <job-id> <receipt-path>"],
+    [["missing", "receipt.json"], "Unknown job: missing"],
+] as const)("Ship header rejects invalid arguments %j before reading the receipt", (args, message) => {
+    const child = Bun.spawnSync([process.execPath, join(root, "lib/orchestrator/mode-router.ts"), ...args], {cwd: repo, env});
+    expect(child.exitCode).toBe(1);
+    expect(child.stdout.toString()).toBe("");
+    expect(child.stderr.toString()).toContain(`error: ${message}`);
+});
+
 test("standard stops after one step and guided waits for both gates before delivery", () => {
     const single = run(0, "orchestrate", "--mode", "standard", "--skill", "implement");
     expect(single.jobs.map(j => j.status)).toEqual(["completed"]);
