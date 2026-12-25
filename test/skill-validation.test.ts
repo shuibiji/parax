@@ -32,7 +32,6 @@ function allGeneratedSkillContents(): string[] {
     contents.push(readFileSync(join(ROOT, "lib/services/qa-execution.ts"), "utf8"));
     contents.push(readFileSync(join(ROOT, "package.json"), "utf8"));
     contents.push(readFileSync(join(ROOT, "bin/parax.ts"), "utf8"));
-    contents.push(readFileSync(join(ROOT, "bin/parax-design.ts"), "utf8"));
     contents.push(readFileSync(join(ROOT, "lib/orchestrator/monitor-tmux.ts"), "utf8"));
     for (const name of codexSkillNames()) {
         contents.push(readFileSync(join(codexSkillsRoot(), name, "SKILL.md"), "utf8"));
@@ -50,6 +49,12 @@ describe("generated Skill structure", () => {
         expect(deadCommands(["parax", "parax-plan", "parax-plan-restore"], [
             'bun "${PARAX_ROOT}/bin/parax-plan-restore.ts"',
         ])).toEqual(["parax", "parax-plan"]);
+    });
+
+    test("a relative import does not count as a command reference", () => {
+        expect(deadCommands(["parax-foo"], [
+            'import {run} from "./parax-foo.ts"',
+        ])).toEqual(["parax-foo"]);
     });
 
     test("describing the Learn script does not satisfy its invocation contract", () => {
