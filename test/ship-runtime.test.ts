@@ -143,7 +143,7 @@ test("runs the exact shell command and keeps separate results for a failing suit
     expect(pass).toMatchObject({rc: 0, out: "passed"});
     expect(pass.err).toContain("diagnostic");
     const row = latest();
-    expect(row).toMatchObject({label: "unit", command, exit_code: 0, is_dirty: 0, is_redacted: 0});
+    expect(row).toMatchObject({cwd: ".", label: "unit", command, exit_code: 0, is_dirty: 0, is_redacted: 0});
     const log = join(home, ".parax/projects/fixture", row.log_rel_path!);
     expect(pass.err).toContain(`ledger=${ledger} log=${log}`);
     expect([ledger, log].map((p) => statSync(p).mode & 0o777)).toEqual([0o600, 0o600]);
@@ -167,6 +167,35 @@ test("keeps the last result and log for each project on the same branch", () => 
     expect(row).toMatchObject({status: "FRESH", exit: 0});
     expect(row.log_path).toStartWith(join(home, ".parax/projects/fixture/logs"));
     expect(readFileSync(row.log_path, "utf8")).toBe("first");
+});
+
+test("same-label test evidence stays in the directory that ran the command", () => {
+    const api = join(repo, "packages/api");
+    const web = join(repo, "packages/web");
+    mkdirSync(api, {recursive: true});
+    mkdirSync(web);
+    const command = 'test "${PWD##*/}" = api';
+    const run = ["run", "--label", "unit", "--", command];
+    const check = ["check", "--label", "unit", "--expect-cmd", command];
+    repo = api;
+    expect(cli("evidence", ...run).rc).toBe(0);
+    const fresh = cli("evidence", ...check);
+    expect(fresh.rc).toBe(0);
+    expect(JSON.parse(fresh.out)).toMatchObject({status: "FRESH", exit: 0});
+    repo = web;
+    const missing = cli("evidence", ...check);
+    expect(missing.rc).toBe(1);
+    expect(JSON.parse(missing.out)).toMatchObject({status: "MISSING", exit: null});
+    expect(cli("evidence", "check", "--all")).toMatchObject({rc: 1, out: ""});
+    expect(cli("evidence", ...run).rc).toBe(1);
+    repo = api;
+    expect(cli("evidence", ...run).rc).toBe(0);
+    expect(latest().cwd).toBe("packages/api");
+    repo = web;
+    for (const result of [cli("evidence", ...check), cli("evidence", "check", "--all")]) {
+        expect(result.rc).toBe(1);
+        expect(JSON.parse(result.out)).toMatchObject({label: "unit", status: "STALE", exit: 1, reason: "test exited 1"});
+    }
 });
 
 test("last appended failure supersedes a newer dated success for the same branch and label", () => {

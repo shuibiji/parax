@@ -44,13 +44,17 @@ function schema(db: Database): Record<string, number> {
     ]);
     expect(db.query("SELECT name FROM pragma_table_info('parax_search_fts') ORDER BY cid").values().flat())
         .toEqual(["project_id", "source_table", "source_id", "title", "content", "tags"]);
+    expect(db.query(`SELECT type, "notnull", dflt_value FROM pragma_table_info('parax_test_evidence') WHERE name = 'cwd'`).get())
+        .toEqual({type: "TEXT", notnull: 1, dflt_value: "'.'"});
+    expect(db.query("SELECT name FROM pragma_index_info('idx_evidence_branch_label') ORDER BY seqno").values().flat())
+        .toEqual(["project_id", "branch", "cwd", "label"]);
     const tables = db.query<{name: string; columns: number}, []>(`SELECT t.name,
         (SELECT count(*) FROM pragma_table_info(t.name)) AS columns FROM pragma_table_list t
         WHERE schema = 'main' AND type IN ('table', 'virtual') AND name NOT LIKE 'sqlite_%'`).all();
     return Object.fromEntries(tables.map(({name, columns}) => [name, columns]));
 }
 
-test("first write creates the 27 v1 tables with 358 columns, 26 foreign keys and private files", () => {
+test("first write creates the 27 v1 tables with 359 columns, 26 foreign keys and private files", () => {
     expect(paraxDbPath(root)).toBe(join(root, "parax.db"));
     expect(projectStateDir(root, "demo")).toBe(join(root, "projects", "demo"));
     const tables = withParaxDb(root, schema);
@@ -58,11 +62,11 @@ test("first write creates the 27 v1 tables with 358 columns, 26 foreign keys and
         parax_projects: 11, parax_project_members: 7, parax_users: 6, parax_machines: 12, parax_user_configs: 16, parax_local_state: 3,
         parax_agents: 11, parax_agent_models: 11, parax_agent_model_efforts: 8,
         parax_plans: 35, parax_plan_restores: 11, parax_plan_directions: 14, parax_cases: 8, parax_phase_tasks: 21,
-        parax_learnings: 14, parax_decisions: 19, parax_reviews: 14, parax_test_plans: 11, parax_test_evidence: 15,
+        parax_learnings: 14, parax_decisions: 19, parax_reviews: 14, parax_test_plans: 11, parax_test_evidence: 16,
         parax_designs: 15, parax_qa_runs: 18, parax_project_configs: 12, parax_context_checkpoints: 14, parax_assets: 11,
         parax_search_fts: 6, parax_jobs: 20, parax_job_runs: 15,
     });
-    expect(Object.values(tables).reduce((sum, n) => sum + n, 0)).toBe(358);
+    expect(Object.values(tables).reduce((sum, n) => sum + n, 0)).toBe(359);
     expect(readdirSync(root)).toEqual(["parax.db"]);
     if (process.platform !== "win32") {
         expect(statSync(root).mode & 0o777).toBe(0o700);

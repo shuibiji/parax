@@ -209,6 +209,7 @@ CREATE INDEX IF NOT EXISTS idx_test_plans_branch ON parax_test_plans (project_id
 
 CREATE TABLE IF NOT EXISTS parax_test_evidence (${PROJECT_COLUMNS},
     branch TEXT NOT NULL,
+    cwd TEXT NOT NULL DEFAULT '.',
     label TEXT NOT NULL,
     command TEXT NOT NULL,
     is_redacted INTEGER NOT NULL,
@@ -218,7 +219,7 @@ CREATE TABLE IF NOT EXISTS parax_test_evidence (${PROJECT_COLUMNS},
     is_dirty INTEGER,
     log_rel_path TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_evidence_branch_label ON parax_test_evidence (project_id, branch, label, created_at);
+CREATE INDEX IF NOT EXISTS idx_evidence_branch_label ON parax_test_evidence (project_id, branch, cwd, label);
 
 CREATE TABLE IF NOT EXISTS parax_designs (${PROJECT_COLUMNS},
     kind TEXT NOT NULL,

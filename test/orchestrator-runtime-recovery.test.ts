@@ -141,19 +141,22 @@ test.each(["empty-run", "task"])("a published %s is counted only for the selecte
     expect((await reconcileJob({...ctx, checkpoint: {...checkpoint, planId: "missing"}, authorized})).action).toBe("blocked");
 });
 
-test("implementation checks the latest matching unit receipt against the clean checkout", async () => {
-    const input = {...job({skill_name: "implement"}), checkpoint: unit};
+test.each([".", "api"])("implementation checks only the latest unit receipt in %s against the clean checkout", async cwd => {
+    const input = {...job({skill_name: "implement"}), checkpoint: cwd === "." ? unit : {...unit, cwd}};
     expect(await reconcileJob(input)).toMatchObject({action: "blocked", firstStep: "unit_tests"});
     const created = findJob(stateRoot, input.jobId)!.created_at;
     const older = new Date(Date.parse(created) - 1).toISOString();
     for (const [testId, time, exit] of [["old", older, 0], ["test-0", created, 0], ["test-1", created, 1]] as const) {
         withProjectWrite(stateRoot, slug, (db, id, user) => db.run(`INSERT INTO parax_test_evidence
-            (id, created_by, created_at, updated_by, updated_at, project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty)
-            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, 'unit', ?6, 0, ?7, 1, ?8, 0)`,
-        [testId, user, time, id, branch, unit.command, exit, commit]));
+            (id, created_by, created_at, updated_by, updated_at, project_id, branch, cwd, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty)
+            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, 'unit', ?7, 0, ?8, 1, ?9, 0)`,
+        [testId, user, time, id, branch, cwd, unit.command, exit, commit]));
         const result = await reconcileJob({...input, authorized});
         if (testId === "test-0") {
             expect(result).toEqual({action: "backfill_only", evidence: {tree: {path: repoRoot, branch, commit}, testId: "test-0"}});
+            const other = cwd === "." ? {...unit, cwd: "web"} : unit;
+            expect(await reconcileJob({...input, checkpoint: other, authorized})).toMatchObject({action: "new_session",
+                handoff: {firstStep: "unit_tests", evidence: {label: unit.label, command: unit.command, cwd: cwd === "." ? "web" : "."}}});
         } else {
             expect(result).toMatchObject({action: "new_session", handoff: {firstStep: "unit_tests"}});
         }
@@ -231,7 +234,7 @@ test.each(["claude", "codex", "agy"] as const)("%s resumes only the exact native
     expect(resumeNative).toHaveBeenCalledWith("abc");
     const mismatch = await reconcileJob({...ctx, checkpoint: unit, authorized: {...authorized, resumeNative: async () => ({session_id: "other"})}});
     expect(mismatch).toEqual({action: "new_session", handoff: {goal: "Add search", approvedDecisions: ["Use title search"],
-        worktree: {path: repoRoot, branch, commit}, evidence: {label: unit.label, command: unit.command},
+        worktree: {path: repoRoot, branch, commit}, evidence: {label: unit.label, command: unit.command, cwd: "."},
         remainingScope: "Verify search", firstStep: "unit_tests"}});
 });
 

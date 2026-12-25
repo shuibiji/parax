@@ -120,7 +120,8 @@ flowchart TD
 |---|---|
 | Planning | 阶段回执按 `planId`、`phase` 和 `runId` 定位原批次，保留空批和原样复用。[任务发布与读回](scripts/resolvers/gen-tasks-section.md)规定了核对内容。设计、用例和工程评审须在严格读回后交 `checkpoint.readBack: true`，用例审还须交独立取得的发布时完整提交 `checkpoint.publicationCommit`。受管阶段更新正式 Plan 后中断时，父控按原回执文件时间或已归档主步的结算时间核对本阶段版次，停派不延长该时段。核实原批次属于所选方案和当前阶段；设计审清理旧图并正式发布读回后以 `{ui:false}` 交接，无需批次。已发布但交接未完时沿原编号续读或核对提交，不重新发布，不拿后来 HEAD 作证。回执之后另行改版仍阻断续跑 |
 | External review | 主步交 `reviewPath` 后退出释槽，父控按 `eventRun` 先收本次决定，包括附有范围内 `proposal` 的决定。原主步续接时消费 `reviewLog`，只报新事件 |
-| Implement | `guided` 首次派发即传锁定的 `batches`。实施回执交 `verificationSummary`，写明关键结果、覆盖范围和未完成项；验收单测后，新 Review 的 `verification` 带上摘要、`testId`、命令、退出码和已有日志位置。正常与恢复沿用相同交接 |
+| Implement checkpoint | `guided` 首次派发即传锁定的 `batches`。实施检查点交 `kind: "implement"`、`label`、`command` 和可选的 `cwd`。目录按[测试入口](ship-doc.md#test-run-records)填写，省略指仓根 `.`，子目录如 `packages/web`。正常验收和恢复都只查同项目、分支、目录和标签的最新记录。错目录时，正常验收报 `Missing current unit test evidence`；恢复按原授权从 `unit_tests` 续接，交接保留目录、标签和命令，不跨目录补账 |
+| Implement completion | `standard`、`guided`、`auto`、`autopilot` 的受管实施完成回执都须交 `verificationSummary`，写明关键结果、覆盖范围和未完成项。正常结算和补账先验单测、补丁和工作树，再验摘要。缺失、类型非字符串或 `trim()` 后为空时，报 `Missing implementation verification summary`，任务置 `blocked`，不写实施证据，不排队或调用 Review。通过后 `standard` 完成即停；后续 Review 的 `verification` 带上摘要原文、`testId`、`cwd`、命令、退出码和已有日志位置 |
 | Review | 取本轮同分支最新记录前先限定已选方案，再核对当前提交和外审后的记录编号 |
 | QA | 普通 QA 回执在顶层交当前 `targetRevision`，未知填 `null`。按正式方案当前 CASE 和批准图核对选择。修复在提交前复测、封存 PASS 且工作树干净时，核对修复提交后回 Review，保留执行期 `dirty` 和账本 `current=false`，禁止凭该次结果直接交付 |
 | Ship | 先核所选方案归属，再判同案 QA 时效。补账时先限定方案和 QA 运行，再取本轮同分支最新记录。保留获准的基线同步，禁止合并 PR/MR、合回主干、强推和发布 |

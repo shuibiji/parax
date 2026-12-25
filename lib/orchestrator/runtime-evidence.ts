@@ -121,15 +121,17 @@ export function hasQaReview(db: Database, job: JobRow, runId: string) {
 }
 
 /**
- * 按写入顺序取本分支指定标签的最新测试凭证
+ * 按写入顺序取同一分支和目录下指定标签的最新测试凭证
  * @param db 当前连接
  * @param projectId 项目标识
  * @param branch 工作分支
+ * @param cwd 测试入口相对仓根的目录
  * @param label 测试标签
  */
-export function latestTest(db: Database, projectId: string, branch: string, label: string) {
+export function latestTest(db: Database, projectId: string, branch: string, cwd: string, label: string) {
     return db.query<TestEvidenceRow, string[]>(`SELECT * FROM parax_test_evidence
-        WHERE project_id = ? AND branch = ? AND label = ? ORDER BY rowid DESC LIMIT 1`).get(projectId, branch, label);
+        WHERE project_id = ? AND branch = ? AND cwd = ? AND label = ? ORDER BY rowid DESC LIMIT 1`)
+        .get(projectId, branch, cwd, label);
 }
 
 /**

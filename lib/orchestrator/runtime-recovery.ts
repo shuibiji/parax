@@ -15,7 +15,7 @@ import {JOB_STATUS, RUN_STATUS, type ProcessLivenessProbe, type RunKind} from ".
 export type Checkpoint =
     | {kind: "gate"; draftPath: string; draft: string; version: number; approvedVersion: number | null}
     | {kind: "phase"; planId: string; phase: PhaseTaskRow["phase"]; runId: string; readBack?: boolean; publicationCommit?: string}
-    | {kind: "implement"; label: string; command: string}
+    | {kind: "implement"; label: string; command: string; cwd?: string}
     | {kind: "qa"; runId: string}
     | {kind: "commit"; commit: string}
     | {kind: "push"; commit: string; remote: string; pendingTip?: string}
@@ -328,12 +328,13 @@ export async function reconcileJob(input: {
         }
         const tree = checkout(job);
         if (point.kind === "implement") {
-            const test = withParaxDbReadOnly(stateRoot, db => latestTest(db, project, tree.branch, point.label));
+            const cwd = point.cwd ?? ".";
+            const test = withParaxDbReadOnly(stateRoot, db => latestTest(db, project, tree.branch, cwd, point.label));
             if (test && test.created_at >= job.created_at && test.command === point.command && !test.is_redacted
                 && test.commit_sha === tree.commit && test.is_dirty === 0 && test.exit_code === 0) {
                 return {action: "backfill_only", evidence: {tree, testId: test.id}};
             }
-            return await continueStep(job, runs, authorized, tree, "unit_tests", {label: point.label, command: point.command});
+            return await continueStep(job, runs, authorized, tree, "unit_tests", {cwd, label: point.label, command: point.command});
         }
         return await reconcileDelivery(job, runs, authorized, tree, point);
     } catch (error) {

@@ -2,7 +2,7 @@
 
 <!-- @fileoverview 约定本机单库的结构、连接、事务和项目隔离规则 -->
 
-业务代码从 [lib/db](../lib/db/index.ts) 导入，向 `bun:sqlite` 同步入口传入绝对路径 `stateRoot`。状态根优先取 `PARAX_STATE_ROOT`，缺省为展开后的 `~/.parax`。[建表语句](../lib/db/schema.ts)定义 `PARAX_SCHEMA_VERSION = 1`，由唯一的 `PARAX_DDL` 创建 27 表、358 列、26 个硬外键。复合外键计一条，统计排除 SQLite 内部表和 FTS5 影子表。
+业务代码从 [lib/db](../lib/db/index.ts) 导入，向 `bun:sqlite` 同步入口传入绝对路径 `stateRoot`。状态根优先取 `PARAX_STATE_ROOT`，缺省为展开后的 `~/.parax`。[建表语句](../lib/db/schema.ts)定义 `PARAX_SCHEMA_VERSION = 1`，由唯一的 `PARAX_DDL` 创建 27 表、359 列、26 个硬外键。复合外键计一条，统计排除 SQLite 内部表和 FTS5 影子表。
 
 ## Storage layout
 
@@ -41,7 +41,7 @@
 | `parax_decisions` | 19 | 按项目、范围和决策时间查找；`idx_decisions_supersedes` 按项目反查非空前件，清理时保留被引用的决定 |
 | `parax_reviews` | 14 | 按项目、分支和类别查找；`spec-review` 的状态、分支、提交可空 |
 | `parax_test_plans` | 11 | 按项目和分支查找，保存来源、仓库、日期与正文 |
-| `parax_test_evidence` | 15 | 仅追加，显式写脱敏标记；按项目、分支和标签取 `rowid` 最大的记录再判断结果 |
+| `parax_test_evidence` | 16 | 仅追加，显式写脱敏标记和[测试入口目录](ship-doc.md#test-run-records) `cwd TEXT NOT NULL DEFAULT '.'`。按四列索引 `(project_id, branch, cwd, label)` 取 `rowid` 最大的记录再判断结果 |
 | `parax_designs` | 15 | `taste` 每项目一条；`audit` 按项目、运行键和域名唯一；其余六类按项目、类别和运行键唯一。除 `taste` 外运行键必填，`audit` 还需域名 |
 | `parax_qa_runs` | 18 | 运行标识作主键，提交和 `source_dirty` 必填，后者取 0 或 1；未写报告为 `NULL` |
 | `parax_project_configs` | 12 | 每项目一条配置，分支命名模式可空 |

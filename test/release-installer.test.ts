@@ -143,6 +143,20 @@ test("bare install fetches latest and launches the version selected by Setup", a
     expect(await run(launcher, "--version")).toEqual({status: 0, out: "1.0.0\n", err: ""});
 });
 
+test("the launcher keeps Bun from a relative PATH across working directories", async () => {
+    symlinkSync(bin, join(home, "rel bin"));
+    env.PATH = "./rel bin";
+    const result = await install("--host", "claude", "--version", "1.0.0");
+    expect(result.status, result.err).toBe(0);
+    env.PATH = tmp;
+    for (const cwd of [home, box]) {
+        const child = Bun.spawnSync([launcher, "--version"], {cwd, env});
+        expect(child.exitCode, child.stderr.toString()).toBe(0);
+        expect(child.stdout.toString()).toBe("1.0.0\n");
+        expect(child.stderr.toString()).toBe("");
+    }
+});
+
 test("pinned installs preserve Setup arguments and reuse a matching release offline", async () => {
     const args = ["--host", "codex", "--version", "1.0.0", "--model", "model * name", "--quiet"];
     for (const expected of [[asset], []]) {

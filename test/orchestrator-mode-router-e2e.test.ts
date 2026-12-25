@@ -242,7 +242,12 @@ if (skill===process.env.UNPUBLISHED) {
         git('-C',h+'/origin.git','branch','topic',commit);
     }
     writer('evidence',['run','--label','unit','--','bun','test','feature.test.ts']);
-    if (scenario==='tested-repair') {
+    const verificationSummary = 'Feature tests passed; title matching covered.';
+    if (scenario==='missing-summary') {
+        save({checkpoint});
+    } else if (scenario==='blank-summary') {
+        save({checkpoint,verificationSummary:'   '});
+    } else if (scenario==='tested-repair') {
         save({checkpoint,events:[failure]});
         console.error('HTTP 503');
         process.exit(1);
@@ -251,11 +256,13 @@ if (skill===process.env.UNPUBLISHED) {
     } else if (scenario==='revision-repair') {
         save({checkpoint,events:[{type:'plan_revision',gateVersion:1},failure]});
     } else if (scenario==='implement-revision') {
-        save({checkpoint,assumptions:['Use the tested tree'],events:[{type:'plan_revision',gateVersion:1}]});
+        save({checkpoint,verificationSummary,assumptions:['Use the tested tree'],events:[{type:'plan_revision',gateVersion:1}]});
     } else if (scenario==='recover-stop') {
         save({checkpoint,events:[{type:'hard_stop',reason:'missing_permission'}]});
+    } else if (scenario==='again') {
+        save({checkpoint,events:[{...failure,failureKind:'exact-match',title:'Renamed',patch:'two.patch',failureLog:'two.log'}]});
     } else {
-        save({checkpoint,events:scenario==='again' ? [{...failure,failureKind:'exact-match',title:'Renamed',patch:'two.patch',failureLog:'two.log'}] : []});
+        save({checkpoint,verificationSummary,events:[]});
     }
 } else if (skill==='review' && scenario==='review-decision' && !input.reviewLog) {
     save({reviewPath:h+'/calls',events:[{type:'decision',reason:'Check exact titles first',proposal:process.env.PROPOSAL ? {goals:['${prompt}']} : undefined}]});
@@ -469,6 +476,26 @@ test.each([
     expect(child.stderr.toString()).toContain(`error: ${message}`);
 });
 
+for (const mode of ["standard", "auto", "autopilot"]) {
+    test.each(["missing-summary", "blank-summary"])(`${mode} blocks %s before Review`, scenario => {
+        env.SCENARIO = scenario;
+        let args = ["orchestrate", "--mode", mode, "--skill", "implement"];
+        if (mode === "auto") {
+            publish();
+            args = ["orchestrate", "--mode", mode, "--accept", accept()];
+        } else if (mode === "autopilot") {
+            args = pilot();
+        }
+        const {jobs} = run(1, ...args);
+        const step = jobs.at(-1)!;
+        expect(step).toMatchObject({skill_name: "implement", status: "blocked"});
+        expect(JSON.parse(step.result_summary_json!).reason).toBe("Missing implementation verification summary");
+        expect(jobs.filter(job => job.skill_name === "review")).toHaveLength(0);
+        const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+        expect(calls.filter(call => call.skill === "review")).toHaveLength(0);
+    }, 15000);
+}
+
 test("standard stops after one step and guided waits for both gates before delivery", () => {
     const single = run(0, "orchestrate", "--mode", "standard", "--skill", "implement");
     expect(single.jobs.map(j => j.status)).toEqual(["completed"]);
@@ -543,7 +570,8 @@ test("auto consumes only a user Plan Accept, audits the single lane and stops at
     expect(summary.guard.approvals.map((a: {source: string}) => a.source)).toEqual(["human_signed", "auto_policy"]);
     const verification = JSON.parse(jobs.find(j => j.skill_name === "implement")!.result_summary_json!).evidence;
     const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
-    expect(verification).toMatchObject({testId: expect.any(String), command: "bun test feature.test.ts", exitCode: 0});
+    expect(verification).toMatchObject({testId: expect.any(String), cwd: ".", command: "bun test feature.test.ts", exitCode: 0,
+        summary: "Feature tests passed; title matching covered."});
     expect(calls.filter(c => c.verification)).toMatchObject([{skill: "review", verification}]);
     expect(summary.audit[0]).toMatchObject({stage: "autoplan", source: "auto_policy", reason: "Use the existing search index"});
     expect(active).toBe(0);
@@ -1855,6 +1883,10 @@ test("a signed Implement checkpoint backfills once without repeating its assumpt
     delete env.SCENARIO;
     const result = run(0, "resume", waiting.first.id);
     expect(result.runs.filter(row => row.job_id === waiting.summary.step)).toHaveLength(1);
+    const verification = JSON.parse(result.jobs.find(job => job.id === waiting.summary.step)!.result_summary_json!).evidence;
+    expect(verification).toMatchObject({summary: "Feature tests passed; title matching covered.", testId: expect.any(String), cwd: "."});
+    const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    expect(calls.filter(call => call.verification)).toMatchObject([{skill: "review", verification}]);
     expect(result.summary.assumptions).toEqual(["Use case-sensitive search", "Use the tested tree"]);
     expect(result.summary.url).toBe(url);
 }, 15000);

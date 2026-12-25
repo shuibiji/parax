@@ -84,6 +84,7 @@ if ! BUN_BIN=$(PATH="$PATH:$bun_dir" find_native_cmd bun); then
     curl -fsSL "${PARAX_BUN_INSTALL_URL:-https://bun.sh/install}" | bash
     BUN_BIN=$(PATH="$bun_dir:$PATH" find_native_cmd bun) || fail 'Bun 1.3.8 or newer is required.'
 fi
+case "$BUN_BIN" in /*) ;; *) BUN_BIN="$PWD/$BUN_BIN" ;; esac
 if [ "$pinned" = 0 ]; then
     VER=$(curl -fsSL "$BASE/latest/download/VERSION")
 else

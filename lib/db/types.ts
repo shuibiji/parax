@@ -308,6 +308,8 @@ export interface TestPlanRow extends ProjectFields {
  */
 export interface TestEvidenceRow extends ProjectFields {
     branch: string;
+    // 测试入口相对仓根的目录，用 "." 表示仓根
+    cwd: string;
     label: string;
     command: string;
     // 命令是否已脱敏

@@ -128,7 +128,9 @@ if (external) {
     seedPlan(stateRoot+'/projects/app','${key}','# Plan: Unrelated\\n','feature');
     save({planPath:'parax-plan://app/app--feature-plan-20261010-121500.md'});
 } else if (input.skill === 'implement') {
-    save({checkpoint:${JSON.stringify(unit)},verificationSummary:'Title search passed; author search out of scope.'});
+    const receipt = process.env.UNIT_RECEIPT ? JSON.parse(process.env.UNIT_RECEIPT)
+        : {checkpoint:${JSON.stringify(unit)},verificationSummary:'Title search passed; author search out of scope.'};
+    save(receipt);
     if (scenario === 'wait') {
         const child = Bun.spawn(['sleep','60']);
         writeFileSync(home+'/child',String(child.pid));
@@ -139,12 +141,15 @@ if (external) {
         process.exit(1);
     }
     if (scenario !== 'missing') {
+        if (process.env.UNIT_DIR) {
+            process.chdir(process.env.UNIT_DIR);
+        }
         writeFileSync('search.ts','export const search = (books, title) => books.filter(book => book === title);');
         writeFileSync('search.test.ts', 'import {test,expect} from "bun:test"; import {search} from "./search"; test("title",()=>expect(search(["A","B"],"A")).toEqual(["A"]));');
         git('add','search.ts','search.test.ts');
         if (scenario === 'dirty' || scenario === 'drift') {
             writeFileSync(home+'/tested',git('diff','--binary','HEAD')+'\\n');
-            save({checkpoint:${JSON.stringify(unit)},testedPatch:home+'/tested'});
+            save({...receipt,testedPatch:home+'/tested'});
             writer('parax-evidence',['run','--label','unit','--','bun','test','search.test.ts']);
             if (scenario==='drift') {
                 writeFileSync('search.ts','export const search = () => [];');
@@ -540,7 +545,7 @@ test("guided waits for publication and chains through a single slot to the verif
         "SELECT phase,run_id FROM parax_phase_tasks").all())!;
     expect(log[0].input.batches).toEqual(Object.fromEntries(batches.map(row => [row.phase, row.run_id])));
     expect(log[1].input.verification).toMatchObject({testId: JSON.parse(result.jobs[0]!.result_summary_json!).evidence.testId,
-        command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."});
+        cwd: ".", command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."});
     expect(log[4].rules).toMatch(/QA[^\n]*top-level targetRevision/);
     expect(log[5].instruction).toContain("merge a PR/MR or merge into");
     expect(log.map(item => item.active)).toEqual([1, 1, 1, 1, 1, 1, 1]);
@@ -883,6 +888,59 @@ test("an expired main session after review continues with the verified external 
     expect(result.jobs.at(-1)?.status).toBe("completed");
 });
 
+for (const stage of ["settlement", "backfill"]) {
+    test.each([["missing", undefined], ["blank", " \t "], ["non-string", 42]] as const)(
+        `guided ${stage} blocks a %s verification summary before Review`, (kind, verificationSummary) => {
+            publish();
+            env.UNIT_RECEIPT = JSON.stringify({checkpoint: unit, verificationSummary});
+            if (stage === "backfill") {
+                env.SCENARIO = "lost-implement";
+            }
+            let result = run(1, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+            if (stage === "backfill") {
+                result = run(1, "resume", result.jobs[0]!.id);
+                expect(result.action).toBe("blocked");
+            }
+            expect(result.jobs.map(job => [job.skill_name, job.status])).toEqual([["implement", "blocked"]]);
+            const saved = JSON.parse(result.jobs[0]!.result_summary_json!);
+            expect(saved.reason).toBe("Missing implementation verification summary");
+            expect(saved.evidence).toBeUndefined();
+            expect(Object.hasOwn(saved.receipt, "verificationSummary")).toBe(kind !== "missing");
+            expect(calls().map(item => item.input.skill)).toEqual(["implement"]);
+        });
+}
+
+test.each(["default root", "web"])("guided rejects api evidence for checkpoint directory %s", cwd => {
+    publish();
+    mkdirSync(join(repo, "api"));
+    env.UNIT_DIR = "api";
+    const checkpoint = cwd === "default root" ? unit : {...unit, cwd};
+    env.UNIT_RECEIPT = JSON.stringify({checkpoint, verificationSummary: "Search passed in api."});
+    const {jobs} = run(1, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    expect(jobs.map(job => [job.skill_name, job.status])).toEqual([["implement", "blocked"]]);
+    expect(JSON.parse(jobs[0]!.result_summary_json!).reason).toBe("Missing current unit test evidence");
+    expect(calls().map(call => call.input.skill)).toEqual(["implement"]);
+});
+
+test.each(["settlement", "backfill"])("guided %s hands the api directory and original summary to Review", stage => {
+    publish();
+    mkdirSync(join(repo, "api"));
+    env.UNIT_DIR = "api";
+    const verificationSummary = "  Title search passed in api.  ";
+    env.UNIT_RECEIPT = JSON.stringify({checkpoint: {...unit, cwd: "api"}, verificationSummary});
+    const lost = stage === "backfill";
+    if (lost) {
+        env.SCENARIO = "lost-implement";
+    }
+    const first = run(lost ? 1 : 0, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`);
+    const result = lost ? run(0, "resume", first.jobs[0]!.id) : first;
+    expect(result.jobs[0]!.status).toBe("completed");
+    const log = calls();
+    expect(log.filter(call => call.input.skill === "implement")).toHaveLength(1);
+    expect(log[1].input).toMatchObject({skill: "review", verification: {cwd: "api", summary: verificationSummary,
+        testId: JSON.parse(result.jobs[0]!.result_summary_json!).evidence.testId}});
+});
+
 test("a completed guided implementation interrupted before settlement backfills and continues exactly once", () => {
     publish();
     env.SCENARIO = "lost-implement";
@@ -892,7 +950,7 @@ test("a completed guided implementation interrupted before settlement backfills 
     expect(result.jobs.every(row => row.status === "completed")).toBeTrue();
     expect(calls().filter(item => item.input.skill === "implement")).toHaveLength(1);
     expect(calls()[1].input.verification).toMatchObject({testId: JSON.parse(result.jobs[0]!.result_summary_json!).evidence.testId,
-        command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."});
+        cwd: ".", command: unit.command, exitCode: 0, summary: "Title search passed; author search out of scope."});
 });
 
 test("the same QA receipt cannot be submitted again for a permanently unknown target", () => {

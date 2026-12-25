@@ -455,7 +455,7 @@ async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming =
         }
     } else if (skill === "implement") {
         const test = point?.kind === "implement"
-            && withParaxDbReadOnly(stateRoot, db => latestTest(db, job.project_id, branch, point.label));
+            && withParaxDbReadOnly(stateRoot, db => latestTest(db, job.project_id, branch, point.cwd ?? ".", point.label));
         if (!test || test.created_at < job.created_at || !test.commit_sha || test.exit_code !== 0 || test.is_redacted
             || test.command !== point.command || test.is_dirty === null) {
             throw new Error("Missing current unit test evidence");
@@ -477,8 +477,11 @@ async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming =
         } else if (dirty || test.commit_sha !== head) {
             throw new Error("Missing current unit test evidence");
         }
-        state.evidence = {testId: test.id, command: test.command, exitCode: test.exit_code,
-            summary: receipt?.verificationSummary, logPath: test.log_rel_path && join(directory, test.log_rel_path)};
+        if (typeof receipt?.verificationSummary !== "string" || !receipt.verificationSummary.trim()) {
+            throw new Error("Missing implementation verification summary");
+        }
+        state.evidence = {testId: test.id, cwd: test.cwd, command: test.command, exitCode: test.exit_code,
+            summary: receipt.verificationSummary, logPath: test.log_rel_path && join(directory, test.log_rel_path)};
         return guided ? guidedNext(skill) : undefined;
     } else if (skill === "review") {
         const row = cleanReview(ctx, job, state);
@@ -561,11 +564,12 @@ function instruction(ctx: RuntimeContext, job: JobRow, state: State, kind: RunKi
             + " For external review save {reviewPath:absolutePath} and exit; after review consume reviewLog and report only new events."
             + " Set requireSameThread only for a mandatory follow-up.",
         "For a design review without UI resolve any existing approved mockups first, then return {ui:false} without a phase batch or checkpoint.",
-        "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence;"
+        "Use {checkpoint:{kind,...}}: phase needs planId/phase/runId; implement needs the unit label/command from parax-evidence"
+            + " and checkpoint.cwd for a subdirectory (relative to the repository root, e.g. packages/web, default '.');"
             + " qa needs runId. Publish Plan and review via the normal writers and save the exact published planPath.",
         "For design, case and engineering phases, retain the input and runId; resume a published batch by ID without republishing."
             + " Set checkpoint.readBack=true only after strict readback. For case include checkpoint.publicationCommit from independent publication-time evidence.",
-        "Implement: use the supplied batches and include verificationSummary with key results, coverage and unfinished work for Review.",
+        "Implement: use the supplied batches and include a nonblank verificationSummary string with key results, coverage and unfinished work for Review.",
         "QA: include the current top-level targetRevision, or null if unknown.",
         "For tests before commit, save git diff --binary HEAD to a private file before testing"
             + " and pass its absolute testedPatch path. Include new files in the tested diff.",
@@ -1271,7 +1275,9 @@ async function resumeCheckpoint(ctx: RuntimeContext, job: JobRow, state: State, 
             }
             return await drive(ctx, job, state, result.handoff) ?? result.action;
         } else if (result.action === "backfill_only") {
-            state.evidence = result.evidence;
+            if (point.kind !== "implement") {
+                state.evidence = result.evidence;
+            }
             if (point.kind === "commit" || point.kind === "push") {
                 if (!point.remote || !receipt.ledger) {
                     save(job, {...state, reason: "Missing remaining delivery context"}, JOB_STATUS.BLOCKED);

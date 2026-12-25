@@ -21,14 +21,15 @@ function git(...args: string[]): string {
 }
 
 /**
- * 定位当前分支的记录和日志目录
+ * 确定测试入口的分支、仓内相对目录和日志位置
  */
 function paths() {
     const branch = git("symbolic-ref", "--short", "HEAD").trim();
+    const cwd = git("rev-parse", "--show-prefix").replace(/\/?\r?\n$/, "") || ".";
     const root = paraxStateRoot();
     const slug = safeSlug(deriveSlug(process.cwd(), false));
     const directory = projectStateDir(root, slug);
-    return {root, slug, branch, directory, logs: join(directory, "logs")};
+    return {root, slug, branch, cwd, directory, logs: join(directory, "logs")};
 }
 
 /**
@@ -152,13 +153,13 @@ async function run(label: string, args: string[]) {
     }
     const duration = (Date.now() - start) / 1000;
     if (dest) {
-        const {root, slug, branch, directory} = dest;
+        const {root, slug, branch, cwd, directory} = dest;
         try {
             withProjectWrite(root, slug, (db, project, user) => {
                 db.run(`INSERT INTO parax_test_evidence (id, created_by, created_at, updated_by, updated_at,
-                    project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty, log_rel_path)
-                    VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)`,
-                [newId(), user, utcNow(), project, branch, label, redacted ? "[REDACTED]" : command, Number(redacted),
+                    project_id, branch, cwd, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty, log_rel_path)
+                    VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+                [newId(), user, utcNow(), project, branch, cwd, label, redacted ? "[REDACTED]" : command, Number(redacted),
                     exit, duration, before?.commit ?? null, dirty === null ? null : Number(dirty), log && relative(directory, log)]);
             });
             console.error(`parax-evidence: recorded label=${label} exit=${exit} ledger=${paraxDbPath(root)} log=${log ?? "-"}`);
@@ -263,18 +264,18 @@ function check(argv: string[]) {
         return usage();
     }
     assertAbsoluteStateRoot();
-    const {root, slug, branch, directory} = paths();
-    // 每个标签先取最后追加的一条，再判断能否复用
-    const rows = withProjectRead(root, slug, (db, project) => db.query<TestEvidenceRow, [string, string, string | null]>(`
+    const {root, slug, branch, cwd, directory} = paths();
+    // 只在当前目录内按标签取最后追加的一条，再判断能否复用
+    const rows = withProjectRead(root, slug, (db, project) => db.query<TestEvidenceRow, [string, string, string, string | null]>(`
         WITH labels(label) AS (
-            SELECT value FROM json_each(?3)
+            SELECT value FROM json_each(?4)
             UNION ALL
-            SELECT DISTINCT label FROM parax_test_evidence WHERE ?3 IS NULL AND project_id = ?1 AND branch = ?2
+            SELECT DISTINCT label FROM parax_test_evidence WHERE ?4 IS NULL AND project_id = ?1 AND branch = ?2 AND cwd = ?3
         )
         SELECT e.* FROM labels JOIN parax_test_evidence e ON e.project_id = ?1 AND e.rowid = (
-            SELECT rowid FROM parax_test_evidence WHERE project_id = ?1 AND branch = ?2 AND label = labels.label
+            SELECT rowid FROM parax_test_evidence WHERE project_id = ?1 AND branch = ?2 AND cwd = ?3 AND label = labels.label
             ORDER BY rowid DESC LIMIT 1
-        )`).all(project, branch, all ? null : JSON.stringify([...pairs.keys()]))) ?? [];
+        )`).all(project, branch, cwd, all ? null : JSON.stringify([...pairs.keys()]))) ?? [];
     const latest = new Map(rows.map((row) => {
         if (!Number.isFinite(Date.parse(row.created_at))) {
             throw new Error("invalid test record");
