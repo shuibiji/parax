@@ -3,6 +3,7 @@
  */
 
 import {execFileSync} from "node:child_process";
+import {detectGitHost} from "../lib/git-repo.ts";
 
 // 支持的代码托管平台
 type Platform = "github" | "gitlab" | "unknown";
@@ -30,12 +31,9 @@ function sh(cmd: string, args: string[]): string {
  * @returns 托管平台
  */
 function detectPlatform(): Platform {
-    const url = sh("git", ["remote", "get-url", "origin"]);
-    if (url.includes("github.com")) {
-        return "github";
-    }
-    if (url.includes("gitlab")) {
-        return "gitlab";
+    const host = detectGitHost();
+    if (host !== "unknown") {
+        return host;
     }
     try {
         execFileSync("gh", ["auth", "status"], {stdio: "ignore", timeout: 15000});

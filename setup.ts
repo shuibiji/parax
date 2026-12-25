@@ -18,7 +18,7 @@ import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-write.ts";
-import {cmpVersion} from "./lib/services/version.ts";
+import {compareVersionStrings} from "./lib/services/version.ts";
 import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
     agyPluginRoot,
@@ -30,6 +30,8 @@ import {
     isOwnedRuntimeRoot,
     pathEntryExists,
     type ClaudeSettings,
+    hostEnvironment,
+    stripOwnedClaudeHooks,
     HOST_DIR,
     isLegacyParaxSkill,
     linkedSource,
@@ -52,7 +54,6 @@ import {
     codexMarketplaceRoot,
     codexPluginId,
     codexPluginPaths,
-    hostEnvironment,
     legacyCodexPluginIdentity,
     legacyCodexRuntimeRoot,
     listCodexMarketplaces,
@@ -74,7 +75,7 @@ const PACKAGE_VERSION = JSON.parse(
 // Claude 宿主配置
 const CLAUDE_HOST = getHostConfig("claude");
 // Claude 持久运行时根目录
-const CLAUDE_RUNTIME_ROOT = join(homedir(), CLAUDE_HOST.globalRoot);
+const CLAUDE_RUNTIME_ROOT = runtimeRoot(CLAUDE_HOST);
 // 只为本次选中的宿主解析写入路径
 let CLAUDE_SKILLS_DIR: string;
 let CLAUDE_PLUGIN_ROOT: string;
@@ -373,31 +374,11 @@ function copyRuntimeDependencies(targetRoot: string): void {
 }
 
 /**
- * 解析三段式发行版本
- * @param value 待解析的版本值
- * @returns 三段数字或空值
+ * 判断安装版本是否由三段数字组成
+ * @param value 待检查的版本值
  */
-function parseReleaseVersion(value: unknown): [number, number, number] | null {
-    if (typeof value !== "string" || !/^\d+\.\d+\.\d+$/.test(value)) {
-        return null;
-    }
-    const parts = value.split(".").map(Number);
-    return [parts[0]!, parts[1]!, parts[2]!];
-}
-
-/**
- * 比较两个三段式发行版本
- * @param left 左侧版本
- * @param right 右侧版本
- * @returns 左侧较新时为正数较旧时为负数相等时为零
- */
-function compareReleaseVersions(left: string, right: string): number {
-    const leftSegments = parseReleaseVersion(left);
-    const rightSegments = parseReleaseVersion(right);
-    if (!leftSegments || !rightSegments) {
-        throw new Error("cannot compare invalid ParaX release versions");
-    }
-    return cmpVersion(leftSegments, rightSegments);
+function isReleaseVersion(value: unknown): value is string {
+    return typeof value === "string" && /^\d+\.\d+\.\d+$/.test(value);
 }
 
 /**
@@ -420,8 +401,8 @@ function installedRuntimeVersions(host: HostConfig): string[] {
                 const value = (
                     JSON.parse(readFileSync(path, "utf8")) as {version?: unknown}
                 ).version;
-                if (parseReleaseVersion(value)) {
-                    versions.push(value as string);
+                if (isReleaseVersion(value)) {
+                    versions.push(value);
                 }
             } catch {
                 // 缺失或损坏的单个文件由现有所有权证据触发修复
@@ -452,12 +433,12 @@ function assertRuntimeAvailable(host: HostConfig): void {
             `refusing to replace foreign ${host.name} runtime at ${root}; move it before setup`,
         );
     }
-    if (!parseReleaseVersion(PACKAGE_VERSION)) {
+    if (!isReleaseVersion(PACKAGE_VERSION)) {
         throw new Error(`invalid ParaX source version: ${PACKAGE_VERSION}`);
     }
     if (!allowDowngrade && hasOwnedHostInstallation(host)) {
         const newer = installedRuntimeVersions(host)
-            .find((version) => compareReleaseVersions(version, PACKAGE_VERSION) > 0);
+            .find((version) => compareVersionStrings(version, PACKAGE_VERSION) > 0);
         if (newer) {
             throw new Error(
                 `refusing to downgrade ${host.name} runtime from ${newer} to ${PACKAGE_VERSION}`,
@@ -672,7 +653,7 @@ function writeClaudePluginManifest(pluginRoot: string): void {
     const metadata = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
         version?: unknown;
     };
-    if (typeof metadata.version !== "string" || !/^\d+\.\d+\.\d+$/.test(metadata.version)) {
+    if (!isReleaseVersion(metadata.version)) {
         throw new Error("package.json must contain a valid version");
     }
     const manifestDir = join(pluginRoot, ".claude-plugin");
@@ -777,37 +758,6 @@ function writeClaudePluginHooks(pluginRoot: string): void {
 }
 
 /**
- * 删除旧版 settings 中的 ParaX Hook
- * @param settings 锁内读取的 Claude 设置
- */
-function removeLegacyClaudeHooks(settings: ClaudeSettings): void {
-    const hooks = settings.hooks ?? {};
-    const command = new RegExp(`^["']?${RegExp.escape(CLAUDE_RUNTIME_ROOT)}["']?/hosts/claude/hooks/`);
-    let changed = false;
-    for (const event of Object.keys(hooks)) {
-        const entries = hooks[event] ?? [];
-        hooks[event] = entries.filter((entry) => {
-            if (!entry?.hooks?.length) {
-                return true;
-            }
-            const before = entry.hooks.length;
-            entry.hooks = entry.hooks.filter(hook => typeof hook?.command !== "string" || !command.test(hook.command));
-            changed ||= entry.hooks.length !== before;
-            return entry.hooks.length > 0;
-        });
-        if (hooks[event]!.length === 0) {
-            delete hooks[event];
-        }
-    }
-    if (changed) {
-        if (Object.keys(hooks).length === 0) {
-            delete settings.hooks;
-        }
-        writeSettings(settings);
-    }
-}
-
-/**
  * 安装 Claude 运行时、技能和 Hook
  * @param host Claude 宿主配置
  */
@@ -826,7 +776,9 @@ function installClaude(host: HostConfig): void {
     copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
     writeRuntimeOwnership(host, REPO_ROOT, installation);
     const installed = installClaudeSkills();
-    removeLegacyClaudeHooks(settings);
+    if (stripOwnedClaudeHooks(settings, CLAUDE_RUNTIME_ROOT) > 0) {
+        writeSettings(settings);
+    }
     log(`parax: installed ${installed} Claude skills at ${CLAUDE_PLUGIN_ROOT}`);
     log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
 }

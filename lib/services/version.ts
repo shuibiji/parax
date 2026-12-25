@@ -34,9 +34,18 @@ export function cmpVersion(left: readonly number[], right: readonly number[]): n
 }
 
 /**
+ * 按数字大小比较两个三段式版本号
+ * @param left 左侧版本
+ * @param right 右侧版本
+ */
+export function compareVersionStrings(left: string, right: string): number {
+    return cmpVersion(left.split(".").map(Number), right.split(".").map(Number));
+}
+
+/**
  * 版本产物路径
  */
-export interface VersionPath {
+interface VersionPath {
     absolutePath: string;
     relativePath: string;
 }

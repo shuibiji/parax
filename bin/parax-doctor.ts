@@ -25,7 +25,6 @@ import {codexSkillsRoot, hostConfigRoot, readRoutingInstructions, routingInstruc
 import {
     codexPluginId,
     codexPluginPaths,
-    hostEnvironment,
     legacyCodexPluginIdentity,
     legacyCodexRuntimeRoot,
     listCodexMarketplaces,
@@ -38,6 +37,8 @@ import {
     type ClaudeSettings,
     type HookEntry,
     HOST_DIR,
+    hostEnvironment,
+    ownedClaudeHookPattern,
     isOwnedRuntimeRoot,
     legacySkillRoot,
     linkedSource,
@@ -624,7 +625,7 @@ function legacyClaudeHooks(runtime: string): {count: number; error?: string} {
     }
     let count = 0;
     let invalid = false;
-    const command = new RegExp(`^["']?${RegExp.escape(runtime)}["']?/hosts/claude/hooks/`);
+    const command = ownedClaudeHookPattern(runtime);
     for (const entries of Object.values(settings.hooks ?? {})) {
         if (!Array.isArray(entries)) {
             invalid = true;

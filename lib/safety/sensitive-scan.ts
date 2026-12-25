@@ -1,5 +1,5 @@
-/*
- * @fileoverview 扫描决定日志中的敏感信息，统一遮蔽文本和网址中的凭据
+/**
+ * @fileoverview 扫描敏感信息，统一遮蔽文本和网址中的凭据
  */
 
 import {
@@ -266,7 +266,7 @@ function scanFlags(flags: string): string {
 }
 
 /**
- * 扫描决定日志文本中的敏感信息
+ * 扫描文本中的敏感信息
  * @param input 待扫描文本
  * @returns 敏感信息结果
  */

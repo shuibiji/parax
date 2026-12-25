@@ -6,7 +6,7 @@ import {realpathSync} from "node:fs";
 import {readSessionKind} from "../lib/platform/question-fallback.ts";
 import {inspectRoutingInstructions} from "../lib/platform/skill-routing-files.ts";
 import {assertAbsoluteStateRoot, deriveSlug, getConfigValue} from "../lib/config/settings.ts";
-import {runUpgradeCheck} from "./parax-upgrade-check.ts";
+import {runUpgradeCheck} from "../lib/platform/upgrade-check.ts";
 
 /**
  * 读取 Git 的标准输出，查询失败时留空

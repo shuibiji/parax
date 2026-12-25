@@ -623,7 +623,7 @@ export async function editConfig(api?: ConfigMenuApi, env = process.env, cwd = p
     const {tools, catalogs} = localTools(root, undefined, env);
     const batch = await runConfigMenu({
         ...configSnapshot(cwd, env), tools: toolSummary(tools, true), catalogs, externalRouteSummary,
-        branches: async () => (await import("./parax-branch-guard.ts")).localBranches(cwd, env),
+        branches: async () => (await import("../lib/safety/branch-guard.ts")).localBranches(cwd, env),
         seed: () => prepareAgentCatalog(undefined, false, env),
         /**
          * 用同一份候选预览并提交刷新

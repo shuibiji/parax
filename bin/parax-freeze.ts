@@ -104,7 +104,7 @@ async function main(): Promise<void> {
     }
     try {
         if (argv.length === 3 && argv[0] === "activate" && argv[1] === "--confirmed-session") {
-            const {agyActive, agySessionDir} = await import("./parax-agy-safety.ts");
+            const {agyActive, agySessionDir} = await import("../lib/safety/agy-session.ts");
             const conversationId = argv[2]!;
             if (!agyActive(agySessionDir(conversationId), "freeze")) {
                 process.stderr.write("parax-freeze: AGY Freeze activation not confirmed\n");

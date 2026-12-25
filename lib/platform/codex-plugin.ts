@@ -4,29 +4,8 @@
 
 import {spawnSync} from "node:child_process";
 import {homedir} from "node:os";
-import {delimiter, dirname, isAbsolute, join, resolve} from "node:path";
+import {isAbsolute, join, resolve} from "node:path";
 import {hostConfigRoot} from "./skill-routing-files.ts";
-
-// 在宿主分派前定位 WSL 路径转换工具
-const wslpath = process.platform === "linux" ? Bun.which("wslpath") : null;
-
-/**
- * 为指定宿主选用原生命令，保留子进程需要的其他搜索目录
- * @param command 宿主命令
- * @param env 子进程环境
- */
-export function hostEnvironment(command: string, env = process.env): NodeJS.ProcessEnv | null {
-    if (!wslpath) {
-        return Bun.which(command, {PATH: env.PATH}) ? env : null;
-    }
-    for (const dir of (env.PATH ?? "").split(delimiter)) {
-        const candidate = Bun.which(command, {PATH: dir});
-        if (candidate && !/^[A-Za-z]:\\/.test(spawnSync(wslpath, ["-w", candidate], {encoding: "utf8"}).stdout ?? "")) {
-            return {...env, PATH: `${dirname(candidate)}${delimiter}${env.PATH}`};
-        }
-    }
-    return null;
-}
 
 /**
  * Codex 插件身份

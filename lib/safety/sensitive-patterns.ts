@@ -1,5 +1,5 @@
-/*
- * @fileoverview 定义决定日志敏感信息扫描使用的固定模式
+/**
+ * @fileoverview 定义敏感信息扫描的匹配规则
  */
 
 export type SensitiveTier = "HIGH" | "MEDIUM" | "LOW";

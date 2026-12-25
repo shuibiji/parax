@@ -6,6 +6,7 @@
 import {spawnSync} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {detectGitHost} from "../lib/git-repo.ts";
 
 import {
     cmpVersion,
@@ -187,15 +188,9 @@ function repoToplevel(): string {
  * @returns GitHub、GitLab 或未知平台标记
  */
 function detectHost(): "github" | "gitlab" | "unknown" {
-    const remote = runCommand("git", ["remote", "get-url", "origin"]);
-    if (remote.ok) {
-        const url = remote.stdout.trim();
-        if (url.includes("github.com")) {
-            return "github";
-        }
-        if (url.includes("gitlab")) {
-            return "gitlab";
-        }
+    const host = detectGitHost();
+    if (host !== "unknown") {
+        return host;
     }
     const gh = runCommand("gh", ["auth", "status"]);
     if (gh.ok) {
@@ -757,7 +752,6 @@ async function main(): Promise<void> {
 // 版本选择纯函数
 export {
     bumpVersion,
-    cmpVersion,
     fmtVersion,
     markActiveSiblings,
     parseVersion,

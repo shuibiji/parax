@@ -2,7 +2,7 @@
 /**
  * @fileoverview 只在 AGY 的 ParaX 主会话遭遇瞬时错误时原地续跑一次
  */
-import {cleanAgySessions} from "../../bin/parax-agy-safety.ts";
+import {cleanAgySessions} from "../../lib/safety/agy-session.ts";
 import {handleAgyRecoveryHook} from "../../lib/recovery/agy-recovery.ts";
 import {isSupervisedSession} from "../../lib/recovery/recovery.ts";
 

@@ -7,7 +7,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {withParaxDbReadOnly} from "../lib/db";
-import {localBranches} from "../bin/parax-branch-guard.ts";
+import {localBranches} from "../lib/safety/branch-guard.ts";
 import {slugCacheKey} from "../lib/config/settings.ts";
 import type {ConfigMenuSpec} from "../lib/config/menu.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
@@ -64,11 +64,11 @@ function fixture(host: typeof HOSTS[number]) {
     const state = join(root, "state");
     mkdirSync(cwd, {recursive: true});
     mkdirSync(join(runtime, "bin"), {recursive: true});
+    symlinkSync(join(ROOT, "lib"), join(runtime, "lib"), "dir");
     symlinkSync(join(ROOT, "bin/parax-config.ts"), join(runtime, "bin/parax-config.ts"));
     writeFileSync(join(runtime, "bin/parax-branch-guard.ts"), `
 import {appendFileSync, readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
-export {localBranches} from ${JSON.stringify(join(ROOT, "bin/parax-branch-guard.ts"))};
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const input = readFileSync(0, "utf8");

@@ -2,6 +2,8 @@
  * @fileoverview 查询 Git 仓库，统一远端地址和分支文件名片段
  */
 
+import {spawnSync} from "node:child_process";
+
 /**
  * 读取去掉首尾空白的 Git 输出，命令失败时返回 null
  * @param args Git 子命令及参数
@@ -10,6 +12,21 @@
 export function gitOutput(args: readonly string[], cwd?: string): string | null {
     const result = Bun.spawnSync(["git", ...args], {cwd, stdout: "pipe", stderr: "pipe"});
     return result.exitCode === 0 ? result.stdout.toString().trim() : null;
+}
+
+/**
+ * 根据 origin 地址识别 Git 托管平台
+ * @param cwd Git 工作目录，默认使用当前目录
+ */
+export function detectGitHost(cwd?: string): "github" | "gitlab" | "unknown" {
+    const remote = spawnSync("git", ["remote", "get-url", "origin"], {cwd, encoding: "utf8", timeout: 15_000});
+    if (remote.status !== 0 || remote.error) {
+        return "unknown";
+    }
+    if (remote.stdout.includes("github.com")) {
+        return "github";
+    }
+    return remote.stdout.includes("gitlab") ? "gitlab" : "unknown";
 }
 
 /**

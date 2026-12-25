@@ -75,7 +75,7 @@ For bare 12 or 15 only, load local choices even on detached HEAD:
 ```bash
 tree=$(LC_ALL=C git rev-parse --is-inside-work-tree) || exit $?
 [ "$tree" = true ] || exit 1
-bun -e 'const {localBranches}=await import(process.argv.at(-1)); console.log(JSON.stringify(localBranches(process.cwd())))' "${PARAX_ROOT}/bin/parax-branch-guard.ts"
+bun -e 'const {localBranches}=await import(process.argv.at(-1)); console.log(JSON.stringify(localBranches(process.cwd())))' "${PARAX_ROOT}/lib/safety/branch-guard.ts"
 ```
 
 Single base or multiple additional protections. Allow typed names or clearing even if empty. Include stored extras and globs. Write only the complete additional list, never built-ins or status. For 13/14 replace `branch_naming` as `{mode,pattern?}`: preserve the other field, use effective mode for pattern alone, omit cleared pattern. Top-level `null` clears a whole override. Bind at least one selected field or the exact direct JSON as quoted PATCH; send only via stdin. Report `changed`, `path`, `settings`; on failure make no claim about saved state.

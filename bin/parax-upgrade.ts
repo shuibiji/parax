@@ -32,7 +32,7 @@ import {
     UPDATE_STATE_FILES,
 } from "../lib/platform/host-install.ts";
 import {PARAX_ENV} from "../lib/config/settings.ts";
-import {cmpVersion, VERSION_PATTERN} from "../lib/services/version.ts";
+import {compareVersionStrings, VERSION_PATTERN} from "../lib/services/version.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录
@@ -213,19 +213,6 @@ function requireCommand(
 }
 
 /**
- * 比较只含数字的三段式版本号
- *
- * @param left 左侧版本
- * @param right 右侧版本
- * @returns 左侧较新时为正数，较旧时为负数，相等时为零
- */
-function compareVersions(left: string, right: string): number {
-    const leftSegments = left.split(".").map(Number);
-    const rightSegments = right.split(".").map(Number);
-    return cmpVersion(leftSegments, rightSegments);
-}
-
-/**
  * 输出已经处于最新版本的结果
  *
  * @param localVersion 当前版本
@@ -248,7 +235,7 @@ function reportAlreadyCurrent(localVersion: string, remoteVersion: string): void
  */
 function reportUpgradeSuccess(source: string, oldVersion: string, newVersion: string): void {
     if (HUMAN_TUI) {
-        const change = compareVersions(newVersion, oldVersion);
+        const change = compareVersionStrings(newVersion, oldVersion);
         let outcome: string;
         if (change === 0) {
             outcome = `repaired at ${newVersion}`;
@@ -413,7 +400,7 @@ function recordSuccess(oldVersion: string, version: string): void {
     const cacheFile = join(STATE_ROOT, UPDATE_STATE_FILES.cache);
     withFileLock(cacheFile, "parax update state", () => {
         const marker = join(STATE_ROOT, UPDATE_STATE_FILES.marker);
-        if (compareVersions(version, oldVersion) > 0) {
+        if (compareVersionStrings(version, oldVersion) > 0) {
             writeFileAtomic(marker, `${oldVersion}\n`);
         } else {
             rmSync(marker, {force: true});
@@ -458,11 +445,11 @@ async function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => vo
  * @param target 来源中核实的目标版本
  */
 function upgradeRequired(hosts: readonly OwnedHost[], local: string, target: string): boolean {
-    if (compareVersions(target, local) <= 0) {
+    if (compareVersionStrings(target, local) <= 0) {
         reportAlreadyCurrent(local, target);
         return false;
     }
-    if (hosts.some((host) => compareVersions(host.version, target) > 0)) {
+    if (hosts.some((host) => compareVersionStrings(host.version, target) > 0)) {
         throw new Error(`upgrading to ${target} would downgrade another installed Runtime`);
     }
     return true;
@@ -757,7 +744,7 @@ async function main(): Promise<void> {
     const installation = commonInstallation(hosts);
     const local: PackageManifest = {
         name: PARAX_PACKAGE_NAME,
-        version: hosts.reduce((lowest, host) => compareVersions(host.version, lowest) < 0 ? host.version : lowest, hosts[0]!.version),
+        version: hosts.reduce((lowest, host) => compareVersionStrings(host.version, lowest) < 0 ? host.version : lowest, hosts[0]!.version),
     };
     if (HUMAN_TUI) {
         const source = installation.method === "git" ? "Git checkout" : "release archive";

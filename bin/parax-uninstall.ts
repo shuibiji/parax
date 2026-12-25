@@ -16,10 +16,10 @@ import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
 import {paraxStateRoot} from "../lib/config/settings.ts";
+import {isProcessAlive} from "../lib/platform/process.ts";
 import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
 import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
-    isProcessAlive as isBrowserProcessAlive,
     readBrowserState,
     removeBrowserState,
     verifyBrowserProcessIdentity,
@@ -31,7 +31,6 @@ import {
     stopAllClaudeRecoveryWorkers,
 } from "../lib/recovery/claude-recovery.ts";
 import {
-    isProcessAlive as isDesignProcessAlive,
     readDesignDaemonState,
     verifyDesignDaemonIdentity,
 } from "../lib/design/design-daemon-state.ts";
@@ -50,6 +49,8 @@ import {
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
+    countOwnedClaudeHooks,
+    stripOwnedClaudeHooks,
     pathEntryExists,
     runtimeRoot,
     type ClaudeSettings,
@@ -147,17 +148,6 @@ function ownedCodexSkills(directory: string, canonical: string | null): string[]
         .filter(path => isOwnedCodexSkill(path, canonical));
 }
 
-// 旧设置可单独引用运行时根目录，也可引用完整命令路径
-const CLAUDE_HOOK_COMMAND = new RegExp(`^["']?${RegExp.escape(CLAUDE_RUNTIME)}["']?/hosts/claude/hooks/`);
-
-/**
- * 判断命令是否指向 ParaX 的 Claude 钩子
- * @param hook 组内的单条钩子
- */
-function isOwnedHook(hook: {command?: unknown} | null): boolean {
-    return typeof hook?.command === "string" && CLAUDE_HOOK_COMMAND.test(hook.command);
-}
-
 /**
  * 统计归 ParaX 所有的 Claude 设置钩子
  * @param settingsPath Claude 设置文件路径
@@ -169,11 +159,7 @@ function ownedHookCount(settingsPath: string): number {
     }
     try {
         const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as ClaudeSettings;
-        return Object.values(settings.hooks ?? {})
-            .flat()
-            .flatMap((entry) => entry?.hooks ?? [])
-            .filter(isOwnedHook)
-            .length;
+        return countOwnedClaudeHooks(settings, CLAUDE_RUNTIME);
     } catch {
         return 0;
     }
@@ -197,32 +183,16 @@ function removeOwnedHooks(settingsPath: string): number {
             throw new Error("settings root is not an object");
         }
         const settings = parsed as ClaudeSettings;
+        // 卸载时将非数组事件视为空组，安装时保留原有报错
         const hooks = settings.hooks ?? {};
-        let removed = 0;
         for (const event of Object.keys(hooks)) {
-            const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
-            const kept = entries.filter((entry) => {
-                if (!entry?.hooks?.length) {
-                    return true;
-                }
-                const before = entry.hooks.length;
-                entry.hooks = entry.hooks.filter((hook) => !isOwnedHook(hook));
-                removed += before - entry.hooks.length;
-                return entry.hooks.length > 0;
-            });
-            if (kept.length > 0) {
-                hooks[event] = kept;
-            } else {
+            if (!Array.isArray(hooks[event])) {
                 delete hooks[event];
             }
         }
+        const removed = stripOwnedClaudeHooks(settings, CLAUDE_RUNTIME);
         if (removed === 0) {
             return 0;
-        }
-        if (Object.keys(hooks).length > 0) {
-            settings.hooks = hooks;
-        } else {
-            delete settings.hooks;
         }
 
         copyFileSync(settingsPath, `${settingsPath}.bak`);
@@ -321,7 +291,7 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
                         stop: () => stopBrowserDaemon(state, true),
                         removeState: () => removeBrowserState(browserStateFile, state),
                     });
-                } else if (state && isBrowserProcessAlive(state.pid)) {
+                } else if (state && isProcessAlive(state.pid)) {
                     console.error(`  warning: skipped unverified Browser daemon state ${browserStateFile}`);
                 }
             } catch (error) {
@@ -355,7 +325,7 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
                             });
                         },
                     });
-                } else if (state && isDesignProcessAlive(state.pid)) {
+                } else if (state && isProcessAlive(state.pid)) {
                     console.error(`  warning: skipped unverified Design daemon state ${designStateFile}`);
                 }
             } catch (error) {

@@ -2,9 +2,10 @@
  * @fileoverview 管理宿主安装目录、安装来源和运行时归属标记
  */
 
+import {spawnSync} from "node:child_process";
 import {lstatSync, readFileSync, readlinkSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, isAbsolute, join, resolve} from "node:path";
+import {delimiter, dirname, isAbsolute, join, resolve} from "node:path";
 import type {HostConfig} from "../../scripts/host-config.ts";
 import {routingInstructionPath} from "./skill-routing-files.ts";
 import {withFileLock, writeFileAtomic} from "../file-write.ts";
@@ -36,6 +37,58 @@ export interface ClaudeSettings {
     [key: string]: unknown;
 }
 
+/**
+ * 匹配旧版 Claude 设置中指向当前运行时的钩子命令
+ * @param runtime Claude 持久运行时目录
+ */
+export function ownedClaudeHookPattern(runtime: string): RegExp {
+    return new RegExp(`^["']?${RegExp.escape(runtime)}["']?/hosts/claude/hooks/`);
+}
+
+/**
+ * 按命令统计当前运行时的旧版 Claude 钩子
+ * @param settings Claude 设置
+ * @param runtime Claude 持久运行时目录
+ */
+export function countOwnedClaudeHooks(settings: ClaudeSettings, runtime: string): number {
+    const command = ownedClaudeHookPattern(runtime);
+    return Object.values(settings.hooks ?? {})
+        .flat()
+        .flatMap((entry) => entry?.hooks ?? [])
+        .filter(hook => typeof hook?.command === "string" && command.test(hook.command))
+        .length;
+}
+
+/**
+ * 从设置中移除当前运行时的旧版 Claude 钩子，返回删除的命令数
+ * @param settings 待清理的 Claude 设置
+ * @param runtime Claude 持久运行时目录
+ */
+export function stripOwnedClaudeHooks(settings: ClaudeSettings, runtime: string): number {
+    const hooks = settings.hooks ?? {};
+    const command = ownedClaudeHookPattern(runtime);
+    let removed = 0;
+    for (const event of Object.keys(hooks)) {
+        const entries = hooks[event] ?? [];
+        hooks[event] = entries.filter((entry) => {
+            if (!entry?.hooks?.length) {
+                return true;
+            }
+            const before = entry.hooks.length;
+            entry.hooks = entry.hooks.filter(hook => typeof hook?.command !== "string" || !command.test(hook.command));
+            removed += before - entry.hooks.length;
+            return entry.hooks.length > 0;
+        });
+        if (hooks[event]!.length === 0) {
+            delete hooks[event];
+        }
+    }
+    if (removed > 0 && Object.keys(hooks).length === 0) {
+        delete settings.hooks;
+    }
+    return removed;
+}
+
 // 默认发布地址
 export const DEFAULT_RELEASE_BASE_URL = "https://github.com/shuibiji/parax/releases";
 
@@ -64,6 +117,27 @@ interface RuntimeOwnershipMarker {
 
 // 包版本采用单行安全标识
 const RUNTIME_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,127}$/;
+
+// 在宿主分派前定位 WSL 路径转换工具
+const wslpath = process.platform === "linux" ? Bun.which("wslpath") : null;
+
+/**
+ * 为指定宿主选用原生命令，保留子进程需要的其他搜索目录
+ * @param command 宿主命令
+ * @param env 子进程环境
+ */
+export function hostEnvironment(command: string, env = process.env): NodeJS.ProcessEnv | null {
+    if (!wslpath) {
+        return Bun.which(command, {PATH: env.PATH}) ? env : null;
+    }
+    for (const dir of (env.PATH ?? "").split(delimiter)) {
+        const candidate = Bun.which(command, {PATH: dir});
+        if (candidate && !/^[A-Za-z]:\\/.test(spawnSync(wslpath, ["-w", candidate], {encoding: "utf8"}).stdout ?? "")) {
+            return {...env, PATH: `${dirname(candidate)}${delimiter}${env.PATH}`};
+        }
+    }
+    return null;
+}
 
 /**
  * 将值收窄为普通对象

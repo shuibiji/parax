@@ -51,6 +51,7 @@ beforeEach(() => {
     mkdirSync(dirname(dst), {recursive: true});
     symlinkSync(join(ROOT, file), dst);
   }
+  copyFileSync(join(ROOT, "lib/platform/upgrade-check.ts"), join(fixtureRoot, "lib/platform/upgrade-check.ts"));
   writeFileSync(
     join(fixtureRoot, "package.json"),
     '{"name":"parax-skills","version":"1.2.3"}\n',
@@ -186,7 +187,7 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     writeFileSync(join(next, "just-upgraded-from"), "1.1.0\n");
     writeFileSync(join(next, "update-snoozed"), `1.4.0 1 ${Math.floor(Date.now() / 1000)}\n`);
     const result = Bun.spawnSync([process.execPath, "-e", `
-      import {runUpgradeCheck} from "./bin/parax-upgrade-check.ts";
+      import {runUpgradeCheck} from "./lib/platform/upgrade-check.ts";
       await runUpgradeCheck(false, console.warn);
       process.env.PARAX_STATE_ROOT = process.argv[1];
       await runUpgradeCheck(false, console.warn);

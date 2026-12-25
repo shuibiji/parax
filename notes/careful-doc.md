@@ -284,7 +284,7 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | 模板与生成正文 | `skills/careful/SKILL.md.tmpl`、公共 Skill Build | 模板承载本合同语义，生成目录与宿主命名按公共合同 |
 | Claude 挂载、事件与输出 | `skills/careful/SKILL.md.tmpl` frontmatter 的 `PreToolUse(Bash)`、`hooks/claude/careful-hook`、`hooks/claude/careful-hook.ts` | 本会话的 Bash 判定；wrapper 交给 Bun |
 | 共享判定 | `lib/safety/careful.ts` 的 `checkCareful` | 完整命令规则、顺序和三种业务结果；各宿主消费相同结果 |
-| AGY 激活与输出 | `bin/parax-agy-safety.ts`、`hooks/agy/careful-hook`、`safety-hook.ts` | 处理本次改写回执和命令检查；非受管会话的 `SessionStart` 由 `hooks/agy/recovery-hook.ts` 调用 `cleanAgySessions` 清理过期会话 |
+| AGY 激活与输出 | `bin/parax-agy-safety.ts`、`hooks/agy/careful-hook`、`hooks/agy/safety-hook.ts`、`lib/safety/agy-session.ts` | CLI 核对启用回执，安全 Hook 检查命令。`lib/safety/agy-session.ts` 管理 AGY 会话目录和过期清理；非受管会话启动时，`hooks/agy/recovery-hook.ts` 在 `SessionStart` 调用 `cleanAgySessions` |
 | Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hooks/codex/safety-hook.ts` | 控制入口和准确命令的一次批准；HIGH 与普通批准分开 |
 | Codex 注册 | `lib/platform/codex-hooks.ts` 的安装接线 | Bash 与 SessionEnd 指向已安装运行时；共享文件里其他 Hook 各管各的职责 |
 | Codex 正文改写 | 公共 `rewriteCodexSafetySkill`，见 [Host Documents](scripts/host-docs.md) | 在宿主改写阶段输出与三种结果一致的实际执行说明 |

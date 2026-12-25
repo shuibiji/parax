@@ -15,10 +15,9 @@ import {
 import {tmpdir} from "node:os";
 import {delimiter, join, win32} from "node:path";
 import {classifyState} from "../bin/parax-version-bump.ts";
-import {VERSION_PATTERN} from "../lib/services/version.ts";
+import {cmpVersion, VERSION_PATTERN} from "../lib/services/version.ts";
 import {
     bumpVersion,
-    cmpVersion,
     markActiveSiblings,
     parseNextVersionArgv,
     parseVersion,

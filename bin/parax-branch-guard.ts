@@ -10,6 +10,7 @@ import {gitResult} from "../lib/git-repo.ts";
 import {
     BRANCH_TYPES,
     detectBase,
+    localBranches,
     protectionStatus,
     suggestBranchName,
     suggestSmartBranchName,
@@ -118,20 +119,6 @@ function parseArgs(argv: readonly string[]): BranchArgs {
         ...(values.get("--ticket") ? {ticket: values.get("--ticket")!} : {}),
         ...(name ? {name} : {}),
     };
-}
-
-/**
- * 读取本地分支名称
- * @param root 仓库根目录
- * @param env 本次 Git 查询的环境
- * @returns 本地分支名称
- */
-export function localBranches(root: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string[] {
-    const result = gitResult(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], root, env);
-    if (result.exitCode !== 0) {
-        throw new Error(result.stderr.trimEnd());
-    }
-    return result.stdout ? result.stdout.split("\n") : [];
 }
 
 /**
