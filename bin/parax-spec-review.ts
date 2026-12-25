@@ -11,7 +11,7 @@ import {resolve} from "node:path";
 
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {newId, parsePlanRef, utcNow, withProjectWrite} from "../lib/db";
-import {planRow, readPlanRow, storedSnapshot, validateExistingPlanPath} from "../lib/services/plan.ts";
+import {planRow, readPlanRow, storedSnapshot, validateExistingPlanRef} from "../lib/services/plan.ts";
 
 // 可以写入 Spec Review 统计的 Skill
 const SPEC_REVIEW_SKILLS = ["plan", "plan-review"] as const;
@@ -152,7 +152,7 @@ function writeMetrics(
     rawPlanPath: string,
     inputPath: string,
 ) {
-    const {slug, planKey} = parsePlanRef(validateExistingPlanPath(rawPlanPath));
+    const {slug, planKey} = parsePlanRef(validateExistingPlanRef(rawPlanPath));
     const input = readInput(inputPath);
     const root = paraxStateRoot();
     readPlanRow(root, slug, planKey);

@@ -7,14 +7,14 @@ import {mkdirSync} from "node:fs";
 import {basename, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
-import {AGENT_NAMES, type AgentName} from "../agents/driver";
+import {AGENT_NAMES, type AgentName} from "../agents/driver.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import type {Database} from "bun:sqlite";
 import {insertRows, newId, paraxDbPath, withProjectRead, withProjectWrite, type ReviewRow} from "../db";
 import {readPlanCase} from "./case.ts";
 import {
     PLAN_REVIEW_PHASES, readPlanRow, readUtf8File, storedSnapshot,
-    validateExistingPlanPath,
+    validateExistingPlanRef,
 } from "./plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot} from "../config/settings.ts";
 import {gitOutput} from "../git-repo.ts";
@@ -1347,19 +1347,19 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
 
 interface BoundReviewPlan {
     id: string;
-    planBasename: string;
+    planKey: string;
     body: string;
 }
 
 /**
  * 从同一份正式方案取主键和评审正文
- * @param rawPlanPath 正式方案引用
+ * @param rawPlanRef 正式方案引用
  * @param slug 当前项目代号
  */
-function validateReviewPlan(rawPlanPath: string, slug: string): BoundReviewPlan {
-    const planBasename = basename(validateExistingPlanPath(rawPlanPath));
-    const row = readPlanRow(paraxStateRoot(), slug, planBasename);
-    return {id: row.id, planBasename, body: storedSnapshot(slug, row).body};
+function validateReviewPlan(rawPlanRef: string, slug: string): BoundReviewPlan {
+    const planKey = basename(validateExistingPlanRef(rawPlanRef));
+    const row = readPlanRow(paraxStateRoot(), slug, planKey);
+    return {id: row.id, planKey, body: storedSnapshot(slug, row).body};
 }
 
 // Dashboard 和 Report 采用的评审有效期
@@ -1518,7 +1518,7 @@ function reportRow(
  * @returns 实际产物的 Markdown 链接或空值
  */
 function reviewCaseLink(plan: BoundReviewPlan, slug: string): string {
-    const found = readPlanCase(plan.planBasename, plan.body, slug);
+    const found = readPlanCase(plan.planKey, plan.body, slug);
     return found === null ? "" : `[${basename(found.path)}](<${found.path}>)`;
 }
 
@@ -1782,32 +1782,32 @@ function writeReviewRecords(
  * @param slug 项目代号
  * @param type 评审记录类型
  * @param bytes 标准输入的原始字节
- * @param planPath 绑定的正式计划引用
+ * @param planRef 绑定的正式计划引用
  */
 export function writeDesignReview(
-    slug: string, type: "plan-design-review" | "design-outside-voices", bytes: Buffer, planPath?: string,
+    slug: string, type: "plan-design-review" | "design-outside-voices", bytes: Buffer, planRef?: string,
 ): ReviewWriteResult {
     const input = readDesignReviewInput(type, bytes);
     const status = type === "plan-design-review" ? designReviewStatus(input) : input["status"];
     const record = {type, ...input, status};
-    return planPath === undefined
+    return planRef === undefined
         ? writeReviewRecords(slug, [record])
-        : writeReviewRecords(slug, [{...record, plan: validateReviewPlan(planPath, slug).planBasename}]);
+        : writeReviewRecords(slug, [{...record, plan: validateReviewPlan(planRef, slug).planKey}]);
 }
 
 /**
  * 一起写入需求评审和可选的外审记录
  * @param slug 项目代号
- * @param planPath 正式计划引用
+ * @param planRef 正式计划引用
  * @param bytes 标准输入的原始字节
  */
-export function writePlanReview(slug: string, planPath: string, bytes: Buffer): ReviewWriteResult {
+export function writePlanReview(slug: string, planRef: string, bytes: Buffer): ReviewWriteResult {
     const input = readPlanReviewInput(bytes);
-    const plan = validateReviewPlan(planPath, slug);
+    const plan = validateReviewPlan(planRef, slug);
     const records: Record<string, unknown>[] = [{
         type: "plan-review",
         status: planReviewStatus(input.planReview),
-        plan: plan.planBasename,
+        plan: plan.planKey,
         ...input.planReview,
     }];
     if (input.outsideVoice !== null) {
@@ -1816,7 +1816,7 @@ export function writePlanReview(slug: string, planPath: string, bytes: Buffer): 
             status: input.outsideVoice["findings"] === 0
                 ? "clean"
                 : "issues_found",
-            plan: plan.planBasename,
+            plan: plan.planKey,
             phase: "plan-review",
             ...input.outsideVoice,
         });
@@ -1827,30 +1827,30 @@ export function writePlanReview(slug: string, planPath: string, bytes: Buffer): 
 /**
  * 按正式计划批量写入自动评审记录
  * @param slug 项目代号
- * @param planPath 正式计划引用
+ * @param planRef 正式计划引用
  * @param inputPath 批量评审输入路径
  */
-export function writeAutoplanReview(slug: string, planPath: string, inputPath: string): ReviewWriteResult {
-    const plan = validateReviewPlan(planPath, slug);
+export function writeAutoplanReview(slug: string, planRef: string, inputPath: string): ReviewWriteResult {
+    const plan = validateReviewPlan(planRef, slug);
     const inputs = readAutoplanReviewInput(inputPath)
         .map((record) => record["type"] === "autoplan-voices"
             ? record
-            : {...record, plan: plan.planBasename});
+            : {...record, plan: plan.planKey});
     return writeReviewRecords(slug, inputs, plan.id);
 }
 
 /**
  * 从同一份台账快照生成评审状态和报告
  * @param slug 项目代号
- * @param planPath 正式计划引用
+ * @param planRef 正式计划引用
  * @param review 本次评审类型
  * @param crossModel 主审与外审的比对结论
  * @param unresolvedItems 本次评审的未决项
  */
 export function buildReviewReport(
-    slug: string, planPath: string, review: string, crossModel: string | undefined, unresolvedItems: readonly string[],
+    slug: string, planRef: string, review: string, crossModel: string | undefined, unresolvedItems: readonly string[],
 ) {
-    const plan = validateReviewPlan(planPath, slug);
+    const plan = validateReviewPlan(planRef, slug);
     const projectRows = projectReviewRows(slug);
     const records = freshReviewRecords(
         projectRows.filter(({planId}) => planId === plan.id).map(({record}) => record),

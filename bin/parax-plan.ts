@@ -22,7 +22,7 @@ import {formatPlanRef, parsePlanRef, withProjectRead, withProjectWrite, type Pla
 import {paraxStateRoot, slugify} from "../lib/config/settings.ts";
 import {
     planRow, readPlanRow, readStoredPlan, storedSnapshot, storePlan,
-    planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, validateExistingPlanPath,
+    planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, validateExistingPlanRef,
     type EngFailureMode,
     type FailureMode,
     PLAN_BASE_SECTION_FIELDS,
@@ -36,7 +36,7 @@ import {
     closedObject,
     decodeText,
     parseJsonText,
-    read,
+    readPlanFile,
     readImplementationTaskDrafts,
     readJson,
     replaceApprovedDesignDirection,
@@ -98,7 +98,7 @@ function loginName(): string {
  * @param rawPlanPath 当前计划路径
  */
 function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
-    const planPath = validateExistingPlanPath(rawPlanPath);
+    const planPath = validateExistingPlanRef(rawPlanPath);
     const current = readStoredPlan(paraxStateRoot(), planPath).body;
     const bodyPath = join(revisionDirectory(planPath), `${randomUUID()}.md`);
     writeFileAtomic(`${bodyPath}.original`, current, 0o600);
@@ -346,7 +346,7 @@ function planSnapshotFromBody(planPath: string, body: string): PlanSnapshot {
  * @param planPath 已校验的计划路径
  */
 function snapshotPlan(planPath: string): PlanSnapshot {
-    return planSnapshotFromBody(planPath, read(planPath, "PLAN"));
+    return planSnapshotFromBody(planPath, readPlanFile(planPath, "PLAN"));
 }
 
 /**
@@ -419,7 +419,7 @@ function rewrite(
     bodyPath: string,
     replace: (plan: string, body: string) => string,
 ): void {
-    const body = read(bodyPath, "SECTION");
+    const body = readPlanFile(bodyPath, "SECTION");
     rewritePlan(planPath, (plan) => replace(plan, body));
 }
 
@@ -439,11 +439,11 @@ function replaceMockups(planPath: string, inputPath: string): void {
  * @param bodyPath 修订工作副本路径
  */
 function publishPlanRevision(planPath: string, bodyPath: string): void {
-    const canonicalPlan = validateExistingPlanPath(planPath);
+    const canonicalPlan = validateExistingPlanRef(planPath);
     const canonicalBody = validateStagedPlanPath(bodyPath, canonicalPlan);
     withFileLock(canonicalBody, "parax staged plan publication", () => {
         const originalPath = `${canonicalBody}.original`;
-        const revised = read(canonicalBody, "PLAN_REVISION");
+        const revised = readPlanFile(canonicalBody, "PLAN_REVISION");
         const fields = validatedFields(revised);
         const {slug, planKey} = parsePlanRef(canonicalPlan);
         readPlanRow(paraxStateRoot(), slug, planKey);

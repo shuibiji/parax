@@ -12,7 +12,7 @@ import {
     ensureProject, findProject, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
     withSqliteBusyRetry, withTransaction, type JobRow, type JobRunRow,
 } from "../db";
-import {normalizeGitRemote} from "../git-repo.ts";
+import {normalizeGitRemote} from "../git-repo";
 import {filterByScope, readActive} from "../services/decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
@@ -1420,14 +1420,14 @@ function create(ctx: RuntimeContext, args: string[]) {
     }
     const cwd = query(process.cwd(), "git", "rev-parse", "--show-toplevel");
     const branch = query(cwd, "git", "symbolic-ref", "--short", "HEAD");
-    const planPath = values.assignment.match(/parax-plan:\/\/\S+/)?.[0];
-    if (planPath && !projectPlanRef(planPath, slug)) {
+    const planRef = values.assignment.match(/parax-plan:\/\/\S+/)?.[0];
+    if (planRef && !projectPlanRef(planRef, slug)) {
         throw new Error("Invalid Plan reference");
     }
     const localPath = mainWorktree(stateRoot, cwd, cwd);
     return withParaxDb(stateRoot, db => createJobBatch(db, {project_id: ensureProject(db, {slug, localPath}).id,
         workflow_mode: mode, jobs: [{skill_name: skill, assignment: values.assignment, agent_code: agent, execution_mode: "current",
-            worktree_branch: branch, worktree_path: cwd, result_summary_json: JSON.stringify({planPath})}]}).at(0)!);
+            worktree_branch: branch, worktree_path: cwd, result_summary_json: JSON.stringify({planPath: planRef})}]}).at(0)!);
 }
 
 /**

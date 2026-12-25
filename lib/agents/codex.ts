@@ -224,9 +224,7 @@ function analyzeCodexStreams(stdout: string, stderrContent: string, exitCode: nu
             continue;
         }
         if (event["type"] !== "item.completed") {
-            /*
-             * 每项会发送开始和完成事件，只处理完成事件，避免过程记录中的命令重复
-             */
+            // 只处理完成事件，避免重复记录同一条命令
             continue;
         }
         const item = event["item"] as Record<string, unknown> | undefined;
@@ -245,9 +243,7 @@ function analyzeCodexStreams(stdout: string, stderrContent: string, exitCode: nu
             continue;
         }
         if (item["type"] === "command_execution") {
-            /*
-             * 只记录 Codex 执行的命令，不记录可能包含环境变量或密钥等敏感值的命令输出
-             */
+            // 只记录命令，省略可能含有密钥的输出
             const command = item["command"];
             if (typeof command === "string" && command.length > 0) {
                 traceParts.push(`[codex ran] ${command}`);
@@ -259,9 +255,7 @@ function analyzeCodexStreams(stdout: string, stderrContent: string, exitCode: nu
 
     const agent_text = contents.join("\n");
     const trace = capText(traceParts.join("\n\n"), 20000);
-    /*
-     * 认证失败既可能出现在错误通道中，也可能以 401 等内容夹在正常输出里，因此同时检查两处
-     */
+    // 从错误事件和标准错误中识别认证失败
     const auth_reason = [...new Set([...errors, stderrContent].map(authFailureReason).filter(Boolean))].join("; ") || null;
 
     return {

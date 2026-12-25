@@ -26,36 +26,36 @@ export function checkPlanCaseBody(body: string, approvedPaths?: readonly string[
 /**
  * 校验报告中的用例引用和存储记录一致
  * @param planBody 选中方案正文
- * @param path 用例引用
+ * @param caseRef 用例引用
  * @param body 库内用例正文
  */
-function caseReceipt(planBody: string, path: string, body?: string) {
+function caseReceipt(planBody: string, caseRef: string, body?: string) {
     const rows = (extractReviewReport(planBody) ?? "").split("\n").filter((line) => /^\|\s*Plan Case Review\s*\|/.test(line));
     const links = rows.flatMap((row) => [...row.matchAll(/\[[^\]]+\]\((?:<([^>]+)>|([^\s)]+))\)/g)]
         .map((match) => match[1] ?? match[2]));
-    if (links.some((link) => link !== path)) {
+    if (links.some((link) => link !== caseRef)) {
         throw new Error("Plan Case Review link does not match the selected Plan CASE path");
     }
     if (body === undefined) {
         if (links.length) {
-            throw new Error(`referenced CASE file is missing: ${path}`);
+            throw new Error(`referenced CASE file is missing: ${caseRef}`);
         }
         return null;
     }
     if (body.includes("\0")) {
-        throw new Error(`CASE contains NUL: ${path}`);
+        throw new Error(`CASE contains NUL: ${caseRef}`);
     }
-    return {path, body};
+    return {path: caseRef, body};
 }
 
 /**
  * 读取项目内正式方案唯一的有效用例
- * @param planBasename 方案编号
+ * @param planKey 方案编号
  * @param planBody 当前方案正文
  * @param slug 项目代号
  * @param root 状态根目录
  */
-export function readPlanCase(planBasename: string, planBody: string, slug: string, root?: string) {
+export function readPlanCase(planKey: string, planBody: string, slug: string, root?: string) {
     if (root === undefined) {
         assertAbsoluteStateRoot();
         root = paraxStateRoot();
@@ -63,37 +63,37 @@ export function readPlanCase(planBasename: string, planBody: string, slug: strin
     const body = withProjectRead(root, slug, (db, projectId) => db.query<{content: string}, string[]>(`
         SELECT c.content FROM parax_cases c JOIN parax_plans p ON p.id = c.plan_id AND p.project_id = c.project_id
         WHERE p.project_id = ? AND p.plan_key = ?`)
-        .get(projectId, planBasename)?.content);
-    return caseReceipt(planBody, `parax-case://${slug}/${planBasename}`, body ?? undefined);
+        .get(projectId, planKey)?.content);
+    return caseReceipt(planBody, `parax-case://${slug}/${planKey}`, body ?? undefined);
 }
 
 /**
  * 保存已确认的行为并沿用现有用例主键
- * @param planPath 正式方案引用
+ * @param planRef 正式方案引用
  * @param planBody 最新严格方案快照的完整正文
  * @param body 获准保存的完整用例正文
  */
-export function savePlanCase(planPath: string, planBody: string, body: string): {path: string; body: string} {
+export function savePlanCase(planRef: string, planBody: string, body: string): {path: string; body: string} {
     assertAbsoluteStateRoot();
-    const ref = projectPlanRef(planPath, deriveSlug(process.cwd(), false));
+    const ref = projectPlanRef(planRef, deriveSlug(process.cwd(), false));
     if (!ref) {
         throw new Error("PLAN: INVALID_PLAN_PATH");
     }
     const {slug, planKey} = ref;
-    const path = `parax-case://${slug}/${planKey}`;
+    const caseRef = `parax-case://${slug}/${planKey}`;
     checkPlanCaseBody(body, parsePlan(planBody).approvedMockups.map((mockup) => mockup.path));
     if (body.includes("\0")) {
         throw new Error("CASE contains NUL");
     }
     const root = paraxStateRoot();
     if (!withParaxDbReadOnly(root, db => findProject(db, slug))) {
-        throw new Error(`UNREADABLE_PLAN: ${planPath}`);
+        throw new Error(`UNREADABLE_PLAN: ${planRef}`);
     }
     return withProjectWrite(root, slug, (db, projectId, user) => {
         const plan = planRow(db, projectId, planKey);
         const existing = db.query<{id: string; content: string}, [string, string]>(
             "SELECT id, content FROM parax_cases WHERE project_id = ? AND plan_id = ?").get(projectId, plan.id);
-        const receipt = caseReceipt(planBody, path, existing?.content);
+        const receipt = caseReceipt(planBody, caseRef, existing?.content);
         if (receipt?.body === body) {
             return receipt;
         }
@@ -104,6 +104,6 @@ export function savePlanCase(planPath: string, planBody: string, body: string): 
             content = excluded.content, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
         [id, user, now, user, now, projectId, plan.id, body]);
         refreshFts(db, {project_id: projectId, source_table: "parax_cases", source_id: id, title: plan.title, content: body, tags: planKey});
-        return {path, body};
+        return {path: caseRef, body};
     });
 }

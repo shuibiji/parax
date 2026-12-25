@@ -647,7 +647,7 @@ function settleStage(ctx: RuntimeContext, db: Database, job: JobRow, state: Stat
     const result: StepResult = JSON.parse(step.result_summary_json!);
     const {qaBase, reason} = result;
     const receipt = recovered ?? result.receipt ?? {};
-    const planPath = recovered?.planPath ?? result.planPath;
+    const planRef = recovered?.planPath ?? result.planPath;
     const fresh = collectRunEvents(ctx, db, job, state, calls, result);
     const {last} = fresh;
     const events = recovered?.events ?? fresh.events;
@@ -655,8 +655,8 @@ function settleStage(ctx: RuntimeContext, db: Database, job: JobRow, state: Stat
         && !events.some(e => e.type === GUARD_EVENT.CROSS_STAGE_REWORK)) {
         events.push({type: GUARD_EVENT.CROSS_STAGE_REWORK});
     }
-    if (skill === "plan" && planPath) {
-        state.planPath = planPath;
+    if (skill === "plan" && planRef) {
+        state.planPath = planRef;
         try {
             bindPlan(slug, db, job, state);
         } catch (error) {
@@ -800,13 +800,13 @@ function releaseStep(db: Database, state: State) {
  * @param job 批首任务
  * @param state 修订前的版次与待办
  * @param plan 用户刚签字的正式方案
- * @param planPath 本次签字的方案引用
+ * @param planRef 本次签字的方案引用
  */
-function revise(db: Database, job: JobRow, state: State, plan: PlanRow, planPath: string) {
+function revise(db: Database, job: JobRow, state: State, plan: PlanRow, planRef: string) {
     const {changeType, guard, pending} = state;
     const current = pending[0]!;
     const next = scope(plan);
-    const replaced = planPath !== state.planPath;
+    const replaced = planRef !== state.planPath;
     const scopeChanged = replaced || !isDeepStrictEqual(next, state.planScope);
     const changed = scopeChanged || state.planVersion !== plan.updated_at || (changeType && changeType !== "wording");
     if (replaced || current !== "plan") {
@@ -841,7 +841,7 @@ function revise(db: Database, job: JobRow, state: State, plan: PlanRow, planPath
                 gateVersion: guard!.anchor.gateVersion, source: APPROVAL_SOURCE.AUTO_POLICY, reason: "No substantive Plan change"}});
         }
     }
-    state.planPath = planPath;
+    state.planPath = planRef;
     state.planVersion = plan.updated_at;
     state.planScope = next;
     delete state.awaitingRevision;
@@ -898,13 +898,13 @@ async function drive(ctx: RuntimeContext, job: JobRow, command: string) {
         const signed = filterByScope(readActive(root, slug), {branch: job.worktree_branch ?? undefined})
             .findLast(d => d.source === "user" && d.session === job.batch_id
                 && d.decision?.startsWith(prefix) && d.date >= job.updated_at);
-        const path = signed?.decision?.slice(prefix.length);
-        const ref = path && projectPlanRef(path, slug);
+        const planRef = signed?.decision?.slice(prefix.length);
+        const ref = planRef && projectPlanRef(planRef, slug);
         if (!signed || !ref || !state.planPath || (job.status !== JOB_STATUS.GATE_PENDING && job.status !== JOB_STATUS.BLOCKED)) {
             return;
         }
         const plan = readPlanRow(root, slug, ref.planKey);
-        if (signed.date < plan.updated_at || (path !== state.planPath
+        if (signed.date < plan.updated_at || (planRef !== state.planPath
             && plan.supersedes_id !== readPlanRow(root, slug, projectPlanRef(state.planPath, slug)!.planKey).id)) {
             return;
         }
@@ -914,7 +914,7 @@ async function drive(ctx: RuntimeContext, job: JobRow, command: string) {
             }
             applyJobGuardTx(db, job.id, {type: "approve",
                 decision: {gate: APPROVAL_GATE.PLAN_ACCEPT, gateVersion, source: APPROVAL_SOURCE.HUMAN_SIGNED}});
-            revise(db, job, state, plan, path);
+            revise(db, job, state, plan, planRef);
             return JOB_STATUS.QUEUED;
         });
     } else if (job.status === JOB_STATUS.BLOCKED && state.reason !== "Stopped"

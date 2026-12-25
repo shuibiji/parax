@@ -7,7 +7,7 @@ import {existsSync, lstatSync, readFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 import type {Database} from "bun:sqlite";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
-import {withFileLock, writeFileAtomic} from "../file-write";
+import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {isVisualTarget} from "./case-visual-target.ts";
 import {
     findProjectRowById, formatPlanRef, newAuditFields, parsePlanRef, projectStateDir, refreshFts, utcNow,
@@ -474,7 +474,7 @@ export function updatePlanBase(text: string, update: PlanBaseUpdate): string {
 /**
  * 替换 Autoplan 恢复点并保留所有计划语义节点
  * @param text 完整计划正文
- * @param restorePoint 恢复点产物路径
+ * @param restorePoint 恢复点 ID
  * @returns 规范位置含恢复点的完整计划正文
  */
 export function replacePlanRestorePoint(text: string, restorePoint: string): string {
@@ -618,22 +618,20 @@ export function readUtf8File(path: string, label: string): string {
 
 /**
  * 读取计划或区段文件
- * @param path 文件路径
+ * @param filePath 文件路径
  * @param label 错误标签
  * @returns 文件内容
  */
-function readPlanFile(path: string, label: string): string {
-    const stats = lstatSync(path, {throwIfNoEntry: false});
+export function readPlanFile(filePath: string, label: string): string {
+    const stats = lstatSync(filePath, {throwIfNoEntry: false});
     if (!stats) {
-        throw new Error(`UNREADABLE_${label}: ${path}`);
+        throw new Error(`UNREADABLE_${label}: ${filePath}`);
     }
     if (!stats.isFile()) {
         throw new Error(`INVALID_${label}: expected a regular file`);
     }
-    return decodeText(readFileSync(path), label);
+    return decodeText(readFileSync(filePath), label);
 }
-
-export {readPlanFile as read};
 
 /**
  * 解码 UTF-8 输入并检查换行
@@ -1408,32 +1406,32 @@ export function projectSlug(): string {
 
 /**
  * 核对正式引用所属的当前项目
- * @param rawPlanPath 待选方案引用
+ * @param rawPlanRef 待选方案引用
  */
-export function validateExistingPlanPath(rawPlanPath: string): string {
+export function validateExistingPlanRef(rawPlanRef: string): string {
     repositoryRoot();
     const slug = projectSlug();
-    if (!projectPlanRef(rawPlanPath, slug)) {
+    if (!projectPlanRef(rawPlanRef, slug)) {
         throw new Error("PLAN: INVALID_PLAN_PATH");
     }
-    return rawPlanPath;
+    return rawPlanRef;
 }
 
 /**
  * 按项目和源计划定位该计划的工作稿目录
- * @param planPath 正式计划路径
+ * @param planRef 正式计划引用
  */
-export function revisionDirectory(planPath: string): string {
-    return join(paraxStateRoot(), "tmp", "plan-revisions", basename(dirname(planPath)), basename(planPath));
+export function revisionDirectory(planRef: string): string {
+    return join(paraxStateRoot(), "tmp", "plan-revisions", basename(dirname(planRef)), basename(planRef));
 }
 
 /**
  * 核对工作稿所属的正式计划和文件名
  * @param stagedPath 工作稿的绝对路径
- * @param planPath 已校验的正式计划路径
+ * @param planRef 已校验的正式计划引用
  */
-export function isPlanRevisionFor(stagedPath: string, planPath: string): boolean {
-    return dirname(stagedPath) === revisionDirectory(planPath)
+export function isPlanRevisionFor(stagedPath: string, planRef: string): boolean {
+    return dirname(stagedPath) === revisionDirectory(planRef)
         && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/.test(basename(stagedPath))
         && existsSync(stagedPath);
 }
@@ -1458,7 +1456,7 @@ export function readPlanRow(root: string, slug: string, key: string) {
  * @param row 方案及前件编号
  */
 export function storedSnapshot(slug: string, row: ReturnType<typeof planRow>) {
-    const planPath = formatPlanRef(slug, row.plan_key);
+    const planRef = formatPlanRef(slug, row.plan_key);
     try {
         const sections = Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field], i) => [field, row[BASE_COLUMNS[i]!]]));
         let body = replacePlanBase("", {
@@ -1487,9 +1485,9 @@ export function storedSnapshot(slug: string, row: ReturnType<typeof planRow>) {
         if (row.review_report !== null) {
             body = replaceReviewReport(body, row.review_report);
         }
-        return {planPath, body, ...parsePlan(body)};
+        return {planPath: planRef, body, ...parsePlan(body)};
     } catch (error) {
-        throw new Error(`INVALID_PLAN_ARTIFACT: ${planPath}: ${(error as Error).message}`);
+        throw new Error(`INVALID_PLAN_ARTIFACT: ${planRef}: ${(error as Error).message}`);
     }
 }
 
@@ -1505,11 +1503,11 @@ export function readStoredPlan(root: string, ref: string) {
 
 /**
  * 读取并解析当前项目中的规范计划
- * @param rawPlanPath 规范计划路径
+ * @param rawPlanRef 正式计划引用
  * @returns 固定字段顺序的计划快照
  */
-export function snapshotDurablePlan(rawPlanPath: string) {
-    return readStoredPlan(paraxStateRoot(), validateExistingPlanPath(rawPlanPath));
+export function snapshotDurablePlan(rawPlanRef: string) {
+    return readStoredPlan(paraxStateRoot(), validateExistingPlanRef(rawPlanRef));
 }
 
 /**
@@ -1575,7 +1573,7 @@ export function mockupPaths(root: string, slug: string, targets: string[]): stri
 /**
  * 校验工作稿属于当前项目及指定的源计划
  * @param rawPath 工作稿路径
- * @param source 已选中的正式计划路径
+ * @param source 已选中的正式计划引用
  */
 export function validateStagedPlanPath(rawPath: string, source?: string): string {
     const path = resolve(rawPath);
@@ -1600,18 +1598,18 @@ export function validatedFields(body: string) {
 
 /**
  * 在锁内校验并原子改写完整计划
- * @param planPath 计划文件路径
+ * @param stagedPath 工作稿路径
  * @param replace 计划替换函数
  */
 export function rewritePlan(
-    planPath: string,
+    stagedPath: string,
     replace: (plan: string) => string,
 ): void {
-    withFileLock(planPath, "parax plan artifact", () => {
-        const plan = readPlanFile(planPath, "PLAN");
+    withFileLock(stagedPath, "parax plan artifact", () => {
+        const plan = readPlanFile(stagedPath, "PLAN");
         validatedFields(plan);
         const next = replace(plan);
         validatedFields(next);
-        writeFileAtomic(planPath, next, lstatSync(planPath).mode & 0o777);
+        writeFileAtomic(stagedPath, next, lstatSync(stagedPath).mode & 0o777);
     });
 }

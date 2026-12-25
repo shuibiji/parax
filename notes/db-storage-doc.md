@@ -120,7 +120,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A[Planning operation] --> B{Read only?}
+    A[Project data operation] --> B{Read only?}
     B -->|Yes| R[Deferred snapshot: project and current user]
     R -->|Found| Q[Read project records]
     R -->|Missing| N[Return null]

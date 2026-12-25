@@ -3,7 +3,7 @@
  * @fileoverview 解析并分发阶段任务命令
  */
 
-import {aggregateIntoPlan, publishBatch, readBatch, repositoryRoot} from "../lib/services/phase-tasks";
+import {aggregatePhaseTasksIntoPlan, publishPhaseTaskBatch, readPhaseTaskBatch, repositoryRoot} from "../lib/services/phase-tasks";
 
 /**
  * 执行阶段任务命令
@@ -15,17 +15,17 @@ function dispatch(argv: readonly string[]): number {
         const root = repositoryRoot();
         const command = argv[0] ?? "";
         if (command === "publish" && argv.length === 4) {
-            const path = publishBatch(argv[1]!, argv[2]!, argv[3]!, root);
-            process.stdout.write(`PHASE_TASKS_PUBLISHED=${path}\n`);
+            const runId = publishPhaseTaskBatch(argv[1]!, argv[2]!, argv[3]!, root);
+            process.stdout.write(`PHASE_TASKS_PUBLISHED=${runId}\n`);
             return 0;
         }
         if (command === "aggregate-staged" && argv.length >= 3) {
-            const status = aggregateIntoPlan(argv[1]!, argv[2]!, root, argv.slice(3));
+            const status = aggregatePhaseTasksIntoPlan(argv[1]!, argv[2]!, root, argv.slice(3));
             process.stdout.write(`PHASE_TASKS_AGGREGATED=${status}\n`);
             return 0;
         }
         if (command === "read" && argv.length === 2) {
-            const batch = readBatch(root, argv[1]!);
+            const batch = readPhaseTaskBatch(root, argv[1]!);
             process.stdout.write(`${JSON.stringify(batch)}\n`);
             return 0;
         }

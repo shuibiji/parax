@@ -16,7 +16,7 @@ import {
     readImplementationTaskDrafts,
     readUtf8File,
     replaceImplementationTasks,
-    isPlanRevisionFor, validateExistingPlanPath, readStoredPlan,
+    isPlanRevisionFor, validateExistingPlanRef, readStoredPlan,
 } from "./plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 import {gitOutput} from "../git-repo.ts";
@@ -84,20 +84,20 @@ function readText(path: string, label: string): string {
 }
 
 /**
- * 校验受管计划任务来源路径
- * @param rawPath 待检查路径
- * @param planPath 绑定的正式计划路径
- * @returns 规范任务来源路径
+ * 校验阶段任务来自正式计划或其工作稿
+ * @param rawPath 待检查的计划引用或工作稿路径
+ * @param planRef 绑定的正式计划引用
+ * @returns 正式计划引用或工作稿绝对路径
  */
 function validateTaskSourcePath(
     rawPath: string,
-    planPath: string,
+    planRef: string,
 ): string {
-    const sourcePath = rawPath === planPath ? rawPath : resolve(rawPath);
-    if (sourcePath === planPath) {
+    const sourcePath = rawPath === planRef ? rawPath : resolve(rawPath);
+    if (sourcePath === planRef) {
         return sourcePath;
     }
-    if (!isPlanRevisionFor(sourcePath, planPath)) {
+    if (!isPlanRevisionFor(sourcePath, planRef)) {
         throw new Error("PHASE_TASKS: INVALID_TASK_SOURCE_PATH");
     }
     return sourcePath;
@@ -286,7 +286,7 @@ function tasksFromSource(
  * 判断已有任务批次是否与本次发布内容一致
  * @param batch 已校验的阶段任务批次
  * @param phase 当前阶段
- * @param plan 计划文件名
+ * @param planKey 方案编号
  * @param commit 当前提交
  * @param branch 当前分支
  * @param tasks 当前阶段任务
@@ -295,14 +295,14 @@ function tasksFromSource(
 function batchMatches(
     batch: PhaseTaskBatch,
     phase: PlanReviewPhase,
-    plan: string,
+    planKey: string,
     commit: string,
     branch: string,
     tasks: ReturnType<typeof tasksFromSource>,
 ): boolean {
     if (
         batch.metadata.phase !== phase
-        || batch.metadata.plan !== plan
+        || batch.metadata.plan !== planKey
         || batch.metadata.commit !== commit
         || batch.metadata.branch !== branch
         || batch.tasks.length !== tasks.length
@@ -327,7 +327,7 @@ function batchMatches(
  * @param root 仓库根目录
  * @param runId 批次号
  */
-export function readBatch(root: string, runId: string): PhaseTaskBatch {
+export function readPhaseTaskBatch(root: string, runId: string): PhaseTaskBatch {
     assertAbsoluteStateRoot();
     const batch = withProjectRead(paraxStateRoot(), deriveSlug(root, false), (db, id) =>
         batches(db, id, "t.run_id = ?", [runId])[0]);
@@ -340,33 +340,33 @@ export function readBatch(root: string, runId: string): PhaseTaskBatch {
 /**
  * 发布当前阶段的任务批次
  * @param phaseName 评审阶段名称
- * @param planRef 正式计划引用
- * @param source 任务来源路径
+ * @param rawPlanRef 正式计划引用
+ * @param source 正式计划引用或工作稿路径
  * @param root 仓库根目录
  */
-export function publishBatch(phaseName: string, planRef: string, source: string, root: string): string {
+export function publishPhaseTaskBatch(phaseName: string, rawPlanRef: string, source: string, root: string): string {
     const phase = parsePhase(phaseName);
-    const planPath = validateExistingPlanPath(planRef);
-    const sourcePath = validateTaskSourcePath(source, planPath);
-    const plan = basename(planPath);
+    const planRef = validateExistingPlanRef(rawPlanRef);
+    const sourcePath = validateTaskSourcePath(source, planRef);
+    const planKey = basename(planRef);
     const commit = currentCommit(root);
     const branch = currentBranch(root);
-    const {slug} = parsePlanRef(planPath);
-    readPlanRow(paraxStateRoot(), slug, plan);
-    const stagedTasks = sourcePath === planPath ? null : tasksFromSource(readText(sourcePath, "Plan"), phase);
+    const {slug} = parsePlanRef(planRef);
+    readPlanRow(paraxStateRoot(), slug, planKey);
+    const stagedTasks = sourcePath === planRef ? null : tasksFromSource(readText(sourcePath, "Plan"), phase);
     return withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
-        const current = planRow(db, projectId, plan);
+        const current = planRow(db, projectId, planKey);
         const tasks = stagedTasks ?? tasksFromSource(storedSnapshot(slug, current), phase);
         const [latest] = batches(db, projectId, `t.run_id = (
             SELECT run_id FROM parax_phase_tasks WHERE project_id = ? AND plan_id = ? AND phase = ?
             ORDER BY rowid DESC LIMIT 1)`, [projectId, current.id, phase]);
-        if (latest && batchMatches(latest, phase, plan, commit, branch, tasks)) {
+        if (latest && batchMatches(latest, phase, planKey, commit, branch, tasks)) {
             return latest.path;
         }
-        const path = newId();
+        const runId = newId();
         const now = utcNow();
         const values = (tasks.length ? tasks : [null]).map((task, i) => [
-            newId(), user, now, user, now, projectId, path, task ? "task" : "empty-run", task ? i + 1 : 0,
+            newId(), user, now, user, now, projectId, runId, task ? "task" : "empty-run", task ? i + 1 : 0,
             phase, current.id, branch, commit, task?.priority ?? null, task?.component ?? "", JSON.stringify(task?.files ?? []),
             task?.effortHuman ?? "", task?.effortCc ?? "", task?.title ?? "", task?.sourceFinding ?? "", task?.verify ?? "",
         ]);
@@ -374,14 +374,14 @@ export function publishBatch(phaseName: string, planRef: string, source: string,
             (id, created_by, created_at, updated_by, updated_at, project_id, run_id, record_kind, task_order,
              phase, plan_id, branch, commit_sha, priority, component, files_json, effort_human, effort_cc, title, source_finding, verify)`,
         "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", values);
-        return path;
+        return runId;
     });
 }
 
 /**
  * 选择每个阶段最新且仍然适用的任务
  * @param taskBatches 已校验的各阶段任务批次
- * @param plan 选定计划文件名
+ * @param planKey 选定的方案编号
  * @param branch 当前分支
  * @param commits 最近提交集合
  * @param phases 本次适用阶段
@@ -389,13 +389,13 @@ export function publishBatch(phaseName: string, planRef: string, source: string,
  */
 function selectTasks(
     taskBatches: readonly PhaseTaskBatch[],
-    plan: string,
+    planKey: string,
     branch: string,
     commits: ReadonlySet<string>,
     phases: readonly PlanReviewPhase[],
 ): ImplementationTaskDraft[] {
     const applicable = taskBatches.filter((batch) => (
-        batch.metadata.plan === plan
+        batch.metadata.plan === planKey
         && batch.metadata.branch === branch
         && commits.has(batch.metadata.commit)
         && phases.includes(batch.metadata.phase)
@@ -454,15 +454,15 @@ function mergeTasks(groups: Array<{phase: PlanReviewPhase; tasks: Implementation
 
 /**
  * 汇总各阶段的任务批次，生成写入计划所需的数据
- * @param planPath 规范计划路径
+ * @param planRef 正式计划引用
  * @param root 仓库最上层目录
  * @param operands 适用阶段名称，或本轮阶段名称与暂存输入路径对
  * @returns 任务列表和空任务说明
  */
 function aggregateBatches(
-    planPath: string, root: string, operands: readonly string[],
+    planRef: string, root: string, operands: readonly string[],
 ) {
-    readStoredPlan(paraxStateRoot(), planPath);
+    readStoredPlan(paraxStateRoot(), planRef);
     let tasks: ImplementationTaskDraft[];
     if (operands[1]?.endsWith(".json")) {
         const groups = [];
@@ -486,32 +486,33 @@ function aggregateBatches(
         tasks = mergeTasks(groups);
     } else {
         const phases = operands.length === 0 ? PLAN_REVIEW_PHASES : operands.map(parsePhase);
-        const history = withProjectRead(paraxStateRoot(), parsePlanRef(planPath).slug, (db, id) =>
-            batches(db, id, "p.plan_key = ?", [basename(planPath)])) ?? [];
-        tasks = selectTasks(history, basename(planPath), currentBranch(root), recentCommits(root), phases);
+        const planKey = basename(planRef);
+        const history = withProjectRead(paraxStateRoot(), parsePlanRef(planRef).slug, (db, id) =>
+            batches(db, id, "p.plan_key = ?", [planKey])) ?? [];
+        tasks = selectTasks(history, planKey, currentBranch(root), recentCommits(root), phases);
     }
     return {tasks, placeholder: tasks.length ? null : "No tasks emitted from any review phase for this Plan."};
 }
 
 /**
  * 将严格聚合结果合并进完整暂存计划
- * @param planRef 正式计划引用
+ * @param rawPlanRef 正式计划引用
  * @param stagedPath 完整暂存计划路径
  * @param root 仓库最上层目录
  * @param operands 适用阶段或阶段与暂存输入路径对
  * @returns 聚合状态
  */
-export function aggregateIntoPlan(
-    planRef: string,
+export function aggregatePhaseTasksIntoPlan(
+    rawPlanRef: string,
     stagedPath: string,
     root: string,
     operands: readonly string[],
 ): "tasks" | "empty" {
-    const planPath = validateExistingPlanPath(planRef);
-    if (!isPlanRevisionFor(resolve(stagedPath), planPath)) {
+    const planRef = validateExistingPlanRef(rawPlanRef);
+    if (!isPlanRevisionFor(resolve(stagedPath), planRef)) {
         throw new Error("PHASE_TASKS: INVALID_PLAN_REVISION");
     }
-    const input = aggregateBatches(planPath, root, operands);
+    const input = aggregateBatches(planRef, root, operands);
     try {
         rewritePlan(validateStagedPlanPath(stagedPath), (plan) => replaceImplementationTasks(plan, input.tasks, input.placeholder));
     } catch (error) {

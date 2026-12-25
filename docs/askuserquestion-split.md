@@ -141,7 +141,7 @@ host's format for each question.
 
 ## Worked example: 5 plan-eng-review risks
 
-An /plan-eng-review finds 5 technical risks that each need a user decision:
+A `plan-eng-review` run finds 5 technical risks that each need a user decision:
 
 - E1) Missing cache layer — N+1 under load (~3 days, blocking)
 - E2) No retry on external API (~1 day, data-loss risk on 5xx)
@@ -168,7 +168,7 @@ got to weigh in on E5.
 
 ## Worked example: 6 review findings
 
-A /review surfaces 6 code findings that each need a user decision:
+A `review` run surfaces 6 code findings that each need a user decision:
 
 - E1) SQL injection in query builder (~1h, critical)
 - E2) Missing null check causes white screen (~30min, critical)

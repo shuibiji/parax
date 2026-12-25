@@ -23,12 +23,12 @@ export type ShipQaDecision = {action: "exempt_no_run"} | {action: "stop_error"; 
  * 读取正式方案当前关联的用例和批准图
  * @param stateRoot 状态根目录
  * @param slug 项目代号
- * @param planPath 所选正式方案引用
+ * @param planRef 所选正式方案引用
  */
-export function qaPlanInputs(stateRoot: string, slug: string, planPath: string) {
-    const ref = projectPlanRef(planPath, slug);
+export function qaPlanInputs(stateRoot: string, slug: string, planRef: string) {
+    const ref = projectPlanRef(planRef, slug);
     if (!ref) {
-        throw new Error(`Invalid Plan reference: ${planPath}`);
+        throw new Error(`Invalid Plan reference: ${planRef}`);
     }
     const plan = readPlanRow(stateRoot, slug, ref.planKey);
     const {body, approvedMockups} = storedSnapshot(slug, plan);
@@ -48,12 +48,12 @@ export function decideShipQaReuse(input: {
     stateRoot: string; slug: string; repoRoot: string; planPath: string | null;
     sameRoundRunId: string | null; targetRevision: string | null; needsCurrent: boolean;
 }): ShipQaDecision {
-    const {stateRoot, slug, repoRoot, planPath, sameRoundRunId, targetRevision, needsCurrent} = input;
-    if (planPath === null) {
+    const {stateRoot, slug, repoRoot, planPath: planRef, sameRoundRunId, targetRevision, needsCurrent} = input;
+    if (planRef === null) {
         return {action: "exempt_no_run"};
     }
     try {
-        const {plan, casePath, designPaths} = qaPlanInputs(stateRoot, slug, planPath);
+        const {plan, casePath, designPaths} = qaPlanInputs(stateRoot, slug, planRef);
         if (!casePath) {
             return {action: "exempt_no_run"};
         }
@@ -64,7 +64,7 @@ export function decideShipQaReuse(input: {
         if (run.owner !== "ship" || run.state !== "finalized") {
             return {action: "stop_error", error: `Expected a finalized Ship QA run: ${sameRoundRunId}`};
         }
-        if (run.plan?.path !== planPath) {
+        if (run.plan?.path !== planRef) {
             return {action: "stop_error", error: "Ship QA does not belong to the selected Plan"};
         }
         const row = withProjectRead(stateRoot, slug, (db, project) => caseUpdate(db, project, plan.id));
