@@ -10,7 +10,7 @@ export type SupportedImageMimeType = "image/png" | "image/jpeg" | "image/webp";
 /**
  * 图片文件的稳定元数据
  */
-export interface ImageMetadata {
+interface ImageMetadata {
     mimeType: SupportedImageMimeType;
     width: number;
     height: number;
@@ -48,7 +48,7 @@ function pngDimensions(bytes: Buffer): {width: number; height: number} | null {
     if (!bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
         return null;
     }
-    if (bytes.length < 24 || bytes.subarray(12, 16).toString("ascii") !== "IHDR") {
+    if (bytes.length < 24 || bytes.subarray(12, 16).toString("latin1") !== "IHDR") {
         throw new Error("invalid PNG image: IHDR is missing or truncated");
     }
     return dimensions(bytes.readUInt32BE(16), bytes.readUInt32BE(20), "PNG");
@@ -141,15 +141,16 @@ function webpDimensions(bytes: Buffer): {width: number; height: number} | null {
 }
 
 /**
- * 读取图片文件的类型和尺寸
- * @param path 图片文件路径
+ * 读取图片的类型和尺寸
+ * @param source 图片文件路径或已读取的图片字节
  * @returns 图片元数据
  */
-export function readImageMetadata(path: string): ImageMetadata {
-    if (!statSync(path).isFile()) {
-        throw new Error(`image path is not a file: ${path}`);
+export function readImageMetadata(source: string | Buffer): ImageMetadata {
+    const fromFile = typeof source === "string";
+    if (fromFile && !statSync(source).isFile()) {
+        throw new Error(`image path is not a file: ${source}`);
     }
-    const bytes = readFileSync(path);
+    const bytes = fromFile ? readFileSync(source) : source;
     const png = pngDimensions(bytes);
     if (png) {
         return {...png, mimeType: "image/png"};

@@ -338,12 +338,32 @@ export const codexDriver = {
 } satisfies AgentDriver & {probeModel: typeof probeModel};
 
 /**
+ * 按设计需求生成图片并返回 Codex 回执
+ * @param prompt 图片需求
+ * @param outputPath 最终图片路径
+ * @param repoRoot 仓库根目录
+ */
+export function runCodexImagegenBrief(prompt: string, outputPath: string, repoRoot: string) {
+    const wrappedPrompt = [
+        "Use the current Codex host's built-in $imagegen skill for this request.",
+        `Generate one new PNG image, then move or copy the selected result to this exact path: ${outputPath}`,
+        "Replace the file at that path if it already exists; do not select an old image as the generated result.",
+        `Your final completed response must contain exactly one line: PARAX_IMAGE_SAVED=${outputPath}`,
+        "Do not emit that marker until the image file exists.",
+        "",
+        "Image brief:",
+        prompt,
+    ].join("\n");
+    return runCodexImagegen(wrappedPrompt, outputPath, repoRoot);
+}
+
+/**
  * 执行调用方提供的完整图片请求并核对指定的 PNG 文件
  * @param prompt 含图片标记约定的原生请求
  * @param outputPath 目标文件
  * @param repoRoot 仓库根目录
  */
-export function runCodexImagegen(prompt: string, outputPath: string, repoRoot: string) {
+function runCodexImagegen(prompt: string, outputPath: string, repoRoot: string) {
     const check = probe();
     if (!check.available) {
         const status = check.exitCode === AGENT_CHECK_EXIT.AUTH_FAILED ? AGENT_RUN_STATUS.AUTH_FAILED : AGENT_RUN_STATUS.UNAVAILABLE;

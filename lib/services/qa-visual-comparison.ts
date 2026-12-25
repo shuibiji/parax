@@ -11,16 +11,23 @@ import {randomUUID} from "node:crypto";
 import {
     chmodSync,
     copyFileSync,
+    existsSync,
     mkdirSync,
+    mkdtempSync,
     readFileSync,
     realpathSync,
     renameSync,
     rmSync,
+    writeFileSync,
 } from "node:fs";
-import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {dirname, isAbsolute, join, resolve} from "node:path";
 
 import {MAX_SCREENSHOT_DIMENSION} from "../browser/browser-commands.ts";
-import {QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED} from "./qa.ts";
+import {codexChildEnv} from "../agents/codex.ts";
+import {paraxStateRoot} from "../config/settings.ts";
+import {
+    COMMIT_ID, exactFields, inside, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir, visualLocation,
+} from "./qa-common.ts";
 import {readImageMetadata, type SupportedImageMimeType} from "../image-metadata.ts";
 
 // 视觉比较的最终状态
@@ -36,7 +43,7 @@ interface VisualDifference {
 }
 
 // 视觉比较器生成的分析结果
-export interface VisualComparisonAnalysis {
+interface VisualComparisonAnalysis {
     matchScore: number;
     differences: VisualDifference[];
     summary: string;
@@ -113,8 +120,6 @@ const IMAGE_EXTENSIONS: Record<SupportedImageMimeType, string> = {
     "image/jpeg": ".jpg",
     "image/webp": ".webp",
 };
-// Git 提交摘要的格式
-const COMMIT = /^[a-f0-9]{40}$/;
 // 持久化对象的固定字段
 const ARTIFACT_FIELDS = [
     "version",
@@ -160,44 +165,89 @@ const RESULT_FIELDS = [
 const ANALYSIS_FIELDS = ["matchScore", "differences", "summary"] as const;
 const DIFFERENCE_FIELDS = ["area", "description", "severity"] as const;
 
-/**
- * 判断未知值是否为普通记录对象
- *
- * @param value 待检查的值
- * @returns 值是否为普通记录对象
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+// Codex 视觉分析输出结构
+const ANALYSIS_SCHEMA = {
+    type: "object",
+    additionalProperties: false,
+    required: ["matchScore", "differences", "summary"],
+    properties: {
+        matchScore: {type: "integer", minimum: 0, maximum: 100},
+        differences: {
+            type: "array",
+            items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["area", "description", "severity"],
+                properties: {
+                    area: {type: "string", minLength: 1},
+                    description: {type: "string", minLength: 1},
+                    severity: {type: "string", enum: ["high", "medium", "low"]},
+                },
+            },
+        },
+        summary: {type: "string", minLength: 1},
+    },
+};
 
 /**
- * 判断对象是否恰好包含指定字段
- * @param value 待检查对象
- * @param fields 固定字段集合
- * @returns 字段集合是否完全一致
+ * 调用本地 Codex 比较目标图和当前截图
+ * @param targetPath 目标图片路径
+ * @param screenshotPath 当前截图路径
+ * @returns 视觉分析或不可用原因
  */
-function exactFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
-    const actual = Object.keys(value).sort();
-    const expected = [...fields].sort();
-    return actual.length === expected.length
-        && expected.every((field, index) => actual[index] === field);
-}
-
-/**
- * 判断子路径是否位于指定父目录内
- *
- * @param parent 父目录的绝对路径
- * @param child 待检查的子路径
- * @returns 子路径是否未越出父目录
- */
-function inside(parent: string, child: string): boolean {
-    const relativePath = relative(parent, child);
-    return relativePath === ""
-        || (
-            relativePath !== ".."
-            && !relativePath.startsWith(`..${sep}`)
-            && !isAbsolute(relativePath)
-        );
+export function codexAnalysis(
+    targetPath: string,
+    screenshotPath: string,
+): {analysis?: VisualComparisonAnalysis; reason?: string} {
+    const env = codexChildEnv();
+    if (!Bun.which("codex", {PATH: env.PATH})) {
+        return {reason: "codex_cli_unavailable"};
+    }
+    const tempBase = join(paraxStateRoot(), "tmp");
+    mkdirSync(tempBase, {recursive: true, mode: 0o700});
+    const temp = mkdtempSync(join(tempBase, "visual-compare-"));
+    const schemaPath = join(temp, "schema.json");
+    const outputPath = join(temp, "result.json");
+    writeFileSync(schemaPath, `${JSON.stringify(ANALYSIS_SCHEMA)}\n`, {mode: 0o600});
+    const prompt = [
+        "Compare the first attached image, the approved UI target, with the second attached image, the current implementation.",
+        "Judge layout, typography, colors, spacing, content, and UI state.",
+        "Ignore anti-aliasing and sub-pixel rendering differences.",
+        "Use high severity for a difference immediately noticeable to a user,"
+        + " medium for a clear close-inspection difference, and low for minor pixel-level drift.",
+        "Return only the JSON required by the supplied schema. Do not inspect source code or use repository files.",
+    ].join("\n");
+    try {
+        const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
+        const result = Bun.spawnSync([
+            "codex", "exec", "-", "-s", "read-only", "--ephemeral", "--ignore-rules", "--skip-git-repo-check",
+            "-c", "web_search=\"cached\"",
+            "--image", targetPath, screenshotPath,
+            "--output-schema", schemaPath,
+            "--output-last-message", outputPath,
+        ], {
+            stdin: Buffer.from(prompt),
+            env,
+            stdout: "pipe",
+            stderr: "pipe",
+            timeout,
+            killSignal: "SIGKILL",
+        });
+        if (result.exitCode !== 0 || !existsSync(outputPath)) {
+            return {reason: `codex_cli_failed_${result.exitCode ?? "signal"}`};
+        }
+        try {
+            return {
+                analysis: JSON.parse(readFileSync(outputPath, "utf8")) as VisualComparisonAnalysis,
+            };
+        } catch {
+            return {reason: "codex_output_invalid"};
+        }
+    } catch {
+        return {reason: "codex_cli_spawn_failed"};
+    } finally {
+        rmSync(temp, {recursive: true, force: true});
+    }
 }
 
 /**
@@ -219,17 +269,13 @@ function safeSegment(value: string): string {
  * @param ownerId 产物中声明的运行标识
  */
 function location(runDir: string, ownerId?: string) {
-    const directory = resolve(runDir);
-    const qaDir = dirname(dirname(directory));
-    const project = dirname(dirname(qaDir));
-    const root = dirname(dirname(project));
-    const slug = basename(project);
-    const id = basename(qaDir);
+    const scope = visualLocation(runDir);
+    const {directory, root, slug, id} = scope;
     if ((ownerId !== undefined && id !== ownerId)
-        || directory !== join(projectStateDir(root, slug), QA_RUNS_DIR, id, "evidence", "visual")) {
+        || directory !== visualEvidenceDir(join(projectStateDir(root, slug), QA_RUNS_DIR, id))) {
         throw new Error("QA visual comparison directory is invalid");
     }
-    return {root, slug, id, directory};
+    return scope;
 }
 
 /**
@@ -249,7 +295,7 @@ function validContext(value: unknown): value is VisualComparisonContext {
             && typeof value.casePath === "string"
             && value.casePath === value.plan.replace("parax-plan:", "parax-case:")
             && typeof value.commit === "string"
-            && COMMIT.test(value.commit)
+            && COMMIT_ID.test(value.commit)
             && typeof value.dirty === "boolean";
     } catch {
         return false;

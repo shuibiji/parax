@@ -19,9 +19,9 @@ import {
 } from "../lib/config/settings.ts";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
-import {execCodexImagegenToStdout} from "./parax-codex.ts";
-import {codexAnalysis} from "./parax-visual-compare.ts";
-import {normalizeAnalysis, resultStatus} from "../lib/services/qa-visual-comparison.ts";
+import {runCodexImagegenBrief} from "../lib/agents/codex.ts";
+import {AGENT_RUN_STATUS} from "../lib/agents/driver.ts";
+import {codexAnalysis, normalizeAnalysis, resultStatus} from "../lib/services/qa-visual-comparison.ts";
 import {
     clearPendingFeedback,
     listDesignApprovals,
@@ -674,7 +674,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "imagegen") {
-        return execCodexImagegenToStdout(args.brief, args.output, repositoryRoot().cwd);
+        const result = runCodexImagegenBrief(args.brief, args.output, repositoryRoot().cwd);
+        process.stdout.write(JSON.stringify(result));
+        return result.status === AGENT_RUN_STATUS.OK ? 0 : 1;
     }
     if (args.cmd === "verify") {
         const mockup = resolve(args.mockup);

@@ -6,8 +6,9 @@ import {closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync} fro
 import {isAbsolute, join} from "node:path";
 
 import {PARAX_ENV} from "../config/settings.ts";
+import {isProcessAlive} from "../platform/process.ts";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery.ts";
-import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, removeDesignDaemonState, verifyDesignDaemonIdentity, type DesignDaemonState} from "./design-daemon-state.ts";
+import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, readDesignDaemonState, removeDesignDaemonState, verifyDesignDaemonIdentity, type DesignDaemonState} from "./design-daemon-state.ts";
 
 // 守护进程启动等待上限
 const START_TIMEOUT_MS = 8_000;
@@ -24,14 +25,14 @@ export interface EnsuredDesignDaemon {
 }
 
 // 本次发布成功返回的看板信息
-export interface PublishedDesignBoard {
+interface PublishedDesignBoard {
     id: string;
     url: string;
     sourceDir: string;
 }
 
 // 内存中托管的看板摘要
-export interface ListedDesignBoard {
+interface ListedDesignBoard {
     id: string;
     sourceDir: string;
     state: "serving" | "regenerating" | "done";

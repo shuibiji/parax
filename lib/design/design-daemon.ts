@@ -9,7 +9,7 @@ import {parseDesignFeedback, writeDesignFeedback} from "./design-records.ts";
 import {DESIGN_DAEMON_MARKER, removeDesignDaemonState, writeDesignDaemonState} from "./design-daemon-state.ts";
 
 // 设计看板在守护进程中的状态
-export type DesignBoardState = "serving" | "regenerating" | "done";
+type DesignBoardState = "serving" | "regenerating" | "done";
 
 // 守护进程内存中的看板
 interface HostedBoard {
@@ -23,7 +23,7 @@ interface HostedBoard {
 }
 
 // 设计守护进程 HTTP 运行时配置
-export interface DesignDaemonRuntimeOptions {
+interface DesignDaemonRuntimeOptions {
     runtimeVersion: string;
     maxBoards?: number;
     idleMs?: number;
@@ -43,7 +43,7 @@ export interface DesignDaemonRuntimeOptions {
 }
 
 // 设计守护进程 HTTP 运行时
-export interface DesignDaemonRuntime {
+interface DesignDaemonRuntime {
     /**
      * 处理本地请求
      * @param request HTTP 请求
@@ -314,7 +314,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
 }
 
 // 已启动守护进程的连接与停止句柄
-export interface StartedDesignDaemon {
+interface StartedDesignDaemon {
     port: number;
     /**
      * 停止守护进程并清理发现文件

@@ -65,7 +65,7 @@ const DESIGN_DECISION_FIELDS = ["date", "decision", "rationale"] as const;
 /**
  * 设计系统产物检查结果
  */
-export type DesignSystemInspection =
+type DesignSystemInspection =
     | {status: "missing"}
     | {status: "canonical"; design: ParsedDesignSystem}
     | {status: "invalid"; errors: string[]};

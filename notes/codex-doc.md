@@ -152,7 +152,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-sessio
 
 ### Adapter and Command Shapes
 
-业务入口为 `bin/parax-agent.ts --host <host>`。Claude 和 AGY 默认选 Codex，Codex 默认选 Claude，可用 `parax config review` 更改。有前置预检时，后续 `run <mode>`、`review`、`consult`、`reset-session` 都紧跟 `--agent "$REVIEW_AGENT"`，以 `preflight.agent` 为准。目标限 `claude`、`codex`、`agy` 且排除当前宿主；失败返回实际回执，不再尝试第三家。自动调用沿用 `codex_reviews` 开关，显式入口用 `PARAX_CODEX_EXPLICIT=1`。原生调用、探测、续跑和图片处理复用 `lib/agents/`。`bin/parax-codex.ts` 保留原入口和 `$imagegen`，只转发 Codex 请求。
+业务入口为 `bin/parax-agent.ts --host <host>`。Claude 和 AGY 默认选 Codex，Codex 默认选 Claude，可用 `parax config review` 更改。有前置预检时，后续 `run <mode>`、`review`、`consult`、`reset-session` 都紧跟 `--agent "$REVIEW_AGENT"`，以 `preflight.agent` 为准。目标限 `claude`、`codex`、`agy` 且排除当前宿主；失败返回实际回执，不再尝试第三家。自动调用沿用 `codex_reviews` 开关，显式入口用 `PARAX_CODEX_EXPLICIT=1`。原生调用、探测、续跑和图片处理复用 `lib/agents/`。`lib/agents/codex.ts` 负责封装和执行 `$imagegen` 请求，`bin/parax-design.ts` 输出图片回执。`bin/parax-codex.ts` 仅将 Codex 命令行请求转发给 `bin/parax-agent.ts`。
 
 `preflight` 探测当前目标；`run`、`review`、`consult` 执行业务，`consult --agent "$REVIEW_AGENT" --resume <session-id>` 续接确认过的会话，`reset-session` 清除当前项目所选目标的指针。Claude、AGY 用完整差异和提示评审；下表的原生命令列只描述 Codex 目标。`detect` 取基线与 HEAD 的共同祖先，检查到 HEAD 的提交变化，再检查暂存、未暂存及未跟踪文件；失败保留 Git 诊断；`run` 和 `consult --resume` 在执行后共用内部事件解析与诊断。`run <mode> --agent "$REVIEW_AGENT"` 和 `consult --agent "$REVIEW_AGENT" --resume <session-id>` 供各调用方使用，独立入口在相同命令上表达原生范围、明确模型和续接深度；其他 Skill 的调用顺序和默认时限按各自合同。未知旗标报错；自定义模式和普通尾部位置参数保留。模型缓存和指针使用绝对状态根，HOME 为空时回落系统主目录。
 

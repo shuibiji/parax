@@ -103,12 +103,18 @@ describe("design comparison board", () => {
         }
         const zeroWidth = Buffer.from(TINY_PNG);
         zeroWidth.writeUInt32BE(0, 16);
-        for (const bytes of [TINY_PNG.subarray(0, 23), zeroWidth]) {
+        const invalidHeader = Buffer.from(TINY_PNG);
+        invalidHeader[12] = 0xc9;
+        const jpeg = Buffer.from("ffd8ffc00011080003000203011100021100031100ffd9", "hex");
+        for (const bytes of [TINY_PNG.subarray(0, 23), zeroWidth, invalidHeader, jpeg]) {
             writeFileSync(b!, bytes);
-            expect(() => generateDesignBoardHtml([b!])).toThrow("valid PNG");
+            expect(() => generateDesignBoardHtml([b!])).toThrow(`design board image must be a valid PNG: ${b}`);
         }
         writeFileSync(b!, Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
         expect(() => generateDesignBoardHtml([a!, b!, c!])).toThrow();
+        rmSync(b!);
+        fs.mkdirSync(b!);
+        expect(() => generateDesignBoardHtml([b!])).toThrow(`image path is not a file: ${b}`);
     });
 
     test("feedback accepts partial ratings and preserves original A-H labels", () => {

@@ -9,7 +9,8 @@ import {join} from "node:path";
 
 import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-records.ts";
 import {ensureDesignDaemon, stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
-import {designDaemonPaths, isProcessAlive} from "../lib/design/design-daemon-state.ts";
+import {designDaemonPaths} from "../lib/design/design-daemon-state.ts";
+import {isProcessAlive} from "../lib/platform/process.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
 
 let root = "";

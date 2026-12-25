@@ -4,8 +4,7 @@
 import fs from "node:fs";
 import {basename} from "node:path";
 
-// PNG 文件签名
-const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
+import {readImageMetadata} from "../image-metadata.ts";
 
 /**
  * 生成包含真实图片和反馈控件的对比板
@@ -31,8 +30,13 @@ export function generateDesignBoardHtml(images: readonly string[]): string {
             throw new Error(`image path is not a file: ${image}`);
         }
         const bytes = fs.readFileSync(image);
-        if (bytes.length < 24 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)
-            || bytes.toString("latin1", 12, 16) !== "IHDR" || !bytes.readUInt32BE(16) || !bytes.readUInt32BE(20)) {
+        let isPng: boolean;
+        try {
+            isPng = readImageMetadata(bytes).mimeType === "image/png";
+        } catch {
+            isPng = false;
+        }
+        if (!isPng) {
             throw new Error(`design board image must be a valid PNG: ${image}`);
         }
         return `<article class="variant" data-variant="${label}">

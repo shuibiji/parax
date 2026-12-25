@@ -123,7 +123,7 @@ export function verifyDesignDaemonIdentity(pid: number, marker: string): boolean
 /**
  * 设计守护进程的独占锁
  */
-export interface DesignDaemonLock {
+interface DesignDaemonLock {
     release(): void;
 }
 

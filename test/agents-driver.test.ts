@@ -8,8 +8,8 @@ import {delimiter, join} from "node:path";
 import {AGENT_NAMES, resolveExternalAgent, runtimeBinEnv} from "../lib/agents/driver";
 import {agyDriver} from "../lib/agents/agy";
 import {claudeDriver} from "../lib/agents/claude";
-import {codexDriver, runCodexImagegen} from "../lib/agents/codex";
-import {codexAnalysis} from "../bin/parax-visual-compare";
+import {codexDriver, runCodexImagegenBrief} from "../lib/agents/codex";
+import {codexAnalysis} from "../lib/services/qa-visual-comparison";
 import agy from "./fixtures/agy-exec-ok.json";
 import claude from "./fixtures/claude-exec-ok.json";
 
@@ -250,10 +250,20 @@ test("image generation checks the exact PNG and visual comparison normalizes the
     const path = join(repoRoot, "output.png");
     process.env.FAKE_PNG = path;
     process.env.FAKE_OUTPUT = events(`PARAX_IMAGE_SAVED=${path}`);
-    const request = `$imagegen: ${prompt}\nPARAX_IMAGE_SAVED=${path}`;
-    expect(runCodexImagegen(request, path, repoRoot)).toMatchObject({status: "ok", image_path: path});
+    const result = Bun.spawnSync([process.execPath, "bin/parax-design.ts", "imagegen", "--brief", prompt, "--output", path], {env: {...process.env}});
+    expect(result.exitCode, result.stderr.toString() || result.stdout.toString()).toBe(0);
+    expect(result.stdout.toString()).toBe(JSON.stringify({status: "ok", image_path: path, malformed_lines: 0, exit_code: 0}));
     expect(call().args).toContain('web_search="cached"');
-    expect(call().stdin).toBe(request);
+    expect(call().stdin).toBe([
+        "Use the current Codex host's built-in $imagegen skill for this request.",
+        `Generate one new PNG image, then move or copy the selected result to this exact path: ${path}`,
+        "Replace the file at that path if it already exists; do not select an old image as the generated result.",
+        `Your final completed response must contain exactly one line: PARAX_IMAGE_SAVED=${path}`,
+        "Do not emit that marker until the image file exists.",
+        "",
+        "Image brief:",
+        prompt,
+    ].join("\n"));
     delete process.env.FAKE_PNG;
     codexAnalysis(path, path);
     expect(call().args).toContain("--image");
@@ -275,7 +285,7 @@ test("a failed resume retains the error when no thread event arrives", () => {
 
 test("image generation diagnoses a missing marker after a completed empty response", () => {
     process.env.FAKE_OUTPUT = `bad\n${events("")}`;
-    expect(runCodexImagegen(prompt, join(repoRoot, "output.png"), repoRoot)).toMatchObject({
+    expect(runCodexImagegenBrief(prompt, join(repoRoot, "output.png"), repoRoot)).toMatchObject({
         status: "failed", image_path: null, exit_code: 0, malformed_lines: 1,
         reason: "Codex imagegen did not return the PARAX_IMAGE_SAVED marker",
     });
@@ -287,7 +297,7 @@ test("visual comparison finds the CLI in the user installation directory", () =>
     const codex = WINDOWS ? "codex.exe" : "codex";
     linkSync(join(fakeBin, codex), join(bin, codex));
     const result = Bun.spawnSync([process.execPath, "-e", `
-        import {codexAnalysis} from "./bin/parax-visual-compare.ts";
+        import {codexAnalysis} from "./lib/services/qa-visual-comparison.ts";
         console.log(codexAnalysis("first.png", "second.png").reason);
     `], {env: {...process.env, PATH: repoRoot}});
     expect(result.exitCode, result.stderr.toString()).toBe(0);
@@ -297,7 +307,7 @@ test("visual comparison finds the CLI in the user installation directory", () =>
 
 test("image generation treats an empty stream as an incomplete turn", () => {
     process.env.FAKE_OUTPUT = "";
-    expect(runCodexImagegen(prompt, join(repoRoot, "output.png"), repoRoot)).toMatchObject({
+    expect(runCodexImagegenBrief(prompt, join(repoRoot, "output.png"), repoRoot)).toMatchObject({
         status: "failed", image_path: null, exit_code: 0, malformed_lines: 0, reason: "Codex imagegen did not complete",
     });
 });
@@ -315,8 +325,8 @@ test.each([
 ])("imagegen writes the probe warning for %s to stderr and continues", (version, warning) => {
     const path = join(repoRoot, "output.png");
     const result = Bun.spawnSync([process.execPath, "-e", `
-        import {runCodexImagegen} from "./lib/agents/codex.ts";
-        console.log(runCodexImagegen("$imagegen", process.env.FAKE_PNG, process.env.HOME).status);
+        import {runCodexImagegenBrief} from "./lib/agents/codex.ts";
+        console.log(runCodexImagegenBrief("$imagegen", process.env.FAKE_PNG, process.env.HOME).status);
     `], {env: {...process.env, FAKE_VERSION: version, FAKE_PNG: path, FAKE_OUTPUT: events(`PARAX_IMAGE_SAVED=${path}`)}});
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString().trim()).toBe("ok");

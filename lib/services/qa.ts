@@ -19,17 +19,14 @@ import {
 } from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
+import {COMMIT_ID, exactFields, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir} from "./qa-common.ts";
 import {parseVisualComparison, visualReference} from "./qa-visual-comparison.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import {deriveSlug, PARAX_ENV} from "../config/settings.ts";
 import {redactText, sensitiveKey} from "../safety/sensitive-scan.ts";
 
-export {redactText};
+export {QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, redactText};
 
-// 项目下存放 QA 运行的目录名
-export const QA_RUNS_DIR = "qa-runs";
-// 缺少验证结果的状态
-export const QA_UNVERIFIED = "UNVERIFIED";
 // 执行项不适用时的状态
 export const QA_NOT_APPLICABLE = "NOT_APPLICABLE";
 // 核对运行时缺少计划输入快照的原因
@@ -164,10 +161,6 @@ interface QaCurrentExpectation {
 
 // 第四版通用唯一标识格式
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-// 运行内部标识格式
-export const QA_INTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// Git 提交号格式
-const COMMIT_ID = /^[a-f0-9]{40}$/;
 // 证据文件名格式
 const EVIDENCE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // 报告必须依次包含的标题
@@ -281,31 +274,6 @@ function withQaRunTransaction<T>(runDir: string, action: (run: QaRun, save: () =
 }
 
 /**
- * 判断值是否为普通键值记录
- * @param value 待检查的值
- * @returns 值是否为普通对象
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * 判断记录是否只含指定字段
- * @param value 待检查的记录
- * @param fields 允许出现的全部字段
- * @returns 字段是否完全匹配
- */
-function exactFields(
-    value: Record<string, unknown>,
-    fields: readonly string[],
-): boolean {
-    const actual = Object.keys(value).sort();
-    const expected = [...fields].sort();
-    return actual.length === expected.length
-        && actual.every((field, index) => field === expected[index]);
-}
-
-/**
  * 递归隐去任意值中的敏感内容
  * @param value 原始值
  * @param key 当前字段名
@@ -403,7 +371,7 @@ function validEvidence(
     }
     if (value.kind === "visual") {
         return visual !== null && value.path === visualReference(basename(runDir)) && value.bytes === Buffer.byteLength(visual)
-            && parseVisualComparison(join(runDir, "evidence", "visual"), visual).status === "finalized";
+            && parseVisualComparison(visualEvidenceDir(runDir), visual).status === "finalized";
     }
     const fileName = basename(value.path);
     if (!isAbsolute(value.path) || !EVIDENCE_FILE.test(fileName)) {

@@ -12,7 +12,8 @@ import {join, relative, sep} from "node:path";
 import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-records.ts";
 import {startDesignDaemon} from "../lib/design/design-daemon.ts";
 import {ensureDesignDaemon, publishDesignBoard, reloadDesignBoard, stopDesignDaemon, type EnsuredDesignDaemon} from "../lib/design/design-daemon-client.ts";
-import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, verifyDesignDaemonIdentity, writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, readDesignDaemonState, verifyDesignDaemonIdentity, writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";
+import {isProcessAlive} from "../lib/platform/process.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const sandboxes: string[] = [];

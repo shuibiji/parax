@@ -3,25 +3,15 @@
  * @fileoverview 创建执行并校验计划绑定的视觉对比产物
  */
 
-import {
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from "node:fs";
-import {basename, join, resolve} from "node:path";
-
 import {readImageMetadata} from "../lib/image-metadata.ts";
-import {codexChildEnv} from "../lib/agents/codex.ts";
+import {visualLocation} from "../lib/services/qa-common.ts";
 import {
+    codexAnalysis,
     createVisualComparison,
     finalizeVisualComparison,
     readVisualComparison,
     recordVisualComparison,
     recordVisualComparisons,
-    type VisualComparisonAnalysis,
     type VisualComparisonContext,
     type VisualComparisonStatus,
 } from "../lib/services/qa-visual-comparison.ts";
@@ -121,8 +111,7 @@ function initArtifact(): number {
     if (!ref) {
         throw new Error("PLAN: INVALID_PLAN_PATH");
     }
-    // 从 qa-runs/<id>/evidence/visual 回到项目目录
-    if (basename(resolve(runDir, "../../../..")) !== ref.slug) {
+    if (visualLocation(runDir).slug !== ref.slug) {
         throw new Error("VISUAL_COMPARISON_RUN_DIR must belong to the current project");
     }
     const {body: plan, approvedMockups: design} = readStoredPlan(paraxStateRoot(), planPath);
@@ -158,91 +147,6 @@ function initArtifact(): number {
     });
     process.stdout.write(`${JSON.stringify(artifact)}\n`);
     return 0;
-}
-
-// Codex 视觉分析输出结构
-const ANALYSIS_SCHEMA = {
-    type: "object",
-    additionalProperties: false,
-    required: ["matchScore", "differences", "summary"],
-    properties: {
-        matchScore: {type: "integer", minimum: 0, maximum: 100},
-        differences: {
-            type: "array",
-            items: {
-                type: "object",
-                additionalProperties: false,
-                required: ["area", "description", "severity"],
-                properties: {
-                    area: {type: "string", minLength: 1},
-                    description: {type: "string", minLength: 1},
-                    severity: {type: "string", enum: ["high", "medium", "low"]},
-                },
-            },
-        },
-        summary: {type: "string", minLength: 1},
-    },
-};
-
-/**
- * 调用本地 Codex 比较目标图和当前截图
- * @param targetPath 目标图片路径
- * @param screenshotPath 当前截图路径
- * @returns 视觉分析或不可用原因
- */
-export function codexAnalysis(
-    targetPath: string,
-    screenshotPath: string,
-): {analysis?: VisualComparisonAnalysis; reason?: string} {
-    const env = codexChildEnv();
-    if (!Bun.which("codex", {PATH: env.PATH})) {
-        return {reason: "codex_cli_unavailable"};
-    }
-    const tempBase = join(paraxStateRoot(), "tmp");
-    mkdirSync(tempBase, {recursive: true, mode: 0o700});
-    const temp = mkdtempSync(join(tempBase, "visual-compare-"));
-    const schemaPath = join(temp, "schema.json");
-    const outputPath = join(temp, "result.json");
-    writeFileSync(schemaPath, `${JSON.stringify(ANALYSIS_SCHEMA)}\n`, {mode: 0o600});
-    const prompt = [
-        "Compare the first attached image, the approved UI target, with the second attached image, the current implementation.",
-        "Judge layout, typography, colors, spacing, content, and UI state.",
-        "Ignore anti-aliasing and sub-pixel rendering differences.",
-        "Use high severity for a difference immediately noticeable to a user,"
-        + " medium for a clear close-inspection difference, and low for minor pixel-level drift.",
-        "Return only the JSON required by the supplied schema. Do not inspect source code or use repository files.",
-    ].join("\n");
-    try {
-        const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
-        const result = Bun.spawnSync([
-            "codex", "exec", "-", "-s", "read-only", "--ephemeral", "--ignore-rules", "--skip-git-repo-check",
-            "-c", "web_search=\"cached\"",
-            "--image", targetPath, screenshotPath,
-            "--output-schema", schemaPath,
-            "--output-last-message", outputPath,
-        ], {
-            stdin: Buffer.from(prompt),
-            env,
-            stdout: "pipe",
-            stderr: "pipe",
-            timeout,
-            killSignal: "SIGKILL",
-        });
-        if (result.exitCode !== 0 || !existsSync(outputPath)) {
-            return {reason: `codex_cli_failed_${result.exitCode ?? "signal"}`};
-        }
-        try {
-            return {
-                analysis: JSON.parse(readFileSync(outputPath, "utf8")) as VisualComparisonAnalysis,
-            };
-        } catch {
-            return {reason: "codex_output_invalid"};
-        }
-    } catch {
-        return {reason: "codex_cli_spawn_failed"};
-    } finally {
-        rmSync(temp, {recursive: true, force: true});
-    }
 }
 
 /**
