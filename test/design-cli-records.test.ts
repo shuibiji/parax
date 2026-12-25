@@ -16,7 +16,7 @@ const roots: string[] = [];
  * @returns 临时目录和隔离环境
  */
 function fixture() {
-    const root = mkdtempSync(join(tmpdir(), "parax-design-cli-artifacts-"));
+    const root = mkdtempSync(join(tmpdir(), "parax-design-cli-records-"));
     roots.push(root);
     mkdirSync(join(root, "tmp"));
     return {

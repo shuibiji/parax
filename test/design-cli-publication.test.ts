@@ -29,7 +29,7 @@ const roots: string[] = [];
  * @returns 测试环境的路径和环境变量
  */
 function fixture(): {root: string; stateRoot: string; env: Record<string, string>} {
-    const root = mkdtempSync(join(tmpdir(), "parax-design-cli-v2-"));
+    const root = mkdtempSync(join(tmpdir(), "parax-design-cli-publication-"));
     roots.push(root);
     for (const directory of ["home", "tmp", "state/tmp"]) {
         mkdirSync(join(root, directory), {recursive: true});
@@ -184,7 +184,7 @@ afterEach(() => {
     }
 });
 
-describe("design CLI v2", () => {
+describe("design CLI publication", () => {
     test("prepares, writes, reads and lists the selected finalized page", () => {
         const fx = fixture();
         const approved = approvedDirectory(fx);

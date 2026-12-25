@@ -173,7 +173,7 @@ The recommended workflow is `plan → autoplan → implement → review → ship
 | PARAX REVIEW REPORT stays last in the Plan; a CASE heading embedded in the Plan is invalid | `test/plan-sections.test.ts`, `test/codex-flow-run.test.ts` | Covered |
 | The independent CASE contains flat BDD scenarios, not grouped `##` sections | `test/bdd-format-contract.test.ts`, `test/case-validation.test.ts` | Covered |
 | The approved mockup list is a typed four-column Plan node; review report stays last | `test/plan-design-review-consumption.test.ts` | Covered |
-| Each `run_id` groups `parax_phase_tasks` rows for one Plan and phase. Aggregation filters runs by Plan, branch, commit window and applicable phases | `test/phase-task-artifact.test.ts` | Covered |
+| Each `run_id` groups `parax_phase_tasks` rows for one Plan and phase. Aggregation filters runs by Plan, branch, commit window and applicable phases | `test/phase-tasks.test.ts` | Covered |
 | Engineering inside Autoplan reads the exact reviewed CASE before proceeding; Implement rechecks the current CASE and its approved image targets | `test/autoplan-implementation-readiness.test.ts`, `test/implement-case-staleness-run.test.ts`, `test/case-visual-target.test.ts` | Covered at separate boundaries |
 | Implement/review/ship do not mutate plan or CASE | `test/artifact-handoff-guards.test.ts`, `test/skill-e2e-pipeline-handoffs.test.ts` | Covered |
 | Plan selection retains the strict typed snapshot; the CASE reader resolves its separate exact path from that Plan and returns the complete body or reports the specific read failure | `test/implement-case-staleness-run.test.ts`, `test/artifact-handoff-guards.test.ts` | Covered |

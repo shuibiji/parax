@@ -188,9 +188,9 @@ function runPlan(fx: Fixture, ...args: string[]): {status: number; stdout: strin
 }
 
 /**
- * 列出已发布阶段任务文件
+ * 列出已发布阶段任务的批次号
  * @param fx 隔离的测试环境
- * @returns 排序后的文件名
+ * @returns 排序后的批次号
  */
 function taskRuns(fx: Fixture): string[] {
     return projectRows(fx.directory, "SELECT DISTINCT run_id FROM parax_phase_tasks ORDER BY run_id").map((row) => String(row.run_id));

@@ -63,4 +63,4 @@ parax-plan.ts、parax-phase-tasks.ts；阶段身份、目录、锁由命令负�
 
 ## Tests
 
-`test/tasks-section.test.ts` 测三个导出的固定规则、实际注册和两个宿主各五份模板的九个正式片段。提取生成的 Bash，在普通和含空格的安装目录中核对命令参数、调用顺序及标准输入；连续两次创建独立 `.json` 输入，创建受阻时看真实退出状态，发布后读取失败用替身观察批次号和原诊断。`test/phase-task-artifact.test.ts` 在隔离项目中运行生成的命令，按返回批次号读取阶段产物并核对合并后的工作稿。命令自身测试验证实际写入与选取，定向覆盖无 UI 且有旧设计任务、有 UI 的有效任务、真实零任务、必跑未完成、其他 Plan、其他分支、提交窗口、去重及顺序，并核对历史批次保留和独立 Case 的来源读取不受影响。`test/touchfiles.test.ts` 核对生成器单独变化时选中的三套付费题。`test/skill-e2e-dynamic-generators.test.ts` 用拒绝和延期的具体发现检查空任务 JSON；`test/skill-e2e-autoplan-chain.test.ts` 在同一次无 UI 执行中核对批准清单、三份适用产物与正式 Plan。
+`test/tasks-section.test.ts` 测三个导出的固定规则、实际注册和两个宿主各五份模板的九个正式片段。提取生成的 Bash，在普通和含空格的安装目录中核对命令参数、调用顺序及标准输入；连续两次创建独立 `.json` 输入，创建受阻时看真实退出状态，发布后读取失败用替身观察批次号和原诊断。`test/phase-tasks.test.ts` 在隔离项目中运行生成的命令，按返回批次号读取阶段产物并核对合并后的工作稿。命令自身测试验证实际写入与选取，定向覆盖无 UI 且有旧设计任务、有 UI 的有效任务、真实零任务、必跑未完成、其他 Plan、其他分支、提交窗口、去重及顺序，并核对历史批次保留和独立 Case 的来源读取不受影响。`test/touchfiles.test.ts` 核对生成器单独变化时选中的三套付费题。`test/skill-e2e-dynamic-generators.test.ts` 用拒绝和延期的具体发现检查空任务 JSON；`test/skill-e2e-autoplan-chain.test.ts` 在同一次无 UI 执行中核对批准清单、三份适用产物与正式 Plan。
