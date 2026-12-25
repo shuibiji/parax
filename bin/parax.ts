@@ -23,8 +23,6 @@ const COMMAND_ENTRIES: Record<string, string> = {
     monitor: join(ROOT, "bin", "parax-monitor.ts"),
 };
 
-const [command, ...args] = process.argv.slice(2);
-
 /**
  * 输出公共命令帮助并退出
  * @param exitCode 进程退出码
@@ -58,31 +56,35 @@ function usage(exitCode: number): never {
     process.exit(exitCode);
 }
 
-if (command === undefined || command === "--help" || command === "-h") {
-    usage(0);
-}
-if (command === "--version" || command === "-v") {
-    console.log(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
-    process.exit(0);
-}
-const managed = ["orchestrate", "status", "stop", "resume"].includes(command);
-const modeRouter = join(ROOT, "lib", "orchestrator", "mode-router.ts");
-if (managed && existsSync(modeRouter)) {
-    try {
-        const {handleMode} = await import(modeRouter);
-        if (await handleMode(command, args)) {
-            process.exit(process.exitCode ?? 0);
-        }
-    } catch (error) {
-        console.error(JSON.stringify({error: (error as Error).message}));
-        process.exit(1);
-    }
-}
-const commandEntry = Object.hasOwn(COMMAND_ENTRIES, command) ? COMMAND_ENTRIES[command] : undefined;
-const entry = managed ? join(ROOT, "lib", "orchestrator", "runtime-runner.ts") : commandEntry;
-if (!entry) {
-    usage(2);
-}
+if (import.meta.main) {
+    const [command, ...args] = process.argv.slice(2);
 
-const result = spawnSync(process.execPath, [entry, ...(managed ? [command, ...args] : args)], {stdio: "inherit"});
-process.exit(result.status ?? 1);
+    if (command === undefined || command === "--help" || command === "-h") {
+        usage(0);
+    }
+    if (command === "--version" || command === "-v") {
+        console.log(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
+        process.exit(0);
+    }
+    const managed = ["orchestrate", "status", "stop", "resume"].includes(command);
+    const modeRouter = join(ROOT, "lib", "orchestrator", "mode-router.ts");
+    if (managed && existsSync(modeRouter)) {
+        try {
+            const {handleMode} = await import(modeRouter);
+            if (await handleMode(command, args)) {
+                process.exit(process.exitCode ?? 0);
+            }
+        } catch (error) {
+            console.error(JSON.stringify({error: (error as Error).message}));
+            process.exit(1);
+        }
+    }
+    const commandEntry = Object.hasOwn(COMMAND_ENTRIES, command) ? COMMAND_ENTRIES[command] : undefined;
+    const entry = managed ? join(ROOT, "lib", "orchestrator", "runtime-runner.ts") : commandEntry;
+    if (!entry) {
+        usage(2);
+    }
+
+    const result = spawnSync(process.execPath, [entry, ...(managed ? [command, ...args] : args)], {stdio: "inherit"});
+    process.exit(result.status ?? 1);
+}

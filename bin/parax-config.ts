@@ -1,10 +1,11 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 解析配置命令并启动终端交互菜单
  */
 import {readFileSync} from "node:fs";
 
-import {prepareAgentCatalog, previewAgentCatalog} from "../lib/agents/catalog";
-import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents/driver";
+import {prepareAgentCatalog, previewAgentCatalog} from "../lib/agents/catalog.ts";
+import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents/driver.ts";
 import type {ConfigMenuApi, ExternalRouteChoice} from "../lib/config/menu.ts";
 import {
     getConfigValue, isKnownKey, paraxStateRoot, publicKey, readMaxConcurrency, readProjectCarefulPatterns,

@@ -12,14 +12,14 @@ import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../agents/dri
 import {
     ensureLocalIdentity, newId, paraxDbPath, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction, type UserConfigRow,
 } from "../db";
-import type {ConfigMenuChange, ConfigMenuSpec, ConfigMenuBatch, ExternalRouteChoice} from "./menu.ts";
-import {DEFAULT_PROTECTED_BRANCHES} from "../safety/branch-guard.ts";
+import type {ConfigMenuChange, ConfigMenuSpec, ConfigMenuBatch, ExternalRouteChoice} from "./menu";
+import {DEFAULT_PROTECTED_BRANCHES} from "../safety/branch-guard";
 import {
     CONFIG_KEYS, CONFIG_SETTINGS, MONITOR_SETTING,
     deriveSlug, explicitValue, isKnownKey, publicKey, resolveGet, validatedSettings, validateSet,
     mergeProjectSettings, paraxStateRoot, readProjectSnapshot, readUserConfig, setMaxConcurrency, validateProjectChange,
-} from "./settings.ts";
-import {DEFAULT_MAX_CONCURRENCY} from "../orchestrator/runtime-types.ts";
+} from "./settings";
+import {DEFAULT_MAX_CONCURRENCY} from "../orchestrator/runtime-types";
 
 // 清单顺序决定聊天编号，只有带列名的七项接受 get、set 和 reset
 const CONFIG_ITEMS = [

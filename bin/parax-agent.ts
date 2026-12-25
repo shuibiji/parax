@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 选择外审目标、管理咨询指针并输出统一回执
  */
@@ -5,9 +6,9 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
-import {readExternalRoutes, resolveExternalRoute} from "../lib/agents/routes";
-import {readAgentCatalog} from "../lib/agents/catalog";
-import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents/driver";
+import {readExternalRoutes, resolveExternalRoute} from "../lib/agents/routes.ts";
+import {readAgentCatalog} from "../lib/agents/catalog.ts";
+import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents/driver.ts";
 import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
 import {codexDriver} from "../lib/agents/codex.ts";

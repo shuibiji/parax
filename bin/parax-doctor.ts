@@ -17,10 +17,10 @@ import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
 import {inspectClaudeRecovery} from "../lib/recovery/claude-recovery.ts";
 import {inspectCodexHooks, isOwnedCodexSkill} from "../lib/platform/codex-hooks.ts";
-import {readExternalRoutes} from "../lib/agents/routes";
-import {type AgentName, runtimeBinEnv} from "../lib/agents/driver";
+import {readExternalRoutes} from "../lib/agents/routes.ts";
+import {type AgentName, runtimeBinEnv} from "../lib/agents/driver.ts";
 import {codexChildEnv} from "../lib/agents/codex.ts";
-import {paraxStateRoot} from "../lib/config/settings";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 import {codexSkillsRoot, hostConfigRoot, readRoutingInstructions, routingInstructionPath} from "../lib/platform/skill-routing-files.ts";
 import {
     codexPluginId,

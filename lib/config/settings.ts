@@ -7,13 +7,13 @@ import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep, win32} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
-import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "../safety/branch-guard.ts";
+import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "../safety/branch-guard";
 import {
     ensureLocalIdentity, ensureProject, findProject, newId, paraxDbPath, projectStateDir, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction,
     type ProjectConfigRow, type ProjectRow, type UserConfigRow,
 } from "../db";
-import {normalizeGitRemote} from "../git-repo.ts";
+import {normalizeGitRemote} from "../git-repo";
 import {DEFAULT_MAX_CONCURRENCY} from "../orchestrator/runtime-types";
 
 // 状态根目录和项目代号共用的环境变量名

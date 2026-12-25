@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 输出当前项目代号或清理后的分支名
  */

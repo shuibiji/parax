@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 解析升级检查参数并输出暂缓回执
  */

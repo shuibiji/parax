@@ -11,7 +11,7 @@ import {
     writeContextCheckpoint,
 } from "../lib/services/context-checkpoint.ts";
 import {projectStateDir} from "../lib/db";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 
 /**
  * 返回当前项目标识

@@ -5,7 +5,7 @@ import type {Database} from "bun:sqlite";
 import {readFileSync} from "node:fs";
 import {hostname} from "node:os";
 import {isAbsolute, join} from "node:path";
-import {normalizeGitRemote} from "../git-repo.ts";
+import {normalizeGitRemote} from "../git-repo";
 import {assertProjectSlug, withParaxDb, withParaxDbReadOnly} from "./connection";
 import {withTransaction} from "./transaction";
 import type {AuditFields, LocalStateRow, ProjectRow, SearchFtsRow} from "./types";

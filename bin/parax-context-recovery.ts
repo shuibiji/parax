@@ -1,14 +1,15 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 恢复当前项目的检查点、方向文档、分支评审行数、有效决定和经验
  */
 import {spawnSync} from "node:child_process";
-import {listContextCheckpoints} from "../lib/services/context-checkpoint";
+import {listContextCheckpoints} from "../lib/services/context-checkpoint.ts";
 import {projectStateDir} from "../lib/db";
-import {searchLearnings} from "../lib/services/learning";
-import {datamarkRows, filterByScope, readActive} from "../lib/services/decision-log";
+import {searchLearnings} from "../lib/services/learning.ts";
+import {datamarkRows, filterByScope, readActive} from "../lib/services/decision-log.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
-import {countBranchReviews} from "../lib/services/review-log";
-import {listRecentPlanDirections} from "../lib/services/plan-direction";
+import {countBranchReviews} from "../lib/services/review-log.ts";
+import {listRecentPlanDirections} from "../lib/services/plan-direction.ts";
 
 /**
  * 输出最近三份方向的编号

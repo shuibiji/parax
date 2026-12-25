@@ -282,11 +282,17 @@ test("CLI rejects bad arguments before checking both terminal streams", () => {
     const manual = Bun.spawnSync([process.execPath, "bin/parax.ts", "monitor", "--batch", "x"]);
     expect(manual.exitCode).toBe(1);
     expect(manual.stderr.toString()).toContain("parax status --json");
-    for (const stream of ["stdin", "stdout"]) {
-        const result = Bun.spawnSync([process.execPath, "-e", `Object.defineProperty(process.${stream}, 'isTTY', {value:true});
-            await import('./bin/parax-monitor.ts')`, "--", "bin/parax-monitor.ts", "--batch", "x"]);
-        expect(result.exitCode).toBe(1);
-        expect(result.stderr.toString()).toContain("parax status --json");
+    const preloadDir = mkdtempSync(join(tmpdir(), "monitor-preload-"));
+    try {
+        const preload = join(preloadDir, "tty.js");
+        for (const stream of ["stdin", "stdout"]) {
+            writeFileSync(preload, `Object.defineProperty(process.${stream}, "isTTY", {value: true});`);
+            const result = Bun.spawnSync([process.execPath, "--preload", preload, "bin/parax-monitor.ts", "--batch", "x"]);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr.toString()).toContain("parax status --json");
+        }
+    } finally {
+        rmSync(preloadDir, {recursive: true});
     }
     expect(readdirSync(root)).toEqual([]);
 });

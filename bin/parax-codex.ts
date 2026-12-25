@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 将 Codex 命令行请求转交给统一代理入口
  */

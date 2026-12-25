@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 探测代码评审使用的托管平台和基线分支
  */

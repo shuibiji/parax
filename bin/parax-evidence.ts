@@ -328,17 +328,19 @@ function usage() {
     return 2;
 }
 
-const [cmd, ...args] = process.argv.slice(2);
-try {
-    if (cmd === "check") {
-        process.exitCode = check(args);
-    } else if (cmd === "run" && args[0] === "--label" && args[1]
-        && args[2] === "--" && args.slice(3).join(" ").trim().length > 0) {
-        process.exitCode = await run(args[1], args.slice(3));
-    } else {
-        process.exitCode = usage();
+if (import.meta.main) {
+    const [cmd, ...args] = process.argv.slice(2);
+    try {
+        if (cmd === "check") {
+            process.exitCode = check(args);
+        } else if (cmd === "run" && args[0] === "--label" && args[1]
+            && args[2] === "--" && args.slice(3).join(" ").trim().length > 0) {
+            process.exitCode = await run(args[1], args.slice(3));
+        } else {
+            process.exitCode = usage();
+        }
+    } catch (error) {
+        console.error(`parax-evidence: ${(error as Error).message}`);
+        process.exitCode = 1;
     }
-} catch (error) {
-    console.error(`parax-evidence: ${(error as Error).message}`);
-    process.exitCode = 1;
 }

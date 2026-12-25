@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证项目代号命令导入时保持静默，并核对配置和 Git 模块的公开接口
+ * @fileoverview 验证命令行入口导入时保持静默，并核对配置和 Git 模块的公开接口
  */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
@@ -19,6 +19,22 @@ describe("parax-slug import safety", () => {
         expect(process.exitCode).toBe(0);
         expect(process.stdout.toString()).toBe("EXPORTS:");
         expect(process.stderr.toString()).toBe("");
+    });
+
+    test("importing the evidence, monitor and main CLIs produces no output and exposes no exports", () => {
+        for (const entry of ["./bin/parax-evidence.ts", "./bin/parax-monitor.ts", "./bin/parax.ts"]) {
+            const process = Bun.spawnSync(
+                [
+                    "bun",
+                    "-e",
+                    `const m = await import("${entry}"); process.stdout.write("EXPORTS:" + Object.keys(m).join(","));`,
+                ],
+                {cwd: ROOT, stdout: "pipe", stderr: "pipe"},
+            );
+            expect(process.exitCode, entry).toBe(0);
+            expect(process.stdout.toString(), entry).toBe("EXPORTS:");
+            expect(process.stderr.toString(), entry).toBe("");
+        }
     });
 
     test("settings and git-repo export the state root and public slug functions", () => {

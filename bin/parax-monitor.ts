@@ -31,27 +31,29 @@ async function viewLogs(stdout: string, stderr: string, label: string) {
     }
 }
 
-const args = process.argv.slice(2);
-const batchId = args[1];
-if (args[0] === "--viewer") {
-    const [, stdout, stderr, label] = args;
-    if (args.length !== 4 || !stdout || !stderr || !label) {
-        console.error("Usage: parax-monitor --viewer <stdoutPath> <stderrPath> <label>");
+if (import.meta.main) {
+    const args = process.argv.slice(2);
+    const batchId = args[1];
+    if (args[0] === "--viewer") {
+        const [, stdout, stderr, label] = args;
+        if (args.length !== 4 || !stdout || !stderr || !label) {
+            console.error("Usage: parax-monitor --viewer <stdoutPath> <stderrPath> <label>");
+            process.exitCode = 2;
+        } else {
+            await viewLogs(stdout, stderr, label);
+        }
+    } else if (args.length && (args.length !== 2 || args[0] !== "--batch" || !batchId?.trim() || batchId.startsWith("-"))) {
+        console.error("Usage: parax-monitor [--batch <id>]");
         process.exitCode = 2;
-    } else {
-        await viewLogs(stdout, stderr, label);
-    }
-} else if (args.length && (args.length !== 2 || args[0] !== "--batch" || !batchId?.trim() || batchId.startsWith("-"))) {
-    console.error("Usage: parax-monitor [--batch <id>]");
-    process.exitCode = 2;
-} else if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    console.error("Monitor requires an interactive terminal. Use parax status --json instead.");
-    process.exitCode = 1;
-} else {
-    try {
-        await runMonitor(batchId);
-    } catch (error) {
-        console.error(`parax-monitor: ${(error as Error).message}`);
+    } else if (!process.stdin.isTTY || !process.stdout.isTTY) {
+        console.error("Monitor requires an interactive terminal. Use parax status --json instead.");
         process.exitCode = 1;
+    } else {
+        try {
+            await runMonitor(batchId);
+        } catch (error) {
+            console.error(`parax-monitor: ${(error as Error).message}`);
+            process.exitCode = 1;
+        }
     }
 }

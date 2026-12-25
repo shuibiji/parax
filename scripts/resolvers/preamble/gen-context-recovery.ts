@@ -2,7 +2,7 @@
  * @fileoverview 生成二级前言里新会话或压缩后检查进度、方向文档、评审记录和决定的恢复一节
  */
 
-import {PLAN_REVIEW_PHASES} from "../../../lib/services/plan";
+import {PLAN_REVIEW_PHASES} from "../../../lib/services/plan.ts";
 import {DECISION_WRITE} from "../gen-capture-decisions.ts";
 
 /**

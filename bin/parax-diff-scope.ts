@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 根据 Git 改动路径输出评审范围信号
  */

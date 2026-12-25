@@ -3,7 +3,7 @@
  */
 import {newId, utcNow, withProjectRead, withProjectWrite, type LearningRow} from "../db";
 import {hasInjection} from "../safety/prompt-injection.ts";
-import {paraxStateRoot} from "../config/settings";
+import {paraxStateRoot} from "../config/settings.ts";
 
 // 经验类型和来源与数据库记录一致
 export type LearningType = LearningRow["category"];

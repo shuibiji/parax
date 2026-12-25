@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 解析经验管理参数并输出命令结果
  */

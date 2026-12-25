@@ -6,7 +6,7 @@ import {join} from "node:path";
 import {type AgentName, authFailureReason, runtimeBinEnv} from "../agents/driver";
 import {CLAUDE_READONLY_ARGS, stripClaudeParentEnv} from "../agents/claude";
 import {codexChildEnv} from "../agents/codex";
-import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state.ts";
+import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state";
 import {PARAX_ENV} from "../config/settings";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {newId, projectStateDir, utcNow, withSqliteBusyRetry} from "../db";

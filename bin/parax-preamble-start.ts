@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * @fileoverview 输出会话身份，并为交互会话读取路由偏好和升级通知
  */
