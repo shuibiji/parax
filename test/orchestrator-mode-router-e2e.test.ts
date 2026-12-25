@@ -698,7 +698,8 @@ test("a failed worker PID save reaps the spawned parallel process before returni
         WHEN json_extract(NEW.result_summary_json,'$.workerPid') IS NOT NULL
         BEGIN SELECT RAISE(ABORT,'worker PID refused'); END`));
     const cli = join(root, "bin/parax.ts");
-    const parent = Bun.spawnSync([process.execPath, "-e", `
+    const preload = join(home, "preload.ts");
+    writeFileSync(preload, `
         const spawn = Bun.spawn;
         Bun.spawn = (args, options) => {
             const child = spawn(args, options);
@@ -707,8 +708,14 @@ test("a failed worker PID save reaps the spawned parallel process before returni
             }
             return child;
         };
-        await import("${cli}");`, "--", cli, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", join(home, "dispatch"), "--approve"],
-    {cwd: repo, env});
+    `);
+    let parent;
+    try {
+        parent = Bun.spawnSync([process.execPath, "--preload", preload, cli, "orchestrate", "--mode", "auto", "--accept", accept(),
+            "--parallel", join(home, "dispatch"), "--approve"], {cwd: repo, env});
+    } finally {
+        rmSync(preload);
+    }
     expect(parent.exitCode).toBe(1);
     expect(JSON.parse(JSON.parse(parent.stdout.toString()).jobs[0].result_summary_json).reason).toBe("worker PID refused");
     expect(parent.stderr.toString()).toContain("parallel child exited");

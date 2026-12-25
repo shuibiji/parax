@@ -214,6 +214,20 @@ function run(code: number, ...args: string[]): Result {
 }
 
 /**
+ * 预加载测试替身后从命令行入口执行并行派发
+ * @param preloadCode 在入口执行前加载的脚本内容
+ */
+function runWithPreload(preloadCode: string) {
+    const preload = join(box, "preload.ts");
+    writeFileSync(preload, preloadCode);
+    try {
+        return Bun.spawnSync([process.execPath, "--preload", preload, cli[1]!, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    } finally {
+        rmSync(preload);
+    }
+}
+
+/**
  * 读取实际工具调用记录
  */
 function calls() {
@@ -285,14 +299,14 @@ if (args[0] === 'display-message') {
 test("a conflicting parallel claim returns queued without starting a viewer", () => {
     recordSplits();
     prepare(["worker_readonly"]);
-    const child = Bun.spawnSync([process.execPath, "-e", `
+    const child = runWithPreload(`
         import {spyOn} from "bun:test";
         import * as pool from "${root}/lib/orchestrator/runtime-slots.ts";
         spyOn(pool, "claimSlot").mockImplementation(() => {
             console.error("claim conflict");
             return {status: "conflict", reclaimed: []};
         });
-        await import("${cli[1]}");`, "--", cli[1]!, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    `);
     expect(child.exitCode, child.stderr.toString()).toBe(0);
     expect(child.stderr.toString()).toContain("claim conflict");
     expect(JSON.parse(child.stdout.toString())).toMatchObject({action: "queued", runs: []});
@@ -381,7 +395,7 @@ test("integration honors protection configured after dispatch", async () => {
 
 test("a stop during checkout inspection prevents the pending merge", () => {
     prepare();
-    const child = Bun.spawnSync([process.execPath, "-e", `
+    const child = runWithPreload(`
         import {spyOn} from "bun:test";
         import * as tree from "${root}/lib/orchestrator/batch-worktree.ts";
         import {withParaxDb} from "${root}/lib/db";
@@ -395,7 +409,7 @@ test("a stop during checkout inspection prevents the pending merge", () => {
             }
             return out;
         });
-        await import("${cli[1]}");`, "--", cli[1]!, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    `);
     expect(child.exitCode).toBe(1);
     expect(JSON.parse(child.stdout.toString()).action).toBe("blocked");
     expect(git("rev-parse", "HEAD")).toBe(base);
@@ -781,13 +795,13 @@ test("disabled parallel review blocks before route lookup", () => {
         setMaxConcurrency(db, 1);
         db.run("UPDATE parax_user_configs SET external_reviews='disabled'");
     });
-    const child = Bun.spawnSync([process.execPath, "-e", `
+    const child = runWithPreload(`
         import {spyOn} from "bun:test";
         import * as routes from "${root}/lib/agents/routes.ts";
         spyOn(routes, "resolveExternalRoute").mockImplementation(() => {
             throw new Error("Unexpected route lookup");
         });
-        await import("${cli[1]}");`, "--", cli[1]!, "orchestrate", "--parallel", file, "--approve"], {cwd: repo, env});
+    `);
     expect(child.exitCode).toBe(1);
     expect(child.stderr.toString()).not.toContain("Unexpected route lookup");
     expect(JSON.parse(JSON.parse(child.stdout.toString()).jobs[0].result_summary_json).reason).toBe("External review unavailable");
