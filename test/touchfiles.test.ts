@@ -171,6 +171,33 @@ describe("paid test selection by changed files", () => {
         }
     });
 
+    test("follows static runtime imports through helpers without expanding global or type-only imports", () => {
+        const ship = "test/skill-e2e-ship-changelog-partial-recovery.test.ts";
+        expect(selectTests(["test/helpers/claude-bin.ts"]).selected).toContain("test/skill-e2e-design-artifact-consumers.test.ts");
+        for (const path of ["lib/services/case-shape.ts", "lib/services/case-visual-target.ts"]) {
+            expect(selectTests([path]).selected, path).toContain("test/skill-e2e-case-review.test.ts");
+        }
+        const store = selectTests(["lib/config/store.ts"]).selected;
+        expect(store).toContain(ship);
+        expect(store).not.toContain("test/skill-e2e-design-auq.test.ts");
+        expect(selectTests(["lib/config/menu.ts"]).selected).not.toContain(ship);
+    });
+
+    test("selects workflows for services behind registered commands and QA", () => {
+        for (const [suite, paths] of [
+            ["auq-fallback", ["lib/config/store.ts", "lib/config/menu.ts"]],
+            ["case-review", ["lib/services/review-log.ts"]],
+            ["todos", ["lib/services/phase-tasks.ts"]],
+            ["design-consultation", ["lib/services/learning.ts"]],
+            ["upgrade", ["lib/platform/upgrade-check.ts"]],
+            ["qa", ["lib/services/qa-common.ts", "lib/services/qa-visual-comparison.ts"]],
+        ] as const) {
+            for (const path of paths) {
+                expect(selectTests([path]).selected, path).toContain(`test/skill-e2e-${suite}.test.ts`);
+            }
+        }
+    });
+
     test("selects Plan Review recovery for checkout and finalization changes but not Ship steps", () => {
         const suite = "test/skill-e2e-plan-review-interruption-recovery.test.ts";
         expect(selectTests(["test/helpers/checkout-state.ts"]).selected).toContain(suite);

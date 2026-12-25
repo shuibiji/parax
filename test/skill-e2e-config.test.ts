@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
-import {currentConfigMenuSpecs} from "../bin/parax-config.ts";
+import {currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {withParaxDbReadOnly} from "../lib/db";
 import {readUserConfig} from "../lib/config/settings";
 import {seedConfig} from "./helpers/support-e2e-cases.ts";

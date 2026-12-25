@@ -6,7 +6,7 @@ import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sta
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/recovery/codex-recovery.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 

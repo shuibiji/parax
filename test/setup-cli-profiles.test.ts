@@ -4,7 +4,7 @@
 
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawn} from "node:child_process";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {
     chmodSync,
     existsSync,

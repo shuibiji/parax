@@ -14,7 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {publishDivisionPlan, writeFakeGh} from "./helpers/complete-ship-fixture.ts";
 

@@ -2,6 +2,8 @@
  * @fileoverview 按改动文件选择需要运行的付费测试
  */
 import {spawnSync} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {dirname, join, relative} from "node:path";
 import {SKILL_PREAMBLE_TIERS} from "../../scripts/gen-skill-docs.ts";
 
 /**
@@ -927,8 +929,6 @@ for (const [suite, patterns] of Object.entries(suiteDependencies)) {
     }
 }
 
-export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = suiteDependencies;
-
 /**
  * 记录命中后需要运行全部付费测试的全局依赖
  */
@@ -943,6 +943,66 @@ export const GLOBAL_TOUCHFILES: readonly string[] = [
     "scripts/resolvers/gen-preamble.ts",
     "scripts/gen-skill-docs.ts",
 ];
+
+// 命令行调用和按需加载的菜单需要显式关联到实现文件
+const serviceModules: Record<string, string[]> = {
+    "bin/parax-config.ts": ["lib/config/store.ts", "lib/config/menu.ts"],
+    "bin/parax-review-log.ts": ["lib/services/review-log.ts"],
+    "bin/parax-plan-direction.ts": ["lib/services/plan-direction.ts"],
+    "bin/parax-phase-tasks.ts": ["lib/services/phase-tasks.ts"],
+    "bin/parax-learning.ts": ["lib/services/learning.ts"],
+    "bin/parax-upgrade-check.ts": ["lib/platform/upgrade-check.ts"],
+    "bin/parax-agy-safety.ts": ["lib/safety/agy-session.ts"],
+    "lib/services/qa.ts": ["lib/services/qa-common.ts", "lib/services/qa-visual-comparison.ts"],
+};
+
+const ROOT = join(import.meta.dir, "../..");
+const scanner = new Bun.Transpiler({loader: "ts"});
+// 多个套件共用的夹具和库只扫描一次
+const importsByFile = new Map<string, string[]>();
+
+/**
+ * 静态读取本地运行时导入，全局依赖和宿主文件沿用各自的登记规则
+ * @param file 相对仓库根目录的源码路径
+ */
+function runtimeImports(file: string): string[] {
+    const cached = importsByFile.get(file);
+    if (cached) {
+        return cached;
+    }
+    const source = join(ROOT, file);
+    const imports = scanner.scanImports(readFileSync(source, "utf8").replace(/^#![^\n]*\n/, ""))
+        .filter(({kind, path}) => kind === "import-statement" && path.startsWith(".") && !path.endsWith(".json"))
+        .map(({path}) => relative(ROOT, Bun.resolveSync(path, dirname(source))).replaceAll("\\", "/"))
+        .filter(path => !GLOBAL_TOUCHFILES.includes(path) && !path.startsWith("hosts/"));
+    importsByFile.set(file, imports);
+    return imports;
+}
+
+// 只沿套件源码的静态导入展开，手工登记的路径仍按原范围匹配
+for (const [suite, patterns] of Object.entries(suiteDependencies)) {
+    const files = new Set([suite]);
+    for (const file of files) {
+        for (const dependency of runtimeImports(file)) {
+            // 安装入口共用的宿主构建脚本按各套件的登记选测
+            if (file === "setup.ts" && dependency.startsWith("scripts/host-")) {
+                continue;
+            }
+            // 文本生成器只取计划阶段常量，计划模块的存储依赖留给实际读写方
+            if (file.startsWith("scripts/resolvers/") && dependency === "lib/services/plan.ts") {
+                patterns.push(dependency);
+            } else {
+                files.add(dependency);
+            }
+        }
+    }
+    files.delete(suite);
+    const paths = [...patterns, ...files];
+    const services = paths.flatMap(path => serviceModules[path] ?? []);
+    suiteDependencies[suite] = [...new Set([...paths, ...services])];
+}
+
+export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = suiteDependencies;
 
 /**
  * 查找首个存在的基线引用

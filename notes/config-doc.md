@@ -17,7 +17,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 ## Global settings
 
-[配置清单](../bin/parax-config.ts) `CONFIG_ITEMS` 的顺序决定编号、范围、标签、选项和动作。共 18 项，含 9 项全局设置、3 条路由和 6 项项目设置。第 1 至 6 项和第 18 项分别取自[设置库](../lib/config/settings.ts)的 `CONFIG_SETTINGS` 和 `MONITOR_SETTING`。设置库据此生成 `CONFIG_KEYS`，只有这七项映射到用户配置列。`list`、`defaults` 和 `show.settings` 都只列这七键。增删配置时同步清单、读写、下表及[独立合同预期](../test/config-skill-contract.test.ts)，由[业务列测试](../test/config.test.ts)核对实际表列与宿主。
+[配置清单](../lib/config/store.ts) `CONFIG_ITEMS` 的顺序决定编号、范围、标签、选项和动作。共 18 项，含 9 项全局设置、3 条路由和 6 项项目设置。第 1 至 6 项和第 18 项分别取自[设置库](../lib/config/settings.ts)的 `CONFIG_SETTINGS` 和 `MONITOR_SETTING`。设置库据此生成 `CONFIG_KEYS`，只有这七项映射到用户配置列。`list`、`defaults` 和 `show.settings` 都只列这七键。增删配置时同步清单、读写、下表及[独立合同预期](../test/config-skill-contract.test.ts)，由[业务列测试](../test/config.test.ts)核对实际表列与宿主。
 
 | ID | Key | Default / source | Choices / action |
 |---|---|---|---|

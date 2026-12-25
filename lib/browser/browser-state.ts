@@ -22,8 +22,6 @@ import {
 } from "../file-write.ts";
 import {isProcessAlive, processCommand} from "../platform/process.ts";
 
-export {isProcessAlive};
-
 // 浏览器启动配置的环境变量名
 export const BROWSER_LAUNCH_ENV = {
     CDP_ENDPOINT: "PARAX_BROWSER_CDP_ENDPOINT",

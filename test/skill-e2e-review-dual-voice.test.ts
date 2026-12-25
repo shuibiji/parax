@@ -12,7 +12,7 @@ import {
     isolatedCodexHome,
     reportCodexAuthBoundary,
 } from "./helpers/autoplan-dual-voice.ts";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {caseReceipt, handoffCase} from "./helpers/artifact-handoff.ts";
 import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";

@@ -3,7 +3,7 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {

@@ -8,7 +8,8 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
-import {editConfig, resolveConfigMenuSpecs} from "../bin/parax-config.ts";
+import {editConfig} from "../bin/parax-config.ts";
+import {resolveConfigMenuSpecs} from "../lib/config/store.ts";
 import {readExternalRoutes} from "../lib/agents/routes";
 import {getConfigValue, readMaxConcurrency, readProjectSnapshot, readUserConfig, writeProjectSettings} from "../lib/config/settings";
 import {findProject, withParaxDbReadOnly} from "../lib/db";
@@ -228,7 +229,7 @@ describe("public config menu", () => {
         const set = run([process.execPath, CLI, "config", "set", "update_check", "false"], home);
         expect(set.exitCode, set.stderr).toBe(0);
         const result = run([process.execPath, "-e",
-            `import {currentConfigMenuSpecs} from ${JSON.stringify(join(ROOT, "bin/parax-config.ts"))}; console.log(JSON.stringify(currentConfigMenuSpecs()));`,
+            `import {currentConfigMenuSpecs} from ${JSON.stringify(join(ROOT, "lib/config/store.ts"))}; console.log(JSON.stringify(currentConfigMenuSpecs()));`,
         ], home);
         expect(result.exitCode, result.stderr).toBe(0);
         const specs = JSON.parse(result.stdout) as ReturnType<typeof resolveConfigMenuSpecs>;

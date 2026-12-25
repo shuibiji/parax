@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";

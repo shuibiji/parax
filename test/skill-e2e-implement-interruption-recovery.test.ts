@@ -6,7 +6,7 @@ import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, resolve, sep} from "node:path";
 import {spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {
     createEvalCollector,

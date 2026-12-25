@@ -15,7 +15,8 @@ import {readExternalRoutes} from "../lib/agents/routes";
 import {prepareAgentCatalog, readAgentCatalog} from "../lib/agents/catalog";
 import {withParaxDb, withParaxDbReadOnly} from "../lib/db";
 import {getConfigValue, resolveGet, validateSet} from "../lib/config/settings.ts";
-import {applyConfigChanges, CONFIG_SUBCOMMANDS, parseConfigArgv, resolveConfigMenuSpecs} from "../bin/parax-config.ts";
+import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../bin/parax-config.ts";
+import {applyConfigChanges, resolveConfigMenuSpecs} from "../lib/config/store.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");

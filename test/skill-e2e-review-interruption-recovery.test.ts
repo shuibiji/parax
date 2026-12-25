@@ -5,7 +5,7 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
 import {readFileSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {handoffCase} from "./helpers/artifact-handoff.ts";
 import {
     createEvalCollector,

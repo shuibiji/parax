@@ -5,7 +5,7 @@ import {Database} from "bun:sqlite";
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {basename, join, relative, resolve, sep} from "node:path";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {reviewDetails} from "./helpers/artifact-handoff.ts";
 import {
     createEvalCollector,

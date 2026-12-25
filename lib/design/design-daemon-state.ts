@@ -10,8 +10,6 @@ import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {safeSlug} from "../config/settings.ts";
 import {isProcessAlive, processCommand} from "../platform/process.ts";
 
-export {isProcessAlive};
-
 // 设计守护进程的命令标记
 export const DESIGN_DAEMON_MARKER = "parax-design-daemon";
 

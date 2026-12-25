@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import {basename, join, resolve} from "node:path";
 
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {listQaRuns, type QaRun} from "../lib/services/qa.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";

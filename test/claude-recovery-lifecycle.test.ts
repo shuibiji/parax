@@ -14,7 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {resolveConfigMenuSpecs} from "../bin/parax-config.ts";
+import {resolveConfigMenuSpecs} from "../lib/config/store.ts";
 import {resolveGet, validateSet} from "../lib/config/settings.ts";
 import {isApiRecoveryEnabled} from "../lib/recovery/recovery.ts";
 import {handleClaudeRecoveryHook, recoveryPaths} from "../lib/recovery/claude-recovery.ts";

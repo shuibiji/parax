@@ -11,6 +11,7 @@ import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SOURCE = join(ROOT, "bin", "parax-config.ts");
+const STORE = join(ROOT, "lib", "config", "store.ts");
 let sandbox = UNINITIALIZED_DIR;
 let home = "";
 let stateRoot = "";
@@ -59,7 +60,7 @@ function run(args: readonly string[]): RunResult {
  */
 function runBatch(changes: readonly Record<string, unknown>[]): RunResult {
   const code = [
-    `import {applyConfigChanges} from ${JSON.stringify(pathToFileURL(SOURCE).href)};`,
+    `import {applyConfigChanges} from ${JSON.stringify(pathToFileURL(STORE).href)};`,
     `applyConfigChanges(${JSON.stringify(changes)});`,
   ].join("\n");
   const result = Bun.spawnSync([process.execPath, "-e", code], {

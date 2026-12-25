@@ -17,7 +17,7 @@ import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync, type SpawnSyncReturns} from "node:child_process";
 
-import {applyConfigChanges} from "../../bin/parax-config.ts";
+import {applyConfigChanges} from "../../lib/config/store.ts";
 import {publishCasePlan} from "./plan-case-fixture.ts";
 
 export type CompleteShipMode = "pipeline" | "standalone";

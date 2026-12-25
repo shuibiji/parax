@@ -13,7 +13,7 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {execFileSync} from "node:child_process";
-import {applyConfigChanges} from "../../bin/parax-config.ts";
+import {applyConfigChanges} from "../../lib/config/store.ts";
 import {countTools, EvalCollector, type EvalTier} from "./eval-store.ts";
 
 /**

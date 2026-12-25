@@ -28,7 +28,7 @@ import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {missingRequiredReads, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
-import {applyConfigChanges} from "../bin/parax-config.ts";
+import {applyConfigChanges} from "../lib/config/store.ts";
 import {withParaxDbReadOnly} from "../lib/db";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";

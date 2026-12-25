@@ -19,7 +19,7 @@ import {tmpdir} from "node:os";
 import {delimiter, isAbsolute, join, relative} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
-import {applyConfigChanges, currentConfigMenuSpecs} from "../bin/parax-config.ts";
+import {applyConfigChanges, currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {withProjectRead} from "../lib/db";
 import {readUserConfig, writeProjectSettings} from "../lib/config/settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
