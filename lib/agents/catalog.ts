@@ -181,20 +181,20 @@ function helpEfforts(agent: "agy" | "claude", env: NodeJS.ProcessEnv): string[] 
  * @param env 启动环境
  */
 function claudeEndpoint(env: NodeJS.ProcessEnv) {
-    let user: NodeJS.ProcessEnv = {};
+    let settings: {env?: NodeJS.ProcessEnv} = {};
     try {
-        const settings = JSON.parse(readFileSync(join(hostConfigRoot("claude", env), "settings.json"), "utf8"));
-        if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
-            throw new Error();
-        }
-        user = settings.env === undefined ? {} : settings.env;
-        if (!user || typeof user !== "object" || Array.isArray(user)) {
-            throw new Error();
-        }
+        settings = JSON.parse(readFileSync(join(hostConfigRoot("claude", env), "settings.json"), "utf8"));
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
             throw new Error("Invalid user settings");
         }
+    }
+    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+        throw new Error("Invalid user settings");
+    }
+    const {env: user = {}} = settings;
+    if (!user || typeof user !== "object" || Array.isArray(user)) {
+        throw new Error("Invalid user settings");
     }
     const [first, second] = env.CLAUDE_CODE_ENTRYPOINT === "claude-desktop" ? [env, user] : [user, env];
     for (const name of ["BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"]) {
@@ -331,9 +331,6 @@ export async function prepareAgentCatalog(scope: AgentName | "all" | undefined, 
             } else {
                 models = await claudeModels(env);
             }
-            if (scope && !models.length) {
-                throw new Error("Empty model list");
-            }
             checkedKeys(models.map(model => model.code), "model code");
             catalog.models = models.map((model, i) => {
                 const keys = checkedKeys(model.efforts, "effort");
@@ -347,6 +344,9 @@ export async function prepareAgentCatalog(scope: AgentName | "all" | undefined, 
             if (scope || (agent === "codex" && (error as NodeJS.ErrnoException).code !== "ENOENT")) {
                 throw new Error(`${agent}: ${(error as Error).message}`);
             }
+        }
+        if (scope && !catalog.models.length) {
+            throw new Error(`${agent}: Empty model list`);
         }
         catalogs.push(catalog);
     }
