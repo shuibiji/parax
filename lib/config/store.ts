@@ -4,9 +4,9 @@
 import type {Database} from "bun:sqlite";
 import {existsSync} from "node:fs";
 
-import {readExternalRoutes, setExternalRoute} from "../agents/routes";
+import {readExternalRoutes, reviewEffort, setExternalRoute} from "../agents/routes";
 import {
-    ensureAgentCatalog, prepareAgentCatalog, probeAgentVersion, readAgentCatalog, refreshAgentCatalog, type AgentCatalog,
+    applyCatalogs, catalogChoices, probeAgentVersion, readAgentCatalog, type AgentCatalog,
 } from "../agents/catalog";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../agents/driver";
 import {
@@ -218,47 +218,36 @@ export function resolveDefaults(): Array<{key: string; value: string}> {
 }
 
 /**
- * 用已存清单展示候选，缺库和旧库均返回空清单
+ * 只读各工具的目录和初始化状态
  * @param root 状态根目录
  */
-function storedCatalog(root: string) {
-    if (!existsSync(paraxDbPath(root))) {
-        return [];
-    }
-    return withParaxDbReadOnly(root, (db, version) => version < 3 ? [] : readAgentCatalog(db), "snapshot") ?? [];
+export function storedCatalog(root: string) {
+    return withParaxDbReadOnly(root, readAgentCatalog, "snapshot") ?? [];
 }
 
 /**
- * 在目标清单内定位手选或推荐项，首播前用同一规则校验候选
- * @param catalogs 内存候选或事务内的字典
- * @param choice 宿主选择
+ * 仅查找用户指定的模型，跟随时不借用推荐项
+ * @param catalogs 本次可选目录
+ * @param choice 复核选择
  */
-function externalRouteSelection(catalogs: AgentCatalog[], choice: ExternalRouteChoice) {
-    const models = catalogs.find(list => list.agent === choice.target)!.models;
-    const model = models.find(row => choice.model === undefined
-        ? row.is_default
-        : row.code.trim().toLowerCase() === choice.model.trim().toLowerCase());
+function selectedModel(catalogs: AgentCatalog[], choice: ExternalRouteChoice) {
+    const code = choice.model?.trim();
+    if (code === undefined) {
+        return;
+    }
+    const normalized = code.toLowerCase();
+    const model = catalogs.find(list => list.agent === choice.target)?.models.find(row => row.code.toLowerCase() === normalized);
     if (!model) {
-        throw new Error(`Unknown model for ${choice.target}: ${choice.model}`);
+        throw new Error(`Unknown model for ${choice.target}: ${code}. Run parax config model add ${choice.target} ${code} first`);
     }
-    const level = model.efforts.find(row => choice.effort === undefined
-        ? row.is_default
-        : row.effort.trim().toLowerCase() === choice.effort.trim().toLowerCase());
-    if (!level && choice.effort !== undefined) {
-        throw new Error(`Unknown effort for ${model.code}: ${choice.effort}`);
-    }
-    if (model.id) {
-        return {review_model_id: model.id, review_effort_id: level?.id ?? null,
-            review_model_manual: choice.model === undefined ? 0 : 1,
-            review_effort_manual: choice.effort === undefined ? 0 : 1} as const;
-    }
+    return model;
 }
 
 // 直接命令与交互菜单共用同一组列更新
 type SettingChange = {key: string; action: "reset"} | {key: string; action: "set"; value: string};
 
 /**
- * 事务外备齐候选，确认后整批写入字典、路由和偏好
+ * 确认后整批写入已备好的候选、路由和偏好
  * @param changes 已校验的枚举配置变更
  * @param env 路径环境变量
  * @param batch 同批确认的其他配置
@@ -268,29 +257,21 @@ export function saveChanges(changes: readonly SettingChange[], env = process.env
     const saveConcurrency = batch?.concurrency === undefined ? undefined : setMaxConcurrency(null, batch.concurrency);
     const root = paraxStateRoot(env);
     const reviews = batch?.reviews ?? [];
-    let prepared = batch?.catalogs;
-    if (!prepared && (reviews.length || batch?.refresh)) {
-        const seeded = !!storedCatalog(root).length;
-        if (!seeded || batch?.refresh) {
-            prepared = prepareAgentCatalog(batch?.refresh, seeded, env);
-        }
-    }
-    if (prepared && !batch?.refresh) {
+    const prepared = batch?.catalogs ?? [];
+    const editCatalog = reviews.length || batch?.refresh || batch?.model;
+    if (editCatalog && !existsSync(paraxDbPath(root))) {
+        const choices = catalogChoices([], prepared, batch?.model);
         for (const choice of reviews) {
-            externalRouteSelection(prepared, choice);
+            reviewEffort(choice.effort ?? null, selectedModel(choices, choice));
         }
     }
     return withParaxDb(root, db => withTransaction(db, () => {
-        let result;
-        if (batch?.refresh) {
-            result = refreshAgentCatalog(db, batch.refresh, env, prepared);
-        } else if (reviews.length) {
-            ensureAgentCatalog(db, env, prepared);
-        }
+        const result = editCatalog ? applyCatalogs(db, prepared, batch?.refresh, batch?.model) : undefined;
         if (reviews.length) {
             const catalogs = readAgentCatalog(db);
             for (const choice of reviews) {
-                setExternalRoute(db, choice.host, choice.target, externalRouteSelection(catalogs, choice));
+                const model = selectedModel(catalogs, choice);
+                setExternalRoute(db, choice.host, choice.target, {review_model_id: model?.id ?? null, review_effort: choice.effort ?? null});
             }
         }
         if (changes.length || batch?.globalPatterns !== undefined) {
@@ -300,7 +281,7 @@ export function saveChanges(changes: readonly SettingChange[], env = process.env
             mergeProjectSettings(db, batch.project, env, checkedBase);
         }
         saveConcurrency?.(db);
-        return result;
+        return batch?.refresh ? result : undefined;
     }));
 }
 
@@ -349,7 +330,7 @@ function writeSettings(db: Database, changes: readonly SettingChange[], globalPa
 }
 
 /**
- * 只探测选中的工具，跟随时隐藏字典里用于关联的推荐值
+ * 只探测选中的工具，列出候选来源和档位能力
  * @param root 状态根目录
  * @param agent 可选的工具和宿主过滤条件
  * @param env 工具运行环境
@@ -358,8 +339,8 @@ export function localTools(root: string, agent?: AgentName, env = process.env) {
     const catalogs = storedCatalog(root);
     const tools = AGENT_NAMES.filter(name => !agent || agent === name).map(name => ({
         ...probeAgentVersion(name, env),
-        models: (catalogs.find(list => list.agent === name)?.models ?? []).map(({code, display_name, is_default, efforts}) => ({
-            code, name: display_name, recommended: !!is_default,
+        models: (catalogs.find(list => list.agent === name)?.models ?? []).map(({code, display_name, is_default, source, effort_fixed, efforts}) => ({
+            code, name: display_name, recommended: !!is_default, source, effort_fixed,
             efforts: efforts.map(level => ({effort: level.effort, recommended: !!level.is_default})),
         })),
     }));
@@ -374,8 +355,8 @@ export function localTools(root: string, agent?: AgentName, env = process.env) {
 export function externalRouteChoices(root: string, agent?: AgentName) {
     return readExternalRoutes(root).filter(row => !agent || row.host === agent).map(row => ({
         host: row.host, target: row.target,
-        model: row.modelManual ? row.model! : undefined,
-        effort: row.effortManual ? row.effort! : undefined,
+        model: row.model ?? undefined,
+        effort: row.effort ?? undefined,
     }));
 }
 

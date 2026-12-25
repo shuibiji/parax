@@ -3,7 +3,7 @@
  */
 
 // 单库初始化后写入的结构版本
-export const PARAX_SCHEMA_VERSION = 5;
+export const PARAX_SCHEMA_VERSION = 1;
 
 // 业务记录的主键和创建、修改信息
 const AUDIT_COLUMNS = `
@@ -16,82 +16,6 @@ const AUDIT_COLUMNS = `
 // 项目产物和成员关系都归属已登记的项目
 const PROJECT_COLUMNS = `${AUDIT_COLUMNS},
     project_id TEXT NOT NULL REFERENCES parax_projects(id)`;
-
-// 单库升级时只增加跨家复核路由、模型和档位
-export const PARAX_V3_DDL = `
-CREATE TABLE IF NOT EXISTS parax_agents (${AUDIT_COLUMNS},
-    code TEXT NOT NULL UNIQUE CHECK(code IN ('claude','codex','agy')),
-    display_name TEXT NOT NULL,
-    review_model_id TEXT NOT NULL REFERENCES parax_agent_models(id),
-    review_effort_id TEXT,
-    review_model_manual INTEGER NOT NULL DEFAULT 0 CHECK(review_model_manual IN (0, 1)),
-    review_effort_manual INTEGER NOT NULL DEFAULT 0 CHECK(review_effort_manual IN (0, 1)),
-    CHECK(review_effort_id IS NOT NULL OR review_effort_manual = 0),
-    FOREIGN KEY(review_model_id, review_effort_id) REFERENCES parax_agent_model_efforts(agent_model_id, id)
-);
-
-CREATE TABLE IF NOT EXISTS parax_agent_models (${AUDIT_COLUMNS},
-    agent_id TEXT NOT NULL REFERENCES parax_agents(id) DEFERRABLE INITIALLY DEFERRED,
-    code TEXT NOT NULL CHECK(length(trim(code)) > 0),
-    display_name TEXT NOT NULL,
-    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_model_code ON parax_agent_models(agent_id, lower(trim(code)));
-CREATE UNIQUE INDEX IF NOT EXISTS idx_default_model ON parax_agent_models(agent_id) WHERE is_default = 1;
-
-CREATE TABLE IF NOT EXISTS parax_agent_model_efforts (${AUDIT_COLUMNS},
-    agent_model_id TEXT NOT NULL REFERENCES parax_agent_models(id),
-    effort TEXT NOT NULL CHECK(length(trim(effort)) > 0),
-    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1)),
-    UNIQUE(agent_model_id, id)
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_effort_name ON parax_agent_model_efforts(agent_model_id, lower(trim(effort)));
-CREATE UNIQUE INDEX IF NOT EXISTS idx_default_effort ON parax_agent_model_efforts(agent_model_id) WHERE is_default = 1;
-`;
-
-// 本机任务按批次编号，每次受管调用单独占槽
-export const PARAX_V4_DDL = `
-CREATE TABLE IF NOT EXISTS parax_jobs (${PROJECT_COLUMNS},
-    batch_id TEXT NOT NULL,
-    job_no INTEGER NOT NULL CHECK(typeof(job_no) = 'integer' AND job_no > 0),
-    skill_name TEXT NOT NULL CHECK(skill_name IN ('plan','plan-review','plan-design-review','plan-case-review','plan-eng-review','implement','review','qa','ship')),
-    workflow_mode TEXT NOT NULL CHECK(workflow_mode IN ('standard','guided','auto','autopilot')),
-    assignment TEXT NOT NULL,
-    execution_mode TEXT NOT NULL CHECK(execution_mode IN ('current','worker_readonly','worker_worktree')),
-    agent_code TEXT NOT NULL CHECK(agent_code IN ('claude','codex','agy')),
-    model_override TEXT,
-    effort_override TEXT,
-    allowed_paths_json TEXT,
-    worktree_branch TEXT,
-    worktree_path TEXT,
-    status TEXT NOT NULL CHECK(status IN ('queued','running','reviewing','gate_pending','merge_pending','blocked','completed','failed','cancelled')),
-    result_summary_json TEXT,
-    CHECK((allowed_paths_json IS NULL OR (json_valid(allowed_paths_json) AND json_type(allowed_paths_json) = 'array'))
-        AND (result_summary_json IS NULL OR (json_valid(result_summary_json) AND json_type(result_summary_json) = 'object')))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_batch_job_no ON parax_jobs (batch_id, job_no);
-CREATE INDEX IF NOT EXISTS idx_jobs_project ON parax_jobs (project_id, status);
-
-CREATE TABLE IF NOT EXISTS parax_job_runs (${AUDIT_COLUMNS},
-    job_id TEXT NOT NULL REFERENCES parax_jobs(id),
-    run_no INTEGER NOT NULL CHECK(typeof(run_no) = 'integer' AND run_no > 0),
-    run_kind TEXT NOT NULL CHECK(run_kind IN ('step','review')),
-    agent_code TEXT NOT NULL CHECK(agent_code IN ('claude','codex','agy')),
-    reported_model TEXT,
-    reported_effort TEXT,
-    cli_session_id TEXT,
-    status TEXT NOT NULL CHECK(status IN ('starting','running','ok','auth_failed','quota_exceeded','rate_limited','network_error','timeout','no_content','unavailable','failed','interrupted')),
-    exit_code INTEGER,
-    finished_at TEXT,
-    CHECK((status IN ('starting','running') AND finished_at IS NULL) OR (status NOT IN ('starting','running') AND finished_at IS NOT NULL))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_job_runs_job_run_no ON parax_job_runs (job_id, run_no);
-CREATE INDEX IF NOT EXISTS idx_job_runs_active ON parax_job_runs (status) WHERE status IN ('starting','running');
-`;
-
-// 新库和旧库共用同一列定义
-const MONITOR_COLUMN = "monitor_enabled INTEGER NOT NULL DEFAULT 0 CHECK(monitor_enabled IN (0, 1))";
-export const PARAX_V5_DDL = `ALTER TABLE parax_user_configs ADD COLUMN ${MONITOR_COLUMN}`;
 
 // 初始化全局记录、项目产物和全文索引
 export const PARAX_DDL = `
@@ -139,7 +63,7 @@ CREATE TABLE IF NOT EXISTS parax_user_configs (${AUDIT_COLUMNS},
     careful_patterns TEXT NOT NULL DEFAULT '',
     explicit_keys_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(explicit_keys_json) AND json_type(explicit_keys_json) = 'array'),
     max_concurrency INTEGER NOT NULL DEFAULT 4 CHECK(typeof(max_concurrency) = 'integer' AND max_concurrency > 0),
-    ${MONITOR_COLUMN}
+    monitor_enabled INTEGER NOT NULL DEFAULT 0 CHECK(monitor_enabled IN (0, 1))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_configs_user ON parax_user_configs(user_id);
 
@@ -373,4 +297,72 @@ CREATE VIRTUAL TABLE IF NOT EXISTS parax_search_fts USING fts5(
     content,
     tags
 );
-${PARAX_V3_DDL}${PARAX_V4_DDL}`;
+
+CREATE TABLE IF NOT EXISTS parax_agents (${AUDIT_COLUMNS},
+    code TEXT NOT NULL UNIQUE CHECK(code IN ('claude','codex','agy')),
+    display_name TEXT NOT NULL,
+    review_target_agent_id TEXT NOT NULL REFERENCES parax_agents(id) DEFERRABLE INITIALLY DEFERRED,
+    review_model_id TEXT,
+    review_effort TEXT CHECK(review_effort IS NULL OR length(trim(review_effort)) > 0),
+    catalog_initialized INTEGER NOT NULL DEFAULT 0 CHECK(catalog_initialized IN (0, 1)),
+    CHECK(review_target_agent_id <> id),
+    FOREIGN KEY(review_target_agent_id, review_model_id) REFERENCES parax_agent_models(agent_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+
+CREATE TABLE IF NOT EXISTS parax_agent_models (${AUDIT_COLUMNS},
+    agent_id TEXT NOT NULL REFERENCES parax_agents(id) DEFERRABLE INITIALLY DEFERRED,
+    code TEXT NOT NULL CHECK(length(trim(code)) > 0),
+    display_name TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1)),
+    source TEXT NOT NULL DEFAULT 'auto' CHECK(source IN ('auto', 'manual')),
+    effort_fixed INTEGER NOT NULL DEFAULT 0 CHECK(effort_fixed IN (0, 1)),
+    UNIQUE(agent_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_model_code ON parax_agent_models(agent_id, lower(trim(code)));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_default_model ON parax_agent_models(agent_id) WHERE is_default = 1;
+
+CREATE TABLE IF NOT EXISTS parax_agent_model_efforts (${AUDIT_COLUMNS},
+    agent_model_id TEXT NOT NULL REFERENCES parax_agent_models(id),
+    effort TEXT NOT NULL CHECK(length(trim(effort)) > 0),
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_effort_name ON parax_agent_model_efforts(agent_model_id, lower(trim(effort)));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_default_effort ON parax_agent_model_efforts(agent_model_id) WHERE is_default = 1;
+
+CREATE TABLE IF NOT EXISTS parax_jobs (${PROJECT_COLUMNS},
+    batch_id TEXT NOT NULL,
+    job_no INTEGER NOT NULL CHECK(typeof(job_no) = 'integer' AND job_no > 0),
+    skill_name TEXT NOT NULL CHECK(skill_name IN ('plan','plan-review','plan-design-review','plan-case-review','plan-eng-review','implement','review','qa','ship')),
+    workflow_mode TEXT NOT NULL CHECK(workflow_mode IN ('standard','guided','auto','autopilot')),
+    assignment TEXT NOT NULL,
+    execution_mode TEXT NOT NULL CHECK(execution_mode IN ('current','worker_readonly','worker_worktree')),
+    agent_code TEXT NOT NULL CHECK(agent_code IN ('claude','codex','agy')),
+    model_override TEXT,
+    effort_override TEXT,
+    allowed_paths_json TEXT,
+    worktree_branch TEXT,
+    worktree_path TEXT,
+    status TEXT NOT NULL CHECK(status IN ('queued','running','reviewing','gate_pending','merge_pending','blocked','completed','failed','cancelled')),
+    result_summary_json TEXT,
+    CHECK((allowed_paths_json IS NULL OR (json_valid(allowed_paths_json) AND json_type(allowed_paths_json) = 'array'))
+        AND (result_summary_json IS NULL OR (json_valid(result_summary_json) AND json_type(result_summary_json) = 'object')))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_batch_job_no ON parax_jobs (batch_id, job_no);
+CREATE INDEX IF NOT EXISTS idx_jobs_project ON parax_jobs (project_id, status);
+
+CREATE TABLE IF NOT EXISTS parax_job_runs (${AUDIT_COLUMNS},
+    job_id TEXT NOT NULL REFERENCES parax_jobs(id),
+    run_no INTEGER NOT NULL CHECK(typeof(run_no) = 'integer' AND run_no > 0),
+    run_kind TEXT NOT NULL CHECK(run_kind IN ('step','review')),
+    agent_code TEXT NOT NULL CHECK(agent_code IN ('claude','codex','agy')),
+    reported_model TEXT,
+    reported_effort TEXT,
+    cli_session_id TEXT,
+    status TEXT NOT NULL CHECK(status IN ('starting','running','ok','auth_failed','quota_exceeded','rate_limited','network_error','timeout','no_content','unavailable','failed','interrupted')),
+    exit_code INTEGER,
+    finished_at TEXT,
+    CHECK((status IN ('starting','running') AND finished_at IS NULL) OR (status NOT IN ('starting','running') AND finished_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_job_runs_job_run_no ON parax_job_runs (job_id, run_no);
+CREATE INDEX IF NOT EXISTS idx_job_runs_active ON parax_job_runs (status) WHERE status IN ('starting','running');
+`;

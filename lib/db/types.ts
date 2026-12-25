@@ -63,15 +63,15 @@ export interface UserConfigRow extends AuditFields {
 }
 
 /**
- * 每家宿主选定的外审模型、档位及两项手选标记
+ * 宿主的复核目标、可选覆盖和自身目录初始化状态
  */
 export interface AgentRow extends AuditFields {
     code: AgentName;
     display_name: string;
-    review_model_id: string;
-    review_effort_id: string | null;
-    review_model_manual: Flag;
-    review_effort_manual: Flag;
+    review_target_agent_id: string;
+    review_model_id: string | null;
+    review_effort: string | null;
+    catalog_initialized: Flag;
 }
 
 /**
@@ -82,6 +82,8 @@ export interface AgentModelRow extends AuditFields {
     code: string;
     display_name: string;
     is_default: Flag;
+    source: "auto" | "manual";
+    effort_fixed: Flag;
 }
 
 /**

@@ -66,7 +66,7 @@ flowchart TD
 
 ## Runtime tables
 
-[单库 v4](db-storage-doc.md#connection-flow)的两张本机运行表都以 `id`、`created_by`、`created_at`、`updated_by`、`updated_at` 开头。审计时间使用毫秒 UTC。两表不导出，不进入 15 张项目产物表的查询入口。原始输出写项目日志目录。
+[单库](db-storage-doc.md#connection-flow)的两张本机运行表都以 `id`、`created_by`、`created_at`、`updated_by`、`updated_at` 开头。审计时间使用毫秒 UTC。两表不导出，不进入 15 张项目产物表的查询入口。原始输出写项目日志目录。
 
 | Table | Fields after audit columns | Ownership |
 |---|---|---|
@@ -101,8 +101,8 @@ flowchart TD
 | API | Contract and consumer |
 |---|---|
 | `createJobBatch` | M2 建批时传项目、模式、可选 `batch_id` 和任务列表。同事务按输入顺序编号，默认 `queued`，也可从 `gate_pending`、`blocked` 起步。返回本批任务 |
-| `readBatchSnapshot`, `findJob`, `listProjectJobs`, `listJobRuns` | M2 查询与对账。按目录读取批次时，在一次只读事务内返回 `{jobs, runs}`。缺库或版本低于 4 时，快照与单条查询返回 `null`，列表返回 `[]`，不建库、不升级 |
-| `countActiveJobRuns`, `listActiveJobRuns` | M3-3 在全机跨项目统计和枚举活跃调用。缺库或版本低于 4 时分别返回 `0`、`[]`。由调度方按任务回执核对进程归属和存活情况，确认死亡才用 `finishJobRun` 补 `interrupted` |
+| `readBatchSnapshot`, `findJob`, `listProjectJobs`, `listJobRuns` | M2 查询与对账。按目录读取批次时，在一次只读事务内返回 `{jobs, runs}`。缺库时，快照与单条查询返回 `null`，列表返回 `[]`，不建库；版本检查由[连接层](db-storage-doc.md#connection-flow)执行 |
+| `countActiveJobRuns`, `listActiveJobRuns` | M3-3 在全机跨项目统计和枚举活跃调用。缺库时分别返回 `0`、`[]`。由调度方按任务回执核对进程归属和存活情况，确认死亡才用 `finishJobRun` 补 `interrupted` |
 | `claimJobForRun` | 同事务读取当前用户的 `max_concurrency`（默认 4）和全机活跃数。满载返回 `full`，保留排队状态。同任务仍占槽或 CAS 落败返回 `conflict`，只展示现状。认领成功将任务改为 `running` 或 `reviewing`，插入 `max(run_no) + 1` 的 `starting` 占位，返回 `claimed` 和运行行，提交后才拉起进程 |
 | `markJobRunRunning`, `finishJobRun` | M2 以 `(job_id, run_no)` 定位调用。启动后登记会话与进程归属，退出后写终态和实报值。仅最新序号且任务仍处于对应执行阶段时可写任务回执；结束接口返回该判断，旧调用返回 `false` |
 | `completeJobAndEnqueueNext` | 父控先核实退出码、原生终态及业务表或 Git 产物。成功时同事务写调用 `ok` 和结束时间、任务 `completed` 与回执；有下一步则在同批末尾追加 `queued`，末步省略。迟到的旧 `run_no` 只给原调用补终态证据，返回 `false`，保留新调用和任务原状，跳过入队 |
@@ -159,7 +159,7 @@ flowchart TD
 
 [四档入口](../lib/orchestrator/mode-router.ts)只锁本批。默认 `standard` 完成一步即交还用户。`guided` 的人工交棒前置见[运行模式](#workflow-modes)。`--assignment` 带正式 Plan URI 时，[单路入口](../lib/orchestrator/runtime-runner.ts)将其写入 `state.planPath`；缺少 URI 时，[guided 准入](../lib/orchestrator/mode-guided.ts)从同批 `source=user` 的决定中取正式 Plan URI。程序核验已发布的 Plan、适用的 Autoplan 评审与阶段批次、CASE（如有）和七天内的 clean 工审，续跑时核对版本。`Plan Accept <PLAN_FILE>` 决定格式用于 `auto`。
 
-两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行。`standard`、`guided` 单路和两种自动档父控只接受普通 `stop <job-or-batch-id>`，停派后由原调度回收进程，保留工作树与证据供 `resume` 按原停点对账。运行状态只写 v4 的两张运行表。
+两种自动档的父任务用 `current` 保存关口，不占工作槽。`status --batch <id>` 只读批首、子步骤和运行行。`standard`、`guided` 单路和两种自动档父控只接受普通 `stop <job-or-batch-id>`，停派后由原调度回收进程，保留工作树与证据供 `resume` 按原停点对账。运行状态只写[两张运行表](#runtime-tables)。
 
 ```mermaid
 flowchart TD

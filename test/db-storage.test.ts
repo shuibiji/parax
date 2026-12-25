@@ -33,14 +33,14 @@ afterEach(() => {
  */
 function schema(db: Database): Record<string, number> {
     expect(db.query("PRAGMA integrity_check").get()).toEqual({integrity_check: "ok"});
-    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 5});
+    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 1});
     expect(db.query("PRAGMA busy_timeout").get()).toEqual({timeout: 10000});
     expect(db.query("PRAGMA journal_mode").get()).toEqual({journal_mode: "wal"});
     expect(db.query("PRAGMA foreign_keys").get()).toEqual({foreign_keys: 1});
     expect(db.query("PRAGMA synchronous").get()).toEqual({synchronous: 1});
     expect(db.query(`SELECT f."table", count(*) FROM pragma_table_list t, pragma_foreign_key_list(t.name) f
         WHERE t.schema = 'main' AND f.seq = 0 GROUP BY f."table" ORDER BY f."table"`).values()).toEqual([
-        ["parax_agent_model_efforts", 1], ["parax_agent_models", 2], ["parax_agents", 1], ["parax_jobs", 1], ["parax_projects", 17], ["parax_users", 4],
+        ["parax_agent_models", 2], ["parax_agents", 2], ["parax_jobs", 1], ["parax_projects", 17], ["parax_users", 4],
     ]);
     expect(db.query("SELECT name FROM pragma_table_info('parax_search_fts') ORDER BY cid").values().flat())
         .toEqual(["project_id", "source_table", "source_id", "title", "content", "tags"]);
@@ -50,19 +50,19 @@ function schema(db: Database): Record<string, number> {
     return Object.fromEntries(tables.map(({name, columns}) => [name, columns]));
 }
 
-test("first write creates the 27 v5 tables with 356 columns, 26 foreign keys and private files", () => {
+test("first write creates the 27 v1 tables with 358 columns, 26 foreign keys and private files", () => {
     expect(paraxDbPath(root)).toBe(join(root, "parax.db"));
     expect(projectStateDir(root, "demo")).toBe(join(root, "projects", "demo"));
     const tables = withParaxDb(root, schema);
     expect(tables).toEqual({
         parax_projects: 11, parax_project_members: 7, parax_users: 6, parax_machines: 12, parax_user_configs: 16, parax_local_state: 3,
-        parax_agents: 11, parax_agent_models: 9, parax_agent_model_efforts: 8,
+        parax_agents: 11, parax_agent_models: 11, parax_agent_model_efforts: 8,
         parax_plans: 35, parax_plan_restores: 11, parax_plan_directions: 14, parax_cases: 8, parax_phase_tasks: 21,
         parax_learnings: 14, parax_decisions: 19, parax_reviews: 14, parax_test_plans: 11, parax_test_evidence: 15,
         parax_designs: 15, parax_qa_runs: 18, parax_project_configs: 12, parax_context_checkpoints: 14, parax_assets: 11,
         parax_search_fts: 6, parax_jobs: 20, parax_job_runs: 15,
     });
-    expect(Object.values(tables).reduce((sum, n) => sum + n, 0)).toBe(356);
+    expect(Object.values(tables).reduce((sum, n) => sum + n, 0)).toBe(358);
     expect(readdirSync(root)).toEqual(["parax.db"]);
     if (process.platform !== "win32") {
         expect(statSync(root).mode & 0o777).toBe(0o700);
@@ -89,21 +89,42 @@ test("cold reads return null only for missing files and leave the directory unto
     expect(() => withParaxDbReadOnly(root, schema)).toThrow(/ENOTDIR/);
 });
 
-test("writes reject an unknown version without overlaying the v5 schema", () => {
+test("both connections reject an unknown version without changing existing tables", () => {
     mkdirSync(root);
     using db = new Database(paraxDbPath(root));
-    db.run("PRAGMA user_version = 1; CREATE TABLE original (value TEXT)");
-    expect(() => withParaxDb(root, () => true)).toThrow("Unsupported ParaX database version 1");
-    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 1});
+    db.run("PRAGMA user_version = -1; CREATE TABLE original (value TEXT)");
+    for (const open of [withParaxDb, withParaxDbReadOnly]) {
+        expect(() => open(root, () => true)).toThrow("Unsupported ParaX database version -1");
+    }
+    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: -1});
     expect(db.query("SELECT name FROM sqlite_schema").values()).toEqual([["original"]]);
 });
 
+test("a failed initial commit rolls back the schema and keeps version zero unreadable", () => {
+    const run = Database.prototype.run;
+    const hook = spyOn(Database.prototype, "run").mockImplementation(function (this: Database, sql, ...args) {
+        if (sql === "COMMIT") {
+            throw new Error("commit failed");
+        }
+        return run.call(this, sql, ...args);
+    });
+    try {
+        expect(() => withParaxDb(root, () => true)).toThrow("commit failed");
+    } finally {
+        hook.mockRestore();
+    }
+    using db = new Database(paraxDbPath(root));
+    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 0});
+    expect(db.query("SELECT name FROM sqlite_schema").all()).toEqual([]);
+    expect(() => withParaxDbReadOnly(root, () => true)).toThrow("Unsupported ParaX database version 0");
+});
+
 test("both connections reject a newer database before invoking the callback", () => {
-    withParaxDb(root, db => db.run("PRAGMA user_version = 6"));
+    withParaxDb(root, db => db.run("PRAGMA user_version = 2"));
     for (const open of [withParaxDb, withParaxDbReadOnly]) {
         expect(() => open(root, () => {
             throw new Error("unexpected callback");
-        })).toThrow("ParaX database version 6 exceeds supported version 5");
+        })).toThrow("ParaX database version 2 exceeds supported version 1");
     }
 });
 
@@ -113,13 +134,13 @@ test("initialization respects a newer version committed just before the write lo
         const run = Database.prototype.run;
         const hook = spyOn(Database.prototype, "run").mockImplementation(function (this: Database, sql, ...args) {
             if (sql === "BEGIN IMMEDIATE") {
-                writer.run("PRAGMA user_version = 6");
+                writer.run("PRAGMA user_version = 2");
             }
             return run.call(this, sql, ...args);
         });
         try {
-            expect(() => withParaxDb(root, () => true)).toThrow("ParaX database version 6 exceeds supported version 5");
-            expect(writer.query("PRAGMA user_version").get()).toEqual({user_version: 6});
+            expect(() => withParaxDb(root, () => true)).toThrow("ParaX database version 2 exceeds supported version 1");
+            expect(writer.query("PRAGMA user_version").get()).toEqual({user_version: 2});
         } finally {
             hook.mockRestore();
         }
@@ -200,7 +221,7 @@ test("five processes race the first write and retain all five projects and one i
     expect(saved).toEqual({users: [[1]], machines: [[1]], projects: slugs.sort()});
 });
 
-test("callbacks close their connections on return and error without replaying version five DDL", () => {
+test("callbacks close their connections on return and error without replaying v1 DDL", () => {
     let connection: Database;
     withParaxDb(root, db => {
         connection = db;

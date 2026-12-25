@@ -1,13 +1,13 @@
 /**
- * @fileoverview 验证单库运行表和监控开关升级、跨项目认领和回执推进
+ * @fileoverview 验证单库运行表和监控开关、跨项目认领和回执推进
  */
-import {Database} from "bun:sqlite";
-import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
+import type {Database} from "bun:sqlite";
+import {afterEach, beforeEach, expect, test} from "bun:test";
 import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getConfigValue, setMaxConcurrency} from "../lib/config/settings";
-import {ensureProject, PARAX_DDL, PARAX_V3_DDL, PARAX_V4_DDL, paraxDbPath, withParaxDb, withParaxDbReadOnly} from "../lib/db";
+import {ensureProject, withParaxDb} from "../lib/db";
 import {
     claimJobForRun, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, findJob, finishJobRun,
     listActiveJobRuns, listJobRuns, listProjectJobs, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
@@ -16,26 +16,18 @@ import {
 let root: string;
 
 beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "v4-"));
+    root = mkdtempSync(join(tmpdir(), "runtime-store-"));
 });
 
 afterEach(() => {
     rmSync(root, {recursive: true});
 });
 
-const counts = `SELECT count(*), sum((SELECT count(*) FROM pragma_table_info(t.name))),
-    sum((SELECT count(*) FROM pragma_foreign_key_list(t.name) WHERE seq = 0))
-    FROM pragma_table_list t WHERE t.schema = 'main' AND type IN ('table', 'virtual') AND name NOT LIKE 'sqlite_%'`;
-
-// v4 的用户配置还没有监控开关
-const v4 = PARAX_DDL.replace(/,\s+monitor_enabled INTEGER .*/, "");
-
-test("cold writes install v5 with the v4 runtime tables and four indexes", () => {
+test("cold writes install the runtime tables and four indexes", () => {
     expect(readBatchSnapshot(root, "missing")).toBeNull();
     expect(readdirSync(root)).toEqual([]);
     withParaxDb(root, db => {
-        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 5});
-        expect(db.query(counts).values()).toEqual([[27, 356, 26]]);
+        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 1});
         expect(db.query(`SELECT name, "unique", partial FROM pragma_index_list('parax_jobs') WHERE origin = 'c'
             UNION ALL SELECT name, "unique", partial FROM pragma_index_list('parax_job_runs') WHERE origin = 'c' ORDER BY name`)
             .values()).toEqual([["idx_job_runs_active", 0, 1], ["idx_job_runs_job_run_no", 1, 0],
@@ -43,15 +35,8 @@ test("cold writes install v5 with the v4 runtime tables and four indexes", () =>
     });
 });
 
-test.each([2, 3])("v%i returns empty runtime views without sidecars and upgrades only missing stages", version => {
-    {
-        using db = new Database(paraxDbPath(root));
-        db.run("PRAGMA journal_mode = WAL");
-        const v3 = v4.replace(PARAX_V4_DDL, "");
-        db.run(version === 2 ? v3.replace(PARAX_V3_DDL, "") : v3);
-        setMaxConcurrency(db, 7);
-        db.run(`PRAGMA user_version = ${version}; DROP INDEX ${version === 2 ? "idx_projects_git_remote" : "idx_model_code"}`);
-    }
+test("empty runtime reads leave the database alone without sidecars", () => {
+    withParaxDb(root, db => setMaxConcurrency(db, 7));
     expect(getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toBe("false");
     expect(readBatchSnapshot(root, "batch")).toBeNull();
     expect(findJob(root, "job")).toBeNull();
@@ -60,20 +45,12 @@ test.each([2, 3])("v%i returns empty runtime views without sidecars and upgrades
     expect(listActiveJobRuns(root)).toEqual([]);
     expect(countActiveJobRuns(root)).toBe(0);
     expect(readdirSync(root)).toEqual(["parax.db"]);
-    expect(withParaxDbReadOnly(root, (db, v) => [v, ...db.query(counts).values()[0]!], "snapshot"))
-        .toEqual(version === 2 ? [2, 22, 292, 20] : [3, 25, 320, 24]);
-    withParaxDb(root, db => {
-        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 5});
-        expect(db.query(counts).values()).toEqual([[27, 356, 26]]);
-        expect(db.query("SELECT name FROM sqlite_schema WHERE name IN ('idx_projects_git_remote','idx_model_code')").values())
-            .toEqual([[version === 2 ? "idx_model_code" : "idx_projects_git_remote"]]);
-    });
 });
 
-test("a v6 database rejects runtime reads and writes", () => {
-    withParaxDb(root, db => db.run("PRAGMA user_version = 6"));
-    expect(() => listActiveJobRuns(root)).toThrow("version 6 exceeds supported version 5");
-    expect(() => withParaxDb(root, db => db.run("PRAGMA user_version = 5"))).toThrow("version 6 exceeds supported version 5");
+test("a v2 database rejects runtime reads and writes", () => {
+    withParaxDb(root, db => db.run("PRAGMA user_version = 2"));
+    expect(() => listActiveJobRuns(root)).toThrow("version 2 exceeds supported version 1");
+    expect(() => withParaxDb(root, db => db.run("PRAGMA user_version = 1"))).toThrow("version 2 exceeds supported version 1");
 });
 
 const step = {skill_name: "implement", execution_mode: "worker_worktree", agent_code: "claude", assignment: "Fix search"} as const;
@@ -103,56 +80,23 @@ function claim(db: Database, jobId: string) {
     return result.run;
 }
 
-test("v4 reads keep live jobs visible and the first write adds only the monitor flag", () => {
-    let batch: string;
-    let config: object;
-    let schemaVersion: number;
-    {
-        using db = new Database(paraxDbPath(root));
-        db.run(v4);
-        db.run("PRAGMA user_version = 4");
+test("reopening the database and enabling the monitor preserve live jobs and receipts", () => {
+    const batch = withParaxDb(root, db => {
         setMaxConcurrency(db, 7);
         const job = queue(db);
-        batch = job.batch_id;
         markJobRunRunning(db, claim(db, job.id), "session", receipt.result_summary_json);
-        config = db.query<object, []>("SELECT * FROM parax_user_configs").get()!;
-        schemaVersion = db.query<{schema_version: number}, []>("PRAGMA schema_version").get()!.schema_version;
-    }
+        return job.batch_id;
+    });
     expect(getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toBe("false");
     const before = readBatchSnapshot(root, batch);
     expect(before?.jobs[0]).toMatchObject({status: "running", result_summary_json: receipt.result_summary_json});
     expect(before?.runs[0]).toMatchObject({status: "running", cli_session_id: "session"});
-    expect(withParaxDbReadOnly(root, (db, version) => [version, ...db.query(counts).values()[0]!])).toEqual([4, 27, 355, 26]);
     withParaxDb(root, db => {
-        expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 5});
-        expect(db.query("PRAGMA schema_version").get()).toEqual({schema_version: schemaVersion + 1});
-        expect(db.query(counts).values()).toEqual([[27, 356, 26]]);
-        expect(db.query("SELECT * FROM parax_user_configs").get()).toEqual({...config, monitor_enabled: 0});
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-        db.run("UPDATE parax_user_configs SET monitor_enabled = 1");
+        db.run("UPDATE parax_user_configs SET monitor_enabled = 1, explicit_keys_json = '[\"monitor_enabled\"]'");
     });
     expect(readBatchSnapshot(root, batch)).toEqual(before);
-    expect(withParaxDb(root, db => db.query("SELECT monitor_enabled FROM parax_user_configs").get())).toEqual({monitor_enabled: 1});
-});
-
-test("a failed v5 commit rolls back both the new column and the version", () => {
-    using db = new Database(paraxDbPath(root));
-    db.run(v4);
-    db.run("PRAGMA user_version = 4");
-    const run = Database.prototype.run;
-    const hook = spyOn(Database.prototype, "run").mockImplementation(function (this: Database, sql, ...args) {
-        if (sql === "COMMIT") {
-            throw new Error("commit failed");
-        }
-        return run.call(this, sql, ...args);
-    });
-    try {
-        expect(() => withParaxDb(root, () => true)).toThrow("commit failed");
-    } finally {
-        hook.mockRestore();
-    }
-    expect(db.query("PRAGMA user_version").get()).toEqual({user_version: 4});
-    expect(db.query(counts).values()).toEqual([[27, 355, 26]]);
+    expect(getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toBe("true");
 });
 
 test("a stored monitor flag of 2 is invalid even without an explicit override", () => {

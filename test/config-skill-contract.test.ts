@@ -87,6 +87,9 @@ if (import.meta.main) {
         product = agySkillText("config");
     }
     // 宿主命令只用夹具提供的版本和模型清单
+    writeFileSync(join(root, "claude"), "#!/bin/sh\nexit 1\n", {mode: 0o755});
+    writeFileSync(join(root, "fetch.js"), 'globalThis.fetch = async () => Response.json({data:[{id:"remote"}]});');
+    writeFileSync(join(root, "bun"), `#!/bin/sh\nexec "${process.execPath}" --preload "$HOME/fetch.js" "$@"\n`, {mode: 0o755});
     writeFileSync(join(root, "agy"), '#!/bin/sh\n[ "$1" = models ] || exit 1\necho orchestrator\n', {mode: 0o755});
     writeFileSync(join(root, "codex"), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho 1.2.3\n', {mode: 0o755});
     const env = {HOME: root, PARAX_STATE_ROOT: state, SLUG: "stale", TMPDIR: root, PATH: `${root}:${process.env.PATH}`, LC_ALL: "C", GIT_CEILING_DIRECTORIES: root};
@@ -195,7 +198,15 @@ describe("session configuration entry", () => {
             expect(JSON.parse(global("show", ["--agent", "codex", "--json"]).stdout).settings).toEqual(listed);
             expect(existsSync(fx.state)).toBe(false);
             expect(global("review", ["claude", "agy"]).stdout).toBe("");
-            expect(JSON.parse(global("refresh", ["claude"]).stdout)[0].agent).toBe("claude");
+            expect(global("refresh", ["claude"], 1).stderr).toContain("No API credentials");
+            expect(global("model", ["add", "claude", "custom"]).stdout).toBe("");
+            expect(global("review", ["codex", "claude", "custom", "high"]).stdout).toBe("");
+            mkdirSync(join(fx.root, ".claude"), {recursive: true});
+            writeFileSync(join(fx.root, ".claude/settings.json"), JSON.stringify({env: {ANTHROPIC_API_KEY: "fixture"}}));
+            expect(JSON.parse(global("refresh", ["claude"]).stdout)[0]).toMatchObject({agent: "claude", models: {added: 1}});
+            const shown = JSON.parse(global("show", ["--agent", "claude", "--json"]).stdout);
+            expect(shown.tools[0].models).toMatchObject([{code: "remote", source: "auto"}, {code: "custom", source: "manual"}]);
+            expect(global("model", ["remove", "claude", "custom"]).stdout).toBe("");
             expect(global("concurrency", ["5"]).stdout).toBe("");
             expect(global("concurrency").stdout).toBe("5");
             expect(global("set", ["update_check", "false"]).stdout).toBe("");

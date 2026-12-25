@@ -31,7 +31,7 @@ function readRuntime<T>(source: string | Database, read: (db: Database) => T) {
     if (typeof source !== "string") {
         return read(source);
     }
-    return withParaxDbReadOnly(source, (db, version) => version < 4 ? null : read(db), "snapshot");
+    return withParaxDbReadOnly(source, read, "snapshot");
 }
 
 /**

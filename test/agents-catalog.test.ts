@@ -1,15 +1,15 @@
 /**
- * @fileoverview 用隔离的假命令和缓存验证实时版本、字典播种和复核选择迁移
+ * @fileoverview 用隔离的假命令和缓存验证实时版本、目录刷新和复核选择
  */
-import type {Database} from "bun:sqlite";
-import {afterEach, beforeEach, expect, test} from "bun:test";
+import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {readExternalRoutes, setExternalRoute} from "../lib/agents/routes";
-import {compareEfforts, ensureAgentCatalog, probeAgentVersion, refreshAgentCatalog} from "../lib/agents/catalog";
+import {readExternalRoutes} from "../lib/agents/routes";
+import {compareEfforts, prepareAgentCatalog, previewAgentCatalog, probeAgentVersion, readAgentCatalog} from "../lib/agents/catalog";
 import {AGENT_NAMES, type AgentName} from "../lib/agents/driver";
-import {withParaxDb, type AgentRow} from "../lib/db";
+import {applyConfigChanges} from "../lib/config/store";
+import {withParaxDb, withParaxDbReadOnly, type AgentModelRow} from "../lib/db";
 
 let sandbox: string;
 let bin: string;
@@ -64,38 +64,11 @@ function publish(...models: ReturnType<typeof model>[]) {
 }
 
 /**
- * 连同审计列读取三张表及连接累计写入数
- * @param db 测试连接
+ * 连同审计列读取三张表
  */
-function snapshot(db: Database) {
-    return {writes: db.query("SELECT total_changes() AS n").get(), hosts: db.query("SELECT * FROM parax_agents").all(),
-        models: db.query("SELECT * FROM parax_agent_models").all(), efforts: db.query("SELECT * FROM parax_agent_model_efforts").all()};
-}
-
-/**
- * 按测试清单的模型代码和档位名查出真实主键
- * @param db 测试连接
- * @param code 模型代码
- * @param effort 档位名或空档位
- * @param modelManual 是否手选模型
- * @param effortManual 是否手选档位
- */
-function choice(db: Database, code: string, effort: string | null, modelManual: 0 | 1, effortManual: 0 | 1) {
-    const ids = db.query<{review_model_id: string; review_effort_id: string | null}, [string, string | null]>(
-        `SELECT m.id AS review_model_id, e.id AS review_effort_id FROM parax_agent_models m
-        LEFT JOIN parax_agent_model_efforts e ON m.id = e.agent_model_id WHERE m.code = ? AND e.effort IS ?`,
-    ).get(code, effort);
-    expect(ids).not.toBeNull();
-    return {...ids!, review_model_manual: modelManual, review_effort_manual: effortManual};
-}
-
-/**
- * 读取宿主当前的复核选择
- * @param db 测试连接
- * @param host 宿主代码
- */
-function route(db: Database, host: AgentName) {
-    return db.query<AgentRow, [string]>("SELECT * FROM parax_agents WHERE code = ?").get(host)!;
+function snapshot() {
+    return withParaxDbReadOnly(root, db => ({hosts: db.query("SELECT * FROM parax_agents").all(),
+        models: db.query<AgentModelRow, []>("SELECT * FROM parax_agent_models").all(), efforts: db.query("SELECT * FROM parax_agent_model_efforts").all()}), "snapshot");
 }
 
 test("versions use fresh CLI output, strip Claude parent flags and leave a cold home untouched", () => {
@@ -135,283 +108,411 @@ test("a five-second timeout and a CLI error do not block the remaining version q
     ]);
 }, 10_000);
 
-test("first save seeds the three dictionaries once and chooses the first listed model by priority", () => {
+/**
+ * 在库外准备本次候选
+ * @param scope 主动刷新范围，留空时只补未初始化的工具
+ */
+function prepare(scope?: AgentName | "all") {
+    return prepareAgentCatalog(scope, withParaxDbReadOnly(root, readAgentCatalog, "snapshot") ?? [], env);
+}
+
+/**
+ * 用生产保存入口提交一次主动刷新
+ * @param refresh 工具范围
+ */
+async function refresh(refresh: AgentName | "all") {
+    const catalogs = await prepare(refresh);
+    const preview = previewAgentCatalog(root, catalogs);
+    const result = applyConfigChanges([], env, {refresh, catalogs});
+    expect(result).toEqual(preview);
+    return result!;
+}
+
+/**
+ * 写入用户级假配置
+ * @param values 本次声明的环境变量
+ */
+function settings(values: Record<string, unknown>) {
+    const dir = env.CLAUDE_CONFIG_DIR || join(sandbox, ".claude");
+    mkdirSync(dir, {recursive: true});
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({env: values}));
+}
+
+/**
+ * 只替换网页请求，保留真实响应读体和解析
+ * @param data 首次响应内容
+ */
+function http(data: unknown) {
+    return spyOn(globalThis, "fetch").mockResolvedValue(Response.json(data));
+}
+
+test("initialization discovers visible models once, orders defaults and keeps every route on follow", async () => {
     publish({...model("hidden"), visibility: "hide", priority: 0}, {...model("slow", ["high", "medium"], "unknown"), priority: 2},
-        {...model("first", ["low", "medium", "high"], " HIGH "), display_name: "First model"}, model("tie", ["max", "low"]));
-    cli("agy", "models", `echo loading >&2
-        echo call >> "$HOME/calls"
-        printf 'plain\\tPlain Model\\r\\nvariant-XHIGH\\tLocked\\norchestrator\\n\\tNo code\\n'`);
-    withParaxDb(root, db => {
-        expect(db.query("SELECT * FROM parax_local_state").all()).toEqual([]);
-        ensureAgentCatalog(db, env);
-        expect(db.query("SELECT code, display_name, is_default FROM parax_agent_models WHERE code IN ('hidden','first','plain','orchestrator','loading','') ORDER BY code").all()).toEqual([
-            {code: "first", display_name: "First model", is_default: 1},
-            {code: "orchestrator", display_name: "orchestrator", is_default: 0},
-            {code: "plain", display_name: "Plain Model", is_default: 1},
+        {...model("first", ["low", "medium", "high"], " HIGH "), display_name: "First model"}, model("tie", ["max", "low"]), model("flat"));
+    writeFileSync(join(bin, "agy"), `#!/bin/sh
+echo "$1" >> "$HOME/calls"
+case "$1" in
+models) echo loading >&2; printf 'plain\tPlain Model\r\nsecond\nvariant-XHIGH\tLocked\norchestrator\ngemini-pro-orchestrator-neon\n\tNo code\n' ;;
+--help) printf '  --effort string  Reasoning (low|medium|dynamic)\n  --other (bad, worse)\n' ;;
+esac`, {mode: 0o755});
+    const catalogs = await prepare();
+    applyConfigChanges([], env, {catalogs, reviews: [{host: "claude", target: "codex"}]});
+    const before = snapshot()!;
+    expect(before.hosts).toHaveLength(3);
+    expect(before.models).toHaveLength(9);
+    expect(before.models).toContainEqual(expect.objectContaining({code: "first", display_name: "First model", is_default: 1}));
+    expect(before.models).toContainEqual(expect.objectContaining({code: "plain", display_name: "Plain Model", is_default: 1}));
+    withParaxDbReadOnly(root, db => {
+        expect(db.query<{code: string; effort: string | null}, []>(`SELECT m.code, e.effort FROM parax_agent_models m LEFT JOIN parax_agent_model_efforts e
+            ON e.agent_model_id = m.id AND e.is_default = 1 ORDER BY m.code`).all().map(row => [row.code, row.effort])).toEqual([
+            ["first", "high"], ["flat", null], ["gemini-pro-orchestrator-neon", null], ["orchestrator", null], ["plain", "medium"],
+            ["second", "medium"], ["slow", "medium"], ["tie", "max"], ["variant-XHIGH", null],
         ]);
-        expect(db.query(`SELECT m.code, e.effort FROM parax_agent_models m LEFT JOIN parax_agent_model_efforts e
-            ON e.agent_model_id = m.id AND e.is_default = 1 WHERE m.code IN ('slow','tie','plain','variant-XHIGH','orchestrator')
-            ORDER BY m.code`).all()).toEqual([
-            {code: "orchestrator", effort: null}, {code: "plain", effort: "medium"}, {code: "slow", effort: "medium"},
-            {code: "tie", effort: "max"}, {code: "variant-XHIGH", effort: null},
-        ]);
-        expect(db.query(`SELECT e.effort FROM parax_agent_model_efforts e JOIN parax_agent_models m ON m.id = e.agent_model_id
-            WHERE m.code IN ('variant-XHIGH','orchestrator')`).all()).toEqual([]);
-        const before = snapshot(db);
-        expect(before.hosts).toHaveLength(3);
-        publish(model("replacement"));
-        ensureAgentCatalog(db, env);
-        expect(snapshot(db)).toEqual(before);
+        expect(db.query("SELECT code FROM parax_agent_models WHERE effort_fixed = 1 ORDER BY code").values().flat())
+            .toEqual(["flat", "gemini-pro-orchestrator-neon", "orchestrator", "variant-XHIGH"]);
+        expect(readAgentCatalog(db).find(row => row.agent === "agy")!.models.filter(m => !m.effort_fixed)
+            .map(m => m.efforts.map(e => e.effort))).toEqual([["low", "medium", "dynamic"], ["low", "medium", "dynamic"]]);
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
-    expect(readExternalRoutes(root)).toEqual([
-        {host: "codex", target: "claude", model: "claude-opus-5", effort: "medium", modelManual: 0, effortManual: 0},
-        {host: "claude", target: "codex", model: "first", effort: "high", modelManual: 0, effortManual: 0},
-        {host: "agy", target: "codex", model: "first", effort: "high", modelManual: 0, effortManual: 0},
+    publish(model("replacement"));
+    expect(await prepare()).toEqual([]);
+    expect(snapshot()).toEqual(before);
+    expect(readExternalRoutes(root).map(row => [row.target, row.model, row.effort])).toEqual([
+        ["claude", null, null], ["codex", null, null], ["codex", null, null],
     ]);
+    expect(readFileSync(join(sandbox, "calls"), "utf8")).toBe("models\n--help\n");
+});
+
+test("Claude reads the effort list from a continuation line on stdout", async () => {
+    env.ANTHROPIC_API_KEY = "fixture";
+    using request = http({data: [{id: "proxy"}]});
+    cli("claude", "--help", `echo '  --effort <level>  Effort level for the current session
+                    (low, medium, high, xhigh, max)
+  --model <model>  Model to use'`);
+    const [list] = await prepare("claude");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(list!.models[0]!.efforts.map(row => row.effort)).toEqual(["low", "medium", "high", "xhigh", "max"]);
+});
+
+test("AGY reads the effort list from stderr-only help", async () => {
+    writeFileSync(join(bin, "agy"), `#!/bin/sh
+case "$1" in
+models) echo plain ;;
+--help) printf 'Flags:\n  --effort string  Reasoning effort (none, low, medium, high, xhigh, max)\n  -h, --help  Show help\n' >&2 ;;
+esac`, {mode: 0o755});
+    const [list] = await prepare("agy");
+    expect(list!.models[0]!.efforts.map(row => row.effort)).toEqual(["none", "low", "medium", "high", "xhigh", "max"]);
+});
+
+test.each(["exit 3", "echo '--other (low, high)'", "echo '--effort (default: low)'", "echo '--effort (low, LOW)'",
+    "printf '  --effort string  Reasoning effort\\n  -f, --format (text, json)'"])("AGY help failure or drift keeps unknown efforts: %s", async help => {
+    writeFileSync(join(bin, "agy"), `#!/bin/sh\nif [ "$1" = models ]; then echo plain; else ${help}; fi`, {mode: 0o755});
+    await refresh("agy");
+    expect(snapshot()!.models).toMatchObject([{code: "plain", effort_fixed: 0}]);
+    expect(snapshot()!.efforts).toEqual([]);
+});
+
+test("a cold single refresh ignores broken peers and initialization later attempts only those peers", async () => {
+    cli("agy", "models", 'echo call >> "$HOME/calls"; echo orchestrator');
+    writeFileSync(cache, "{");
+    expect((await refresh("agy")).map(group => group.agent)).toEqual(["agy"]);
+    expect(snapshot()!.hosts).toMatchObject([{code: "codex", catalog_initialized: 0}, {code: "claude", catalog_initialized: 0},
+        {code: "agy", catalog_initialized: 1}]);
+    await expect(prepare()).rejects.toThrow(/codex: .*JSON/);
+    publish({...model("secret"), visibility: "hide"});
+    const catalogs = await prepare();
+    expect(catalogs.map(list => [list.agent, list.models])).toEqual([["codex", []], ["claude", []]]);
+    applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "claude", effort: "high"}]});
+    expect(await prepare()).toEqual([]);
     expect(readFileSync(join(sandbox, "calls"), "utf8")).toBe("call\n");
 });
 
-test("cold refresh fetches the target once, seeds missing peers and never substitutes a missing target", () => {
-    cli("agy", "models", 'echo call >> "$HOME/calls"; echo orchestrator');
-    withParaxDb(root, db => {
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: .*ENOENT/);
-        expect(db.query("SELECT * FROM parax_local_state").all()).toEqual([]);
-        const result = refreshAgentCatalog(db, "agy", env);
-        expect(result.map(group => group.agent)).toEqual([...AGENT_NAMES]);
-        expect(readFileSync(join(sandbox, "calls"), "utf8")).toBe("call\n");
-        expect(route(db, "agy")).toMatchObject(choice(db, "gpt-6.3-astra", "medium", 0, 0));
-        const efforts = db.query<{effort: string}, []>(`SELECT e.effort FROM parax_agent_model_efforts e
-            JOIN parax_agent_models m ON m.id = e.agent_model_id WHERE m.code = 'claude-opus-5'`).all();
-        expect(efforts.map(row => row.effort).sort(compareEfforts)).toEqual(["low", "medium", "high", "xhigh", "max"]);
-    });
-});
-
-test("an all-hidden cache rejects the seed and a failed AGY seed falls back without inventing efforts", () => {
-    env.CODEX_HOME = " ";
-    mkdirSync(join(sandbox, ".codex"));
-    cache = join(sandbox, ".codex", "models_cache.json");
-    publish({...model("codex-auto-review"), visibility: "hide"}, {...model("private"), visibility: "hide"});
+test("zero candidates and unavailable sources are initialized once without invented defaults", async () => {
     cli("agy", "models", "exit 2");
-    withParaxDb(root, db => {
-        expect(() => ensureAgentCatalog(db, env)).toThrow("codex: Empty model list");
-        publish(model("listed"));
-        ensureAgentCatalog(db, env);
-        expect(route(db, "claude")).toMatchObject(choice(db, "listed", null, 0, 0));
-        expect(db.query("SELECT id FROM parax_agent_models WHERE code IN ('codex-auto-review', 'private')").all()).toEqual([]);
-        setExternalRoute(db, "codex", "agy");
-        expect(route(db, "codex")).toMatchObject(choice(db, "orchestrator", null, 0, 0));
-    });
+    const catalogs = await prepare();
+    expect(catalogs.map(list => list.models)).toEqual([[], [], []]);
+    applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "agy", effort: "custom"}]});
+    expect(await prepare()).toEqual([]);
+    expect(snapshot()!.models).toEqual([]);
+    expect(readExternalRoutes(root)[0]).toEqual({host: "codex", target: "agy", model: null, effort: "custom"});
 });
 
-test("an all-hidden refresh preserves the catalog and manual review route without writes", () => {
+test("Claude GET uses grouped user credentials, native paging and one help lookup only for undisclosed efforts", async () => {
+    env.CLAUDE_CONFIG_DIR = join(sandbox, "user");
+    env.ANTHROPIC_API_KEY = "shell-key";
+    env.ANTHROPIC_BASE_URL = "https://shell.test";
+    env.CLAUDE_CODE_USE_VERTEX = "1";
+    settings({ANTHROPIC_AUTH_TOKEN: "token", ANTHROPIC_API_KEY: "other", ANTHROPIC_BASE_URL: "https://gateway.test/anthropic/v1/",
+        CLAUDE_CODE_USE_VERTEX: "0", CLAUDE_CODE_USE_BEDROCK: ""});
+    cli("claude", "--help", `echo call >> "$HOME/calls"; echo '  --effort <level>  Effort (choices: "low", "turbo")'`);
+    using request = http({data: [{id: "proxy"}, {id: "other", capabilities: null}]});
+    request.mockResolvedValueOnce(Response.json({has_more: true, last_id: "next id", data: [
+        {id: "native", display_name: "Native", capabilities: {effort: {supported: true, high: {supported: true}, low: {supported: false}}}},
+        {id: "fixed", capabilities: {effort: {supported: false}}},
+    ]}));
+    await refresh("claude");
+    expect(request.mock.calls.map(([url]) => String(url))).toEqual(["https://gateway.test/anthropic/v1/models", "https://gateway.test/anthropic/v1/models?after_id=next+id"]);
+    for (const [, options] of request.mock.calls) {
+        expect(options!.method).toBe("GET");
+        expect(options!.redirect).toBe("error");
+        expect(options!.signal).toBeInstanceOf(AbortSignal);
+        expect(Object.fromEntries(new Headers(options!.headers))).toEqual({authorization: "Bearer token", "anthropic-version": "2023-06-01"});
+        expect(options!.signal).toBe(request.mock.calls[0]![1]!.signal);
+    }
+    expect(readFileSync(join(sandbox, "calls"), "utf8")).toBe("call\n");
+    const rows = withParaxDbReadOnly(root, readAgentCatalog)!.find(row => row.agent === "claude")!.models;
+    expect(rows.map(m => [m.code, m.display_name, m.effort_fixed, m.efforts.map(e => e.effort)])).toEqual([
+        ["native", "Native", 0, ["high"]], ["fixed", "fixed", 1, []], ["other", "other", 0, ["low", "turbo"]], ["proxy", "proxy", 0, ["low", "turbo"]],
+    ]);
+    expect(JSON.stringify(snapshot())).not.toMatch(/gateway.test|shell-key|token/);
+});
+
+test("Desktop prefers the process group then user settings; compatible lists use after and retain the path prefix", async () => {
+    env.CLAUDE_CODE_ENTRYPOINT = "claude-desktop";
+    env.ANTHROPIC_AUTH_TOKEN = "desktop";
+    env.ANTHROPIC_BASE_URL = "https://desktop.test/anthropic/";
+    settings({ANTHROPIC_API_KEY: "user-key"});
+    using request = http({data: [{id: "second"}]});
+    request.mockResolvedValueOnce(Response.json({object: "list", data: [{id: "first"}], last_id: "first", has_more: true}));
+    const [list] = await prepare("claude");
+    expect(list!.models).toMatchObject([{code: "first", effort_fixed: 0, efforts: []}, {code: "second", effort_fixed: 0, efforts: []}]);
+    expect(request.mock.calls.map(([url]) => String(url))).toEqual(["https://desktop.test/anthropic/v1/models", "https://desktop.test/anthropic/v1/models?after=first"]);
+    expect(new Headers(request.mock.calls[0]![1]!.headers).get("authorization")).toBe("Bearer desktop");
+    delete env.ANTHROPIC_AUTH_TOKEN;
+    delete env.ANTHROPIC_BASE_URL;
+    request.mockResolvedValueOnce(Response.json({data: [{id: "user"}]}));
+    await prepare("claude");
+    expect(String(request.mock.calls[2]![0])).toBe("https://api.anthropic.com/v1/models");
+    expect(new Headers(request.mock.calls[2]![1]!.headers).get("x-api-key")).toBe("user-key");
+});
+
+test("Desktop ignores a blank secondary URL when the process supplies credentials", async () => {
+    env.CLAUDE_CODE_ENTRYPOINT = "claude-desktop";
+    env.ANTHROPIC_API_KEY = "fixture";
+    settings({ANTHROPIC_BASE_URL: "   "});
+    using request = http({data: [{id: "native"}]});
+    await prepare("claude");
+    expect(String(request.mock.calls[0]![0])).toBe("https://api.anthropic.com/v1/models");
+});
+
+test("cloud switches, missing credentials, split proxy settings and broken files never send a request", async () => {
+    using request = http({data: []});
+    await expect(prepare("claude")).rejects.toThrow(/credentials/);
+    env.ANTHROPIC_API_KEY = "process-key";
+    for (const flag of ["BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"]) {
+        settings({[`CLAUDE_CODE_USE_${flag}`]: "1"});
+        await expect(prepare("claude")).rejects.toThrow(/cloud/i);
+    }
+    for (const entry of ["cli", "claude-desktop"]) {
+        env.CLAUDE_CODE_ENTRYPOINT = entry;
+        settings({ANTHROPIC_BASE_URL: "https://proxy.test"});
+        await expect(prepare("claude")).rejects.toThrow(/together/);
+        settings({ANTHROPIC_BASE_URL: 42});
+        await expect(prepare("claude")).rejects.toThrow(/^claude: Invalid user settings$/);
+    }
+    delete env.ANTHROPIC_API_KEY;
+    env.ANTHROPIC_BASE_URL = "https://proxy.test";
+    settings({ANTHROPIC_API_KEY: "user-key"});
+    await expect(prepare("claude")).rejects.toThrow(/together/);
+    writeFileSync(join(sandbox, ".claude/settings.json"), "broken secret");
+    await expect(prepare("claude")).rejects.toThrow(/^claude: Invalid user settings$/);
+    expect(request).not.toHaveBeenCalled();
+});
+
+test("failed initial HTTP and empty lists yield zero candidates without skipping the next explicit refresh", async () => {
+    env.ANTHROPIC_API_KEY = "fixture";
+    using request = http({data: []});
+    request.mockRejectedValueOnce(new Error("unavailable"));
+    const catalogs = await prepare();
+    expect(catalogs.find(row => row.agent === "claude")?.models).toEqual([]);
+    applyConfigChanges([], env, {catalogs, reviews: [{host: "agy", target: "claude"}]});
+    expect(await prepare()).toEqual([]);
+    await expect(refresh("claude")).rejects.toThrow("claude: Empty model list");
+    expect(request).toHaveBeenCalledTimes(2);
+});
+
+test("Claude failures are redacted and reject the complete refresh including broken later pages", async () => {
+    env.ANTHROPIC_API_KEY = "sensitive";
+    env.ANTHROPIC_BASE_URL = "https://secret.test";
+    using request = http({data: [{id: "original"}]});
+    await refresh("claude");
+    const before = snapshot();
+    for (const bad of [[], {data: []}, {data: [{id: " "}]}, {data: [{id: 7}]}, {data: [{id: "secret"}], has_more: true}]) {
+        request.mockResolvedValueOnce(Response.json(bad));
+        await expect(refresh("claude")).rejects.toThrow(/^claude: (Invalid model list|Empty model list)$/);
+    }
+    const page = {data: [{id: "replacement"}], has_more: true, last_id: "x"};
+    request.mockResolvedValueOnce(Response.json(page)).mockResolvedValueOnce(Response.json(page));
+    await expect(refresh("claude")).rejects.toThrow("Invalid model list");
+    request.mockResolvedValueOnce(Response.json(page)).mockResolvedValueOnce(new Response("sensitive", {status: 403}));
+    await expect(refresh("claude")).rejects.toThrow(/^claude: HTTP 403$/);
+    request.mockResolvedValueOnce(new Response("broken sensitive"));
+    await expect(refresh("claude")).rejects.toThrow(/^claude: Invalid model list$/);
+    request.mockRejectedValueOnce(new Error("secret.test sensitive"));
+    await expect(refresh("claude")).rejects.toThrow(/^claude: Model request failed$/);
+    using timeout = spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    request.mockRejectedValueOnce(new Error("secret.test sensitive"));
+    await expect(refresh("claude")).rejects.toThrow(/^claude: Model request timed out$/);
+    expect(timeout).toHaveBeenCalledWith(15000);
+    expect(snapshot()).toEqual(before);
+});
+
+test("duplicate source keys yield empty cold catalogs but fail explicit refresh", async () => {
+    env.ANTHROPIC_API_KEY = "fixture";
+    const page = {data: [{id: "proxy", capabilities: {effort: {high: {supported: true}, HIGH: {supported: true}}}}]};
+    using request = http(page);
+    cli("agy", "models", 'printf "variant-low\\n VARIANT-LOW \\n"');
+    publish(model("valid"));
+    const catalogs = await prepare();
+    expect(catalogs.map(list => list.models.map(row => row.code))).toEqual([["valid"], [], []]);
+    request.mockResolvedValueOnce(Response.json(page));
+    await expect(prepare("claude")).rejects.toThrow(/^claude: Duplicate effort$/);
+    await expect(prepare("agy")).rejects.toThrow(/^agy: Duplicate model code$/);
+    publish(model("duplicate"), model("DUPLICATE"));
+    await expect(prepare()).rejects.toThrow(/^codex: Duplicate model code$/);
+});
+
+test("unknown model errors trim both the name and the suggested command without changing case", () => {
+    expect(() => applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "  MyModel  "}]}))
+        .toThrow(/^Unknown model for codex: MyModel\. Run parax config model add codex MyModel first$/);
+});
+
+test("empty and malformed sources preserve all rows and reject a partial all-source refresh", async () => {
     publish(model("pinned", ["high"]));
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        setExternalRoute(db, "claude", "codex", choice(db, "pinned", "high", 1, 1));
-        const before = snapshot(db);
-        publish({...model("private"), visibility: "hide"});
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow("codex: Empty model list");
-        expect(snapshot(db)).toEqual(before);
-    });
+    await refresh("codex");
+    applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "pinned", effort: "high"}]});
+    const before = snapshot();
+    rmSync(cache);
+    await expect(refresh("codex")).rejects.toThrow(/codex: .*ENOENT/);
+    await expect(refresh("agy")).rejects.toThrow(/agy: .*not found/);
+    writeFileSync(cache, "{");
+    await expect(refresh("codex")).rejects.toThrow(/codex: .*JSON/);
+    for (const [field, value] of [["priority", "bad"], ["visibility", ["list"]], ["default_reasoning_level", 1]] as const) {
+        writeFileSync(cache, JSON.stringify({models: [{...model("pinned"), [field]: value}, model("beta")]}));
+        await expect(refresh("codex")).rejects.toThrow(/codex: .+/);
+    }
+    publish({...model("private"), visibility: "hide"});
+    await expect(refresh("codex")).rejects.toThrow("codex: Empty model list");
+    publish(model("sample"), model(" SAMPLE "));
+    await expect(refresh("codex")).rejects.toThrow(/codex: Duplicate model/);
+    publish(model("sample", ["low", " LOW "]));
+    await expect(refresh("codex")).rejects.toThrow(/codex: Duplicate effort/);
+    cli("agy", "models", "echo offline >&2; exit 7");
+    await expect(refresh("agy")).rejects.toThrow("agy: offline");
+    cli("agy", "models", "echo loading >&2");
+    await expect(refresh("agy")).rejects.toThrow(/agy: Empty/);
+    publish(model("new"));
+    env.ANTHROPIC_API_KEY = "fixture";
+    using request = http({data: [{id: "remote"}]});
+    cli("agy", "models", 'printf "new\\n NEW \\n"');
+    await expect(refresh("all")).rejects.toThrow(/agy: Duplicate model/);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(snapshot()).toEqual(before);
 });
 
-test("source errors and duplicate normalized keys preserve every old row without a single write", () => {
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        const before = snapshot(db);
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: .*ENOENT/);
-        expect(() => refreshAgentCatalog(db, "agy", env)).toThrow(/agy: .*not found/);
-        writeFileSync(cache, "{");
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: .*JSON/);
-        writeFileSync(cache, JSON.stringify({models: [{...model("broken"), visibility: ["list"]}]}));
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: Invalid visibility/);
-        publish({...model("codex-auto-review"), visibility: "hide"});
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: Empty/);
-        publish(model("sample"), model(" SAMPLE "));
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: Duplicate model/);
-        publish(model("sample", ["low", " LOW "]));
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: Duplicate effort/);
-        cli("agy", "models", "echo offline >&2; exit 7");
-        expect(() => refreshAgentCatalog(db, "agy", env)).toThrow("agy: offline");
-        cli("agy", "models", "echo loading >&2");
-        expect(() => refreshAgentCatalog(db, "agy", env)).toThrow(/agy: Empty/);
-        publish(model("new"));
-        cli("agy", "models", 'printf "new\\n NEW \\n"');
-        expect(() => refreshAgentCatalog(db, "all", env)).toThrow(/agy: Duplicate model/);
-        expect(snapshot(db)).toEqual(before);
-    });
-});
-
-test("AGY model discovery times out after fifteen seconds and keeps the old catalog", () => {
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        const before = snapshot(db);
-        cli("agy", "models", "exec /bin/sleep 30");
-        expect(() => refreshAgentCatalog(db, "agy", env)).toThrow(/agy models timed out after 15000ms/);
-        expect(snapshot(db)).toEqual(before);
-    });
+test("AGY discovery times out after fifteen seconds without creating state", async () => {
+    cli("agy", "models", "exec /bin/sleep 30");
+    await expect(refresh("agy")).rejects.toThrow(/agy models timed out after 15000ms/);
+    expect(snapshot()).toBeNull();
 }, 22_000);
 
-test("both defaults switch among retained rows and a manual effort follows the new model by name", () => {
+test("changed auto rows are physically replaced with stable keys; identical refresh writes nothing", async () => {
     publish(model("alpha", ["high", "low"], "low"), model("beta", ["low", "HiGH", "medium"]));
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        const original = choice(db, "alpha", "high", 0, 1);
-        setExternalRoute(db, "claude", "codex", original);
-        const target = choice(db, "beta", "HiGH", 0, 1);
-        const following = choice(db, "beta", "low", 0, 0);
-        const other = route(db, "codex");
-        publish(model(" BETA ", ["low", "HiGH", "medium"], "low"), model("alpha", ["high", "low"], "high"));
-        const [result] = refreshAgentCatalog(db, "codex", env);
-        expect(result).toMatchObject({agent: "codex", models: {added: 0, updated: 2, deleted: 0}, efforts: {added: 0, updated: 4, deleted: 0}});
-        expect(result!.migrations).toContainEqual({host: "claude",
-            from: {model: "alpha", effort: "high", modelManual: 0, effortManual: 1},
-            to: {model: "BETA", effort: "HiGH", modelManual: 0, effortManual: 1}});
-        expect(route(db, "claude")).toMatchObject(target);
-        expect(target.review_effort_id).not.toBe(original.review_effort_id);
-        expect(route(db, "agy")).toMatchObject(following);
-        expect(route(db, "codex")).toEqual(other);
-        expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-        const before = snapshot(db);
-        expect(refreshAgentCatalog(db, "codex", env)).toEqual([{agent: "codex", models: {added: 0, updated: 0, deleted: 0},
-            efforts: {added: 0, updated: 0, deleted: 0}, migrations: []}]);
-        expect(snapshot(db)).toEqual(before);
-    });
+    await refresh("codex");
+    applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "beta", effort: "high"},
+        {host: "agy", target: "codex", effort: "custom"}]});
+    const before = snapshot()!;
+    withParaxDb(root, db => db.run(`CREATE TABLE deleted (name TEXT);
+        CREATE TRIGGER record_models AFTER DELETE ON parax_agent_models BEGIN INSERT INTO deleted VALUES (old.code); END;
+        CREATE TRIGGER record_efforts AFTER DELETE ON parax_agent_model_efforts BEGIN INSERT INTO deleted VALUES (old.effort); END`));
+    publish(model(" BETA ", ["low", "HiGH", "medium"], "low"), model("alpha", ["high", "low"], "high"));
+    expect(await refresh("codex")).toEqual([{agent: "codex", models: {added: 0, updated: 2, deleted: 0},
+        efforts: {added: 0, updated: 4, deleted: 0}, migrations: []}]);
+    const after = snapshot()!;
+    expect(after.hosts).toEqual(before.hosts);
+    expect(after.models[0]).toMatchObject({id: before.models[1]!.id, code: "BETA", created_at: before.models[1]!.created_at});
+    expect(readExternalRoutes(root).slice(1)).toMatchObject([{model: "BETA", effort: "HiGH"}, {model: null, effort: "custom"}]);
+    expect(await refresh("codex")).toEqual([{agent: "codex", models: {added: 0, updated: 0, deleted: 0},
+        efforts: {added: 0, updated: 0, deleted: 0}, migrations: []}]);
+    expect(snapshot()).toEqual(after);
+    expect(withParaxDbReadOnly(root, db => db.query("SELECT * FROM deleted").all())).toHaveLength(7);
 });
 
-test("a pinned model keeps valid manual efforts, tracks defaults and falls back when its effort disappears", () => {
-    publish(model("alpha", ["low", "high"], "low"));
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        const pinned = choice(db, "alpha", "high", 1, 1);
-        setExternalRoute(db, "claude", "codex", pinned);
-        setExternalRoute(db, "agy", "codex", choice(db, "alpha", "low", 1, 0));
-        const unchanged = route(db, "claude");
-        publish(model("beta", ["high"]), model("alpha", ["low", "high", "medium"]));
-        refreshAgentCatalog(db, "codex", env);
-        expect(route(db, "claude")).toEqual(unchanged);
-        const automatic = choice(db, "alpha", "medium", 1, 0);
-        expect(route(db, "agy")).toMatchObject(automatic);
-        publish(model("beta", ["high"]), model("alpha", ["medium"]));
-        const [result] = refreshAgentCatalog(db, "codex", env);
-        expect(result!.efforts.deleted).toBe(2);
-        expect(result!.migrations.map(item => item.host)).toEqual(["claude"]);
-        expect(route(db, "claude")).toMatchObject(automatic);
-        expect(db.query("SELECT id FROM parax_agent_model_efforts WHERE id = ?").get(pinned.review_effort_id)).toBeNull();
-        publish(model("beta", ["high"]), model("alpha"));
-        refreshAgentCatalog(db, "codex", env);
-        expect(route(db, "claude")).toMatchObject(choice(db, "alpha", null, 1, 0));
-        expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-    });
+test("retiring one level clears only that effort; retiring a model clears every referencing host", async () => {
+    publish(model("alpha", ["low", "high"]));
+    await refresh("codex");
+    applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "alpha", effort: "high"},
+        {host: "agy", target: "codex", model: "alpha"}]});
+    publish(model("beta", ["high"]), model("alpha", ["low", "high", "medium"]));
+    expect((await refresh("codex"))[0]!.migrations).toEqual([]);
+    publish(model("beta", ["high"]), model("alpha", ["medium"]));
+    expect((await refresh("codex"))[0]!.migrations).toEqual([{host: "claude", from: {model: "alpha", effort: "high"}, to: {model: "alpha", effort: null}}]);
+    publish(model("current", ["medium"]));
+    cli("agy", "models", "echo new-low");
+    env.ANTHROPIC_API_KEY = "fixture";
+    using request = http({data: [{id: "remote"}]});
+    const results = await refresh("all");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(results[0]!.migrations.map(item => item.host).sort()).toEqual(["agy", "claude"]);
+    expect(readExternalRoutes(root).slice(1)).toMatchObject([{target: "codex", model: null, effort: null}, {target: "codex", model: null, effort: null}]);
+    expect(snapshot()!.efforts).toMatchObject([{effort: "medium"}]);
+    expect(withParaxDbReadOnly(root, db => db.query("PRAGMA foreign_key_check").all())).toEqual([]);
 });
 
-for (const levels of [["medium"], []]) {
-    test(`an effort-only choice falls back on a new default with ${levels.length} unmatched efforts`, () => {
-        publish(model("alpha", ["high"]));
-        withParaxDb(root, db => {
-            ensureAgentCatalog(db, env);
-            setExternalRoute(db, "claude", "codex", choice(db, "alpha", "high", 0, 1));
-            publish(model("beta", levels), model("alpha", ["high"]));
-            const [result] = refreshAgentCatalog(db, "codex", env);
-            expect(route(db, "claude")).toMatchObject(choice(db, "beta", levels[0] ?? null, 0, 0));
-            expect(result!.migrations.find(item => item.host === "claude")!.to.effortManual).toBe(0);
-            expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-        });
-    });
-}
-
-test("refresh all clears both flags for retired models before deleting their efforts and models", () => {
-    publish(model("retired", ["high"]));
-    cli("agy", "models", "echo general");
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        const old = choice(db, "retired", "high", 1, 1);
-        setExternalRoute(db, "claude", "codex", old);
-        setExternalRoute(db, "agy", "codex", {...old, review_model_manual: 0});
-        setExternalRoute(db, "codex", "agy", choice(db, "general", "high", 1, 1));
-        publish(model("current", ["high", "medium"]));
-        cli("agy", "models", "echo new-low");
-        const results = refreshAgentCatalog(db, "all", env);
-        expect(results[0]).toMatchObject({agent: "codex", models: {added: 1, updated: 0, deleted: 1}, efforts: {added: 2, updated: 0, deleted: 1}});
-        expect(results[0]!.migrations.map(item => item.host).sort()).toEqual(["agy", "claude"]);
-        const target = choice(db, "current", "medium", 0, 0);
-        expect(route(db, "claude")).toMatchObject(target);
-        expect(route(db, "agy")).toMatchObject(target);
-        expect(route(db, "codex")).toMatchObject(choice(db, "new-low", null, 0, 0));
-        expect(db.query("SELECT id FROM parax_agent_models WHERE code IN ('retired', 'general')").all()).toEqual([]);
-        expect(db.query("SELECT id FROM parax_agent_model_efforts WHERE agent_model_id = ?").all(old.review_model_id)).toEqual([]);
-        expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-    });
+test("undisclosed capability keeps explicit effort and an explicit fixed capability clears it", async () => {
+    env.ANTHROPIC_API_KEY = "fixture";
+    using request = http({data: [{id: "proxy"}]});
+    await refresh("claude");
+    applyConfigChanges([], env, {reviews: [{host: "agy", target: "claude", model: "proxy", effort: "medium"}]});
+    request.mockResolvedValueOnce(Response.json({data: [{id: "proxy", display_name: "Proxy"}]}));
+    await refresh("claude");
+    expect(readExternalRoutes(root)[2]?.effort).toBe("medium");
+    request.mockResolvedValueOnce(Response.json({data: [{id: "proxy", capabilities: {effort: {supported: false}}}]}));
+    await refresh("claude");
+    expect(readExternalRoutes(root)[2]).toMatchObject({target: "claude", model: "proxy", effort: null});
 });
 
-test("a write failure in the last catalog rolls back changes to the whole batch", () => {
+test("manual entries win collisions including a fully shadowed automatic list", async () => {
+    applyConfigChanges([], env, {model: {action: "add", agent: "codex", code: "Custom"}});
+    const manual = snapshot()!.models[0]!;
+    publish(model(" CUSTOM ", ["high"]), model("second"));
+    await refresh("codex");
+    expect(snapshot()!.models).toEqual([manual, expect.objectContaining({code: "second", is_default: 1})]);
+    applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "Custom", effort: "max"}]});
+    publish(model("custom", ["low"]));
+    expect((await refresh("codex"))[0]!.models).toEqual({added: 0, updated: 0, deleted: 1});
+    expect(snapshot()!.models).toEqual([manual]);
+    expect(snapshot()!.efforts).toEqual([]);
+    expect(readExternalRoutes(root)[1]).toMatchObject({model: "Custom", effort: "max"});
+});
+
+test("concurrent initialization skips an already committed peer and keeps its pinned model", async () => {
+    publish(model("stale"));
+    const catalogs = await prepare();
+    publish(model("new"));
+    await refresh("codex");
+    applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "new"}]});
+    const before = snapshot()!;
+    applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "agy"}]});
+    expect(snapshot()!.models).toEqual(before.models);
+    expect(readExternalRoutes(root)[1]?.model).toBe("new");
+});
+
+test("a write failure in the last catalog rolls back every replacement", async () => {
     publish(model("original"));
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        db.run("CREATE UNIQUE INDEX test_display ON parax_agent_models(display_name)");
-        const before = snapshot(db);
-        publish(model("replacement"));
-        cli("agy", "models", 'printf "one\\tSame\\ntwo\\tSame\\n"');
-        expect(() => refreshAgentCatalog(db, "all", env)).toThrow(/UNIQUE constraint failed: parax_agent_models.display_name/);
-        const after = snapshot(db);
-        expect(after.hosts).toEqual(before.hosts);
-        expect(after.models).toEqual(before.models);
-        expect(after.efforts).toEqual(before.efforts);
-        expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
-    });
-});
-
-for (const [field, value] of [["priority", "bad"], ["default_reasoning_level", 1]] as const) {
-    test(`a malformed Codex ${field} reports its source and preserves every row`, () => {
-        publish(model("beta", ["medium"]));
-        withParaxDb(root, db => {
-            ensureAgentCatalog(db, env);
-            const before = snapshot(db);
-            writeFileSync(cache, JSON.stringify({models: [{...model("alpha", ["medium"]), [field]: value}, model("beta")]}));
-            expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: .+/);
-            expect(snapshot(db)).toEqual(before);
-        });
-    });
-}
-
-test("AGY orchestrator variants remain selectable with zero effort rows", () => {
-    const variants = ["gemini-pro-orchestrator", "gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-argon"];
-    cli("agy", "models", `printf '%s\\n' ${variants.join(" ")}`);
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        expect(db.query(`SELECT m.code, count(e.id) AS levels FROM parax_agent_models m
-            JOIN parax_agents a ON a.id = m.agent_id LEFT JOIN parax_agent_model_efforts e ON e.agent_model_id = m.id
-            WHERE a.code = 'agy' GROUP BY m.id ORDER BY m.code`).all()).toEqual(variants.sort().map(code => ({code, levels: 0})));
-    });
-});
-
-test("AGY generic models offer six efforts with medium as the sole default", () => {
-    cli("agy", "models", "echo gemini-pro");
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        const levels = db.query<{effort: string; is_default: number}, []>(`SELECT e.effort, e.is_default
-            FROM parax_agent_model_efforts e JOIN parax_agent_models m ON m.id = e.agent_model_id WHERE m.code = 'gemini-pro'`).all();
-        expect(levels.map(row => row.effort).sort(compareEfforts)).toEqual(["none", "low", "medium", "high", "xhigh", "max"]);
-        expect(levels.filter(row => row.is_default)).toEqual([{effort: "medium", is_default: 1}]);
-    });
+    await refresh("codex");
+    withParaxDb(root, db => db.run("CREATE UNIQUE INDEX test_display ON parax_agent_models(display_name)"));
+    const before = snapshot();
+    publish(model("replacement"));
+    env.ANTHROPIC_API_KEY = "fixture";
+    using request = http({data: [{id: "remote"}]});
+    cli("agy", "models", 'printf "one\\tSame\\ntwo\\tSame\\n"');
+    await expect(refresh("all")).rejects.toThrow(/UNIQUE constraint failed: parax_agent_models.display_name/);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(snapshot()).toEqual(before);
 });
 
 test("Codex effort order places ultra and persistent after max and before unknown levels", () => {
     const levels = ["unknown", "persistent", "ultra", "max", "xhigh", "high", "medium", "low", "minimal", "none"];
     expect(levels.sort(compareEfforts)).toEqual(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent", "unknown"]);
-});
-
-test("a listed Codex model cannot hide malformed visibility on a pinned model", () => {
-    const alpha = model("alpha", ["high"]);
-    const beta = model("beta", ["medium"]);
-    publish(alpha, beta);
-    withParaxDb(root, db => {
-        ensureAgentCatalog(db, env);
-        setExternalRoute(db, "claude", "codex", choice(db, "alpha", "high", 1, 1));
-        const before = snapshot(db);
-        writeFileSync(cache, JSON.stringify({models: [{...alpha, visibility: ["list"]}, beta]}));
-        expect(() => refreshAgentCatalog(db, "codex", env)).toThrow(/codex: Invalid visibility for alpha/);
-        expect(snapshot(db)).toEqual(before);
-    });
 });

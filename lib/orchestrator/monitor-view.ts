@@ -128,10 +128,7 @@ export async function buildMonitorSnapshot(
     slug: string, request: MonitorRequest = {}, env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): Promise<MonitorSnapshot> {
     const root = paraxStateRoot(env);
-    const {parallelBatch: linkedBatch, ...data} = withParaxDbReadOnly(root, (db, version) => {
-        if (version < 4) {
-            return null;
-        }
+    const {parallelBatch: linkedBatch, ...data} = withParaxDbReadOnly(root, db => {
         return db.transaction(() => {
             const slots = db.query<{activeSlots: number; maxConcurrency: number}, []>(`SELECT
                 (SELECT count(*) FROM parax_job_runs WHERE ${ACTIVE_RUN_STATUS_SQL}) AS activeSlots,

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证 Setup 宿主选择和公共配置交互
  */
-import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {afterAll, beforeAll, describe, expect, spyOn, test} from "bun:test";
 import {
     existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync,
 } from "node:fs";
@@ -9,7 +9,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {editConfig} from "../bin/parax-config.ts";
-import {resolveConfigMenuSpecs} from "../lib/config/store.ts";
+import {applyConfigChanges, resolveConfigMenuSpecs} from "../lib/config/store.ts";
+import {prepareAgentCatalog, readAgentCatalog} from "../lib/agents/catalog";
 import {readExternalRoutes} from "../lib/agents/routes";
 import {getConfigValue, readMaxConcurrency, readProjectSnapshot, readUserConfig, writeProjectSettings} from "../lib/config/settings";
 import {findProject, withParaxDbReadOnly} from "../lib/db";
@@ -191,7 +192,7 @@ describe("production setup host behavior", () => {
 async function runSettingsMenu(specs: ReturnType<typeof resolveConfigMenuSpecs>, api: ConfigMenuApi) {
     let menu = true;
     const result = await runConfigMenu({specs, tools: "", reviews: [], globalPatterns: "", branches: async () => [], catalogs: [],
-        seed: () => [], externalRouteSummary: () => "", refresh: () => ({candidates: [], preview: []})}, {
+        seed: async () => [], externalRouteSummary: () => "", refresh: async () => ({candidates: [], preview: []})}, {
         ...api,
         async multiselect(options) {
             if (menu) {
@@ -421,11 +422,11 @@ esac`, {mode: 0o755});
                 return replies.shift();
             },
         };
-        return {home, root, env, calls, notes, picks, groups, multi, hints, replies, publish, open: (cwd = home) => editConfig(api, env, cwd)};
+        return {home, root, env, api, calls, notes, picks, groups, multi, hints, replies, publish, open: (cwd = home) => editConfig(api, env, cwd)};
     }
 
     test("a confirmed cold batch loads once, excludes self, sorts levels, skips absent levels and saves all three choices", async () => {
-        const fx = configMenuFixture(["settings", "review"], ["claude", "agy"], "agy", "orchestrator", "codex", "", "high",
+        const fx = configMenuFixture(["settings", "review"], ["claude", "agy"], "agy", "orchestrator", "codex", "alpha", "high",
             ["update_check", "max_concurrency"], "false", "Custom", "7", true);
         await fx.open();
         expect(fx.notes[0]).toContain("Local tools: codex: not installed");
@@ -440,8 +441,8 @@ esac`, {mode: 0o755});
         expect(fx.picks).toEqual([["codex", "agy"], ["", "orchestrator"], ["codex", "claude"], ["", "alpha"],
             ["", "low", "medium", "high"], ["true", "false"], ["1", "2", "4", "8", "Custom"]]);
         expect(readFileSync(fx.calls, "utf8")).toBe("models\n");
-        expect(readExternalRoutes(fx.root).slice(1)).toMatchObject([{target: "agy", modelManual: 1, effort: null},
-            {target: "codex", modelManual: 0, effortManual: 1, effort: "high"}]);
+        expect(readExternalRoutes(fx.root).slice(1)).toMatchObject([{target: "agy", model: "orchestrator", effort: null},
+            {target: "codex", model: "alpha", effort: "high"}]);
         expect(readMaxConcurrency(fx.root)).toBe(7);
         expect(run([process.execPath, CLI, "config", "get", "update_check"], fx.home, {PARAX_STATE_ROOT: fx.root}).stdout).toBe("false");
     });
@@ -450,7 +451,7 @@ esac`, {mode: 0o755});
         for (const answers of [[stop], [[]], [["review"], stop], [["review"], ["claude"], stop], [["review"], ["claude"], "codex", stop],
             [["review"], ["claude"], "codex", "", stop], [["review"], ["claude"], "codex", "", ""],
             [["review"], ["claude"], "codex", "alpha", "low", false], [["settings"], ["update_check", "max_concurrency"], "false", stop],
-            [["settings"], ["monitor_enabled"], "true", false], [["settings"], ["max_concurrency"], "4"], [["refresh"], stop], [["refresh"], "all", false]]) {
+            [["settings"], ["monitor_enabled"], "true", false], [["settings"], ["max_concurrency"], "4"], [["refresh"], stop], [["refresh"], "agy", false]]) {
             const fx = configMenuFixture(...answers);
             await fx.open();
             expect(fx.replies).toHaveLength(0);
@@ -472,7 +473,7 @@ esac`, {mode: 0o755});
 
     test("one confirmation saves routes, rules, a preset and six project fields for the supplied environment", async () => {
         const rule = "# comment\n\n  # literal\nfoo\n";
-        const fx = configMenuFixture(["settings", "review", "project"], ["claude"], "agy", "",
+        const fx = configMenuFixture(["settings", "review", "project"], ["claude"], "agy", "", "",
             ["routing_declined", "global.careful_patterns", "max_concurrency"], "true", rule, "8",
             ["base_branch", "branch_naming_mode", "branch_naming_pattern", "protected_branches", "no_test_bootstrap", "project.careful_patterns"],
             "topic", "smart", "work/{slug}", ["release/*", "topic", ""], "ship/*", "true", rule, true);
@@ -607,9 +608,115 @@ esac`, {mode: 0o755});
         expect(existsSync(fx.root)).toBe(false);
     });
 
+    test("a cold AGY confirmation never applies stale peer catalogs after another writer saves", async () => {
+        const fx = configMenuFixture(["refresh"], "agy", true);
+        /**
+         * 逐行保留未刷新工具的审计信息与手选引用
+         */
+        const peers = () => withParaxDbReadOnly(fx.root, db => ({
+            hosts: db.query("SELECT * FROM parax_agents WHERE code <> 'agy' ORDER BY code").all(),
+            models: db.query(`SELECT m.* FROM parax_agent_models m JOIN parax_agents a ON a.id = m.agent_id
+                WHERE a.code <> 'agy' ORDER BY m.id`).all(),
+            efforts: db.query(`SELECT e.* FROM parax_agent_model_efforts e JOIN parax_agent_models m ON m.id = e.agent_model_id
+                JOIN parax_agents a ON a.id = m.agent_id WHERE a.code <> 'agy' ORDER BY e.id`).all(),
+        }), "snapshot");
+        let peer: ReturnType<typeof peers> = null;
+        const confirm = fx.api.confirm;
+        fx.api.confirm = async options => {
+            expect(existsSync(fx.root)).toBe(false);
+            fx.publish("new");
+            const catalogs = await prepareAgentCatalog("codex", [], fx.env);
+            applyConfigChanges([], fx.env, {refresh: "codex", catalogs, reviews: [{host: "claude", target: "codex", model: "new", effort: "high"}]});
+            peer = peers();
+            return confirm(options);
+        };
+        await fx.open();
+        expect(peers()).toEqual(peer);
+        expect(readExternalRoutes(fx.root)[1]).toMatchObject({target: "codex", model: "new", effort: "high"});
+        expect(fx.notes.at(-1)).not.toContain("codex:");
+        expect(readFileSync(fx.calls, "utf8")).toBe("models\n");
+    });
+
+    test("Manage models works alone, previews removal and lets a new model take an explicit effort", async () => {
+        const fx = configMenuFixture(["review"], ["manage"], "add", "claude", "proxy", false);
+        await fx.open();
+        expect(fx.groups[1]).toContain("Manage models");
+        expect(existsSync(fx.root)).toBe(false);
+        fx.replies.push(["review"], ["manage"], "add", "claude", "proxy", true);
+        await fx.open();
+        expect(existsSync(fx.calls)).toBe(false);
+        fx.replies.push(["review"], ["manage", "codex"], "add", "claude", "custom", "claude", "custom", "xhigh", true);
+        await fx.open();
+        expect(fx.picks.at(-1)).toEqual(["", "proxy", "custom"]);
+        expect(readExternalRoutes(fx.root)[0]).toMatchObject({target: "claude", model: "custom", effort: "xhigh"});
+        for (const confirm of [false, true]) {
+            fx.replies.push(["review"], ["manage"], "remove", "claude", "custom", confirm);
+            await fx.open();
+            expect(fx.notes.at(-1)).toContain("codex → claude: model follow, effort follow");
+            expect(readExternalRoutes(fx.root)[0]).toMatchObject(confirm ? {model: null, effort: null} : {model: "custom", effort: "xhigh"});
+        }
+        expect(readFileSync(fx.calls, "utf8")).toBe("models\n");
+    });
+
+    test("a fully shadowed first refresh still confirms initialization without changing the manual model", async () => {
+        const fx = configMenuFixture(["review"], ["manage"], "add", "codex", "ALPHA", true);
+        await fx.open();
+        const before = withParaxDbReadOnly(fx.root, readAgentCatalog)![0]!;
+        expect(before.initialized).toBe(false);
+        fx.replies.push(["refresh"], "codex", true);
+        await fx.open();
+        expect(fx.replies).toEqual([]);
+        expect(withParaxDbReadOnly(fx.root, readAgentCatalog)![0]).toEqual({...before, initialized: true});
+    });
+
+    test("a refresh and route batch can follow an empty peer with a typed effort without seeding it", async () => {
+        const fx = configMenuFixture(["refresh", "review"], "codex", ["claude"], "agy", "", "custom", true);
+        await fx.open();
+        expect(fx.picks.at(-1)).toEqual([""]);
+        expect(existsSync(fx.calls)).toBe(false);
+        expect(readExternalRoutes(fx.root)[1]).toMatchObject({target: "agy", model: null, effort: "custom"});
+    });
+
+    test("an unchanged refresh with settings preserves a concurrent update to the same catalog", async () => {
+        const fx = configMenuFixture(["refresh", "settings"], "codex", ["update_check"], "false", true);
+        applyConfigChanges([], fx.env, {refresh: "codex", catalogs: await prepareAgentCatalog("codex", [], fx.env)});
+        const confirm = fx.api.confirm;
+        /**
+         * 在预览与确认之间让另一位写者替换同一份目录
+         * @param options 本次设置的确认提示
+         */
+        fx.api.confirm = async options => {
+            expect(fx.notes).toContain("Refresh: No catalog changes");
+            expect(fx.notes.at(-1)).toBe("Changes: Automatic update checks: On → Off");
+            fx.publish("beta");
+            const catalogs = await prepareAgentCatalog("codex", [], fx.env);
+            applyConfigChanges([], fx.env, {refresh: "codex", catalogs, reviews: [{host: "claude", target: "codex", model: "beta", effort: "high"}]});
+            return confirm(options);
+        };
+        await fx.open();
+        expect(getConfigValue("update_check", fx.env)).toBe("false");
+        const codex = withParaxDbReadOnly(fx.root, readAgentCatalog)!.find(row => row.agent === "codex")!;
+        expect(codex.models.map(row => row.code)).toEqual(["beta"]);
+        expect(readExternalRoutes(fx.root)[1]).toMatchObject({target: "codex", model: "beta", effort: "high"});
+        expect(fx.notes.join("\n")).not.toContain("Refresh saved:");
+    });
+
+    test("an unchanged refresh with a route change skips initialization of other tools", async () => {
+        const fx = configMenuFixture(["refresh", "review"], "codex", ["claude"], "agy", "", "custom", true);
+        applyConfigChanges([], fx.env, {refresh: "codex", catalogs: await prepareAgentCatalog("codex", [], fx.env)});
+        await fx.open();
+        expect(fx.notes).toContain("Refresh: No catalog changes");
+        expect(fx.notes.join("\n")).not.toContain("Refresh saved:");
+        expect(existsSync(fx.calls)).toBe(false);
+        expect(readExternalRoutes(fx.root)[1]).toMatchObject({target: "agy", model: null, effort: "custom"});
+    });
+
     test("one refresh supplies a new choice to the same review and settings batch", async () => {
         const fx = configMenuFixture(["review"], ["claude"], "codex", "alpha", "low", true);
         await fx.open();
+        Object.assign(fx.env, {ANTHROPIC_API_KEY: "fake"});
+        using request = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({data: [{id: "gateway"}]}))
+            .mockResolvedValueOnce(Response.json({data: [{id: "gateway"}]}));
         const before = readExternalRoutes(fx.root);
         fx.publish("beta");
         for (const confirm of [false, true]) {
@@ -617,6 +724,7 @@ esac`, {mode: 0o755});
                 ["update_check", "max_concurrency"], "false", "Custom", "7", confirm);
             await fx.open();
             expect(fx.replies).toHaveLength(0);
+            expect(request).toHaveBeenCalledTimes(confirm ? 2 : 1);
             expect(fx.picks.at(-4)).toEqual(["", "beta"]);
             expect(readFileSync(fx.calls, "utf8")).toBe("models\n".repeat(confirm ? 3 : 2));
             expect(getConfigValue("update_check", fx.env)).toBe(confirm ? "false" : "true");
@@ -626,11 +734,11 @@ esac`, {mode: 0o755});
                 expect(fx.notes.at(-1)).toStartWith("Changes:");
                 continue;
             }
-            expect(readExternalRoutes(fx.root)[1]).toMatchObject({model: "beta", effort: "high", modelManual: 1, effortManual: 1});
+            expect(readExternalRoutes(fx.root)[1]).toMatchObject({model: "beta", effort: "high"});
             expect(fx.notes.at(-2)).toContain("claude → codex: model manual beta, effort manual high");
             expect(fx.notes.at(-1)).toContain("agy: models +0/-0, efforts +0/-0");
             expect(fx.notes.at(-1)).toContain("claude → codex: model manual beta, effort manual high (was alpha (manual)/low (manual))");
-            expect(fx.notes.at(-1)).not.toContain("claude: alpha (manual)/low (manual) → beta (follow)/medium (follow)");
+            expect(fx.notes.at(-1)).not.toContain("claude: alpha (manual)/low (manual) → follow/follow");
         }
     });
 
@@ -645,15 +753,15 @@ esac`, {mode: 0o755});
             fx.replies.push(["refresh"], "codex", confirm);
             await fx.open();
             const preview = fx.notes.at(confirm ? -2 : -1)!;
-            const migration = "claude: alpha (manual)/low (manual) → beta (follow)/medium (follow)";
+            const migration = "claude: alpha (manual)/low (manual) → follow/follow";
             expect(preview).toStartWith("Changes: codex: models +1/-1, efforts +3/-3");
             expect(preview).toContain(migration);
             if (confirm) {
                 expect(fx.notes.at(-1)).toStartWith("Refresh saved: codex: models +1/-1, efforts +3/-3");
                 expect(fx.notes.at(-1)).toContain(migration);
             }
-            expect(readExternalRoutes(fx.root)[1]).toMatchObject(confirm ? {model: "beta", modelManual: 0, effortManual: 0}
-                : {model: "alpha", modelManual: 1, effortManual: 1});
+            expect(readExternalRoutes(fx.root)[1]).toMatchObject(confirm ? {model: null, effort: null}
+                : {model: "alpha", effort: "low"});
         }
     });
 });

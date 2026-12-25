@@ -5,7 +5,7 @@ import {constants, Database, SQLiteError} from "bun:sqlite";
 import {chmodSync, mkdirSync, statSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {PARAX_DDL, PARAX_SCHEMA_VERSION, PARAX_V3_DDL, PARAX_V4_DDL, PARAX_V5_DDL} from "./schema";
+import {PARAX_DDL, PARAX_SCHEMA_VERSION} from "./schema";
 import {withTransaction} from "./transaction";
 
 /**
@@ -68,15 +68,21 @@ function enableWal(db: Database): void {
 }
 
 /**
- * 读取结构版本，拒绝打开由新版程序管理的库
+ * 检查结构版本，仅写连接可初始化空库
  * @param db 当前连接
+ * @param writable 是否允许建库
  */
-function schemaVersion(db: Database): number {
+function checkVersion(db: Database, writable: boolean): void {
     const {user_version: version} = db.query<{user_version: number}, []>("PRAGMA user_version").get()!;
     if (version > PARAX_SCHEMA_VERSION) {
         throw new Error(`ParaX database version ${version} exceeds supported version ${PARAX_SCHEMA_VERSION}`);
     }
-    return version;
+    if (version === 0 && writable) {
+        db.run(PARAX_DDL);
+        db.run(`PRAGMA user_version = ${PARAX_SCHEMA_VERSION}`);
+    } else if (version !== PARAX_SCHEMA_VERSION) {
+        throw new Error(`Unsupported ParaX database version ${version}`);
+    }
 }
 
 /**
@@ -94,26 +100,7 @@ export function withParaxDb<T>(stateRoot: string, fn: (db: Database) => T): T {
             chmodSync(path, 0o600);
         }
         db.run("PRAGMA busy_timeout = 10000");
-        withTransaction(db, () => {
-            const version = schemaVersion(db);
-            if (version === PARAX_SCHEMA_VERSION) {
-                return;
-            }
-            if (version === 0) {
-                db.run(PARAX_DDL);
-            } else if (version === 2 || version === 3 || version === 4) {
-                if (version === 2) {
-                    db.run(PARAX_V3_DDL);
-                }
-                if (version < 4) {
-                    db.run(PARAX_V4_DDL);
-                }
-                db.run(PARAX_V5_DDL);
-            } else {
-                throw new Error(`Unsupported ParaX database version ${version}`);
-            }
-            db.run(`PRAGMA user_version = ${PARAX_SCHEMA_VERSION}`);
-        });
+        withTransaction(db, () => checkVersion(db, true));
         enableWal(db);
         db.run("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON");
         return fn(db);
@@ -133,11 +120,11 @@ function openImmutable(path: string): Database {
 /**
  * 只读打开正式库，缺库时返回空值
  * @param stateRoot 状态根目录
- * @param fn 接收连接和结构版本的同步查询
+ * @param fn 接收只读连接的同步查询
  * @param mode 持续读取后续提交或仅读取本次配置快照
  */
 export function withParaxDbReadOnly<T>(
-    stateRoot: string, fn: (db: Database, version: number) => T, mode: "live" | "snapshot" = "live",
+    stateRoot: string, fn: (db: Database) => T, mode: "live" | "snapshot" = "live",
 ): T | null {
     const path = paraxDbPath(stateRoot);
     if (!statSync(path, {throwIfNoEntry: false})) {
@@ -145,12 +132,11 @@ export function withParaxDbReadOnly<T>(
     }
     const snapshot = mode === "snapshot" && !statSync(`${path}-wal`, {throwIfNoEntry: false});
     let db = snapshot ? openImmutable(path) : new Database(path, {readonly: true});
-    let version: number;
     try {
         const settings = "PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON";
         try {
             db.run(settings);
-            version = schemaVersion(db);
+            checkVersion(db, false);
         } catch (error) {
             // 只读目录缺少写权限时，已有日志仍须交给标准 WAL 连接读取
             if (!(error instanceof SQLiteError) || error.code !== "SQLITE_READONLY_DIRECTORY" || statSync(`${path}-wal`, {throwIfNoEntry: false})) {
@@ -159,9 +145,9 @@ export function withParaxDbReadOnly<T>(
             db.close();
             db = openImmutable(path);
             db.run(settings);
-            version = schemaVersion(db);
+            checkVersion(db, false);
         }
-        return fn(db, version);
+        return fn(db);
     } finally {
         db.close();
     }

@@ -37,6 +37,7 @@ Use the returned scope, action and values. For set items also offer reset. Map a
 ## Commands
 
 `list` and `defaults` cover seven keys. `get KEY`, `is-set KEY`, `set KEY VALUE`, `reset KEY` (remove override); aliases `api_recovery_enabled` for `claude_api_recovery`, `external_reviews` for `codex_reviews`. False or silent output can succeed on exit 0. `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E` (distinct hosts), `refresh [H|all]`, `concurrency [N]` (positive integer, omit to read).
+Use `model add T M` before selecting an unknown model; `model remove T M` removes custom entries only and clears affected overrides. Refresh keeps custom entries. Omit model or effort to follow.
 
 Run only the matching line. For `careful-patterns` replace `get --global` with the exact `get|set|clear` and `--global|--project`; never infer scope. Pass replacement rules verbatim on stdin through EOF. Global commands need no Git. For `--project` prefix the command with the same worktree guard as item 16.
 
@@ -50,6 +51,7 @@ bun "${PARAX_ROOT}/bin/parax-config.ts" reset "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" careful-patterns get --global
 bun "${PARAX_ROOT}/bin/parax-config.ts" show "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" review "$@"
+bun "${PARAX_ROOT}/bin/parax-config.ts" model "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" refresh "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" concurrency "$@"
 ```

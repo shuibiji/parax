@@ -1,18 +1,20 @@
 /**
- * @fileoverview 实时查询工具版本，首次保存时播种模型字典，手动刷新时迁移复核选择
+ * @fileoverview 查询工具版本和模型，按工具更新自动候选并保留有效的复核选择
  */
 import type {Database} from "bun:sqlite";
 import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
+import {hostConfigRoot} from "../platform/skill-routing-files";
 import {stripClaudeParentEnv} from "./claude";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, runtimeBinEnv, spawnWithTimeout, type AgentName} from "./driver";
 import {
-    ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction,
+    ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly,
     type AgentRow, type AgentModelRow, type AgentModelEffortRow,
 } from "../db";
 
 const displayNames = {claude: "Claude Code", codex: "Codex", agy: "Antigravity (AGY)"};
+// 只用于展示排序，候选档位取自工具
 const effortOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
 
 /**
@@ -35,12 +37,12 @@ export function compareEfforts(left: string, right: string): number {
 }
 
 /**
- * 只执行版本或清单命令，区分未安装和运行失败
+ * 执行版本、帮助或清单命令，区分未安装和运行失败
  * @param agent 工具名
  * @param command 查询参数
  * @param env 调用环境
  */
-function queryCli(agent: AgentName, command: "--version" | "models", env: NodeJS.ProcessEnv) {
+function queryCli(agent: AgentName, command: "--version" | "models" | "--help", env: NodeJS.ProcessEnv) {
     const childEnv = runtimeBinEnv(env);
     if (!Bun.which(agent, {PATH: childEnv.PATH})) {
         return null;
@@ -48,7 +50,7 @@ function queryCli(agent: AgentName, command: "--version" | "models", env: NodeJS
     if (agent === "claude") {
         stripClaudeParentEnv(childEnv);
     }
-    const timeoutMs = command === "--version" ? 5_000 : 15_000;
+    const timeoutMs = command === "models" ? 15_000 : 5_000;
     const child = spawnWithTimeout([agent, command], {repoRoot: process.cwd(), prompt: "", timeoutMs}, childEnv);
     let error: string | null = null;
     if (child.timedOut) {
@@ -56,7 +58,7 @@ function queryCli(agent: AgentName, command: "--version" | "models", env: NodeJS
     } else if (child.unavailable || child.exitCode !== 0) {
         error = child.stderr.trim() || `${agent} ${command} exited with code ${child.exitCode}`;
     }
-    return {stdout: child.stdout, error};
+    return {stdout: child.stdout, stderr: child.stderr, error};
 }
 
 /**
@@ -77,6 +79,7 @@ interface Model {
     code: string;
     display_name: string;
     efforts: string[];
+    fixed: boolean;
     defaultEffort?: string;
 }
 
@@ -88,15 +91,6 @@ interface CachedModel {
     supported_reasoning_levels: {effort: string}[];
     default_reasoning_level?: string;
 }
-
-// 每家首项为推荐模型，只有首播缺本机来源时才用后两份清单
-const bundled: Record<AgentName, Model[]> = {
-    claude: ["claude-opus-5", "claude-sonnet-5-5"].map(code => ({
-        code, display_name: code, efforts: ["low", "medium", "high", "xhigh", "max"],
-    })),
-    codex: [{code: "gpt-6.3-astra", display_name: "GPT-6.3 Astra", efforts: ["low", "medium", "high", "xhigh"]}],
-    agy: [{code: "orchestrator", display_name: "Orchestrator", efforts: []}],
-};
 
 /**
  * 读取 Codex 的可选模型和各自支持的档位
@@ -120,6 +114,7 @@ function codexModels(env: NodeJS.ProcessEnv): Model[] {
     return listed.sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity)).map(model => ({
         code: model.slug.trim(), display_name: model.display_name?.trim() || model.slug.trim(),
         efforts: model.supported_reasoning_levels.map(level => level.effort.trim()),
+        fixed: model.supported_reasoning_levels.length === 0,
         defaultEffort: key(model.default_reasoning_level ?? ""),
     }));
 }
@@ -134,6 +129,7 @@ function agyModels(env: NodeJS.ProcessEnv): Model[] {
         throw new Error(result?.error ?? "CLI not found on PATH");
     }
     const models: Model[] = [];
+    let levels: string[] | undefined;
     for (const line of result.stdout.split("\n")) {
         const [raw, display] = line.split("\t");
         const code = raw!.trim();
@@ -141,7 +137,7 @@ function agyModels(env: NodeJS.ProcessEnv): Model[] {
             const fixed = /(?:^|-)orchestrator(?:$|-)/i.test(code) || /-(none|minimal|low|medium|high|xhigh|max)$/i.test(code);
             models.push({
                 code, display_name: display?.trim() || code,
-                efforts: fixed ? [] : ["none", "low", "medium", "high", "xhigh", "max"],
+                fixed, efforts: fixed ? [] : (levels ??= helpEfforts("agy", env)),
             });
         }
     }
@@ -151,320 +147,444 @@ function agyModels(env: NodeJS.ProcessEnv): Model[] {
 /**
  * 按同组规范名排除空值和重复项
  * @param names 模型代码或档位名
- * @param agent 所属工具
  * @param group 分组名称
  */
-function checkedKeys(names: string[], agent: AgentName, group: string) {
+function checkedKeys(names: string[], group: string) {
     const keys = names.map(key);
     if (keys.includes("")) {
-        throw new Error(`${agent}: Empty ${group}`);
+        throw new Error(`Empty ${group}`);
     }
     if (new Set(keys).size !== keys.length) {
-        throw new Error(`${agent}: Duplicate ${group}`);
+        throw new Error(`Duplicate ${group}`);
     }
     return keys;
 }
 
 /**
- * 在事务外备齐单家清单，用唯一位置标记各组推荐项
- * @param agent 工具名
- * @param env 调用环境
- * @param allowFallback 首播时允许缺来源的工具使用随包清单
+ * 只取帮助中档位选项的括号列表，格式未知时交给工具决定
+ * @param agent 提供帮助的工具
+ * @param env 工具运行环境
  */
-function loadCatalog(agent: AgentName, env: NodeJS.ProcessEnv, allowFallback: boolean) {
-    /**
-     * 首播时按来源决定是否改用随包清单
-     * @param error 读取失败或清单为空的原因
-     */
-    function fallback(error: unknown): Model[] {
-        if (!allowFallback || (agent === "codex" && (error as NodeJS.ErrnoException).code !== "ENOENT")) {
-            throw new Error(`${agent}: ${(error as Error).message}`, {cause: error});
-        }
-        return bundled[agent];
+function helpEfforts(agent: "agy" | "claude", env: NodeJS.ProcessEnv): string[] {
+    const result = queryCli(agent, "--help", env);
+    if (!result || result.error) {
+        return [];
     }
-
-    let models: Model[];
-    try {
-        if (agent === "codex") {
-            models = codexModels(env);
-        } else if (agent === "agy") {
-            models = agyModels(env);
-        } else {
-            models = bundled.claude;
-        }
-    } catch (error) {
-        models = fallback(error);
-    }
-    if (!models.length) {
-        models = fallback(new Error("Empty model list"));
-    }
-    checkedKeys(models.map(model => model.code), agent, "model code");
-    return {agent, models: models.map((model, i) => {
-        const keys = checkedKeys(model.efforts, agent, `effort for ${model.code}`);
-        const preferred = keys.indexOf(model.defaultEffort ?? "");
-        const index = preferred >= 0 ? preferred : Math.max(0, keys.indexOf("medium"));
-        return {code: model.code, display_name: model.display_name, is_default: Number(i === 0),
-            efforts: model.efforts.map((effort, j) => ({effort, is_default: Number(j === index)}))};
-    })};
+    const help = `${result.stdout}\n${result.stderr}`;
+    const list = help.match(/--effort\b(?:[^\n]|\n(?![ \t]*-))*?\((?:choices:\s*)?([^()]+)\)/i)?.[1];
+    const levels = list?.split(/[,|]/).map(item => item.trim().replace(/^['"]|['"]$/g, "")) ?? [];
+    return levels.length > 1 && levels.every(value => /^[\w-]+$/.test(value)) && new Set(levels.map(key)).size === levels.length ? levels : [];
 }
 
-// 清单只携带候选和推荐标记，手选状态由路由提供
+/**
+ * 按主会话类型选择同一来源的地址和凭据
+ * @param env 启动环境
+ */
+function claudeEndpoint(env: NodeJS.ProcessEnv) {
+    let user: NodeJS.ProcessEnv = {};
+    try {
+        const settings = JSON.parse(readFileSync(join(hostConfigRoot("claude", env), "settings.json"), "utf8"));
+        if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
+            throw new Error();
+        }
+        user = settings.env === undefined ? {} : settings.env;
+        if (!user || typeof user !== "object" || Array.isArray(user)) {
+            throw new Error();
+        }
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw new Error("Invalid user settings");
+        }
+    }
+    const [first, second] = env.CLAUDE_CODE_ENTRYPOINT === "claude-desktop" ? [env, user] : [user, env];
+    for (const name of ["BEDROCK", "VERTEX", "FOUNDRY", "ANTHROPIC_AWS", "ANTHROPIC_GOOGLE_CLOUD"]) {
+        const flag = `CLAUDE_CODE_USE_${name}`;
+        if (/^(1|true|yes|on)$/i.test(String(first[flag] ?? second[flag] ?? "").trim())) {
+            throw new Error("Cloud routing does not support model discovery");
+        }
+    }
+    const fields = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"];
+    if (fields.some(name => user[name] !== undefined && typeof user[name] !== "string")) {
+        throw new Error("Invalid user settings");
+    }
+    const group = fields.some(name => first[name] !== undefined) ? first : second;
+    const base = group.ANTHROPIC_BASE_URL?.trim();
+    const token = group.ANTHROPIC_AUTH_TOKEN?.trim();
+    const apiKey = group.ANTHROPIC_API_KEY?.trim();
+    if ((!base && group === first && first.ANTHROPIC_BASE_URL === undefined && second.ANTHROPIC_BASE_URL?.trim())
+        || (base && !token && !apiKey)) {
+        throw new Error("Configure the base URL and credentials together");
+    }
+    if (!token && !apiKey) {
+        throw new Error("No API credentials");
+    }
+    const url = URL.parse(base || "https://api.anthropic.com");
+    if (!url) {
+        throw new Error("Invalid base URL");
+    }
+    const prefix = url.pathname.replace(/\/+$/, "");
+    url.pathname = prefix + (prefix.endsWith("/v1") ? "/models" : "/v1/models");
+    const headers: Record<string, string> = {"anthropic-version": "2023-06-01"};
+    if (token) {
+        headers.Authorization = `Bearer ${token}`;
+    } else {
+        headers["x-api-key"] = apiKey!;
+    }
+    return {url, headers};
+}
+
+/**
+ * 在同一时限内读完所有分页，失败时只报告类别或状态码
+ * @param env 主会话环境
+ */
+async function claudeModels(env: NodeJS.ProcessEnv): Promise<Model[]> {
+    const {url, headers} = claudeEndpoint(env);
+    const signal = AbortSignal.timeout(15_000);
+    const cursors = new Set<string>();
+    const models: Model[] = [];
+    let levels: string[] | undefined;
+    while (true) {
+        let response;
+        try {
+            response = await fetch(url.href, {method: "GET", headers, signal, redirect: "error"});
+        } catch {
+            throw new Error(signal.aborted ? "Model request timed out" : "Model request failed");
+        }
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        const page = await response.json().catch(() => null);
+        if (signal.aborted) {
+            throw new Error("Model request timed out");
+        }
+        if (!Array.isArray(page?.data)) {
+            throw new Error("Invalid model list");
+        }
+        for (const item of page.data) {
+            if (typeof item?.id !== "string" || !item.id.trim()) {
+                throw new Error("Invalid model list");
+            }
+            const code = item.id.trim();
+            const info = item.capabilities?.effort;
+            const fixed = info?.supported === false;
+            let efforts: string[] = [];
+            if (!info) {
+                levels ??= helpEfforts("claude", env);
+                efforts = levels;
+            } else if (!fixed) {
+                efforts = Object.keys(info).filter(name => info[name]?.supported === true);
+            }
+            const display_name = (typeof item.display_name === "string" && item.display_name.trim()) || code;
+            models.push({code, display_name, fixed, efforts});
+        }
+        if (!page.has_more) {
+            return models;
+        }
+        if (typeof page.last_id !== "string" || !page.last_id.trim() || cursors.has(page.last_id)) {
+            throw new Error("Invalid model list");
+        }
+        cursors.add(page.last_id);
+        url.searchParams.set(page.object === "list" ? "after" : "after_id", page.last_id);
+    }
+}
+
+// 推荐项只用于展示，宿主的覆盖值独立保存
 export interface AgentCatalog {
     agent: AgentName;
+    initialized: boolean;
     models: Array<{
         id?: string;
         code: string;
         display_name: string;
         is_default: number;
+        source: AgentModelRow["source"];
+        effort_fixed: number;
         efforts: Array<{id?: string; effort: string; is_default: number}>;
     }>;
 }
 
+export interface ModelChange {
+    action: "add" | "remove";
+    agent: AgentName;
+    code: string;
+}
+
 /**
- * 备齐首播或主动刷新所需的清单
- * @param scope 主动刷新范围，首播时留空
- * @param seeded 三家字典是否已就绪
+ * 在事务外准备指定范围，普通保存只补尚未尝试过的工具
+ * @param scope 主动刷新范围，普通保存时留空
+ * @param stored 已存目录和各家的初始化标记
  * @param env 清单来源的调用环境
  */
-export function prepareAgentCatalog(scope: AgentName | "all" | undefined, seeded: boolean, env = process.env) {
-    const targets = scope && scope !== "all" && seeded ? [scope] : AGENT_NAMES;
-    return targets.map(agent => loadCatalog(agent, env, scope !== "all" && scope !== agent));
+export async function prepareAgentCatalog(scope: AgentName | "all" | undefined, stored: AgentCatalog[], env = process.env): Promise<AgentCatalog[]> {
+    const catalogs: AgentCatalog[] = [];
+    for (const agent of AGENT_NAMES) {
+        if (scope ? scope !== "all" && scope !== agent : stored.some(list => list.agent === agent && list.initialized)) {
+            continue;
+        }
+        const catalog: AgentCatalog = {agent, initialized: true, models: []};
+        try {
+            let models: Model[];
+            if (agent === "codex") {
+                models = codexModels(env);
+            } else if (agent === "agy") {
+                models = agyModels(env);
+            } else {
+                models = await claudeModels(env);
+            }
+            if (scope && !models.length) {
+                throw new Error("Empty model list");
+            }
+            checkedKeys(models.map(model => model.code), "model code");
+            catalog.models = models.map((model, i) => {
+                const keys = checkedKeys(model.efforts, "effort");
+                const preferred = keys.indexOf(model.defaultEffort ?? "");
+                const index = preferred >= 0 ? preferred : Math.max(0, keys.indexOf("medium"));
+                return {code: model.code, display_name: model.display_name, is_default: Number(i === 0),
+                    source: "auto", effort_fixed: Number(model.fixed),
+                    efforts: model.efforts.map((effort, j) => ({effort, is_default: Number(j === index)}))};
+            });
+        } catch (error) {
+            if (scope || (agent === "codex" && (error as NodeJS.ErrnoException).code !== "ENOENT")) {
+                throw new Error(`${agent}: ${(error as Error).message}`);
+            }
+        }
+        catalogs.push(catalog);
+    }
+    return catalogs;
 }
 
 /**
- * 读取当前连接的候选与主键，供展示和按名称保存复核选择
+ * 读取当前目录，保留已尝试但没有候选的工具
  * @param db 字典所在连接
  */
-export function readAgentCatalog(db: Database) {
-    const models = db.query<AgentModelRow & {agent: AgentName}, []>(`SELECT a.code AS agent, m.id, m.code, m.display_name, m.is_default
-        FROM parax_agent_models m JOIN parax_agents a ON a.id = m.agent_id ORDER BY m.is_default DESC, m.code`).all();
-    const efforts = db.query<AgentModelEffortRow, []>("SELECT id, agent_model_id, effort, is_default FROM parax_agent_model_efforts").all();
-    return AGENT_NAMES.map(agent => ({
-        agent,
-        models: models.filter(row => row.agent === agent).map(({id, code, display_name, is_default}) => ({
-            id, code, display_name, is_default,
-            efforts: efforts.filter(row => row.agent_model_id === id)
-                .map(level => ({id: level.id, effort: level.effort, is_default: level.is_default}))
+export function readAgentCatalog(db: Database): AgentCatalog[] {
+    const agents = db.query<AgentRow, []>("SELECT id, code, catalog_initialized FROM parax_agents").all();
+    const models = db.query<AgentModelRow, []>("SELECT * FROM parax_agent_models ORDER BY is_default DESC, code").all();
+    const efforts = Map.groupBy(db.query<AgentModelEffortRow, []>("SELECT * FROM parax_agent_model_efforts").all(), row => row.agent_model_id);
+    return agents.map(agent => ({
+        agent: agent.code, initialized: !!agent.catalog_initialized,
+        models: models.filter(row => row.agent_id === agent.id).map(({id, code, display_name, is_default, source, effort_fixed}) => ({
+            id, code, display_name, is_default, source, effort_fixed,
+            efforts: (efforts.get(id) ?? []).map(level => ({id: level.id, effort: level.effort, is_default: level.is_default}))
                 .sort((a, b) => compareEfforts(a.effort, b.effort)),
         })),
-    })).filter(list => list.models.length);
+    }));
 }
 
 /**
- * 按归属和名称复用主键，留下待删除的旧行供迁移后清理
- * @param db 写连接
- * @param catalog 事务外备好的清单
- * @param id 已有或预分配的工具主键
+ * 让手填项优先占用同名代码，再从剩余自动项中选推荐
+ * @param list 新拉取的自动候选
+ * @param manual 已有的手填候选
  */
-function matchCatalog(db: Database | null, catalog: AgentCatalog, id: string) {
-    const previous = db?.query<AgentModelRow, [string]>("SELECT * FROM parax_agent_models WHERE agent_id = ?").all(id) ?? [];
-    const levels = db?.query<AgentModelEffortRow, [string]>(`SELECT e.* FROM parax_agent_model_efforts e
-        JOIN parax_agent_models m ON e.agent_model_id = m.id WHERE m.agent_id = ?`).all(id) ?? [];
-    const models = catalog.models.map(model => {
-        const old = previous.find(row => key(row.code) === key(model.code));
-        const modelId = old?.id ?? newId();
+function automaticModels(list: AgentCatalog, manual: {code: string}[]) {
+    const names = new Set(manual.map(row => key(row.code)));
+    return list.models.filter(row => !names.has(key(row.code))).map((row, i) => ({...row, is_default: Number(i === 0)}));
+}
+
+/**
+ * 在预览或提交时核对同名项及其来源
+ * @param change 手填模型操作
+ * @param found 同一工具下的同名项
+ */
+function checkModelChange(change: ModelChange, found?: {source: AgentModelRow["source"]} | null) {
+    const {agent, action, code} = change;
+    if (action === "add") {
+        if (found) {
+            throw new Error(`Model already exists for ${agent}: ${code}`);
+        }
+    } else if (!found) {
+        throw new Error(`Unknown model for ${agent}: ${code}`);
+    } else if (found.source !== "manual") {
+        throw new Error("Only manual models can be removed");
+    }
+}
+
+/**
+ * 按刷新、手填的顺序合成可供选择的目录
+ * @param stored 已存清单
+ * @param prepared 本批拉取的清单
+ * @param change 手填模型操作
+ */
+export function catalogChoices(stored: AgentCatalog[], prepared: AgentCatalog[], change?: ModelChange): AgentCatalog[] {
+    return AGENT_NAMES.map(agent => {
+        const current = stored.find(list => list.agent === agent);
+        const fresh = prepared.find(list => list.agent === agent);
+        let models = current?.models.slice() ?? [];
+        if (fresh) {
+            const manual = models.filter(row => row.source === "manual");
+            models = [...automaticModels(fresh, manual), ...manual];
+        }
+        if (change?.agent === agent) {
+            const code = change.code.trim();
+            const found = models.find(row => key(row.code) === key(code));
+            checkModelChange(change, found);
+            if (change.action === "add") {
+                models.push({code, display_name: code, source: "manual", is_default: 0, effort_fixed: 0, efforts: []});
+            } else {
+                models = models.filter(row => row !== found);
+            }
+        }
+        return {agent, initialized: !!(fresh || current?.initialized), models};
+    });
+}
+
+/**
+ * 统计逻辑增删改，同名候选沿用原主键
+ * @param rows 本批候选及匹配的旧行
+ * @param count 旧行数
+ */
+function counts(rows: {old: unknown; updated: boolean | undefined}[], count: number) {
+    const added = rows.filter(row => !row.old).length;
+    return {added, updated: rows.filter(row => row.updated).length, deleted: count - rows.length + added};
+}
+
+/**
+ * 对照当前宿主和目录计算单家差异，预览与提交共用
+ * @param db 只读快照或写事务连接，缺库时为空
+ * @param hosts 当前宿主记录
+ * @param list 单家自动候选
+ */
+function matchCatalog(db: Database | null, hosts: AgentRow[], list: AgentCatalog) {
+    const owner = hosts.find(row => row.code === list.agent);
+    const previous = owner && db ? db.query<AgentModelRow, [string]>("SELECT * FROM parax_agent_models WHERE agent_id = ?").all(owner.id) : [];
+    const levels = owner && db ? db.query<AgentModelEffortRow, [string]>(`SELECT e.* FROM parax_agent_model_efforts e
+        JOIN parax_agent_models m ON e.agent_model_id = m.id WHERE m.agent_id = ? AND m.source = 'auto'`).all(owner.id) : [];
+    const oldModels = new Map(previous.filter(row => row.source === "auto").map(row => [key(row.code), row]));
+    const oldLevels = Map.groupBy(levels, row => row.agent_model_id);
+    const models = automaticModels(list, previous.filter(row => row.source === "manual")).map(model => {
+        const old = oldModels.get(key(model.code));
+        const id = old?.id ?? newId();
         const efforts = model.efforts.map(level => {
-            const prior = levels.find(row => row.agent_model_id === modelId && key(row.effort) === key(level.effort));
+            const prior = oldLevels.get(id)?.find(row => key(row.effort) === key(level.effort));
             const updated = prior && (prior.effort !== level.effort || prior.is_default !== level.is_default);
             return {...level, old: prior, id: prior?.id ?? newId(), updated};
         });
-        const updated = old && (old.code !== model.code || old.display_name !== model.display_name || old.is_default !== model.is_default);
-        return {...model, old, id: modelId, efforts, updated, defaultEffort: efforts.find(row => row.is_default)};
+        const updated = old && (old.code !== model.code || old.display_name !== model.display_name
+            || old.is_default !== model.is_default || old.effort_fixed !== model.effort_fixed);
+        return {...model, old, id, efforts, updated};
     });
-    const efforts = models.flatMap(model => model.efforts);
-    const removedModels = previous.filter(row => !models.some(model => model.id === row.id));
-    const removedEfforts = levels.filter(row => !efforts.some(level => level.id === row.id));
-    return {
-        agent: catalog.agent, id, previous, levels, models, removedModels, removedEfforts,
-        modelCounts: {
-            added: models.filter(row => !row.old).length,
-            updated: models.filter(row => row.updated).length,
-            deleted: removedModels.length,
-        },
-        effortCounts: {
-            added: efforts.filter(row => !row.old).length,
-            updated: efforts.filter(row => row.updated).length,
-            deleted: removedEfforts.length,
-        },
-    };
-}
-
-type Group = ReturnType<typeof matchCatalog>;
-
-/**
- * 先让出唯一推荐位，再按原始行判断实际变化
- * @param db 写连接
- * @param group 单家模型差集
- * @param userId 修改人
- * @param now 本次刷新时间
- */
-function writeModels(db: Database, group: Group, userId: string, now: string) {
-    const {models} = group;
-    db.run("UPDATE parax_agent_models SET is_default = 0 WHERE agent_id = ? AND is_default = 1 AND id <> ?",
-        [group.id, models[0]!.id]);
-    for (const {id, old, code, display_name, is_default, updated} of models) {
-        if (!old) {
-            db.run("INSERT INTO parax_agent_models VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7)",
-                [id, userId, now, group.id, code, display_name, is_default]);
-        } else if (updated) {
-            db.run(`UPDATE parax_agent_models SET code = ?, display_name = ?, is_default = ?, updated_by = ?, updated_at = ?
-                WHERE id = ?`, [code, display_name, is_default, userId, now, id]);
-        }
-    }
-}
-
-/**
- * 逐模型切换推荐档位，旧档位保留到宿主改选后
- * @param db 写连接
- * @param group 单家档位差集
- * @param userId 修改人
- * @param now 本次刷新时间
- */
-function writeEfforts(db: Database, group: Group, userId: string, now: string) {
-    for (const model of group.models) {
-        if (model.defaultEffort) {
-            db.run("UPDATE parax_agent_model_efforts SET is_default = 0 WHERE agent_model_id = ? AND is_default = 1 AND id <> ?",
-                [model.id, model.defaultEffort.id]);
-        }
-        for (const {id, old, effort, is_default, updated} of model.efforts) {
-            if (!old) {
-                db.run("INSERT INTO parax_agent_model_efforts VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6)",
-                    [id, userId, now, model.id, effort, is_default]);
-            } else if (updated) {
-                db.run(`UPDATE parax_agent_model_efforts SET effort = ?, is_default = ?, updated_by = ?, updated_at = ?
-                    WHERE id = ?`, [effort, is_default, userId, now, id]);
-            }
-        }
-    }
-}
-
-/**
- * 只迁移原本指向这一家的宿主，换模型时按档位名查新主键
- * @param group 刷新前后的模型与档位
- * @param hosts 刷新前的宿主选择
- * @param write 预览时省略写连接和审计信息
- */
-function migrateRoutes(group: Group, hosts: AgentRow[], write?: {db: Database; userId: string; now: string}) {
     const migrations = [];
     for (const host of hosts) {
-        const old = group.previous.find(row => row.id === host.review_model_id);
-        if (!old) {
+        if (host.review_target_agent_id !== owner?.id || !host.review_model_id) {
             continue;
         }
-        const oldEffort = group.levels.find(row => row.id === host.review_effort_id);
-        const retained = group.models.find(row => row.id === old.id);
-        const modelManual = retained ? host.review_model_manual : 0;
-        const model = modelManual ? retained! : group.models[0]!;
-        const manual = retained && host.review_effort_manual && oldEffort
-            ? model.efforts.find(row => key(row.effort) === key(oldEffort.effort)) : undefined;
-        const effort = manual ?? model.defaultEffort;
-        const effortId = effort?.id ?? null;
-        if (model.id === old.id && effortId === host.review_effort_id) {
+        const old = previous.find(row => row.id === host.review_model_id);
+        if (old?.source !== "auto") {
             continue;
         }
-        const effortManual = manual ? 1 : 0;
-        write?.db.run(`UPDATE parax_agents SET review_model_id = ?, review_effort_id = ?, review_model_manual = ?,
-            review_effort_manual = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
-        [model.id, effortId, modelManual, effortManual, write.userId, write.now, host.id]);
-        migrations.push({
-            host: host.code,
-            from: {
-                model: old.code, effort: oldEffort?.effort ?? null,
-                modelManual: host.review_model_manual, effortManual: host.review_effort_manual,
-            },
-            to: {model: model.code, effort: effort?.effort ?? null, modelManual, effortManual},
-        });
+        const retained = models.find(row => row.id === old.id);
+        const effort = host.review_effort;
+        if (retained) {
+            const unavailable = retained.effort_fixed || (retained.efforts.length && effort
+                && !retained.efforts.some(row => key(row.effort) === key(effort)));
+            if (!effort || !unavailable) {
+                continue;
+            }
+        }
+        migrations.push({host: host.code, from: {model: old.code, effort}, to: {model: retained?.code ?? null, effort: null}});
     }
-    return migrations;
+    const result = {agent: list.agent, models: counts(models, oldModels.size),
+        efforts: counts(models.flatMap(model => model.efforts), levels.length), migrations};
+    return {models, result};
 }
 
 /**
- * 用只读快照预览清单变化与引用迁移，冷库只计算新增项
+ * 在只读快照中按本次请求范围预览目录变化
  * @param root 状态根目录
- * @param catalogs 已拉取的刷新候选
+ * @param catalogs 本批已拉取的候选
  */
 export function previewAgentCatalog(root: string, catalogs: AgentCatalog[]) {
     /**
-     * 用当前字典计算本次刷新差集
-     * @param db 字典快照，未播种时可为空
+     * 缺库时按空目录计算新增项
+     * @param db 目录所在连接
      */
     const preview = (db: Database | null) => {
         const hosts = db?.query<AgentRow, []>("SELECT * FROM parax_agents").all() ?? [];
-        return catalogs.map(list => {
-            const group = matchCatalog(db, list, hosts.find(row => row.code === list.agent)?.id ?? newId());
-            return {agent: list.agent, models: group.modelCounts, efforts: group.effortCounts, migrations: migrateRoutes(group, hosts)};
-        });
+        return catalogs.map(list => matchCatalog(db, hosts, list).result);
     };
-    return withParaxDbReadOnly(root, (db, version) => preview(version === 2 ? null : db), "snapshot") ?? preview(null);
+    return withParaxDbReadOnly(root, db => db.transaction(() => preview(db)).deferred(), "snapshot") ?? preview(null);
 }
 
 /**
- * 整批写入模型和档位，绑定宿主后再按外键顺序清理旧行
+ * 在同一事务中清理失效引用并替换本家自动候选
  * @param db 写连接
- * @param catalogs 已全部获取并校验的清单
+ * @param owner 目录所属工具
+ * @param group 锁内重算的差异与新行
+ * @param userId 操作人
+ * @param now 本批时间
  */
-function applyCatalogs(db: Database, catalogs: AgentCatalog[]) {
-    return withTransaction(db, () => {
-        const {userId} = ensureLocalIdentity(db);
-        const now = utcNow();
-        const hosts = db.query<AgentRow, []>("SELECT * FROM parax_agents").all();
-        const groups = catalogs.map(list => matchCatalog(db, list, hosts.find(row => row.code === list.agent)?.id ?? newId()));
-        for (const group of groups) {
-            writeModels(db, group, userId, now);
+function replaceModels(db: Database, owner: AgentRow, group: ReturnType<typeof matchCatalog>, userId: string, now: string) {
+    const {models, result} = group;
+    for (const {host, to} of result.migrations) {
+        db.run(`UPDATE parax_agents SET review_model_id = CASE WHEN ? IS NULL THEN NULL ELSE review_model_id END,
+            review_effort = NULL, updated_by = ?, updated_at = ? WHERE code = ?`, [to.model, userId, now, host]);
+    }
+    if (!Object.values(result.models).some(Boolean) && !Object.values(result.efforts).some(Boolean)) {
+        return;
+    }
+    db.run(`DELETE FROM parax_agent_model_efforts WHERE agent_model_id IN
+        (SELECT id FROM parax_agent_models WHERE agent_id = ? AND source = 'auto')`, [owner.id]);
+    db.run("DELETE FROM parax_agent_models WHERE agent_id = ? AND source = 'auto'", [owner.id]);
+    for (const {id, old, code, display_name, is_default, effort_fixed} of models) {
+        db.run("INSERT INTO parax_agent_models VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?)",
+            [id, old?.created_by ?? userId, old?.created_at ?? now, userId, now, owner.id, code, display_name, is_default, effort_fixed]);
+    }
+    for (const model of models) {
+        for (const {id, old, effort, is_default} of model.efforts) {
+            db.run("INSERT INTO parax_agent_model_efforts VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [id, old?.created_by ?? userId, old?.created_at ?? now, userId, now, model.id, effort, is_default]);
         }
-        for (const group of groups) {
-            writeEfforts(db, group, userId, now);
-        }
-        if (!hosts.length) {
-            for (const {agent, id} of groups) {
-                const target = groups.find(group => group.agent === DEFAULT_EXTERNAL_AGENT[agent])!.models[0]!;
-                db.run("INSERT INTO parax_agents VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, 0, 0)",
-                    [id, userId, now, agent, displayNames[agent], target.id, target.defaultEffort?.id ?? null]);
-            }
-        }
-        const results = groups.map(group => ({agent: group.agent, models: group.modelCounts, efforts: group.effortCounts,
-            migrations: migrateRoutes(group, hosts, {db, userId, now})}));
-        for (const group of groups) {
-            for (const row of group.removedEfforts) {
-                db.run("DELETE FROM parax_agent_model_efforts WHERE id = ?", [row.id]);
-            }
-        }
-        for (const group of groups) {
-            for (const row of group.removedModels) {
-                db.run("DELETE FROM parax_agent_models WHERE id = ?", [row.id]);
-            }
-        }
-        return results;
-    });
-}
-
-/**
- * 判断三家字典是否已经播种
- * @param db 字典所在连接
- */
-function hasCatalog(db: Database): boolean {
-    return !!db.query("SELECT 1 WHERE (SELECT count(*) FROM parax_agents) = 3 AND EXISTS (SELECT 1 FROM parax_agent_models)").get();
-}
-
-/**
- * 首次保存复核选择时一次播种三家字典
- * @param db 写连接
- * @param env 清单来源的调用环境
- * @param prepared 确认前备好的首播清单
- */
-export function ensureAgentCatalog(db: Database, env = process.env, prepared?: AgentCatalog[]): void {
-    if (!hasCatalog(db)) {
-        applyCatalogs(db, prepared ?? prepareAgentCatalog(undefined, false, env));
     }
 }
 
 /**
- * 手动刷新指定工具，空库时一并补齐其余工具
- * @param db 写连接
- * @param scope 本次要求刷新成功的工具范围
- * @param env 清单来源的调用环境
- * @param prepared 事务外拉取的刷新清单
+ * 持有配置写锁时建立跨家目标，按范围刷新后再处理手填项
+ * @param db 当前写事务连接
+ * @param prepared 事务外准备的自动清单
+ * @param scope 主动刷新范围，留空时跳过已初始化的工具
+ * @param change 手填模型操作
  */
-export function refreshAgentCatalog(db: Database, scope: AgentName | "all" = "all", env = process.env, prepared?: AgentCatalog[]) {
-    return applyCatalogs(db, prepared ?? prepareAgentCatalog(scope, hasCatalog(db), env));
+export function applyCatalogs(db: Database, prepared: AgentCatalog[], scope?: AgentName | "all", change?: ModelChange) {
+    const {userId} = ensureLocalIdentity(db);
+    const now = utcNow();
+    const query = db.query<AgentRow, []>("SELECT * FROM parax_agents");
+    let hosts = query.all();
+    if (!hosts.length) {
+        const ids = new Map(AGENT_NAMES.map(agent => [agent, newId()]));
+        for (const [agent, id] of ids) {
+            db.run("INSERT INTO parax_agents VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, NULL, NULL, 0)",
+                [id, userId, now, agent, displayNames[agent], ids.get(DEFAULT_EXTERNAL_AGENT[agent])!]);
+        }
+        hosts = query.all();
+    }
+    const results = [];
+    for (const list of prepared) {
+        const owner = hosts.find(row => row.code === list.agent)!;
+        if (scope ? scope !== "all" && scope !== list.agent : owner.catalog_initialized) {
+            continue;
+        }
+        const group = matchCatalog(db, hosts, list);
+        replaceModels(db, owner, group, userId, now);
+        if (!owner.catalog_initialized) {
+            db.run("UPDATE parax_agents SET catalog_initialized = 1, updated_by = ?, updated_at = ? WHERE id = ?", [userId, now, owner.id]);
+        }
+        results.push(group.result);
+    }
+    if (change) {
+        const {agent, action} = change;
+        const code = change.code.trim();
+        const owner = hosts.find(row => row.code === agent)!;
+        const model = db.query<Pick<AgentModelRow, "id" | "source">, [string, string]>(
+            "SELECT id, source FROM parax_agent_models WHERE agent_id = ? AND lower(trim(code)) = lower(?)").get(owner.id, code);
+        checkModelChange(change, model);
+        if (action === "add") {
+            db.run("INSERT INTO parax_agent_models VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?5, 0, 'manual', 0)",
+                [newId(), userId, now, owner.id, code]);
+        } else {
+            db.run(`UPDATE parax_agents SET review_model_id = NULL, review_effort = NULL,
+                updated_by = ?, updated_at = ? WHERE review_model_id = ?`, [userId, now, model!.id]);
+            db.run("DELETE FROM parax_agent_models WHERE id = ? AND source = 'manual'", [model!.id]);
+        }
+    }
+    return results;
 }

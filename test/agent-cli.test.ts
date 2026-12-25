@@ -178,18 +178,19 @@ function seedRoutes() {
     const root = join(repo, ".parax");
     withParaxDb(root, db => withTransaction(db, () => {
         db.run(`INSERT INTO parax_agent_models VALUES
-            ('m1','u','t','u','t','a1','claude-model','Claude',1),
-            ('m2','u','t','u','t','a2','codex-model','Codex',1),
-            ('m3','u','t','u','t','a3','agy-model','AGY',1),
-            ('flat','u','t','u','t','a3','flat-model','Flat',0);
+            ('m1','u','t','u','t','a1','claude-model','Claude',1,'auto',0),
+            ('m2','u','t','u','t','a2','codex-model','Codex',1,'auto',0),
+            ('m3','u','t','u','t','a3','agy-model','AGY',1,'auto',0),
+            ('custom','u','t','u','t','a3','custom','Custom',0,'manual',0),
+            ('flat','u','t','u','t','a3','flat-model','Flat',0,'auto',1);
             INSERT INTO parax_agent_model_efforts VALUES
             ('e1','u','t','u','t','m1','max',1),
             ('e2','u','t','u','t','m2','ultra',1),
             ('e3','u','t','u','t','m3','persistent',1);
             INSERT INTO parax_agents VALUES
-            ('a1','u','t','u','t','claude','Claude','m3','e3',1,1),
-            ('a2','u','t','u','t','codex','Codex','m3','e3',1,1),
-            ('a3','u','t','u','t','agy','AGY','m1','e1',1,1)`);
+            ('a1','u','t','u','t','claude','Claude','a3','m3','persistent',1),
+            ('a2','u','t','u','t','codex','Codex','a3','m3','persistent',1),
+            ('a3','u','t','u','t','agy','AGY','a1','m1','max',1)`);
     }));
     return root;
 }
@@ -210,15 +211,15 @@ function expectOverrides(agent: string, model: string | null, effort: string | n
 }
 
 test.each([
-    ["agy", "claude", "m1", "e1", "max"],
-    ["claude", "codex", "m2", "e2", "ultra"],
-    ["codex", "agy", "m3", "e3", "persistent"],
-] as const)("%s applies the four manual combinations for %s", (host, agent, modelId, effortId, level) => {
+    ["agy", "claude", "m1", "max"],
+    ["claude", "codex", "m2", "ultra"],
+    ["codex", "agy", "m3", "persistent"],
+] as const)("%s applies the four manual combinations for %s", (host, agent, modelId, level) => {
     const root = seedRoutes();
     for (const m of [0, 1] as const) {
         for (const e of [0, 1] as const) {
             withParaxDb(root, db => setExternalRoute(db, host, agent, {
-                review_model_id: modelId, review_effort_id: effortId, review_model_manual: m, review_effort_manual: e,
+                review_model_id: m ? modelId : null, review_effort: e ? level : null,
             }));
             const model = m ? `${agent}-model` : null;
             const effort = e ? level : null;
@@ -253,10 +254,21 @@ test("no-write preflight preserves the configured route and skips default model 
     expect(existsSync(cache)).toBe(true);
 });
 
+test.each([["m3", "agy-model"], ["custom", "custom"]] as const)("%s keeps one-time effort when stored effort follows", (modelId, model) => {
+    const root = seedRoutes();
+    withParaxDb(root, db => setExternalRoute(db, "claude", "agy", {review_model_id: modelId, review_effort: null}));
+    const host = ["--host", "claude"];
+    expect(call(["preflight", ...host, "--xhigh"])).toMatchObject({agent: "agy", model, effort: "xhigh"});
+    call(["review", ...host, "--xhigh"]);
+    expectOverrides("agy", model, "xhigh");
+    call(["consult", ...host, "--resume", id, "-m", "custom", "--effort", "high"]);
+    expectOverrides("agy", "custom", "high");
+});
+
 test("a model with no effort omits the argument and reports null", () => {
     const root = seedRoutes();
     withParaxDb(root, db => setExternalRoute(db, "claude", "agy", {
-        review_model_id: "flat", review_effort_id: null, review_model_manual: 1, review_effort_manual: 0,
+        review_model_id: "flat", review_effort: null,
     }));
     expect(call(["preflight", "--host", "claude"])).toMatchObject({agent: "agy", model: "flat-model", effort: null});
     expect(call(["review", "--host", "claude"]).agent).toBe("agy");
@@ -338,7 +350,7 @@ test("legacy runs stay on Codex and explicit probes use the effective Codex mode
     call(["run", "review", "-m", "once", "--xhigh"], 0, "parax-codex.ts");
     expectOverrides("codex", "once", "xhigh");
     withParaxDb(root, db => setExternalRoute(db, "claude", "codex", {
-        review_model_id: "m2", review_effort_id: "e2", review_model_manual: 1, review_effort_manual: 1,
+        review_model_id: "m2", review_effort: "ultra",
     }));
     call(["run", "review"], 0, "parax-codex.ts");
     expectOverrides("codex", "codex-model", "ultra");

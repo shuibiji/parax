@@ -575,10 +575,6 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
 function storedValue(row: UserConfigRow, key: string): string {
     const spec = CONFIG_KEYS[key]!;
     const raw = row[spec.column];
-    // 只读旧库时用户配置行还没有监控列
-    if (key === "monitor_enabled" && raw === undefined) {
-        return spec.default;
-    }
     if (spec.values.includes("true") && raw !== 0 && raw !== 1) {
         throw new Error(`config: invalid stored flag for "${key}"`);
     }

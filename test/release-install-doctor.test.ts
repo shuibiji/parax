@@ -506,13 +506,10 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "both");
         expect(installed.exitCode, output(installed)).toBe(0);
         withParaxDb(value.env.PARAX_STATE_ROOT, db => withTransaction(db, () => {
-            db.run(`INSERT INTO parax_agent_models VALUES
-                ('m1','u','t','u','t','a1','first','First',1),
-                ('m3','u','t','u','t','a3','third','Third',1);
-                INSERT INTO parax_agents VALUES
-                ('a1','u','t','u','t','claude','Claude','m3',NULL,0,0),
-                ('a2','u','t','u','t','codex','Codex','m3',NULL,0,0),
-                ('a3','u','t','u','t','agy','AGY','m1',NULL,0,0)`);
+            db.run(`INSERT INTO parax_agents VALUES
+                ('a1','u','t','u','t','claude','Claude','a3',NULL,NULL,0),
+                ('a2','u','t','u','t','codex','Codex','a3',NULL,NULL,0),
+                ('a3','u','t','u','t','agy','AGY','a1',NULL,NULL,0)`);
         }));
         const bin = join(value.home, ".local", "bin");
         mkdirSync(bin, {recursive: true});

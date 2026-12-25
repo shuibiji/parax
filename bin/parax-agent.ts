@@ -6,8 +6,7 @@ import {execFileSync, spawnSync} from "node:child_process";
 import {readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
-import {readExternalRoutes, resolveExternalRoute} from "../lib/agents/routes.ts";
-import {readAgentCatalog} from "../lib/agents/catalog.ts";
+import {resolveExternalRoute} from "../lib/agents/routes.ts";
 import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents/driver.ts";
 import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
@@ -234,31 +233,14 @@ function saveSession(repoRoot: string, agent: AgentName, sessionId: string): boo
 }
 
 /**
- * 单次指定档位时从原始路由区分跟随和无档位模型
- * @param host 发起复核的宿主
- * @param request 本次命令的覆盖参数
- */
-function externalRoute(host: string, request?: CodexArgs) {
-    if (!request?.effort) {
-        return resolveExternalRoute(paraxStateRoot(), host);
-    }
-    const row = readExternalRoutes(paraxStateRoot()).find(route => route.host === host);
-    if (!row) {
-        return;
-    }
-    const noEffort = !request.model && row.model && row.effort === null;
-    return {target: row.target, model: row.modelManual ? row.model : undefined, effort: noEffort ? undefined : request.effort};
-}
-
-/**
  * 只对目标工具清单中明确无档位的模型省略档位
  * @param agent 本次复核工具
  * @param model 本次指定的模型
  */
 function hasNoEffort(agent: AgentName, model: string): boolean {
-    const catalog = withParaxDbReadOnly(paraxStateRoot(), (db, version) => version < 3 ? [] : readAgentCatalog(db), "snapshot");
-    return catalog?.find(list => list.agent === agent)?.models
-        .find(row => row.code.trim().toLowerCase() === model.trim().toLowerCase())?.efforts.length === 0;
+    return !!withParaxDbReadOnly(paraxStateRoot(), db => db.query(`SELECT 1 FROM parax_agent_models m
+        JOIN parax_agents a ON a.id = m.agent_id WHERE a.code = ? AND lower(trim(m.code)) = lower(trim(?))
+        AND m.effort_fixed = 1`).get(agent, model), "snapshot");
 }
 
 /**
@@ -382,7 +364,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         let route;
         try {
             if (!disabled && command !== "detect") {
-                route = externalRoute(host, parsed.ok ? parsed.value ?? undefined : undefined);
+                route = resolveExternalRoute(paraxStateRoot(), host);
             }
         } catch (error) {
             // 旧入口的显式咨询已锁定 Codex，配置读取失败时仍可使用本次参数
@@ -413,9 +395,9 @@ export function agentMain(argv: readonly string[], legacy = false): number {
             return detect();
         }
         const selected = route?.target === agent ? route : undefined;
-        model = request.model ?? selected?.model ?? undefined;
-        effort = selected ? selected.effort : request.effort;
-        if (route && request.model && effort && hasNoEffort(agent, request.model)) {
+        model = request.model ?? selected?.model;
+        effort = request.effort ?? selected?.effort;
+        if (route && model && effort && hasNoEffort(agent, model)) {
             effort = undefined;
         }
         const driver = drivers[agent];

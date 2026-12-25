@@ -1,40 +1,28 @@
 /**
- * @fileoverview 读写各宿主的外部复核路由和模型选择
+ * @fileoverview 读写各宿主的外部复核目标和可选覆盖
  */
 import type {Database} from "bun:sqlite";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, resolveExternalAgent, type AgentName} from "./driver";
-import {
-    ensureLocalIdentity, utcNow, withParaxDbReadOnly, withTransaction,
-    type AgentRow, type AgentModelRow, type AgentModelEffortRow,
-} from "../db";
+import {ensureLocalIdentity, utcNow, withParaxDbReadOnly, withTransaction, type AgentRow} from "../db";
 
-// 清单中的候选值与实际传给工具的覆盖参数分开处理
 interface ExternalRoute {
     host: AgentName;
     target: AgentName;
     model: string | null;
     effort: string | null;
-    modelManual: AgentRow["review_model_manual"];
-    effortManual: AgentRow["review_effort_manual"];
 }
 
 /**
- * 按宿主列出复核选择，缺库、旧版单库和空字典沿用静态跨家默认值
+ * 按宿主列出复核选择，缺库和空字典沿用跨家默认值
  * @param stateRoot 状态根目录
  */
 export function readExternalRoutes(stateRoot: string): ExternalRoute[] {
-    const rows = withParaxDbReadOnly(stateRoot, (db, version) => {
-        if (version === 2) {
-            return [];
-        }
-        return db.query<ExternalRoute, []>(`SELECT h.code AS host, t.code AS target, m.code AS model, e.effort,
-            h.review_model_manual AS modelManual, h.review_effort_manual AS effortManual
-            FROM parax_agents h JOIN parax_agent_models m ON m.id = h.review_model_id
-            JOIN parax_agents t ON t.id = m.agent_id
-            LEFT JOIN parax_agent_model_efforts e ON e.id = h.review_effort_id`).all();
-    }, "snapshot");
+    const rows = withParaxDbReadOnly(stateRoot, db => db.query<ExternalRoute, []>(`SELECT h.code AS host,
+        t.code AS target, m.code AS model, h.review_effort AS effort FROM parax_agents h
+        JOIN parax_agents t ON t.id = h.review_target_agent_id
+        LEFT JOIN parax_agent_models m ON m.id = h.review_model_id`).all(), "snapshot");
     return AGENT_NAMES.map(host => rows?.find(row => row.host === host) ?? {
-        host, target: DEFAULT_EXTERNAL_AGENT[host], model: null, effort: null, modelManual: 0, effortManual: 0,
+        host, target: DEFAULT_EXTERNAL_AGENT[host], model: null, effort: null,
     });
 }
 
@@ -50,47 +38,59 @@ export function resolveExternalRoute(stateRoot: string, host: string) {
     }
     return {
         target: route.target,
-        ...(route.modelManual && route.model ? {model: route.model} : {}),
-        ...(route.effortManual && route.effort ? {effort: route.effort} : {}),
+        ...(route.model ? {model: route.model} : {}),
+        ...(route.effort ? {effort: route.effort} : {}),
     };
 }
 
-// 刷新和手选共用同一组路由字段
-type ExternalRouteSelection = Pick<AgentRow, "review_model_id" | "review_effort_id" | "review_model_manual" | "review_effort_manual">;
+/**
+ * 已知档位按候选名匹配，能力未知时保留用户输入
+ * @param effort 指定的档位
+ * @param model 手选模型的档位信息
+ */
+export function reviewEffort(effort: string | null, model?: {code: string; effort_fixed: number; efforts: {effort: string}[]}) {
+    if (effort === null) {
+        return null;
+    }
+    if (!effort || /[\s\p{Cc}"'`]/u.test(effort)) {
+        throw new Error(`Invalid reasoning effort "${effort}"`);
+    }
+    const level = model?.efforts.find(row => row.effort.toLowerCase() === effort.toLowerCase());
+    if (model && (model.effort_fixed || (model.efforts.length && !level))) {
+        throw new Error(`Unknown effort for ${model.code}: ${effort}`);
+    }
+    return level?.effort ?? effort;
+}
 
 /**
- * 在写事务中按模型实际归属排除自审，省略选择时跟随目标工具
+ * 在写事务中校验模型归属和档位，空值交给目标工具决定
  * @param db 字典所在的写连接
  * @param host 发起复核的宿主
  * @param target 复核工具
- * @param selection 模型、档位及各自的手选标记
+ * @param selection 模型和档位覆盖
  */
-export function setExternalRoute(db: Database, host: string, target: string, selection?: ExternalRouteSelection): void {
+export function setExternalRoute(db: Database, host: string, target: string,
+    selection?: Pick<AgentRow, "review_model_id" | "review_effort">) {
     resolveExternalAgent(host, target);
     withTransaction(db, () => {
-        const source = db.query<Pick<AgentRow, "id">, [string]>("SELECT id FROM parax_agents WHERE code = ?").get(host);
-        const model = db.query<Pick<AgentModelRow, "id" | "agent_id"> & {target: AgentName}, [string]>(
-            `SELECT m.id, m.agent_id, a.code AS target FROM parax_agent_models m JOIN parax_agents a ON a.id = m.agent_id
-            WHERE ${selection ? "m.id = ?" : "a.code = ? AND m.is_default = 1"}`,
-        ).get(selection ? selection.review_model_id : target);
-        if (!source || !model) {
-            throw new Error(`Missing host or review model for ${host}: ${target}`);
+        const agent = db.query<{id: string}, [string]>("SELECT id FROM parax_agents WHERE code = ?").get(target);
+        if (!agent) {
+            throw new Error(`Missing review target: ${target}`);
         }
-        if (source.id === model.agent_id) {
-            throw new Error(`Self-review is forbidden for ${host}`);
+        const id = selection?.review_model_id ?? null;
+        let model;
+        if (id !== null) {
+            const row = db.query<{code: string; effort_fixed: number}, [string, string]>(
+                "SELECT code, effort_fixed FROM parax_agent_models WHERE id = ? AND agent_id = ?").get(id, agent.id);
+            if (!row) {
+                throw new Error(`Review model does not belong to ${target}`);
+            }
+            model = {...row, efforts: db.query<{effort: string}, [string]>(
+                "SELECT effort FROM parax_agent_model_efforts WHERE agent_model_id = ?").all(id)};
         }
-        if (model.target !== target) {
-            throw new Error(`Review model does not belong to ${target}`);
-        }
-        const effort = db.query<Pick<AgentModelEffortRow, "id">, [string, string | null | number]>(
-            `SELECT id FROM parax_agent_model_efforts WHERE agent_model_id = ? AND ${selection ? "id" : "is_default"} = ?`,
-        ).get(model.id, selection ? selection.review_effort_id : 1);
-        if (selection && !effort && (selection.review_effort_id !== null || selection.review_effort_manual)) {
-            throw new Error(`Invalid review effort for model ${model.id}`);
-        }
+        const effort = reviewEffort(selection?.review_effort ?? null, model);
         const {userId} = ensureLocalIdentity(db);
-        db.run(`UPDATE parax_agents SET review_model_id = ?, review_effort_id = ?, review_model_manual = ?,
-            review_effort_manual = ?, updated_by = ?, updated_at = ? WHERE id = ?`,
-        [model.id, effort?.id ?? null, selection?.review_model_manual ?? 0, selection?.review_effort_manual ?? 0, userId, utcNow(), source.id]);
+        db.run(`UPDATE parax_agents SET review_target_agent_id = ?, review_model_id = ?, review_effort = ?,
+            updated_by = ?, updated_at = ? WHERE code = ?`, [agent.id, id, effort, userId, utcNow(), host]);
     });
 }

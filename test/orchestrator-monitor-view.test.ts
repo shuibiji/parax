@@ -11,7 +11,7 @@ import {join} from "node:path";
 import {PassThrough} from "node:stream";
 import {setMaxConcurrency} from "../lib/config/settings";
 import {writeClaudeRecoverySession} from "../lib/recovery/claude-recovery";
-import {ensureProject, paraxDbPath, projectStateDir, withParaxDb} from "../lib/db";
+import {ensureProject, paraxDbPath, projectStateDir, withParaxDb, withParaxDbReadOnly} from "../lib/db";
 import {createJobBatch} from "../lib/orchestrator/runtime-store";
 import type {JobStatus, RunKind, RunStatus} from "../lib/orchestrator/runtime-types";
 import {buildMonitorSnapshot, renderMonitorFrame, runMonitor, type MonitorViewState} from "../lib/orchestrator/monitor-view";
@@ -76,20 +76,18 @@ function addRun(db: Database, jobId: string, no: number, status: RunStatus, kind
     return id;
 }
 
-test("missing and pre-v4 databases stay empty and untouched", async () => {
+test("missing and empty v1 databases stay empty and untouched", async () => {
     const empty = await buildMonitorSnapshot("local");
     expect(empty).toMatchObject({activeSlots: 0, maxConcurrency: 4, jobs: [], recovery: []});
     expect(renderMonitorFrame(empty, view)).toContain("No jobs found.");
     expect(renderMonitorFrame(empty, {...view, mode: "zoom"})).not.toContain("recovery");
     expect(readdirSync(root)).toEqual([]);
-    const db = new Database(paraxDbPath(root), {create: true});
-    db.run("PRAGMA user_version = 3");
-    db.close();
+    withParaxDb(root, () => {});
     expect(await buildMonitorSnapshot("local")).toEqual(empty);
-    const check = new Database(paraxDbPath(root), {readonly: true});
-    expect(check.query("PRAGMA user_version").get()).toEqual({user_version: 3});
-    expect(check.query("SELECT name FROM sqlite_schema").all()).toEqual([]);
-    check.close();
+    withParaxDbReadOnly(root, check => {
+        expect(check.query("PRAGMA user_version").get()).toEqual({user_version: 1});
+        expect(check.query("SELECT id FROM parax_jobs").all()).toEqual([]);
+    }, "snapshot");
     expect(readdirSync(root)).toEqual(["parax.db"]);
 });
 
@@ -388,7 +386,7 @@ test("tmux zoom requires an active unzoomed pane and only undoes its own resize"
 test("a locked database leaves Ctrl+C responsive and never queues overlapping samples", async () => {
     withParaxDb(root, db => batch(db, "busy", ["running"]));
     const db = new Database(paraxDbPath(root));
-    db.run("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; PRAGMA user_version = 4");
+    db.run("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; PRAGMA user_version = 1");
     const send = spyOn(Worker.prototype, "postMessage");
     const {input, done} = terminal("busy");
     try {
@@ -423,7 +421,7 @@ test("an in-flight sample for another job preserves both tails until the selecte
         expect(frames.at(-1)).toContain("first-out");
         const db = new Database(paraxDbPath(root));
         try {
-            db.run("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; PRAGMA user_version = 4");
+            db.run("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; PRAGMA user_version = 1");
             input.write("\x1b[B");
             await Bun.sleep(1100);
             expect(send).toHaveBeenLastCalledWith({batchId: "logs", selectedJobId: second});

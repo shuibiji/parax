@@ -130,10 +130,10 @@ describe("config center", () => {
      * 在隔离目录下提供本机工具、清单和配置命令
      * @param check 本组读写断言
      */
-    function fixture(check: (fx: ReturnType<typeof configFixture>) => void) {
+    async function fixture(check: (fx: ReturnType<typeof configFixture>) => void | Promise<void>) {
         const home = mkdtempSync(join(tmpdir(), "config-"));
         try {
-            check(configFixture(home));
+            await check(configFixture(home));
         } finally {
             rmSync(home, {recursive: true});
         }
@@ -147,6 +147,8 @@ describe("config center", () => {
         const state = join(home, "state");
         const env = {HOME: home, PARAX_STATE_ROOT: state, CODEX_HOME: home, PATH: home};
         const calls = join(home, "calls");
+        const preload = join(home, "fetch.js");
+        writeFileSync(preload, `globalThis.fetch = async () => Response.json({data:[{id:"gateway"}]});`);
         for (const agent of ["claude", "agy", "codex"]) {
             writeFileSync(join(home, agent), `#!/bin/sh
 echo "${agent} $*" >> "${calls}"
@@ -165,17 +167,18 @@ esac`, {mode: 0o755});
          * @param args 配置命令参数
          */
         const run = (code: number, ...args: string[]) => {
-            const child = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), ...args], {env});
+            const child = Bun.spawnSync([process.execPath, "--preload", preload, join(ROOT, "bin/parax-config.ts"), ...args],
+                {env: {...env, ANTHROPIC_API_KEY: "fake"}});
             expect(child.exitCode, `${args}: ${child.stderr}`).toBe(code);
             return (code ? child.stderr : child.stdout).toString();
         };
         return {state, env, calls, cache, run};
     }
 
-    test("eleven commands accept the published positional placeholders", () => {
+    test("twelve commands accept the published positional placeholders", () => {
         expect(CONFIG_SUBCOMMANDS).toEqual(["get", "set", "reset", "list", "defaults", "is-set", "careful-patterns",
-            "show", "review", "refresh", "concurrency"]);
-        for (const cmd of ["show", "review", "refresh", "concurrency"]) {
+            "show", "review", "model", "refresh", "concurrency"]);
+        for (const cmd of ["show", "review", "model", "refresh", "concurrency"]) {
             expect(parseConfigArgv([cmd, "$@"], {allowPlaceholders: true}).ok).toBe(true);
         }
         for (const argv of [["show", "--agent", "<H>"], ["review", "<H>", "<T>"], ["refresh", "<H>"], ["concurrency", "<N>"]]) {
@@ -184,7 +187,7 @@ esac`, {mode: 0o755});
     });
 
     test("aliases share values, metadata and explicit column names without expanding the menu", () => {
-        fixture(({state, run, env}) => {
+        return fixture(({state, run, env}) => {
             for (const [alias, key, value] of [["api_recovery_enabled", "claude_api_recovery", "false"], ["external_reviews", "codex_reviews", "disabled"]] as const) {
                 expect(validateSet(alias, "wrong")).toContain(`for "${alias}"`);
                 expect(resolveGet({[alias]: value}, key)).toBe(value);
@@ -210,7 +213,7 @@ esac`, {mode: 0o755});
     });
 
     test("user, route and project business columns match the configuration inventory", () => {
-        fixture(({state, run}) => {
+        return fixture(({state, run}) => {
             run(0, "review", "claude", "codex");
             withParaxDbReadOnly(state, db => {
                 /**
@@ -223,7 +226,7 @@ esac`, {mode: 0o755});
                 }
                 expect(columns("parax_user_configs")).toEqual(["routing_declined", "branch_naming_default", "update_check",
                     "api_recovery_enabled", "external_reviews", "skip_eng_review", "careful_patterns", "max_concurrency", "monitor_enabled"]);
-                expect(columns("parax_agents")).toEqual(["code", "display_name", "review_model_id", "review_effort_id", "review_model_manual", "review_effort_manual"]);
+                expect(columns("parax_agents")).toEqual(["code", "display_name", "review_target_agent_id", "review_model_id", "review_effort", "catalog_initialized"]);
                 expect(db.query("SELECT code FROM parax_agents ORDER BY code").values()).toEqual([["agy"], ["claude"], ["codex"]]);
                 expect(columns("parax_project_configs")).toEqual(["base_branch", "branch_naming_mode", "branch_naming_pattern",
                     "protected_branches_json", "no_test_bootstrap", "careful_patterns"]);
@@ -232,7 +235,7 @@ esac`, {mode: 0o755});
     });
 
     test("preferences leave the dictionary empty until a review is saved", () => {
-        fixture(({state, run, calls}) => {
+        return fixture(({state, run, calls}) => {
             run(0, "set", "external_reviews", "disabled");
             expect(run(0, "get", "codex_reviews")).toBe("disabled");
             run(0, "set", "update_check", "false");
@@ -243,14 +246,16 @@ esac`, {mode: 0o755});
             expect(withParaxDbReadOnly(state, readAgentCatalog)).toEqual([]);
             expect(readExternalRoutes(state).map(row => row.model)).toEqual([null, null, null]);
             run(0, "review", "claude", "codex");
-            expect(readFileSync(calls, "utf8")).toBe("agy models\n");
-            expect(readExternalRoutes(state).map(row => row.model)).toEqual(["claude-opus-5", "alpha", "alpha"]);
+            expect(readFileSync(calls, "utf8")).toBe("claude --help\nagy models\n");
+            expect(readExternalRoutes(state).map(row => row.model)).toEqual([null, null, null]);
         });
     });
 
     test("syntax and self-review errors precede probes, pulls and database creation", () => {
-        fixture(({run, state, calls}) => {
-            for (const argv of [["3"], ["update_check"], ["max_concurrency", "8"], ["review", "claude"], ["get", "base_branch"],
+        return fixture(({run, state, calls}) => {
+            for (const argv of [["model", "$@"], ["model", "add", "agy"], ["model", "remove", "codex", " "],
+                ["model", "add", "x", "m"], ["model", "add", "agy", "-m"], ["model", "list", "agy", "m"], ["model", "add", "agy", "m", "extra"],
+                ["review", "agy", "claude", "--effort", "too high"], ["3"], ["update_check"], ["max_concurrency", "8"], ["review", "claude"], ["get", "base_branch"],
                 ["set", "careful_patterns", "rule"], ["unknown"], ["show", "--bad"], ["show", "--agent"], ["show", "--agent", "x"], ["show", "a"],
                 ["show", "--agent", "agy", "--agent", "codex"], ["review", "agy", "agy"], ["review", "agy", "unknown"],
                 ["review", "claude", "codex", "--effort"], ["review", "claude", "--reset", "extra"], ["refresh", "x"], ["refresh", "all", "agy"],
@@ -258,7 +263,7 @@ esac`, {mode: 0o755});
                 expect(run(1, ...argv)).toContain("config:");
             }
             expect(existsSync(calls)).toBe(false);
-            for (const args of [["codex", "bogus-model"], ["codex", "beta", "low"], ["agy", "--effort", "low"]]) {
+            for (const args of [["codex", "bogus-model"], ["codex", "beta", "low"], ["agy", "orchestrator", "low"]]) {
                 expect(run(1, "review", "claude", ...args)).toContain("Unknown");
                 expect(existsSync(state)).toBe(false);
             }
@@ -266,7 +271,7 @@ esac`, {mode: 0o755});
     });
 
     test("cold and closed reads probe only the filtered agent, omit live overrides and create no sidecars", () => {
-        fixture(({run, state, calls}) => {
+        return fixture(({run, state, calls}) => {
             expect(run(0, "concurrency")).toBe("4");
             const cold = JSON.parse(run(0, "show", "--json", "--agent", "claude"));
             expect(cold.tools).toEqual([{agent: "claude", installed: true, version: "2.3.4", error: null, models: []}]);
@@ -294,22 +299,20 @@ esac`, {mode: 0o755});
         [{project: {slug: "../other"}}, "invalid project slug"],
         [{concurrency: 0}, "positive integer"],
     ] as const)("invalid batch %j leaves a cold database absent", (batch, message) => {
-        fixture(({env, state}) => {
+        return fixture(({env, state}) => {
             expect(() => applyConfigChanges([], env, batch)).toThrow(message);
             expect(existsSync(state)).toBe(false);
         });
     });
 
-    test("v2 snapshots stay unseeded and an invalid batch preserves settings and routes", () => {
-        fixture(({state, run, env}) => {
-            withParaxDb(state, db => db.run(`DROP TABLE parax_job_runs; DROP TABLE parax_jobs;
-                DROP TABLE parax_agent_model_efforts; DROP TABLE parax_agent_models; DROP TABLE parax_agents;
-                ALTER TABLE parax_user_configs DROP COLUMN monitor_enabled; PRAGMA user_version = 2`));
+    test("empty v1 snapshots stay unseeded and an invalid batch preserves settings and routes", () => {
+        return fixture(({state, run, env}) => {
+            withParaxDb(state, () => {});
             const cold = JSON.parse(run(0, "show", "--json"));
             expect(cold.tools.map((tool: {models: unknown[]}) => tool.models)).toEqual([[], [], []]);
             expect(cold.reviews).toHaveLength(3);
             expect(readdirSync(state)).toEqual(["parax.db"]);
-            expect(withParaxDbReadOnly(state, (_, version) => version, "snapshot")).toBe(2);
+            expect(withParaxDbReadOnly(state, readAgentCatalog, "snapshot")).toEqual([]);
             run(0, "set", "update_check", "false");
             const before = readExternalRoutes(state);
             expect(() => applyConfigChanges([{key: "update_check", label: "Update", action: "reset", previous: "false"}], env,
@@ -320,13 +323,13 @@ esac`, {mode: 0o755});
     });
 
     test("a failed final concurrency write rolls back refresh, review and preference changes together", () => {
-        fixture(({state, run, env, cache}) => {
+        return fixture(async ({state, run, env, cache}) => {
             run(0, "review", "claude", "codex", "alpha", "low");
             run(0, "set", "update_check", "false");
             const routes = readExternalRoutes(state);
             const catalog = withParaxDbReadOnly(state, readAgentCatalog);
             writeFileSync(cache, JSON.stringify({models: [{slug: "gamma", visibility: "list", supported_reasoning_levels: []}]}));
-            const catalogs = prepareAgentCatalog("codex", true, env);
+            const catalogs = await prepareAgentCatalog("codex", [], env);
             withParaxDb(state, db => db.run(`CREATE TRIGGER fail_limit BEFORE UPDATE OF max_concurrency ON parax_user_configs
                 BEGIN SELECT RAISE(ABORT, 'concurrency write failed'); END`));
             expect(() => applyConfigChanges([{key: "update_check", label: "Update", action: "reset", previous: "false"}], env,
@@ -344,18 +347,50 @@ esac`, {mode: 0o755});
         });
     });
 
+    test("model commands stay local, reject duplicates and remove every reference only for manual entries", () => {
+        return fixture(({run, state, calls}) => {
+            expect(run(1, "model", "remove", "claude", "missing")).toContain("Unknown model");
+            expect(existsSync(state)).toBe(false);
+            run(0, "model", "add", "claude", " Custom ");
+            expect(run(1, "model", "add", "claude", "custom")).toContain("already exists");
+            expect(existsSync(calls)).toBe(false);
+            expect(withParaxDbReadOnly(state, db => db.query("SELECT catalog_initialized FROM parax_agents").values())).toEqual([[0], [0], [0]]);
+            expect(run(1, "review", "codex", "claude", "missing")).toContain("model add");
+            run(0, "review", "codex", "claude", "custom", "experimental");
+            run(0, "review", "agy", "claude", "Custom", "high");
+            expect(run(1, "model", "remove", "codex", "alpha")).toContain("manual");
+            const shown = JSON.parse(run(0, "show", "--json"));
+            expect(shown.tools[1].models).toMatchObject([{code: "gateway", source: "auto", effort_fixed: 0},
+                {code: "Custom", source: "manual", effort_fixed: 0, efforts: []}]);
+            expect(shown.tools[2].models[0]).toMatchObject({source: "auto", effort_fixed: 1});
+            expect(shown.reviews[0]).toMatchObject({model: {manual: "Custom"}, effort: {manual: "experimental"}});
+            const text = run(0, "show");
+            expect(text).toContain("unknown");
+            expect(text).toContain("fixed");
+            run(0, "model", "remove", "claude", "CUSTOM");
+            expect(readExternalRoutes(state).filter(row => row.target === "claude")).toMatchObject([
+                {host: "codex", model: null, effort: null}, {host: "agy", model: null, effort: null},
+            ]);
+            expect(run(1, "model", "remove", "claude", "custom")).toContain("Unknown model");
+            run(0, "review", "claude", "agy", "--effort", "high");
+            expect(readExternalRoutes(state)[1]).toMatchObject({target: "agy", model: null, effort: "high"});
+        });
+    });
+
     test("all review combinations, reset and refresh preserve unrelated hosts and report actual changes", () => {
-        fixture(({run, state, cache}) => {
-            for (const [args, target, modelManual, effortManual] of [
-                [["codex", "alpha", "high"], "codex", 1, 1], [["codex", "beta"], "codex", 1, 0],
-                [["codex", "--effort", "low"], "codex", 0, 1], [["agy"], "agy", 0, 0], [["--reset"], "codex", 0, 0],
+        return fixture(({run, state, cache}) => {
+            for (const [args, target, model, effort] of [
+                [["codex", "alpha", "high"], "codex", "alpha", "high"], [["codex", "beta"], "codex", "beta", null],
+                [["codex", "--effort", "low"], "codex", null, "low"], [["agy"], "agy", null, null], [["--reset"], "codex", null, null],
             ] as const) {
                 run(0, "review", "claude", ...args);
                 const rows = readExternalRoutes(state);
-                expect(rows[1]).toMatchObject({target, modelManual, effortManual});
-                expect(rows[2]).toMatchObject({target: "codex", modelManual: 0, effortManual: 0});
+                expect(rows[1]).toMatchObject({target, model, effort});
+                expect(rows[2]).toMatchObject({target: "codex", model: null, effort: null});
             }
-            expect(JSON.parse(run(0, "refresh"))).toHaveLength(3);
+            run(0, "review", "claude", "codex", "beta");
+            run(0, "review", "agy", "codex", "alpha", "high");
+            expect(JSON.parse(run(0, "refresh")).map((entry: {agent: string}) => entry.agent)).toEqual(["codex", "claude", "agy"]);
             const before = readExternalRoutes(state);
             writeFileSync(cache, "{broken");
             expect(run(1, "refresh", "all")).toContain("codex:");
