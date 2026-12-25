@@ -9,7 +9,7 @@ import {AGENT_NAMES, resolveExternalAgent, runtimeBinEnv} from "../lib/agents/dr
 import {agyDriver} from "../lib/agents/agy";
 import {claudeDriver} from "../lib/agents/claude";
 import {codexDriver, runCodexImagegenBrief} from "../lib/agents/codex";
-import {codexAnalysis} from "../lib/services/qa-visual-comparison";
+import {analyzeVisualComparisonWithCodex} from "../lib/services/qa-visual-comparison";
 import agy from "./fixtures/agy-exec-ok.json";
 import claude from "./fixtures/claude-exec-ok.json";
 
@@ -265,7 +265,7 @@ test("image generation checks the exact PNG and visual comparison normalizes the
         prompt,
     ].join("\n"));
     delete process.env.FAKE_PNG;
-    codexAnalysis(path, path);
+    analyzeVisualComparisonWithCodex(path, path);
     expect(call().args).toContain("--image");
     expect(call().key).toBe("fake-key");
     expect(call().other).toBeUndefined();
@@ -297,8 +297,8 @@ test("visual comparison finds the CLI in the user installation directory", () =>
     const codex = WINDOWS ? "codex.exe" : "codex";
     linkSync(join(fakeBin, codex), join(bin, codex));
     const result = Bun.spawnSync([process.execPath, "-e", `
-        import {codexAnalysis} from "./lib/services/qa-visual-comparison.ts";
-        console.log(codexAnalysis("first.png", "second.png").reason);
+        import {analyzeVisualComparisonWithCodex} from "./lib/services/qa-visual-comparison.ts";
+        console.log(analyzeVisualComparisonWithCodex("first.png", "second.png").reason);
     `], {env: {...process.env, PATH: repoRoot}});
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString().trim()).toBe("codex_cli_failed_0");

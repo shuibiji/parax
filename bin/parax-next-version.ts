@@ -9,7 +9,7 @@ import {join} from "node:path";
 import {detectGitHost} from "../lib/git-repo.ts";
 
 import {
-    cmpVersion,
+    compareVersionParts,
     parseVersionContent,
     parseVersionValue,
     resolveVersionPath as resolveVersionFile,
@@ -114,12 +114,12 @@ function pickNextSlot(
     level: Bump,
 ): {version: Version; reason: string} {
     const candidate = bumpVersion(base, level);
-    const sortedClaimed = [...claimed].sort(cmpVersion);
+    const sortedClaimed = [...claimed].sort(compareVersionParts);
     const highest = sortedClaimed[sortedClaimed.length - 1];
-    if (highest && cmpVersion(highest, base) > 0) {
+    if (highest && compareVersionParts(highest, base) > 0) {
         // 队列已越过基准版本时，从最高认领号继续升级
         const bumpedPastHighest = bumpVersion(highest, level);
-        if (cmpVersion(bumpedPastHighest, candidate) > 0) {
+        if (compareVersionParts(bumpedPastHighest, candidate) > 0) {
             return {version: bumpedPastHighest, reason: `bumped past claimed ${fmtVersion(highest)}`};
         }
     }
@@ -473,7 +473,7 @@ function markActiveSiblings(siblings: Sibling[], baseVersion: Version): Sibling[
     const now = Math.floor(Date.now() / 1_000);
     return siblings.map((sibling) => {
         const version = parseVersion(sibling.version);
-        const isAhead = version !== null && cmpVersion(version, baseVersion) > 0;
+        const isAhead = version !== null && compareVersionParts(version, baseVersion) > 0;
         const isFresh = sibling.last_commit_ts > 0
             && now - sibling.last_commit_ts < ACTIVE_SIBLING_MAX_AGE_S;
         const isActive = isAhead && isFresh && !sibling.has_open_pr;
@@ -707,7 +707,7 @@ async function main(): Promise<void> {
     const claimedVersions: Version[] = [];
     for (const claim of claimed) {
         const version = parseVersion(claim.version);
-        if (version !== null && cmpVersion(version, baseParsed) > 0) {
+        if (version !== null && compareVersionParts(version, baseParsed) > 0) {
             realClaims.push(claim);
             claimedVersions.push(version);
         }
@@ -725,9 +725,9 @@ async function main(): Promise<void> {
     const activeAhead = activeSiblings
         .map((sibling) => parseVersion(sibling.version))
         .filter((version): version is Version => version !== null)
-        .filter((version) => cmpVersion(version, finalVersion) >= 0);
+        .filter((version) => compareVersionParts(version, finalVersion) >= 0);
     if (activeAhead.length) {
-        const highest = activeAhead.sort(cmpVersion)[activeAhead.length - 1]!;
+        const highest = activeAhead.sort(compareVersionParts)[activeAhead.length - 1]!;
         finalVersion = bumpVersion(highest, args.bump);
         finalReason = `bumped past active sibling ${fmtVersion(highest)}`;
     }

@@ -6,7 +6,7 @@
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {visualLocation} from "../lib/services/qa-common.ts";
 import {
-    codexAnalysis,
+    analyzeVisualComparisonWithCodex,
     createVisualComparison,
     finalizeVisualComparison,
     readVisualComparison,
@@ -74,9 +74,9 @@ function gitValue(args: string[]): string {
 }
 
 /**
- * 从计划文件构建设计对比上下文
- * @param planPath 计划文件路径
- * @param casePath 独立 CASE 文件路径
+ * 根据 Plan 和 CASE 的正式引用构建视觉对比上下文
+ * @param planPath Plan 的正式引用
+ * @param casePath 独立 CASE 的正式引用
  * @returns 本次比较的来源与代码状态
  */
 function contextForPlan(planPath: string, casePath: string): VisualComparisonContext {
@@ -104,7 +104,7 @@ function contextForPlan(planPath: string, casePath: string): VisualComparisonCon
  * 初始化计划绑定的视觉对比产物
  * @returns 进程退出码
  */
-function initArtifact(): number {
+function initComparison(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
     const planPath = requiredEnv("VISUAL_COMPARISON_PLAN_FILE");
     const ref = projectPlanRef(planPath, qaProjectSlug());
@@ -139,13 +139,13 @@ function initArtifact(): number {
     if (ownerType !== "qa") {
         throw new Error("VISUAL_COMPARISON_OWNER_TYPE must be qa");
     }
-    const artifact = createVisualComparison({
+    const comparison = createVisualComparison({
         runDir,
         owner: {type: ownerType, id: requiredEnv("VISUAL_COMPARISON_OWNER_ID")},
         context: contextForPlan(planPath, selectedCase.path),
         requirements,
     });
-    process.stdout.write(`${JSON.stringify(artifact)}\n`);
+    process.stdout.write(`${JSON.stringify(comparison)}\n`);
     return 0;
 }
 
@@ -169,7 +169,7 @@ function compare(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
     const batch = optionalEnv("VISUAL_COMPARISON_INPUTS");
     if (batch) {
-        const results = recordVisualComparisons(runDir, JSON.parse(batch), codexAnalysis);
+        const results = recordVisualComparisons(runDir, JSON.parse(batch), analyzeVisualComparisonWithCodex);
         process.stdout.write(`${JSON.stringify(results)}\n`);
         if (results.some((item) => item.status === "FAIL")) {
             return 2;
@@ -179,7 +179,7 @@ function compare(): number {
     const scenarioId = requiredEnv("VISUAL_COMPARISON_SCENARIO_ID").toUpperCase();
     const sourcePath = requiredEnv("VISUAL_COMPARISON_TARGET_PATH");
     const screenshotPath = requiredEnv("VISUAL_COMPARISON_SCREENSHOT");
-    const result = recordVisualComparison(runDir, {scenarioId, sourcePath, screenshotPath}, codexAnalysis);
+    const result = recordVisualComparison(runDir, {scenarioId, sourcePath, screenshotPath}, analyzeVisualComparisonWithCodex);
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return exitFor(result.status);
 }
@@ -192,17 +192,17 @@ function compare(): number {
 function dispatch(argv: readonly string[]): number {
     switch (argv.length === 1 ? argv[0] : "") {
         case "init":
-            return initArtifact();
+            return initComparison();
         case "compare":
             return compare();
         case "finalize": {
-            const artifact = finalizeVisualComparison(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
-            process.stdout.write(`${JSON.stringify(artifact)}\n`);
-            return exitFor(artifact.overall!);
+            const comparison = finalizeVisualComparison(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
+            process.stdout.write(`${JSON.stringify(comparison)}\n`);
+            return exitFor(comparison.overall!);
         }
         case "read": {
-            const artifact = readVisualComparison(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
-            process.stdout.write(`${JSON.stringify(artifact)}\n`);
+            const comparison = readVisualComparison(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
+            process.stdout.write(`${JSON.stringify(comparison)}\n`);
             return 0;
         }
         default:

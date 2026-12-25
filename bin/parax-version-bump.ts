@@ -274,12 +274,12 @@ export function parseVersionBumpArgv(
  * @param cwd 仓库目录
  */
 function versionPaths(args: VersionBumpArgs, cwd: string) {
-    const artifact = resolveVersionPath(cwd, args.versionPath);
+    const versionFile = resolveVersionPath(cwd, args.versionPath);
     const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
     if (args.manifest && !existsSync(manifest)) {
         fail(`selected npm manifest not found: ${manifest}`);
     }
-    return {artifact, manifest};
+    return {versionFile, manifest};
 }
 
 /**
@@ -291,13 +291,13 @@ function cmdClassify(
     args: Extract<VersionBumpArgs, {subcommand: "classify"}>,
     cwd: string,
 ): void {
-    const {artifact, manifest} = versionPaths(args, cwd);
-    const base = baseVersion(cwd, args.base, artifact.relativePath);
+    const {versionFile, manifest} = versionPaths(args, cwd);
+    const base = baseVersion(cwd, args.base, versionFile.relativePath);
     let current: string;
     let pkg: {exists: boolean; version: string};
     let lockDrift = false;
     try {
-        current = readVersionFile(artifact.absolutePath, true);
+        current = readVersionFile(versionFile.absolutePath, true);
         const record = existsSync(manifest) ? readPackage(manifest) : null;
         pkg = {exists: record !== null, version: record?.version ?? ""};
         /**
@@ -338,14 +338,14 @@ function cmdWrite(
     cwd: string,
 ): void {
     const version = args.version;
-    const {artifact, manifest} = versionPaths(args, cwd);
+    const {versionFile, manifest} = versionPaths(args, cwd);
     let versionWritten = false;
     let packageJson = false;
     try {
-        withFileLock(artifact.absolutePath, "parax version state", () => {
+        withFileLock(versionFile.absolutePath, "parax version state", () => {
             packageJson = existsSync(manifest);
             const writes = packageJson ? packageWrites(manifest, version) : [];
-            writeFileAtomic(artifact.absolutePath, `${version}\n`);
+            writeFileAtomic(versionFile.absolutePath, `${version}\n`);
             versionWritten = true;
             for (const write of writes) {
                 writeFileAtomic(write.path, write.content);
@@ -372,15 +372,15 @@ function cmdRepair(
     args: Extract<VersionBumpArgs, {subcommand: "repair"}>,
     cwd: string,
 ): void {
-    const {artifact, manifest} = versionPaths(args, cwd);
+    const {versionFile, manifest} = versionPaths(args, cwd);
     if (!existsSync(manifest)) {
         fail("repair: no package.json to sync.", 2);
     }
     let current = "";
     let prepared = false;
     try {
-        withFileLock(artifact.absolutePath, "parax version state", () => {
-            current = readVersionFile(artifact.absolutePath, false);
+        withFileLock(versionFile.absolutePath, "parax version state", () => {
+            current = readVersionFile(versionFile.absolutePath, false);
             const writes = packageWrites(manifest, current);
             prepared = true;
             for (const write of writes) {

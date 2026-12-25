@@ -15,7 +15,7 @@ import {
 import {tmpdir} from "node:os";
 import {delimiter, join, win32} from "node:path";
 import {classifyState} from "../bin/parax-version-bump.ts";
-import {cmpVersion, VERSION_PATTERN} from "../lib/services/version.ts";
+import {compareVersionParts, VERSION_PATTERN} from "../lib/services/version.ts";
 import {
     bumpVersion,
     markActiveSiblings,
@@ -386,14 +386,14 @@ describe("next-version component calculations", () => {
         expect(reason).toContain("bumped past claimed 1.2.5");
     });
 
-    test("parseVersion accepts canonical three-part values and cmpVersion compares each component", () => {
+    test("parseVersion accepts canonical three-part values and compareVersionParts compares each component", () => {
         expect(parseVersion("1.2.3")).toEqual([1, 2, 3]);
         expect(parseVersion("1.2.3.4")).toBeNull();
         expect(parseVersion("01.2.3")).toBeNull();
         expect(parseVersion("1.2.3\n")).toBeNull();
         expect(parseVersion("a.b.c")).toBeNull();
-        expect(cmpVersion([1, 2, 3], [1, 2, 4])).toBeLessThan(0);
-        expect(cmpVersion([2, 0, 0], [1, 9, 9])).toBeGreaterThan(0);
+        expect(compareVersionParts([1, 2, 3], [1, 2, 4])).toBeLessThan(0);
+        expect(compareVersionParts([2, 0, 0], [1, 9, 9])).toBeGreaterThan(0);
     });
 
     test("marks only recent unclaimed sibling versions above the base as active", () => {

@@ -121,7 +121,7 @@ const IMAGE_EXTENSIONS: Record<SupportedImageMimeType, string> = {
     "image/webp": ".webp",
 };
 // 持久化对象的固定字段
-const ARTIFACT_FIELDS = [
+const COMPARISON_FIELDS = [
     "version",
     "owner",
     "context",
@@ -195,7 +195,7 @@ const ANALYSIS_SCHEMA = {
  * @param screenshotPath 当前截图路径
  * @returns 视觉分析或不可用原因
  */
-export function codexAnalysis(
+export function analyzeVisualComparisonWithCodex(
     targetPath: string,
     screenshotPath: string,
 ): {analysis?: VisualComparisonAnalysis; reason?: string} {
@@ -279,7 +279,7 @@ function location(runDir: string, ownerId?: string) {
 }
 
 /**
- * 判断未知值是否为有效的视觉比较上下文
+ * 核对视觉比较上下文中的 Plan 和 CASE 正式引用及代码状态
  *
  * @param value 待检查的值
  * @returns 值是否符合上下文结构
@@ -330,7 +330,7 @@ function validDifference(value: unknown): value is VisualDifference {
  * @param value 待规范化的比较分析
  * @returns 可安全写入产物的比较分析
  */
-export function normalizeAnalysis(value: VisualComparisonAnalysis): VisualComparisonAnalysis {
+export function normalizeVisualComparisonAnalysis(value: VisualComparisonAnalysis): VisualComparisonAnalysis {
     if (
         !isRecord(value)
         || !exactFields(value, ANALYSIS_FIELDS)
@@ -409,7 +409,7 @@ function copyFileAtomic(source: string, target: string): void {
  * 生成 QA 执行记录使用的视觉比较引用
  * @param id QA 运行主键
  */
-export function visualReference(id: string): string {
+export function formatVisualComparisonRef(id: string): string {
     return `parax-qa://${id}/visual`;
 }
 
@@ -476,7 +476,7 @@ function updateVisual(
  * @param analysis 已校验的视觉比较分析
  * @returns 单项比较的通过或失败状态
  */
-export function resultStatus(analysis: VisualComparisonAnalysis): VisualComparisonStatus {
+export function visualComparisonResultStatus(analysis: VisualComparisonAnalysis): VisualComparisonStatus {
     const hasBlockingDifference = analysis.differences.some(
         (item) => item.severity === "high",
     );
@@ -693,7 +693,7 @@ function parseResults(
                 typeof item.matchScore === "number"
                 && item.unverifiedReason === null
             ) {
-                consistent = item.status === resultStatus({
+                consistent = item.status === visualComparisonResultStatus({
                     matchScore: item.matchScore,
                     differences: item.differences as VisualDifference[],
                     summary: item.summary,
@@ -739,7 +739,7 @@ function parseResults(
 function validateVisualComparison(value: unknown, runDir: string): VisualComparison | null {
     if (
         !isRecord(value)
-        || !exactFields(value, ARTIFACT_FIELDS)
+        || !exactFields(value, COMPARISON_FIELDS)
         || value.version !== 1
         || !isRecord(value.owner)
         || !exactFields(value.owner, OWNER_FIELDS)
@@ -1171,14 +1171,14 @@ function mergeComparison(
         if (input.analysis === undefined) {
             throw new Error("visual comparison analysis or unverified reason is required");
         }
-        const analysis = normalizeAnalysis(input.analysis);
+        const analysis = normalizeVisualComparisonAnalysis(input.analysis);
         result = {
             scenarioId,
             sourcePath: input.sourcePath,
             screenshotPath: screenshot.path,
             width: screenshot.width,
             height: screenshot.height,
-            status: resultStatus(analysis),
+            status: visualComparisonResultStatus(analysis),
             matchScore: analysis.matchScore,
             differences: analysis.differences,
             summary: analysis.summary,

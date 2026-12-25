@@ -24,7 +24,7 @@ export const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
  * @param right 右侧版本
  * @returns 负数、零或正数，分别表示左侧更小、相等或更大
  */
-export function cmpVersion(left: readonly number[], right: readonly number[]): number {
+export function compareVersionParts(left: readonly number[], right: readonly number[]): number {
     for (let index = 0; index < 3; index++) {
         if (left[index] !== right[index]) {
             return left[index]! - right[index]!;
@@ -39,7 +39,7 @@ export function cmpVersion(left: readonly number[], right: readonly number[]): n
  * @param right 右侧版本
  */
 export function compareVersionStrings(left: string, right: string): number {
-    return cmpVersion(left.split(".").map(Number), right.split(".").map(Number));
+    return compareVersionParts(left.split(".").map(Number), right.split(".").map(Number));
 }
 
 /**

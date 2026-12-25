@@ -21,7 +21,7 @@ import {
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {runCodexImagegenBrief} from "../lib/agents/codex.ts";
 import {AGENT_RUN_STATUS} from "../lib/agents/driver.ts";
-import {codexAnalysis, normalizeAnalysis, resultStatus} from "../lib/services/qa-visual-comparison.ts";
+import {analyzeVisualComparisonWithCodex, normalizeVisualComparisonAnalysis, visualComparisonResultStatus} from "../lib/services/qa-visual-comparison.ts";
 import {
     clearPendingFeedback,
     listDesignApprovals,
@@ -686,12 +686,12 @@ async function dispatch(argv: readonly string[]): Promise<number> {
                 throw new Error(`verify requires a PNG: ${path}`);
             }
         }
-        const compared = codexAnalysis(mockup, screenshot);
+        const compared = analyzeVisualComparisonWithCodex(mockup, screenshot);
         if (!compared.analysis) {
             throw new Error(`visual verification unavailable: ${compared.reason}`);
         }
-        const diff = normalizeAnalysis(compared.analysis);
-        process.stdout.write(`${JSON.stringify({pass: resultStatus(diff) === "PASS", matchScore: diff.matchScore, diff})}\n`);
+        const diff = normalizeVisualComparisonAnalysis(compared.analysis);
+        process.stdout.write(`${JSON.stringify({pass: visualComparisonResultStatus(diff) === "PASS", matchScore: diff.matchScore, diff})}\n`);
         return 0;
     }
     if (args.cmd === "compare") {

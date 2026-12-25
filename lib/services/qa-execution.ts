@@ -24,7 +24,7 @@ import {
 import {
     readOptionalVisualComparison,
     readVisualComparison,
-    visualReference,
+    formatVisualComparisonRef,
 } from "./qa-visual-comparison.ts";
 
 // 单次执行可声明的预期结果
@@ -671,7 +671,7 @@ async function visualRecord(
         evidence: [writeQaEvidence(context.runDir, spec.id, "result.json", {steps})],
         unverifiedReason: redactText(reason),
     });
-    const comparisonRef = visualReference(run.runId);
+    const comparisonRef = formatVisualComparisonRef(run.runId);
     let comparison = readOptionalVisualComparison(visualDir);
     if (comparison?.status === "finalized" && !existsSync(join(context.runDir, "evidence", "executions", spec.id, "result.json"))) {
         return {...qaUnverifiedRecord(spec.id, "visual", spec.scope, "The fixed visual evidence is already sealed; this execution has no independent comparison"), required: spec.required};

@@ -4,6 +4,7 @@
 import {expect} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, normalize} from "node:path";
+import type {EnsuredDesignDaemon} from "../../lib/design/design-daemon-client.ts";
 import {commandInvocations} from "./command-file-operands.ts";
 import {chromium} from "playwright";
 import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult, type RunAgentSdkOptions} from "./agent-sdk-runner.ts";
@@ -627,6 +628,41 @@ export async function renderDesignPreviews(root: string, pages: Record<string, s
     } finally {
         await browser.close();
     }
+}
+
+// 内存中托管的看板摘要
+interface ListedDesignBoard {
+    id: string;
+    sourceDir: string;
+    state: "serving" | "regenerating" | "done";
+    title?: string;
+    publishedAt: string;
+}
+
+/**
+ * 严格读取当前托管看板列表
+ * @param daemon 守护进程连接
+ */
+export async function listDesignBoards(daemon: Pick<EnsuredDesignDaemon, "port">): Promise<ListedDesignBoard[]> {
+    const response = await fetch(`http://127.0.0.1:${daemon.port}/api/boards`);
+    const text = await response.text();
+    if (!response.ok) {
+        throw new Error(`list design boards failed with HTTP ${response.status}: ${text}`);
+    }
+    const body = JSON.parse(text);
+    if (typeof body !== "object" || body === null || Array.isArray(body) || !Array.isArray(body.boards)) {
+        throw new Error("list design boards returned an invalid response");
+    }
+    for (const board of body.boards) {
+        if (!board || typeof board.id !== "string" || !board.id
+            || typeof board.sourceDir !== "string" || !isAbsolute(board.sourceDir)
+            || !["serving", "regenerating", "done"].includes(board.state)
+            || (board.title !== undefined && typeof board.title !== "string")
+            || typeof board.publishedAt !== "string") {
+            throw new Error("list design boards returned an invalid board");
+        }
+    }
+    return body.boards as ListedDesignBoard[];
 }
 
 /**

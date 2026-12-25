@@ -2,7 +2,7 @@
 /**
  * @fileoverview 分发方向文档命令并输出执行结果
  */
-import {archiveCandidates, archiveDirection, latestDirection, readDirection, writeDirection} from "../lib/services/plan-direction";
+import {listPlanDirectionArchiveCandidates, archivePlanDirection, findLatestPlanDirection, readPlanDirection, writePlanDirection} from "../lib/services/plan-direction";
 
 /**
  * 执行 Plan Direction 子命令
@@ -15,23 +15,23 @@ function dispatch(argv: readonly string[]): number {
         throw new Error("unexpected Plan Direction arguments");
     }
     if (command === "write" && argument.length > 0) {
-        process.stdout.write(`PLAN_DIRECTION=${writeDirection(argument)}\n`);
+        process.stdout.write(`PLAN_DIRECTION=${writePlanDirection(argument)}\n`);
         return 0;
     }
     if (command === "latest" && argument.length === 0) {
-        process.stdout.write(`PLAN_DIRECTION=${latestDirection()}\n`);
+        process.stdout.write(`PLAN_DIRECTION=${findLatestPlanDirection()}\n`);
         return 0;
     }
     if (command === "read" && argument.length > 0) {
-        process.stdout.write(readDirection(argument).content);
+        process.stdout.write(readPlanDirection(argument).content);
         return 0;
     }
     if (command === "archive-candidates" && argument.length === 0) {
-        process.stdout.write(`${JSON.stringify(archiveCandidates())}\n`);
+        process.stdout.write(`${JSON.stringify(listPlanDirectionArchiveCandidates())}\n`);
         return 0;
     }
     if (command === "archive" && argument.length > 0) {
-        process.stdout.write(`PLAN_DIRECTION_ARCHIVED=${archiveDirection(argument)}\n`);
+        process.stdout.write(`PLAN_DIRECTION_ARCHIVED=${archivePlanDirection(argument)}\n`);
         return 0;
     }
     throw new Error(

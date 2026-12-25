@@ -20,7 +20,7 @@ import {
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {COMMIT_ID, exactFields, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir} from "./qa-common.ts";
-import {parseVisualComparison, visualReference} from "./qa-visual-comparison.ts";
+import {parseVisualComparison, formatVisualComparisonRef} from "./qa-visual-comparison.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import {deriveSlug, PARAX_ENV} from "../config/settings.ts";
 import {redactText, sensitiveKey} from "../safety/sensitive-scan.ts";
@@ -370,7 +370,7 @@ function validEvidence(
         return false;
     }
     if (value.kind === "visual") {
-        return visual !== null && value.path === visualReference(basename(runDir)) && value.bytes === Buffer.byteLength(visual)
+        return visual !== null && value.path === formatVisualComparisonRef(basename(runDir)) && value.bytes === Buffer.byteLength(visual)
             && parseVisualComparison(visualEvidenceDir(runDir), visual).status === "finalized";
     }
     const fileName = basename(value.path);

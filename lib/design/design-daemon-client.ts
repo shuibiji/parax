@@ -31,15 +31,6 @@ interface PublishedDesignBoard {
     sourceDir: string;
 }
 
-// 内存中托管的看板摘要
-interface ListedDesignBoard {
-    id: string;
-    sourceDir: string;
-    state: "serving" | "regenerating" | "done";
-    title?: string;
-    publishedAt: string;
-}
-
 // 守护进程健康状态
 interface Health {
     ok: true;
@@ -271,27 +262,6 @@ export async function publishDesignBoard(options: {
         throw new Error("publish design board returned an invalid response");
     }
     return {id: body.id, url: body.url as string, sourceDir: body.sourceDir};
-}
-
-/**
- * 严格读取当前托管看板列表
- * @param daemon 守护进程连接
- */
-export async function listDesignBoards(daemon: EnsuredDesignDaemon): Promise<ListedDesignBoard[]> {
-    const body = await checkedJson(await fetch(`http://127.0.0.1:${daemon.port}/api/boards`), "list design boards");
-    if (!Array.isArray(body.boards)) {
-        throw new Error("list design boards returned an invalid response");
-    }
-    for (const board of body.boards) {
-        if (!board || typeof board.id !== "string" || !board.id
-            || typeof board.sourceDir !== "string" || !isAbsolute(board.sourceDir)
-            || !["serving", "regenerating", "done"].includes(board.state)
-            || (board.title !== undefined && typeof board.title !== "string")
-            || typeof board.publishedAt !== "string") {
-            throw new Error("list design boards returned an invalid board");
-        }
-    }
-    return body.boards as ListedDesignBoard[];
 }
 
 /**
