@@ -5,12 +5,11 @@
 
 import {randomUUID} from "node:crypto";
 import {
-    lstatSync,
     readFileSync,
     rmSync,
 } from "node:fs";
 import {userInfo} from "node:os";
-import {basename, dirname, join, resolve} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     parseDesignSystem,
@@ -23,11 +22,11 @@ import {formatPlanRef, parsePlanRef, withProjectRead, withProjectWrite, type Pla
 import {paraxStateRoot, slugify} from "../lib/config/settings.ts";
 import {
     planRow, readPlanRow, readStoredPlan, storedSnapshot, storePlan,
-    isPlanRevisionFor, planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, validateExistingPlanPath,
+    planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, validateExistingPlanPath,
     type EngFailureMode,
     type FailureMode,
     PLAN_BASE_SECTION_FIELDS,
-    PLAN_FILE_PATTERN,
+    rewritePlan, validatedFields, validateStagedPlanPath,
     type PlanBaseDraft,
     type PlanBaseUpdate,
     type PlanBaseUpdateField,
@@ -92,20 +91,6 @@ function loginName(): string {
     } catch {
         return "unknown";
     }
-}
-
-/**
- * 校验工作稿属于当前项目及指定的源计划
- * @param rawPath 工作稿路径
- * @param source 已选中的正式计划路径
- */
-function validateStagedPlanPath(rawPath: string, source?: string): string {
-    const path = resolve(rawPath);
-    const name = basename(dirname(path));
-    if (!PLAN_FILE_PATTERN.test(name) || !isPlanRevisionFor(path, source ?? formatPlanRef(projectSlug(), name))) {
-        throw new Error("PLAN: INVALID_STAGED_PLAN_PATH");
-    }
-    return path;
 }
 
 /**
@@ -348,18 +333,6 @@ function readPlanBaseDraft(path: string): ReturnType<typeof parsePlanBaseDraft> 
 }
 
 /**
- * 校验计划正文并为命令错误标出产物类型
- * @param body 完整计划正文
- */
-function validatedFields(body: string) {
-    try {
-        return parsePlan(body);
-    } catch (error) {
-        throw new Error((error as Error).message.split("\n").map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
-    }
-}
-
-/**
  * 用已校验的正文生成计划快照
  * @param planPath 正式计划或工作稿路径
  * @param body 完整计划正文
@@ -432,24 +405,6 @@ function relatedPlans(values: readonly string[]): PlanSnapshot[] {
         const fields = [planBase.title, ...Object.values(planBase.sections),
             planBase.independentReviewEvidence, planBase.reviewerConcerns];
         return fields.some((value) => value !== null && patterns.some((pattern) => pattern.test(value)));
-    });
-}
-
-/**
- * 在锁内校验并原子改写完整计划
- * @param planPath 计划文件路径
- * @param replace 计划替换函数
- */
-function rewritePlan(
-    planPath: string,
-    replace: (plan: string) => string,
-): void {
-    withFileLock(planPath, "parax plan artifact", () => {
-        const plan = read(planPath, "PLAN");
-        validatedFields(plan);
-        const next = replace(plan);
-        validatedFields(next);
-        writeFileAtomic(planPath, next, lstatSync(planPath).mode & 0o777);
     });
 }
 

@@ -214,7 +214,7 @@ describe("standalone Plan Review records", () => {
         seedPlan(project, plan, "# Plan: Second\n");
         expect(readReviews(repo, home)).toEqual([]);
         const history = run(repo, home, ["bun", "-e", `
-            import {readAllProjectReviewRecords, countBranchReviews} from ${JSON.stringify(REVIEW_LOG)};
+            import {readAllProjectReviewRecords, countBranchReviews} from ${JSON.stringify(join(ROOT, "lib/services/review-log.ts"))};
             const slug = ${JSON.stringify(basename(project))};
             console.log(JSON.stringify([readAllProjectReviewRecords(slug), countBranchReviews(slug, "main")]));
         `]);

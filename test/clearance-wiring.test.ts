@@ -57,7 +57,7 @@ describe("review and ship field agreement", () => {
         }
         expect(write).not.toMatch(/["`](?:ts|commit)["`:]/);
         expect(write).toContain('`status:"clean"` for zero remaining or `"issues_found"` otherwise');
-        expect(read("bin/parax-review-log.ts")).toContain("WRITER_OWNED_FIELDS");
+        expect(read("lib/services/review-log.ts")).toContain("WRITER_OWNED_FIELDS");
     });
 
     test("prints the HEAD trailer used by ship", () => {

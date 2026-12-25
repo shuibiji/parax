@@ -673,6 +673,31 @@ describe("standalone design Plan task publication", () => {
 });
 
 describe("phase task aggregation", () => {
+    test("updates a staged Plan without writing a temporary task input", () => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        const temp = join(fx.stateRoot, "tmp");
+        chmodSync(temp, 0o555);
+        try {
+            const result = run(fx, "aggregate-staged", fx.plan, staged);
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stdout).toBe("PHASE_TASKS_AGGREGATED=empty\n");
+            expect(readFileSync(staged, "utf8")).toContain("_No tasks emitted from any review phase for this Plan._");
+        } finally {
+            chmodSync(temp, 0o755);
+        }
+    });
+
+    test("reports the Plan validation error without changing the invalid revision", () => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        writeFileSync(staged, "");
+        const result = run(fx, "aggregate-staged", fx.plan, staged);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toBe("phase-tasks: phase task aggregate could not update staged Plan: INVALID_PLAN_ARTIFACT: Plan artifact cannot be empty\n");
+        expect(readFileSync(staged, "utf8")).toBe("");
+    });
+
     test("filters current applicability without deleting history or changing default aggregation", () => {
         const fx = fixture();
         const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;

@@ -257,3 +257,62 @@ export function refreshFts(db: Database, row: SearchFtsRow): void {
             VALUES (?, ?, ?, ?, ?, ?)`, [row.project_id, row.source_table, row.source_id, row.title, row.content, row.tags]);
     });
 }
+
+/**
+ * 按每行参数数目拆分超出 SQLite 上限的批次
+ * @param db 当前事务使用的连接
+ * @param sql 插入语句的固定部分
+ * @param tuple 单行占位符
+ * @param rows 待写入的各行参数
+ */
+export function insertRows(db: Database, sql: string, tuple: string,
+    rows: (string | number | null)[][]): void {
+    if (!rows.length) {
+        return;
+    }
+    const batchSize = Math.floor(32766 / rows[0]!.length);
+    for (let offset = 0; offset < rows.length; offset += batchSize) {
+        const chunk = rows.slice(offset, offset + batchSize);
+        db.run(`${sql} VALUES ${chunk.map(() => tuple).join(", ")}`, chunk.flat());
+    }
+}
+
+// 读取、压缩统计和全文检索共用同一条有效决定条件
+export const ACTIVE_DECISION = `d.action = 'decide' AND d.archived_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM parax_decisions r WHERE r.project_id = d.project_id AND r.supersedes_id = d.id)`;
+
+// 搜索结果沿用项目内的五个公开字段
+export type IndexedDocument = Omit<SearchFtsRow, "project_id">;
+
+/**
+ * 按关键词检索或按来源精确取出可导出的文档，私有存档只对本人可见
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param query 查询文本或来源表和主键
+ */
+export function indexedDocuments(root: string, slug: string, query: string | [string, string]): IndexedDocument[] {
+    return withProjectRead(root, slug, (db, projectId, user) => {
+        const search = typeof query === "string";
+        const where = search ? "parax_search_fts MATCH ?" : "source_table = ? AND source_id = ?";
+        return db.query<IndexedDocument, string[]>(`SELECT source_table, source_id, title, content, tags
+            FROM parax_search_fts f WHERE f.project_id = ? AND ${where}
+            AND CASE source_table
+                WHEN 'parax_plans' THEN EXISTS (SELECT 1 FROM parax_plans WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_plan_directions' THEN EXISTS (SELECT 1 FROM parax_plan_directions
+                    WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_decisions' THEN EXISTS (SELECT 1 FROM parax_decisions d
+                    WHERE d.project_id = f.project_id AND d.id = f.source_id AND ${ACTIVE_DECISION})
+                WHEN 'parax_learnings' THEN EXISTS (SELECT 1 FROM parax_learnings WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_cases' THEN EXISTS (SELECT 1 FROM parax_cases WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_qa_runs' THEN EXISTS (SELECT 1 FROM parax_qa_runs
+                    WHERE project_id = f.project_id AND id = f.source_id AND report IS NOT NULL)
+                WHEN 'parax_designs' THEN EXISTS (SELECT 1 FROM parax_designs
+                    WHERE project_id = f.project_id AND id = f.source_id AND content <> '')
+                WHEN 'parax_test_plans' THEN EXISTS (SELECT 1 FROM parax_test_plans
+                    WHERE project_id = f.project_id AND id = f.source_id)
+                WHEN 'parax_context_checkpoints' THEN EXISTS (SELECT 1 FROM parax_context_checkpoints
+                    WHERE project_id = f.project_id AND id = f.source_id AND user_id = ?)
+            END ORDER BY rank`)
+            .all(projectId, ...(search ? [`"${query.replaceAll('"', '""')}"`] : query), user);
+    }) ?? [];
+}

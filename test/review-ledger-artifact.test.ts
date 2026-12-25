@@ -459,7 +459,7 @@ describe("Review Ledger artifact", () => {
 
     test("rejects relative state roots at the CLI and exported readers before creating state", () => {
         stateRoot = "relative";
-        const module = `const {readAllProjectReviewRecords} = await import(${JSON.stringify(REVIEW_LOG)});
+        const module = `const {readAllProjectReviewRecords} = await import(${JSON.stringify(join(ROOT, "lib/services/review-log.ts"))});
             const {readPlanCase} = await import(${JSON.stringify(join(ROOT, "lib/services/case.ts"))});`;
         for (const args of [[REVIEW_LOG, "read"], [REVIEW_LOG, "write"],
             ...["readAllProjectReviewRecords()", 'readPlanCase("p", "", "slug")']

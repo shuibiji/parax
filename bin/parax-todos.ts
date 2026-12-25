@@ -31,10 +31,10 @@ const TODOS_SUBCOMMANDS = [
 ] as const;
 
 // 待办子命令名称
-export type TodosSubcommand = (typeof TODOS_SUBCOMMANDS)[number];
+type TodosSubcommand = (typeof TODOS_SUBCOMMANDS)[number];
 
 // 待办命令参数解析结果
-export type TodosArgvParseResult =
+type TodosArgvParseResult =
     | {ok: true; value: {command: TodosSubcommand; input?: string}}
     | {ok: false; error: string};
 

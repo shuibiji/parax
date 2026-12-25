@@ -10,22 +10,12 @@ import {
     compactDecisions,
     createDecision,
     createReference,
+    datamarkRows,
     filterByScope,
     readActive,
-    type ActiveDecision,
 } from "../lib/services/decision-log.ts";
-import {datamark} from "../lib/safety/prompt-injection.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git-repo.ts";
-
-// 读出决定时需要限制为普通数据的字段
-const DATAMARK_FIELDS = [
-    "decision",
-    "rationale",
-    "alternatives_considered",
-    "branch",
-    "issue",
-] as const;
 
 /**
  * 读取当前分支名称
@@ -67,23 +57,6 @@ function eventFromInput() {
  */
 function output(value: unknown): void {
     process.stdout.write(`${JSON.stringify(value)}\n`);
-}
-
-/**
- * 标记模型读取的决定文本字段
- * @param rows 当前有效决定
- * @returns 保持结构不变的安全输出
- */
-export function datamarkRows(rows: readonly ActiveDecision[]): Array<Record<string, unknown>> {
-    return rows.map((decision) => {
-        const marked: Record<string, unknown> = {...decision};
-        for (const field of DATAMARK_FIELDS) {
-            if (typeof marked[field] === "string") {
-                marked[field] = datamark(marked[field]);
-            }
-        }
-        return marked;
-    });
 }
 
 /**

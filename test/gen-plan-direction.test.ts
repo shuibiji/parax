@@ -8,7 +8,7 @@ import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
-import {parsePlanDirectionInput} from "../bin/parax-plan-direction.ts";
+import {parsePlanDirectionInput} from "../lib/services/plan-direction";
 import {parseSpecReviewInput} from "../bin/parax-spec-review.ts";
 
 /**

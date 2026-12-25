@@ -13,11 +13,11 @@ import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {VERSION_PATTERN} from "./version.ts";
 
 // 待办工作量等级
-export type TodoEffort = "S" | "M" | "L" | "XL";
+type TodoEffort = "S" | "M" | "L" | "XL";
 // 待办优先级
-export type TodoPriority = "P0" | "P1" | "P2" | "P3" | "P4";
+type TodoPriority = "P0" | "P1" | "P2" | "P3" | "P4";
 // 待办文档检查状态
-export type TodosStatus = "missing" | "canonical" | "invalid";
+type TodosStatus = "missing" | "canonical" | "invalid";
 
 // 新增或更新待办所需的字段
 export interface TodoInput {
@@ -34,7 +34,7 @@ export interface TodoInput {
 }
 
 // 待办变更结果
-export interface TodoMutationResult {
+interface TodoMutationResult {
     id: string;
     changed: boolean;
     state: "open" | "completed";
@@ -53,12 +53,12 @@ interface TodoReorganizeFields extends Omit<TodoInput, "sourceKey"> {
 }
 
 // 整理时的一条未完成待办
-export interface TodoReorganizeOpenItem extends TodoReorganizeFields {
+interface TodoReorganizeOpenItem extends TodoReorganizeFields {
     fixed?: {skill: string; branch: string; date: string};
 }
 
 // 整理时的一条已完成待办
-export interface TodoReorganizeCompletedItem extends TodoReorganizeFields {
+interface TodoReorganizeCompletedItem extends TodoReorganizeFields {
     version: string;
     date: string;
 }
@@ -70,7 +70,7 @@ export interface TodosReorganizeInput {
 }
 
 // 待办数量统计
-export interface TodoStats {
+interface TodoStats {
     open: number;
     completed: number;
     priorities: Record<TodoPriority, number>;
@@ -79,7 +79,7 @@ export interface TodoStats {
 /**
  * 严格解析后提供给下游的单条待办
  */
-export interface TodoRecord {
+interface TodoRecord {
     id: string;
     component: string | null;
     title: string;
@@ -97,7 +97,7 @@ export interface TodoRecord {
 /**
  * 严格解析后提供给下游的完整待办状态
  */
-export interface TodosSnapshot {
+interface TodosSnapshot {
     content: string;
     open: TodoRecord[];
     completed: TodoRecord[];

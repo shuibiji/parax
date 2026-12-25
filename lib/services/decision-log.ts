@@ -2,8 +2,8 @@
  * @fileoverview 记录、查询和整理项目决定
  */
 
-import {deleteFts, newId, refreshFts, utcNow, withProjectRead, withProjectWrite, type DecisionRow} from "../db";
-import {hasInjection} from "../safety/prompt-injection.ts";
+import {ACTIVE_DECISION, deleteFts, newId, refreshFts, utcNow, withProjectRead, withProjectWrite, type DecisionRow} from "../db";
+import {datamark, hasInjection} from "../safety/prompt-injection.ts";
 import {scanSensitive} from "../safety/sensitive-scan.ts";
 
 type DecisionKind = "decide" | "supersede" | "redact";
@@ -137,9 +137,31 @@ export function createReference(
     };
 }
 
-// 读取、压缩统计和全文检索共用同一条有效决定条件
-export const ACTIVE_DECISION = `d.action = 'decide' AND d.archived_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM parax_decisions r WHERE r.project_id = d.project_id AND r.supersedes_id = d.id)`;
+// 读出决定时需要限制为普通数据的字段
+const DATAMARK_FIELDS = [
+    "decision",
+    "rationale",
+    "alternatives_considered",
+    "branch",
+    "issue",
+] as const;
+
+/**
+ * 标记模型读取的决定文本字段
+ * @param rows 当前有效决定
+ * @returns 保持结构不变的安全输出
+ */
+export function datamarkRows(rows: readonly ActiveDecision[]): Array<Record<string, unknown>> {
+    return rows.map((decision) => {
+        const marked: Record<string, unknown> = {...decision};
+        for (const field of DATAMARK_FIELDS) {
+            if (typeof marked[field] === "string") {
+                marked[field] = datamark(marked[field]);
+            }
+        }
+        return marked;
+    });
+}
 
 /**
  * 按日期读出项目内仍有效的决定

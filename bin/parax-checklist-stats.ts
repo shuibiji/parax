@@ -3,7 +3,7 @@
  * @fileoverview 统计项目评审清单的派发次数和发现数量
  */
 
-import {readAllProjectReviewRecords} from "./parax-review-log.ts";
+import {readAllProjectReviewRecords} from "../lib/services/review-log";
 
 // 永不自动淘汰的低概率高代价清单
 const NEVER_GATE = new Set(["security", "data-migration"]);

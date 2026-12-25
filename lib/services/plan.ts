@@ -7,6 +7,7 @@ import {existsSync, lstatSync, readFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 import type {Database} from "bun:sqlite";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
+import {withFileLock, writeFileAtomic} from "../file-write";
 import {isVisualTarget} from "./case-visual-target.ts";
 import {
     findProjectRowById, formatPlanRef, newAuditFields, parsePlanRef, projectStateDir, refreshFts, utcNow,
@@ -1572,22 +1573,45 @@ export function mockupPaths(root: string, slug: string, targets: string[]): stri
 }
 
 /**
- * 按每行参数数目拆分超出 SQLite 上限的批次
- * @param db 当前事务使用的连接
- * @param sql 插入语句的固定部分
- * @param tuple 单行占位符
- * @param rows 待写入的各行参数
- * @param offset 本块首行下标
+ * 校验工作稿属于当前项目及指定的源计划
+ * @param rawPath 工作稿路径
+ * @param source 已选中的正式计划路径
  */
-export function insertPlanningRows(db: Database, sql: string, tuple: string,
-    rows: (string | number | null)[][], offset = 0): void {
-    if (!rows.length) {
-        return;
+export function validateStagedPlanPath(rawPath: string, source?: string): string {
+    const path = resolve(rawPath);
+    const name = basename(dirname(path));
+    if (!PLAN_FILE_PATTERN.test(name) || !isPlanRevisionFor(path, source ?? formatPlanRef(projectSlug(), name))) {
+        throw new Error("PLAN: INVALID_STAGED_PLAN_PATH");
     }
-    const end = offset + Math.floor(32766 / rows[0]!.length);
-    const chunk = rows.slice(offset, end);
-    db.run(`${sql} VALUES ${chunk.map(() => tuple).join(", ")}`, chunk.flat());
-    if (end < rows.length) {
-        insertPlanningRows(db, sql, tuple, rows, end);
+    return path;
+}
+
+/**
+ * 校验计划正文并为命令错误标出产物类型
+ * @param body 完整计划正文
+ */
+export function validatedFields(body: string) {
+    try {
+        return parsePlan(body);
+    } catch (error) {
+        throw new Error((error as Error).message.split("\n").map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
     }
+}
+
+/**
+ * 在锁内校验并原子改写完整计划
+ * @param planPath 计划文件路径
+ * @param replace 计划替换函数
+ */
+export function rewritePlan(
+    planPath: string,
+    replace: (plan: string) => string,
+): void {
+    withFileLock(planPath, "parax plan artifact", () => {
+        const plan = readPlanFile(planPath, "PLAN");
+        validatedFields(plan);
+        const next = replace(plan);
+        validatedFields(next);
+        writeFileAtomic(planPath, next, lstatSync(planPath).mode & 0o777);
+    });
 }
