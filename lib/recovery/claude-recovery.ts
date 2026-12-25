@@ -21,11 +21,12 @@ import {
 import {basename, isAbsolute, join, resolve} from "node:path";
 
 import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./recovery.ts";
+import {stripClaudeParentEnv} from "../agents/claude.ts";
 import {paraxDbPath} from "../db";
 import {isCanonicalIsoTimestamp} from "../db/records.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import {paraxStateRoot} from "../config/settings.ts";
-import {isProcessAlive, processCommand} from "../platform/process.ts";
+import {isProcessAlive, processCommand, terminateProcessGroup} from "../platform/process.ts";
 
 // 恢复状态格式版本
 const RECOVERY_VERSION = 1 as const;
@@ -668,19 +669,7 @@ function spawnRecoveryWorker(
         return "spawned";
     } catch {
         if (childPid !== null) {
-            try {
-                if (process.platform === "win32") {
-                    process.kill(childPid, "SIGTERM");
-                } else {
-                    process.kill(-childPid, "SIGTERM");
-                }
-            } catch {
-                try {
-                    process.kill(childPid, "SIGTERM");
-                } catch {
-                    // 已退出的启动进程无需再次终止
-                }
-            }
+            terminateProcessGroup(childPid);
         }
         return "failed";
     } finally {
@@ -1162,13 +1151,11 @@ export async function runClaudeRecoveryWorker(
             }
             writeClaudeRecoverySession({...current, status: "resuming", updatedAt: nowIso()}, env);
 
-            const childEnv: NodeJS.ProcessEnv = {
+            const childEnv = stripClaudeParentEnv({
                 ...env,
                 PARAX_RECOVERY_WORKER_TOKEN: token,
                 PARAX_RECOVERY_PERMISSION_MODE: current.permissionMode,
-            };
-            delete childEnv.CLAUDECODE;
-            delete childEnv.CLAUDE_CODE_ENTRYPOINT;
+            });
             const child = spawn(
                 env.PARAX_CLAUDE_RECOVERY_CLI || "claude",
                 [
@@ -1221,25 +1208,19 @@ function signalWorker(state: ClaudeRecoverySession): boolean {
     if (!state.worker || !ownsWorker(state)) {
         return false;
     }
-    try {
-        if (process.platform === "win32") {
+    if (process.platform === "win32") {
+        try {
             const result = execFileSync(
                 "taskkill",
                 ["/PID", String(state.worker.pid), "/T", "/F"],
                 {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]},
             );
             return typeof result === "string";
-        }
-        process.kill(-state.worker.pid, "SIGTERM");
-        return true;
-    } catch {
-        try {
-            process.kill(state.worker.pid, "SIGTERM");
-            return true;
         } catch {
-            return false;
+            // 进程树清理失败时继续单独终止恢复进程
         }
     }
+    return terminateProcessGroup(state.worker.pid);
 }
 
 /**

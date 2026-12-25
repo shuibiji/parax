@@ -28,12 +28,12 @@ import {
     acquireBrowserProfileLock,
     BROWSER_DAEMON_MARKER,
     browserPaths,
-    isProcessAlive,
     readBrowserState,
     verifyBrowserProcessIdentity,
     writeBrowserState,
     type BrowserDaemonState,
 } from "../lib/browser/browser-state.ts";
+import {isProcessAlive, terminateProcessGroup} from "../lib/platform/process.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -246,6 +246,30 @@ describe("browser daemon runtime", () => {
 });
 
 describe("browser daemon process", () => {
+    test("signals the group first and falls back to the same signal on the process", () => {
+        const platform = process.platform;
+        const kill = spyOn(process, "kill").mockReturnValue(true);
+        try {
+            Object.defineProperty(process, "platform", {value: "linux"});
+            expect(terminateProcessGroup(42)).toBe(true);
+            kill.mockImplementationOnce(() => {
+                throw Object.assign(new Error("Group exited"), {code: "ESRCH"});
+            });
+            expect(terminateProcessGroup(43, "SIGKILL")).toBe(true);
+            kill.mockImplementation(() => {
+                throw Object.assign(new Error("Permission denied"), {code: "EPERM"});
+            });
+            expect(terminateProcessGroup(44)).toBe(false);
+            Object.defineProperty(process, "platform", {value: "win32"});
+            expect(terminateProcessGroup(45)).toBe(false);
+            expect(kill.mock.calls).toEqual([[-42, "SIGTERM"], [-43, "SIGKILL"], [43, "SIGKILL"],
+                [-44, "SIGTERM"], [44, "SIGTERM"], [45, "SIGTERM"]]);
+        } finally {
+            kill.mockRestore();
+            Object.defineProperty(process, "platform", {value: platform});
+        }
+    });
+
     test("removes malformed runtime state before reporting the daemon as stopped", async () => {
         const fx = fixture();
         const paths = browserPaths(fx.stateRoot, fx.slug);

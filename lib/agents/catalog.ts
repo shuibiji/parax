@@ -5,6 +5,7 @@ import type {Database} from "bun:sqlite";
 import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
+import {stripClaudeParentEnv} from "./claude";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, runtimeBinEnv, spawnWithTimeout, type AgentName} from "./driver";
 import {
     ensureLocalIdentity, newId, utcNow, withParaxDbReadOnly, withTransaction,
@@ -45,8 +46,7 @@ function queryCli(agent: AgentName, command: "--version" | "models", env: NodeJS
         return null;
     }
     if (agent === "claude") {
-        delete childEnv.CLAUDECODE;
-        delete childEnv.CLAUDE_CODE_ENTRYPOINT;
+        stripClaudeParentEnv(childEnv);
     }
     const timeoutMs = command === "--version" ? 5_000 : 15_000;
     const child = spawnWithTimeout([agent, command], {repoRoot: process.cwd(), prompt: "", timeoutMs}, childEnv);

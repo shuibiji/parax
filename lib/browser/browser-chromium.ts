@@ -13,7 +13,7 @@ import {BROWSER_LAUNCH_ENV} from "./browser-state.ts";
 /**
  * 浏览器能力状态
  */
-export interface BrowserCapabilityStatus {
+interface BrowserCapabilityStatus {
     available: boolean;
     reason: string;
 }
@@ -21,7 +21,7 @@ export interface BrowserCapabilityStatus {
 /**
  * Chromium 启动检查结果
  */
-export interface BrowserChromiumProbeResult {
+interface BrowserChromiumProbeResult {
     ok: boolean;
     error: string;
 }
@@ -29,7 +29,7 @@ export interface BrowserChromiumProbeResult {
 /**
  * 浏览器路径解析所需的操作
  */
-export interface BrowserExecutableResolverOptions {
+interface BrowserExecutableResolverOptions {
     env?: Readonly<NodeJS.ProcessEnv>;
     managedExecutablePath?: string;
     executableExists?: (path: string) => boolean;

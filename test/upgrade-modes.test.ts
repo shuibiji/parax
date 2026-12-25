@@ -16,7 +16,8 @@ import {
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 
-import {writeBrowserState, isProcessAlive} from "../lib/browser/browser-state.ts";
+import {writeBrowserState} from "../lib/browser/browser-state.ts";
+import {isProcessAlive} from "../lib/platform/process.ts";
 
 import {releaseServer} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";

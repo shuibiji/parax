@@ -16,6 +16,7 @@ import {normalizeGitRemote} from "../git-repo.ts";
 import {filterByScope, readActive} from "../services/decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
+import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {
     checkQaRunSnapshot, QA_NOT_APPLICABLE, QA_PLAN_INPUTS_UNAVAILABLE, QA_RUNS_DIR, QA_UNVERIFIED, QA_WORKTREE_CHANGED,
     qaSourceCommit, qaSourceDirty, readQaRun, type QaRun,
@@ -30,7 +31,7 @@ import {closeBatchPanesIfSettled, MONITOR_NESTED_ENV, openLogViewer, openMonitor
 import {decideShipQaReuse, qaPlanInputs, type ShipQaDecision} from "./runtime-qa-reuse";
 import {pendingPhaseStep, reconcileJob, type Checkpoint as Point, type Continuation} from "./runtime-recovery";
 import {
-    isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree,
+    isProcessAlive, readLogTail, readonlyCommand, runSupervised, terminateProcessTree,
     type SupervisedResult as Call,
 } from "./runtime-process";
 import {

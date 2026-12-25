@@ -4,6 +4,7 @@
 import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync} from "node:fs";
 import {join} from "node:path";
 import {type AgentName, authFailureReason, runtimeBinEnv} from "../agents/driver";
+import {CLAUDE_READONLY_ARGS, stripClaudeParentEnv} from "../agents/claude";
 import {codexChildEnv} from "../agents/codex";
 import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state.ts";
 import {PARAX_ENV} from "../config/settings";
@@ -14,8 +15,6 @@ import {listJobRuns} from "./runtime-store";
 import {
     JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus,
 } from "./runtime-types";
-
-export {SUPERVISED_JOB_ID_ENV};
 
 /**
  * 读取 Linux 进程状态和组号，跳过带空格或括号的进程名
@@ -314,8 +313,7 @@ export function readonlyCommand(agent: AgentName) {
         return [agent, "-c", 'sandbox_mode="read-only"'];
     }
     if (agent === "claude") {
-        return [agent, "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep",
-            "--strict-mcp-config", "--disable-slash-commands"];
+        return [agent, ...CLAUDE_READONLY_ARGS];
     }
     return [agent, "--mode", "plan", "--sandbox", "--disable-slash-commands", "--settings",
         JSON.stringify({permissions: {deny: ["write_file(*)", "command(*)"]}})];
@@ -572,8 +570,7 @@ function spawnTool(options: RunOptions, stop: WatchdogStop, err: number) {
     const {agent} = options;
     const env = agent === "codex" ? codexChildEnv() : runtimeBinEnv();
     if (agent === "claude") {
-        delete env.CLAUDECODE;
-        delete env.CLAUDE_CODE_ENTRYPOINT;
+        stripClaudeParentEnv(env);
     }
     env[PARAX_ENV.PROJECT_SLUG] = options.slug;
     delete env[BROWSER_REPO_ROOT_ENV];

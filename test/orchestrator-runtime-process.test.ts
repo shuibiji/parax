@@ -7,7 +7,7 @@ import {closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, read
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {withSqliteBusyRetry} from "../lib/db";
-import {checkWatchdog, drainStreamWithTimeout, isProcessAlive, readLogTail, runSupervised} from "../lib/orchestrator/runtime-process";
+import {checkWatchdog, drainStreamWithTimeout, isProcessAlive, readLogTail, readonlyCommand, runSupervised} from "../lib/orchestrator/runtime-process";
 
 let root: string;
 beforeEach(() => {
@@ -77,6 +77,35 @@ test("resumes Codex by exact ID without attributing requested settings to the CL
     expect(JSON.parse(readFileSync(result.stderrPath, "utf8"))).toEqual(["exec", "resume", "thread-1", "-", "--json",
         "-c", 'web_search="cached"', "--model", "requested", "-c", 'model_reasoning_effort="high"']);
     expect((await run(`emit({type:'thread.started', thread_id:'other'}); ${success}`, options)).status).toBe("failed");
+});
+
+test("Claude reviews keep the read-only arguments and strip only parent session markers", async () => {
+    const original = {CLAUDECODE: process.env.CLAUDECODE, CLAUDE_CODE_ENTRYPOINT: process.env.CLAUDE_CODE_ENTRYPOINT};
+    try {
+        process.env.CLAUDECODE = "1";
+        process.env.CLAUDE_CODE_ENTRYPOINT = "cli";
+        const [agent, ...args] = readonlyCommand("claude");
+        expect(agent).toBe("claude");
+        const result = await run(`console.error(JSON.stringify({args: process.argv.slice(2), code: process.env.CLAUDECODE,
+            entry: process.env.CLAUDE_CODE_ENTRYPOINT, job: process.env.PARAX_SUPERVISED_JOB_ID}));
+            emit({type:"result", subtype:"success", result:"ok"});`,
+        {agent: "claude", command: [process.execPath, join(root, "cli.ts"), ...args]});
+        expect(result.status).toBe("ok");
+        expect(JSON.parse(readFileSync(result.stderrPath, "utf8"))).toEqual({job: "job-7", args: [
+            "--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep", "--allowedTools", "Read,Glob,Grep",
+            "--strict-mcp-config", "--disable-slash-commands", "-p", "--output-format", "stream-json", "--verbose",
+        ]});
+        expect(process.env.CLAUDECODE).toBe("1");
+        expect(process.env.CLAUDE_CODE_ENTRYPOINT).toBe("cli");
+    } finally {
+        for (const [key, value] of Object.entries(original)) {
+            if (value === undefined) {
+                delete process.env[key];
+            } else {
+                process.env[key] = value;
+            }
+        }
+    }
 });
 
 test("reads Claude stream events and the AGY JSON receipt with native prompt and resume flags", async () => {

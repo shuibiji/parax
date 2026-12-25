@@ -13,6 +13,7 @@ import {
 import {join} from "node:path";
 
 import {PARAX_ENV} from "../config/settings.ts";
+import {isProcessAlive, terminateProcessGroup} from "../platform/process.ts";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery.ts";
 import type {BrowserRequest} from "./browser-commands.ts";
 import {
@@ -23,7 +24,6 @@ import {
     browserPathKey,
     browserPaths,
     browserProfileOwner,
-    isProcessAlive,
     readBrowserState,
     removeBrowserState,
     removeStaleBrowserState,
@@ -240,27 +240,21 @@ async function matchingDaemon(
 }
 
 /**
- * 终止尚未完成启动的子进程组
- * @param child 子进程
+ * 终止浏览器进程树，Windows 优先用 taskkill 清理后代
+ * @param pid 浏览器进程编号
+ * @param signal 终止信号
+ * @param child 尚未完成启动的子进程
  */
-function terminateChild(child: ChildProcess): void {
-    const pid = child.pid;
-    if (!pid) {
-        return;
-    }
-    try {
-        if (process.platform === "win32") {
-            childProcess.execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
-        } else {
-            process.kill(-pid, "SIGTERM");
-        }
-    } catch {
+function terminateBrowserProcess(pid: number, signal: NodeJS.Signals, child?: ChildProcess): void {
+    if (process.platform === "win32") {
         try {
-            child.kill("SIGTERM");
+            childProcess.execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
+            return;
         } catch {
-            // 子进程已退出时无需继续处理
+            // 进程树清理失败时继续单独终止进程
         }
     }
+    terminateProcessGroup(pid, signal, child);
 }
 
 /**
@@ -336,8 +330,8 @@ export async function ensureBrowserDaemon(
         try {
             return await waitForState(paths.daemonFile, options, child);
         } catch (error) {
-            if (child.exitCode === null && child.signalCode === null) {
-                terminateChild(child);
+            if (child.pid && child.exitCode === null && child.signalCode === null) {
+                terminateBrowserProcess(child.pid, "SIGTERM", child);
             }
             let details = "";
             try {
@@ -412,19 +406,7 @@ function signalBrowserDaemon(state: BrowserDaemonState, signal: NodeJS.Signals):
     if (state.pid === process.pid || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
         return;
     }
-    try {
-        if (process.platform === "win32") {
-            childProcess.execFileSync("taskkill", ["/PID", String(state.pid), "/T", "/F"]);
-        } else {
-            process.kill(-state.pid, signal);
-        }
-    } catch {
-        try {
-            process.kill(state.pid, signal);
-        } catch {
-            // 进程已退出时无需继续处理
-        }
-    }
+    terminateBrowserProcess(state.pid, signal);
 }
 
 /**

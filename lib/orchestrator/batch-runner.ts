@@ -14,6 +14,7 @@ import {PLAN_REVIEW_PHASES, planRow, storedSnapshot} from "../services/plan";
 import {stopBrowserDaemon} from "../browser/browser-daemon-client";
 import {BROWSER_SLUG_LIMIT, browserPaths, readBrowserState, removeStaleBrowserState, WORKTREE_KEY} from "../browser/browser-state";
 import {paraxStateRoot, readUserConfig, resolveBranchSettings} from "../config/settings";
+import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {detectBase, protectionStatus} from "../safety/branch-guard";
 import {buildGuidedDispatchPreview, confirmAndPersistDispatch, type WaveTaskInput} from "./batch-planner";
 import {planReviews, published} from "./runtime-evidence";
@@ -24,7 +25,7 @@ import type {ManagedEvent} from "./mode-autopilot";
 import {runtimeContext, type RuntimeContext} from "./runtime-runner";
 import {reconcileJob} from "./runtime-recovery";
 import {
-    isProcessAlive, readLogTail, readonlyCommand, runSupervised, SUPERVISED_JOB_ID_ENV, terminateProcessTree, type SupervisedResult,
+    isProcessAlive, readLogTail, readonlyCommand, runSupervised, terminateProcessTree, type SupervisedResult,
 } from "./runtime-process";
 import {claimSlot, releaseSlotForNextStage} from "./runtime-slots";
 import {
