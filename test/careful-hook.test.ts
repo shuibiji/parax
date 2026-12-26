@@ -173,6 +173,8 @@ describe("Claude Careful input and wiring", () => {
 
     test("asks when the wrapper cannot start Bun", () => {
         env.PATH = sandbox;
+        env.BUN_INSTALL = "";
+        env.USERPROFILE = sandbox;
         const result = runHook({}).hookSpecificOutput!;
         expect(result.permissionDecision).toBe("ask");
         expect(result.permissionDecisionReason).toContain("could not run");

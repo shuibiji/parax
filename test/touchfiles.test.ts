@@ -171,24 +171,29 @@ describe("paid test selection by changed files", () => {
                 "test/skill-e2e-codex-real.test.ts",
                 "test/skill-e2e-design-consultation.test.ts",
                 "test/skill-e2e-plan-design-review.test.ts",
-                ...(["hosts/index.ts", "hosts/codex.ts"].includes(path) ? ["test/skill-e2e-upgrade.test.ts"] : []),
+                ...(["scripts/host-config.ts", "hosts/index.ts", "hosts/codex.ts"].includes(path) ? ["test/skill-e2e-upgrade.test.ts"] : []),
             ]);
         }
         expect(selectTests(["hosts/claude.ts"]).selected).toEqual([
             "test/skill-e2e-upgrade.test.ts", "test/skill-e2e-auq-invocation.test.ts", "test/skill-e2e-carve-ab.test.ts",
         ]);
-        expect(selectTests(["scripts/host-docs.ts"]).selected.sort()).toEqual([
-            "test/skill-e2e-careful-activation.test.ts",
-            "test/skill-e2e-carve-ab.test.ts",
-            "test/skill-e2e-codex-planning-host.test.ts",
-            "test/skill-e2e-codex-real.test.ts",
-            "test/skill-e2e-design-consultation.test.ts",
-            "test/skill-e2e-plan-design-review.test.ts",
-        ]);
         expect(selectTests(["lib/platform/codex-hooks.ts"]).selected).toContain("test/skill-e2e-codex-real.test.ts");
         for (const path of ["skills/plan/SKILL.md.tmpl", "bin/parax-plan.ts"]) {
             expect(selectTests([path]).selected).toContain("test/skill-e2e-codex-planning-host.test.ts");
         }
+    });
+
+    test.each(["scripts/gen-llms-txt.ts", "scripts/host-docs.ts"])("selects the exact setup and build consumers of %s", (path) => {
+        expect(selectTests([path]).selected.sort()).toEqual([
+            "test/skill-e2e-careful-activation.test.ts",
+            "test/skill-e2e-carve-ab.test.ts",
+            "test/skill-e2e-codex-planning-host.test.ts",
+            "test/skill-e2e-codex-real.test.ts",
+            "test/skill-e2e-config.test.ts",
+            "test/skill-e2e-design-consultation.test.ts",
+            "test/skill-e2e-plan-design-review.test.ts",
+            "test/skill-e2e-routing.test.ts",
+        ]);
     });
 
     test("follows static runtime imports through helpers without expanding global or type-only imports", () => {
@@ -450,7 +455,7 @@ describe("paid test selection by changed files", () => {
             ["learning-consumption", ["lib/services/decision-log.ts", "lib/file-write.ts"]],
             ["codex-continuity", ["bin/parax-slug.ts", "lib/config/settings.ts", "lib/file-write.ts"]],
             ["codex-real", ["lib/file-write.ts", "lib/services/decision-log.ts"]],
-            ["upgrade", ["bin/parax-config.ts", "lib/file-write.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts",
+            ["upgrade", ["scripts/models.ts", "bin/parax-config.ts", "lib/file-write.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts",
                 "bin/parax-browser.ts", "bin/parax-slug.ts", "lib/browser/browser-daemon-client.ts", "lib/browser/browser-state.ts", "lib/browser/browser-chromium.ts",
                 "lib/browser/browser-daemon.ts", "lib/browser/browser-manager.ts"]],
         ] as const) {
@@ -503,7 +508,7 @@ describe("paid test selection by changed files", () => {
             [["careful-activation"], ["hooks/claude/careful-hook", "hooks/claude/careful-hook.ts"]],
             [["claude-recovery"], ["hooks/claude/recovery-hook", "hooks/claude/recovery-hook.ts", "hooks/claude/hooks.json"]],
             [["claude-recovery"], ["lib/recovery/recovery.ts", "lib/file-write.ts"]],
-            [["support-workflows"], ["lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"]],
+            [[...codex, "design-consultation", "design-shotgun"], ["lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"]],
         ] as const) {
             for (const path of paths) {
                 const {selected, reason} = selectTests([path]);

@@ -117,6 +117,21 @@ function wrappedParaxCall(
 }
 
 describe("support workflow runtime execution", () => {
+    test("the Claude preamble starts with only bin and lib in the runtime", () => {
+        const fx = setupSkillFixture({repoRoot: REPO, skillName: "upgrade", runtimePaths: ["bin", "lib"]});
+        try {
+            const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-preamble-start.ts"), "--host", "claude"], {
+                cwd: fx.root, env: {HOME: fx.root, PATH: process.env.PATH},
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stderr.toString()).toBe("");
+            expect(result.stdout.toString()).toContain("SESSION_KIND: interactive\nHAS_ROUTING: no\n");
+        } finally {
+            fx.cleanup();
+            rmSync(fx.logDir, {recursive: true, force: true});
+        }
+    });
+
     test("Upgrade copied runtime stays offline when disabled and checks the local release when enabled", () => {
         const entry = SUPPORT_E2E_CASES.find((row) => row.skill === "upgrade")!;
         const fx = setupSkillFixture({repoRoot: REPO, skillName: "upgrade", runtimePaths: [...entry.runtimePaths],

@@ -73,6 +73,8 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/file-write.ts",
             "lib/image-metadata.ts",
             "lib/config/settings.ts",
+            "lib/platform/skill-routing-files.ts",
+            "lib/platform/skill-routing-rules.ts",
         ],
         forbiddenCommandFragments: [
             "parax-codex.ts",

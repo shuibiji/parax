@@ -16,6 +16,7 @@ import {
 import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
+import {BROWSER_DAEMON_ONLY_ENV} from "../lib/browser/browser-state.ts";
 import {codexMarketplaceRoot, legacyCodexRuntimeRoot} from "../lib/platform/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
@@ -463,7 +464,7 @@ function upgradeRequired(hosts: readonly OwnedHost[], local: string, target: str
  */
 function retireOldBrowser(root: string, version: string): void {
     const cli = [process.execPath, join(root, "bin", "parax-browser.ts")];
-    const env = {[PARAX_ENV.STATE_ROOT]: STATE_ROOT, PARAX_BROWSER_DAEMON_ONLY: "1"};
+    const env = {[PARAX_ENV.STATE_ROOT]: STATE_ROOT, [BROWSER_DAEMON_ONLY_ENV]: "1"};
     const warning = "parax upgrade: browser check or stop was not completed: ";
     try {
         const status = JSON.parse(requireCommand("browser status", [...cli, "status"], process.cwd(), env));

@@ -7,6 +7,7 @@ import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 import {writeFileAtomic} from "../file-write.ts";
 import {readImageMetadata} from "../image-metadata.ts";
 import {paraxStateRoot} from "../config/settings.ts";
+import {codexHomeDir} from "../platform/skill-routing-files.ts";
 import {
     AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentCheck, type AgentDriver, type AgentRequest, type AgentTokens,
     agentResult, authFailureReason, capText, parseUsage, probeCli, runtimeBinEnv, spawnWithTimeout,
@@ -51,7 +52,7 @@ function probe(): AgentCheck {
         return {available: false, exitCode: AGENT_CHECK_EXIT.NOT_INSTALLED, reason: "codex CLI not found on PATH"};
     }
     if (!env.CODEX_API_KEY) {
-        const home = env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+        const home = codexHomeDir(homedir(), env);
         try {
             if (!statSync(join(home, "auth.json"), {throwIfNoEntry: false})?.isFile()) {
                 return {
@@ -119,7 +120,7 @@ function modelRejected(text: string): boolean {
  */
 function probeModel(model?: string): AgentCheck {
     const env = codexChildEnv();
-    const codexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+    const codexHome = codexHomeDir(homedir(), process.env);
     const cache = join(paraxStateRoot(), ".codex-model-probe");
     const now = Math.floor(Date.now() / 1000);
     let times: string | undefined;

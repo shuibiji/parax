@@ -904,7 +904,7 @@ test("explicit consult bypasses disabled automatic reviews", () => {
     expect(set.exitCode, set.stderr.toString()).toBe(0);
     const automatic = runCli(["run", "--model", "fixture", "review"], "", {PARAX_CODEX_EXPLICIT: "0"});
     expect(automatic.exitCode).toBe(1);
-    expect(automatic.json).toMatchObject({mode: "review", status: "unavailable", reason: expect.stringContaining("bin/parax-config.ts")});
+    expect(automatic.json).toMatchObject({mode: "review", status: "unavailable", reason: expect.stringContaining("parax config set codex_reviews enabled")});
     expect(calls()).toHaveLength(0);
     const explicit = runCli(["run", "consult"], "question", {CODEX_API_KEY: "fixture"});
     expect(explicit.exitCode).toBe(0);

@@ -43,6 +43,24 @@ interface Health {
 }
 
 /**
+ * 核对健康检查的响应状态和看板计数
+ * @param response 守护进程返回的 HTTP 响应
+ */
+async function readHealth(response: Response): Promise<Health> {
+    if (!response.ok) {
+        throw new Error(`design daemon health failed with HTTP ${response.status}`);
+    }
+    const body = await response.json() as Partial<Health> | null;
+    if (!body || body.ok !== true || typeof body.version !== "string"
+        || !Number.isInteger(body.activeBoards) || body.activeBoards! < 0
+        || !Number.isInteger(body.boards) || body.boards! < body.activeBoards!
+        || typeof body.uptime !== "number") {
+        throw new Error("invalid design daemon health response");
+    }
+    return body as Health;
+}
+
+/**
  * 查询守护进程健康状态
  * @param state 发现文件中的进程状态
  */
@@ -50,17 +68,7 @@ async function health(state: DesignDaemonState): Promise<Health | null> {
     let response: Response | undefined;
     try {
         response = await fetch(`http://127.0.0.1:${state.port}/health`, {signal: AbortSignal.timeout(1000)});
-        if (!response.ok) {
-            throw new Error(`design daemon health failed with HTTP ${response.status}`);
-        }
-        const body = await response.json() as Partial<Health> | null;
-        if (!body || body.ok !== true || typeof body.version !== "string"
-            || !Number.isInteger(body.activeBoards) || body.activeBoards! < 0
-            || !Number.isInteger(body.boards) || body.boards! < body.activeBoards!
-            || typeof body.uptime !== "number") {
-            throw new Error("invalid design daemon health response");
-        }
-        return body as Health;
+        return await readHealth(response);
     } catch (error) {
         if (verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
             throw new Error(`design daemon PID ${state.pid} health check failed: ${(error as Error).message}`);

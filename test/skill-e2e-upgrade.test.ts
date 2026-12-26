@@ -26,7 +26,8 @@ const FORBIDDEN = ["Agent", "Skill", "WebFetch", "WebSearch", "AskUserQuestion",
  */
 async function fixture(scenario: string) {
     const fx = setupSkillFixture({
-        repoRoot: ROOT, skillName: "upgrade", runtimePaths: ["bin", "lib", "hosts", "package.json"],
+        repoRoot: ROOT, skillName: "upgrade",
+        runtimePaths: ["bin", "lib", "hosts", "scripts/host-config.ts", "scripts/models.ts", "package.json"],
         tmpPrefix: "pu-e2e-",
     });
     const env = lifecycleEnvironment(fx.root, {PARAX_SESSION_KIND: scenario === "spawned" ? "spawned" : "interactive", PARAX_PROJECT_SLUG: "upgrade-e2e"});
@@ -37,7 +38,7 @@ async function fixture(scenario: string) {
     mkdirSync(runtime, {recursive: true});
     mkdirSync(fakeBin, {recursive: true});
     mkdirSync(packageRoot, {recursive: true});
-    for (const path of ["bin", "lib", "hosts"]) {
+    for (const path of ["bin", "lib", "hosts", "scripts"]) {
         cpSync(join(fx.root, path), join(runtime, path), {recursive: true});
     }
     symlinkSync(join(ROOT, "node_modules"), join(runtime, "node_modules"), "dir");

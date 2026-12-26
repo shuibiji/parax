@@ -71,7 +71,7 @@ describe("no-plan routing", () => {
         const text = skill("ship");
         expect(text).toContain("NO_PLAN → continue in standalone mode; no plan-scoped checks apply");
         expect(text).toContain("Pipeline: SHIP_MODE=pipeline, PLAN_PATH is the selected parax-plan://<slug>/<plan_key> reference from PLAN_FILE, PLAN_BASE is its plan key.");
-        expect(text).toContain("Standalone: SHIP_MODE=standalone, PLAN_PATH is empty, PLAN_BASE=none");
+        expect(text).toContain("Standalone: no Plan was selected. Set SHIP_MODE=standalone, leave PLAN_PATH empty and set PLAN_BASE=none.");
         expect(text).toContain('plan is the located plan\'s basename (pipeline mode) or "none" (standalone)');
     });
 });

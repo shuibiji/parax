@@ -2,7 +2,7 @@
   "tag": "v1.0.0-browse-r1",
   "capturedAt": "2026-12-02T07:33:30.597Z",
   "totalSkills": 29,
-  "totalCorpusBytes": 1854748,
+  "totalCorpusBytes": 1855675,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -30,10 +30,10 @@
     },
     "careful": {
       "skill": "careful",
-      "skeletonBytes": 6986,
-      "unionBytes": 6986,
-      "lines": 137,
-      "descriptionBytes": 74,
+      "skeletonBytes": 7913,
+      "unionBytes": 7913,
+      "lines": 149,
+      "descriptionBytes": 93,
       "sectioned": false
     },
     "case-review": {

@@ -23,7 +23,7 @@ import {
 import {dirname, isAbsolute, join, resolve} from "node:path";
 
 import {MAX_SCREENSHOT_DIMENSION} from "../browser/browser-commands.ts";
-import {codexChildEnv} from "../agents/codex.ts";
+import {codexChildEnv, DEFAULT_CODEX_TIMEOUT_MS} from "../agents/codex.ts";
 import {paraxStateRoot} from "../config/settings.ts";
 import {
     caseRefForPlan, COMMIT_ID, exactFields, inside, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir, visualLocation,
@@ -199,7 +199,7 @@ export function analyzeVisualComparisonWithCodex(
     targetPath: string,
     screenshotPath: string,
 ): {analysis?: VisualComparisonAnalysis; reason?: string} {
-    const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
+    const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || DEFAULT_CODEX_TIMEOUT_MS;
     if (!Number.isFinite(timeout) || timeout <= 0) {
         return {reason: "CODEX_TIMEOUT_MS must be a positive finite number"};
     }

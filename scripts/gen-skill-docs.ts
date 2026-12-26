@@ -9,7 +9,7 @@ import {getHostConfig} from "../hosts";
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {writeFileAtomic} from "../lib/file-write.ts";
 import {generateLlmsTxt, skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
-import {CODEX_METADATA_FILE, validateHostConfig, type HostConfig} from "./host-config.ts";
+import {BUILD_ENV, CODEX_METADATA_FILE, validateHostConfig, type HostConfig} from "./host-config.ts";
 import {
     applyPathRewrites,
     condenseOpenAIShortDescription,
@@ -398,8 +398,8 @@ const GENERATED_MARKER = "<!-- AUTO-GENERATED from ";
  * @returns 带生成来源提示的文档内容
  */
 function addGeneratedHeader(content: string, source: string, host: string): string {
-    const hint = host !== "claude" ? " Keep PARAX_GENERATED_ROOT set to the same output directory." : "";
-    const header = `${GENERATED_MARKER}${source} — do not edit directly -->\n<!-- Regenerate: Run PARAX_HOST=${host} bun run build with the original build options, omitting --dry-run.${hint} -->\n`;
+    const hint = host !== "claude" ? ` Keep ${BUILD_ENV.GENERATED_ROOT} set to the same output directory.` : "";
+    const header = `${GENERATED_MARKER}${source} — do not edit directly -->\n<!-- Regenerate: Run ${BUILD_ENV.HOST}=${host} bun run build with the original build options, omitting --dry-run.${hint} -->\n`;
     if (!content.startsWith("---\n")) {
         return header + content;
     }
@@ -757,9 +757,9 @@ export function buildExternalSkill(
  */
 function main(): void {
     // 根据 PARAX_HOST 选择目标宿主，默认使用 Claude
-    const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
+    const host = getHostConfig(process.env[BUILD_ENV.HOST] ?? "claude");
     const repoRoot = join(import.meta.dir, "..");
-    const outputRoot = resolve(process.env.PARAX_GENERATED_ROOT || repoRoot);
+    const outputRoot = resolve(process.env[BUILD_ENV.GENERATED_ROOT] || repoRoot);
     if (host.name !== "claude") {
         const configErrors = validateHostConfig(host);
         if (configErrors.length > 0) {
@@ -768,8 +768,8 @@ function main(): void {
             }
             process.exit(1);
         }
-        if (!process.env.PARAX_GENERATED_ROOT) {
-            console.error(`gen-skill-docs: PARAX_GENERATED_ROOT is required for the ${host.name} host; nothing was written.`);
+        if (!process.env[BUILD_ENV.GENERATED_ROOT]) {
+            console.error(`gen-skill-docs: ${BUILD_ENV.GENERATED_ROOT} is required for the ${host.name} host; nothing was written.`);
             process.exit(1);
         }
     }
@@ -872,7 +872,7 @@ function main(): void {
             if (stale.length > 0) {
                 console.error(
                     `stale ${host.name} output (${stale.length}; ${expectedFiles} files expected) — ` +
-                    `rerun the same build without --dry-run using the same PARAX_GENERATED_ROOT; remove only directories marked orphan by hand:`,
+                    `rerun the same build without --dry-run using the same ${BUILD_ENV.GENERATED_ROOT}; remove only directories marked orphan by hand:`,
                 );
                 for (const rel of stale) {
                     console.error(`  ${rel}`);

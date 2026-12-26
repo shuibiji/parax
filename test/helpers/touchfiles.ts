@@ -62,7 +62,7 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-config.test.ts": [
         "test/helpers/support-e2e-cases.ts",
         "skills/config/**", "bin/parax-config.ts", "bin/parax-branch-guard.ts", "bin/parax-slug.ts",
-        "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/file-write.ts", "setup.ts",
+        "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/file-write.ts", "setup.ts", "scripts/host-docs.ts",
         "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts", "lib/orchestrator/runtime-types.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/claude-bin.ts", "test/helpers/auq-capture.ts",
     ],
@@ -71,7 +71,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/upgrade/**", "bin/parax-upgrade.ts", "bin/parax-upgrade-check.ts", "lib/platform/host-install.ts",
         "bin/parax-config.ts", "lib/file-write.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/services/version.ts",
         "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts", "lib/orchestrator/runtime-types.ts",
-        "hosts/index.ts", "hosts/claude.ts", "hosts/codex.ts",
+        "hosts/index.ts", "hosts/claude.ts", "hosts/codex.ts", "scripts/host-config.ts", "scripts/models.ts",
         "bin/parax-browser.ts", "bin/parax-slug.ts", "lib/browser/browser-daemon-client.ts", "lib/browser/browser-state.ts", "lib/browser/browser-chromium.ts",
         "lib/git-repo.ts",
         "lib/browser/browser-daemon.ts", "lib/browser/browser-manager.ts",
@@ -143,7 +143,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-plan.ts", "bin/parax-design.ts", "bin/parax-phase-tasks.ts",
         "bin/parax-review-log.ts", "lib/services/plan.ts", "lib/design/design-records.ts", "lib/git-repo.ts",
         "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
-        "scripts/host-docs.ts", "scripts/resolvers/index.ts",
+        "scripts/host-docs.ts", "scripts/gen-llms-txt.ts", "scripts/resolvers/index.ts",
         "test/helpers/generated-host-products.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
@@ -193,7 +193,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-agent.ts", "bin/parax-review-log.ts", "lib/git-repo.ts", "lib/agents/codex.ts",
         "lib/design/design-daemon-client.ts", "lib/design/design-daemon-state.ts", "test/helpers/plan-case-fixture.ts",
         "test/helpers/generated-host-products.ts", "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
-        "scripts/host-docs.ts", "scripts/resolvers/index.ts",
+        "scripts/host-docs.ts", "scripts/gen-llms-txt.ts", "scripts/resolvers/index.ts",
         "test/helpers/skill-coverage-registry.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
@@ -487,7 +487,7 @@ const suiteDependencies: Record<string, string[]> = {
         "lib/platform/codex-hooks.ts", "bin/parax-learning.ts", "lib/services/decision-log.ts",
         "bin/parax-agent.ts", "lib/agents/codex.ts",
         "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
-        "scripts/host-docs.ts", "scripts/resolvers/index.ts",
+        "scripts/host-docs.ts", "scripts/gen-llms-txt.ts", "scripts/resolvers/index.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/*.md",
     ],
 
@@ -499,7 +499,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/e2e-finalization.ts", "test/helpers/generated-host-products.ts",
         "skills/plan/**", "skills/plan-review/**", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
-        "scripts/host-docs.ts", "scripts/resolvers/index.ts",
+        "scripts/host-docs.ts", "scripts/gen-llms-txt.ts", "scripts/resolvers/index.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
         "bin/parax-plan.ts", "lib/services/plan.ts", "bin/parax-review-log.ts", "lib/git-repo.ts",
         "bin/parax-slug.ts", "lib/config/settings.ts",
@@ -580,7 +580,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 路由:注入的路由表来自这个 resolver
     "test/skill-e2e-routing.test.ts": [
-        "setup.ts", "test/helpers/routing-section.ts",
+        "setup.ts", "scripts/host-docs.ts", "test/helpers/routing-section.ts",
         "lib/platform/skill-routing-rules.ts",
         "scripts/resolvers/preamble/gen-routing-injection.ts",
         "skills/**/SKILL.md", "skills/*/SKILL.md.tmpl",
@@ -953,6 +953,7 @@ const serviceModules: Record<string, string[]> = {
     "bin/parax-learning.ts": ["lib/services/learning.ts"],
     "bin/parax-upgrade-check.ts": ["lib/platform/upgrade-check.ts"],
     "bin/parax-agy-safety.ts": ["lib/safety/agy-session.ts"],
+    "lib/agents/codex.ts": ["lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"],
     "lib/services/qa.ts": ["lib/services/qa-common.ts", "lib/services/qa-visual-comparison.ts"],
 };
 
@@ -988,8 +989,9 @@ for (const [suite, patterns] of Object.entries(suiteDependencies)) {
             if (file === "setup.ts" && dependency.startsWith("scripts/host-")) {
                 continue;
             }
-            // 文本生成器只取计划阶段常量，计划模块的存储依赖留给实际读写方
-            if (file.startsWith("scripts/resolvers/") && dependency === "lib/services/plan.ts") {
+            // 安装入口只用目录枚举，文本生成器只取计划阶段常量，保留直接依赖即可
+            if ((file === "setup.ts" && dependency === "scripts/gen-llms-txt.ts")
+                || (file.startsWith("scripts/resolvers/") && dependency === "lib/services/plan.ts")) {
                 patterns.push(dependency);
             } else {
                 files.add(dependency);

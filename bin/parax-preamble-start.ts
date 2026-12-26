@@ -4,8 +4,7 @@
  */
 import {spawnSync} from "node:child_process";
 import {realpathSync} from "node:fs";
-import {ALL_HOST_NAMES} from "../hosts";
-import type {RoutingHost} from "../lib/platform/skill-routing-rules";
+import {AGENT_NAMES} from "../lib/agents/driver.ts";
 import {readSessionKind} from "../lib/platform/question-fallback.ts";
 import {inspectRoutingInstructions} from "../lib/platform/skill-routing-files.ts";
 import {assertAbsoluteStateRoot, deriveSlug, getConfigValue} from "../lib/config/settings.ts";
@@ -24,8 +23,9 @@ function git(...args: string[]): string {
  * 按宿主和会话类型输出启动结果
  */
 async function main(): Promise<number> {
-    const [option, host, ...rest] = process.argv.slice(2);
-    if (option !== "--host" || !host || !ALL_HOST_NAMES.includes(host) || rest.length) {
+    const [option, value, ...rest] = process.argv.slice(2);
+    const host = AGENT_NAMES.find(name => name === value);
+    if (option !== "--host" || !host || rest.length) {
         console.error("Usage: parax-preamble-start.ts --host claude|codex|agy");
         return 1;
     }
@@ -45,7 +45,7 @@ async function main(): Promise<number> {
     }
     try {
         const root = realpathSync(git("rev-parse", "--show-toplevel") || process.cwd());
-        const result = inspectRoutingInstructions(host as RoutingHost, root);
+        const result = inspectRoutingInstructions(host, root);
         console.log(`HAS_ROUTING: ${result.effective ? "yes" : "no"}`);
         console.log(`ROUTING_STATUS: ${JSON.stringify(result)}`);
     } catch (error) {

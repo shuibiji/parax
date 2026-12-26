@@ -5,8 +5,8 @@ import type {Database} from "bun:sqlite";
 import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
-import {getHostConfig} from "../../hosts";
-import {hostConfigRoot} from "../platform/skill-routing-files";
+import type * as hosts from "../../hosts";
+import {codexHomeDir, hostConfigRoot} from "../platform/skill-routing-files";
 import {stripClaudeParentEnv} from "./claude";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, runtimeBinEnv, spawnWithTimeout, type AgentName} from "./driver";
 import {
@@ -98,7 +98,7 @@ interface CachedModel {
  */
 function codexModels(env: NodeJS.ProcessEnv): Model[] {
     const home = env.HOME || env.USERPROFILE || homedir();
-    const file = join(env.CODEX_HOME?.trim() || join(home, ".codex"), "models_cache.json");
+    const file = join(codexHomeDir(home, env), "models_cache.json");
     const {models}: {models: CachedModel[]} = JSON.parse(readFileSync(file, "utf8"));
     const listed = models.filter(model => {
         if (typeof model.visibility !== "string") {
@@ -548,22 +548,23 @@ export function applyCatalogs(db: Database, prepared: AgentCatalog[], scope?: Ag
     const {userId} = ensureLocalIdentity(db);
     const now = utcNow();
     const query = db.query<AgentRow, []>("SELECT * FROM parax_agents");
-    let hosts = query.all();
-    if (!hosts.length) {
+    let agents = query.all();
+    if (!agents.length) {
+        const {getHostConfig}: typeof hosts = require("../../hosts");
         const ids = new Map(AGENT_NAMES.map(agent => [agent, newId()]));
         for (const [agent, id] of ids) {
             db.run("INSERT INTO parax_agents VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, NULL, NULL, 0)",
                 [id, userId, now, agent, getHostConfig(agent).displayName, ids.get(DEFAULT_EXTERNAL_AGENT[agent])!]);
         }
-        hosts = query.all();
+        agents = query.all();
     }
     const results = [];
     for (const list of prepared) {
-        const owner = hosts.find(row => row.code === list.agent)!;
+        const owner = agents.find(row => row.code === list.agent)!;
         if (scope ? scope !== "all" && scope !== list.agent : owner.catalog_initialized) {
             continue;
         }
-        const group = matchCatalog(db, hosts, list);
+        const group = matchCatalog(db, agents, list);
         replaceModels(db, owner, group, userId, now);
         if (!owner.catalog_initialized) {
             db.run("UPDATE parax_agents SET catalog_initialized = 1, updated_by = ?, updated_at = ? WHERE id = ?", [userId, now, owner.id]);
@@ -573,7 +574,7 @@ export function applyCatalogs(db: Database, prepared: AgentCatalog[], scope?: Ag
     if (change) {
         const {agent, action} = change;
         const code = change.code.trim();
-        const owner = hosts.find(row => row.code === agent)!;
+        const owner = agents.find(row => row.code === agent)!;
         const model = db.query<Pick<AgentModelRow, "id" | "source">, [string, string]>(
             "SELECT id, source FROM parax_agent_models WHERE agent_id = ? AND lower(trim(code)) = lower(?)").get(owner.id, code);
         checkModelChange(change, model);
