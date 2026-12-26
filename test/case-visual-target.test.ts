@@ -106,6 +106,12 @@ Then the API returns HTTP 404
         expect(checkCaseVisualTargets(plain, [])).toEqual([]);
     });
 
+    test("keeps a list example from satisfying approved image coverage", () => {
+        const example = ["10. ~~~", `    <!-- parax-visual-target: ${READY} -->`, "    ~~~"].join("\n");
+        const content = WITH_TARGETS.replace(`<!-- parax-visual-target: ${READY} -->`, example);
+        expect(checkCaseVisualTargets(content, [READY, EMPTY])).toEqual([`Approved visual target has no CASE scenario: ${READY}`]);
+    });
+
     test("ignores example headings and markers in fences and doc strings", () => {
         for (const [open, close] of [['"""', '"""'], ['"""json', '"""'], ['""" json', '"""'], ['"""text/plain; charset="utf-8"', '"""'], ["```", "```"], ["~~~~", "~~~~"]]) {
             const example = [open, "### S7: Example", `<!-- parax-visual-target: ${CHECKOUT} -->`, close];

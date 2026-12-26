@@ -329,7 +329,7 @@ PLAN_TEMP      complete staged revision returned by prepare-revision
 PLAN_SNAPSHOT  latest strict read-revision result
 ```
 
-`PLAN_SNAPSHOT` 是本轮评审的问题、约束和方案来源。可选语义节点可以缺席；节点一旦出现，就必须有非空正文，空正文由严格 reader 拒绝。内容单薄但结构合法的 Plan 可以进入评审。
+`PLAN_SNAPSHOT` 是本轮评审的问题、约束和方案来源。按 [Formal Plan](plan-doc.md#formal-plan) 读取可选基础正文：缺席时返回 `null`，显式空串 `""` 保留标题并按原值读回；拒绝纯空白字符串和非法类型。结构化节点仍按各自格式校验，`## PARAX REVIEW REPORT` 必须有正文。内容单薄但结构合法的 Plan 可以进入评审。
 
 上游输入：工程评审只读取下表中的上游产物。正式 Plan 由 `/plan` 创建；`/plan-review`、`/plan-design-review`、`/plan-case-review` 及获准写回 Plan 的 Consultation/Shotgun 分支只原地修订选定的 `PLAN_FILE`，不创建新的 Plan。HTML 和页面 Review 只读 Plan，不参与修订。工程评审沿用公共选择返回的准确路径，不因为上游另写了设计或报告产物而重新选 Plan。Plan 中的固定节点都经 `read-published` 和 `read-revision` 严格解析后提供，结构不合法时直接报错停止，不会读到半截内容。
 

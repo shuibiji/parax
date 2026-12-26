@@ -170,7 +170,7 @@ function approve(fx: Fixture, label: string, direction: string) {
  * @param mockups 本轮确认的最终图片列表
  */
 function merge(fx: Fixture, mockups: ReturnType<typeof approve>[]): void {
-    const input = marker(ok(fx, block(SECTION, "approved-mockups.XXXXXXXX.json")), "APPROVED_MOCKUPS_INPUT");
+    const input = marker(ok(fx, block(SECTION, "APPROVED_MOCKUPS_INPUT=$(")), "APPROVED_MOCKUPS_INPUT");
     writeFileSync(input, JSON.stringify({mockups}));
     const result = ok(fx, block(SECTION, "parax-plan.ts replace-mockups"), {APPROVED_MOCKUPS_INPUT: input});
     expect(existsSync(input)).toBe(true);
@@ -276,9 +276,9 @@ describe("plan-design-review executable production prose", () => {
         const fx = fixture();
         const group = block(MAIN, "DESIGN_DIR: %s").replace("<screen-name>", "checkout")
             .replace("<group-number>", "1").replace("<space-separated reserved group names>", "").replace("<known-same-day-group-or-empty>", "");
-        const input = block(SECTION, "approved-mockups.XXXXXXXX.json");
+        const input = block(SECTION, "APPROVED_MOCKUPS_INPUT=$(");
         for (const result of [run(fx, group, {SLUG: ""}), run(fx, group, {PARAX_STATE_ROOT: join(fx.repo, "README.md")}),
-            run(fx, input, {PARAX_STATE_ROOT: join(fx.repo, "README.md")}), run(fx, `mktemp() { return 23; }\n${input}`)]) {
+            run(fx, input, {PARAX_STATE_ROOT: join(fx.repo, "README.md")}), run(fx, `bun() { return 23; }\n${input}`)]) {
             expect(result.status).not.toBe(0);
             expect(result.stdout).toBe("");
         }

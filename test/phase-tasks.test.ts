@@ -728,6 +728,24 @@ describe("phase task aggregation", () => {
         expect(projectRows(fx.directory, "SELECT * FROM parax_phase_tasks ORDER BY rowid")).toEqual(history);
     });
 
+    test("requires every named phase before rewriting a staged Plan and accepts published empty runs", () => {
+        const fx = fixture();
+        const staged = stagePlan(fx);
+        const before = readFileSync(staged, "utf8");
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        const phases = ["plan-review", "plan-case-review"];
+        const missing = run(fx, "aggregate-staged", fx.plan, staged, ...phases);
+        expect(missing.status).toBe(1);
+        expect(missing.stderr).toBe("phase-tasks: missing current phase batch for plan-case-review\n");
+        expect(readFileSync(staged, "utf8")).toBe(before);
+
+        expect(run(fx, "publish", "plan-case-review", fx.plan, fx.plan).status).toBe(0);
+        const empty = run(fx, "aggregate-staged", fx.plan, staged, ...phases);
+        expect(empty.status, empty.stderr).toBe(0);
+        expect(empty.stdout).toBe("PHASE_TASKS_AGGREGATED=empty\n");
+        expect(readFileSync(staged, "utf8")).toContain("_No tasks emitted from any review phase for this Plan._");
+    });
+
     test("rejects an unknown applicability phase before changing the staged Plan", () => {
         const fx = fixture();
         const staged = stagePlan(fx);
@@ -931,6 +949,13 @@ describe("phase task aggregation", () => {
         expect(run(fx, "publish", "plan-eng-review", otherPlan, otherPlan).status).toBe(0);
         const staged = stagePlan(fx);
 
+        const before = readFileSync(staged, "utf8");
+        for (const phase of ["plan-case-review", "plan-design-review", "plan-eng-review"]) {
+            const result = run(fx, "aggregate-staged", fx.plan, staged, "plan-review", phase);
+            expect(result.status).toBe(1);
+            expect(result.stderr).toBe(`phase-tasks: missing current phase batch for ${phase}\n`);
+            expect(readFileSync(staged, "utf8")).toBe(before);
+        }
         const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
 
         expect(aggregate.status, aggregate.stderr).toBe(0);
@@ -1143,7 +1168,7 @@ describe("emitted phase aggregation commands", () => {
         const expected = phases.filter((phase) => uiScope === "yes" || phase !== "plan-design-review");
         expect(taskRuns(fx)).toEqual([]);
         const combined = readFileSync(staged, "utf8");
-        for (const phase of expected.filter((phase) => phase !== "plan-eng-review")) {
+        for (const phase of expected.filter((candidate) => candidate !== "plan-eng-review")) {
             expect(combined).toContain(`${phase} task`);
         }
         expect(combined.includes("plan-design-review task")).toBe(uiScope === "yes");

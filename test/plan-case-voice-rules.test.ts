@@ -41,7 +41,7 @@ function voiceContext(host: Host, skillName: string): BuildContext {
         runtimeRootVar: "${PARAX_ROOT}",
         binDir: "${PARAX_ROOT}/bin/",
         hostName: host,
-        model: host,
+        model: getHostConfig(host).defaultModel,
     };
 }
 
@@ -54,7 +54,7 @@ function voiceContext(host: Host, skillName: string): BuildContext {
  */
 function renderFile(relativePath: string, skill: string, host: Host): string {
     const template = readFileSync(join(ROOT, relativePath), "utf8");
-    return renderTemplate(template, skill, host === "agy" ? {...getHostConfig("claude"), name: host} : getHostConfig(host));
+    return renderTemplate(template, skill, getHostConfig(host));
 }
 
 /**
@@ -65,7 +65,7 @@ function renderFile(relativePath: string, skill: string, host: Host): string {
  * @returns 渲染产物
  */
 function renderText(template: string, skill: string, host: Host): string {
-    return renderTemplate(template, skill, host === "agy" ? {...getHostConfig("claude"), name: host} : getHostConfig(host));
+    return renderTemplate(template, skill, getHostConfig(host));
 }
 
 /**

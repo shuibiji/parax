@@ -1098,7 +1098,12 @@ Create the transient batch input and retain the path:
 
 ```bash
 mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp" || exit $?
-AUTOPLAN_REVIEW_INPUT=$(mktemp "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/autoplan-review.XXXXXXXX.json") || exit $?
+AUTOPLAN_REVIEW_INPUT=$(bun -e '
+import {writeFileSync} from "node:fs";
+import {join} from "node:path";
+const path = join(process.argv[1], "autoplan-review." + crypto.randomUUID() + ".json");
+writeFileSync(path, "", {flag: "wx", mode: 0o600});
+console.log(path);' "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp") || exit $?
 printf 'AUTOPLAN_REVIEW_INPUT=%s\n' "$AUTOPLAN_REVIEW_INPUT"
 ```
 

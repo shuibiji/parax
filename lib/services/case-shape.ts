@@ -29,24 +29,29 @@ const GROUP_HEADING = /^ {0,3}(?:#{1,2}(?:[ \t]|$)|#{4,6}[ \t]+Independent Revie
 /**
  * 标记 Markdown 围栏和 Gherkin 文档字符串内的非结构行
  * @param lines CASE 文本行
+ * @param problems 结构校验时收集未闭合块的问题
  * @returns 每行是否忽略结构解析
  */
-export function inertLines(lines: readonly string[]): boolean[] {
+export function inertLines(lines: readonly string[], problems?: CaseShapeProblem[]): boolean[] {
     const inert: boolean[] = [];
-    let fence: {char: string; len: number} | null = null;
+    let fence: {char: string; len: number; indent: number} | null = null;
     let inDocString = false;
     for (const line of lines) {
-        const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        const marker: RegExpExecArray | null = (fence === null
+            ? /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})?)(`{3,}|~{3,})(.*)$/
+            : /^( *)(`{3,}|~{3,})(.*)$/).exec(line);
         const isDocDelimiter = inDocString ? /^\s*"""\s*$/.test(line) : /^\s*"""(?!.*""")/.test(line);
-        if (fenceMatch && !inDocString) {
-            const char = fenceMatch[1]![0]!;
-            const len = fenceMatch[1]!.length;
+        if (marker && !inDocString) {
+            const prefix: string = marker[1]!;
+            const token: string = marker[2]!;
             if (fence === null) {
-                fence = {char, len};
-                inert.push(true);
-                continue;
-            }
-            if (char === fence.char && len >= fence.len && fenceMatch[2]!.trim() === "") {
+                if (token[0] !== "`" || !marker[3]!.includes("`")) {
+                    fence = {char: token[0]!, len: token.length, indent: prefix.trim() ? prefix.length : 0};
+                }
+            } else if (
+                token[0] === fence.char && token.length >= fence.len && !marker[3]!.trim()
+                && prefix.length >= fence.indent && prefix.length <= fence.indent + 3
+            ) {
                 fence = null;
                 inert.push(true);
                 continue;
@@ -58,6 +63,9 @@ export function inertLines(lines: readonly string[]): boolean[] {
             continue;
         }
         inert.push(fence !== null || inDocString);
+    }
+    if (fence !== null || inDocString) {
+        problems?.push({block: null, problem: fence ? "Unclosed Markdown fence" : "Unclosed doc string"});
     }
     return inert;
 }
@@ -107,7 +115,7 @@ function blocks(lines: readonly string[], inert: readonly boolean[]): Block[] {
 export function checkCaseShape(text: string): CaseShapeProblem[] {
     const problems: CaseShapeProblem[] = [];
     const lines = text.split(/\r?\n/);
-    const inert = inertLines(lines);
+    const inert = inertLines(lines, problems);
     const groups: string[] = [];
     const scenarioHeadings: Array<{line: number; title: string; id: number | null}> = [];
     for (const [index, line] of lines.entries()) {

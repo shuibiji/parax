@@ -281,14 +281,16 @@ describe("review-log write and read round trip", () => {
         }
     });
 
+    test.each(["plan", "findings"])("reports the missing outside-voice field %s", (field) => {
+        const record = planReviewOutsideVoiceRecord();
+        delete record[field];
+        const result = write(JSON.stringify(record));
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.trim()).toEndWith(`outside-voice record requires ${field}`);
+    });
+
     test("rejects invalid Plan Review Outside Voice bindings", () => {
-        const missingPlan = planReviewOutsideVoiceRecord();
-        delete missingPlan.plan;
-        const missingFindings = planReviewOutsideVoiceRecord();
-        delete missingFindings.findings;
         const invalid = [
-            missingPlan,
-            missingFindings,
             planReviewOutsideVoiceRecord({source: "unavailable"}),
             planReviewOutsideVoiceRecord({status: "clean"}),
             {

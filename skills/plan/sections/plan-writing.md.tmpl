@@ -64,7 +64,7 @@ If this attempt's exact reference is known, use `read-published` to match its ti
 If publication remains unconfirmed, stop without guessing the newest Plan or repeating the write. Retry only after confirming nothing was written and resolving the cause.
 
 **Spec Review statistic.** When at least one review round returned a usable result, write one statistic after
-publication is confirmed. Use Write to stage the closed metrics object as `SPEC_REVIEW_INPUT` under
+publication is confirmed. Use the host's file editor to stage the closed metrics object as `SPEC_REVIEW_INPUT` under
 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`, using the actual values for all five fields:
 
 ```json

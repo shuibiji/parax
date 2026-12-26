@@ -384,7 +384,7 @@ export function publishPhaseTaskBatch(phaseName: string, rawPlanRef: string, sou
  * @param planKey 选定的方案编号
  * @param branch 当前分支
  * @param commits 最近提交集合
- * @param phases 本次适用阶段
+ * @param phases 显式指定的必跑阶段，留空时汇总所有适用批次
  * @returns 去重排序后的计划任务输入
  */
 function selectTasks(
@@ -394,15 +394,21 @@ function selectTasks(
     commits: ReadonlySet<string>,
     phases: readonly PlanReviewPhase[],
 ): ImplementationTaskDraft[] {
+    const applicablePhases = phases.length === 0 ? PLAN_REVIEW_PHASES : phases;
     const applicable = taskBatches.filter((batch) => (
         batch.metadata.plan === planKey
         && batch.metadata.branch === branch
         && commits.has(batch.metadata.commit)
-        && phases.includes(batch.metadata.phase)
+        && applicablePhases.includes(batch.metadata.phase)
     ));
     const latest = new Map<PlanReviewPhase, PhaseTaskBatch>();
     for (const batch of applicable) {
         latest.set(batch.metadata.phase, batch);
+    }
+    for (const phase of phases) {
+        if (!latest.has(phase)) {
+            throw new Error(`missing current phase batch for ${phase}`);
+        }
     }
     return mergeTasks([...latest.values()].map((batch) => ({
         phase: batch.metadata.phase,
@@ -485,7 +491,7 @@ function aggregateBatches(
         }
         tasks = mergeTasks(groups);
     } else {
-        const phases = operands.length === 0 ? PLAN_REVIEW_PHASES : operands.map(parsePhase);
+        const phases = operands.map(parsePhase);
         const planKey = basename(planRef);
         const history = withProjectRead(paraxStateRoot(), parsePlanRef(planRef).slug, (db, id) =>
             batches(db, id, "p.plan_key = ?", [planKey])) ?? [];

@@ -128,7 +128,7 @@ PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-Compare the returned fields before changing the CASE. For a scenario-only change skip the Plan write. For unchanged text, stage the full saved body too. The writer checks all approved images and reuses an unchanged row. For every save, use the host's Write tool for the complete authorized semantic input, never for the formal CASE:
+Compare the returned fields before changing the CASE. For a scenario-only change skip the Plan write. For unchanged text, stage the full saved body too. The writer checks all approved images and reuses an unchanged row. For every save, use the host's file editor for the complete authorized semantic input, never for the formal CASE:
 
 ```bash
 CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"

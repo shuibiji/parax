@@ -76,6 +76,23 @@ describe("plan-case-review production shape validator", () => {
         }
     });
 
+    test.each(["- ", "* ", "+ ", "1. ", "12) "])("ignores steps inside a fence opened with %s", (prefix) => {
+        const indent = " ".repeat(prefix.length);
+        const example = [prefix + "```gherkin", indent + "Then example", indent + "```"].join("\n");
+        expect(validate(VALID.replace(/^Then .+$/m, example)).stderr).toContain("Missing Then");
+        expect(validate(VALID.replace("When the value", `${example}\nWhen the value`)).status).toBe(0);
+    });
+
+    test.each([
+        ["```text", "Markdown fence"],
+        ["- ~~~\n~~~", "Markdown fence"],
+        ['"""json', "doc string"],
+    ])("rejects an unclosed example after a valid scenario: %s", (open, kind) => {
+        const result = validate(`${VALID}${open}\n### S2: Incomplete\nGiven x\n`);
+        expect(result.status).toBe(2);
+        expect(result.stderr.trim()).toBe(`INVALID_CASE: Unclosed ${kind}`);
+    });
+
     test.each(['"""json', '""" json', '"""text/plain; charset="utf-8"'])("ignores doc strings opened by %s until a bare delimiter", (open) => {
         const example = [open, '"""text', "### S9: Example", "Then example", '"""'].join("\n");
         const result = validate(VALID.replace("When the value", `${example}\n"""inline"""\nWhen the value`));

@@ -497,7 +497,7 @@ describe("formal Plan publication", () => {
             ...["", " Two words", "Two words ", "Two\nwords"].map((invalidTitle) => ({
                 value: {...planInput(), title: invalidTitle}, error: "title",
             })),
-            {value: {...planInput(), reviewerConcerns: "  "}, error: "reviewerConcerns"},
+            {value: {...planInput(), reviewerConcerns: "  "}, error: "INVALID_PLAN_INPUT: reviewerConcerns must be null, an empty string, or a string with non-whitespace content"},
             {
                 value: {...planInput(), extra: true},
                 error: "expected only title",
@@ -515,7 +515,7 @@ describe("formal Plan publication", () => {
             },
             {
                 value: {...planInput(), problemStatement: false},
-                error: "problemStatement must be a non-empty string or null",
+                error: "INVALID_PLAN_INPUT: problemStatement must be null, an empty string, or a string with non-whitespace content",
             },
         ];
         for (const entry of cases) {

@@ -6,10 +6,12 @@ import {spawnSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
+import {PLAN_BASE_SECTION_FIELDS} from "../lib/services/plan.ts";
 import type {BuildContext} from "../scripts/resolvers";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
+import {planProject, projectRows} from "./helpers/artifact-handoff.ts";
 
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
@@ -118,16 +120,18 @@ describe("generated engineering outside-voice ledger command", () => {
             /**
              * 在临时测试仓库里执行命令
              * @param command 要执行的命令
+             * @param input 命令的标准输入
              */
-            const run = (command: string) => spawnSync("bash", ["-c", command], {cwd: repo, env, encoding: "utf8"});
+            const run = (command: string, input?: string) => spawnSync("bash", ["-c", command], {cwd: repo, env, input, encoding: "utf8"});
             expect(run("git init -q -b main && git add README.md && git commit -qm seed").status).toBe(0);
-            const slugResult = run('bun "$PARAX_ROOT/bin/parax-slug.ts"');
-            expect(slugResult.status, slugResult.stderr).toBe(0);
-            const slug = slugResult.stdout.trim();
-            const project = join(env.PARAX_STATE_ROOT!, "projects", slug);
-            mkdirSync(project, {recursive: true});
-            const plan = join(project, `${slug}-main-plan-20260910-000000.md`);
-            writeFileSync(plan, "# Plan\n\n## Problem Statement\nImprove the sample queue.\n");
+            const published = run('bun "$PARAX_ROOT/bin/parax-plan.ts" publish', JSON.stringify({
+                ...Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field]) => [field, null])),
+                title: "Sample queue", problemStatement: "Improve the sample queue.",
+                independentReviewEvidence: null, reviewerConcerns: null,
+            }));
+            expect(published.status, published.stderr).toBe(0);
+            const plan = published.stdout.match(/^PLAN_PUBLISHED=(.+)$/m)![1]!;
+            const project = planProject(env, plan);
             const command = [...genOutsideVoice({...ctx, skillName: "plan-eng-review"}).matchAll(/```bash\n([\s\S]*?)```/g)]
                 .map((match) => match[1]!).find((value) => value.includes('"type":"outside-voice"'))!
                 .replace('"clean|issues_found"', '"issues_found"').replace("<basename>", basename(plan))
@@ -140,6 +144,9 @@ describe("generated engineering outside-voice ledger command", () => {
             expect(records).toHaveLength(1);
             expect(records[0]).toMatchObject({type: "outside-voice", status: "issues_found", plan: basename(plan),
                 phase: "plan-eng-review", host: "claude", agent: "codex", source: "codex-only", findings: 2, consensus_confirmed: 0, consensus_disagree: 0});
+            expect(projectRows(project, `SELECT r.plan_id, p.plan_key FROM parax_reviews r
+                LEFT JOIN parax_plans p ON p.id = r.plan_id WHERE r.kind = 'outside-voice'`))
+                .toEqual([{plan_id: expect.any(String), plan_key: basename(plan)}]);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }

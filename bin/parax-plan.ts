@@ -215,14 +215,14 @@ function readEngFailureModeDrafts(path: string): EngFailureMode[] {
  * 校验可选计划正文节点
  * @param value 待校验的正文值
  * @param field 错误中使用的字段名
- * @returns 空值或经过校验的非空正文
+ * @returns 缺席时返回 null，显式空串和含非空白字符的正文原样返回
  */
 function parseNullablePlanSection(value: unknown, field: string): string | null {
     if (value === null) {
         return null;
     }
     if (typeof value !== "string" || (value !== "" && value.trim() === "")) {
-        throw new Error(`INVALID_PLAN_INPUT: ${field} must be a non-empty string or null`);
+        throw new Error(`INVALID_PLAN_INPUT: ${field} must be null, an empty string, or a string with non-whitespace content`);
     }
     return value;
 }

@@ -90,8 +90,8 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         statuses: ["clean", "issues_found"],
     },
     "outside-voice": {
-        required: ["source", "phase", "consensus_confirmed", "consensus_disagree"],
-        optional: ["plan", "findings", ...VOICE_FIELDS],
+        required: ["source", "phase", "consensus_confirmed", "consensus_disagree", "plan", "findings"],
+        optional: VOICE_FIELDS,
         statuses: ["clean", "issues_found"],
     },
     "adversarial-review": {
@@ -256,9 +256,6 @@ function reviewPlanError(record: Record<string, unknown>): string {
         return !hasPlan || validPlan
             ? ""
             : `plan-bound ${type} record requires a canonical plan basename`;
-    }
-    if (type === "design-review-lite" && hasPlan) {
-        return "design-review-lite record must not carry a plan";
     }
     return "";
 }
@@ -593,11 +590,6 @@ function reviewVoiceError(record: Record<string, unknown>, type: string): string
         }
     }
     if (type === "outside-voice") {
-        const hasPlan = Object.hasOwn(record, "plan");
-        const hasFindings = Object.hasOwn(record, "findings");
-        if (!hasPlan || !hasFindings) {
-            return `${record["phase"]} outside-voice record requires plan and findings`;
-        }
         if (record["source"] === "unavailable") {
             return `${record["phase"]} outside-voice record cannot persist unavailable source`;
         }
