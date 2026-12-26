@@ -560,38 +560,45 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         http_proxy: "http://d.test", https_proxy: "http://e.test", all_proxy: "http://f.test", no_proxy: "b.test",
     };
 
-    test("routes Browser through its CLI and owns the complete visual comparison lifecycle", async () => {
+    /**
+     * 在独立的 Bun 进程中运行用例，避免代理设置影响后续请求
+     * @param name 用例名称
+     * @param verify 子进程执行的测试逻辑
+     */
+    function testWithCompareEnv(name: string, verify: () => Promise<void>) {
+        if (process.env.PARAX_QA_COMPARE_TEST === name) {
+            test(name, verify);
+            return;
+        }
+        test(name, () => {
+            const result = Bun.spawnSync([process.execPath, "test", import.meta.path, "-t", name], {
+                env: {...process.env, ...compareEnv, PARAX_QA_COMPARE_TEST: name},
+                stderr: "inherit",
+            });
+            expect(result.exitCode).toBe(0);
+        });
+    }
+
+    testWithCompareEnv("routes Browser through its CLI and owns the complete visual comparison lifecycle", async () => {
         const {fx, run, visualDir, screenshot, comparisons, calls, runProcess, context} = visualFixture();
         const browserEnv = {PARAX_BROWSER_CDP_ENDPOINT: "http://127.0.0.1:9222", PARAX_BROWSER_HEADLESS: "1",
             PARAX_BROWSER_REPO_ROOT: fx.root, XDG_RUNTIME_DIR: fx.root};
-        const previous = Object.entries({...browserEnv, ...compareEnv}).map(([key]) => [key, process.env[key]] as const);
-        Object.assign(process.env, browserEnv, compareEnv);
-        let visual;
-        try {
-            const browser = await executeQaRecord({
-                id: "browser-snapshot", kind: "browser", scope: "browser", required: true,
-                argv: ["snapshot"], effect: "read", expected: {exitCode: 0, stdoutIncludes: ["snapshot"]},
-            }, context, {runProcess});
-            expect(browser.status).toBe("PASS");
-            expect(calls[0]!.env).toMatchObject(browserEnv);
-            visual = await executeQaRecord({
-                id: "visual-compare", kind: "visual", scope: "visual", required: true, comparisons,
-            }, context, {runProcess});
-            const command = {id: "env", kind: "command" as const, scope: "cli", required: true, effect: "read" as const, cwd: fx.root,
-                argv: [process.execPath, "-e", `process.exit(Number(${JSON.stringify(Object.keys(compareEnv))}.some(key => process.env[key] !== undefined)))`],
-                expected: {exitCode: 0}};
-            expect((await executeQaRecord(command, context)).status).toBe("PASS");
-            await expect(executeQaRecord({...command, env: ["http_proxy"]}, context))
-                .rejects.toThrow("QA command environment name is not allowed: http_proxy");
-        } finally {
-            for (const [key, value] of previous) {
-                if (value === undefined) {
-                    delete process.env[key];
-                } else {
-                    process.env[key] = value;
-                }
-            }
-        }
+        Object.assign(process.env, browserEnv);
+        const browser = await executeQaRecord({
+            id: "browser-snapshot", kind: "browser", scope: "browser", required: true,
+            argv: ["snapshot"], effect: "read", expected: {exitCode: 0, stdoutIncludes: ["snapshot"]},
+        }, context, {runProcess});
+        expect(browser.status).toBe("PASS");
+        expect(calls[0]!.env).toMatchObject(browserEnv);
+        const visual = await executeQaRecord({
+            id: "visual-compare", kind: "visual", scope: "visual", required: true, comparisons,
+        }, context, {runProcess});
+        const command = {id: "env", kind: "command" as const, scope: "cli", required: true, effect: "read" as const, cwd: fx.root,
+            argv: [process.execPath, "-e", `process.exit(Number(${JSON.stringify(Object.keys(compareEnv))}.some(key => process.env[key] !== undefined)))`],
+            expected: {exitCode: 0}};
+        expect((await executeQaRecord(command, context)).status).toBe("PASS");
+        await expect(executeQaRecord({...command, env: ["http_proxy"]}, context))
+            .rejects.toThrow("QA command environment name is not allowed: http_proxy");
         expect(calls[2]!.env).toMatchObject(compareEnv);
         for (const call of [calls[0]!, calls[1]!, calls[3]!]) {
             expect(Object.keys(compareEnv).filter(name => name in call.env)).toEqual([]);
@@ -769,7 +776,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         expect(record.evidence.map((item) => item.kind)).toEqual(["execution"]);
     });
 
-    test("runs QA init and visual execution against exact approved Plan paths", async () => {
+    testWithCompareEnv("runs QA init and visual execution against exact approved Plan paths", async () => {
         const fx = fixture(true);
         const initial = readQaRun(fx.runDir);
         const runtimeRoot = join(import.meta.dir, "..");
@@ -805,22 +812,9 @@ const names = ${JSON.stringify(Object.keys(compareEnv))};
 const selected = Object.fromEntries(names.map(name => [name, process.env[name]]));
 await Bun.write(process.argv[2] + ".json", JSON.stringify(selected));
 `);
-        const previous = Object.keys(compareEnv).map(key => [key, process.env[key]] as const);
-        Object.assign(process.env, compareEnv);
-        let record;
-        try {
-            record = await executeQaRecord({
-                id: "dashboard-visual", kind: "visual", scope: "visual", required: true, comparisons,
-            }, {repoRoot: fx.root, runtimeRoot, runDir});
-        } finally {
-            for (const [key, value] of previous) {
-                if (value === undefined) {
-                    delete process.env[key];
-                } else {
-                    process.env[key] = value;
-                }
-            }
-        }
+        const record = await executeQaRecord({
+            id: "dashboard-visual", kind: "visual", scope: "visual", required: true, comparisons,
+        }, {repoRoot: fx.root, runtimeRoot, runDir});
         for (const step of ["init", "compare", "finalize"]) {
             const received = JSON.parse(readFileSync(join(fx.root, `${step}.json`), "utf8"));
             expect(received).toEqual(step === "compare" ? compareEnv : {});

@@ -48,7 +48,7 @@ function unsafeDiffBases(text: string): string[] {
         }
         if (
             /^ \|\| DIFF_BASE=''/.test(after)
-            || /^ \|\| \{\n[ \t]+printf '[^'\n]*' "\$\?" >&2\n[ \t]+DIFF_BASE=""\n[ \t]*\}(?:\n|$)/.test(after)
+            || /^ \|\| \{\n(?:> )?[ \t]+printf '[^'\n]*' "\$\?" >&2\n(?:> )?[ \t]+DIFF_BASE=""\n(?:> )?[ \t]*\}(?:\n|$)/.test(after)
         ) {
             continue;
         }
@@ -77,6 +77,14 @@ describe("branch diff base fallbacks", () => {
     test("rejects a failed lookup used as an empty diff", () => {
         const command = "DIFF_BASE=$(git merge-base main HEAD)";
         expect(unsafeDiffBases(`${command}\ngit diff \"$DIFF_BASE\"`)).toEqual([command]);
+    });
+
+    test("rejects a quoted merge-base failure handler without a reset", () => {
+        const command = "DIFF_BASE=$(git merge-base main HEAD)";
+        const quoted = `> ${command} || {
+>   printf 'git merge-base failed (exit %s)\\n' "$?" >&2
+> }`;
+        expect(unsafeDiffBases(quoted)).toEqual([command]);
     });
 
     test("requires the local retry and its failure reset in the two-step lookup", () => {
