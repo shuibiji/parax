@@ -188,6 +188,9 @@ describe("Codex safety Skills", () => {
         const template = readFileSync(join(ROOT, "skills/careful/SKILL.md.tmpl"), "utf8");
         const claude = renderTemplate(template, "careful", getHostConfig("claude"));
         const codex = rewriteCodexSafetySkill(renderTemplate(template, "careful", getHostConfig("codex")), "careful");
+        const agy = renderTemplate(template, "careful", getHostConfig("agy"));
+        expect(agy).toContain("`PreToolUse(run_command)`");
+        expect(agy).toContain("On hosts that use `PreToolUse(Bash)`, Careful skips non-Bash events");
         expect(claude).toContain("malformed nonempty input prompts for approval");
         expect(claude).not.toMatch(/Codex|SessionEnd|careful-approve/);
         expect(codex).toContain("unidentifiable native events block without a token");
@@ -220,7 +223,12 @@ describe("Codex safety Skills", () => {
             expect(body).toContain("ending this session ends its checks but leaves the shared boundary in place");
             expect(body).not.toMatch(/4097|0700|0600|tool_input\.|permissionDecision/);
         }
-        const slug = claude.indexOf('bun "${PARAX_ROOT}/bin/parax-slug.ts"');
+        const slug = claude.indexOf('PARAX_STATE_ROOT="$STATE_ROOT" bun "${PARAX_ROOT}/bin/parax-slug.ts"');
+        for (const body of [claude, codex]) {
+            expect(body).toContain("If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax`");
+            expect(body).toContain("current `conversationId`, `slug` and absolute `state_root`");
+        }
+        expect(codex).toContain("the current session, project and absolute state root");
         expect(slug).toBeGreaterThan(claude.indexOf("### Choose the directory"));
         expect(slug).toBeLessThan(claude.indexOf('parax-freeze.ts" set'));
         expect(claude).not.toMatch(/Codex|apply_patch|SessionEnd|additionalContext/);
@@ -241,6 +249,10 @@ describe("Codex safety Skills", () => {
         );
         expect(claude).toContain("set by `/parax:freeze`");
         expect(claude).toContain("Normal Write/Edit checks");
+        for (const body of [claude, codex]) {
+            expect(body).toContain("If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax`");
+            expect(body).toContain("A nonempty value must be absolute");
+        }
         expect(codex).toContain("set by `$parax-freeze`");
         expect(codex).toContain("Normal apply_patch checks");
         expect(claude).not.toMatch(/apply_patch|Codex|safety-hook/);

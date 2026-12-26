@@ -53,6 +53,23 @@ describe("Careful documented MEDIUM families", () => {
         }
     });
 
+    test.each([
+        ["git push -fu origin topic", "force-push"],
+        ["git push -uf origin topic", "force-push"],
+        ["git checkout -- .", "uncommitted"],
+        ["docker rm -f=1 box", "Docker"],
+        ['docker rm -f="1" box', "Docker"],
+        ["docker rm -fv box", "Docker"],
+        ["docker rm -vf box", "Docker"],
+        ["docker rm --force box", "Docker"],
+        ["docker rm --force=true box", "Docker"],
+    ])("asks for the equivalent command %s", (command, reason) => {
+        const result = decision(command);
+        expect(result.permissionDecision).toBe("ask");
+        expect(result.permissionDecisionReason).toContain(reason);
+        expect(result.permissionDecisionReason).toContain(command);
+    });
+
     for (const {row, command, reason} of PROMISED) {
         test(`enforces the documented ${row} family`, () => {
             const result = decision(command);

@@ -60,12 +60,15 @@ const DESCRIPTION_URLS = new RegExp(String.raw`\((${PAGE_URL})\)(?=[\s,.;:!?]|$)
  */
 function credentialFields(browser: boolean): RegExp {
     const bare = browser ? String.raw`[^\s,;]+` : String.raw`[^\s,;&#]+`;
+    const prefix = browser ? "" : String.raw`(?:\w*_)?`;
+    const name = String.raw`(?:Bearer[ \t]+)?${prefix}(?:authorization|cookie|password|secret|session|token|api[-_]?key|private[-_]?key)`;
+    // 空赋值后紧跟另一项凭据时，留给下一次匹配处理
+    const boundary = browser ? "" : String.raw`(?![ \t]+${name}[ \t]*[:=])`;
     return new RegExp(
         String.raw`\b[a-z][a-z0-9+.-]*://${URL_BODY}`
         + String.raw`|\b((?:set-)?cookie|authorization)[ \t]*:[^\r\n]*`
         + (browser ? "|" : "|\\b")
-        + String.raw`((?:Bearer[ \t]+)?(?:authorization|cookie|password|secret|session|token|api[-_]?key|private[-_]?key))`
-        + String.raw`\b[ \t]*[:=][ \t]*(?:(?:Bearer|Basic)[ \t]+)?`
+        + String.raw`(${name})\b[ \t]*[:=]${boundary}[ \t]*(?:(?:Bearer|Basic)[ \t]+)?`
         + String.raw`(?:${QUOTED_VALUE}|${bare})`
         + String.raw`|\b(Bearer)[ \t]+[A-Za-z0-9._~+/-]+=*`,
         "gi",

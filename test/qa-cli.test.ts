@@ -183,6 +183,25 @@ describe("QA run CLI", () => {
         );
     });
 
+    test("redacts underscore-delimited credentials in command assertions and evidence", () => {
+        const fx = fixture();
+        const init = cli(fx, ["init"], {owner: "qa", scopeLabels: ["cli"], requestedTarget: "output"});
+        expect(init.exitCode, init.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(init.stdout!.toString());
+        const text = "access_token=one refresh_token=two db_password=three client_secret=four ready";
+        writeFileSync(join(fx.root, "output.txt"), text);
+        const result = cli(fx, ["record"], {type: "execute", spec: {
+            id: "output", kind: "command", scope: "cli", required: true, cwd: fx.root, effect: "read",
+            argv: [process.execPath, "-e", "process.stdout.write(await Bun.file('output.txt').text())"],
+            expected: {stdoutIncludes: [text]},
+        }}, {QA_RUN_DIR: runDir});
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        const record = JSON.parse(result.stdout!.toString());
+        const redacted = "access_token=[REDACTED] refresh_token=[REDACTED] db_password=[REDACTED] client_secret=[REDACTED] ready";
+        expect(record).toMatchObject({status: "PASS", assertions: [{passed: true, expected: redacted, actual: redacted}]});
+        expect(JSON.parse(readFileSync(record.evidence[0].path, "utf8")).stdout).toBe(redacted);
+    });
+
     test("redacts the entire quoted key value and preserves surrounding text", () => {
         const fx = fixture();
         const result = cli(fx, ["init"], {

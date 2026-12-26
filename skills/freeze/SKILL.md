@@ -55,8 +55,8 @@ Confirm that the host mounted this Skill's Edit and Write Hooks before asking fo
 directory. If the mount is missing, untrusted or failed, stop and report it. A saved
 project boundary alone does not activate a conversation.
 
-Set `STATE_ROOT` to the absolute startup `PARAX_STATE_ROOT`, or
-`$HOME/.parax` when unset. Reject an explicitly empty or relative root.
+If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax` as `STATE_ROOT`.
+Otherwise, require an absolute path and use it as `STATE_ROOT`.
 
 ### Choose the directory
 
@@ -76,9 +76,9 @@ If project detection falls back to `unknown`, stop and ask for an explicit proje
 slug before setting the boundary. Never pass that fallback as `SLUG`. An explicit
 `SLUG` or `PARAX_PROJECT_SLUG` of `unknown` remains valid.
 
-For this set, use the legal explicit `SLUG` if supplied. Otherwise, now that the user
-has selected a directory, run `bun "${PARAX_ROOT}/bin/parax-slug.ts"` in the request
-directory and use its output as `SLUG`. Keep that value for any failure inspection.
+For this set, use the legal explicit `SLUG` if supplied. Otherwise, after the user
+selects a directory, run `PARAX_STATE_ROOT="$STATE_ROOT" bun "${PARAX_ROOT}/bin/parax-slug.ts"`
+in the request directory. Use its output as `SLUG` for set and any failure inspection.
 
 ```text
 PARAX_STATE_ROOT="$STATE_ROOT" SLUG="$SLUG" bun "${PARAX_ROOT}/bin/parax-freeze.ts" set <directory-argument>

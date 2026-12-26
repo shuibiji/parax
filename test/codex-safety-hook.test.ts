@@ -2,7 +2,7 @@
  * @fileoverview 验证 Codex safety Hook 的会话激活、一次性确认和冻结边界
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {basename, join} from "node:path";
@@ -70,10 +70,11 @@ interface HookResult {
  * 执行 Codex Hook
  * @param input 官方 Hook 事件结构
  * @param overrides 环境覆盖值
+ * @param hook 安装的包装器路径
  * @returns 进程状态和输出
  */
-function runHook(input: unknown, overrides: NodeJS.ProcessEnv = {}): HookResult {
-    const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${HOOK}.cmd""`] : [HOOK];
+function runHook(input: unknown, overrides: NodeJS.ProcessEnv = {}, hook = HOOK): HookResult {
+    const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${hook}.cmd""`] : [hook];
     const result = Bun.spawnSync(args, {
         windowsVerbatimArguments: WINDOWS,
         cwd: sandbox,
@@ -184,6 +185,34 @@ describe("Codex safety control CLI", () => {
                 }
             }
         }
+    });
+
+    test("activates and approves through symlinks to the installed entries", () => {
+        const alias = join(sandbox, "linked bin");
+        symlinkSync(join(ROOT, "bin"), alias, "junction");
+        for (const [entry, action, mode] of [[SAFETY_CLI, "careful-enable", "careful"], [FREEZE_CLI, "activate", "freeze"]] as const) {
+            const command = `bun "${join(alias, basename(entry))}" ${action}`;
+            const result = output(preTool("session-a", "Bash", command));
+            const receipt = result.hookSpecificOutput as {additionalContext: string};
+            expect(JSON.parse(receipt.additionalContext)).toMatchObject({mode, active: true, session_id: "session-a"});
+        }
+        const command = "rm -r src";
+        const {token} = pending(command);
+        expect(output(preTool("session-a", "Bash", `bun "${join(alias, basename(SAFETY_CLI))}" careful-approve ${token}`))).toEqual({});
+        expect(output(preTool("session-a", "Bash", command))).toEqual({});
+    });
+
+    test("ignores exact control paths when the installed entries are missing", () => {
+        const directory = join(sandbox, "hooks/codex");
+        cpSync(join(ROOT, "hooks/codex"), directory, {recursive: true});
+        symlinkSync(join(ROOT, "lib"), join(sandbox, "lib"), "junction");
+        for (const [entry, action] of [[SAFETY_CLI, "careful-enable"], [FREEZE_CLI, "activate"], [SAFETY_CLI, "careful-approve token"]] as const) {
+            const command = `bun "${join(sandbox, "bin", basename(entry))}" ${action}`;
+            const result = runHook(preTool("session-a", "Bash", command), {}, join(directory, "safety-hook"));
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual({});
+        }
+        expect(existsSync(sessionDirectory())).toBe(false);
     });
 
     test("accepts activation and an exact approval token", () => {
@@ -443,9 +472,31 @@ describe("Codex careful hook", () => {
         expect(existsSync(join(sessionDirectory(), "approved"))).toBe(false);
     });
 
-    test("rejects relative and empty state roots for Careful and session cleanup", () => {
+    test("uses HOME for Careful and cleans only the current session with an empty state root", () => {
+        const env = {PARAX_STATE_ROOT: ""};
+        const root = join(sandbox, "home/.parax");
+        const sessions = join(root, "codex-hooks/sessions");
+        const current = join(sessions, "session-a");
+        for (const id of ["a", "b"]) {
+            const event = preTool(id, "Bash", `bun "${SAFETY_CLI}" careful-enable`);
+            expect(output(event, env)).toHaveProperty("hookSpecificOutput.additionalContext");
+            expect(readFileSync(join(sessions, `session-${id}`, "careful"), "utf8")).toBe("active\n");
+        }
+        const command = preTool("a", "Bash", "rm -rf src");
+        expect(output(command, env)).toMatchObject({decision: "block"});
+        const {token} = JSON.parse(readFileSync(join(current, "pending.json"), "utf8"));
+        expect(output(preTool("a", "Bash", `bun "${SAFETY_CLI}" careful-approve ${token}`), env)).toEqual({});
+        expect(output(command, env)).toEqual({});
+        const boundary = writeFreezeBoundary(SLUG, sandbox, sandbox, {PARAX_STATE_ROOT: root});
+        expect(output({session_id: "a", hook_event_name: "SessionEnd"}, env)).toEqual({});
+        expect(existsSync(current)).toBe(false);
+        expect(existsSync(join(sessions, "session-b/careful"))).toBe(true);
+        expect(readFileSync(boundary.path, "utf8")).toBe(`${sandbox}/\n`);
+    });
+
+    test("rejects relative state roots for Careful and session cleanup", () => {
         enable();
-        for (const root of ["state", ""]) {
+        for (const root of ["state", "   "]) {
             const env = {PARAX_STATE_ROOT: root};
             for (const command of [`bun ${SAFETY_CLI} careful-enable`, "pwd"]) {
                 expect(output(preTool("session-a", "Bash", command), env)).toEqual({
@@ -660,7 +711,7 @@ describe("Codex Freeze session scope", () => {
         expect(output(event, {SLUG: "../wrong"})).toEqual({decision: "block",
             reason: "[parax] Codex safety Hook failed: invalid project slug: ../wrong",
         });
-        for (const root of ["relative", ""]) {
+        for (const root of ["relative", "   "]) {
             expect(output(event, {PARAX_STATE_ROOT: root})).toEqual({
                 decision: "block", reason: "[parax] Codex safety Hook failed: ParaX state root must be absolute",
             });
@@ -839,16 +890,17 @@ describe("Codex Freeze session scope", () => {
 });
 
 describe("Codex Freeze request context", () => {
-    test("confirms the HOME boundary even when the system user directory differs", () => {
+    test.each([undefined, ""])("confirms the HOME boundary when the system user directory differs and the root is %j", (root) => {
         const preload = join(sandbox, "system-home.ts");
         writeFileSync(preload, `import {mock} from "bun:test";
 import * as os from "node:os";
 mock.module("node:os", () => ({...os, homedir: () => process.env.USERPROFILE}));`);
-        const env = {PARAX_STATE_ROOT: undefined, USERPROFILE: sandbox, BUN_OPTIONS: `--preload=${preload}`};
+        const env = {PARAX_STATE_ROOT: root, USERPROFILE: sandbox, BUN_OPTIONS: `--preload=${preload}`};
         const result = output(preTool("session-a", "Bash", `bun "${FREEZE_CLI}" activate`), env);
         const receipt = JSON.parse((result.hookSpecificOutput as {additionalContext: string}).additionalContext);
         const home = join(sandbox, "home");
         expect(receipt.state_root).toBe(join(home, ".parax"));
+        expect(readFileSync(join(home, ".parax/codex-hooks/sessions/session-session-a/freeze"), "utf8")).toBe("active\n");
         writeFreezeBoundary(SLUG, home, sandbox, {HOME: home});
         const patch = "*** Begin Patch\n*** Add File: outside\n+text\n*** End Patch";
         expect(output(preTool("session-a", "apply_patch", patch), env)).toMatchObject({decision: "block",

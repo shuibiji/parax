@@ -20,8 +20,8 @@ Normal Write/Edit checks add no directory restriction while the boundary is abse
 An explicit removal request authorizes only this project's clear. No prior Freeze,
 Plan or active Hook is required. Keep the request directory, startup environment
 and Bash permissions. Use the explicit project identifier if supplied; otherwise
-let the command derive it. An unset `PARAX_STATE_ROOT` uses `$HOME/.parax`; reject
-an explicitly empty or relative value. Stop if the project or location is unknown.
+let the command derive it. If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax`.
+A nonempty value must be absolute. Stop if the project or location is unknown.
 
 ```bash
 export SLUG

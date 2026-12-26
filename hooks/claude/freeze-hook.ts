@@ -3,7 +3,6 @@
  */
 import {isAbsolute} from "node:path";
 import {checkFreezeBoundary, freezeProjectSlug, freezeStatePath, readFreezeBoundary} from "../../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot} from "../../lib/config/settings.ts";
 
 /**
  * 输出宿主能识别的拒绝决定
@@ -43,7 +42,6 @@ async function main(): Promise<void> {
     if (typeof cwd !== "string" || !isAbsolute(cwd)) {
         throw new Error("request cwd must be an absolute directory");
     }
-    assertAbsoluteStateRoot();
     const slug = freezeProjectSlug(cwd);
     const boundary = readFreezeBoundary(freezeStatePath(slug));
     if (boundary !== null) {

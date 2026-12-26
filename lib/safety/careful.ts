@@ -19,7 +19,7 @@ const CLEANUP_TARGET = "(?:[^\\s;&|#()`<>]*/)?(?:node_modules|\\.next|dist|__pyc
 const SAFE_CLEANUP = new RegExp(`^\\s*rm\\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\\s+${CLEANUP_TARGET}(?:\\s+${CLEANUP_TARGET})*\\s*$`);
 
 // 强推选项只匹配当前命令中的参数
-const FORCE_PUSH = /\bgit[ \t]+push(?=[ \t]).*[ \t](?:-f\b|--force|\+\S)/;
+const FORCE_PUSH = /\bgit[ \t]+push(?=[ \t]).*[ \t](?:-(?:fu?|uf)\b|--force|\+\S)/;
 
 // 按顺序检查普通危险命令
 const MEDIUM_RULES: readonly [RegExp, string][] = [
@@ -27,9 +27,9 @@ const MEDIUM_RULES: readonly [RegExp, string][] = [
     [/\btruncate\b/i, "Destructive: SQL TRUNCATE deletes all rows from a table."],
     [FORCE_PUSH, "Destructive: git force-push rewrites remote history."],
     [/\bgit\s+reset\s+--hard\b/, "Destructive: git reset --hard discards uncommitted changes."],
-    [/\bgit\s+(?:checkout|restore)\s+\.(?=\s|[;&|]|$)/, "Destructive: discards uncommitted changes in the working tree."],
+    [/\bgit\s+(?:checkout(?:\s+--)?|restore)\s+\.(?=\s|[;&|]|$)/, "Destructive: discards uncommitted changes in the working tree."],
     [/\bkubectl\s+delete\b/, "Destructive: kubectl delete removes cluster resources."],
-    [/\bdocker\s+(?:rm\s+-f\b|system\s+prune\b)/, "Destructive: Docker force-remove or prune deletes containers, images or caches."],
+    [/\bdocker\s+(?:rm\s+(?:(?:-fv?|-vf)\b|--force(?:=(?:1|true))?(?=\s|[;&|<>]|$))|system\s+prune\b)/, "Destructive: Docker force-remove or prune deletes containers, images or caches."],
 ];
 
 /**
@@ -93,7 +93,10 @@ function highRisk(command: string, cwd: string): string | null {
     if (/[;|\n]|&&/.test(command)) {
         return null;
     }
-    const tokens = command.trim().split(/\s+/).map((token) => token.replace(/^(["'])(.*)\1$/, "$2"));
+    // 合并重定向可紧贴删除目标，引号内的同名文本仍是文件名
+    const simple = command.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|&>>?[ \t]*(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s"'\\&])+/g,
+        (part) => part.startsWith("&") ? " " : part);
+    const tokens = simple.trim().split(/\s+/).map((token) => token.replace(/^(["'])(.*)\1$/, "$2"));
     let rmStart: 0 | 1 | 2 = 0;
     if (tokens[0] === "rm") {
         rmStart = 1;
@@ -111,7 +114,7 @@ function highRisk(command: string, cwd: string): string | null {
         return null;
     }
     const args = tokens.slice(2);
-    const explicitForce = args.some((arg) => arg === "-f" || arg === "--force");
+    const explicitForce = args.some((arg) => arg === "--force" || /^-(?:fu?|uf)$/.test(arg));
     if (!explicitForce && !args.some((arg) => arg.startsWith("+"))) {
         return null;
     }

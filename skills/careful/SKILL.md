@@ -129,9 +129,9 @@ MEDIUM with the actual limitation.
 
 ## Host decisions
 
-For a non-Bash event, an inactive session, or a valid Bash event with a missing,
-empty or non-string command, Careful adds no command restriction. Other Hooks
-still apply.
+On hosts that use `PreToolUse(Bash)`, Careful skips non-Bash events, inactive
+sessions and valid Bash events with a missing, empty or non-string command.
+Other Hooks still apply. On AGY, follow the `run_command` rules above.
 
 Claude adds no restriction for PASS, asks for MEDIUM and denies HIGH. Empty input
 passes; malformed nonempty input prompts for approval. If a check fails, report

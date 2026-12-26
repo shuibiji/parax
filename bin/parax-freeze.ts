@@ -10,7 +10,7 @@ import {
     readFreezeBoundary,
     writeFreezeBoundary,
 } from "../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot, paraxStateRoot} from "../lib/config/settings.ts";
+import {paraxStateRoot} from "../lib/config/settings.ts";
 
 // Freeze 命令支持的操作
 const ACTIONS = ["activate", "set", "read", "clear"] as const;
@@ -55,15 +55,6 @@ function parseArgs(argv: readonly string[]): FreezeArgs {
 }
 
 /**
- * 返回当前项目标识
- * @returns 显式环境值或仓库推导值
- */
-function currentSlug(): string {
-    assertAbsoluteStateRoot();
-    return freezeProjectSlug(process.cwd());
-}
-
-/**
  * 执行 Freeze 状态命令
  * @param args 已解析参数
  */
@@ -72,7 +63,7 @@ function dispatch(args: FreezeArgs): void {
         process.stdout.write(`${JSON.stringify({requested: true})}\n`);
         return;
     }
-    const slug = currentSlug();
+    const slug = freezeProjectSlug(process.cwd());
     if (args.action === "set") {
         process.stdout.write(`${JSON.stringify(writeFreezeBoundary(
             slug,
@@ -111,7 +102,7 @@ async function main(): Promise<void> {
                 process.exitCode = 1;
                 return;
             }
-            const slug = currentSlug();
+            const slug = freezeProjectSlug(process.cwd());
             freezeStatePath(slug);
             console.log(JSON.stringify({mode: "freeze", active: true, conversationId, slug, state_root: paraxStateRoot()}));
             return;

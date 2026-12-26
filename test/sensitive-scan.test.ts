@@ -38,6 +38,17 @@ test("QA redaction preserves JSON formatting and numeric values outside the mess
     expect(redactText(value)).toBe(value.replace("private", "[REDACTED]"));
 });
 
+test("QA redacts underscore-delimited credentials and preserves ordinary assignments", () => {
+    const input = `access_token=one refresh_token='two words' db_password="three words" client_secret=four`;
+    expect(redactText(input)).toBe("access_token=[REDACTED] refresh_token=[REDACTED] db_password=[REDACTED] client_secret=[REDACTED]");
+    const ordinary = "token_count=5 tokenizer=ready notsecret=value db_password_hint=visible";
+    expect(redactText(ordinary)).toBe(ordinary);
+});
+
+test("QA keeps an empty assignment separate from the next quoted credential", () => {
+    expect(redactText('access_token= password="two words" ready')).toBe("access_token= password=[REDACTED] ready");
+});
+
 test("QA redaction keeps literal backslashes inside plain credentials", () => {
     expect(redactText(String.raw`password=private\notes token=private\records`)).toBe("password=[REDACTED] token=[REDACTED]");
 });

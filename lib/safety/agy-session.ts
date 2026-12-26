@@ -3,14 +3,13 @@
  */
 import {lstatSync, readFileSync, readdirSync, rmSync, utimesSync} from "node:fs";
 import {dirname, join} from "node:path";
-import {assertAbsoluteStateRoot, paraxStateRoot} from "../config/settings.ts";
+import {paraxStateRoot} from "../config/settings.ts";
 
 /**
  * 用可直接追加到命令行的原生会话编号定位状态目录
  * @param id 原生会话编号
  */
 export function agySessionDir(id: string): string {
-    assertAbsoluteStateRoot();
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) {
         throw new Error("AGY conversation identity is invalid");
     }

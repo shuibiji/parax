@@ -12,11 +12,10 @@ import {
     rmSync,
     statSync,
 } from "node:fs";
-import {homedir} from "node:os";
 import {dirname, isAbsolute, join, parse, relative, resolve, sep} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../file-write.ts";
-import {deriveSlug, PARAX_ENV, safeSlug} from "../config/settings.ts";
+import {deriveSlug, PARAX_ENV, paraxStateRoot, safeSlug} from "../config/settings.ts";
 
 // 冻结边界文件允许的最大字节数
 const MAX_FREEZE_BOUNDARY_BYTES = 4097;
@@ -65,12 +64,7 @@ export function freezeStatePath(
     slug: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): string {
-    const home = env.HOME ?? homedir();
-    const root = env[PARAX_ENV.STATE_ROOT] ?? join(home, ".parax");
-    if (!isAbsolute(root)) {
-        throw new Error("Freeze state root must be absolute");
-    }
-    const stateRoot = resolve(root);
+    const stateRoot = resolve(paraxStateRoot(env));
     return join(stateRoot, "projects", safeSlug(slug), "freeze-dir.txt");
 }
 

@@ -3,7 +3,7 @@
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
+import {cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {handleAgyRecoveryHook} from "../lib/recovery/agy-recovery.ts";
@@ -36,9 +36,10 @@ afterEach(() => {
  * @param name 包装器名称
  * @param input 原生事件或原始输入
  * @param overrides 本次进程的环境覆盖
+ * @param directory 安装的包装器目录
  */
-function hook(name: string, input: unknown, overrides: NodeJS.ProcessEnv = {}) {
-    const file = join(HOOKS, name);
+function hook(name: string, input: unknown, overrides: NodeJS.ProcessEnv = {}, directory = HOOKS) {
+    const file = join(directory, name);
     const args = WINDOWS ? ["/d", "/s", "/c", `""${file}.cmd""`] : [];
     const result = spawnSync(WINDOWS ? process.env.ComSpec! : file, args, {
         cwd: home, env: {...env, ...overrides}, windowsVerbatimArguments: WINDOWS,
@@ -99,6 +100,10 @@ describe("AGY native safety", () => {
         for (const command of [`echo bun ${CAREFUL} careful-enable`, `bun ${FREEZE} activate && true`, "bun other.ts activate"]) {
             expect(pre("run_command", {CommandLine: command})).toEqual(ALLOW);
         }
+        if (!WINDOWS) {
+            const mixed = CAREFUL.replace("/bin/", "\\bin/");
+            expect(pre("run_command", {CommandLine: `bun "${mixed}" careful-enable`})).toEqual(ALLOW);
+        }
         expect(existsSync(sessions)).toBe(false);
         activate("careful");
         cli([FREEZE, "activate", "--confirmed-session", "one"], 1);
@@ -108,10 +113,61 @@ describe("AGY native safety", () => {
         cli([FREEZE, "clear", "--confirmed-session", "one"], 1);
     });
 
+    test("activates both modes through a symlink to the installed bin directory", () => {
+        const alias = join(home, "linked bin");
+        symlinkSync(join(ROOT, "bin"), alias, "junction");
+        for (const command of [`bun "${join(alias, "parax-agy-safety.ts")}" careful-enable`, `bun "${join(alias, "parax-freeze.ts")}" activate`]) {
+            expect(pre("run_command", {CommandLine: command})).toEqual({
+                decision: "allow", overwrite: {CommandLine: `${command} --confirmed-session one`},
+            });
+        }
+        expect(existsSync(join(sessions, "session-one/careful"))).toBe(true);
+        expect(existsSync(join(sessions, "session-one/freeze"))).toBe(true);
+    });
+
+    test("ignores exact activation paths when the installed entries are missing", () => {
+        const directory = join(home, "hooks/agy");
+        cpSync(HOOKS, directory, {recursive: true});
+        symlinkSync(join(ROOT, "lib"), join(home, "lib"), "junction");
+        for (const entry of ["parax-agy-safety.ts", "parax-freeze.ts"]) {
+            const action = entry === "parax-freeze.ts" ? "activate" : "careful-enable";
+            const CommandLine = `bun "${join(home, "bin", entry)}" ${action}`;
+            expect(hook("careful-hook", {hookEventName: "PreToolUse", conversationId: "one", cwd: home,
+                toolCall: {name: "run_command", args: {CommandLine}},
+            }, {}, directory)).toEqual(ALLOW);
+        }
+        expect(existsSync(sessions)).toBe(false);
+    });
+
     test("normalizes the installed entry before activating Careful", () => {
         const command = `bun "${ROOT}/bin/../bin/parax-agy-safety.ts" careful-enable`;
         expect(pre("run_command", {CommandLine: command}).overwrite).toEqual({CommandLine: `${command} --confirmed-session one`});
         expect(pre("run_command", {CommandLine: "rm 2>&1 -rf data"}).decision).toBe("force_ask");
+    });
+
+    test("uses the default root for both safety modes with an empty state root", () => {
+        env.PARAX_STATE_ROOT = "";
+        activate("careful");
+        activate("freeze");
+        const src = join(home, "src");
+        mkdirSync(src);
+        expect(cli([FREEZE, "set", src]).path).toBe(join(home, ".parax/projects/demo/freeze-dir.txt"));
+        expect(pre("run_command", {CommandLine: "rm -r /"}).decision).toBe("deny");
+        expect(pre("edit_file", {Path: "src/new"})).toEqual(ALLOW);
+        expect(pre("write_file", {Path: "out"})).toEqual({decision: "deny",
+            reason: `[freeze] Target "out" is outside ${JSON.stringify(`${src}/`)}.`,
+        });
+    });
+
+    test.each(["relative", "   "])("rejects activation under a relative state root %j", (root) => {
+        env.PARAX_STATE_ROOT = root;
+        for (const command of [`bun "${CAREFUL}" careful-enable`, `bun "${FREEZE}" activate`]) {
+            expect(pre("run_command", {CommandLine: command})).toEqual({decision: "deny",
+                reason: "[parax] AGY safety check failed: ParaX state root must be absolute",
+            });
+        }
+        expect(existsSync(join(home, root))).toBe(false);
+        expect(existsSync(sessions)).toBe(false);
     });
 
     test("denies HIGH and malformed active commands and forces a fresh decision for every MEDIUM", () => {
@@ -174,7 +230,8 @@ describe("AGY native safety", () => {
         expect(hook("freeze-hook", {}, failure).decision).toBe("deny");
     });
 
-    test("the recovery hook prunes only stale sessions on SessionStart", () => {
+    test.each([undefined, ""])("SessionStart prunes only stale sessions with state root %j", (root) => {
+        env.PARAX_STATE_ROOT = root;
         const old = new Date(Date.now() - 8 * 86400000);
         for (const name of ["session-one", "session-old", "session-new", "unrelated"]) {
             const path = join(sessions, name);

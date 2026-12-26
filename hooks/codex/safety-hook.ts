@@ -9,6 +9,7 @@ import {
     lstatSync,
     mkdirSync,
     readFileSync,
+    realpathSync,
     rmSync,
     statSync,
 } from "node:fs";
@@ -25,7 +26,7 @@ import {
     freezeStatePath,
     readFreezeBoundary,
 } from "../../lib/safety/freeze.ts";
-import {assertAbsoluteStateRoot, paraxStateRoot} from "../../lib/config/settings.ts";
+import {paraxStateRoot} from "../../lib/config/settings.ts";
 
 /**
  * Codex Hook 输入字段
@@ -56,7 +57,6 @@ function sessionStateDir(sessionId: unknown): string {
     if (typeof sessionId !== "string" || !sessionId) {
         throw new Error("current session identity is unavailable");
     }
-    assertAbsoluteStateRoot();
     return join(paraxStateRoot(), "codex-hooks", "sessions", `session-${encodeURIComponent(sessionId)}`);
 }
 
@@ -113,15 +113,20 @@ function readPending(path: string): PendingApproval | null {
  */
 function sameEntryPath(captured: RegExpMatchArray, entry: string): boolean {
     const path = captured[1] ?? captured[2] ?? captured[3]!;
-    if (!isAbsolute(path)) {
+    const windows = process.platform === "win32";
+    // Bun 在 Unix 上也会把反斜杠当成路径分隔符
+    if (!isAbsolute(path) || (!windows && path.includes("\\"))) {
         return false;
     }
-    if (process.platform === "win32") {
-        // resolve 会合并路径内的重复分隔符，双引号里转义的 UNC 前缀需先还原
-        const native = captured[1] ? path.replace(/^\\{4}/, "\\\\") : path;
-        return resolve(native).toLowerCase() === entry.toLowerCase();
+    // 双引号内的 UNC 前缀要先还原为两个反斜杠
+    const native = windows && captured[1] ? path.replace(/^\\{4}/, "\\\\") : path;
+    try {
+        const target = realpathSync(native);
+        const installed = realpathSync(entry);
+        return windows ? target.toLowerCase() === installed.toLowerCase() : target === installed;
+    } catch {
+        return false;
     }
-    return resolve(path) === entry;
 }
 
 /**

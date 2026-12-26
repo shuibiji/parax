@@ -212,6 +212,9 @@ describe("Careful command policy", () => {
         "rm -rf $HOME/", "rm -rf ${HOME}", "rm -rf ${HOME}/", "rm -rf //", "rm -rf /*",
         'rm -rf "/"', "rm -rf '~'", "rm -rf --no-preserve-root /", "rm -rf / --no-preserve-root",
         "rm -rf / 2>/dev/null", "rm -rf / $HOME",
+        'rm -rf "$HOME" &>/dev/null', "sudo rm -r / &>> log", 'rm -rf "$HOME"&>>log',
+        'rm -rf / &>>"log file"',
+        'rm -rf "$HOME" &>"$HOME"/cleanup.log',
     ])("denies a simple root or whole-home deletion: %s", (command) => {
         const result = commandResult(command).hookSpecificOutput!;
         expect(result.permissionDecision).toBe("deny");
@@ -222,6 +225,8 @@ describe("Careful command policy", () => {
         "rm \\\n -rf data", 'rm "foo&bar" -rf', "rm 2>&1 -rf data", "rm $(echo a | head -n 1) -rf",
         'rm "-r"f data', "bash -c 'rm data -rf; echo done'", "rm -r&>log data", "rm -rf>|log data", "rm -rf>log data",
         "rm $(realpath -- data) -rf", "rm $(echo a |\n head -n 1) -rf", 'rm "foo\nbar" -rf',
+        'rm -rf "$HOME" &>/dev/null&wait',
+        "rm -rf / &>log src", "rm -rf / &>>log && echo done", 'rm -rf / "&>log"',
         "rm -rf ~/subdir", "rm -rf / src", "rm -rf target", "rm -rf node_modules /var/data",
         "rm -rf /; rm -rf node_modules", "rm -rf / && rm -rf dist",
         "rm -rf node_modules || rm -rf /", "rm -rf / # rm -rf node_modules",
@@ -299,6 +304,8 @@ describe("Careful command policy", () => {
 
     test("leaves commands outside the built-in families to additive rules", () => {
         for (const command of ["rm --force file", "DROP SCHEMA public", "docker container rm box",
+            "docker rm --force=false box",
+            "docker rm -v box", "git push -u origin topic", "git checkout -- file",
             "docker rmi -f image", "docker volume rm volume", "docker network rm network", "rm -- / -r",
             "rm > -r /", "rm &> -r data", "rm /foo -- -r", "echo $IFS_FOO"]) {
             expect(commandResult(command), command).toEqual({});
@@ -327,6 +334,7 @@ describe("Careful command policy", () => {
 
 describe("Careful default-branch force pushes", () => {
     test.each([
+        "git push -fu origin main", "git push -uf origin HEAD:main",
         "git push --force origin main", "git push -f origin HEAD:main", "git push -f origin HEAD:refs/heads/main",
         "git push origin +main", "git push origin +HEAD:main", 'git push -f origin "main"',
         "git push --force-with-lease --force origin main", "git push --force-with-lease origin +main",
@@ -364,6 +372,7 @@ describe("Careful default-branch force pushes", () => {
     test("asks for lease-only, feature-branch and compound force pushes", () => {
         repository();
         for (const command of [
+            "git push -fu origin feature", "git push -uf origin feature", "git push -f origin feature &>main",
             "git push --force-with-lease origin main", "git push -f origin feature",
             "git push origin +feature", 'git push origin "+HEAD:feature"', "git push origin '+feature'",
             "cd elsewhere && git push --force origin main",

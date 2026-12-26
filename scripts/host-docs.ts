@@ -284,8 +284,8 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "directory. If the mount is missing, untrusted or failed, stop and report it. A saved\n" +
             "project boundary alone does not activate a conversation.\n" +
             "\n" +
-            "Set `STATE_ROOT` to the absolute startup `PARAX_STATE_ROOT`, or\n" +
-            "`$HOME/.parax` when unset. Reject an explicitly empty or relative root.",
+            "If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax` as `STATE_ROOT`.\n" +
+            "Otherwise, require an absolute path and use it as `STATE_ROOT`.",
             "Use the trusted native `PreToolUse(Bash|apply_patch)` Hook in\n" +
             "`hooks/codex/safety-hook`. Before asking for a directory, substitute the\n" +
             "literal absolute installation path from `PARAX_ROOT` or `$HOME/.codex/parax` and\n" +
@@ -295,10 +295,12 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "bun \"${PARAX_ROOT}/bin/parax-freeze.ts\" activate\n" +
             "```\n" +
             "\n" +
+            "If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax` at startup.\n" +
+            "A nonempty value must be absolute.\n" +
             "Require exit zero and this call's native `hookSpecificOutput.additionalContext`\n" +
             "receipt for Freeze, active=true, the current session, project and absolute state root.\n" +
             "Use the confirmed `slug` as `SLUG` and `state_root` as `STATE_ROOT` in the request\n" +
-            "directory. An empty or relative root is invalid. Ordinary stdout or an old receipt\n" +
+            "directory. Reject an empty or relative `state_root`. Ordinary stdout or an old receipt\n" +
             "does not confirm activation. Stop before set if registration, trust or confirmation fails.",
             skillName,
         );
@@ -310,9 +312,9 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         );
         content = replaceRequired(
             content,
-            "For this set, use the legal explicit `SLUG` if supplied. Otherwise, now that the user\n" +
-            "has selected a directory, run `bun \"${PARAX_ROOT}/bin/parax-slug.ts\"` in the request\n" +
-            "directory and use its output as `SLUG`. Keep that value for any failure inspection.",
+            "For this set, use the legal explicit `SLUG` if supplied. Otherwise, after the user\n" +
+            "selects a directory, run `PARAX_STATE_ROOT=\"$STATE_ROOT\" bun \"${PARAX_ROOT}/bin/parax-slug.ts\"`\n" +
+            "in the request directory. Use its output as `SLUG` for set and any failure inspection.",
             "Keep the project and state root from the native receipt for set and any failure inspection.",
             skillName,
         );

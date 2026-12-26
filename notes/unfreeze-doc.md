@@ -23,12 +23,12 @@
 |---|---|
 | Request | 用户明确解除当前项目的 Freeze 边界；无需先调用 Freeze，不以原冻结目录仍存在为前提 |
 | Project | 按 Freeze 合同定位当前项目：显式合法 SLUG 优先，否则按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法推导，不写 `slug-cache`；不按待编辑文件的位置切换项目 |
-| State root | 默认 $HOME/.parax；显式覆盖值须为绝对路径，空串无效，与 Freeze 的 writer 和 Hook 使用同一个状态目录 |
+| State root | `PARAX_STATE_ROOT` 未设置或为空串时使用 `$HOME/.parax`，非空值须为绝对路径。与 Freeze 的写入命令和 Hook 使用同一个状态目录 |
 | Command | bin/parax-freeze.ts clear，不接收目录、会话编号或任意状态文件路径 |
 | Success | 退出零及有效 JSON：changed、path、removed、boundary，按本次删除或缺席结果报告 |
 | User result | 分别说明已删除的合法边界、已移除但没有可信旧边界值的状态、原本未设边界，或本次失败与当前可确认状态 |
 
-项目无效、`PARAX_STATE_ROOT` 覆盖值为空串或相对路径或无法确定同一读写位置时，停止并说明原因，不尝试别的项目或状态目录。所有命令使用同一请求上下文，路径和环境值按实际宿主正确引用，不当作 shell 代码执行。
+项目无效、`PARAX_STATE_ROOT` 为非空相对路径（含纯空格）或无法确定同一读写位置时，停止并说明原因，不尝试别的项目或状态目录。所有命令使用同一请求上下文，路径和环境值按实际宿主正确引用，不当作 shell 代码执行。
 
 ## Flow
 
@@ -129,7 +129,7 @@ Claude 只保留已由 Freeze Skill 挂载的本会话 Edit/Write Hook；Codex �
 | Scenario | Action | Execution | Verification |
 |---|---|---|---|
 | 无计划、上游未做或当前会话未启用 Freeze | 正常独立解除 | 定位当前项目并调用 clear | 不把未启用会话当作项目状态缺席 |
-| 项目无效、覆盖值为空串或相对路径或读写位置不一致 | 停止并说明原因 | 不转用其他项目或状态目录 | 未清理错误位置，也不执行无上下文的 read |
+| 项目无效、状态根为非空相对路径或读写位置不一致 | 停止并说明原因 | 不转用其他项目或状态目录 | 未清理错误位置，也不执行无上下文的 read |
 | 安装命令无法定位、宿主拒绝或命令无法启动 | 报告未完成 | 不用其他工具直接删除 | 不把未执行说成解除成功 |
 | 原生 Hook 未启用或未受信任 | 不作为状态清理前置检查 | clear 仍遵守实际 Bash 权限 | 不先 activate，不修改原生配置或信任 |
 | 状态真正缺席（含重复解除时仍缺席） | 幂等成功 | absent、changed=false、boundary=null | 无新项目边界被创建 |

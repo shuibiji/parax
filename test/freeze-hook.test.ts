@@ -231,11 +231,19 @@ describe("Claude freeze hook wrapper", () => {
         }
     });
 
+    test("checks the default boundary with an empty state root", () => {
+        publishBoundary();
+        const env = {PARAX_STATE_ROOT: ""};
+        expect(output(editInput(join(boundary, "file")), env)).toEqual({});
+        expect(denial(editInput("outside", home, "Write"), env))
+            .toContain(`[freeze] Target "outside" is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}`);
+    });
+
     test("uses an absolute override and rejects a relative state root", () => {
         const custom = join(home, "custom-state");
         publishBoundary({PARAX_STATE_ROOT: custom});
         expect(denial(editInput(join(home, "outside")), {PARAX_STATE_ROOT: custom})).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
-        for (const root of ["", "relative"]) {
+        for (const root of ["   ", "relative"]) {
             expect(denial(editInput(join(boundary, "file")), {PARAX_STATE_ROOT: root}))
                 .toBe("[freeze] Edit check failed: ParaX state root must be absolute");
         }

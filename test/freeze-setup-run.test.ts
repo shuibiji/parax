@@ -378,7 +378,7 @@ describe("Unfreeze state removal", () => {
     test("clear rejects invalid context without removing the current boundary", () => {
         expect(runSetup(workdir).status).toBe(0);
         const before = readFileSync(stateFile());
-        const contexts: Record<string, string>[] = [{SLUG: "../other"}, {SLUG: ""}, {PARAX_STATE_ROOT: "relative"}, {PARAX_STATE_ROOT: ""}];
+        const contexts: Record<string, string>[] = [{SLUG: "../other"}, {SLUG: ""}, {PARAX_STATE_ROOT: "relative"}, {PARAX_STATE_ROOT: "   "}];
         for (const overrides of contexts) {
             const cleared = runUnfreeze(overrides);
             expect(cleared.status).toBe(1);
@@ -499,8 +499,27 @@ describe("Freeze context and input", () => {
         expect(existsSync(join(workdir, "never-run"))).toBe(false);
     });
 
+    test.each([SLUG, undefined])("shares the default boundary across empty and unset state roots with slug %s", (slug) => {
+        const empty = {SLUG: slug, PARAX_STATE_ROOT: ""};
+        const path = join(home, ".parax", "projects", slug ?? basename(workdir), "freeze-dir.txt");
+        const boundary = `${workdir}/`;
+        const set = run(["set", workdir], empty);
+        expect(set.status, set.stderr).toBe(0);
+        expect(JSON.parse(set.stdout)).toEqual({changed: true, path, boundary});
+        expect(readFileSync(path, "utf8")).toBe(`${boundary}\n`);
+        for (const env of [{SLUG: slug}, empty]) {
+            const read = run(["read"], env);
+            expect(read.status, read.stderr).toBe(0);
+            expect(JSON.parse(read.stdout)).toEqual({active: true, path, boundary});
+        }
+        const clear = run(["clear"], empty);
+        expect(clear.status, clear.stderr).toBe(0);
+        expect(JSON.parse(clear.stdout)).toEqual({changed: true, path, removed: "valid", boundary});
+        expect(existsSync(path)).toBe(false);
+    });
+
     test("rejects relative state roots and illegal explicit project names", () => {
-        for (const root of ["relative", ""]) {
+        for (const root of ["relative", "   "]) {
             for (const action of [["set", workdir], ["read"], ["clear"]]) {
                 expect(run(action, {PARAX_STATE_ROOT: root})).toEqual({
                     status: 1, stdout: "", stderr: "parax-freeze: ParaX state root must be absolute",

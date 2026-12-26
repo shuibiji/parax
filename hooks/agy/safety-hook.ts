@@ -2,8 +2,8 @@
 /**
  * @fileoverview 处理 AGY 的会话启用、命令检查和文件编辑边界
  */
-import {mkdirSync, statSync} from "node:fs";
-import {isAbsolute, join, resolve} from "node:path";
+import {mkdirSync, realpathSync, statSync} from "node:fs";
+import {isAbsolute, join} from "node:path";
 import {agyActive, agySessionDir} from "../../lib/safety/agy-session.ts";
 import {CAREFUL_VERDICT, checkCareful} from "../../lib/safety/careful.ts";
 import {writeFileAtomic} from "../../lib/file-write.ts";
@@ -40,16 +40,22 @@ function activation(command: string): "careful" | "freeze" | null {
         return null;
     }
     const careful = match[4] === "careful-enable";
-    const entry = resolve(import.meta.dir, "../../bin", careful ? "parax-agy-safety.ts" : "parax-freeze.ts");
     const path = match[1] ?? match[2] ?? match[3]!;
-    if (!isAbsolute(path)) {
+    const windows = process.platform === "win32";
+    // Bun 在 Unix 上也会把反斜杠当成路径分隔符
+    if (!isAbsolute(path) || (!windows && path.includes("\\"))) {
         return null;
     }
-    const target = resolve(path);
-    if (process.platform === "win32" ? target.toLowerCase() !== entry.toLowerCase() : target !== entry) {
+    try {
+        const target = realpathSync(path);
+        const entry = realpathSync(join(import.meta.dir, "../../bin", careful ? "parax-agy-safety.ts" : "parax-freeze.ts"));
+        if (windows ? target.toLowerCase() !== entry.toLowerCase() : target !== entry) {
+            return null;
+        }
+        return careful ? "careful" : "freeze";
+    } catch {
         return null;
     }
-    return careful ? "careful" : "freeze";
 }
 
 /**
