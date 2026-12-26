@@ -11,15 +11,14 @@ import {
     writeContextCheckpoint,
 } from "../lib/services/context-checkpoint.ts";
 import {projectStateDir} from "../lib/db";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot} from "../lib/config/settings.ts";
 
 /**
- * 返回当前项目标识
- * @returns 当前项目标识
+ * 读取当前项目代号和自动识别的远端
  */
-function currentSlug(): string {
+function currentProject() {
     assertAbsoluteStateRoot();
-    return deriveSlug();
+    return deriveProjectIdentity();
 }
 
 /**
@@ -90,7 +89,8 @@ function save(args: string[]): void {
     if (args.length !== 1) {
         throw new Error("Usage: parax-context-checkpoint save <input-json-path>");
     }
-    printJson(writeContextCheckpoint(currentSlug(), inputJson(args[0]!)));
+    const {slug, gitRemote} = currentProject();
+    printJson(writeContextCheckpoint(slug, inputJson(args[0]!), process.env, gitRemote));
 }
 
 /**
@@ -101,7 +101,7 @@ function list(args: string[]): void {
     if (args.length > 1 || (args.length === 1 && args[0] !== "--all")) {
         throw new Error("Usage: parax-context-checkpoint list [--all]");
     }
-    const directory = projectStateDir(paraxStateRoot(), currentSlug());
+    const directory = projectStateDir(paraxStateRoot(), currentProject().slug);
     const branch = currentBranch();
     const {checkpoints, unreadable} = listContextCheckpoints(directory);
     printJson({
@@ -121,7 +121,7 @@ function read(args: string[]): void {
     if (args.length !== 1) {
         throw new Error("Usage: parax-context-checkpoint read <exact-path>");
     }
-    const directory = projectStateDir(paraxStateRoot(), currentSlug());
+    const directory = projectStateDir(paraxStateRoot(), currentProject().slug);
     const path = args[0]!;
     printJson({path, checkpoint: readContextCheckpoint(path, directory)});
 }

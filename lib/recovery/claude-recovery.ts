@@ -26,6 +26,7 @@ import {paraxDbPath} from "../db";
 import {isCanonicalIsoTimestamp} from "../db/records.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import {paraxStateRoot} from "../config/settings.ts";
+import {isProcessAlive as processOrGroupAlive} from "../orchestrator/runtime-process";
 import {isProcessAlive, processCommand, terminateProcessGroup} from "../platform/process.ts";
 
 // 恢复状态格式版本
@@ -982,52 +983,87 @@ async function waitForRecovery(
 }
 
 /**
- * 等待恢复子进程结束或超时
+ * 在 Windows 上终止指定进程及其子树
+ * @param pid 进程树的根进程号
+ */
+function killWindowsTree(pid: number): boolean {
+    try {
+        execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], {stdio: "ignore"});
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * 停止本次恢复命令，组长先退出时继续等待同组成员
+ * @param child Claude 子进程
+ */
+async function stopRecoveryChild(child: ReturnType<typeof spawn>): Promise<void> {
+    const pid = child.pid!;
+    if (process.platform === "win32") {
+        if (isProcessAlive(pid)) {
+            if (killWindowsTree(pid)) {
+                console.error(`Recovery timeout: terminated Claude process tree ${pid}`);
+            } else {
+                console.error(`Recovery timeout: taskkill failed for tree ${pid}, stopping only Claude`);
+                terminateProcessGroup(pid, "SIGKILL", child);
+            }
+        }
+        return;
+    }
+    terminateProcessGroup(pid, "SIGTERM", child);
+    const deadline = Date.now() + CHILD_TERMINATION_GRACE_MS;
+    while (Date.now() < deadline) {
+        if (!processOrGroupAlive(pid, pid)) {
+            return;
+        }
+        await Bun.sleep(25);
+    }
+    if (processOrGroupAlive(pid, pid)) {
+        terminateProcessGroup(pid, "SIGKILL", child);
+        while (processOrGroupAlive(pid, pid)) {
+            await Bun.sleep(25);
+        }
+    }
+}
+
+/**
+ * 等待恢复命令退出，超时和取消共用一次进程组清理
  * @param child Claude 子进程
  * @param timeoutMs 运行上限
- * @returns 子进程退出码或空值
  */
 async function waitForChild(
     child: ReturnType<typeof spawn>,
     timeoutMs: number,
-): Promise<number | null> {
-    return await new Promise((resolveExit) => {
-        let settled = false;
-        let timedOut = false;
-        let forceTimeout: ReturnType<typeof setTimeout> | undefined;
-        /**
-         * 完成子进程等待并清理计时器
-         * @param code 子进程退出码
-         */
-        const finish = (code: number | null): void => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            clearTimeout(timeout);
-            if (forceTimeout) {
-                clearTimeout(forceTimeout);
-            }
-            resolveExit(code);
-        };
-        const timeout = setTimeout(() => {
-            timedOut = true;
-            try {
-                child.kill("SIGTERM");
-            } catch {
-                // 已退出的子进程无需再次终止
-            }
-            forceTimeout = setTimeout(() => {
-                try {
-                    child.kill("SIGKILL");
-                } catch {
-                    // 已退出的子进程无需强制终止
-                }
-            }, CHILD_TERMINATION_GRACE_MS);
-        }, timeoutMs);
-        child.once("error", () => finish(null));
-        child.once("exit", (code) => finish(timedOut ? null : code));
+): Promise<number | null | "cancelled"> {
+    const exited = new Promise<number | null>(resolveExit => {
+        child.once("error", () => resolveExit(null));
+        child.once("exit", resolveExit);
     });
+    const stop = Promise.withResolvers<void>();
+    let cancelled = false;
+    /**
+     * 记住取消请求，阻止清理后再次恢复
+     */
+    function cancel() {
+        cancelled = true;
+        stop.resolve();
+    }
+    process.on("SIGTERM", cancel);
+    const timeout = setTimeout(stop.resolve, timeoutMs);
+    try {
+        const code = await Promise.race([exited, stop.promise]);
+        if (code !== undefined) {
+            return code;
+        }
+        await stopRecoveryChild(child);
+        await exited;
+        return cancelled ? "cancelled" : null;
+    } finally {
+        clearTimeout(timeout);
+        process.off("SIGTERM", cancel);
+    }
 }
 
 /**
@@ -1105,6 +1141,7 @@ export async function runClaudeRecoveryWorker(
     }
     // 恢复期间也要记住开关变化，供下一次重试判断
     let disabled = false;
+    let cancelled = false;
     let watcher: FSWatcher | undefined;
     try {
         const root = paraxStateRoot(env);
@@ -1171,10 +1208,15 @@ export async function runClaudeRecoveryWorker(
                 {
                     cwd: current.cwd,
                     env: childEnv,
+                    detached: process.platform !== "win32",
                     stdio: ["ignore", "inherit", "inherit"],
                 },
             );
             const exitCode = await waitForChild(child, runTimeoutMs(env));
+            if (exitCode === "cancelled") {
+                cancelled = true;
+                return 0;
+            }
             const after = readClaudeRecoverySession(sessionId, env);
             if (!after) {
                 return exitCode === 0 ? 0 : 1;
@@ -1195,7 +1237,10 @@ export async function runClaudeRecoveryWorker(
         }
     } finally {
         watcher?.close();
-        releaseWorker(sessionId, token, env);
+        // 取消时由发起方确认原进程组退出后再清理会话和锁
+        if (!cancelled) {
+            releaseWorker(sessionId, token, env);
+        }
     }
 }
 
@@ -1208,17 +1253,8 @@ function signalWorker(state: ClaudeRecoverySession): boolean {
     if (!state.worker || !ownsWorker(state)) {
         return false;
     }
-    if (process.platform === "win32") {
-        try {
-            const result = execFileSync(
-                "taskkill",
-                ["/PID", String(state.worker.pid), "/T", "/F"],
-                {encoding: "utf8", stdio: ["ignore", "pipe", "ignore"]},
-            );
-            return typeof result === "string";
-        } catch {
-            // 进程树清理失败时继续单独终止恢复进程
-        }
+    if (process.platform === "win32" && killWindowsTree(state.worker.pid)) {
+        return true;
     }
     return terminateProcessGroup(state.worker.pid);
 }
@@ -1252,8 +1288,9 @@ export function cancelClaudeRecovery(
         removeClaudeRecoverySession(sessionId, env);
         return {cancelled: true, reason: "idle state removed"};
     }
+    const {pid} = state.worker;
     if (!ownsWorker(state)) {
-        if (!isProcessAlive(state.worker.pid)) {
+        if (!processOrGroupAlive(pid, pid)) {
             releaseLaunchLock(paths.lockFile!, state.worker.token);
             removeClaudeRecoverySession(sessionId, env);
             return {cancelled: true, reason: "stale worker state removed"};
@@ -1263,11 +1300,11 @@ export function cancelClaudeRecovery(
     if (!signalWorker(state)) {
         return {cancelled: false, reason: "worker signal failed"};
     }
-    const deadline = Date.now() + 2_000;
-    while (Date.now() < deadline && isProcessAlive(state.worker.pid)) {
+    const deadline = Date.now() + CHILD_TERMINATION_GRACE_MS + 2_000;
+    while (Date.now() < deadline && processOrGroupAlive(pid, pid)) {
         Bun.sleepSync(25);
     }
-    if (isProcessAlive(state.worker.pid)) {
+    if (processOrGroupAlive(pid, pid)) {
         return {cancelled: false, reason: "worker did not stop"};
     }
     releaseLaunchLock(paths.lockFile!, state.worker.token);

@@ -182,12 +182,13 @@ export function ensureProject(db: Database, input: ProjectInput): ProjectRow {
  * @param root 状态根目录
  * @param slug 项目代号
  * @param write 使用当前身份和项目主键的写入操作
+ * @param gitRemote 仅在新建项目时登记的远端地址
  */
 export function withProjectWrite<T>(root: string, slug: string,
-    write: (db: Database, projectId: string, userId: string) => T): T {
+    write: (db: Database, projectId: string, userId: string) => T, gitRemote?: string): T {
     assertProjectSlug(slug);
     return withParaxDb(root, db => withTransaction(db, () => {
-        const project = ensureProject(db, {slug});
+        const project = findProject(db, slug) ?? ensureProject(db, {slug, gitRemote});
         const {userId} = ensureLocalIdentity(db);
         return write(db, project.id, userId);
     }));

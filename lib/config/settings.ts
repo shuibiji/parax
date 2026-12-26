@@ -316,13 +316,24 @@ export function slugCacheKey(cwd: string): string {
 }
 
 /**
- * 算出当前目录的项目代号：环境变量、当前目录的记录、最外层带 origin 的仓库、项目最外层目录名、当前目录名，最后用 unknown
+ * 按显式指定、缓存、远端和目录的顺序推导项目代号
  * @param cwd 推导所在的目录
  * @param persistCache 是否把算出的项目代号写入缓存
  * @param env 本次调用的项目代号和状态根目录
- * @returns 当前项目代号
  */
 export function deriveSlug(cwd: string = process.cwd(), persistCache = false, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
+    return deriveProjectIdentity(cwd, persistCache, env).slug;
+}
+
+/**
+ * 推导项目代号，自动识别项目时一并返回首次登记所用的远端
+ * @param cwd 推导所在的目录
+ * @param persistCache 是否把算出的项目代号写入缓存
+ * @param env 本次调用的项目代号和状态根目录
+ */
+export function deriveProjectIdentity(cwd = process.cwd(), persistCache = false,
+    env: Readonly<NodeJS.ProcessEnv> = process.env): {slug: string; gitRemote?: string} {
+    let gitRemote: string | undefined;
     const override = env[PARAX_ENV.PROJECT_SLUG];
     let slug = (override ?? "").replace(/[^A-Za-z0-9._-]/g, "");
     if (/^\.+$/.test(slug)) {
@@ -347,6 +358,9 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false, en
         }
         if (remote.url) {
             slug = registeredSlug(root, remote.url, slug);
+            if (override === undefined) {
+                gitRemote = remote.url;
+            }
         }
     }
     if (slug === "" && projectRoot !== "") {
@@ -358,7 +372,7 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = false, en
     if (persistCache && slug !== "" && override === undefined && readCache(cacheFile) !== slug) {
         writeCache(cacheFile, slug);
     }
-    return slug !== "" ? slug : "unknown";
+    return {slug: slug || "unknown", ...(gitRemote && {gitRemote})};
 }
 
 /**

@@ -17,7 +17,10 @@ import {join} from "node:path";
 import {resolveConfigMenuSpecs} from "../lib/config/store.ts";
 import {resolveGet, validateSet} from "../lib/config/settings.ts";
 import {isApiRecoveryEnabled} from "../lib/recovery/recovery.ts";
-import {handleClaudeRecoveryHook, recoveryPaths} from "../lib/recovery/claude-recovery.ts";
+import {isProcessAlive} from "../lib/platform/process.ts";
+import {
+    cancelClaudeRecovery, CLAUDE_RECOVERY_WORKER_MARKER, handleClaudeRecoveryHook, recoveryPaths, writeClaudeRecoverySession,
+} from "../lib/recovery/claude-recovery.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -141,6 +144,51 @@ describe("Claude recovery lifecycle ownership", () => {
             rmSync(home, {recursive: true, force: true});
         }
     });
+
+    test("cancellation preserves ownership while a member of the original worker group survives", async () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-recovery-group-"));
+        const env = {HOME: home, PARAX_STATE_ROOT: join(home, "state")};
+        const sessionId = "group-cancel";
+        const token = "group-cancel-worker-token";
+        const paths = recoveryPaths(env, sessionId);
+        const member = `process.on("SIGTERM", () => {}); console.log(process.pid); await Bun.sleep(15000);`;
+        const worker = Bun.spawn([process.execPath, "-e", `
+            Bun.spawn([process.execPath, "-e", ${JSON.stringify(member)}], {stdout: "inherit"});
+            await Bun.sleep(15000);
+        `, CLAUDE_RECOVERY_WORKER_MARKER, sessionId, token], {cwd: home, detached: true, stdout: "pipe"});
+        let pid = 0;
+        try {
+            pid = Number(new TextDecoder().decode((await worker.stdout.getReader().read()).value));
+            expect(isProcessAlive(pid)).toBe(true);
+            const startedAt = new Date().toISOString();
+            writeClaudeRecoverySession({
+                version: 1, sessionId, skill: "review", cwd: home, transcriptPath: join(home, "transcript.jsonl"),
+                permissionMode: "default", status: "resuming", failures: 1, lastError: "server_error", updatedAt: startedAt,
+                worker: {pid: worker.pid, token, startedAt},
+            }, env);
+            writeFileSync(paths.lockFile!, JSON.stringify({pid: worker.pid, token}));
+            const result = cancelClaudeRecovery(sessionId, env);
+            expect(isProcessAlive(worker.pid)).toBe(false);
+            if (process.platform === "win32") {
+                expect(result.cancelled).toBe(true);
+                expect(isProcessAlive(pid)).toBe(false);
+            } else {
+                expect(isProcessAlive(pid)).toBe(true);
+                expect(result).toEqual({cancelled: false, reason: "worker did not stop"});
+                expect(existsSync(paths.sessionFile!)).toBe(true);
+                expect(existsSync(paths.lockFile!)).toBe(true);
+            }
+        } finally {
+            if (isProcessAlive(pid)) {
+                process.kill(pid, "SIGKILL");
+            }
+            if (isProcessAlive(worker.pid)) {
+                worker.kill();
+            }
+            await worker.exited;
+            rmSync(home, {recursive: true, force: true});
+        }
+    }, 10000);
 
     test("Setup refresh stops owned workers before replacing the Claude runtime", () => {
         const setup = source("setup.ts");

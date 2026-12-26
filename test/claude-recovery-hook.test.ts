@@ -19,8 +19,10 @@ import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
+import {isProcessAlive} from "../lib/platform/process.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
+    cancelClaudeRecovery,
     readClaudeRecoverySession,
     recoveryPaths,
     writeClaudeRecoverySession,
@@ -172,6 +174,15 @@ import {appendFileSync, readFileSync} from "node:fs";
 const delay = Number(process.env.PARAX_FAKE_CLAUDE_DELAY_MS ?? "0");
 if (process.env.PARAX_FAKE_CLAUDE_IGNORE_TERM === "true") {
     process.on("SIGTERM", () => {});
+}
+if (process.env.PARAX_FAKE_CHILD) {
+    Bun.spawn([process.env.PARAX_FAKE_CHILD, "-e", \`
+        if (process.env.PARAX_FAKE_CHILD_IGNORE_TERM === "true") {
+            process.on("SIGTERM", () => console.error("child received TERM"));
+        }
+        await Bun.write("child.pid", String(process.pid));
+        await Bun.sleep(15000);
+    \`], {stdout: "inherit", stderr: "inherit"});
 }
 appendFileSync(process.env.PARAX_FAKE_CLAUDE_LOG!, JSON.stringify({
     pid: process.pid,
@@ -598,6 +609,50 @@ describe("Claude recovery failure handling", () => {
         expect(existsSync(recoveryPaths(env, SESSION_ID).lockFile!)).toBe(false);
         expect(calls()).toEqual([]);
     });
+
+    test.each(["timeout", "timeout after leader exit", "cancel"])("%s clears the resumed Claude process group before releasing ownership", async (action) => {
+        const paths = recoveryPaths(env, SESSION_ID);
+        const childFile = join(project, "child.pid");
+        const ignoreTerm = action !== "timeout";
+        arm();
+        runHook(payload({hook_event_name: "StopFailure", error: "server_error"}), {
+            PARAX_FAKE_CLAUDE_DELAY_MS: "15000",
+            PARAX_FAKE_CHILD: process.execPath,
+            PARAX_FAKE_CHILD_IGNORE_TERM: String(ignoreTerm),
+            PARAX_CLAUDE_RECOVERY_RUN_TIMEOUT_MS: action === "cancel" ? "10000" : "500",
+        });
+        try {
+            await waitFor(() => existsSync(childFile) && Number(readFileSync(childFile, "utf8")) > 0, "Claude descendant");
+            const pid = calls()[0]!.pid as number;
+            const descendant = Number(readFileSync(childFile, "utf8"));
+            expect(isProcessAlive(descendant)).toBe(true);
+            if (action === "cancel") {
+                expect(cancelClaudeRecovery(SESSION_ID, env)).toEqual({cancelled: true, reason: "worker stopped"});
+                expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
+            } else {
+                await waitFor(() => !existsSync(paths.lockFile!), "worker lock release");
+                expect(state()).toMatchObject({status: "failed", worker: null});
+            }
+            expect(existsSync(paths.lockFile!)).toBe(false);
+            expect(isProcessAlive(pid)).toBe(false);
+            expect(isProcessAlive(descendant)).toBe(false);
+            if (!WINDOWS && ignoreTerm) {
+                expect(readFileSync(paths.logFile!, "utf8")).toContain("child received TERM");
+            }
+        } finally {
+            const worker = readClaudeRecoverySession(SESSION_ID, env)?.worker;
+            if (worker) {
+                cancelClaudeRecovery(SESSION_ID, env);
+            }
+            if (existsSync(childFile)) {
+                const pid = Number(readFileSync(childFile, "utf8"));
+                if (isProcessAlive(pid)) {
+                    process.kill(pid, "SIGKILL");
+                    await waitFor(() => !isProcessAlive(pid), "descendant cleanup");
+                }
+            }
+        }
+    }, 10000);
 
     test("terminates a timed-out resumed Claude before clearing worker ownership", async () => {
         arm();

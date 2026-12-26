@@ -546,6 +546,22 @@ describe("Context checkpoint list and read", () => {
         expect(JSON.parse(run(["list", "--all"]).stdout).checkpoints).toHaveLength(3);
     });
 
+    test("first checkpoint write blocks list and read from a different Git remote with the same slug", () => {
+        const env = {PARAX_PROJECT_SLUG: undefined};
+        git("remote", "add", "origin", "https://host-a.example/org/app.git");
+        const saved = save(input(), env);
+        workdir = join(home, "peer");
+        mkdirSync(workdir);
+        git("init", "-q", "-b", "main");
+        git("remote", "add", "origin", "https://host-b.example/org/app.git");
+        const list = run(["list"], undefined, env);
+        const read = run(["read", saved.path], undefined, env);
+        const denied = {status: 2, stdout: "", stderr: expect.stringContaining("belongs to a different Git remote")};
+        expect([list, read]).toEqual([denied, denied]);
+        const explicit = run(["read", saved.path], undefined, {PARAX_PROJECT_SLUG: "org-app"});
+        expect(JSON.parse(explicit.stdout).checkpoint).toEqual(saved.checkpoint);
+    });
+
     test("uses shared project derivation when no project override is supplied", () => {
         git("remote", "add", "origin", "https://example.test/acme/context-fixture.git");
         const overrides = {PARAX_PROJECT_SLUG: undefined, SLUG: "stale-project", PARAX_SESSION_KIND: "spawned", PARAX_STATE_ROOT: `${stateRoot}///`};

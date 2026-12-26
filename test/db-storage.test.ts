@@ -331,6 +331,14 @@ test("a normalized SSH remote keeps its port and cannot be claimed by another pr
     });
 });
 
+test("project writes register the full remote only when creating a project", () => {
+    const gitRemote = "ssh://git@HOST-A.example:2222/group/org/app.git";
+    const created = withProjectWrite(root, "org-app", db => findProject(db, "org-app"), gitRemote);
+    expect(created).toMatchObject({git_remote: "host-a.example:2222/group/org/app"});
+    const unbound = withParaxDb(root, db => ensureProject(db, {slug: "manual"}));
+    expect(withProjectWrite(root, "manual", db => findProject(db, "manual"), gitRemote)).toEqual(unbound);
+});
+
 test("project identity is stable and remote ownership includes both primary and mirror URLs", () => {
     expect(normalizeGitRemote("git@example.org:2026/App.git")).toBe(normalizeGitRemote("https://example.org/2026/App.git"));
     for (const url of ["git@EXAMPLE.org:Acme/App.git", "git@example.org:/Acme/App.git", "example.org:/Acme/App.git", "ssh://git@Example.org/Acme/App", " https://example.org/Acme/App.git/ "]) {

@@ -3,7 +3,7 @@
  * @fileoverview 解析经验管理参数并输出命令结果
  */
 import {readFileSync} from "node:fs";
-import {assertAbsoluteStateRoot, deriveSlug} from "../lib/config/settings";
+import {assertAbsoluteStateRoot, deriveProjectIdentity} from "../lib/config/settings";
 import {
     learningStats, logLearning, removeLearning, searchLearnings, type LearningInput, type LearningType,
 } from "../lib/services/learning";
@@ -172,10 +172,10 @@ function dispatch(argv: readonly string[]): number {
     const args = parsed.value;
     try {
         assertAbsoluteStateRoot();
-        const slug = deriveSlug();
+        const {slug, gitRemote} = deriveProjectIdentity();
         switch (args.cmd) {
             case "log":
-                logLearning(slug, readStdinJsonObject("log") as LearningInput, LEARNING_VALUES);
+                logLearning(slug, readStdinJsonObject("log") as LearningInput, LEARNING_VALUES, gitRemote);
                 break;
             case "remove": {
                 const identity = readStdinJsonObject("remove") as {type: string; key: string};

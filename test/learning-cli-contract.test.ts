@@ -18,11 +18,12 @@ let HOME = UNINITIALIZED_DIR;
  * @param args 命令参数
  * @param stdin 可选标准输入
  * @param env 环境变量覆盖值
+ * @param cwd 执行命令的项目目录
  * @returns 子进程状态与输出
  */
-function runResult(args: string[], stdin?: string, env: NodeJS.ProcessEnv = {}): {status: number; stdout: string; stderr: string} {
+function runResult(args: string[], stdin?: string, env: NodeJS.ProcessEnv = {}, cwd = HOME): {status: number; stdout: string; stderr: string} {
     const processResult = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-learning.ts"), ...args], {
-        cwd: HOME,
+        cwd,
         env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: "cli-contract", PARAX_STATE_ROOT: join(HOME, ".parax"), ...env},
         ...(stdin === undefined ? {} : {stdin: Buffer.from(stdin)}),
         stdout: "pipe",
@@ -257,6 +258,25 @@ describe("configured Learning state root", () => {
         expect(result).toEqual({status: 0, stdout: "REMOVED: 0\n", stderr: ""});
         expect(existsSync(join(root, "parax.db"))).toBe(false);
         expect(existsSync(join(root, "projects"))).toBe(false);
+    });
+
+    test("first learning write blocks search and removal from a different Git remote with the same slug", () => {
+        const env = {PARAX_PROJECT_SLUG: undefined, PARAX_STATE_ROOT: join(HOME, "remote-state")};
+        const a = join(HOME, "host-a");
+        const b = join(HOME, "host-b");
+        for (const [cwd, host] of [[a, "host-a"], [b, "host-b"]] as const) {
+            expect(Bun.spawnSync(["git", "init", "-q", cwd]).exitCode).toBe(0);
+            expect(Bun.spawnSync(["git", "-C", cwd, "remote", "add", "origin", `https://${host}.example/org/app.git`]).exitCode).toBe(0);
+        }
+        const identity = {type: "pattern", key: "local"};
+        const input = {...identity, insight: "Project A only", confidence: 8};
+        const saved = runResult(["log"], JSON.stringify(input), env, a);
+        expect(saved.status, saved.stderr).toBe(0);
+        const search = runResult(["search"], undefined, env, b);
+        const removal = runResult(["remove"], JSON.stringify(identity), env, b);
+        const denied = {status: 1, stdout: "", stderr: expect.stringContaining("belongs to a different Git remote")};
+        expect([search, removal]).toEqual([denied, denied]);
+        expect(JSON.parse(runResult(["search"], undefined, env, a).stdout)).toMatchObject([input]);
     });
 
     test("log search stats and remove use only the current project in the configured directory", () => {

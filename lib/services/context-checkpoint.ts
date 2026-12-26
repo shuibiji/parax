@@ -403,11 +403,13 @@ function checkpointTimestamp(timestamp: string): string {
  * @param slug 项目标识
  * @param input 保存输入
  * @param env 环境变量
+ * @param gitRemote 首次登记项目时使用的远端地址
  */
 export function writeContextCheckpoint(
     slug: string,
     input: unknown,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
+    gitRemote?: string,
 ): ContextCheckpointWriteResult {
     const root = env[PARAX_ENV.STATE_ROOT] ?? paraxStateRoot(env);
     const directory = projectStateDir(root, slug);
@@ -446,5 +448,5 @@ export function writeContextCheckpoint(
         refreshFts(db, {project_id: projectId, source_table: "parax_context_checkpoints", source_id: id, title: checkpoint.title,
             content, tags: checkpoint.branch});
         return {changed: true, path: join(directory, filename), checkpoint};
-    });
+    }, gitRemote);
 }

@@ -5,7 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
-import {ensureProject, projectStateDir, withParaxDb, withProjectRead} from "../lib/db";
+import {ensureProject, findProject, projectStateDir, withParaxDb, withParaxDbReadOnly, withProjectRead} from "../lib/db";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {deriveSlug, paraxStateRoot, slugCacheKey, slugify} from "../lib/config/settings.ts";
 import {sanitizeBranch} from "../lib/git-repo.ts";
@@ -155,6 +155,23 @@ describe("project slug from the Git remote", () => {
         expect(slugIn(repo, fx, {PARAX_PROJECT_SLUG: "team-app"})).toBe("team-app");
         git(["-C", repo, "remote", "set-url", "origin", "https://mirror.test/team/app"]);
         expect(slugIn(repo, fx)).toBe("team-app");
+    });
+
+    test("learning writes keep explicit slugs unbound and reuse registered mirrors without changing the primary", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "clone"), "git@mirror.test:alias/project.git");
+        const log = [process.execPath, join(ROOT, "bin/parax-learning.ts"), "log"];
+        const input = JSON.stringify({type: "pattern", key: "remote", insight: "Shared repository", confidence: 8});
+        expect(run(repo, fx, log, {PARAX_PROJECT_SLUG: "manual"}, input).code).toBe(0);
+        expect(withParaxDbReadOnly(fx.state, db => findProject(db, "manual"))).toMatchObject({git_remote: null});
+        const project = withParaxDb(fx.state, db => ensureProject(db, {
+            slug: "custom", gitRemote: "https://primary.test/team/app.git", mirrorRemotes: ["https://mirror.test/alias/project"],
+        }));
+        const logged = run(repo, fx, log, {}, input);
+        expect(logged.code, logged.err).toBe(0);
+        expect(withProjectRead(fx.state, "custom", (db, id) => db.query("SELECT topic_key FROM parax_learnings WHERE project_id = ?").values(id)))
+            .toEqual([["remote"]]);
+        expect(withParaxDbReadOnly(fx.state, db => findProject(db, "custom"))).toEqual(project);
     });
 
     test("https and ssh remotes with or without .git give owner-repo", () => {

@@ -46,7 +46,7 @@
 
 1. 显式指定的 `PARAX_PROJECT_SLUG` 清理后若只剩点（如 `.`、`..`、`...`），立即报 `Invalid project slug`，不再推导。清理后为空则按下面的顺序推导，其余直接用清理后的值。
 2. 状态目录下的 `slug-cache` 用当前目录绝对路径生成文件名。Windows 盘符和共享路径经 `win32.resolve` 统一分隔符，转小写后用 `encodeURIComponent` 编码；POSIX 路径保留大小写，直接用 `encodeURIComponent` 编码，区分目录分隔符 `/` 和文件名中的 `_`。文件里有可用的标识就沿用。有两种记录要重新算：记的是当前目录名，但往上能找到更外层的项目目录；记的是项目最外层的目录名，那里有 `.git` 但没有 origin，而当前目录往上另有带 origin 的仓库。
-3. 从当前目录往上找最外层那个带 origin 的 Git 仓库。用规范化的完整地址在 `parax.db:parax_projects` 中只读匹配主仓和镜像，命中时使用已登记的 `slug`。无匹配、缺库或读取失败时，沿用远端名称推导：去掉地址末尾的 `.git`；结尾符合 `/owner/repo` 或 `:owner/repo` 时，把最后两段拼成 `owner-repo`，否则清理剩下的整串地址。清理后的结果为空、`.` 或 `..` 时继续下一步。
+3. 从当前目录往上找最外层带 origin 的 Git 仓库。没有可用缓存时，先用规范化的完整地址在 `parax.db:parax_projects` 中只读匹配主仓和镜像，命中就用已登记的 `slug`。未命中、缺库或读取失败时，从远端名称推导：去掉地址末尾的 `.git`；结尾符合 `/owner/repo` 或 `:owner/repo` 时，把最后两段拼成 `owner-repo`，否则清理剩下的整串地址。缓存或推导出的代号若已登记，项目没有任何远端地址，或当前地址匹配主仓或任一镜像时，可沿用该代号；项目已有远端地址且主仓和镜像均未匹配时，直接报错拒绝，提示显式设置 `PARAX_PROJECT_SLUG`。清理后的代号为空、`.` 或 `..` 时继续下一步。
 4. 没有得到可用的 origin 标识，就用项目最外层的目录名。项目最外层是当前目录往上，最外层那个带 `.git`、`.project.yaml`、`package.json`、`pyproject.toml`、`Cargo.toml`、`Gemfile` 或 `go.mod` 的目录；这些都没有时，取最外层那个带 `README`、`README.md`、`README.rst`、`LICENSE` 或 `LICENSE.md` 的目录。
 5. 前面几步都没得到非空的标识（找不到项目最外层，或最外层的目录名清理后为空），就用当前目录名；当前目录名清理后也为空，就用 `unknown`。
 

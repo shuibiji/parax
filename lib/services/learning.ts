@@ -97,8 +97,9 @@ const DELETE_TOPIC_FTS = `DELETE FROM parax_search_fts WHERE project_id = ?1 AND
  * @param slug 项目代号
  * @param record 不含派生字段的经验记录
  * @param values 允许的类型和来源
+ * @param gitRemote 首次登记项目时使用的远端地址
  */
-export function logLearning(slug: string, record: LearningInput, values: LearningValues): void {
+export function logLearning(slug: string, record: LearningInput, values: LearningValues, gitRemote?: string): void {
     validateLearning(record, values);
     withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
         db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at,
@@ -114,7 +115,7 @@ export function logLearning(slug: string, record: LearningInput, values: Learnin
                 concat_ws(' ', category, skill_name, (SELECT group_concat(value, ' ') FROM json_each(files_json)))
             FROM parax_learnings WHERE project_id = ? AND category = ? AND topic_key = ?
             ORDER BY created_at DESC, rowid DESC LIMIT 1`, topic);
-    });
+    }, gitRemote);
 }
 
 /**
