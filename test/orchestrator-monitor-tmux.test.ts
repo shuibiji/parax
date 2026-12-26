@@ -176,10 +176,9 @@ test("only the automatic parent monitor follows its linked parallel batch and li
         const project_id = ensureProject(db, {slug: "app"}).id;
         const task = {skill_name: "implement", agent_code: "claude", execution_mode: "current", assignment: "Task"} as const;
         createJobBatch(db, {project_id, workflow_mode: "auto", batch_id: "parent",
-            jobs: [{...task, result_summary_json: JSON.stringify({workerPid: 123})}]});
+            jobs: [{...task, result_summary_json: JSON.stringify({parallelBatch: "workers"})}]});
         createJobBatch(db, {project_id, workflow_mode: "guided", batch_id: "unrelated", jobs: [task]});
-        return createJobBatch(db, {project_id, workflow_mode: "guided", batch_id: "workers",
-            jobs: [{...task, result_summary_json: JSON.stringify({wave: 1, supervisorPid: 123})}]})[0]!;
+        return createJobBatch(db, {project_id, workflow_mode: "guided", batch_id: "workers", jobs: [task]})[0]!;
     });
     await openMonitorIfEnabled("parent");
     await openLogViewer(worker, owner);
@@ -189,9 +188,6 @@ test("only the automatic parent monitor follows its linked parallel batch and li
     const expected = [["parent", false], ["workers", true]];
     expect((await buildMonitorSnapshot("app", request, auto)).jobs.map(row => [row.batchId, row.hasPane])).toEqual(expected);
     expect(calls("split-window")[0]).toContain("PARAX_MONITOR_AUTO=1");
-    withParaxDb(state, db => db.run("UPDATE parax_jobs SET result_summary_json = ? WHERE batch_id = 'parent'",
-        [JSON.stringify({parallelBatch: "workers"})]));
-    expect((await buildMonitorSnapshot("app", request, auto)).jobs.map(row => [row.batchId, row.hasPane])).toEqual(expected);
 });
 
 test("a failed lookup or missing executable skips the split", async () => {

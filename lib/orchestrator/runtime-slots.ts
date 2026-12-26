@@ -9,7 +9,7 @@ import {
 } from "./runtime-store";
 import {JOB_STATUS, RUN_STATUS, type ExecutionMode, type ProcessLivenessProbe, type RunKind} from "./runtime-types";
 
-type SlotResult = {status: "bypass_current"} | (RunClaim & {reclaimed: Pick<JobRunRow, "job_id" | "run_no">[]});
+type SlotResult = {status: "bypass_current"} | RunClaim;
 interface SlotRequest {
     jobId: string;
     executionMode: ExecutionMode;
@@ -25,7 +25,6 @@ interface SlotRequest {
  * @param skipJobId 留给单路恢复流程对账的任务
  */
 export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isProcessAlive, skipJobId?: string) {
-    const reclaimed: Pick<JobRunRow, "job_id" | "run_no">[] = [];
     for (const run of listActiveJobRuns(db)) {
         // 启动占位尚未登记本次进程，任务回执可能来自上一轮
         if (run.status === RUN_STATUS.STARTING || run.job_id === skipJobId) {
@@ -42,10 +41,8 @@ export function reclaimDeadSlots(db: Database, probe: ProcessLivenessProbe = isP
         }
         if (!probe(pid, processGroupId)) {
             finishJobRun(db, run, {status: RUN_STATUS.INTERRUPTED, exit_code: null});
-            reclaimed.push({job_id: run.job_id, run_no: run.run_no});
         }
     }
-    return reclaimed;
 }
 
 /**
@@ -60,12 +57,12 @@ export function claimSlot(stateRoot: string, request: SlotRequest, probe?: Proce
     }
     // 持有写锁核对进程归属，避免两个派发方同时结清同一槽位
     return withParaxDb(stateRoot, db => withTransaction(db, () => {
-        const reclaimed = reclaimDeadSlots(db, probe);
+        reclaimDeadSlots(db, probe);
         const result = claimJobForRun(db, request.jobId, JOB_STATUS.QUEUED, request.kind, request.agent);
         if (result.status === "claimed") {
             clearProcessOwner(db, request.jobId);
         }
-        return {...result, reclaimed};
+        return result;
     }));
 }
 

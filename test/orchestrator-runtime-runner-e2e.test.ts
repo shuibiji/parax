@@ -147,10 +147,17 @@ if (external) {
         writeFileSync('search.ts','export const search = (books, title) => books.filter(book => book === title);');
         writeFileSync('search.test.ts', 'import {test,expect} from "bun:test"; import {search} from "./search"; test("title",()=>expect(search(["A","B"],"A")).toEqual(["A"]));');
         git('add','search.ts','search.test.ts');
-        if (scenario === 'dirty' || scenario === 'drift') {
+        if (scenario === 'dirty' || scenario === 'drift' || scenario === 'lost-patch') {
             writeFileSync(home+'/tested',git('diff','--binary','HEAD')+'\\n');
             save({...receipt,testedPatch:home+'/tested'});
+            if (scenario==='lost-patch' && process.env.TEST_AT_ROOT) {
+                process.chdir('..');
+            }
             writer('parax-evidence',['run','--label','unit','--','bun','test','search.test.ts']);
+            if (scenario==='lost-patch') {
+                git('commit','-qm','Implement search');
+                process.exit(1);
+            }
             if (scenario==='drift') {
                 writeFileSync('search.ts','export const search = () => [];');
                 git('add','search.ts');
@@ -1119,6 +1126,64 @@ test.each(["dirty", "drift"])("a tested working copy is accepted only while its 
     const changed = scenario === "drift";
     const result = run(changed ? 1 : 0, "orchestrate", "--skill", "implement");
     expect(result.jobs[0]?.status).toBe(changed ? "blocked" : "completed");
+    if (changed) {
+        const resumed = run(1, "resume", result.jobs[0]!.id);
+        expect(JSON.parse(resumed.jobs[0]!.result_summary_json!).reason).toBe("Work changed after unit tests");
+        expect(calls()).toHaveLength(1);
+    }
+});
+
+test.each([".", "api", "root with an older api result"])("patch recovery after tests in %s", scenario => {
+    const cwd = scenario === "api" ? "api" : ".";
+    const prior = scenario === "root with an older api result";
+    const api = join(repo, "api");
+    mkdirSync(api);
+    if (prior) {
+        writeFileSync(join(api, "books.txt"), "Title");
+        writeFileSync(join(api, "search.test.ts"), 'import {test,expect} from "bun:test"; test("book",async()=>expect(await Bun.file("books.txt").text()).toBe("Title"));');
+        git("add", "api/books.txt", "api/search.test.ts");
+        git("commit", "-qm", "Initial search test");
+        execFileSync(process.execPath, [join(root, "bin/parax-evidence.ts"), "run", "--label", "unit", "--", "bun", "test", "search.test.ts"],
+            {cwd: api, env, stdio: "pipe"});
+    }
+    env.UNIT_DIR = "api";
+    env.UNIT_RECEIPT = JSON.stringify({checkpoint: {...unit, cwd: "api"}, verificationSummary: "Title search passed."});
+    env.SCENARIO = "lost-patch";
+    if (cwd === ".") {
+        env.TEST_AT_ROOT = "1";
+    }
+    const job = run(1, "orchestrate", "--skill", "implement").jobs[0]!;
+    expect(JSON.parse(job.result_summary_json!).receipt.testedPatch).toBe(join(box, "tested"));
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT cwd, exit_code FROM parax_test_evidence ORDER BY rowid").all()))
+        .toEqual([...prior ? [{cwd: "api", exit_code: 0}] : [], {cwd, exit_code: 0}]);
+    delete env.SCENARIO;
+    const result = run(0, "resume", job.id);
+    expect(result.jobs[0]?.status).toBe("completed");
+    expect(JSON.parse(result.jobs[0]!.result_summary_json!).evidence.cwd).toBe("api");
+    if (cwd === ".") {
+        expect(result.action).toBe("new_session");
+        expect(calls()[1].input.handoff).toMatchObject({firstStep: "unit_tests",
+            evidence: {cwd: "api", label: "unit", command: unit.command}});
+    } else {
+        expect(result.action).toBe("backfill_only");
+        expect(calls()).toHaveLength(1);
+    }
+});
+
+test.each(["lost-implement", "gate"])("guided resume with an invalid CASE honors the receipt after %s", scenario => {
+    publish();
+    env.SCENARIO = scenario;
+    const gated = scenario === "gate";
+    const job = run(gated ? 0 : 1, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
+    withParaxDb(state, db => db.run("UPDATE parax_cases SET content='broken'"));
+    const result = run(gated ? 0 : 1, "resume", job.id);
+    const status = gated ? "gate_pending" : "blocked";
+    expect(result.action).toBe(status);
+    expect(result.jobs[0]?.status).toBe(status);
+    if (!gated) {
+        expect(JSON.parse(result.jobs[0]!.result_summary_json!).reason).toBe("INVALID_CASE: No `### S<n>:` scenario blocks found");
+    }
+    expect(calls()).toHaveLength(1);
 });
 
 test("an updated CASE invalidates a locked guided handoff", () => {

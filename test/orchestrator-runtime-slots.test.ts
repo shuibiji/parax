@@ -39,7 +39,7 @@ function queue(db: Database, slug: string, executionMode: ExecutionMode = "worke
 }
 
 /**
- * 取得成功认领的槽位与本次回收清单
+ * 取得成功认领的槽位
  * @param request 受管调用参数
  * @param probe 进程探针
  */
@@ -91,13 +91,13 @@ test("only a confirmed dead process releases capacity across projects", () => {
         markJobRunRunning(db, dead, "dead", '{"pid":101,"processGroupId":100}');
         markJobRunRunning(db, live, "live", '{"pid":202,"processGroupId":200}');
         const seen: number[][] = [];
-        const {run, reclaimed} = claim(queue(db, "c"), (pid, processGroupId) => {
+        const {run} = claim(queue(db, "c"), (pid, processGroupId) => {
             seen.push([pid, processGroupId!]);
             return processGroupId === 200;
         });
         expect(seen).toEqual([[101, 100], [202, 200]]);
-        expect(reclaimed).toEqual([{job_id: dead.job_id, run_no: dead.run_no}]);
-        expect(listJobRuns(root, dead.job_id)[0]).toMatchObject({status: "interrupted", exit_code: null, finished_at: expect.any(String)});
+        expect(listJobRuns(root, dead.job_id)).toMatchObject([{job_id: dead.job_id, run_no: dead.run_no,
+            status: "interrupted", exit_code: null, finished_at: expect.any(String)}]);
         expect(listActiveJobRuns(root).map(row => [row.id, row.status])).toEqual([[live.id, "running"], [run.id, "starting"]]);
     });
 });
@@ -111,10 +111,9 @@ test("only a live single-lane supervisor keeps the slot after its child exits", 
         markJobRunRunning(db, settling, "settling", '{"pid":101,"supervisorPid":201}');
         markJobRunRunning(db, abandoned, "abandoned", '{"pid":102,"supervisorPid":202}');
         markJobRunRunning(db, worker, "worker", '{"pid":103,"supervisorPid":203,"wave":1}');
-        const {run, reclaimed} = claim(queue(db, "d"), pid => pid === 201 || pid === 203);
-        expect(reclaimed).toEqual([{job_id: abandoned.job_id, run_no: 1}, {job_id: worker.job_id, run_no: 1}]);
+        const {run} = claim(queue(db, "d"), pid => pid === 201 || pid === 203);
         for (const dead of [abandoned, worker]) {
-            expect(listJobRuns(root, dead.job_id)).toMatchObject([{status: "interrupted", exit_code: null}]);
+            expect(listJobRuns(root, dead.job_id)).toMatchObject([{job_id: dead.job_id, run_no: 1, status: "interrupted", exit_code: null}]);
         }
         expect(listActiveJobRuns(root).map(row => [row.id, row.status])).toEqual([[settling.id, "running"], [run.id, "starting"]]);
     });
@@ -139,7 +138,7 @@ test("one slot is released and contested again before both review and continuati
             expect(listJobRuns(root, step.jobId)).toHaveLength(run.run_no);
             expect(findJob(root, step.jobId)?.status).toBe("queued");
             const retry = claim(next, pid => pid !== 202);
-            expect(retry.reclaimed).toEqual([{job_id: other.job_id, run_no: 1}]);
+            expect(listJobRuns(root, other.job_id)).toMatchObject([{job_id: other.job_id, run_no: 1, status: "interrupted", exit_code: null}]);
             expect(retry.run).toMatchObject({run_kind: next.kind, agent_code: next.agent, run_no: run.run_no + 1, status: "starting"});
             expect(listActiveJobRuns(root)).toEqual([retry.run]);
             expect(findJob(root, step.jobId)?.status).toBe(next.kind === "review" ? "reviewing" : "running");

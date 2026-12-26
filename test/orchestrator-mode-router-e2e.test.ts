@@ -88,9 +88,14 @@ if (input.taskKey==='T1') {
         const {mkdirSync}=await import('node:fs');
         mkdirSync('src');
         writeFileSync('src/search','Search');
-        git('add','--','src/search');
+        writeFileSync('src/search.test.ts', 'import {test,expect} from "bun:test"; test("title", async () => expect(await Bun.file("src/search").text()).toBe("Search"));');
+        execFileSync(input.unit[0],input.unit.slice(1),{stdio:'pipe'});
+        git('add','--','src/search','src/search.test.ts');
         git('commit','-qm','Search');
-        save({events:[JSON.parse(process.env.WORKER_EVENT)]});
+        const event = JSON.parse(process.env.WORKER_EVENT);
+        const verificationSummary = event.type==='decision' && scenario!=='missing-summary'
+            ? '  Title search passed. Author search excluded. No remaining checks.  ' : undefined;
+        save({events:[event],verificationSummary});
     }
     emit({type:'result',subtype:'success',session_id:'worker',result:'Reviewed search'});
     process.exit(0);
@@ -241,9 +246,15 @@ if (skill===process.env.UNPUBLISHED) {
         git('switch','-qc','topic');
         git('-C',h+'/origin.git','branch','topic',commit);
     }
+    if (scenario==='tested-dirty') {
+        writeFileSync('feature.test.ts',readFileSync('feature.test.ts','utf8').replace('startsWith("S")','startsWith("Sea")'));
+        writeFileSync(h+'/tested',git('diff','--binary','HEAD')+'\\n');
+    }
     writer('evidence',['run','--label','unit','--','bun','test','feature.test.ts']);
     const verificationSummary = 'Feature tests passed; title matching covered.';
-    if (scenario==='missing-summary') {
+    if (scenario==='tested-dirty') {
+        save({checkpoint,verificationSummary,testedPatch:h+'/tested'});
+    } else if (scenario==='missing-summary') {
         save({checkpoint});
     } else if (scenario==='blank-summary') {
         save({checkpoint,verificationSummary:'   '});
@@ -496,6 +507,28 @@ for (const mode of ["standard", "auto", "autopilot"]) {
     }, 15000);
 }
 
+test.each(["auto", "autopilot"])("%s blocks an uncommitted tested patch before Review", mode => {
+    if (mode === "auto") {
+        publish();
+    }
+    env.SCENARIO = "tested-dirty";
+    const {jobs, summary} = run(1, ...mode === "auto" ? ["orchestrate", "--mode", mode, "--accept", accept()] : pilot());
+    expect(jobs.at(-1)).toMatchObject({skill_name: "implement", status: "blocked"});
+    expect(summary.reason).toBe("Missing tested changes");
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT id FROM parax_reviews WHERE kind='review'").all())).toEqual([]);
+}, 15000);
+
+test("auto stops before dispatch when Git hides untracked files", () => {
+    publish();
+    exec("git", "config", "status.showUntrackedFiles", "no");
+    writeFileSync(join(repo, "unknown"), "untracked");
+    env.STOP_EVENT = JSON.stringify(hardStop);
+    const {summary, runs} = run(1, "orchestrate", "--mode", "auto", "--accept", accept());
+    expect(runs).toHaveLength(0);
+    expect(existsSync(join(home, "calls"))).toBeFalse();
+    expect(summary.guard.stop).toEqual({type: "hard_stop", reason: "unknown_dirty_tree"});
+});
+
 test("standard stops after one step and guided waits for both gates before delivery", () => {
     const single = run(0, "orchestrate", "--mode", "standard", "--skill", "implement");
     expect(single.jobs.map(j => j.status)).toEqual(["completed"]);
@@ -622,7 +655,7 @@ function writeDispatch(second = false) {
     exec("git", "config", "user.email", "test@example.test");
     const file = join(home, "dispatch");
     const dispatch = JSON.parse(readFileSync(file, "utf8"));
-    const unit = [process.execPath, "test", "feature.test.ts"];
+    const unit = [process.execPath, "test", "src/search.test.ts"];
     Object.assign(dispatch.tasks[0], {executionMode: "worker_worktree", unit});
     if (second) {
         dispatch.tasks.push({...dispatch.tasks[0], taskKey: "T2"});
@@ -677,6 +710,21 @@ test.each(["late-failure", "lost-worker"])("a pending parallel revision preserve
     }
 }, 15000);
 
+test("auto blocks a parallel worker without a verification summary before Review", () => {
+    publish(true);
+    const {file} = writeDispatch();
+    env.WORKER_EVENT = JSON.stringify({type: "decision", reason: "Use the tested search index"});
+    env.SCENARIO = "missing-summary";
+    env.REVIEW_EVENTS = JSON.stringify([revision]);
+    const {jobs, summary} = run(1, "orchestrate", "--mode", "auto", "--accept", accept(), "--parallel", file, "--approve");
+    const worker = readBatchSnapshot(state, summary.parallelBatch)!.jobs[0]!;
+    expect(worker.status).toBe("blocked");
+    expect(JSON.parse(worker.result_summary_json!).reason).toBe("Missing implementation verification summary");
+    expect(jobs.some(job => job.skill_name === "review")).toBeFalse();
+    const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+    expect(calls.map(call => call.skill)).toEqual(["implement"]);
+}, 15000);
+
 test.each(["hard_stop", "decision", "plan_revision"])("auto judges the parallel worker %s before integration", type => {
     publish(true);
     const {file, dispatch, unit} = writeDispatch();
@@ -711,6 +759,11 @@ test.each(["hard_stop", "decision", "plan_revision"])("auto judges the parallel 
     } else {
         expect(worker.status).toBe("completed");
         expect(summary.audit.at(-1)).toMatchObject({stage: "implement", reason});
+        expect(readFileSync(join(repo, "src/search"), "utf8")).toBe("Search");
+        const calls = readFileSync(join(home, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+        expect(calls.filter(call => call.skill === "review")).toMatchObject([{verification: {
+            workers: [{taskKey: "T1", summary: "  Title search passed. Author search excluded. No remaining checks.  ", unit}],
+        }}]);
     }
     const request = readFileSync(join(home, "worker"), "utf8");
     expect(JSON.parse(request.split("\n")[0]!)).toMatchObject({skill: "implement", plan: ref,

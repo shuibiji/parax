@@ -104,6 +104,8 @@ if (['external','no-session','wrong-session'].includes(scenario) && !reviewLog) 
     git('commit','-qm',key);
     if (scenario === 'broken') {
         writeFileSync(receiptPath,'{');
+    } else if (scenario !== 'missing-summary') {
+        writeFileSync(receiptPath,JSON.stringify({verificationSummary:scenario === 'blank-summary' ? '  ' : 'Checked '+path}));
     }
     if (scenario === 'escape' || scenario === 'broken') {
         writeFileSync('other\\nfile','outside');
@@ -304,7 +306,7 @@ test("a conflicting parallel claim returns queued without starting a viewer", ()
         import * as pool from "${root}/lib/orchestrator/runtime-slots.ts";
         spyOn(pool, "claimSlot").mockImplementation(() => {
             console.error("claim conflict");
-            return {status: "conflict", reclaimed: []};
+            return {status: "conflict"};
         });
     `);
     expect(child.exitCode, child.stderr.toString()).toBe(0);
@@ -561,6 +563,48 @@ test("cancellation removes both browser directories after corrupt state and a re
     expect(run(0, "stop", jobs[0]!.batch_id, "--cancel").action).toBe("cancelled");
     expect(dirs.map(dir => existsSync(dir))).toEqual([false, false]);
     cleaned();
+});
+
+test.each(["worker", "development"])("hidden untracked files in the %s checkout block integration", async target => {
+    git("config", "status.showUntrackedFiles", "no");
+    prepare();
+    const child = await hold();
+    const tree = readFileSync(join(box, "startedT1"), "utf8");
+    const dir = join(target === "worker" ? tree : repo, "src");
+    mkdirSync(dir);
+    const path = join(dir, "remaining.ts");
+    writeFileSync(path, "pending");
+    writeFileSync(join(box, "go"), "");
+    expect(await child.exited).toBe(1);
+    const result = await new Response(child.stdout).json() as Result;
+    expect(result.jobs[0]?.status).toBe("blocked");
+    expect(readFileSync(path, "utf8")).toBe("pending");
+    expect(git("rev-parse", "HEAD")).toBe(base);
+});
+
+test.each(["worker", "development"])("regression leaves a hidden file in the %s checkout and prevents cleanup", async target => {
+    git("config", "status.showUntrackedFiles", "no");
+    const draft = prepare();
+    draft.regression = [process.execPath, "-e", 'await Bun.write(await Bun.file(process.env.HOME+"/go").text(), "pending")'];
+    writeFileSync(file, JSON.stringify(draft));
+    const child = await hold();
+    const tree = readFileSync(join(box, "startedT1"), "utf8");
+    const path = join(target === "worker" ? tree : repo, "src/remaining.ts");
+    writeFileSync(join(box, "go"), path);
+    expect(await child.exited).toBe(1);
+    const result = await new Response(child.stdout).json() as Result;
+    expect(JSON.parse(result.jobs[0]!.result_summary_json!).reason).toBe("Verification left unintegrated changes");
+    expect(existsSync(tree)).toBeTrue();
+    expect(readFileSync(path, "utf8")).toBe("pending");
+});
+
+test.each(["missing-summary", "blank-summary"])("a standalone writer with %s cannot merge", scenario => {
+    prepare();
+    env.SCENARIO = scenario;
+    const job = run(1, "orchestrate", "--parallel", file, "--approve").jobs[0]!;
+    expect(job.status).toBe("blocked");
+    expect(JSON.parse(job.result_summary_json!).reason).toBe("Missing implementation verification summary");
+    expect(git("rev-parse", "HEAD")).toBe(base);
 });
 
 test("uncommitted authorized work survives instead of being discarded after merging", () => {
@@ -841,12 +885,11 @@ test("a run already settled by the pool stays interrupted without rejecting the 
     prepare();
     const child = await hold();
     const job = listProjectJobs(state, projectId)[0]!;
-    const claim = claimSlot(state, {jobId: job.id, executionMode: "worker_worktree", kind: "step", agent: "claude", spawnsManagedCli: true}, () => false);
+    claimSlot(state, {jobId: job.id, executionMode: "worker_worktree", kind: "step", agent: "claude", spawnsManagedCli: true}, () => false);
     writeFileSync(join(box, "go"), "");
-    expect(claim).toMatchObject({reclaimed: [{job_id: job.id, run_no: 1}]});
     expect(await child.exited).toBe(1);
     const result = await new Response(child.stdout).json() as Result;
-    expect(result.runs[0]).toMatchObject({status: "interrupted", exit_code: null});
+    expect(result.runs[0]).toMatchObject({job_id: job.id, run_no: 1, status: "interrupted", exit_code: null});
     expect(result.jobs[0]!.status).toBe("blocked");
     expect(result.active).toBe(0);
     expect(JSON.parse(result.jobs[0]!.result_summary_json!).ready).not.toBeTrue();
@@ -887,14 +930,17 @@ test("stop records detached children and still reaps the other workers before ca
     cleaned();
 });
 
-test("the job runner handles stop and resume without the mode router", () => {
+test("managed commands report a missing mode router instead of falling through", () => {
     const entry = join(box, "bin/parax.ts");
     mkdirSync(join(box, "bin"));
     mkdirSync(join(box, "lib/orchestrator"), {recursive: true});
     copyFileSync(cli[1]!, entry);
     writeFileSync(join(box, "lib/orchestrator/runtime-runner.ts"), "console.log(process.argv.slice(2).join(' '));");
     for (const command of ["stop", "resume"]) {
-        expect(execFileSync(process.execPath, [entry, command, "original"], {cwd: repo, env, encoding: "utf8"}).trim()).toBe(`${command} original`);
+        const child = Bun.spawnSync([process.execPath, entry, command, "original"], {cwd: repo, env});
+        expect(child.exitCode).toBe(1);
+        expect(child.stdout.toString()).toBe("");
+        expect(JSON.parse(child.stderr.toString()).error).toContain("mode-router.ts");
     }
 });
 

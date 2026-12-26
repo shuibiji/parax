@@ -39,7 +39,6 @@ test("streams private logs, closes stdin and records only disclosed settings", a
         ${success}`, {modelOverride: null});
     expect(result).toMatchObject({status: "ok", exitCode: 0, cliSessionId: "native-7", reportedModel: "actual",
         reportedEffort: "high", escapedDescendants: []});
-    expect(Date.parse(result.finishedAt)).toBeGreaterThan(0);
     for (const path of [result.stdoutPath, result.stderrPath]) {
         expect(dirname(path)).toBe(join(root, "projects/project/logs"));
         if (process.platform !== "win32") {

@@ -368,18 +368,6 @@ export function isJobBlocked(db: Database, jobId: string) {
 }
 
 /**
- * 按集成进程定位项目内最近一次并行派发
- * @param db 当前连接
- * @param projectId 项目标识
- * @param workerPid 集成进程号
- */
-export function workerBatch(db: Database, projectId: string, workerPid: number) {
-    return db.query<{batch_id: string}, [string, number]>(
-        `SELECT batch_id FROM parax_jobs WHERE project_id=? AND job_no=1 AND result_summary_json->>'wave'=1
-         AND result_summary_json->>'supervisorPid'=? ORDER BY rowid DESC LIMIT 1`).get(projectId, workerPid)?.batch_id;
-}
-
-/**
  * 按原回执和状态认领补账权
  * @param db 当前写连接
  * @param job 补账前的任务快照

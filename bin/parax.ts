@@ -4,7 +4,7 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 // ParaX 运行时根目录
@@ -67,10 +67,9 @@ if (import.meta.main) {
         process.exit(0);
     }
     const managed = ["orchestrate", "status", "stop", "resume"].includes(command);
-    const modeRouter = join(ROOT, "lib", "orchestrator", "mode-router.ts");
-    if (managed && existsSync(modeRouter)) {
+    if (managed) {
         try {
-            const {handleMode} = await import(modeRouter);
+            const {handleMode} = await import("../lib/orchestrator/mode-router.ts");
             if (await handleMode(command, args)) {
                 process.exit(process.exitCode ?? 0);
             }

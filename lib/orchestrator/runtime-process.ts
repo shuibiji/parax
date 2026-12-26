@@ -9,7 +9,7 @@ import {codexChildEnv} from "../agents/codex";
 import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state";
 import {PARAX_ENV} from "../config/settings";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
-import {newId, projectStateDir, utcNow, withSqliteBusyRetry} from "../db";
+import {newId, projectStateDir, withSqliteBusyRetry} from "../db";
 import {SESSION_KIND_ENV} from "../platform/question-fallback";
 import {listJobRuns} from "./runtime-store";
 import {
@@ -226,7 +226,6 @@ export interface SupervisedResult {
     pid: number | null;
     processGroupId: number | null;
     exitCode: number | null;
-    finishedAt: string;
     stdoutPath: string;
     stderrPath: string;
     reportedModel: string | null;
@@ -639,7 +638,6 @@ function watchChild(child: Bun.Subprocess, options: RunOptions, state: WatchdogS
     const exited = child.exited.then(() => {
         clearTimeout(deadline);
         clearTimeout(idle);
-        return utcNow();
     });
     return {
         pid, processGroupId, exited,
@@ -693,7 +691,7 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
                 startStatus = RUN_STATUS.INTERRUPTED;
             }
             const jobStatus = initialStop === "gate_pending" ? JOB_STATUS.GATE_PENDING : null;
-            return {status: startStatus, jobStatus, pid: null, processGroupId: null, exitCode: null, finishedAt: utcNow(),
+            return {status: startStatus, jobStatus, pid: null, processGroupId: null, exitCode: null,
                 stdoutPath, stderrPath, ...output.reported, escapedDescendants: []};
         }
         const watch = watchChild(child, options, state, idleMs, timeoutMs);
@@ -720,7 +718,7 @@ export async function runSupervised(options: RunOptions): Promise<SupervisedResu
         const {stop} = watch;
         return {status: stop === "gate_pending" ? RUN_STATUS.INTERRUPTED : stop ?? status,
             jobStatus: stop === "gate_pending" ? JOB_STATUS.GATE_PENDING : null,
-            pid, processGroupId, exitCode: child.exitCode, finishedAt: await exited, stdoutPath, stderrPath, ...output.reported, ...cleanup};
+            pid, processGroupId, exitCode: child.exitCode, stdoutPath, stderrPath, ...output.reported, ...cleanup};
     } finally {
         closeSync(out);
         if (err !== undefined) {

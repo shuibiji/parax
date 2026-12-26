@@ -22,7 +22,7 @@ import {checkIntegrationGate, type Violation} from "./batch-merge-gate";
 import {closeBatchPanesIfSettled, openLogViewer, openMonitorIfEnabled} from "./monitor-tmux";
 import {GUARD_EVENT} from "./mode-guard";
 import type {ManagedEvent} from "./mode-autopilot";
-import {runtimeContext, type RuntimeContext} from "./runtime-runner";
+import {requireVerificationSummary, runtimeContext, type RuntimeContext} from "./runtime-runner";
 import {reconcileJob} from "./runtime-recovery";
 import {
     isProcessAlive, readLogTail, readonlyCommand, runSupervised, terminateProcessTree, type SupervisedResult,
@@ -66,6 +66,7 @@ interface State extends
     stepSessionId?: string;
     reviewPath?: string;
     reviewLog?: string;
+    verificationSummary?: string;
     ready?: boolean;
     commit?: string;
     reason?: string;
@@ -257,7 +258,7 @@ function gate(job: JobRow, state: State) {
         if (state.commit && commit !== state.commit) {
             throw new Error("Pending worktree changed");
         }
-        if (git(worktreePath, "status", "--porcelain", "-z") || commit === state.baseSha) {
+        if (git(worktreePath, "status", "--porcelain", "-unormal", "-z") || commit === state.baseSha) {
             throw new Error("Expected committed work with a clean worktree");
         }
         state.commit = commit;
@@ -327,6 +328,7 @@ function startWorker(ctx: RuntimeContext, job: JobRow, state: State, run: JobRun
         : `Execute only ${getHostConfig(agent).skillPrefix}implement under the existing authorizations. `
         + "Read the selected Plan, its phase batches and CASE. Follow the checklists and TDD, and run unit before committing. "
         + "Work only in this checkout within allowedPaths. Commit named changes here. Never merge, push or release. "
+        + "On completion include a nonblank verificationSummary string in receiptPath with key results, coverage and unfinished work for Review. "
         + "Return events in receiptPath before continuing: decision {reason,proposal?}, outside_review {proposal}, "
         + "hard_stop {reason}, plan_revision {gateVersion,changeType?} or repair_failed {caseKey,failureKind,title,patch,failureLog}. "
         + "Stop for changed goals, missing permission, unknown dirty tree, risk acceptance or weaker assertions. "
@@ -356,7 +358,7 @@ function startWorker(ctx: RuntimeContext, job: JobRow, state: State, run: JobRun
  * @param handoff 交给自动档父控裁决写工事件
  */
 function workerReceipt(state: State, receiptPath: string, handoff: WorkerHandoff) {
-    const reply: {reviewPath?: string; gate?: string; events?: ManagedEvent[]} = existsSync(receiptPath)
+    const reply: {reviewPath?: string; gate?: string; events?: ManagedEvent[]; verificationSummary?: string} = existsSync(receiptPath)
         ? JSON.parse(readFileSync(receiptPath, "utf8")) : {};
     const events = reply.events ?? [];
     const result = events.length && state.parentId ? handoff(state.parentId, basename(receiptPath, ".json"), events) : JOB_STATUS.RUNNING;
@@ -391,6 +393,9 @@ function readWorkerResult(state: State, call: SupervisedResult, external: boolea
             state.stepSessionId = call.cliSessionId ?? state.stepSessionId;
             state.reviewPath = reply.reviewPath;
             delete state.reviewLog;
+            if (!state.reviewPath && !escapedDescendants.length) {
+                state.verificationSummary = requireVerificationSummary(reply.verificationSummary);
+            }
             if (state.reviewPath && !state.stepSessionId) {
                 return new Error("Missing main session for external review");
             }
@@ -505,7 +510,7 @@ async function integrate(ctx: RuntimeContext, job: JobRow) {
     const {repoRoot, branch, build, unit, regression} = state;
     const tree = treeOf(job);
     requireDevelopmentBranch(repoRoot, branch, ctx.slug);
-    if (git(repoRoot, "symbolic-ref", "--short", "HEAD").trimEnd() !== branch || git(repoRoot, "status", "--porcelain", "-z")) {
+    if (git(repoRoot, "symbolic-ref", "--short", "HEAD").trimEnd() !== branch || git(repoRoot, "status", "--porcelain", "-unormal", "-z")) {
         throw new Error("Development checkout changed or has unresolved changes");
     }
     const tip = state.commit!;
@@ -553,8 +558,8 @@ async function integrate(ctx: RuntimeContext, job: JobRow) {
             throw new Error(`${command.join(" ")} exited ${code}`);
         }
     }
-    if (git(repoRoot, "merge-base", tip, "HEAD").trim() !== tip || git(repoRoot, "status", "--porcelain", "-z")
-        || git(tree.worktreePath, "rev-parse", "HEAD").trim() !== tip || git(tree.worktreePath, "status", "--porcelain", "-z")) {
+    if (git(repoRoot, "merge-base", tip, "HEAD").trim() !== tip || git(repoRoot, "status", "--porcelain", "-unormal", "-z")
+        || git(tree.worktreePath, "rev-parse", "HEAD").trim() !== tip || git(tree.worktreePath, "status", "--porcelain", "-unormal", "-z")) {
         throw new Error("Verification left unintegrated changes");
     }
     return write(db => {

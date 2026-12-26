@@ -423,6 +423,17 @@ export function currentBranch(job: JobRow) {
 }
 
 /**
+ * 校验实施回执并保留交给评审的摘要原文
+ * @param value 写工提交的验证摘要
+ */
+export function requireVerificationSummary(value: unknown): string {
+    if (typeof value !== "string" || !value.trim()) {
+        throw new Error("Missing implementation verification summary");
+    }
+    return value;
+}
+
+/**
  * 验收本次业务产物，确定获准的下一步
  * @param ctx 本次调度的项目和状态目录
  * @param job 本步任务
@@ -466,7 +477,7 @@ async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming =
             const patch = state.receipt?.testedPatch;
             const before = test.commit_sha;
             if (!patch || statSync(patch).mtimeMs > Date.parse(test.created_at) + 1
-                || (dirty && (resuming || guided || head !== before || query(cwd, "git", "ls-files", "--others", "--exclude-standard")))
+                || (dirty && (resuming || job.workflow_mode !== "standard" || head !== before || query(cwd, "git", "ls-files", "--others", "--exclude-standard")))
                 || (!dirty && (head === before || query(cwd, "git", "rev-parse", "HEAD^") !== before))) {
                 throw new Error("Missing tested changes");
             }
@@ -477,11 +488,8 @@ async function verify(ctx: RuntimeContext, job: JobRow, state: State, resuming =
         } else if (dirty || test.commit_sha !== head) {
             throw new Error("Missing current unit test evidence");
         }
-        if (typeof receipt?.verificationSummary !== "string" || !receipt.verificationSummary.trim()) {
-            throw new Error("Missing implementation verification summary");
-        }
         state.evidence = {testId: test.id, cwd: test.cwd, command: test.command, exitCode: test.exit_code,
-            summary: receipt.verificationSummary, logPath: test.log_rel_path && join(directory, test.log_rel_path)};
+            summary: requireVerificationSummary(receipt?.verificationSummary), logPath: test.log_rel_path && join(directory, test.log_rel_path)};
         return guided ? guidedNext(skill) : undefined;
     } else if (skill === "review") {
         const row = cleanReview(ctx, job, state);
@@ -1232,7 +1240,7 @@ async function resumeCheckpoint(ctx: RuntimeContext, job: JobRow, state: State, 
             receipt.checkpoint = point;
         }
         const result = await reconcileJob({stateRoot, batchId: job.batch_id, jobId: job.id, isAlive: isProcessAlive,
-            checkpoint: platform(job, point, state), authorized});
+            checkpoint: platform(job, point, state), testedPatch: receipt.testedPatch, authorized});
         if (launching) {
             // 沿用同一次调用的结果，已结清的验收异常直接交回父控
             const native = await launching;
@@ -1360,9 +1368,14 @@ async function resume(ctx: RuntimeContext, original: JobRow): Promise<string> {
     if (receipt && (point?.kind === "gate" || receipt.gate)) {
         return resumeGate(ctx, job, state, receipt);
     }
-    if (job.workflow_mode === "guided" && last && !guidedReady(stateRoot, slug, job, state)) {
-        save(job, {...state, reason: "Plan approval required"}, JOB_STATUS.GATE_PENDING);
-        return "gate_pending";
+    try {
+        if (job.workflow_mode === "guided" && last && !guidedReady(stateRoot, slug, job, state)) {
+            save(job, {...state, reason: "Plan approval required"}, JOB_STATUS.GATE_PENDING);
+            return "gate_pending";
+        }
+    } catch (error) {
+        save(job, {...state, reason: (error as Error).message}, JOB_STATUS.BLOCKED);
+        return "blocked";
     }
     if (receipt?.reviewPath) {
         // 父控中断时按调用位置补交一次，已入账的决定随原外审继续
@@ -1402,9 +1415,6 @@ async function resume(ctx: RuntimeContext, original: JobRow): Promise<string> {
     if (!matchesSkill(point, job.skill_name)) {
         save(job, {...state, reason: "Checkpoint does not belong to job"}, JOB_STATUS.BLOCKED);
         return "blocked";
-    }
-    if (point.kind === "implement" && receipt.testedPatch) {
-        return backfill(ctx, job, state);
     }
     return resumeCheckpoint(ctx, job, state, receipt, point);
 }

@@ -263,7 +263,7 @@ export function pendingPhaseStep(stateRoot: string, project: string, point: Extr
  */
 export async function reconcileJob(input: {
     stateRoot: string; batchId: string; jobId: string; checkpoint: Checkpoint;
-    isAlive: ProcessLivenessProbe; authorized?: Continuation;
+    isAlive: ProcessLivenessProbe; authorized?: Continuation; testedPatch?: string;
 }): Promise<RecoveryResult> {
     const {stateRoot, batchId, jobId, checkpoint: point, isAlive, authorized} = input;
     try {
@@ -330,8 +330,9 @@ export async function reconcileJob(input: {
         if (point.kind === "implement") {
             const cwd = point.cwd ?? ".";
             const test = withParaxDbReadOnly(stateRoot, db => latestTest(db, project, tree.branch, cwd, point.label));
-            if (test && test.created_at >= job.created_at && test.command === point.command && !test.is_redacted
-                && test.commit_sha === tree.commit && test.is_dirty === 0 && test.exit_code === 0) {
+            // 带补丁且本目录有本轮记录时，由补账流程核对测试、提交差异和摘要
+            if (test && test.created_at >= job.created_at && (input.testedPatch || (test.command === point.command
+                && !test.is_redacted && test.commit_sha === tree.commit && test.is_dirty === 0 && test.exit_code === 0))) {
                 return {action: "backfill_only", evidence: {tree, testId: test.id}};
             }
             return await continueStep(job, runs, authorized, tree, "unit_tests", {cwd, label: point.label, command: point.command});

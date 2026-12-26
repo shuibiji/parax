@@ -9,7 +9,6 @@ import {inspectClaudeRecovery} from "../recovery/claude-recovery";
 import {inspectCodexRecovery} from "../recovery/codex-recovery";
 import {projectStateDir, withParaxDbReadOnly} from "../db";
 import {deriveSlug, paraxStateRoot} from "../config/settings";
-import {workerBatch} from "./runtime-store";
 import {ACTIVE_RUN_STATUS_SQL, DEFAULT_MAX_CONCURRENCY, JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath} from "./runtime-types";
 import {listLiveViewerJobs, MONITOR_AUTO_ENV} from "./monitor-tmux";
 
@@ -134,17 +133,13 @@ export async function buildMonitorSnapshot(
                 (SELECT count(*) FROM parax_job_runs WHERE ${ACTIVE_RUN_STATUS_SQL}) AS activeSlots,
                 coalesce((SELECT max_concurrency FROM parax_user_configs WHERE user_id =
                     (SELECT state_value FROM parax_local_state WHERE state_key = 'current_user_id')), ${DEFAULT_MAX_CONCURRENCY}) AS maxConcurrency`).get()!;
-            // 自动父控在并行调用返回前只持有集成进程号
             let parallelBatch: string | null = null;
             if (request.batchId && env[MONITOR_AUTO_ENV] === "1") {
-                const parent = db.query<{project_id: string; batch: string | null; pid: number | null}, [string, string]>(`SELECT
-                    j.project_id, j.result_summary_json->>'parallelBatch' AS batch, j.result_summary_json->>'workerPid' AS pid
+                const parent = db.query<{batch: string | null}, [string, string]>(`SELECT
+                    j.result_summary_json->>'parallelBatch' AS batch
                     FROM parax_jobs j JOIN parax_projects p ON p.id = j.project_id
                     WHERE p.slug = ? AND j.batch_id = ? AND j.job_no = 1 AND j.workflow_mode = 'auto'`).get(slug, request.batchId);
                 parallelBatch = parent?.batch ?? null;
-                if (!parallelBatch && parent?.pid) {
-                    parallelBatch = workerBatch(db, parent.project_id, parent.pid) ?? null;
-                }
             }
             const jobs = db.query<JobData, [string, string | null, string | null]>(`SELECT j.id AS jobId, j.job_no AS jobNo,
                 j.batch_id AS batchId, j.skill_name AS skill, j.agent_code AS agent, j.worktree_branch AS branch,

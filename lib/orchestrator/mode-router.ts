@@ -420,6 +420,13 @@ async function advanceParallel(job: JobRow, state: State & {parallelBatch: strin
         state.reason = batch.action;
         return JOB_STATUS.BLOCKED;
     }
+    const workers = batch.jobs.filter(worker => worker.execution_mode === "worker_worktree").map(worker => {
+        const {taskKey, verificationSummary, unit} = JSON.parse(worker.result_summary_json!);
+        return {taskKey, summary: verificationSummary, unit};
+    });
+    if (workers.length) {
+        state.verification = {workers};
+    }
     state.pending.shift();
     delete state.parallel;
     return JOB_STATUS.RUNNING;
@@ -929,7 +936,7 @@ async function drive(ctx: RuntimeContext, job: JobRow, command: string) {
     save(job, state, JOB_STATUS.RUNNING);
     let result: AdvanceResult = JOB_STATUS.RUNNING;
     try {
-        if (git(job.worktree_path!, "status", "--porcelain").trim() && !state.step && !isParallelActive(state)) {
+        if (git(job.worktree_path!, "status", "--porcelain", "-unormal").trim() && !state.step && !isParallelActive(state)) {
             result = save(job, state, db => applyJobGuardTx(db, job.id, {type: "hard_stop", reason: "unknown_dirty_tree"}).status);
         }
         if (state.step) {
