@@ -207,8 +207,9 @@ export function filterByScope(
  * @param slug 项目代号
  * @param event 新决定或撤回事件
  * @param targetId 替代的决定编号
+ * @param gitRemote 首次登记项目时使用的远端地址
  */
-export function appendEvent(root: string, slug: string, event: DecisionEvent, targetId?: string): void {
+export function appendEvent(root: string, slug: string, event: DecisionEvent, targetId?: string, gitRemote?: string): void {
     const reference = targetId === undefined ? undefined : createReference("supersede", targetId);
     if (reference) {
         event.supersedes = targetId;
@@ -231,7 +232,7 @@ export function appendEvent(root: string, slug: string, event: DecisionEvent, ta
         if (event.supersedes) {
             deleteFts(db, projectId, "parax_decisions", event.supersedes);
         }
-    });
+    }, gitRemote);
 }
 
 /**

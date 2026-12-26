@@ -11,7 +11,7 @@ import {resolve} from "node:path";
 
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {newId, parsePlanRef, utcNow, withProjectWrite} from "../lib/db";
-import {planRow, readPlanRow, storedSnapshot, validateExistingPlanRef} from "../lib/services/plan.ts";
+import {planRow, readPlanRow, storedSnapshot, requireProjectPlanRef} from "../lib/services/plan.ts";
 
 // 可以写入 Spec Review 统计的 Skill
 const SPEC_REVIEW_SKILLS = ["plan", "plan-review"] as const;
@@ -55,7 +55,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 读取使用 LF 换行的 UTF-8 文本
+ * 读取不含 NUL 的 UTF-8 文本
  * @param path 文件路径
  * @param label 错误标签
  * @returns 规范 UTF-8 文本
@@ -77,8 +77,8 @@ function readStrictText(path: string, label: string): string {
     } catch {
         throw new Error(`${label} must be valid UTF-8: ${path}`);
     }
-    if (text.includes("\0") || text.includes("\r")) {
-        throw new Error(`${label} must use LF text without NUL: ${path}`);
+    if (text.includes("\0")) {
+        throw new Error(`${label} must not contain NUL: ${path}`);
     }
     return text;
 }
@@ -143,16 +143,17 @@ function readInput(path: string): SpecReviewInput {
 /**
  * 写入一条 Spec Review 统计记录
  * @param skill 写入统计的 Skill
- * @param rawPlanPath 正式 Plan 路径
+ * @param rawPlanRef 正式 Plan 引用
  * @param inputPath 统计输入路径
  * @returns 本次写入的统计记录
  */
 function writeMetrics(
     skill: SpecReviewRecord["skill"],
-    rawPlanPath: string,
+    rawPlanRef: string,
     inputPath: string,
 ) {
-    const {slug, planKey} = parsePlanRef(validateExistingPlanRef(rawPlanPath));
+    const planRef = requireProjectPlanRef(rawPlanRef);
+    const {slug, planKey} = parsePlanRef(planRef);
     const input = readInput(inputPath);
     const root = paraxStateRoot();
     readPlanRow(root, slug, planKey);

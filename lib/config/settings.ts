@@ -106,8 +106,6 @@ interface CollaborationPaths {
     root: string;
     todos: string;
     designSystem: string;
-    planDir: string;
-    reviewDir: string;
 }
 
 /**
@@ -116,7 +114,7 @@ interface CollaborationPaths {
  * @returns 状态根目录
  */
 export function paraxStateRoot(env: Readonly<NodeJS.ProcessEnv> = process.env): string {
-    const root = env[PARAX_ENV.STATE_ROOT] || join(env.HOME ?? homedir(), ".parax");
+    const root = env[PARAX_ENV.STATE_ROOT] || join(env.HOME || homedir(), ".parax");
     if (!isAbsolute(root)) {
         throw new Error("ParaX state root must be absolute");
     }
@@ -427,17 +425,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @param checkedBase 本次合并已通过 Git 校验的存量基线
  * @returns 已校验项目设置
  */
-function parseProjectSettings(value: unknown, source: string, checkedBase?: string): ProjectSettings {
-    if (!isRecord(value)) {
-        throw new Error(`invalid project settings in ${source}: expected an object`);
-    }
+function parseProjectSettings(value: Record<string, unknown> & {version: 1}, source: string, checkedBase?: string): ProjectSettings {
     for (const key of Object.keys(value)) {
         if (!PROJECT_SETTING_FIELDS.has(key)) {
             throw new Error(`invalid project settings in ${source}: unknown field ${key}`);
         }
-    }
-    if (value.version !== 1) {
-        throw new Error(`invalid project settings in ${source}: version must be 1`);
     }
 
     let branchNaming: BranchNamingSettings | undefined;
@@ -685,7 +677,7 @@ function readProjectSettings(slug: string, env: Readonly<NodeJS.ProcessEnv>): Pr
  * @param repo 已识别的仓库目录
  * @param env 本次 Git 查询的环境
  */
-export function mainWorktree(root: string, cwd: string, repo: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string | undefined {
+function mainWorktree(root: string, cwd: string, repo: string, env: Readonly<NodeJS.ProcessEnv>): string | undefined {
     // 无远端的临时树可能取任务目录名作代号，按磁盘上的受管目录判断归属
     const projects = join(root, "projects");
     const managed = [join(root, "worktrees")];
@@ -716,6 +708,33 @@ export function mainWorktree(root: string, cwd: string, repo: string, env: Reado
     }
 }
 
+/**
+ * 按最外层仓库和已登记的远端确定可写入的项目位置
+ * @param root 状态根目录
+ * @param cwd 原始调用目录
+ * @param existing 已登记项目
+ * @param env 本次 Git 查询的环境
+ */
+function projectLocation(root: string, cwd: string | undefined, existing: ProjectRow | null, env: Readonly<NodeJS.ProcessEnv>) {
+    const remote = cwd ? outermostRemoteRepo(cwd, env) : undefined;
+    const matches = !remote?.url || matchesProjectRemote(existing, normalizeGitRemote(remote.url));
+    const localPath = !existing?.local_path && matches && cwd && remote?.root
+        ? mainWorktree(root, cwd, remote.root, env) : undefined;
+    return {localPath, gitRemote: existing ? undefined : remote?.url};
+}
+
+/**
+ * 登记编排项目，显式代号沿用已有远端，任务目录仍由调用方记录
+ * @param db 当前写连接
+ * @param context 编排启动时解析的状态根目录和项目身份
+ */
+export function ensureJobProject(db: Database, context: {stateRoot: string; slug: string; gitRemote?: string}) {
+    const {stateRoot, slug, gitRemote} = context;
+    const existing = findProject(db, slug);
+    const {localPath} = projectLocation(stateRoot, process.cwd(), existing, process.env);
+    return ensureProject(db, {slug, gitRemote: existing ? undefined : gitRemote, localPath});
+}
+
 // 同一次确认选中的项目字段
 export interface ProjectSettingsChange {
     slug: string;
@@ -736,12 +755,9 @@ export function mergeProjectSettings(db: Database, change: ProjectSettingsChange
     const {slug, cwd, branch, carefulPatterns, noTestBootstrap} = change;
     const root = paraxStateRoot(env);
     const path = paraxDbPath(root);
-    const remote = cwd ? outermostRemoteRepo(cwd, env) : undefined;
     const existing = findProject(db, slug);
-    const matches = !remote?.url || matchesProjectRemote(existing, normalizeGitRemote(remote.url));
-    const localPath = !existing?.local_path && matches && cwd && remote?.root
-        ? mainWorktree(root, cwd, remote.root, env) : undefined;
-    const project = ensureProject(db, {slug, gitRemote: existing ? undefined : remote?.url, localPath});
+    const {localPath, gitRemote} = projectLocation(root, cwd, existing, env);
+    const project = ensureProject(db, {slug, gitRemote, localPath});
     const {userId} = ensureLocalIdentity(db);
     const row = projectConfigRow(db, project.id);
     const patch: Partial<ProjectConfigRow> = {};
@@ -941,7 +957,5 @@ export function collaborationPaths(
         root,
         todos: join(project, "TODOS.md"),
         designSystem: join(project, "DESIGN.md"),
-        planDir: root,
-        reviewDir: root,
     };
 }

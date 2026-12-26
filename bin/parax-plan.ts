@@ -19,10 +19,10 @@ import {
 import {readRestore} from "../lib/services/plan-restore.ts";
 import {sanitizeBranch} from "../lib/git-repo.ts";
 import {formatPlanRef, parsePlanRef, withProjectRead, withProjectWrite, type PlanRow} from "../lib/db";
-import {paraxStateRoot, slugify} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot, slugify} from "../lib/config/settings.ts";
 import {
     planRow, readPlanRow, readStoredPlan, storedSnapshot, storePlan,
-    planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, validateExistingPlanRef,
+    planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, requireProjectPlanRef,
     type EngFailureMode,
     type FailureMode,
     PLAN_BASE_SECTION_FIELDS,
@@ -54,11 +54,11 @@ import {
 // 同一秒内分配计划编号的最大尝试次数
 const PLAN_ALLOCATION_ATTEMPTS = 60;
 /**
- * 计划修订的正式路径和临时正文路径
+ * 正式计划引用和修订工作稿路径
  */
 interface PlanRevisionPaths {
-    planPath: string;
-    bodyPath: string;
+    planRef: string;
+    revisionPath: string;
 }
 
 /**
@@ -95,18 +95,16 @@ function loginName(): string {
 
 /**
  * 从正式计划创建一份私有工作稿
- * @param rawPlanPath 当前计划路径
+ * @param rawPlanRef 正式计划引用
  */
-function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
-    const planPath = validateExistingPlanRef(rawPlanPath);
-    const current = readStoredPlan(paraxStateRoot(), planPath).body;
-    const bodyPath = join(revisionDirectory(planPath), `${randomUUID()}.md`);
-    writeFileAtomic(`${bodyPath}.original`, current, 0o600);
-    writeFileAtomic(bodyPath, current, 0o600);
-    return {planPath, bodyPath};
+function preparePlanRevision(rawPlanRef: string): PlanRevisionPaths {
+    const planRef = requireProjectPlanRef(rawPlanRef);
+    const current = readStoredPlan(paraxStateRoot(), planRef).body;
+    const revisionPath = join(revisionDirectory(planRef), `${randomUUID()}.md`);
+    writeFileAtomic(`${revisionPath}.original`, current, 0o600);
+    writeFileAtomic(revisionPath, current, 0o600);
+    return {planRef, revisionPath};
 }
-
-
 
 /**
  * 根据用户接受的语义内容发布正式计划
@@ -122,7 +120,8 @@ function publishPlan(input: string): PlanSnapshot {
     const branch = planGitOutput(["branch", "--show-current"], root) || "HEAD";
     const user = loginName();
     const branchKey = sanitizeBranch(branch);
-    const slug = projectSlug();
+    assertAbsoluteStateRoot();
+    const {slug, gitRemote} = deriveProjectIdentity();
     return withProjectWrite(paraxStateRoot(), slug, (db, projectId, actor) => {
         const prior = db.query<ReturnType<typeof planRow>, [string, string]>(`
             SELECT p.*, prior.plan_key AS prior FROM parax_plans p
@@ -148,7 +147,7 @@ function publishPlan(input: string): PlanSnapshot {
             key: available.value, branch, body: content, fields, supersedesId: prior?.id ?? null,
         });
         return {planPath: formatPlanRef(slug, available.value), body: content, ...fields};
-    });
+    }, gitRemote);
 }
 
 /**
@@ -333,20 +332,12 @@ function readPlanBaseDraft(path: string): ReturnType<typeof parsePlanBaseDraft> 
 }
 
 /**
- * 用已校验的正文生成计划快照
- * @param planPath 正式计划或工作稿路径
- * @param body 完整计划正文
+ * 读取并解析修订工作稿快照
+ * @param revisionPath 已校验的工作稿路径
  */
-function planSnapshotFromBody(planPath: string, body: string): PlanSnapshot {
-    return {planPath, body, ...validatedFields(body)};
-}
-
-/**
- * 读取并解析完整计划快照
- * @param planPath 已校验的计划路径
- */
-function snapshotPlan(planPath: string): PlanSnapshot {
-    return planSnapshotFromBody(planPath, readPlanFile(planPath, "PLAN"));
+function snapshotPlan(revisionPath: string): PlanSnapshot {
+    const body = readPlanFile(revisionPath, "PLAN");
+    return {planPath: revisionPath, body, ...validatedFields(body)};
 }
 
 /**
@@ -391,7 +382,7 @@ function candidates(branch?: string) {
 /**
  * 严格解析后按固定字符串筛选相关计划
  * @param values 一至五个关键词参数
- * @returns 按文件名排序的相关计划快照
+ * @returns 按 plan_key 排序的相关计划快照
  */
 function relatedPlans(values: readonly string[]): PlanSnapshot[] {
     const patterns = relatedPlanPatterns(values);
@@ -410,42 +401,42 @@ function relatedPlans(values: readonly string[]): PlanSnapshot[] {
 
 /**
  * 校验替换前后结构并在锁内原子写入区段
- * @param planPath 计划文件路径
+ * @param revisionPath 修订工作稿路径
  * @param bodyPath 区段文件路径
  * @param replace 区段替换函数
  */
 function rewrite(
-    planPath: string,
+    revisionPath: string,
     bodyPath: string,
     replace: (plan: string, body: string) => string,
 ): void {
     const body = readPlanFile(bodyPath, "SECTION");
-    rewritePlan(planPath, (plan) => replace(plan, body));
+    rewritePlan(revisionPath, (plan) => replace(plan, body));
 }
 
 /**
  * 从受管输入替换修订中的批准设计稿
- * @param planPath 受管计划修订路径
+ * @param revisionPath 受管计划修订路径
  * @param inputPath 完整批准列表的 JSON 路径
  */
-function replaceMockups(planPath: string, inputPath: string): void {
+function replaceMockups(revisionPath: string, inputPath: string): void {
     const input = readJson(inputPath, "APPROVED_MOCKUPS_INPUT");
-    rewritePlan(planPath, (plan) => replaceApprovedMockups(plan, input));
+    rewritePlan(revisionPath, (plan) => replaceApprovedMockups(plan, input));
 }
 
 /**
  * 使用完整工作副本发布计划修订
- * @param planPath 已发布计划路径
- * @param bodyPath 修订工作副本路径
+ * @param rawPlanRef 正式计划引用
+ * @param rawRevisionPath 修订工作副本路径
  */
-function publishPlanRevision(planPath: string, bodyPath: string): void {
-    const canonicalPlan = validateExistingPlanRef(planPath);
-    const canonicalBody = validateStagedPlanPath(bodyPath, canonicalPlan);
-    withFileLock(canonicalBody, "parax staged plan publication", () => {
-        const originalPath = `${canonicalBody}.original`;
-        const revised = readPlanFile(canonicalBody, "PLAN_REVISION");
+function publishPlanRevision(rawPlanRef: string, rawRevisionPath: string): void {
+    const planRef = requireProjectPlanRef(rawPlanRef);
+    const revisionPath = validateStagedPlanPath(rawRevisionPath, planRef);
+    withFileLock(revisionPath, "parax staged plan publication", () => {
+        const originalPath = `${revisionPath}.original`;
+        const revised = readPlanFile(revisionPath, "PLAN_REVISION");
         const fields = validatedFields(revised);
-        const {slug, planKey} = parsePlanRef(canonicalPlan);
+        const {slug, planKey} = parsePlanRef(planRef);
         readPlanRow(paraxStateRoot(), slug, planKey);
         withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
             const row = planRow(db, projectId, planKey);
@@ -469,7 +460,7 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
                 key: planKey, branch: row.branch, body: revised, fields, supersedesId: row.supersedes_id, id: row.id,
             });
         });
-        rmSync(canonicalBody, {force: true});
+        rmSync(revisionPath, {force: true});
         rmSync(originalPath, {force: true});
     });
 }
@@ -520,7 +511,7 @@ async function main(): Promise<number> {
         }
         const prepared = preparePlanRevision(process.argv[3]!);
         process.stdout.write(
-            `PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=${prepared.planPath}\nPLAN_TEMP=${prepared.bodyPath}\n`,
+            `PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=${prepared.planRef}\nPLAN_TEMP=${prepared.revisionPath}\n`,
         );
         return 0;
     }
@@ -530,34 +521,43 @@ async function main(): Promise<number> {
         process.stdout.write(`${JSON.stringify({plans: relatedPlans(keywords)})}\n`);
         return 0;
     }
-    const planPath = process.argv[3] ?? "";
-    if (planPath === "") {
+    const targetArg = process.argv[3];
+    if (!targetArg) {
         throw new Error(
             "usage: parax-plan.ts <publish | find-related <keyword> [keyword...]"
-            + " | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|"
-            + "update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-review-report|"
-            + "replace-design-proposal|replace-design-direction|replace-mockups> <plan-ref> [input-file]",
+            + " | read-published|prepare-revision <plan-ref> | publish-revision <plan-ref> <revision.md>"
+            + " | read-revision|update-base <revision.md> | set-restore-point <revision.md> <restore-id>"
+            + " | replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-design-proposal|replace-mockups <revision.md> <input.json>"
+            + " | replace-review-report|replace-design-direction <revision.md> <body.md>>",
         );
     }
-    // 读取并校验已发布计划
-    if (command === "read-published" && process.argv.length === 4) {
-        process.stdout.write(`${JSON.stringify(snapshotDurablePlan(planPath))}\n`);
-        return 0;
-    }
-    // 读取并校验修订工作副本
-    if (command === "read-revision" && process.argv.length === 4) {
-        const revisionPath = validateStagedPlanPath(planPath);
-        process.stdout.write(`${JSON.stringify(snapshotPlan(revisionPath))}\n`);
-        return 0;
-    }
-    // 从标准输入局部更新修订工作副本的基础正文
-    if (command === "update-base") {
-        if (process.argv.length !== 4) {
-            throw new Error(
-                "usage: parax-plan.ts update-base <revision.md>",
-            );
+    if (command === "read-published" || command === "publish-revision") {
+        const planRef = targetArg;
+        if (command === "read-published") {
+            if (process.argv.length !== 4) {
+                throw new Error("usage: parax-plan.ts read-published <plan-ref>");
+            }
+            process.stdout.write(`${JSON.stringify(snapshotDurablePlan(planRef))}\n`);
+            return 0;
         }
-        const target = validateStagedPlanPath(planPath);
+        const revisionPath = process.argv[4];
+        if (!revisionPath || process.argv.length !== 5) {
+            throw new Error("usage: parax-plan.ts publish-revision <plan-ref> <revision.md>");
+        }
+        publishPlanRevision(planRef, revisionPath);
+        process.stdout.write("PLAN_REVISION_PUBLISHED\n");
+        return 0;
+    }
+    const revisionPath = targetArg;
+    if (command === "read-revision" || command === "update-base") {
+        if (process.argv.length !== 4) {
+            throw new Error(`usage: parax-plan.ts ${command} <revision.md>`);
+        }
+        const target = validateStagedPlanPath(revisionPath);
+        if (command === "read-revision") {
+            process.stdout.write(`${JSON.stringify(snapshotPlan(target))}\n`);
+            return 0;
+        }
         const update = parsePlanBaseUpdate(
             parseJsonText(decodeText(await Bun.stdin.arrayBuffer(), "PLAN_BASE_UPDATE"), "PLAN_BASE_UPDATE"),
         );
@@ -565,16 +565,15 @@ async function main(): Promise<number> {
         process.stdout.write("PLAN_BASE_UPDATED\n");
         return 0;
     }
-    const bodyPath = process.argv[4] ?? "";
     // 设置修订工作副本关联的恢复点
-    if (
-        command === "set-restore-point"
-        && bodyPath !== ""
-        && process.argv.length === 5
-    ) {
-        const target = validateStagedPlanPath(planPath);
+    if (command === "set-restore-point") {
+        const restoreId = process.argv[4];
+        if (!restoreId || process.argv.length !== 5) {
+            throw new Error("usage: parax-plan.ts set-restore-point <revision.md> <restore-id>");
+        }
+        const target = validateStagedPlanPath(revisionPath);
         rewritePlan(target, (plan) => {
-            const restore = readRestore(paraxStateRoot(), projectSlug(), bodyPath, basename(dirname(target)));
+            const restore = readRestore(paraxStateRoot(), projectSlug(), restoreId, basename(dirname(target)));
             if (restore.originalPlan !== plan) {
                 throw new Error("PLAN: RESTORE_POINT_MISMATCH");
             }
@@ -584,21 +583,18 @@ async function main(): Promise<number> {
         process.stdout.write("PLAN_RESTORE_POINT_SET\n");
         return 0;
     }
+    const inputPath = process.argv[4];
+    const structured = ["replace-base", "replace-failure-modes", "replace-eng-failure-modes", "replace-tasks"].includes(command);
+    if (!inputPath || process.argv.length !== 5) {
+        const json = structured || command === "replace-design-proposal" || command === "replace-mockups";
+        throw new Error(`usage: parax-plan.ts ${command} <revision.md> ${json ? "<input.json>" : "<body.md>"}`);
+    }
     // 更新修订工作副本中的结构化节点
-    if (
-        (
-            command === "replace-base"
-            || command === "replace-failure-modes"
-            || command === "replace-eng-failure-modes"
-            || command === "replace-tasks"
-        )
-        && bodyPath !== ""
-        && process.argv.length === 5
-    ) {
-        const target = validateStagedPlanPath(planPath);
+    if (structured) {
+        const target = validateStagedPlanPath(revisionPath);
         // 替换基础计划节点
         if (command === "replace-base") {
-            const input = readPlanBaseDraft(bodyPath);
+            const input = readPlanBaseDraft(inputPath);
             rewritePlan(target, (plan) => {
                 const {title, reviewerConcerns, supersedes, restorePoint} = extractPlanBase(plan);
                 if (input.supersedes !== supersedes || input.restorePoint !== restorePoint) {
@@ -611,21 +607,21 @@ async function main(): Promise<number> {
         }
         // 替换失败模式节点
         if (command === "replace-failure-modes") {
-            const rows = readFailureModeDrafts(bodyPath);
+            const rows = readFailureModeDrafts(inputPath);
             rewritePlan(target, (plan) => replaceFailureModes(plan, rows));
             process.stdout.write("FAILURE_MODES_REPLACED\n");
             return 0;
         }
         // 整节替换工程评审失败模式节点
         if (command === "replace-eng-failure-modes") {
-            const rows = readEngFailureModeDrafts(bodyPath);
+            const rows = readEngFailureModeDrafts(inputPath);
             rewritePlan(target, (plan) => replaceEngFailureModes(plan, rows));
             process.stdout.write("ENG_FAILURE_MODES_REPLACED\n");
             return 0;
         }
         // 完整替换实施任务
         if (command === "replace-tasks") {
-            const input = readImplementationTaskDrafts(bodyPath);
+            const input = readImplementationTaskDrafts(inputPath);
             rewritePlan(
                 target,
                 (plan) => replaceImplementationTasks(plan, input.tasks, input.placeholder),
@@ -636,41 +632,20 @@ async function main(): Promise<number> {
     }
     // 替换已批准原型节点
     if (command === "replace-mockups") {
-        if (bodyPath === "" || process.argv.length !== 5) {
-            throw new Error(
-                "usage: parax-plan.ts replace-mockups <revision.md> <input.json>",
-            );
-        }
-        replaceMockups(validateStagedPlanPath(planPath), bodyPath);
+        replaceMockups(validateStagedPlanPath(revisionPath), inputPath);
         process.stdout.write("APPROVED_MOCKUPS_REPLACED\n");
         return 0;
     }
-    // 将修订工作副本发布回正式计划
-    if (command === "publish-revision") {
-        if (bodyPath === "" || process.argv.length !== 5) {
-            throw new Error(
-                "usage: parax-plan.ts publish-revision <plan-ref> <revision.md>",
-            );
-        }
-        publishPlanRevision(planPath, bodyPath);
-        process.stdout.write("PLAN_REVISION_PUBLISHED\n");
-        return 0;
-    }
-    if (bodyPath === "" || process.argv.length !== 5) {
-        throw new Error(
-            `usage: parax-plan.ts ${command} <revision.md> ${command === "replace-design-proposal" ? "<input.json>" : "<body.md>"}`,
-        );
-    }
     // 替换计划评审报告
     if (command === "replace-review-report") {
-        rewrite(validateStagedPlanPath(planPath), bodyPath, replaceReviewReport);
+        rewrite(validateStagedPlanPath(revisionPath), inputPath, replaceReviewReport);
         process.stdout.write("REVIEW_REPORT_REPLACED\n");
         return 0;
     }
     // 替换设计方案节点
     if (command === "replace-design-proposal") {
-        const target = validateStagedPlanPath(planPath);
-        const input = readDesignSystemInputFile(bodyPath, "DESIGN_PROPOSAL_INPUT");
+        const target = validateStagedPlanPath(revisionPath);
+        const input = readDesignSystemInputFile(inputPath, "DESIGN_PROPOSAL_INPUT");
         rewritePlan(target, (plan) => {
             const current = extractProposedDesign(plan);
             const design = renderDesignSystemInput(
@@ -685,8 +660,8 @@ async function main(): Promise<number> {
     // 替换已批准设计方向节点
     if (command === "replace-design-direction") {
         rewrite(
-            validateStagedPlanPath(planPath),
-            bodyPath,
+            validateStagedPlanPath(revisionPath),
+            inputPath,
             replaceApprovedDesignDirection,
         );
         process.stdout.write("DESIGN_DIRECTION_REPLACED\n");

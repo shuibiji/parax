@@ -14,7 +14,7 @@ import {
     filterByScope,
     readActive,
 } from "../lib/services/decision-log.ts";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git-repo.ts";
 
 /**
@@ -82,24 +82,24 @@ function dispatchDecision(args: readonly string[]): number {
     try {
         assertAbsoluteStateRoot();
         const root = paraxStateRoot();
-        const slug = deriveSlug();
+        const {slug, gitRemote} = deriveProjectIdentity();
         switch (command) {
             case "write": {
                 const event = eventFromInput();
-                appendEvent(root, slug, event);
+                appendEvent(root, slug, event, undefined, gitRemote);
                 output(event);
                 return 0;
             }
             case "supersede": {
                 const targetId = args[1] ?? "";
                 const replacement = eventFromInput();
-                appendEvent(root, slug, replacement, targetId);
+                appendEvent(root, slug, replacement, targetId, gitRemote);
                 output(replacement);
                 return 0;
             }
             case "redact": {
                 const event = createReference("redact", args[1] ?? "");
-                appendEvent(root, slug, event);
+                appendEvent(root, slug, event, undefined, gitRemote);
                 output(event);
                 return 0;
             }

@@ -12,7 +12,7 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import {tmpdir} from "node:os";
+import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {ensureProject, findProject, withParaxDb, withParaxDbReadOnly, withTransaction, type ProjectConfigRow} from "../lib/db";
@@ -70,6 +70,10 @@ function setGlobal(key: string, value: string) {
 }
 
 describe("config settings storage", () => {
+    test("an empty HOME uses the system home for the state root", () => {
+        expect(paraxStateRoot({HOME: ""})).toBe(join(homedir(), ".parax"));
+    });
+
     test("uses the single database for project config receipts", () => {
         expect(paraxStateRoot(env)).toBe(env.PARAX_STATE_ROOT!);
         expect(projectSettingsPath("owner-repo", env)).toBe(
@@ -332,8 +336,6 @@ describe("project artifact paths", () => {
             root: stateRoot,
             todos: join(projectRoot, "TODOS.md"),
             designSystem: join(projectRoot, "DESIGN.md"),
-            planDir: stateRoot,
-            reviewDir: stateRoot,
         });
     });
 

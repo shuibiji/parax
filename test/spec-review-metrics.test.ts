@@ -206,6 +206,22 @@ describe("Spec Review analytics", () => {
         expect(records[1]).toMatchObject({iterations: 1, quality_score: 10});
     });
 
+    test("accepts CRLF metrics JSON and rejects NUL without adding another row", () => {
+        const value = fixture();
+        const path = input(value);
+        const json = JSON.stringify(JSON.parse(readFileSync(path, "utf8")), null, 2).replaceAll("\n", "\r\n");
+        const args = ["bun", CLI, "write", "plan", value.plan, path];
+        writeFileSync(path, json);
+        const result = run(value, args);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(JSON.parse(result.stdout.toString()).record.quality_score).toBe(8);
+        writeFileSync(path, `${json}\0`);
+        const rejected = run(value, args);
+        expect(rejected.exitCode).toBe(1);
+        expect(rejected.stderr.toString()).toContain("must not contain NUL");
+        expect(metricCount(value)).toBe(1);
+    });
+
     test("records the plan skill with valid metrics input larger than 64 KiB", () => {
         const value = fixture();
         const path = input(value);

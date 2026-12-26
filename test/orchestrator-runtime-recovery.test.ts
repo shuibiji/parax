@@ -353,7 +353,7 @@ test("Ship exempts direct requirements and genuine CASE absence but stops on inv
     const planPath = seedPlan(project, key, draft, branch);
     expect(decideShipQaReuse({...input, planPath})).toEqual({action: "exempt_no_run"});
     seedPlan(project, key, `${draft}\n## PARAX REVIEW REPORT\n\n| Plan Case Review | [case](parax-case://${slug}/${key}) |\n`, branch);
-    expect(decideShipQaReuse({...input, planPath})).toMatchObject({action: "stop_error", error: expect.stringContaining("referenced CASE file is missing")});
+    expect(decideShipQaReuse({...input, planPath})).toMatchObject({action: "stop_error", error: expect.stringContaining("referenced CASE record is missing")});
     seedCase(project, planPath, "broken");
     expect(decideShipQaReuse({...input, planPath})).toMatchObject({action: "stop_error", error: expect.stringContaining("INVALID_CASE")});
 });

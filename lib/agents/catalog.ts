@@ -5,6 +5,7 @@ import type {Database} from "bun:sqlite";
 import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
+import {getHostConfig} from "../../hosts";
 import {hostConfigRoot} from "../platform/skill-routing-files";
 import {stripClaudeParentEnv} from "./claude";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, runtimeBinEnv, spawnWithTimeout, type AgentName} from "./driver";
@@ -13,7 +14,6 @@ import {
     type AgentRow, type AgentModelRow, type AgentModelEffortRow,
 } from "../db";
 
-const displayNames = {claude: "Claude Code", codex: "Codex", agy: "Antigravity (AGY)"};
 // 只用于展示排序，候选档位取自工具
 const effortOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
 
@@ -553,7 +553,7 @@ export function applyCatalogs(db: Database, prepared: AgentCatalog[], scope?: Ag
         const ids = new Map(AGENT_NAMES.map(agent => [agent, newId()]));
         for (const [agent, id] of ids) {
             db.run("INSERT INTO parax_agents VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, NULL, NULL, 0)",
-                [id, userId, now, agent, displayNames[agent], ids.get(DEFAULT_EXTERNAL_AGENT[agent])!]);
+                [id, userId, now, agent, getHostConfig(agent).displayName, ids.get(DEFAULT_EXTERNAL_AGENT[agent])!]);
         }
         hosts = query.all();
     }

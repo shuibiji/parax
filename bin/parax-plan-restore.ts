@@ -7,7 +7,7 @@ import {resolve} from "node:path";
 import {captureRestore, readRestore} from "../lib/services/plan-restore.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
 import {gitOutput} from "../lib/git-repo.ts";
-import {validateExistingPlanRef} from "../lib/services/plan.ts";
+import {requireProjectPlanRef} from "../lib/services/plan.ts";
 
 /**
  * 返回当前仓库根目录
@@ -31,7 +31,7 @@ function dispatch(argv: readonly string[]): number {
         const root = repositoryRoot();
         assertAbsoluteStateRoot();
         if (argv[0] === "capture" && argv.length === 2) {
-            const plan = validateExistingPlanRef(argv[1]!);
+            const plan = requireProjectPlanRef(argv[1]!);
             const branch = gitOutput(["branch", "--show-current"], root);
             if (!branch) {
                 process.stderr.write("parax-plan-restore: AUTOPLAN_RESTORE: DETACHED_HEAD\n");

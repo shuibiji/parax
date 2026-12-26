@@ -5,7 +5,7 @@
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {newId, refreshFts, utcNow, withProjectRead, withProjectWrite, type TestPlanRow} from "../lib/db";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, safeSlug} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot, safeSlug} from "../lib/config/settings.ts";
 import {parseTestPlan, parseTestPlanInput, renderTestPlan, TEST_PLAN_REPO, type TestPlanSource} from "../lib/services/test-plan.ts";
 
 /**
@@ -57,8 +57,9 @@ function readTestPlan(slug: string, id: string) {
  * @param slug 项目代号
  * @param source 清单来源
  * @param input 四节清单的语义输入
+ * @param gitRemote 首次登记项目时使用的远端地址
  */
-function writeTestPlan(slug: string, source: TestPlanSource, input: unknown) {
+function writeTestPlan(slug: string, source: TestPlanSource, input: unknown, gitRemote?: string) {
     const branch = execFileSync("git", ["branch", "--show-current"], {encoding: "utf8"}).trim() || "HEAD";
     const date = new Date().toLocaleDateString("sv-SE");
     const repo = repositoryLabel();
@@ -71,7 +72,7 @@ function writeTestPlan(slug: string, source: TestPlanSource, input: unknown) {
         [id, user, utcNow(), project, source, branch, repo, date, body]);
         refreshFts(db, {project_id: project, source_table: "parax_test_plans", source_id: id, title: `Test Plan: ${branch}`, content: body, tags: source});
         return snapshot;
-    });
+    }, gitRemote);
 }
 
 /**
@@ -80,7 +81,8 @@ function writeTestPlan(slug: string, source: TestPlanSource, input: unknown) {
  */
 function main(args: string[]): void {
     assertAbsoluteStateRoot();
-    const slug = safeSlug(deriveSlug(process.cwd(), false));
+    const {slug, gitRemote} = deriveProjectIdentity();
+    safeSlug(slug);
     let snapshot;
     if (args.length === 2 && args[0] === "read" && args[1]) {
         snapshot = readTestPlan(slug, args[1]);
@@ -88,7 +90,7 @@ function main(args: string[]): void {
         snapshot = withProjectRead(paraxStateRoot(), slug, (db, project) => db.query(`SELECT id AS path, source, branch, repo,
             generated_on AS generatedOn FROM parax_test_plans WHERE project_id = ? ORDER BY rowid DESC`).all(project)) ?? [];
     } else if (args.length === 3 && args[0] === "write" && args[1] === "--source" && (args[2] === "eng-review" || args[2] === "ship")) {
-        snapshot = writeTestPlan(slug, args[2], JSON.parse(readFileSync(0, "utf8")));
+        snapshot = writeTestPlan(slug, args[2], JSON.parse(readFileSync(0, "utf8")), gitRemote);
     } else {
         throw new Error("usage: parax-test-plan.ts write --source eng-review|ship | read <id> | list");
     }

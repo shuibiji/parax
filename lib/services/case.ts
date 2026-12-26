@@ -2,7 +2,7 @@
  * @fileoverview 校验并保存正式计划对应的独立用例
  */
 
-import {findProject, newId, refreshFts, utcNow, withParaxDbReadOnly, withProjectRead, withProjectWrite} from "../db";
+import {findProject, formatCaseRef, newId, refreshFts, utcNow, withParaxDbReadOnly, withProjectRead, withProjectWrite} from "../db";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 import {checkCaseShape} from "./case-shape.ts";
 import {checkCaseVisualTargets} from "./case-visual-target.ts";
@@ -34,11 +34,11 @@ function caseReceipt(planBody: string, caseRef: string, body?: string) {
     const links = rows.flatMap((row) => [...row.matchAll(/\[[^\]]+\]\((?:<([^>]+)>|([^\s)]+))\)/g)]
         .map((match) => match[1] ?? match[2]));
     if (links.some((link) => link !== caseRef)) {
-        throw new Error("Plan Case Review link does not match the selected Plan CASE path");
+        throw new Error("Plan Case Review link does not match the selected Plan CASE reference");
     }
     if (body === undefined) {
         if (links.length) {
-            throw new Error(`referenced CASE file is missing: ${caseRef}`);
+            throw new Error(`referenced CASE record is missing: ${caseRef}`);
         }
         return null;
     }
@@ -64,7 +64,7 @@ export function readPlanCase(planKey: string, planBody: string, slug: string, ro
         SELECT c.content FROM parax_cases c JOIN parax_plans p ON p.id = c.plan_id AND p.project_id = c.project_id
         WHERE p.project_id = ? AND p.plan_key = ?`)
         .get(projectId, planKey)?.content);
-    return caseReceipt(planBody, `parax-case://${slug}/${planKey}`, body ?? undefined);
+    return caseReceipt(planBody, formatCaseRef(slug, planKey), body ?? undefined);
 }
 
 /**
@@ -80,7 +80,7 @@ export function savePlanCase(planRef: string, planBody: string, body: string): {
         throw new Error("PLAN: INVALID_PLAN_PATH");
     }
     const {slug, planKey} = ref;
-    const caseRef = `parax-case://${slug}/${planKey}`;
+    const caseRef = formatCaseRef(slug, planKey);
     checkPlanCaseBody(body, parsePlan(planBody).approvedMockups.map((mockup) => mockup.path));
     if (body.includes("\0")) {
         throw new Error("CASE contains NUL");

@@ -117,10 +117,17 @@ test("an explicit target replaces the default without cascading on auth failure"
         .toEqual(["agy", "agy", "agy", "agy", "agy"]);
 });
 
+test.each(["", "0", "-1", "Infinity", "invalid"])("rejects invalid external timeout '%s' before execution", timeout => {
+    env.CODEX_TIMEOUT_MS = timeout;
+    expect(call(["review", "--host", "claude"], 1).reason).toBe("CODEX_TIMEOUT_MS must be a positive finite number");
+    expect(existsSync(join(repo, "argv"))).toBe(false);
+});
+
 test("disabled reviews skip even preflight and never run a CLI", () => {
     expect(Bun.spawnSync([process.execPath, join(bin, "parax-config.ts"), "set", "codex_reviews", "disabled"], {env, cwd: repo}).exitCode).toBe(0);
     for (const cmd of ["preflight", "review"]) {
-        expect(call([cmd, "--host", "codex"], 1)).toMatchObject({agent: "claude", status: "unavailable", reason: expect.stringContaining("codex_reviews disabled")});
+        expect(call([cmd, "--host", "codex"], 1)).toMatchObject({agent: "claude", status: "unavailable",
+            reason: "codex_reviews disabled; re-enable: parax config set codex_reviews enabled (explicit /codex bypasses)"});
     }
     expect(existsSync(join(repo, "calls"))).toBe(false);
 });

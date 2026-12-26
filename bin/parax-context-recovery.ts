@@ -7,7 +7,7 @@ import {listContextCheckpoints} from "../lib/services/context-checkpoint.ts";
 import {projectStateDir} from "../lib/db";
 import {searchLearnings} from "../lib/services/learning.ts";
 import {datamarkRows, filterByScope, readActive} from "../lib/services/decision-log.ts";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, safeSlug} from "../lib/config/settings.ts";
 import {countBranchReviews} from "../lib/services/review-log.ts";
 import {listRecentPlanDirections} from "../lib/services/plan-direction.ts";
 
@@ -42,10 +42,7 @@ function main(): number {
         }
     }
     assertAbsoluteStateRoot();
-    const slug = supplied ?? deriveSlug();
-    if (!/^[A-Za-z0-9._-]+$/.test(slug) || /^\.+$/.test(slug)) {
-        throw new Error(`invalid project slug: ${slug}`);
-    }
+    const slug = safeSlug(supplied ?? deriveSlug());
     if (supplied === undefined) {
         console.log(`SLUG: ${slug}`);
     }

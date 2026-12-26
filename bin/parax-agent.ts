@@ -10,7 +10,7 @@ import {resolveExternalRoute} from "../lib/agents/routes.ts";
 import {AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentName, resolveExternalAgent} from "../lib/agents/driver.ts";
 import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
-import {codexDriver} from "../lib/agents/codex.ts";
+import {codexDriver, DEFAULT_CODEX_TIMEOUT_MS, parseCodexTimeoutMs} from "../lib/agents/codex.ts";
 import {projectStateDir, withParaxDbReadOnly} from "../lib/db";
 import {writeJson} from "../lib/file-write.ts";
 import {deriveSlug, getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
@@ -353,8 +353,7 @@ function agentMain(argv: readonly string[]): number {
         agent = target === undefined && route ? resolveExternalAgent(host, route.target) : parsed.agent;
         if (disabled) {
             return send({
-                reason: 'codex_reviews disabled; re-enable: bun "${PARAX_ROOT}/bin/parax-config.ts"'
-                    + ' set codex_reviews enabled (explicit /codex bypasses)',
+                reason: "codex_reviews disabled; re-enable: parax config set codex_reviews enabled (explicit /codex bypasses)",
             });
         }
         if (!parsed.ok) {
@@ -393,10 +392,7 @@ function agentMain(argv: readonly string[]): number {
         if (check.reason) {
             process.stderr.write(`${check.reason}\n`);
         }
-        const timeoutMs = Number(process.env.CODEX_TIMEOUT_MS ?? 300_000);
-        if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-            return send({reason: "CODEX_TIMEOUT_MS must be a positive finite number"});
-        }
+        const timeoutMs = parseCodexTimeoutMs(process.env.CODEX_TIMEOUT_MS ?? DEFAULT_CODEX_TIMEOUT_MS);
         const repoRoot = repositoryRoot();
         const scope = request.cmd === "run" ? request.scope : undefined;
         const prompt = scope && process.stdin.isTTY ? "" : readFileSync(0, "utf8");

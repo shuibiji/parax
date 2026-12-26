@@ -245,6 +245,6 @@ test("reads a malformed CASE for review and stops on a broken or mismatched repo
     withProjectWrite(join(env.HOME!, ".parax"), basename(dirname(plan)), (db, project) => {
         db.run("DELETE FROM parax_cases WHERE project_id = ?", [project]);
     });
-    expectLinkError(path, "referenced CASE file is missing");
+    expectLinkError(path, "referenced CASE record is missing");
     expect(projectRows(planProject(env, plan), "SELECT * FROM parax_cases")).toEqual([]);
 });

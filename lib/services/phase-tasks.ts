@@ -16,7 +16,7 @@ import {
     readImplementationTaskDrafts,
     readUtf8File,
     replaceImplementationTasks,
-    isPlanRevisionFor, validateExistingPlanRef, readStoredPlan,
+    isPlanRevisionFor, requireProjectPlanRef, readStoredPlan,
 } from "./plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 import {gitOutput} from "../git-repo.ts";
@@ -85,22 +85,22 @@ function readText(path: string, label: string): string {
 
 /**
  * 校验阶段任务来自正式计划或其工作稿
- * @param rawPath 待检查的计划引用或工作稿路径
+ * @param rawSource 待检查的计划引用或工作稿路径
  * @param planRef 绑定的正式计划引用
  * @returns 正式计划引用或工作稿绝对路径
  */
-function validateTaskSourcePath(
-    rawPath: string,
+function validateTaskSource(
+    rawSource: string,
     planRef: string,
 ): string {
-    const sourcePath = rawPath === planRef ? rawPath : resolve(rawPath);
-    if (sourcePath === planRef) {
-        return sourcePath;
+    const resolvedSource = rawSource === planRef ? rawSource : resolve(rawSource);
+    if (resolvedSource === planRef) {
+        return resolvedSource;
     }
-    if (!isPlanRevisionFor(sourcePath, planRef)) {
+    if (!isPlanRevisionFor(resolvedSource, planRef)) {
         throw new Error("PHASE_TASKS: INVALID_TASK_SOURCE_PATH");
     }
-    return sourcePath;
+    return resolvedSource;
 }
 
 /**
@@ -157,17 +157,14 @@ function oneLine(value: unknown, label: string): string {
 
 /**
  * 校验单条任务记录
- * @param record 待检查任务
- * @param index 一开始的任务序号
+ * @param row 当前阶段的任务行
  * @returns 严格任务记录
  */
-function parseTask(
-    record: Record<string, unknown>,
-    index: number,
-): PhaseTaskRecord {
-    if (record.kind !== "task") {
-        throw new Error(`task record ${index} must have kind task`);
-    }
+function parseTask(row: PhaseTaskRow): PhaseTaskRecord {
+    const index = row.task_order;
+    const record = {kind: row.record_kind, priority: row.priority, component: row.component, files: JSON.parse(row.files_json),
+        effort_human: row.effort_human, effort_cc: row.effort_cc, title: row.title, source_finding: row.source_finding,
+        verify: row.verify};
     if (record.priority !== "P1" && record.priority !== "P2" && record.priority !== "P3") {
         throw new Error(`task record ${index} priority must be P1, P2, or P3`);
     }
@@ -192,7 +189,7 @@ function parseTask(
     ) {
         throw new Error(`task record ${index} files must be a non-empty canonical string array`);
     }
-    return record as unknown as PhaseTaskRecord;
+    return record as PhaseTaskRecord;
 }
 
 /**
@@ -221,9 +218,7 @@ function batches(db: Database, projectId: string, filter: string, args: string[]
             if (row.task_order !== batch.tasks.length + 1) {
                 throw new Error("Phase task order must be sequential");
             }
-            batch.tasks.push(parseTask({kind: "task", priority: row.priority, component: row.component, files: JSON.parse(row.files_json),
-                effort_human: row.effort_human, effort_cc: row.effort_cc, title: row.title, source_finding: row.source_finding,
-                verify: row.verify}, row.task_order));
+            batch.tasks.push(parseTask(row));
             batch.metadata.task_count++;
         }
     }
@@ -346,14 +341,14 @@ export function readPhaseTaskBatch(root: string, runId: string): PhaseTaskBatch 
  */
 export function publishPhaseTaskBatch(phaseName: string, rawPlanRef: string, source: string, root: string): string {
     const phase = parsePhase(phaseName);
-    const planRef = validateExistingPlanRef(rawPlanRef);
-    const sourcePath = validateTaskSourcePath(source, planRef);
+    const planRef = requireProjectPlanRef(rawPlanRef);
+    const resolvedSource = validateTaskSource(source, planRef);
     const planKey = basename(planRef);
     const commit = currentCommit(root);
     const branch = currentBranch(root);
     const {slug} = parsePlanRef(planRef);
     readPlanRow(paraxStateRoot(), slug, planKey);
-    const stagedTasks = sourcePath === planRef ? null : tasksFromSource(readText(sourcePath, "Plan"), phase);
+    const stagedTasks = resolvedSource === planRef ? null : tasksFromSource(readText(resolvedSource, "Plan"), phase);
     return withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
         const current = planRow(db, projectId, planKey);
         const tasks = stagedTasks ?? tasksFromSource(storedSnapshot(slug, current), phase);
@@ -410,20 +405,34 @@ function selectTasks(
             throw new Error(`missing current phase batch for ${phase}`);
         }
     }
-    return mergeTasks([...latest.values()].map((batch) => ({
-        phase: batch.metadata.phase,
-        tasks: batch.tasks.map((task) => ({
-            checked: false,
-            priority: task.priority,
-            component: task.component,
-            title: task.title,
-            surfacedBy: `${batch.metadata.phase} — ${task.source_finding}`,
-            effortHuman: task.effort_human,
-            effortCc: task.effort_cc,
-            files: task.files,
-            verify: task.verify,
-        })),
-    })));
+    return mergeTasks([...latest.values()].map(batch => taskGroup(batch.metadata.phase, batch.tasks)));
+}
+
+/**
+ * 将阶段任务还原为正式方案的任务草稿
+ * @param phase 评审阶段
+ * @param tasks 该阶段的任务记录
+ */
+function taskGroup(phase: PlanReviewPhase, tasks: PhaseTaskRecord[]) {
+    return {phase, tasks: tasks.map(task => ({
+        checked: false,
+        priority: task.priority,
+        component: task.component,
+        title: task.title,
+        surfacedBy: `${phase} \u2014 ${task.source_finding}`,
+        effortHuman: task.effort_human,
+        effortCc: task.effort_cc,
+        files: task.files,
+        verify: task.verify,
+    }))};
+}
+
+/**
+ * 按正式方案的汇总规则合并交棒时选中的批次
+ * @param runs 各评审阶段已发布的整批记录
+ */
+export function mergePublishedTasks(runs: PhaseTaskRow[][]) {
+    return mergeTasks(runs.map(rows => taskGroup(rows[0]!.phase, rows.filter(row => row.record_kind === "task").map(parseTask))));
 }
 
 /**
@@ -514,7 +523,7 @@ export function aggregatePhaseTasksIntoPlan(
     root: string,
     operands: readonly string[],
 ): "tasks" | "empty" {
-    const planRef = validateExistingPlanRef(rawPlanRef);
+    const planRef = requireProjectPlanRef(rawPlanRef);
     if (!isPlanRevisionFor(resolve(stagedPath), planRef)) {
         throw new Error("PHASE_TASKS: INVALID_PLAN_REVISION");
     }

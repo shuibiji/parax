@@ -71,7 +71,8 @@ export function findProjectRowById<T>(db: Database, table: string, projectId: st
  */
 function runtimeVersion(): string {
     try {
-        return readFileSync(join(import.meta.dir, "../../VERSION"), "utf8").trim() || "unknown";
+        const manifest = JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8"));
+        return manifest.version?.trim() || "unknown";
     } catch {
         return "unknown";
     }
@@ -120,8 +121,6 @@ export function findProject(db: Database, slug: string): ProjectRow | null {
 // 登记项目时省略的远端地址沿用已有记录
 interface ProjectInput {
     slug: string;
-    name?: string;
-    description?: string;
     gitRemote?: string | null;
     mirrorRemotes?: readonly string[];
     localPath?: string | null;
@@ -130,7 +129,7 @@ interface ProjectInput {
 /**
  * 在同一写事务内确认远端归属并登记或复用项目
  * @param db 写连接
- * @param input 项目代号、名称、说明、远端地址与本机主仓路径
+ * @param input 项目代号、远端地址与本机主仓路径
  */
 export function ensureProject(db: Database, input: ProjectInput): ProjectRow {
     const {slug} = input;
@@ -168,8 +167,8 @@ export function ensureProject(db: Database, input: ProjectInput): ProjectRow {
             const projectId = newId();
             db.run(`INSERT INTO parax_projects (id, created_by, created_at, updated_by, updated_at,
                 slug, name, description, git_remote, mirror_remotes_json, local_path)
-                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
-            [projectId, userId, now, slug, input.name ?? slug, input.description ?? "", remote, mirrorJson, localPath]);
+                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?4, '', ?5, ?6, ?7)`,
+            [projectId, userId, now, slug, remote, mirrorJson, localPath]);
             db.run(`INSERT INTO parax_project_members (id, created_by, created_at, updated_by, updated_at, project_id, user_id)
                 VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?2)`, [newId(), userId, now, projectId]);
         }
@@ -188,9 +187,12 @@ export function withProjectWrite<T>(root: string, slug: string,
     write: (db: Database, projectId: string, userId: string) => T, gitRemote?: string): T {
     assertProjectSlug(slug);
     return withParaxDb(root, db => withTransaction(db, () => {
-        const project = findProject(db, slug) ?? ensureProject(db, {slug, gitRemote});
-        const {userId} = ensureLocalIdentity(db);
-        return write(db, project.id, userId);
+        const existing = findProject(db, slug);
+        if (existing) {
+            return write(db, existing.id, ensureLocalIdentity(db).userId);
+        }
+        const project = ensureProject(db, {slug, gitRemote});
+        return write(db, project.id, project.created_by);
     }));
 }
 
@@ -232,6 +234,15 @@ export function formatPlanRef(slug: string, planKey: string): string {
     const ref = `parax-plan://${slug}/${planKey}`;
     parsePlanRef(ref);
     return ref;
+}
+
+/**
+ * 用正式方案的项目代号和编号生成独立用例引用
+ * @param slug 项目代号
+ * @param planKey 方案编号
+ */
+export function formatCaseRef(slug: string, planKey: string): string {
+    return `parax-case://${slug}/${planKey}`;
 }
 
 /**

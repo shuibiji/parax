@@ -1408,7 +1408,7 @@ export function projectSlug(): string {
  * 核对正式引用所属的当前项目
  * @param rawPlanRef 待选方案引用
  */
-export function validateExistingPlanRef(rawPlanRef: string): string {
+export function requireProjectPlanRef(rawPlanRef: string): string {
     repositoryRoot();
     const slug = projectSlug();
     if (!projectPlanRef(rawPlanRef, slug)) {
@@ -1507,7 +1507,7 @@ export function readStoredPlan(root: string, ref: string) {
  * @returns 固定字段顺序的计划快照
  */
 export function snapshotDurablePlan(rawPlanRef: string) {
-    return readStoredPlan(paraxStateRoot(), validateExistingPlanRef(rawPlanRef));
+    return readStoredPlan(paraxStateRoot(), requireProjectPlanRef(rawPlanRef));
 }
 
 /**

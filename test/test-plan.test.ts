@@ -6,7 +6,7 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, chmodSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {withProjectRead, withProjectWrite} from "../lib/db";
+import {findProject, withParaxDbReadOnly, withProjectRead, withProjectWrite} from "../lib/db";
 import {parseTestPlanInput} from "../lib/services/test-plan.ts";
 
 const cli = join(import.meta.dir, "../bin/parax-test-plan.ts");
@@ -68,6 +68,7 @@ afterEach(() => rmSync(root, {recursive: true, force: true}));
 
 test.each(["eng-review", "ship"])("%s publishes a four-section checklist and reads the exact row", (source) => {
     const value = snapshot("write", "--source", source);
+    expect(withParaxDbReadOnly(join(env.HOME!, ".parax"), db => findProject(db, "fixture-lookup")?.git_remote)).toBe("example.test/fixture/lookup");
     const generatedBy = source === "eng-review" ? "/plan-eng-review" : "/ship";
     const body = value.body;
     expect(value.path).toMatch(/^[a-f0-9-]{36}$/);

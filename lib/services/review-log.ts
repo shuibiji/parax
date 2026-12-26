@@ -14,7 +14,7 @@ import {insertRows, newId, paraxDbPath, withProjectRead, withProjectWrite, type 
 import {readPlanCase} from "./case.ts";
 import {
     PLAN_REVIEW_PHASES, readPlanRow, readUtf8File, storedSnapshot,
-    validateExistingPlanRef,
+    requireProjectPlanRef,
 } from "./plan.ts";
 import {assertAbsoluteStateRoot, deriveSlug, getConfigValue, paraxStateRoot} from "../config/settings.ts";
 import {gitOutput} from "../git-repo.ts";
@@ -1349,7 +1349,7 @@ interface BoundReviewPlan {
  * @param slug 当前项目代号
  */
 function validateReviewPlan(rawPlanRef: string, slug: string): BoundReviewPlan {
-    const planKey = basename(validateExistingPlanRef(rawPlanRef));
+    const planKey = basename(requireProjectPlanRef(rawPlanRef));
     const row = readPlanRow(paraxStateRoot(), slug, planKey);
     return {id: row.id, planKey, body: storedSnapshot(slug, row).body};
 }

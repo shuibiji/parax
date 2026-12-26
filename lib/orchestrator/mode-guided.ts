@@ -1,12 +1,14 @@
 /**
  * @fileoverview 校验半自动档入口和方案准入条件，交接批次上下文并选择下一步
  */
+import {isDeepStrictEqual} from "node:util";
 import {checkPlanCaseBody, readPlanCase} from "../services/case";
-import {withParaxDbReadOnly, type JobRow} from "../db";
+import {withParaxDbReadOnly, type JobRow, type PhaseTaskRow} from "../db";
 import {filterByScope, readActive} from "../services/decision-log";
+import {mergePublishedTasks} from "../services/phase-tasks";
 import {PLAN_REVIEW_PHASES, projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
 import type {QaRun} from "../services/qa";
-import {caseUpdate, latestPhase, planReviews} from "./runtime-evidence";
+import {caseUpdate, latestPhase, planReviews, published} from "./runtime-evidence";
 import {ENG_REVIEW_MAX_AGE_MS, type JobSkill} from "./runtime-types";
 
 // 同批各步共用的方案、用例版本和阶段批次
@@ -41,7 +43,7 @@ export function guidedReady(stateRoot: string, slug: string, job: JobRow, state:
         return false;
     }
     const plan = readPlanRow(stateRoot, slug, key);
-    const {body, planPath, approvedMockups} = storedSnapshot(slug, plan);
+    const {body, planPath, approvedMockups, implementationTasks} = storedSnapshot(slug, plan);
     state.planPath = planPath;
     if (!plan.review_report || (state.planVersion && state.planVersion !== plan.updated_at)) {
         return false;
@@ -57,6 +59,7 @@ export function guidedReady(stateRoot: string, slug: string, job: JobRow, state:
         && row.via === "autoplan" && row.commit_sha === engineering.commit_sha && row.branch === engineering.branch
         && review && row.created_at >= review.created_at);
     const batches: Record<string, string> = {};
+    const runs: PhaseTaskRow[][] = [];
     for (const phase of PLAN_REVIEW_PHASES) {
         if (phase === "plan-design-review" && !needsDesign) {
             continue;
@@ -65,11 +68,21 @@ export function guidedReady(stateRoot: string, slug: string, job: JobRow, state:
         if (record?.via !== "autoplan" || record.commit_sha !== engineering.commit_sha) {
             return false;
         }
-        const row = withParaxDbReadOnly(stateRoot, db => latestPhase(db, job.project_id, plan.id, phase, record.branch));
+        const row = withParaxDbReadOnly(stateRoot, db => {
+            if (state.batches) {
+                return latestPhase(db, job.project_id, plan.id, phase, record.branch);
+            }
+            const rows = published(db, job.project_id, plan.id, record.branch!, phase);
+            runs.push(rows);
+            return rows[0];
+        });
         if (!row?.commit_sha.startsWith(engineering.commit_sha) || (state.batches && state.batches[phase] !== row.run_id)) {
             return false;
         }
         batches[phase] = row.run_id;
+    }
+    if (!state.batches && !isDeepStrictEqual(mergePublishedTasks(runs), implementationTasks?.tasks.map(({id: _id, ...task}) => task))) {
+        return false;
     }
     const version = withParaxDbReadOnly(stateRoot, db => caseUpdate(db, job.project_id, plan.id)?.updated_at ?? null);
     if (state.planVersion && state.caseVersion !== version) {

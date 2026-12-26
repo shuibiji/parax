@@ -2,6 +2,7 @@
  * @fileoverview 验证 Plan Direction 的固定结构、更新、读取和归档合同
  */
 
+import {findProject, withParaxDbReadOnly} from "../lib/db";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -196,6 +197,7 @@ describe("Plan Direction artifact", () => {
         const first = run(value, ["bun", CLI, "write", input(value)]);
         expect(first.exitCode, first.stderr.toString()).toBe(0);
         const path = outputPath(first.stdout.toString(), "PLAN_DIRECTION");
+        expect(withParaxDbReadOnly(value.state, db => findProject(db, "acme-widget")?.git_remote)).toBe("example.com/acme/widget");
         const row = direction(value, path);
         const today = String(row.direction_date);
         expect(row).toMatchObject({status: "active", feature_slug: "cache-reliability"});

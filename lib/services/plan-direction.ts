@@ -5,7 +5,7 @@
 import {lstatSync, readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {newId, refreshFts, utcNow, withProjectRead, withProjectWrite, type PlanDirectionRow} from "../db";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
+import {assertAbsoluteStateRoot, deriveProjectIdentity, deriveSlug, paraxStateRoot} from "../config/settings.ts";
 
 const FEATURE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPO_ID = /^[^/\r\n\0]+(?:\/[^/\r\n\0]+)+$/;
@@ -381,9 +381,9 @@ function repositoryIdentity(): string {
 /**
  * 定位当前项目
  */
-function directionSlug(): string {
+function directionIdentity() {
     assertAbsoluteStateRoot();
-    return deriveSlug(process.cwd(), false);
+    return deriveProjectIdentity();
 }
 
 /**
@@ -553,7 +553,7 @@ function readMatchingDirection(row: PlanDirectionRow, identity?: {branch: string
  * @param branch 限定分支，归档扫描时省略
  */
 function activeDirections(branch?: string) {
-    return withProjectRead(paraxStateRoot(), directionSlug(), (db, projectId) => db.query<PlanDirectionRow, string[]>(`
+    return withProjectRead(paraxStateRoot(), directionIdentity().slug, (db, projectId) => db.query<PlanDirectionRow, string[]>(`
         SELECT * FROM parax_plan_directions WHERE project_id = ? AND status = 'active'
         ${branch ? "AND branch = ?" : ""}
         ORDER BY direction_date DESC, updated_at DESC, feature_slug DESC`).all(projectId, ...branch ? [branch] : [])) ?? [];
@@ -575,7 +575,7 @@ export function listRecentPlanDirections(slug: string): string[] {
  * @param activeOnly 归档时只接受活动方向
  */
 export function readPlanDirection(id: string, activeOnly = false): PlanDirectionRecord {
-    const row = withProjectRead(paraxStateRoot(), directionSlug(), (db, projectId) => db.query<PlanDirectionRow, [string, string]>(`
+    const row = withProjectRead(paraxStateRoot(), directionIdentity().slug, (db, projectId) => db.query<PlanDirectionRow, [string, string]>(`
         SELECT * FROM parax_plan_directions WHERE project_id = ? AND id = ?`).get(projectId, id));
     if (!row) {
         throw new Error(`Unknown Plan Direction: ${id}`);
@@ -610,7 +610,8 @@ export function writePlanDirection(inputPath: string): string {
     const branch = currentBranch();
     const repo = repositoryIdentity();
     const content = renderPlanDirection(input, {date, branch, repo});
-    return withProjectWrite(paraxStateRoot(), directionSlug(), (db, projectId, user) => {
+    const {slug, gitRemote} = directionIdentity();
+    return withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
         const prior = db.query<PlanDirectionRow, string[]>(`SELECT * FROM parax_plan_directions WHERE project_id = ?
             AND status = 'active' AND direction_date = ? AND feature_slug = ?`)
             .get(projectId, date, input.featureSlug);
@@ -630,7 +631,7 @@ export function writePlanDirection(inputPath: string): string {
         }
         refreshFts(db, {project_id: projectId, source_table: "parax_plan_directions", source_id: id, title: input.featureName, content, tags: branch});
         return id;
-    });
+    }, gitRemote);
 }
 
 /**
@@ -720,7 +721,7 @@ export function archivePlanDirection(id: string): string {
     if (direction.repo !== repositoryIdentity() || archiveReasons(direction, new Date(), currentBranch()).length === 0) {
         throw new Error("Plan Direction is not an archive candidate");
     }
-    return withProjectWrite(paraxStateRoot(), directionSlug(), (db, projectId, user) => {
+    return withProjectWrite(paraxStateRoot(), directionIdentity().slug, (db, projectId, user) => {
         const now = utcNow();
         const result = db.run(`UPDATE parax_plan_directions SET status = 'archived', updated_by = ?, updated_at = ?, archived_at = ?
             WHERE project_id = ? AND id = ? AND branch = ? AND status = 'active'`,

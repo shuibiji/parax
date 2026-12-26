@@ -784,7 +784,7 @@ describe("standalone Plan Review records", () => {
         expect(multiline.stderr).toContain("render-report --unresolved must be one line");
         const unknown = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "ship", "--cross-model", ""]);
         expect(unknown.status).toBe(1);
-        expect(unknown.stderr).toContain("render-report requires <plan.md>");
+        expect(unknown.stderr).toContain("render-report requires <plan-ref> --review <plan-review|plan-design-review|plan-eng-review|plan-case-review>");
     });
 
     test("blocks Dashboard and Report when the Ledger is malformed", () => {
@@ -1005,7 +1005,7 @@ describe("design outside suggestions audit", () => {
             planDesignReview: {initial_score: 6, overall_score: 8, unresolved: 0, decisions_made: 1},
         }));
         expect(pdr.status).toBe(1);
-        expect(pdr.stderr).toContain("requires <plan.md>");
+        expect(pdr.stderr).toContain("requires <plan-ref>");
         expect(reviewDetails(project)).toBe("");
     });
 
@@ -1346,12 +1346,12 @@ describe("public planning review inputs", () => {
         seedPlan(project, plan, `${original}\n## PARAX REVIEW REPORT\n\n${report.replace(casePath, join(project, "other--main-case-20261010-100000.md"))}`);
         const wrong = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(wrong.status).toBe(1);
-        expect(wrong.stderr).toContain("does not match the selected Plan CASE path");
+        expect(wrong.stderr).toContain("does not match the selected Plan CASE reference");
         seedPlan(project, plan, `${original}\n## PARAX REVIEW REPORT\n\n${report}`);
         projectRows(project, "DELETE FROM parax_cases");
         const missing = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(missing.status).toBe(1);
-        expect(missing.stderr).toContain("referenced CASE file is missing");
+        expect(missing.stderr).toContain("referenced CASE record is missing");
     });
 
     test("rejects dual-source standalone requirement input before writing any record", () => {

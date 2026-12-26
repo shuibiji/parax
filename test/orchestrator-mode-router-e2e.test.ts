@@ -166,10 +166,10 @@ if (skill===process.env.UNPUBLISHED) {
     } else if (process.env.STOP_EVENT) {
         save({gate:'Return to user',events:[JSON.parse(process.env.STOP_EVENT)]});
     } else {
-        if (scenario==='drop' || scenario==='redirect') {
+        if (scenario==='drop' || scenario==='redirect' || process.env.REVIEW_BODY) {
             const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
             const replacement = scenario==='drop' ? ${JSON.stringify(body)} : ${JSON.stringify(scoped.replace("Search", "Publish ads"))};
-            seedPlan(stateRoot+'/projects/app','${key}',replacement,'feature');
+            seedPlan(stateRoot+'/projects/app','${key}',process.env.REVIEW_BODY ?? replacement,'feature');
         }
         if (skill===process.env.OMIT && scenario==='revise-tasks') {
             const {seedPlan}=await import('${root}/test/helpers/artifact-handoff.ts');
@@ -461,6 +461,35 @@ function publish(reviewed = false, second = false) {
         agentCode: "claude", dependsOn: [], evidencePath}]}));
 }
 
+test.each(["auto", "guided"])("%s registers the outer remote and leaves the job in the nested checkout", mode => {
+    delete env.PARAX_PROJECT_SLUG;
+    const outer = repo;
+    exec("git", "remote", "set-url", "origin", "ssh://git@EXAMPLE.test:2222/group/team/app.git");
+    repo = join(outer, "inner");
+    mkdirSync(repo);
+    exec("git", "init", "-q", "-b", "nested");
+    const {first} = run(0, "orchestrate", "--mode", mode);
+    expect(first).toMatchObject({worktree_path: repo, worktree_branch: "nested"});
+    expect(withParaxDbReadOnly(state, db => db.query("SELECT slug, git_remote, local_path FROM parax_projects").get()))
+        .toEqual({slug: "team-app", git_remote: "example.test:2222/group/team/app", local_path: outer});
+});
+
+test.each(["auto", "guided"])("%s fills an explicit project's missing path only from a matching repository", mode => {
+    withParaxDb(state, db => ensureProject(db, {slug: "app", gitRemote: "https://primary.test/team/app.git",
+        mirrorRemotes: ["https://mirror.test/team/app.git"]}));
+    /**
+     * 读取编排登记的项目位置
+     */
+    function row() {
+        return withParaxDbReadOnly(state, db => db.query("SELECT git_remote, local_path FROM parax_projects").get());
+    }
+    run(0, "orchestrate", "--mode", mode);
+    expect(row()).toEqual({git_remote: "primary.test/team/app", local_path: null});
+    exec("git", "remote", "set-url", "origin", "git@mirror.test:team/app.git");
+    run(0, "orchestrate", "--mode", mode);
+    expect(row()).toEqual({git_remote: "primary.test/team/app", local_path: repo});
+});
+
 test("orchestrator imports defer project and state lookup until the command runs", () => {
     delete env.PARAX_PROJECT_SLUG;
     const {first} = run(0, "orchestrate", "--mode", "auto");
@@ -543,6 +572,18 @@ test("standard stops after one step and guided waits for both gates before deliv
     expect(result.jobs.map(j => j.skill_name)).toEqual(delivery);
     expect(JSON.parse(result.jobs.at(-1)!.result_summary_json!).url).toBe(url);
 }, 15000);
+
+test("guided holds the first handoff when a new phase batch comes from an unpublished revision", () => {
+    publish(true);
+    const draft = exec(process.execPath, join(root, "bin/parax-plan.ts"), "prepare-revision", ref).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    const task = readStoredPlan(state, ref).implementationTasks!.tasks[0]!;
+    writeFileSync(draft, replaceImplementationTasks(body, [{...task, title: "Index authors", surfacedBy: "plan-review \u2014 issue"}], null));
+    exec(process.execPath, join(root, "bin/parax-phase-tasks.ts"), "publish", "plan-review", ref, draft);
+    const result = run(0, "orchestrate", "--mode", "guided", "--assignment", ref);
+    expect(result.first.status).toBe("gate_pending");
+    expect(result.runs).toEqual([]);
+    expect(result.summary.batches).toBeUndefined();
+});
 
 test("guided follows UI cancellation and reinstatement on the same Plan and commit", () => {
     publish(true);
@@ -1091,6 +1132,17 @@ function pendingRun(lane: string, pid: number) {
     return {first, batch, step, runs: readBatchSnapshot(state, batch)!.runs};
 }
 
+test("cancel rejects a managed child batch and preserves its running parent and worktree", () => {
+    const {first, batch, step} = pendingRun("writer", 2147483647);
+    const child = Bun.spawnSync([process.execPath, join(root, "bin/parax.ts"), "stop", batch, "--cancel"], {env, cwd: repo});
+    expect(child.exitCode, child.stdout.toString()).toBe(1);
+    expect(JSON.parse(child.stderr.toString())).toEqual({error: "Invalid parallel job or batch arguments"});
+    expect(readBatchSnapshot(state, first.batch_id)!.jobs[0]!.status).toBe("running");
+    expect(readBatchSnapshot(state, batch)!.jobs[0]!.status).toBe("running");
+    expect(existsSync(step.worktree_path!)).toBeTrue();
+    expect(exec("git", "branch", "--list", step.worktree_branch!)).toContain(step.worktree_branch!);
+});
+
 test("stopping a live parallel writer preserves its saved hard stop on resume", async () => {
     publish(true);
     const {file} = writeDispatch();
@@ -1326,6 +1378,25 @@ test("auto retains the process exit code when the managed receipt is malformed",
     expect(summary.reason).toContain("JSON");
     expect(JSON.parse(jobs.at(-1)!.result_summary_json!).reason).toBe(summary.reason);
 });
+
+test("auto retains trimmed scope lines when a review adds separate criteria and exclusions", () => {
+    publish();
+    const initial = scoped.replace("No API changes", "No API changes\n\n  No schema changes  ")
+        .replace("Exact matches first", "Exact matches first\n  Keep titles intact");
+    seedPlan(join(state, "projects/app"), key, initial, "feature");
+    env.REVIEW_BODY = initial.replace("## Success Criteria", "No UI changes\n\n## Success Criteria")
+        .replace("## Implementation Tasks", "Check the results\n\n## Implementation Tasks");
+    const result = run(0, "orchestrate", "--mode", "auto", "--accept", accept());
+    expect(result.first.status).toBe("completed");
+    expect(result.summary.guard.anchor).toMatchObject({exclusions: ["No API changes", "No schema changes"],
+        acceptanceCriteria: ["Exact matches first", "Keep titles intact"]});
+}, 15000);
+
+test.each(["No API changes", "Exact matches first"])("autopilot rejects a substring-only match for %s", item => {
+    env.REVIEW_BODY = scoped.replace(item, `${item} unless requested`);
+    const {summary} = run(1, ...pilot());
+    expect(summary.guard.stop).toEqual({type: "hard_stop", reason: "goal_conflict"});
+}, 15000);
 
 test("autopilot blocks a rewritten formal goal even when exclusions and criteria stay intact", () => {
     env.SCENARIO = "redirect";

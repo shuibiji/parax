@@ -709,7 +709,7 @@ describe("QA run CLI", () => {
         seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, `${body}\n${report(join(fx.root, "other-case.md"))}`);
         const wrongLink = init();
         expect(wrongLink.exitCode).not.toBe(0);
-        expect(wrongLink.stderr?.toString() ?? "").toContain("Plan Case Review link does not match the selected Plan CASE path");
+        expect(wrongLink.stderr?.toString() ?? "").toContain("Plan Case Review link does not match the selected Plan CASE reference");
 
         seedCase(join(fx.stateRoot, "projects", "owner-repo"), plan, `### S1: Service result\n<!-- parax-visual-target: ${join(fx.root, "unknown.png")} -->\nGiven the service is available\nWhen the result is requested\nThen the result is ready\n`);
         seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, `${body}\n${report(casePath)}`);
@@ -722,7 +722,7 @@ describe("QA run CLI", () => {
         });
         const missing = init();
         expect(missing.exitCode).not.toBe(0);
-        expect(missing.stderr?.toString() ?? "").toContain("referenced CASE file is missing");
+        expect(missing.stderr?.toString() ?? "").toContain("referenced CASE record is missing");
     });
 
     test.each(["absolute", "relative", "asset"] as const)("runs visual QA with %s image keys under a linked state root", (kind) => {

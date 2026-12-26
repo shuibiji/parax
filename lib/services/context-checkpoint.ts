@@ -238,7 +238,7 @@ export function renderContextCheckpoint(checkpoint: ContextCheckpoint): string {
 
 /**
  * 解析固定元数据及正文起点
- * @param lines 文件各行
+ * @param lines 存档正文各行
  */
 function parseFrontmatter(lines: string[]): {fields: Record<string, unknown>; end: number} {
     const end = lines.indexOf("---", 1);
@@ -257,9 +257,9 @@ function parseFrontmatter(lines: string[]): {fields: Record<string, unknown>; en
 /**
  * 解析固定 Markdown 并核对完整存档键
  * @param content 待解析内容
- * @param filename 数据库中的原始存档键
+ * @param checkpointKey 数据库中的原始存档键
  */
-function parseContextCheckpoint(content: string, filename: string): ContextCheckpoint {
+function parseContextCheckpoint(content: string, checkpointKey: string): ContextCheckpoint {
     if (content.includes("\0") || content.includes("\r")
         || !content.endsWith("\n") || content.endsWith("\n\n")) {
         throw new Error("Context checkpoint must use LF without NUL and exactly one final newline");
@@ -306,9 +306,9 @@ function parseContextCheckpoint(content: string, filename: string): ContextCheck
         timestamp,
     };
     const base = `${checkpointTimestamp(timestamp)}-${titleSlug(checkpoint.title)}`;
-    if (filename !== `${base}.md`
-        && !(filename.startsWith(`${base}-`) && /^[a-z0-9]{4}\.md$/.test(filename.slice(base.length + 1)))) {
-        throw new Error(`Context checkpoint filename does not match its timestamp and title: ${filename}`);
+    if (checkpointKey !== `${base}.md`
+        && !(checkpointKey.startsWith(`${base}-`) && /^[a-z0-9]{4}\.md$/.test(checkpointKey.slice(base.length + 1)))) {
+        throw new Error(`Context checkpoint filename does not match its timestamp and title: ${checkpointKey}`);
     }
     return checkpoint;
 }
@@ -319,10 +319,10 @@ type CheckpointContent = Pick<CheckpointRow, "checkpoint_key" | "content">;
 /**
  * 在只读连接内按存档键倒序读取本人的存档
  * @param directory 存档引用中的项目状态目录
- * @param key 精确存档键，传入空值时查询全部
+ * @param checkpointKey 精确存档键，传入空值时查询全部
  * @param read 按需读取查询结果的回调
  */
-function withCheckpointRows<T>(directory: string, key: string | null, read: (rows: Iterable<CheckpointContent>) => T) {
+function withCheckpointRows<T>(directory: string, checkpointKey: string | null, read: (rows: Iterable<CheckpointContent>) => T) {
     const root = dirname(dirname(directory));
     const slug = basename(directory);
     return withProjectRead(root, slug, (db, projectId, user) => {
@@ -330,7 +330,7 @@ function withCheckpointRows<T>(directory: string, key: string | null, read: (row
             SELECT checkpoint_key, content FROM parax_context_checkpoints
             WHERE project_id = ?1 AND user_id = ?2 AND (?3 IS NULL OR checkpoint_key = ?3)
             ORDER BY checkpoint_key DESC`);
-        return read(query.iterate(projectId, user, key));
+        return read(query.iterate(projectId, user, checkpointKey));
     });
 }
 
@@ -362,19 +362,19 @@ export function listContextCheckpoints(directory: string, latest = false) {
     const checkpoints: ContextCheckpointSummary[] = [];
     const unreadable: Array<{filename: string; reason: string}> = [];
     const found = withCheckpointRows(directory, null, (rows) => {
-        for (const {checkpoint_key: filename, content} of rows) {
-            const path = `${directory}${sep}${filename}`;
+        for (const {checkpoint_key: checkpointKey, content} of rows) {
+            const path = `${directory}${sep}${checkpointKey}`;
             try {
-                const checkpoint = parseContextCheckpoint(content, filename);
+                const checkpoint = parseContextCheckpoint(content, checkpointKey);
                 checkpoints.push({
-                    path, filename, timestamp: checkpoint.timestamp, title: checkpoint.title,
+                    path, filename: checkpointKey, timestamp: checkpoint.timestamp, title: checkpoint.title,
                     branch: checkpoint.branch, status: checkpoint.status,
                 });
                 if (latest) {
                     return {path, checkpoint};
                 }
             } catch (error) {
-                unreadable.push({filename, reason: `${path}: ${(error as Error).message}`});
+                unreadable.push({filename: checkpointKey, reason: `${path}: ${(error as Error).message}`});
             }
         }
     });
@@ -382,16 +382,16 @@ export function listContextCheckpoints(directory: string, latest = false) {
 }
 
 /**
- * 将标题转换为文件名片段
+ * 将标题转换为存档键片段
  * @param title 保存标题
- * @returns 最长六十字符的文件名片段
+ * @returns 最长六十字符的存档键片段
  */
 function titleSlug(title: string): string {
     return title.toLowerCase().replace(/[ \t]+/g, "-").replace(/[^a-z0-9.-]/g, "").slice(0, 60) || "untitled";
 }
 
 /**
- * 将保存时间转换为 UTC 文件名时间
+ * 将保存时间转换为 存档键中的 UTC 时间
  * @param timestamp 保存时间
  */
 function checkpointTimestamp(timestamp: string): string {
@@ -435,18 +435,18 @@ export function writeContextCheckpoint(
         const occupied = new Set(db.query<{checkpoint_key: string}, [string, string, string]>(`SELECT checkpoint_key
             FROM parax_context_checkpoints WHERE project_id = ? AND user_id = ?
             AND checkpoint_key GLOB ?`).all(projectId, user, `${base}*.md`).map((row) => row.checkpoint_key));
-        let filename = `${base}.md`;
-        while (occupied.has(filename)) {
-            filename = `${base}-${randomInt(36 ** 4).toString(36).padStart(4, "0")}.md`;
+        let checkpointKey = `${base}.md`;
+        while (occupied.has(checkpointKey)) {
+            checkpointKey = `${base}-${randomInt(36 ** 4).toString(36).padStart(4, "0")}.md`;
         }
         const id = newId();
         db.run(`INSERT INTO parax_context_checkpoints (id, created_by, created_at, updated_by, updated_at, user_id,
             project_id, checkpoint_key, branch, title, status, files_modified_json, session_duration_s, content)
             VALUES (?1, ?2, ?3, ?2, ?3, ?2, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
-        [id, user, checkpoint.timestamp, projectId, filename, checkpoint.branch, checkpoint.title,
+        [id, user, checkpoint.timestamp, projectId, checkpointKey, checkpoint.branch, checkpoint.title,
             checkpoint.status, JSON.stringify(checkpoint.files_modified), checkpoint.session_duration_s ?? null, content]);
         refreshFts(db, {project_id: projectId, source_table: "parax_context_checkpoints", source_id: id, title: checkpoint.title,
             content, tags: checkpoint.branch});
-        return {changed: true, path: join(directory, filename), checkpoint};
+        return {changed: true, path: join(directory, checkpointKey), checkpoint};
     }, gitRemote);
 }

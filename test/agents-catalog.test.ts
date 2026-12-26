@@ -159,6 +159,8 @@ esac`, {mode: 0o755});
     applyConfigChanges([], env, {catalogs, reviews: [{host: "claude", target: "codex"}]});
     const before = snapshot()!;
     expect(before.hosts).toHaveLength(3);
+    expect(before.hosts).toContainEqual(expect.objectContaining({code: "codex", display_name: "OpenAI Codex CLI"}));
+    expect(before.hosts).toContainEqual(expect.objectContaining({code: "agy", display_name: "Google Antigravity"}));
     expect(before.models).toHaveLength(9);
     expect(before.models).toContainEqual(expect.objectContaining({code: "first", display_name: "First model", is_default: 1}));
     expect(before.models).toContainEqual(expect.objectContaining({code: "plain", display_name: "Plain Model", is_default: 1}));

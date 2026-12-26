@@ -9,13 +9,13 @@ import {getHostConfig} from "../../hosts";
 import {resolveExternalRoute} from "../agents/routes";
 import {AGENT_NAMES} from "../agents/driver";
 import {
-    ensureProject, findProject, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
+    findProject, projectStateDir, utcNow, withParaxDb, withParaxDbReadOnly,
     withSqliteBusyRetry, withTransaction, type JobRow, type JobRunRow,
 } from "../db";
 import {normalizeGitRemote} from "../git-repo";
 import {filterByScope, readActive} from "../services/decision-log";
 import {projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
-import {deriveSlug, mainWorktree, paraxStateRoot, readUserConfig} from "../config/settings";
+import {deriveProjectIdentity, deriveSlug, ensureJobProject, paraxStateRoot, readUserConfig} from "../config/settings";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {
     checkQaRunSnapshot, QA_NOT_APPLICABLE, QA_PLAN_INPUTS_UNAVAILABLE, QA_RUNS_DIR, QA_UNVERIFIED, QA_WORKTREE_CHANGED,
@@ -48,8 +48,8 @@ import {
  */
 export function runtimeContext() {
     const stateRoot = paraxStateRoot();
-    const slug = deriveSlug();
-    return {stateRoot, slug, directory: projectStateDir(stateRoot, slug)};
+    const identity = deriveProjectIdentity();
+    return {stateRoot, ...identity, directory: projectStateDir(stateRoot, identity.slug)};
 }
 
 export type RuntimeContext = ReturnType<typeof runtimeContext>;
@@ -1440,8 +1440,7 @@ function create(ctx: RuntimeContext, args: string[]) {
     if (planRef && !projectPlanRef(planRef, slug)) {
         throw new Error("Invalid Plan reference");
     }
-    const localPath = mainWorktree(stateRoot, cwd, cwd);
-    return withParaxDb(stateRoot, db => createJobBatch(db, {project_id: ensureProject(db, {slug, localPath}).id,
+    return withParaxDb(stateRoot, db => createJobBatch(db, {project_id: ensureJobProject(db, ctx).id,
         workflow_mode: mode, jobs: [{skill_name: skill, assignment: values.assignment, agent_code: agent, execution_mode: "current",
             worktree_branch: branch, worktree_path: cwd, result_summary_json: JSON.stringify({planPath: planRef})}]}).at(0)!);
 }

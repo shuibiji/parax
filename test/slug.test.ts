@@ -157,6 +157,17 @@ describe("project slug from the Git remote", () => {
         expect(slugIn(repo, fx)).toBe("team-app");
     });
 
+    test("decision writes register the full remote and reject a namesake repository", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "clone"), "ssh://git@EXAMPLE.test:2222/group/team/app.git");
+        const write = [process.execPath, join(ROOT, "bin/parax-decision.ts"), "write"];
+        const result = run(repo, fx, write, {}, JSON.stringify({decision: "Use the project index"}));
+        expect(result.code, result.err).toBe(0);
+        expect(withParaxDbReadOnly(fx.state, db => findProject(db, "team-app")?.git_remote)).toBe("example.test:2222/group/team/app");
+        git(["-C", repo, "remote", "set-url", "origin", "https://other.test/team/app.git"]);
+        expect(run(repo, fx, [process.execPath, BIN])).toMatchObject({code: 1, err: expect.stringContaining("different Git remote")});
+    });
+
     test("learning writes keep explicit slugs unbound and reuse registered mirrors without changing the primary", () => {
         const fx = sandbox();
         const repo = makeRepo(join(fx.fixtures, "clone"), "git@mirror.test:alias/project.git");
@@ -413,6 +424,20 @@ describe("project directories", () => {
         expect(projectStateDir(fallback, "owner-repo")).toBe(join(home, ".parax", "projects", "owner-repo"));
     });
 
+    test("startup accepts registered hosts and rejects an unknown host", () => {
+        const fx = sandbox();
+        const cli = [process.execPath, join(ROOT, "bin/parax-preamble-start.ts"), "--host"];
+        const env = {PARAX_SESSION_KIND: "spawned"};
+        for (const host of ["claude", "codex", "agy"]) {
+            const result = run(fx.fixtures, fx, [...cli, host], env);
+            expect(result.code, result.err).toBe(0);
+            expect(result.out).toContain("SESSION_KIND: spawned");
+        }
+        expect(run(fx.fixtures, fx, [...cli, "other"], env)).toEqual({
+            code: 1, out: "", err: "Usage: parax-preamble-start.ts --host claude|codex|agy\n",
+        });
+    });
+
     test("every command that writes project state lands in the directory the startup script prints", async () => {
         const fx = sandbox();
         const outer = makeRepo(join(fx.fixtures, "outer"), "https://github.com/acme/outer.git");
@@ -447,6 +472,7 @@ describe("project directories", () => {
         delete env.PARAX_PROJECT_SLUG;
         const plan = publishCasePlan(ROOT, subdir, env,
             "Publish from a subdirectory.", "Every writer uses the printed project directory.");
+        expect(withParaxDbReadOnly(fx.state, db => findProject(db, slug)?.git_remote)).toBe("github.com/acme/outer");
         const cli = join(ROOT, "bin/parax-plan.ts");
         const revision = run(subdir, fx, ["bun", cli, "prepare-revision", plan]);
         expect(revision.code, revision.err).toBe(0);

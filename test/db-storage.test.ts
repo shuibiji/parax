@@ -284,7 +284,7 @@ test("audit fields preserve creation data and local identity survives reopening"
     });
 });
 
-test("local identity uses fallback names in a runtime without VERSION", () => {
+test("local identity uses the runtime package version and falls back when the package is missing", () => {
     cpSync(join(import.meta.dir, "../lib/db"), join(sandbox, "lib/db"), {recursive: true});
     cpSync(join(import.meta.dir, "../lib/git-repo.ts"), join(sandbox, "lib/git-repo.ts"));
     const code = `
@@ -294,18 +294,20 @@ test("local identity uses fallback names in a runtime without VERSION", () => {
     /**
      * 验证缺少 USER 时登记的用户名和版本
      * @param username 备用环境变量 USERNAME 的值
+     * @param version 预期设备版本
      */
-    function checkIdentity(username: string) {
+    function checkIdentity(username: string, version: string) {
         const state = join(root, username || "local");
         const child = Bun.spawnSync([process.execPath, "-e", code], {
             cwd: sandbox, env: {...process.env, DB_ROOT: state, USER: "", USERNAME: username}, stderr: "inherit",
         });
         expect(child.exitCode).toBe(0);
         expect(withParaxDbReadOnly(state, db => db.query(`SELECT username, parax_version FROM parax_users u
-            JOIN parax_machines m ON m.user_id = u.id`).values())).toEqual([[username || "local", "unknown"]]);
+            JOIN parax_machines m ON m.user_id = u.id`).values())).toEqual([[username || "local", version]]);
     }
-    checkIdentity("alice");
-    checkIdentity("");
+    checkIdentity("", "unknown");
+    writeFileSync(join(sandbox, "package.json"), JSON.stringify({version: "2.3.4"}));
+    checkIdentity("alice", "2.3.4");
 });
 
 test("project registration rejects invalid slugs before claiming a remote", () => {
@@ -329,6 +331,21 @@ test("a normalized SSH remote keeps its port and cannot be claimed by another pr
         expect(() => ensureProject(db, {slug: "other", gitRemote: normalized})).toThrow(/another project/);
         expect(findProject(db, "other")).toBeNull();
     });
+});
+
+test("a project write looks up the local identity once for both new and existing projects", () => {
+    const queries = spyOn(Database.prototype, "query");
+    try {
+        const slug = "app";
+        for (let write = 0; write < 2; write++) {
+            queries.mockClear();
+            const user = withProjectWrite(root, slug, (_db, _id, userId) => userId);
+            expect(queries.mock.calls.filter(([sql]) => sql.includes("FROM parax_local_state WHERE state_key"))).toHaveLength(1);
+            expect(withParaxDbReadOnly(root, db => findProject(db, slug)?.created_by)).toBe(user);
+        }
+    } finally {
+        queries.mockRestore();
+    }
 });
 
 test("project writes register the full remote only when creating a project", () => {

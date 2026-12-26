@@ -236,6 +236,26 @@ afterEach(() => {
 });
 
 describe("plan artifact CLI", () => {
+    test.each(["", "--help", "unknown"])("usage separates formal references from drafts without an operand: %s", command => {
+        const result = command ? run(command) : run();
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("publish-revision <plan-ref> <revision.md>");
+        expect(result.stderr).toContain("set-restore-point <revision.md> <restore-id>");
+    });
+
+    test.each([
+        ["set-restore-point", "<restore-id>"],
+        ["replace-base", "<input.json>"],
+        ["replace-failure-modes", "<input.json>"],
+        ["replace-eng-failure-modes", "<input.json>"],
+        ["replace-tasks", "<input.json>"],
+        ["replace-review-report", "<body.md>"],
+    ] as const)("%s names its required revision input", (command, input) => {
+        const result = run(command, "draft.md");
+        expect(result.status).toBe(2);
+        expect(result.stderr.trim()).toBe(`usage: parax-plan.ts ${command} <revision.md> ${input}`);
+    });
+
     test("atomically replaces a complete validated plan", () => {
         const {dir, plan} = fixture();
         const before = projectRows(dir, "SELECT id FROM parax_plans");

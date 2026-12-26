@@ -4,7 +4,7 @@
  */
 
 import {readFileSync} from "node:fs";
-import {basename, dirname} from "node:path";
+import {parsePlanRef} from "../lib/db";
 import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
 import {snapshotDurablePlan} from "../lib/services/plan.ts";
 
@@ -30,7 +30,8 @@ function main(): void {
     if (input.startsWith("parax-plan://")) {
         try {
             const plan = snapshotDurablePlan(input);
-            const found = readPlanCase(basename(plan.planPath), plan.body, basename(dirname(plan.planPath)));
+            const {slug, planKey} = parsePlanRef(plan.planPath);
+            const found = readPlanCase(planKey, plan.body, slug);
             if (found === null) {
                 fail(`MISSING_CASE: ${plan.planPath}`);
             }

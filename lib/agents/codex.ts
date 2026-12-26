@@ -12,6 +12,21 @@ import {
     agentResult, authFailureReason, capText, parseUsage, probeCli, runtimeBinEnv, spawnWithTimeout,
 } from "./driver.ts";
 
+// 外审和图片生成共用的默认超时
+export const DEFAULT_CODEX_TIMEOUT_MS = 300_000;
+
+/**
+ * 解析外审和图片生成的超时毫秒数
+ * @param value 环境变量值或默认毫秒数
+ */
+export function parseCodexTimeoutMs(value: string | number): number {
+    const timeoutMs = Number(value);
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+        throw new Error("CODEX_TIMEOUT_MS must be a positive finite number");
+    }
+    return timeoutMs;
+}
+
 /**
  * 构建只带首选密钥的 Codex 子进程环境
  */
@@ -375,10 +390,7 @@ function runCodexImagegen(prompt: string, outputPath: string, repoRoot: string) 
         return {status: AGENT_RUN_STATUS.FAILED, image_path: null, reason, ...diagnostics};
     }
     try {
-        const timeoutMs = Number(process.env.CODEX_TIMEOUT_MS ?? 300_000);
-        if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-            return failure("CODEX_TIMEOUT_MS must be a positive finite number");
-        }
+        const timeoutMs = parseCodexTimeoutMs(process.env.CODEX_TIMEOUT_MS ?? DEFAULT_CODEX_TIMEOUT_MS);
         if (!isAbsolute(outputPath) || outputPath !== resolve(outputPath) || !outputPath.endsWith(".png")) {
             return failure("imagegen requires an absolute PNG output path");
         }

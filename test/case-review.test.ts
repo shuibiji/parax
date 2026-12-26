@@ -129,7 +129,7 @@ test("distinguishes wrong report links and missing linked targets from an absent
     projectRows(fx.project, "DELETE FROM parax_cases");
     const missing = run(fx, intake);
     expect(missing.status).not.toBe(0);
-    expect(missing.stderr).toContain("referenced CASE file is missing");
+    expect(missing.stderr).toContain("referenced CASE record is missing");
     expect(projectRows(fx.project, "SELECT id FROM parax_cases")).toEqual([]);
 });
 

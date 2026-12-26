@@ -7,12 +7,12 @@ import {join} from "node:path";
 import {isDeepStrictEqual, parseArgs} from "node:util";
 import {AGENT_NAMES} from "../agents/driver";
 import {
-    ensureLocalIdentity, ensureProject, findProject, newId, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
+    ensureLocalIdentity, findProject, newId, utcNow, withParaxDb, withParaxDbReadOnly, withTransaction,
     type JobRow, type JobRunRow, type PlanRow,
 } from "../db";
 import {filterByScope, readActive} from "../services/decision-log";
 import {PLAN_REVIEW_PHASES, planRow, projectPlanRef, readPlanRow, storedSnapshot} from "../services/plan";
-import {mainWorktree, paraxStateRoot} from "../config/settings";
+import {ensureJobProject, paraxStateRoot} from "../config/settings";
 import {applyJobGuardTx, APPROVAL_GATE, APPROVAL_SOURCE, freezeAnchor, GUARD_EVENT, hasFinalApproval, type Guard} from "./mode-guard";
 import {branchReviews} from "./runtime-evidence";
 import {dispatch as dispatchParallel, handleParallel, reconcilePendingWorkers, type Dispatch} from "./batch-runner";
@@ -167,8 +167,15 @@ function save(job: JobRow, state: State, update: JobStatus | ((db: Database) => 
  * @param plan 正式方案记录
  */
 function scope(plan: PlanRow): PlanScope {
-    return {goals: [plan.problem_statement || plan.title], exclusions: plan.non_goals ? [plan.non_goals] : [],
-        acceptanceCriteria: plan.success_criteria ? [plan.success_criteria] : []};
+    /**
+     * 每个非空行对应一项约定
+     * @param text 排除项或验收标准正文
+     */
+    function lines(text: string | null) {
+        return text?.split("\n").map(line => line.trim()).filter(Boolean) ?? [];
+    }
+    return {goals: [plan.problem_statement || plan.title], exclusions: lines(plan.non_goals),
+        acceptanceCriteria: lines(plan.success_criteria)};
 }
 
 /**
@@ -723,14 +730,15 @@ function settleStage(ctx: RuntimeContext, db: Database, job: JobRow, state: Stat
     }
     const plan = skill.startsWith("plan-") ? planRow(db, job.project_id, projectPlanRef(state.planPath!, slug)!.planKey) : undefined;
     if (plan) {
-        if (state.planScope && ((pilot && state.planScope.goals.some(goal => !scope(plan).goals.includes(goal)))
-            || state.planScope.exclusions.some(item => !plan.non_goals?.includes(item))
-            || state.planScope.acceptanceCriteria.some(item => !plan.success_criteria?.includes(item)))) {
+        const next = scope(plan);
+        if (state.planScope && ((pilot && state.planScope.goals.some(goal => !next.goals.includes(goal)))
+            || state.planScope.exclusions.some(item => !next.exclusions.includes(item))
+            || state.planScope.acceptanceCriteria.some(item => !next.acceptanceCriteria.includes(item)))) {
             applyJobGuardTx(db, job.id, {type: "hard_stop", reason: "goal_conflict"});
             return JOB_STATUS.BLOCKED;
         }
         if (!pilot && state.planVersion !== plan.updated_at
-            && !record(db, job, state, skill, {type: "outside_review", proposal: scope(plan)})) {
+            && !record(db, job, state, skill, {type: "outside_review", proposal: next})) {
             return JOB_STATUS.BLOCKED;
         }
         state.planVersion = plan.updated_at;
@@ -744,7 +752,7 @@ function settleStage(ctx: RuntimeContext, db: Database, job: JobRow, state: Stat
  * @param args 运行选项
  */
 function start(ctx: RuntimeContext, args: string[]) {
-    const {stateRoot: root, slug} = ctx;
+    const {stateRoot: root} = ctx;
     const {values} = parseArgs({args, options: {mode: {type: "string"}, agent: {type: "string", default: "claude"},
         assignment: {type: "string", default: ""}, accept: {type: "string"}, parallel: {type: "string"}, approve: {type: "boolean"}}});
     const {mode, assignment, parallel, approve, accept} = values;
@@ -767,10 +775,9 @@ function start(ctx: RuntimeContext, args: string[]) {
         state.parallel = join(logs, `${newId()}.json`);
         writeFileSync(state.parallel, input);
     }
-    const localPath = mainWorktree(root, cwd, cwd);
     const job = withParaxDb(root, db => withTransaction(db, () => {
         const parent = createJobBatch(db, {
-            project_id: ensureProject(db, {slug, localPath}).id, workflow_mode: mode,
+            project_id: ensureJobProject(db, ctx).id, workflow_mode: mode,
             jobs: [{
                 skill_name: "plan", assignment, agent_code: agent, execution_mode: "current",
                 worktree_branch: branch, worktree_path: cwd, status: mode === "auto" ? JOB_STATUS.GATE_PENDING : JOB_STATUS.QUEUED,

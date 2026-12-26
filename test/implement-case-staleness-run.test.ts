@@ -131,7 +131,7 @@ test("a missing or wrong report target and an unreadable CASE stay errors", () =
     projectRows(fx.project, "DELETE FROM parax_cases");
     const missing = run(fx, "claude", "const {readPlanCase}");
     expect(missing.status).not.toBe(0);
-    expect(missing.stderr).toContain("referenced CASE file is missing");
+    expect(missing.stderr).toContain("referenced CASE record is missing");
     seedCase(fx.project, fx.plan, "\0");
     const unreadable = run(fx, "claude", "const {readPlanCase}");
     expect(unreadable.status).not.toBe(0);

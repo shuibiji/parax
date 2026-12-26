@@ -954,7 +954,7 @@ export async function handleParallel(command: string, args: string[], onEvents: 
         const state = summary(job);
         if (state.repoRoot !== git(process.cwd(), "rev-parse", "--show-toplevel").trimEnd()
             || withParaxDbReadOnly(stateRoot, db => findProject(db, slug)?.id, "snapshot") !== job.project_id
-            || !(args.length === 1 || command === "stop" && args.length === 2 && args[1] === "--cancel")) {
+            || !(args.length === 1 || command === "stop" && args.length === 2 && args[1] === "--cancel" && !state.parentId)) {
             throw new Error("Invalid parallel job or batch arguments");
         }
         batchId = job.batch_id;

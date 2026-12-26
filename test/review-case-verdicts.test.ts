@@ -86,7 +86,7 @@ test("reads an existing CASE before report publication and preserves bad referen
     projectRows(fx.project, "DELETE FROM parax_cases");
     const missing = readCase(fx);
     expect(missing.status).not.toBe(0);
-    expect(missing.stderr).toContain("referenced CASE file is missing");
+    expect(missing.stderr).toContain("referenced CASE record is missing");
 });
 
 test.each(["claude", "codex"] as const)("%s consumes the same published CASE through its installed entry", (host) => {
