@@ -15,14 +15,13 @@ import {
 import {tmpdir} from "node:os";
 import {delimiter, join, win32} from "node:path";
 import {classifyState} from "../bin/parax-version-bump.ts";
-import {compareVersionParts, VERSION_PATTERN} from "../lib/services/version.ts";
+import {compareVersionParts, resolveVersionPath, VERSION_PATTERN} from "../lib/services/version.ts";
 import {
     bumpVersion,
     markActiveSiblings,
     parseNextVersionArgv,
     parseVersion,
     pickNextSlot,
-    resolveVersionPath,
 } from "../bin/parax-next-version.ts";
 import {rewriteTitle} from "../bin/parax-pr-title-rewrite.ts";
 
@@ -38,6 +37,12 @@ describe("version-bump state classification", () => {
     test("returns DRIFT_UNEXPECTED when package.json differs at the base version", () => {
         expect(classifyState("1.2.3", "1.2.3", true, "9.9.9"))
             .toBe("DRIFT_UNEXPECTED");
+    });
+
+    test("rejects version rollback regardless of the package state", () => {
+        expect(classifyState("0.9.9", "1.0.0", false, "")).toBe("DRIFT_UNEXPECTED");
+        expect(classifyState("0.9.9", "1.0.0", true, "0.9.9")).toBe("DRIFT_UNEXPECTED");
+        expect(classifyState("0.9.9", "1.0.0", true, "1.0.0")).toBe("DRIFT_UNEXPECTED");
     });
 
     test("returns ALREADY_BUMPED when VERSION advanced with package.json", () => {
@@ -352,6 +357,12 @@ describe("version-bump write and repair CLI", () => {
             expect(local.exitCode, local.stderr.toString()).toBe(0);
             expect(JSON.parse(local.stdout.toString())).toMatchObject({state: "FRESH", baseVersion: "1.2.4"});
 
+            writeFileSync(join(dir, "sub", "VERSION"), "1.2.2\n");
+            writeFileSync(join(dir, "package-lock.json"), JSON.stringify({version: "1.2.4"}));
+            const rollback = classify("main");
+            expect(rollback.exitCode, rollback.stderr.toString()).toBe(0);
+            expect(JSON.parse(rollback.stdout.toString()).state).toBe("DRIFT_UNEXPECTED");
+
             const invalidPackage = `${JSON.stringify({version: "01.2.4"})}\n`;
             writeFileSync(join(dir, "package.json"), invalidPackage);
             const invalid = classify("main");
@@ -426,11 +437,11 @@ describe("next-version component calculations", () => {
     test("resolves VERSION path by flag then pin file then default", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-nv-"));
         try {
-            expect(resolveVersionPath("sub/VERSION", dir)).toBe("sub/VERSION");
-            expect(resolveVersionPath(undefined, dir)).toBe("VERSION");
+            expect(resolveVersionPath(dir, "sub/VERSION").relativePath).toBe("sub/VERSION");
+            expect(resolveVersionPath(dir).relativePath).toBe("VERSION");
             mkdirSync(join(dir, ".parax"), {recursive: true});
             writeFileSync(join(dir, ".parax", "version-path"), "packages/core/VERSION\n");
-            expect(resolveVersionPath(undefined, dir)).toBe("packages/core/VERSION");
+            expect(resolveVersionPath(dir).relativePath).toBe("packages/core/VERSION");
             const windowsJoin = Bun.spawnSync([process.execPath, "-e", `
                 import {mock} from "bun:test";
                 import path from "node:path";
@@ -441,11 +452,11 @@ describe("next-version component calculations", () => {
             `, join(ROOT, "lib/services/version.ts")], {cwd: dir});
             expect(windowsJoin.exitCode, windowsJoin.stderr.toString()).toBe(0);
             expect(windowsJoin.stdout.toString().trim()).toBe("packages/core/VERSION");
-            expect(() => resolveVersionPath(win32.join("packages", "core", "VERSION"), dir)).toThrow("canonical");
-            expect(() => resolveVersionPath("../VERSION", dir)).toThrow("outside");
-            expect(() => resolveVersionPath("./VERSION", dir)).toThrow("alias");
+            expect(() => resolveVersionPath(dir, win32.join("packages", "core", "VERSION"))).toThrow("canonical");
+            expect(() => resolveVersionPath(dir, "../VERSION")).toThrow("outside");
+            expect(() => resolveVersionPath(dir, "./VERSION")).toThrow("alias");
             writeFileSync(join(dir, ".parax", "version-path"), "packages/core/VERSION");
-            expect(() => resolveVersionPath(undefined, dir)).toThrow("followed by LF");
+            expect(() => resolveVersionPath(dir)).toThrow("followed by LF");
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }

@@ -84,7 +84,7 @@ describeE2E("Design HTML framework selection and generation", () => {
     for (const format of FORMATS) {
         test(`selects ${format.framework} ${format.language} and generates a runnable component`, async () => {
             const fx = setupSkillFixture({repoRoot: ROOT, skillName: "design-html",
-                runtimePaths: ["assets", "bin", "lib", "VERSION"],
+                runtimePaths: ["assets", "bin", "lib"],
                 fixtures: {
                     "README.md": "# Deployment queue\nInspect the queue without losing operator annotations.\n",
                     "package.json": JSON.stringify({private: true, type: "module", dependencies: {

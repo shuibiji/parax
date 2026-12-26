@@ -592,8 +592,18 @@ describe("browser manager", () => {
                 await browser.execute({command: "goto", url: `${origin}/second`});
                 await browser.execute({command: "js", script: "history.replaceState(null, '', '/jump')"});
             }
+            let before;
+            if (command === "tab-new") {
+                await browser.execute({command: "tab-new"});
+                before = await browser.execute({command: "tabs"});
+                await expect(browser.execute({command, url: "file:///tmp/invalid"})).rejects.toThrow("not allowed");
+                expect(await browser.execute({command: "tabs"})).toEqual(before);
+            }
             const request = {command, ...command !== "handoff" && {url}, ...command === "download" && {path}};
             await expect(browser.execute(request)).rejects.toThrow("Blocked cloud metadata endpoint resolved from: 127.0.0.2");
+            if (command === "tab-new") {
+                expect(await browser.execute({command: "tabs"})).toEqual(before);
+            }
             expect(existsSync(path)).toBe(false);
         } finally {
             query.mockRestore();

@@ -37,7 +37,7 @@ const INPUT = {
 function continuationFixture(output: Output, progress: Progress) {
     const fx = setupSkillFixture({repoRoot: ROOT, skillName: "design-consultation",
         skillStartHeading: "## Section index — Read each section when its situation applies",
-        runtimePaths: ["bin", "lib", "VERSION"], tmpPrefix: "pdr-resume-",
+        runtimePaths: ["bin", "lib", "package.json"], tmpPrefix: "pdr-resume-",
         fixtures: {"README.md": "# Sample Queue\nLab operators recover blocked samples without losing the selected row.\n"}});
     const skill = readFileSync(fx.skillPath, "utf8");
     expect(skill).not.toContain("## Preamble (run first)");
@@ -264,7 +264,7 @@ for (const output of ["root", "plan"] as const) {
  */
 function missingContextFixture() {
     const fx = setupSkillFixture({repoRoot: ROOT, skillName: "plan-design-review",
-        skillStartHeading: "## Same-run Continuation", runtimePaths: ["bin", "lib", "VERSION"],
+        skillStartHeading: "## Same-run Continuation", runtimePaths: ["bin", "lib", "package.json"],
         tmpPrefix: "pdr-missing-", fixtures: {"README.md": "# Sample Queue\nRecover blocked samples.\n"}});
     const env = {HOME: join(fx.root, "home"), PARAX_STATE_ROOT: join(fx.root, "state"),
         TMPDIR: join(fx.root, "tmp"), CLAUDE_CONFIG_DIR: join(fx.root, ".claude"), PARAX_ROOT: fx.root};

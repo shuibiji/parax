@@ -2,7 +2,7 @@
  * @fileoverview 验证设计命令首开看板并在原地址重载新内容
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 
@@ -26,7 +26,7 @@ let failure: string;
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "parax-board-reload-"));
     const stateRoot = join(root, "state");
-    const version = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
+    const version = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
     designDir = join(stateRoot, "projects", "owner-repo", "designs", "checkout-20260910");
     mkdirSync(designDir, {recursive: true});
     images = ["A", "B", "C"].map((label) => {
@@ -51,6 +51,10 @@ import {appendFileSync} from "node:fs";
 const url = process.argv.at(-1);
 const html = await (await fetch(url)).text();
 appendFileSync(process.env.TEST_OPENED, JSON.stringify({url, html}) + "\\n");
+if (process.env.TEST_OPEN_HOLD) {
+    appendFileSync(process.env.TEST_OPEN_HOLD, String(process.pid));
+    await Bun.sleep(3_000);
+}
 if (process.env.TEST_OPEN_EXIT) {
     process.stderr.write("Browser launch refused by test fixture\\n");
     process.exit(5);
@@ -98,9 +102,10 @@ afterEach(() => {
 /**
  * 通过隔离环境运行真实设计命令
  * @param args 命令参数
+ * @param cli 设计命令入口
  */
-async function run(args: string[]) {
-    const child = Bun.spawn([process.execPath, CLI, ...args], {cwd: root, env, stdout: "pipe", stderr: "pipe"});
+async function run(args: string[], cli = CLI) {
+    const child = Bun.spawn([process.execPath, cli, ...args], {cwd: root, env, stdout: "pipe", stderr: "pipe"});
     const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
     return {code, stdout, stderr};
 }
@@ -144,6 +149,32 @@ describe("design board reload CLI", () => {
         expect(readFileSync(opened, "utf8")).toBe("");
         expect(result.stderr).not.toContain("BROWSER_OPENED:");
     });
+
+    test("attaches to the published board using the runtime package without VERSION", async () => {
+        const board = await publish();
+        const cli = join(root, "bin", "parax-design.ts");
+        copyFileSync(CLI, cli);
+        copyFileSync(join(ROOT, "package.json"), join(root, "package.json"));
+        symlinkSync(join(ROOT, "lib"), join(root, "lib"), "junction");
+        const result = await run(["compare", "--images", images.join(","), "--output", html, "--serve"], cli);
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.stderr).toContain("DAEMON_ATTACHED");
+        expect(JSON.parse(result.stdout.trim().split("\n")[1]!).id).not.toBe(board.id);
+    });
+
+    if (process.platform === "linux") {
+        test("returns a manual URL while the Linux opener is still running", async () => {
+            env.TEST_OPEN_HOLD = join(root, "opener.pid");
+            const result = await run(["compare", "--images", images.join(","), "--output", html, "--serve"]);
+            expect(result.code, result.stderr).toBe(0);
+            const board = JSON.parse(result.stdout.trim().split("\n")[1]!);
+            const pid = Number(readFileSync(env.TEST_OPEN_HOLD, "utf8"));
+            expect(process.kill(pid, 0)).toBe(true);
+            process.kill(pid);
+            expect(result.stderr).toContain(`Open this URL in your browser: ${board.url}`);
+            expect(result.stderr).not.toContain("BROWSER_OPENED:");
+        });
+    }
 
     test("retains the publication URL when the browser refuses to open", async () => {
         env.TEST_OPEN_EXIT = "5";

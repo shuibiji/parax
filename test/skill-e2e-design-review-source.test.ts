@@ -22,7 +22,7 @@ const SOURCES = {
 describeE2E("Design Review independent source check", () => {
     test("waits for both real source checks before recording the standalone result", async () => {
         const fx = setupSkillFixture({
-            repoRoot: ROOT, skillName: "design-review", runtimePaths: ["bin", "lib", "VERSION", "package.json"],
+            repoRoot: ROOT, skillName: "design-review", runtimePaths: ["bin", "lib", "package.json"],
             fixtures: {...SOURCES, ".gitignore": "node_modules\n.parax/\ntmp/\ndesign-codex-capture/\n"},
             tmpPrefix: "parax-e2e-design-review-source-",
         });

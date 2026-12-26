@@ -19,8 +19,10 @@ import {
 } from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
-import {COMMIT_ID, exactFields, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir} from "./qa-common.ts";
-import {parseVisualComparison, formatVisualComparisonRef} from "./qa-visual-comparison.ts";
+import {
+    caseRefForPlan, COMMIT_ID, exactFields, formatQaRef, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir,
+} from "./qa-common.ts";
+import {parseVisualComparison} from "./qa-visual-comparison.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import {deriveSlug, PARAX_ENV} from "../config/settings.ts";
 import {redactText, sensitiveKey} from "../safety/sensitive-scan.ts";
@@ -45,13 +47,13 @@ export type QaExecutionKind = "browser" | "http" | "command" | "visual";
 // 用例证据状态
 type QaCaseStatus = "VALID" | "NOT_PROVIDED";
 
-// 计划文件的身份信息
+// 正式计划引用和计划键
 interface QaPlanIdentity {
     path: string;
     basename: string;
 }
 
-// 执行或视觉证据的文件引用
+// 执行证据使用文件路径，视觉证据引用同一行的比较记录
 interface QaEvidenceReference {
     kind: "execution" | "visual";
     path: string;
@@ -346,7 +348,7 @@ function validPlan(value: unknown): value is QaPlanIdentity | null {
 }
 
 /**
- * 判断证据引用是否有效且位于运行目录内
+ * 核对执行文件的绝对路径与大小，或同行视觉记录的引用、字节数与终态
  * @param value 待检查的值
  * @param runDir 运行目录
  * @param recordId 所属执行记录标识
@@ -370,7 +372,7 @@ function validEvidence(
         return false;
     }
     if (value.kind === "visual") {
-        return visual !== null && value.path === formatVisualComparisonRef(basename(runDir)) && value.bytes === Buffer.byteLength(visual)
+        return visual !== null && value.path === formatQaRef(basename(runDir), "visual") && value.bytes === Buffer.byteLength(visual)
             && parseVisualComparison(visualEvidenceDir(runDir), visual).status === "finalized";
     }
     const fileName = basename(value.path);
@@ -586,7 +588,7 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
         || !["VALID", "NOT_PROVIDED"].includes(value.caseEvidence.status as string)
         || (value.caseEvidence.status === "VALID"
             ? typeof value.caseEvidence.path !== "string" || !value.plan
-                || value.caseEvidence.path !== value.plan.path.replace("parax-plan:", "parax-case:")
+                || value.caseEvidence.path !== caseRefForPlan(value.plan.path)
             : value.caseEvidence.path !== null)
     ) {
         return null;
@@ -755,7 +757,7 @@ export function createQaRun(options: {
     }
     if (options.caseEvidence.status === "VALID"
         ? !options.caseEvidence.path || !options.plan
-            || options.caseEvidence.path !== options.plan.path.replace("parax-plan:", "parax-case:")
+            || options.caseEvidence.path !== caseRefForPlan(options.plan.path)
         : options.caseEvidence.path !== null) {
         throw new Error("invalid QA CASE path");
     }
@@ -856,7 +858,7 @@ function storedRun(dir: string, row: QaRunRow | null): QaRun {
         ...data, runId: row.id, owner: row.owner, state: row.state, createdAt: row.created_at, finalizedAt: row.finalized_at,
         source: {commit: row.commit_sha, dirty: Boolean(row.source_dirty), targetRevision: row.target_revision},
         baselineRunId: row.baseline_run_id, overall: row.result,
-        report: row.report === null ? null : {path: `parax-qa://${row.id}/report`, bytes: Buffer.byteLength(row.report), body: row.report},
+        report: row.report === null ? null : {path: formatQaRef(row.id, "report"), bytes: Buffer.byteLength(row.report), body: row.report},
     }, dir, row.visual_comparison_json);
     if (!run) {
         throw new Error(`invalid QA run in ${dir}`);
@@ -1290,7 +1292,7 @@ export function finalizeQaRun(runDir: string, options: QaFinalizeOptions): QaRun
         const body = readCanonicalQaReport(options.stagedReportPath, overall);
         run.source.commit = options.endCommit;
         run.source.dirty ||= options.endDirty;
-        run.report = {path: `parax-qa://${run.runId}/report`, bytes: Buffer.byteLength(body), body};
+        run.report = {path: formatQaRef(run.runId, "report"), bytes: Buffer.byteLength(body), body};
         run.overall = overall;
         run.state = "finalized";
         run.finalizedAt = finalizedAt;

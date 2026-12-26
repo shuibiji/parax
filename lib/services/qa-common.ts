@@ -1,7 +1,7 @@
 /**
  * @fileoverview 统一 QA 运行和视觉比较的标识、字段与证据路径规则
  */
-import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import path, {basename, dirname, join, resolve, sep} from "node:path";
 
 // 项目下存放 QA 运行的目录名
 export const QA_RUNS_DIR = "qa-runs";
@@ -11,6 +11,46 @@ export const QA_UNVERIFIED = "UNVERIFIED";
 export const QA_INTERNAL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // Git 提交号格式
 export const COMMIT_ID = /^[a-f0-9]{40}$/;
+// 正式计划引用的前缀
+export const PLAN_REF_PREFIX = "parax-plan://";
+// QA 交给视觉比较命令的环境变量名
+export const VISUAL_COMPARISON_ENV = {
+    RUN_DIR: "VISUAL_COMPARISON_RUN_DIR",
+    PLAN_FILE: "VISUAL_COMPARISON_PLAN_FILE",
+    OWNER_TYPE: "VISUAL_COMPARISON_OWNER_TYPE",
+    OWNER_ID: "VISUAL_COMPARISON_OWNER_ID",
+    INPUTS: "VISUAL_COMPARISON_INPUTS",
+} as const;
+
+/**
+ * 从已核对的计划引用生成对应的 CASE 引用
+ * @param planRef 正式计划引用
+ */
+export function caseRefForPlan(planRef: string): string {
+    return planRef.replace(PLAN_REF_PREFIX, "parax-case://");
+}
+
+/**
+ * 生成 QA 运行中报告或视觉比较的引用
+ * @param id 运行主键
+ * @param kind 引用的记录类型
+ */
+export function formatQaRef(id: string, kind: "report" | "visual"): string {
+    return `parax-qa://${id}/${kind}`;
+}
+
+/**
+ * 读取必填环境变量
+ * @param name 环境变量名
+ * @returns 非空环境变量值
+ */
+export function requiredEnv(name: string): string {
+    const value = process.env[name]?.trim() ?? "";
+    if (!value) {
+        throw new Error(`${name} is required`);
+    }
+    return value;
+}
 
 /**
  * 判断值是否为普通键值记录
@@ -38,8 +78,8 @@ export function exactFields(value: Record<string, unknown>, fields: readonly str
  * @param child 待检查的子路径
  */
 export function inside(parent: string, child: string): boolean {
-    const relativePath = relative(parent, child);
-    return relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !isAbsolute(relativePath);
+    const relativePath = path.relative(parent, child);
+    return relativePath !== ".." && !relativePath.startsWith(`..${sep}`) && !path.isAbsolute(relativePath);
 }
 
 /**

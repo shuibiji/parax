@@ -94,6 +94,28 @@ test("starts the design daemon with the running Bun executable when PATH is empt
     }
 }, 15_000);
 
+if (process.platform !== "win32") {
+    test("keeps a live design daemon and its board when health times out", async () => {
+        const options = {stateRoot: root, slug: "owner-repo", runtimeRoot: join(import.meta.dir, ".."), runtimeVersion: "test-version"};
+        const daemon = await ensureDesignDaemon(options);
+        try {
+            const response = await fetch(`http://127.0.0.1:${daemon.port}/api/boards`, {
+                method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({html: boardHtml("account")}),
+            });
+            const {url} = await response.json() as {url: string};
+            process.kill(daemon.pid, "SIGSTOP");
+            await expect(ensureDesignDaemon(options)).rejects.toThrow(new RegExp(`${daemon.pid}.*(timeout|timed out)`, "i"));
+            process.kill(daemon.pid, "SIGCONT");
+            expect(await (await fetch(url)).text()).toContain("round one");
+        } finally {
+            if (isProcessAlive(daemon.pid)) {
+                process.kill(daemon.pid, "SIGCONT");
+            }
+            await stopDesignDaemon({daemon: await ensureDesignDaemon(options), force: true});
+        }
+    }, 15_000);
+}
+
 test("stops a failed starter, omits the supervised job and keeps its diagnostic", async () => {
     const {projectDir, stateFile} = designDaemonPaths(root, "owner-repo");
     mkdirSync(join(root, "bin"));

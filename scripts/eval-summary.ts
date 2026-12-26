@@ -3,8 +3,9 @@
  * @fileoverview 汇总每条付费评测用例的历史表现
  */
 
-import {readdirSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {evalFiles} from "./eval-list.ts";
 import {evalDir, type EvalResult} from "../test/helpers/eval-store.ts";
 
 /**
@@ -44,15 +45,8 @@ interface Accumulator {
  * @returns 按通过率升序排列的用例统计
  */
 export function aggregate(dir: string, tier?: string): TestStats[] {
-    let files: string[];
-    try {
-        files = readdirSync(dir).filter((file) => file.endsWith(".json") && !file.startsWith("_partial"));
-    } catch {
-        return [];
-    }
-
     const accumulators = new Map<string, Accumulator>();
-    for (const file of files) {
+    for (const file of evalFiles(dir)) {
         let result: EvalResult;
         try {
             result = JSON.parse(readFileSync(join(dir, file), "utf8")) as EvalResult;

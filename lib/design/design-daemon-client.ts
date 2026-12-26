@@ -10,6 +10,8 @@ import {isProcessAlive} from "../platform/process.ts";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery.ts";
 import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, readDesignDaemonState, removeDesignDaemonState, verifyDesignDaemonIdentity, type DesignDaemonState} from "./design-daemon-state.ts";
 
+// 设计守护进程日志路径的环境变量名
+export const DESIGN_DAEMON_LOG_ENV = "PARAX_DESIGN_DAEMON_LOG";
 // 守护进程启动等待上限
 const START_TIMEOUT_MS = 8_000;
 // 守护进程状态轮询间隔
@@ -42,26 +44,32 @@ interface Health {
 
 /**
  * 查询守护进程健康状态
- * @param port 本地监听端口
+ * @param state 发现文件中的进程状态
  */
-async function health(port: number): Promise<Health | null> {
-    let response: Response;
+async function health(state: DesignDaemonState): Promise<Health | null> {
+    let response: Response | undefined;
     try {
-        response = await fetch(`http://127.0.0.1:${port}/health`, {signal: AbortSignal.timeout(1000)});
-    } catch {
+        response = await fetch(`http://127.0.0.1:${state.port}/health`, {signal: AbortSignal.timeout(1000)});
+        if (!response.ok) {
+            throw new Error(`design daemon health failed with HTTP ${response.status}`);
+        }
+        const body = await response.json() as Partial<Health> | null;
+        if (!body || body.ok !== true || typeof body.version !== "string"
+            || !Number.isInteger(body.activeBoards) || body.activeBoards! < 0
+            || !Number.isInteger(body.boards) || body.boards! < body.activeBoards!
+            || typeof body.uptime !== "number") {
+            throw new Error("invalid design daemon health response");
+        }
+        return body as Health;
+    } catch (error) {
+        if (verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
+            throw new Error(`design daemon PID ${state.pid} health check failed: ${(error as Error).message}`);
+        }
+        if (response) {
+            throw error;
+        }
         return null;
     }
-    if (!response.ok) {
-        throw new Error(`design daemon health failed with HTTP ${response.status}`);
-    }
-    const body = await response.json() as Partial<Health> | null;
-    if (!body || body.ok !== true || typeof body.version !== "string"
-        || !Number.isInteger(body.activeBoards) || body.activeBoards! < 0
-        || !Number.isInteger(body.boards) || body.boards! < body.activeBoards!
-        || typeof body.uptime !== "number") {
-        throw new Error("invalid design daemon health response");
-    }
-    return body as Health;
 }
 
 /**
@@ -83,7 +91,7 @@ async function waitForDaemon(stateFile: string, version: string): Promise<Design
     const deadline = Date.now() + START_TIMEOUT_MS;
     while (Date.now() < deadline) {
         const state = readDesignDaemonState(stateFile);
-        const current = state ? await health(state.port) : null;
+        const current = state ? await health(state) : null;
         if (state && current) {
             if (state.version !== version || current.version !== version) {
                 throw new Error(`concurrent design daemon version does not match ${version}`);
@@ -155,7 +163,7 @@ export async function ensureDesignDaemon(options: {
 }): Promise<EnsuredDesignDaemon> {
     const paths = designDaemonPaths(options.stateRoot, options.slug);
     const existing = readDesignDaemonState(paths.stateFile);
-    const current = existing ? await health(existing.port) : null;
+    const current = existing ? await health(existing) : null;
     if (existing && current?.version === options.runtimeVersion) {
         return connection(existing, paths.stateFile, false);
     }
@@ -167,7 +175,7 @@ export async function ensureDesignDaemon(options: {
     try {
         // 锁内重新读取，避免覆盖另一个调用刚启动的进程
         const fresh = readDesignDaemonState(paths.stateFile);
-        const active = fresh ? await health(fresh.port) : null;
+        const active = fresh ? await health(fresh) : null;
         if (fresh && active?.version === options.runtimeVersion) {
             return connection(fresh, paths.stateFile, false);
         }
@@ -190,7 +198,7 @@ export async function ensureDesignDaemon(options: {
         const env: NodeJS.ProcessEnv = {
             ...process.env,
             [PARAX_ENV.STATE_ROOT]: options.stateRoot,
-            PARAX_DESIGN_DAEMON_LOG: join(options.stateRoot, "design-daemon.log"),
+            [DESIGN_DAEMON_LOG_ENV]: join(options.stateRoot, "design-daemon.log"),
             ...options.daemonEnv,
         };
         delete env[SUPERVISED_JOB_ID_ENV];

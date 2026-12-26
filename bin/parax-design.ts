@@ -12,7 +12,7 @@ import {
     assertAbsoluteStateRoot,
     collaborationPaths,
     deriveSlug,
-    paraxStateRoot,
+    paraxStateRoot as stateRoot,
     readProjectNoTestBootstrap,
     safeSlug,
     setProjectNoTestBootstrap,
@@ -55,6 +55,7 @@ import {
 } from "../lib/design/design-audit.ts";
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {
+    DESIGN_DAEMON_LOG_ENV,
     ensureDesignDaemon,
     publishDesignBoard,
     reloadDesignBoard,
@@ -157,7 +158,9 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         if (!images || !output || images.startsWith("--") || output.startsWith("--") || argv.length !== (serve ? 6 : 5)) {
             return {ok: false, error: "compare requires --images <paths> --output <path> [--serve]"};
         }
-        return {ok: true, value: {cmd, images: images.split(","), output, serve}};
+        const prefix = `${dirname(output)}${sep}`;
+        const paths = images.split(`,${prefix}`).map((image, index) => index === 0 ? image : prefix + image);
+        return {ok: true, value: {cmd, images: paths, output, serve}};
     }
     if (cmd === "feedback") {
         if ((argv[1] !== "read" && argv[1] !== "clear-pending") || argv.length !== 4) {
@@ -266,22 +269,14 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
 }
 
 /**
- * 返回设计状态根目录
- *
- * @returns 设计状态根目录
- */
-function stateRoot(): string {
-    return paraxStateRoot();
-}
-
-/**
  * 读取当前 ParaX 运行时版本
  *
  * @returns 运行时版本，无法读取时返回 unknown
  */
 function runtimeVersion(): string {
     try {
-        return readFileSync(join(import.meta.dir, "..", "VERSION"), "utf8").trim() || "unknown";
+        const {version} = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"));
+        return typeof version === "string" && version.trim() || "unknown";
     } catch {
         return "unknown";
     }
@@ -420,7 +415,7 @@ function checkProjectReport(path: string): void {
     if (resolve(path) !== path
         || !/^design-audit-\d{8}$/.test(basename(dirname(path)))
         || !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path))) {
-        throw new Error("audit report requires an exact file in the current project's dated design directory");
+        throw new Error("audit report requires a logical report path in the current project's dated design directory");
     }
 }
 
@@ -444,7 +439,7 @@ async function daemonForProject() {
  */
 async function openDesignBoard(url: string): Promise<void> {
     try {
-        await new Promise<void>((done, reject) => {
+        const opened = await new Promise<boolean>((done, reject) => {
             let opener = "xdg-open";
             if (process.platform === "win32") {
                 opener = "cmd";
@@ -458,17 +453,26 @@ async function openDesignBoard(url: string): Promise<void> {
             child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
                 diagnostic += chunk;
             });
-            child.once("error", reject);
+            const timer = process.platform === "linux" ? setTimeout(() => {
+                child.stderr.destroy();
+                child.unref();
+                done(false);
+            }, 1_000) : undefined;
+            child.once("error", (error) => {
+                clearTimeout(timer);
+                reject(error);
+            });
             child.once("exit", (code, signal) => {
+                clearTimeout(timer);
                 child.stderr.destroy();
                 if (code === 0) {
-                    done();
+                    done(true);
                 } else {
                     reject(new Error(`${opener} exited with ${signal ?? code}: ${diagnostic.trim()}`));
                 }
             });
         });
-        process.stderr.write(`BROWSER_OPENED: ${url}\n`);
+        process.stderr.write(opened ? `BROWSER_OPENED: ${url}\n` : `Open this URL in your browser: ${url}\n`);
     } catch (error) {
         process.stderr.write(`Cannot open browser: ${(error as Error).message}\nOpen this URL in your browser: ${url}\n`);
     }
@@ -545,7 +549,7 @@ function dispatchAudit(args: Extract<DesignArgs, {cmd: "audit"}>): number {
     }
     if (args.action === "baseline-read") {
         if (!resolve(args.baselinePath).startsWith(join(stateRoot(), "projects", slug(), "designs") + sep)) {
-            throw new Error("audit baseline requires an exact file in the current project's designs directory");
+            throw new Error("audit baseline requires a baseline record reference in the current project's designs directory");
         }
         process.stdout.write(`${JSON.stringify(readDesignBaseline(args.baselinePath))}\n`);
         return 0;
@@ -725,7 +729,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             idleMs: Number(process.env["PARAX_DESIGN_DAEMON_IDLE_MS"]) || undefined,
             checkMs: Number(process.env["PARAX_DESIGN_DAEMON_CHECK_MS"]) || undefined,
             maxBoards: Number(process.env["PARAX_DESIGN_DAEMON_MAX_BOARDS"]) || undefined,
-            logPath: process.env["PARAX_DESIGN_DAEMON_LOG"],
+            logPath: process.env[DESIGN_DAEMON_LOG_ENV],
             /**
              * 延迟退出设计守护进程
              * @param code 进程退出码

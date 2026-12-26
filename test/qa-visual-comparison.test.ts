@@ -20,6 +20,7 @@ import {pathToFileURL} from "node:url";
 import {
     createVisualComparison,
     finalizeVisualComparison,
+    normalizeVisualComparisonAnalysis,
     parseVisualComparison,
     readOptionalVisualComparison,
     readVisualComparison,
@@ -453,6 +454,27 @@ describe("QA visual comparison artifact", () => {
         }])).toThrow(/2000|dimension|screenshot boundary/i);
     });
 
+    test("trims model differences before storing them and rejects whitespace in stored evidence", () => {
+        const fx = fixture();
+        create(fx);
+        const difference = {severity: "medium" as const, area: " header ", description: "  Missing navigation\n"};
+        const analysis = {matchScore: 80, differences: [difference], summary: " Check navigation "};
+        for (const field of ["area", "description"]) {
+            expect(() => normalizeVisualComparisonAnalysis({...analysis, differences: [{...difference, [field]: "  "}]})).toThrow("invalid visual comparison analysis");
+        }
+        const inputs = [{scenarioId: "S1", sourcePath: fx.target, screenshotPath: screenshot(fx, "S1.png", PNG_B), analysis}];
+        const results = recordVisualComparisons(fx.runDir, inputs);
+        expect(readVisualComparison(fx.runDir).results[0]?.differences).toEqual([
+            {area: "header", description: "Missing navigation", severity: "medium"},
+        ]);
+        finalizeVisualComparison(fx.runDir);
+        expect(recordVisualComparisons(fx.runDir, inputs)).toEqual(results);
+        mutateArtifact(fx, (value) => {
+            (value.results as Array<Record<string, unknown>>)[0]!.differences = [difference];
+        });
+        expect(() => readVisualComparison(fx.runDir)).toThrow("invalid visual comparison evidence");
+    });
+
     test("the executable policy fails low scores and high-severity differences", () => {
         const fx = fixture();
         create(fx);
@@ -582,7 +604,7 @@ describe("QA visual comparison artifact", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-visual-comparison-"));
         roots.push(root);
         const runDir = join(root, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
-        expect(() => readVisualComparison(runDir)).toThrow("is missing");
+        expect(() => readVisualComparison(runDir)).toThrow("visual comparison record content is missing");
         expect(readOptionalVisualComparison(runDir)).toBeNull();
         expect(existsSync(join(root, "parax.db"))).toBe(false);
         expect(existsSync(join(root, "projects"))).toBe(false);

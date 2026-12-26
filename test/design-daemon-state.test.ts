@@ -80,6 +80,8 @@ describe("design daemon state", () => {
 
         removeDesignDaemonState(paths.stateFile);
         expect(readDesignDaemonState(paths.stateFile)).toBeNull();
+        removeDesignDaemonState(paths.stateFile);
+        expect(() => removeDesignDaemonState(paths.projectDir)).toThrow(/EISDIR|EPERM|EACCES/);
     });
 
     test.each(["fields", "json", "directory"])("rejects malformed or unreadable discovery without changing it: %s", (kind) => {

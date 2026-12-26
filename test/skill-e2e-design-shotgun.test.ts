@@ -36,7 +36,7 @@ const describeImagegen = evalsEnabled("periodic") && process.env.PARAX_EVALS_COD
  */
 function fixture(focused = false) {
     const fx = setupSkillFixture({
-        repoRoot: ROOT, skillName: "design-shotgun", runtimePaths: ["bin", "lib", "VERSION"],
+        repoRoot: ROOT, skillName: "design-shotgun", runtimePaths: ["bin", "lib", "package.json"],
         ...(focused ? {skillStartHeading: "## Section index — Read each section when its situation applies"} : {}),
         fixtures: {"README.md": "# Sample queue\nA desktop work queue for lab operators.\n"},
         tmpPrefix: "pdr-shotgun-",

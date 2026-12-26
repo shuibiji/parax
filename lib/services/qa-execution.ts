@@ -1,13 +1,15 @@
 /**
  * @fileoverview 校验并执行质量验证记录，保存可追溯证据
  */
-import {spawnSync} from "node:child_process";
+import {spawn, spawnSync} from "node:child_process";
 import {existsSync, realpathSync} from "node:fs";
 import path, {basename, dirname, isAbsolute, join} from "node:path";
 
 import {validateBrowserNavigationUrl} from "../browser/browser-commands.ts";
 import {BROWSER_LAUNCH_ENV, BROWSER_REPO_ROOT_ENV} from "../browser/browser-state.ts";
 import {PARAX_ENV} from "../config/settings.ts";
+import {terminateProcessGroup} from "../platform/process.ts";
+import {formatQaRef, inside, VISUAL_COMPARISON_ENV} from "./qa-common.ts";
 import {
     QA_INTERNAL_ID,
     QA_NOT_APPLICABLE,
@@ -24,7 +26,6 @@ import {
 import {
     readOptionalVisualComparison,
     readVisualComparison,
-    formatVisualComparisonRef,
 } from "./qa-visual-comparison.ts";
 
 // 单次执行可声明的预期结果
@@ -103,6 +104,7 @@ interface QaProcessResult {
 
 // 外部进程的工作目录、超时和环境变量
 interface ProcessOptions {
+    kind: "command" | "browser" | "visual";
     cwd: string;
     timeoutMs: number;
     env: Record<string, string>;
@@ -333,19 +335,25 @@ function timeout(value: number | undefined): number {
 }
 
 /**
- * 判断子路径是否位于父目录内
- * @param parent 父目录
- * @param child 子路径
- * @returns 子路径是否位于父目录内
+ * 按浏览器等待时长预留命令开销，跳过启动选项及其参数
+ * @param argv 浏览器命令及参数
  */
-function inside(parent: string, child: string): boolean {
-    const relativePath = path.relative(parent, child);
-    return relativePath === ""
-        || (
-            relativePath !== ".."
-            && !relativePath.startsWith(`..${path.sep}`)
-            && !path.isAbsolute(relativePath)
-        );
+function browserTimeout(argv: string[]): number {
+    if (argv[0] !== "wait") {
+        return DEFAULT_TIMEOUT_MS;
+    }
+    let index = 1;
+    while (argv[index]?.startsWith("--")) {
+        const flag = argv[index++];
+        if (flag === "--") {
+            break;
+        }
+        if (flag !== "--headed") {
+            index++;
+        }
+    }
+    const ms = Number(argv[index]) || 0;
+    return Math.max(DEFAULT_TIMEOUT_MS, Math.min(ms, MAX_TIMEOUT_MS) + 10_000);
 }
 
 /**
@@ -400,29 +408,60 @@ function explicitEnv(values: Readonly<Record<string, string>>): Record<string, s
 }
 
 /**
- * 使用同步子进程执行命令并标准化结果
+ * 执行命令并在超时时清理本次启动的进程组
  * @param argv 完整命令参数
- * @param options 工作目录、超时和环境变量
- * @returns 标准化的进程结果
+ * @param options 进程类型、工作目录、超时和环境变量
  */
 async function defaultRunProcess(argv: string[], options: ProcessOptions): Promise<QaProcessResult> {
-    const result = spawnSync(argv[0]!, argv.slice(1), {
+    const child = spawn(argv[0]!, argv.slice(1), {
         cwd: options.cwd,
         env: options.env,
-        encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
-        timeout: options.timeoutMs,
-        maxBuffer: MAX_OUTPUT_CHARS * 2,
+        detached: process.platform !== "win32",
     });
-    const error = result.error as NodeJS.ErrnoException | undefined;
-    return {
-        started: error?.code !== "ENOENT",
-        exitCode: result.status,
-        stdout: result.stdout ?? "",
-        stderr: result.stderr ?? "",
-        timedOut: error?.code === "ETIMEDOUT",
-        error: error?.message ?? null,
+    const output = {stdout: "", stderr: ""};
+    let timedOut = false;
+    let error: string | null = null;
+    /**
+     * Windows 上只终止浏览器客户端，保留共享守护进程
+     */
+    const stop = () => {
+        const pid = child.pid!;
+        if (process.platform === "win32" && options.kind !== "browser") {
+            if (spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], {stdio: "ignore"}).status === 0) {
+                return;
+            }
+        }
+        terminateProcessGroup(pid, "SIGKILL", child);
     };
+    for (const stream of ["stdout", "stderr"] as const) {
+        let bytes = 0;
+        child[stream].setEncoding("utf8").on("data", (chunk: string) => {
+            if (error) {
+                return;
+            }
+            output[stream] += chunk;
+            bytes += Buffer.byteLength(chunk);
+            if (bytes > MAX_OUTPUT_CHARS * 2) {
+                error = `${stream} maxBuffer exceeded`;
+                stop();
+            }
+        });
+    }
+    const timer = setTimeout(() => {
+        timedOut = true;
+        error = `QA process timeout after ${options.timeoutMs}ms`;
+        stop();
+    }, options.timeoutMs);
+    const exitCode = await new Promise<number | null>((done) => {
+        child.once("error", (cause) => {
+            error = cause.message;
+            done(null);
+        });
+        child.once("close", done);
+    });
+    clearTimeout(timer);
+    return {started: child.pid !== undefined, exitCode: error ? null : exitCode, ...output, timedOut, error};
 }
 
 /**
@@ -513,6 +552,7 @@ async function processRecord(
     if (spec.kind === "command") {
         argv = [...spec.argv];
         options = {
+            kind: spec.kind,
             cwd: safeCwd(context.repoRoot, spec.cwd),
             timeoutMs: timeout(spec.timeoutMs),
             env: inheritedEnv(spec.env),
@@ -520,8 +560,9 @@ async function processRecord(
     } else {
         argv = [process.execPath, join(context.runtimeRoot, "bin", "parax-browser.ts"), ...spec.argv];
         options = {
+            kind: spec.kind,
             cwd: safeCwd(context.repoRoot, context.repoRoot),
-            timeoutMs: timeout(undefined),
+            timeoutMs: browserTimeout(spec.argv),
             env: inheritedEnv(BROWSER_ENV),
         };
     }
@@ -616,10 +657,10 @@ async function visualRecord(
     const baseEnv = explicitEnv({
         [PARAX_ENV.STATE_ROOT]: dirname(projectsDir),
         SLUG: basename(projectDir),
-        VISUAL_COMPARISON_RUN_DIR: visualDir,
-        VISUAL_COMPARISON_PLAN_FILE: run.plan.path,
-        VISUAL_COMPARISON_OWNER_TYPE: "qa",
-        VISUAL_COMPARISON_OWNER_ID: run.runId,
+        [VISUAL_COMPARISON_ENV.RUN_DIR]: visualDir,
+        [VISUAL_COMPARISON_ENV.PLAN_FILE]: run.plan.path,
+        [VISUAL_COMPARISON_ENV.OWNER_TYPE]: "qa",
+        [VISUAL_COMPARISON_ENV.OWNER_ID]: run.runId,
     });
     const cwd = safeCwd(context.repoRoot, context.repoRoot);
     const timeoutMs = timeout(spec.timeoutMs);
@@ -639,6 +680,7 @@ async function visualRecord(
         processTimeoutMs = timeoutMs,
     ): Promise<QaProcessResult> => {
         const rawResult = await runner([process.execPath, binary, command], {
+            kind: "visual",
             cwd,
             timeoutMs: processTimeoutMs,
             env: {...baseEnv, ...extraEnv},
@@ -671,7 +713,7 @@ async function visualRecord(
         evidence: [writeQaEvidence(context.runDir, spec.id, "result.json", {steps})],
         unverifiedReason: redactText(reason),
     });
-    const comparisonRef = formatVisualComparisonRef(run.runId);
+    const comparisonRef = formatQaRef(run.runId, "visual");
     let comparison = readOptionalVisualComparison(visualDir);
     if (comparison?.status === "finalized" && !existsSync(join(context.runDir, "evidence", "executions", spec.id, "result.json"))) {
         return {...qaUnverifiedRecord(spec.id, "visual", spec.scope, "The fixed visual evidence is already sealed; this execution has no independent comparison"), required: spec.required};
@@ -705,7 +747,7 @@ async function visualRecord(
         });
         if (pending.length) {
             const compareEnv: Record<string, string> = {
-                VISUAL_COMPARISON_INPUTS: JSON.stringify(pending),
+                [VISUAL_COMPARISON_ENV.INPUTS]: JSON.stringify(pending),
                 CODEX_TIMEOUT_MS: String(timeoutMs),
             };
             for (const name of [

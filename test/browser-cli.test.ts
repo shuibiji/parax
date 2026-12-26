@@ -500,6 +500,9 @@ describe("browser CLI subprocess", () => {
              */
             fetch(request) {
                 const url = new URL(request.url);
+                if (url.pathname === "/frame") {
+                    return new Response('<iframe src="/second"></iframe>', {headers: {"content-type": "text/html"}});
+                }
                 if (url.pathname === "/page") {
                     return new Response(`<!doctype html><title>CLI Fixture</title>
 <a id="next" href="/second">Second page</a>
@@ -580,6 +583,10 @@ throw new Error('cli-page-error token=cli-marker')
         expect(verifyBrowserProcessIdentity(state.pid, BROWSER_DAEMON_MARKER)).toBe(true);
         expect(await invoke("status")).toMatchObject({running: true, pid: state.pid});
         expect(result(await invoke("load-html", "prototype.html"))).toMatchObject({url: expect.stringMatching(/^file:/)});
+        for (let page = 0; page < 20; page++) {
+            await invoke("goto", `${origin}/frame?index=${page}`);
+            expect(await invoke("status")).toMatchObject({running: true, pid: state.pid});
+        }
         await invoke("open", `${origin}/page`);
         await invoke("goto", `${origin}/page`);
         const snapshot = result(await invoke("snapshot")) as {items: Array<{name: string; ref: string}>};

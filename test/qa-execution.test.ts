@@ -7,6 +7,7 @@ import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync,
 import {tmpdir} from "node:os";
 import path, {basename, dirname, join, win32} from "node:path";
 
+import {isProcessAlive} from "../lib/platform/process.ts";
 import {wrapUntrustedPageContent} from "../lib/browser/browser-content-security.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {replaceApprovedMockups} from "../lib/services/plan.ts";
@@ -254,6 +255,61 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir});
         expect(timedOut.status).toBe("UNVERIFIED");
         expect(timedOut.unverifiedReason).toMatch(/timeout/i);
+    });
+
+    test("distinguishes a missing executable from a command failure", async () => {
+        const fx = fixture();
+        const record = await executeQaRecord({
+            id: "missing", kind: "command", scope: "cli", required: true, effect: "read", cwd: fx.root,
+            argv: [join(fx.root, "absent")], expected: {exitCode: 0},
+        }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir});
+        expect(record.status).toBe("UNVERIFIED");
+        expect(record.unverifiedReason).toContain("did not start");
+    });
+
+    if (process.platform !== "win32") {
+        test("stops descendants of a timed out QA command", async () => {
+            const fx = fixture();
+            const record = await executeQaRecord({
+                id: "tree", kind: "command", scope: "cli", required: true, effect: "read", cwd: fx.root,
+                argv: ["sh", "-c", "sleep 4 >/dev/null 2>&1 & echo $! > child.pid; wait"], timeoutMs: 300, expected: {exitCode: 0},
+            }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir});
+            const pid = Number(readFileSync(join(fx.root, "child.pid"), "utf8"));
+            try {
+                expect(record).toMatchObject({status: "UNVERIFIED", unverifiedReason: "QA process timeout"});
+                expect(isProcessAlive(pid)).toBe(false);
+            } finally {
+                if (isProcessAlive(pid)) {
+                    process.kill(pid);
+                }
+            }
+        });
+    }
+
+    test("budgets Browser waits without counting launch flag values", async () => {
+        const fx = fixture();
+        const budgets: number[] = [];
+        for (const argv of [
+            ["wait", "33000"], ["wait", "--headed", "--profile", "90000", "300000"],
+            ["wait", "--cdp", "http://localhost:9222", "--", "500000"], ["wait", "10"],
+            ["wait", "--executable-path", "50000"], ["text", "50000"],
+        ]) {
+            await executeQaRecord({
+                id: `wait-${budgets.length}`, kind: "browser", scope: "browser", required: true, effect: "read",
+                argv, expected: {exitCode: 0},
+            }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir}, {
+                /**
+                 * 记录执行器交给浏览器进程的超时预算
+                 * @param _ 完整命令参数
+                 * @param options 进程启动参数
+                 */
+                runProcess: async (_, options) => {
+                    budgets.push(options.timeoutMs);
+                    return {started: true, exitCode: 0, stdout: "", stderr: "", timedOut: false, error: null};
+                },
+            });
+        }
+        expect(budgets).toEqual([43_000, 310_000, 310_000, 30_000, 30_000, 30_000]);
     });
 
     test("does not start a write command without an explicit mutation decision", async () => {

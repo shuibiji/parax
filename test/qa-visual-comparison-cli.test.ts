@@ -326,6 +326,45 @@ describe("QA visual comparison CLI", () => {
         expect(args).toContain(screenshot);
     });
 
+    test.each(["-1", "Infinity"])("rejects CODEX_TIMEOUT_MS=%s before launching the comparator", (timeout) => {
+        const {fx, runDir, screenshot, fake, env} = screenshotFixture();
+        writeFileSync(screenshot, PNG_B);
+        const result = command(fx, "compare", runDir, {...env, CODEX_TIMEOUT_MS: timeout});
+        expect(result.exitCode).toBe(3);
+        expect(JSON.parse(result.stdout!.toString())).toMatchObject([{
+            status: "UNVERIFIED", unverifiedReason: "CODEX_TIMEOUT_MS must be a positive finite number",
+        }]);
+        expect(existsSync(fake.argsPath)).toBe(false);
+    });
+
+    test.each(["", "0", "invalid"])("uses the fallback timeout for CODEX_TIMEOUT_MS=%s", (timeout) => {
+        const {fx, runDir, screenshot, fake, env} = screenshotFixture();
+        writeFileSync(screenshot, PNG_B);
+        const result = command(fx, "compare", runDir, {...env, CODEX_TIMEOUT_MS: timeout});
+        expect(result.exitCode).toBe(3);
+        expect(JSON.parse(result.stdout!.toString())).toMatchObject([{unverifiedReason: "codex_cli_failed_9"}]);
+        expect(existsSync(fake.argsPath)).toBe(true);
+    });
+
+    if (process.platform === "linux") {
+        test("cleans the comparison directory and reports a schema write error before spawn", () => {
+            const fx = fixture();
+            const fake = fakeCodex(fx.root, "", 9);
+            const service = join(ROOT, "lib", "services", "qa-visual-comparison.ts");
+            const result = Bun.spawnSync(["/bin/sh", "-c", `trap '' XFSZ; ulimit -f 0; exec "$@"`, "sh", process.execPath, "-e",
+                `const {analyzeVisualComparisonWithCodex} = await import(process.argv[1]);
+                analyzeVisualComparisonWithCodex(process.argv[2], process.argv[2]);`, service, fx.imagePath], {
+                cwd: fx.root,
+                env: {PATH: fake.bin, FAKE_CODEX_ARGS: fake.argsPath, PARAX_STATE_ROOT: fx.stateRoot,
+                    HOME: join(fx.root, "home"), TMPDIR: join(fx.root, "tmp")},
+            });
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stderr.toString()).toContain("EFBIG");
+            expect(readdirSync(join(fx.stateRoot, "tmp"))).toEqual([]);
+            expect(existsSync(fake.argsPath)).toBe(false);
+        });
+    }
+
     test("records Codex failure as UNVERIFIED and exits 3", () => {
         const fx = fixture();
         const runDir = join(

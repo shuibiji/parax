@@ -20,7 +20,7 @@ const SOURCE = '/**\n * @fileoverview 计算队列检查次数\n */\n\n/**\n * �
 describeE2E("Design Review bounded interaction fix", () => {
     test("commits one interaction fix before browser retest and regression coverage", async () => {
         const fx = setupSkillFixture({repoRoot: ROOT, skillName: "design-review",
-            runtimePaths: ["bin", "lib", "VERSION"], fixtures: {"index.html": PAGE, "queue.js": SOURCE,
+            runtimePaths: ["bin", "lib"], fixtures: {"index.html": PAGE, "queue.js": SOURCE,
                 "package.json": '{"type":"module","scripts":{"test":"bun test queue-regression.test.ts"}}\n',
                 ".gitignore": "node_modules\n.parax/\ntmp/\n.bun/\n.cache/\n.config/\n.local/\n"},
             tmpPrefix: "parax-e2e-design-review-fix-"});

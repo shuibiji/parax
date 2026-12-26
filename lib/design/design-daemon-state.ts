@@ -103,8 +103,10 @@ export function writeDesignDaemonState(stateFile: string, state: DesignDaemonSta
 export function removeDesignDaemonState(stateFile: string): void {
     try {
         unlinkSync(stateFile);
-    } catch {
-        // 状态文件不存在时保持幂等
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw error;
+        }
     }
 }
 

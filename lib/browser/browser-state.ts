@@ -30,6 +30,9 @@ export const BROWSER_LAUNCH_ENV = {
     CHROMIUM_PROFILE: "PARAX_CHROMIUM_PROFILE",
 } as const;
 
+// 仅查询已有浏览器守护进程的环境变量名
+export const BROWSER_DAEMON_ONLY_ENV = "PARAX_BROWSER_DAEMON_ONLY";
+
 // 守护进程所用仓库根目录的环境变量名
 export const BROWSER_REPO_ROOT_ENV = "PARAX_BROWSER_REPO_ROOT";
 
@@ -391,7 +394,14 @@ export function removeStaleBrowserState(path: string): boolean {
         let state: BrowserDaemonState | null;
         try {
             state = readBrowserState(path);
-        } catch {
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === "ENOENT") {
+                return false;
+            }
+            if (code) {
+                throw error;
+            }
             rmSync(path, {force: true});
             return true;
         }

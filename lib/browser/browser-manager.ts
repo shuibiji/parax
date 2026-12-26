@@ -147,25 +147,33 @@ function recordLog(path: string, record: Record<string, unknown>): void {
 async function checkedNavigation(page: Page, navigate: () => ReturnType<Page["goto"]>) {
     const session = await page.context().newCDPSession(page);
     let blocked: unknown;
-    try {
-        const {frameTree} = await session.send("Page.getFrameTree");
-        session.on("Fetch.requestPaused", async ({requestId, frameId, redirectedRequestId, request}) => {
-            if (redirectedRequestId && frameId === frameTree.frame.id) {
-                try {
-                    await validateBrowserNavigationUrl(request.url);
-                } catch (error) {
-                    blocked = error;
-                    await session.send("Fetch.failRequest", {requestId, errorReason: "BlockedByClient"});
-                    return;
-                }
+    let mainFrameId: string;
+    /**
+     * 校验主帧重定向，允许在途请求随导航会话一起结束
+     * @param event 暂停的文档请求
+     */
+    const onPaused: Parameters<typeof session.on<"Fetch.requestPaused">>[1] = async (event) => {
+        const {requestId, frameId, redirectedRequestId, request} = event;
+        if (redirectedRequestId && frameId === mainFrameId) {
+            try {
+                await validateBrowserNavigationUrl(request.url);
+            } catch (error) {
+                blocked = error;
+                await session.send("Fetch.failRequest", {requestId, errorReason: "BlockedByClient"}).catch(() => undefined);
+                return;
             }
-            await session.send("Fetch.continueRequest", {requestId});
-        });
+        }
+        await session.send("Fetch.continueRequest", {requestId}).catch(() => undefined);
+    };
+    try {
+        mainFrameId = (await session.send("Page.getFrameTree")).frameTree.frame.id;
+        session.on("Fetch.requestPaused", onPaused);
         await session.send("Fetch.enable", {patterns: [{resourceType: "Document"}]});
         return await navigate();
     } catch (error) {
         throw blocked ?? error;
     } finally {
+        session.off("Fetch.requestPaused", onPaused);
         await session.detach();
     }
 }
@@ -1006,15 +1014,23 @@ export class BrowserManager {
                     }))),
                 };
             case "tab-new": {
+                const url = request.url ? await validateBrowserNavigationUrl(request.url as string) : null;
+                const previousActiveId = this.activeId;
                 const created = await this.context!.newPage();
                 const id = this.trackPage(created);
                 this.activeId = id;
-                if (request.url) {
-                    const url = await validateBrowserNavigationUrl(request.url as string);
-                    await checkedNavigation(created, () => created.goto(url, {waitUntil: "domcontentloaded"}));
+                try {
+                    if (url) {
+                        await checkedNavigation(created, () => created.goto(url, {waitUntil: "domcontentloaded"}));
+                    }
+                    await created.bringToFront();
+                    return {id};
+                } catch (error) {
+                    await created.close();
+                    this.removePage(id, created);
+                    this.activeId = previousActiveId;
+                    throw error;
                 }
-                await created.bringToFront();
-                return {id};
             }
             case "tab-select": {
                 const id = request.id as string;

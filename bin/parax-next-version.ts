@@ -12,7 +12,7 @@ import {
     compareVersionParts,
     parseVersionContent,
     parseVersionValue,
-    resolveVersionPath as resolveVersionFile,
+    resolveVersionPath,
 } from "../lib/services/version.ts";
 
 // 版本提升级别
@@ -156,17 +156,6 @@ function runCommand(
         stdout: result.stdout ?? "",
         stderr,
     };
-}
-
-/**
- * 按参数、仓库配置和默认值解析版本文件路径
- *
- * @param override 命令行指定的版本文件路径
- * @param repoRoot 仓库根目录
- * @returns 相对仓库根目录的版本文件路径
- */
-function resolveVersionPath(override: string | undefined, repoRoot: string): string {
-    return resolveVersionFile(repoRoot, override).relativePath;
 }
 
 /**
@@ -660,7 +649,7 @@ async function main(): Promise<void> {
     const currentPath = repoToplevel();
     let versionPath: string;
     try {
-        versionPath = resolveVersionPath(args.versionPath, currentPath);
+        versionPath = resolveVersionPath(currentPath, args.versionPath).relativePath;
     } catch (error) {
         console.error(`Error: ${(error as Error).message}`);
         process.exit(2);
@@ -756,7 +745,6 @@ export {
     markActiveSiblings,
     parseVersion,
     pickNextSlot,
-    resolveVersionPath,
 };
 
 // 直接运行脚本时执行入口

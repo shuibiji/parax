@@ -17,7 +17,7 @@ const ROOT = join(import.meta.dir, "../..");
  */
 export function fixture(name: string) {
     const fx = setupSkillFixture({
-        repoRoot: ROOT, skillName: "design-review", runtimePaths: ["bin", "lib", "VERSION", "package.json"],
+        repoRoot: ROOT, skillName: "design-review", runtimePaths: ["bin", "lib", "package.json"],
         fixtures: {".gitignore": "node_modules\n.parax/\ntmp/\n.bun/\n.cache/\n.config/\n.local/\n", "README.md": "# Checkout\nThe running page confirms the checkout action.\n"},
         tmpPrefix: `parax-e2e-design-review-${name}-`,
     });

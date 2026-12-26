@@ -151,6 +151,16 @@ describe("design artifact CLI", () => {
         expect(result.stderr).not.toContain("BOARD_PUBLISHED");
     });
 
+    test("compare preserves commas in the state root for one or more images", () => {
+        const fx = fixture();
+        fx.stateRoot = join(fx.home, "state,local");
+        fx.env.PARAX_STATE_ROOT = fx.stateRoot;
+        for (const labels of [["A"], ["C", "A"]]) {
+            const board = comparison(fx, "checkout", labels);
+            expect(json(run(fx, board.args, {}))).toEqual({outputPath: board.output, variants: labels.length});
+        }
+    });
+
     test.each([["H"], ["C", "A"], ["C", "A", "B"], "ABCDEFGH".split("")].map((labels) => [labels]))("compare preserves the supplied original labels %j", (labels) => {
         const fx = fixture();
         const board = comparison(fx, "checkout", labels);

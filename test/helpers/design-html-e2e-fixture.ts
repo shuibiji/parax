@@ -18,7 +18,7 @@ const ROOT = join(import.meta.dir, "../..");
 export function fixture(name: string) {
     const fx = setupSkillFixture({
         repoRoot: ROOT, skillName: "design-html",
-        runtimePaths: ["assets", "bin", "lib", "VERSION", "package.json"],
+        runtimePaths: ["assets", "bin", "lib", "package.json"],
         fixtures: {".gitignore": "node_modules\n.parax/\ntmp/\n.bun/\n.cache/\n.config/\n.local/\n", "README.md": "# Operations Dashboard\nInspect the deployment queue and show its current state.\n"},
         tmpPrefix: `px-html-${name}-`,
     });

@@ -10,6 +10,7 @@ import {dirname, join} from "node:path";
 import {validateBranchName} from "../lib/safety/branch-guard.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
+    compareVersionStrings,
     containedPath,
     parseVersionContent,
     parseVersionValue,
@@ -164,6 +165,9 @@ export function classifyState(
     pkgExists: boolean,
     pkgVersion: string,
 ): State {
+    if (compareVersionStrings(current, base) < 0) {
+        return "DRIFT_UNEXPECTED";
+    }
     if (current === base) {
         // VERSION 未变化时不接受 package.json 单独漂移
         if (pkgExists && pkgVersion && pkgVersion !== current) {
@@ -312,7 +316,7 @@ function cmdClassify(
     }
     let state: State;
     if (lockDrift) {
-        state = current === base ? "DRIFT_UNEXPECTED" : "DRIFT_STALE_PKG";
+        state = compareVersionStrings(current, base) <= 0 ? "DRIFT_UNEXPECTED" : "DRIFT_STALE_PKG";
     } else {
         state = classifyState(current, base, pkg.exists, pkg.version);
     }

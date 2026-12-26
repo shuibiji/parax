@@ -7,6 +7,7 @@ import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
 import {basename, dirname, join, normalize, resolve, sep} from "node:path";
 
+import {isRecord, requiredEnv} from "../lib/services/qa-common.ts";
 import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
 import {
     QA_RUNS_DIR,
@@ -191,19 +192,6 @@ function repositoryRoot(): string {
 }
 
 /**
- * 读取必填环境变量
- * @param name 环境变量名
- * @returns 非空环境变量值
- */
-function requiredEnv(name: string): string {
-    const value = process.env[name]?.trim() ?? "";
-    if (!value) {
-        throw new Error(`${name} is required`);
-    }
-    return value;
-}
-
-/**
  * 读取标准输入中的 JSON
  * @returns 解析后的 JSON 值
  */
@@ -217,15 +205,6 @@ function stdinJson(): unknown {
     } catch (error) {
         throw new Error(`invalid JSON stdin: ${(error as Error).message}`);
     }
-}
-
-/**
- * 判断值是否为普通对象
- * @param value 待检查值
- * @returns 是否为普通对象
- */
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -259,23 +238,23 @@ function nullableString(value: unknown, name: string): string | null {
 
 /**
  * 读取并校验计划 CASE 和设计证据
- * @param pathValue 计划文件路径或空值
+ * @param rawPlanRef 正式计划引用或空值
  * @returns QA 运行绑定的计划证据
  */
-function planEvidence(pathValue: string | null): Pick<QaRun, "plan" | "caseEvidence" | "designEvidence"> {
-    if (pathValue === null) {
+function planEvidence(rawPlanRef: string | null): Pick<QaRun, "plan" | "caseEvidence" | "designEvidence"> {
+    if (rawPlanRef === null) {
         return {plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []}};
     }
-    const {planPath: path, body, approvedMockups} = snapshotDurablePlan(pathValue);
+    const {planPath: planRef, body, approvedMockups} = snapshotDurablePlan(rawPlanRef);
     const paths = approvedMockups.map((item) => item.path);
-    const found = readPlanCase(basename(path), body, basename(dirname(path)));
+    const found = readPlanCase(basename(planRef), body, basename(dirname(planRef)));
     if (found) {
         checkPlanCaseBody(found.body, paths);
     }
     return {
-        plan: {path, basename: basename(path)},
+        plan: {path: planRef, basename: basename(planRef)},
         caseEvidence: found ? {status: "VALID", path: found.path} : {status: "NOT_PROVIDED", path: null},
-        designEvidence: {paths: [...new Set(mockupPaths(paraxStateRoot(), basename(dirname(path)), paths))]},
+        designEvidence: {paths: [...new Set(mockupPaths(paraxStateRoot(), basename(dirname(planRef)), paths))]},
     };
 }
 

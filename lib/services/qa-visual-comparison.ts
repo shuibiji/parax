@@ -26,7 +26,7 @@ import {MAX_SCREENSHOT_DIMENSION} from "../browser/browser-commands.ts";
 import {codexChildEnv} from "../agents/codex.ts";
 import {paraxStateRoot} from "../config/settings.ts";
 import {
-    COMMIT_ID, exactFields, inside, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir, visualLocation,
+    caseRefForPlan, COMMIT_ID, exactFields, inside, isRecord, QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, visualEvidenceDir, visualLocation,
 } from "./qa-common.ts";
 import {readImageMetadata, type SupportedImageMimeType} from "../image-metadata.ts";
 
@@ -199,16 +199,16 @@ export function analyzeVisualComparisonWithCodex(
     targetPath: string,
     screenshotPath: string,
 ): {analysis?: VisualComparisonAnalysis; reason?: string} {
+    const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
+    if (!Number.isFinite(timeout) || timeout <= 0) {
+        return {reason: "CODEX_TIMEOUT_MS must be a positive finite number"};
+    }
     const env = codexChildEnv();
     if (!Bun.which("codex", {PATH: env.PATH})) {
         return {reason: "codex_cli_unavailable"};
     }
     const tempBase = join(paraxStateRoot(), "tmp");
     mkdirSync(tempBase, {recursive: true, mode: 0o700});
-    const temp = mkdtempSync(join(tempBase, "visual-compare-"));
-    const schemaPath = join(temp, "schema.json");
-    const outputPath = join(temp, "result.json");
-    writeFileSync(schemaPath, `${JSON.stringify(ANALYSIS_SCHEMA)}\n`, {mode: 0o600});
     const prompt = [
         "Compare the first attached image, the approved UI target, with the second attached image, the current implementation.",
         "Judge layout, typography, colors, spacing, content, and UI state.",
@@ -217,22 +217,30 @@ export function analyzeVisualComparisonWithCodex(
         + " medium for a clear close-inspection difference, and low for minor pixel-level drift.",
         "Return only the JSON required by the supplied schema. Do not inspect source code or use repository files.",
     ].join("\n");
+    const temp = mkdtempSync(join(tempBase, "visual-compare-"));
     try {
-        const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
-        const result = Bun.spawnSync([
-            "codex", "exec", "-", "-s", "read-only", "--ephemeral", "--ignore-rules", "--skip-git-repo-check",
-            "-c", "web_search=\"cached\"",
-            "--image", targetPath, screenshotPath,
-            "--output-schema", schemaPath,
-            "--output-last-message", outputPath,
-        ], {
-            stdin: Buffer.from(prompt),
-            env,
-            stdout: "pipe",
-            stderr: "pipe",
-            timeout,
-            killSignal: "SIGKILL",
-        });
+        const schemaPath = join(temp, "schema.json");
+        const outputPath = join(temp, "result.json");
+        writeFileSync(schemaPath, `${JSON.stringify(ANALYSIS_SCHEMA)}\n`, {mode: 0o600});
+        let result;
+        try {
+            result = Bun.spawnSync([
+                "codex", "exec", "-", "-s", "read-only", "--ephemeral", "--ignore-rules", "--skip-git-repo-check",
+                "-c", "web_search=\"cached\"",
+                "--image", targetPath, screenshotPath,
+                "--output-schema", schemaPath,
+                "--output-last-message", outputPath,
+            ], {
+                stdin: Buffer.from(prompt),
+                env,
+                stdout: "pipe",
+                stderr: "pipe",
+                timeout,
+                killSignal: "SIGKILL",
+            });
+        } catch {
+            return {reason: "codex_cli_spawn_failed"};
+        }
         if (result.exitCode !== 0 || !existsSync(outputPath)) {
             return {reason: `codex_cli_failed_${result.exitCode ?? "signal"}`};
         }
@@ -243,8 +251,6 @@ export function analyzeVisualComparisonWithCodex(
         } catch {
             return {reason: "codex_output_invalid"};
         }
-    } catch {
-        return {reason: "codex_cli_spawn_failed"};
     } finally {
         rmSync(temp, {recursive: true, force: true});
     }
@@ -293,7 +299,7 @@ function validContext(value: unknown): value is VisualComparisonContext {
         return exactFields(value, CONTEXT_FIELDS)
             && PLAN_FILE_PATTERN.test(planKey)
             && typeof value.casePath === "string"
-            && value.casePath === value.plan.replace("parax-plan:", "parax-case:")
+            && value.casePath === caseRefForPlan(value.plan)
             && typeof value.commit === "string"
             && COMMIT_ID.test(value.commit)
             && typeof value.dirty === "boolean";
@@ -339,7 +345,6 @@ export function normalizeVisualComparisonAnalysis(value: VisualComparisonAnalysi
         || value.matchScore < 0
         || value.matchScore > 100
         || !Array.isArray(value.differences)
-        || !value.differences.every(validDifference)
         || typeof value.summary !== "string"
         || value.summary.trim() === ""
     ) {
@@ -347,11 +352,17 @@ export function normalizeVisualComparisonAnalysis(value: VisualComparisonAnalysi
     }
     return {
         matchScore: value.matchScore,
-        differences: value.differences.map((item) => ({
-            area: item.area,
-            description: item.description,
-            severity: item.severity,
-        })),
+        differences: value.differences.map((item) => {
+            const difference = {
+                ...item,
+                area: typeof item?.area === "string" ? item.area.trim() : item?.area,
+                description: typeof item?.description === "string" ? item.description.trim() : item?.description,
+            };
+            if (!validDifference(difference)) {
+                throw new Error("invalid visual comparison analysis");
+            }
+            return {area: difference.area, description: difference.description, severity: difference.severity};
+        }),
         summary: value.summary.trim(),
     };
 }
@@ -406,21 +417,13 @@ function copyFileAtomic(source: string, target: string): void {
 }
 
 /**
- * 生成 QA 执行记录使用的视觉比较引用
- * @param id QA 运行主键
- */
-export function formatVisualComparisonRef(id: string): string {
-    return `parax-qa://${id}/visual`;
-}
-
-/**
  * 解析同一行中的视觉比较结果并检查引用的图片
  * @param runDir 视觉比较运行目录
  * @param content 视觉比较正文
  */
 export function parseVisualComparison(runDir: string, content: string | null): VisualComparison {
     if (content === null) {
-        throw new Error(`cannot read visual comparison artifact: ${runDir} is missing`);
+        throw new Error("visual comparison record content is missing");
     }
     let parsed: unknown;
     try {
@@ -962,7 +965,7 @@ export function createVisualComparison(options: {
 }
 
 /**
- * 从运行目录读取并校验视觉比较产物
+ * 按项目和运行键查库并校验视觉比较记录
  *
  * @param runDir 视觉比较运行目录
  * @returns 校验通过的视觉比较产物

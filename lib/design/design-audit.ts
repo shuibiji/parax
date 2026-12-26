@@ -11,6 +11,7 @@ import {readImageMetadata} from "../image-metadata.ts";
 import type {Database} from "bun:sqlite";
 import {type DesignRow, findProject, projectStateDir, withParaxDbReadOnly, withProjectRead, withProjectWrite} from "../db";
 import {designScope, designRow, saveDesign} from "./design-records.ts";
+import {PLAN_REF_PREFIX} from "../services/qa-common.ts";
 import {projectPlanRef} from "../services/plan.ts";
 import {slugify} from "../config/settings.ts";
 import {sanitizeBranch} from "../git-repo.ts";
@@ -596,7 +597,7 @@ function replaceReportSection(content: string, title: string, body: string): str
  * @param scope 报告范围
  */
 function reportPlanKey(scope: Record<string, unknown>) {
-    const ref = (scope.references as string[]).find((text) => text.startsWith("parax-plan://"));
+    const ref = (scope.references as string[]).find((text) => text.startsWith(PLAN_REF_PREFIX));
     return ref ? basename(ref) : undefined;
 }
 

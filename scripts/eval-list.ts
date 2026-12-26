@@ -57,21 +57,26 @@ interface RunSummary {
 }
 
 /**
+ * 列出已完成的评测记录文件
+ * @param dir 评测记录目录
+ */
+export function evalFiles(dir: string): string[] {
+    try {
+        return readdirSync(dir).filter((file) => file.endsWith(".json") && !file.startsWith("_partial"));
+    } catch {
+        return [];
+    }
+}
+
+/**
  * 读取并筛选评测记录
  * @param dir 评测记录目录
  * @param filter 分支和档位筛选条件
  * @returns 按时间倒序排列的评测摘要
  */
 export function loadRuns(dir: string, filter: Partial<Args> = {}): RunSummary[] {
-    let files: string[];
-    try {
-        files = readdirSync(dir).filter((file) => file.endsWith(".json") && !file.startsWith("_partial"));
-    } catch {
-        return [];
-    }
-
     const runs: RunSummary[] = [];
-    for (const file of files) {
+    for (const file of evalFiles(dir)) {
         try {
             const result = JSON.parse(readFileSync(join(dir, file), "utf8")) as EvalResult;
             if (filter.branch && result.branch !== filter.branch) {

@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, spyOn, test} from "bun:test";
 import childProcess from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -189,6 +189,20 @@ describe("browser state", () => {
         expect(removeStaleBrowserState(paths.daemonFile)).toBe(true);
         expect(existsSync(paths.daemonFile)).toBe(false);
     });
+
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+        test("preserves a live daemon record on a permission error", () => {
+            const {daemonFile} = browserPaths(fixture(), "owner-repo");
+            const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
+            children.push(child);
+            const state = daemonState({pid: child.pid});
+            writeBrowserState(daemonFile, state);
+            chmodSync(daemonFile, 0);
+            expect(() => removeStaleBrowserState(daemonFile)).toThrow(/EACCES/);
+            chmodSync(daemonFile, 0o600);
+            expect(readBrowserState(daemonFile)).toEqual(state);
+        });
+    }
 
     test("uses CIM first and preserves live state when both Windows queries fail", () => {
         const paths = browserPaths(fixture(), "owner-repo");

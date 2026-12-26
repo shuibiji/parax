@@ -26,6 +26,7 @@ import {shouldSpawnBrowserXvfb, spawnBrowserXvfb} from "../lib/browser/browser-x
 import {BrowserManager, requiresBrowserSession} from "../lib/browser/browser-manager.ts";
 import {
     BROWSER_DAEMON_MARKER,
+    BROWSER_DAEMON_ONLY_ENV,
     BROWSER_LAUNCH_ENV,
     BROWSER_REPO_ROOT_ENV,
     acquireBrowserProfileLock,
@@ -607,7 +608,7 @@ async function main(argv: readonly string[]): Promise<void> {
     };
     if (parsed.command === "status") {
         const daemon = await browserDaemonStatus(common);
-        if (process.env.PARAX_BROWSER_DAEMON_ONLY === "1") {
+        if (process.env[BROWSER_DAEMON_ONLY_ENV] === "1") {
             console.log(JSON.stringify(daemon));
             return;
         }

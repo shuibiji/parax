@@ -45,7 +45,7 @@ const DOCUMENT_INPUT = {
  */
 function fixture() {
     const fx = setupSkillFixture({
-        repoRoot: ROOT, skillName: "design-consultation", runtimePaths: ["bin", "lib", "VERSION"],
+        repoRoot: ROOT, skillName: "design-consultation", runtimePaths: ["bin", "lib", "package.json"],
         fixtures: {"README.md": README}, tmpPrefix: "pdr-consult-",
     });
     const env = {HOME: join(fx.root, "home"), PARAX_STATE_ROOT: join(fx.root, "state"),
