@@ -25,6 +25,7 @@ const bindings: [string, string, string, string?, number?][] = [
     ["plan-case-review", "sections/review-sections", "add"],
     ["plan-eng-review", "SKILL", "read"],
     ["plan-eng-review", "sections/review-sections", "add"],
+    ["qa", "sections/intake", "read"],
     ["qa-only", "sections/intake", "read"],
     ["qa", "sections/report-and-todos", "review"],
     ["review", "SKILL", "review"],
@@ -33,7 +34,7 @@ const bindings: [string, string, string, string?, number?][] = [
     ["review", "SKILL", "failure", "TEST_FAILURE_TRIAGE"],
     ["ship", "sections/tests", "failure", "TEST_FAILURE_TRIAGE"],
     ["review", "sections/plan-completion", "add", "REVIEW_COMPLETION_AUDIT", 2],
-    ["ship", "sections/plan-completion", "add", "SHIP_COMPLETION_AUDIT"],
+    ["ship", "sections/plan-completion", "add", "SHIP_COMPLETION_GATE"],
 ];
 
 test.each(["claude", "codex"] as const)("%s delivers the registered TODO fragments and format reference", (name) => {

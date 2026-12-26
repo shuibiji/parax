@@ -61,7 +61,7 @@ const CROSS_REFERENCE = `### Cross-Reference Against Diff
 Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read. Only if a comparison or an unread commit log needs a merge base and this target has no recorded lookup, set \`BASE_BRANCH\` to the previously reported branch name in this shell and run:
 
 \`\`\`bash
-DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD) || {
+DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD) || {
   printf 'git merge-base failed (exit %s)\\n' "$?" >&2
   DIFF_BASE=""
 }
@@ -70,7 +70,7 @@ printf 'DIFF_BASE: %s\\n' "$DIFF_BASE"
 
 Set \`DIFF_BASE\` to the reported value in each shell that uses it, even when it is empty.
 - \`DIFF_BASE\` non-empty → use the current evidence. If the needed patch or branch log has not been read, use \`git diff "$DIFF_BASE" -p\` or \`git log "$DIFF_BASE"..HEAD --oneline\` respectively. If a read fails, report its diagnostic and keep the independent evidence; discard partial output from that read.
-- \`DIFF_BASE\` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do not substitute \`git diff HEAD\`. For items that still require the missing branch comparison, classify each UNVERIFIABLE (not NOT DONE), and handle it through the gate below. Continue checks that do not need the diff.
+- \`DIFF_BASE\` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do not substitute \`git diff HEAD\`. For items that still require the missing branch comparison, classify each UNVERIFIABLE (not NOT DONE), and report it for the parent workflow's gate. Continue checks that do not need the diff.
 
 Use each check only for the requirement it covers. Then assign one status to the item as a whole:
 
@@ -285,7 +285,7 @@ CODE | TEST | MIGRATION | CONFIG | DOCS.
 Use the patch and file contents already available for this worktree. If they leave a Plan item unresolved, check the path named in the Plan or, if it names none, locate the relevant implementation or tests, including untracked files. If a patch or file read fails, report the error and use any readable worktree evidence that settles the item. Mark only items that still need the missing evidence UNVERIFIABLE.`;
 
 // 定义发布阶段处理完成度结果的优先级与交互门禁
-const SHIP_GATE = `### Gate Logic
+export const SHIP_GATE = `### Gate Logic
 
 Only the parent workflow applies these gates, including after an inline audit. A dispatched audit returns the checklist, counts and evidence without asking questions or writing TODOs.
 If the audit produces a checklist, the parent includes its \`COMPLETION\` line unchanged under \`## Plan Completion\` when preparing the PR.
@@ -426,7 +426,7 @@ Record \`verification_result\` for the Step 20 ledger record:
  * 生成计划完成度审计阶段文本，供 `review` 技能的完成度审计和 `ship` 技能的 Step 8 消费
  *
  * @param mode 选择评审阶段或发布阶段的审计分支
- * @returns 由共用规则和对应阶段门禁组装的注入文本
+ * @returns Review 审计与门禁，或 Ship 只读审计题面
  */
 export function genCompletionAudit(mode: CompletionAuditMode): string {
     let parts: string[];
@@ -443,9 +443,9 @@ export function genCompletionAudit(mode: CompletionAuditMode): string {
         parts = [
             SHIP_HEAD,
             VERIFICATION_MODE,
-            CROSS_REFERENCE,
+            // 用独立围栏区分引用里的子任务命令和父流程直接执行的脚本
+            CROSS_REFERENCE.replaceAll("```", "~~~"),
             output(mode),
-            SHIP_GATE,
         ];
     }
     return parts.join("\n\n");

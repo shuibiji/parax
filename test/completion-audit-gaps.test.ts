@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {genCompletionAudit} from "../scripts/resolvers/gen-review-completion-audit.ts";
+import {genCompletionAudit, SHIP_GATE} from "../scripts/resolvers/gen-review-completion-audit.ts";
 
 // 评审与 Ship 使用的生产正文
 const ROOT = join(import.meta.dir, "..");
@@ -92,7 +92,7 @@ describe("selected plan relevance validation", () => {
 });
 
 describe("UNVERIFIABLE recommendation defaults", () => {
-    for (const [name, text] of [["ship", ship]] as const) {
+    for (const [name, text] of [["ship", SHIP_GATE]] as const) {
         test(`${name}: recommends Y for concrete and verifiable items`, () => {
             expect(text, `${name} has no recommendation basis for Y`)
                 .toContain("concrete and easily verified");

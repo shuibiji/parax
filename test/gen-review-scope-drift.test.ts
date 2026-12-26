@@ -80,6 +80,7 @@ ${command}`], {encoding: "utf8", timeout: 10000});
 describe("generated base commands", () => {
     test.each([
         ["main", "A\tchanged.txt", false],
+        ["remote", "A\tchanged.txt", false],
         ["missing-base", "BASE_UNRESOLVED", true],
     ] as const)("with base %s the diff and commit commands never treat an unknown base as empty", (base, diffText, unresolved) => {
         const repo = mkdtempSync(join(tmpdir(), "parax-scope-base-"));
@@ -91,6 +92,14 @@ describe("generated base commands", () => {
             expect(setup.status, setup.stderr).toBe(0);
             writeFileSync(join(repo, "changed.txt"), "changed\n");
             expect(spawnSync("bash", ["-c", "git add changed.txt && git commit -q -m 'feature commit'"], {cwd: repo, env}).status).toBe(0);
+            if (!unresolved) {
+                if (base === "remote") {
+                    expect(spawnSync("git", ["update-ref", "refs/remotes/origin/remote", "HEAD^"], {cwd: repo, env}).status).toBe(0);
+                    expect(spawnSync("git", ["branch", base, "HEAD"], {cwd: repo, env}).status).toBe(0);
+                }
+                const tag = base === "remote" ? "origin/remote" : base;
+                expect(spawnSync("git", ["tag", tag, "HEAD"], {cwd: repo, env}).status).toBe(0);
+            }
             const resolve = OUTPUT.match(/`(DIFF_BASE=\$\(git merge-base[^`]+)`/)![1]!;
             const resolved = spawnSync("bash", ["-c", resolve], {cwd: repo, env: {...env, BASE_BRANCH: base}, encoding: "utf8"});
             expect(resolved.status, resolved.stderr).toBe(0);

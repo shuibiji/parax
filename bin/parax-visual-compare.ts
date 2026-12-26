@@ -10,7 +10,6 @@ import {
     createVisualComparison,
     finalizeVisualComparison,
     readVisualComparison,
-    recordVisualComparison,
     recordVisualComparisons,
     type VisualComparisonContext,
     type VisualComparisonStatus,
@@ -33,16 +32,6 @@ function requiredEnv(name: string): string {
         throw new Error(`${name} is required`);
     }
     return value;
-}
-
-/**
- * 读取可选环境变量
- * @param name 环境变量名
- * @returns 环境变量值或空值
- */
-function optionalEnv(name: string): string | null {
-    const value = process.env[name]?.trim() ?? "";
-    return value || null;
 }
 
 /**
@@ -80,23 +69,11 @@ function gitValue(args: string[]): string {
  * @returns 本次比较的来源与代码状态
  */
 function contextForPlan(planPath: string, casePath: string): VisualComparisonContext {
-    const commit = optionalEnv("VISUAL_COMPARISON_COMMIT") ?? gitValue(["rev-parse", "HEAD"]);
-    const dirtyOverride = optionalEnv("VISUAL_COMPARISON_DIRTY");
-    let dirty: boolean;
-    if (dirtyOverride === null) {
-        dirty = gitValue(["status", "--porcelain", "--untracked-files=normal"]) !== "";
-    } else if (dirtyOverride === "true") {
-        dirty = true;
-    } else if (dirtyOverride === "false") {
-        dirty = false;
-    } else {
-        throw new Error("VISUAL_COMPARISON_DIRTY must be true or false");
-    }
     return {
         plan: planPath,
         casePath,
-        commit,
-        dirty,
+        commit: gitValue(["rev-parse", "HEAD"]),
+        dirty: gitValue(["status", "--porcelain", "--untracked-files=normal"]) !== "",
     };
 }
 
@@ -162,26 +139,18 @@ function exitFor(status: VisualComparisonStatus): number {
 }
 
 /**
- * 执行单个视觉目标对比
+ * 按批次执行视觉对比
  * @returns 进程退出码
  */
 function compare(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
-    const batch = optionalEnv("VISUAL_COMPARISON_INPUTS");
-    if (batch) {
-        const results = recordVisualComparisons(runDir, JSON.parse(batch), analyzeVisualComparisonWithCodex);
-        process.stdout.write(`${JSON.stringify(results)}\n`);
-        if (results.some((item) => item.status === "FAIL")) {
-            return 2;
-        }
-        return results.some((item) => item.status === "UNVERIFIED") ? 3 : 0;
+    const inputs = JSON.parse(requiredEnv("VISUAL_COMPARISON_INPUTS"));
+    const results = recordVisualComparisons(runDir, inputs, analyzeVisualComparisonWithCodex);
+    process.stdout.write(`${JSON.stringify(results)}\n`);
+    if (results.some((item) => item.status === "FAIL")) {
+        return 2;
     }
-    const scenarioId = requiredEnv("VISUAL_COMPARISON_SCENARIO_ID").toUpperCase();
-    const sourcePath = requiredEnv("VISUAL_COMPARISON_TARGET_PATH");
-    const screenshotPath = requiredEnv("VISUAL_COMPARISON_SCREENSHOT");
-    const result = recordVisualComparison(runDir, {scenarioId, sourcePath, screenshotPath}, analyzeVisualComparisonWithCodex);
-    process.stdout.write(`${JSON.stringify(result)}\n`);
-    return exitFor(result.status);
+    return results.some((item) => item.status === "UNVERIFIED") ? 3 : 0;
 }
 
 /**

@@ -4,6 +4,7 @@
 import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {createQaRun} from "../lib/services/qa";
 import {afterEach, describe, expect, test} from "bun:test";
+import {execFileSync} from "node:child_process";
 import {
     existsSync,
     mkdirSync,
@@ -22,7 +23,7 @@ import {
     parseVisualComparison,
     readOptionalVisualComparison,
     readVisualComparison,
-    recordVisualComparison,
+    recordVisualComparisons,
 } from "../lib/services/qa-visual-comparison.ts";
 import {seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
 import {replaceApprovedMockups} from "../lib/services/plan.ts";
@@ -138,30 +139,20 @@ describe("QA visual comparison artifact", () => {
         });
         expect(existsSync(artifact.requirements[0]!.targetPath)).toBe(true);
 
-        const actual = screenshot(fx,"S1.png",PNG_A);
-        const result = recordVisualComparison(fx.runDir, {
+        const inputs = [{
             scenarioId: "S1",
             sourcePath: fx.target,
-            screenshotPath: actual,
+            screenshotPath: screenshot(fx, "S1.png", PNG_A),
             comparedAt: "2026-08-25T10:01:00.000Z",
-        });
-        expect(result).toMatchObject({status: "PASS", matchScore: 100, differences: []});
-        expect(readVisualComparison(fx.runDir).results).toEqual([result]);
-        expect(recordVisualComparison(fx.runDir,{
-            scenarioId: "S1",
-            sourcePath: fx.target,
-            screenshotPath: actual,
-            comparedAt: "2026-08-25T10:01:00.000Z",
-        })).toEqual(result);
+        }];
+        const results = recordVisualComparisons(fx.runDir, inputs);
+        expect(results).toMatchObject([{status: "PASS", matchScore: 100, differences: []}]);
+        expect(readVisualComparison(fx.runDir).results).toEqual(results);
+        expect(recordVisualComparisons(fx.runDir, inputs)).toEqual(results);
         const finalized = finalizeVisualComparison(fx.runDir,"2026-08-25T10:02:00.000Z");
         expect(finalized).toMatchObject({status: "finalized", overall: "PASS"});
         expect(create(fx)).toEqual(finalized);
-        expect(recordVisualComparison(fx.runDir,{
-            scenarioId: "S1",
-            sourcePath: fx.target,
-            screenshotPath: actual,
-            comparedAt: "2026-08-25T10:01:00.000Z",
-        })).toEqual(result);
+        expect(recordVisualComparisons(fx.runDir, inputs)).toEqual(results);
         expect(finalizeVisualComparison(fx.runDir)).toEqual(finalized);
     });
 
@@ -224,7 +215,7 @@ describe("QA visual comparison artifact", () => {
         ];
         const fx = fixture();
         create(fx);
-        recordVisualComparison(fx.runDir, {
+        recordVisualComparisons(fx.runDir, [{
             scenarioId: "S1",
             sourcePath: fx.target,
             screenshotPath: screenshot(fx, "S1.png", PNG_B),
@@ -238,7 +229,7 @@ describe("QA visual comparison artifact", () => {
                 summary: "Visible drift",
             },
             comparedAt: "2026-08-25T10:01:00.000Z",
-        });
+        }]);
         const original = JSON.stringify(readVisualComparison(fx.runDir));
         for (const mutation of mutations) {
             const value = JSON.parse(original);
@@ -333,7 +324,7 @@ describe("QA visual comparison artifact", () => {
 
         const screenshotDrift = fixture();
         create(screenshotDrift);
-        recordVisualComparison(screenshotDrift.runDir, {
+        recordVisualComparisons(screenshotDrift.runDir, [{
             scenarioId: "S1",
             sourcePath: screenshotDrift.target,
             screenshotPath: screenshot(
@@ -342,7 +333,7 @@ describe("QA visual comparison artifact", () => {
                 PNG_A,
             ),
             comparedAt: "2026-08-25T10:01:00.000Z",
-        });
+        }]);
         const renamedScreenshot = screenshot(screenshotDrift, "renamed.png", PNG_A);
         mutateArtifact(screenshotDrift, (value) => {
             const [result] = value.results as Array<Record<string, unknown>>;
@@ -372,12 +363,12 @@ describe("QA visual comparison artifact", () => {
         ];
         const fx = fixture();
         create(fx);
-        recordVisualComparison(fx.runDir, {
+        recordVisualComparisons(fx.runDir, [{
             scenarioId: "S1",
             sourcePath: fx.target,
             screenshotPath: screenshot(fx, "S1.png", PNG_A),
             comparedAt: "2026-08-25T10:01:00.000Z",
-        });
+        }]);
         const original = JSON.stringify(readVisualComparison(fx.runDir));
         for (const contradiction of contradictions) {
             const value = JSON.parse(original);
@@ -387,7 +378,7 @@ describe("QA visual comparison artifact", () => {
 
         const backwardResult = fixture();
         create(backwardResult);
-        expect(() => recordVisualComparison(backwardResult.runDir, {
+        expect(() => recordVisualComparisons(backwardResult.runDir, [{
             scenarioId: "S1",
             sourcePath: backwardResult.target,
             screenshotPath: screenshot(
@@ -396,11 +387,11 @@ describe("QA visual comparison artifact", () => {
                 PNG_A,
             ),
             comparedAt: "2026-08-25T09:59:00.000Z",
-        })).toThrow(/timestamp|time/i);
+        }])).toThrow(/timestamp|time/i);
 
         const backwardFinalization = fixture();
         create(backwardFinalization);
-        recordVisualComparison(backwardFinalization.runDir, {
+        recordVisualComparisons(backwardFinalization.runDir, [{
             scenarioId: "S1",
             sourcePath: backwardFinalization.target,
             screenshotPath: screenshot(
@@ -409,7 +400,7 @@ describe("QA visual comparison artifact", () => {
                 PNG_A,
             ),
             comparedAt: "2026-08-25T10:01:00.000Z",
-        });
+        }]);
         expect(() => finalizeVisualComparison(
             backwardFinalization.runDir,
             "2026-08-25T10:00:30.000Z",
@@ -432,18 +423,18 @@ describe("QA visual comparison artifact", () => {
                 height: 1,
             },
         ]);
-        recordVisualComparison(fx.runDir, {
+        recordVisualComparisons(fx.runDir, [{
             scenarioId: "S2",
             sourcePath: fx.target,
             screenshotPath: screenshot(fx, "S2.png", PNG_A),
             comparedAt: "2026-08-25T10:01:00.000Z",
-        });
-        recordVisualComparison(fx.runDir, {
+        }]);
+        recordVisualComparisons(fx.runDir, [{
             scenarioId: "S1",
             sourcePath: fx.target,
             screenshotPath: screenshot(fx, "S1.png", PNG_A),
             comparedAt: "2026-08-25T10:02:00.000Z",
-        });
+        }]);
         expect(readVisualComparison(fx.runDir).results.map((item) => item.scenarioId))
             .toEqual(["S1", "S2"]);
     });
@@ -466,15 +457,15 @@ describe("QA visual comparison artifact", () => {
         const fx = fixture();
         create(fx);
         const actual = screenshot(fx, "S1.png", PNG_B);
-        const low = recordVisualComparison(fx.runDir, {
+        const low = recordVisualComparisons(fx.runDir, [{
             scenarioId: "S1",
             sourcePath: fx.target,
             screenshotPath: actual,
             analysis: {matchScore: 69, differences: [], summary: "Visible drift"},
-        });
-        expect(low.status).toBe("FAIL");
+        }]);
+        expect(low[0]!.status).toBe("FAIL");
 
-        const high = recordVisualComparison(fx.runDir, {
+        const high = recordVisualComparisons(fx.runDir, [{
             scenarioId: "S1",
             sourcePath: fx.target,
             screenshotPath: actual,
@@ -483,15 +474,15 @@ describe("QA visual comparison artifact", () => {
                 differences: [{area: "header", description: "Primary navigation is missing", severity: "high"}],
                 summary: "A blocking element is absent",
             },
-        });
-        expect(high.status).toBe("FAIL");
+        }]);
+        expect(high[0]!.status).toBe("FAIL");
         expect(finalizeVisualComparison(fx.runDir).overall).toBe("FAIL");
     });
 
     test("records comparator outages and viewport mismatches as UNVERIFIED, never PASS", () => {
         const unavailableFx = fixture();
         create(unavailableFx);
-        const unavailable = recordVisualComparison(unavailableFx.runDir, {
+        const unavailable = recordVisualComparisons(unavailableFx.runDir, [{
             scenarioId: "S1",
             sourcePath: unavailableFx.target,
             screenshotPath: screenshot(
@@ -500,12 +491,12 @@ describe("QA visual comparison artifact", () => {
                 PNG_B,
             ),
             unverifiedReason: "comparator_unavailable",
-        });
-        expect(unavailable).toMatchObject({
+        }]);
+        expect(unavailable).toMatchObject([{
             status: "UNVERIFIED",
             matchScore: null,
             comparator: "codex-cli",
-        });
+        }]);
         expect(finalizeVisualComparison(unavailableFx.runDir).overall)
             .toBe("UNVERIFIED");
 
@@ -513,7 +504,7 @@ describe("QA visual comparison artifact", () => {
         create(mismatchFx);
         const wrongViewport = Buffer.from(PNG_B);
         wrongViewport.writeUInt32BE(2, 16);
-        const mismatch = recordVisualComparison(mismatchFx.runDir, {
+        const mismatch = recordVisualComparisons(mismatchFx.runDir, [{
             scenarioId: "S1",
             sourcePath: mismatchFx.target,
             screenshotPath: screenshot(
@@ -521,13 +512,13 @@ describe("QA visual comparison artifact", () => {
                 "S1.png",
                 wrongViewport,
             ),
-        });
-        expect(mismatch).toMatchObject({
+        }]);
+        expect(mismatch).toMatchObject([{
             status: "UNVERIFIED",
             matchScore: null,
             comparator: "bytes",
             unverifiedReason: "viewport_mismatch",
-        });
+        }]);
         expect(finalizeVisualComparison(mismatchFx.runDir).overall)
             .toBe("UNVERIFIED");
     });
@@ -537,18 +528,18 @@ describe("QA visual comparison artifact", () => {
         create(fx);
         expect(() => finalizeVisualComparison(fx.runDir)).toThrow(/missing|comparison|S1/i);
         const actual = screenshot(fx, "S1.png", PNG_A);
-        recordVisualComparison(fx.runDir, {
+        recordVisualComparisons(fx.runDir, [{
             scenarioId: "S1",
             sourcePath: fx.target,
             screenshotPath: actual,
-        });
+        }]);
         finalizeVisualComparison(fx.runDir);
-        expect(() => recordVisualComparison(fx.runDir, {
+        expect(() => recordVisualComparisons(fx.runDir, [{
             scenarioId: "S1",
             sourcePath: fx.target,
             screenshotPath: actual,
             comparedAt: "2026-08-25T10:03:00.000Z",
-        })).toThrow(/finalized/i);
+        }])).toThrow(/finalized/i);
     });
 
     test("keeps another project's visual evidence private even with the same run ID", () => {
@@ -627,7 +618,7 @@ describe("QA visual comparison artifact", () => {
         const record = fixture();
         create(record);
         const path = screenshot(record, "S1.png", PNG_B);
-        expect(() => recordVisualComparison(record.runDir, {
+        expect(() => recordVisualComparisons(record.runDir, [{
             scenarioId: "S1",
             sourcePath: record.target,
             screenshotPath: path,
@@ -637,14 +628,14 @@ describe("QA visual comparison artifact", () => {
                 summary: "Close match",
                 unexpected: true,
             },
-        } as never)).toThrow(/field|schema|analysis/i);
-        expect(() => recordVisualComparison(record.runDir, {
+        } as never])).toThrow(/field|schema|analysis/i);
+        expect(() => recordVisualComparisons(record.runDir, [{
             scenarioId: "S1",
             sourcePath: record.target,
             screenshotPath: path,
             unverifiedReason: "unavailable",
             unexpected: true,
-        } as never)).toThrow(/field|schema|record/i);
+        } as never])).toThrow(/field|schema|record/i);
         expect(readVisualComparison(record.runDir).results).toEqual([]);
     });
 
@@ -668,30 +659,33 @@ describe("QA visual comparison artifact", () => {
             VISUAL_COMPARISON_PLAN_FILE: plan,
             VISUAL_COMPARISON_OWNER_TYPE: "qa",
             VISUAL_COMPARISON_OWNER_ID: "10000000-0000-4000-8000-000000000001",
-            VISUAL_COMPARISON_COMMIT: "c".repeat(40),
-            VISUAL_COMPARISON_DIRTY: "false",
-            VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_PATH: fx.target,
-            VISUAL_COMPARISON_SCREENSHOT: screenshot(fx, "S1.png", PNG_A),
         };
         mkdirSync(env.HOME, {recursive: true});
         mkdirSync(env.TMPDIR, {recursive: true});
+        const cwd = join(fx.root, "repo");
+        execFileSync("git", ["init", "-q", cwd], {env});
+        execFileSync("git", ["-c", "user.name=QA Test", "-c", "user.email=qa@example.test", "commit", "--allow-empty", "-qm", "initial"], {cwd, env});
         const cli = join(import.meta.dir, "../bin/parax-visual-compare.ts");
         const initialized = Bun.spawnSync([process.execPath, cli, "init"], {
-            cwd: fx.root, env, stdout: "pipe", stderr: "pipe",
+            cwd, env, stdout: "pipe", stderr: "pipe",
         });
         expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
         const artifact = JSON.parse(initialized.stdout.toString());
+        expect(artifact.context).toMatchObject({
+            commit: execFileSync("git", ["rev-parse", "HEAD"], {cwd, env, encoding: "utf8"}).trim(),
+            dirty: false,
+        });
         expect(artifact.requirements[0]).toMatchObject({scenarioId: "S1", sourcePath: fx.target, width: 1, height: 1});
         expect(readFileSync(artifact.requirements[0].targetPath)).toEqual(PNG_A);
+        const input = {scenarioId: "S1", sourcePath: fx.target, screenshotPath: screenshot(fx, "S1.png", PNG_A)};
         const compared = Bun.spawnSync([process.execPath, cli, "compare"], {
-            cwd: fx.root, env, stdout: "pipe", stderr: "pipe",
+            cwd, env: {...env, VISUAL_COMPARISON_INPUTS: JSON.stringify([input])},
+            stdout: "pipe", stderr: "pipe",
         });
         expect(compared.exitCode, compared.stderr.toString()).toBe(0);
-        expect(JSON.parse(compared.stdout.toString())).toMatchObject({sourcePath: fx.target, status: "PASS"});
+        expect(JSON.parse(compared.stdout.toString())).toMatchObject([{sourcePath: fx.target, status: "PASS"}]);
         const unknown = Bun.spawnSync([process.execPath, cli, "compare"], {
-            cwd: fx.root,
-            env: {...env, VISUAL_COMPARISON_TARGET_PATH: join(fx.root, "other.png")},
+            cwd, env: {...env, VISUAL_COMPARISON_INPUTS: JSON.stringify([{...input, sourcePath: join(fx.root, "other.png")}])},
             stdout: "pipe", stderr: "pipe",
         });
         expect(unknown.exitCode).toBe(3);
@@ -724,11 +718,11 @@ describe("QA visual comparison artifact", () => {
         ).href;
         writeFileSync(worker, [
             `import {existsSync, writeFileSync} from "node:fs";`,
-            `import {recordVisualComparison} from ${JSON.stringify(moduleUrl)};`,
+            `import {recordVisualComparisons} from ${JSON.stringify(moduleUrl)};`,
             `const [runDir, scenarioId, sourcePath, screenshotPath, ready, gate] = process.argv.slice(2);`,
             `writeFileSync(ready!, "ready\\n");`,
             `while (!existsSync(gate!)) { Bun.sleepSync(5); }`,
-            `recordVisualComparison(runDir!, {scenarioId: scenarioId!, sourcePath: sourcePath!, screenshotPath: screenshotPath!, comparedAt: "2026-08-25T10:01:00.000Z"});`,
+            `recordVisualComparisons(runDir!, [{scenarioId: scenarioId!, sourcePath: sourcePath!, screenshotPath: screenshotPath!, comparedAt: "2026-08-25T10:01:00.000Z"}]);`,
         ].join("\n"));
         const inputs = ["S1", "S2"] as const;
         const children = inputs.map((scenarioId) => Bun.spawn([

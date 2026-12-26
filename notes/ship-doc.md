@@ -299,7 +299,7 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 
 ### Coverage Audit
 
-使用 [Ship Subagent Protocol](scripts/resolvers/gen-ship-subagent-protocol.md#flow) 的 `coverage-dispatch/collect`；按所属宿主协议决定派发、收集及需要的 inline，不另建 worktree。派发时传入测试写入和执行权限、Step 5 的记录命令及各套 `LABEL`、`TEST_COMMAND`。任务只授权测试文件，不改生产行为、push 或建 PR。末行 JSON 前逐套交回测试文件、标签、命令、实际退出和回执或保存错误，未执行时说明原因。`tests_added` 每个通过的补测文件只列一次，长度按文件数报告；实际未补测时 `tests_added=[]`。
+使用 [Ship Subagent Protocol](scripts/resolvers/gen-ship-subagent-protocol.md#flow) 的 `coverage-dispatch/collect`；按所属宿主协议决定派发、收集及需要的 inline，不另建 worktree。派发时传入测试写入和执行权限、Step 5 的记录命令及各套测试的 `LABEL`、`TEST_COMMAND` 和相对仓根的工作目录 `SUITE_CWD`（仓根记为 `.`）。任务只授权测试文件，不改生产行为、push 或建 PR。末行 JSON 前逐套交回测试文件、标签、命令、工作目录、实际退出和回执或保存错误，未执行时说明原因。`tests_added` 每个通过的补测文件只列一次，长度按文件数报告；实际未补测时 `tests_added=[]`。
 
 检查当前差异的完整代码、调用路径和用户流程，逐路径标记已测、缺口、未知、不适用及对应测试。测试质量按实际断言区分：★★★覆盖行为及边界、错误路径；★★只覆盖正常行为；★只有冒烟、存在性或简单不报错检查。补测前后按同一口径统计已跟踪测试文件数，汇总质量分布及实际缺口。最多审计 30 条代码路径；代码和用户流程合计最多新增 20 个测试。每个测试的探索时间最多 2 分钟，超出上限的范围注明未审或未补测。
 
@@ -537,7 +537,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | BASE_BRANCH_DETECT | Step 1 分支准入及获准切换后、工作区和首次比较前，传已校验的 `status.base`，采用输出的平台和基线 | [Base](scripts/resolvers/gen-base-branch-detect.md#flow) |
 | REVIEW_DASHBOARD | 范围预检消费通用 read 的状态表和诊断；不生成规划报告 | [Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) |
 | SHIP_SUBAGENT_PROTOCOL | coverage-dispatch/collect，completion-standalone/dispatch/collect | [Protocol](scripts/resolvers/gen-ship-subagent-protocol.md#flow) |
-| SHIP_COMPLETION_AUDIT, SHIP_PLAN_VERIFICATION | Step 8 按冻结的 Plan 审计；Step 8.1 独立验证，随后才做有界 QA | [Completion and Verify](scripts/resolvers/gen-review-completion-audit.md#flow) |
+| SHIP_COMPLETION_AUDIT, SHIP_COMPLETION_GATE, SHIP_PLAN_VERIFICATION | Step 8 按冻结的 Plan 只读审计，派发或内联审计成功后由父流程处理门禁和待办；Step 8.1 独立验证，随后才做有界 QA | [Completion and Verify](scripts/resolvers/gen-review-completion-audit.md#flow) |
 | QA_METHODOLOGY:ship | Verify 后；同轮续做和最终当前性沿 Ship 分支 | [QA](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) |
 | PRIOR_LEARNINGS, REVIEW_SCOPE_DRIFT | 两种模式核心评审前 | [Learnings](scripts/resolvers/gen-prior-learnings.md)、[Scope](scripts/resolvers/gen-review-scope-drift.md) |
 | 既有parax-learning.ts search本地调用 | 外审及处置后、版本和CHANGELOG前，主功能关键词、limit 5 | [Learnings](scripts/resolvers/gen-prior-learnings.md) 的读取与实际应用规则；本合同规定此处输入及调用时机 |

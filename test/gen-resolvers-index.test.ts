@@ -10,7 +10,7 @@ import {genDesignSetup} from "../scripts/resolvers/gen-design-runtime.ts";
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
-import {genCompletionAudit} from "../scripts/resolvers/gen-review-completion-audit.ts";
+import {genCompletionAudit, SHIP_GATE} from "../scripts/resolvers/gen-review-completion-audit.ts";
 import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capability-probe.ts";
 import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
@@ -68,7 +68,8 @@ describe("gen-resolvers-index", () => {
     });
     test("selects the completion audit mode by placeholder name", () => {
         expect(RESOLVERS.REVIEW_COMPLETION_AUDIT!(ctx)).toBe(genCompletionAudit("review"));
-        expect(RESOLVERS.SHIP_COMPLETION_AUDIT!(ctx)).toBe(genCompletionAudit("ship"));
+        expect(RESOLVERS.SHIP_COMPLETION_AUDIT!(ctx).replace(/^> ?/gm, "")).toBe(genCompletionAudit("ship"));
+        expect(RESOLVERS.SHIP_COMPLETION_GATE!(ctx)).toBe(SHIP_GATE);
     });
     test("passes only the selection mode to Plan selection", () => {
         const own = {...ctx, skillName: "plan-eng-review"};

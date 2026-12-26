@@ -31,7 +31,7 @@ audit reads the same current business branch as the parent's later checks.
 > Here is the complete strict snapshot from that same read: `<PLAN_SNAPSHOT>`.
 > Do not commit, push, or edit anything — report only.
 >
-> {{SHIP_COMPLETION_AUDIT}}
+{{SHIP_COMPLETION_AUDIT}}
 >
 > After your analysis, output a single JSON object on the LAST LINE of your response (no other
 > text after it):
@@ -64,9 +64,9 @@ PLAN_TOTAL=$(jq -r '.total_items' "$STEP8_AUDIT_FILE")
 PLAN_DONE=$(jq -r '.done + .changed' "$STEP8_AUDIT_FILE")
 ```
 
-Only on this path apply the completion gates for NOT DONE, PARTIAL, and UNVERIFIABLE items
-in the audit's priority order. Retain the user's evidence for each individually confirmed
-item in `## Plan Completion — Manual Verifications`. Continue to Step 8.1.
+{{SHIP_COMPLETION_GATE}}
+
+Once the gates clear, continue to Step 8.1.
 
 **If the inline fallback ALSO fails**, use AskUserQuestion: "Plan completion audit could not run ({reason})."
 

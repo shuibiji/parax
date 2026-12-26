@@ -1049,22 +1049,6 @@ function inspectVisualComparisonScreenshot(runDir: string, comparison: VisualCom
 }
 
 /**
- * 记录一个场景与批准图片的截图比较结果
- *
- * @param runDir 视觉比较运行目录
- * @param input 场景、批准图片路径、截图及比较结论
- * @param analyze 同视口且内容不同时使用的图像比较器
- * @returns 写入产物的单项视觉比较结果
- */
-export function recordVisualComparison(
-    runDir: string,
-    input: RecordVisualComparisonInput,
-    analyze?: (target: string, screenshot: string) => {analysis?: VisualComparisonAnalysis; reason?: string},
-): VisualComparisonResult {
-    return recordVisualComparisons(runDir, [input], analyze)[0]!;
-}
-
-/**
  * 在事务外完成图像分析，再把全部结果合并到同一行
  * @param runDir 视觉比较运行目录
  * @param inputs 本批待比较的场景

@@ -4,10 +4,11 @@
 
 ## Purpose
 
-计划完成度审计，三个占位：
+计划完成度审计，四个占位：
 
 - `{{REVIEW_COMPLETION_AUDIT}}`：review 用，`genCompletionAudit("review")`；
-- `{{SHIP_COMPLETION_AUDIT}}`：ship 用，`genCompletionAudit("ship")`；
+- `{{SHIP_COMPLETION_AUDIT}}`：`genCompletionAudit("ship")` 生成子任务只读题面，注册表逐行加引用标记。题面中的 Bash 示例使用波浪线围栏，按引用正文提取后检查语法；
+- `{{SHIP_COMPLETION_GATE}}`：`SHIP_GATE` 供 Ship 父流程在派发或内联审计成功后处理门禁和待办；
 - `{{SHIP_PLAN_VERIFICATION}}`：ship 用，`genShipPlanVerification`，用只读 QA 实际执行 Plan 里的验证内容。
 
 两个阶段共用四段：条目提取、验证方式、对照差异、分组输出。按当前目标已有的证据核实条目。当前文件内容已经能回答要求时，直接据此判断。Review 按父流程是否选定正式 Plan 选择意图来源；Ship 沿用父流程选定的正式 Plan 引用与同次快照。输出汇总的分母是实际列出的条目总数，各状态数量与逐项标记一致；Review 示例为 4/11 DONE，Ship 示例为 4/10 DONE。
@@ -32,7 +33,7 @@
   CONTENT-SHAPE（在别的仓库）─▶ 先用该文件的当前内容或已有的适用结果判断约定；还判不出时，才按目标仓库 package.json 找获准运行且确实检查这个文件和约定的只读校验器
     多目标检查只跑一次，逐项取结果。条目只要求格式时，确认符合约定为 DONE，确认违反为 NOT DONE，证据仍无定论为 UNVERIFIABLE。同一条还有其他要求时，格式检查只回答这部分，结合其余证据判整条。格式仍待核实时写明文件和约定；读取或校验出错时报告原错
 对照差异：沿用同一目标已有的基点（包括空值）、补丁和分支日志，已报告的读取失败不重试。Review 第 0 步已标 N/A 的项不再进入此分支，保留父流程的 BLOCKED
-  确需基点且尚未查过 ─▶ 将已知基线分支作为当前 shell 的 BASE_BRANCH，先找远端、再找本地；两处都失败时保留末次诊断和退出码，打印 DIFF_BASE（可为空）供后续 shell 使用
+  确需基点且尚未查过 ─▶ 将已知基线分支作为当前 shell 的 BASE_BRANCH，先查 refs/remotes/origin/$BASE_BRANCH，再查 refs/heads/$BASE_BRANCH；两处都失败时保留末次诊断和退出码，打印 DIFF_BASE（可为空）供后续 shell 使用
   有基点 ─▶ 仅在需要且尚未读过时读取 git diff "$DIFF_BASE" -p 或 git log "$DIFF_BASE"..HEAD --oneline；读取失败报告原错、弃用该次部分输出，保留独立证据
   基点为空 ─▶ 差异未知，不用 git diff HEAD 顶替；仍依赖该差异的条目标 UNVERIFIABLE（Review 已为 N/A 的维持原处置），独立条目照常核实
   结果：按整条要求给出一个状态。若已核实有一部分交付、还有一部分未完成，记 PARTIAL；有证据确认所要求的工作没有交付，才记 NOT DONE。其余状态是 DONE、CHANGED（换了做法但目标达成）、UNVERIFIABLE；DONE 要严，CHANGED 可以宽，UNVERIFIABLE 要诚实
@@ -72,7 +73,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 准确 Plan 对应的独立 CASE 场景由 Step 9 单独检查，这里不读取嵌入 CASE，也不重复计数
 没有可提取的条目 ─▶ 跳过并说明
 生成清单后，父流程编写 PR 时将清单的 COMPLETION 汇总行原样放入 `## Plan Completion`，保留超出 50 项时的范围说明
-只读子任务只返回分类、清单和证据。父流程（含内联审计）沿用同一项和当前证据下仍适用的决定或手工确认；只对未决项在本轮授权内提问，记录获准的待办和 PR 说明：
+子任务只返回分类、清单和证据，末行交回 JSON。父流程收到成功结果后（含内联审计）沿用同一项和当前证据下仍适用的决定或手工确认；只对未决项在本轮授权内提问，记录获准的待办和 PR 说明：
   1 有 NOT DONE ─▶ 提问：A 先补；B 照样发布：每条推迟的条目按 TODO 规则的 add 模式记成 P1 待办（写明 Deferred from plan 和 Plan 路径），PR 里列出推迟的条目；
        C 有意去掉：PR 里写明有意去掉的条目；1-2 条小的推荐 B，核心功能缺失推荐 A
   2 有 UNVERIFIABLE ─▶ 沿用已有确认，只问仍待确认的项。默认逐项问，写明具体的手工检查：Y 已做（写明核实了什么），N 没做（按 NOT DONE 处理），D 有意去掉；
@@ -124,6 +125,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 | review 关卡 | 只作信息展示；只有正式 Plan 的高影响缺口已经核实且仍需新决定才问 A/B/C，选 C 时在 Scope Check 注明有意放弃的条目；后备来源的高影响缺口在 Scope Check 写明影响后继续，不为此提问或登记 P1 待办；Scope Check 沿用直接需求主导的 Intent，按条目标来源，逐项写明 PARTIAL、NOT DONE 的来源、缺口及调查结果；UNVERIFIABLE 写明来源及手工检查，不逐条确认；越界改动列出证据 | `REVIEW_GATE` | `test/gen-review-completion-audit.test.ts`：review 关卡 |
 | ship 读父流程确定的 Plan | 优先用父流程的严格快照，缺快照才按同一引用读，Plan 读不了不输出计数；已有补丁和文件内容仍答不出才补读，读取失败保留原错和可判定的结果 | `SHIP_HEAD` | `test/gen-review-completion-audit.test.ts`：ship 只读父流程确定的 Plan |
 | Ship 的 CASE 场景 | 交 Step 9 读取并检查这份 Plan 对应的独立 CASE，本审计不重复计数 | 按独立 CASE 的来源和职责分工 | 不要求嵌入 PARAX CASE REPORT，不将同一场景重复计入完成度 |
+| Ship 父流程收到成功回执 | 在成功分支按以下四级门禁处理，子任务只读并返回结果 | `SHIP_COMPLETION_GATE` | `test/resolver-render-matrix.test.ts` 核对三家宿主的子任务引用块和父流程成功分支 |
 | ship 关卡四级 | 按优先级处理，沿用仍适用的同项选择和手工确认；B 推迟的逐条记 P1 待办并列进 PR，C、D 有意去掉的写进 PR；尚待手工确认的 UNVERIFIABLE 项默认逐条问，剩余超过 5 条时先列出这些项再选确认方式；任何 N 按 NOT DONE 停下；有 PARTIAL 且没有 NOT DONE 或 UNVERIFIABLE 时，在 PR 注明缺口并继续 | `SHIP_GATE` | `test/gen-review-completion-audit.test.ts`：ship 关卡顺序 |
 | Ship 计划验证 | 从冻结的 Plan 收集本轮 Success Criteria、P1/P2 Verify 和验证或测试检查；其他小节只收用于验证的内容，排除推迟项、Non-goals 和 P3 | `genShipPlanVerification` 生成 Step 8.1 及五个小节；无验证项直接说明原因 | 核对生成文本的标题层级、顺序和验证范围 |
 | Step 8.1 的 Plan 读不了 | 说明实际原因，整步跳过 | 沿用同一路径的快照，台账记 `skipped` | 直接单测核对跳过原因和台账值 |
@@ -134,13 +136,13 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 
 ## Dependencies
 
-[`RESOLVERS`](../../../scripts/resolvers/index.ts) 将三个占位转给本生成器。Review 的 [plan-completion 分段](../../../skills/review/sections/plan-completion.md.tmpl) 在 Step 0 和范围检查后使用；Ship 的[同名分段](../../../skills/ship/sections/plan-completion.md.tmpl) 使用完成度清单与 Step 8.1 验证说明。项目说明文件名由 [Codex](../../../hosts/codex.ts) 和 [AGY](../../../hosts/agy.ts) 的宿主配置改写。
+[`RESOLVERS`](../../../scripts/resolvers/index.ts) 将四个占位转给本生成器。Review 的 [plan-completion 分段](../../../skills/review/sections/plan-completion.md.tmpl) 在 Step 0 和范围检查后使用；Ship 的[同名分段](../../../skills/ship/sections/plan-completion.md.tmpl) 使用完成度清单与 Step 8.1 验证说明。项目说明文件名由 [Codex](../../../hosts/codex.ts) 和 [AGY](../../../hosts/agy.ts) 的宿主配置改写。
 
 [Scope Drift](gen-review-scope-drift.md#flow) 提供后备证据；推迟项使用[待办规则](gen-todos-policy.md#flow)的 add 模式；`bin/parax-learning.ts log` 及 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 的记录结果处理；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证第 3 节读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行。
 
 ## Tests
 
-`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁、三处注册和三家宿主文件名；实跑基点命令、经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts`、`test/learning-application-contract.test.ts` 和 `test/resolver-coverage{,-negative}.test.ts` 覆盖相邻接口与测试登记。
+`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁、四处注册和三家宿主文件名；实跑基点命令、经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts`、`test/learning-application-contract.test.ts` 和 `test/resolver-coverage{,-negative}.test.ts` 覆盖相邻接口与测试登记。
 
 `test/skill-e2e-dynamic-generators.test.ts` 用 Review 和 Ship 的两道既有题分别核对存在性、格式符合或违规、证据缺失、文件缺失、仓库不可达，以及格式符合但另一项交付缺失时的 PARTIAL。两题都只读情境，不执行命令。
 

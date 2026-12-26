@@ -103,7 +103,7 @@ Generate 3-5 real tests for existing code:
    endpoints > pure functions
 3. **For each file:** Write one test that tests real behavior with meaningful
    assertions. Never `expect(x).toBeDefined()` — test what the code DOES.
-4. Run each authorized test and any retry with its actual command and stable label through the Step 5 evidence runner. Keep the exit and receipt. Passes → keep. Fails → fix once. Still fails → remove only a faulty trial test and disclose the gap; retain a real failure.
+4. Run each authorized test and any retry with its actual command, stable label and original working directory through the Step 5 evidence runner. Keep the exit and receipt. Passes → keep. Fails → fix once. Still fails → remove only a faulty trial test and disclose the gap; retain a real failure.
 5. Generate at least 1 test, cap at 5.
 
 Never import secrets, API keys, or credentials in test files. Use environment
@@ -111,10 +111,10 @@ variables or test fixtures.
 
 ### B5. Verify
 
-Bind `LABEL` and `TEST_COMMAND` to the authorized full suite and retain its actual exit and receipt, including after a repair.
+Bind the authorized full suite’s `LABEL`, `TEST_COMMAND` and repo-relative `SUITE_CWD` (`.` for the root). Start from the repository root and retain the actual exit and receipt, including after a repair.
 
 ```bash
-bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"
+(cd -- "./$SUITE_CWD" && bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND")
 ```
 
 If tests fail → debug once. If still failing → revert all bootstrap changes and warn user.
@@ -173,13 +173,13 @@ Use the parent’s named-file commit rule (Step 15); keep unrelated index entrie
 
 ## Step 5: Run tests (on merged code)
 
-Run each authorized suite after the merge using its documented or confirmed command and stable label:
+After the merge, bind each authorized suite’s stable `LABEL`, exact documented or confirmed `TEST_COMMAND` and original working directory `SUITE_CWD` relative to the repository root (`.` for the root). Keep all three together through Steps 7 and 16. Start each invocation from the repository root:
 
 ```bash
-bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"
+(cd -- "./$SUITE_CWD" && bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND")
 ```
 
-Keep each real exit, stream, log and record receipt separately; no test or authorization means no fake run. A runner usage error needs a corrected invocation, not triage as a failed suite. A storage warning does not change the command's actual exit. Do not read authentication files. Use this runner for executed regression tests and authorized repair checks as well.
+Keep each real exit, stream, log and record receipt separately; no test or authorization means no fake run. A runner usage error needs a corrected invocation, not triage as a failed suite. A storage warning does not change the command's actual exit. Do not read authentication files. Use this runner in the same suite directory for regression tests and authorized reruns after repairs.
 
 **If any test fails:** Do NOT immediately stop. Apply the Test Failure Ownership Triage:
 

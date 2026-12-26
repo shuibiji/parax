@@ -558,7 +558,7 @@ For Scope Drift, carry an explicitly selected direct requirement into `Intent` a
 Before reviewing code quality, check: **did they build what was requested — nothing more, nothing less?**
 
 Use evidence already obtained for this review target. If a command below needs a merge base, use the result already reported for this target, including an empty value. If none was reported, pass the detected branch name as `BASE_BRANCH` in that shell and resolve it once:
-`DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD || echo ""); printf 'DIFF_BASE: %s\n' "$DIFF_BASE"`.
+`DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD || echo ""); printf 'DIFF_BASE: %s\n' "$DIFF_BASE"`.
 Set `DIFF_BASE` to the reported value in each shell that uses it.
 
 1. Identify the **stated intent** — what was this branch supposed to accomplish?

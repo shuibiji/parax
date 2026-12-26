@@ -16,7 +16,7 @@ import {genReviewSuppressions} from "./gen-review-suppressions.ts";
 import {genAntiShortcut} from "./gen-anti-shortcut.ts";
 import {genReviewAdversarialStep} from "./gen-review-adversarial-step.ts";
 import {genOutsideVoice} from "./gen-outside-voice.ts";
-import {genCompletionAudit, genShipPlanVerification} from "./gen-review-completion-audit.ts";
+import {genCompletionAudit, genShipPlanVerification, SHIP_GATE} from "./gen-review-completion-audit.ts";
 import {genReviewDashboard} from "./gen-review-dashboard.ts";
 import {genExitPlanModeGate} from "./gen-exit-plan-mode-gate.ts";
 import {genPlanFileReviewReport} from "./gen-plan-file-review-report.ts";
@@ -107,7 +107,8 @@ export const RESOLVERS: Record<string, Resolver> = {
     ANTI_SHORTCUT: (ctx) => genAntiShortcut(ctx.skillName),
     REVIEW_ADVERSARIAL_STEP: (ctx) => genReviewAdversarialStep(ctx.hostName),
     REVIEW_COMPLETION_AUDIT: () => genCompletionAudit("review"),
-    SHIP_COMPLETION_AUDIT: () => genCompletionAudit("ship"),
+    SHIP_COMPLETION_AUDIT: () => genCompletionAudit("ship").split("\n").map(line => line ? `> ${line}` : ">").join("\n"),
+    SHIP_COMPLETION_GATE: () => SHIP_GATE,
     SHIP_PLAN_VERIFICATION: genShipPlanVerification,
     REVIEW_DASHBOARD: (ctx) => genReviewDashboard(ctx.skillName),
     TEST_FAILURE_TRIAGE: genTestFailureTriage,

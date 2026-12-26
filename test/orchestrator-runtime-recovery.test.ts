@@ -289,7 +289,7 @@ function openQa(withCase = true, owner: "qa" | "ship" = "ship") {
  * @param qa 待封存的运行
  * @param issue 是否记录未结问题
  */
-function seal(qa: ReturnType<typeof openQa>, issue = false) {
+function seal(qa: Pick<ReturnType<typeof openQa>, "runDir" | "run">, issue = false) {
     const {runDir, run} = qa;
     const status = issue ? "FAIL" : "PASS";
     recordQaExecution(runDir, {id: "search", kind: "command", scope: "search", required: true, terminal: true, status,
@@ -366,6 +366,26 @@ test("Ship rejects another Plan's sealed run even for ledger-only recovery", () 
     expect(decideShipQaReuse({...qa.input, planPath, needsCurrent: false})).toMatchObject({
         action: "stop_error", error: expect.stringContaining("Plan"),
     });
+});
+
+test("Ship requires a current revision for an ignored relative export after CLI initialization", () => {
+    const planPath = seedPlan(project, key, draft, branch);
+    seedCase(project, planPath, scenario);
+    writeFileSync(join(repoRoot, ".git/info/exclude"), "dist/\n");
+    mkdirSync(join(repoRoot, "dist"));
+    const requestedTarget = "dist/export.txt";
+    writeFileSync(join(repoRoot, requestedTarget), "first");
+    const {runDir, run} = JSON.parse(execFileSync(process.execPath, [join(import.meta.dir, "../bin/parax-qa-run.ts"), "init"], {
+        cwd: repoRoot, encoding: "utf8", env: {...process.env, PARAX_STATE_ROOT: stateRoot, PARAX_PROJECT_SLUG: slug},
+        input: JSON.stringify({owner: "ship", planPath, requestedTarget, scopeLabels: ["search"]}),
+    }));
+    const input = {stateRoot, slug, repoRoot, planPath, sameRoundRunId: run.runId, targetRevision: null, needsCurrent: true};
+    seal({runDir, run});
+    writeFileSync(join(repoRoot, requestedTarget), "second");
+    expect(decideShipQaReuse(input)).toMatchObject({action: "start_readonly_run", overall: "PASS",
+        reasons: expect.arrayContaining(["Current target revision is unknown"])});
+    expect(decideShipQaReuse({...input, targetRevision: "second"})).toMatchObject({action: "start_readonly_run",
+        reasons: expect.arrayContaining(["target revision changed"])});
 });
 
 test("Ship retains the raw result and ID on reuse, invalidation and ledger-only recovery", () => {

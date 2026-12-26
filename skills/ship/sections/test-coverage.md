@@ -16,7 +16,7 @@ the parent. If it requires worktree or remote isolation, same-workspace dispatch
 do not make an invalid call and do not create a worktree. Run the inline fallback instead so any
 generated tests land on the current business branch.
 
-**Subagent prompt:** Pass the following instructions, substituting the remote base merged in Step 3 for `<comparison-ref>`. Include the exact scope, permission to write and run tests, and each authorized suite's Step 5 `LABEL` and `TEST_COMMAND`. Include any restrictions or declined setup:
+**Subagent prompt:** Pass the following instructions, substituting the remote base merged in Step 3 for `<comparison-ref>`. Include the exact scope, permission to write and run tests, and each authorized suite's Step 5 `LABEL`, `TEST_COMMAND` and repo-relative `SUITE_CWD` (`.` for the root). Include any restrictions or declined setup:
 
 > You are running a ship-workflow test coverage audit. Run `git diff <comparison-ref>...HEAD`
 > and include staged, unstaged and untracked in-scope changes. Write authorized tests only; never commit, edit production, push or create a PR. The parent owns named commits.
@@ -57,11 +57,11 @@ generated tests land on the current business branch.
 >
 > **5. Generate tests for uncovered paths** (framework detected): error handlers and
 > edges first; read 2-3 existing tests to match conventions; mock external deps;
-> [→E2E] paths need authorized integration tests. Mark changed prompts, tool definitions and key model calls [EVAL]. Use the existing eval framework when authorized; without one mark manual evaluation, and disclose unrun cases. Run authorized new tests via `bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"`. On failure correct once; if a trial test is faulty undo only that trial and mark the gap. Preserve actual product failures. Caps: 30 paths audited, 20 tests generated across code and flows, 2 minutes exploration per test. Describe omissions.
+> [→E2E] paths need authorized integration tests. Mark changed prompts, tool definitions and key model calls [EVAL]. Use the existing eval framework when authorized; without one mark manual evaluation, and disclose unrun cases. From the repository root, run authorized new tests and any approved repair rerun via `(cd -- "./$SUITE_CWD" && bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND")`. On failure correct once; if a trial test is faulty undo only that trial and mark the gap. Preserve actual product failures. Caps: 30 paths audited, 20 tests generated across code and flows, 2 minutes exploration per test. Describe omissions.
 >
 > **6. After-count:** use the same tracked-file criteria, accounting for newly added passing tests by name. Include the before/after counts, quality distribution, E2E/EVAL and gaps in `diagram`.
 >
-> Before the JSON, report each suite's test paths, label, exact command, actual exit and recorder receipt or save error. State why any tests were not run. List each passing test file once in `tests_added`.
+> Before the JSON, report each suite's test paths, label, exact command, working directory, actual exit and recorder receipt or save error. State why any tests were not run. List each passing test file once in `tests_added`.
 > After your analysis, output a single JSON object on the LAST LINE of your response
 > (no other text after it):
 > `{"coverage_pct":N,"gaps":N,"diagram":"<full markdown coverage diagram for PR body>","tests_added":["path",...]}`
@@ -69,7 +69,7 @@ generated tests land on the current business branch.
 **Parent processing:**
 
 1. Parse the audit's final JSON from dispatch or inline fallback. The parent reads `Minimum:`/`Target:` from `CLAUDE.md`’s `## Test Coverage` (defaults 60%/80%). At or above target, continue. At or above minimum but below target, ask whether to generate more tests, accept the risk, or mark the gap intentionally uncovered. Below minimum, ask whether to generate more tests or override. Unknown percentage stays -1; skip the percentage gate and disclose why.
-2. Count actual test-generation rounds including the first, at most two total. On an authorized request, generate within the remaining limits, use the Step 5 recorder, and reassess. If still below threshold when rounds are exhausted, ask for the applicable risk decision without offering another generation round; pause release until decided. Keep all passing named tests and their receipts. Retain the final actual percentage, gaps and user's decision separately for the PR; never raise coverage because the user accepted the gap.
+2. Count actual test-generation rounds including the first, at most two total. On an authorized request, generate within the remaining limits, use the Step 5 recorder in the original suite directory, and reassess. If still below threshold when rounds are exhausted, ask for the applicable risk decision without offering another generation round; pause release until decided. Keep all passing named tests and their receipts. Retain the final actual percentage, gaps and user's decision separately for the PR; never raise coverage because the user accepted the gap.
 3. Embed `diagram` verbatim in the PR body's `## Test Coverage` section (Step 19).
 4. Match each `tests_added` path to its passing result before including it in the parent’s commit. Group tests with any pending implementation they require in Step 15; tests for already committed behavior may be committed separately. Report outstanding gaps and retain unknown coverage as -1. Print: `Coverage: {coverage_pct}%, {gaps} gaps. {tests_added.length} test files added.`
 5. Store this exact parsed object once in a private temp JSON file and retain its path as

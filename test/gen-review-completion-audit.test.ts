@@ -12,7 +12,7 @@ import {withParaxDb, withProjectRead} from "../lib/db";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {RESOLVERS} from "../scripts/resolvers";
-import {genCompletionAudit, genShipPlanVerification} from "../scripts/resolvers/gen-review-completion-audit.ts";
+import {genCompletionAudit, genShipPlanVerification, SHIP_GATE} from "../scripts/resolvers/gen-review-completion-audit.ts";
 import {genTodosPolicy} from "../scripts/resolvers/gen-todos-policy.ts";
 
 const REVIEW = genCompletionAudit("review");
@@ -56,10 +56,11 @@ function probePorts(livePorts: string[] | null, emptyReplyPort = "", mode = 0o75
 }
 
 describe("shared audit rules", () => {
-    test("forwards all three completion placeholders", () => {
+    test("forwards all four completion placeholders", () => {
         const ctx = {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"};
         expect(RESOLVERS.REVIEW_COMPLETION_AUDIT!({...ctx, skillName: "review"})).toBe(REVIEW);
-        expect(RESOLVERS.SHIP_COMPLETION_AUDIT!(ctx)).toBe(SHIP);
+        expect(RESOLVERS.SHIP_COMPLETION_AUDIT!(ctx).replace(/^> ?/gm, "")).toBe(SHIP);
+        expect(RESOLVERS.SHIP_COMPLETION_GATE!(ctx)).toBe(SHIP_GATE);
         expect(RESOLVERS.SHIP_PLAN_VERIFICATION!(ctx)).toBe(genShipPlanVerification());
     });
 
@@ -79,7 +80,7 @@ describe("shared audit rules", () => {
             expect(output).toContain("**Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,");
             expect(output).toContain('append "Showing first 50 of N plan items." to the COMPLETION line');
         }
-        expect(SHIP).toContain("Only report a pass if the entire plan was audited.");
+        expect(SHIP_GATE).toContain("Only report a pass if the entire plan was audited.");
     });
 
     test.each(["review", "ship"] as const)("%s checks file existence without treating it as content proof", (mode) => {
@@ -133,7 +134,7 @@ describe("shared audit rules", () => {
     test.each(["review", "ship"] as const)("%s treats an unresolved base as an unknown diff and leaves the next step to its gate", (mode) => {
         const output = genCompletionAudit(mode);
         expect(output).toContain("- `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty.");
-        expect(output.replace(/\s+/g, " ")).toContain("classify each UNVERIFIABLE (not NOT DONE), and handle it through the gate below.");
+        expect(output.replace(/\s+/g, " ")).toContain("classify each UNVERIFIABLE (not NOT DONE), and report it for the parent workflow's gate.");
     });
 });
 
@@ -197,7 +198,7 @@ describe("review audit", () => {
     });
 
     test("defers through the shared add policy", () => {
-        for (const audit of [REVIEW, SHIP]) {
+        for (const audit of [REVIEW, SHIP_GATE]) {
             expect(audit).toContain(genTodosPolicy("add"));
             const beforeAdd = audit.split(genTodosPolicy("add"))[0]!;
             expect(beforeAdd).toContain("Choosing B is the Add decision for the listed items.");
@@ -226,6 +227,10 @@ describe("review audit", () => {
 });
 
 describe("ship audit", () => {
+    test("leaves questions and TODO writes out of the read-only audit", () => {
+        expect(SHIP).not.toMatch(/### Gate Logic|AskUserQuestion|parax-todos\.ts|handle it through the gate below/);
+    });
+
     test("reads only the frozen Plan", () => {
         expect(SHIP).toContain("**Use the frozen plan from the parent workflow.**");
         expect(SHIP).toContain("**Plan UNREADABLE** (permissions, encoding, parse failure) → do NOT emit a count object.");
@@ -242,15 +247,15 @@ describe("ship audit", () => {
     });
 
     test("defers NOT DONE items as P1 TODOs through the shared add policy and lists them in the PR", () => {
-        const output = SHIP.replace(/\s+/g, " ");
+        const output = SHIP_GATE.replace(/\s+/g, " ");
         expect(output).toContain("B) Ship anyway — defer: record each deferred item as a P1 TODO through the shared add policy below, with \"Deferred from plan: {Plan reference}\" in its `Context`, and list each deferred item in the PR body under `## Plan Completion`.");
-        expect(SHIP).toContain(genTodosPolicy("add"));
+        expect(SHIP_GATE).toContain(genTodosPolicy("add"));
         expect(output).toContain("Any N → STOP and list the items that were not done.");
         expect(output).toContain("with each Y's evidence and each D as intentionally dropped.");
     });
 
     test("confirms UNVERIFIABLE items one at a time and lists more than five before choosing how", () => {
-        const output = SHIP.replace(/\s+/g, " ");
+        const output = SHIP_GATE.replace(/\s+/g, " ");
         expect(output).toContain("For individual confirmation, ask about each remaining item one at a time and name its specific manual check: Y) Confirmed done");
         expect(output).toContain("more than 5 UNVERIFIABLE items still need manual confirmation, list those items by number first, then ask whether to (1) confirm each individually (default and recommended), (2) stop and reduce scope, or (3) explicitly accept blanket confirmation with a warning");
     });
@@ -261,12 +266,12 @@ describe("ship audit", () => {
             "2. **Any UNVERIFIABLE items**",
             "3. **At least one PARTIAL item and no NOT DONE or UNVERIFIABLE items:** note what remains incomplete in the PR body and continue.",
             "4. **All DONE or CHANGED:**",
-        ].map((label) => SHIP.indexOf(label));
-        expect(SHIP).toContain("Only the parent workflow applies these gates");
-        expect(SHIP.slice(0, positions[0])).toContain("its `COMPLETION` line unchanged under `## Plan Completion`");
-        expect(SHIP).toContain("Reuse a decision or manual confirmation that still applies to the same item and evidence.");
-        expect(SHIP).not.toContain("N) Not done — treat as NOT DONE and re-enter gate 1");
-        expect(SHIP).not.toContain("never blanket-confirm");
+        ].map((label) => SHIP_GATE.indexOf(label));
+        expect(SHIP_GATE).toContain("Only the parent workflow applies these gates");
+        expect(SHIP_GATE.slice(0, positions[0])).toContain("its `COMPLETION` line unchanged under `## Plan Completion`");
+        expect(SHIP_GATE).toContain("Reuse a decision or manual confirmation that still applies to the same item and evidence.");
+        expect(SHIP_GATE).not.toContain("N) Not done — treat as NOT DONE and re-enter gate 1");
+        expect(SHIP_GATE).not.toContain("never blanket-confirm");
         expect(positions.every((position) => position > -1)).toBe(true);
         expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     });
@@ -344,13 +349,19 @@ describe("generated merge-base command", () => {
                 const branch = spawnSync("git", ["branch", base, "main"], {cwd: repo, env, encoding: "utf8"});
                 expect(branch.status, branch.stderr).toBe(0);
             }
+            if (!unresolved) {
+                const tag = spawnSync("git", ["tag", base, "HEAD"], {cwd: repo, env, encoding: "utf8"});
+                expect(tag.status, tag.stderr).toBe(0);
+                const remoteTag = spawnSync("git", ["tag", `origin/${base}`, "HEAD"], {cwd: repo, env, encoding: "utf8"});
+                expect(remoteTag.status, remoteTag.stderr).toBe(0);
+            }
             const baseBlock = REVIEW.split("### Cross-Reference Against Diff")[1]?.match(/```bash\n([\s\S]*?)```/)?.[1];
             expect(baseBlock).toBeDefined();
             const lookup = spawnSync("bash", ["-c", baseBlock!], {cwd: repo, env, encoding: "utf8"});
             expect(lookup.status, lookup.stderr).toBe(0);
             let expectedBase = "";
             if (!unresolved) {
-                const revision = spawnSync("git", ["rev-parse", "main"], {cwd: repo, env, encoding: "utf8"});
+                const revision = spawnSync("git", ["rev-parse", "refs/heads/main"], {cwd: repo, env, encoding: "utf8"});
                 expect(revision.status, revision.stderr).toBe(0);
                 expectedBase = revision.stdout.trim();
             }

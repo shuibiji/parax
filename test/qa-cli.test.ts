@@ -412,6 +412,22 @@ describe("QA run CLI", () => {
         expect(readFileSync(join(fx.root, "count"), "utf8")).toBe("x");
     });
 
+    test.each(["qa-only", "ship"])("%s rejects a clean HEAD change before recording PASS", (owner) => {
+        const fx = fixture();
+        const init = cli(fx, ["init"], {owner, requestedTarget: "checkout", scopeLabels: ["cli"]});
+        const {runDir, run} = JSON.parse(init.stdout!.toString());
+        const result = cli(fx, ["record"], {type: "execute", spec: {
+            id: "head-change", kind: "command", scope: "cli", required: true, effect: "read", cwd: fx.root,
+            argv: ["git", "-c", "user.name=QA Test", "-c", "user.email=qa@example.test", "commit", "--allow-empty", "-qm", "change HEAD"],
+            expected: {exitCode: 0},
+        }}, {QA_RUN_DIR: runDir});
+        expect(Bun.spawnSync(["git", "rev-parse", "HEAD"], {cwd: fx.root}).stdout.toString().trim()).not.toBe(run.source.commit);
+        expect(Bun.spawnSync(["git", "status", "--porcelain"], {cwd: fx.root}).stdout.toString()).toBe("");
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr!.toString()).toContain(`${owner} checkout mutation detected`);
+        expect(readQaRun(runDir).executions).toEqual([]);
+    });
+
     test("detects a read-only command that changes an initially dirty checkout to clean", () => {
         const fx = fixture();
         writeFileSync(join(fx.root, "tracked.txt"), "pending\n");
@@ -470,19 +486,41 @@ describe("QA run CLI", () => {
         expect(saved.executions.map((item: {id: string}) => item.id)).toEqual(["first-read"]);
     });
 
+    test("keeps a long command label as text", () => {
+        const fx = fixture();
+        const requestedTarget = `check ${"item ".repeat(60)}output`;
+        const init = cli(fx, ["init"], {owner: "qa-only", requestedTarget, scopeLabels: ["cli"]});
+        expect(init.exitCode, init.stderr!.toString()).toBe(0);
+        expect(JSON.parse(init.stdout!.toString()).run.target.requested).toBe(requestedTarget);
+    });
+
+    test("resolves a bare untracked file from the repository root", () => {
+        const fx = fixture();
+        const file = join(fx.root, "export.txt");
+        writeFileSync(file, "output");
+        const init = cli(fx, ["init"], {owner: "qa-only", requestedTarget: "export.txt", scopeLabels: ["cli"]});
+        expect(JSON.parse(init.stdout!.toString()).run.target.requested).toBe(file);
+    });
+
     test.each([
-        "file", "url", "file-url", "tracked-file-url", "relative", "relative-spaced", "tracked-relative", "tracked-label", "tracked-command",
+        "file", "ignored", "url", "file-url", "tracked-file-url", "relative", "relative-spaced", "tracked-relative", "tracked-label", "tracked-command",
     ] as const)("checks %s command target currentness against its available source", (kind) => {
         const fx = fixture();
         const tracked = kind.startsWith("tracked-");
         const outside = kind === "relative-spaced" ? "outside file.txt" : "outside.txt";
-        const path = tracked ? join(fx.root, "tracked.txt") : join(dirname(fx.root), outside);
+        let path = tracked ? join(fx.root, "tracked.txt") : join(dirname(fx.root), outside);
+        if (kind === "ignored") {
+            writeFileSync(join(fx.root, ".git/info/exclude"), "dist/\n");
+            mkdirSync(join(fx.root, "dist"));
+            path = join(fx.root, "dist/export.txt");
+        }
         if (!tracked) {
             writeFileSync(path, "generation one\n");
         }
         const fileUrl = Bun.pathToFileURL(path).href;
         const requestedTarget = {
             file: path,
+            ignored: "dist/export.txt",
             url: "https://example.test/export",
             "file-url": fileUrl,
             "tracked-file-url": fileUrl,

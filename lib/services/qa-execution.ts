@@ -704,11 +704,22 @@ async function visualRecord(
             return !existing;
         });
         if (pending.length) {
-            // 逐张比较后统一写回，给进程启动和写回另留 5 秒
-            const compared = await invoke("compare", {
+            const compareEnv: Record<string, string> = {
                 VISUAL_COMPARISON_INPUTS: JSON.stringify(pending),
                 CODEX_TIMEOUT_MS: String(timeoutMs),
-            }, pending.length * timeoutMs + 5_000);
+            };
+            for (const name of [
+                "CODEX_HOME", "CODEX_API_KEY", "OPENAI_API_KEY",
+                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+                "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+            ]) {
+                const value = process.env[name];
+                if (value !== undefined) {
+                    compareEnv[name] = value;
+                }
+            }
+            // 逐张比较后统一写回，给进程启动和写回另留 5 秒
+            const compared = await invoke("compare", compareEnv, pending.length * timeoutMs + 5_000);
             const unavailable = processUnverifiedReason(compared);
             if (unavailable || ![0, 2, 3].includes(compared.exitCode ?? -1) || (compared.exitCode === 3 && !compared.stdout.trim())) {
                 return failed(compared, unavailable ?? (compared.stderr.trim() || "visual comparison failed"));

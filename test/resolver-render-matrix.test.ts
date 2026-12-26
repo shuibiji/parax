@@ -93,6 +93,24 @@ describe("template and host render matrix", () => {
     });
 
     for (const hostName of ["claude", "codex", "agy"] as const) {
+        test(`${hostName} keeps the audit in the quote and applies gates only on parent success`, () => {
+            const rel = "skills/ship/sections/plan-completion.md.tmpl";
+            const section = renderTemplate(source(rel), "ship", getHostConfig(hostName), tierOf(rel));
+            const prompt = section.split("**Subagent prompt:**")[1]!.split("**Parent processing:**")[0]!;
+            const quote = prompt.match(/^> You are[\s\S]*?^> a count object:.*$/m)![0];
+            expect(quote).toContain("> ### Output");
+            expect(quote.split("\n").every(line => line.startsWith(">"))).toBe(true);
+            const script = quote.replace(/^> ?/gm, "").match(/~~~bash\n([\s\S]*?)\n~~~/)?.[1];
+            const review = renderTemplate("{{REVIEW_COMPLETION_AUDIT}}", "review", getHostConfig(hostName));
+            expect(script).toBe(review.match(/```bash\n(DIFF_BASE=[\s\S]*?)\n```/)![1]);
+            const syntax = Bun.spawnSync(["bash", "-n", "-c", script!]);
+            expect(syntax.exitCode, syntax.stderr.toString()).toBe(0);
+            expect(prompt).not.toMatch(/Gate Logic|parax-todos\.ts|AskUserQuestion/);
+            const success = section.split("**On success, including inline success:**")[1]!.split("**If the inline fallback ALSO fails**")[0]!;
+            expect(success).toContain("### Gate Logic");
+            expect(success).toContain("parax-todos.ts");
+        });
+
         test(`${hostName} renders every template without unresolved placeholders`, () => {
             for (const rel of templates) {
                 const rendered = renderTemplate(source(rel), skillOf(rel), getHostConfig(hostName), tierOf(rel));

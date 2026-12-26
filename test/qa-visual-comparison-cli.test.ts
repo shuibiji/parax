@@ -15,6 +15,7 @@ import {
     symlinkSync,
     writeFileSync,
 } from "node:fs";
+import {execFileSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -39,9 +40,13 @@ const roots: string[] = [];
  * @param runSlug QA 运行所属项目
  * @returns 状态根、计划和批准图片路径
  */
-function fixture(slug = "owner-repo", runSlug = slug): {root: string; stateRoot: string; planPath: string; imagePath: string} {
+function fixture(slug = "owner-repo", runSlug = slug) {
     const root = mkdtempSync(join(tmpdir(), "parax-visual-cli-"));
     roots.push(root);
+    const repo = join(root, "repo");
+    execFileSync("git", ["init", "-q", repo]);
+    execFileSync("git", ["-c", "user.name=QA Test", "-c", "user.email=qa@example.test", "commit", "--allow-empty", "-qm", "initial"], {cwd: repo});
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], {cwd: repo, encoding: "utf8"}).trim();
     const stateRoot = join(root, "state");
     const planPath = `parax-plan://${slug}/tester--main-plan-20260825-100000.md`;
     const project = join(stateRoot, "projects", slug);
@@ -54,10 +59,10 @@ function fixture(slug = "owner-repo", runSlug = slug): {root: string; stateRoot:
     createQaRun({
         stateRoot, slug: runSlug, runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
         plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []},
-        source: {commit: "c".repeat(40), dirty: false, targetRevision: null},
+        source: {commit, dirty: false, targetRevision: null},
         requestedTarget: "dashboard", scopeLabels: ["visual"], baselineRunId: null,
     });
-    return {root, stateRoot, planPath, imagePath};
+    return {root, repo, commit, stateRoot, planPath, imagePath};
 }
 
 /**
@@ -94,7 +99,7 @@ function command(
     extra: Record<string, string> = {},
 ): ReturnType<typeof Bun.spawnSync> {
     return Bun.spawnSync([process.execPath, CLI, action], {
-        cwd: fx.root,
+        cwd: fx.repo,
         stdout: "pipe",
         stderr: "pipe",
         env: {
@@ -108,8 +113,6 @@ function command(
             VISUAL_COMPARISON_PLAN_FILE: fx.planPath,
             VISUAL_COMPARISON_OWNER_TYPE: "qa",
             VISUAL_COMPARISON_OWNER_ID: "10000000-0000-4000-8000-000000000001",
-            VISUAL_COMPARISON_COMMIT: "c".repeat(40),
-            VISUAL_COMPARISON_DIRTY: "false",
             ...extra,
         },
     });
@@ -202,6 +205,15 @@ describe("QA visual comparison CLI", () => {
         init(fx, runDir);
     });
 
+    test("takes the commit and dirty state from Git even with conflicting overrides", () => {
+        const fx = fixture();
+        writeFileSync(join(fx.repo, "untracked"), "pending");
+        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        const result = command(fx, "init", runDir, {VISUAL_COMPARISON_COMMIT: "c".repeat(40), VISUAL_COMPARISON_DIRTY: "false"});
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        expect(readVisualComparison(runDir).context).toMatchObject({commit: fx.commit, dirty: true});
+    });
+
     test("initializes exact targets, passes identical bytes and finalizes", () => {
         const fx = fixture();
         const runDir = join(
@@ -212,15 +224,29 @@ describe("QA visual comparison CLI", () => {
         const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         copyFileSync(fx.imagePath, screenshot);
-        const compared = command(fx, "compare", runDir, {
+        const legacy = command(fx, "compare", runDir, {
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
             VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
             VISUAL_COMPARISON_SCREENSHOT: `${runDir}/screenshots/./S1.png`,
         });
+        expect(legacy.exitCode).toBe(3);
+        expect(legacy.stderr!.toString()).toContain("VISUAL_COMPARISON_INPUTS is required");
+        const compared = command(fx, "compare", runDir, {
+            VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, `${runDir}/screenshots/./S1.png`),
+        });
         expect(compared.exitCode).toBe(0);
-        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject({status: "PASS", comparator: "bytes"});
+        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject([{status: "PASS", comparator: "bytes"}]);
         expect(command(fx, "finalize", runDir).exitCode).toBe(0);
     });
+
+    /**
+     * 将单张截图和批准图组成一批输入
+     * @param sourcePath 批准图路径
+     * @param screenshotPath 截图路径
+     */
+    function inputs(sourcePath: string, screenshotPath: string) {
+        return JSON.stringify([{scenarioId: "S1", sourcePath, screenshotPath}]);
+    }
 
     /**
      * 准备独立的截图目录和 Codex 调用记录
@@ -232,8 +258,8 @@ describe("QA visual comparison CLI", () => {
         const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"));
         const fake = fakeCodex(fx.root, "", 9);
-        const env = {PATH: fake.bin, FAKE_CODEX_ARGS: fake.argsPath, VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath, VISUAL_COMPARISON_SCREENSHOT: screenshot};
+        const env = {PATH: fake.bin, FAKE_CODEX_ARGS: fake.argsPath,
+            VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, screenshot)};
         return {fx, runDir, screenshot, fake, env};
     }
 
@@ -245,7 +271,7 @@ describe("QA visual comparison CLI", () => {
             data.writeUInt32BE(2001, 16);
         }
         writeFileSync(path, data);
-        const invalid = command(fx, "compare", runDir, {...env, VISUAL_COMPARISON_SCREENSHOT: path});
+        const invalid = command(fx, "compare", runDir, {...env, VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, path)});
         expect(invalid.exitCode).toBe(3);
         expect(invalid.stdout!.toString()).toBe("");
         expect(invalid.stderr!.toString()).not.toBe("");
@@ -265,8 +291,8 @@ describe("QA visual comparison CLI", () => {
         writeFileSync(screenshot, mismatch);
         const compared = command(fx, "compare", runDir, env);
         expect(compared.exitCode).toBe(3);
-        expect(JSON.parse(compared.stdout!.toString())).toMatchObject({status: "UNVERIFIED", unverifiedReason: "viewport_mismatch"});
-        expect(readVisualComparison(runDir).results).toEqual([JSON.parse(compared.stdout!.toString())]);
+        expect(JSON.parse(compared.stdout!.toString())).toMatchObject([{status: "UNVERIFIED", unverifiedReason: "viewport_mismatch"}]);
+        expect(readVisualComparison(runDir).results).toEqual(JSON.parse(compared.stdout!.toString()));
         expect(existsSync(fake.argsPath)).toBe(false);
     });
 
@@ -288,12 +314,10 @@ describe("QA visual comparison CLI", () => {
         const compared = command(fx, "compare", runDir, {
             PATH: fake.bin,
             FAKE_CODEX_ARGS: fake.argsPath,
-            VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
-            VISUAL_COMPARISON_SCREENSHOT: screenshot,
+            VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, screenshot),
         });
         expect(compared.exitCode).toBe(2);
-        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject({status: "FAIL", comparator: "codex-cli"});
+        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject([{status: "FAIL", comparator: "codex-cli"}]);
         const args = readFileSync(fake.argsPath, "utf8");
         expect(args).toContain("--image");
         expect(args.split("\n")).toContain("--skip-git-repo-check");
@@ -316,16 +340,14 @@ describe("QA visual comparison CLI", () => {
         const compared = command(fx, "compare", runDir, {
             PATH: fake.bin,
             FAKE_CODEX_ARGS: fake.argsPath,
-            VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
-            VISUAL_COMPARISON_SCREENSHOT: screenshot,
+            VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, screenshot),
         });
         expect(compared.exitCode).toBe(3);
-        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject({
+        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject([{
             status: "UNVERIFIED",
             comparator: "codex-cli",
             unverifiedReason: "codex_cli_failed_9",
-        });
+        }]);
     });
 });
 

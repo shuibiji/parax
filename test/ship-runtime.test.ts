@@ -101,10 +101,36 @@ test("bootstrap preserves existing CI before creating a workflow", () => {
 test("coverage dispatch carries permission and returns test receipts before its four-field result", () => {
     const coverage = readFileSync(join(import.meta.dir, "../skills/ship/sections/test-coverage.md.tmpl"), "utf8");
     const dispatch = coverage.split("**Subagent prompt:**")[1]!.split("After your analysis")[0]!;
-    expect(dispatch).toMatch(/permission.*LABEL.*TEST_COMMAND/);
+    expect(dispatch).toMatch(/permission.*LABEL.*TEST_COMMAND.*SUITE_CWD/);
     expect(dispatch).toContain('parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"');
-    expect(dispatch).toMatch(/command.*exit.*receipt/);
+    expect(dispatch).toMatch(/command.*directory.*exit.*receipt/);
     expect(coverage).toContain("{tests_added.length} test files");
+});
+
+test("Ship runs, checks and reruns suites in their original subdirectory", () => {
+    const ship = join(import.meta.dir, "../skills/ship");
+    const tests = readFileSync(join(ship, "sections/tests.md.tmpl"), "utf8");
+    const coverage = readFileSync(join(ship, "sections/test-coverage.md.tmpl"), "utf8");
+    const entry = readFileSync(join(ship, "SKILL.md.tmpl"), "utf8");
+    const initial = tests.split("## Step 5:")[1]!.split("```bash\n")[1]!.split("```")[0]!;
+    const generated = coverage.match(/`([^`]*parax-evidence\.ts" run[^`]*)`/)![1]!;
+    const gate = entry.split("## Step 16:")[1]!.split("```bash\n")[1]!.split("```")[0]!;
+    const cwd = "packages/web ui";
+    mkdirSync(join(repo, cwd), {recursive: true});
+    const command = 'test "${PWD##*/}" = "web ui"';
+    const env = ["env", `PARAX_ROOT=${dirname(bin)}`, `SUITE_CWD=${cwd}`, `TEST_COMMAND=${command}`];
+    for (const [label, script] of [["unit", initial], ["coverage", generated]] as const) {
+        const result = exec([...env, `LABEL=${label}`, "bash", "-c", script]);
+        expect(result.rc, result.err).toBe(0);
+        expect(latest()).toMatchObject({cwd, label, command, exit_code: 0});
+        const checked = exec([...env, `LABEL=${label}`, "bash", "-c", gate]);
+        expect(checked.rc, checked.err).toBe(0);
+        expect(JSON.parse(checked.out)).toMatchObject({status: "FRESH", exit: 0});
+    }
+    const missing = exec([...env, "LABEL=repair", "bash", "-c", gate]);
+    expect(missing.rc, missing.err).toBe(0);
+    expect(JSON.parse(missing.out)).toMatchObject({status: "MISSING", exit: null});
+    expect(latest()).toMatchObject({cwd, label: "repair", command, exit_code: 0});
 });
 
 test("replacement QA runs update both delivery consumers from one final receipt", () => {

@@ -285,7 +285,7 @@ function planEvidence(pathValue: string | null): Pick<QaRun, "plan" | "caseEvide
  * @param slug 当前项目代号
  * @returns 新建的 QA 运行
  */
-function initRun(input: unknown, slug: string) {
+async function initRun(input: unknown, slug: string) {
     if (!isRecord(input)) {
         throw new Error("QA init input must be an object");
     }
@@ -298,9 +298,10 @@ function initRun(input: unknown, slug: string) {
     const repoRoot = repositoryRoot();
     // 初始化时区分文件和命令标签，文件移走后仍按原路径核对
     let requestedTarget = input.requestedTarget;
-    if (!requestedTarget.includes("://") && (/^\.[\\/]/.test(requestedTarget) || normalize(requestedTarget).startsWith(`..${sep}`))) {
+    if (!requestedTarget.includes("://")) {
         const path = resolve(repoRoot, requestedTarget);
-        if (!/\s/.test(requestedTarget) || existsSync(path)) {
+        const explicit = /^\.[\\/]/.test(requestedTarget) || normalize(requestedTarget).startsWith(`..${sep}`);
+        if (explicit ? !/\s/.test(requestedTarget) || existsSync(path) : await Bun.file(path).exists()) {
             requestedTarget = path;
         }
     }
@@ -403,7 +404,7 @@ async function record(input: unknown, slug: string) {
         throw new Error("QA record type must be execute, not_applicable, or unverified");
     }
     const endDirty = qaSourceDirty(repoRoot);
-    if (run.owner !== "qa" && endDirty !== run.source.dirty) {
+    if (run.owner !== "qa" && (qaSourceCommit(repoRoot) !== run.source.commit || endDirty !== run.source.dirty)) {
         throw new Error(`${run.owner} checkout mutation detected`);
     }
     recordQaExecution(runDir, execution, dirty || endDirty);
@@ -460,7 +461,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     process.env[PARAX_ENV.PROJECT_SLUG] = slug;
     switch (parsed.command) {
         case "init":
-            process.stdout.write(`${JSON.stringify(initRun(stdinJson(), slug))}\n`);
+            process.stdout.write(`${JSON.stringify(await initRun(stdinJson(), slug))}\n`);
             return 0;
         case "record":
             process.stdout.write(`${JSON.stringify(await record(stdinJson(), slug))}\n`);

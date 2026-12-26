@@ -347,27 +347,30 @@ EOF
 
 **IRON LAW: NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE.**
 
-For each expected authorized suite, bind its actual Step 5 `LABEL` and `TEST_COMMAND`. Retain its execution receipt: an outstanding real failure stops push even if record saving failed. Only for actual release-only changes to the version file, CHANGELOG.md or root package.json set `RELEASE_ONLY_PATHS` to the exact CSV; otherwise leave it unset. Never exempt scripts or dependencies. For this suite only, set `UNSAVED_TEST_EXIT` to the latest same-invocation actual exit only when its ledger save failed and its exact command, age and tested content still apply to the final scope using already available evidence. Do not set it for an older result or an unverified dirty checkout. Otherwise leave it unset.
+For each expected authorized suite, restore its Step 5 `LABEL`, `TEST_COMMAND` and repo-relative `SUITE_CWD` (`.` for the root). Start from the repository root for each suite. Retain its execution receipt: an outstanding real failure stops push even if record saving failed. Only for actual release-only changes to the version file, CHANGELOG.md or root package.json set `RELEASE_ONLY_PATHS` to the exact CSV; otherwise leave it unset. Never exempt scripts or dependencies. For this suite only, set `UNSAVED_TEST_EXIT` to the latest same-invocation actual exit only when its ledger save failed and its exact command, working directory, age and tested content still apply to the final scope using already available evidence. Do not set it for an older result or an unverified dirty checkout. Otherwise leave it unset.
 
 ```bash
 CHECK_ARGS=(--label "$LABEL" --expect-cmd "$TEST_COMMAND" --max-age 24)
 if [ -n "${RELEASE_ONLY_PATHS:-}" ]; then
   CHECK_ARGS+=(--allow-paths "$RELEASE_ONLY_PATHS")
 fi
-CHECK_RC=0
-RECORD=$(bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check "${CHECK_ARGS[@]}") || CHECK_RC=$?
-printf '%s\n' "$RECORD"
-if [ "$CHECK_RC" -ne 0 ] && [ "$CHECK_RC" -ne 1 ]; then
-  exit "$CHECK_RC"
-fi
-if [ -n "${UNSAVED_TEST_EXIT:-}" ]; then
-  printf 'Using retained unsaved result: %s exit=%s\n' "$LABEL" "$UNSAVED_TEST_EXIT"
-  [ "$UNSAVED_TEST_EXIT" -eq 0 ] || exit "$UNSAVED_TEST_EXIT"
-elif [ "$CHECK_RC" -ne 0 ]; then
-  [ -n "$RECORD" ] || exit "$CHECK_RC"
-  printf '%s' "$RECORD" | jq -e '(.status=="MISSING" or .status=="STALE") and (.exit==null or .exit==0)' >/dev/null || exit 1
-  bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || exit $?
-fi
+(
+  cd -- "./${SUITE_CWD:-.}" || exit $?
+  CHECK_RC=0
+  RECORD=$(bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check "${CHECK_ARGS[@]}") || CHECK_RC=$?
+  printf '%s\n' "$RECORD"
+  if [ "$CHECK_RC" -ne 0 ] && [ "$CHECK_RC" -ne 1 ]; then
+    exit "$CHECK_RC"
+  fi
+  if [ -n "${UNSAVED_TEST_EXIT:-}" ]; then
+    printf 'Using retained unsaved result: %s exit=%s\n' "$LABEL" "$UNSAVED_TEST_EXIT"
+    [ "$UNSAVED_TEST_EXIT" -eq 0 ] || exit "$UNSAVED_TEST_EXIT"
+  elif [ "$CHECK_RC" -ne 0 ]; then
+    [ -n "$RECORD" ] || exit "$CHECK_RC"
+    printf '%s' "$RECORD" | jq -e '(.status=="MISSING" or .status=="STALE") and (.exit==null or .exit==0)' >/dev/null || exit 1
+    bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || exit $?
+  fi
+) || exit $?
 ```
 
 After a live rerun, use the existing staged, unstaged and untracked scope evidence to check that the tested code applies to the outgoing commit. If an excluded change affects the suite or its effect is unknown, retain the actual exit but mark that commit’s suite unverified and hold a push that requires it. A dirty flag alone does not resolve applicability.
