@@ -11,7 +11,7 @@
 | Contract | Responsibility |
 |---|---|
 | [Formal Plan](plan-doc.md#formal-plan) | 正式 Plan 的路径、完整结构、严格快照与通用修订接口 |
-| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、生成路径、外部宿主的工具名替换及三家宿主入口 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、三宿主生成路径、Skill 调用名和工具声明 |
 | [Host Documents](scripts/host-docs.md) | frontmatter、调用名和安装路径 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 前言各节及顺序 |
 | [Base Branch](scripts/resolvers/gen-base-branch-detect.md) | 托管平台与真实基线分支 |
@@ -291,7 +291,7 @@ write 和 read 在 `parax.db:parax_reviews` 中按 `project_id` 区分项目。�
 
 ## Build and Runtime Wiring
 
-源入口为 `skills/codex/SKILL.md.tmpl`，三个分段为 `skills/codex/sections/{review-mode,challenge-mode,consult-mode}.md.tmpl`，分段清单 `skills/codex/sections/manifest.json` 按 [Sections](scripts/resolvers/gen-sections.md) 登记；选哪个模式由入口判断。frontmatter 写 `name: codex`、`preamble-tier: 2`、`metadata.version`、宿主工具声明，以及英文 description 和 when_to_use，说明在三家宿主用预检选定的外部目标做评审、对抗检查或咨询。生成路径和宿主工具名按 [Skill Build](scripts/gen-skill-docs.md) 与 [Host Documents](scripts/host-docs.md)。
+源入口为 `skills/codex/SKILL.md.tmpl`，三个分段为 `skills/codex/sections/{review-mode,challenge-mode,consult-mode}.md.tmpl`，分段清单 `skills/codex/sections/manifest.json` 按 [Sections](scripts/resolvers/gen-sections.md) 登记；选哪个模式由入口判断。frontmatter 写 `name: codex`、`preamble-tier: 2`、`metadata.version`、宿主工具声明，以及英文 description 和 when_to_use，说明在三家宿主用预检选定的外部目标做评审、对抗检查或咨询。生成路径、Skill 调用名和 frontmatter 中的工具声明按 [Skill Build](scripts/gen-skill-docs.md) 与 [Host Documents](scripts/host-docs.md)。
 
 模板依次使用 PREAMBLE、BASE_BRANCH_DETECT、SECTION_INDEX:codex，再是 review-mode、challenge-mode、consult-mode 三个 SECTION，最后是 PLAN_FILE_REVIEW_REPORT 和 EXIT_PLAN_MODE_GATE；第一次需要选 Plan 的位置使用一处 PLAN_SELECTION_POLICY:skip，之后复用选出的路径。缓存搜索参数由适配器在 TS 内固定。
 

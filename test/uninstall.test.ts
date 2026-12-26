@@ -324,6 +324,31 @@ describe("parax-uninstall", () => {
         }
     });
 
+    if (process.platform === "linux") {
+        test("uninstall uses the native Codex CLI after a Windows shim on WSL", () => {
+            const legacy = join(env.CODEX_HOME, "skills/parax");
+            mkdirSync(join(legacy, "codex-marketplace"), {recursive: true});
+            writeFileSync(join(legacy, ".parax-owned.json"), JSON.stringify({
+                package: "parax-skills", version: "1.0.0", host: "codex",
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
+            }));
+            const native = join(sandbox, "native");
+            mkdirSync(native);
+            writeFileSync(join(sandbox, "wslpath"), `#!/bin/sh
+case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n`, {mode: 0o755});
+            writeFileSync(join(sandbox, "codex"), '#!/bin/sh\necho invoked > "$HOME/shim"\nexit 9\n', {mode: 0o755});
+            writeFileSync(join(native, "codex"), `#!/bin/sh\necho '{"marketplaces":[],"installed":[]}'\n`, {mode: 0o755});
+            const blocked = run(["--force"], undefined, stateRoot, {PATH: sandbox});
+            expect(blocked.exitCode).toBe(1);
+            expect(blocked.stderr).toContain("could not remove Codex plugin");
+            expect(existsSync(legacy)).toBe(true);
+            const result = run(["--force"], undefined, stateRoot, {PATH: `${sandbox}:${native}`});
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(existsSync(join(home, "shim"))).toBe(false);
+            expect(existsSync(legacy)).toBe(false);
+        });
+    }
+
     test("protects a recorded Git source inside state before removing runtimes", () => {
         const {runtime} = createLayout();
         const source = join(stateRoot, "checkout");
@@ -366,6 +391,32 @@ describe("parax-uninstall", () => {
         for (const path of Object.values(paths)) {
             expect(existsSync(path)).toBe(true);
         }
+    });
+
+    test("previews and removes only the owned legacy skill links and empty directories", () => {
+        const mixed = join(configDir, "skills/parax");
+        const pure = join(configDir, "skills/parax-review");
+        const foreign = join(configDir, "skills/parax-plan");
+        const personal = join(sandbox, "personal");
+        for (const dir of [mixed, pure, personal]) {
+            mkdirSync(dir, {recursive: true});
+            symlinkSync(join(ROOT, "skills/plan/SKILL.md"), join(dir, "SKILL.md"), "file");
+        }
+        writeFileSync(join(mixed, "local.txt"), "personal");
+        symlinkSync(personal, foreign, "junction");
+        const result = run(["--force", "--keep-state"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(readFileSync(join(mixed, "local.txt"), "utf8")).toBe("personal");
+        expect(existsSync(join(mixed, "SKILL.md"))).toBe(false);
+        expect(existsSync(pure)).toBe(false);
+        expect(existsSync(join(personal, "SKILL.md"))).toBe(true);
+        expect(existsSync(join(foreign, "SKILL.md"))).toBe(true);
+        const lines = result.stdout.split("\n").map(line => line.trim());
+        expect(lines).toContain(join(mixed, "SKILL.md"));
+        expect(lines).not.toContain(mixed);
+        expect(lines).toContain(join(pure, "SKILL.md"));
+        expect(lines).toContain(pure);
+        expect(result.stdout).not.toContain(foreign);
     });
 
     test("counts managed commands and keeps third-party hooks in the same matcher", () => {

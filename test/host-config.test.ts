@@ -58,14 +58,11 @@ describe("validateHostConfig", () => {
         expect(validateHostConfig(config)).toContain("displayName is required");
     });
 
-    test("rejects invalid command names and aliases", () => {
+    test("rejects invalid command names", () => {
         const config = hostConfig();
         config.cliCommand = "claude;rm";
-        config.cliAliases = ["ok", "Bad Alias"];
         const errors = validateHostConfig(config).join("\n");
         expect(errors).toContain("cliCommand 'claude;rm'");
-        expect(errors).toContain("cliAlias 'Bad Alias'");
-        expect(errors).not.toContain("cliAlias 'ok'");
     });
 
     test("rejects empty or invalid path fields and skips omitted globalSkillRoot", () => {

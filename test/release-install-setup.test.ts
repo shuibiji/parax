@@ -47,7 +47,7 @@ let stateRoot = "";
 let installRoot = "";
 let installedPackage = "";
 let runtimeRoot = "";
-let env: LifecycleEnvironment;
+let baseEnv: LifecycleEnvironment;
 let claudeInvocationMarker = "";
 let packedFiles: string[] = [];
 let settingsAfterInstall = "";
@@ -105,7 +105,7 @@ function git(...args: string[]): string {
  */
 function isolatedEnv(): Record<string, string> {
     return {
-        ...env,
+        ...baseEnv,
         PATH: `${join(sandbox, "fake-bin")}:${process.env.PATH ?? ""}`,
     };
 }
@@ -129,7 +129,7 @@ beforeAll(() => {
     const packDir = join(sandbox, "pack");
     const installCwd = join(sandbox, "install-cwd");
     const fakeBin = join(sandbox, "fake-bin");
-    env = lifecycleEnvironment(sandbox, {
+    baseEnv = lifecycleEnvironment(sandbox, {
         HOME: home,
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: stateRoot,
@@ -461,7 +461,9 @@ describe("release archive installation configures Claude as a local skills-dir p
             const prose = readFileSync(join(skillDir, "SKILL.md"), "utf8");
             expect(prose).toMatch(new RegExp(`^name:\\s*${name}$`, "m"));
             expect(prose).not.toContain("${PARAX_ROOT}");
+            expect(readFileSync(join(runtimeRoot, "skills", name, "SKILL.md"), "utf8") === prose, name).toBe(true);
         }
+        expect(readFileSync(join(runtimeRoot, "skills/review/checklist.md"), "utf8")).not.toContain("${PARAX_ROOT}");
         expect(existsSync(join(pluginSkills, "plan-eng-review", "sections", "review-sections.md")))
             .toBe(true);
         expect(existsSync(join(pluginSkills, "plan-design-review", "sections", "review-sections.md")))

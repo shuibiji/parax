@@ -38,20 +38,3 @@ export function getHostConfig(name: string): HostConfig {
     }
     return HOST_CONFIG_MAP[name]!;
 }
-
-/**
- * 将命令行参数解析为宿主名称
- * @param arg 宿主名称或别名
- * @returns 已登记宿主名称
- */
-export function resolveHostArg(arg: string): string {
-    if (isKnownHost(arg)) {
-        return arg;
-    }
-    for (const config of ALL_HOST_CONFIGS) {
-        if (config.cliAliases?.includes(arg)) {
-            return config.name;
-        }
-    }
-    throw new Error(`Unknown host '${arg}'. Valid hosts: ${ALL_HOST_NAMES.join(", ")}`);
-}

@@ -313,6 +313,22 @@ function buildSandbox(): {root: string; build: (args?: string[], extraEnv?: Reco
 }
 
 describe("build entry rules", () => {
+    test.each(["--dryrun", "--explain-level", "--unknown=value"])("rejects unknown option %s before writing", option => {
+        const root = tempDir();
+        const result = runBuild([option], root);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(`unknown option '${option}'`);
+        expect(readdirSync(root)).toEqual([]);
+    });
+
+    test.each(["--model", "--catalog-mode"])("keeps a following option separate from the value of %s", option => {
+        const root = tempDir();
+        const result = runBuild(["--model=gpt", "--catalog-mode=full", option, "--dryrun"], root);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("unknown option '--dryrun'");
+        expect(readdirSync(root)).toEqual([]);
+    });
+
     test("importing the build entry neither builds nor writes outputs", () => {
         const {root} = buildSandbox();
         const targets = ["skills/ship/SKILL.md", "skills/review/SKILL.md", "llms.txt", "docs/TODOS-format.md"]
@@ -657,14 +673,13 @@ describe("build entry rules", () => {
         expect(buildExternalSkill(getHostConfig("codex"), "parax-example", template, root, output).symlinkLoop).toBe(true);
     });
 
-    test("external hosts replace tool names after path rewrites", () => {
+    test("external hosts rewrite the learning command path", () => {
         const host = structuredClone(getHostConfig("codex"));
         host.pathRewrites = [{from: "${PARAX_ROOT}", to: "/runtime"}];
-        host.toolRewrites = {"/runtime/bin/": "/tools/"};
         const generated = buildExternalSkill(host, "learn", join(ROOT, "skills/learn/SKILL.md.tmpl"), ROOT, tempDir());
         expect(generated.symlinkLoop).toBe(false);
-        expect(generated.files[0]!.content).toContain("/tools/parax-");
-        expect(generated.files[0]!.content).not.toContain("/runtime/bin/");
+        expect(generated.files[0]!.content).toContain("/runtime/bin/parax-learning.ts");
+        expect(generated.files[0]!.content).not.toContain("${PARAX_ROOT}/bin/parax-learning.ts");
     });
 
     test("fails when a fixed preamble assignment is missing its production template", () => {

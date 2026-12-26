@@ -11,7 +11,7 @@
 | Contract | Responsibility |
 |---|---|
 | [Context Save](context-save-doc.md) | 项目定位、私有检查点与存档键、正式字段与节点、严格 list/read 和规范渲染 |
-| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、三宿主生成路径和外部宿主的工具名替换 |
+| [Skill Build](scripts/gen-skill-docs.md) | 二级前言、模板展开、三宿主生成路径、Skill 调用名和工具声明 |
 | [Host Documents](scripts/host-docs.md) | 宿主路径、frontmatter 与元数据适配 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 二级前言各节及顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |

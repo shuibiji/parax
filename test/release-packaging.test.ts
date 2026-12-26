@@ -85,7 +85,14 @@ test("packs one offline runtime and verifies its GitHub release download locally
         }
         expect(entries.filter(entry => entry.endsWith(".node"))).toEqual([]);
         execFileSync("tar", ["-xzf", tarball, "-C", unpacked], opts);
-        expect(JSON.parse(readFileSync(join(unpacked, "package.json"), "utf8"))).not.toHaveProperty("devDependencies");
+        const packed = JSON.parse(readFileSync(join(unpacked, "package.json"), "utf8"));
+        expect(packed).not.toHaveProperty("devDependencies");
+        for (const key of ["status", "eval:compare", "eval:list", "eval:summary", "test:select"] as const) {
+            expect(packed.scripts).not.toHaveProperty(key);
+            expect(entries).not.toContain(manifest.scripts[key].slice("bun ".length));
+        }
+        expect(packed.scripts.build).toBe(manifest.scripts.build);
+        expect(entries).toContain("scripts/pack-release.ts");
         expect(lstatSync(join(unpacked, "skills")).isDirectory()).toBe(true);
         for (const file of ["bin/parax.ts",
             "hooks/agy/careful-hook", "hooks/agy/freeze-hook", "hooks/agy/question-fallback-hook", "hooks/agy/recovery-hook",

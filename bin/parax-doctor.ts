@@ -40,10 +40,10 @@ import {
     hostEnvironment,
     ownedClaudeHookPattern,
     isOwnedRuntimeRoot,
-    legacySkillRoot,
+    hasFlatClaudeSkill,
+    isLegacyParaxSkill,
     linkedSource,
     PARAX_PACKAGE_NAME,
-    readParaxPackageName,
     readRuntimeOwnership,
     pathEntryExists,
     RUNTIME_OWNERSHIP_FILE,
@@ -59,9 +59,9 @@ const ROOT = join(import.meta.dir, "..");
 // ParaX 技能源码目录
 const SKILLS_DIR = join(ROOT, "skills");
 // 必须存在于持久运行时中的包依赖
-const RUNTIME_DEPENDENCIES = ["@clack/prompts", "playwright", "playwright-core"] as const;
+const RUNTIME_DEPENDENCIES = ["@clack/prompts", "@clack/core", "playwright", "playwright-core"] as const;
 // 必须存在于持久运行时中的静态文件
-const RUNTIME_FILES = ["assets/pretext/pretext.js", "assets/pretext/LICENSE"] as const;
+const RUNTIME_FILES = ["bin/parax-upgrade.ts", "assets/pretext/pretext.js", "assets/pretext/LICENSE"] as const;
 // 在各宿主的诊断范围内解析路径，单个配置错误只影响对应宿主
 let CLAUDE_SKILLS_DIR: string;
 let CLAUDE_PLUGIN_ROOT: string;
@@ -85,7 +85,7 @@ interface ExpectedSkill {
 interface HostState {
     host: HostConfig;
     root: string;
-    version?: string;
+    markerVersion?: string;
     rootExists: boolean;
     repairBlocked?: boolean;
     expectedSkills: ExpectedSkill[];
@@ -228,7 +228,7 @@ function expectedCanonical(state: HostState, skill: ExpectedSkill): string {
  * @param root 受管运行时目录
  * @param markerVersion 归属标记中的版本
  */
-function inspectDowngrade(state: HostState, root: string, markerVersion: string): void {
+function inspectDowngrade(state: HostState, root: string, markerVersion: string): string | undefined {
     let installed: unknown;
     try {
         installed = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
@@ -238,9 +238,10 @@ function inspectDowngrade(state: HostState, root: string, markerVersion: string)
     for (const version of [markerVersion, installed]) {
         if (typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) && Bun.semver.order(version, packageVersion) > 0) {
             blockRepair(state, `${state.host.displayName} runtime version ${version} is newer than ${packageVersion}`);
-            return;
+            break;
         }
     }
+    return typeof installed === "string" ? installed : undefined;
 }
 
 /**
@@ -251,8 +252,6 @@ function inspectDowngrade(state: HostState, root: string, markerVersion: string)
 function inspectRuntimeAssets(state: HostState): void {
     const assets = [
         ...state.host.runtimeRoot.globalSymlinks,
-        ...Object.entries(state.host.runtimeRoot.globalFiles ?? {})
-            .flatMap(([dir, files]) => files.map((file) => join(dir, file))),
         ...RUNTIME_FILES,
         ...RUNTIME_DEPENDENCIES.map((name) => join("node_modules", name, "package.json")),
     ];
@@ -515,15 +514,14 @@ function inspectSkills(state: HostState): void {
     if (state.host.name === "claude") {
         const legacyRegistrations = state.expectedSkills
             .map((skill) => externalSkillName(skill.name))
-            .filter((name) => pathEntryExists(join(CLAUDE_SKILLS_DIR, name)));
+            .filter((name) => hasFlatClaudeSkill(join(CLAUDE_SKILLS_DIR, name)));
         if (legacyRegistrations.length === 0) {
             pass("Claude Code legacy flat skill registrations absent");
         } else {
             const legacyRoot = join(state.root, HOST_DIR.CLAUDE_SKILLS);
             for (const name of legacyRegistrations) {
                 const target = join(CLAUDE_SKILLS_DIR, name);
-                const root = legacySkillRoot(target);
-                if (linkedSource(target)?.startsWith(`${legacyRoot}${sep}`) || (root !== undefined && readParaxPackageName(root))) {
+                if (linkedSource(target)?.startsWith(`${legacyRoot}${sep}`) || isLegacyParaxSkill(target)) {
                     fail(`Claude Code legacy flat skill registration remains: ${name}`, true);
                 } else {
                     blockRepair(state, `Claude Code foreign skill conflict: ${name}`);
@@ -742,7 +740,7 @@ function inspectCodexHookConfiguration(state: HostState): void {
  */
 function inspectAgyPlugin(state: HostState): void {
     const plugin = agyPluginRoot();
-    if (Bun.which("agy")) {
+    if (hostEnvironment("agy")) {
         pass("AGY CLI available");
     } else {
         warn("AGY CLI not detected; install agy manually");
@@ -799,9 +797,11 @@ function inspectAgyPlugin(state: HostState): void {
  * @param state 宿主状态
  */
 function inspectOwnedHost(state: HostState): void {
-    const version = state.version!;
-    inspectDowngrade(state, state.root, version);
-    if (version === packageVersion) {
+    const marker = state.markerVersion!;
+    const version = inspectDowngrade(state, state.root, marker);
+    if (version !== marker) {
+        fail(`${state.host.displayName} runtime package.json version ${version ?? "unknown"} differs from ownership marker version ${marker}`, true);
+    } else if (version === packageVersion) {
         pass(`${state.host.displayName} runtime ${version}`);
     } else if (!state.repairBlocked) {
         fail(`${state.host.displayName} runtime has stale version ${version} (current ${packageVersion})`, true);
@@ -862,7 +862,7 @@ function inspectUnownedHost(state: HostState): void {
         for (const skill of state.expectedSkills) {
             const name = externalSkillName(skill.name);
             const target = join(CLAUDE_SKILLS_DIR, name);
-            if (!pathEntryExists(target)) {
+            if (!hasFlatClaudeSkill(target)) {
                 continue;
             }
             const source = linkedSource(target);
@@ -1003,8 +1003,8 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
         return;
     }
     if (targets.has("claude")) {
-        const env = runtimeBinEnv();
-        if (!Bun.which("claude", {PATH: env.PATH})) {
+        const env = hostEnvironment("claude", runtimeBinEnv());
+        if (!env) {
             warn("Claude second voice is not installed; install the Claude CLI manually");
         } else if (env.ANTHROPIC_API_KEY?.trim() || env.ANTHROPIC_AUTH_TOKEN?.trim() || env.CLAUDE_CODE_OAUTH_TOKEN?.trim()) {
             pass("Claude second voice CLI and environment credentials detected");
@@ -1013,7 +1013,7 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
         }
     }
     if (targets.has("agy")) {
-        if (Bun.which("agy", {PATH: runtimeBinEnv().PATH})) {
+        if (hostEnvironment("agy", runtimeBinEnv())) {
             pass("AGY second voice CLI detected");
         } else {
             warn("AGY second voice is not installed; install the AGY CLI manually");
@@ -1064,12 +1064,12 @@ function main(): void {
         return {
             host,
             root,
-            version: marker?.host === host.name ? marker.version : undefined,
+            markerVersion: marker?.host === host.name ? marker.version : undefined,
             rootExists: pathEntryExists(root),
             expectedSkills: expectedSkills(host),
         };
     });
-    const installedHosts = states.filter(({version}) => version).map(({host}) => host.name);
+    const installedHosts = states.filter(({markerVersion}) => markerVersion).map(({host}) => host.name);
 
     let installedHostList = "none";
     if (installedHosts.length > 0) {
@@ -1091,7 +1091,7 @@ function main(): void {
                 CODEX_HOME = hostConfigRoot("codex");
                 CODEX_SKILLS_DIR = codexSkillsRoot(CODEX_HOME);
             }
-            if (state.version) {
+            if (state.markerVersion) {
                 inspectOwnedHost(state);
             } else {
                 inspectUnownedHost(state);

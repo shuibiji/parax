@@ -62,7 +62,7 @@
 | [Plan Report](scripts/resolvers/gen-plan-file-review-report.md) | 同一 REVIEW_OUTPUT.reportPath | Dashboard 展示后 | 已发布并严格读回的统一 Plan 报告 |
 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) | plan-case-review / 本轮实际经验 | 报告发布读回后、交接前 | 达到公共门槛才写；没有则不凑记录 |
 | [Exit Check](scripts/resolvers/gen-exit-plan-mode-gate.md) | 本轮 Plan、日志与报告 | 交接和 Section self-check 后 | 按既有条件完成退出自查 |
-| [Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)、[Host Config](scripts/host-config.md) | 当前模板、manifest 和既有宿主配置 | 构建与宿主生成 | 同一模板源的正式文档、工具与路径改写及宿主元数据 |
+| [Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)、[Host Config](scripts/host-config.md) | 当前模板、manifest 和既有宿主配置 | 构建与宿主生成 | 同一模板源的正式文档、路径、Skill 调用名、工具声明及宿主元数据 |
 
 阶段名称、消费者名单和统一报告行只在已有机制中登记。Case 的独立复核按自己的既定职责执行。
 
@@ -70,7 +70,7 @@
 
 主模板的 `name` 为 `plan-case-review`，`preamble-tier` 为 `2`，只展开一次 `{{PREAMBLE}}`。`description` 和 `when_to_use` 用英文说明：评审正式 Plan 的行为要求、维护独立 CASE、写回确认后的需求与任务；应用实现、应用测试和可选复审各走自己的入口。frontmatter 和元数据格式由公共构建合同拥有。
 
-沿用 PDR 的 Bash、Read、Glob、Grep、Write、Agent、AskUserQuestion 工具集合，并为 Case 的既有反证职责声明 WebSearch。Write 用于已有语义输入和外审材料；正式 Plan 通过约定的 writer 保存，CASE 按 [Case Artifact](#case-artifact-and-publication) 的按同一主键保存步骤写入。Agent 只用于公共 Case 复核协议约定的只读独立意见。用户选择先运行 `/plan` 时，由当前会话按 [Benefits From](scripts/resolvers/gen-benefits-from.md#flow) 加载并执行，再用返回的正式 Plan 继续。宿主工具改写和不可用分支由公共合同处理。
+沿用 PDR 的 Bash、Read、Glob、Grep、Write、Agent、AskUserQuestion 工具集合，并为 Case 的既有反证职责声明 WebSearch。Write 用于已有语义输入和外审材料；正式 Plan 通过约定的 writer 保存，CASE 按 [Case Artifact](#case-artifact-and-publication) 的按同一主键保存步骤写入。Agent 只用于公共 Case 复核协议约定的只读独立意见。用户选择先运行 `/plan` 时，由当前会话按 [Benefits From](scripts/resolvers/gen-benefits-from.md#flow) 加载并执行，再用返回的正式 Plan 继续。各宿主按 frontmatter 规则保留或移除工具声明。使用宿主原生工具，工具不可用时按公共合同处理。
 
 ## Flow
 
@@ -227,7 +227,7 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Next-step choice | 未关闭工程建议时给工程与结束选择；关闭时不列工程 | 按公共提问规则等待；已有明确选择不重问，没有适用下一步则说明结束 | 选择后才自查和退出；交付所选入口的准确命令 |
 | Earlier Engineering | 本轮确认的需求或行为变化未被旧工程结论和清单覆盖时提醒 | 未关闭工程建议时推荐重评，不代写其产物 | 仅格式或措辞变化不一律要求重跑 |
 | Section self-check and exit | 交接后自查分段，再执行公共退出检查 | 漏读或漏做先完成；按实际日志、报告和快照检查 | 实际读取分段并完成应做检查 |
-| Template and host generation | 使用公共构建，不手写生成版本 | manifest、指针或内联、名称与工具改写、元数据及新鲜度检查 | 三家宿主消费同一业务，公开入口统一为 plan-case-review |
+| Template and host generation | 使用公共构建，不手写生成版本 | manifest、指针或内联、路径与 Skill 调用名改写、工具声明、元数据及新鲜度检查 | 三家宿主消费同一业务，公开入口统一为 plan-case-review |
 
 ## Revision Preparation
 
@@ -418,7 +418,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 | `skills/plan-case-review/sections/review-sections.md.tmpl` | `{{ANTI_SHORTCUT}}`；`{{PRIOR_LEARNINGS}}`；完整用例检查及对应外部发现核实；每项决定后的按同一主键保存复查；实际 CASE、最新 Plan、任务与未决的最终一致性核对；`{{TASKS_SECTION_EMIT:plan-case-review}}`；Plan 发布读回；`{{PHASE_TASKS_PUBLISH:plan-case-review}}`；`{{TODOS_POLICY:add}}`；完成摘要；`{{PARAX_REVIEW_LOG}}`；`{{REVIEW_DASHBOARD}}`；`{{PLAN_FILE_REVIEW_REPORT}}`；`{{CAPTURE_LEARNINGS}}`；准确路径交接及适用下一步提问和等待 |
 | `skills/plan-case-review/sections/manifest.json` | 登记同名 Skill 的 `review-sections`，指向 `review-sections.md`；自然语言触发条件为实际用例准备及反证、独立复核已按真实结果结束，即将进入完整行为主审 |
 
-分段、递归占位替换、前言等级校验、名称与工具改写、安装路径、frontmatter 和元数据直接遵守 Shared Building Blocks 中的构建合同。Claude 的主文档和分段由同一模板源生成；Codex 和 AGY 在主文档内联同一分段并由公共构建器生成自己的元数据，不手写第二份业务流程。源码模板、三家宿主生成文件和索引同步，生成新鲜度由已有只读检查验证。清单或参数非法、分段缺失或生成内容过期时，按公共构建或只读检查报错，不跳过分段，也不手改生成文档掩盖错误。
+分段、递归占位替换、前言等级校验、Skill 调用名改写、安装路径、frontmatter 中的工具声明和元数据直接遵守 Shared Building Blocks 中的构建合同。Claude 的主文档和分段由同一模板源生成；Codex 和 AGY 在主文档内联同一分段并由公共构建器生成自己的元数据，不手写第二份业务流程。源码模板、三家宿主生成文件和索引同步，生成新鲜度由已有只读检查验证。清单或参数非法、分段缺失或生成内容过期时，按公共构建或只读检查报错，不跳过分段，也不手改生成文档掩盖错误。
 
 公开 Skill 名为 `plan-case-review`，内部 `PLAN_CASE_ADVERSARIAL_REVIEW` 沿用公共合同。消费者、阶段和宿主入口登记由既有构建规则管理；接口不足时报告准确缺口并停止相关依赖。
 

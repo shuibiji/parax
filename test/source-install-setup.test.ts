@@ -9,6 +9,7 @@ import {
     existsSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -218,6 +219,31 @@ describe("Git source installation", () => {
         expect(existsSync(join(env.HOME, ".parax/agy-runtime/bin/parax.ts"))).toBe(true);
         expect(existsSync(join(env.HOME, ".gemini/config/plugins/parax/skills/parax-plan/SKILL.md"))).toBe(true);
         expect(existsSync(join(source, ".agents"))).toBe(false);
+    });
+
+    test("rewrites the Claude runtime entries and review checklist", () => {
+        const skills = join(env.HOME, ".parax/runtime/skills");
+        const entries = readdirSync(skills).map(name => join(name, "SKILL.md"))
+            .filter(file => existsSync(join(skills, file)));
+        expect(entries).toHaveLength(29);
+        const files = [...entries, "review/checklist.md"];
+        expect(files.filter(file => readFileSync(join(skills, file), "utf8").includes("${PARAX_ROOT}"))).toEqual([]);
+    });
+
+    test("keeps development commands and their scripts in the checkout only", () => {
+        const checkout = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
+        for (const dir of [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]) {
+            const root = join(env.HOME, dir);
+            const installed = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+            for (const key of ["status", "eval:compare", "eval:list", "eval:summary", "test:select"]) {
+                const file = checkout.scripts[key].slice("bun ".length);
+                expect(existsSync(join(source, file))).toBe(true);
+                expect(existsSync(join(root, file)), file).toBe(false);
+                expect(installed.scripts).not.toHaveProperty(key);
+            }
+            expect(installed.scripts.build).toBe(checkout.scripts.build);
+            expect(existsSync(join(root, "scripts/pack-release.ts"))).toBe(true);
+        }
     });
 
     test("setup subprocesses use the temporary home for the Windows user profile", () => {

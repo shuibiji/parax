@@ -11,7 +11,9 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    rmdirSync,
     symlinkSync,
+    unlinkSync,
     writeFileSync,
 } from "node:fs";
 import {createRequire} from "node:module";
@@ -33,6 +35,7 @@ import {
     hostEnvironment,
     stripOwnedClaudeHooks,
     HOST_DIR,
+    hasFlatClaudeSkill,
     isLegacyParaxSkill,
     linkedSource,
     RUNTIME_OWNERSHIP_FILE,
@@ -42,7 +45,8 @@ import {
 } from "./lib/platform/host-install.ts";
 import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
-import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "./hosts";
+import {ALL_HOST_CONFIGS, getHostConfig} from "./hosts";
+import {copyRuntimeAsset} from "./scripts/pack-release.ts";
 import {codexSkillsRoot, hostConfigRoot} from "./lib/platform/skill-routing-files.ts";
 import {hasGeneratedHeader} from "./scripts/gen-skill-docs.ts";
 import {claudeRuntimePaths, externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
@@ -68,10 +72,9 @@ import {stopAllClaudeRecoveryWorkers} from "./lib/recovery/claude-recovery.ts";
 const REPO_ROOT = import.meta.dirname!;
 // 生成技能目录
 const SKILLS_DIR = join(REPO_ROOT, "skills");
-// 当前 ParaX 包版本
-const PACKAGE_VERSION = JSON.parse(
-    readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
-).version as string;
+// 当前 ParaX 包清单
+const PACKAGE = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8"));
+const PACKAGE_VERSION = PACKAGE.version as string;
 // Claude 宿主配置
 const CLAUDE_HOST = getHostConfig("claude");
 // Claude 持久运行时根目录
@@ -81,6 +84,8 @@ let CLAUDE_SKILLS_DIR: string;
 let CLAUDE_PLUGIN_ROOT: string;
 let CLAUDE_SETTINGS: string;
 let CODEX_HOME: string;
+let CODEX_SKILLS_DIR: string;
+let AGY_PLUGIN_ROOT: string;
 // Claude 插件规范源目录
 const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, HOST_DIR.CLAUDE_PLUGIN);
 // 旧版 Codex marketplace 运行时目录
@@ -245,17 +250,12 @@ function log(msg: string): void {
 }
 
 /**
- * 强制重建目标符号链接但不沿链接删除源
+ * 为已腾空的宿主入口建立链接
  * @param src 链接源路径
  * @param dst 链接目标路径
  */
-function linkForce(src: string, dst: string): void {
+function linkSkill(src: string, dst: string): void {
     mkdirSync(dirname(dst), {recursive: true});
-    try {
-        rmSync(dst, {recursive: true, force: true});
-    } catch {
-        // 目标不存在时直接创建链接
-    }
     symlinkSync(src, dst, process.platform === "win32" ? "junction" : undefined);
 }
 
@@ -279,17 +279,9 @@ function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
     for (const asset of host.runtimeRoot.globalSymlinks) {
         const source = join(REPO_ROOT, asset);
         if (existsSync(source)) {
-            copyForce(source, join(targetRoot, asset));
-        }
-    }
-    for (const [dir, files] of Object.entries(host.runtimeRoot.globalFiles ?? {})) {
-        const targetDir = join(targetRoot, dir);
-        mkdirSync(targetDir, {recursive: true});
-        for (const file of files) {
-            const source = join(REPO_ROOT, dir, file);
-            if (existsSync(source)) {
-                copyForce(source, join(targetDir, file));
-            }
+            const target = join(targetRoot, asset);
+            rmSync(target, {recursive: true, force: true});
+            copyRuntimeAsset(source, target, PACKAGE);
         }
     }
     // Skill 直接调用运行时升级脚本时也要使用安装器的版本目录
@@ -306,7 +298,7 @@ function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
 function copyRuntimeDependencies(targetRoot: string): void {
     const runtimeModules = join(targetRoot, "node_modules");
     rmSync(runtimeModules, {recursive: true, force: true});
-    const sourcePackage = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
+    const sourcePackage = PACKAGE as {
         dependencies?: Record<string, string>;
         optionalDependencies?: Record<string, string>;
     };
@@ -511,6 +503,17 @@ function isCurrentFlatClaudeSkill(skillDir: string): boolean {
 }
 
 /**
+ * 摘掉旧入口链接，目录里有用户资料时保留目录
+ * @param directory 已认领的旧技能目录
+ */
+function removeLegacySkill(directory: string): void {
+    unlinkSync(join(directory, "SKILL.md"));
+    if (readdirSync(directory).length === 0) {
+        rmdirSync(directory);
+    }
+}
+
+/**
  * 删除能够证明归属 ParaX 的旧平铺 Claude 技能
  */
 function removeOwnedClaudeSkills(): void {
@@ -522,38 +525,26 @@ function removeOwnedClaudeSkills(): void {
             continue;
         }
         const target = join(CLAUDE_SKILLS_DIR, entry);
-        if (isCurrentFlatClaudeSkill(target) || isLegacyParaxSkill(target)) {
-            rmSync(target, {recursive: true, force: true});
+        if (isCurrentFlatClaudeSkill(target)) {
+            unlinkSync(target);
+        } else if (isLegacyParaxSkill(target)) {
+            removeLegacySkill(target);
         }
     }
 }
 
 /**
- * 在目标缺失或确属 ParaX 时建立插件链接
- * @param src 插件源路径
- * @param dst 插件目标路径
+ * 旧插件目录仅含受管入口时才可让出插件位置
  */
-function linkOwnedPlugin(src: string, dst: string): void {
-    if (pathEntryExists(dst) && !isCurrentClaudePlugin(dst) && !isLegacyParaxSkill(dst)) {
+function assertClaudePluginAvailable(): void {
+    if (!pathEntryExists(CLAUDE_PLUGIN_ROOT) || isCurrentClaudePlugin(CLAUDE_PLUGIN_ROOT)) {
+        return;
+    }
+    if (!isLegacyParaxSkill(CLAUDE_PLUGIN_ROOT) || readdirSync(CLAUDE_PLUGIN_ROOT).length !== 1) {
         throw new Error(
-            `refusing to replace foreign Claude plugin at ${dst}; move it before setup`,
+            `refusing to replace foreign Claude plugin at ${CLAUDE_PLUGIN_ROOT}; move it before setup`,
         );
     }
-    linkForce(src, dst);
-}
-
-/**
- * 在目标缺失或确属 ParaX 时建立 Codex Skill 链接
- * @param src Skill 源路径
- * @param dst Skill 目标路径
- */
-function linkOwnedCodexSkill(src: string, dst: string): void {
-    if (pathEntryExists(dst) && !isOwnedCodexSkill(dst, dirname(src))) {
-        throw new Error(
-            `refusing to replace foreign Codex skill at ${dst}; move it before setup`,
-        );
-    }
-    linkForce(src, dst);
 }
 
 /**
@@ -562,24 +553,16 @@ function linkOwnedCodexSkill(src: string, dst: string): void {
  */
 function assertSkillsAvailable(host: HostConfig): void {
     if (host.name === "agy") {
-        assertAgyPluginAvailable();
+        assertAgyPluginAvailable(AGY_PLUGIN_ROOT);
         return;
     }
     if (host.name === "claude") {
-        if (
-            pathEntryExists(CLAUDE_PLUGIN_ROOT)
-            && !isCurrentClaudePlugin(CLAUDE_PLUGIN_ROOT)
-            && !isLegacyParaxSkill(CLAUDE_PLUGIN_ROOT)
-        ) {
-            throw new Error(
-                `refusing to replace foreign Claude plugin at ${CLAUDE_PLUGIN_ROOT}; move it before setup`,
-            );
-        }
+        assertClaudePluginAvailable();
         for (const name of installableClaudeSkills()) {
             const legacyName = externalSkillName(name);
             const target = join(CLAUDE_SKILLS_DIR, legacyName);
             if (
-                pathEntryExists(target)
+                hasFlatClaudeSkill(target)
                 && !isCurrentFlatClaudeSkill(target)
                 && !isLegacyParaxSkill(target)
             ) {
@@ -591,7 +574,6 @@ function assertSkillsAvailable(host: HostConfig): void {
         return;
     }
 
-    const hostSkills = codexSkillsRoot(CODEX_HOME);
     const codexEnv = hostEnvironment("codex");
     if (codexEnv) {
         const legacyPaths = codexPluginPaths(
@@ -621,7 +603,7 @@ function assertSkillsAvailable(host: HostConfig): void {
 
     const canonical = isOwnedRuntime(host) ? join(runtimeRoot(host), HOST_DIR.CODEX_SKILLS) : null;
     for (const {externalName} of installableCodexSkills(host)) {
-        const target = join(hostSkills, externalName);
+        const target = join(CODEX_SKILLS_DIR, externalName);
         if (pathEntryExists(target) && !isOwnedCodexSkill(target, canonical)) {
             throw new Error(
                 `refusing to replace foreign Codex skill at ${target}; move it before setup`,
@@ -650,12 +632,6 @@ export function rewriteClaudeSkill(
  * @param pluginRoot 规范插件根目录
  */
 function writeClaudePluginManifest(pluginRoot: string): void {
-    const metadata = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
-        version?: unknown;
-    };
-    if (!isReleaseVersion(metadata.version)) {
-        throw new Error("package.json must contain a valid version");
-    }
     const manifestDir = join(pluginRoot, ".claude-plugin");
     mkdirSync(manifestDir, {recursive: true});
     writeFileSync(
@@ -663,7 +639,7 @@ function writeClaudePluginManifest(pluginRoot: string): void {
         JSON.stringify({
             name: "parax",
             description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
-            version: metadata.version,
+            version: PACKAGE_VERSION,
         }, null, 2) + "\n",
         "utf8",
     );
@@ -690,6 +666,7 @@ function installClaudeSkills(): number {
             rewriteClaudeSkill(readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8")),
             "utf8",
         );
+        copyFileSync(join(canonical, "SKILL.md"), join(CLAUDE_RUNTIME_ROOT, "skills", name, "SKILL.md"));
         const sections = join(SKILLS_DIR, name, "sections");
         if (existsSync(sections)) {
             for (const file of readdirSync(sections)) {
@@ -709,8 +686,17 @@ function installClaudeSkills(): number {
         installed++;
     }
 
+    const checklist = join(CLAUDE_RUNTIME_ROOT, "skills/review/checklist.md");
+    if (existsSync(checklist)) {
+        writeFileSync(checklist, rewriteClaudeSkill(readFileSync(checklist, "utf8")));
+    }
     rmSync(join(CLAUDE_RUNTIME_ROOT, HOST_DIR.CLAUDE_SKILLS), {recursive: true, force: true});
-    linkOwnedPlugin(CLAUDE_CANONICAL_PLUGIN_ROOT, CLAUDE_PLUGIN_ROOT);
+    if (isCurrentClaudePlugin(CLAUDE_PLUGIN_ROOT)) {
+        unlinkSync(CLAUDE_PLUGIN_ROOT);
+    } else if (isLegacyParaxSkill(CLAUDE_PLUGIN_ROOT)) {
+        removeLegacySkill(CLAUDE_PLUGIN_ROOT);
+    }
+    linkSkill(CLAUDE_CANONICAL_PLUGIN_ROOT, CLAUDE_PLUGIN_ROOT);
     removeOwnedClaudeSkills();
     return installed;
 }
@@ -825,7 +811,7 @@ function installGeneratedHost(host: HostConfig): void {
     const installation = installationForHost(host);
     const root = runtimeRoot(host);
     const agy = host.name === "agy";
-    const hostSkills = agy ? join(agyPluginRoot(), "skills") : codexSkillsRoot(CODEX_HOME);
+    const hostSkills = agy ? join(AGY_PLUGIN_ROOT, "skills") : CODEX_SKILLS_DIR;
     const buildRoot = mkdtempSync(join(tmpdir(), `parax-${host.name}-build-`));
     try {
         log(`parax: building ${host.name} skills...`);
@@ -861,7 +847,7 @@ function installGeneratedHost(host: HostConfig): void {
 
         const generated = join(buildRoot, host.hostSubdir);
         if (agy) {
-            const plugin = agyPluginRoot();
+            const plugin = AGY_PLUGIN_ROOT;
             copyFileSync(join(root, RUNTIME_OWNERSHIP_FILE), join(generated, RUNTIME_OWNERSHIP_FILE));
             copyForce(generated, plugin);
             log(`parax: installed AGY plugin at ${plugin}`);
@@ -877,7 +863,7 @@ function installGeneratedHost(host: HostConfig): void {
         for (const entry of readdirSync(hostSkills)) {
             const target = join(hostSkills, entry);
             if (entry.startsWith("parax-") && isOwnedCodexSkill(target, canonicalRoot)) {
-                rmSync(target, {recursive: true, force: true});
+                unlinkSync(target);
             }
         }
 
@@ -889,7 +875,7 @@ function installGeneratedHost(host: HostConfig): void {
             }
             const canonical = join(canonicalRoot, externalName);
             copyForce(generatedSkill, canonical);
-            linkOwnedCodexSkill(canonical, join(hostSkills, externalName));
+            linkSkill(canonical, join(hostSkills, externalName));
             linked++;
         }
 
@@ -941,12 +927,12 @@ function installFor(host: HostConfig): void {
 }
 
 /**
- * 检查宿主命令或别名是否可用
+ * 检查宿主命令是否可用
  * @param host 宿主配置
  * @returns 宿主命令是否位于 PATH
  */
 function hostCliAvailable(host: HostConfig): boolean {
-    return [host.cliCommand, ...(host.cliAliases ?? [])].some(cliOnPath);
+    return cliOnPath(host.cliCommand);
 }
 
 /**
@@ -963,6 +949,10 @@ async function installTargets(targets: readonly HostConfig[], repair: boolean): 
     }
     if (targets.some(host => host.name === "codex")) {
         CODEX_HOME = hostConfigRoot("codex");
+        CODEX_SKILLS_DIR = codexSkillsRoot(CODEX_HOME);
+    }
+    if (targets.some(host => host.name === "agy")) {
+        AGY_PLUGIN_ROOT = agyPluginRoot();
     }
     await withFileLockAsync(SETUP_TRANSACTION_TARGET, "parax setup", async () => {
         const chromium = repair ? "skipped" : ensureBrowserChromium(REPO_ROOT);
@@ -1095,7 +1085,7 @@ async function main(): Promise<void> {
     } else if (hostArg === "both") {
         targets = [getHostConfig("claude"), getHostConfig("codex")];
     } else {
-        targets = [getHostConfig(resolveHostArg(hostArg))];
+        targets = [getHostConfig(hostArg)];
     }
 
     chooseCodexModel(targets, modelArg);

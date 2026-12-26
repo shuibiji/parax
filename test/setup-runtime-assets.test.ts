@@ -25,14 +25,7 @@ function runtimeProblems(setup: string, hosts: readonly HostConfig[]): string[] 
         problems.push("setup does not copy assets from the selected host config");
     }
     for (const host of hosts) {
-        // 两种声明方式都算声明了运行时资源
         const declared = new Set<string>(host.runtimeRoot.globalSymlinks);
-        for (const [directory, files] of Object.entries(host.runtimeRoot.globalFiles ?? {})) {
-            declared.add(directory);
-            for (const file of files) {
-                declared.add(join(directory, file));
-            }
-        }
         for (const asset of ["assets", "bin", "hosts", "lib", "hooks", "package.json"]) {
             if (!declared.has(asset)) {
                 problems.push(`${host.name} runtime lacks ${asset}`);
@@ -62,10 +55,7 @@ describe("declarative host runtime assets", () => {
         const mutated: HostConfig = {
             ...claude,
             runtimeRoot: {
-                ...claude.runtimeRoot,
                 globalSymlinks: claude.runtimeRoot.globalSymlinks.filter((asset) => asset !== "assets"),
-                globalFiles: Object.fromEntries(Object.entries(claude.runtimeRoot.globalFiles ?? {})
-                    .filter(([directory]) => directory !== "assets")),
             },
         };
         expect(mutated.runtimeRoot.globalSymlinks).not.toEqual(claude.runtimeRoot.globalSymlinks);

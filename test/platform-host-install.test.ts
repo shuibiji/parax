@@ -14,7 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {isOwnedRuntimeRoot} from "../lib/platform/host-install.ts";
+import {isLegacyParaxSkill, isOwnedRuntimeRoot} from "../lib/platform/host-install.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -137,6 +137,17 @@ describe("platform runtime ownership marker", () => {
             .filter((item) => item.owned)
             .map((item) => item.index);
         expect(accepted).toEqual([]);
+    });
+
+    test("recognizes a legacy skill only inside a real directory", () => {
+        const root = temporaryRoot();
+        const directory = join(root, "personal");
+        const entry = join(root, "parax-plan");
+        mkdirSync(directory);
+        symlinkSync(join(ROOT, "skills/plan/SKILL.md"), join(directory, "SKILL.md"), "file");
+        symlinkSync(directory, entry, "junction");
+        expect(isLegacyParaxSkill(directory)).toBe(true);
+        expect(isLegacyParaxSkill(entry)).toBe(false);
     });
 
     test("does not infer ownership from a markerless legacy symlink", () => {

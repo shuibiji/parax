@@ -3,7 +3,7 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {lstatSync, readFileSync, readlinkSync} from "node:fs";
+import {lstatSync, readFileSync, readdirSync, readlinkSync} from "node:fs";
 import {homedir} from "node:os";
 import {delimiter, dirname, isAbsolute, join, resolve} from "node:path";
 import type {HostConfig} from "../../scripts/host-config.ts";
@@ -263,20 +263,31 @@ export function linkedSource(path: string): string | null {
 }
 
 /**
- * 从旧版技能链接中提取来源包目录
- * @param skillDir 技能目录
+ * 平铺技能迁移后只剩用户资料的目录不再占用技能入口
+ * @param skillDir 平铺技能路径
  */
-export function legacySkillRoot(skillDir: string): string | undefined {
-    const source = linkedSource(join(skillDir, "SKILL.md"));
-    return source?.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/)?.[1];
+export function hasFlatClaudeSkill(skillDir: string): boolean {
+    try {
+        if (!lstatSync(skillDir).isDirectory()) {
+            return true;
+        }
+    } catch {
+        return false;
+    }
+    const entries = readdirSync(skillDir);
+    return entries.length === 0 || entries.includes("SKILL.md");
 }
 
 /**
- * 判断旧版技能链接是否来自 ParaX 包
+ * 只认领真实目录中指向 ParaX 包的旧版技能链接
  * @param skillDir 技能目录
  */
 export function isLegacyParaxSkill(skillDir: string): boolean {
-    const root = legacySkillRoot(skillDir);
+    if (!lstatSync(skillDir, {throwIfNoEntry: false})?.isDirectory()) {
+        return false;
+    }
+    const source = linkedSource(join(skillDir, "SKILL.md"));
+    const root = source?.match(/^(.*)[/\\]skills[/\\][^/\\]+[/\\]SKILL\.md$/)?.[1];
     return root !== undefined && readParaxPackageName(root) !== null;
 }
 
@@ -347,9 +358,9 @@ export function agyPluginRoot(): string {
 
 /**
  * 拒绝覆盖同名的第三方插件
+ * @param root AGY 插件目录
  */
-export function assertAgyPluginAvailable(): void {
-    const root = agyPluginRoot();
+export function assertAgyPluginAvailable(root: string): void {
     if (pathEntryExists(root) && !isOwnedRuntimeRoot(root, "agy")) {
         throw new Error(`refusing to replace foreign AGY plugin at ${root}; move it before setup`);
     }

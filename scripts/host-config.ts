@@ -24,8 +24,6 @@ export interface HostConfig {
     displayName: string;
     // 探测宿主安装状态的命令
     cliCommand: string;
-    // 可选命令别名
-    cliAliases?: string[];
     // 没有指定模型时使用的模型类别
     defaultModel: Model;
 
@@ -58,15 +56,11 @@ export interface HostConfig {
 
     // 渲染后按顺序执行的路径替换
     pathRewrites: Array<{from: string; to: string}>;
-    // 工具名称替换
-    toolRewrites?: Record<string, string>;
 
     // 运行时资产配置
     runtimeRoot: {
         // 安装时复制的运行时资源清单
         globalSymlinks: string[];
-        // 目录对应的显式文件清单
-        globalFiles?: Record<string, string[]>;
     };
 
     // 宿主安装行为
@@ -108,11 +102,6 @@ export function validateHostConfig(config: HostConfig): string[] {
     }
     if (!CLI_REGEX.test(config.cliCommand)) {
         errors.push(`cliCommand '${config.cliCommand}' must start with a lowercase letter and contain only lowercase letters, digits, underscores, or hyphens`);
-    }
-    for (const alias of config.cliAliases ?? []) {
-        if (!CLI_REGEX.test(alias)) {
-            errors.push(`cliAlias '${alias}' must start with a lowercase letter and contain only lowercase letters, digits, underscores, or hyphens`);
-        }
     }
     if (!(ALL_MODEL_NAMES as readonly string[]).includes(config.defaultModel)) {
         errors.push(`defaultModel '${config.defaultModel}' is not a known model`);

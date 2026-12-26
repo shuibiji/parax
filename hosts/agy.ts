@@ -27,7 +27,6 @@ const agy: HostConfig = {
         {from: ".claude/skills", to: ".gemini/config/plugins/parax/skills"},
         {from: "CLAUDE.md", to: "AGENTS.md"},
     ],
-    toolRewrites: {},
     runtimeRoot: {
         globalSymlinks: [...RUNTIME_ASSETS],
     },

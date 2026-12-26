@@ -10,7 +10,6 @@ const codex: HostConfig = {
     skillPrefix: "$parax-",
     displayName: "OpenAI Codex CLI",
     cliCommand: "codex",
-    cliAliases: [],
     defaultModel: "gpt",
 
     globalRoot: ".codex/parax",
@@ -33,7 +32,6 @@ const codex: HostConfig = {
         {from: ".claude/skills", to: ".agents/skills"},
         {from: "CLAUDE.md", to: "AGENTS.md"},
     ],
-    toolRewrites: {},
 
     runtimeRoot: {
         // 安装时将声明的运行时资源复制到持久目录

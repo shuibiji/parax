@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ALL_HOST_CONFIGS, getHostConfig, resolveHostArg} from "../hosts";
+import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
 import {validateAllConfigs, validateHostConfig} from "../scripts/host-config.ts";
 import {reconcileClaudeOrphans, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {
@@ -44,28 +44,17 @@ describe("host configuration registry", () => {
         expect(errors.some((e) => e.includes("linkingStrategy"))).toBe(true);
     });
 
-    test("rejects unknown hosts and resolves registered aliases", () => {
+    test("resolves registered host names and rejects unknown hosts", () => {
         expect(() => getHostConfig("clade")).toThrow(/Valid hosts: claude, codex, agy/);
-        expect(resolveHostArg("codex")).toBe("codex");
-        expect(resolveHostArg("agy")).toBe("agy");
-        expect(() => resolveHostArg("gpt")).toThrow(/Unknown host/);
-        // 三个宿主都没有登记别名，临时登记一个验证别名解析
-        const codex = getHostConfig("codex");
-        const aliases = codex.cliAliases;
-        codex.cliAliases = ["agents"];
-        try {
-            expect(resolveHostArg("agents")).toBe("codex");
-        } finally {
-            codex.cliAliases = aliases;
-        }
+        expect(getHostConfig("codex").name).toBe("codex");
+        expect(getHostConfig("agy").name).toBe("agy");
+        expect(() => getHostConfig("gpt")).toThrow(/Unknown host/);
     });
 
     test("rejects prototype-chain property names as hosts", () => {
         // 原型链名称不得绕过宿主注册表校验
         for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
             expect(() => getHostConfig(name), `getHostConfig("${name}") accepted a prototype property`)
-                .toThrow(/Unknown host/);
-            expect(() => resolveHostArg(name), `resolveHostArg("${name}") accepted a prototype property`)
                 .toThrow(/Unknown host/);
         }
     });

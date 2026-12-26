@@ -10,6 +10,8 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    rmdirSync,
+    unlinkSync,
 } from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
@@ -55,6 +57,7 @@ import {
     runtimeRoot,
     type ClaudeSettings,
     HOST_DIR,
+    hostEnvironment,
     isLegacyParaxSkill,
     linkedSource,
     PARAX_PACKAGE_NAME,
@@ -129,7 +132,12 @@ function ownedClaudeSkills(skillsDir: string, owned: boolean): string[] {
     return readdirSync(skillsDir)
         .filter((entry) => entry === "parax" || entry.startsWith("parax-"))
         .map((entry) => join(skillsDir, entry))
-        .filter((path) => (owned && isCurrentClaudeSkill(path)) || isLegacyParaxSkill(path));
+        .flatMap((path) => {
+            if (owned && isCurrentClaudeSkill(path)) {
+                return [path];
+            }
+            return isLegacyParaxSkill(path) ? [join(path, "SKILL.md")] : [];
+        });
 }
 
 /**
@@ -395,6 +403,8 @@ function collectTargets(options: {
 }) {
     const {agyOnly, keepState, stateDir, claudeConfigDir, codexHome} = options;
     const targets: string[] = [];
+    const links = new Set<string>();
+    const legacyDirs = new Set<string>();
     const agy = getHostConfig("agy");
     const plugin = agyPluginRoot();
     const protectedPaths = [HOME, claudeConfigDir, codexHome, hostConfigRoot("agy"), plugin, process.cwd()];
@@ -417,13 +427,21 @@ function collectTargets(options: {
     collectRuntime(plugin, "agy");
     collectRuntime(runtimeRoot(agy), "agy");
     if (agyOnly) {
-        return {targets, legacyCodexOwned: false};
+        return {targets, links, legacyDirs, legacyCodexOwned: false};
     }
     const skills = codexSkillsRoot(codexHome);
     const claudeOwned = collectRuntime(CLAUDE_RUNTIME, "claude");
     const codexOwned = collectRuntime(CODEX_RUNTIME, "codex");
     const legacyCodexOwned = collectRuntime(LEGACY_CODEX_RUNTIME, "codex");
-    targets.unshift(...ownedClaudeSkills(join(claudeConfigDir, "skills"), claudeOwned), ...ownedCodexSkills(skills, codexOwned ? join(CODEX_RUNTIME, HOST_DIR.CODEX_SKILLS) : null));
+    for (const link of ownedClaudeSkills(join(claudeConfigDir, "skills"), claudeOwned)) {
+        links.add(link);
+        if (basename(link) === "SKILL.md" && readdirSync(dirname(link)).length === 1) {
+            legacyDirs.add(dirname(link));
+        }
+    }
+    for (const link of ownedCodexSkills(skills, codexOwned ? join(CODEX_RUNTIME, HOST_DIR.CODEX_SKILLS) : null)) {
+        links.add(link);
+    }
     const windows = process.platform === "win32";
     const defaultRoot = join(HOME, ".parax", "install");
     const installRoot = !windows && process.env.PARAX_INSTALL_ROOT ? resolve(process.env.PARAX_INSTALL_ROOT) : defaultRoot;
@@ -490,7 +508,7 @@ function collectTargets(options: {
     } else if (keepState && existsSync(recoveryPaths().root)) {
         targets.push(recoveryPaths().root);
     }
-    return {targets: [...new Set(targets)], legacyCodexOwned};
+    return {targets: [...new Set([...links, ...legacyDirs, ...targets])], links, legacyDirs, legacyCodexOwned};
 }
 
 /**
@@ -592,7 +610,7 @@ async function main(): Promise<void> {
     }
 
     const daemons = agyOnly ? [] : collectDaemons(stateDir);
-    const {targets, legacyCodexOwned} = collectTargets({agyOnly, keepState, stateDir, claudeConfigDir, codexHome});
+    const {targets, links, legacyDirs, legacyCodexOwned} = collectTargets({agyOnly, keepState, stateDir, claudeConfigDir, codexHome});
     let hookCount = 0;
     if (!agyOnly) {
         hookCount = ownedHookCount(settingsPath);
@@ -609,7 +627,8 @@ async function main(): Promise<void> {
 
     const preview = daemons.map((daemon) => `Stop ${daemon.label} (${daemon.stateFile})`);
     preview.push(...targets);
-    const pluginId = legacyCodexOwned && (Bun.which("codex") || existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME)))
+    const codexEnv = legacyCodexOwned ? hostEnvironment("codex") : null;
+    const pluginId = legacyCodexOwned && (codexEnv || existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME)))
         ? codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY) : null;
     if (pluginId) {
         preview.push(`Codex plugin registration ${pluginId}`);
@@ -675,9 +694,12 @@ async function main(): Promise<void> {
             );
             process.exitCode = 1;
         }
+        if (!codexEnv) {
+            return failPluginRemoval("Codex CLI is unavailable to remove the legacy marketplace registration");
+        }
         let result;
         try {
-            result = removeCodexPlugin(LEGACY_CODEX_RUNTIME, LEGACY_CODEX_PLUGIN_IDENTITY, ROOT);
+            result = removeCodexPlugin(LEGACY_CODEX_RUNTIME, LEGACY_CODEX_PLUGIN_IDENTITY, ROOT, codexEnv);
         } catch (error) {
             return failPluginRemoval((error as Error).message);
         }
@@ -705,7 +727,16 @@ async function main(): Promise<void> {
     }
     for (const target of targets) {
         try {
-            rmSync(target, {recursive: true, force: true});
+            if (links.has(target)) {
+                unlinkSync(target);
+            } else if (legacyDirs.has(target)) {
+                if (readdirSync(target).length > 0) {
+                    continue;
+                }
+                rmdirSync(target);
+            } else {
+                rmSync(target, {recursive: true, force: true});
+            }
             removed++;
         } catch (error) {
             failed++;

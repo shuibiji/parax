@@ -132,6 +132,7 @@ function routingSection(host: RoutingHost, content: string | null): string[] | n
         code: () => "",
         blockquote: () => "",
         listItem: (text) => `${text}\n`,
+        td: (text) => `${text}\n`,
         paragraph: (text) => `${text}\n`,
     }).split("\0");
     const section = sections.slice(1).find((part) => /^## Skill routing\b/.test(part));

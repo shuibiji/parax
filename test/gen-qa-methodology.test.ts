@@ -50,9 +50,6 @@ describe("gen-qa-methodology", () => {
             if (name !== "claude") {
                 text = applyPathRewrites(rewriteCrossSkillPaths(text, host), host);
             }
-            for (const [from, to] of Object.entries(host.toolRewrites ?? {})) {
-                text = text.replaceAll(from, to);
-            }
             if (name === "claude") {
                 text = rewriteClaudeSkillInvocations(text, ["review"]);
             } else if (name === "codex") {
@@ -86,10 +83,14 @@ describe("gen-qa-methodology", () => {
             }
             const commands = [...genQaMethodology(mode).matchAll(/```bash\n([\s\S]*?)```|`([^`\n]*parax-qa-run\.ts[^`\n]* read)`/g)]
                 .map((match) => match[1] ?? match[2]!);
-            const expected: [string, string?][] = mode === "baseline"
-                ? [["list"], ["init", "QA_INIT_INPUT"], ["record", "QA_RECORD_INPUT"], ["read"], ["finalize"]]
-                : mode === "repair" ? [["annotate", "QA_ANNOTATION_INPUT"], ["read"]]
-                    : [["init", "SHIP_QA_INIT_INPUT"], ["record", "SHIP_QA_RECORD_INPUT"], ["read"], ["finalize"]];
+            let expected: [string, string?][];
+            if (mode === "baseline") {
+                expected = [["list"], ["init", "QA_INIT_INPUT"], ["record", "QA_RECORD_INPUT"], ["read"], ["finalize"]];
+            } else if (mode === "repair") {
+                expected = [["annotate", "QA_ANNOTATION_INPUT"], ["read"]];
+            } else {
+                expected = [["init", "SHIP_QA_INIT_INPUT"], ["record", "SHIP_QA_RECORD_INPUT"], ["read"], ["finalize"]];
+            }
             expect(commands).toHaveLength(expected.length);
             for (const [index, [action, input]] of expected.entries()) {
                 const shell = `QA_RUN_DIR="$1"\nSHIP_QA_RUN_DIR="$2"\n${commands[index]}`;

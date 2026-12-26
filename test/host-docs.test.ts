@@ -291,9 +291,8 @@ describe("Codex metadata", () => {
 });
 
 describe("paths", () => {
-    test("AGY uses plugin skills and its own runtime without tool substitutions", () => {
+    test("AGY uses plugin skills and its own runtime", () => {
         const host = getHostConfig("agy");
-        expect(host.toolRewrites).toEqual({});
         expect(rewriteCrossSkillPaths("${PARAX_ROOT}/skills/plan/SKILL.md", host))
             .toBe("${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}/parax-plan/SKILL.md");
         expect(applyPathRewrites("Read ${PARAX_ROOT}/bin/parax-agent.ts and CLAUDE.md", host))

@@ -281,7 +281,7 @@ describe("release archive parax doctor", () => {
         expect(output(result)).toContain("Codex second voice is not installed; install the Codex CLI manually");
         expect(result.stdout).toContain("Installed hosts: claude");
         expect(result.stdout).toContain(`Claude Code runtime ${packageVersion}`);
-        expect(result.stdout).toContain("runtime assets 16/16");
+        expect(result.stdout).toContain("runtime assets 18/18");
         expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
         expect(result.stdout).toContain("legacy flat skill registrations absent");
         expect(result.stdout).toContain("skills 29/29");
@@ -289,6 +289,34 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("settings hook copy absent");
         expect(result.stdout).toContain("HEALTHY");
     });
+
+    test("reports a missing upgrade entry and its missing Clack dependency", () => {
+        const value = fixture("upgrade-assets");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const runtime = join(value.home, ".parax/runtime");
+        rmSync(join(runtime, "bin/parax-upgrade.ts"));
+        rmSync(join(runtime, "node_modules/@clack/core"), {recursive: true});
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode, output(result)).toBe(1);
+        expect(result.stdout).toContain("runtime asset missing: bin/parax-upgrade.ts");
+        expect(result.stdout).toContain(`runtime asset missing: ${join("node_modules", "@clack/core", "package.json")}`);
+        expect(result.stdout).toContain("runtime assets 16/18");
+        expect(result.stdout).toContain("Repair: parax setup --repair");
+    }, 30_000);
+
+    test("reports the installed package version when the ownership marker disagrees", () => {
+        const value = fixture("version-mismatch");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const file = join(value.home, ".parax/runtime/package.json");
+        writeFileSync(file, JSON.stringify({...JSON.parse(readFileSync(file, "utf8")), version: "0.9.0"}));
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode, output(result)).toBe(1);
+        expect(result.stdout).toContain(`Claude Code runtime package.json version 0.9.0 differs from ownership marker version ${packageVersion}`);
+        expect(result.stdout).not.toContain(`[ok] Claude Code runtime ${packageVersion}`);
+        expect(result.stdout).toContain("Repair: parax setup --repair");
+    }, 30_000);
 
     test("reports a healthy Codex installation and checks generated metadata", () => {
         const value = fixture("healthy-codex");
@@ -300,7 +328,7 @@ describe("release archive parax doctor", () => {
         expect(result.exitCode, output(result)).toBe(0);
         expect(result.stdout).toContain("Installed hosts: codex");
         expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
-        expect(result.stdout).toContain("runtime assets 16/16");
+        expect(result.stdout).toContain("runtime assets 18/18");
         expect(result.stdout).toContain("Codex legacy recursive runtime absent");
         expect(result.stdout).toContain("Codex legacy plugin registration absent");
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
@@ -345,20 +373,34 @@ describe("release archive parax doctor", () => {
             writeFileSync(join(linux, "wslpath"), `#!/bin/sh
 case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2" ;; esac\n`, {mode: 0o755});
             writeFileSync(join(linux, "codex"), `#!/bin/sh\necho '{"marketplaces":[],"installed":[]}'\n`, {mode: 0o755});
-            value.env.PATH = `${windows}:${linux}:${process.env.PATH}`;
+            for (const host of ["claude", "agy"]) {
+                symlinkSync(join(windows, "codex"), join(windows, host));
+            }
+            const path = (process.env.PATH ?? "").split(delimiter)
+                .filter(dir => dir && !Bun.which("claude", {PATH: dir}) && !Bun.which("agy", {PATH: dir}));
+            value.env.PATH = [windows, linux, ...path].join(delimiter);
             writeFileSync(join(value.env.CODEX_HOME, "config.toml"), "");
             const before = doctorWithoutWrites(value);
             expect(before.exitCode, output(before)).toBe(0);
             expect(before.stdout).toContain("NOT INSTALLED");
-            const installed = setup(value, "codex");
+            const installed = setup(value, "all");
             expect(installed.exitCode, output(installed)).toBe(0);
             expect(installed.stdout).toContain("OpenAI Codex CLI: ready");
             const repair = parax(value, "setup", "--repair", "--quiet");
             expect(repair.exitCode, output(repair)).toBe(0);
             expect(repair.stdout).toContain("OpenAI Codex CLI: ready");
+            withParaxDb(value.env.PARAX_STATE_ROOT, db => withTransaction(db, () => {
+                db.run(`INSERT INTO parax_agents VALUES
+                    ('a1','u','t','u','t','claude','Claude','a3',NULL,NULL,0),
+                    ('a2','u','t','u','t','codex','Codex','a1',NULL,NULL,0),
+                    ('a3','u','t','u','t','agy','AGY','a2',NULL,NULL,0)`);
+            }));
             const checked = doctorWithoutWrites(value);
             expect(checked.exitCode, output(checked)).toBe(0);
             expect(checked.stdout).toContain("Codex legacy plugin registration absent");
+            expect(checked.stdout).toContain("AGY CLI not detected");
+            expect(checked.stdout).toContain("AGY second voice is not installed");
+            expect(checked.stdout).toContain("Claude second voice is not installed");
             expect(existsSync(join(value.home, "invoked"))).toBe(false);
         }, 30_000);
     }

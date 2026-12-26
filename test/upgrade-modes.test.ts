@@ -19,7 +19,7 @@ import {delimiter, join} from "node:path";
 import {writeBrowserState} from "../lib/browser/browser-state.ts";
 import {isProcessAlive} from "../lib/platform/process.ts";
 
-import {releaseServer} from "./helpers/fixture-dirs.ts";
+import {packFixture, releaseServer} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -110,16 +110,17 @@ function fixture(prefix: string): Fixture {
  * 写入可被生产所有权检查识别的旧运行时
  * @param fx 生命周期夹具
  * @param installation 安装来源记录
+ * @param version 旧运行时的版本
  */
-function writeOldRuntime(fx: Fixture, installation: Record<string, string>): void {
+function writeOldRuntime(fx: Fixture, installation: Record<string, string>, version = PACKAGE.version): void {
     writeFileSync(join(fx.runtime, "package.json"), JSON.stringify({
         name: PACKAGE.name,
-        version: PACKAGE.version,
+        version,
         description: PACKAGE.description,
     }, null, 2));
     writeFileSync(join(fx.runtime, ".parax-owned.json"), JSON.stringify({
         package: PACKAGE.name,
-        version: PACKAGE.version,
+        version,
         host: "claude",
         installation,
     }, null, 2));
@@ -407,6 +408,61 @@ describe("installation-mode preserving upgrade", () => {
             rmSync(fx.sandbox, {recursive: true, force: true});
         }
     });
+
+    test("rejects a relative upgrade state root without changing the working directory", () => {
+        const fx = fixture("pu-relative-");
+        try {
+            writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
+            prepareRelease(fx);
+            fx.env.PARAX_STATE_ROOT = "relative";
+            const result = run(fx, [process.execPath, UPGRADE, "--version", REMOTE_VERSION]);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("ParaX state root must be absolute");
+            expect(existsSync(join(fx.sandbox, "relative"))).toBe(false);
+            expect(readFileSync(join(fx.runtime, "runtime-sentinel"), "utf8")).toBe("old\n");
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
+    if (process.platform === "linux") {
+        test("a Windows Codex shim cannot remove the legacy marketplace during upgrade", () => {
+            const fx = fixture("pu-wsl-");
+            try {
+                writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
+                prepareRelease(fx);
+                const legacy = secondRuntime(fx, "0.9.0", true);
+                mkdirSync(join(legacy, "codex-marketplace"));
+                writeFileSync(join(fx.fakeBin, "wslpath"), "#!/bin/sh\nprintf '%s\\n' 'C:\\commands'\n", {mode: 0o755});
+                symlinkSync(process.execPath, join(fx.fakeBin, "codex"));
+                const result = Bun.spawnSync([process.execPath, UPGRADE, "--version", REMOTE_VERSION], {
+                    cwd: fx.sandbox, env: {...fx.env, PATH: fx.fakeBin},
+                });
+                expect(result.exitCode).toBe(1);
+                expect(result.stderr.toString()).toContain("Install Codex CLI before upgrading");
+                expect(existsSync(join(legacy, "codex-marketplace"))).toBe(true);
+            } finally {
+                rmSync(fx.sandbox, {recursive: true, force: true});
+            }
+        });
+    }
+
+    test("a whitespace state root reaches the real Claude repair and home upgrade notice", () => {
+        const fx = fixture("pu-real-repair-");
+        try {
+            writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl}, "0.9.0");
+            packFixture(fx.sandbox, fx.env);
+            fx.env.PARAX_STATE_ROOT = "   ";
+            const result = run(fx, [process.execPath, UPGRADE]);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.stdout).toContain(`PARAX_UPGRADE_OK release 0.9.0 ${PACKAGE.version}`);
+            expect(existsSync(join(fx.runtime, "claude-plugin/skills/plan/SKILL.md"))).toBe(true);
+            expect(readFileSync(join(fx.env.HOME, ".parax/just-upgraded-from"), "utf8")).toBe("0.9.0\n");
+            expect(existsSync(join(fx.sandbox, "   "))).toBe(false);
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    }, 30_000);
 
     test.each([["", false], ["   ", false], ["   ", true]] as const)("blank state root %j uses home for upgrade notices (force: %s)", (blank, force) => {
         const fx = fixture("pu-state-");

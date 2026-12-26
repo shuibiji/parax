@@ -132,6 +132,14 @@ describe("Skill routing files", () => {
         );
     });
 
+    test.each(["claude", "codex", "agy"] as const)("reads all %s invocations in adjacent Markdown table cells", (host) => {
+        const path = join(fixture().root, "instructions.md");
+        const names = routingBlockForHost(host).match(/(?:\/parax[:-]|\$parax-)[\w-]+/g)!;
+        const rows = names.map(name => `| invoke | ${name} | here |`);
+        writeFileSync(path, ["## Skill routing", "", "| Action | Skill | Scope |", "| --- | --- | --- |", ...rows].join("\n"));
+        expect(readRoutingInstructions(path, host)).toEqual({path, routing: "valid"});
+    });
+
     test("AGY reports plugin ownership without creating rules or touching user instructions", async () => {
         const {root, env} = fixture();
         const gemini = join(root, "gemini home");

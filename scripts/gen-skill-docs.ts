@@ -31,24 +31,34 @@ import {RESOLVERS, type BuildContext} from "./resolvers";
 
 // 只有直接运行构建入口时才读取命令行参数
 const BUILD_ARGS = import.meta.main ? process.argv.slice(2) : [];
-const DRY_RUN = BUILD_ARGS.includes("--dry-run");
-
-/**
- * 读取构建选项的完整值，未传选项时返回 undefined
- * @param name 带双短横线的选项名
- */
-function optionValue(name: string): string | undefined {
-    const index = BUILD_ARGS.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
-    if (index < 0) {
-        return undefined;
-    }
+let DRY_RUN = false;
+let modelArg: string | undefined;
+let catalogArg: string | undefined;
+for (let index = 0; index < BUILD_ARGS.length; index++) {
     const arg = BUILD_ARGS[index]!;
-    return arg === name ? (BUILD_ARGS[index + 1] ?? "") : arg.slice(name.length + 1);
+    if (arg === "--dry-run") {
+        DRY_RUN = true;
+        continue;
+    }
+    const option = /^(--model|--catalog-mode)(?:=(.*))?$/s.exec(arg);
+    if (!option) {
+        console.error(`gen-skill-docs: unknown option '${arg}'`);
+        process.exit(1);
+    }
+    let value = option[2];
+    if (value === undefined && !BUILD_ARGS[index + 1]?.startsWith("-")) {
+        value = BUILD_ARGS[++index];
+    }
+    if (option[1] === "--model") {
+        modelArg ??= value ?? "";
+    } else {
+        catalogArg ??= value ?? "";
+    }
 }
 
 // 未指定模型时用宿主配置的默认值
 const MODEL_OVERRIDE: Model | null = (() => {
-    const value = optionValue("--model");
+    const value = modelArg;
     if (value === undefined) {
         return null;
     }
@@ -70,7 +80,7 @@ const MODEL_OVERRIDE: Model | null = (() => {
 
 // Claude 产物的简介处理方式，没有指定时为 trim
 const CATALOG_MODE: "trim" | "full" = (() => {
-    const value = optionValue("--catalog-mode") ?? "trim";
+    const value = catalogArg ?? "trim";
     if (value !== "trim" && value !== "full") {
         console.error("gen-skill-docs: --catalog-mode requires trim or full.");
         process.exit(1);
@@ -374,21 +384,6 @@ function readTier(template: string): number | null {
     }
     const value = match[1]!.trim();
     return /^[12]$/.test(value) ? Number(value) : Number.NaN;
-}
-
-/**
- * 按宿主配置改写文本中的工具名
- *
- * @param text 已渲染的技能文本
- * @param host 目标宿主配置
- * @returns 应用工具名映射后的文本
- */
-function applyToolRewrites(text: string, host: HostConfig): string {
-    let output = text;
-    for (const [from, to] of Object.entries(host.toolRewrites ?? {})) {
-        output = output.split(from).join(to);
-    }
-    return output;
 }
 
 // 已生成 Markdown 的所有权标记
@@ -713,7 +708,6 @@ export function buildExternalSkill(
     }
     content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
-    content = applyToolRewrites(content, host);
     const names = skillNames ?? templateDirectories(repoRoot);
     if (host.name === "agy") {
         content = content.replace(skillInvocationPattern(names), `${host.skillPrefix}$2`);
@@ -908,7 +902,7 @@ function main(): void {
     for (const skillName of skillNames) {
         const template = templates.get(skillName)!;
         const rendered = rewriteClaudeSkillInvocations(
-            applyToolRewrites(renderTemplate(template, skillName, host), host),
+            renderTemplate(template, skillName, host),
             skillNames,
         );
         let output = addGeneratedHeader(
@@ -937,10 +931,7 @@ function main(): void {
                 const sectionTemplate = readTemplate(join(sectionsDir, fileName));
                 assertSinglePreamble(sectionTemplate, `skills/${skillName}/sections/${fileName}`);
                 const sectionRendered = rewriteClaudeSkillInvocations(
-                    applyToolRewrites(
-                        renderTemplate(sectionTemplate, skillName, host, tier),
-                        host,
-                    ),
+                    renderTemplate(sectionTemplate, skillName, host, tier),
                     skillNames,
                 );
                 const header = `<!-- AUTO-GENERATED from ${skillName}/sections/${fileName} — do not edit directly -->\n`;

@@ -44,7 +44,7 @@ export function parseListArgs(argv: readonly string[]): Args {
 /**
  * 单次付费评测的列表摘要
  */
-export interface RunSummary {
+interface RunSummary {
     file: string;
     timestamp: string;
     branch: string;

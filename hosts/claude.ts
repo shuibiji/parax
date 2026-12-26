@@ -14,7 +14,6 @@ const claude: HostConfig = {
     skillPrefix: "/parax:",
     displayName: "Claude Code",
     cliCommand: "claude",
-    cliAliases: [],
     defaultModel: "claude",
 
     globalRoot: ".parax/runtime",
@@ -31,7 +30,6 @@ const claude: HostConfig = {
     },
 
     pathRewrites: [],
-    toolRewrites: {},
 
     runtimeRoot: {
         globalSymlinks,

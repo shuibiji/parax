@@ -160,6 +160,36 @@ describe("non-interactive Setup", () => {
         expect(existsSync(skill)).toBe(false);
     });
 
+    test("refuses a mixed legacy Claude plugin before writing the runtime", () => {
+        const fx = fixture();
+        const plugin = join(fx.home, ".claude/skills/parax");
+        mkdirSync(plugin, {recursive: true});
+        const entry = join(plugin, "SKILL.md");
+        symlinkSync(join(ROOT, "skills/plan/SKILL.md"), entry, "file");
+        writeFileSync(join(plugin, "local.txt"), "personal");
+        const result = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("refusing to replace foreign Claude plugin");
+        expect(existsSync(join(fx.home, ".parax/runtime"))).toBe(false);
+        expect(existsSync(entry)).toBe(true);
+        expect(readFileSync(join(plugin, "local.txt"), "utf8")).toBe("personal");
+    });
+
+    test("preserves personal files during flat Claude skill migration and repair", () => {
+        const fx = fixture();
+        const flat = join(fx.home, ".claude/skills/parax-plan");
+        mkdirSync(flat, {recursive: true});
+        const entry = join(flat, "SKILL.md");
+        symlinkSync(join(ROOT, "skills/plan/SKILL.md"), entry, "file");
+        writeFileSync(join(flat, "local.txt"), "personal");
+        for (const args of [["--host", "claude"], ["--repair"]]) {
+            const result = runSetup(args, BROWSER_EXECUTABLE, {}, fx);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(existsSync(entry)).toBe(false);
+            expect(readFileSync(join(flat, "local.txt"), "utf8")).toBe("personal");
+        }
+    });
+
     test("removes the hooks key after clearing the last legacy Claude command", () => {
         const fx = fixture();
         const dir = join(fx.home, ".claude");
@@ -266,6 +296,18 @@ describe("non-interactive Setup", () => {
         expect(result.stderr).toContain("absolute path");
         expect(existsSync(join(dir, "skills"))).toBe(false);
     });
+
+    test.each([["agy", "GEMINI_HOME"], ["codex", "PARAX_SKILLS_ROOT"]] as const)(
+        "rejects a relative %s write root before taking the setup lock or preparing Chromium", (host, key) => {
+            const fx = fixture();
+            const home = join(fx.sandbox, "user");
+            const result = runSetup(["--host", host], BROWSER_EXECUTABLE, {HOME: home, [key]: "relative"}, fx);
+            expect(existsSync(join(home, ".parax"))).toBe(false);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("absolute path: relative");
+            expect(result.stdout).not.toContain("Playwright Chromium");
+        },
+    );
 
     test("rejects an explicit host in repair mode before installing", () => {
         const result = runSetup(["--host", "claude", "--repair"]);

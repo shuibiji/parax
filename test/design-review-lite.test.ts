@@ -17,7 +17,7 @@ const CODEX = readFileSync(codexSkillPath("ship"), "utf8");
 const HEADING = "## Step 10: Design Review Lite (frontend diffs only)\n\n";
 
 /**
- * 按目标宿主的路径、工具和调用名改写占位内容
+ * 按目标宿主的路径和调用名改写占位内容
  * @param name 目标宿主名称
  */
 function hostFragment(name: "claude" | "codex"): string {
@@ -26,9 +26,6 @@ function hostFragment(name: "claude" | "codex"): string {
     expect(text).toBe(genDesignReviewLite(name));
     if (name === "codex") {
         text = applyPathRewrites(rewriteCrossSkillPaths(text, host), host);
-    }
-    for (const [from, to] of Object.entries(host.toolRewrites ?? {})) {
-        text = text.replaceAll(from, to);
     }
     return name === "claude" ? rewriteClaudeSkillInvocations(text, ["design-review"])
         : rewriteCodexSkillInvocations(text, ["design-review"]);

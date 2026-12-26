@@ -10,7 +10,7 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md) | Learn 的二级前言、模板展开、三宿主生成路径和各宿主的工具名适配 |
+| [Skill Build](scripts/gen-skill-docs.md) | Learn 的二级前言、模板展开、三宿主生成路径、Skill 调用名和工具声明 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 启动、项目定位、交互和收尾规则及其顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
 | [Host Documents](scripts/host-docs.md) | 宿主名称、运行时路径、frontmatter 和元数据适配 |

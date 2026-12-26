@@ -22,6 +22,7 @@ import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
+    hostEnvironment,
     PARAX_PACKAGE_NAME,
     pathEntryExists,
     readRuntimeOwnership,
@@ -31,15 +32,12 @@ import {
     type RuntimeInstallation,
     UPDATE_STATE_FILES,
 } from "../lib/platform/host-install.ts";
-import {PARAX_ENV} from "../lib/config/settings.ts";
+import {PARAX_ENV, paraxStateRoot} from "../lib/config/settings.ts";
 import {compareVersionStrings, VERSION_PATTERN} from "../lib/services/version.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录
-const configuredRoot = process.env[PARAX_ENV.STATE_ROOT];
-const STATE_ROOT = resolve(
-    configuredRoot?.trim() ? configuredRoot : join(process.env.HOME ?? homedir(), ".parax"),
-);
+let STATE_ROOT: string;
 // Setup Repair 支持的旧 Codex 安装目录
 const LEGACY_CODEX_RUNTIME_ROOT = legacyCodexRuntimeRoot();
 // 是否展示面向用户的交互终端界面
@@ -284,8 +282,9 @@ function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
     try {
         const roots = new Set(hosts.flatMap(({host, root}) => [root, runtimeRoot(host)]));
         if (hosts.some(({host}) => host.name === "agy")) {
-            assertAgyPluginAvailable();
-            roots.add(agyPluginRoot());
+            const plugin = agyPluginRoot();
+            assertAgyPluginAvailable(plugin);
+            roots.add(plugin);
         }
         for (const root of roots) {
             if (!existsSync(root)) {
@@ -419,7 +418,7 @@ function recordSuccess(oldVersion: string, version: string): void {
 async function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => void | Promise<void>): Promise<RuntimeBackup[]> {
     // 升级必须迁走旧目录，缺少注销市场的命令时先停下
     if (hosts.some(({root}) => root === LEGACY_CODEX_RUNTIME_ROOT)
-        && existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME_ROOT)) && !Bun.which("codex")) {
+        && existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME_ROOT)) && !hostEnvironment("codex")) {
         throw new Error("Install Codex CLI before upgrading so setup can remove the legacy marketplace registration.");
     }
     const backups = backupRuntimes(hosts);
@@ -726,6 +725,11 @@ async function main(): Promise<void> {
             throw new Error(`unknown argument '${arg}'`);
         }
     }
+    // 让修复子进程和升级通知使用同一状态目录
+    if (process.env[PARAX_ENV.STATE_ROOT]?.trim() === "") {
+        delete process.env[PARAX_ENV.STATE_ROOT];
+    }
+    STATE_ROOT = paraxStateRoot();
     const hosts = ALL_HOST_CONFIGS
         .flatMap((host) => {
             const installations = [ownedHost(host)];
