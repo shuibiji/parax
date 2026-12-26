@@ -8,7 +8,7 @@ import {genTodosPolicy} from "./gen-todos-policy.ts";
 type CompletionAuditMode = "ship" | "review";
 
 // 定义两个阶段共用的计划条目提取规则
-const EXTRACTION_MATCHERS = `From the plan selected above, extract every item that describes work to be done. Look for:
+const EXTRACTION_MATCHERS = `Extract work items from the selected Plan's \`PLAN_SNAPSHOT.body\`. Look for:
 
 - **Checkbox items:** \`- [ ] ...\` or \`- [x] ...\`
 - **Numbered steps** under implementation headings: "1. Create ...", "2. Add ..."
@@ -26,13 +26,13 @@ const EXTRACTION_MATCHERS = `From the plan selected above, extract every item th
 **Implementation Tasks priorities are not deferral labels.** Extract P1 and P2 tasks — both belong
 on this branch. Treat P3 tasks as deferred follow-ups.
 
-**Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,
+**Cap:** Extract at most 50 items, **in the order they appear in the selected Plan** — first 50,
 never a relevance re-ranking.
 If the plan has more, append "Showing first 50 of N plan items." to the COMPLETION line. The overflow is NOT waived:
 the audit is incomplete, so report it as such rather than concluding all items are done.
 
 **No items found:** if the selected Plan contains no extractable actionable items, skip with:
-"Plan file contains no actionable items — skipping completion audit."`;
+"The selected Plan has no actionable items. Skipping the completion audit."`;
 
 // 定义条目验证方式及其分派规则
 const VERIFICATION_MODE = `### Verification Mode
@@ -113,7 +113,7 @@ Name the source in the header. Tag every item \`(plan)\` for a stated Plan requi
 ${GROUPING}
 
 \`\`\`
-COMPLETION AUDIT — ${review ? "source: {plan <path> | fallback (commits/TODOS/PR)}" : "plan: <path>"}
+COMPLETION AUDIT — ${review ? "source: {plan <reference> | fallback (commits/TODOS/PR)}" : "plan: <reference>"}
 ═══════════════════════════════
 
 ## Implementation Items
@@ -149,7 +149,7 @@ For Review, reuse Step 0's tracked diff and untracked file contents. If Step 0 r
 
 **Branch this FIRST — it decides where the items come from.**
 
-- **The parent selected a Plan** → source = PLAN. Use the existing \`PLAN_SNAPSHOT.body\` and the selected Plan path. Go to "Extract from the plan".
+- **The parent selected a Plan** → source = PLAN. Use the existing \`PLAN_SNAPSHOT.body\` and the selected Plan reference. Go to "Extract from the plan".
 - **No Plan was selected** → source = FALLBACK. Go to "Extract from fallback sources".
 
 Classify items and investigate gaps the same way for both sources. Keep each item's source tag
@@ -211,14 +211,15 @@ commitment.
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
-{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y","confidence":8,"source":"observed","files":["<plan-file-path>"]}
+{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"parax-plan://<slug>/<plan_key>: Planned X but delivered Y","confidence":8,"source":"observed"}
 JSON
 \`\`\`
 
 Exit zero confirms that the learning was saved. If logging fails, report the actual error,
 skip this optional record, and continue independent work with the results already obtained.
 
-Fill in the key suffix and the actual Plan path. In \`insight\`, summarize the verified delivery gap in one line. Keep inferred causes in INVESTIGATION.
+Fill in the key suffix. In \`insight\`, give the selected Plan reference and the verified delivery gap on one line. Keep inferred causes in INVESTIGATION.
+Use \`files\` only for actual repository paths. Omit it when none apply.
 
 - Item source is \`fallback\` → do NOT log. Commit-derived and TODOS-derived discrepancies
   are informational in the review output but too noisy for durable memory.

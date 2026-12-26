@@ -364,5 +364,3 @@ parax config
 ## Project
 
 [Operating philosophy](PARAX.md) · [Release history](CHANGELOG.md)
-
-ParaX builds on ideas from [gstack](https://github.com/garrytan/gstack) and [Superpowers](https://github.com/obra/superpowers). It is not affiliated with or endorsed by either project.

@@ -46,7 +46,7 @@ describe("genImplementationParallelismAdvisory", () => {
         for (const host of ["claude", "codex", "agy"]) {
             const output = genImplementationParallelismAdvisory(context(host)).replace(/\s+/g, " ");
             expect(output).toMatch(/\badvisory only\W+present it in the review output\b/i);
-            expect(output).toMatch(/do NOT (?:dispatch work or )?write it into `## Implementation Tasks` or any other plan\.md section/);
+            expect(output).toMatch(/do NOT (?:dispatch work or )?write it into `## Implementation Tasks` or any other section of the selected Plan/);
             expect(output).toContain("/parax-autoplan rewrites `## Implementation Tasks`");
             expect(output).toContain("/parax-ship reads that section to identify work due on this branch.");
             expect(output).not.toContain("/parax-ship extracts that section's checkboxes as deliverables");

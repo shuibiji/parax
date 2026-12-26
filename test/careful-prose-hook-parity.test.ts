@@ -48,6 +48,13 @@ describe("Careful documented MEDIUM families", () => {
         const table = prose.split("| Pattern | Risk |\n")[1]!.split("\n\n")[0]!;
         const rows = table.split("\n").filter((line) => line.startsWith("| "));
         expect(rows).toHaveLength(PROMISED.length);
+        for (const flag of ["-fu", "-uf", "&>", "&>>"]) {
+            expect(prose.split("### HIGH")[1]!.split("### Safe cleanup")[0]).toContain(`\`${flag}\``);
+        }
+        expect(rows[5]).toContain("`git checkout -- .`");
+        for (const flag of ["-fv", "-vf", "-f=1", "--force", "--force=1", "--force=true"]) {
+            expect(rows[7]).toContain(`\`${flag}\``);
+        }
         for (const [index, item] of PROMISED.entries()) {
             expect(rows[index]).toContain(item.row);
         }
@@ -62,6 +69,7 @@ describe("Careful documented MEDIUM families", () => {
         ["docker rm -fv box", "Docker"],
         ["docker rm -vf box", "Docker"],
         ["docker rm --force box", "Docker"],
+        ["docker rm --force=1 box", "Docker"],
         ["docker rm --force=true box", "Docker"],
     ])("asks for the equivalent command %s", (command, reason) => {
         const result = decision(command);

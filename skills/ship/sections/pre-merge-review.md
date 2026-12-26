@@ -70,8 +70,8 @@ Every finding MUST include a confidence score (1-10):
 
 Before any finding is promoted to the report:
 1. Quote the specific source line that motivates the finding. For code reviews:
-   file:line + verbatim code. For plan reviews: plan.md section + verbatim
-   sentence (e.g. plan.md:Premises L3). If the finding depends on several passages, quote each one.
+   file:line + verbatim code. For plan reviews: selected Plan reference + section + verbatim
+   sentence (e.g. parax-plan://<slug>/<plan_key>:Premises L3). If the finding depends on several passages, quote each one.
    For a race condition, quote both operations.
 2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4
    (suppressed from main report, goes to appendix only).
@@ -111,7 +111,7 @@ Code-review example:
 > `const dollarsToCents = (dollars: number) => dollars * 10;`
 
 Plan-review example:
-`[HIGH] (confidence: 9/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
+`[HIGH] (confidence: 9/10) parax-plan://<slug>/<plan_key>:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
 > "We have not measured client versions. We assume every client uses v2."
 
 > **STOP.** Before running the frontend-only Design Review Lite pass (Step 10), Read `${PARAX_ROOT}/skills/ship/sections/design-review-lite.md` and execute it
@@ -523,11 +523,11 @@ List simplification suggestions separately; they are not included in these count
 6. **Auto-fix all AUTO-FIX items.** Apply each fix. Output one line per fix:
    `[AUTO-FIXED] [file:line] Problem → what you did`
 
-7. **If ASK items remain,** present them in ONE AskUserQuestion:
-   - List each with number, severity, problem, recommended fix
-   - Per-item options: A) Fix  B) Skip
-   - Overall RECOMMENDATION
-   - If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead
+7. **If ASK items remain,** ask about one independent finding at a time using the current host's
+   question format and fallback rules from the preamble. For more than six independent findings, ask `D<N>.0` first:
+   proceed, narrow the scope, or batch. Group findings only if the user chooses batching.
+   For each finding, give its number, severity, problem and recommended fix, then offer A) Fix  B) Skip.
+   Wait for the user's decision. Leave unanswered items pending.
 
 8. After authorized fixes, verify them with the Step 5 runner, commit only the named files and repeat pre-landing review in this invocation. Refresh affected Plan acceptance, checklist and bounded QA. Preserve still-applicable decisions. If the third round still changes files, stop and report lack of convergence. Continue only on a round with no new fixes after all ASK choices; silence is not acceptance.
 

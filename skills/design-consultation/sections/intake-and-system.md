@@ -196,8 +196,8 @@ current task. These reads do not approve a direction or update Taste.
 
 ## Optional Research
 
-Only when the user chose research, use WebSearch for 5–10 products in the domain. Reuse the status
-from intake. When available choose 3–5 relevant sites. For each one use the exact URL and managed path:
+Only when the user chose research, use the host's web search tool (`WebSearch` on Claude Code)
+to find 5 to 10 products in the domain. Reuse the status from intake. When available choose 3–5 relevant sites. For each one use the exact URL and managed path:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-browser.ts" goto "<exact-reference-url>"

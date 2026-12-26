@@ -1,7 +1,7 @@
 /**
  * @fileoverview 构建发布阶段只看源码的轻量设计检查说明
  */
-import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, REVIEW_WAIT} from "./gen-planning-voice-protocol.ts";
 
 // 七项设计判断，内容与 Plan Design Review 的定义一致，轻量设计检查和 Design Review 的源码核对共用
 export const LITMUS_CHECKS = [
@@ -67,7 +67,7 @@ If a required read fails, report the original diagnostic and name the affected c
 PARAX_DESIGN_LITE
 \`\`\`
 
-Use Bash timeout 360000, above the adapter's internal 300000ms clock. Only \`status:"ok"\` with
+The adapter allows 300000ms. ${REVIEW_WAIT} Only \`status:"ok"\` with
 non-empty \`agent_text\` is usable. If the CLI is not installed, skip the optional opinion. On an
 authentication error, timeout, empty response or other failure, report its actual reason or diagnostic
 and keep the static findings. Uppercase the result's \`agent\` (codex, claude, or agy) for \`<AGENT>\`. Present usable output under \`<AGENT> (design):\`, merged with the static

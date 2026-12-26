@@ -96,3 +96,12 @@ test.each(["claude", "codex", "agy"])("Ship runs the %s adversarial step before 
     expect(section.includes("run it only if `REVIEW_AGENT = codex`")).toBe(hostName !== "codex");
     expect(section.includes("codex review --base")).toBe(hostName !== "codex");
 });
+
+test("Ship asks for a separate Fix or Skip decision on each independent finding", () => {
+    const section = readFileSync(join(import.meta.dir, "../skills/ship/sections/pre-merge-review.md"), "utf8");
+    const ask = section.split("7. **If ASK items remain,**")[1]!.split("8. After authorized fixes")[0]!;
+    expect(ask).toContain("ask about one independent finding at a time");
+    expect(ask).toContain("A) Fix  B) Skip");
+    expect(ask).toContain("more than six independent findings, ask `D<N>.0` first");
+    expect(ask).not.toContain("ONE AskUserQuestion");
+});

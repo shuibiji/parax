@@ -96,7 +96,7 @@ Each review type logs different fields:
 - **plan-eng-review**: \`status\`, \`unresolved\`, \`critical_gaps\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **plan-case-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
-  → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when the file exists
+  → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when \`readPlanCase\` returns a record
 - **outside-voice**: \`status\`, \`findings\`, \`consensus_confirmed\`, \`consensus_disagree\`, \`commit\` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree · {source}"
 - **codex-review**: \`status\`, \`gate\`, \`findings\`, \`findings_fixed\`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
@@ -104,10 +104,9 @@ Each review type logs different fields:
 Show the recorded \`source\`, \`host\` and \`agent\` when present. Never infer a missing host.
 For \`codex-review\`, use the latest selected agent (Codex, Claude or AGY) for {Agent} and its uppercase name for {AGENT}. Default a missing agent to Codex.
 
-All fields needed for the Findings column are present in the ledger records.
+Use ledger fields for review findings. Get the independent CASE link from the CASE record as described below.
 For the review you just completed, you may use richer details from your own findings
-in this conversation. For prior reviews, use the ledger fields directly — they contain
-all required data.
+in this conversation. For prior reviews, use the ledger fields directly.
 
 For each row, first apply the Plan or branch scope described below and discard records older than seven days.
 Set Runs to the number of remaining records and take Status and Findings from the latest remaining record of that type.
@@ -136,14 +135,14 @@ current plan basename and use the matching standalone or Autoplan field set abov
 paired external reviews run during orchestration. Count both phases together within the seven-day window
 and show Status and Findings from the latest qualifying record. If none qualify, mark the row as not run.
 **Plan Case Review row** — use actual \`type:"plan-case-review"\` records bound to this exact Plan.
-Use the selected \`PLAN_SNAPSHOT.body\` to check the existing report reference against the exact CASE path.
-If both the row and its reference are absent, omit the link.
+Use the selected \`PLAN_SNAPSHOT.body\` to check the existing report reference against the formal CASE reference.
+Use \`readPlanCase\` from \`lib/services/case.ts\` with the selected Plan key, complete body and project slug.
+If \`readPlanCase\` returns \`null\` (no CASE record or reference), omit the link.
 Read an existing CASE before including its link. Report a mismatched reference, a missing referenced CASE,
 or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.
-Use \`readPlanCase\` from \`lib/services/case.ts\` with the selected Plan key, complete body and project slug.
 Use the returned \`parax-case://<slug>/<plan_key>\` reference verbatim and the Plan key as the link label.
-Missing review records do not mean the review ran; a file link proves neither review success nor application
-implementation. Do not duplicate BDD or create a Case report node.
+Include the link even with zero reviews; keep Runs at 0 and Status at not run in that case.
+A CASE link establishes neither review success nor implementation. Do not duplicate BDD or create a Case report node.
 **Eng Review row** — aggregate \`type:"plan-eng-review"\` entries for the current plan
 basename. **External review row** — aggregate \`type:"codex-review"\` entries for this
 branch (external reviews carry no plan field — a consult against a diff has no plan;
@@ -175,13 +174,16 @@ carry no \`unresolved\` field, so they contribute nothing here (dashboard 7-day 
 scoped to the current plan basename first — same exclusion as the table rows) after you
 DROP the current type's row; emit the sentinel only when both are zero.
 
-### Write to the plan file
+### Publish the report to the selected Plan
+
+The file to update is the temporary revision at \`PLAN_TEMP\`. Keep \`PLAN_FILE\` as the selected
+\`parax-plan://<slug>/<plan_key>\` reference for publication and readback.
 
 Stage the complete report BODY without the \`## PARAX REVIEW REPORT\` heading in one unique
 file under \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Use the host's file editor, not a shell heredoc,
 so report content is never interpreted by the shell. Keep all second-level headings out of the report body.
 
-Prepare a complete revision from the selected Plan:
+Prepare a complete revision from that reference:
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan reference}"

@@ -12,7 +12,7 @@ Conventions:
 - [autoplan](skills/autoplan/SKILL.md): Review one formal Plan through requirements, applicable design, BDD cases and engineering.
 - [bdd](skills/bdd/SKILL.md): Provides the BDD writing rules used by plan-case-review.
 - [browse](skills/browse/SKILL.md): Use for quick page checks, screenshots, and browser logs.
-- [careful](skills/careful/SKILL.md): Checks destructive Bash commands for the rest of the current conversation.
+- [careful](skills/careful/SKILL.md): Checks destructive commands in this conversation: run_command on AGY and Bash on other hosts.
 - [case-review](skills/case-review/SKILL.md): Reviews an existing CASE against the confirmed behavior in its formal Plan.
 - [checklists](skills/checklists/SKILL.md): Provides shared technical quality rules for writing code and reviewing changes.
 - [codex](skills/codex/SKILL.md): Asks the selected external reviewer for a code review, adversarial challenge, or open consultation.
@@ -23,7 +23,7 @@ Conventions:
 - [design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
 - [design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
 - [design-shotgun](skills/design-shotgun/SKILL.md): Explore distinct visual directions, improve an existing screen, or compare existing PNGs.
-- [freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
+- [freeze](skills/freeze/SKILL.md): Restricts Write and Edit on Claude and write_file and edit_file on AGY to one directory.
 - [implement](skills/implement/SKILL.md): Implement a selected Plan or a direct request using TDD and shared checklists.
 - [learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
 - [plan](skills/plan/SKILL.md): Turns an engineering requirement into an accepted, evidence-backed Plan.

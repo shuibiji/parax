@@ -302,11 +302,11 @@ describe("Codex Plan publication", () => {
                 ].join("\n");
                 writeFileSync(report, body);
                 const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report};
-                const prepared = execute(ENTRY, "### Write to the plan file", values);
+                const prepared = execute(ENTRY, "### Publish the report to the selected Plan", values);
                 expect(prepared.code, prepared.stderr).toBe(0);
                 const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)?.[1];
                 expect(revision).toBeDefined();
-                const result = execute(ENTRY, "### Write to the plan file", {...values, PLAN_TEMP: revision!}, 1);
+                const result = execute(ENTRY, "### Publish the report to the selected Plan", {...values, PLAN_TEMP: revision!}, 1);
                 expect(result.code, result.stderr).toBe(0);
                 expect(result.stdout).toContain(`REVIEW_REPORT_PUBLISHED=${snapshot.planPath}`);
                 expect(existsSync(report)).toBe(false);
@@ -335,10 +335,10 @@ describe("Codex Plan publication", () => {
         const report = join(home, "invalid-report.md");
         writeFileSync(report, "## Unexpected heading\nInvalid report\n");
         const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report};
-        const prepared = execute(ENTRY, "### Write to the plan file", values);
+        const prepared = execute(ENTRY, "### Publish the report to the selected Plan", values);
         expect(prepared.code, prepared.stderr).toBe(0);
         const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)![1]!;
-        const result = execute(ENTRY, "### Write to the plan file", {...values, PLAN_TEMP: revision}, 1);
+        const result = execute(ENTRY, "### Publish the report to the selected Plan", {...values, PLAN_TEMP: revision}, 1);
         expect(result.code).not.toBe(0);
         expect(result.stdout).not.toContain("REVIEW_REPORT_PUBLISHED=");
         expect(planBody(join(state, "projects", "codex-flow"), snapshot.planPath)).toBe(snapshot.body);

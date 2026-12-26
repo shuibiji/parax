@@ -1,6 +1,6 @@
 ## Review Sections
 
-Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. In standalone review, pause for feedback at the end of each section before proceeding. In managed single-stage review, follow the entry's `auto_policy` instead of manual questions and pauses, including test gaps, outside findings and TODO choices. Return decisions and any required approvals to the parent.
+Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. In standalone review, follow the preamble's question and fallback rules for this host. Pause for feedback at the end of each section before proceeding. In managed single-stage review, follow the entry's `auto_policy` instead of manual questions and pauses, including test gaps, outside findings and TODO choices. Return decisions and any required approvals to the parent.
 
 {{ANTI_SHORTCUT}}
 
@@ -8,7 +8,7 @@ Evaluate all four sections in order for every Plan, even a specification or stra
 
 ### Questions and accepted changes
 
-Show the findings, quoting the Plan or citing `file:line`. Explain applicable decisions and reuse them. For each remaining decision call AskUserQuestion separately; wait before changing anything or moving to another issue. Limit each section to its eight most important issues. Number issues and letter options. For ordinary issues offer 2–3 options including doing nothing where reasonable. State human and assisted effort, risk, maintenance cost and a one-sentence recommendation tied to an engineering preference. Use the preamble question format. A section-end pause does not replace a decision.
+Show the findings, quoting the Plan or citing `file:line`. Explain applicable decisions and reuse them. Ask about each remaining decision separately; wait before changing anything or moving to another issue. Limit each section to its eight most important issues. Number issues and letter options. For ordinary issues offer 2–3 options including doing nothing where reasonable. State human and assisted effort, risk, maintenance cost and a one-sentence recommendation tied to an engineering preference. Use the preamble question format. A section-end pause does not replace a decision.
 
 For an accepted change, merge only affected fields into their **complete** section bodies from the latest snapshot; retain still-valid content. Do not change title, Supersedes, recovery points, `independentReviewEvidence` or `reviewerConcerns`. Send the closed object with only changed fields to the writer, then refresh the snapshot before the next question:
 
@@ -51,9 +51,9 @@ TEST_PLAN_SNAPSHOT=$(printf '%s' "$TEST_PLAN_INPUT" | bun "${PARAX_ROOT}/bin/par
 printf '%s\n' "$TEST_PLAN_SNAPSHOT"
 ```
 
-Retain the returned `path` as `TEST_PLAN_FILE` and show the actual contents. The writer parses the rendered checklist before the atomic write and returns that snapshot on success. On failure report the diagnostic and stop; preserve any file actually written and do not rename or retry to bypass a conflict. If later decisions change test scope, revisit only affected Tests work, regenerate, and hand off the last successful path. Do not embed this checklist in Plan or CASE.
+Retain the returned `path` ID as `TEST_PLAN_FILE` and show the actual contents. The writer parses the rendered checklist before the atomic write and returns that snapshot on success. On failure report the diagnostic and stop. Keep any previously confirmed record and its receipt. Do not retry to bypass a conflict. If later decisions change test scope, revisit only affected Tests work, regenerate, and hand off the record ID from the last successful receipt. Do not embed this checklist in Plan or CASE.
 
-Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify required suites, cases and baselines and call AskUserQuestion to confirm eval scope. Refresh the checklist if that choice changes it. Pause for section feedback.
+Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify required suites, cases and baselines and confirm eval scope under the same decision rules. Refresh the checklist if that choice changes it. Pause for section feedback.
 
 ### 4. Performance
 

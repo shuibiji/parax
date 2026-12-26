@@ -34,11 +34,11 @@ List simplification suggestions separately; they are not included in these count
 6. **Auto-fix all AUTO-FIX items.** Apply each fix. Output one line per fix:
    `[AUTO-FIXED] [file:line] Problem → what you did`
 
-7. **If ASK items remain,** present them in ONE AskUserQuestion:
-   - List each with number, severity, problem, recommended fix
-   - Per-item options: A) Fix  B) Skip
-   - Overall RECOMMENDATION
-   - If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead
+7. **If ASK items remain,** ask about one independent finding at a time using the current host's
+   question format and fallback rules from the preamble. For more than six independent findings, ask `D<N>.0` first:
+   proceed, narrow the scope, or batch. Group findings only if the user chooses batching.
+   For each finding, give its number, severity, problem and recommended fix, then offer A) Fix  B) Skip.
+   Wait for the user's decision. Leave unanswered items pending.
 
 8. After authorized fixes, verify them with the Step 5 runner, commit only the named files and repeat pre-landing review in this invocation. Refresh affected Plan acceptance, checklist and bounded QA. Preserve still-applicable decisions. If the third round still changes files, stop and report lack of convergence. Continue only on a round with no new fixes after all ASK choices; silence is not acceptance.
 

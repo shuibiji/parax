@@ -121,7 +121,7 @@ flowchart TD
 | Planning | 阶段回执按 `planId`、`phase` 和 `runId` 定位原批次，保留空批和原样复用。[任务发布与读回](scripts/resolvers/gen-tasks-section.md)规定了核对内容。设计、用例和工程评审须在严格读回后交 `checkpoint.readBack: true`，用例审还须交独立取得的发布时完整提交 `checkpoint.publicationCommit`。受管阶段更新正式 Plan 后中断时，父控按原回执文件时间或已归档主步的结算时间核对本阶段版次，停派不延长该时段。核实原批次属于所选方案和当前阶段；设计审清理旧图并正式发布读回后以 `{ui:false}` 交接，无需批次。已发布但交接未完时沿原编号续读或核对提交，不重新发布，不拿后来 HEAD 作证。回执之后另行改版仍阻断续跑 |
 | External review | 主步交 `reviewPath` 后退出释槽，父控按 `eventRun` 先收本次决定，包括附有范围内 `proposal` 的决定。原主步续接时消费 `reviewLog`，只报新事件 |
 | Implement checkpoint | `guided` 首次派发即传锁定的 `batches`。实施检查点交 `kind: "implement"`、`label`、`command` 和可选的 `cwd`。目录按[测试入口](ship-doc.md#test-run-records)填写，省略指仓根 `.`，子目录如 `packages/web`。正常验收和恢复都只查同项目、分支、目录和标签的最新记录。错目录时，正常验收报 `Missing current unit test evidence`；恢复按原授权从 `unit_tests` 续接，交接保留目录、标签和命令，不跨目录补账 |
-| Implement completion | `standard`、`guided`、`auto`、`autopilot` 的受管实施完成回执都须交 `verificationSummary`，写明关键结果、覆盖范围和未完成项。正常结算和补账先验单测、补丁和工作树，再验摘要。缺失、类型非字符串或 `trim()` 后为空时，报 `Missing implementation verification summary`，任务置 `blocked`，不写实施证据，不排队或调用 Review。通过后 `standard` 完成即停；后续 Review 的 `verification` 带上摘要原文、`testId`、`cwd`、命令、退出码和已有日志位置 |
+| Implement completion | `standard`、`guided`、`auto`、`autopilot` 的受管实施完成回执都须交 `verificationSummary`，写明关键结果、覆盖范围和未完成项。正常结算和补账先验单测、补丁和工作树，再验摘要。测试时工作树有改动，须在测试前保存包含新文件的 `git diff --binary HEAD`，回执交绝对路径 `testedPatch`。结算时仍有改动，须为 `standard` 正常结算、HEAD 与测试时相同且无未跟踪文件；已干净时，HEAD 须为测试时提交的直接子提交。两路都核对补丁时间和非空差异，差异须与补丁逐字节一致。测试时干净则结算时也须干净且 HEAD 不变。缺失、类型非字符串或 `trim()` 后为空时，报 `Missing implementation verification summary`，任务置 `blocked`，不写实施证据，不排队或调用 Review。通过后 `standard` 完成即停；后续 Review 的 `verification` 带上摘要原文、`testId`、`cwd`、命令、退出码和已有日志位置 |
 | Review | 取本轮同分支最新记录前先限定已选方案，再核对当前提交和外审后的记录编号 |
 | QA | 普通 QA 回执在顶层交当前 `targetRevision`，未知填 `null`。按正式方案当前 CASE 和批准图核对选择。修复在提交前复测、封存 PASS 且工作树干净时，核对修复提交后回 Review，保留执行期 `dirty` 和账本 `current=false`，禁止凭该次结果直接交付 |
 | Ship | 先核所选方案归属，再判同案 QA 时效。补账时先限定方案和 QA 运行，再取本轮同分支最新记录。保留获准的基线同步，禁止合并 PR/MR、合回主干、强推和发布 |
@@ -152,7 +152,7 @@ flowchart TD
 |---|---|
 | `current` | 已有主会话直做，不占新槽，不合码。`evidencePath` 指向 JSON 回执，`kind` 为 `current_receipt`，`planKey` 和 `taskKey` 匹配当前任务，`status` 为 `completed`，`summary` 为非空白字符串。若提供 `batchId` 或 `jobId`，须与本批或本任务一致。缺失或无效则阻塞整波 |
 | `worker_readonly` | 只读取证，交回主控验收，不合码 |
-| `worker_worktree` | 派发和合入均按[项目分支策略](config-doc.md#commands-and-storage)拒绝内置保护分支、生效基线、附加保护分支和基线未知的仓库。从本波统一基线建独立工作树，按授权路径写入。写工接收 Implement 指令、所选方案、阶段批次和验证命令，自动档另传目标锚点；先由父控按写工调用编号收取一次事件。普通停派后保留失败调用已写出的回执；确认进程退出后，重派、拒绝旧版分工或签字换版前均先交账。同波已有待签修订时，后到的硬停仍优先，禁止合入；其他事件留到签字后按原顺序处理。仅归属有效、未停派、调用 `ok`、无逃逸进程且无需外审时标记 `ready`。通过集成门后由唯一集成端按 `job_no` 串行合入并组合复验，合入前在写锁内确认仍为 `merge_pending` |
+| `worker_worktree` | 派发和合入均按[项目分支策略](config-doc.md#commands-and-storage)拒绝内置保护分支、生效基线、附加保护分支和基线未知的仓库。从本波统一基线建独立工作树，按授权路径写入。写工接收 Implement 指令、所选方案、阶段批次和验证命令，自动档另传目标锚点；先由父控按写工调用编号收取一次事件。普通停派后保留失败调用已写出的回执；确认进程退出后，重派、拒绝旧版分工或签字换版前均先交账。同波已有待签修订时，后到的硬停仍优先，禁止合入；其他事件留到签字后按原顺序处理。写工调用 `ok`、无逃逸后代且没有待外审请求时，完成回执须交非空白字符串 `verificationSummary`，缺失或无效就停止合入。申请外审的中间回执和只读工免交。摘要通过且归属有效、未停派才标记 `ready`，后续 Review 从 `workers` 取得摘要。通过集成门后由唯一集成端按 `job_no` 串行合入并组合复验，合入前在写锁内确认仍为 `merge_pending` |
 
 `resume` 遇到 `failed` 任务直接返回 `failed`，恢复 `ready` 任务时须核对该任务最后一次调用为 `ok` 才进入合入队列。失败、越界、冲突、断网或普通 `parax stop` 都保留工作树、分支与证据供 `resume` 对账。独立并行批次支持 `parax stop <parallel-job-or-batch-id> --cancel`，传入并行任务 ID 或批次 ID 都会取消整批。仅在成果已合入目标分支且组合复验通过，或用户明确取消且子进程已全部退出时，清理本批自建的临时工作树和临时分支。删树前取浏览器目录键，事务提交后停止该树的守护进程并移除 `browser/worktrees/<key>/`，保留主树浏览器、共享 `designs/`、`qa-runs/` 和 `parax.db`。
 

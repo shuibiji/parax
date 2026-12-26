@@ -19,7 +19,9 @@
 
 提交和分支由发布器从发布时的 checkout 取得。已有同一时点的独立依据才据此比对，否则如实标明值来自阶段批次，不拿之后的 HEAD 作依据。设计和工程评审按确认的任务展示批次号和清单，不另查 Git。用例评审的提交核对和摘要交接见[用例评审交付](../../plan-case-review-doc.md#tasks-and-review-results)。读错时保留已发布的 Plan、批次号、输入及诊断，恢复时按批次号补读。核对不符也保留输入，回原阶段解决。发布结果未明时先核实再决定是否重试。受管单阶段在检查期间保留原 `runId` 和输入，全部核对通过才在阶段断点标注 `readBack: true`；用例评审还传入发布时独立取得的完整提交编号 `publicationCommit`。发布及所需核对成功后另行清理输入，清理失败报原错，已得结果仍可交付。
 
-Autoplan 按需求、适用设计、Case、工程的顺序把阶段名与本轮输入路径成对交给 `aggregate-staged`。`UI_SCOPE=yes` 时纳入设计，`no` 时跳过设计。缺少必需变量或适用阶段未完成就停；命令读取输入失败时返回原诊断，工作稿保持原样。合并只更新工作稿，回执为 `PHASE_TASKS_AGGREGATED=tasks` 或 `PHASE_TASKS_AGGREGATED=empty`。展示合并后工作稿快照的 `implementationTasks`，缺快照时运行 `read-revision`。任务按优先级和阶段顺序排列；组件、排序后的文件集合和标题相同时取排在前面的任务。与保留输入核对后展示清单或实际空结果。读取失败保留输入、工作稿和诊断，内容有冲突交原阶段重评。批准与拒绝见 [Autoplan 最终批准](../../autoplan-doc.md#final-approval-and-revisions)，批准后的发布和读回见[发布与交接](../../autoplan-doc.md#publication-and-handoff)；独立 Case 的历史任务读取见[上游输入](../../plan-case-review-doc.md#upstream-consumption)。
+Autoplan 按需求、适用设计、Case、工程的顺序把阶段名与本轮 JSON 输入路径成对交给 `aggregate-staged`，直接用本轮输入，不要求历史批次。`UI_SCOPE=yes` 时纳入设计，`no` 时跳过设计。缺少必需变量或适用阶段未完成就停；命令读取输入失败时返回原诊断，工作稿保持原样。合并只更新工作稿，回执为 `PHASE_TASKS_AGGREGATED=tasks` 或 `PHASE_TASKS_AGGREGATED=empty`。展示合并后工作稿快照的 `implementationTasks`，缺快照时运行 `read-revision`。任务按优先级和阶段顺序排列；组件、排序后的文件集合和标题相同时取排在前面的任务。与保留输入核对后展示清单或实际空结果。读取失败保留输入、工作稿和诊断，内容有冲突交原阶段重评。批准与拒绝见 [Autoplan 最终批准](../../autoplan-doc.md#final-approval-and-revisions)，批准后的发布和读回见[发布与交接](../../autoplan-doc.md#publication-and-handoff)；独立 Case 的历史任务读取见[上游输入](../../plan-case-review-doc.md#upstream-consumption)。
+
+`aggregate-staged` 按历史记录聚合时，只取同一 Plan、当前分支和提交窗口内各阶段的最新批次。未点名阶段时合并可用批次；点名时每个指定阶段都须有当前有效批次。已发布的空批有效。缺批时报 `missing current phase batch for <phase>`，退出 1，工作稿不变。
 
 ## Flow
 
@@ -54,6 +56,7 @@ aggregate → 按调用方已有决定选需求、适用设计、Case、工程 �
 | 关口展示 | 从合并后的工作稿取得实际任务或零任务说明 | 复用本次合并后的快照，缺时用 read-revision；按各阶段的保留输入核对清单 | 读取失败保留已合并工作稿，语义冲突回原阶段 |
 | 不适用阶段 | 不运行、不参与本轮汇总，也不伪造完成结果 | 消费编排已经确定的适用性；无 UI 的设计历史不入选 | 历史批次保留 |
 | 必需输入 | 缺必需变量、UI 判断无效或适用阶段未完成时停止预览 | 输入文件由 CLI 读取，读错返回原诊断，不用旧记录补齐 | 缺文件退出 1，工作稿内容不变 |
+| 历史聚合 | 点名阶段逐一检查当前批次，未点名就取可用批次 | 已发布空批参与聚合；阶段名与 JSON 路径成对时直接用本轮输入 | 指定阶段缺批退出 1，工作稿不变 |
 | 独立来源聚合 | 独立 Case 按其上游输入合同选取历史任务 | 保持原有读取入口 | Plan 归属、分支和提交窗口 |
 | 错误 | 保留输入，失败时不留下可被后续步骤读取的不完整的任务批次 | 停止依赖失败步骤的发布或汇总，保留已经取得的路径和工作稿 | 中途失败不重放已确认步骤 |
 

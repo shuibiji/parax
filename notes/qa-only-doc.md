@@ -224,7 +224,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 
 ## Finalization and Handoff
 
-封存前，主会话对照检查开始时的状态，逐项比对 HEAD、Git 引用（refs）、本地 Git 配置、索引，以及能取得的已跟踪文件和原有未跟踪文件的内容。`finalize` CLI 负责核对结束时的 `commit` 和 `dirty` 是否与初始化记录一致。运行中发现变化就停止依赖并保留差异；不自行 reset、clean、stash 或覆盖。由用户处理后，变化的当前代码使用新只报告运行，旧 run 和证据保留。
+封存前，主会话对照检查开始时的状态，逐项比对 HEAD、Git 引用（refs）、本地 Git 配置、索引，以及能取得的已跟踪文件和原有未跟踪文件的内容。对 `owner` 非 `qa` 的运行，`record` 在执行前和写入记录前分别将 `commit`、`dirty` 与初始化记录比对。执行前发现变化就拒绝执行；执行后发现变化就拒绝写入。`finalize` 封存时再核对一次。运行中发现变化就停止依赖并保留差异；不自行 reset、clean、stash 或覆盖。由用户处理后，变化的当前代码使用新只报告运行，旧 run 和证据保留。
 
 按 [Report Lifecycle](scripts/resolvers/gen-qa-methodology.md#report-lifecycle)，每个选定 scope 有终态、整轮至少一条必需终态，按必需终态 FAIL 优先、其次 UNVERIFIED、其余 PASS 填同一报告的 Final Status。必需更新已保存才用 `QA_RUN_DIR` 和同目录 `QA_REPORT` 调用 finalize。只消费准确 runId、state=finalized 且 overall 与 0/PASS、2/FAIL、3/UNVERIFIED 对应的回执。明确写前被拒就保留诊断；其余结果未明且后续需用才 read 准确 run。已封存直接续未完成的消费，open 才按原停点续做，未确认只停依赖。已完成操作不重放。
 

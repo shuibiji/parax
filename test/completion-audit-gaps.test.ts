@@ -115,8 +115,8 @@ describe("50-item completion audit limit", () => {
 
     test("defines document order as the truncation order", () => {
         const text = genCompletionAudit("review");
-        expect(text, "Plan-file order rule is missing")
-            .toMatch(/in the order they appear in the plan file/i);
+        expect(text, "Selected Plan order rule is missing")
+            .toMatch(/in the order they appear in the selected Plan/i);
         expect(text, "Relevance re-ranking prohibition is missing")
             .toMatch(/never a relevance re-ranking/i);
     });
@@ -132,7 +132,7 @@ describe("50-item completion audit limit", () => {
     test.each(CONSUMERS)("generated product %s retains the truncation rule", (relativePath) => {
         const document = readFileSync(join(ROOT, relativePath), "utf8");
         expect(document, `${relativePath} has no document-order rule`)
-            .toMatch(/in the order they appear in the plan file/i);
+            .toMatch(/in the order they appear in the selected Plan/i);
         expect(document, `${relativePath} retains the ambiguous top-50 wording`)
             .not.toContain("Showing top 50 of N");
     });

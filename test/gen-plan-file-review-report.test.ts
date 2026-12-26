@@ -39,12 +39,14 @@ describe("gen-plan-file-review-report", () => {
         expect(output).toContain("the selected Plan's `type:\"outside-voice\"` records with `phase:\"plan-review\"` or `phase:\"plan-eng-review\"`");
         expect(output).toContain("For each row, first apply the Plan or branch scope described below and discard records older than seven days. Set Runs to the number of remaining records and take Status and Findings from the latest remaining record of that type. Use those selected results for VERDICT; a row with no remaining records is not run.");
     });
-    test("generic reporting omits the CASE link when both the file and reference are absent", () => {
+    test("generic reporting omits the CASE link when both the record and reference are absent", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
-        expect(output).toContain("If both the row and its reference are absent, omit the link.");
+        expect(output).toContain("If `readPlanCase` returns `null` (no CASE record or reference), omit the link.");
     });
-    test("generic reporting reads existing CASE files and reports reference or read errors", () => {
+    test("generic reporting links a saved CASE even with zero reviews and reports reference or read errors", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
+        expect(output).toContain("plus the exact independent CASE link when `readPlanCase` returns a record");
+        expect(output).toContain("Include the link even with zero reviews; keep Runs at 0 and Status at not run in that case.");
         expect(output).toContain("Read an existing CASE before including its link. Report a mismatched reference, a missing referenced CASE, or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.");
         expect(output).toContain("Use the selected `PLAN_SNAPSHOT.body` to check the existing report reference");
         expect(output).toContain("Use the returned `parax-case://<slug>/<plan_key>` reference verbatim");
@@ -69,6 +71,8 @@ describe("gen-plan-file-review-report", () => {
             expect(pdr).not.toContain(field);
         }
         expect(output.replace(/\s+/g, " ")).toContain("If no Plan was selected or the user requested read-only output, skip this section silently.");
+        expect(output).toContain("The file to update is the temporary revision at `PLAN_TEMP`.");
+        expect(output).toContain("`parax-plan://<slug>/<plan_key>` reference for publication and readback.");
         expect(output).toContain("Use the host's file editor, not a shell heredoc");
         expect(output).toContain("Never delete, append, or reorder these sections with the host's file editor.");
         expect(output).not.toContain("Write tool");

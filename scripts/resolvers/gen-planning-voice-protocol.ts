@@ -139,9 +139,13 @@ const MANAGED_REVIEW = `Managed single-stage: when external review is available,
    and exit to release the slot. On resume read the parent's \`reviewLog\` for the actual answer instead
    of adapter JSON. Omit \`reviewPath\` and report only new events. Never repeat the call.`;
 
+// 五分钟外审共用的宿主等待方式
+export const REVIEW_WAIT = `If the host supports a 360000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish.`;
+
 // 独立复核读取仓库时使用的文件系统边界
 export const FILESYSTEM_BOUNDARY = `Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory.`;
 
 /**
@@ -217,11 +221,12 @@ ${voice.intro}
    directory, read the required Plan, or save or open the shared prompt, report the error and take
    the no-result path in step 5. Both reviewers need that same input.
 3. ${MANAGED_REVIEW}
-   Standalone only: if the external reviewer is available, invoke it exactly once; in that same Bash call, set
+   Standalone only: if the external reviewer is available, invoke it exactly once; in that same command, set
    \`REVIEW_AGENT\` from preflight and \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
    \`CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
-   Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
-   timeout to wait for its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
+   Give this attempt at most 300000ms. ${host === "claude" ? `If supported, use the existing adapter's timeout and a 360000ms Bash timeout.
+   Otherwise start the command in the background and wait for the same call to finish.` : REVIEW_WAIT}
+   Read its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
    is usable and gives \`source: <agent>-only\`. Do not dispatch ${local} after a usable external result.
 4. Only if the external reviewer is unavailable or its attempt fails, times out, or returns empty output, dispatch one
    fresh ${local} subagent with the ${dispatch}.${host === "claude" ? " Set `run_in_background: false`." : ""} Give ${local} the absolute path

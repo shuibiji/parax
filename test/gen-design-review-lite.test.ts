@@ -150,7 +150,7 @@ describe("genDesignReviewLite", () => {
         expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
         expect(text).toContain('Only a `codex` target uses `web_search="cached"`');
         expect(text).toContain("Claude and AGY have no shell");
-        expect(text).toContain("Use Bash timeout 360000, above the adapter's internal 300000ms clock.");
+        expect(text).toContain("The adapter allows 300000ms. If the host supports a 360000ms foreground timeout, use it.");
         expect(text).toMatch(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings[^.]*file:line/i);
         expect(text).toContain('Only `status:"ok"` with non-empty `agent_text`');
         expect(text).toContain("report its actual reason or diagnostic and keep the static findings");

@@ -66,13 +66,30 @@ describe("paid test selection by changed files", () => {
         expect(selectTests([file]).selected).toEqual([file]);
     });
 
+    test.each([
+        ["no-plan-branches", "plan-case-fixture"],
+        ["plan-common-mechanisms", "checkout-state"],
+        ["plan-case-review-combinations", "checkout-state"],
+        ["tdd-branches", "transcript-analysis"],
+    ])("excludes %s when only the unused %s helper changes", (suite, helper) => {
+        expect(selectTests([`test/helpers/${helper}.ts`]).selected).not.toContain(`test/skill-e2e-${suite}.test.ts`);
+    });
+
     test("selects consumers of routing, formal Plans and review receipts", () => {
         for (const [suites, dependencies] of [
             [["auq-invocation"], ["case-review", "context-restore", "context-save", "learn", "autoplan", "codex", "implement", "plan-case-review", "plan-eng-review", "plan-review", "qa", "qa-only", "review", "ship", "plan-design-review"].map((skill) => `skills/${skill}/SKILL.md`)],
             [["auq-format"], ["plan", "plan-review", "review", "plan-eng-review", "plan-case-review", "autoplan", "implement", "ship"].map((skill) => `skills/${skill}/SKILL.md`)],
             [["exception-branches"], ["autoplan", "plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "implement", "review"].map((skill) => `skills/${skill}/SKILL.md`)],
             [["no-plan-branches"], ["skills/implement/SKILL.md"]],
-            [["exception-branches", "no-plan-branches"], ["test/helpers/plan-case-fixture.ts", "test/helpers/agent-sdk-runner.ts"]],
+            [["exception-branches"], ["test/helpers/plan-case-fixture.ts"]],
+            [["exception-branches", "no-plan-branches"], ["test/helpers/agent-sdk-runner.ts"]],
+            [["design-continuation"], ["skills/plan-design-review/SKILL.md", "skills/plan-design-review/SKILL.md.tmpl", "lib/design/design-taste.ts"]],
+            [["context-checkpoint"], ["skills/plan/SKILL.md"]],
+            [["upgrade", "ship-release-steps", "ship-changelog-partial-recovery"], ["lib/services/version.ts"]],
+            [["case-review"], ["skills/plan-case-review/SKILL.md"]],
+            [["autoplan-chain", "main-workflows", "pipeline-gates", "no-plan-branches", "artifact-handoff", "plan-case-ledger-recovery"], ["lib/config/store.ts"]],
+            [["plan-common-mechanisms"], ["lib/config/settings.ts"]],
+            [["plan-design-review"], ["lib/services/todos.ts"]],
             [["carve-ab", "review-finding-floor"], ["test/helpers/review-finding-floor.ts", "test/helpers/command-file-operands.ts", "test/helpers/agent-sdk-runner.ts", "bin/parax-review-log.ts"]],
             [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/services/plan.ts", "bin/parax-plan.ts"]],
             [["planning-question-contract", "plan-confirmation-effects"], ["scripts/resolvers/gen-plan-question-format.ts"]],
@@ -148,6 +165,7 @@ describe("paid test selection by changed files", () => {
             const codexSuite = selectTests([path]);
             expect(codexSuite.reason).toBe("diff");
             expect(codexSuite.selected.sort()).toEqual([
+                ...(path === "hosts/index.ts" ? ["test/skill-e2e-auq-invocation.test.ts"] : []),
                 ...(["scripts/resolvers/index.ts", "hosts/index.ts"].includes(path) ? ["test/skill-e2e-carve-ab.test.ts"] : []),
                 "test/skill-e2e-codex-planning-host.test.ts",
                 "test/skill-e2e-codex-real.test.ts",
@@ -156,7 +174,9 @@ describe("paid test selection by changed files", () => {
                 ...(["hosts/index.ts", "hosts/codex.ts"].includes(path) ? ["test/skill-e2e-upgrade.test.ts"] : []),
             ]);
         }
-        expect(selectTests(["hosts/claude.ts"]).selected).toEqual(["test/skill-e2e-upgrade.test.ts", "test/skill-e2e-carve-ab.test.ts"]);
+        expect(selectTests(["hosts/claude.ts"]).selected).toEqual([
+            "test/skill-e2e-upgrade.test.ts", "test/skill-e2e-auq-invocation.test.ts", "test/skill-e2e-carve-ab.test.ts",
+        ]);
         expect(selectTests(["scripts/host-docs.ts"]).selected.sort()).toEqual([
             "test/skill-e2e-careful-activation.test.ts",
             "test/skill-e2e-carve-ab.test.ts",
@@ -471,7 +491,7 @@ describe("paid test selection by changed files", () => {
             [["codex-recovery", "ship-section-loading"], ["bin/parax-slug.ts", "lib/config/settings.ts"]],
             [[...seeded, "auq-invocation", "careful-activation"], ["lib/safety/branch-guard.ts"]],
             [codex, ["bin/parax-agent.ts", "lib/agents/codex.ts"]],
-            [["design-shotgun"], ["lib/agents/codex.ts"]],
+            [["design-shotgun", "design-consultation"], ["lib/agents/codex.ts"]],
             [[
                 "codex-recovery", "review-dual-voice", "plan-design-review", "design-consultation",
                 "design-review-lite", "design-review-source", "autoplan-dual-voice",

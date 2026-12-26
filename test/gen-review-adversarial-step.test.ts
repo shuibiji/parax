@@ -50,6 +50,8 @@ describe("gen-review-adversarial-step", () => {
 
     test.each(["claude", "codex", "agy"])("%s supplies the full patch only to the shell-free second pass", (host) => {
         const output = genReviewAdversarialStep(host);
+        expect(output).toContain("If the host supports a 360000ms foreground timeout, use it.");
+        expect(output.includes("If the host supports a 600000ms foreground timeout, use it.")).toBe(host !== "codex");
         const pass = output.indexOf("### Pass 2");
         expect(output.slice(0, pass)).toContain("Tests and fixtures (summary only)");
         expect(output.slice(0, pass)).not.toContain("append the full tracked patch");

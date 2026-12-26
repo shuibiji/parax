@@ -579,7 +579,7 @@ Recommendation: <specific correction and reason>
 | `## Implementation Tasks` | `replace-tasks` |
 | `## PARAX REVIEW REPORT` | `replace-review-report` |
 
-上述两类复核字段的权限只随实际重梳及其结果产生，不授予一般问题处理改写旧复核记录的权限；未重梳或没有对应有效结果时保留原内容，不传 null。`reviewerConcerns` 保留其他仍有效的顾虑及 Autoplan 的 Decision Audit Trail。其他节点原样保留，包括 `## Eng Review Failure Modes` 和设计相关节点；独立 CASE 文件不变。不改标题、`Supersedes:` 和恢复点。
+上述两类复核字段的权限只随实际重梳及其结果产生，不授予一般问题处理改写旧复核记录的权限；未重梳或没有对应有效结果时保留原内容，不传 null。`reviewerConcerns` 保留其他仍有效的顾虑及 Autoplan 的 Decision Audit Trail。其他节点原样保留，包括 `## Eng Review Failure Modes` 和设计相关节点；独立 CASE 记录不变。不改标题、`Supersedes:` 和恢复点。
 
 <a id="failure-modes"></a>
 

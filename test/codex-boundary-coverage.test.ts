@@ -12,7 +12,7 @@ const REPO = claudeProductRoot();
 // 展平正文后识别文件系统边界的稳定开头
 const BOUNDARY_HEAD = /authorized read-only review of the maintainer's own repository|Review the maintainer's repository in read-only mode/;
 // 边界必须覆盖的已安装指令位置
-const BOUNDARY_PLACES = ["~/.claude/", "~/.agents/", ".claude/skills/", "agents/openai.yaml"] as const;
+const BOUNDARY_PLACES = ["~/.claude/", "~/.agents/", "~/.gemini/", ".claude/skills/", "agents/openai.yaml"] as const;
 
 /**
  * 递归列出生成后的 Skill 文档

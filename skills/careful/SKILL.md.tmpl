@@ -1,7 +1,7 @@
 ---
 name: careful
 description: |
-  Checks destructive Bash commands for the rest of the current conversation.
+  Checks destructive commands in this conversation: run_command on AGY and Bash on other hosts.
   Ordinary risks require approval; clearly catastrophic simple commands are blocked.
   Use for extra command safety.
 allowed-tools:
@@ -20,8 +20,8 @@ metadata:
 ---
 
 
-Careful checks Bash commands before execution for the current conversation. Ordinary
-risks are MEDIUM and require a decision; clearly catastrophic simple commands are
+Careful checks `run_command` on AGY and Bash on other hosts before execution
+for the rest of this conversation. Ordinary risks are MEDIUM and require a decision; clearly catastrophic simple commands are
 HIGH and are refused while protection is active. PASS adds no Careful restriction;
 the host's own permissions still apply. <!-- parax-decision:careful:activation -->
 
@@ -69,17 +69,19 @@ to `sh` or `bash` produce MEDIUM before the remaining checks.
 
 Only directly recognizable simple commands enter HIGH. Semicolons, `&&`, `||`, pipes
 or newlines keep a compound command out of HIGH, but its complete text is still
-checked for MEDIUM risks.
+checked for MEDIUM risks. Ignore unquoted `&>` and `&>>` redirections and their
+destinations when identifying targets. Quoted text stays part of the target.
 
 - Recursive `rm` or `sudo rm`, with `-r`, `-R` or `--recursive`, when every target is
   `/`, `//`, `/*`, `~`, `~/`, `$HOME`, `$HOME/`, `${HOME}` or `${HOME}/`. Recognizable
   options before `--` and redirections are ignored and one surrounding quote layer is accepted.
   A home subdirectory, mixed targets or uncertain target set falls through to MEDIUM.
-- An explicit `git push -f`, `--force` or plus refspec targeting the known default
-  branch. Read local `origin/HEAD`, then `origin/main`, then `origin/master`; preserve
-  complete names such as `release/2.0`. Ref targets such as `+main`, `+HEAD:main` and
-  `HEAD:main`, including quoted forms, are compared literally. A force-only bare
-  push is HIGH only on that known default branch. Unknown defaults remain MEDIUM.
+- A `git push` with `-f`, `-fu`, `-uf`, `--force` or a plus refspec targeting the known
+  default branch. Read local `origin/HEAD`, then `origin/main`, then `origin/master`;
+  preserve complete names such as `release/2.0`. Ref targets such as `+main`, `+HEAD:main`
+  and `HEAD:main`, including quoted forms, are compared literally. A bare push is HIGH only
+  when its arguments consist solely of `-f` or `--force` and the current branch is that default.
+  Unknown defaults remain MEDIUM.
 
 `--force-with-lease` alone is MEDIUM, not HIGH. Additional explicit force flags or
 plus refspecs still undergo HIGH classification. Do not rewrite the command, switch
@@ -103,11 +105,11 @@ Match the first family in this order against the full command; SQL is case-insen
 | Recursive `rm -r`, `rm -R`, short recursive flags or `rm --recursive` | Permanent file deletion |
 | `DROP TABLE` or `DROP DATABASE` | Database object deletion |
 | `TRUNCATE` | All table rows deleted |
-| `git push` with force flags, including `--force-with-lease`, or a plus refspec | Remote history rewritten |
+| `git push` with `-f`, `-fu`, `-uf`, `--force`, `--force-with-lease` or a plus refspec | Remote history rewritten |
 | `git reset --hard` | Uncommitted changes discarded |
-| `git checkout .` or `git restore .` | Working-tree changes discarded |
+| `git checkout .`, `git checkout -- .` or `git restore .` | Working-tree changes discarded |
 | `kubectl delete` | Cluster resources deleted |
-| `docker rm -f` or `docker system prune` | Containers, images or caches deleted |
+| `docker rm -f` (also `-fv`, `-vf`, `-f=1`, `--force`, `--force=1` or `--force=true`) or `docker system prune` | Containers, images or caches deleted |
 
 ### Extra patterns
 

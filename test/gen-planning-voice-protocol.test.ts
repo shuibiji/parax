@@ -161,6 +161,13 @@ ${command}`], {
         expect(engineering).toContain("Do not include Plan Direction, primary-review conclusions, or another reviewer's output.");
     });
 
+    test.each(["agy", "codex"])("%s waits for the same review when the foreground limit is too short", (hostName) => {
+        const output = genPlanningVoicePass({...ctx, hostName, skillName: "plan-eng-review"}, "plan-eng-review");
+        expect(output).toContain("If the host supports a 360000ms foreground timeout, use it.");
+        expect(output).toContain("wait for the same call to finish");
+        expect(output).not.toContain("Bash timeout");
+    });
+
     test("engineering protocol uses the preflight target on the Codex host", () => {
         const own = {...ctx, skillName: "plan-eng-review", hostName: "codex"};
         expect(genPlanningVoicePreflight(own)).toContain("--host codex preflight");

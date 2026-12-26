@@ -1,7 +1,7 @@
 <!-- AUTO-GENERATED from plan-eng-review/sections/review-sections.md.tmpl — do not edit directly -->
 ## Review Sections
 
-Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. In standalone review, pause for feedback at the end of each section before proceeding. In managed single-stage review, follow the entry's `auto_policy` instead of manual questions and pauses, including test gaps, outside findings and TODO choices. Return decisions and any required approvals to the parent.
+Evaluate all four sections in order for every Plan, even a specification or strategy. If a section has no findings, say `No issues, moving on`. In standalone review, follow the preamble's question and fallback rules for this host. Pause for feedback at the end of each section before proceeding. In managed single-stage review, follow the entry's `auto_policy` instead of manual questions and pauses, including test gaps, outside findings and TODO choices. Return decisions and any required approvals to the parent.
 
 ### Anti-shortcut clause
 
@@ -24,7 +24,7 @@ A search result is not an applied learning. Treat every returned record as falli
 
 ### Questions and accepted changes
 
-Show the findings, quoting the Plan or citing `file:line`. Explain applicable decisions and reuse them. For each remaining decision call AskUserQuestion separately; wait before changing anything or moving to another issue. Limit each section to its eight most important issues. Number issues and letter options. For ordinary issues offer 2–3 options including doing nothing where reasonable. State human and assisted effort, risk, maintenance cost and a one-sentence recommendation tied to an engineering preference. Use the preamble question format. A section-end pause does not replace a decision.
+Show the findings, quoting the Plan or citing `file:line`. Explain applicable decisions and reuse them. Ask about each remaining decision separately; wait before changing anything or moving to another issue. Limit each section to its eight most important issues. Number issues and letter options. For ordinary issues offer 2–3 options including doing nothing where reasonable. State human and assisted effort, risk, maintenance cost and a one-sentence recommendation tied to an engineering preference. Use the preamble question format. A section-end pause does not replace a decision.
 
 For an accepted change, merge only affected fields into their **complete** section bodies from the latest snapshot; retain still-valid content. Do not change title, Supersedes, recovery points, `independentReviewEvidence` or `reviewerConcerns`. Send the closed object with only changed fields to the writer, then refresh the snapshot before the next question:
 
@@ -56,8 +56,8 @@ Every finding MUST include a confidence score (1-10):
 
 Before any finding is promoted to the report:
 1. Quote the specific source line that motivates the finding. For code reviews:
-   file:line + verbatim code. For plan reviews: plan.md section + verbatim
-   sentence (e.g. plan.md:Premises L3). If the finding depends on several passages, quote each one.
+   file:line + verbatim code. For plan reviews: selected Plan reference + section + verbatim
+   sentence (e.g. parax-plan://<slug>/<plan_key>:Premises L3). If the finding depends on several passages, quote each one.
    For a race condition, quote both operations.
 2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4
    (suppressed from main report, goes to appendix only).
@@ -97,7 +97,7 @@ Code-review example:
 > `const dollarsToCents = (dollars: number) => dollars * 10;`
 
 Plan-review example:
-`[HIGH] (confidence: 9/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
+`[HIGH] (confidence: 9/10) parax-plan://<slug>/<plan_key>:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
 > "We have not measured client versions. We assume every client uses v2."
 
 ### 2. Code Quality
@@ -125,9 +125,9 @@ TEST_PLAN_SNAPSHOT=$(printf '%s' "$TEST_PLAN_INPUT" | bun "${PARAX_ROOT}/bin/par
 printf '%s\n' "$TEST_PLAN_SNAPSHOT"
 ```
 
-Retain the returned `path` as `TEST_PLAN_FILE` and show the actual contents. The writer parses the rendered checklist before the atomic write and returns that snapshot on success. On failure report the diagnostic and stop; preserve any file actually written and do not rename or retry to bypass a conflict. If later decisions change test scope, revisit only affected Tests work, regenerate, and hand off the last successful path. Do not embed this checklist in Plan or CASE.
+Retain the returned `path` ID as `TEST_PLAN_FILE` and show the actual contents. The writer parses the rendered checklist before the atomic write and returns that snapshot on success. On failure report the diagnostic and stop. Keep any previously confirmed record and its receipt. Do not retry to bypass a conflict. If later decisions change test scope, revisit only affected Tests work, regenerate, and hand off the record ID from the last successful receipt. Do not embed this checklist in Plan or CASE.
 
-Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify required suites, cases and baselines and call AskUserQuestion to confirm eval scope. Refresh the checklist if that choice changes it. Pause for section feedback.
+Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify required suites, cases and baselines and confirm eval scope under the same decision rules. Refresh the checklist if that choice changes it. Pause for section feedback.
 
 ### 4. Performance
 
@@ -164,7 +164,7 @@ The primary review is not an Outside Voice. If preflight skipped this section, d
 
 1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`. Assemble one prompt for either reviewer.
    Begin with this filesystem boundary: "Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory."
    Then include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or
 the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger,
@@ -182,11 +182,12 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    Save the prompt's absolute path as `reviewPath` with current events in `receiptPath`, keep the prompt
    and exit to release the slot. On resume read the parent's `reviewLog` for the actual answer instead
    of adapter JSON. Omit `reviewPath` and report only new events. Never repeat the call.
-   Standalone only: if the external reviewer is available, invoke it exactly once; in that same Bash call, set
+   Standalone only: if the external reviewer is available, invoke it exactly once; in that same command, set
    `REVIEW_AGENT` from preflight and `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
    `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"`.
-   Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
-   timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
+   Give this attempt at most 300000ms. If supported, use the existing adapter's timeout and a 360000ms Bash timeout.
+   Otherwise start the command in the background and wait for the same call to finish.
+   Read its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
    is usable and gives `source: <agent>-only`. Do not dispatch Claude after a usable external result.
 4. Only if the external reviewer is unavailable or its attempt fails, times out, or returns empty output, dispatch one
    fresh Claude subagent with the Agent tool, foreground. Set `run_in_background: false`. Give Claude the absolute path
@@ -272,7 +273,7 @@ List explicitly skipped decisions and stage them in `openQuestions`, then reread
 Analyze the complete current Plan's implementation steps for parallel execution opportunities.
 Show how the user could split the build work across git worktrees (using Claude Code's Agent tool with `isolation: "worktree"`) or parallel workspaces.
 This is advisory only. Present it in the review output; do NOT write it
-into `## Implementation Tasks` or any other plan.md section.
+into `## Implementation Tasks` or any other section of the selected Plan.
 Rerunning the review or aggregating tasks with /parax:autoplan rewrites `## Implementation Tasks`.
 /parax:ship reads that section to identify work due on this branch.
 

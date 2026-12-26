@@ -43,12 +43,12 @@ const found = readPlanCase(basename(plan.planPath), plan.body, basename(dirname(
 console.log(JSON.stringify({plan, case: found}));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
-Use the returned `case.path` as `CASE_FILE` and its full `body` as the current review input,
+Use the returned `case.path` reference (`parax-case://<slug>/<plan_key>`) as `CASE_FILE` and its full `body` as the current review input,
 including when the Plan review report has no CASE link
 yet. The lookup uses the exact project and Plan ID; any supplied CASE reference and existing
 Plan Case Review report link must point to that same record. Wrong link, missing linked record, or I/O
 failure: report the actual error and stop dependent work. If both the record and link are
-absent, explain that there is no existing CASE and stop. Never generate a replacement. A saved file
+absent, explain that there is no existing CASE and stop. Never generate a replacement. A saved CASE record
 does not establish that primary review finished. Keep readable malformed text for review.
 
 Use the formal requirements, applicable requirement and engineering failure modes, design text,
@@ -92,9 +92,9 @@ requirements with tasks. Skip absent optional sources; engineering review is not
 ## Check the existing cases
 
 Read `${PARAX_ROOT}/skills/bdd/SKILL.md` for scenario quality and structure. Even for a report on
-one scenario, first check the full file's structure and associations against **all** `approvedMockups`
+one scenario, first check the full CASE record's structure and associations against **all** `approvedMockups`
 from the formal snapshot. Never filter to selected or available images. For readable invalid CASE
-text, include the validator's actual errors in findings; do not discard the file.
+text, include the validator's actual errors in findings; keep the record for review.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"
@@ -122,10 +122,10 @@ reversed expectations or ambiguity; split mixed behaviors and remove confirmed d
 cancelled feature remove cases used solely by it, update shared cases and their visual markers,
 and keep the still-valid behaviors. Renumber and correct markers as needed within the authorization.
 Check the complete proposed body, all formal mockup associations and affected semantics before
-saving. If invalid or beyond permission, explain what remains and leave the current file intact.
+saving. If invalid or beyond permission, explain what remains and leave the current record intact.
 
-For this authorized save only, allocate one semantic input, use Write to put the complete reviewed
-body at the returned `CASE_INPUT`, and never edit the formal file directly:
+For this authorized save only, allocate one semantic input. Use the host's file editor to write the complete
+reviewed body to `CASE_INPUT`. Never edit the formal CASE record directly:
 
 ```bash
 CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"

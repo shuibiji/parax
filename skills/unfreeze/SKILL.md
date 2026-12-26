@@ -15,7 +15,8 @@ metadata:
 <!-- Regenerate: Run PARAX_HOST=claude bun run build with the original build options, omitting --dry-run. -->
 
 Remove the edit restriction set by `/parax:freeze` from the current project.
-Normal Write/Edit checks add no directory restriction while the boundary is absent.
+On AGY, the boundary no longer restricts `write_file` and `edit_file`.
+On Claude: Normal Write/Edit checks add no directory restriction while the boundary is absent.
 
 ## Clear the boundary
 

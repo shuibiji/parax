@@ -728,7 +728,7 @@ Both still receive one byte-identical complete common-base block.
 2. Assemble the complete common-base block once. Delimit it exactly with
    `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
    this filesystem boundary first: "Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision, its absolute path, the repository root and the same saved independent CASE body in full; never obtain CASE from an embedded Plan node. Only if a CASE file is needed, include the same absolute path to one temporary copy in both prompts.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
    challenge: "Does every Then make a testable claim? Does every scenario faithfully express

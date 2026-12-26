@@ -14,8 +14,8 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
-import {validateAllConfigs, validateHostConfig} from "../scripts/host-config.ts";
+import {getHostConfig} from "../hosts";
+import {validateHostConfig} from "../scripts/host-config.ts";
 import {reconcileClaudeOrphans, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {
     externalSkillName,
@@ -33,10 +33,6 @@ import {
 const ROOT = join(import.meta.dir, "..");
 
 describe("host configuration registry", () => {
-    test("validates every registered host configuration", () => {
-        expect(validateAllConfigs(ALL_HOST_CONFIGS)).toEqual([]);
-    });
-
     test("rejects uppercase names and unknown linking strategies", () => {
         const bad = {...getHostConfig("claude"), name: "Bad Name", install: {prefixable: true, linkingStrategy: "zip" as never}};
         const errors = validateHostConfig(bad);

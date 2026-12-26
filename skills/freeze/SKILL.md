@@ -1,6 +1,6 @@
 ---
 name: freeze
-description: Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
+description: Restricts Write and Edit on Claude and write_file and edit_file on AGY to one directory.
 allowed-tools:
   - Bash
   - Read
@@ -29,8 +29,8 @@ metadata:
 Use to prevent out-of-scope file changes.
 
 
-Freeze restricts Edit and Write to the selected boundary in this conversation. Bash and
-other write tools are outside its scope. Never switch tools to bypass a refusal.
+Freeze restricts `write_file` and `edit_file` on AGY to the selected boundary in this conversation.
+On Claude it restricts Edit and Write. Shell commands and other write tools are outside its scope. Never switch tools to bypass a refusal.
 
 ## Setup
 

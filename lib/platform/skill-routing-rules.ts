@@ -2,13 +2,21 @@
  * @fileoverview 生成各宿主的 Skill 路由规则并核对调用名
  */
 
+import type * as hosts from "../../hosts";
+
 /**
  * 路由规则支持的宿主
  */
 export type RoutingHost = "claude" | "codex" | "agy";
 
-// 各宿主调用 Skill 时使用的前缀
-const PREFIX = {claude: "/parax:", codex: "$parax-", agy: "/parax-"};
+/**
+ * 只在生成或核对调用名时加载宿主配置，升级检查只用路由文件路径
+ * @param host 目标宿主
+ */
+function routingPrefix(host: RoutingHost): string {
+    const {getHostConfig}: typeof hosts = require("../../hosts");
+    return getHostConfig(host).skillPrefix;
+}
 
 // 用户意图和对应 Skill 的路由表，一个意图可以对应两个 Skill
 const ROUTING_RULES: readonly (readonly [intent: string, skills: readonly string[]])[] = [
@@ -35,8 +43,9 @@ const ROUTING_RULES: readonly (readonly [intent: string, skills: readonly string
  * @returns 路由规则 Markdown
  */
 export function routingBlockForHost(host: RoutingHost): string {
+    const skillPrefix = routingPrefix(host);
     const rules = ROUTING_RULES.map(([intent, skills]) => {
-        const invocations = skills.map((skill) => `${PREFIX[host]}${skill}`);
+        const invocations = skills.map((skill) => `${skillPrefix}${skill}`);
         return `- ${intent} → invoke ${invocations.join(" or ")}`;
     }).join("\n");
     return `## Skill routing
@@ -53,7 +62,8 @@ ${rules}`;
  * @param section 路由节正文
  */
 export function missingRoutingInvocations(host: RoutingHost, section: string): string[] {
+    const skillPrefix = routingPrefix(host);
     const present = new Set(section.match(/(?<![\w/.-])(?:\/parax[:-]|\$parax-)[\w-]+(?![\w/-]|\.\w)/g));
-    return ROUTING_RULES.flatMap(([, skills]) => skills.map((skill) => `${PREFIX[host]}${skill}`))
+    return ROUTING_RULES.flatMap(([, skills]) => skills.map((skill) => `${skillPrefix}${skill}`))
         .filter((name) => !present.has(name));
 }

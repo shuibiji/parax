@@ -207,7 +207,7 @@ describe("learning Skill consumers", () => {
             expect(records, skill).toHaveLength(skill === "review" ? 2 : 1);
             expect(records.filter((record) => record.key === "short-key").map((record) => record.skill)).toEqual([skill]);
             if (skill === "review") {
-                expect(records).toContainEqual({skill, type: "pitfall", key: "plan-delivery-gap-<kebab-summary>", insight: "Planned X but delivered Y", confidence: 8, source: "observed", files: ["<plan-file-path>"]});
+                expect(records).toContainEqual({skill, type: "pitfall", key: "plan-delivery-gap-<kebab-summary>", insight: "parax-plan://<slug>/<plan_key>: Planned X but delivered Y", confidence: 8, source: "observed"});
             }
             if (mains.has(skill) || sections.has(skill)) {
                 expect(main).toContain("If the example is in a review section that this run skips, use just its logging example.");

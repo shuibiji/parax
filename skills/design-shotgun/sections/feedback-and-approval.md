@@ -333,7 +333,7 @@ console.log(path);' "$PLAN_TMP_DIR") || exit $?
 printf 'APPROVED_MOCKUPS_INPUT=%s\n' "$APPROVED_MOCKUPS_INPUT"
 ```
 
-Use Write to save the complete list, not just this selection:
+Use the host's file editor to save the complete list to `APPROVED_MOCKUPS_INPUT`, not just this selection:
 
 ```json
 {"mockups":[{"screen":"<screen>","path":"<exact approved PNG>","direction":"<confirmed direction>","notes":"<confirmed notes and still-valid constraints>"}]}

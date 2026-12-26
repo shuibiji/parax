@@ -87,7 +87,7 @@ Read the master switch first; it gates Pass 2 AND Pass 3:
   Tag `[external-disabled]`, and print "External review off (codex_reviews disabled). Re-enable:
   `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
 - If the switch read fails, report its diagnostic, skip the probe and external calls, and continue with Claude.
-  Tag `[external-unavailable]`. A missing config file already gets the default from the config command.
+  Tag `[external-unavailable]`. The config command supplies the default when the user has not set this preference.
 - Probe only after a successful `enabled` read: `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight`.
   Keep the JSON's `agent` as `REVIEW_AGENT`. Use it for `<agent>` (codex, claude, or agy) and uppercase it for `<AGENT>`.
   Only `exitCode === 0` makes it available. Otherwise, report the exit code and the reason from the probe or its stderr,
@@ -102,7 +102,7 @@ the file first sets `ADVERSARIAL_PROMPT_FILE` to that path.
 Pass 1 and Pass 2 read this same material. It contains, in order:
 
 1. Start with this filesystem boundary: "Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory."
 2. Give both reviewers the exact authorized paths, `REPO_ROOT`, `baseState`, and `DIFF_BASE`. For a restricted target replace every repository-wide command in items 2 and 3 with reads limited to those paths, preserving the source and fixture rules. Include only authorized material. For repository-wide reviews, from the repository root, list untracked files with
    `git ls-files --others --exclude-standard`. For untracked symlinks, review the link text without opening the target. Report unreadable ranges, and do not substitute `git diff HEAD` or claim a clean review of an unreadable target.
@@ -145,9 +145,10 @@ from the parent's Git commands only within that read scope. Give the reviewer on
 this supplement to Pass 1. Use the copy as the prompt below and remove it after recording the result.
 
 Only if available, set `REVIEW_AGENT` from preflight, `ADVERSARIAL_PROMPT_FILE` to the exact Pass 2 prompt path and
-`_REPO_ROOT` to the parent's scoped `REPO_ROOT` or the full probe's printed root (empty if unavailable) in this Bash call:
+`_REPO_ROOT` to the parent's scoped `REPO_ROOT` or the full probe's printed root (empty if unavailable) in this command:
 `REPO_ROOT="$_REPO_ROOT" bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run challenge --agent "$REVIEW_AGENT" < "$ADVERSARIAL_PROMPT_FILE"`.
-Use Bash timeout 360000, above the adapter's internal 300000ms clock. Parse the JSON:
+The adapter defaults to 300000ms. If the host supports a 360000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish. Parse the JSON:
 a successful command with `status:"ok"` and non-empty `agent_text` returned a response. Count it as a review source only if it reviewed changes.
 Present usable output verbatim under `<AGENT> ADVERSARIAL REVIEW:`; it is informational.
 For an unusable result, report the actual exit status and the returned reason or relevant diagnostic, using stderr if no JSON was returned.
@@ -213,8 +214,9 @@ fi
 rm -f "$CODEX_REVIEW_OUT" "$CODEX_REVIEW_ERR"
 ```
 
-Set the Bash tool timeout to 600000, above the 540-second limit, so a stall surfaces as exit 124
-instead of a harness kill.
+If the host supports a 600000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish.
+The command's 540-second limit lets a stall surface as exit 124.
 If the CLI finishes earlier, use its own exit status. No prompt argument: `--base` sets the review scope and cannot be
 combined with a prompt. This pass does not read the shared material. It covers the branch commits
 plus staged and unstaged tracked changes, not untracked files.

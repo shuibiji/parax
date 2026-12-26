@@ -195,7 +195,7 @@ this section, do not probe, invoke either reviewer, or write an outside record.
 
 1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`. Assemble one prompt for either reviewer.
    Begin with this filesystem boundary: "Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory."
    Then include the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
 the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
@@ -213,11 +213,12 @@ its exact absolute path; the repository root; and the complete current Plan Dire
    Save the prompt's absolute path as `reviewPath` with current events in `receiptPath`, keep the prompt
    and exit to release the slot. On resume read the parent's `reviewLog` for the actual answer instead
    of adapter JSON. Omit `reviewPath` and report only new events. Never repeat the call.
-   Standalone only: if the external reviewer is available, invoke it exactly once; in that same Bash call, set
+   Standalone only: if the external reviewer is available, invoke it exactly once; in that same command, set
    `REVIEW_AGENT` from preflight and `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
    `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT" < "$OUTSIDE_VOICE_PROMPT_FILE"`.
-   Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
-   timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
+   Give this attempt at most 300000ms. If supported, use the existing adapter's timeout and a 360000ms Bash timeout.
+   Otherwise start the command in the background and wait for the same call to finish.
+   Read its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
    is usable and gives `source: <agent>-only`. Do not dispatch Claude after a usable external result.
 4. Only if the external reviewer is unavailable or its attempt fails, times out, or returns empty output, dispatch one
    fresh Claude subagent with the Agent tool, foreground. Set `run_in_background: false`. Give Claude the absolute path

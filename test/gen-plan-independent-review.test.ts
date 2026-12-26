@@ -45,7 +45,8 @@ describe("genPlanIndependentReview", () => {
     test("preserves user quotes and requests a read-only review with separate cleanup", () => {
         expect(FLAT).toContain("the key answers with relevant verbatim user quotes");
         expect(OUTPUT).toContain("> " + FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> "));
-        expect(OUTPUT).toContain("(`timeout: 360000`)");
+        expect(OUTPUT).toContain("If the host supports a 360000ms foreground timeout, use it.");
+        expect(OUTPUT).toContain("wait for the same call to finish");
         expect(OUTPUT).not.toContain("$PROMPT_FILE.err");
         expect(FLAT).toContain("set `PROMPT_FILE` to the same path in a separate Bash call");
     });

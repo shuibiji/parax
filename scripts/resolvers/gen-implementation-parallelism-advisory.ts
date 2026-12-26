@@ -22,7 +22,7 @@ export function genImplementationParallelismAdvisory(ctx: BuildContext): string 
     return `Analyze the complete current Plan's implementation steps for parallel execution opportunities.
 Show how the user could split the build work across ${workspaces}.
 This is advisory only. Present it in the review output; do NOT ${agy || ctx.hostName === "codex" ? "dispatch work or " : ""}write it
-into \`## Implementation Tasks\` or any other plan.md section.
+into \`## Implementation Tasks\` or any other section of the selected Plan.
 Rerunning the review or aggregating tasks with /parax-autoplan rewrites \`## Implementation Tasks\`.
 /parax-ship reads that section to identify work due on this branch.`;
 }

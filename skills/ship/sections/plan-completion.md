@@ -4,7 +4,7 @@
 **Branch on the frozen `SHIP_MODE` before dispatching anything:**
 
 - `SHIP_MODE=standalone` → do **not** call an Agent for Step 8 and do not run or invent
-  plan `Verify:` commands. Print "No plan file detected — skipping plan completion audit."
+  plan `Verify:` commands. Print "Standalone mode: no Plan selected. Skipping the plan completion audit."
   Set the Step 19–20 values, then continue with QA `none/NOT_APPLICABLE/0` to Prior Learnings and Scope Drift below, before Step 9.
 
 ```bash
@@ -50,7 +50,7 @@ audit reads the same current business branch as the parent's later checks.
 >
 > ### Extract from the plan
 >
-> From the plan selected above, extract every item that describes work to be done. Look for:
+> Extract work items from the selected Plan's `PLAN_SNAPSHOT.body`. Look for:
 >
 > - **Checkbox items:** `- [ ] ...` or `- [x] ...`
 > - **Numbered steps** under implementation headings: "1. Create ...", "2. Add ..."
@@ -68,13 +68,13 @@ audit reads the same current business branch as the parent's later checks.
 > **Implementation Tasks priorities are not deferral labels.** Extract P1 and P2 tasks — both belong
 > on this branch. Treat P3 tasks as deferred follow-ups.
 >
-> **Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,
+> **Cap:** Extract at most 50 items, **in the order they appear in the selected Plan** — first 50,
 > never a relevance re-ranking.
 > If the plan has more, append "Showing first 50 of N plan items." to the COMPLETION line. The overflow is NOT waived:
 > the audit is incomplete, so report it as such rather than concluding all items are done.
 >
 > **No items found:** if the selected Plan contains no extractable actionable items, skip with:
-> "Plan file contains no actionable items — skipping completion audit."
+> "The selected Plan has no actionable items. Skipping the completion audit."
 >
 > The independent CASE artifact belonging to this exact Plan supplies the development scenarios. Step 9
 > checks each scenario and writes the `cases` audit. Do not read an embedded CASE report or count
@@ -145,7 +145,7 @@ audit reads the same current business branch as the parent's later checks.
 > Emit a group only when it has items.
 >
 > ```
-> COMPLETION AUDIT — plan: <path>
+> COMPLETION AUDIT — plan: <reference>
 > ═══════════════════════════════
 >
 > ## Implementation Items

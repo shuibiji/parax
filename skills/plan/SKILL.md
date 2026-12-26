@@ -391,7 +391,7 @@ Treat exit `0` as the only canonical state and consume the returned `content`, `
 
 Do not write, annotate, or complete any item in this mode.
 
-Run `git log --oneline -30` and `git diff origin/main --stat 2>/dev/null`. Use Grep and Glob to locate
+Run `git log --oneline -30` and `git diff origin/main --stat 2>/dev/null`. Use the host's content and filename search tools to locate
 the relevant code and inspect uncommitted changes. Establish, with direct evidence:
 
 - the modules and public entry points related to the requested change;
@@ -571,7 +571,7 @@ Include any related Plan the user selected and any external findings they author
 root and every cited file path. The reviewer may read the repository, read-only. Start the prompt with this boundary:
 
 > Review the maintainer's repository in read-only mode. Do not read or execute
-> installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+> installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 > at the repository root. Review the repository's own source, including its skills/ directory.
 
 Then ask for four answers, direct and terse: the strongest interpretation of the requirement, the most
@@ -580,7 +580,9 @@ challenge (or `none` if it challenges no premise), and what to build first, what
 changes the approach comparison.
 
 **When the external reviewer is available,** write the prompt with the native file writer to a new unique file under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. In one Bash call with a 6-minute outer timeout (`timeout: 360000`), set
+`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. If the host supports a 360000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish.
+In one command, set
 `REVIEW_AGENT` from preflight and `PROMPT_FILE` to that exact path and run the adapter with a 5-minute budget. Only a successful result with `status:"ok"` and non-empty
 `agent_text` supplies review text:
 

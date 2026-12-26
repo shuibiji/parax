@@ -189,8 +189,10 @@ describe("Codex safety Skills", () => {
         const claude = renderTemplate(template, "careful", getHostConfig("claude"));
         const codex = rewriteCodexSafetySkill(renderTemplate(template, "careful", getHostConfig("codex")), "careful");
         const agy = renderTemplate(template, "careful", getHostConfig("agy"));
+        expect(agy).toContain("run_command on AGY and Bash on other hosts");
         expect(agy).toContain("`PreToolUse(run_command)`");
         expect(agy).toContain("On hosts that use `PreToolUse(Bash)`, Careful skips non-Bash events");
+        expect(codex).toContain("`$HOME/.codex/parax` when unset");
         expect(claude).toContain("malformed nonempty input prompts for approval");
         expect(claude).not.toMatch(/Codex|SessionEnd|careful-approve/);
         expect(codex).toContain("unidentifiable native events block without a token");
@@ -231,7 +233,12 @@ describe("Codex safety Skills", () => {
         expect(codex).toContain("the current session, project and absolute state root");
         expect(slug).toBeGreaterThan(claude.indexOf("### Choose the directory"));
         expect(slug).toBeLessThan(claude.indexOf('parax-freeze.ts" set'));
+        const summary = "Restricts Write and Edit on Claude and write_file and edit_file on AGY to one directory.";
+        expect(readFileSync(join(ROOT, "skills/freeze/SKILL.md"), "utf8")).toContain(`description: ${summary}`);
+        expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toContain(`[freeze](skills/freeze/SKILL.md): ${summary}`);
         expect(claude).not.toMatch(/Codex|apply_patch|SessionEnd|additionalContext/);
+        expect(codex).toContain("from `PARAX_ROOT` or `$HOME/.codex/parax`");
+        expect(renderTemplate(template, "freeze", getHostConfig("agy"))).toContain("Freeze restricts `write_file` and `edit_file` on AGY");
         expect(codex).toContain("PreToolUse(Bash|apply_patch)");
         expect(codex).toContain("hookSpecificOutput.additionalContext");
         expect(codex).toContain("available native question tool");
@@ -248,6 +255,7 @@ describe("Codex safety Skills", () => {
             rewriteCodexSafetySkill(renderTemplate(template, "unfreeze", getHostConfig("codex")), "unfreeze"), ["freeze"],
         );
         expect(claude).toContain("set by `/parax:freeze`");
+        expect(renderTemplate(template, "unfreeze", getHostConfig("agy"))).toContain("On AGY, the boundary no longer restricts `write_file` and `edit_file`");
         expect(claude).toContain("Normal Write/Edit checks");
         for (const body of [claude, codex]) {
             expect(body).toContain("If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax`");
@@ -307,6 +315,7 @@ describe("paths", () => {
             const exclusion = skill === "codex" ? "a top-level `.claude/skills/`, or `agents/openai.yaml`"
                 : "or at .claude/skills/ or agents/openai.yaml";
             const output = applyPathRewrites(`${rendered}\nRead .claude/skills/x.`, host);
+            expect(output, skill).toContain("~/.gemini/");
             expect(output.includes(exclusion), skill).toBe(true);
             expect(output).toEndWith(`Read ${host.hostSubdir}/skills/x.`);
         }

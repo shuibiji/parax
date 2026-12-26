@@ -164,12 +164,18 @@ describe("gen-design-runtime", () => {
         ["codex", "spawn_agent", "request_user_input"],
         ["agy", "invoke_subagent", "ask_question"],
     ] as const)("%s routes design text to the preflight target and keeps its own fresh reviewer", (hostName, native, question) => {
-        const local = hostName === "agy" ? "AGY" : hostName === "codex" ? "Codex" : "Claude";
+        const local = {agy: "AGY", codex: "Codex", claude: "Claude"}[hostName];
         for (const skillName of ["plan-design-review", "design-consultation", "design-review"]) {
             const output = genDesignOutsideVoices({...ctx, hostName, skillName});
             const cli = `parax-agent.ts" --host ${hostName}`;
             expect(block(output, " preflight\n")).toContain(`${cli} preflight`);
             expect(block(output, "TIMEOUT_MS=300000")).toContain(`${cli} run review --agent "$REVIEW_AGENT"`);
+            expect(output).toContain("If the host supports a 360000ms foreground timeout, use it.");
+            expect(output).not.toContain("external command in the same turn with `run_in_background:false`");
+            if (hostName === "claude") {
+                expect(output).toContain("For a foreground external command, set `run_in_background:false`.");
+                expect(output).toContain("with `run_in_background:true`");
+            }
             expect(output).toContain(native);
             expect(output).toContain(`keep a usable ${local} result`);
             expect(output).toContain('Only `REVIEW_AGENT = codex` uses `web_search="cached"`');
@@ -379,8 +385,8 @@ describe("gen-design-runtime", () => {
 
     test.each(["design-review", "plan-design-review"])("%s marks each finding with its source and scores the seven checks", (skillName) => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
-        for (const marker of ["`[<agent>]`", "`[subagent]`", "`[cross-model]`"]) {
-            expect(output).toContain(marker);
+        for (const sourceTag of ["`[<agent>]`", "`[subagent]`", "`[cross-model]`"]) {
+            expect(output).toContain(sourceTag);
         }
         const scorecard = output.split("LITMUS SCORECARD")[1]!;
         expect(scorecard).toContain("purpose clear above the fold");

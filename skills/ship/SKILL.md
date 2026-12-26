@@ -364,7 +364,7 @@ A repository Ship authorizes ordinary named commits, branch push and PR/MR deliv
 
 ### Locate the plan and freeze the mode
 
-An explicit direct requirement or independent non-Plan source goes straight to standalone. Otherwise select the primary Plan now, before reading the review ledger. Supplemental material does not displace it.
+If the user explicitly chooses a direct requirement or an independent non-Plan source, use standalone and skip Plan discovery. Otherwise select the primary Plan now, before reading the review ledger. Supplemental material does not displace it.
 
 Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
 
@@ -476,7 +476,7 @@ Freeze these workflow values and reuse them through Step 20; later steps must no
 the locator or select another plan:
 - Pipeline: `SHIP_MODE=pipeline`, `PLAN_PATH` is the selected `parax-plan://<slug>/<plan_key>` reference
   from `PLAN_FILE`, `PLAN_BASE` is its plan key. Keep the complete `PLAN_SNAPSHOT` from that same strict read.
-- Standalone: `SHIP_MODE=standalone`, `PLAN_PATH` is empty, `PLAN_BASE=none`.
+- Standalone: no Plan was selected. Set `SHIP_MODE=standalone`, leave `PLAN_PATH` empty and set `PLAN_BASE=none`.
 
 For a continuation resume at the first unfinished step, keeping successful receipts, current inputs and decisions. On an approved change of primary source, strictly read its actual delivered path and update mode, path, basename and snapshot together; recheck only affected work.
 
@@ -537,7 +537,7 @@ sections. Read a section in full before doing its step; do not work from memory.
    Only a candidate receipt with `protected: false` may proceed to confirmation. Otherwise
    offer another complete name or stop Ship. For `local: true` or `remote: "exists"`, name
    the existing branch and ask for explicit confirmation before using `git switch <name>`;
-   the user may instead choose another name or stop. For an available name, show it and use AskUserQuestion:
+   the user may instead choose another name or stop. For an available name, show it and ask using the preamble's question rules for this host:
    A) Create that exact branch (recommended)
    B) Use another complete branch name
    C) Stop Ship
@@ -714,7 +714,7 @@ not a web service with existing deployment — verify that a distribution pipeli
    grep -qE 'release|publish|deploy' .gitlab-ci.yml 2>/dev/null && echo "GITLAB_CI_RELEASE"
    ```
 
-3. **If no release pipeline exists and a new artifact was added:** Use AskUserQuestion:
+3. **If no release pipeline exists and a new artifact was added:** Ask using the preamble's question rules for this host:
    - "This PR adds a new binary/tool but there's no CI/CD pipeline to build and publish
      it. Users won't be able to download the artifact after merge."
    - A) Add a release workflow now (GitHub Actions or GitLab CI depending on platform)

@@ -710,7 +710,7 @@ export function buildExternalSkill(
     content = applyPathRewrites(content, host);
     const names = skillNames ?? templateDirectories(repoRoot);
     if (host.name === "agy") {
-        content = content.replace(skillInvocationPattern(names), `${host.skillPrefix}$2`);
+        content = content.replace(skillInvocationPattern(names), (_match, _prefix, skill) => host.skillPrefix + skill);
     } else {
         content = rewriteCodexSkillInvocations(content, names);
     }

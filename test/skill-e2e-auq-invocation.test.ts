@@ -137,12 +137,12 @@ async function checkRoutingOffer(fx: SkillFixture): Promise<void> {
 describeE2E("interactive Skills reach AskUserQuestion through a real agent", () => {
     for (const skill of ROUTING_CASES) {
         test(`${skill} invokes AskUserQuestion when routing is missing`, async () => {
-            await checkRoutingOffer(setupSkillFixture({repoRoot: REPO, skillName: skill, runtimePaths: ["bin", "lib"]}));
+            await checkRoutingOffer(setupSkillFixture({repoRoot: REPO, skillName: skill, runtimePaths: ["bin", "lib", "hosts", "scripts/host-config.ts", "scripts/models.ts"]}));
         }, 420_000);
     }
 
     test("plan-design-review invokes AskUserQuestion when routing is missing", async () => {
-        await checkRoutingOffer(setupSkillFixture({repoRoot: REPO, skillName: "plan-design-review", runtimePaths: ["bin", "lib"]}));
+        await checkRoutingOffer(setupSkillFixture({repoRoot: REPO, skillName: "plan-design-review", runtimePaths: ["bin", "lib", "hosts", "scripts/host-config.ts", "scripts/models.ts"]}));
     }, 420_000);
 });
 

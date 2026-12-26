@@ -77,7 +77,7 @@ describe("shared audit rules", () => {
     });
     test("extracts at most fifty items in plan order", () => {
         for (const output of [REVIEW, SHIP]) {
-            expect(output).toContain("**Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,");
+            expect(output).toContain("**Cap:** Extract at most 50 items, **in the order they appear in the selected Plan** — first 50,");
             expect(output).toContain('append "Showing first 50 of N plan items." to the COMPLETION line');
         }
         expect(SHIP_GATE).toContain("Only report a pass if the entire plan was audited.");
@@ -113,7 +113,7 @@ describe("shared audit rules", () => {
         const output = genCompletionAudit(mode).replace(/\s+/g, " ");
         expect(output).toContain("Explicitly deferred items (\"Future:\", \"Out of scope:\", \"NOT in scope:\", \"P2:\", \"P3:\", \"P4:\") and Non-goals");
         expect(output).toContain("**Implementation Tasks priorities are not deferral labels.** Extract P1 and P2 tasks — both belong on this branch. Treat P3 tasks as deferred follow-ups.");
-        expect(output).toContain("**No items found:** if the selected Plan contains no extractable actionable items, skip with: \"Plan file contains no actionable items — skipping completion audit.\"");
+        expect(output).toContain("**No items found:** if the selected Plan contains no extractable actionable items, skip with: \"The selected Plan has no actionable items. Skipping the completion audit.\"");
     });
 
     test("uses the effective worktree evidence available to each audit", () => {
@@ -162,7 +162,7 @@ describe("review audit", () => {
         expect(REVIEW).not.toContain("When the base is unknown, include a recent commit only if the evidence ties its work to this branch.");
         expect(fallback).toContain('"WIP", "tmp", "squash", "merge", "chore", "typo", "fixup"');
         expect(fallback).not.toMatch(/git log|parax-todos\.ts|gh pr view/);
-        expect(REVIEW).toContain("Use the existing `PLAN_SNAPSHOT.body` and the selected Plan path.");
+        expect(REVIEW).toContain("Use the existing `PLAN_SNAPSHOT.body` and the selected Plan reference.");
         expect(REVIEW).toContain("**No Plan was selected** → source = FALLBACK");
         expect(REVIEW).toContain("Classify items and investigate gaps the same way for both sources.");
     });
@@ -191,8 +191,9 @@ describe("review audit", () => {
         expect(REVIEW).toContain("- Item source is `fallback` → do NOT log.");
         const learning = REVIEW.split("### Learnings Logging")[1]!.split("### Integration")[0]!;
         expect(learning.replace(/\s+/g, " ")).toContain("Exit zero confirms that the learning was saved. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
-        expect(learning).toContain('"insight":"Planned X but delivered Y","confidence":8,"source":"observed"');
-        expect(learning).toContain("In `insight`, summarize the verified delivery gap in one line. Keep inferred causes in INVESTIGATION.");
+        expect(learning).toContain('"insight":"parax-plan://<slug>/<plan_key>: Planned X but delivered Y","confidence":8,"source":"observed"}');
+        expect(learning).toContain("In `insight`, give the selected Plan reference and the verified delivery gap on one line. Keep inferred causes in INVESTIGATION.");
+        expect(learning).toContain("Use `files` only for actual repository paths. Omit it when none apply.");
         expect(learning).not.toContain("Use the existing Learning reader");
         expect(learning).not.toContain("STOP dependent steps");
     });

@@ -11,7 +11,7 @@
 - `{{SHIP_COMPLETION_GATE}}`：`SHIP_GATE` 供 Ship 父流程在派发或内联审计成功后处理门禁和待办；
 - `{{SHIP_PLAN_VERIFICATION}}`：ship 用，`genShipPlanVerification`，用只读 QA 实际执行 Plan 里的验证内容。
 
-两个阶段共用四段：条目提取、验证方式、对照差异、分组输出。按当前目标已有的证据核实条目。当前文件内容已经能回答要求时，直接据此判断。Review 按父流程是否选定正式 Plan 选择意图来源；Ship 沿用父流程选定的正式 Plan 引用与同次快照。输出汇总的分母是实际列出的条目总数，各状态数量与逐项标记一致；Review 示例为 4/11 DONE，Ship 示例为 4/10 DONE。
+两个阶段共用四段：条目提取、验证方式、对照差异、分组输出。按当前目标已有的证据核实条目。当前文件内容已经能回答要求时，直接据此判断。Review 按父流程是否选定正式 Plan 选择意图来源；Ship 独立模式未选 Plan，跳过完成度审计和 Plan 验证，流水线模式沿用父流程选定的正式 Plan 引用与同次快照。输出汇总的分母是实际列出的条目总数，各状态数量与逐项标记一致；Review 示例为 4/11 DONE，Ship 示例为 4/10 DONE。
 
 ## Flow
 
@@ -21,7 +21,7 @@
 条目提取：复选框、实现小节下的编号步骤、直接要求新增、修改或删除内容的句子、文件级说明、测试要求、数据模型改动
   忽略：背景、问题和未定项、评审报告、明确推迟的（带 Future:、Out of scope:、NOT in scope:、P2:、P3:、P4: 这类推迟标签的条目，以及 Non-goals）
   Implementation Tasks 按任务优先级处理：P1、P2 要在本分支完成，照常提取；P3 留作后续待办
-  选中的 Plan 里提取不出条目 ─▶ 跳过审计，输出 `Plan file contains no actionable items — skipping completion audit.`
+  选中的 Plan 里提取不出条目 ─▶ 跳过审计，输出 `The selected Plan has no actionable items. Skipping the completion audit.`
   最多 50 条，按 Plan 里出现的顺序取前 50 条；超出时在完成度汇总行末注明 “Showing first 50 of N plan items.”，这次审计不完整
 验证方式：
   DIFF-VERIFIABLE ─▶ 先用当前工作树已有的证据判断；仍需比较分支改动时才对照差异
@@ -47,12 +47,12 @@ Review 读取后备来源时，直接用[范围检查](gen-review-scope-drift.md
 
 ```text
 沿用 Review 第 0 步已读的跟踪差异和未跟踪文件内容；父流程已报告 REVIEW_DIFF_UNRESOLVABLE 时，保留其 BLOCKED 结论和依赖差异项的 N/A，不重读失败材料
-选来源：父流程已选定正式 Plan ─▶ 沿用选定的路径，从已有的 PLAN_SNAPSHOT.body 提取，提取不出条目按共用部分跳过；未选定 Plan ─▶ 从后备来源提取
+选来源：父流程已选定正式 Plan ─▶ 沿用选定的正式引用，从已有的 PLAN_SNAPSHOT.body 提取，提取不出条目按共用部分跳过；未选定 Plan ─▶ 从后备来源提取
 后备意图：从提交描述的实际工作、本分支相关的 open 待办和 PR 描述中提取交付意图；略过 WIP 等无关提交
   没有可用意图 ─▶ 各来源正常空缺时输出 `No intent sources — skipping completion audit.`；有来源读错则保留先前的诊断，只说明本审计跳过，两种情况都不向结论关卡添加发现
 两个来源在提取后汇合，每条记录文本、类别和来源标签 (plan) 或 (fallback)。核实后先按组输出清单，再调查缺口、记录经验、补充范围检查，最后处理关卡
 PARTIAL、NOT DONE 的条目沿用已读的日志和代码，缺证据才查相关代码；有证据就说明原因，没有就写原因未知。输出 DISCREPANCY、INVESTIGATION、IMPACT 三行
-经验：来源是 plan ─▶ 在 insight 中用一行概括已核实的交付差距，填入实际 Plan 路径，再将整条记录序列化为单行 JSON，经标准输入交给 parax-learning.ts log，记为 pitfall；推测原因留在 INVESTIGATION
+经验：来源是 plan ─▶ 在 insight 中用一行写明所选正式 Plan 引用和已核实的交付差距。files 只列真实仓内路径，没有相关文件就省略该字段。将整条记录序列化为单行 JSON，经标准输入交给 parax-learning.ts log，记为 pitfall；推测原因留在 INVESTIGATION
   记录结果 ─▶ 按 Capture Learnings 的 Flow 处理，用于审计汇报
   来源是 fallback ─▶ 不记
 和范围检查结合：只补入证据支持的缺项或越界；保留对完整已知意图的判断。后备推断或前 50 项里没匹配到某个改动，单凭这一点不报越界；Source 只列完成度条目的实际来源。父流程选定了直接需求时，Intent 沿用该需求，后备材料只用于说明它，保持原范围。证据不足时范围状态留空

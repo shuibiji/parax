@@ -1,6 +1,7 @@
 /**
  * @fileoverview 构建设计原型的来源选择、生成和交付规则
  */
+import {PRETEXT_VERSION} from "../../lib/design/design-pretext.ts";
 import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 
 /**
@@ -126,9 +127,9 @@ use the network import in the staged HTML instead:
 \`import { prepare, layout, prepareWithSegments, walkLineRanges, layoutNextLine, layoutWithLines } from 'https://esm.sh/@chenglou/pretext'\`.
 Add an \`<!-- FALLBACK: ... -->\` comment giving the actual bundle error. For a template or output error,
 report the original diagnostic and fix the affected stage; do not switch to the CDN.
-For a framework component, reuse Pretext without reinstalling it if the project already pins version 0.0.8
+For a framework component, reuse Pretext without reinstalling it if the project already pins version ${PRETEXT_VERSION}
 and the component can import it. Otherwise, explain the package and lockfile changes and obtain approval before installing
-\`@chenglou/pretext@0.0.8\` with the package manager that matches the project's lockfile.
+\`@chenglou/pretext@${PRETEXT_VERSION}\` with the package manager that matches the project's lockfile.
 Use bun, pnpm, or yarn for their respective lockfiles. Otherwise use npm, including when the project
 has only a package-lock.json or has no lockfile. Use an exact dependency version and import from \`@chenglou/pretext\`. Keep the
 component in the design directory. Resolve its imports from the owning project package: configure the preview bundler to resolve dependencies from that package’s node_modules even when the importing file lives outside the project; do not attach a business route unless the user later chooses Copy.

@@ -143,12 +143,12 @@ CLI 核对对应会话的标记后才输出 `mode=careful`、`active=true`、`co
 
 ### High Risk
 
-`HIGH` 只有以下两类，均须满足简单命令条件：
+`HIGH` 只有以下两类，均须满足简单命令条件。识别目标时略过引号外的 `&>`、`&>>` 及其重定向去向，引号内的同名文本仍按目标内容处理。
 
 1. **递归删除整棵根目录或家目录。** 固定可识别的 `rm` 或 `sudo rm` 带 `-r`、`-R` 或 `--recursive`；`--` 之前均可识别递归选项，`--` 之后的参数按操作数处理。去除可识别的选项和重定向装饰后，所有目标均属于 `/`、`//`、`/*`、`~`、`~/`、`$HOME`、`$HOME/`、`${HOME}`、`${HOME}/`。允许识别一层包裹引号。混入其他目标、只是家目录下的子目录或无法确定目标集合时，继续按 `MEDIUM` 规则判断。
-2. **强推默认分支。** 固定可识别的 `git push` 使用 `-f`、`--force` 或加号 refspec，且可确定目标是默认分支。默认分支先取本地 `refs/remotes/origin/HEAD`；缺席时依次检查 `refs/remotes/origin/main`、`refs/remotes/origin/master`。保留 `release/2.0` 这类完整名称，按字面目标比较；`+main`、`+HEAD:main`、`HEAD:main` 及一层包裹引号按目标分支判定。只有 force 参数的裸 `git push`，在当前分支就是已确定默认分支时进入 `HIGH`。默认分支未知时保留普通强推警告。
+2. **强推默认分支。** 固定可识别的 `git push` 使用 `-f`、`-fu`、`-uf`、`--force` 或加号 refspec，且可确定目标是默认分支。默认分支先取本地 `refs/remotes/origin/HEAD`；缺席时依次检查 `refs/remotes/origin/main`、`refs/remotes/origin/master`。保留 `release/2.0` 这类完整名称，按字面目标比较；`+main`、`+HEAD:main`、`HEAD:main` 及一层包裹引号按目标分支判定。参数全为 `-f` 或 `--force` 的裸 `git push`，在当前分支就是已确定默认分支时进入 `HIGH`。默认分支未知时保留普通强推警告。
 
-`--force-with-lease` 本身不触发 `HIGH`；命令另带 `-f`、`--force` 或加号强推 refspec 时，仍判断那些显式强推形式。`HIGH` 直接拒绝。模型须保留原命令与当前宿主的保护设置。
+`--force-with-lease` 本身不触发 `HIGH`；命令另带 `-f`、`-fu`、`-uf`、`--force` 或加号强推 refspec 时，仍判断那些显式强推形式。`HIGH` 直接拒绝。模型须保留原命令与当前宿主的保护设置。
 
 ### Safe Cleanup
 
@@ -167,11 +167,11 @@ CLI 核对对应会话的标记后才输出 `mode=careful`、`active=true`、`co
 | 1 | `rm -r`、`rm -R`、包含递归标志的短选项、`rm --recursive` | 提醒递归删除会永久删掉目录及文件 |
 | 2 | `DROP TABLE`、`DROP DATABASE` | 提醒删除数据库对象 |
 | 3 | `TRUNCATE` | 提醒清空表数据 |
-| 4 | `git push` 的 force 形式及加号 refspec | 提醒重写远端历史；`--force-with-lease` 不升级为 HIGH，但仍按普通 force 匹配发出警告 |
+| 4 | `git push` 的 `-f`、`-fu`、`-uf`、`--force` 及加号 refspec | 提醒重写远端历史；`--force-with-lease` 不升级为 HIGH，但仍按普通 force 匹配发出警告 |
 | 5 | `git reset --hard` | 提醒丢失未提交修改 |
-| 6 | `git checkout .`、`git restore .` | 提醒丢弃工作区修改 |
+| 6 | `git checkout .`、`git checkout -- .`、`git restore .` | 提醒丢弃工作区修改 |
 | 7 | `kubectl delete` | 提醒删除集群资源 |
-| 8 | `docker rm -f`、`docker system prune` | 提醒强制删除容器或清理镜像和缓存 |
+| 8 | `docker rm -f`（含 `-fv`、`-vf`、`-f=1`、`--force`、`--force=1`、`--force=true`，不含 `--force=false`）、`docker system prune` | 提醒强制删除容器或清理镜像和缓存 |
 
 用户需要其他命令的警告时，通过下节的附加规则表达。
 

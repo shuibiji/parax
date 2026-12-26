@@ -25,7 +25,7 @@ describe("genConfidenceCalibration", () => {
         const text = OUTPUT.replace(/\s+/g, " ");
         expect(text).toMatch(/Before any finding is promoted to the report:.*?Quote the specific source line/);
         expect(text).toContain("file:line + verbatim code");
-        expect(text).toContain("plan.md section + verbatim sentence (e.g. plan.md:Premises L3)");
+        expect(text).toContain("selected Plan reference + section + verbatim sentence (e.g. parax-plan://<slug>/<plan_key>:Premises L3)");
         expect(text).toContain("depends on several passages, quote each one");
         expect(text).toContain("race condition, quote both operations");
         expect(text).toContain("If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4 (suppressed from main report, goes to appendix only).");
@@ -52,7 +52,7 @@ describe("genConfidenceCalibration", () => {
     test("shows quoted findings and explains how to locate unquoted appendix entries", () => {
         expect(OUTPUT).toContain("`[SEVERITY] (confidence: N/10) <source:line> — description`");
         expect(OUTPUT).toMatch(/Code-review example:\n`\[[A-Z0-9]+\] \(confidence: (?:[1-9]|10)\/10\) \S+:\d+ — .+\n> .+\S/);
-        expect(OUTPUT).toMatch(/Plan-review example:\n`\[[A-Z0-9]+\] \(confidence: 9\/10\) plan\.md:(?!L?\d+(?:[-–]L?\d+)?[ \t]+—)\S[^\n—]* — .+\n> .+\S/);
+        expect(OUTPUT).toMatch(/Plan-review example:\n`\[[A-Z0-9]+\] \(confidence: 9\/10\) parax-plan:\/\/<slug>\/<plan_key>:(?!L?\d+(?:[-–]L?\d+)?[ \t]+—)\S[^\n—]* — .+\n> .+\S/);
         expect(OUTPUT).toMatch(/appendix entry without a quote[^\n]*include any known file, section, or line number[^\n]*Omit the location if none is known/);
     });
 });

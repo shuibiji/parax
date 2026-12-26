@@ -3,7 +3,7 @@
  */
 import type {BuildContext} from ".";
 import {HARD_REJECTIONS, LITMUS_CHECKS} from "./gen-design-review-lite.ts";
-import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, REVIEW_WAIT} from "./gen-planning-voice-protocol.ts";
 
 /**
  * 生成 design-consultation 和 design-shotgun 在视觉阶段使用的公共流程
@@ -498,10 +498,10 @@ On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason 
 error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
 inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
 report the reason and run only the local check. Only on \`exitCode === 0\`, dispatch both calls in parallel:
-submit the local call first and the external command in the same turn${foreground}.
+submit the local call first and the external command in the same turn.
 For the local check use ${native}${host === "claude" ? " with `run_in_background:true`" : ""}.
-Set \`REVIEW_AGENT\` from preflight. Assign the fully serialized external input to \`DESIGN_CHECK_PROMPT\`, allow 300000ms for the adapter
-and set the outer Bash timeout to \`360000ms\`.
+Set \`REVIEW_AGENT\` from preflight. Assign the fully serialized external input to \`DESIGN_CHECK_PROMPT\`, and allow 300000ms for the adapter.
+${REVIEW_WAIT}${host === "claude" ? " For a foreground external command, set `run_in_background:false`." : ""}
 
 \`\`\`bash
 : "\${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"

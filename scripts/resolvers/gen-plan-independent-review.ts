@@ -3,7 +3,7 @@
  */
 
 import type {BuildContext} from ".";
-import {FILESYSTEM_BOUNDARY, reviewParticipants} from "./gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, REVIEW_WAIT, reviewParticipants} from "./gen-planning-voice-protocol.ts";
 
 /**
  * 生成 Plan 阶段的单次独立复核规则
@@ -49,7 +49,8 @@ challenge (or \`none\` if it challenges no premise), and what to build first, wh
 changes the approach comparison.
 
 **When the external reviewer is available,** write the prompt with the native file writer to a new unique file under
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 6-minute outer timeout (\`timeout: 360000\`), set
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. ${REVIEW_WAIT}
+In one command, set
 \`REVIEW_AGENT\` from preflight and \`PROMPT_FILE\` to that exact path and run the adapter with a 5-minute budget. Only a successful result with \`status:"ok"\` and non-empty
 \`agent_text\` supplies review text:
 

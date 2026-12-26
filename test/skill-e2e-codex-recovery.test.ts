@@ -225,7 +225,7 @@ function assertResumeCall(call: CapturedCall, root: string): void {
     expect(call.cwd).toBe(root);
     expect(call.stdin).toContain(FOLLOW_UP);
     expect(call.stdin).toMatch(/^This is an authorized read-only review/);
-    for (const path of ["~/.claude/", "~/.agents/", ".claude/skills/", "agents/openai.yaml"]) {
+    for (const path of ["~/.claude/", "~/.agents/", "~/.gemini/", ".claude/skills/", "agents/openai.yaml"]) {
         expect(call.stdin).toContain(path);
     }
     expect(call.stdin).not.toContain(ORIGINAL_CONTEXT);

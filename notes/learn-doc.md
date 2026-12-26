@@ -109,7 +109,7 @@ log / remove
 
 ### Location and Fields
 
-项目标识和状态目录按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#flow) 处理。`PARAX_STATE_ROOT` 显式为空或相对路径时报错。`deriveSlug()` 只读推导项目代号。同一项目的各分支共享经验，连接与事务见[单库合同](db-storage-doc.md#connection-flow)。
+项目标识和状态目录按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#flow) 处理。`PARAX_STATE_ROOT` 显式为空或相对路径时报错。状态目录通过校验后，`deriveProjectIdentity()` 取项目代号。仅当未设置 `PARAX_PROJECT_SLUG` 且取得 Git 远端地址时，才一并返回 `gitRemote`。只有 `log` 传入该值，首次登记新项目时保存规范化的完整远端地址。显式指定代号或未取得远端时，新项目不绑定远端；已有项目不补写，通过镜像命中时沿用原主远端。同一项目的各分支共享经验，连接与事务见[单库合同](db-storage-doc.md#connection-flow)。
 
 ```text
 <stateRoot>/parax.db:parax_learnings

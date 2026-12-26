@@ -790,8 +790,8 @@ Every finding MUST include a confidence score (1-10):
 
 Before any finding is promoted to the report:
 1. Quote the specific source line that motivates the finding. For code reviews:
-   file:line + verbatim code. For plan reviews: plan.md section + verbatim
-   sentence (e.g. plan.md:Premises L3). If the finding depends on several passages, quote each one.
+   file:line + verbatim code. For plan reviews: selected Plan reference + section + verbatim
+   sentence (e.g. parax-plan://<slug>/<plan_key>:Premises L3). If the finding depends on several passages, quote each one.
    For a race condition, quote both operations.
 2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4
    (suppressed from main report, goes to appendix only).
@@ -831,7 +831,7 @@ Code-review example:
 > `const dollarsToCents = (dollars: number) => dollars * 10;`
 
 Plan-review example:
-`[HIGH] (confidence: 9/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
+`[HIGH] (confidence: 9/10) parax-plan://<slug>/<plan_key>:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
 > "We have not measured client versions. We assume every client uses v2."
 
 Apply those rules to premises, reuse, ideal state and alternatives. Give `RECOMMENDATION: Choose [X] because [reason].` tied to an engineering preference. Reuse the same concrete approach explicitly chosen by the user in this run. For an unsettled choice in a managed single-stage review, follow `auto_policy` within scope and return any change of direction to the parent before proceeding. In standalone review, otherwise present the approaches in one AskUserQuestion and **STOP before Phase 3 until the user chooses**, even if the recommendation keeps the current direction.

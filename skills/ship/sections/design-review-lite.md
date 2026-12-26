@@ -100,7 +100,7 @@ working tree, including deleted content, as a single-line JSON string. Use "" fo
 ```bash
 CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run consult <<'PARAX_DESIGN_LITE'
 Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory.
 Comparison base: <Ship comparison base>
 Frontend paths: <frontend paths JSON>
@@ -114,7 +114,8 @@ If a required read fails, report the original diagnostic and name the affected c
 PARAX_DESIGN_LITE
 ```
 
-Use Bash timeout 360000, above the adapter's internal 300000ms clock. Only `status:"ok"` with
+The adapter allows 300000ms. If the host supports a 360000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish. Only `status:"ok"` with
 non-empty `agent_text` is usable. If the CLI is not installed, skip the optional opinion. On an
 authentication error, timeout, empty response or other failure, report its actual reason or diagnostic
 and keep the static findings. Uppercase the result's `agent` (codex, claude, or agy) for `<AGENT>`. Present usable output under `<AGENT> (design):`, merged with the static

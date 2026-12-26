@@ -1044,7 +1044,7 @@ the same complete current Plan and design questions above.
 ```bash
 : "${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"
 printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT"
 ```
 
@@ -1073,16 +1073,17 @@ On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason 
 error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
 inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
 report the reason and run only the local check. Only on `exitCode === 0`, dispatch both calls in parallel:
-submit the local call first and the external command in the same turn with `run_in_background:false`.
+submit the local call first and the external command in the same turn.
 For the local check use the Agent tool with `run_in_background:true`.
-Set `REVIEW_AGENT` from preflight. Assign the fully serialized external input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
-and set the outer Bash timeout to `360000ms`.
+Set `REVIEW_AGENT` from preflight. Assign the fully serialized external input to `DESIGN_CHECK_PROMPT`, and allow 300000ms for the adapter.
+If the host supports a 360000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish. For a foreground external command, set `run_in_background:false`.
 
 ```bash
 : "${REVIEW_AGENT:?set REVIEW_AGENT from preflight}"
 rc=0
 DESIGN_RESULT=$(printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
-installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+installed assistant files under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT") || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then

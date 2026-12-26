@@ -2,7 +2,17 @@
  * @fileoverview 按宿主要求变换 Skill 文档和伴生元数据
  */
 
+import type * as hosts from "../hosts";
 import type {HostConfig} from "./host-config.ts";
+
+/**
+ * 只在改写宿主文档时加载配置，提取索引摘要时无需宿主模块
+ * @param name 文档所属宿主
+ */
+function hostConfigForDocs(name: string): HostConfig {
+    const {getHostConfig}: typeof hosts = require("../hosts");
+    return getHostConfig(name);
+}
 
 /**
  * 返回外部宿主使用的 Skill 名称
@@ -57,7 +67,8 @@ export function claudeRuntimePaths(source: string, runtime: string, platform = p
  * @param skillNames 内部 Skill 名称
  */
 export function rewriteClaudeSkillInvocations(content: string, skillNames: readonly string[]): string {
-    return content.replace(skillInvocationPattern(skillNames), "/parax:$2");
+    const {skillPrefix} = hostConfigForDocs("claude");
+    return content.replace(skillInvocationPattern(skillNames), (_match, _prefix, skill) => skillPrefix + skill);
 }
 
 /**
@@ -66,7 +77,8 @@ export function rewriteClaudeSkillInvocations(content: string, skillNames: reado
  * @param skillNames 内部 Skill 名称
  */
 export function rewriteCodexSkillInvocations(content: string, skillNames: readonly string[]): string {
-    return content.replace(skillInvocationPattern(skillNames), "$$parax-$2");
+    const {skillPrefix} = hostConfigForDocs("codex");
+    return content.replace(skillInvocationPattern(skillNames), (_match, _prefix, skill) => skillPrefix + skill);
 }
 
 /**
@@ -207,6 +219,7 @@ function replaceRequired(
  * @returns 按宿主改写后的 Skill 内容
  */
 export function rewriteCodexSafetySkill(content: string, skillName: string): string {
+    const {globalRoot} = hostConfigForDocs("codex");
     if (skillName === "careful") {
         content = replaceRequired(
             content,
@@ -221,7 +234,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "the scope and return to that task. The host ends the Hook's scope with the conversation.",
             "Use the installed native Codex `PreToolUse(Bash)` and `SessionEnd` Hook in\n" +
             "`hooks/codex/safety-hook`. Resolve the installed runtime directory from\n" +
-            "`PARAX_ROOT`, or `$HOME/.codex/parax` when unset. Substitute its literal absolute path\n" +
+            "`PARAX_ROOT`, or `$HOME/" + globalRoot + "` when unset. Substitute its literal absolute path\n" +
             "in this example, quote the path when needed, and issue one standalone Bash call:\n" +
             "\n" +
             "```bash\n" +
@@ -266,16 +279,16 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
     if (skillName === "freeze") {
         content = replaceRequired(
             content,
-            "  Restricts later Write and Edit operations to one directory until unfreeze removes\n" +
-            "  the boundary. Use to prevent out-of-scope file changes.",
+            "  Restricts Write and Edit on Claude and write_file and edit_file on AGY to one directory.\n" +
+            "  Use to prevent out-of-scope file changes.",
             "  Restricts apply_patch edits to one directory for the current conversation.\n" +
             "  Use to prevent out-of-scope file changes.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "Freeze restricts Edit and Write to the selected boundary in this conversation.",
-            "Freeze restricts apply_patch to the selected boundary in this conversation.",
+            "On Claude it restricts Edit and Write.",
+            "On Codex it restricts apply_patch.",
             skillName,
         );
         content = replaceRequired(
@@ -288,7 +301,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "Otherwise, require an absolute path and use it as `STATE_ROOT`.",
             "Use the trusted native `PreToolUse(Bash|apply_patch)` Hook in\n" +
             "`hooks/codex/safety-hook`. Before asking for a directory, substitute the\n" +
-            "literal absolute installation path from `PARAX_ROOT` or `$HOME/.codex/parax` and\n" +
+            "literal absolute installation path from `PARAX_ROOT` or `$HOME/" + globalRoot + "` and\n" +
             "issue one standalone Bash call:\n" +
             "\n" +
             "```bash\n" +
@@ -334,8 +347,8 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
     if (skillName === "unfreeze") {
         content = replaceRequired(
             content,
-            "Normal Write/Edit checks add no directory restriction while the boundary is absent.",
-            "Normal apply_patch checks add no directory restriction while the boundary is absent.",
+            "On Claude: Normal Write/Edit checks add no directory restriction while the boundary is absent.",
+            "On Codex: Normal apply_patch checks add no directory restriction while the boundary is absent.",
             skillName,
         );
         content = replaceRequired(

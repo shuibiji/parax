@@ -10,8 +10,8 @@ When any string field (question, option label, option description) contains
 non-ASCII text, emit the literal UTF-8 characters in the JSON string. **Never
 escape them as `\uXXXX`.**
 
-Claude Code's tool parameter pipe is UTF-8 native and passes characters through
-unchanged. Use the escapes that JSON string syntax requires.
+Use literal UTF-8 in questions on Claude Code, Codex and Antigravity. In tool
+arguments, escape only the characters required by JSON syntax.
 
 ## Why escaping fails
 
