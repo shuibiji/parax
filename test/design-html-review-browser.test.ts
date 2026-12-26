@@ -27,7 +27,9 @@ async function cli(root: string, browserTmp: string, script: string, ...args: st
     const [stdout, stderr, exitCode] = await Promise.all([
         new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
     ]);
-    expect(exitCode, `${script} ${args[0]}: ${stderr}`).toBe(0);
+    if (exitCode !== 0) {
+        throw new Error(`${script} ${args[0]} exited ${exitCode}: ${stderr}`);
+    }
     return JSON.parse(stdout) as Record<string, unknown>;
 }
 
@@ -90,6 +92,21 @@ test("real Browser measures Pretext at four widths and observes the primary acti
         expect((messages.result as {entries: unknown[]}).entries).toEqual([]);
         const network = await cli(root, browserTmp, "parax-browser.ts", "network");
         expect((network.result as {entries: unknown[]}).entries.length).toBeGreaterThan(0);
+
+        await cli(root, browserTmp, "parax-browser.ts", "stop");
+        const shot = join(screenshots, "restored.png");
+        const previews = join(screenshots, "previews");
+        for (const args of [["viewport", "375", "812"], ["screenshot", shot], ["responsive", previews]]) {
+            await expect(cli(root, browserTmp, "parax-browser.ts", ...args))
+                .rejects.toThrow("exited 1: No active browser daemon for this project");
+        }
+        expect(existsSync(shot)).toBe(false);
+        expect(existsSync(previews)).toBe(false);
+        await cli(root, browserTmp, "parax-browser.ts", "load-html", rendered);
+        expect(JSON.stringify(await cli(root, browserTmp, "parax-browser.ts", "snapshot"))).toContain("Inspect queue");
+        await cli(root, browserTmp, "parax-browser.ts", "viewport", "375", "812");
+        await cli(root, browserTmp, "parax-browser.ts", "screenshot", shot);
+        expect(readImageMetadata(shot)).toMatchObject({mimeType: "image/png", width: 375, height: 812});
     } finally {
         try {
             await cli(root, browserTmp, "parax-browser.ts", "stop", "--force");

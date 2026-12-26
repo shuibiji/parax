@@ -311,7 +311,7 @@ describe("browser CLI subprocess", () => {
     test("keeps startup locks under HOME when the state root is empty", async () => {
         const fx = fixture();
         fx.env.PARAX_STATE_ROOT = "";
-        expect((await run(fx, ["js", "1"])).stderr).toContain("Playwright Chromium is not installed");
+        expect((await run(fx, ["goto", "https://example.test"])).stderr).toContain("Playwright Chromium is not installed");
         expect(existsSync(join(fx.repo, "projects"))).toBe(false);
         expect(existsSync(join(fx.env.HOME!, ".parax", "projects", "owner-repo", "browser"))).toBe(true);
     });
@@ -337,15 +337,21 @@ describe("browser CLI subprocess", () => {
     test.skipIf(!executablePath)("keeps the daemon connection open throughout a long wait", async () => {
         const fx = fixture();
         fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
+        await runJson(fx, ["restart"]);
         expect(result(await runJson(fx, ["wait", "20000"]))).toEqual({waitedMs: 20_000});
     }, 30_000);
 
-    test.skipIf(!executablePath)("cold starts public commands and restarts with the normalized executable", async () => {
+    test.skipIf(!executablePath)("requires a session for page commands and restarts with the normalized executable", async () => {
         const fx = fixture();
         fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
         const path = browserPaths(fx.stateRoot, "owner-repo").daemonFile;
-        expect((await run(fx, ["state"])).stderr).toContain("No active browser daemon");
+        for (const command of ["state", "js", "snapshot", "text", "click", "fill"] as const) {
+            expect(await run(fx, [command, ...VALID[command]])).toMatchObject({
+                status: 1, stderr: expect.stringContaining("No active browser daemon"),
+            });
+        }
         expect(existsSync(path)).toBe(false);
+        await runJson(fx, ["restart"]);
         expect(result(await runJson(fx, ["js", "1 + 1"]))).toEqual({value: 2});
         const previous = readBrowserState(path)!;
         symlinkSync(dirname(executablePath!), join(fx.repo, "tools"), "junction");
@@ -368,6 +374,7 @@ describe("browser CLI subprocess", () => {
         expect(result(await runJson(fx, ["state"]))).toMatchObject({url: "about:blank"});
         await runJson(fx, ["stop"]);
         expect(existsSync(path)).toBe(false);
+        await runJson(fx, ["restart"]);
         expect(result(await runJson(fx, ["cookies"]))).toEqual({cookies: []});
     }, 30_000);
 
@@ -385,6 +392,7 @@ describe("browser CLI subprocess", () => {
         const page = join(repo, "page.html");
         writeFileSync(page, "<title>Linked</title>");
         try {
+            await runJson(fx, ["restart"]);
             await runJson(fx, ["js", "document.title = 'Primary'"]);
             const primary = await runJson(fx, ["status"]);
             expect(await runJson(linked, ["status"])).toMatchObject({running: false});
@@ -457,6 +465,7 @@ describe("browser CLI subprocess", () => {
             fx.env.PARAX_BROWSER_CDP_ENDPOINT = `http://127.0.0.1:${port}`;
             const page = owner.pages()[0]!;
             await page.setContent("<title>External page</title>");
+            await runJson(fx, ["restart"]);
             expect(result(await runJson(fx, ["js", "document.title"]))).toEqual({value: "External page"});
             const other = {...fx, env: {...fx.env, PARAX_BROWSER_REPO_ROOT: fx.root}};
             expect(await runJson(other, ["status"])).toMatchObject({running: true, reason: expect.stringContaining("restart")});
@@ -667,6 +676,10 @@ throw new Error('cli-page-error token=cli-marker')
         expect(result(await invoke("resume"))).toMatchObject({status: "resumed"});
         await invoke("stop");
         expect((await run(fx, ["state"])).stderr).toContain("No active browser daemon");
+        expect((await run(fx, ["tab-new"])).stderr).toContain("No active browser daemon");
+        const reopened = result(await invoke("tab-new", `${origin}/second`));
+        expect(result(await invoke("state"))).toMatchObject({activeTabId: reopened.id, url: `${origin}/second`});
+        await invoke("stop");
         fx.env.PARAX_BROWSER_EXECUTABLE_PATH = "/missing/parax-browser-test-chromium";
         expect(await invoke("status")).toEqual({
             ok: true,

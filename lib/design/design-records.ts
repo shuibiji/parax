@@ -6,7 +6,7 @@ import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:
 
 import type {Database} from "bun:sqlite";
 import {
-    assertProjectSlug, deleteFts, isCanonicalIsoTimestamp, newId, projectStateDir, refreshFts, utcNow,
+    assertProjectSlug, isCanonicalIsoTimestamp, newId, projectStateDir, refreshFts, utcNow,
     withProjectRead, withProjectWrite, type DesignRow,
 } from "../db";
 import {readImageMetadata} from "../image-metadata.ts";
@@ -276,16 +276,10 @@ export function clearPendingFeedback(designDir: string, boardId: string): boolea
     if (!matches) {
         return false;
     }
-    return withProjectWrite(root, slug, (db, project) => {
-        const pending = db.query<{id: string}, string[]>(`DELETE FROM parax_designs
-            WHERE project_id = ? AND kind = 'feedback-pending' AND run_key = ? AND board_id = ? RETURNING id`)
-            .get(project, runKey, boardId);
-        if (!pending) {
-            return false;
-        }
-        deleteFts(db, project, "parax_designs", pending.id);
-        return true;
-    });
+    return withProjectWrite(root, slug, (db, project) => db.run(
+        `DELETE FROM parax_designs WHERE project_id = ? AND kind = 'feedback-pending' AND run_key = ? AND board_id = ?`,
+        [project, runKey, boardId],
+    ).changes > 0);
 }
 
 /**

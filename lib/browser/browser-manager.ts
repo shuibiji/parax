@@ -61,7 +61,6 @@ interface BrowserManagerOptions {
     headless?: boolean;
     executablePath?: string;
     cdpEndpoint?: string;
-    viewport?: {width: number; height: number};
 }
 
 // 页面快照中可复用的元素引用
@@ -169,6 +168,15 @@ async function checkedNavigation(page: Page, navigate: () => ReturnType<Page["go
     } finally {
         await session.detach();
     }
+}
+
+/**
+ * 判断命令是否需要沿用现有会话，只有明确指定目标的导航可自动重建页面
+ * @param request 浏览器命令及其导航目标
+ */
+export function requiresBrowserSession(request: BrowserRequest): boolean {
+    const {command, url} = request;
+    return command !== "goto" && command !== "open" && command !== "load-html" && !(command === "tab-new" && url);
 }
 
 // 负责浏览器实例、页面状态与受控命令执行
@@ -292,7 +300,7 @@ export class BrowserManager {
             this.context = await chromium.launchPersistentContext(this.options.paths.profileDir, {
                 headless,
                 executablePath: this.options.executablePath ?? resolveBrowserExecutablePath(),
-                viewport: this.options.viewport ?? {width: 1280, height: 720},
+                viewport: {width: 1280, height: 720},
                 timeout: this.launchTimeoutMs,
                 ...(launchEnv ? {env: launchEnv} : {}),
             });
@@ -388,7 +396,7 @@ export class BrowserManager {
     }
 
     /**
-     * 整理活动标签页，只读查询保留现有会话
+     * 整理活动标签页，按命令要求复用现有会话
      * @param existingOnly 是否只使用现有上下文和页面
      */
     private async preparePages(existingOnly: boolean): Promise<void> {
@@ -779,7 +787,7 @@ export class BrowserManager {
         const startedAt = Date.now();
         this.activeCommands++;
         try {
-            await this.preparePages(request.command === "state" || request.command === "resume");
+            await this.preparePages(requiresBrowserSession(request));
             const result = await this.executeReady(request);
             recordLog(this.options.paths.auditLog, {
                 timestamp: new Date().toISOString(),

@@ -23,7 +23,7 @@ import {
 import {startBrowserDaemon} from "../lib/browser/browser-daemon.ts";
 import {probeBrowserCapability, resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
 import {shouldSpawnBrowserXvfb, spawnBrowserXvfb} from "../lib/browser/browser-xvfb.ts";
-import {BrowserManager} from "../lib/browser/browser-manager.ts";
+import {BrowserManager, requiresBrowserSession} from "../lib/browser/browser-manager.ts";
 import {
     BROWSER_DAEMON_MARKER,
     BROWSER_LAUNCH_ENV,
@@ -68,7 +68,6 @@ type ParsedBrowserArgv =
         request?: BrowserRequest;
         force?: boolean;
         launch?: BrowserLaunchOptions;
-        marker?: string;
     }
     | {ok: false; error: string};
 
@@ -465,7 +464,7 @@ export function parseBrowserArgv(
             if (marker !== BROWSER_DAEMON_MARKER) {
                 return {ok: false, error: "daemon-run requires the browser daemon marker"};
             }
-            return {ok: true, command, launch, marker};
+            return {ok: true, command, launch};
         }
         return {
             ok: true,
@@ -629,9 +628,7 @@ async function main(argv: readonly string[]): Promise<void> {
         }
         const state = await ensureBrowserDaemon({
             ...common,
-            existingOnly: parsed.command === "state" || parsed.command === "resume" || (!env[CDP_ENDPOINT] && (
-                ["tabs", "snapshot", "accessibility", "text", "links", "forms", "css", "is", "perf"].includes(parsed.command)
-                || (parsed.command === "viewport" && request.width === undefined))),
+            existingOnly: requiresBrowserSession(request),
             beforeStart: () => requireBrowserCapability(context, parsed.launch),
         });
         const result = await sendBrowserCommand(state, request);

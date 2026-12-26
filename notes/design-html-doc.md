@@ -37,7 +37,7 @@
 | [gen-context-recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 当前 Skill 和会话上下文 | 公共前言约定的触发位置 | 可用上下文提示 |
 | [gen-plan-mode](scripts/resolvers/preamble/gen-plan-mode.md#flow)、[gen-completion-status](scripts/resolvers/preamble/gen-completion-status.md#flow) | 当前宿主和实际完成情况 | 改项目文件前；结束或受阻时 | 宿主许可的操作、待写项及有依据的完成状态 |
 | [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | 既有 UX 输出 | 输入分析前 | 本页任务、信息层级与操作约束 |
-| [gen-design-html-policy](scripts/resolvers/gen-design-html-policy.md) | 无参数；当前页面及准确来源 | 输入识别至生成、预览和交付 | 实际成品、来源记录及交付选择 |
+| [gen-design-html-policy](scripts/resolvers/gen-design-html-policy.md) | `source`、`build`、`preview`、`save`；当前页面及准确来源 | 依次用于来源识别、页面生成、预览和保存交付 | 实际成品、来源记录及交付选择 |
 | [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | html；成品中实际提取的设计值 | 输入读取与 Save 阶段 | 系统约束及适用的项目文件导出 |
 | [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | standalone；指定、带入的 Plan 或默认发现 | 来源选择 | 保留选定的准确路径及完整快照；明确按非 Plan 来源独立运行时跳过 |
 | [gen-plan-direction](scripts/resolvers/gen-plan-direction.md) | 本次采用的正式 Plan 和适用方向 ID | 页面分析前 | 按 [Source Readers](#html-3-1) 取得方向正文 |

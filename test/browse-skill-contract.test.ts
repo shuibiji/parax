@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证两种宿主的 browse 元数据、一级前言、命令表和无会话查询
+ * @fileoverview 验证三种宿主的 browse 元数据、一级前言、命令表和无会话查询
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {browserPaths} from "../lib/browser/browser-state.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = readFileSync(join(ROOT, "skills/browse/SKILL.md.tmpl"), "utf8");
@@ -16,7 +16,9 @@ const CODEX_PATH = codexSkillPath("browse");
 const PRODUCTS = {
     claude: readFileSync(join(ROOT, "skills/browse/SKILL.md"), "utf8"),
     codex: readFileSync(CODEX_PATH, "utf8"),
+    agy: agySkillText("browse"),
 };
+const HOSTS = Object.keys(PRODUCTS) as (keyof typeof PRODUCTS)[];
 const SHORT = "Use for quick page checks, screenshots, and browser logs.";
 const DESCRIPTION = `${SHORT}\n\nQA covers formal tests. Design Review covers visual audits.\n`;
 
@@ -57,12 +59,19 @@ describe("browse skill contract", () => {
         }});
     });
 
-    test("both products present exactly the tier one preamble in order", () => {
-        for (const [host, product] of Object.entries(PRODUCTS)) {
-            const preamble = product.split(/^# (?:\/parax:browse|\$parax-browse)$/m)[0]!.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, "");
+    test("the AGY product exposes the public metadata and slash command", () => {
+        expect(metadata(PRODUCTS.agy)).toEqual({name: "parax-browse", description: DESCRIPTION});
+        expect(PRODUCTS.agy).toContain("\n# /parax-browse\n");
+    });
+
+    test("all products present exactly the tier one preamble in order", () => {
+        const models = {claude: "claude", codex: "gpt", agy: "gemini"};
+        for (const host of HOSTS) {
+            const product = PRODUCTS[host];
+            const preamble = product.split(/^# (?:\/parax[:-]browse|\$parax-browse)$/m)[0]!.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, "");
             expect([...preamble.matchAll(/^## (.+)$/gm)].map((match) => match[1])).toEqual([
                 "Preamble (run first)", "Plan Mode Safe Operations", "Skill Invocation During Plan Mode", "Upgrade check",
-                "Routing Setup", `Model-Specific Behavioral Patch (${host === "claude" ? "claude" : "gpt"})`,
+                "Routing Setup", `Model-Specific Behavioral Patch (${models[host]})`,
                 "Voice", "Completion Status Protocol",
             ]);
             expect(product).not.toMatch(/^## (?:AskUserQuestion Format|Context Recovery|Context Health|Prior Decisions)/m);
@@ -87,9 +96,15 @@ describe("browse skill contract", () => {
     });
 
     test("browse runs its generated status command without opening a page", () => {
-        for (const product of Object.values(PRODUCTS)) {
+        const roots = {
+            claude: "${PARAX_ROOT}",
+            codex: "${PARAX_ROOT:-$HOME/.codex/parax}",
+            agy: "${PARAX_ROOT:-$HOME/.parax/agy-runtime}",
+        };
+        for (const host of HOSTS) {
+            const product = PRODUCTS[host];
             const first = bashBlocks(product.split("### Browser capability gate")[1]!)[0]!;
-            expect(first).toMatch(/^bun "\$\{PARAX_ROOT(?::\-\$HOME\/\.codex\/parax)?\}\/bin\/parax-browser\.ts" status$/);
+            expect(first).toBe(`bun "${roots[host]}/bin/parax-browser.ts" status`);
             const home = mkdtempSync(join(tmpdir(), "parax-browse-status-"));
             try {
                 const repo = join(home, "repo");

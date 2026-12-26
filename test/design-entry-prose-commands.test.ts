@@ -6,7 +6,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {delimiter, dirname, join} from "node:path";
+import {basename, delimiter, dirname, join} from "node:path";
 
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
@@ -64,11 +64,11 @@ function product(skill: string, host: string) {
 /**
  * 提取唯一命中的生成命令块
  * @param text 实际生成正文
- * @param marker 命令标记
+ * @param needle 命令标记
  */
-function block(text: string, marker: string): string {
-    const matches = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.replaceAll('.ts" ', ".ts ").includes(marker));
-    expect(matches, marker).toHaveLength(1);
+function block(text: string, needle: string): string {
+    const matches = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.replaceAll('.ts" ', ".ts ").includes(needle));
+    expect(matches, needle).toHaveLength(1);
     return matches[0]!;
 }
 
@@ -206,7 +206,7 @@ describe("generated design entry command consumption", () => {
         const fx = fixture();
         const visual = product(skill!, host!);
         const labels = skill === "design-shotgun" ? ["C", "A"] : ["A", "B", "C"];
-        const images = labels.map((label) => join(fx.design, `variant-${label}.png`));
+        const images = labels.map((variant) => join(fx.design, `variant-${variant}.png`));
         const env: Record<string, string> = {_DESIGN_IMAGES: images.join(",")};
         const published = ok(fx, block(visual, "--serve"), env).trim().split("\n").map((line) => JSON.parse(line));
         expect(published).toHaveLength(2);
@@ -216,7 +216,7 @@ describe("generated design entry command consumption", () => {
         env.BOARD_ID = board.id;
         env.BOARD_URL = board.url;
         expect(JSON.parse(ok(fx, block(visual, "parax-design.ts feedback read"), env))).toBeNull();
-        const ratings = Object.fromEntries(labels.map((label) => [label, 0]));
+        const ratings = Object.fromEntries(labels.map((variant) => [variant, 0]));
         const pending = {preferred: null, ratings, comments: {}, overall: "Keep compact rows", regenerated: true, regenerateAction: "more_like_C"};
         const submitted = await fetch(`${board.url}api/feedback`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(pending)});
         expect(submitted.status, await submitted.text()).toBe(200);
@@ -262,7 +262,18 @@ describe("generated design entry command consumption", () => {
         const initialReader = visual.slice(visual.indexOf("Retain the exact returned `PLAN_TEMP`"), visual.indexOf("Consume this latest"));
         const current = JSON.parse(ok(fx, block(initialReader, "parax-plan.ts read-revision"), env));
         expect(current.approvedMockups).toEqual(before.approvedMockups);
-        env.APPROVED_MOCKUPS_INPUT = marker(ok(fx, block(visual, "approved-mockups.XXXXXXXX.json")), "APPROVED_MOCKUPS_INPUT");
+        const reserve = block(visual, "APPROVED_MOCKUPS_INPUT=$(");
+        expect(reserve).toContain('{flag: "wx", mode: 0o600}');
+        const first = marker(ok(fx, reserve), "APPROVED_MOCKUPS_INPUT");
+        writeFileSync(first, "saved");
+        env.APPROVED_MOCKUPS_INPUT = marker(ok(fx, reserve), "APPROVED_MOCKUPS_INPUT");
+        expect(dirname(env.APPROVED_MOCKUPS_INPUT)).toBe(fx.inputDir);
+        expect(basename(env.APPROVED_MOCKUPS_INPUT)).toMatch(/^approved-mockups\.[a-f0-9-]{36}\.json$/);
+        expect(readFileSync(env.APPROVED_MOCKUPS_INPUT, "utf8")).toBe("");
+        expect(readFileSync(first, "utf8")).toBe("saved");
+        const failed = run(fx, `bun() { return 9; }\n${reserve}`);
+        expect(failed.status).toBe(9);
+        expect(failed.stdout).toBe("");
         const mockups = [...current.approvedMockups, {screen: "Sample queue", path: image, direction: "Compact workbench", notes: "Keep keyboard recovery"}];
         writeFileSync(env.APPROVED_MOCKUPS_INPUT, JSON.stringify({mockups: [{...mockups[1], path: "../relative.png"}]}));
         const revisionBytes = readFileSync(env.PLAN_TEMP);

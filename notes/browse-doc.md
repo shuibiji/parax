@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Claude Code 使用 `/parax:browse`，Codex 使用 `$parax-browse`。输入是获准检查的网址、本地 HTML 文件或当前 ParaX 标签页，以及要观察的内容。入口使用[一级公共前言](scripts/resolvers/gen-preamble.md#flow)，无需 Plan。行为测试交给 QA，只出报告用 QA-only；视觉审查用 Design Review，制作或修改预览用 Design HTML。
+Claude Code 使用 `/parax:browse`，Codex 使用 `$parax-browse`，AGY 使用 `/parax-browse`。输入是获准检查的网址、本地 HTML 文件或当前 ParaX 标签页，以及要观察的内容。入口使用[一级公共前言](scripts/resolvers/gen-preamble.md#flow)，无需 Plan。行为测试交给 QA，只出报告用 QA-only；视觉审查用 Design Review，制作或修改预览用 Design HTML。
 
 ## Runtime
 
@@ -41,4 +41,4 @@ Claude Code 使用 `/parax:browse`，Codex 使用 `$parax-browse`。输入是获
 
 ## Tests
 
-`test/browse-skill-contract.test.ts` 核对两种宿主的产物、命令表和首次状态查询；`test/gen-browser-capability-probe.test.ts` 用替身执行独立命令段，核对参数、退出码和失败诊断。
+`test/browse-skill-contract.test.ts` 核对三种宿主的产物、命令表和首次状态查询；`test/gen-browser-capability-probe.test.ts` 用替身执行独立命令段，核对参数、退出码和失败诊断。

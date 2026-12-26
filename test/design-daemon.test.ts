@@ -135,12 +135,17 @@ describe("design daemon endpoints", () => {
         const first = await publish(linked);
         const second = await publish(boardHtml("settings"));
         expect(first.sourceDir).toBe(join(root, "projects", "owner-repo", "designs", "dashboard-20260908"));
+        expect(second.sourceDir).toBe(join(root, "projects", "owner-repo", "designs", "settings-20260908"));
+        expect(second.id).not.toBe(first.id);
         expect(runtime.counts()).toEqual({boards: 2, activeBoards: 2});
         const health = await runtime.fetch(request("GET", "/health"));
+        expect(health.status).toBe(200);
         expect(await health.json()).toMatchObject({ok: true, version: "test-version", boards: 2, activeBoards: 2});
-        const listed = await runtime.fetch(request("GET", "/api/boards"));
-        expect((await listed.json() as {boards: {id: string}[]}).boards.map((board) => board.id))
-            .toEqual([first.id, second.id]);
+        for (const {id} of [first, second]) {
+            const progress = await runtime.fetch(request("GET", `/boards/${id}/api/progress`));
+            expect(progress.status).toBe(200);
+            expect(await progress.json()).toEqual({status: "serving"});
+        }
         const bare = await runtime.fetch(request("GET", `/boards/${first.id}`));
         expect(bare.status).toBe(301);
         expect(bare.headers.get("Location")).toBe(`/boards/${first.id}/`);

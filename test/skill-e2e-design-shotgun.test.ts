@@ -13,7 +13,7 @@ import {mockupPaths, readStoredPlan, replaceApprovedMockups} from "../lib/servic
 import {readDesignApproval, readDesignFeedback} from "../lib/design/design-records.ts";
 import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
-import {artifactObservability, imageGenerationIndex, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage, listDesignBoards} from "./helpers/design-e2e-stage.ts";
+import {artifactObservability, imageGenerationIndex, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {runAgentSdkTest, resolveClaudeBinary} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
@@ -744,9 +744,21 @@ function assertShotgunCallOrder(stage: {result: Pick<Awaited<ReturnType<typeof r
  */
 async function reloadShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoardFixture>>) {
     const {stageFx: fx, board, labels, images, backend} = context;
-    const stateFile = join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "design.json");
-    const daemon = {...readDesignDaemonState(stateFile)!, stateFile, spawned: false};
-    const before = await listDesignBoards(daemon);
+    const healthUrl = new URL("/health", board.url);
+    const progressUrl = new URL("api/progress", board.url);
+    /**
+     * 核对原看板的状态和守护进程中的看板数量
+     * @param status 原看板在当前阶段的预期状态
+     */
+    async function expectBoardState(status: "regenerating" | "serving") {
+        const health = await fetch(healthUrl);
+        expect(health.status).toBe(200);
+        expect(await health.json()).toMatchObject({ok: true, boards: 1, activeBoards: 1});
+        const progress = await fetch(progressUrl);
+        expect(progress.status).toBe(200);
+        expect(await progress.json()).toEqual({status});
+    }
+    await expectBoardState("regenerating");
     const oldHtml = await (await fetch(board.url)).text();
     const stage = await runDesignStage(fx, `reload-${labels.join("")}`, [
         "Run only the unfinished rendering and same-Board reload below, without opening a new browser tab. Stop before the next Board question. Do not generate, inspect, publish a new Board, approve, update Taste or write the reference Plan.",
@@ -762,9 +774,7 @@ async function reloadShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoar
     expect(JSON.parse(reloadOutput[0]!)).toEqual({reloaded: true});
     expect(reloadOutput).toHaveLength(1);
     assertShotgunCallOrder(stage, [renders[0], reloads[0]]);
-    const after = await listDesignBoards(daemon);
-    expect(after.map((item) => item.id)).toEqual(before.map((item) => item.id));
-    expect(after.find((item) => item.id === board.id)).toMatchObject({sourceDir: fx.designDir, state: "serving"});
+    await expectBoardState("serving");
     const hosted = await fetch(board.url);
     expect(hosted.ok).toBe(true);
     const html = await hosted.text();

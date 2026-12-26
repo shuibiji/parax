@@ -1288,12 +1288,14 @@ describe("browser manager", () => {
             await context.pages()[0]!.close();
             await expect(browser.execute({command: "state"})).rejects.toThrow("No active browser session");
             expect(context.pages()).toHaveLength(0);
+            await browser.execute({command: "tab-new", url: `${origin}/second`});
+            expect(await browser.execute({command: "state"})).toMatchObject({url: `${origin}/second`});
         } finally {
             await browser.stop();
         }
     }, 60_000);
 
-    test.skipIf(!executablePath)("relaunches once after a real browser disconnect and preserves native Profile state", async () => {
+    test.skipIf(!executablePath)("rejects page actions after a real disconnect until navigation restores the Profile", async () => {
         const fx = fixture();
         const {origin} = serve();
         const browser = manager(fx);
@@ -1307,8 +1309,25 @@ describe("browser manager", () => {
             await internal.context.browser()!.close();
             expect(browser.isActive()).toBe(false);
             await expect(browser.execute({command: "state"})).rejects.toThrow("No active browser session");
+            const shot = join(fx.repo, "page.png");
+            const previews = join(fx.repo, "previews");
+            for (const request of [
+                {command: "screenshot", path: shot},
+                {command: "responsive", path: previews},
+                {command: "viewport", width: 375, height: 812},
+                {command: "snapshot"},
+                {command: "click", target: "@e1"},
+                {command: "fill", target: "@e2", value: "Ada"},
+                {command: "text"},
+                {command: "tab-new"},
+            ] as const) {
+                await expect(browser.execute(request)).rejects.toThrow("No active browser session");
+            }
+            expect(existsSync(shot)).toBe(false);
+            expect(existsSync(previews)).toBe(false);
             expect(internal.context).toBeNull();
             await browser.execute({command: "goto", url: `${origin}/page`});
+            expect(await browser.execute({command: "screenshot", path: shot})).toMatchObject({path: shot});
             expect(await browser.execute({command: "storage", area: "local", valueAccessAuthorized: true}))
                 .toMatchObject({entries: [expect.objectContaining({name: "after-crash", value: "preserved"})]});
         } finally {

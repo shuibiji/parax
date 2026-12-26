@@ -233,8 +233,6 @@ interface StartBrowserDaemonOptions {
         isActive(): boolean;
         stop(): Promise<void>;
     };
-    port?: number;
-    idleMs?: number;
     logPath?: string;
     onExit?: (code: number) => void;
 }
@@ -303,7 +301,6 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
         runtimeVersion: options.runtimeVersion,
         controlToken,
         launchTarget: options.launchTarget,
-        idleMs: options.idleMs,
         /**
          * 执行浏览器管理命令
          * @param request 浏览器命令请求
@@ -320,7 +317,7 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
          */
         onShutdown: () => stop(0),
     });
-    const server = Bun.serve({hostname: LOOPBACK, port: options.port ?? 0, fetch: runtime.fetch});
+    const server = Bun.serve({hostname: LOOPBACK, port: 0, fetch: runtime.fetch});
     const port = server.port;
     if (typeof port !== "number") {
         server.stop(true);

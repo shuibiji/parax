@@ -17,7 +17,6 @@ interface HostedBoard {
     sourceDir: string;
     htmlContent: string;
     state: DesignBoardState;
-    title?: string;
     publishedAt: number;
     lastTouched: number;
 }
@@ -138,7 +137,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
      * @param origin 本地服务地址
      */
     function publish(body: Record<string, unknown>, origin: string): Response {
-        if (Object.keys(body).some((key) => !["html", "title"].includes(key))) {
+        if (Object.keys(body).some((key) => key !== "html")) {
             return jsonError(400, "Unexpected board publication field");
         }
         const loaded = readBoardHtml(body.html);
@@ -163,7 +162,6 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
             id,
             ...loaded,
             state: "serving",
-            ...(typeof body.title === "string" ? {title: body.title} : {}),
             publishedAt,
             lastTouched: publishedAt,
         });
@@ -234,15 +232,6 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
         const url = new URL(request.url);
         if (request.method === "GET" && url.pathname === "/health") {
             return Response.json({ok: true, version: options.runtimeVersion, uptime: Math.max(0, Math.floor((now() - startedAt) / 1000)), ...counts()});
-        }
-        if (request.method === "GET" && url.pathname === "/api/boards") {
-            return Response.json({boards: [...boards.values()].map((board) => ({
-                id: board.id,
-                sourceDir: board.sourceDir,
-                state: board.state,
-                ...(board.title === undefined ? {} : {title: board.title}),
-                publishedAt: new Date(board.publishedAt).toISOString(),
-            }))});
         }
         const matched = BOARD_PATH.exec(url.pathname);
         const board = matched ? boards.get(matched[1]!) : undefined;

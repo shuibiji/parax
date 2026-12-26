@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证看板反馈和五字段批准产物
  */
-import {findProject, refreshFts, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
+import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -124,10 +124,6 @@ describe("design run artifacts", () => {
         const otherPending = {...pending, overall: "Keep the original"};
         writeDesignFeedback(designDir, pending);
         writeDesignFeedback(sibling, otherPending);
-        withProjectWrite(root, "owner-repo", (db, project) => {
-            const {id} = db.query<{id: string}, [string]>("SELECT id FROM parax_designs WHERE project_id = ?").get(project)!;
-            refreshFts(db, {project_id: project, source_table: "parax_designs", source_id: id, title: boardId, content: pending.overall, tags: "feedback-pending"});
-        });
         expect(readDesignFeedback(designDir, boardId)).toEqual(pending);
         const submitted = {
             preferred: "C" as const,
@@ -149,7 +145,6 @@ describe("design run artifacts", () => {
         expect(clearPendingFeedback(designDir, boardId)).toBe(true);
         expect(readDesignFeedback(designDir, boardId)).toEqual(submitted);
         expect(projectRows(project, "SELECT kind FROM parax_designs")).toEqual([{kind: "feedback"}]);
-        expect(projectRows(project, "SELECT source_id FROM parax_search_fts")).toEqual([]);
         expect(readDesignFeedback(sibling, boardId)).toEqual(otherPending);
     });
 

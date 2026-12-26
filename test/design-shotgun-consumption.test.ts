@@ -81,7 +81,7 @@ describe("Design Shotgun entry consumption", () => {
         try {
             writeFileSync(join(state, "tmp"), "occupied");
             const text = render("sections/feedback-and-approval.md.tmpl", "claude");
-            const block = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)].find(match => match[1]!.includes("approved-mockups.XXXXXXXX.json"))![1]!;
+            const block = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)].find(match => match[1]!.includes("APPROVED_MOCKUPS_INPUT=$("))![1]!;
             const result = Bun.spawnSync(["bash", "-c", block], {env: {...process.env, PARAX_STATE_ROOT: state}, stdout: "pipe", stderr: "pipe"});
             expect(result.exitCode).not.toBe(0);
             expect(result.stderr.toString()).toContain("mkdir");
