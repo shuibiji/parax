@@ -243,10 +243,10 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
     ),
     covered(
         "codex-subcommand:probe",
-        "agent-e2e",
-        "test/skill-e2e-support-workflows.test.ts",
-        "codex executes only the controlled preflight and stops without authentication",
-        "A real agent invokes the production probe command and stops on its controlled unauthenticated result.",
+        "cli-integration",
+        "test/codex-adapter-decision-branches.test.ts",
+        "a directory is not an authentication file",
+        "When auth.json is a directory, probe exits with code 2 and reports auth_failed without sending a model request or starting a business run.",
     ),
     covered(
         "codex-subcommand:resume",

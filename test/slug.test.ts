@@ -442,7 +442,7 @@ describe("project directories", () => {
         expect(tasks.code, tasks.err).toBe(0);
         const restore = run(subdir, fx, ["bun", join(ROOT, "bin/parax-plan-restore.ts"), "capture", plan]);
         expect(restore.code, restore.err).toBe(0);
-        const codex = run(subdir, fx, ["bun", join(ROOT, "bin/parax-codex.ts"), "run", "consult", "low"], {
+        const codex = run(subdir, fx, ["bun", join(ROOT, "bin/parax-agent.ts"), "--host", "claude", "--agent", "codex", "run", "consult", "low"], {
             PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
             CODEX_HOME: join(fx.home, ".codex"),
             REPO_ROOT: inner,

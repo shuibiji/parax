@@ -61,7 +61,7 @@ function isPlaceholder(value: string): boolean {
  * @param options 解析选项
  * @returns 解析后的参数或错误信息
  */
-export function parseCodexArgv(
+function parseCodexArgv(
     argv: readonly string[],
     options: {allowPlaceholders?: boolean} = {},
 ): CodexArgvParseResult {
@@ -104,12 +104,6 @@ export function parseCodexArgv(
     if (scope && (rawCommand !== "run" || args[0] !== "review")) {
         return invalid("scope flags require run review");
     }
-    if (!(CODEX_SUBCOMMANDS as readonly string[]).includes(rawCommand)) {
-        return {
-            ok: false,
-            error: `unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})`,
-        };
-    }
     const command = rawCommand as CodexSubcommand;
     let positional: string | undefined;
     if (command === "probe") {
@@ -145,7 +139,7 @@ export function parseCodexArgv(
             ok: false,
             error: sessionId
                 ? `invalid session id "${sessionId}" (expect a UUID from the session file)`
-                : "resume requires a session id: bun parax-codex.ts resume <session-id> (prompt on stdin)",
+                : "resume requires a session id: bun parax-agent.ts --host <host> resume <session-id> (prompt on stdin)",
         };
     }
     return {ok: true, value: {cmd: command, sessionId, ...overrides, ignoredArgs: args.slice(2)}};
@@ -246,17 +240,16 @@ function hasNoEffort(agent: AgentName, model: string): boolean {
 /**
  * 解析外审入口的宿主、目标和各模式参数
  * @param argv 命令行参数
- * @param options 旧入口和文档占位符选项
+ * @param options 文档占位符选项
  */
-export function parseAgentArgv(argv: readonly string[], options: {legacy?: boolean; allowPlaceholders?: boolean} = {}) {
-    const {legacy, allowPlaceholders} = options;
-    let host = legacy ? "claude" : "";
+export function parseAgentArgv(argv: readonly string[], options: {allowPlaceholders?: boolean} = {}) {
+    let host = "";
     const args: string[] = [];
     let target: string | undefined;
     let resume: string | undefined;
     for (let i = 0; i < argv.length; i++) {
         const flag = argv[i]!;
-        if (legacy || !["--host", "--agent", "--resume"].includes(flag)) {
+        if (!["--host", "--agent", "--resume"].includes(flag)) {
             args.push(flag);
             continue;
         }
@@ -281,7 +274,8 @@ export function parseAgentArgv(argv: readonly string[], options: {legacy?: boole
     } else if (command === "review" || command === "consult") {
         args.unshift("run");
     }
-    const parsed = command === "reset-session" ? {ok: true as const, value: null} : parseCodexArgv(args, options);
+    const known = (AGENT_SUBCOMMANDS as readonly string[]).includes(command);
+    const parsed = known && command !== "reset-session" ? parseCodexArgv(args, options) : {ok: true as const, value: null};
     if (parsed.ok && parsed.value?.cmd === "run") {
         mode = parsed.value.mode;
     } else if (!parsed.ok) {
@@ -289,7 +283,7 @@ export function parseAgentArgv(argv: readonly string[], options: {legacy?: boole
     }
     let agent: AgentName;
     try {
-        agent = resolveExternalAgent(host, allowPlaceholders && target && isPlaceholder(target) ? undefined : target);
+        agent = resolveExternalAgent(host, options.allowPlaceholders && target && isPlaceholder(target) ? undefined : target);
     } catch (error) {
         return {host, target, command, mode, agent: null, ok: false as const, error: (error as Error).message};
     }
@@ -299,7 +293,7 @@ export function parseAgentArgv(argv: readonly string[], options: {legacy?: boole
      * @param error 参数诊断
      */
     const invalid = (error: string) => ({...context, ok: false as const, error});
-    if (!(AGENT_SUBCOMMANDS as readonly string[]).includes(command)) {
+    if (!known) {
         return invalid(`unknown subcommand (${AGENT_SUBCOMMANDS.join(" | ")})`);
     }
     if (resume !== undefined && command !== "consult") {
@@ -312,12 +306,11 @@ export function parseAgentArgv(argv: readonly string[], options: {legacy?: boole
 }
 
 /**
- * 分派外审命令，旧入口沿用原来的探测和差异输出
+ * 分派外审命令并返回进程退出码
  * @param argv 命令行参数
- * @param legacy 是否由旧版 Codex 入口调用
  */
-export function agentMain(argv: readonly string[], legacy = false): number {
-    const parsed = parseAgentArgv(argv, {legacy});
+function agentMain(argv: readonly string[]): number {
+    const parsed = parseAgentArgv(argv);
     const {host, target, command, mode} = parsed;
     let agent: AgentName | null = null;
     let model: string | undefined;
@@ -343,10 +336,6 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         const reason = (error as Error).message;
         if (mode === "preflight" || mode === "probe") {
             const failure = {available: false, exitCode: AGENT_CHECK_EXIT.PROBE_ERROR, reason};
-            if (legacy) {
-                process.stdout.write(JSON.stringify(failure));
-                return failure.exitCode;
-            }
             return send(failure, failure.exitCode);
         }
         return send({reason});
@@ -355,28 +344,13 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         if (process.env.HOME === "") {
             process.env.HOME = homedir();
         }
-        if (legacy && !(CODEX_SUBCOMMANDS as readonly string[]).includes(command)) {
-            process.stderr.write(`codex: unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})\n`);
-            return 1;
-        }
-        const disabled = command !== "reset-session" && !explicit && command !== "detect" && !(legacy && command === "probe")
+        const disabled = command !== "reset-session" && !explicit && command !== "detect"
             && getConfigValue("codex_reviews") === "disabled";
-        let route;
-        try {
-            if (!disabled && command !== "detect") {
-                route = resolveExternalRoute(paraxStateRoot(), host);
-            }
-        } catch (error) {
-            // 旧入口的显式咨询已锁定 Codex，配置读取失败时仍可使用本次参数
-            if (!legacy || !explicit || mode !== "consult") {
-                return fail(error);
-            }
-            process.stderr.write(`Review routing: ${(error as Error).message}\n`);
-        }
+        const route = !disabled && command !== "detect" ? resolveExternalRoute(paraxStateRoot(), host) : undefined;
         if (parsed.agent === null) {
             return fail(new Error(parsed.error));
         }
-        agent = !legacy && target === undefined && route ? resolveExternalAgent(host, route.target) : parsed.agent;
+        agent = target === undefined && route ? resolveExternalAgent(host, route.target) : parsed.agent;
         if (disabled) {
             return send({
                 reason: 'codex_reviews disabled; re-enable: bun "${PARAX_ROOT}/bin/parax-config.ts"'
@@ -407,10 +381,6 @@ export function agentMain(argv: readonly string[], legacy = false): number {
                 const probe = codexDriver.probeModel(model);
                 Object.assign(check, probe, {reason: [probe.reason, check.reason].filter(Boolean).join("; ")});
             }
-            if (legacy) {
-                process.stdout.write(JSON.stringify(check));
-                return check.exitCode;
-            }
             if (check.available) {
                 return send({...check, status: AGENT_RUN_STATUS.OK}, 0);
             }
@@ -418,7 +388,7 @@ export function agentMain(argv: readonly string[], legacy = false): number {
         if (!check.available) {
             const auth = check.exitCode === AGENT_CHECK_EXIT.AUTH_FAILED;
             return send({...check, status: auth ? AGENT_RUN_STATUS.AUTH_FAILED : AGENT_RUN_STATUS.UNAVAILABLE, auth_failed: auth, exit_code: check.exitCode},
-                command === "preflight" ? check.exitCode : 1);
+                request.cmd === "probe" ? check.exitCode : 1);
         }
         if (check.reason) {
             process.stderr.write(`${check.reason}\n`);

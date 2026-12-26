@@ -243,7 +243,7 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     },
     {
         skill: "codex", mode: "n/a", kind: "external",
-        reason: "CLI tests cover adapter parsing while agent tests stop after a controlled unauthenticated probe",
+        reason: "CLI tests cover adapter parsing while agent tests stop after a controlled preflight authentication failure",
         externalTest: "test/skill-e2e-support-workflows.test.ts",
         tier: "periodic",
     },

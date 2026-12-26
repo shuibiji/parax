@@ -21,7 +21,7 @@ import {spawnSync} from "node:child_process";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const CLI = join(ROOT, "bin", "parax-codex.ts");
+const CLI = [join(ROOT, "bin", "parax-agent.ts"), "--host", "claude", "--agent", "codex"];
 const SESSION_ID = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
 const FOLLOW_UP = "Return only the new delta marker DELTA_ONLY_7f31.";
 
@@ -182,7 +182,7 @@ function env(extra: Record<string, string> = {}): Record<string, string> {
  * @returns CLI 状态和输出
  */
 function runCli(args: string[], stdin = "", extraEnv: Record<string, string> = {}): CliResult {
-    const result = Bun.spawnSync([process.execPath, CLI, ...args], {
+    const result = Bun.spawnSync([process.execPath, ...CLI, ...args], {
         cwd: repo,
         env: env(extraEnv),
         stdin: Buffer.from(stdin),
@@ -295,8 +295,7 @@ describe("Codex adapter production status branches", () => {
     test("missing authentication emits auth_failed before Codex execution", () => {
         const result = runCli(["run", "consult", "low"], "question");
         expect(result.exitCode).toBe(1);
-        expect(result.json["status"]).toBe("auth_failed");
-        expect(result.json["auth_failed"]).toBe(true);
+        expect(result.json).toMatchObject({status: "auth_failed", auth_failed: true, exitCode: 2, exit_code: 2});
         expect(calls()).toEqual([]);
     });
 
@@ -650,6 +649,7 @@ describe("Codex explicit model readiness", () => {
         mkdirSync(join(codexHome, "auth.json"));
         const result = runCli(["probe"]);
         expect(result.exitCode).toBe(2);
+        expect(result.json).toMatchObject({status: "auth_failed", auth_failed: true, exitCode: 2, exit_code: 2});
         expect(calls()).toEqual([]);
     });
 
@@ -899,23 +899,29 @@ test.each(["ok", "no-content", "failed-content"])("resume rejects a different th
     expect(calls()).toHaveLength(1);
 });
 
-test.each(["disabled", "broken"])("explicit consult bypasses the automatic config: %s", (config) => {
-    if (config === "disabled") {
-        const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "codex_reviews", config], {env: env()});
-        expect(set.exitCode, set.stderr.toString()).toBe(0);
-    } else {
-        mkdirSync(join(home, ".parax"));
-        writeFileSync(join(home, ".parax/parax.db"), "broken");
-    }
+test("explicit consult bypasses disabled automatic reviews", () => {
+    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "codex_reviews", "disabled"], {env: env()});
+    expect(set.exitCode, set.stderr.toString()).toBe(0);
     const automatic = runCli(["run", "--model", "fixture", "review"], "", {PARAX_CODEX_EXPLICIT: "0"});
     expect(automatic.exitCode).toBe(1);
-    if (config === "disabled") {
-        expect(automatic.json).toMatchObject({mode: "review", reason: expect.stringContaining("bin/parax-config.ts")});
-    }
+    expect(automatic.json).toMatchObject({mode: "review", status: "unavailable", reason: expect.stringContaining("bin/parax-config.ts")});
     expect(calls()).toHaveLength(0);
     const explicit = runCli(["run", "consult"], "question", {CODEX_API_KEY: "fixture"});
+    expect(explicit.exitCode).toBe(0);
     expect(explicit.json.status).toBe("ok");
     expect(calls()).toHaveLength(1);
+});
+
+test("a broken routing database stops both automatic review and explicit consult", () => {
+    mkdirSync(join(home, ".parax"));
+    writeFileSync(join(home, ".parax/parax.db"), "broken");
+    for (const [mode, explicit] of [["review", "0"], ["consult", "1"]] as const) {
+        const result = runCli(["run", mode], "question", {PARAX_CODEX_EXPLICIT: explicit, CODEX_API_KEY: "fixture"});
+        expect(result.exitCode).toBe(1);
+        expect(result.json).toMatchObject({agent: null, mode, status: "unavailable", session_saved: false,
+            exit_code: 1, reason: expect.stringContaining("file is not a database")});
+    }
+    expect(calls()).toEqual([]);
 });
 
 test("environment keys neither reuse nor replace the login model cache", () => {
@@ -981,7 +987,7 @@ test.each(["", undefined])("uses the system home when HOME is %j", (value) => {
     writeFileSync(preload, `import {mock} from "bun:test"; import os from "node:os";
 mock.module("node:os", () => ({...os, homedir: () => ${JSON.stringify(home)}}));`);
     writeFileSync(join(codexHome, "auth.json"), "{}");
-    const result = Bun.spawnSync([process.execPath, "--preload", preload, CLI, "probe"], {cwd: repo,
+    const result = Bun.spawnSync([process.execPath, "--preload", preload, ...CLI, "probe"], {cwd: repo,
         env: {...env(), HOME: value, CODEX_HOME: "  ", PARAX_STATE_ROOT: undefined}, stdout: "pipe", stderr: "pipe"});
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(JSON.parse(result.stdout.toString()).model_status).toBe("MODEL_OK");
@@ -993,10 +999,13 @@ test("a relative state root reports a probe error and prevents pointer publicati
     const extra = {CODEX_API_KEY: "fixture", PARAX_STATE_ROOT: "relative", CODEX_SAVE_SESSION: "1"};
     const probe = runCli(["probe"], "", extra);
     expect(probe.exitCode).toBe(4);
-    expect(probe.json.reason).toContain("state root must be absolute");
+    const failure = {agent: null, status: "unavailable", session_saved: false, reason: "ParaX state root must be absolute"};
+    expect(probe.json).toMatchObject({...failure, available: false, exitCode: 4, exit_code: 4});
     const run = runCli(["run", "consult"], "question", extra);
-    expect(run.json).toMatchObject({status: "ok", session_saved: false});
-    expect(run.stderr).toContain("state root must be absolute");
+    expect(run.exitCode).toBe(1);
+    expect(run.json).toMatchObject({...failure, exit_code: 1});
+    expect(run.json.exitCode).toBeUndefined();
+    expect(calls()).toEqual([]);
     expect(existsSync(join(repo, "relative"))).toBe(false);
 });
 

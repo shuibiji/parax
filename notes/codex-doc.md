@@ -142,7 +142,11 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-sessio
 
 各驱动检查可执行文件、认证来源和版本。以下模型预检和迁移仅适用于 Codex 目标。Codex 目录取去除首尾空白的 `CODEX_HOME`；未设置或为空时取 `homedir()` 下的 `.codex`。认证只检查非空的 `CODEX_API_KEY`、`OPENAI_API_KEY`，以及该目录下的 `auth.json` 是否为文件；实际认证以 CLI 返回为准。非空 CODEX_API_KEY 优先，否则把非空 OPENAI_API_KEY 交给 Codex 子进程的 CODEX_API_KEY；都没有时使用本机登录。凭证值不输出，认证文件内容不读取、不复制、不改写。登录、换密钥和修改宿主模型配置由用户操作。
 
-显式入口在 `preflight`、`run`、`review` 和 `consult`（含 `--resume`）上使用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。仅对 Codex 目标在 `preflight [--model <model>]` 执行模型短请求，`run` 和 `consult --resume` 不重复探测。该标记只绕过 ParaX 的自动外审开关，不绕过认证、只读沙箱或用户授权。适配器在自动预检及业务派发前读取 `codex_reviews`；关闭时返回启用命令，读错时报告原错。兼容入口 `parax-codex.ts probe` 保留原有的独立探测语义；调用方的预检和降级流程由各入口负责。普通外审同意不设置显式入口标记。设计出图沿独立的 `$imagegen` 能力执行。`preflight` 回执中仅 `exitCode === 0` 表示目标可用。保留 `agent` 为 `REVIEW_AGENT`，只读字段 `model`、`effort` 分别返回手选值或 `null`，跟随时均为 `null`。原生探测结果含 `available`、`exitCode`、`reason` 和可选 `version`；独立入口的模型预检结果另用 `model_status` 表示上述三个结果。模型拒绝为非零退出，预检内部故障退出 4 并报告原错，缺少可执行文件退出 1。已知问题版本对本入口和其他调用方都只给警告，不阻断调用；其他调用方使用不带模型预检的轻量 preflight。
+显式入口用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。该标记只绕过 ParaX 的自动外审开关，不绕过选路、认证、只读沙箱或用户授权。自动调用在 `probe`、`preflight` 和业务派发前读取 `codex_reviews`，关闭时返回启用命令，读取失败时报告原错。显式调用也要读取复核路由，读取失败就停止。普通外审同意不设置显式入口标记。设计出图沿独立的 `$imagegen` 能力执行。
+
+`probe` 和 `preflight` 通过开关、选路和参数检查后，先做轻量探测。只有显式调用且目标为 Codex 时，轻量探测通过后才检查模型（可传 `--model <model>`），并用 `model_status` 记录结果。业务命令不重复请求模型预检。已知问题版本只给警告。驱动返回的探测结果含 `available`、`exitCode`、`reason` 和可选 `version`，只读字段 `model`、`effort` 返回手选值，跟随时为 `null`。仅 `exitCode === 0` 表示目标可用，调用方将 `preflight.agent` 保存为 `REVIEW_AGENT`，按各自入口的流程处理失败和降级。
+
+自动外审关闭或选定目标后参数解析失败时，命令在探测前退出 1，回执含 `exit_code: 1`，省略 `available` 和 `exitCode`。驱动返回探测结果或探测发生异常时，`probe` 和 `preflight` 的进程退出码、`exitCode` 和 `exit_code` 一致：可用为 0，缺少程序或明确拒绝模型为 1，缺认证为 2，探测内部故障为 4。`run`、`review`、`consult` 和 `resume` 的前置探测返回失败时，进程退出 1，两个 JSON 字段保留驱动返回码。选路异常时，探测命令以 4 报告原错，业务命令退出 1，回执含 `exit_code: 1`，省略 `exitCode`。
 
 目标为 Codex 时，独立入口在准备完整业务提示前，用 Codex CLI 做最多三十秒、只要求回复 OK 的只读请求。请求不携带项目正文，实际调用可能消耗 token。显式模型覆盖用于这次预检和业务调用；无覆盖时按[复核路由](config-doc.md#review-routing)使用手选模型或跟随 Codex。成功记录本次请求已完成；上游路由以服务端证据为准。明确的模型拒绝（含无引号模型名和 `unsupported model`）或模型权限拒绝按下面的模型拒绝处理；其他探测失败表示不确定，不伪装成认证成功或模型可用。
 
@@ -152,9 +156,9 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-sessio
 
 ### Adapter and Command Shapes
 
-业务入口为 `bin/parax-agent.ts --host <host>`。Claude 和 AGY 默认选 Codex，Codex 默认选 Claude，可用 `parax config review` 更改。有前置预检时，后续 `run <mode>`、`review`、`consult`、`reset-session` 都紧跟 `--agent "$REVIEW_AGENT"`，以 `preflight.agent` 为准。目标限 `claude`、`codex`、`agy` 且排除当前宿主；失败返回实际回执，不再尝试第三家。自动调用沿用 `codex_reviews` 开关，显式入口用 `PARAX_CODEX_EXPLICIT=1`。原生调用、探测、续跑和图片处理复用 `lib/agents/`。`lib/agents/codex.ts` 负责封装和执行 `$imagegen` 请求，`bin/parax-design.ts` 输出图片回执。`bin/parax-codex.ts` 仅将 Codex 命令行请求转发给 `bin/parax-agent.ts`。
+业务入口为 `bin/parax-agent.ts --host <host>`。Claude 和 AGY 默认选 Codex，Codex 默认选 Claude，可用 `parax config review` 更改。有前置预检时，后续 `run <mode>`、`review`、`consult`、`reset-session` 都紧跟 `--agent "$REVIEW_AGENT"`，以 `preflight.agent` 为准。目标限 `claude`、`codex`、`agy` 且排除当前宿主；失败返回实际回执，不再尝试第三家。自动调用沿用 `codex_reviews` 开关，显式入口用 `PARAX_CODEX_EXPLICIT=1`。原生调用、探测、续跑和图片处理复用 `lib/agents/`。`lib/agents/codex.ts` 负责封装和执行 `$imagegen` 请求，`bin/parax-design.ts` 输出图片回执。
 
-`preflight` 探测当前目标；`run`、`review`、`consult` 执行业务，`consult --agent "$REVIEW_AGENT" --resume <session-id>` 续接确认过的会话，`reset-session` 清除当前项目所选目标的指针。Claude、AGY 用完整差异和提示评审；下表的原生命令列只描述 Codex 目标。`detect` 取基线与 HEAD 的共同祖先，检查到 HEAD 的提交变化，再检查暂存、未暂存及未跟踪文件；失败保留 Git 诊断；`run` 和 `consult --resume` 在执行后共用内部事件解析与诊断。`run <mode> --agent "$REVIEW_AGENT"` 和 `consult --agent "$REVIEW_AGENT" --resume <session-id>` 供各调用方使用，独立入口在相同命令上表达原生范围、明确模型和续接深度；其他 Skill 的调用顺序和默认时限按各自合同。未知旗标报错；自定义模式和普通尾部位置参数保留。模型缓存和指针使用绝对状态根，HOME 为空时回落系统主目录。
+`preflight` 和 `probe` 探测当前目标；`run`、`review`、`consult` 执行业务，`consult --agent "$REVIEW_AGENT" --resume <session-id>` 和 `resume <session-id>` 续接确认过的会话，`reset-session` 清除当前项目所选目标的指针。Claude、AGY 用完整差异和提示评审；下表的原生命令列只描述 Codex 目标。`detect` 取基线与 HEAD 的共同祖先，检查到 HEAD 的提交变化，再检查暂存、未暂存及未跟踪文件；失败保留 Git 诊断；`run` 和 `consult --resume` 在执行后共用内部事件解析与诊断。`run <mode> --agent "$REVIEW_AGENT"` 和 `consult --agent "$REVIEW_AGENT" --resume <session-id>` 供各调用方使用，独立入口在相同命令上表达原生范围、明确模型和续接深度；其他 Skill 的调用顺序和默认时限按各自合同。未知旗标报错；自定义模式和普通尾部位置参数保留。模型缓存和指针使用绝对状态根，HOME 为空时回落系统主目录。
 
 | Mode | Adapter Input | Native Execution |
 |---|---|---|

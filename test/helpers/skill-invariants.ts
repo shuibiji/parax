@@ -82,7 +82,7 @@ export function readRepo(root: string): RepoFacts {
  * @returns 未被调用的命令
  */
 export function deadCommands(binNames: string[], skillContents: string[]): string[] {
-    // 直接供 CLI 使用的基础与兼容命令
+    // 直接供 CLI 使用的基础命令
     const INFRA_BINS = new Set([
         "parax-config",
         "parax-recovery",
@@ -90,7 +90,6 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
         "parax-search",
         "parax-export",
         "parax-uninstall",
-        "parax-codex",
     ]);
     const scripts = new Set(skillContents.flatMap((content) =>
         [...content.matchAll(/(?:\bbin\/|"bin", ")([\w-]+)\.ts\b/g)].map((match) => match[1]!)));
@@ -223,8 +222,7 @@ export function rawCodexExecOffenders(files: {path: string; content: string}[]):
     for (const {path, content} of files) {
         // 适配器执行命令，校验脚本引用命令名进行检查
         if (
-            path.endsWith("parax-codex.ts")
-            || path === "lib/agents/codex.ts"
+            path === "lib/agents/codex.ts"
             || path.endsWith("scripts/skill-check.ts")
         ) {
             continue;

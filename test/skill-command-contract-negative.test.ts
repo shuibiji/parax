@@ -44,7 +44,7 @@ describe("command contract rejection", () => {
             "bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews",
             "bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled",
             "bun ${PARAX_ROOT}/bin/parax-config.ts is-set codex_reviews",
-            "bun ${PARAX_ROOT}/bin/parax-codex.ts run review high",
+            "bun ${PARAX_ROOT}/bin/parax-agent.ts --host claude run review high",
             "bun ${PARAX_ROOT}/bin/parax-review-log.ts read",
             "```",
         ].join("\n"));
@@ -87,7 +87,7 @@ describe("command contract rejection", () => {
     test("rejects whitespace in a Codex reasoning effort", () => {
         const files = doc(
             "badeffort.md",
-            "```bash\nbun ${PARAX_ROOT}/bin/parax-codex.ts run review \"too high\"\n```",
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-agent.ts --host claude run review \"too high\"\n```",
         );
         const failures = checkCommandContracts(root, files);
         expect(failures.some((failure) =>
@@ -119,7 +119,7 @@ describe("intentional command contract exclusions", () => {
     test("ignores a command name mentioned only in prose", () => {
         const files = doc(
             "prose.md",
-            "Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts` — never invoke it directly.",
+            "Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-agent.ts` — never invoke it directly.",
         );
         expect(checkCommandContracts(root, files)).toEqual([]);
     });
@@ -128,7 +128,7 @@ describe("intentional command contract exclusions", () => {
         const files = doc("ph.md", [
             "```bash",
             "bun ${PARAX_ROOT}/bin/parax-config.ts get ${SOME_KEY}",
-            "bun ${PARAX_ROOT}/bin/parax-codex.ts resume <session_id>",
+            "bun ${PARAX_ROOT}/bin/parax-agent.ts --host claude resume <session_id>",
             "```",
         ].join("\n"));
         expect(checkCommandContracts(root, files)).toEqual([]);

@@ -15,8 +15,10 @@ import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-adversarial-review.ts";
 
 const ROOT = join(import.meta.dir, "..");
-// 只匹配外部适配器，保留 Spec Review 的本机评审
+// 单独拦截旧入口，保留 Spec Review 的本机评审
 const CODEX_ADAPTER_RUN = /parax-codex\.ts["']?\s+run\b/;
+// 提取重定向前的外审参数，逐条核对宿主和预检目标
+const AGENT_REVIEW = /parax-agent\.ts["']?\s+([^`\n<]*?\brun\s+review\b[^`\n<]*)/g;
 type Host = "claude" | "codex" | "agy";
 
 interface PlanningPhase {
@@ -276,11 +278,17 @@ function claudeProtocolGaps(output: string): string[] {
  */
 function protocolGaps(output: string, host: "codex" | "agy"): string[] {
     const gaps: string[] = [];
-    for (const text of [`--host ${host} preflight`, `--host ${host} run review --agent "$REVIEW_AGENT"`,
+    const review = `--host ${host} run review --agent "$REVIEW_AGENT"`;
+    for (const text of [`--host ${host} preflight`, review,
         host === "agy" ? "invoke_subagent" : 'spawn_agent with fork_turns: "none"',
         "source: <agent>-only", "`agent` as `REVIEW_AGENT`", "source: subagent-only"]) {
         if (!output.includes(text)) {
             gaps.push(text);
+        }
+    }
+    for (const [, args] of output.matchAll(AGENT_REVIEW)) {
+        if (args!.trim() !== review) {
+            gaps.push("review must use the current host and preflight agent");
         }
     }
     if (CODEX_ADAPTER_RUN.test(output)) {
@@ -322,6 +330,12 @@ describe("planning outside-voice protocol", () => {
         expect(claude).toContain('parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT"');
         expect(protocolGaps(codex, "codex")).toEqual([]);
         expect(protocolGaps(`${codex}\n${command}`, "codex")).toEqual(["no local Codex adapter dispatch"]);
+    });
+
+    test.each(["codex", "agy"] as const)("%s rejects a review pinned to the host alongside the preflight target", (host) => {
+        const output = autoplanPhase("eng-review", host);
+        const command = `bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review --agent ${host}`;
+        expect(protocolGaps(`${output}\n${command}`, host)).toEqual(["review must use the current host and preflight agent"]);
     });
 
     for (const host of ["claude", "codex", "agy"] as const) {

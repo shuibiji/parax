@@ -71,16 +71,12 @@ describe("Setup platform contract", () => {
         expect(setup).toMatch(/if \(cliOnPath\("codex"\)\) \{\s+const removed = removeCodexPlugin/);
     });
 
-    test("uses Windows junctions and avoids Unix device paths in Codex", () => {
+    test("uses Windows junctions and avoids Unix device paths in the agent CLI", () => {
         expect(source("setup.ts")).toContain('process.platform === "win32" ? "junction"');
-        const codex = source("bin/parax-codex.ts");
         const agent = source("bin/parax-agent.ts");
-        expect(codex).toContain("agentMain(process.argv.slice(2), true)");
         expect(agent).toContain('readFileSync(0, "utf8")');
         expect(agent).not.toContain("/dev/stdin");
         expect(agent).not.toContain("/dev/null");
-        expect(codex).not.toContain("/dev/stdin");
-        expect(codex).not.toContain("/dev/null");
     });
 
     test("managed link comparisons use the native separator on all lifecycle paths", () => {

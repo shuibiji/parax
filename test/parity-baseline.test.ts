@@ -46,7 +46,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     implement: ["issues_open", "plan-eng-review"],
     review: ["confidence", "CRITICAL", "quality_score"],
     ship: ["CHANGELOG", "VERSION", 'parax-review-log.ts" write'],
-    codex: ["parax-codex.ts", "read-only"],
+    codex: ["parax-agent.ts --host claude", "read-only"],
     learn: ["parax-learning.ts"],
     upgrade: ["upgrade"],
     config: ["currentConfigMenuSpecs", 'parax-branch-guard.ts" configure'],

@@ -64,7 +64,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
         skill: "codex",
         tier: "periodic",
         runtimePaths: [
-            "bin/parax-codex.ts",
             "bin/parax-agent.ts",
             "lib/agents",
             "lib/db",

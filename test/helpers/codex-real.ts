@@ -123,7 +123,7 @@ export function runCodexAdapter(
 ): CodexResult {
     const result = spawnSync(
         "bun",
-        [join(runtimeRoot, "bin", "parax-codex.ts"), ...args],
+        [join(runtimeRoot, "bin", "parax-agent.ts"), "--host", "claude", "--agent", "codex", ...args],
         {
             cwd,
             input: prompt,

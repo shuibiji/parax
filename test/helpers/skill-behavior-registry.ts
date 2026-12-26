@@ -891,7 +891,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-support-workflows.test.ts",
         testName: "codex executes only the controlled preflight and stops without authentication",
-        observable: "A real agent executes the production probe and stops on the controlled unauthenticated result without entering run or resume",
+        observable: "A real agent runs preflight and stops on the controlled authentication failure before any business call.",
     },
     {
         skill: "codex",
@@ -905,7 +905,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-codex-recovery.test.ts",
         testName: "failed output with agent_text remains a usable partial answer",
-        observable: "A real Claude session reads the generated Codex skill, sends the full repository boundary and follow-up delta through the production resume command, surfaces random failed-with-content evidence as a partial answer, and leaves the saved pointer unchanged.",
+        observable: "A real Claude session reads the generated Codex skill, sends the full repository boundary and follow-up delta through consult --resume, surfaces random failed-with-content evidence as a partial answer, and leaves the saved pointer unchanged.",
     },
     {
         skill: "codex",
@@ -919,7 +919,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-codex-recovery.test.ts",
         testName: "a stale session is deleted before a fresh full-context run",
-        observable: "A real Claude session receives a stale-session failure through the production resume path, removes the old pointer before a fresh full-context run, surfaces the fresh answer, and saves the new session pointer.",
+        observable: "A real Claude session receives a stale-session failure through consult --resume, removes the old pointer before a fresh full-context run, surfaces the fresh answer, and saves the new session pointer.",
     },
     {
         skill: "codex",
@@ -927,6 +927,13 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-codex-recovery.test.ts",
         testName: "authentication failure preserves the pointer and stops",
         observable: "A real Claude session consumes production auth_failed output, reports the authentication recovery instruction, stops without a fresh run, and preserves the saved pointer byte for byte.",
+    },
+    {
+        skill: "codex",
+        kind: "cli-integration",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "a directory is not an authentication file",
+        observable: "When auth.json is a directory, probe exits with code 2 and reports auth_failed without sending a model request or starting a business run.",
     },
     {
         skill: "codex",
@@ -968,7 +975,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "cli-integration",
         testFile: "test/codex-adapter-decision-branches.test.ts",
         testName: "a missing Codex binary emits unavailable",
-        observable: "The production probe subcommand emits unavailable when the isolated PATH contains no Codex executable.",
+        observable: "The run consult low command reports unavailable when the isolated PATH contains no Codex executable.",
     },
     {
         skill: "codex",

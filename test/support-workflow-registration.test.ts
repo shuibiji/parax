@@ -177,13 +177,13 @@ describe("support workflow runtime execution", () => {
             const executable = join(fakeBin, "codex");
             writeFileSync(executable, `#!/bin/sh\nprintf invoked > ${JSON.stringify(called)}\nexit 1\n`);
             chmodSync(executable, 0o755);
-            const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-codex.ts"), "probe"], {
+            const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-agent.ts"), "--host", "claude", "preflight"], {
                 cwd: fx.root, env: {PATH: fakeBin, HOME: home, CODEX_HOME: join(home, ".codex"),
                     PARAX_STATE_ROOT: join(home, ".parax"), CODEX_API_KEY: "", OPENAI_API_KEY: ""},
                 stdout: "pipe", stderr: "pipe",
             });
             expect(result.exitCode, result.stderr.toString()).toBe(2);
-            expect(JSON.parse(result.stdout.toString())).toMatchObject({available: false, exitCode: 2});
+            expect(JSON.parse(result.stdout.toString())).toMatchObject({mode: "preflight", available: false, auth_failed: true, exitCode: 2, exit_code: 2});
             expect(existsSync(called)).toBe(false);
         } finally {
             fx.cleanup();
@@ -196,7 +196,7 @@ describe("support workflow runtime execution", () => {
         const previous = process.env.PARAX_ADAPTER_SENTINEL;
         try {
             mkdirSync(join(root, "bin"));
-            writeFileSync(join(root, "bin/parax-codex.ts"),
+            writeFileSync(join(root, "bin/parax-agent.ts"),
                 'console.log(JSON.stringify({status: process.env.PARAX_ADAPTER_SENTINEL ?? "isolated"}));');
             process.env.PARAX_ADAPTER_SENTINEL = "inherited";
             expect(runCodexAdapter(root, root, {PATH: process.env.PATH!}, [], "").status).toBe("isolated");

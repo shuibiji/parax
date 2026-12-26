@@ -6,7 +6,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, readdirSync, statSync} from "node:fs";
 import {join} from "node:path";
 
-const INVOCATION = /parax-(?:codex\.ts["']?\s+(?:run|resume)|agent\.ts["']?\s+--host\s+\w+\s+(?:run|review|consult))\b/;
+const INVOCATION = /parax-agent\.ts["']?\s+--host\s+\w+\s+(?:run|review|consult|resume)\b/;
 const REPO = claudeProductRoot();
 
 // 展平正文后识别文件系统边界的稳定开头
@@ -71,7 +71,7 @@ describe("Codex call-site boundary coverage", () => {
 });
 
 describe("downstream invocation boundary coverage", () => {
-    for (const path of callSites().filter((path) => !path.startsWith(join(REPO, "skills/codex/")))) {
+    for (const path of callSites().filter((site) => !site.startsWith(join(REPO, "skills/codex/")))) {
         const file = path.slice(REPO.length + 1);
         test(`${file} carries a boundary for each invocation`, () => {
             const text = readFileSync(path, "utf8");

@@ -18,7 +18,7 @@ import {spawnSync} from "node:child_process";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const CLI = join(ROOT, "bin", "parax-codex.ts");
+const CLI = join(ROOT, "bin", "parax-agent.ts");
 
 let home = "";
 let repo = UNINITIALIZED_DIR;
@@ -61,7 +61,7 @@ console.log(JSON.stringify({type: "turn.completed", usage: {input_tokens: 4, cac
  * @returns 适配器 JSON 输出
  */
 function runAdapter(sessionId: string, save: boolean): Record<string, unknown> {
-    const result = spawnSync("bun", [CLI, "run", "consult", "low"], {
+    const result = spawnSync("bun", [CLI, "--host", "claude", "--agent", "codex", "run", "consult", "low"], {
         cwd: repo,
         input: "fixture prompt",
         encoding: "utf8",

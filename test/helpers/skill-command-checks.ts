@@ -3,7 +3,7 @@
  */
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
-import {AGENT_SUBCOMMANDS, CODEX_SUBCOMMANDS, parseAgentArgv, parseCodexArgv} from "../../bin/parax-agent";
+import {AGENT_SUBCOMMANDS, parseAgentArgv} from "../../bin/parax-agent";
 import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../../bin/parax-config.ts";
 import {LEARNING_SUBCOMMANDS, parseLearningArgv} from "../../bin/parax-learning.ts";
 import {parseNextVersionArgv} from "../../bin/parax-next-version.ts";
@@ -17,7 +17,6 @@ import {
 export const CLOSED_SETS: Record<string, readonly string[]> = {
     "parax-agent": AGENT_SUBCOMMANDS,
     "parax-config": CONFIG_SUBCOMMANDS,
-    "parax-codex": CODEX_SUBCOMMANDS,
     "parax-learning": LEARNING_SUBCOMMANDS,
     "parax-version-bump": VERSION_BUMP_SUBCOMMANDS,
     "parax-review-log": REVIEW_LOG_SUBCOMMANDS,
@@ -36,12 +35,6 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
      * @returns 参数校验结果
      */
     "parax-config": (args) => parseConfigArgv(args, {allowPlaceholders: true}),
-    /**
-     * 解析 parax-codex 参数
-     * @param args 命令参数
-     * @returns 参数校验结果
-     */
-    "parax-codex": (args) => parseCodexArgv(args, {allowPlaceholders: true}),
     /**
      * 解析 parax-learning 参数
      * @param args 命令参数

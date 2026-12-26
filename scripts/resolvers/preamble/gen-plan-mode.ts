@@ -14,7 +14,7 @@ export function genPlanMode(tier: number, hostName = "claude"): string {
         : "For questions, follow AskUserQuestion Format.";
     const commands = hostName === "codex"
         ? "`parax-browser.ts`, `parax-design.ts` or `parax-agent.ts`"
-        : "`parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`";
+        : "`parax-browser.ts`, `parax-design.ts`, `parax-agent.ts` or `codex review`";
     const routing = hostName === "agy"
         ? "Leave plugin rules and global instructions unchanged."
         : "Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent.";

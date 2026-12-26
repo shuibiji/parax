@@ -597,7 +597,7 @@ export async function runConfigMenu(state: ConfigMenuState, api: ConfigMenuApi =
         }
         if (lines.length) {
             batch.refresh = target;
-            batch.catalogs = candidates;
+            batch.catalogs = candidates.filter(({agent}) => changed.some(row => row.agent === agent));
         } else {
             api.note("No catalog changes", "Refresh");
         }

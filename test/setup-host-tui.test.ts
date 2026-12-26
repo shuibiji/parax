@@ -701,6 +701,32 @@ esac`, {mode: 0o755});
         expect(fx.notes.join("\n")).not.toContain("Refresh saved:");
     });
 
+    test("refresh all saves only the displayed catalog and preserves a concurrent model and route", async () => {
+        const fx = configMenuFixture(["refresh"], "all", true);
+        applyConfigChanges([], fx.env, {refresh: "all", catalogs: await prepareAgentCatalog(undefined, [], fx.env)});
+        Object.assign(fx.env, {ANTHROPIC_API_KEY: "fake"});
+        using request = spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({data: [{id: "gateway"}]}));
+        const confirm = fx.api.confirm;
+        /**
+         * 在确认 Claude 清单前保存新的 Codex 模型和路由
+         * @param options 刷新确认提示
+         */
+        fx.api.confirm = async options => {
+            expect(fx.notes.at(-1)).toMatch(/^Changes: claude: models \+1[^\n]*$/);
+            fx.publish("beta");
+            const catalogs = await prepareAgentCatalog("codex", [], fx.env);
+            applyConfigChanges([], fx.env, {refresh: "codex", catalogs, reviews: [{host: "claude", target: "codex", model: "beta", effort: "high"}]});
+            return confirm(options);
+        };
+        await fx.open();
+        expect(request).toHaveBeenCalledTimes(1);
+        const catalogs = withParaxDbReadOnly(fx.root, readAgentCatalog)!;
+        expect(catalogs.find(row => row.agent === "claude")!.models.map(row => row.code)).toEqual(["gateway"]);
+        expect(catalogs.find(row => row.agent === "codex")!.models.map(row => row.code)).toEqual(["beta"]);
+        expect(readExternalRoutes(fx.root)[1]).toMatchObject({target: "codex", model: "beta", effort: "high"});
+        expect(fx.notes.at(-1)).toBe(fx.notes.at(-2)!.replace("Changes:", "Refresh saved:"));
+    });
+
     test("an unchanged refresh with a route change skips initialization of other tools", async () => {
         const fx = configMenuFixture(["refresh", "review"], "codex", ["claude"], "agy", "", "custom", true);
         applyConfigChanges([], fx.env, {refresh: "codex", catalogs: await prepareAgentCatalog("codex", [], fx.env)});
@@ -736,7 +762,7 @@ esac`, {mode: 0o755});
             }
             expect(readExternalRoutes(fx.root)[1]).toMatchObject({model: "beta", effort: "high"});
             expect(fx.notes.at(-2)).toContain("claude → codex: model manual beta, effort manual high");
-            expect(fx.notes.at(-1)).toContain("agy: models +0/-0, efforts +0/-0");
+            expect(fx.notes.at(-1)).not.toContain("agy:");
             expect(fx.notes.at(-1)).toContain("claude → codex: model manual beta, effort manual high (was alpha (manual)/low (manual))");
             expect(fx.notes.at(-1)).not.toContain("claude: alpha (manual)/low (manual) → follow/follow");
         }

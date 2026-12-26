@@ -26,9 +26,9 @@ describe("touchfile glob matching", () => {
     });
 
     test("treats dots as literals", () => {
-        expect(matchGlob("bin/parax-codex.ts", "bin/parax-codex.ts")).toBe(true);
+        expect(matchGlob("bin/parax-agent.ts", "bin/parax-agent.ts")).toBe(true);
         expect(
-            matchGlob("bin/parax-codexXts", "bin/parax-codex.ts"),
+            matchGlob("bin/parax-agentXts", "bin/parax-agent.ts"),
             "Dot was treated as a wildcard",
         ).toBe(false);
     });
@@ -97,7 +97,7 @@ describe("paid test selection by changed files", () => {
             [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite", "autoplan-dual-voice", "plan-case-outside-review", "planning-voice-phases", "plan-common-mechanisms", "plan-review-interruption-recovery", "plan-case-review-combinations"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],
             [["dynamic-generators", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-plan-review-requirement-clarification.ts"]],
             [["plan-review-interruption-recovery"], ["skills/plan/SKILL.md.tmpl", "skills/plan/sections/plan-writing.md.tmpl"]],
-            [["plan-common-mechanisms"], ["scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-prior-decisions.ts", "bin/parax-codex.ts"]],
+            [["plan-common-mechanisms"], ["scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-prior-decisions.ts"]],
             [["plan-common-mechanisms", "plan-confirmation-effects", "context-checkpoint"], ["bin/parax-decision.ts", "lib/services/decision-log.ts"]],
             [["dynamic-generators", "planning-voice-phases", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-outside-voice.ts"]],
             [["plan-case-outside-review", "plan-case-review-combinations"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
@@ -471,6 +471,7 @@ describe("paid test selection by changed files", () => {
             [["codex-recovery", "ship-section-loading"], ["bin/parax-slug.ts", "lib/config/settings.ts"]],
             [[...seeded, "auq-invocation", "careful-activation"], ["lib/safety/branch-guard.ts"]],
             [codex, ["bin/parax-agent.ts", "lib/agents/codex.ts"]],
+            [["design-shotgun"], ["lib/agents/codex.ts"]],
             [[
                 "codex-recovery", "review-dual-voice", "plan-design-review", "design-consultation",
                 "design-review-lite", "design-review-source", "autoplan-dual-voice",
@@ -521,11 +522,6 @@ describe("paid test selection by changed files", () => {
 
     test("selects no tests for an empty change list", () => {
         expect(selectTests([]).selected).toEqual([]);
-    });
-
-    test("selects Codex tests when the adapter changes", () => {
-        expect(selectTests(["bin/parax-codex.ts"]).selected)
-            .toContain("test/skill-e2e-codex-real.test.ts");
     });
 });
 

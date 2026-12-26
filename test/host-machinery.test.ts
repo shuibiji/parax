@@ -155,7 +155,7 @@ Body text here.
             "/parax-plan-review",
             "/parax-upgrade",
             "${PARAX_ROOT}/bin/parax-plan.ts",
-            "${PARAX_ROOT}/bin/parax-codex.ts",
+            "${PARAX_ROOT}/bin/parax-agent.ts",
         ].join("\n");
         expect(rewriteClaudeSkillInvocations(
             content,
@@ -165,7 +165,7 @@ Body text here.
             "/parax:plan-review",
             "/parax:upgrade",
             "${PARAX_ROOT}/bin/parax-plan.ts",
-            "${PARAX_ROOT}/bin/parax-codex.ts",
+            "${PARAX_ROOT}/bin/parax-agent.ts",
         ].join("\n"));
     });
 

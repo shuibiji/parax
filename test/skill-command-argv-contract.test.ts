@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {parseAgentArgv, parseCodexArgv} from "../bin/parax-agent";
+import {parseAgentArgv} from "../bin/parax-agent";
 import {agySkillsRoot, codexSkillsRoot} from "./helpers/generated-host-products";
 import {checkCommandContracts, CLOSED_SETS, extractInvocations} from "./helpers/skill-command-checks";
 import {parseConfigArgv} from "../bin/parax-config.ts";
@@ -56,15 +56,18 @@ describe("config argv", () => {
 });
 
 describe("agent argv", () => {
+    const hostArgs = ["--host", "claude"];
+
     test("accepts document placeholders and rejects invalid host, target and mode arguments", () => {
-        const host = ["--host", "claude"];
-        ok(parseAgentArgv([...host, "consult", "--resume", "$SESSION_ID", "--agent", "$REVIEW_AGENT"], {allowPlaceholders: true}));
+        ok(parseAgentArgv([...hostArgs, "consult", "--resume", "$SESSION_ID", "--agent", "$REVIEW_AGENT"], {allowPlaceholders: true}));
         bad(parseAgentArgv(["preflight"]));
-        bad(parseAgentArgv([...host, "review", "--agent", "claude"]));
-        bad(parseAgentArgv([...host, "unknown"]));
-        bad(parseAgentArgv([...host, "preflight", "--resume", "$SESSION_ID"]));
-        bad(parseAgentArgv([...host, "run", "review", "--effort"]));
-        bad(parseAgentArgv([...host, "reset-session", "extra"]));
+        bad(parseAgentArgv([...hostArgs, "review", "--agent", "claude"]));
+        expect(parseAgentArgv([...hostArgs, "unknown"])).toMatchObject({
+            ok: false, error: "unknown subcommand (probe | detect | run | resume | preflight | review | consult | reset-session)",
+        });
+        bad(parseAgentArgv([...hostArgs, "preflight", "--resume", "$SESSION_ID"]));
+        bad(parseAgentArgv([...hostArgs, "run", "review", "--effort"]));
+        bad(parseAgentArgv([...hostArgs, "reset-session", "extra"]));
     });
 
     const root = join(import.meta.dir, "..");
@@ -97,29 +100,26 @@ describe("agent argv", () => {
             }
         }
     });
-});
 
-describe("codex argv", () => {
     test("accepts documented probe, run, effort, and resume placeholder shapes", () => {
-        ok(parseCodexArgv(["probe"]));
-        expect(parseCodexArgv(["run", "review"])).toStrictEqual({
-            ok: true,
+        ok(parseAgentArgv([...hostArgs, "probe"]));
+        expect(parseAgentArgv([...hostArgs, "run", "review"])).toStrictEqual({
+            host: "claude", target: undefined, command: "run", mode: "review", agent: "codex", ok: true,
             value: {cmd: "run", mode: "review", ignoredArgs: []},
         });
-        ok(parseCodexArgv(["run", "review", "high"]));
-        ok(parseCodexArgv(["resume", "<session_id>"], {allowPlaceholders: true}));
+        ok(parseAgentArgv([...hostArgs, "run", "review", "high"]));
+        ok(parseAgentArgv([...hostArgs, "resume", "<session_id>"], {allowPlaceholders: true}));
     });
 
     test("rejects missing or invalid resume IDs and malformed effort", () => {
-        bad(parseCodexArgv(["resume"]));
-        bad(parseCodexArgv(["resume", "not-a-session"]));
-        bad(parseCodexArgv(["run", "review", "too high"]));
-        bad(parseCodexArgv(["run", "review", "--effort"]));
+        bad(parseAgentArgv([...hostArgs, "resume"]));
+        bad(parseAgentArgv([...hostArgs, "resume", "not-a-session"]));
+        bad(parseAgentArgv([...hostArgs, "run", "review", "too high"]));
     });
 
     test("preserves open run modes and ignored trailing arguments", () => {
-        expect(parseCodexArgv(["run", "custom-mode", "low", "extra"])).toEqual({
-            ok: true,
+        expect(parseAgentArgv([...hostArgs, "run", "custom-mode", "low", "extra"])).toEqual({
+            host: "claude", target: undefined, command: "run", mode: "custom-mode", agent: "codex", ok: true,
             value: {cmd: "run", mode: "custom-mode", effort: "low", ignoredArgs: ["extra"]},
         });
     });

@@ -76,10 +76,9 @@ afterEach(() => {
  * 执行外审入口并核对回执公共字段
  * @param args 本次调用参数
  * @param exit 预期退出码
- * @param entry 受测入口
  */
-function call(args: string[], exit = 0, entry = "parax-agent.ts") {
-    const result = Bun.spawnSync([process.execPath, join(bin, entry), ...args],
+function call(args: string[], exit = 0) {
+    const result = Bun.spawnSync([process.execPath, join(bin, "parax-agent.ts"), ...args],
         {cwd: repo, env, stdin: Buffer.from("question")});
     expect(result.exitCode, result.stderr.toString() + result.stdout.toString()).toBe(exit);
     const receipt = JSON.parse(result.stdout.toString());
@@ -140,11 +139,11 @@ test("a preflight exception reports the internal probe exit code", () => {
         exit_code: 4, exitCode: 4, available: false, model: null, effort: null, reason: expect.stringContaining("state root must be absolute")});
 });
 
-test("preflight reports an inaccessible Codex home as a probe error", () => {
+test.each(["probe", "preflight"])("%s reports an inaccessible Codex home as a probe error", (command) => {
     delete env.CODEX_API_KEY;
     env.CODEX_HOME = join(repo, "file");
     writeFileSync(env.CODEX_HOME, "not a directory");
-    expect(call(["preflight", "--host", "claude"], 4)).toMatchObject({
+    expect(call([command, "--host", "claude"], 4)).toMatchObject({
         status: "unavailable", auth_failed: false, exit_code: 4, exitCode: 4, reason: expect.stringContaining("ENOTDIR"),
     });
 });
@@ -203,9 +202,13 @@ function seedRoutes() {
  */
 function expectOverrides(agent: string, model: string | null, effort: string | null) {
     const args = readFileSync(join(repo, "argv"), "utf8").trimEnd().split("\n");
+    let effortArgs: string[] = [];
+    if (effort) {
+        effortArgs = agent === "codex" ? [`model_reasoning_effort="${effort}"`] : ["--effort", effort];
+    }
     expect(args.filter((arg, i) => ["--model", "--effort"].includes(arg) || ["--model", "--effort"].includes(args[i - 1]!)
         || arg.startsWith("model_reasoning_effort="))).toEqual([
-        ...(effort ? agent === "codex" ? [`model_reasoning_effort="${effort}"`] : ["--effort", effort] : []),
+        ...effortArgs,
         ...(model ? ["--model", model] : []),
     ]);
 }
@@ -343,16 +346,17 @@ test("a different target drops stored overrides and never cascades on failure", 
     expect(readFileSync(join(repo, "calls"), "utf8").trim().split("\n").every(line => line.startsWith("claude "))).toBe(true);
 });
 
-test("legacy runs stay on Codex and explicit probes use the effective Codex model", () => {
+test("an explicit Codex target inherits only matching overrides and probes the effective model", () => {
     const root = seedRoutes();
-    expect(call(["run", "review"], 0, "parax-codex.ts").agent).toBe("codex");
+    const review = ["--host", "claude", "--agent", "codex", "run", "review"];
+    expect(call(review).agent).toBe("codex");
     expectOverrides("codex", null, null);
-    call(["run", "review", "-m", "once", "--xhigh"], 0, "parax-codex.ts");
+    call([...review, "-m", "once", "--xhigh"]);
     expectOverrides("codex", "once", "xhigh");
     withParaxDb(root, db => setExternalRoute(db, "claude", "codex", {
         review_model_id: "m2", review_effort: "ultra",
     }));
-    call(["run", "review"], 0, "parax-codex.ts");
+    call(review);
     expectOverrides("codex", "codex-model", "ultra");
     rmSync(join(repo, "argv"));
     const args = ["preflight", "--host", "claude"];
