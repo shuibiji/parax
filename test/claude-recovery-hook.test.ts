@@ -23,6 +23,7 @@ import {isProcessAlive} from "../lib/platform/process.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
     cancelClaudeRecovery,
+    CLAUDE_RECOVERY_WORKER_MARKER,
     readClaudeRecoverySession,
     recoveryPaths,
     writeClaudeRecoverySession,
@@ -204,7 +205,7 @@ if (process.env.PARAX_FAKE_CLAUDE_REFAIL === "true" && callCount === 1) {
         stderr: "ignore",
         env: process.env,
     });
-    process.exit(1);
+    process.exit(Number(process.env.PARAX_FAKE_CLAUDE_EXIT ?? "1"));
 }
 if (delay > 0) {
     await Bun.sleep(delay);
@@ -753,6 +754,28 @@ describe("Claude recovery failure handling", () => {
         await waitFor(() => calls().length >= 1, "first recovery call");
         await Bun.sleep(600);
         expect(calls()).toHaveLength(1);
+    });
+
+    test("a terminal StopFailure survives a successful CLI exit and releases the worker lock", async () => {
+        arm();
+        const token = "terminal-worker-token";
+        const lock = recoveryPaths(env, SESSION_ID).lockFile!;
+        const worker = Bun.spawn([process.execPath, join(ROOT, "bin/parax-recovery.ts"), "worker",
+            SESSION_ID, token, CLAUDE_RECOVERY_WORKER_MARKER], {env: {
+            ...env,
+            PARAX_FAKE_CLAUDE_REFAIL: "true",
+            PARAX_FAKE_CLAUDE_EXIT: "0",
+            PARAX_FAKE_RECOVERY_HOOK: JSON.stringify(HOOK_COMMAND),
+            PARAX_FAKE_FAILURE_PAYLOAD: JSON.stringify(payload({hook_event_name: "StopFailure", error: "invalid_request"})),
+        }});
+        const startedAt = new Date().toISOString();
+        writeFileSync(lock, JSON.stringify({pid: worker.pid, token}));
+        writeClaudeRecoverySession({...state(), status: "waiting", failures: 1, lastError: "server_error",
+            updatedAt: startedAt, worker: {pid: worker.pid, token, startedAt}}, env);
+        const code = await worker.exited;
+        expect(state()).toMatchObject({status: "failed", lastError: "invalid_request", worker: null});
+        expect(code).toBe(1);
+        expect(existsSync(lock)).toBe(false);
     });
 
     test("reuses the owned worker when the recovered turn fails again", async () => {

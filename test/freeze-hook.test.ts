@@ -204,8 +204,12 @@ describe("Claude freeze hook wrapper", () => {
             ` ${boundary}/\n`, `${boundary}//\n`, "relative/\n", "/\n", "//\n",
             `${home}/other/../project/\n`, "x".repeat(4098), `\uFEFF${boundary}/\n`, Buffer.from([0xff, 0x0a])]) {
             writeFileSync(marker(), content);
-            const cause = content === "" || content.length > 4097 ? "has invalid byte length"
-                : Buffer.isBuffer(content) ? "is not valid UTF-8" : "contains a non-canonical boundary";
+            let cause = "contains a non-canonical boundary";
+            if (content === "" || content.length > 4097) {
+                cause = "has invalid byte length";
+            } else if (Buffer.isBuffer(content)) {
+                cause = "is not valid UTF-8";
+            }
             expect(denial(editInput(join(boundary, "file")))).toBe(`[freeze] Edit check failed: Freeze state ${cause}`);
         }
     });
@@ -253,9 +257,12 @@ describe("Claude freeze hook wrapper", () => {
         for (const input of ["", "bad-json", null, [], 42, {}, {hook_event_name: 42},
             {hook_event_name: "PreToolUse", tool_name: []},
             {...editInput("file"), tool_input: []}]) {
-            const cause = typeof input === "string" ? "JSON Parse error:"
-                : "hook_event_name" in Object(input) && (input as {hook_event_name?: unknown}).hook_event_name === "PreToolUse"
-                    ? "Hook tool input has an invalid shape" : "Hook event cannot be identified";
+            let cause = "Hook event cannot be identified";
+            if (typeof input === "string") {
+                cause = "JSON Parse error:";
+            } else if ("hook_event_name" in Object(input) && (input as {hook_event_name?: unknown}).hook_event_name === "PreToolUse") {
+                cause = "Hook tool input has an invalid shape";
+            }
             expect(denial(input)).toStartWith(`[freeze] Edit check failed: ${cause}`);
         }
     });
@@ -272,6 +279,6 @@ describe("Claude freeze hook wrapper", () => {
     test("returns a valid deny when Bun cannot run", () => {
         const path = join(home, "empty-path");
         mkdirSync(path);
-        expect(denial(editInput(join(boundary, "file")), {PATH: path})).toStartWith("[freeze] Edit checks could not run;");
+        expect(denial(editInput(join(boundary, "file")), {PATH: path, BUN_INSTALL: "", USERPROFILE: home})).toStartWith("[freeze] Edit checks could not run;");
     });
 });

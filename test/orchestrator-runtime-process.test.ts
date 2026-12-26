@@ -6,6 +6,7 @@ import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
+import {processCommand} from "../lib/platform/process.ts";
 import {withSqliteBusyRetry} from "../lib/db";
 import {checkWatchdog, drainStreamWithTimeout, isProcessAlive, readLogTail, readonlyCommand, runSupervised} from "../lib/orchestrator/runtime-process";
 
@@ -164,6 +165,23 @@ test("cancels a reader that never reaches EOF after exit", async () => {
     await drainStreamWithTimeout(stream, () => {}, 20);
     expect(cancelled).toBe(true);
 });
+
+if (process.platform === "linux") {
+    test("strict command lookup rejects a live process with an empty command line", async () => {
+        const child = Bun.spawn(["bash", "-c", 'exec -a "" cat'], {stdin: "pipe", stdout: "pipe"});
+        try {
+            child.stdin.write("ready\n");
+            await child.stdin.flush();
+            expect((await child.stdout.getReader().read()).done).toBe(false);
+            expect(processCommand(child.pid)).toBe("");
+            expect(() => processCommand(child.pid, true)).toThrow(`Could not read command line for process ${child.pid}`);
+        } finally {
+            child.stdin.end();
+            await child.exited;
+        }
+        expect(processCommand(child.pid, true)).toBe("");
+    });
+}
 
 test("a grandchild holding stdout cannot block exit or leave a live process group", async () => {
     const start = Date.now();

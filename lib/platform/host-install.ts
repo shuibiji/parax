@@ -10,6 +10,8 @@ import type {HostConfig} from "../../scripts/host-config.ts";
 import {routingInstructionPath} from "./skill-routing-files.ts";
 import {withFileLock, writeFileAtomic} from "../file-write.ts";
 
+export {codexHomeDir} from "./skill-routing-files.ts";
+
 // 正式发行包名
 export const PARAX_PACKAGE_NAME = "parax-skills";
 
@@ -53,6 +55,7 @@ export function ownedClaudeHookPattern(runtime: string): RegExp {
 export function countOwnedClaudeHooks(settings: ClaudeSettings, runtime: string): number {
     const command = ownedClaudeHookPattern(runtime);
     return Object.values(settings.hooks ?? {})
+        .filter(Array.isArray)
         .flat()
         .flatMap((entry) => entry?.hooks ?? [])
         .filter(hook => typeof hook?.command === "string" && command.test(hook.command))
@@ -63,13 +66,17 @@ export function countOwnedClaudeHooks(settings: ClaudeSettings, runtime: string)
  * 从设置中移除当前运行时的旧版 Claude 钩子，返回删除的命令数
  * @param settings 待清理的 Claude 设置
  * @param runtime Claude 持久运行时目录
+ * @param uninstall 卸载时保留非数组事件和原有空事件
  */
-export function stripOwnedClaudeHooks(settings: ClaudeSettings, runtime: string): number {
+export function stripOwnedClaudeHooks(settings: ClaudeSettings, runtime: string, uninstall = false): number {
     const hooks = settings.hooks ?? {};
     const command = ownedClaudeHookPattern(runtime);
     let removed = 0;
     for (const event of Object.keys(hooks)) {
         const entries = hooks[event] ?? [];
+        if (uninstall && (!Array.isArray(entries) || entries.length === 0)) {
+            continue;
+        }
         hooks[event] = entries.filter((entry) => {
             if (!entry?.hooks?.length) {
                 return true;
@@ -91,6 +98,11 @@ export function stripOwnedClaudeHooks(settings: ClaudeSettings, runtime: string)
 
 // 默认发布地址
 export const DEFAULT_RELEASE_BASE_URL = "https://github.com/shuibiji/parax/releases";
+
+// 发布安装目录和版本指针
+export const DEFAULT_INSTALL_ROOT = join(homedir(), ".parax", "install");
+export const INSTALL_ROOT_FILE = ".parax-install-root";
+export const CURRENT_VERSION_FILE = "current-version";
 
 // 宿主运行时的所有权标记文件名
 export const RUNTIME_OWNERSHIP_FILE = ".parax-owned.json";

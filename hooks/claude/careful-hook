@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # @fileoverview 执行 Careful 检查，依赖不可用时请求确认
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+fi
 HERE="${BASH_SOURCE[0]%/*}"
-if OUTPUT=$(bun "$HERE/careful-hook.ts"); then
+if OUTPUT=$("$BUN" "$HERE/careful-hook.ts"); then
   printf '%s\n' "$OUTPUT"
 else
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"[careful] Safety checks could not run; verify the Hook installation before proceeding."}}'

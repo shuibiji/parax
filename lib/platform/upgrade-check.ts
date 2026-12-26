@@ -409,7 +409,7 @@ export async function runUpgradeCheck(force: boolean, warn: (message: string) =>
     // 优先使用仍在有效期内的缓存
     const source = readRuntimeOwnership(RUNTIME_ROOT)?.installation;
     const baseUrl = source?.method === "release" ? source.baseUrl
-        : (process.env.PARAX_RELEASE_BASE_URL ?? DEFAULT_RELEASE_BASE_URL).replace(/\/+$/, "");
+        : (process.env.PARAX_RELEASE_BASE_URL || DEFAULT_RELEASE_BASE_URL).replace(/\/+$/, "");
     const cached = force ? null : readCache(files);
     if (cached && cached.baseUrl === baseUrl && cached.local === local && cacheMinutesOld(cached) >= 0) {
         const ageMin = cacheMinutesOld(cached);

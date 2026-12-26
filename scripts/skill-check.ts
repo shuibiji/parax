@@ -9,6 +9,7 @@ import {join, resolve} from "node:path";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {ALL_HOST_NAMES, getHostConfig} from "../hosts";
+import {BUILD_ENV} from "./host-config.ts";
 import {skillDirectories, templateDirectories} from "./gen-llms-txt.ts";
 import {CLAUDE_SKILL_INSTALL_PATH, skillInvocationPattern} from "./host-docs.ts";
 import {hasGeneratedHeader} from "./gen-skill-docs.ts";
@@ -16,7 +17,7 @@ import {hasGeneratedHeader} from "./gen-skill-docs.ts";
 // 仓库最上层目录
 const ROOT = join(import.meta.dir, "..");
 // Claude 默认使用仓内产物，也可检查独立构建目录
-const CLAUDE_ROOT = resolve(process.env.PARAX_GENERATED_ROOT || ROOT);
+const CLAUDE_ROOT = resolve(process.env[BUILD_ENV.GENERATED_ROOT] || ROOT);
 const SKILLS_DIR = join(CLAUDE_ROOT, "skills");
 
 interface HostBuildCheck {
@@ -118,7 +119,7 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
             mode: "tracked",
             exit: exitCode(
                 ["bun", "scripts/gen-skill-docs.ts", "--dry-run"],
-                {PARAX_HOST: host, PARAX_GENERATED_ROOT: CLAUDE_ROOT},
+                {[BUILD_ENV.HOST]: host, [BUILD_ENV.GENERATED_ROOT]: CLAUDE_ROOT},
             ),
             problems: invocationProblems(host, CLAUDE_ROOT, documents, skillNames),
         };
@@ -129,8 +130,8 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
         const exit = exitCode(
             ["bun", "scripts/gen-skill-docs.ts"],
             {
-                PARAX_HOST: host,
-                PARAX_GENERATED_ROOT: outputRoot,
+                [BUILD_ENV.HOST]: host,
+                [BUILD_ENV.GENERATED_ROOT]: outputRoot,
             },
         );
         return {

@@ -7,6 +7,7 @@ import {
     copyFileSync,
     cpSync,
     existsSync,
+    mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
@@ -230,6 +231,22 @@ describe("Git source installation", () => {
         expect(files.filter(file => readFileSync(join(skills, file), "utf8").includes("${PARAX_ROOT}"))).toEqual([]);
     });
 
+    test("resolves the checklist references for all installed hosts", () => {
+        for (const dir of [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]) {
+            const root = join(env.HOME, dir);
+            const checklist = readFileSync(join(root, "skills/review/checklist.md"), "utf8");
+            const prefix = dir === ".codex/parax" ? "${PARAX_ROOT:-$HOME/.codex/parax}" : root.replaceAll("\\", "/");
+            expect(checklist).toContain(`${prefix}/skills/checklists/references/`);
+        }
+    });
+
+    test("runtime setup directs users to the launcher or source checkout", () => {
+        const result = run([process.execPath, join(env.HOME, ".parax/runtime/bin/parax.ts"), "setup"], sandbox);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("parax setup");
+        expect(result.stderr).toContain("bun setup.ts");
+    });
+
     test("keeps development commands and their scripts in the checkout only", () => {
         const checkout = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
         for (const dir of [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]) {
@@ -241,7 +258,7 @@ describe("Git source installation", () => {
                 expect(existsSync(join(root, file)), file).toBe(false);
                 expect(installed.scripts).not.toHaveProperty(key);
             }
-            expect(installed.scripts.build).toBe(checkout.scripts.build);
+            expect(installed.scripts).toEqual({build: checkout.scripts.build});
             expect(existsSync(join(root, "scripts/pack-release.ts"))).toBe(true);
         }
     });
@@ -272,10 +289,26 @@ describe("Git source installation", () => {
         }
     });
 
-    test("failed runtime copies preserve every existing ownership marker", () => {
+    test("repair ignores dist even when a generated file and a foreign skill have that name", () => {
+        const dist = join(source, "skills/dist");
+        const foreign = join(env.CLAUDE_CONFIG_DIR, "skills/parax-dist");
+        mkdirSync(dist);
+        mkdirSync(foreign);
+        writeFileSync(join(dist, "SKILL.md"), "Build output");
+        writeFileSync(join(foreign, "SKILL.md"), "User skill");
+        const repair = run([process.execPath, join(source, "setup.ts"), "--repair", "--quiet"], source);
+        rmSync(dist, {recursive: true});
+        expect(repair.exitCode, repair.stderr).toBe(0);
+        expect(readFileSync(join(foreign, "SKILL.md"), "utf8")).toBe("User skill");
+    }, 30_000);
+
+    test("failed dependency resolution preserves installed assets, packages and ownership", () => {
         const markers = [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]
             .map(dir => join(env.HOME, dir, ".parax-owned.json"));
-        const before = markers.map(path => readFileSync(path, "utf8"));
+        const files = markers.flatMap(path => [path, ...["package.json", "node_modules/playwright/package.json", "PARAX.md"]
+            .map(file => join(path, "..", file))]);
+        const before = files.map(path => readFileSync(path, "utf8"));
+        writeFileSync(join(source, "PARAX.md"), "new source");
         const manifest = join(source, "package.json");
         const pkg = JSON.parse(readFileSync(manifest, "utf8"));
         pkg.version = "999.0.0";
@@ -284,6 +317,6 @@ describe("Git source installation", () => {
         const repair = run([process.execPath, join(source, "setup.ts"), "--repair", "--quiet"], source);
         expect(repair.exitCode, repair.stderr).toBe(1);
         expect(repair.stderr.match(/cannot resolve runtime dependency parax-missing-dependency/g)).toHaveLength(3);
-        expect(markers.map(path => readFileSync(path, "utf8"))).toEqual(before);
+        expect(files.map(path => readFileSync(path, "utf8"))).toEqual(before);
     }, 30_000);
 });

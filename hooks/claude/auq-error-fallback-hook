@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# 让 Claude Code 通过 Bun 执行对应的 TypeScript Hook
-set -e
-HERE="$(cd "$(dirname "$0")" && pwd)"
-exec bun "$HERE/auq-error-fallback-hook.ts"
+# @fileoverview 执行 Claude 提问失败回退
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+  [ -x "$BUN" ] || exit 0
+fi
+exec "$BUN" "${BASH_SOURCE[0]%/*}/auq-error-fallback-hook.ts"

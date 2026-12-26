@@ -36,17 +36,26 @@ interface RoutingStatusResult {
 }
 
 /**
+ * 取显式 Codex 配置目录或用户目录下的默认位置
+ * @param home 用户主目录
+ * @param env 宿主环境变量
+ */
+export function codexHomeDir(home: string, env: Readonly<NodeJS.ProcessEnv>): string {
+    return env.CODEX_HOME?.trim() || join(home, ".codex");
+}
+
+/**
  * 解析宿主配置根目录，空值使用默认目录
  * @param host 目标宿主
  * @param env 路径环境变量
  */
 export function hostConfigRoot(host: RoutingHost, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
-    const home = env.HOME ?? homedir();
+    const home = env.HOME || homedir();
     let root: string;
     if (host === "agy") {
         root = env.GEMINI_HOME?.trim() || join(home, ".gemini");
     } else if (host === "codex") {
-        root = env.CODEX_HOME?.trim() || join(home, ".codex");
+        root = codexHomeDir(home, env);
     } else {
         root = env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
     }

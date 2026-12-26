@@ -7,6 +7,8 @@ import {chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, r
 import {tmpdir} from "node:os";
 import {basename, join, relative, resolve} from "node:path";
 import {parseArgs} from "node:util";
+import {PARAX_PACKAGE_NAME} from "../lib/platform/host-install.ts";
+import {VERSION_PATTERN} from "../lib/services/version.ts";
 
 // 各宿主随发布包交付的 Hook 包装器
 export const HOST_HOOKS: Record<string, string[]> = {
@@ -24,14 +26,7 @@ interface ReleaseManifest {
 }
 
 // 这些命令依赖仓库中的测试助手
-const DEVELOPMENT_COMMANDS = {
-    status: "completion-status.ts",
-    "eval:compare": "eval-compare.ts",
-    "eval:list": "eval-list.ts",
-    "eval:summary": "eval-summary.ts",
-    "test:select": "test-select.ts",
-};
-const DEVELOPMENT_SCRIPTS = Object.values(DEVELOPMENT_COMMANDS);
+const DEVELOPMENT_SCRIPTS = ["completion-status.ts", "eval-compare.ts", "eval-list.ts", "eval-summary.ts", "test-select.ts"];
 
 /**
  * 复制发布包和宿主运行时共用的资源，排除仓内开发命令
@@ -41,10 +36,7 @@ const DEVELOPMENT_SCRIPTS = Object.values(DEVELOPMENT_COMMANDS);
  */
 export function copyRuntimeAsset(source: string, target: string, manifest: ReleaseManifest): void {
     if (basename(source) === "package.json") {
-        const scripts = {...manifest.scripts};
-        for (const key of Object.keys(DEVELOPMENT_COMMANDS)) {
-            delete scripts[key];
-        }
+        const scripts = {build: manifest.scripts.build};
         writeFileSync(target, JSON.stringify({...manifest, scripts}, null, 2) + "\n");
         return;
     }
@@ -61,7 +53,7 @@ export function copyRuntimeAsset(source: string, target: string, manifest: Relea
  */
 export function readReleaseManifest(root: string): ReleaseManifest {
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as ReleaseManifest;
-    if (manifest.name !== "parax-skills" || typeof manifest.version !== "string" || !/^\d+\.\d+\.\d+$/.test(manifest.version)) {
+    if (manifest.name !== PARAX_PACKAGE_NAME || typeof manifest.version !== "string" || !VERSION_PATTERN.test(manifest.version)) {
         throw new Error("Invalid release package identity");
     }
     return manifest;

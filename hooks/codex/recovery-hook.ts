@@ -4,4 +4,9 @@
  */
 import {handleCodexRecoveryHook} from "../../lib/recovery/codex-recovery.ts";
 
-handleCodexRecoveryHook(await Bun.stdin.json());
+handleCodexRecoveryHook(await Bun.stdin.json().catch(error => {
+    if (error instanceof SyntaxError) {
+        process.exit(0);
+    }
+    throw error;
+}));

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 让 Claude Code 通过 Bun 执行 API 中断恢复 Hook
-HERE="$(cd "$(dirname "$0")" && pwd)"
-if command -v bun >/dev/null 2>&1; then
-  bun "$HERE/recovery-hook.ts" || true
+# @fileoverview 执行 Claude 会话恢复检查
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+  [ -x "$BUN" ] || exit 0
 fi
-exit 0
+"$BUN" "${BASH_SOURCE[0]%/*}/recovery-hook.ts" || true

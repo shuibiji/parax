@@ -7,7 +7,7 @@ import {copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rea
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import manifest from "../package.json";
-import {packRelease} from "../scripts/pack-release";
+import {HOST_HOOKS, packRelease} from "../scripts/pack-release";
 
 const repo = join(import.meta.dir, "..");
 
@@ -79,7 +79,7 @@ test("packs one offline runtime and verifies its GitHub release download locally
             "node_modules/playwright/cli.js", "node_modules/@clack/prompts/package.json"]) {
             expect(entries).toContain(path);
         }
-        for (const path of ["setup", "setup.ps1", ".git", "test", "dist", "node_modules/.bin", "node_modules/fsevents",
+        for (const path of ["setup", "setup.ps1", "eslint.config.mjs", ".git", "test", "dist", "node_modules/.bin", "node_modules/fsevents",
             ...Object.keys(manifest.devDependencies).map(name => `node_modules/${name}`)]) {
             expect(entries.filter(entry => entry === path || entry.startsWith(`${path}/`))).toEqual([]);
         }
@@ -91,7 +91,7 @@ test("packs one offline runtime and verifies its GitHub release download locally
             expect(packed.scripts).not.toHaveProperty(key);
             expect(entries).not.toContain(manifest.scripts[key].slice("bun ".length));
         }
-        expect(packed.scripts.build).toBe(manifest.scripts.build);
+        expect(packed.scripts).toEqual({build: manifest.scripts.build});
         expect(entries).toContain("scripts/pack-release.ts");
         expect(lstatSync(join(unpacked, "skills")).isDirectory()).toBe(true);
         for (const file of ["bin/parax.ts",
@@ -104,6 +104,7 @@ test("packs one offline runtime and verifies its GitHub release download locally
                 expect(entries).toContain(`${entry}.ts`);
                 const cmd = readFileSync(join(unpacked, `${file}.cmd`), "utf8");
                 expect(cmd).toContain(`bun "%~dp0${entry.split("/").at(-1)}.ts"`);
+                expect(cmd).toContain("%USERPROFILE%\\.bun\\bin\\bun.exe");
                 expect(cmd).not.toMatch(/\bbash\b/i);
             }
         }
@@ -126,7 +127,7 @@ test("packs one offline runtime and verifies its GitHub release download locally
 test("rejects a foreign package, malformed version or mismatched VERSION before installing", () => {
     const root = mkdtempSync(join(tmpdir(), "parax-release-identity-"));
     try {
-        for (const change of [{name: "other"}, {version: "1.0"}]) {
+        for (const change of [{name: "other"}, {version: "1.0"}, {version: "01.0.0"}]) {
             writeFileSync(join(root, "package.json"), JSON.stringify({...manifest, ...change}));
             expect(() => packRelease(root, root)).toThrow("Invalid release package identity");
         }
@@ -135,5 +136,41 @@ test("rejects a foreign package, malformed version or mismatched VERSION before 
         expect(() => packRelease(root, root)).toThrow("VERSION does not match package.json");
     } finally {
         rmSync(root, {recursive: true, force: true});
+    }
+});
+
+test.each(process.platform === "win32" ? [false, true] : [false])("all hook launchers find Bun (PATH only: %s)", pathOnly => {
+    const home = mkdtempSync(join(tmpdir(), "hook home-"));
+    try {
+        const windows = process.platform === "win32";
+        const bin = join(home, pathOnly ? "custom" : ".bun/bin");
+        const env = {...process.env, HOME: home, USERPROFILE: home, BUN_INSTALL: "",
+            PATH: windows ? `${process.env.SystemRoot}\\System32` : home};
+        if (pathOnly) {
+            env.PATH = bin;
+        }
+        mkdirSync(bin, {recursive: true});
+        if (windows) {
+            copyFileSync(process.execPath, join(bin, "bun.exe"));
+        } else {
+            symlinkSync(Bun.which("bash")!, join(home, "bash"));
+            symlinkSync(process.execPath, join(bin, "bun"));
+        }
+        writeFileSync(join(home, "probe.ts"), 'await Bun.write("started", process.argv[1]);');
+        for (const [host, names] of Object.entries(HOST_HOOKS)) {
+            for (const name of names) {
+                const entry = join(repo, "hooks", host, `${name}-hook`);
+                const args = windows ? [process.env.ComSpec!, "/d", "/s", "/c", `""${entry}.cmd""`] : [entry];
+                const result = Bun.spawnSync(args, {cwd: home, windowsVerbatimArguments: windows, stdin: Buffer.from("{}"),
+                    env: {...env, BUN_OPTIONS: "--preload=./probe.ts"}});
+                const started = join(home, "started");
+                expect(existsSync(started), `${entry}: ${result.stderr}`).toBe(true);
+                const target = host === "agy" && ["careful", "freeze"].includes(name) ? "safety" : name;
+                expect(readFileSync(started, "utf8")).toBe(join(repo, "hooks", host, `${target}-hook.ts`));
+                rmSync(started);
+            }
+        }
+    } finally {
+        rmSync(home, {recursive: true, force: true});
     }
 });

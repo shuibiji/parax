@@ -24,7 +24,7 @@ ParaX 从 GitHub Releases 分发一份可在 Linux、macOS、WSL2 和原生 Wind
 | `<BASE>/latest/download/VERSION` | 一行纯文本 `X.Y.Z\n`，与包版本一致 |
 | `<BASE>/download/v<X.Y.Z>/parax-<X.Y.Z>.tar.gz` | 四个平台共用的版本归档，保留可执行权限 |
 
-`package.json` 设 `private: true`，用 `pack:release` 打包，用 `verify:release` 验证分发产物。打包时显式收入 `package.json` 和 `package.json.files` 列出的运行文件。发布归档和从 Git 源码安装的三家运行时副本均排除仓内开发脚本 `scripts/{completion-status,eval-compare,eval-list,eval-summary,test-select}.ts` 和对应的 `package.json` 命令 `status`、`eval:compare`、`eval:list`、`eval:summary`、`test:select`。保留 Setup、Doctor、生成器及 `scripts/pack-release.ts` 所需的脚本。仓库保留这五个脚本和命令。在隔离目录用 `bun install --production --frozen-lockfile` 准备生产依赖，只随包交付纯 JS/WASM 的 `node_modules`，排除 `fsevents`、`*.node` 和 `node_modules/.bin` shim。归档内的安装入口是 `setup.ts`；根目录的两个分发脚本为 `install.sh`、`install.ps1`。
+`package.json` 设 `private: true`，用 `pack:release` 打包，用 `verify:release` 验证分发产物。打包时显式收入 `package.json` 和 `package.json.files` 列出的运行文件。发布归档和从 Git 源码安装的三家运行时副本均排除仓内开发脚本 `scripts/{completion-status,eval-compare,eval-list,eval-summary,test-select}.ts`，交付的 `package.json` 在 `scripts` 中只保留 `build`，归档不含 `eslint.config.mjs`。保留 Setup、Doctor、生成器及 `scripts/pack-release.ts` 所需的脚本。仓库保留这五个脚本和命令。在隔离目录用 `bun install --production --frozen-lockfile` 准备生产依赖，只随包交付纯 JS/WASM 的 `node_modules`，排除 `fsevents`、`*.node` 和 `node_modules/.bin` shim。归档内的安装入口是 `setup.ts`；根目录的两个分发脚本为 `install.sh`、`install.ps1`。
 
 ## Install and Activate
 

@@ -33,7 +33,8 @@ function isolatedTree(): string {
  * @returns 退出码和输出
  */
 function runIsolatedCli(root: string, args: string[]): {exitCode: number; stdout: string; stderr: string} {
-    for (const file of ["scripts/gen-llms-txt.ts", "scripts/host-docs.ts", "lib/file-write.ts"]) {
+    for (const file of ["scripts/gen-llms-txt.ts", "scripts/host-docs.ts", "lib/file-write.ts",
+        "lib/platform/host-install.ts", "lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"]) {
         mkdirSync(dirname(join(root, file)), {recursive: true});
         copyFileSync(join(ROOT, file), join(root, file));
     }

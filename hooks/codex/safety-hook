@@ -1,7 +1,11 @@
 #!/bin/sh
 # @fileoverview 执行 Codex 安全检查，运行失败时从错误通道报告原因
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+fi
 exec 3>&1
-error=$(bun "${0%/*}/safety-hook.ts" 2>&1 >&3) && exit 0
+error=$("$BUN" "${0%/*}/safety-hook.ts" 2>&1 >&3) && exit 0
 status=$?
 case "$error" in
   '[parax] Session cleanup could not be confirmed:'*) printf '%s\n' "$error" >&2; exit "$status" ;;

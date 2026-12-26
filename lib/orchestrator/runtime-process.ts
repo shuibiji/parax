@@ -10,63 +10,14 @@ import {BROWSER_REPO_ROOT_ENV} from "../browser/browser-state";
 import {PARAX_ENV} from "../config/settings";
 import {SUPERVISED_JOB_ID_ENV} from "../recovery/recovery";
 import {newId, projectStateDir, withSqliteBusyRetry} from "../db";
+import {linuxStat, processOrGroupAlive as isProcessAlive, sendProcessSignal} from "../platform/process";
 import {SESSION_KIND_ENV} from "../platform/question-fallback";
 import {listJobRuns} from "./runtime-store";
 import {
-    JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath, TERMINATE_GRACE_MS, type ProcessLivenessProbe, type RunStatus,
+    JOB_STATUS, LOG_TAIL_BYTES, RUN_STATUS, runLogPath, TERMINATE_GRACE_MS, type RunStatus,
 } from "./runtime-types";
 
-/**
- * 读取 Linux 进程状态和组号，跳过带空格或括号的进程名
- * @param pid 进程号
- */
-function linuxStat(pid: number) {
-    try {
-        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-        const [state, , group] = stat.slice(stat.lastIndexOf(")") + 2).split(" ", 3);
-        return {alive: state !== "Z" && state !== "X", group: Number(group)};
-    } catch {
-        return null;
-    }
-}
-
-/**
- * 向进程或进程组发信号，区分无权限和目标已退出
- * @param target 正数为进程号，负数为进程组号
- * @param signal 信号名，零表示探活
- */
-function send(target: number, signal: NodeJS.Signals | 0) {
-    try {
-        process.kill(target, signal);
-        return true;
-    } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        if (code === "ESRCH" || (signal === 0 && code === "EPERM")) {
-            return code === "EPERM";
-        }
-        throw error;
-    }
-}
-
-/**
- * 判断进程或同组成员是否仍在运行
- * @param pid 受管进程号
- * @param processGroupId 独立进程组号
- */
-export const isProcessAlive: ProcessLivenessProbe = (pid, processGroupId) => {
-    const linux = process.platform === "linux";
-    if (pid > 0 && send(pid, 0) && (!linux || linuxStat(pid)?.alive !== false)) {
-        return true;
-    }
-    if (!processGroupId || process.platform === "win32" || !send(-processGroupId, 0)) {
-        return false;
-    }
-    // 组长已退，排除只剩僵尸的进程组
-    return !linux || readdirSync("/proc").some((name) => {
-        const stat = Number(name) ? linuxStat(Number(name)) : null;
-        return stat?.group === processGroupId && stat.alive;
-    });
-};
+export {isProcessAlive};
 
 /**
  * 在父进程退出前记下后代，便于回收后核对已另建进程组的成员
@@ -176,12 +127,12 @@ export async function terminateProcessTree(pid: number, processGroupId?: number 
     } else if (isProcessAlive(pid, processGroupId)) {
         await collectDescendants(pid, descendants);
         const target = processGroupId ? -processGroupId : pid;
-        send(target, "SIGTERM");
+        sendProcessSignal(target, "SIGTERM");
         const deadline = Date.now() + graceMs;
         while (isProcessAlive(pid, processGroupId)) {
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
-                send(target, "SIGKILL");
+                sendProcessSignal(target, "SIGKILL");
                 await Bun.sleep(10);
                 break;
             }

@@ -127,6 +127,9 @@ describe("Skill routing files", () => {
         expect(routingInstructionPath("agy", {HOME: fx.root})).toBe(
             join(fx.root, ".gemini/config/plugins/parax/rules/AGENTS.md"),
         );
+        expect(routingInstructionPath("codex", {HOME: "", USERPROFILE: fx.root})).toBe(
+            join(homedir(), ".codex", "AGENTS.md"),
+        );
         expect(routingInstructionPath("claude", {})).toBe(
             join(homedir(), ".claude", "CLAUDE.md"),
         );

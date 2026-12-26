@@ -9,6 +9,7 @@ import {
     lstatSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     rmSync,
     rmdirSync,
     unlinkSync,
@@ -17,11 +18,13 @@ import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
+import {paraxDbPath} from "../lib/db/connection.ts";
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {isProcessAlive} from "../lib/platform/process.ts";
 import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
 import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
+    browserPaths,
     readBrowserState,
     removeBrowserState,
     verifyBrowserProcessIdentity,
@@ -33,6 +36,7 @@ import {
     stopAllClaudeRecoveryWorkers,
 } from "../lib/recovery/claude-recovery.ts";
 import {
+    designDaemonPaths,
     readDesignDaemonState,
     verifyDesignDaemonIdentity,
 } from "../lib/design/design-daemon-state.ts";
@@ -52,6 +56,8 @@ import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
     countOwnedClaudeHooks,
+    CURRENT_VERSION_FILE,
+    DEFAULT_INSTALL_ROOT,
     stripOwnedClaudeHooks,
     pathEntryExists,
     runtimeRoot,
@@ -191,14 +197,7 @@ function removeOwnedHooks(settingsPath: string): number {
             throw new Error("settings root is not an object");
         }
         const settings = parsed as ClaudeSettings;
-        // 卸载时将非数组事件视为空组，安装时保留原有报错
-        const hooks = settings.hooks ?? {};
-        for (const event of Object.keys(hooks)) {
-            if (!Array.isArray(hooks[event])) {
-                delete hooks[event];
-            }
-        }
-        const removed = stripOwnedClaudeHooks(settings, CLAUDE_RUNTIME);
+        const removed = stripOwnedClaudeHooks(settings, CLAUDE_RUNTIME, true);
         if (removed === 0) {
             return 0;
         }
@@ -210,15 +209,23 @@ function removeOwnedHooks(settingsPath: string): number {
 }
 
 /**
- * 判断子路径是否位于父路径内
- *
+ * 按路径名称判断包含关系，不展开软链
  * @param parent 父路径
- * @param child 待检查子路径
- * @returns 子路径是否等于或位于父路径内
+ * @param child 待检查的子路径
  */
-function pathContains(parent: string, child: string): boolean {
+function lexicallyContains(parent: string, child: string): boolean {
     const path = relative(parent, child);
     return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+/**
+ * 按路径名称和现有目录的实际位置判断包含关系
+ * @param parent 父路径
+ * @param child 待检查的子路径
+ */
+function pathContains(parent: string, child: string): boolean {
+    return lexicallyContains(parent, child) || (existsSync(parent) && existsSync(child)
+        && lexicallyContains(realpathSync(parent), realpathSync(child)));
 }
 
 /**
@@ -269,6 +276,9 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
         return [];
     }
 
+    // 只取文件名，扫描时沿用磁盘上的项目目录，不读取浏览器配置
+    const browserFile = basename(browserPaths(stateDir, "project", stateDir).daemonFile);
+    const designFile = basename(designDaemonPaths(stateDir, "project").stateFile);
     const daemons: DaemonShutdown[] = [];
     for (const entry of readdirSync(projects, {withFileTypes: true})) {
         if (!entry.isDirectory()) {
@@ -286,7 +296,7 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
             }
         }
         for (const dir of browserDirs) {
-            const browserStateFile = join(dir, "daemon.json");
+            const browserStateFile = join(dir, browserFile);
             if (!regularFile(browserStateFile)) {
                 continue;
             }
@@ -307,7 +317,7 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
             }
         }
 
-        const designStateFile = join(project, "design.json");
+        const designStateFile = join(project, designFile);
         if (regularFile(designStateFile)) {
             try {
                 const state = readDesignDaemonState(designStateFile);
@@ -443,12 +453,12 @@ function collectTargets(options: {
         links.add(link);
     }
     const windows = process.platform === "win32";
-    const defaultRoot = join(HOME, ".parax", "install");
-    const installRoot = !windows && process.env.PARAX_INSTALL_ROOT ? resolve(process.env.PARAX_INSTALL_ROOT) : defaultRoot;
+    const installRoot = !windows && process.env.PARAX_INSTALL_ROOT ? resolve(process.env.PARAX_INSTALL_ROOT) : DEFAULT_INSTALL_ROOT;
     if (existsSync(join(ROOT, ".git"))) {
         protectedPaths.push(ROOT);
     }
-    if (regularDirectory(installRoot) && (installRoot === defaultRoot || ROOT === join(installRoot, "releases", PACKAGE_VERSION))) {
+    if (regularDirectory(installRoot) && (installRoot === DEFAULT_INSTALL_ROOT
+        || realpathSync(ROOT) === join(realpathSync(installRoot), "releases", PACKAGE_VERSION))) {
         // 混用目录只清理自管版本和版本指针
         const releases = join(installRoot, "releases");
         const versions = regularDirectory(releases) ? readdirSync(releases).map(name => join(releases, name)) : [];
@@ -464,10 +474,10 @@ function collectTargets(options: {
                 return false;
             }
         });
-        const pointer = join(installRoot, "current-version");
+        const pointer = join(installRoot, CURRENT_VERSION_FILE);
         const hasPointer = regularFile(pointer);
         const wholeRoot = owned.length === versions.length && readdirSync(installRoot).every(name =>
-            (name === "releases" && regularDirectory(releases)) || (name === "current-version" && hasPointer)
+            (name === "releases" && regularDirectory(releases)) || (name === CURRENT_VERSION_FILE && hasPointer)
         );
         const removals = wholeRoot ? [installRoot] : owned;
         if (!wholeRoot && hasPointer) {
@@ -489,21 +499,25 @@ function collectTargets(options: {
         assertSafeStateRoot(stateDir, protectedPaths);
         // 清理状态时保留外来运行时、混用的安装目录和第三方入口所在的子树
         const state = resolve(stateDir);
-        const foreign = [...new Set([CLAUDE_RUNTIME, runtimeRoot(agy), installRoot, defaultRoot, dirname(launcher), skills])].filter(root =>
-            pathContains(state, root) && pathEntryExists(root) && !targets.includes(root)
+        // 状态根是软链时只考虑经由这条链接访问的入口，不遍历目标目录
+        const directory = regularDirectory(state);
+        const contains = directory ? pathContains : lexicallyContains;
+        const foreign = [...new Set([CLAUDE_RUNTIME, runtimeRoot(agy), installRoot, DEFAULT_INSTALL_ROOT, dirname(launcher), skills])].filter(root =>
+            contains(state, root) && pathEntryExists(root) && !targets.includes(root)
         );
-        if (foreign.length) {
+        if (!foreign.length) {
+            targets.push(state);
+        } else if (directory) {
             // 安装或技能目录与状态根重合时，只清理已知的业务数据和运行记录
-            const shared = foreign.includes(state);
+            const shared = foreign.some(root => pathContains(root, state));
+            const db = basename(paraxDbPath(state));
             const entries = shared ? [
-                "parax.db", "parax.db-wal", "parax.db-shm", "projects", "tmp", "claude-recovery", "codex-recovery",
+                db, `${db}-wal`, `${db}-shm`, "projects", "tmp", "claude-recovery", "codex-recovery",
                 "slug-cache", "codex-hooks", "hook-errors.log", "chromium-profile",
                 "agy-hooks", "design-daemon.log", "design-daemon.log.1", ".codex-model-probe", ...Object.values(UPDATE_STATE_FILES),
             ].filter(name => pathEntryExists(join(state, name))) : readdirSync(state);
             targets.push(...entries.map(name => join(state, name))
                 .filter(path => !foreign.some(root => pathContains(path, root))));
-        } else {
-            targets.push(stateDir);
         }
     } else if (keepState && existsSync(recoveryPaths().root)) {
         targets.push(recoveryPaths().root);

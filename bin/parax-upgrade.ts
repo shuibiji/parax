@@ -13,7 +13,6 @@ import {
     renameSync,
     rmSync,
 } from "node:fs";
-import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
@@ -22,6 +21,9 @@ import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
     assertAgyPluginAvailable,
+    CURRENT_VERSION_FILE,
+    DEFAULT_INSTALL_ROOT,
+    INSTALL_ROOT_FILE,
     hostEnvironment,
     PARAX_PACKAGE_NAME,
     pathEntryExists,
@@ -34,7 +36,7 @@ import {
 } from "../lib/platform/host-install.ts";
 import {PARAX_ENV, paraxStateRoot} from "../lib/config/settings.ts";
 import {compareVersionStrings, VERSION_PATTERN} from "../lib/services/version.ts";
-import type {HostConfig} from "../scripts/host-config.ts";
+import {BUILD_ENV, type HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录
 let STATE_ROOT: string;
@@ -204,7 +206,7 @@ function requireCommand(
         throw new Error(`${label} failed with exit ${result.exitCode}${result.stderr ? `: ${result.stderr}` : ""}`);
     }
     // 两种安装方式的 Repair 成功后仍可能报告模型回退
-    if (env.PARAX_INSTALL_METHOD && result.stderr) {
+    if (env[BUILD_ENV.INSTALL_METHOD] && result.stderr) {
         console.warn(result.stderr);
     }
     return result.stdout;
@@ -555,12 +557,12 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
     if (!explicit && !upgradeRequired(hosts, local, version)) {
         return;
     }
-    let install = join(homedir(), ".parax", "install");
+    let install = DEFAULT_INSTALL_ROOT;
     if (process.platform !== "win32") {
-        const location = join(import.meta.dir, ".parax-install-root");
+        const location = join(import.meta.dir, INSTALL_ROOT_FILE);
         install = existsSync(location) ? readFileSync(location, "utf8") : resolve(process.env.PARAX_INSTALL_ROOT || install);
     }
-    const pointer = join(install, "current-version");
+    const pointer = join(install, CURRENT_VERSION_FILE);
     let old = local;
     if (explicit && existsSync(pointer)) {
         old = readFileSync(pointer, "ascii").trim();
@@ -608,7 +610,7 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
             "host repair",
             [process.execPath, join(target, "setup.ts"), "--repair", "--quiet", ...(explicit ? ["--allow-downgrade"] : [])],
             target,
-            {PARAX_INSTALL_METHOD: "release", PARAX_INSTALL_SOURCE: baseUrl},
+            {[BUILD_ENV.INSTALL_METHOD]: "release", [BUILD_ENV.INSTALL_SOURCE]: baseUrl},
         );
         verifyRepairedRuntimes(hosts, version, {method: "release", baseUrl});
         writeFileAtomic(pointer, `${version}\n`);
@@ -693,7 +695,7 @@ async function upgradeGit(
                 "Git host repair",
                 [process.execPath, join(source, "setup.ts"), "--repair", "--quiet"],
                 source,
-                {PARAX_INSTALL_METHOD: "git", PARAX_INSTALL_SOURCE: source},
+                {[BUILD_ENV.INSTALL_METHOD]: "git", [BUILD_ENV.INSTALL_SOURCE]: source},
             );
             verifyRepairedRuntimes(hosts, nextManifest.version, installation);
         }),

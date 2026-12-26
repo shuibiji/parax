@@ -293,6 +293,14 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(invocations(requestLog)).toEqual(["/mirror/latest/download/VERSION"]);
   });
 
+  test("an empty release base uses the public release cache", () => {
+    writeHomeState("last-update-check", cacheContent({
+      baseUrl: "https://github.com/shuibiji/parax/releases", token: "UPGRADE_AVAILABLE",
+      local: "1.2.3", remote: "1.4.0", ts: Date.now(),
+    }));
+    expect(run([], {PARAX_RELEASE_BASE_URL: ""}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+  });
+
   test("a different release base invalidates a fresh cache", () => {
     writeHomeState("last-update-check", cacheContent({token: "UP_TO_DATE", baseUrl: "https://other.test", local: "1.2.3", ts: Date.now()}));
     expect(run([], {RELEASE_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");

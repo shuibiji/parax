@@ -34,6 +34,7 @@ import {
 } from "../lib/platform/codex-plugin.ts";
 import {
     agyPluginRoot,
+    codexHomeDir,
     type ClaudeSettings,
     type HookEntry,
     HOST_DIR,
@@ -49,6 +50,7 @@ import {
     RUNTIME_OWNERSHIP_FILE,
     runtimeRoot,
 } from "../lib/platform/host-install.ts";
+import {skillDirectories, templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {agyHooks} from "../scripts/gen-skill-docs.ts";
 import {HOST_HOOKS} from "../scripts/pack-release.ts";
 import {claudeRuntimePaths, externalSkillName, generatedSkillName} from "../scripts/host-docs.ts";
@@ -68,6 +70,7 @@ let CLAUDE_PLUGIN_ROOT: string;
 let CLAUDE_SETTINGS: string;
 let CODEX_HOME: string;
 let CODEX_SKILLS_DIR: string;
+let AGY_PLUGIN_ROOT: string;
 
 // 包元数据中参与诊断的字段
 interface PackageMetadata {
@@ -85,7 +88,7 @@ interface ExpectedSkill {
 interface HostState {
     host: HostConfig;
     root: string;
-    markerVersion?: string;
+    marker: ReturnType<typeof readRuntimeOwnership>;
     rootExists: boolean;
     repairBlocked?: boolean;
     expectedSkills: ExpectedSkill[];
@@ -162,27 +165,10 @@ function blockRepair(state: HostState, text: string): void {
  * @returns 排序后的预期技能列表
  */
 function expectedSkills(host: HostConfig): ExpectedSkill[] {
-    return readdirSync(SKILLS_DIR, {withFileTypes: true})
-        .filter((entry) => {
-            if (!entry.isDirectory()) {
-                return false;
-            }
-            let skillFile = "SKILL.md.tmpl";
-            if (host.name === "claude") {
-                skillFile = "SKILL.md";
-            }
-            return existsSync(join(SKILLS_DIR, entry.name, skillFile));
-        })
-        .map((entry) => {
-            let externalName = generatedSkillName(entry.name, host);
-            if (host.name === "claude") {
-                externalName = entry.name;
-            }
-            return {
-                name: entry.name,
-                externalName,
-            };
-        })
+    const names = host.name === "claude"
+        ? skillDirectories(SKILLS_DIR).filter(entry => existsSync(join(SKILLS_DIR, entry.name, "SKILL.md"))).map(entry => entry.name)
+        : templateDirectories(ROOT);
+    return names.map(name => ({name, externalName: host.name === "claude" ? name : generatedSkillName(name, host)}))
         .sort((left, right) => left.externalName.localeCompare(right.externalName));
 }
 
@@ -197,7 +183,7 @@ function canonicalRoot(state: HostState): string {
         return join(state.root, HOST_DIR.CLAUDE_PLUGIN, "skills");
     }
     if (state.host.name === "agy") {
-        return join(agyPluginRoot(), "skills");
+        return join(AGY_PLUGIN_ROOT, "skills");
     }
     return join(state.root, HOST_DIR.CODEX_SKILLS);
 }
@@ -231,7 +217,11 @@ function expectedCanonical(state: HostState, skill: ExpectedSkill): string {
 function inspectDowngrade(state: HostState, root: string, markerVersion: string): string | undefined {
     let installed: unknown;
     try {
-        installed = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
+        const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as PackageMetadata;
+        installed = pkg.version;
+        if (root === state.root && pkg.name !== PARAX_PACKAGE_NAME) {
+            fail(`${state.host.displayName} runtime package.json name must be ${PARAX_PACKAGE_NAME}`, true);
+        }
     } catch {
         // 缺失或损坏的清单仍可凭有效标记修复
     }
@@ -659,18 +649,18 @@ function inspectClaudeHooks(state: HostState): void {
         fail(`Claude settings contain ${legacy.count} legacy ParaX hooks`, true);
     }
 
-    let actualHooks: Record<string, HookEntry[]>;
+    let actual: {event: string; entry: HookEntry}[];
     try {
-        actualHooks = (JSON.parse(readFileSync(
+        const actualHooks = (JSON.parse(readFileSync(
             join(CLAUDE_PLUGIN_ROOT, "hooks", "hooks.json"),
             "utf8",
         )) as {hooks: Record<string, HookEntry[]>}).hooks;
+        actual = Object.entries(actualHooks)
+            .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
     } catch {
         fail("Claude Code plugin hooks are missing or invalid", true);
         return;
     }
-    const actual = Object.entries(actualHooks)
-        .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
     const desired = Object.entries(desiredClaudePluginHooks(state.root))
         .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
     const actualSet = new Map<string, number>();
@@ -739,7 +729,7 @@ function inspectCodexHookConfiguration(state: HostState): void {
  * @param state AGY 宿主状态
  */
 function inspectAgyPlugin(state: HostState): void {
-    const plugin = agyPluginRoot();
+    const plugin = AGY_PLUGIN_ROOT;
     if (hostEnvironment("agy")) {
         pass("AGY CLI available");
     } else {
@@ -797,7 +787,10 @@ function inspectAgyPlugin(state: HostState): void {
  * @param state 宿主状态
  */
 function inspectOwnedHost(state: HostState): void {
-    const marker = state.markerVersion!;
+    const {version: marker, package: owner} = state.marker!;
+    if (owner !== PARAX_PACKAGE_NAME) {
+        fail(`${state.host.displayName} ${RUNTIME_OWNERSHIP_FILE} package must be ${PARAX_PACKAGE_NAME}`, true);
+    }
     const version = inspectDowngrade(state, state.root, marker);
     if (version !== marker) {
         fail(`${state.host.displayName} runtime package.json version ${version ?? "unknown"} differs from ownership marker version ${marker}`, true);
@@ -835,7 +828,7 @@ function inspectUnownedHost(state: HostState): void {
     }
 
     if (state.host.name === "agy") {
-        const plugin = agyPluginRoot();
+        const plugin = AGY_PLUGIN_ROOT;
         if (isOwnedRuntimeRoot(plugin, "agy")) {
             fail("partial Google Antigravity installation: plugin without an owned runtime");
         } else if (pathEntryExists(plugin)) {
@@ -1026,7 +1019,7 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
             warn("Codex second voice is not installed; install the Codex CLI manually");
             return;
         }
-        const home = env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+        const home = codexHomeDir(homedir(), env);
         try {
             if (env.CODEX_API_KEY || statSync(join(home, "auth.json"), {throwIfNoEntry: false})?.isFile()) {
                 pass("Codex second voice CLI and credentials detected");
@@ -1064,12 +1057,12 @@ function main(): void {
         return {
             host,
             root,
-            markerVersion: marker?.host === host.name ? marker.version : undefined,
+            marker: marker?.host === host.name ? marker : null,
             rootExists: pathEntryExists(root),
             expectedSkills: expectedSkills(host),
         };
     });
-    const installedHosts = states.filter(({markerVersion}) => markerVersion).map(({host}) => host.name);
+    const installedHosts = states.filter(({marker}) => marker).map(({host}) => host.name);
 
     let installedHostList = "none";
     if (installedHosts.length > 0) {
@@ -1079,6 +1072,7 @@ function main(): void {
     console.log(`Installed hosts: ${installedHostList}`);
     console.log();
 
+    let invalidRepairRoot = false;
     for (const state of states) {
         const start = findings.length;
         try {
@@ -1090,8 +1084,18 @@ function main(): void {
             } else if (state.host.name === "codex") {
                 CODEX_HOME = hostConfigRoot("codex");
                 CODEX_SKILLS_DIR = codexSkillsRoot(CODEX_HOME);
+            } else {
+                AGY_PLUGIN_ROOT = agyPluginRoot();
             }
-            if (state.markerVersion) {
+        } catch (error) {
+            if (state.marker || (state.host.name === "codex" && isOwnedRuntimeRoot(legacyCodexRuntimeRoot(), "codex"))) {
+                invalidRepairRoot = true;
+            }
+            fail(`${state.host.displayName} inspection failed: ${(error as Error).message}`);
+            continue;
+        }
+        try {
+            if (state.marker) {
                 inspectOwnedHost(state);
             } else {
                 inspectUnownedHost(state);
@@ -1116,7 +1120,7 @@ function main(): void {
     }
     const failures = findings.filter(({ok}) => !ok);
     if (failures.length > 0) {
-        if (failures.some(({repairable}) => repairable)) {
+        if (!invalidRepairRoot && failures.some(({repairable}) => repairable)) {
             console.log("Repair: parax setup --repair");
         }
         console.log("UNHEALTHY");

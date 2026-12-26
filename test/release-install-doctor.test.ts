@@ -268,6 +268,24 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("parax setup --host");
     });
 
+    test("ignores dist templates and generated files during skill conflict checks", () => {
+        const value = fixture("dist");
+        const dist = join(installRoot, "skills/dist");
+        mkdirSync(dist);
+        try {
+            writeFileSync(join(dist, "SKILL.md.tmpl"), "Build output");
+            writeFileSync(join(dist, "SKILL.md"), "Build output");
+            for (const root of [value.configDir, value.env.CODEX_HOME]) {
+                mkdirSync(join(root, "skills/parax-dist"), {recursive: true});
+            }
+            const result = doctorWithoutWrites(value);
+            expect(result.exitCode, output(result)).toBe(0);
+            expect(result.stdout).toContain("NOT INSTALLED");
+        } finally {
+            rmSync(dist, {recursive: true});
+        }
+    });
+
     test("reports a healthy Claude installation with version, assets, skills, and hooks", () => {
         const value = fixture("healthy-claude");
         const installed = setup(value, "claude");
@@ -696,6 +714,49 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const invalid = doctorWithoutWrites(value);
         expect(invalid.stdout).toContain("invalid Codex hooks file");
         expect(invalid.stdout).not.toContain("Repair:");
+    }, 30_000);
+
+    test.each([["package.json", "name"], [".parax-owned.json", "package"]] as const)("offers repair for the old package name in %s", (file, key) => {
+        const value = fixture(`old-name-${file}`);
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        const path = join(value.home, ".parax/runtime", file);
+        writeFileSync(path, JSON.stringify({...JSON.parse(readFileSync(path, "utf8")), [key]: "parax"}));
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode, output(result)).toBe(1);
+        expect(result.stdout).toContain(file);
+        expect(result.stdout).toContain("Repair: parax setup --repair");
+        const repair = parax(value, "setup", "--repair", "--quiet");
+        expect(repair.exitCode, output(repair)).toBe(0);
+        expect(JSON.parse(readFileSync(path, "utf8"))[key]).toBe("parax-skills");
+    }, 30_000);
+
+    test("invalid installed Claude plugin hook structures are repairable", () => {
+        const value = fixture("plugin-hooks");
+        const installed = setup(value, "claude");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        for (const hooks of [undefined, null, {Stop: {}}]) {
+            writeFileSync(join(value.home, ".parax/runtime/claude-plugin/hooks/hooks.json"), JSON.stringify({hooks}));
+            const result = doctorWithoutWrites(value);
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout).toContain("Claude Code plugin hooks are missing or invalid");
+            expect(result.stdout).toContain("Repair: parax setup --repair");
+        }
+    }, 30_000);
+
+    test("a managed host with a relative configuration root blocks repair across hosts", () => {
+        const value = fixture("invalid-roots");
+        const installed = setup(value, "all");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        rmSync(join(value.home, ".parax/agy-runtime/bin/parax-upgrade.ts"));
+        rmSync(join(value.home, ".parax/runtime/bin/parax-upgrade.ts"));
+        for (const key of ["GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PARAX_SKILLS_ROOT"]) {
+            const result = doctorWithoutWrites({...value, env: {...value.env, [key]: "relative"}});
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout).toContain("must be an absolute path");
+            expect(result.stdout).toContain("runtime asset missing: bin/parax-upgrade.ts");
+            expect(result.stdout).not.toContain("Repair:");
+        }
     }, 30_000);
 
     test("withholds repair for newer versions in either the runtime package or marker", () => {

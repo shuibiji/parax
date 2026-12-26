@@ -602,6 +602,18 @@ describe("Codex model selection", () => {
         expect(readFileSync(join(home, "config.toml"), "utf8")).toBe(config);
     }, 30_000);
 
+    test("rejects a relative HOME before reading a project-local Codex config", () => {
+        const fx = fixture();
+        mkdirSync(join(fx.home, ".codex"));
+        writeFileSync(join(fx.home, ".codex/config.toml"), 'model = "relative-model-probe"');
+        const result = Bun.spawnSync([process.execPath, SETUP, ...CODEX_ONLY], {
+            cwd: fx.sandbox, env: {HOME: "home", PATH: fx.path, TMPDIR: fx.sandbox},
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("host configuration root must be an absolute path");
+        expect(result.stderr.toString()).not.toContain("relative-model-probe");
+    });
+
     test("a relative CODEX_HOME warns about model fallback but blocks installation", () => {
         const dir = codexHome();
         const result = runCodexSetup(CODEX_ONLY, relative(ROOT, dir));

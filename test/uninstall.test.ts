@@ -3,6 +3,7 @@
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
+    copyFileSync,
     existsSync,
     mkdirSync,
     readdirSync,
@@ -233,6 +234,29 @@ describe("parax-uninstall", () => {
         expect(existsSync(join(stateRoot, "plan"))).toBe(keep);
     });
 
+    if (process.platform !== "win32") {
+        test("uninstalls a managed release through a symlinked parent", () => {
+            const alias = join(home, "alias");
+            symlinkDirectory(join(home, "storage"), alias);
+            const install = join(alias, "Para X");
+            const release = join(install, "releases/1.0.0");
+            mkdirSync(join(release, "bin"), {recursive: true});
+            writeFileSync(join(release, "package.json"), '{"name":"parax-skills","version":"1.0.0"}');
+            writeFileSync(join(install, "current-version"), "1.0.0\n");
+            for (const dir of ["lib", "scripts", "hosts", "node_modules"]) {
+                symlinkSync(join(ROOT, dir), join(release, dir));
+            }
+            const entry = join(release, "bin/parax-uninstall.ts");
+            copyFileSync(BIN, entry);
+            const result = Bun.spawnSync([process.execPath, entry, "--force", "--keep-state"], {
+                env: {...env, PARAX_INSTALL_ROOT: install, PATH: process.env.PATH},
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(existsSync(install)).toBe(false);
+            expect(existsSync(alias)).toBe(true);
+        });
+    }
+
     test("removes only owned versions from a mixed default install inside the state root", () => {
         const state = join(home, ".parax");
         const install = join(state, "install");
@@ -295,12 +319,16 @@ describe("parax-uninstall", () => {
         expect(existsSync(env.CODEX_HOME)).toBe(false);
     });
 
-    test("removes both design logs but preserves unrelated files in a shared skills root", () => {
+    test.each([false, true])("cleans only known state files in a shared skills root (linked: %s)", linked => {
         mkdirSync(stateRoot);
-        for (const file of ["design-daemon.log", "design-daemon.log.1", "private"]) {
+        for (const file of ["design-daemon.log", "design-daemon.log.1", "parax.db", "parax.db-wal", "parax.db-shm", "private"]) {
             writeFileSync(join(stateRoot, file), "log");
         }
-        const result = run(["--force"], undefined, stateRoot, {PARAX_SKILLS_ROOT: stateRoot});
+        const skills = linked ? join(home, "skills") : stateRoot;
+        if (linked) {
+            symlinkDirectory(stateRoot, skills);
+        }
+        const result = run(["--force"], undefined, stateRoot, {PARAX_SKILLS_ROOT: skills});
         expect(result.exitCode, result.stderr).toBe(0);
         expect(readdirSync(stateRoot)).toEqual(["private"]);
     });
@@ -431,14 +459,15 @@ case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n
             foreign,
             {command: `"${runtime}"/hosts/claude/hooks/careful-hook`},
         ];
-        writeFileSync(settings, JSON.stringify({hooks: {PreToolUse: [{matcher: "Bash", hooks}]}}));
+        const events = {Stop: {company: "keep"}, Interrupt: null, SessionEnd: []};
+        writeFileSync(settings, JSON.stringify({hooks: {...events, PreToolUse: [{matcher: "Bash", hooks}]}}));
 
         const result = run(["--force"]);
         expect(result.exitCode, result.stderr).toBe(0);
         expect(result.stdout).toContain("2 ParaX-managed host hook entries");
         expect(result.stdout).toContain("Removed: 2 owned entries");
         expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({
-            hooks: {PreToolUse: [{matcher: "Bash", hooks: [neighbor, null, foreign]}]},
+            hooks: {...events, PreToolUse: [{matcher: "Bash", hooks: [neighbor, null, foreign]}]},
         });
     });
 
@@ -508,6 +537,37 @@ case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n
         expect(result.exitCode, result.stderr).toBe(0);
         expect(existsSync(join(stateRoot, "sentinel"))).toBe(false);
         expect(readdirSync(skills)).toEqual(["parax-private"]);
+    });
+
+    test.each(["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_HOME"])("protects %s linked into state", key => {
+        const link = join(home, "config-link");
+        symlinkDirectory(join(stateRoot, "config"), link);
+        writeFileSync(join(link, "user"), "keep");
+        const result = run(["--force"], undefined, stateRoot, {[key]: link});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("unsafe PARAX_STATE_ROOT");
+        expect(run(["--force", "--keep-state"], undefined, stateRoot, {[key]: link}).exitCode).toBe(0);
+        expect(readFileSync(join(link, "user"), "utf8")).toBe("keep");
+    });
+
+    test.each([
+        ["", false], [".", true], ["share", true],
+    ] as const)("preserves data behind a state link (skills path: %s)", (skills, keepLink) => {
+        const state = join(home, ".parax");
+        const local = join(home, ".local");
+        symlinkDirectory(local, state);
+        const bin = process.platform === "win32" ? join(local, "parax", "bin") : join(local, "bin");
+        mkdirSync(bin, {recursive: true});
+        mkdirSync(join(local, "share"));
+        writeFileSync(join(local, "share", "private"), "keep");
+        const result = run(["--force"], undefined, state, {
+            LOCALAPPDATA: local,
+            PARAX_SKILLS_ROOT: skills ? join(state, skills) : "",
+        });
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(readFileSync(join(local, "share", "private"), "utf8")).toBe("keep");
+        expect(existsSync(bin)).toBe(true);
+        expect(existsSync(state)).toBe(keepLink);
     });
 
     test("refuses to delete a state directory containing the active Codex home", () => {

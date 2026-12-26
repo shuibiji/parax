@@ -8,7 +8,12 @@ import {directiveFor, isEmptyCodexAnswerResponse, readSessionKind} from "../../l
  * 根据原始问题编号核对工具回执
  */
 async function main(): Promise<void> {
-    const input = await Bun.stdin.json();
+    const input = await Bun.stdin.json().catch(error => {
+        if (error instanceof SyntaxError) {
+            process.exit(0);
+        }
+        throw error;
+    });
     if (input.hook_event_name !== "PostToolUse" || input.tool_name !== "request_user_input") {
         return;
     }

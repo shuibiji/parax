@@ -236,9 +236,12 @@ describe("Codex safety control CLI", () => {
         ]) {
             const result = runSafetyCli(args);
             expect(result.status).toBe(2);
-            const message = args[0] === "careful-enable" ? "careful-enable does not accept a token"
-                : args[0] === "careful-approve" && args.length <= 2 ? "careful-approve requires the exact approval token"
-                    : "usage: parax-codex-safety.ts careful-enable | careful-approve <token>";
+            let message = "usage: parax-codex-safety.ts careful-enable | careful-approve <token>";
+            if (args[0] === "careful-enable") {
+                message = "careful-enable does not accept a token";
+            } else if (args[0] === "careful-approve" && args.length <= 2) {
+                message = "careful-approve requires the exact approval token";
+            }
             expect(result.stderr.trim()).toBe(message);
         }
     });
@@ -529,7 +532,7 @@ describe("Codex careful hook", () => {
 
     test("reports startup and runtime failures on stderr with exit two", () => {
         const event = preTool("session-a", "Bash", "printf ok");
-        const missing = runHook(event, {PATH: sandbox});
+        const missing = runHook(event, {PATH: sandbox, BUN_INSTALL: "", USERPROFILE: sandbox});
         expect(missing.status).toBe(2);
         expect(missing.stdout).toBe("");
         expect(missing.stderr).toContain("[parax] Codex safety checks could not run");

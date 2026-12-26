@@ -1,3 +1,8 @@
 #!/bin/sh
 # @fileoverview 执行 Codex 提问回执检查
-exec bun "${0%/*}/question-fallback-hook.ts"
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+  [ -x "$BUN" ] || exit 0
+fi
+exec "$BUN" "${0%/*}/question-fallback-hook.ts"

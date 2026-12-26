@@ -197,7 +197,10 @@ describe("Claude recovery lifecycle ownership", () => {
         const block = setup.slice(start, end);
         expect(block).toContain("stopAllClaudeRecoveryWorkers");
         expect(block.indexOf("stopAllClaudeRecoveryWorkers"))
-            .toBeLessThan(block.indexOf("copyHostRuntimeAssets"));
+            .toBeLessThan(block.indexOf("installRuntime(host, CLAUDE_RUNTIME_ROOT"));
+        const runtime = setup.slice(setup.indexOf("function installRuntime("));
+        expect(runtime.indexOf("resolveRuntimeDependencies()")).toBeGreaterThan(-1);
+        expect(runtime.indexOf("resolveRuntimeDependencies()")).toBeLessThan(runtime.indexOf("copyHostRuntimeAssets(host"));
     });
 
     test("Doctor checks recovery workers and plugin Hook registration", () => {

@@ -29,6 +29,20 @@ function run(input: unknown, kind = "interactive"): string {
     return result.stdout.toString();
 }
 
+test.each(["recovery", "question-fallback"])("%s ignores only empty or malformed JSON", name => {
+    const entry = join(import.meta.dir, `../hooks/codex/${name}-hook.ts`);
+    for (const input of ["", "  ", "{"]) {
+        const result = Bun.spawnSync([process.execPath, entry], {stdin: Buffer.from(input)});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString() + result.stderr.toString()).toBe("");
+    }
+    const invalid = Bun.spawnSync([process.execPath, entry], {
+        stdin: Buffer.from("null"), env: {...process.env, PARAX_SUPERVISED_JOB_ID: ""},
+    });
+    expect(invalid.exitCode).not.toBe(0);
+    expect(invalid.stderr.toString()).toContain("TypeError");
+});
+
 test("accepts a complete answer and stays silent on interruption and unrelated tools", () => {
     expect(run({...event, tool_response: JSON.stringify(answer)})).toBe("");
     expect(run({hook_event_name: "Interrupt"})).toBe("");

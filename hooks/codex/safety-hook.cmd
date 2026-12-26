@@ -1,6 +1,9 @@
 @echo off
 rem @fileoverview 执行 Codex 安全检查，运行失败时从错误通道报告原因
 setlocal
+"%SystemRoot%\System32\where.exe" bun >nul 2>&1 || (
+  if exist "%USERPROFILE%\.bun\bin\bun.exe" set "PATH=%USERPROFILE%\.bun\bin;%PATH%"
+)
 set "err=%TEMP%\parax-%RANDOM%-%RANDOM%.tmp"
 bun "%~dp0safety-hook.ts" 2>"%err%"
 set "rc=%errorlevel%"

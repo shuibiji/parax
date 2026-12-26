@@ -1,6 +1,9 @@
 @echo off
 rem @fileoverview 编辑检查进程失败时拒绝写入
 setlocal
+"%SystemRoot%\System32\where.exe" bun >nul 2>&1 || (
+  if exist "%USERPROFILE%\.bun\bin\bun.exe" set "PATH=%USERPROFILE%\.bun\bin;%PATH%"
+)
 set "out=%TEMP%\parax-%RANDOM%-%RANDOM%.tmp"
 bun "%~dp0safety-hook.ts" >"%out%"
 if not "%errorlevel%"=="0" goto fallback

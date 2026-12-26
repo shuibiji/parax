@@ -1,4 +1,8 @@
 #!/bin/sh
 # @fileoverview 运行 AGY 会话清理与断流恢复检查
-bun "${0%/*}/recovery-hook.ts" || printf '{}\n'
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+fi
+"$BUN" "${0%/*}/recovery-hook.ts" || printf '{}\n'
 exit 0

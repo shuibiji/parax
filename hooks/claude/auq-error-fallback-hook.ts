@@ -29,10 +29,11 @@ type FallbackEvent = "PostToolUse" | "PostToolUseFailure";
 function logHookError(message: string): void {
     try {
         const root = paraxStateRoot();
-        mkdirSync(root, {recursive: true});
+        mkdirSync(root, {recursive: true, mode: 0o700});
         appendFileSync(
             join(root, "hook-errors.log"),
             `${new Date().toISOString()} auq-error-fallback-hook: ${message}\n`,
+            {mode: 0o600},
         );
     } catch {
         // 写日志失败时继续宿主会话

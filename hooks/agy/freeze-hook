@@ -1,6 +1,10 @@
 #!/bin/sh
 # @fileoverview 编辑检查进程失败时拒绝写入
-if ! output=$(bun "${0%/*}/safety-hook.ts") || [ -z "$output" ]; then
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+fi
+if ! output=$("$BUN" "${0%/*}/safety-hook.ts") || [ -z "$output" ]; then
   output='{"decision":"deny","reason":"[freeze] Edit checks could not run."}'
 fi
 printf '%s\n' "$output"

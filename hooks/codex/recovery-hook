@@ -1,3 +1,8 @@
 #!/bin/sh
 # @fileoverview 执行 Codex 断流诊断
-exec bun "${0%/*}/recovery-hook.ts"
+BUN=bun
+if ! command -v bun >/dev/null 2>&1; then
+  BUN="${BUN_INSTALL:-$HOME/.bun}/bin/bun"
+  [ -x "$BUN" ] || exit 0
+fi
+exec "$BUN" "${0%/*}/recovery-hook.ts"

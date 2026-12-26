@@ -221,7 +221,7 @@ describe("AGY native safety", () => {
 
     test("both wrappers discard partial output on failure and fail closed without Bun", () => {
         for (const [name, decision] of [["careful-hook", "force_ask"], ["freeze-hook", "deny"]] as const) {
-            expect(hook(name, {}, {PATH: home}).decision).toBe(decision);
+            expect(hook(name, {}, {PATH: home, BUN_INSTALL: ""}).decision).toBe(decision);
         }
         const preload = join(home, "partial.ts");
         writeFileSync(preload, 'console.log("partial"); process.exit(1);');

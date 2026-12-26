@@ -2,7 +2,7 @@
  * @fileoverview 验证提问工具失败后的会话类型回退指令
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
@@ -98,6 +98,31 @@ describe("AUQ failure fallback", () => {
             expect(output({hook_event_name: hookEventName, tool_name: "Bash", tool_response: null})).toEqual({
                 hookSpecificOutput: {hookEventName},
             });
+        }
+    });
+
+    test.each(["claude/auq-error-fallback", "codex/question-fallback", "codex/recovery"])("%s exits silently without Bun", name => {
+        if (!WINDOWS) {
+            symlinkSync(Bun.which("bash")!, join(home, "bash"));
+        }
+        const entry = join(ROOT, "hooks", `${name}-hook`);
+        const args = WINDOWS ? ["/d", "/s", "/c", `""${entry}.cmd""`] : [];
+        const result = spawnSync(WINDOWS ? process.env.ComSpec! : entry, args, {
+            windowsVerbatimArguments: WINDOWS, input: "{", encoding: "utf8",
+            env: {...process.env, HOME: home, USERPROFILE: home, BUN_INSTALL: "",
+                PATH: WINDOWS ? `${process.env.SystemRoot}\\System32` : home},
+        });
+        expect([result.status, result.stdout, result.stderr]).toEqual([0, "", ""]);
+    });
+
+    test("creates a private log directory and file on the first parse error", () => {
+        const root = join(home, "new-state");
+        expect(runHook("{", {PARAX_STATE_ROOT: root})).toEqual({status: 0, stdout: "", stderr: ""});
+        const log = join(root, "hook-errors.log");
+        expect(readFileSync(log, "utf8")).toContain("stdin parse:");
+        if (!WINDOWS) {
+            expect(statSync(root).mode & 0o777).toBe(0o700);
+            expect(statSync(log).mode & 0o777).toBe(0o600);
         }
     });
 

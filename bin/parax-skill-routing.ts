@@ -3,6 +3,7 @@
  * @fileoverview 检查宿主全局和项目路由规则，并写入全局路由规则
  */
 import {realpathSync} from "node:fs";
+import {ALL_HOST_NAMES} from "../hosts";
 
 import {
     routingBlockForHost,
@@ -38,10 +39,10 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
             if (host !== null) {
                 throw new Error("--host may be provided only once");
             }
-            if (value !== "claude" && value !== "codex" && value !== "agy") {
+            if (!ALL_HOST_NAMES.includes(value)) {
                 throw new Error("--host requires claude, codex or agy");
             }
-            host = value;
+            host = value as RoutingHost;
             continue;
         }
         if (status && name === "--project-root") {

@@ -3,7 +3,59 @@
  */
 
 import childProcess, {type ChildProcess} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {readdirSync, readFileSync} from "node:fs";
+
+/**
+ * 读取 Linux 进程状态和组号，跳过带空格或括号的进程名
+ * @param pid 进程号
+ */
+export function linuxStat(pid: number) {
+    try {
+        const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+        const [state, , group] = stat.slice(stat.lastIndexOf(")") + 2).split(" ", 3);
+        return {alive: state !== "Z" && state !== "X", group: Number(group)};
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 向进程或进程组发信号，区分无权限和目标已退出
+ * @param target 正数为进程号，负数为进程组号
+ * @param signal 信号名，零表示探活
+ */
+export function sendProcessSignal(target: number, signal: NodeJS.Signals | 0) {
+    try {
+        process.kill(target, signal);
+        return true;
+    } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ESRCH" || (signal === 0 && code === "EPERM")) {
+            return code === "EPERM";
+        }
+        throw error;
+    }
+}
+
+/**
+ * 判断进程或同组成员是否仍在运行
+ * @param pid 受管进程号
+ * @param processGroupId 独立进程组号
+ */
+export function processOrGroupAlive(pid: number, processGroupId?: number | null): boolean {
+    const linux = process.platform === "linux";
+    if (pid > 0 && sendProcessSignal(pid, 0) && (!linux || linuxStat(pid)?.alive !== false)) {
+        return true;
+    }
+    if (!processGroupId || process.platform === "win32" || !sendProcessSignal(-processGroupId, 0)) {
+        return false;
+    }
+    // 组长已退，排除只剩僵尸的进程组
+    return !linux || readdirSync("/proc").some((name) => {
+        const stat = Number(name) ? linuxStat(Number(name)) : null;
+        return stat?.group === processGroupId && stat.alive;
+    });
+}
 
 /**
  * 检查进程是否仍存活
@@ -14,15 +66,8 @@ export function isProcessAlive(pid: number): boolean {
     if (!Number.isInteger(pid) || pid <= 0) {
         return false;
     }
-    if (process.platform === "linux") {
-        try {
-            const state = readFileSync(`/proc/${pid}/stat`, "utf8").match(/^.*\)\s+([A-Z])/s)?.[1];
-            if (state === "Z" || state === "X") {
-                return false;
-            }
-        } catch {
-            // 无法读取 proc 时继续使用信号探测
-        }
+    if (process.platform === "linux" && linuxStat(pid)?.alive === false) {
+        return false;
     }
     try {
         process.kill(pid, 0);
@@ -46,10 +91,10 @@ export function processCommand(pid: number, throwIfAlive = false, execFileSync =
     let command: string | undefined;
     try {
         if (process.platform === "linux") {
-            return readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
+            command = readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
         }
         if (process.platform === "darwin") {
-            return execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+            command = execFileSync("ps", ["-p", String(pid), "-o", "command="], {
                 encoding: "utf8",
                 stdio: ["ignore", "pipe", "ignore"],
             }).trim();

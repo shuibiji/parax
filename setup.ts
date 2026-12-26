@@ -26,6 +26,7 @@ import {
     agyPluginRoot,
     assertAgyPluginAvailable,
     DEFAULT_RELEASE_BASE_URL,
+    INSTALL_ROOT_FILE,
     readRuntimeOwnership,
     releaseBaseUrl,
     isOwnedRuntime,
@@ -43,13 +44,14 @@ import {
     writeRuntimeOwnership,
     type RuntimeInstallation,
 } from "./lib/platform/host-install.ts";
-import {validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
+import {BUILD_ENV, validateAllConfigs, type HostConfig} from "./scripts/host-config.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./scripts/models.ts";
 import {ALL_HOST_CONFIGS, getHostConfig} from "./hosts";
 import {copyRuntimeAsset} from "./scripts/pack-release.ts";
 import {codexSkillsRoot, hostConfigRoot} from "./lib/platform/skill-routing-files.ts";
+import {skillDirectories, templateDirectories} from "./scripts/gen-llms-txt.ts";
 import {hasGeneratedHeader} from "./scripts/gen-skill-docs.ts";
-import {claudeRuntimePaths, externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
+import {applyPathRewrites, claudeRuntimePaths, externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
 import {
     installCodexHooks,
     isOwnedCodexSkill,
@@ -114,8 +116,8 @@ const SETUP_USAGE = [
  * @returns 经过校验的安装来源
  */
 function runtimeInstallation(): RuntimeInstallation | null {
-    const method = process.env["PARAX_INSTALL_METHOD"];
-    const source = process.env["PARAX_INSTALL_SOURCE"];
+    const method = process.env[BUILD_ENV.INSTALL_METHOD];
+    const source = process.env[BUILD_ENV.INSTALL_SOURCE];
     if (method === "release") {
         return {method, baseUrl: releaseBaseUrl(source ?? DEFAULT_RELEASE_BASE_URL)};
     }
@@ -159,7 +161,8 @@ let allowDowngrade = false;
 // 是否隐藏非交互进度
 let QUIET = false;
 // 这次 Codex 技能按哪个模型类别生成，以及类别从哪来
-let CODEX_MODEL: CodexModelChoice = {model: "gpt", source: "default"};
+const DEFAULT_CODEX_MODEL: CodexModelChoice = {model: getHostConfig("codex").defaultModel, source: "default"};
+let CODEX_MODEL = DEFAULT_CODEX_MODEL;
 
 /**
  * Codex 安装选定的模型类别和来源
@@ -191,15 +194,14 @@ function selectCodexModel(modelArg: string | null): CodexModelChoice {
         }
         return {model, source: "flag"};
     }
-    const fallback: CodexModelChoice = {model: "gpt", source: "default"};
     /**
      * 提示配置问题后按默认类别生成
      * @param reason 提示原因
      * @returns 默认类别
      */
     const warn = (reason: string): CodexModelChoice => {
-        console.error(`parax setup: ${reason}; Codex skills use the gpt model rules.`);
-        return fallback;
+        console.error(`parax setup: ${reason}; Codex skills use the ${DEFAULT_CODEX_MODEL.model} model rules.`);
+        return DEFAULT_CODEX_MODEL;
     };
     const home = process.env["CODEX_HOME"]?.trim();
     if (home !== undefined && !isAbsolute(home)) {
@@ -211,7 +213,7 @@ function selectCodexModel(modelArg: string | null): CodexModelChoice {
         text = readFileSync(configPath, "utf8");
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return fallback;
+            return DEFAULT_CODEX_MODEL;
         }
         return warn(`cannot read ${printable(configPath)}: ${printable((error as Error).message)}`);
     }
@@ -222,7 +224,7 @@ function selectCodexModel(modelArg: string | null): CodexModelChoice {
         return warn(`${printable(configPath)} is not valid TOML: ${printable((error as Error).message)}`);
     }
     if (!Object.hasOwn(config, "model")) {
-        return fallback;
+        return DEFAULT_CODEX_MODEL;
     }
     const value = config["model"];
     if (typeof value !== "string") {
@@ -278,7 +280,7 @@ function copyForce(src: string, dst: string): void {
 function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
     for (const asset of host.runtimeRoot.globalSymlinks) {
         const source = join(REPO_ROOT, asset);
-        if (existsSync(source)) {
+        if (asset !== "package.json" && existsSync(source)) {
             const target = join(targetRoot, asset);
             rmSync(target, {recursive: true, force: true});
             copyRuntimeAsset(source, target, PACKAGE);
@@ -287,17 +289,14 @@ function copyHostRuntimeAssets(host: HostConfig, targetRoot: string): void {
     // Skill 直接调用运行时升级脚本时也要使用安装器的版本目录
     const installRoot = dirname(dirname(REPO_ROOT));
     if (process.platform !== "win32" && INSTALLATION?.method !== "git" && REPO_ROOT === join(installRoot, "releases", PACKAGE_VERSION)) {
-        writeFileAtomic(join(targetRoot, "bin", ".parax-install-root"), installRoot);
+        writeFileAtomic(join(targetRoot, "bin", INSTALL_ROOT_FILE), installRoot);
     }
 }
 
 /**
- * 复制运行时依赖及其传递依赖
- * @param targetRoot 持久运行时根目录
+ * 在替换运行时之前解析全部依赖及其传递依赖
  */
-function copyRuntimeDependencies(targetRoot: string): void {
-    const runtimeModules = join(targetRoot, "node_modules");
-    rmSync(runtimeModules, {recursive: true, force: true});
+function resolveRuntimeDependencies(): Map<string, string> {
     const sourcePackage = PACKAGE as {
         dependencies?: Record<string, string>;
         optionalDependencies?: Record<string, string>;
@@ -315,7 +314,7 @@ function copyRuntimeDependencies(targetRoot: string): void {
             optional: true,
         })),
     ];
-    const copied = new Map<string, string>();
+    const resolved = new Map<string, string>();
 
     while (queue.length > 0) {
         const item = queue.shift()!;
@@ -331,15 +330,46 @@ function copyRuntimeDependencies(targetRoot: string): void {
             );
         }
         const packageRoot = dirname(packageJson);
-        const prior = copied.get(item.name);
+        const prior = resolved.get(item.name);
         if (prior) {
             if (prior !== packageRoot) {
                 throw new Error(`runtime dependency ${item.name} resolves to multiple package roots`);
             }
             continue;
         }
-        copied.set(item.name, packageRoot);
-        const target = join(runtimeModules, item.name);
+        resolved.set(item.name, packageRoot);
+        const manifest = JSON.parse(readFileSync(packageJson, "utf8")) as {
+            dependencies?: Record<string, string>;
+            optionalDependencies?: Record<string, string>;
+        };
+        const requester = createRequire(packageJson);
+        queue.push(
+            ...Object.keys(manifest.dependencies ?? {}).map((name) => ({name, requester, optional: false})),
+            ...Object.keys(manifest.optionalDependencies ?? {}).map((name) => ({name, requester, optional: true})),
+        );
+    }
+    return resolved;
+}
+
+/**
+ * 安装宿主资源和依赖，最后写入版本清单与归属标记
+ * @param host 宿主配置
+ * @param root 持久运行时根目录
+ * @param installation 安装来源
+ */
+function installRuntime(host: HostConfig, root: string, installation: RuntimeInstallation): void {
+    const dependencies = resolveRuntimeDependencies();
+    mkdirSync(root, {recursive: true});
+    copyHostRuntimeAssets(host, root);
+    const checklist = join(root, "skills/review/checklist.md");
+    if (existsSync(checklist)) {
+        const text = readFileSync(checklist, "utf8");
+        writeFileSync(checklist, host.name === "codex" ? applyPathRewrites(text, host) : claudeRuntimePaths(text, root));
+    }
+    const runtimeModules = join(root, "node_modules");
+    rmSync(runtimeModules, {recursive: true, force: true});
+    for (const [name, packageRoot] of dependencies) {
+        const target = join(runtimeModules, name);
         mkdirSync(dirname(target), {recursive: true});
         cpSync(packageRoot, target, {
             recursive: true,
@@ -352,17 +382,11 @@ function copyRuntimeDependencies(targetRoot: string): void {
              */
             filter: (source) => !relative(packageRoot, source).split(sep).includes("node_modules"),
         });
-
-        const manifest = JSON.parse(readFileSync(packageJson, "utf8")) as {
-            dependencies?: Record<string, string>;
-            optionalDependencies?: Record<string, string>;
-        };
-        const requester = createRequire(packageJson);
-        queue.push(
-            ...Object.keys(manifest.dependencies ?? {}).map((name) => ({name, requester, optional: false})),
-            ...Object.keys(manifest.optionalDependencies ?? {}).map((name) => ({name, requester, optional: true})),
-        );
     }
+    const manifest = join(root, "package.json");
+    rmSync(manifest, {recursive: true, force: true});
+    copyRuntimeAsset(join(REPO_ROOT, "package.json"), manifest, PACKAGE);
+    writeRuntimeOwnership(host, REPO_ROOT, installation);
 }
 
 /**
@@ -444,11 +468,8 @@ function assertRuntimeAvailable(host: HostConfig): void {
  * @returns 内部 Skill 名称列表
  */
 function installableClaudeSkills(): string[] {
-    return readdirSync(SKILLS_DIR, {withFileTypes: true})
-        .filter((entry) =>
-            entry.isDirectory()
-            && existsSync(join(SKILLS_DIR, entry.name, "SKILL.md")),
-        )
+    return skillDirectories(SKILLS_DIR)
+        .filter((entry) => existsSync(join(SKILLS_DIR, entry.name, "SKILL.md")))
         .map((entry) => entry.name);
 }
 
@@ -458,19 +479,7 @@ function installableClaudeSkills(): string[] {
  * @returns 内部名称和外部名称列表
  */
 function installableCodexSkills(host: HostConfig): Array<{name: string; externalName: string}> {
-    const skip = new Set(["node_modules", ".git", "dist"]);
-    return readdirSync(SKILLS_DIR, {withFileTypes: true})
-        .filter((entry) => {
-            const name = entry.name;
-            return entry.isDirectory()
-                && !name.startsWith(".")
-                && !skip.has(name)
-                && existsSync(join(SKILLS_DIR, name, "SKILL.md.tmpl"));
-        })
-        .map((entry) => ({
-            name: entry.name,
-            externalName: generatedSkillName(entry.name, host),
-        }));
+    return templateDirectories(REPO_ROOT).map(name => ({name, externalName: generatedSkillName(name, host)}));
 }
 
 /**
@@ -686,10 +695,6 @@ function installClaudeSkills(): number {
         installed++;
     }
 
-    const checklist = join(CLAUDE_RUNTIME_ROOT, "skills/review/checklist.md");
-    if (existsSync(checklist)) {
-        writeFileSync(checklist, rewriteClaudeSkill(readFileSync(checklist, "utf8")));
-    }
     rmSync(join(CLAUDE_RUNTIME_ROOT, HOST_DIR.CLAUDE_SKILLS), {recursive: true, force: true});
     if (isCurrentClaudePlugin(CLAUDE_PLUGIN_ROOT)) {
         unlinkSync(CLAUDE_PLUGIN_ROOT);
@@ -757,10 +762,7 @@ function installClaude(host: HostConfig): void {
             + `(refused: ${recovery.refused}, stale: ${recovery.stale})`,
         );
     }
-    mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
-    copyHostRuntimeAssets(host, CLAUDE_RUNTIME_ROOT);
-    copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
-    writeRuntimeOwnership(host, REPO_ROOT, installation);
+    installRuntime(host, CLAUDE_RUNTIME_ROOT, installation);
     const installed = installClaudeSkills();
     if (stripOwnedClaudeHooks(settings, CLAUDE_RUNTIME_ROOT) > 0) {
         writeSettings(settings);
@@ -819,12 +821,12 @@ function installGeneratedHost(host: HostConfig): void {
             cwd: REPO_ROOT,
             env: {
                 ...process.env,
-                PARAX_GENERATED_ROOT: buildRoot,
-                PARAX_HOST: host.name,
+                [BUILD_ENV.GENERATED_ROOT]: buildRoot,
+                [BUILD_ENV.HOST]: host.name,
                 ...(agy ? {
-                    PARAX_AGY_INSTALL_RUNTIME_ROOT: root,
-                    PARAX_AGY_INSTALL_SKILLS_ROOT: hostSkills,
-                } : {PARAX_CODEX_INSTALL_SKILLS_ROOT: hostSkills}),
+                    [BUILD_ENV.AGY_INSTALL_RUNTIME_ROOT]: root,
+                    [BUILD_ENV.AGY_INSTALL_SKILLS_ROOT]: hostSkills,
+                } : {[BUILD_ENV.CODEX_INSTALL_SKILLS_ROOT]: hostSkills}),
             },
             encoding: "utf8",
             stdio: QUIET ? ["ignore", "pipe", "pipe"] : "inherit",
@@ -840,10 +842,7 @@ function installGeneratedHost(host: HostConfig): void {
             process.stderr.write(build.stderr);
         }
 
-        mkdirSync(root, {recursive: true});
-        copyHostRuntimeAssets(host, root);
-        copyRuntimeDependencies(root);
-        writeRuntimeOwnership(host, REPO_ROOT, installation);
+        installRuntime(host, root, installation);
 
         const generated = join(buildRoot, host.hostSubdir);
         if (agy) {

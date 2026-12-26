@@ -26,8 +26,7 @@ import {paraxDbPath} from "../db";
 import {isCanonicalIsoTimestamp} from "../db/records.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import {paraxStateRoot} from "../config/settings.ts";
-import {isProcessAlive as processOrGroupAlive} from "../orchestrator/runtime-process";
-import {isProcessAlive, processCommand, terminateProcessGroup} from "../platform/process.ts";
+import {isProcessAlive, processCommand, processOrGroupAlive, terminateProcessGroup} from "../platform/process.ts";
 
 // 恢复状态格式版本
 const RECOVERY_VERSION = 1 as const;
@@ -1223,6 +1222,9 @@ export async function runClaudeRecoveryWorker(
             }
             if (after.worker?.token !== token) {
                 return 0;
+            }
+            if (after.status === "failed") {
+                return 1;
             }
             if (after.status === "waiting" && after.failures > current.failures) {
                 continue;

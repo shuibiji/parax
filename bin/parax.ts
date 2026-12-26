@@ -4,7 +4,7 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 // ParaX 运行时根目录
@@ -84,6 +84,10 @@ if (import.meta.main) {
         usage(2);
     }
 
+    if (command === "setup" && !existsSync(entry)) {
+        console.error("Run parax setup through the installed launcher or bun setup.ts from the source checkout.");
+        process.exit(1);
+    }
     const result = spawnSync(process.execPath, [entry, ...(managed ? [command, ...args] : args)], {stdio: "inherit"});
     process.exit(result.status ?? 1);
 }
