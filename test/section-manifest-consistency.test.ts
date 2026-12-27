@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
-import {join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const SKILLS = join(ROOT, "skills");
@@ -42,6 +42,26 @@ describe("section manifests and generated files", () => {
             "ship",
         ]) {
             expect(CARVED, `${skill} sections/manifest.json is missing`).toContain(skill);
+        }
+    });
+
+    test("matches section templates to manifests and links every generated section from its skeleton", () => {
+        const owners = new Set<string>();
+        for (const template of new Bun.Glob("*/sections/*.md.tmpl").scanSync({cwd: SKILLS, dot: true})) {
+            const skill = dirname(dirname(template));
+            owners.add(skill);
+            const file = basename(template, ".tmpl");
+            expect(existsSync(join(SKILLS, skill, "sections", file)), `${skill}/sections/${file} is missing`)
+                .toBe(true);
+            const skeleton = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
+            expect(skeleton, skill).toContain(`sections/${file}`);
+        }
+        expect([...owners].sort()).toEqual(CARVED);
+    });
+
+    test("expands all placeholders in every generated SKILL.md", () => {
+        for (const file of new Bun.Glob("*/SKILL.md").scanSync({cwd: SKILLS, dot: true})) {
+            expect(readFileSync(join(SKILLS, file), "utf8"), file).not.toContain("{{");
         }
     });
 

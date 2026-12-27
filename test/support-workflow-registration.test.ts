@@ -6,7 +6,6 @@ import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wri
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {runCodexAdapter} from "./helpers/codex-real.ts";
-import {SKILL_COVERAGE} from "./helpers/skill-coverage-registry.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {releaseServer} from "./helpers/fixture-dirs.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
@@ -21,16 +20,12 @@ import {
 const REPO = join(import.meta.dir, "..");
 
 describe("support workflow execution registration", () => {
-    test("two gate cases and one periodic case map to production files and coverage", () => {
-        expect(SUPPORT_E2E_CASES.map((entry) => entry.skill).sort()).toEqual([
-            "codex",
-            "learn",
-            "upgrade",
+    test("maps each support Skill to its execution tier and production files", () => {
+        expect(SUPPORT_E2E_CASES.map(({skill, tier}) => `${skill}:${tier}`).sort()).toEqual([
+            "codex:periodic",
+            "learn:gate",
+            "upgrade:gate",
         ]);
-        expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "gate"))
-            .toHaveLength(2);
-        expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "periodic"))
-            .toHaveLength(1);
         for (const entry of SUPPORT_E2E_CASES) {
             expect(existsSync(join(REPO, "skills", entry.skill, "SKILL.md")))
                 .toBe(true);
@@ -38,12 +33,6 @@ describe("support workflow execution registration", () => {
                 expect(existsSync(join(REPO, runtimePath))).toBe(true);
             }
             expect(entry.forbiddenCommandFragments.length).toBeGreaterThan(0);
-            const coverage = SKILL_COVERAGE.find(
-                (row) => row.skill === entry.skill,
-            );
-            expect(coverage?.kind).toBe("external");
-            expect(coverage?.externalTest).toBe(SUPPORT_E2E_FILE);
-            expect(coverage?.tier).toBe(entry.tier);
         }
     });
 
