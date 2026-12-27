@@ -4,6 +4,9 @@
 
 import {CODEX_METADATA_FILE, type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
 
+// Codex 持久运行时目录
+const globalRoot = ".parax/runtimes/codex";
+
 // Codex Skill 生成安装和运行时配置
 const codex: HostConfig = {
     name: "codex",
@@ -12,7 +15,7 @@ const codex: HostConfig = {
     cliCommand: "codex",
     defaultModel: "gpt",
 
-    globalRoot: ".codex/parax",
+    globalRoot,
     hostSubdir: ".agents",
 
     frontmatter: {
@@ -28,7 +31,7 @@ const codex: HostConfig = {
     },
 
     pathRewrites: [
-        {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.codex/parax}"},
+        {from: "${PARAX_ROOT}", to: `\${PARAX_ROOT:-$HOME/${globalRoot}}`},
         {from: ".claude/skills", to: ".agents/skills"},
         {from: "CLAUDE.md", to: "AGENTS.md"},
     ],

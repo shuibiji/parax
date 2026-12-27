@@ -114,7 +114,7 @@ describe("Claude products exclude Codex-only content", () => {
     // Codex 专用路径
     const CODEX_ONLY = [
         ".agents/skills",
-        "PARAX_ROOT:-$HOME/.codex",
+        "PARAX_ROOT:-$HOME/.parax/runtimes/codex",
         "PARAX_SKILLS_ROOT:-$HOME/.codex",
     ];
 

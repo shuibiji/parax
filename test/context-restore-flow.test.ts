@@ -174,7 +174,7 @@ describe("context restore production flow", () => {
         }
         expect(outputs[0]).toContain("/parax:context-save list --all");
         expect(outputs[1]).toContain("$parax-context-save list --all");
-        expect(outputs[1]).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/lib/services/context-checkpoint.ts');
+        expect(outputs[1]).toContain('${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/lib/services/context-checkpoint.ts');
     });
 
     test("states selection, presentation and stopping rules without retired metadata", () => {

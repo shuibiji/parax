@@ -25,9 +25,10 @@ function fixture() {
     delete env.PARAX_STATE_ROOT;
     delete env.PARAX_ROOT;
     mkdirSync(env.TMPDIR!);
-    for (const [dir, runtime] of [[".codex", "parax"], [".parax", "agy-runtime"]] as const) {
-        mkdirSync(join(env.HOME!, dir), {recursive: true});
-        symlinkSync(ROOT, join(env.HOME!, dir, runtime), process.platform === "win32" ? "junction" : "dir");
+    const runtimes = join(env.HOME!, ".parax", "runtimes");
+    mkdirSync(runtimes, {recursive: true});
+    for (const host of ["codex", "agy"]) {
+        symlinkSync(ROOT, join(runtimes, host), process.platform === "win32" ? "junction" : "dir");
     }
     for (const args of [["init", "-q", "-b", "main"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "fixture"]]) {
         const git = spawnSync("git", args, {cwd: repo, env, encoding: "utf8"});

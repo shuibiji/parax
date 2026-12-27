@@ -312,7 +312,7 @@ describe("release archive parax doctor", () => {
         const value = fixture("upgrade-assets");
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
-        const runtime = join(value.home, ".parax/runtime");
+        const runtime = join(value.home, ".parax/runtimes/claude");
         rmSync(join(runtime, "bin/parax-upgrade.ts"));
         rmSync(join(runtime, "node_modules/@clack/core"), {recursive: true});
         const result = doctorWithoutWrites(value);
@@ -327,7 +327,7 @@ describe("release archive parax doctor", () => {
         const value = fixture("version-mismatch");
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
-        const file = join(value.home, ".parax/runtime/package.json");
+        const file = join(value.home, ".parax/runtimes/claude/package.json");
         writeFileSync(file, JSON.stringify({...JSON.parse(readFileSync(file, "utf8")), version: "0.9.0"}));
         const result = doctorWithoutWrites(value);
         expect(result.exitCode, output(result)).toBe(1);
@@ -464,7 +464,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "codex");
         expect(installed.exitCode, output(installed)).toBe(0);
         const skills = join(value.env.CODEX_HOME, "skills");
-        const source = join(value.home, ".codex/parax/codex-skills/parax-plan");
+        const source = join(value.home, ".parax/runtimes/codex/codex-skills/parax-plan");
         symlinkSync(source, join(skills, "plan"), "dir");
         const unprefixed = doctorWithoutWrites(value);
         expect(unprefixed.exitCode).toBe(1);
@@ -537,15 +537,15 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "all");
         expect(installed.exitCode, output(installed)).toBe(0);
         const suffix = process.platform === "win32" ? ".cmd" : "";
-        const claude = join(value.home, `.parax/runtime/hooks/claude/freeze-hook${suffix}`);
+        const claude = join(value.home, `.parax/runtimes/claude/hooks/claude/freeze-hook${suffix}`);
         if (process.platform === "win32") {
             rmSync(claude);
         } else {
             chmodSync(claude, 0o644);
-            chmodSync(join(value.home, ".parax/runtime/hooks/claude/careful-hook"), 0o655);
+            chmodSync(join(value.home, ".parax/runtimes/claude/hooks/claude/careful-hook"), 0o655);
         }
-        rmSync(join(value.home, `.codex/parax/hooks/codex/recovery-hook${suffix}`));
-        rmSync(join(value.home, ".parax/agy-runtime/hooks/agy/safety-hook.ts"));
+        rmSync(join(value.home, `.parax/runtimes/codex/hooks/codex/recovery-hook${suffix}`));
+        rmSync(join(value.home, ".parax/runtimes/agy/hooks/agy/safety-hook.ts"));
         const result = doctorWithoutWrites(value);
         expect(result.exitCode, output(result)).toBe(1);
         expect(result.stdout).toContain(`hooks/claude/freeze-hook${suffix}`);
@@ -597,8 +597,8 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "both");
         expect(installed.exitCode, output(installed)).toBe(0);
 
-        const claudeRuntime = join(value.home, ".parax", "runtime");
-        const codexRuntime = join(value.home, ".codex", "parax");
+        const claudeRuntime = join(value.home, ".parax", "runtimes", "claude");
+        const codexRuntime = join(value.home, ".parax", "runtimes", "codex");
         const markerPath = join(claudeRuntime, ".parax-owned.json");
         const marker = JSON.parse(readFileSync(markerPath, "utf8")) as Record<string, unknown>;
         marker.version = "0.0.0.0";
@@ -720,7 +720,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const value = fixture(`old-name-${file}`);
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
-        const path = join(value.home, ".parax/runtime", file);
+        const path = join(value.home, ".parax/runtimes/claude", file);
         writeFileSync(path, JSON.stringify({...JSON.parse(readFileSync(path, "utf8")), [key]: "parax"}));
         const result = doctorWithoutWrites(value);
         expect(result.exitCode, output(result)).toBe(1);
@@ -736,7 +736,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
         for (const hooks of [undefined, null, {Stop: {}}]) {
-            writeFileSync(join(value.home, ".parax/runtime/claude-plugin/hooks/hooks.json"), JSON.stringify({hooks}));
+            writeFileSync(join(value.home, ".parax/runtimes/claude/claude-plugin/hooks/hooks.json"), JSON.stringify({hooks}));
             const result = doctorWithoutWrites(value);
             expect(result.exitCode).toBe(1);
             expect(result.stdout).toContain("Claude Code plugin hooks are missing or invalid");
@@ -748,8 +748,8 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const value = fixture("invalid-roots");
         const installed = setup(value, "all");
         expect(installed.exitCode, output(installed)).toBe(0);
-        rmSync(join(value.home, ".parax/agy-runtime/bin/parax-upgrade.ts"));
-        rmSync(join(value.home, ".parax/runtime/bin/parax-upgrade.ts"));
+        rmSync(join(value.home, ".parax/runtimes/agy/bin/parax-upgrade.ts"));
+        rmSync(join(value.home, ".parax/runtimes/claude/bin/parax-upgrade.ts"));
         for (const key of ["GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PARAX_SKILLS_ROOT"]) {
             const result = doctorWithoutWrites({...value, env: {...value.env, [key]: "relative"}});
             expect(result.exitCode).toBe(1);
@@ -763,7 +763,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const value = fixture("newer-runtime");
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
-        const runtime = join(value.home, ".parax/runtime");
+        const runtime = join(value.home, ".parax/runtimes/claude");
         rmSync(join(runtime, "bin"), {recursive: true});
         for (const name of [".parax-owned.json", "package.json"]) {
             const path = join(runtime, name);
@@ -782,7 +782,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
         writeFileSync(
-            join(value.home, ".parax", "runtime", ".parax-owned.json"),
+            join(value.home, ".parax", "runtimes", "claude", ".parax-owned.json"),
             '{"package":"parax-skills"}\n',
         );
 
@@ -798,7 +798,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
         writeFileSync(
-            join(value.home, ".parax", "runtime", ".parax-owned.json"),
+            join(value.home, ".parax", "runtimes", "claude", ".parax-owned.json"),
             "not json\n",
         );
 
@@ -814,7 +814,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const value = fixture("partial-claude");
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
-        rmSync(join(value.home, ".parax", "runtime"), {recursive: true, force: true});
+        rmSync(join(value.home, ".parax", "runtimes", "claude"), {recursive: true, force: true});
 
         const result = doctorWithoutWrites(value);
 
@@ -825,7 +825,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
 
     test.each([true, false])("reports orphaned Claude hooks with a malformed event first: %j", (badFirst) => {
         const value = fixture(`orphaned-hooks-${badFirst}`);
-        const command = `"${join(value.home, ".parax/runtime")}"/hosts/claude/hooks/recovery-hook`;
+        const command = `"${join(value.home, ".parax/runtimes/claude")}"/hosts/claude/hooks/recovery-hook`;
         const owned = [{hooks: [{command}]}];
         const hooks = badFirst ? {PostToolUse: {}, PreToolUse: owned} : {PreToolUse: owned, PostToolUse: {}};
         writeFileSync(join(value.configDir, "settings.json"), JSON.stringify({hooks}));
@@ -840,7 +840,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const value = fixture("malformed-claude-hooks");
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
-        rmSync(join(value.home, ".parax/runtime/claude-plugin/.claude-plugin/plugin.json"));
+        rmSync(join(value.home, ".parax/runtimes/claude/claude-plugin/.claude-plugin/plugin.json"));
         for (const entries of [{}, [{hooks: "invalid"}], [{hooks: [null]}]]) {
             writeFileSync(join(value.configDir, "settings.json"), JSON.stringify({hooks: {PreToolUse: entries}}));
             const result = doctorWithoutWrites(value);
@@ -856,7 +856,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
         writeFileSync(join(value.configDir, "settings.json"), "not json\n");
-        rmSync(join(value.home, ".parax/runtime/claude-plugin/.claude-plugin/plugin.json"));
+        rmSync(join(value.home, ".parax/runtimes/claude/claude-plugin/.claude-plugin/plugin.json"));
 
         const result = doctorWithoutWrites(value);
 
@@ -885,8 +885,8 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
             join(conflict.configDir, "skills", "parax-plan", "SKILL.md"),
             "---\nname: parax-plan\n---\nforeign\n",
         );
-        mkdirSync(join(conflict.home, ".parax", "runtime"), {recursive: true});
-        writeFileSync(join(conflict.home, ".parax", "runtime", "foreign.txt"), "foreign\n");
+        mkdirSync(join(conflict.home, ".parax", "runtimes", "claude"), {recursive: true});
+        writeFileSync(join(conflict.home, ".parax", "runtimes", "claude", "foreign.txt"), "foreign\n");
 
         const conflictResult = doctorWithoutWrites(conflict);
 

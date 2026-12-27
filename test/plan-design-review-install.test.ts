@@ -53,7 +53,7 @@ function frontmatter(text: string): Record<string, unknown> {
 
 describe("plan-design-review installed host products", () => {
     test("Claude installs the complete external section and freezes runtime paths", () => {
-        const runtime = join(env.HOME, ".parax", "runtime");
+        const runtime = join(env.HOME, ".parax", "runtimes", "claude");
         const plugin = join(runtime, "claude-plugin");
         const discovery = join(env.CLAUDE_CONFIG_DIR, "skills", "parax");
         expect(realpathSync(discovery)).toBe(plugin);
@@ -72,7 +72,7 @@ describe("plan-design-review installed host products", () => {
     });
 
     test.each(["plan", "plan-review", "plan-eng-review"])("Claude preserves the shared Section installation for %s", (name) => {
-        const runtime = join(env.HOME, ".parax", "runtime");
+        const runtime = join(env.HOME, ".parax", "runtimes", "claude");
         const canonical = join(runtime, "claude-plugin", "skills", name, "sections");
         const sections = readdirSync(canonical).filter((file) => file.endsWith(".md"));
         expect(sections.length).toBeGreaterThan(0);
@@ -86,7 +86,7 @@ describe("plan-design-review installed host products", () => {
 
     test("Codex discovers inline review and exact metadata through the same installed link", () => {
         const discovered = join(env.HOME, ".codex/skills/parax-plan-design-review");
-        const canonical = join(env.HOME, ".codex/parax/codex-skills/parax-plan-design-review");
+        const canonical = join(env.HOME, ".parax/runtimes/codex/codex-skills/parax-plan-design-review");
         expect(realpathSync(discovered)).toBe(canonical);
         const text = readFileSync(join(discovered, "SKILL.md"), "utf8");
         const header = frontmatter(text);
@@ -97,7 +97,7 @@ describe("plan-design-review installed host products", () => {
         expect(text).toContain('parax-review-log.ts" write-design-outside-voices');
         expect(text).not.toContain("{{");
         expect(text).not.toContain("${PARAX_ROOT}");
-        expect(text).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-review-log.ts" write-plan-design-review');
+        expect(text).toContain('${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/bin/parax-review-log.ts" write-plan-design-review');
         const metadata = Bun.YAML.parse(readFileSync(join(discovered, "agents/openai.yaml"), "utf8"));
         expect(metadata).toEqual({
             interface: {
@@ -125,7 +125,7 @@ describe("design entry installed host products", () => {
         ]],
     ] as const) {
         test(`Claude installs ${name} Sections at their exact runtime pointers`, () => {
-            const runtime = join(env.HOME, ".parax/runtime");
+            const runtime = join(env.HOME, ".parax/runtimes/claude");
             const discovery = join(env.CLAUDE_CONFIG_DIR, "skills/parax/skills", name);
             const main = readFileSync(join(discovery, "SKILL.md"), "utf8");
             const original = frontmatter(readFileSync(join(source, "skills", name, "SKILL.md"), "utf8"));
@@ -145,7 +145,7 @@ describe("design entry installed host products", () => {
 
         test(`Codex discovers ${name} with inline Sections and matching metadata`, () => {
             const discovered = join(env.HOME, ".codex/skills", `parax-${name}`);
-            expect(realpathSync(discovered)).toBe(join(env.HOME, ".codex/parax/codex-skills", `parax-${name}`));
+            expect(realpathSync(discovered)).toBe(join(env.HOME, ".parax/runtimes/codex/codex-skills", `parax-${name}`));
             const text = readFileSync(join(discovered, "SKILL.md"), "utf8");
             expect(Object.keys(frontmatter(text))).toEqual(["name", "description"]);
             expect(frontmatter(text)["name"]).toBe(`parax-${name}`);
@@ -153,7 +153,7 @@ describe("design entry installed host products", () => {
                 expect(text).toContain(heading);
                 expect(text).not.toContain(`/sections/${file}`);
             }
-            expect(text).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-design.ts" ' + (name === 'design-html' ? 'finalized list' : name === 'design-review' ? 'audit report-finalize' : 'approval read'));
+            expect(text).toContain('${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/bin/parax-design.ts" ' + (name === 'design-html' ? 'finalized list' : name === 'design-review' ? 'audit report-finalize' : 'approval read'));
             expect(text).not.toContain("{{");
             expect(text).not.toContain("${PARAX_ROOT}");
             const metadata = Bun.YAML.parse(readFileSync(join(discovered, "agents/openai.yaml"), "utf8"));

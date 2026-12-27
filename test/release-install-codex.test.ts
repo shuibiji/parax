@@ -212,7 +212,7 @@ beforeAll(() => {
             ));
         }
         if (setupResults.every(({exitCode}) => exitCode === 0)) {
-            const runtime = join(home, ".codex", "parax");
+            const runtime = join(home, ".parax", "runtimes", "codex");
             const canonicalRoot = join(runtime, "codex-skills");
             const exposedRoot = join(env.CODEX_HOME, "skills");
             const canonicalPlan = join(canonicalRoot, "parax-plan", "SKILL.md");
@@ -304,7 +304,7 @@ describe("release archive installation selects Codex", () => {
         const rows = Object.entries(config.hooks ?? {}).flatMap(([event, entries]) => (
             entries.map((entry) => ({event, entry}))
         ));
-        const hooks = join(home, ".codex/parax/hooks/codex");
+        const hooks = join(home, ".parax/runtimes/codex/hooks/codex");
         /**
          * 返回当前平台应登记的 Codex 命令
          * @param name 包装器名称
@@ -360,13 +360,13 @@ describe("release archive installation selects Codex", () => {
     test("repair removes retired runtime files and Skill discovery links", () => {
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
         for (const relative of RETIRED_ASSETS) {
-            expect(existsSync(join(home, ".codex", "parax", relative)), relative).toBe(false);
+            expect(existsSync(join(home, ".parax", "runtimes", "codex", relative)), relative).toBe(false);
         }
         expect(readdirSync(join(env.CODEX_HOME, "skills"))).not.toContain("parax-retired");
     });
 
     test("explicit setup creates a durable runtime and flat prefixed Skill links", () => {
-        const runtimeRoot = join(home, ".codex", "parax");
+        const runtimeRoot = join(home, ".parax", "runtimes", "codex");
         for (const asset of ["assets", "bin", "hosts", "lib", "docs", "hooks", "skills"]) {
             const target = join(runtimeRoot, asset);
             expect(lstatSync(target).isSymbolicLink(), `${asset} still depends on the package cache`)
@@ -412,12 +412,12 @@ describe("release archive installation selects Codex", () => {
         expect(registrations).toEqual({plugin: false, marketplace: false});
         expect(existsSync(join(env.CODEX_HOME, "skills", "parax"))).toBe(false);
         expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
-        expect(existsSync(join(home, ".codex", "parax", "codex-marketplace"))).toBe(false);
+        expect(existsSync(join(home, ".parax", "runtimes", "codex", "codex-marketplace"))).toBe(false);
         expect(existsSync(join(installedPackage, ".agents"))).toBe(false);
     });
 
     test("the cross-Skill path guard rejects a legacy marketplace path", () => {
-        const canonicalRoot = join(home, ".codex", "parax", "codex-skills");
+        const canonicalRoot = join(home, ".parax", "runtimes", "codex", "codex-skills");
         const skillPath = join(canonicalRoot, "parax-autoplan", "SKILL.md");
         const source = readFileSync(skillPath, "utf8");
         const current = `\${PARAX_SKILLS_ROOT:-${join(env.CODEX_HOME, "skills")}}/parax-plan-review/SKILL.md`;
@@ -441,7 +441,7 @@ describe("release archive installation selects Codex", () => {
     });
 
     test("Codex selection creates no Claude runtime Skills or settings", () => {
-        expect(existsSync(join(home, ".parax", "runtime"))).toBe(false);
+        expect(existsSync(join(home, ".parax", "runtimes", "claude"))).toBe(false);
         expect(existsSync(join(home, ".claude", "skills"))).toBe(false);
         expect(existsSync(join(configDir, "settings.json"))).toBe(false);
     });
@@ -469,7 +469,7 @@ describe("release archive installation selects Codex", () => {
         const manifest = join(next, "package.json");
         writeFileSync(manifest, JSON.stringify({...JSON.parse(readFileSync(manifest, "utf8")), version: "1.0.1"}));
         const command = entry !== "rt" ? [launcher, "upgrade"]
-            : [process.execPath, join(paths.HOME, ".parax/runtime/bin/parax-upgrade.ts")];
+            : [process.execPath, join(paths.HOME, ".parax/runtimes/claude/bin/parax-upgrade.ts")];
         const upgrade = run([...command, "--version", "1.0.1", "--base-url", "http://127.0.0.1:1"], paths.HOME, paths);
         expect(upgrade.exitCode, upgrade.stderr).toBe(0);
         expect(run([launcher, "--version"], paths.HOME, paths).stdout).toBe("1.0.1\n");

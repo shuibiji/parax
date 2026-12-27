@@ -124,7 +124,7 @@ beforeAll(() => {
     configDir = join(home, ".claude");
     stateRoot = join(sandbox, "state");
     installRoot = join(sandbox, "release");
-    runtimeRoot = join(home, ".parax", "runtime");
+    runtimeRoot = join(home, ".parax", "runtimes", "claude");
     claudeInvocationMarker = join(sandbox, "claude-was-invoked");
     const packDir = join(sandbox, "pack");
     const installCwd = join(sandbox, "install-cwd");
@@ -287,7 +287,7 @@ describe("release archive installation configures Claude as a local skills-dir p
             expect(run([launcher, "--version"], box, environment).stdout.trim()).toBe(version);
             const repair = run([launcher, "setup", "--repair", "--quiet"], box, environment);
             expect(repair.exitCode, repair.stderr).toBe(0);
-            const marker = JSON.parse(readFileSync(join(environment.HOME, ".parax/runtime/.parax-owned.json"), "utf8"));
+            const marker = JSON.parse(readFileSync(join(environment.HOME, ".parax/runtimes/claude/.parax-owned.json"), "utf8"));
             expect(marker.installation).toEqual({method: "release", baseUrl: site.baseUrl});
         } finally {
             site.stop();
@@ -307,7 +307,7 @@ describe("release archive installation configures Claude as a local skills-dir p
         expect(select.exitCode, select.stderr).toBe(0);
         const repaired = run([process.execPath, cli, "setup", "--repair", "--quiet"], box, env);
         expect(repaired.exitCode, repaired.stderr).toBe(0);
-        for (const [host, runtime] of [["claude", ".parax/runtime"], ["codex", ".codex/parax"]] as const) {
+        for (const [host, runtime] of [["claude", ".parax/runtimes/claude"], ["codex", ".parax/runtimes/codex"]] as const) {
             const marker = JSON.parse(readFileSync(join(env.HOME, runtime, ".parax-owned.json"), "utf8"));
             expect(marker.installation).toEqual({method: "release", baseUrl: `https://${host}.example.test`});
         }

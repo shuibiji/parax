@@ -31,7 +31,7 @@ async function fixture(scenario: string) {
         tmpPrefix: "pu-e2e-",
     });
     const env = lifecycleEnvironment(fx.root, {PARAX_SESSION_KIND: scenario === "spawned" ? "spawned" : "interactive", PARAX_PROJECT_SLUG: "upgrade-e2e"});
-    const runtime = join(env.HOME, ".parax", "runtime");
+    const runtime = join(env.HOME, ".parax", "runtimes", "claude");
     const fakeBin = join(fx.root, "fake-bin");
     const packageRoot = join(fx.root, "release");
     const events = join(fx.root, "events.jsonl");

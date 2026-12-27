@@ -87,6 +87,10 @@ const HOME = homedir();
 const CLAUDE_RUNTIME = runtimeRoot(getHostConfig("claude"));
 // Codex 自管运行时目录
 const CODEX_RUNTIME = runtimeRoot(getHostConfig("codex"));
+// AGY 自管运行时目录
+const AGY_RUNTIME = runtimeRoot(getHostConfig("agy"));
+// 三家共用的父目录只在卸载后判空清理
+const RUNTIMES_PARENT = dirname(CLAUDE_RUNTIME);
 // 旧版 Codex 递归运行时目录
 const LEGACY_CODEX_RUNTIME = legacyCodexRuntimeRoot(HOME);
 // 旧版 Codex 插件身份
@@ -415,7 +419,7 @@ function collectTargets(options: {
     const targets: string[] = [];
     const links = new Set<string>();
     const legacyDirs = new Set<string>();
-    const agy = getHostConfig("agy");
+    const cleanupDirs: string[] = [];
     const plugin = agyPluginRoot();
     const protectedPaths = [HOME, claudeConfigDir, codexHome, hostConfigRoot("agy"), plugin, process.cwd()];
     /**
@@ -435,13 +439,18 @@ function collectTargets(options: {
         return true;
     }
     collectRuntime(plugin, "agy");
-    collectRuntime(runtimeRoot(agy), "agy");
+    // 父目录是链接时，跳过所有宿主的运行时
+    const runtimes = regularDirectory(RUNTIMES_PARENT);
+    const agyOwned = runtimes && collectRuntime(AGY_RUNTIME, "agy");
+    const claudeOwned = !agyOnly && runtimes && collectRuntime(CLAUDE_RUNTIME, "claude");
+    const codexOwned = !agyOnly && runtimes && collectRuntime(CODEX_RUNTIME, "codex");
+    if (agyOwned || claudeOwned || codexOwned) {
+        cleanupDirs.push(RUNTIMES_PARENT);
+    }
     if (agyOnly) {
-        return {targets, links, legacyDirs, legacyCodexOwned: false};
+        return {targets, links, legacyDirs, cleanupDirs, legacyCodexOwned: false};
     }
     const skills = codexSkillsRoot(codexHome);
-    const claudeOwned = collectRuntime(CLAUDE_RUNTIME, "claude");
-    const codexOwned = collectRuntime(CODEX_RUNTIME, "codex");
     const legacyCodexOwned = collectRuntime(LEGACY_CODEX_RUNTIME, "codex");
     for (const link of ownedClaudeSkills(join(claudeConfigDir, "skills"), claudeOwned)) {
         links.add(link);
@@ -476,7 +485,7 @@ function collectTargets(options: {
         });
         const pointer = join(installRoot, CURRENT_VERSION_FILE);
         const hasPointer = regularFile(pointer);
-        const wholeRoot = owned.length === versions.length && readdirSync(installRoot).every(name =>
+        const wholeRoot = installRoot !== RUNTIMES_PARENT && owned.length === versions.length && readdirSync(installRoot).every(name =>
             (name === "releases" && regularDirectory(releases)) || (name === CURRENT_VERSION_FILE && hasPointer)
         );
         const removals = wholeRoot ? [installRoot] : owned;
@@ -502,7 +511,7 @@ function collectTargets(options: {
         // 状态根是软链时只考虑经由这条链接访问的入口，不遍历目标目录
         const directory = regularDirectory(state);
         const contains = directory ? pathContains : lexicallyContains;
-        const foreign = [...new Set([CLAUDE_RUNTIME, runtimeRoot(agy), installRoot, DEFAULT_INSTALL_ROOT, dirname(launcher), skills])].filter(root =>
+        const foreign = [...new Set([RUNTIMES_PARENT, installRoot, DEFAULT_INSTALL_ROOT, dirname(launcher), skills])].filter(root =>
             contains(state, root) && pathEntryExists(root) && !targets.includes(root)
         );
         if (!foreign.length) {
@@ -510,6 +519,9 @@ function collectTargets(options: {
         } else if (directory) {
             // 安装或技能目录与状态根重合时，只清理已知的业务数据和运行记录
             const shared = foreign.some(root => pathContains(root, state));
+            if (!shared && foreign.every(root => cleanupDirs.includes(root))) {
+                cleanupDirs.push(state);
+            }
             const db = basename(paraxDbPath(state));
             const entries = shared ? [
                 db, `${db}-wal`, `${db}-shm`, "projects", "tmp", "claude-recovery", "codex-recovery",
@@ -522,7 +534,7 @@ function collectTargets(options: {
     } else if (keepState && existsSync(recoveryPaths().root)) {
         targets.push(recoveryPaths().root);
     }
-    return {targets: [...new Set([...links, ...legacyDirs, ...targets])], links, legacyDirs, legacyCodexOwned};
+    return {targets: [...new Set([...links, ...legacyDirs, ...targets])], links, legacyDirs, cleanupDirs, legacyCodexOwned};
 }
 
 /**
@@ -624,7 +636,7 @@ async function main(): Promise<void> {
     }
 
     const daemons = agyOnly ? [] : collectDaemons(stateDir);
-    const {targets, links, legacyDirs, legacyCodexOwned} = collectTargets({agyOnly, keepState, stateDir, claudeConfigDir, codexHome});
+    const {targets, links, legacyDirs, cleanupDirs, legacyCodexOwned} = collectTargets({agyOnly, keepState, stateDir, claudeConfigDir, codexHome});
     let hookCount = 0;
     if (!agyOnly) {
         hookCount = ownedHookCount(settingsPath);
@@ -640,7 +652,7 @@ async function main(): Promise<void> {
     }
 
     const preview = daemons.map((daemon) => `Stop ${daemon.label} (${daemon.stateFile})`);
-    preview.push(...targets);
+    preview.push(...targets, ...cleanupDirs.map(path => `Remove if empty: ${path}`));
     const codexEnv = legacyCodexOwned ? hostEnvironment("codex") : null;
     const pluginId = legacyCodexOwned && (codexEnv || existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME)))
         ? codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY) : null;
@@ -739,12 +751,12 @@ async function main(): Promise<void> {
             console.error(`  warning: could not update ${join(codexHome, "hooks.json")}: ${(error as Error).message}`);
         }
     }
-    for (const target of targets) {
+    for (const target of [...targets, ...cleanupDirs]) {
         try {
             if (links.has(target)) {
                 unlinkSync(target);
-            } else if (legacyDirs.has(target)) {
-                if (readdirSync(target).length > 0) {
+            } else if (legacyDirs.has(target) || cleanupDirs.includes(target)) {
+                if (!regularDirectory(target) || readdirSync(target).length > 0) {
                     continue;
                 }
                 rmdirSync(target);

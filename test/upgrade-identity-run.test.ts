@@ -54,7 +54,7 @@ function runUpgrade() {
 beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-upgrade-id-"));
     env = lifecycleEnvironment(sandbox);
-    runtimeRoot = join(env.HOME, ".parax", "runtime");
+    runtimeRoot = join(env.HOME, ".parax", "runtimes", "claude");
     server = releaseServer(sandbox);
     writeFileSync(join(sandbox, "VERSION"), PACKAGE.version);
     mkdirSync(runtimeRoot, {recursive: true});
@@ -107,7 +107,7 @@ describe("upgrade installation identity", () => {
 
     test("an invalid second host is not ignored", () => {
         stubRuntime();
-        const second = join(env.HOME, ".codex", "parax");
+        const second = join(env.HOME, ".parax", "runtimes", "codex");
         mkdirSync(second, {recursive: true});
         writeFileSync(join(second, ".parax-owned.json"), "{invalid");
         const result = runUpgrade();
@@ -118,7 +118,7 @@ describe("upgrade installation identity", () => {
 
     test("different recorded sources stop before release requests", () => {
         stubRuntime();
-        const second = join(env.HOME, ".codex", "parax");
+        const second = join(env.HOME, ".parax", "runtimes", "codex");
         mkdirSync(second, {recursive: true});
         writeFileSync(join(second, "package.json"), JSON.stringify(PACKAGE));
         writeFileSync(join(second, ".parax-owned.json"), JSON.stringify({

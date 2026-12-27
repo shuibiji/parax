@@ -29,7 +29,7 @@ const outputs = [
         host: "codex",
         body: codex.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content,
         name: "parax-checklists",
-        root: "${PARAX_ROOT:-$HOME/.codex/parax}",
+        root: "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}",
         call: "$parax-",
     },
 ];

@@ -203,7 +203,7 @@ For same-version Repair, report the version and skip the change interval.
 On downgrade, report the switch from old to new. Only after a forward PARAX_UPGRADE_OK,
 read CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout.
 Prefer the updated calling host, otherwise another updated host
-(Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`; AGY: `$HOME/.parax/agy-runtime`).
+(Claude: `$HOME/.parax/runtimes/claude`; Codex: `$HOME/.parax/runtimes/codex`; AGY: `$HOME/.parax/runtimes/agy`).
 
 Summarize only real entries in `(old, new]`. Prefer 5 to 7 user-visible changes grouped
 by theme, but do not invent extra bullets when there is less material or dress up

@@ -224,7 +224,7 @@ describe("shared atomic file operations", () => {
 describe("Claude settings", () => {
   test("legacy Hook migration waits for the settings transaction and preserves unrelated settings", async () => {
     const settingsFile = join(configDir, "settings.json");
-    const runtime = join(home, ".parax", "runtime");
+    const runtime = join(home, ".parax", "runtimes", "claude");
     const original = {
       theme: "dark",
       hooks: {
@@ -273,7 +273,7 @@ describe("Claude settings", () => {
 
   test("uninstall uses the same settings transaction and preserves foreign hooks", async () => {
     const settingsFile = join(configDir, "settings.json");
-    const runtime = join(home, ".parax", "runtime");
+    const runtime = join(home, ".parax", "runtimes", "claude");
     mkdirSync(runtime, {recursive: true});
     const original = {
       theme: "dark",

@@ -174,7 +174,7 @@ beforeAll(() => {
         return;
     }
     claudeOnlyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin));
-    claudeOnlyRepairCreatedCodex = existsSync(join(home, ".codex", "parax"));
+    claudeOnlyRepairCreatedCodex = existsSync(join(home, ".parax", "runtimes", "codex"));
 
     const codexSetup = run([cli, "setup", "--host", "codex", "--quiet"], cwd, env(fakeBin));
     if (codexSetup.exitCode !== 0) {
@@ -199,7 +199,7 @@ beforeAll(() => {
         env(fakeBin),
     );
     if (chain.exitCode === 0) {
-        upgradedCodexSkills = installedSkills(join(home, ".codex", "parax", "codex-skills"));
+        upgradedCodexSkills = installedSkills(join(home, ".parax", "runtimes", "codex", "codex-skills"));
     }
 
     afterHead = git("rev-parse", "HEAD");
@@ -219,7 +219,7 @@ afterAll(() => {
  */
 function claudePlan(): string {
     return readFileSync(
-        join(home, ".parax", "runtime", "claude-plugin", "skills", "plan", "SKILL.md"),
+        join(home, ".parax", "runtimes", "claude", "claude-plugin", "skills", "plan", "SKILL.md"),
         "utf8",
     );
 }
@@ -257,7 +257,7 @@ function installedSkills(path: string): string[] {
 function codexSafetyCount(targetHome: string): number {
     const dir = join(targetHome, ".codex");
     const hooks: Record<string, {hooks: {command: string}[]}[]> = JSON.parse(readFileSync(join(dir, "hooks.json"), "utf8")).hooks;
-    const path = join(dir, "parax/hooks/codex/safety-hook");
+    const path = join(targetHome, ".parax/runtimes/codex/hooks/codex/safety-hook");
     const safety = JSON.stringify(process.platform === "win32" ? `${path.replaceAll("\\", "/")}.cmd` : path);
     return Object.values(hooks).flat().flatMap(group => group.hooks).filter(hook => hook.command === safety).length;
 }
@@ -270,8 +270,9 @@ function codexSafetyCount(targetHome: string): number {
 function codexSkill(name: string): string {
     return readFileSync(join(
         home,
-        ".codex",
-        "parax",
+        ".parax",
+        "runtimes",
+        "codex",
         "codex-skills",
         `parax-${name}`,
         "SKILL.md",
@@ -286,8 +287,9 @@ describe("release upgrade repairs every installed host", () => {
         ).sort();
         const codexSkills = installedSkills(join(
             bothHome,
-            ".codex",
-            "parax",
+            ".parax",
+            "runtimes",
+            "codex",
             "codex-skills",
         ));
         expect(claudeSkills).toHaveLength(29);
@@ -300,14 +302,14 @@ describe("release upgrade repairs every installed host", () => {
         expect(codexSkills).toContain("parax-freeze");
         expect(codexSkills).toContain("parax-unfreeze");
         expect(codexSkills).toContain("parax-codex");
-        expect(existsSync(join(bothHome, ".parax/agy-runtime"))).toBe(false);
+        expect(existsSync(join(bothHome, ".parax/runtimes/agy"))).toBe(false);
         expect(codexSafetyCount(bothHome)).toBe(2);
     });
 
     test("ownership records the package, not a discarded per-skill selection", () => {
         for (const marker of [
-            join(bothHome, ".parax", "runtime", ".parax-owned.json"),
-            join(bothHome, ".codex", "parax", ".parax-owned.json"),
+            join(bothHome, ".parax", "runtimes", "claude", ".parax-owned.json"),
+            join(bothHome, ".parax", "runtimes", "codex", ".parax-owned.json"),
         ]) {
             const parsed = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
             expect(parsed.package).toBe(PACKAGE_NAME);
@@ -324,7 +326,7 @@ describe("release upgrade repairs every installed host", () => {
     test("repair migrates an owned legacy Codex runtime to the single discovery root", () => {
         expect(legacyRepair.exitCode, `${legacyRepair.stdout}\n${legacyRepair.stderr}`).toBe(0);
         expect(existsSync(join(legacyHome, ".codex", "skills", "parax"))).toBe(false);
-        expect(existsSync(join(legacyHome, ".codex", "parax", ".parax-owned.json"))).toBe(true);
+        expect(existsSync(join(legacyHome, ".parax", "runtimes", "codex", ".parax-owned.json"))).toBe(true);
         expect(existsSync(join(
             legacyHome,
             ".codex",
@@ -360,7 +362,7 @@ describe("release upgrade repairs every installed host", () => {
         const failureState = join(failure, "parax-state");
         const fakeBin = join(failure, "bin");
         const failedPackage = join(failureHome, ".parax", "install", "releases", REMOTE_VERSION);
-        const runtime = join(failureHome, ".parax", "runtime");
+        const runtime = join(failureHome, ".parax", "runtimes", "claude");
         const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
             name: string;
             version: string;
@@ -383,7 +385,7 @@ describe("release upgrade repairs every installed host", () => {
         writeFileSync(join(failedPackage, "setup.ts"), [
             'import {writeFileSync} from "node:fs";',
             'import {join} from "node:path";',
-            'writeFileSync(join(process.env.HOME!, ".parax", "runtime", "sentinel"), "damaged\\n");',
+            'writeFileSync(join(process.env.HOME!, ".parax", "runtimes", "claude", "sentinel"), "damaged\\n");',
             'console.error("fixture repair failed after runtime write");',
             "process.exit(1);",
             "",
@@ -403,8 +405,8 @@ describe("release upgrade repairs every installed host", () => {
 
     test("successful setup leaves ownership markers for future repairs", () => {
         for (const marker of [
-            join(home, ".parax", "runtime", ".parax-owned.json"),
-            join(home, ".codex", "parax", ".parax-owned.json"),
+            join(home, ".parax", "runtimes", "claude", ".parax-owned.json"),
+            join(home, ".parax", "runtimes", "codex", ".parax-owned.json"),
         ]) {
             const parsed = JSON.parse(readFileSync(marker, "utf8")) as {package?: unknown};
             expect(parsed.package).toBe(PACKAGE_NAME);
@@ -434,21 +436,21 @@ describe("release upgrade repairs every installed host", () => {
     test("all three repaired runtimes receive the package changelog", () => {
         const changelog = readFileSync(join(packageRoot, "CHANGELOG.md"), "utf8");
         expect(changelog).toContain(`## ${REMOTE_VERSION}\n\n- ${NEW}`);
-        for (const runtime of [join(home, ".parax", "runtime"), join(home, ".codex", "parax"), join(home, ".parax/agy-runtime")]) {
+        for (const runtime of [join(home, ".parax", "runtimes", "claude"), join(home, ".parax", "runtimes", "codex"), join(home, ".parax/runtimes/agy")]) {
             expect(existsSync(join(runtime, "CHANGELOG.md"))).toBe(true);
             expect(readFileSync(join(runtime, "CHANGELOG.md"), "utf8")).toBe(changelog);
         }
     });
 
     test("Codex runtime contains the shared skill assets named by installed skills", () => {
-        const runtime = join(home, ".codex", "parax");
+        const runtime = join(home, ".parax", "runtimes", "codex");
         const installed = [codexSkill("implement"), codexSkill("review"), codexSkill("ship")].join("\n");
 
         expect(installed).toContain(
-            "${PARAX_ROOT:-$HOME/.codex/parax}/skills/checklists/references/<name>.md",
+            "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/checklists/references/<name>.md",
         );
         expect(installed).toContain(
-            "${PARAX_ROOT:-$HOME/.codex/parax}/skills/review/checklist.md",
+            "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/review/checklist.md",
         );
         expect(existsSync(join(runtime, "skills", "checklists", "SKILL.md"))).toBe(true);
         expect(existsSync(join(runtime, "skills", "review", "checklist.md"))).toBe(true);
@@ -478,8 +480,8 @@ describe("release upgrade repairs every installed host", () => {
     test("repair removes installed question tuning and preserves user history and foreign registrations", () => {
         expect(bothSetup.exitCode, bothSetup.stderr).toBe(0);
         const isolated = env(join(sandbox, "fake-bin"), bothHome, join(sandbox, "both-state"));
-        const claude = join(bothHome, ".parax/runtime");
-        const codex = join(bothHome, ".codex/parax");
+        const claude = join(bothHome, ".parax/runtimes/claude");
+        const codex = join(bothHome, ".parax/runtimes/codex");
         const plugin = join(isolated.CLAUDE_CONFIG_DIR, "skills/parax");
         const codexSkills = join(isolated.CODEX_HOME, "skills");
         const canonical = join(codex, "codex-skills/parax-plan-tune");

@@ -16,7 +16,7 @@ const claude: HostConfig = {
     cliCommand: "claude",
     defaultModel: "claude",
 
-    globalRoot: ".parax/runtime",
+    globalRoot: ".parax/runtimes/claude",
     hostSubdir: ".claude",
 
     frontmatter: {

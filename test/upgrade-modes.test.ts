@@ -100,7 +100,7 @@ function fixture(prefix: string): Fixture {
     const fakeBin = join(sandbox, "fake-bin");
     const requests = join(sandbox, "requests");
     site = releaseServer(sandbox);
-    const runtime = join(env.HOME, ".parax", "runtime");
+    const runtime = join(env.HOME, ".parax", "runtimes", "claude");
     mkdirSync(fakeBin, {recursive: true});
     mkdirSync(runtime, {recursive: true});
     return {sandbox, env, fakeBin, calls: requests, runtime};
@@ -138,13 +138,13 @@ function writeRepair(path: string, fail = false, browserScript = BROWSER_SCRIPT)
 import {mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {isOwnedRuntimeRoot} from ${JSON.stringify(join(ROOT, "lib/platform/host-install.ts"))};
-const codex = join(process.env.HOME, ".codex", "parax");
+const codex = join(process.env.HOME, ".parax", "runtimes", "codex");
 const legacy = join(process.env.HOME, ".codex", "skills", "parax");
-const roots = [join(process.env.HOME, ".parax", "runtime"), codex]
+const roots = [join(process.env.HOME, ".parax", "runtimes", "claude"), codex]
     .filter((root) => isOwnedRuntimeRoot(root) || (root === codex && isOwnedRuntimeRoot(legacy)));
 for (const runtime of roots) {
     mkdirSync(runtime, {recursive: true});
-    const host = runtime.endsWith("runtime") ? "claude" : "codex";
+    const host = runtime === codex ? "codex" : "claude";
     const version = process.env.FAKE_REPAIR_CASE === "old-version" ? ${JSON.stringify(PACKAGE.version)} : (await Bun.file(join(import.meta.dir, "package.json")).json()).version;
     writeFileSync(join(runtime, "package.json"), JSON.stringify({
         name: process.env.FAKE_REPAIR_CASE === "wrong-package" ? "another-package" : ${JSON.stringify(PACKAGE.name)},
@@ -183,7 +183,7 @@ if (process.env.PARAX_INSTALL_METHOD !== "git" || process.env.PARAX_INSTALL_SOUR
     throw new Error("unexpected Git repair invocation");
 }
 const manifest = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
-const runtime = join(process.env.HOME, ".parax", "runtime");
+const runtime = join(process.env.HOME, ".parax", "runtimes", "claude");
 mkdirSync(runtime, {recursive: true});
 writeFileSync(join(runtime, "package.json"), JSON.stringify(manifest));
 writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
@@ -295,7 +295,7 @@ function gitSource(fx: Fixture, failRepair = false): {source: string; oldHead: s
  * @param legacy 是否写入旧版安装目录
  */
 function secondRuntime(fx: Fixture, version: string, legacy = false): string {
-    const root = legacy ? join(fx.env.HOME, ".codex", "skills", "parax") : join(fx.env.HOME, ".codex", "parax");
+    const root = legacy ? join(fx.env.HOME, ".codex", "skills", "parax") : join(fx.env.HOME, ".parax", "runtimes", "codex");
     mkdirSync(root, {recursive: true});
     const marker = JSON.parse(readFileSync(join(fx.runtime, ".parax-owned.json"), "utf8"));
     writeFileSync(join(root, "package.json"), JSON.stringify({name: PACKAGE.name, version}));
@@ -309,7 +309,7 @@ function secondRuntime(fx: Fixture, version: string, legacy = false): string {
  * @param fx 升级夹具
  */
 function backups(fx: Fixture): string[] {
-    return [join(fx.env.HOME, ".parax"), join(fx.env.HOME, ".codex"), join(fx.env.HOME, ".codex", "skills")].flatMap((parent) =>
+    return [join(fx.env.HOME, ".parax", "runtimes"), join(fx.env.HOME, ".codex", "skills")].flatMap((parent) =>
         existsSync(parent) ? readdirSync(parent).filter((name) => name.includes(".parax-upgrade-backup-")).map((name) => join(parent, name)) : []);
 }
 
@@ -727,7 +727,7 @@ describe("installation-mode preserving upgrade", () => {
         try {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             const legacy = secondRuntime(fx, "0.9.0", true);
-            const current = join(fx.env.HOME, ".codex", "parax");
+            const current = join(fx.env.HOME, ".parax", "runtimes", "codex");
             if (layout === "current-and-legacy") {
                 secondRuntime(fx, PACKAGE.version);
             }
@@ -762,7 +762,7 @@ describe("installation-mode preserving upgrade", () => {
             expect(result.exitCode, result.stderr).toBe(0);
             expect(result.stdout).toContain("PARAX_UPGRADE_OK");
             expect(readFileSync(join(legacy, "keep.txt"), "utf8")).toBe("unowned\n");
-            expect(existsSync(join(fx.env.HOME, ".codex", "parax"))).toBe(false);
+            expect(existsSync(join(fx.env.HOME, ".parax", "runtimes", "codex"))).toBe(false);
         } finally {
             rmSync(fx.sandbox, {recursive: true, force: true});
         }
@@ -802,7 +802,7 @@ describe("installation-mode preserving upgrade", () => {
         try {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             const legacy = secondRuntime(fx, "0.9.0", true);
-            const current = join(fx.env.HOME, ".codex", "parax");
+            const current = join(fx.env.HOME, ".parax", "runtimes", "codex");
             if (layout === "current-and-legacy") {
                 secondRuntime(fx, PACKAGE.version);
             }
@@ -883,7 +883,7 @@ describe("installation-mode preserving upgrade", () => {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             secondRuntime(fx, PACKAGE.version);
             prepareRelease(fx);
-            const result = run(fx, failFilesystem(fx, "cpSync", 'String(args[0]).includes(sep + ".codex" + sep)'));
+            const result = run(fx, failFilesystem(fx, "cpSync", 'String(args[0]).endsWith(sep + "runtimes" + sep + "codex")'));
             expect(existsSync(join(fx.sandbox, "FAULT_APPLIED"))).toBe(true);
             expect(result.exitCode).not.toBe(0);
             expect(existsSync(join(fx.env.TMPDIR, "REPAIR_APPLIED"))).toBe(false);
@@ -934,7 +934,7 @@ describe("installation-mode preserving upgrade", () => {
             writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
             const second = secondRuntime(fx, PACKAGE.version);
             prepareRelease(fx);
-            const result = run(fx, failFilesystem(fx, "rmSync", 'String(args[0]).includes(sep + ".codex" + sep) && String(args[0]).includes(".parax-upgrade-backup-")'));
+            const result = run(fx, failFilesystem(fx, "rmSync", 'String(args[0]).includes(sep + "runtimes" + sep + ".codex.parax-upgrade-backup-")'));
             expect(existsSync(join(fx.sandbox, "FAULT_APPLIED"))).toBe(true);
             expect(result.exitCode, result.stderr).toBe(0);
             expect(result.stdout).toContain("PARAX_UPGRADE_OK");

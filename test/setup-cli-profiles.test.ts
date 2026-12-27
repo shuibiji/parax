@@ -109,7 +109,7 @@ function codexHome(config?: string): string {
  * @returns 模型补充规则标题里的类别，没有时为 null
  */
 function generatedCodexModel(home: string): string | null {
-    const skill = readFileSync(join(home, ".codex", "parax", "codex-skills", "parax-review", "SKILL.md"), "utf8");
+    const skill = readFileSync(join(home, ".parax", "runtimes", "codex", "codex-skills", "parax-review", "SKILL.md"), "utf8");
     return skill.match(/^## Model-Specific Behavioral Patch \(([a-z0-9.-]+)\)$/m)?.[1] ?? null;
 }
 
@@ -170,7 +170,7 @@ describe("non-interactive Setup", () => {
         const result = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx);
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("refusing to replace foreign Claude plugin");
-        expect(existsSync(join(fx.home, ".parax/runtime"))).toBe(false);
+        expect(existsSync(join(fx.home, ".parax/runtimes/claude"))).toBe(false);
         expect(existsSync(entry)).toBe(true);
         expect(readFileSync(join(plugin, "local.txt"), "utf8")).toBe("personal");
     });
@@ -195,7 +195,7 @@ describe("non-interactive Setup", () => {
         const dir = join(fx.home, ".claude");
         mkdirSync(dir);
         const file = join(dir, "settings.json");
-        const command = `"${join(fx.home, ".parax/runtime")}"/hosts/claude/hooks/freeze-hook`;
+        const command = `"${join(fx.home, ".parax/runtimes/claude")}"/hosts/claude/hooks/freeze-hook`;
         writeFileSync(file, JSON.stringify({theme: "dark", hooks: {PreToolUse: [{hooks: [{command}]}]}}));
         const result = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx);
         expect(result.exitCode, result.stderr).toBe(0);
@@ -240,7 +240,7 @@ describe("non-interactive Setup", () => {
         const failed = runSetup(args, BROWSER_EXECUTABLE, {}, fx);
         expect(failed.exitCode).toBe(1);
         expect(failed.stderr).toContain("JSON");
-        const runtime = join(fx.home, ".parax/runtime");
+        const runtime = join(fx.home, ".parax/runtimes/claude");
         expect(existsSync(runtime)).toBe(false);
         expect(existsSync(join(dir, "skills/parax"))).toBe(false);
         writeFileSync(settings, "{}");
@@ -267,7 +267,7 @@ describe("non-interactive Setup", () => {
         const fx = fixture();
         const dir = join(fx.home, ".claude");
         const file = join(dir, "settings.json");
-        const runtime = join(fx.home, ".parax", "runtime");
+        const runtime = join(fx.home, ".parax", "runtimes", "claude");
         const keep = [
             null,
             {type: "prompt", prompt: "Review"},
@@ -360,7 +360,7 @@ describe("non-interactive Setup", () => {
             stdout: "pipe",
             stderr: "pipe",
         });
-        const runtimeFile = join(fx.home, ".parax", "runtime", "bin", "parax.ts");
+        const runtimeFile = join(fx.home, ".parax", "runtimes", "claude", "bin", "parax.ts");
         let exited = false;
         void child.exited.then(() => { exited = true; });
         try {
@@ -404,7 +404,7 @@ describe("non-interactive Setup", () => {
 
     test("refuses to downgrade a newer owned runtime before changing files",() => {
         const fx = fixture();
-        const runtime = join(fx.home,".parax","runtime");
+        const runtime = join(fx.home,".parax","runtimes","claude");
         mkdirSync(runtime,{recursive: true});
         writeFileSync(join(runtime,"package.json"),JSON.stringify({
             name: "parax-skills",
@@ -699,7 +699,7 @@ describe("Codex model selection", () => {
             const result = runCodexSetup([...args], codexHome());
             expect(result.exitCode).not.toBe(0);
             expect(result.stderr).toContain(message);
-            expect(existsSync(join(result.home, ".codex", "parax"))).toBe(false);
+            expect(existsSync(join(result.home, ".parax", "runtimes", "codex"))).toBe(false);
         }
     }, 30_000);
 

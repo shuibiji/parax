@@ -57,7 +57,7 @@ function block(product: string, marker: string): string {
 function fixture(host: typeof HOSTS[number]) {
     const root = mkdtempSync(join(tmpdir(), "parax config "));
     roots.push(root);
-    const runtime = host === "agy" ? join(root, ".parax", "agy-runtime") : join(root, ".codex", "parax");
+    const runtime = join(root, ".parax", "runtimes", host);
     const calls = join(root, "branch.jsonl");
     const repo = join(root, "project");
     const cwd = join(repo, "src");

@@ -145,7 +145,7 @@ describe("production setup host behavior", () => {
     test("an inherited PARAX_HOST does not count as an explicit setup choice", () => {
         expect(inheritedHostResult.exitCode).toBe(1);
         expect(inheritedHostResult.stderr).toContain("--host auto found no supported host CLI");
-        expect(existsSync(join(inheritedHostHome, ".parax", "runtime"))).toBe(false);
+        expect(existsSync(join(inheritedHostHome, ".parax", "runtimes", "claude"))).toBe(false);
     });
 
     if (process.platform === "linux") {
@@ -170,11 +170,11 @@ describe("production setup host behavior", () => {
                 TEST_BROWSER: BROWSER_EXECUTABLE,
             });
             expect(result.exitCode, result.stderr).toBe(0);
-            expect(existsSync(join(home, ".codex", "parax"))).toBe(false);
+            expect(existsSync(join(home, ".parax", "runtimes", "codex"))).toBe(false);
             expect(existsSync(invoked)).toBe(false);
             expect(result.stdout).toContain("Claude Code: ready");
             const hooks = JSON.parse(readFileSync(join(home, ".claude/skills/parax/hooks/hooks.json"), "utf8"));
-            expect(hooks.hooks.Stop[0].hooks[0].command).toBe(`"${join(home, ".parax/runtime")}"/hooks/claude/recovery-hook`);
+            expect(hooks.hooks.Stop[0].hooks[0].command).toBe(`"${join(home, ".parax/runtimes/claude")}"/hooks/claude/recovery-hook`);
         });
     }
 

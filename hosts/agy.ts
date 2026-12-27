@@ -4,6 +4,9 @@
 
 import {type HostConfig, RUNTIME_ASSETS} from "../scripts/host-config.ts";
 
+// AGY 持久运行时目录
+const globalRoot = ".parax/runtimes/agy";
+
 // 原生插件同时提供 Skill、路由和 Hook
 const agy: HostConfig = {
     name: "agy",
@@ -12,7 +15,7 @@ const agy: HostConfig = {
     cliCommand: "agy",
     defaultModel: "gemini",
 
-    globalRoot: ".parax/agy-runtime",
+    globalRoot,
     hostSubdir: ".gemini/config/plugins/parax",
 
     frontmatter: {
@@ -23,7 +26,7 @@ const agy: HostConfig = {
         generateMetadata: false,
     },
     pathRewrites: [
-        {from: "${PARAX_ROOT}", to: "${PARAX_ROOT:-$HOME/.parax/agy-runtime}"},
+        {from: "${PARAX_ROOT}", to: `\${PARAX_ROOT:-$HOME/${globalRoot}}`},
         {from: ".claude/skills", to: ".gemini/config/plugins/parax/skills"},
         {from: "CLAUDE.md", to: "AGENTS.md"},
     ],

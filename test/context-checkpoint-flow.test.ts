@@ -206,7 +206,7 @@ describe("Context Save entry", () => {
         }
         expect(claude).toContain("/parax:context-restore");
         expect(codex).toContain("$parax-context-restore");
-        expect(codex).toContain('bun "${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-context-checkpoint.ts" save');
+        expect(codex).toContain('bun "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/bin/parax-context-checkpoint.ts" save');
     });
 
     test.each(["claude", "codex"] as const)("%s startup and checkpoint commands use the same project", (host) => {

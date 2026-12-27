@@ -361,7 +361,7 @@ describe("Codex careful hook", () => {
         const event = {session_id: "session-a", turn_id: "turn-a", cwd: sandbox};
         const env = {...process.env, HOME: sandbox, USERPROFILE: sandbox, PARAX_STATE_ROOT: stateRoot,
             PARAX_SUPERVISED_JOB_ID: undefined};
-        const skill = join(sandbox, ".codex/parax/codex-skills/parax-review");
+        const skill = join(sandbox, ".parax/runtimes/codex/codex-skills/parax-review");
         mkdirSync(skill, {recursive: true});
         writeFileSync(join(skill, "SKILL.md"), "# Review\n");
         const hook = join(ROOT, "hooks/codex/recovery-hook");

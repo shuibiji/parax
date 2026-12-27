@@ -113,7 +113,7 @@ describe("validateAllConfigs", () => {
         const errors = validateAllConfigs([first, second]).join("\n");
         expect(errors).toContain("Duplicate name 'claude'");
         expect(errors).toContain("Duplicate hostSubdir '.claude'");
-        expect(errors).toContain("Duplicate globalRoot '.parax/runtime'");
+        expect(errors).toContain("Duplicate globalRoot '.parax/runtimes/claude'");
     });
 
     test("prefixes single-config errors with the host name", () => {
@@ -144,7 +144,7 @@ describe("entry points with an invalid host config", () => {
             const env = lifecycleEnvironment(sandbox);
             const installed = [
                 join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "SKILL.md"),
-                join(env.HOME, ".parax", "runtime", "VERSION"),
+                join(env.HOME, ".parax", "runtimes", "claude", "VERSION"),
             ];
             for (const file of installed) {
                 mkdirSync(dirname(file), {recursive: true});

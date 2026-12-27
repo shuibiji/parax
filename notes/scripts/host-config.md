@@ -13,7 +13,7 @@
 字段按用途分：
 
 - 身份：`name`、`displayName`、`cliCommand`、`defaultModel`、`skillPrefix`（Claude `/parax:`、Codex `$parax-`、AGY `/parax-`）
-- 路径：`globalRoot` 相对用户主目录；生成 Skill 时，`hostSubdir` 相对输出根目录
+- 路径：`globalRoot` 相对用户主目录，Claude、Codex 和 AGY 分别用 `.parax/runtimes/claude`、`.parax/runtimes/codex` 和 `.parax/runtimes/agy`；生成 Skill 时，`hostSubdir` 相对输出根目录
 - 生成：`frontmatter`（保留或删除字段、描述长度上限及超限处理）、`generation`（`generateMetadata` 决定是否写出 `agents/openai.yaml`；`metadataFormat` 供体检查找元数据文件）、`pathRewrites`
 - 运行时：`runtimeRoot`（`globalSymlinks`）
 - 安装：`install`（`prefixable`、相对用户主目录的 `globalSkillRoot`、`linkingStrategy`）
@@ -74,7 +74,7 @@
 | `install.globalSkillRoot` 没提供 | 跳过这一项 | 同上 | Claude 配置不带该字段也通过 |
 | 路径字段为空（包括提供了空的 `install.globalSkillRoot`）或含非法字符 | 记错 | 同上 | `test/host-config.test.ts`：拒绝空路径和非法字符 |
 | frontmatter 模式超出 `allowlist` 或 `denylist`，或安装方式超出 `real-dir-symlink` 或 `symlink-generated` | 记错 | `validateHostConfig` | `test/host-config.test.ts`：拒绝未知模式和安装方式 |
-| AGY | 运行时 `.parax/agy-runtime`，插件 `.gemini/config/plugins/parax`，默认 `gemini`，使用独立合著者署名 | `hosts/agy.ts` | `test/host-docs.test.ts`、`test/gen-co-author-trailer.test.ts`、`test/agy-generation.test.ts` |
+| AGY | 运行时 `.parax/runtimes/agy`，插件 `.gemini/config/plugins/parax`，默认 `gemini`，使用独立合著者署名 | `hosts/agy.ts` | `test/host-docs.test.ts`、`test/gen-co-author-trailer.test.ts`、`test/agy-generation.test.ts` |
 | 构建入口生成非 Claude 宿主前配置有错 | 逐条打印 `host-config [<宿主名>]: <错误>`，以 1 结束 | `scripts/gen-skill-docs.ts`，见[构建入口](gen-skill-docs.md#flow) | `test/host-config.test.ts` 核对错误数组；`test/gen-skill-docs.test.ts` 核对打印和退出 |
 | 全部宿主一起校验 | 没有错误 | `validateAllConfigs` | `test/host-config.test.ts`：已注册宿主一起通过 |
 | `name`、`hostSubdir` 或 `globalRoot` 重复 | 记错，写明两个宿主 | 同上 | `test/host-config.test.ts`：报告三种重复 |

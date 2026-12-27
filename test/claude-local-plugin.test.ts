@@ -155,7 +155,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
     test("the plugin exposes all internal Skill names without flat Claude registrations", () => {
         expect(lstatSync(pluginRoot).isSymbolicLink()).toBe(true);
         expect(resolve(dirname(pluginRoot), readlinkSync(pluginRoot)))
-            .toBe(join(home, ".parax", "runtime", "claude-plugin"));
+            .toBe(join(home, ".parax", "runtimes", "claude", "claude-plugin"));
 
         const skills = readdirSync(join(pluginRoot, "skills")).sort();
         expect(skills).toHaveLength(29);

@@ -45,7 +45,8 @@ interface HookFixture {
 beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-codex-hooks-lifecycle-"));
     codexHome = join(sandbox, ".codex");
-    runtimeRoot = join(codexHome, "parax");
+    mkdirSync(codexHome);
+    runtimeRoot = join(sandbox, ".parax", "runtimes", "codex");
     mkdirSync(runtimeRoot, {recursive: true});
 });
 

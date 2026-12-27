@@ -443,8 +443,10 @@ policy:
  * @returns 路径改写后的文档
  */
 export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig): string {
-    const skillsRoot = hostConfig.install.globalSkillRoot
-        ?? hostConfig.globalRoot.split("/").slice(0, -1).join("/");
+    const skillsRoot = hostConfig.install.globalSkillRoot;
+    if (!skillsRoot) {
+        return content;
+    }
     return content.replace(
         /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md(?![\w/~-]|\.\w)/g,
         (_match, skill: string) =>

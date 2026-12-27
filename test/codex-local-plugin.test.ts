@@ -250,7 +250,7 @@ esac
             const result = run([process.execPath, join(ROOT, "setup.ts"), "--repair", "--quiet"], root,
                 {...env, PATH: PATH_WITHOUT_CODEX});
             expect(result.exitCode, result.stderr).toBe(0);
-            expect(existsSync(join(env.CODEX_HOME, "parax", ".parax-owned.json"))).toBe(true);
+            expect(existsSync(join(env.HOME, ".parax", "runtimes", "codex", ".parax-owned.json"))).toBe(true);
             expect(existsSync(runtime)).toBe(false);
         } finally {
             rmSync(root, {recursive: true, force: true});

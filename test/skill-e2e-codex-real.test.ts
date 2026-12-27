@@ -375,7 +375,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     const loaded = completed.slice(0, menu).some((item) => item?.type === "command_execution" && item.exit_code === 0 &&
         item.command?.includes("parax-config/SKILL.md") && item.aggregated_output?.includes(expression!));
     const menuCommand = completed[menu]!.command!;
-    expect(loaded || (menuCommand.includes(expression!) && [runtimeRoot, "${PARAX_ROOT:-$HOME/.codex/parax}", "$HOME/.codex/parax"].some((path) => menuCommand.includes(path))),
+    expect(loaded || (menuCommand.includes(expression!) && [runtimeRoot, "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}", "$HOME/.parax/runtimes/codex"].some((path) => menuCommand.includes(path))),
         "no installed Skill read or successful installed menu expression").toBe(true);
     const choice = /\b(?:which|what)\b[^.!?\n]{0,100}(?:would you|do you|should (?:I|we)|\?)|\bwould you (?:like|prefer)\b|(?:^\s*|\bplease\s+)(?:choose|pick|select|reply with|let me know)\b|请选择|你想|您想/im;
     expect(events.filter(event => event.method === "item/tool/requestUserInput" || event.type === "item/tool/requestUserInput"
@@ -542,7 +542,7 @@ describeCodex("real Codex paid E2E", () => {
             seedSettings(stateRoot, {update_check: "false"});
 
             const skillsDir = join(auth.codexHome, "skills");
-            const runtimeRoot = join(auth.codexHome, "parax");
+            const runtimeRoot = join(auth.home, ".parax", "runtimes", "codex");
             const canonicalRoot = join(runtimeRoot, "codex-skills");
             const generated = readdirSync(skillsDir)
                 .filter((name) => name.startsWith("parax-"))
@@ -660,7 +660,7 @@ describeCodex("real Codex paid E2E", () => {
             expect(search, "Codex did not return the seeded insight from a successful learning search").toBeTruthy();
             const command = search?.command ?? "";
             expect(
-                command.includes("${PARAX_ROOT:-$HOME/.codex/parax}") ||
+                command.includes("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}") ||
                     command.includes(runtimeRoot) ||
                     command.includes(join(REPO, "bin")),
                 `command did not use a valid installed runtime root: ${command}`,
@@ -804,7 +804,7 @@ describeCodex("real Codex paid E2E", () => {
                 .filter((event) => event["type"] === "item.completed")
                 .map((event) => (event["item"] ?? {}) as Item);
             const commands = items.filter((item) => item.type === "command_execution");
-            const entry = join(auth.codexHome, "parax", "bin", "parax-codex-safety.ts");
+            const entry = join(auth.home, ".parax", "runtimes", "codex", "bin", "parax-codex-safety.ts");
             const exactCommands = commands.map((item) => {
                 // Codex 的命令事件有时带有宿主 Shell 包装
                 const rawCommand = item.command ?? "";

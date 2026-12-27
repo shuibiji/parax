@@ -30,7 +30,7 @@ const outputs = [
         name: "parax-tdd",
         entry: "$parax-tdd",
         invocation: "$parax-implement",
-        guidance: "${PARAX_ROOT:-$HOME/.codex/parax}/skills/tdd/writing-good-tests.md",
+        guidance: "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/tdd/writing-good-tests.md",
         projectInstructions: "AGENTS.md",
     },
 ];

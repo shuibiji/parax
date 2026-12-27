@@ -131,7 +131,7 @@ Body text here.
         expect(generatedSkillName("upgrade", getHostConfig("claude"))).toBe("parax-upgrade");
         const rewritten = applyPathRewrites("run ${PARAX_ROOT}/bin/x.ts now", codex);
         expect(rewritten).not.toContain("${PARAX_ROOT}/bin/x.ts");
-        expect(rewritten).toContain("PARAX_ROOT:-$HOME/.codex/parax");
+        expect(rewritten).toContain("PARAX_ROOT:-$HOME/.parax/runtimes/codex");
     });
 
     test("Claude invocation rewriting namespaces skills without changing script paths", () => {
@@ -312,7 +312,7 @@ describe("external host end-to-end build", () => {
             expect(content).toContain("AUTO-GENERATED");
             expect(content).toContain("name: parax-plan");
             expect(content).not.toContain("${PARAX_ROOT}/");
-            expect(content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}");
+            expect(content).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}");
             expect(content).toContain("invoke $parax-plan");
             expect(content).not.toContain("/parax:plan");
             const openAIPath = join(

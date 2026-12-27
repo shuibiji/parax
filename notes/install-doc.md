@@ -59,7 +59,7 @@ irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
 
 Setup 和 CLI 启动 Bun 子进程时使用 `process.execPath`。浏览器安装从包内运行 `node_modules/playwright/cli.js install chromium`；Windows 浏览器探针缺 Node 时照实报错。Setup、Doctor、Uninstall 判断受管路径时采用本机路径分隔符。安装与卸载使用 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}` 和 `${CODEX_HOME:-$HOME/.codex}`，拒绝相对写入根。Codex 的 Hooks 位于配置根，Skills 优先取显式 `PARAX_SKILLS_ROOT`，缺省取配置根下的 `skills`。Setup 通过 `PARAX_CODEX_INSTALL_SKILLS_ROOT` 把实际发现目录交给生成器，安装正文中的跨技能引用优先取运行时 `PARAX_SKILLS_ROOT`，缺省用该发现目录。写 Claude `hooks.json` 时先解析再序列化，保留 Windows 路径的含义。
 
-三家分别在 `~/.parax/runtime`、`~/.codex/parax` 和 `~/.parax/agy-runtime` 安装持久运行时，各交付 29 个技能。AGY 插件目录为 `${GEMINI_HOME:-$HOME/.gemini}/config/plugins/parax`。显式设置 `GEMINI_HOME` 时须用绝对路径。Setup 把最终运行时目录和插件的 `skills` 目录以绝对路径传给 `gen-skill-docs.ts`（`PARAX_AGY_INSTALL_RUNTIME_ROOT`、`PARAX_AGY_INSTALL_SKILLS_ROOT`），按[生成合同](scripts/gen-skill-docs.md#purpose)先替换再分块。生成的 AGY 文档和 `hooks.json` 命令中的 Windows 路径统一使用正斜杠 `/`。入口正文最多 24,000 字节，整份入口和每个分块各至多 46,080 字节、800 行。
+Claude、Codex 和 AGY 分别在 `~/.parax/runtimes/claude`、`~/.parax/runtimes/codex` 和 `~/.parax/runtimes/agy` 安装持久运行时，各交付 29 个技能。每家在自己的目录内记录归属，`PARAX_STATE_ROOT` 只指定业务状态的位置。AGY 插件目录为 `${GEMINI_HOME:-$HOME/.gemini}/config/plugins/parax`。显式设置 `GEMINI_HOME` 时须用绝对路径。Setup 把最终运行时目录和插件的 `skills` 目录以绝对路径传给 `gen-skill-docs.ts`（`PARAX_AGY_INSTALL_RUNTIME_ROOT`、`PARAX_AGY_INSTALL_SKILLS_ROOT`），按[生成合同](scripts/gen-skill-docs.md#purpose)先替换再分块。生成的 AGY 文档和 `hooks.json` 命令中的 Windows 路径统一使用正斜杠 `/`。入口正文最多 24,000 字节，整份入口和每个分块各至多 46,080 字节、800 行。
 
 Claude 插件与运行时的 29 个入口及分段共用替换了 `${PARAX_ROOT}` 的正文。运行时的 `skills/review/checklist.md` 存在时也替换该路径。安装迁移和卸载只摘受管顶层链接，不沿外来链接清理。真实旧目录只摘指向 ParaX 包的 `SKILL.md` 链接，空了才删目录。平铺目录里的用户资料保留；`parax` 插件位有旁文件时，安装预检报冲突，保留原目录。
 
@@ -70,6 +70,8 @@ AGY Setup 直接铺设 `plugin.json`、`hooks.json`、`rules/AGENTS.md` 和 `ski
 Doctor 逐家核对运行时 `package.json` 版本和归属标记，失配时报出两者。检查项含 `bin/parax-upgrade.ts`、`@clack/core` 和各家技能，AGY 还要检查入口引用的正文分块。Codex 配置按登记表匹配条数和总数报告，当前为 8 种事件、9 条命令；信任状态另由用户在 `/hooks` 查看。AGY 检查插件清单、4 组原生 Hook、路由文件及 CLI，缺 CLI 给出提醒。`parax recovery status`、`parax recovery cancel <session-id>` 均接受 `--host claude|codex|agy`。省略或指定 `claude` 时管理 Claude 恢复任务；`codex` 查询或撤销会话诊断。AGY 由 Hook 在当前会话内恢复，`status` 返回开关、`inline_hook` 模式和空队列，`cancel` 返回 `cancelled: false` 和原因，退出码为 1。未知宿主退出码为 2。
 
 `parax --version` 和 `parax -v` 打印当前运行的包版本。`parax doctor` 检查宿主归属、Runtime、技能、钩子和运行能力，区分未安装、健康和实际故障，可修复的故障提示 `parax setup --repair`。`parax uninstall` 沿用预览与确认，`--force` 跳过确认。`--host agy` 只移除归属已核实的 AGY 插件和运行时，保留其他宿主、启动器、安装目录和业务状态。状态目录包含 Gemini 或 Codex 配置时，拒绝整目录删除，提示 `--keep-state`。全卸载清理三家受管 Runtime、技能和钩子时，另行移除安装目录与带所有权标记的启动器；普通卸载清理业务状态，`--keep-state` 留下业务状态。两者都沿实际受管安装位置清理，保留无标记的启动器、Git 源码和共享 Bun。自定义安装根下只清理包名、版本与 `releases/<ver>` 匹配且没有 `.git` 的版本目录和受管指针，保留同目录的其他内容。Windows 文件被占用时报告原路径和错误，退出非零。
+
+卸载按各宿主目录内的 `.parax-owned.json` 核对宿主名。公共父目录 `~/.parax/runtimes/` 是符号链接或目录联接时，保留链接并跳过其下的运行时。清理默认状态时逐项处理，避开整个公共父目录，保留未认领的目录、用户文件和升级备份。预览单列有条件删除的目录。状态根下保留的子树都在本轮判空清单中时，才将独立状态根列入清单。取消时不写入。删除受管运行时后，即使指定 `--host agy`、`--keep-state` 或自定义状态根，也只在公共父目录是空的普通目录时删除它。全量卸载且未指定 `--keep-state` 时，最后清理按项删除后已空的普通状态目录，保留共用目录。
 
 ## Flow
 
@@ -82,10 +84,11 @@ C 裸装预检 Claude、Codex 和 AGY：零宿主 → 零写入退出；命中�
 D 原生 Bun：合格 → E；缺失或过旧 → 官方安装并接入 PATH → E
 E 显式版本或最新 VERSION → 三段版本 → 已有目录匹配则复用，冲突即停；目录不存在则解包并核实身份
 F Setup：显式版本附 --allow-downgrade；auto 零命中 → 零写入退出 1；加锁前解析所选写入根，普通安装准备 Chromium 后铺设宿主，显式宿主缺 CLI → 提示后退出 0；Repair 只修复受管宿主，跳过下载；安装失败 → 退出 1
-  AGY → 核实运行时与插件归属，外来同名则停；用正斜杠路径生成文档和 Hook 并铺设插件，保留禁用态
+  各宿主 → ~/.parax/runtimes/<host>；AGY → 核实运行时与插件归属，外来同名则停；用正斜杠路径生成文档和 Hook 并铺设插件，保留禁用态
 G release Setup 成功 → 写本平台启动器，保留第三方同名文件 → 提交指针
 H 使用 → --version/-v 查版本；doctor 分开报告配置与信任提示；recovery 默认 Claude，可选 Codex 会话诊断或 AGY 原地恢复查询，AGY 无队列可取消，取消退出 1，未知宿主退出 2
-I 卸载 → 确认或 --force → --host agy 只删受管 AGY 插件和运行时，否则移除三家受管安装；状态目录包含 Gemini 或 Codex 配置则要求 --keep-state；--keep-state 留业务状态；占用报原错
+I 卸载 → 预览后确认或 --force → --host agy 只删受管 AGY 插件和运行时，否则移除三家受管安装；状态目录包含 Gemini 或 Codex 配置则要求 --keep-state；--keep-state 留业务状态；占用报原错
+  跳过链接形式的公共父目录 → 按归属删除宿主目录 → 判空清理公共父目录 → 全量清状态时再清理已空的独立状态目录
 ```
 
 ## Branches
@@ -103,10 +106,11 @@ I 卸载 → 确认或 --force → --host agy 只删受管 AGY 插件和运行�
 | G | release Setup 退出 0 / 非零 | 成功才写受管启动器（POSIX 四行、Windows 三行），再提交指针，保留无标记的同名入口；非零保留原入口 |
 | H | 查看版本 / 体检 / 恢复 | 输出运行版本；Doctor 分列 Codex 配置数量和信任提示，检查 AGY 插件、路由、技能、Hook 与 CLI；恢复默认 Claude，指定 Codex 时管理会话诊断，AGY 查询原地恢复开关和空队列，取消返回原因并退出 1，未知宿主退出 2 |
 | I | `--host agy` | 只删已确认归属的 AGY 插件和运行时，保留共享资源、外来目录及 `GEMINI.md` |
+| I | 公共父目录为链接 / 普通目录 | 保留链接且跳过其下的运行时 / 只删除归属匹配的宿主目录，保留其他内容；父目录清空才删，全量清状态时仅在所有保留子树都参与判空时才检查独立状态目录，空了才删 |
 | I | 普通卸载 / 保留状态 / Windows 文件占用 | 按所有权移除安装文件，状态目录包含 Gemini 或 Codex 配置则要求 `--keep-state`，按选项处理业务状态；占用报错，保留源码、共享 Bun 和第三方文件 |
 
 ## Verification
 
 `bun run verify:release` 调用 `scripts/verify-release.ts`，从本地 HTTP 或指定的发布源读取 VERSION、下载并解开真实归档，核对包身份和版本，离线运行包内 CLI 帮助和 Playwright CLI 版本命令。免费套件 `test/release-packaging.test.ts` 检查四项资产、运行文件、生产依赖的排除项及执行位。该套件和 `test/source-install-setup.test.ts` 分别核对归档和源码安装副本排除了五个开发脚本及对应命令。
 
-安装验收隔离 HOME、TMPDIR 和宿主目录，清除继承的 `PARAX_STATE_ROOT`。用可控宿主和 Bun 核对 C 至 G：裸装零命中时零写入、WSL2 跳过 Windows shim 后命中 Linux CLI、缓存命中时零归档请求、安装失败时原指针不变、成功后启动器可传参并回传退出码。Windows 单独核对系统 tar、指针编码及含空格的路径。用两种来源验证新终端的 Setup、版本输出、Doctor 和两种卸载结果，确认保留项仍在原处。
+安装验收隔离 HOME、TMPDIR 和宿主目录，清除继承的 `PARAX_STATE_ROOT`。用可控宿主和 Bun 核对 C 至 G：裸装零命中时零写入、WSL2 跳过 Windows shim 后命中 Linux CLI、缓存命中时零归档请求、安装失败时原指针不变、成功后启动器可传参并回传退出码。Windows 单独核对系统 tar、指针编码及含空格的路径。用两种来源验证新终端的 Setup、版本输出、Doctor 和两种卸载结果，确认保留项仍在原处。卸载另测默认状态根、取消、单独移除 AGY、父目录链接、外来文件与备份，以及空目录的清理顺序。

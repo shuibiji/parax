@@ -54,9 +54,9 @@ describe("genReviewSuppressions", () => {
         ["Claude", "runtime", OUTPUT],
         ["Claude", "runtime with spaces", OUTPUT],
         ["Codex", "runtime with spaces", codex],
-        ["Codex", ".codex/parax", codex],
+        ["Codex", ".parax/runtimes/codex", codex],
         ["AGY", "runtime with spaces", agy],
-        ["AGY", ".parax/agy-runtime", agy],
+        ["AGY", ".parax/runtimes/agy", agy],
     ])("runs the decision read for %s at %s", (_host, directory, output) => {
         const root = mkdtempSync(join(tmpdir(), "parax-suppression-path-"));
         try {
@@ -65,7 +65,7 @@ describe("genReviewSuppressions", () => {
             const runtime = join(root, directory);
             const env: NodeJS.ProcessEnv = {...process.env, HOME: root, TMPDIR: root};
             delete env.PARAX_STATE_ROOT;
-            if (directory === ".codex/parax" || directory === ".parax/agy-runtime") {
+            if (directory === ".parax/runtimes/codex" || directory === ".parax/runtimes/agy") {
                 delete env.PARAX_ROOT;
             } else {
                 env.PARAX_ROOT = runtime;

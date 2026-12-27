@@ -40,7 +40,7 @@ describe("Codex host runtime layout", () => {
             expect(existsSync(review)).toBe(true);
             expect(readFileSync(review, "utf8")).toContain('parax-agent.ts" --host codex preflight');
 
-            const runtimeRoot = join(home, ".codex", "parax");
+            const runtimeRoot = join(home, ".parax", "runtimes", "codex");
             mkdirSync(runtimeRoot, {recursive: true});
             symlinkSync(join(REPO, "bin"), join(runtimeRoot, "bin"));
 

@@ -167,7 +167,7 @@ for (const {host, self, command, text} of DOCUMENTS) {
             expect(body).toContain("`savePlanCase` calls `checkPlanCaseBody`");
             expect(body).toContain("all images approved in that revision");
             expect(body).toContain("Case Review and downstream readers use");
-            const runtime = host === "codex" ? "${PARAX_ROOT:-$HOME/.codex/parax}" : "${PARAX_ROOT}";
+            const runtime = host === "codex" ? "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}" : "${PARAX_ROOT}";
             expect(body).toContain(`bun "${runtime}/bin/parax-case-validate.ts" <plan-or-case-body.md>`);
             expect(body).toContain("A formal `parax-plan://<slug>/<plan_key>` input checks its stored CASE against all approved images");
             expect(body).toContain("a body input checks structure and the markers themselves");

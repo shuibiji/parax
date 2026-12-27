@@ -58,7 +58,7 @@ describe("generated Skills enforce the exit gate after the report or section sel
                 const markdown = readFileSync(host === "claude" ? join(claudeProductRoot(), "skills", skill, "SKILL.md") : codexSkillPath(skill), "utf8");
                 const gate = genExitPlanModeGate(skill);
                 const expected = host === "claude" ? rewriteClaudeSkillInvocations(gate, SKILL_NAMES)
-                    : gate.replaceAll("${PARAX_ROOT}", "${PARAX_ROOT:-$HOME/.codex/parax}");
+                    : gate.replaceAll("${PARAX_ROOT}", "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}");
                 const start = markdown.lastIndexOf(before);
                 const at = markdown.indexOf(expected);
                 expect(start, `${skill} report or section self-check is missing`).toBeGreaterThanOrEqual(0);
@@ -68,7 +68,7 @@ describe("generated Skills enforce the exit gate after the report or section sel
                 expect(section).toContain("`+ N unresolved from prior reviews` with N > 0.");
                 expect(section).toContain("A bolded sentinel, trailing report prose, or a missing status fails this gate.");
                 if (host === "codex") {
-                    expect(section).toContain('bun "${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-plan.ts" read-published "$PLAN_FILE"');
+                    expect(section).toContain('bun "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/bin/parax-plan.ts" read-published "$PLAN_FILE"');
                     expect(section).not.toContain("ExitPlanMode");
                 }
             });

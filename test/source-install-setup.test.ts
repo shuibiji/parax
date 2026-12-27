@@ -140,55 +140,61 @@ describe("Git source installation", () => {
         expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
-        expect(existsSync(join(env.HOME, ".parax", "runtime", "bin", "parax.ts"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".parax", "runtimes", "claude", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(
             env.HOME,
             ".parax",
-            "runtime",
+            "runtimes",
+            "claude",
             "bin",
             "parax-skill-routing.ts",
         ))).toBe(true);
         expect(existsSync(join(
             env.HOME,
             ".parax",
-            "runtime",
+            "runtimes",
+            "claude",
             "bin",
             "parax-artifacts.ts",
         ))).toBe(false);
         expect(existsSync(join(
             env.HOME,
             ".parax",
-            "runtime",
+            "runtimes",
+            "claude",
             "bin",
             "parax-routing.ts",
         ))).toBe(false);
         expect(existsSync(join(
             env.HOME,
             ".parax",
-            "runtime",
+            "runtimes",
+            "claude",
             "bin",
             "parax-recovery.ts",
         ))).toBe(true);
         expect(existsSync(join(
             env.HOME,
             ".parax",
-            "runtime",
+            "runtimes",
+            "claude",
             "hooks",
             "claude",
             "recovery-hook",
         ))).toBe(true);
-        expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
-        expect(existsSync(join(env.HOME, ".parax", "runtime", "locales"))).toBe(false);
-        expect(existsSync(join(env.HOME, ".codex", "parax", "locales"))).toBe(false);
-        expect(existsSync(join(env.HOME, ".codex", "parax", "bin", "parax.ts"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".parax", "runtimes", "claude", "PARAX.md"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".parax", "runtimes", "claude", "locales"))).toBe(false);
+        expect(existsSync(join(env.HOME, ".parax", "runtimes", "codex", "locales"))).toBe(false);
+        expect(existsSync(join(env.HOME, ".parax", "runtimes", "codex", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(
             env.HOME,
-            ".codex",
-            "parax",
+            ".parax",
+            "runtimes",
+            "codex",
             "bin",
             "parax-skill-routing.ts",
         ))).toBe(true);
-        expect(existsSync(join(env.HOME, ".codex", "parax", "PARAX.md"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".parax", "runtimes", "codex", "PARAX.md"))).toBe(true);
         expect(existsSync(
             join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "skills", "plan", "SKILL.md"),
         )).toBe(true);
@@ -207,7 +213,8 @@ describe("Git source installation", () => {
         const claudeHooks = readFileSync(join(
             env.HOME,
             ".parax",
-            "runtime",
+            "runtimes",
+            "claude",
             "claude-plugin",
             "hooks",
             "hooks.json",
@@ -217,13 +224,13 @@ describe("Git source installation", () => {
         expect(codexHooks.match(/hooks\/codex\/safety-hook/g)).toHaveLength(2);
         expect(codexHooks.match(/hooks\/codex\/recovery-hook/g)).toHaveLength(6);
         expect(codexHooks.match(/hooks\/codex\/question-fallback-hook/g)).toHaveLength(1);
-        expect(existsSync(join(env.HOME, ".parax/agy-runtime/bin/parax.ts"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".parax/runtimes/agy/bin/parax.ts"))).toBe(true);
         expect(existsSync(join(env.HOME, ".gemini/config/plugins/parax/skills/parax-plan/SKILL.md"))).toBe(true);
         expect(existsSync(join(source, ".agents"))).toBe(false);
     });
 
     test("rewrites the Claude runtime entries and review checklist", () => {
-        const skills = join(env.HOME, ".parax/runtime/skills");
+        const skills = join(env.HOME, ".parax/runtimes/claude/skills");
         const entries = readdirSync(skills).map(name => join(name, "SKILL.md"))
             .filter(file => existsSync(join(skills, file)));
         expect(entries).toHaveLength(29);
@@ -232,16 +239,16 @@ describe("Git source installation", () => {
     });
 
     test("resolves the checklist references for all installed hosts", () => {
-        for (const dir of [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]) {
+        for (const dir of [".parax/runtimes/claude", ".parax/runtimes/codex", ".parax/runtimes/agy"]) {
             const root = join(env.HOME, dir);
             const checklist = readFileSync(join(root, "skills/review/checklist.md"), "utf8");
-            const prefix = dir === ".codex/parax" ? "${PARAX_ROOT:-$HOME/.codex/parax}" : root.replaceAll("\\", "/");
+            const prefix = dir === ".parax/runtimes/codex" ? "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}" : root.replaceAll("\\", "/");
             expect(checklist).toContain(`${prefix}/skills/checklists/references/`);
         }
     });
 
     test("runtime setup directs users to the launcher or source checkout", () => {
-        const result = run([process.execPath, join(env.HOME, ".parax/runtime/bin/parax.ts"), "setup"], sandbox);
+        const result = run([process.execPath, join(env.HOME, ".parax/runtimes/claude/bin/parax.ts"), "setup"], sandbox);
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("parax setup");
         expect(result.stderr).toContain("bun setup.ts");
@@ -249,7 +256,7 @@ describe("Git source installation", () => {
 
     test("keeps development commands and their scripts in the checkout only", () => {
         const checkout = JSON.parse(readFileSync(join(source, "package.json"), "utf8"));
-        for (const dir of [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]) {
+        for (const dir of [".parax/runtimes/claude", ".parax/runtimes/codex", ".parax/runtimes/agy"]) {
             const root = join(env.HOME, dir);
             const installed = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
             for (const key of ["status", "eval:compare", "eval:list", "eval:summary", "test:select"]) {
@@ -279,9 +286,9 @@ describe("Git source installation", () => {
 
     test("ownership records the verified Git source instead of guessing from the runtime path", () => {
         for (const marker of [
-            join(env.HOME, ".parax", "runtime", ".parax-owned.json"),
-            join(env.CODEX_HOME, "parax", ".parax-owned.json"),
-            join(env.HOME, ".parax/agy-runtime/.parax-owned.json"),
+            join(env.HOME, ".parax", "runtimes", "claude", ".parax-owned.json"),
+            join(env.HOME, ".parax", "runtimes", "codex", ".parax-owned.json"),
+            join(env.HOME, ".parax/runtimes/agy/.parax-owned.json"),
             join(env.HOME, ".gemini/config/plugins/parax/.parax-owned.json"),
         ]) {
             const value = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
@@ -303,7 +310,7 @@ describe("Git source installation", () => {
     }, 30_000);
 
     test("failed dependency resolution preserves installed assets, packages and ownership", () => {
-        const markers = [".parax/runtime", ".codex/parax", ".parax/agy-runtime"]
+        const markers = [".parax/runtimes/claude", ".parax/runtimes/codex", ".parax/runtimes/agy"]
             .map(dir => join(env.HOME, dir, ".parax-owned.json"));
         const files = markers.flatMap(path => [path, ...["package.json", "node_modules/playwright/package.json", "PARAX.md"]
             .map(file => join(path, "..", file))]);

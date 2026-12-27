@@ -97,12 +97,13 @@ interface PlanningHostPaths {
 
 /**
  * 计算隔离 Codex 安装使用的当前目录
- * @param codexHome 隔离的 Codex 主目录
+ * @param home 隔离的用户主目录
+ * @param codexHome 隔离的 Codex 配置目录
  * @param skillName 带 ParaX 前缀的 Skill 名称
  * @returns 规范产物运行时和对外链接路径
  */
-function planningHostPaths(codexHome: string, skillName: string): PlanningHostPaths {
-    const runtimeRoot = join(codexHome, "parax");
+function planningHostPaths(home: string, codexHome: string, skillName: string): PlanningHostPaths {
+    const runtimeRoot = join(home, ".parax", "runtimes", "codex");
     const skillsDir = join(codexHome, "skills");
     return {
         canonicalSkill: join(runtimeRoot, "codex-skills", skillName),
@@ -146,11 +147,11 @@ function generatePlanningSkill(root: string, codexHome: string, skillName: strin
 gate("Codex planning host fixture", () => {
     test("uses transient generation and the current canonical runtime layout", () => {
         const generatedSkill = dirname(codexSkillPath("plan-review"));
-        const paths = planningHostPaths(join(TEMP_ROOT, "codex-home-layout"), "parax-plan-review");
+        const paths = planningHostPaths(TEMP_ROOT, join(TEMP_ROOT, "codex-home-layout"), "parax-plan-review");
 
         expect(generatedSkill).not.toBe(join(ROOT, ".agents", "skills", "parax-plan-review"));
         expect(existsSync(join(generatedSkill, "SKILL.md"))).toBe(true);
-        expect(paths.runtimeRoot).toBe(join(TEMP_ROOT, "codex-home-layout", "parax"));
+        expect(paths.runtimeRoot).toBe(join(TEMP_ROOT, ".parax", "runtimes", "codex"));
         expect(paths.canonicalSkill).toBe(join(
             paths.runtimeRoot,
             "codex-skills",
@@ -175,7 +176,7 @@ periodic("generated Codex planning host", () => {
             exposedSkill,
             runtimeRoot,
             skillsDir,
-        } = planningHostPaths(auth.codexHome, skillName);
+        } = planningHostPaths(auth.home, auth.codexHome, skillName);
         mkdirSync(dirname(canonicalSkill), {recursive: true});
         mkdirSync(skillsDir, {recursive: true});
         cpSync(generatedSkill, canonicalSkill, {recursive: true});

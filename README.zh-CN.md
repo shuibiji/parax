@@ -253,13 +253,13 @@ ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端�
 
 ### Skill 发现路径与原生 Hook
 
-Claude Code 从 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/` 加载 `parax@skills-dir` 插件。该链接指向 `~/.parax/runtime` 下的插件目录。
+Claude Code 从 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/` 加载 `parax@skills-dir` 插件。该链接指向 `~/.parax/runtimes/claude` 下的插件目录。
 
-Codex 通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 `$parax-*`。默认情况下，链接位于 `~/.codex/skills/parax-*`，指向 `~/.codex/parax/codex-skills/parax-*`，无需注册 marketplace 或 plugin。
+Codex 通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 `$parax-*`。默认情况下，链接位于 `~/.codex/skills/parax-*`，指向 `~/.parax/runtimes/codex/codex-skills/parax-*`，无需注册 marketplace 或 plugin。
 
 Setup 在 `$CODEX_HOME/hooks.json` 中合并 ParaX 的 9 条命令，覆盖 8 种事件，用于 `$parax-careful`、`$parax-freeze`、`$parax-unfreeze`、答复缺漏时的提问回退和中断诊断。重复安装只更新这些条目，保留其他 Hook。Doctor 检查登记情况，新增或变更的定义还需在 `/hooks` 中审核并信任。
 
-Antigravity 从 `~/.gemini/config/plugins/parax/` 加载插件。可用绝对路径 `GEMINI_HOME` 替换 `~/.gemini`。运行时位于 `~/.parax/agy-runtime`。插件的 `hooks.json` 定义四组原生 Hook：Careful 和 Freeze（`PreToolUse`）、提问回退（`PostToolUse`）、中断恢复（`Stop` 和 `SessionStart`）。已禁用的插件在重新安装后仍保持禁用。
+Antigravity 从 `~/.gemini/config/plugins/parax/` 加载插件。可用绝对路径 `GEMINI_HOME` 替换 `~/.gemini`。运行时位于 `~/.parax/runtimes/agy`。插件的 `hooks.json` 定义四组原生 Hook：Careful 和 Freeze（`PreToolUse`）、提问回退（`PostToolUse`）、中断恢复（`Stop` 和 `SessionStart`）。已禁用的插件在重新安装后仍保持禁用。
 
 ### Skill 路由
 
@@ -334,7 +334,7 @@ parax uninstall
 | `--keep-state` | 保留配置和项目记录 |
 | `--force` | 供自动化使用，跳过交互确认 |
 
-Uninstall 只删除能够证明归 ParaX 所有的目录、Skill 链接和 Hook 条目；不属于 ParaX 的 Hook、同名 Skill、marketplace 或 plugin 都会保留。
+Uninstall 只删除能够证明归 ParaX 所有的目录、Skill 链接和 Hook 条目；不属于 ParaX 的 Hook、同名 Skill、marketplace 或 plugin 都会保留。ParaX 逐家核对运行时归属，保留 `~/.parax/runtimes/` 下的其他文件和升级备份，目录清空后才删除它。遇到符号链接或目录联接时跳过整个运行时目录。
 
 用 `parax uninstall --host agy` 只移除受管的 Antigravity 插件和运行时，保留其他宿主与共享状态。完整卸载会删除 `~/.parax/install` 和 ParaX 自己的启动器，即使指定 `--keep-state` 也会清理这两处。共享的 Bun 和 Git 源码目录都会保留。
 

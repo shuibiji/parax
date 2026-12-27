@@ -253,13 +253,13 @@ For branch name suggestions, choose `smart` in `parax config` or run `parax conf
 
 ### Skill discovery and native Hooks
 
-Claude Code loads `parax@skills-dir` from `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/`. The plugin links to the installed runtime under `~/.parax/runtime`.
+Claude Code loads `parax@skills-dir` from `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/`. The plugin links to the installed runtime under `~/.parax/runtimes/claude`.
 
-Codex discovers `$parax-*` through top-level links in `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`). These point to `~/.codex/parax/codex-skills/parax-*` by default. No marketplace or plugin registration is needed.
+Codex discovers `$parax-*` through top-level links in `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`). These point to `~/.parax/runtimes/codex/codex-skills/parax-*` by default. No marketplace or plugin registration is needed.
 
 Setup merges nine ParaX commands across eight events in `$CODEX_HOME/hooks.json`, preserving unrelated Hooks. They handle `$parax-careful`, `$parax-freeze`, `$parax-unfreeze`, incomplete answers, and recovery diagnostics. Re-running Setup updates the same entries. Review and trust new or changed definitions in `/hooks`; Doctor checks registration separately from trust.
 
-Antigravity loads the plugin from `~/.gemini/config/plugins/parax/`. An absolute `GEMINI_HOME` replaces `~/.gemini`. The runtime lives in `~/.parax/agy-runtime`. The plugin's `hooks.json` defines four native Hook groups: Careful and Freeze (`PreToolUse`), question fallback (`PostToolUse`), and recovery (`Stop` and `SessionStart`). Setup preserves a disabled plugin's setting.
+Antigravity loads the plugin from `~/.gemini/config/plugins/parax/`. An absolute `GEMINI_HOME` replaces `~/.gemini`. The runtime lives in `~/.parax/runtimes/agy`. The plugin's `hooks.json` defines four native Hook groups: Careful and Freeze (`PreToolUse`), question fallback (`PostToolUse`), and recovery (`Stop` and `SessionStart`). Setup preserves a disabled plugin's setting.
 
 ### Skill routing
 
@@ -334,7 +334,7 @@ parax uninstall
 | `--keep-state` | Keep configuration and project records |
 | `--force` | Skip interactive confirmation for automation |
 
-Uninstall removes only locations, Skill links, and Hook entries that ParaX can prove it owns. Foreign Hooks, same-name Skills, marketplaces, and plugins are left alone.
+Uninstall removes only locations, Skill links, and Hook entries that ParaX can prove it owns. Foreign Hooks, same-name Skills, marketplaces, and plugins are left alone. ParaX checks each runtime separately and removes `~/.parax/runtimes/` only when empty. It preserves other files and retained upgrade backups there and skips the directory if it is a symlink or junction.
 
 Use `parax uninstall --host agy` to remove only the managed Antigravity plugin and runtime, keeping the other hosts and shared state. A full uninstall removes `~/.parax/install` and the ParaX-managed launcher, even with `--keep-state`. It leaves the shared Bun installation and any Git checkout in place.
 

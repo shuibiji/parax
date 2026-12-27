@@ -109,6 +109,9 @@ describe("Upgrade entry contract", () => {
         expect(prose).toContain("Backup-cleanup warnings do not roll back");
         expect(prose).toContain("PARAX_UPGRADE_OK <source> <old> <new>");
         expect(prose).toContain("CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout");
+        for (const host of ["claude", "codex", "agy"]) {
+            expect(prose).toContain(`$HOME/.parax/runtimes/${host}`);
+        }
         expect(prose).toContain("`(old, new]`");
         expect(prose).toContain("If the file is absent, report only the");
         expect(prose).toContain("If reading fails or the version interval is missing");
@@ -132,9 +135,9 @@ describe("Upgrade entry contract", () => {
     test("all hosts retain the exact inline entry used by the shared generator", async () => {
         const generated = buildExternalSkill(getHostConfig("codex"), "upgrade", TEMPLATE, ROOT, "/tmp/parax-upgrade-render-only");
         expect(generated.files[0]!.content).toContain("name: parax-upgrade");
-        expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-upgrade.ts");
+        expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/bin/parax-upgrade.ts");
         const agy = buildExternalSkill(getHostConfig("agy"), "upgrade", TEMPLATE, ROOT).files[0]!.content;
-        expect(agy).toContain("${PARAX_ROOT:-$HOME/.parax/agy-runtime}/bin/parax-upgrade.ts");
+        expect(agy).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/agy}/bin/parax-upgrade.ts");
         expect(agy).toContain("backs up the owned plugin directory");
         expect(agy).toContain("directories and the AGY plugin, not cached releases");
         for (const text of [PRODUCT, generated.files[0]!.content, agy]) {

@@ -96,12 +96,12 @@ describe("split bilingual README contract", () => {
         for (const text of DOCUMENTS) {
             expect(text).toContain("parax@skills-dir");
             for (const fact of ["/parax:<name>", "$parax-<name>", "/parax-<name>", "/parax-plan", "/parax:codex", "$parax-codex", "/parax-codex",
-                "~/.claude/skills/parax/", "~/.gemini/config/plugins/parax/skills/parax-*", "~/.parax/agy-runtime", "rules/AGENTS.md",
+                "~/.claude/skills/parax/", "~/.parax/runtimes/claude", "~/.gemini/config/plugins/parax/skills/parax-*", "~/.parax/runtimes/agy", "rules/AGENTS.md",
                 "`hooks.json`", "`PreToolUse`", "`PostToolUse`", "`Stop`", "`SessionStart`", "~/.gemini/GEMINI.md"]) {
                 expect(text).toContain(fact);
             }
             expect(text).not.toContain("parax@parax-local");
-            expect(text).toContain("~/.codex/parax/codex-skills/parax-*");
+            expect(text).toContain("~/.parax/runtimes/codex/codex-skills/parax-*");
             expect(text).toContain("$CODEX_HOME/skills/parax-*");
             expect(text).toContain("$CODEX_HOME/hooks.json");
             expect(text).toContain("$parax-careful");

@@ -26,7 +26,7 @@ beforeEach(() => {
     env = {...process.env, HOME: dir, USERPROFILE: dir, PARAX_STATE_ROOT: dir, PATH: `${dir}${delimiter}${process.env.PATH}`};
     delete env.PARAX_SUPERVISED_JOB_ID;
     for (const name of ["plan", "bdd"]) {
-        const skill = join(dir, ".codex/parax/codex-skills", `parax-${name}`);
+        const skill = join(dir, ".parax/runtimes/codex/codex-skills", `parax-${name}`);
         mkdirSync(skill, {recursive: true});
         writeFileSync(join(skill, "SKILL.md"), `# ${name}\n`);
     }

@@ -130,7 +130,7 @@ function writeRecoveryState(
  * @returns 所有需要核对的路径
  */
 function createLayout() {
-    const runtime = join(home, ".parax", "runtime");
+    const runtime = join(home, ".parax", "runtimes", "claude");
     const canonical = join(runtime, "claude-skills", "parax-review");
     const claudeOwned = join(configDir, "skills", "parax-review");
     const claudeForeign = join(configDir, "skills", "parax-private");
@@ -150,7 +150,7 @@ function createLayout() {
         })}\n`,
     );
 
-    const codexRuntime = join(home, ".codex", "parax");
+    const codexRuntime = join(home, ".parax", "runtimes", "codex");
     const codexCanonical = join(codexRuntime, "codex-skills", "parax-ship");
     const codexSkill = join(home, ".codex", "skills", "parax-ship");
     const codexForeign = join(home, ".codex", "skills", "parax-private");
@@ -268,8 +268,11 @@ describe("parax-uninstall", () => {
         }
         writeFileSync(join(install, "current-version"), "1.0.0\n");
         writeFileSync(join(install, "private"), "keep");
+        const {runtime} = createLayout();
         const result = run(["--force"], undefined, state);
         expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain(`Remove if empty: ${dirname(runtime)}`);
+        expect(result.stdout.split("\n").map(line => line.trim())).not.toContain(`Remove if empty: ${state}`);
         expect(readdirSync(releases)).toEqual(["2.0.0"]);
         expect(existsSync(join(install, "current-version"))).toBe(false);
         expect(readFileSync(join(install, "private"), "utf8")).toBe("keep");
@@ -299,6 +302,68 @@ describe("parax-uninstall", () => {
         expect(result.exitCode, result.stderr).toBe(0);
         expect(readFileSync(join(install, "private"), "utf8")).toBe("keep");
         expect(existsSync(join(state, "parax.db"))).toBe(false);
+    });
+
+    test("default state cleanup preserves foreign runtimes, backups and user files", () => {
+        const {runtime, codexRuntime} = createLayout();
+        const parent = dirname(runtime);
+        const backup = join(parent, ".claude.parax-upgrade-backup-retained");
+        mkdirSync(backup);
+        writeFileSync(join(backup, "sentinel"), "backup");
+        writeFileSync(join(parent, "private"), "keep");
+        copyFileSync(join(runtime, ".parax-owned.json"), join(codexRuntime, ".parax-owned.json"));
+        const db = join(home, ".parax", "parax.db");
+        writeFileSync(db, "state");
+
+        const result = run(["--force"], undefined, "");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(runtime)).toBe(false);
+        expect(existsSync(db)).toBe(false);
+        expect(existsSync(join(codexRuntime, ".parax-owned.json"))).toBe(true);
+        expect(readFileSync(join(backup, "sentinel"), "utf8")).toBe("backup");
+        expect(readFileSync(join(parent, "private"), "utf8")).toBe("keep");
+    });
+
+    test("hook removal alone does not preview cleanup of untouched state", () => {
+        const {runtime, codexRuntime} = createLayout();
+        rmSync(join(runtime, ".parax-owned.json"));
+        rmSync(join(codexRuntime, ".parax-owned.json"));
+        const preview = run([], "n\n", "");
+        expect(preview.exitCode, preview.stderr).toBe(0);
+        expect(preview.stdout).toContain("4 ParaX-managed host hook entries");
+        expect(preview.stdout).not.toContain("Remove if empty:");
+    });
+
+    test("full uninstall removes the empty runtime parent and default state after confirmation", () => {
+        const {runtime, codexRuntime} = createLayout();
+        const state = join(home, ".parax");
+        const preview = run([], "n\n", "");
+        expect(preview.exitCode, preview.stderr).toBe(0);
+        expect(preview.stdout).toContain(runtime);
+        expect(preview.stdout).toContain(codexRuntime);
+        expect(preview.stdout).toContain(`Remove if empty: ${dirname(runtime)}`);
+        expect(preview.stdout.split("\n").map(line => line.trim())).toContain(`Remove if empty: ${state}`);
+        expect(existsSync(runtime)).toBe(true);
+        expect(existsSync(codexRuntime)).toBe(true);
+        const result = run(["--force"], undefined, "");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(state)).toBe(false);
+    });
+
+    test("default state cleanup leaves a linked runtime parent and its target intact", () => {
+        const parent = join(home, ".parax", "runtimes");
+        const external = join(sandbox, "external");
+        symlinkDirectory(external, parent);
+        const {runtime, codexRuntime} = createLayout();
+        const db = join(home, ".parax", "parax.db");
+        writeFileSync(db, "state");
+        const result = run(["--force"], undefined, "");
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).not.toContain(runtime);
+        expect(result.stdout).not.toContain(codexRuntime);
+        expect(existsSync(db)).toBe(false);
+        expect(existsSync(parent)).toBe(true);
+        expect(readdirSync(external).sort()).toEqual(["claude", "codex"]);
     });
 
     test("an empty state root removes the default database", () => {
@@ -449,7 +514,7 @@ case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n
 
     test("counts managed commands and keeps third-party hooks in the same matcher", () => {
         const settings = join(configDir, "settings.json");
-        const runtime = join(home, ".parax", "runtime");
+        const runtime = join(home, ".parax", "runtimes", "claude");
         const foreign = {type: "command", command: "/company/hook", timeout: 3};
         const neighbor = {command: `"${runtime}-custom"/hosts/claude/hooks/company-hook`};
         const hooks = [
@@ -475,7 +540,7 @@ case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n
         const paths = createLayout();
         const result = run(["--force"]);
         expect(result.exitCode, result.stderr).toBe(0);
-        for (const path of [paths.runtime, paths.claudeOwned, paths.codexRuntime, paths.codexSkill, paths.state]) {
+        for (const path of [paths.runtime, paths.claudeOwned, paths.codexRuntime, paths.codexSkill, dirname(paths.runtime), paths.state]) {
             expect(existsSync(path), `${path} survived`).toBe(false);
         }
         for (const path of [paths.claudeForeign, paths.claudeOther, paths.codexForeign]) {
@@ -597,6 +662,7 @@ case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n
         expect(result.exitCode, result.stderr).toBe(0);
         expect(existsSync(paths.runtime)).toBe(false);
         expect(existsSync(paths.claudeOwned)).toBe(false);
+        expect(existsSync(dirname(paths.runtime))).toBe(false);
         expect(readFileSync(join(paths.state, "sentinel"), "utf8")).toBe("state\n");
     });
 

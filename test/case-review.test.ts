@@ -95,10 +95,10 @@ test("reads the published CASE and saves an authorized correction to the same CA
 test.each(["claude", "codex"] as const)("%s reads and repairs the existing CASE without a runtime override", (host) => {
     const fx = fixture();
     const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
-    const directory = join(fx.env.HOME!, ".codex");
+    const directory = join(fx.env.HOME!, ".parax", "runtimes");
     if (host === "codex") {
-        mkdirSync(directory);
-        symlinkSync(ROOT, join(directory, "parax"), process.platform === "win32" ? "junction" : "dir");
+        mkdirSync(directory, {recursive: true});
+        symlinkSync(ROOT, join(directory, "codex"), process.platform === "win32" ? "junction" : "dir");
     }
     delete fx.env.PARAX_ROOT;
     /**

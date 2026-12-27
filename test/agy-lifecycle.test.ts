@@ -27,7 +27,7 @@ beforeEach(() => {
         PARAX_INSTALL_METHOD: "release",
     });
     plugin = join(gemini, "config/plugins/parax");
-    runtime = join(home, ".parax/agy-runtime");
+    runtime = join(home, ".parax/runtimes/agy");
     mkdirSync(gemini);
     instructions = join(gemini, "GEMINI.md");
     writeFileSync(instructions, "User rules\n");
@@ -71,7 +71,7 @@ test("installs final paths before splitting, passes strict AGY validation and pr
     }
     expect(content).toContain(`${runtime.replaceAll("\\", "/")}/bin/`);
     expect(content).toContain(`${skills.replaceAll("\\", "/")}/parax-plan-review/SKILL.md`);
-    expect(content).not.toContain("${PARAX_ROOT:-$HOME/.parax/agy-runtime}");
+    expect(content).not.toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/agy}");
     expect(content).not.toContain("${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}");
     // 短路径下首块能放下的正文，换成长路径后必须重新分块
     const longHome = join(sandbox, "x".repeat(108));
@@ -86,7 +86,7 @@ test("installs final paths before splitting, passes strict AGY validation and pr
     const installedPart = readFileSync(join(longGemini, first), "utf8");
     expect(Buffer.byteLength(expanded)).toBeGreaterThan(46_080);
     expect(Buffer.byteLength(installedPart)).toBeLessThanOrEqual(46_080);
-    expect(installedPart).toContain(`${longPath}/.parax/agy-runtime/bin/`);
+    expect(installedPart).toContain(`${longPath}/.parax/runtimes/agy/bin/`);
     expect(expanded.startsWith(installedPart)).toBe(true);
     const validation = JSON.parse(run(["agy", "plugin", "validate", plugin, "--strict", "--json"]));
     expect(validation.components).toMatchObject({hooks: 4, rules: 1, skills: 29});
@@ -107,6 +107,7 @@ test("installs final paths before splitting, passes strict AGY validation and pr
     run([...CLI, "uninstall", "--host", "agy", "--force"]);
     expect(existsSync(plugin)).toBe(false);
     expect(existsSync(runtime)).toBe(false);
+    expect(existsSync(join(env.HOME, ".parax/runtimes"))).toBe(false);
     expect(JSON.parse(run(["agy", "plugin", "list", "--json"]))).toEqual([]);
 }, 30_000);
 
@@ -116,8 +117,8 @@ test("auto selects AGY when it is the only native host", () => {
     env.PATH = [sandbox, ...path].join(delimiter);
     expect(run([...CLI, "setup", "--host", "auto"])).toContain("Google Antigravity: ready");
     expect(existsSync(join(plugin, "hooks.json"))).toBe(true);
-    expect(existsSync(join(env.HOME, ".parax/runtime"))).toBe(false);
-    expect(existsSync(join(env.HOME, ".codex/parax"))).toBe(false);
+    expect(existsSync(join(env.HOME, ".parax/runtimes/claude"))).toBe(false);
+    expect(existsSync(join(env.HOME, ".parax/runtimes/codex"))).toBe(false);
 }, 30_000);
 
 test("checks all three hosts, repairs AGY and removes only the selected integration", () => {
@@ -153,7 +154,8 @@ test("checks all three hosts, repairs AGY and removes only the selected integrat
     run([...CLI, "uninstall", "--host", "agy", "--force"]);
     expect(run([...CLI, "uninstall", "--host", "agy", "--force"])).toContain("AGY integration is not installed");
     expect(readFileSync(hooks, "utf8")).toBe(before);
-    expect(existsSync(join(env.HOME, ".parax/runtime"))).toBe(true);
+    expect(existsSync(join(env.HOME, ".parax/runtimes/claude"))).toBe(true);
+    expect(existsSync(join(env.HOME, ".parax/runtimes/codex"))).toBe(true);
     expect(existsSync(runtime)).toBe(false);
     expect(existsSync(plugin)).toBe(false);
 }, 60_000);

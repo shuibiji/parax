@@ -192,7 +192,7 @@ describe("Codex safety Skills", () => {
         expect(agy).toContain("run_command on AGY and Bash on other hosts");
         expect(agy).toContain("`PreToolUse(run_command)`");
         expect(agy).toContain("On hosts that use `PreToolUse(Bash)`, Careful skips non-Bash events");
-        expect(codex).toContain("`$HOME/.codex/parax` when unset");
+        expect(codex).toContain("`$HOME/.parax/runtimes/codex` when unset");
         expect(claude).toContain("malformed nonempty input prompts for approval");
         expect(claude).not.toMatch(/Codex|SessionEnd|careful-approve/);
         expect(codex).toContain("unidentifiable native events block without a token");
@@ -237,7 +237,7 @@ describe("Codex safety Skills", () => {
         expect(readFileSync(join(ROOT, "skills/freeze/SKILL.md"), "utf8")).toContain(`description: ${summary}`);
         expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toContain(`[freeze](skills/freeze/SKILL.md): ${summary}`);
         expect(claude).not.toMatch(/Codex|apply_patch|SessionEnd|additionalContext/);
-        expect(codex).toContain("from `PARAX_ROOT` or `$HOME/.codex/parax`");
+        expect(codex).toContain("from `PARAX_ROOT` or `$HOME/.parax/runtimes/codex`");
         expect(renderTemplate(template, "freeze", getHostConfig("agy"))).toContain("Freeze restricts `write_file` and `edit_file` on AGY");
         expect(codex).toContain("PreToolUse(Bash|apply_patch)");
         expect(codex).toContain("hookSpecificOutput.additionalContext");
@@ -304,7 +304,7 @@ describe("paths", () => {
         expect(rewriteCrossSkillPaths("${PARAX_ROOT}/skills/plan/SKILL.md", host))
             .toBe("${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}/parax-plan/SKILL.md");
         expect(applyPathRewrites("Read ${PARAX_ROOT}/bin/parax-agent.ts and CLAUDE.md", host))
-            .toBe("Read ${PARAX_ROOT:-$HOME/.parax/agy-runtime}/bin/parax-agent.ts and AGENTS.md");
+            .toBe("Read ${PARAX_ROOT:-$HOME/.parax/runtimes/agy}/bin/parax-agent.ts and AGENTS.md");
     });
 
     test.each(["codex", "agy"])("%s preserves review exclusions while rewriting real installation paths", (name) => {
@@ -326,14 +326,11 @@ describe("paths", () => {
         const installed = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md";
         expect(rewriteCrossSkillPaths(`Edit ${source}.tmpl or ${source}~. Read ${source}.`, getHostConfig("codex")))
             .toBe(`Edit ${source}.tmpl or ${source}~. Read ${installed}.`);
-        const fallback = hostConfig("codex");
-        delete fallback.install.globalSkillRoot;
-        expect(rewriteCrossSkillPaths(`Read ${source}.`, fallback))
-            .toBe("Read ${PARAX_SKILLS_ROOT:-$HOME/.codex}/parax-plan/SKILL.md.");
+        expect(rewriteCrossSkillPaths(source, getHostConfig("claude"))).toBe(source);
     });
 
     test("applies the host path rewrites in order", () => {
-        expect(applyPathRewrites("bun ${PARAX_ROOT}/bin/x.ts", getHostConfig("codex"))).toBe("bun ${PARAX_ROOT:-$HOME/.codex/parax}/bin/x.ts");
+        expect(applyPathRewrites("bun ${PARAX_ROOT}/bin/x.ts", getHostConfig("codex"))).toBe("bun ${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/bin/x.ts");
         expect(applyPathRewrites("bun ${PARAX_ROOT}/bin/x.ts", getHostConfig("claude"))).toBe("bun ${PARAX_ROOT}/bin/x.ts");
         expect(applyPathRewrites("Read CLAUDE.md first.", getHostConfig("codex"))).toBe("Read AGENTS.md first.");
         expect(applyPathRewrites("Read CLAUDE.md first.", getHostConfig("claude"))).toBe("Read CLAUDE.md first.");

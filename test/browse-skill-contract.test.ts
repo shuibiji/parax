@@ -98,8 +98,8 @@ describe("browse skill contract", () => {
     test("browse runs its generated status command without opening a page", () => {
         const roots = {
             claude: "${PARAX_ROOT}",
-            codex: "${PARAX_ROOT:-$HOME/.codex/parax}",
-            agy: "${PARAX_ROOT:-$HOME/.parax/agy-runtime}",
+            codex: "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}",
+            agy: "${PARAX_ROOT:-$HOME/.parax/runtimes/agy}",
         };
         for (const host of HOSTS) {
             const product = PRODUCTS[host];
