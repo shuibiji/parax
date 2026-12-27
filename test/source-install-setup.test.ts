@@ -259,7 +259,7 @@ describe("Git source installation", () => {
         for (const dir of [".parax/runtimes/claude", ".parax/runtimes/codex", ".parax/runtimes/agy"]) {
             const root = join(env.HOME, dir);
             const installed = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-            for (const key of ["status", "eval:compare", "eval:list", "eval:summary", "test:select"]) {
+            for (const key of ["eval:compare", "eval:list", "eval:summary", "test:select"]) {
                 const file = checkout.scripts[key].slice("bun ".length);
                 expect(existsSync(join(source, file))).toBe(true);
                 expect(existsSync(join(root, file)), file).toBe(false);

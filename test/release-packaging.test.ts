@@ -87,7 +87,7 @@ test("packs one offline runtime and verifies its GitHub release download locally
         execFileSync("tar", ["-xzf", tarball, "-C", unpacked], opts);
         const packed = JSON.parse(readFileSync(join(unpacked, "package.json"), "utf8"));
         expect(packed).not.toHaveProperty("devDependencies");
-        for (const key of ["status", "eval:compare", "eval:list", "eval:summary", "test:select"] as const) {
+        for (const key of ["eval:compare", "eval:list", "eval:summary", "test:select"] as const) {
             expect(packed.scripts).not.toHaveProperty(key);
             expect(entries).not.toContain(manifest.scripts[key].slice("bun ".length));
         }

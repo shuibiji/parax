@@ -56,5 +56,5 @@ Ship 在 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope) 中展开
 - `test/base-branch.test.ts` 在隔离仓库执行 CLI，核对平台选择、分支查找顺序、回退值、同名标签、两行输出和回退标记。
 - `test/base-branch-wiring.test.ts` 按十个入口核对模板占位与生成命令，并检查所有使用 `<base>` 的主文件和分段能否找到探测说明。
 - `test/branch-guard.test.ts` 核对 Ship 在分支获准后执行探测，再用选定的引用比较。
-- `test/resolver-coverage.test.ts` 核对生成器专测的覆盖登记。`test/touchfiles.test.ts` 核对单改生成器或 CLI 时会选中 Codex 真实测试。
+- `test/touchfiles.test.ts` 核对单改生成器或 CLI 时会选中 Codex 真实测试。
 - `test/skill-e2e-codex-real.test.ts` 的默认 Review 和 Challenge 场景使用只有远端跟踪引用的基线，核对探测命令、Review 实参和 Challenge 题面中的引用。

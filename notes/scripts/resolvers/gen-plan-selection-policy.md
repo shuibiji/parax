@@ -66,7 +66,7 @@
 | `standalone` | design-html、review、ship、qa 和 qa-only 的 intake 分段 |
 | `skip` | codex |
 
-`test/resolver-consumer-matrix.test.ts` 从实际模板核对注册和消费名单，检查产物中的严格读取及快照交接。`test/resolver-coverage.test.ts` 核对生成器的覆盖登记，`test/touchfiles.test.ts` 核对生成器改动会选中哪些付费套件。
+`test/resolver-consumer-matrix.test.ts` 从实际模板核对注册和消费名单，检查产物中的严格读取及快照交接。`test/touchfiles.test.ts` 核对生成器改动会选中哪些付费套件。
 
 `test/skill-e2e-dynamic-generators.test.ts` 单独把生成文字和封闭情境交给模型，核对五类决定：分支优先与全项目回退、默认目标不符时走无计划出口、独立输入与主要 Plan 的补充材料、可选 Plan 失败后继续独立工作、必需 Plan 失败时只停依赖步骤。这些情境核对模型返回的 JSON，不调用工具。
 

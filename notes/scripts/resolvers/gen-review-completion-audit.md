@@ -142,7 +142,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 
 ## Tests
 
-`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁、四处注册和三家宿主文件名；实跑基点命令、经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts`、`test/learning-application-contract.test.ts` 和 `test/resolver-coverage{,-negative}.test.ts` 覆盖相邻接口与测试登记。
+`test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁、四处注册和三家宿主文件名；实跑基点命令、经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/gen-resolvers-index.test.ts`、`test/todos-skill-matrix.test.ts` 和 `test/learning-application-contract.test.ts` 覆盖相邻接口。
 
 `test/skill-e2e-dynamic-generators.test.ts` 用 Review 和 Ship 的两道既有题分别核对存在性、格式符合或违规、证据缺失、文件缺失、仓库不可达，以及格式符合但另一项交付缺失时的 PARTIAL。两题都只读情境，不执行命令。
 

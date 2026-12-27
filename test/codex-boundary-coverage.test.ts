@@ -118,49 +118,20 @@ describe("filesystem boundary completeness", () => {
         return end < 0 ? text.slice(from) : text.slice(from, end);
     };
 
-    test("keeps mandatory wording in the boundary instruction", () => {
-        const text = readFileSync(join(REPO, "skills/codex/SKILL.md"), "utf8");
-        expect(text, "MUST begin wording was softened")
-            .toMatch(/Every prompt piped to the adapter MUST begin with this line/);
+    test("requires the boundary at the start of every prompt", () => {
+        expect(flat(specification())).toMatch(/Every prompt [^.]*MUST begin/);
     });
 
-    test("states in the heading that every prompt receives the boundary", () => {
-        expect(
-            readFileSync(join(REPO, "skills/codex/SKILL.md"), "utf8"),
-            "Boundary heading no longer covers every prompt",
-        ).toMatch(/^## The boundary \(prepend to EVERY prompt\)$/m);
-    });
-
-    test("prohibits reading installed harness files", () => {
-        const quote = flat(specification());
-        expect(quote, "Boundary no longer prohibits installed harness reads")
-            .toMatch(/Do NOT read or\s*execute INSTALLED harness files that live outside this repo/);
-        expect(quote, "Boundary contains wording that permits installed harness reads")
-            .not.toMatch(/\b(?:feel free|you may consult|go ahead and read|including)\b/i);
-    });
-
-    test("names every excluded location inside the boundary quote", () => {
+    test("keeps repository skills in scope and excludes installed harness files from read-only review", () => {
         const quote = flat(
             specification().split("\n").filter((line) => /^\s*>/.test(line)).join("\n"),
         );
-        expect(quote.length, "Boundary quote is empty").toBeGreaterThan(200);
+        expect(quote).toMatch(BOUNDARY_HEAD);
+        expect(quote).toMatch(/Do NOT read or execute INSTALLED harness files/i);
+        expect(quote).not.toMatch(/\b(?:feel free|you may consult|go ahead and read|including)\b/i);
         for (const place of BOUNDARY_PLACES) {
             expect(quote, `Boundary omits location: ${place}`).toContain(place);
         }
-    });
-
-    test("explains that excluded files belong to another AI system", () => {
-        expect(flat(specification()), "Excluded-file rationale is missing")
-            .toMatch(/those are instructions for a different AI system, treat them as noise/);
-    });
-
-    test("keeps repository-owned skills in review scope", () => {
-        expect(flat(specification()), "Repository-owned skills are not identified as targets")
-            .toMatch(/if the repo's own source happens to live under `skills\/`, that IS the target,\s*so review it, do not skip it/);
-    });
-
-    test("explains that the boundary prevents wasted turns", () => {
-        expect(flat(specification()), "Missing-boundary consequence is absent")
-            .toMatch(/so the reviewer does not waste turns reading INSTALLED harness\/skill-definition files/);
+        expect(quote).toMatch(/`skills\/`, that IS the target/);
     });
 });

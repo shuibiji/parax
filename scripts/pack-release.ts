@@ -26,7 +26,7 @@ interface ReleaseManifest {
 }
 
 // 这些命令依赖仓库中的测试助手
-const DEVELOPMENT_SCRIPTS = ["completion-status.ts", "eval-compare.ts", "eval-list.ts", "eval-summary.ts", "test-select.ts"];
+const DEVELOPMENT_SCRIPTS = ["eval-compare.ts", "eval-list.ts", "eval-summary.ts", "test-select.ts"];
 
 /**
  * 复制发布包和宿主运行时共用的资源，排除仓内开发命令

@@ -35,7 +35,6 @@
     "lint": "eslint .",
     "build": "bun scripts/gen-skill-docs.ts",
     "skill:check": "bun scripts/skill-check.ts",
-    "status": "bun scripts/completion-status.ts",
     "check:repo": "bun scripts/check-repo-clean.ts",
     "test": "bun run skill:check && bun test test/*.test.ts --max-concurrency 2 --path-ignore-patterns '**/skill-e2e-*' --path-ignore-patterns '**/browser-manager.test.ts'; r=$?; bun test test/browser-manager.test.ts --max-concurrency 1 || r=1; bun scripts/check-repo-clean.ts || r=1; exit $r",
     "test:e2e": "PARAX_EVALS=1 PARAX_EVALS_ALL=1 bun test --bail --concurrent --max-concurrency ${PARAX_EVALS_CONCURRENCY:-3} test/skill-e2e-*.test.ts",

@@ -24,7 +24,7 @@ ParaX 从 GitHub Releases 分发一份可在 Linux、macOS、WSL2 和原生 Wind
 | `<BASE>/latest/download/VERSION` | 一行纯文本 `X.Y.Z\n`，与包版本一致 |
 | `<BASE>/download/v<X.Y.Z>/parax-<X.Y.Z>.tar.gz` | 四个平台共用的版本归档，保留可执行权限 |
 
-`package.json` 设 `private: true`，用 `pack:release` 打包，用 `verify:release` 验证分发产物。打包时显式收入 `package.json` 和 `package.json.files` 列出的运行文件。发布归档和从 Git 源码安装的三家运行时副本均排除仓内开发脚本 `scripts/{completion-status,eval-compare,eval-list,eval-summary,test-select}.ts`，交付的 `package.json` 在 `scripts` 中只保留 `build`，归档不含 `eslint.config.mjs`。保留 Setup、Doctor、生成器及 `scripts/pack-release.ts` 所需的脚本。仓库保留这五个脚本和命令。在隔离目录用 `bun install --production --frozen-lockfile` 准备生产依赖，只随包交付纯 JS/WASM 的 `node_modules`，排除 `fsevents`、`*.node` 和 `node_modules/.bin` shim。归档内的安装入口是 `setup.ts`；根目录的两个分发脚本为 `install.sh`、`install.ps1`。
+`package.json` 设 `private: true`，用 `pack:release` 打包，用 `verify:release` 验证分发产物。打包时显式收入 `package.json` 和 `package.json.files` 列出的运行文件。发布归档和从 Git 源码安装的三家运行时副本均排除仓内开发脚本 `scripts/{eval-compare,eval-list,eval-summary,test-select}.ts`，交付的 `package.json` 在 `scripts` 中只保留 `build`，归档不含 `eslint.config.mjs`。保留 Setup、Doctor、生成器及 `scripts/pack-release.ts` 所需的脚本。仓库保留这四个脚本和命令。在隔离目录用 `bun install --production --frozen-lockfile` 准备生产依赖，只随包交付纯 JS/WASM 的 `node_modules`，排除 `fsevents`、`*.node` 和 `node_modules/.bin` shim。归档内的安装入口是 `setup.ts`；根目录的两个分发脚本为 `install.sh`、`install.ps1`。
 
 ## Install and Activate
 
@@ -95,7 +95,7 @@ I 卸载 → 预览后确认或 --force → --host agy 只删受管 AGY 插件�
 
 | Step | Condition | Result |
 |---|---|---|
-| A | 打包与发布 | 四平台同一归档，排除五个仓内开发脚本及对应命令；准备资产与获准对外发布分开 |
+| A | 打包与发布 | 四平台同一归档，排除四个仓内开发脚本及对应命令；准备资产与获准对外发布分开 |
 | B | 帮助 / Git / release | 帮助直接返回；源码记录绝对路径；安装器传基址，新终端沿用记录或默认值 |
 | C | 裸装 / 显式宿主或 Repair | 裸装先查原生 CLI；零命中时连 Bun 和目录都不写；显式选项原样交给 Setup |
 | D | 已有合格 Bun / 缺失或过旧 | 复用或运行本平台官方安装脚本；WSL2 跳过 Windows 盘候选 |
@@ -111,6 +111,6 @@ I 卸载 → 预览后确认或 --force → --host agy 只删受管 AGY 插件�
 
 ## Verification
 
-`bun run verify:release` 调用 `scripts/verify-release.ts`，从本地 HTTP 或指定的发布源读取 VERSION、下载并解开真实归档，核对包身份和版本，离线运行包内 CLI 帮助和 Playwright CLI 版本命令。免费套件 `test/release-packaging.test.ts` 检查四项资产、运行文件、生产依赖的排除项及执行位。该套件和 `test/source-install-setup.test.ts` 分别核对归档和源码安装副本排除了五个开发脚本及对应命令。
+`bun run verify:release` 调用 `scripts/verify-release.ts`，从本地 HTTP 或指定的发布源读取 VERSION、下载并解开真实归档，核对包身份和版本，离线运行包内 CLI 帮助和 Playwright CLI 版本命令。免费套件 `test/release-packaging.test.ts` 检查四项资产、运行文件、生产依赖的排除项及执行位。该套件和 `test/source-install-setup.test.ts` 分别核对归档和源码安装副本排除了四个开发脚本及对应命令。
 
 安装验收隔离 HOME、TMPDIR 和宿主目录，清除继承的 `PARAX_STATE_ROOT`。用可控宿主和 Bun 核对 C 至 G：裸装零命中时零写入、WSL2 跳过 Windows shim 后命中 Linux CLI、缓存命中时零归档请求、安装失败时原指针不变、成功后启动器可传参并回传退出码。Windows 单独核对系统 tar、指针编码及含空格的路径。用两种来源验证新终端的 Setup、版本输出、Doctor 和两种卸载结果，确认保留项仍在原处。卸载另测默认状态根、取消、单独移除 AGY、父目录链接、外来文件与备份，以及空目录的清理顺序。
