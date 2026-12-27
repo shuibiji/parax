@@ -7,6 +7,7 @@ import {existsSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node
 import {join, normalize, sep} from "node:path";
 import {chromium} from "playwright";
 
+import {resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {fixtureDesignRow, reviseDesignMockups} from "./helpers/design-plan-e2e-fixture.ts";
 import {mockupPaths, readStoredPlan, replaceApprovedMockups} from "../lib/services/plan.ts";
@@ -74,6 +75,7 @@ function publishQueuePlan(fx: ReturnType<typeof fixture>, problem = "Recover blo
  */
 async function sourceScreenshot(path: string, direction = "", regenerated = false): Promise<void> {
     const browser = await chromium.launch({
+        env: resolveBrowserLaunchEnv(),
         headless: true, executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH,
     });
     try {
@@ -780,7 +782,7 @@ async function reloadShotgunBoard(context: Awaited<ReturnType<typeof shotgunBoar
     const html = await hosted.text();
     expect(html).toBe(readFileSync(join(fx.designDir, "design-board.html"), "utf8"));
     expect(html, "Reload must replace the hosted image bytes").not.toBe(oldHtml);
-    const browser = await chromium.launch({headless: true, executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
+    const browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
     try {
         const page = await browser.newPage();
         await page.goto(board.url);

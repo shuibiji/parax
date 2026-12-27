@@ -7,6 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium, type Browser, type BrowserContext, type Page} from "playwright";
 
+import {resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {clearPendingFeedback, readDesignApproval, readDesignFeedback, writeDesignApproval} from "../lib/design/design-records.ts";
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
@@ -22,7 +23,7 @@ let directory: string;
 let board: {id: string; url: string};
 
 beforeAll(async () => {
-    browser = await chromium.launch({headless: true, executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
+    browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
 });
 
 afterAll(async () => {

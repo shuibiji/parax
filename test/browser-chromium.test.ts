@@ -9,7 +9,9 @@ import {describe, expect, test} from "bun:test";
 import {
     ensureBrowserChromium,
     probeBrowserCapability,
+    probeBrowserChromiumDetailed,
     resolveBrowserExecutablePath,
+    resolveBrowserLaunchEnv,
 } from "../lib/browser/browser-chromium.ts";
 
 describe("Chromium prerequisites", () => {
@@ -68,7 +70,54 @@ describe("Chromium prerequisites", () => {
         })).toBeUndefined();
     });
 
+    test("reports the first explicit launch failure without installing Chromium", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
+        const pkg = join(root, "node_modules", "playwright");
+        try {
+            process.env.PARAX_BROWSER_EXECUTABLE_PATH = "/missing/parax-chromium";
+            mkdirSync(pkg, {recursive: true});
+            writeFileSync(join(pkg, "index.js"), `exports.chromium = {launch() {
+    require("node:fs").appendFileSync("calls", "probe\\n");
+    throw new Error("explicit Chromium launch failed");
+}};`);
+            writeFileSync(join(pkg, "cli.js"), `require("node:fs").appendFileSync("calls", process.argv.slice(2).join(" ") + "\\n");`);
+            expect(() => ensureBrowserChromium(root)).toThrow(/Playwright Chromium could not be launched:[\s\S]*explicit Chromium launch failed/);
+            expect(readFileSync(join(root, "calls"), "utf8")).toBe("probe\n");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
+    test.each([
+        ["linux", `/${"é".repeat(30)}`],
+        ["darwin", `/${"é".repeat(28)}`],
+    ] as const)("uses the UTF-8 socket path limit on %s", (platform, atLimit) => {
+        const options = {platform, fallbackWritable: () => true};
+        expect(resolveBrowserLaunchEnv({TMPDIR: atLimit}, options).TMPDIR).toBe(atLimit);
+        const env = {TMPDIR: `${atLimit}x`, DISPLAY: ":42", MISSING: undefined};
+        expect(resolveBrowserLaunchEnv(env, options)).toStrictEqual({TMPDIR: "/tmp", DISPLAY: ":42"});
+        expect(env.TMPDIR).toBe(`${atLimit}x`);
+    });
+
+    test("keeps long temporary paths on Windows and when /tmp is not writable", () => {
+        const env = {TMPDIR: "/".padEnd(70, "x")};
+        expect(resolveBrowserLaunchEnv(env, {platform: "win32", fallbackWritable: () => true})).toEqual(env);
+        expect(resolveBrowserLaunchEnv(env, {platform: "linux", fallbackWritable: () => false})).toEqual(env);
+    });
+
+    test("probes Chromium with a 70-byte temporary directory", () => {
+        // mkdtempSync 会在前缀后加六个字符
+        const dir = mkdtempSync(join(tmpdir(), "parax-").padEnd(64, "x"));
+        try {
+            const probe = probeBrowserChromiumDetailed(import.meta.dir, {...process.env, TMPDIR: dir});
+            expect(probe.ok, probe.error).toBe(true);
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    }, 30_000);
+
     test("probes once, installs bundled Chromium when missing, and verifies the launch", () => {
+        delete process.env.PARAX_BROWSER_EXECUTABLE_PATH;
         const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
         const pkg = join(root, "node_modules", "playwright");
         try {

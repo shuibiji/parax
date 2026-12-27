@@ -7,6 +7,7 @@ import {copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, sym
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {chromium} from "playwright";
 
+import {resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {designRow} from "../lib/design/design-records.ts";
@@ -386,7 +387,7 @@ button {background: #006d77; color: white; padding: 12px 24px; font: inherit}</s
     });
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
     try {
-        browser = await chromium.launch({headless: true, executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
+        browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
         const url = `http://127.0.0.1:${server.port}/reference`;
         const failedUrl = `http://127.0.0.1:${server.port}/unavailable`;
         const page = await browser.newPage({viewport: {width: 1200, height: 800}});

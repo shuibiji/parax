@@ -20,7 +20,7 @@ import {chromium} from "playwright";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
-import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
+import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
 import {
     BROWSER_DAEMON_MARKER,
@@ -459,7 +459,7 @@ describe("browser CLI subprocess", () => {
     test.skipIf(!executablePath)("stops a CDP daemon without closing the external page or taking a Profile lock", async () => {
         const fx = fixture();
         const profile = join(fx.root, "external");
-        const owner = await chromium.launchPersistentContext(profile, {executablePath, args: ["--remote-debugging-port=0"]});
+        const owner = await chromium.launchPersistentContext(profile, {executablePath, env: resolveBrowserLaunchEnv(), args: ["--remote-debugging-port=0"]});
         try {
             const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
             fx.env.PARAX_BROWSER_CDP_ENDPOINT = `http://127.0.0.1:${port}`;

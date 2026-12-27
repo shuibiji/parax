@@ -316,13 +316,32 @@ describe("non-interactive Setup", () => {
         expect(existsSync(join(result.home, ".claude", "skills"))).toBe(false);
     });
 
+    test("reports a missing explicit Chromium executable without installing or writing host files", () => {
+        const fx = fixture();
+        const preload = join(fx.sandbox, "watch-installer.ts");
+        const marker = join(fx.sandbox, "installer-called");
+        writeFileSync(preload, `if (process.argv[1]?.endsWith("cli.js") && process.argv[2] === "install") {
+            require("node:fs").writeFileSync(${JSON.stringify(marker)}, "called");
+            process.exit(23);
+        }`);
+        const result = runSetup(["--host", "claude", "--quiet"], "/missing/parax-chromium", {BUN_OPTIONS: `--preload=${preload}`}, fx);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("Playwright Chromium could not be launched:");
+        expect(result.stderr).toContain("/missing/parax-chromium");
+        expect(existsSync(marker)).toBe(false);
+        expect(existsSync(join(fx.home, ".claude", "skills"))).toBe(false);
+        expect(existsSync(join(fx.home, ".parax", "runtimes", "claude"))).toBe(false);
+    });
+
     test("reports the bundled Chromium installer's stderr and exits before host installation", () => {
         const fx = fixture();
         const preload = join(fx.sandbox, "installer-error.ts");
         writeFileSync(preload, `if (process.argv[1]?.endsWith("cli.js") && process.argv[2] === "install") {
             console.error("fixture Chromium download failed"); process.exit(23);
         }`);
-        const result = runSetup(["--host", "claude", "--quiet"], "/missing/parax-chromium", {BUN_OPTIONS: `--preload=${preload}`}, fx);
+        const result = runSetup(["--host", "claude", "--quiet"], "", {
+            BUN_OPTIONS: `--preload=${preload}`, PATH: join(fx.sandbox, "bin"),
+        }, fx);
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("Playwright Chromium install failed: fixture Chromium download failed");
         expect(existsSync(join(fx.home, ".claude", "skills"))).toBe(false);

@@ -6,7 +6,7 @@ import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {chromium, type BrowserContext} from "playwright";
 
-import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
+import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {fixture} from "./helpers/design-review-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
@@ -48,6 +48,7 @@ async function prepare(authenticated: boolean) {
     try {
         const profile = join(fx.root, "tmp", "external-profile");
         owner = await chromium.launchPersistentContext(profile, {
+            env: resolveBrowserLaunchEnv(),
             headless: true, executablePath: resolveBrowserExecutablePath(), args: ["--remote-debugging-port=0"],
         });
         const origin = `http://127.0.0.1:${server.port}`;

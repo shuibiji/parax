@@ -3,8 +3,9 @@
  */
 
 import {spawnSync} from "node:child_process";
+import {accessSync, constants, existsSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {existsSync} from "node:fs";
 
 import {chromium} from "playwright";
 
@@ -75,6 +76,43 @@ export function resolveBrowserExecutablePath(
 }
 
 /**
+ * 检查浏览器能否写入备用临时目录
+ */
+function canWriteTmp(): boolean {
+    try {
+        accessSync("/tmp", constants.W_OK);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * 为 Chromium 启动进程准备环境，避免套接字路径过长
+ * @param env 启动时继承的环境变量
+ * @param options 运行平台和备用目录的可写性检查
+ */
+export function resolveBrowserLaunchEnv(
+    env: Readonly<NodeJS.ProcessEnv> = process.env,
+    options: {platform?: NodeJS.Platform; fallbackWritable?: () => boolean} = {},
+): Record<string, string> {
+    const launchEnv = Object.fromEntries(
+        Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    );
+    const platform = options.platform ?? process.platform;
+    if (platform === "linux" || platform === "darwin") {
+        // 为 Chromium 的临时子目录和 SingletonSocket 预留 46 字节
+        const limit = platform === "linux" ? 61 : 57;
+        const currentTmp = env.TMPDIR || tmpdir();
+        const writable = options.fallbackWritable ?? canWriteTmp;
+        if (Buffer.byteLength(currentTmp, "utf8") > limit && writable()) {
+            launchEnv.TMPDIR = "/tmp";
+        }
+    }
+    return launchEnv;
+}
+
+/**
  * 检查运行时中的 Chromium 并保留启动错误
  * @param runtimeRoot ParaX 运行时目录
  * @param env 浏览器启动环境
@@ -94,7 +132,7 @@ export function probeBrowserChromiumDetailed(
         : env;
     const result = spawnSync(executable, [process.platform === "win32" ? "-e" : "--eval", script], {
         cwd: runtimeRoot,
-        env: launchEnv,
+        env: resolveBrowserLaunchEnv(launchEnv),
         stdio: ["ignore", "ignore", "pipe"],
         timeout: 30_000,
     });
@@ -152,8 +190,12 @@ function installBrowserChromium(runtimeRoot: string): void {
  * @param runtimeRoot ParaX 运行时目录
  */
 export function ensureBrowserChromium(runtimeRoot: string): string {
-    if (probeBrowserChromiumDetailed(runtimeRoot).ok) {
+    const initial = probeBrowserChromiumDetailed(runtimeRoot);
+    if (initial.ok) {
         return "ready";
+    }
+    if (process.env[BROWSER_LAUNCH_ENV.EXECUTABLE_PATH]?.trim()) {
+        throw new Error(`Playwright Chromium could not be launched: ${initial.error}`);
     }
     installBrowserChromium(runtimeRoot);
     const probe = probeBrowserChromiumDetailed(runtimeRoot);

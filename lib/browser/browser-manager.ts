@@ -40,7 +40,7 @@ import {
 } from "./browser-content-security.ts";
 import {redactText, redactUrl} from "../safety/sensitive-scan.ts";
 import {appendBrowserLog} from "./browser-logs.ts";
-import {resolveBrowserExecutablePath} from "./browser-chromium.ts";
+import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "./browser-chromium.ts";
 import {
     acquireBrowserProfileLock,
     browserPathKey,
@@ -283,7 +283,7 @@ export class BrowserManager {
         this.refs.clear();
         this.activeId = null;
 
-        let launchEnv: Record<string, string> | undefined;
+        let launchEnv = process.env;
         const needsXvfb = !this.options.cdpEndpoint && shouldSpawnBrowserXvfb({
             headed: !headless,
             platform: process.platform,
@@ -291,12 +291,7 @@ export class BrowserManager {
         });
         if (needsXvfb) {
             this.xvfb ??= await spawnBrowserXvfb();
-            launchEnv = Object.fromEntries(
-                Object.entries(process.env).filter(
-                    (entry): entry is [string, string] => entry[1] !== undefined,
-                ),
-            );
-            launchEnv.DISPLAY = this.xvfb.display;
+            launchEnv = {...process.env, DISPLAY: this.xvfb.display};
         }
 
         if (this.options.cdpEndpoint) {
@@ -310,7 +305,7 @@ export class BrowserManager {
                 executablePath: this.options.executablePath ?? resolveBrowserExecutablePath(),
                 viewport: {width: 1280, height: 720},
                 timeout: this.launchTimeoutMs,
-                ...(launchEnv ? {env: launchEnv} : {}),
+                env: resolveBrowserLaunchEnv(launchEnv),
             });
             this.connectedBrowser = this.context.browser();
             this.connectedBrowser?.on("disconnected", () => this.markDisconnected());

@@ -187,6 +187,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],
     "test/skill-e2e-design-consultation.test.ts": [
+        "lib/browser/browser-chromium.ts",
         "bin/parax-learning.ts", "bin/parax-browser.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "bin/parax-config.ts",
@@ -210,6 +211,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-slug.ts", "lib/config/settings.ts",
     ],
     "test/skill-e2e-design-shotgun.test.ts": [
+        "lib/browser/browser-chromium.ts",
         "test/helpers/design-plan-e2e-fixture.ts",
         "test/helpers/plan-case-fixture.ts", "lib/services/plan.ts", "lib/image-metadata.ts",
         "test/helpers/skill-coverage-registry.ts",

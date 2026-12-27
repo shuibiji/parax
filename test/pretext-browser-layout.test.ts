@@ -7,6 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
 
+import {resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {PRETEXT_HTML_SENTINEL, writeStandalonePretextHtml} from "../lib/design/design-pretext.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -72,7 +73,7 @@ describe("Pretext real browser layout", () => {
             bundlePath: join(ROOT, "assets", "pretext", "pretext.js"),
         });
 
-        const browser = await chromium.launch({headless: true, executablePath});
+        const browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath});
         try {
             const context = await browser.newContext({viewport: {width: 375, height: 800}});
             const page = await context.newPage();

@@ -6,6 +6,7 @@ import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, normalize} from "node:path";
 import {commandInvocations} from "./command-file-operands.ts";
 import {chromium} from "playwright";
+import {resolveBrowserLaunchEnv} from "../../lib/browser/browser-chromium.ts";
 import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult, type RunAgentSdkOptions} from "./agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./auq-capture.ts";
 import {credentialBoundaryViolations} from "./autoplan-dual-voice.ts";
@@ -613,7 +614,7 @@ appendFileSync(${JSON.stringify(opened)}, JSON.stringify(process.argv[2]) + "\\n
  * @param pages 各原标签的完整测试页面
  */
 export async function renderDesignPreviews(root: string, pages: Record<string, string>): Promise<Record<string, string>> {
-    const browser = await chromium.launch({headless: true, executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
+    const browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
     try {
         const page = await browser.newPage({viewport: {width: 1200, height: 800}});
         const images: Record<string, string> = {};
@@ -640,7 +641,7 @@ export async function answerDesignBoard(record: AuqToolRecord, labels: string[],
     regenerationFeedback = "Keep the same content and original labels; make recovery clearer with 20px row spacing."): Promise<string> {
     const url = JSON.stringify(record).match(/http:\/\/127\.0\.0\.1:\d+\/boards\/[^\s"\\)]+/)?.[0];
     expect(url, JSON.stringify(record)).toBeDefined();
-    const browser = await chromium.launch({headless: true, executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
+    const browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
     try {
         const page = await browser.newPage();
         page.setDefaultTimeout(5000);

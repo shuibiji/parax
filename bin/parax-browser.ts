@@ -21,7 +21,7 @@ import {
     stopBrowserDaemon,
 } from "../lib/browser/browser-daemon-client.ts";
 import {startBrowserDaemon} from "../lib/browser/browser-daemon.ts";
-import {probeBrowserCapability, resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
+import {probeBrowserCapability, resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {shouldSpawnBrowserXvfb, spawnBrowserXvfb} from "../lib/browser/browser-xvfb.ts";
 import {BrowserManager, requiresBrowserSession} from "../lib/browser/browser-manager.ts";
 import {
@@ -699,8 +699,11 @@ async function main(argv: readonly string[]): Promise<void> {
             const display = shouldSpawnBrowserXvfb({headed: true, platform: process.platform, env: process.env})
                 ? await spawnBrowserXvfb() : null;
             try {
-                const browser = await chromium.launch({headless: false, executablePath: resolveBrowserExecutablePath({env}),
-                    ...(display ? {env: {...process.env, DISPLAY: display.display}} : {})});
+                const browser = await chromium.launch({
+                    headless: false,
+                    executablePath: resolveBrowserExecutablePath({env}),
+                    env: resolveBrowserLaunchEnv(display ? {...process.env, DISPLAY: display.display} : process.env),
+                });
                 await browser.close();
             } finally {
                 await display?.close();

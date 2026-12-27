@@ -9,7 +9,7 @@ import {basename, join} from "node:path";
 import {chromium, type BrowserContext, type Route} from "playwright";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
-import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
+import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {BrowserManager} from "../lib/browser/browser-manager.ts";
 import {browserPaths} from "../lib/browser/browser-state.ts";
 
@@ -175,6 +175,7 @@ function manager(fx: ReturnType<typeof fixture>, slug = "owner-repo"): BrowserMa
 async function cdpBrowser(fx: ReturnType<typeof fixture>): Promise<{owner: BrowserContext; browser: BrowserManager}> {
     const profile = join(fx.root, "external-profile");
     const owner = await chromium.launchPersistentContext(profile, {
+        env: resolveBrowserLaunchEnv(),
         headless: true, executablePath, args: ["--remote-debugging-port=0"],
     });
     try {

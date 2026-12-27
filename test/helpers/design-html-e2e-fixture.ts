@@ -7,6 +7,7 @@ import {basename, join} from "node:path";
 import {expect} from "bun:test";
 import {DESIGN_FIXTURE_SLUG} from "./design-plan-e2e-fixture.ts";
 import {chromium, type Page} from "playwright";
+import {resolveBrowserLaunchEnv} from "../../lib/browser/browser-chromium.ts";
 import {setupSkillFixture, type SkillFixture} from "./e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -174,7 +175,7 @@ Pretext = new Proxy(Pretext, {
 });`;
     const executablePath = [process.env.PARAX_BROWSER_EXECUTABLE_PATH, chromium.executablePath(),
         "/usr/bin/google-chrome", "/usr/bin/chromium"].find((path) => path && existsSync(path));
-    const browser = await chromium.launch({headless: true, executablePath});
+    const browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath});
     try {
         const page = await browser.newPage();
         const errors: string[] = [];
