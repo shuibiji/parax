@@ -25,8 +25,6 @@ metadata:
 Use after implementation for before/after proof; review planned UI/UX with plan-design-review instead.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

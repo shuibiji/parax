@@ -361,6 +361,15 @@ describe("Unfreeze state removal", () => {
             boundary: `${workdir}/`,
         });
         expect(existsSync(stateFile(customState))).toBe(false);
+
+        const repeated = runUnfreeze({PARAX_STATE_ROOT: customState});
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(JSON.parse(repeated.stdout)).toEqual({
+            changed: false,
+            path: stateFile(customState),
+            removed: "absent",
+            boundary: null,
+        });
     });
 
     test.skipIf(!canRevokeReads())("clear classifies unreadable state as corrupt without inventing a boundary", () => {

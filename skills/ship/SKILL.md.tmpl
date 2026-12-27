@@ -21,8 +21,6 @@ metadata:
   version: "1.0.0"
 ---
 
-<!-- parax-decision:route:direct -->
-
 {{PREAMBLE}}
 
 # Ship: Fully Automated Ship Workflow
@@ -32,9 +30,9 @@ A repository Ship authorizes ordinary named commits, branch push and PR/MR deliv
 **Two modes, determined once before Step 1:**
 - **Pipeline** (a plan is selected): the plan-completion audit checks the full primary plan;
   the pre-landing review additionally validates and walks every independent CASE scenario when
-  present. Step 20 records the ship against that plan's basename. <!-- parax-decision:route:pipeline -->
+  present. Step 20 records the ship against that plan's basename.
 - **Standalone** (no plan): every plan-scoped step prints one line and skips itself —
-  nothing blocks a plain "merge, test, push, PR" ship. <!-- parax-decision:route:standalone -->
+  nothing blocks a plain "merge, test, push, PR" ship.
 
 ### Locate the plan and freeze the mode
 

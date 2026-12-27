@@ -24,8 +24,6 @@ metadata:
 Uses project context, optional research, and confirmed preferences to shape three visual previews.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

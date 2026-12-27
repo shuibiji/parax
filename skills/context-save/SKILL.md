@@ -347,8 +347,6 @@ If you already tried to log a finding this session, use that result instead of l
 
 If this skill includes an EXIT PLAN MODE GATE, follow its conditions before leaving plan mode.
 
-<!-- parax-decision:route:direct -->
-
 # /parax:context-save — Save Working Context
 
 Save the current work facts and confirmed conversation context. Run independently,

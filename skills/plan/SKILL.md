@@ -24,8 +24,6 @@ metadata:
 Defines explicit scope, premises, alternatives, risks, and verification.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

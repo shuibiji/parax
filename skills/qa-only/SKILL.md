@@ -21,8 +21,6 @@ metadata:
 Project files, TODOs and Git state stay unchanged.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

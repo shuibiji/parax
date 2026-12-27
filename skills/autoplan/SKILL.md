@@ -23,8 +23,6 @@ metadata:
 Present the combined results for final approval before publishing the reviewed Plan and tasks.
 
 
-<!-- parax-decision:route:direct -->
-
 Returning to this run? Start at **Same-run continuation**. Only an explicitly new review starts intake again.
 
 ## Preamble (run first)

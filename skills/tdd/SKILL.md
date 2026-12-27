@@ -47,7 +47,6 @@ Any existing test evidence means reuse the existing infrastructure. A missing te
 `tests/`, or `__tests__/` does not prove that infrastructure is absent. Unknown means investigate
 or ask, not bootstrap another test system.
 
-<!-- parax-decision:tdd:no-infrastructure -->
 Use the agreed checks for an approved exception or non-TDD path. Decide on infrastructure
 only for work that still requires behavior tests. When infrastructure is confirmed absent:
 - If the confirmed Plan or an explicit direct request includes setup, establish it within that scope.
@@ -61,14 +60,12 @@ Restricted, paid, or external checks require their own permission; unrun checks 
 
 ## Pure Refactoring and Exceptions
 
-<!-- parax-decision:tdd:pure-refactor -->
 A pure refactor preserves behavior: confirm existing tests are green, refactor, then confirm
 they are green again. Use valid existing tests rather than inventing a new behavior failure.
 Any part that changes behavior follows the normal test-first cycle below. Missing verification,
 a failing baseline, or failures after refactoring go back to Implement with the actual limits;
 calling the change a pure refactor does not establish safety.
 
-<!-- parax-decision:tdd:exception -->
 Throwaway prototypes, generated code, and configuration files may qualify for an exception,
 but only explicit approval activates it for the agreed scope. Without approval, use ordinary
 TDD or stop for a decision. The exception does not waive other required verification.
@@ -77,7 +74,6 @@ non-TDD checks by what actually ran, not as a completed red-green cycle.
 
 ## Test First Cycle
 
-<!-- parax-decision:tdd:standard -->
 Start with a test of the confirmed behavior. Watch it fail for the intended reason, then write
 minimal code to pass.
 
@@ -146,7 +142,6 @@ for their actual purpose, but cannot substitute for an observed RED or hide unve
 
 ## Test Quality and Doubles
 
-<!-- parax-decision:tdd:anti-pattern -->
 Use the quality reference to name the defect a test would catch, exercise real behavior, and
 derive expectations independently. Apply its dependency and fixture guidance when relevant.
 Keep changes within the confirmed requirement.

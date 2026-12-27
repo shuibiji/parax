@@ -20,8 +20,6 @@ metadata:
 Use for a second look at all or selected scenarios. Report findings by default; edit only with permission.
 
 
-<!-- parax-decision:route:direct -->
-
 On return to the same run, follow **Resume and report** first. Continue from the first unfinished
 step without repeating startup. Only a new review starts below.
 

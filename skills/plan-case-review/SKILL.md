@@ -23,8 +23,6 @@ metadata:
 Maintain its independent CASE and write confirmed requirements and implementation tasks back to the same Plan.
 
 
-<!-- parax-decision:route:direct -->
-
 On return to the same run, use **Same-run continuation** below first. Resume at the first unfinished step without repeating entry. A requested new review starts here afresh.
 
 ## Preamble (run first)

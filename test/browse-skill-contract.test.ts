@@ -75,7 +75,6 @@ describe("browse skill contract", () => {
                 "Voice", "Completion Status Protocol",
             ]);
             expect(product).not.toMatch(/^## (?:AskUserQuestion Format|Context Recovery|Context Health|Prior Decisions)/m);
-            expect(product).not.toContain("parax-decision:route:direct");
         }
     });
 

@@ -21,7 +21,6 @@ metadata:
   version: "1.0.0"
 ---
 
-<!-- parax-decision:route:direct -->
 On continuation, resume the first unfinished step with the exact target, decisions, evidence and successful receipts. Recheck only what changed. On first entry:
 
 {{PREAMBLE}}
@@ -81,7 +80,6 @@ fi
 
 Only `none / none / complete` means nothing to review: finish without checklists, outside review or a review row. Keep the actual patch, inventory and diagnostics. Pass the reported `DIFF_BASE`, even when empty, to Scope Drift and the completion audit. Before scope and completion, Read every authorized untracked file in full using its path relative to the repository root (for a symlink use the link text). Preserve source errors. If an untracked body cannot be read, report `REVIEW_DIFF_UNRESOLVABLE` with its path and error. On that marker pass BLOCKED (`review-integrity`) to Scope Drift and completion, mark comparisons that need the missing evidence N/A and continue independent checks. Do not use `git diff HEAD` as a substitute, retry unchanged failed inputs or use zero as an unknown size.
 
-<!-- parax-decision:route:standalone -->
 Use an explicitly selected direct requirement or exact non-Plan source without historical Plan discovery. Additional material supplements a selected primary Plan. Otherwise follow the selector below. Preserve the strict snapshot and exact path; report a real read failure and stop only dependent checks. In standalone mode review the actual requirement against the diff, with no Plan clearance.
 
 {{PLAN_SELECTION_POLICY:standalone}}
@@ -100,7 +98,6 @@ Read the entire `${PARAX_ROOT}/skills/review/checklist.md`. If unreadable, repor
 
 Reuse the effective patch and untracked bodies; read the full authorized changed files not already read (for deletions use the baseline). If the target changes, update only affected inputs, classification, scope and completion. From Implement, verify the exact target and committed/uncommitted changes against the handed-off commands, exits, key output, coverage and unfinished work; run only missing applicable verification.
 
-<!-- parax-decision:route:pipeline -->
 For a formal Plan use `PLAN_SNAPSHOT.body` in full, `failureModes` for requirement failures, `engFailureModes` for engineering failures and `implementationTasks` for implementation. Optional nodes can be absent. No list replaces full requirements. `TEST?=no` or a known failure does not make broken behavior desirable. Reuse applicable prior phase readbacks; only when task provenance matters read the delivered run by its exact `path` ID with `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_FILE"`. Check `metadata.phase`, `metadata.plan`, complete `tasks`, and relevant `files` and `verify`; P3 follow-ups are outside current delivery. Do not publish or aggregate tasks here.
 
 Read `bun "${PARAX_ROOT}/bin/parax-review-log.ts" read` once; use the strict array and the same `---HEAD---` trailer. Exact Plan binding can span storage branches. Use engineering status `clean` or `issues_open` and mode `FULL_REVIEW` or `SCOPE_REDUCED` as context, never implementation proof. Missing optional records: skip. On a read error keep the original diagnostic and continue checks independent of that record.

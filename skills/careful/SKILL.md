@@ -27,7 +27,7 @@ Ordinary risks require approval; clearly catastrophic simple commands are blocke
 Careful checks `run_command` on AGY and Bash on other hosts before execution
 for the rest of this conversation. Ordinary risks are MEDIUM and require a decision; clearly catastrophic simple commands are
 HIGH and are refused while protection is active. PASS adds no Careful restriction;
-the host's own permissions still apply. <!-- parax-decision:careful:activation -->
+the host's own permissions still apply.
 
 ## Activation
 

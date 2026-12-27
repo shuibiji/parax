@@ -20,8 +20,6 @@ metadata:
   version: "1.0.0"
 ---
 
-<!-- parax-decision:route:direct -->
-
 {{PREAMBLE}}
 
 Implement the authorized requirement, verify the actual changes, and hand them to `/parax:review`. Do not run Review, QA or Ship, push, open a PR/MR, merge or release. Permission to implement, revise planning inputs, create a branch and commit are separate decisions.
@@ -42,10 +40,8 @@ Apply only learnings verified against this task. If the optional learning lookup
 
 {{PLAN_SELECTION_POLICY:choose}}
 
-<!-- parax-decision:route:pipeline -->
 **Pipeline:** keep the exact `PLAN_FILE` and complete `PLAN_SNAPSHOT`; the Plan is read-only and remains the primary requirement. A branch switch never selects a different Plan. A failed required read stops Plan-dependent work; retain the target and use only independent inputs already authorized.
 
-<!-- parax-decision:route:standalone -->
 **Standalone:** with no selected Plan, use the user's existing choice. If none, ask whether to run `/parax-plan` first (end this invocation) or implement the direct request now. Without a decision, wait or report BLOCKED under the shared question rules. Standalone skips the Plan, engineering and CASE checks, and uses classic TDD without creating any of those inputs.
 
 **Check the branch before the first business-code mutation.** Run:

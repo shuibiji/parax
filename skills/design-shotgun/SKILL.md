@@ -23,8 +23,6 @@ metadata:
 Return the approved image and direction to the user or calling skill.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

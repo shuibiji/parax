@@ -24,8 +24,6 @@ metadata:
 Verify the changes and hand the results to Review.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash
@@ -571,10 +569,8 @@ fields for this run. If an optional field is `null`, it has no content. Do not r
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining stage and downstream handoff.
 
-<!-- parax-decision:route:pipeline -->
 **Pipeline:** keep the exact `PLAN_FILE` and complete `PLAN_SNAPSHOT`; the Plan is read-only and remains the primary requirement. A branch switch never selects a different Plan. A failed required read stops Plan-dependent work; retain the target and use only independent inputs already authorized.
 
-<!-- parax-decision:route:standalone -->
 **Standalone:** with no selected Plan, use the user's existing choice. If none, ask whether to run `/parax:plan` first (end this invocation) or implement the direct request now. Without a decision, wait or report BLOCKED under the shared question rules. Standalone skips the Plan, engineering and CASE checks, and uses classic TDD without creating any of those inputs.
 
 **Check the branch before the first business-code mutation.** Run:

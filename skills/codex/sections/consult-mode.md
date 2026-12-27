@@ -89,7 +89,7 @@ for the authorized independent call after a pointer failure described above.
 Both paths have a 600000 ms inner deadline; use a 660000 ms outer wait if supported,
 otherwise the host's tracked background task and wait for its actual exit.
 
-New conversation <!-- parax-decision:codex-continuity:new-session -->:
+New conversation:
 
 ```bash
 effort=()
@@ -106,7 +106,7 @@ printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
 ```
 
-Continue <!-- parax-decision:codex-continuity:resume-delta -->:
+Continue:
 
 ```bash
 effort=()
@@ -136,7 +136,7 @@ is still an answer. Explain the actual reason and that continuation was not save
 do not set the save flag and must not overwrite this independent conversation.
 
 After preserving each returned result, clean the actual prompt file. An explicitly
-invalid or missing saved session <!-- parax-decision:codex-continuity:stale-session-restart -->
+invalid or missing saved session
 when state writes are authorized allows clearing only the inspected pointer with
 `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude reset-session --agent "$REVIEW_AGENT"` and starting fresh once with COMPLETE
 confirmed context. If state writes are forbidden, retain the stale pointer and stop the
@@ -145,10 +145,8 @@ If that full context cannot be recovered, explain what is missing
 and stop, never send only the old delta as a replacement for a full conversation.
 
 Authentication, timeout, interrupted streams, format errors, other failures, and
-model rejection without a usable migration preserve a valid pointer
-<!-- parax-decision:codex-continuity:failure-preserves-pointer -->. A nonzero return
-with answer text <!-- parax-decision:codex-continuity:failed-with-content --> is
-partial, not recovered success. No content <!-- parax-decision:codex-continuity:no-content-rejected -->
+model rejection without a usable migration preserve a valid pointer.
+A nonzero return with answer text is partial, not recovered success. No content
 is not evidence of session expiry. Finish the entry's failure display, real usage,
 observed timeout logging where applicable, Recommendation, and cleanup; then end
 without advisory or report publication.

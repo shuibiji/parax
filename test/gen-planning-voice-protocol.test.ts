@@ -2,11 +2,12 @@
  * @fileoverview 验证规划复核共享协议的宿主、阶段和结果分支
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 import {FILESYSTEM_BOUNDARY, genPlanningVoicePass, genPlanningVoicePreflight, PLANNING_VOICE_PHASES, reviewParticipants} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
@@ -36,6 +37,29 @@ describe("planning voice protocol", () => {
             expect(pass).toContain("agent: <agent>");
             expect(pass).toContain("source: <agent>-only");
             expect(pass.includes("source: <agent>+subagent")).toBe(skillName === "autoplan" || skillName === "plan-case-review");
+        }
+    });
+
+    test.each([
+        ["autoplan", "SKILL.md", "CONTEXTUAL", ["plan review", "engineering plan review"]],
+        ["plan-review", "sections/review-sections.md", "OUTSIDE_VOICE", ["Plan Review outside voice"]],
+        ["plan-eng-review", "sections/review-sections.md", "OUTSIDE_VOICE", ["Engineering outside voice"]],
+        ["plan-case-review", "SKILL.md", "CONTEXTUAL", ["plan case review"]],
+    ] as const)("%s routes each generated review phase to its own host", (skill, file, prompt, phases) => {
+        const products = {
+            claude: readFileSync(join(import.meta.dir, "../skills", skill, file), "utf8"),
+            codex: readFileSync(codexSkillPath(skill), "utf8"),
+            agy: agySkillText(skill),
+        };
+        for (const [host, product] of Object.entries(products)) {
+            const passes = product.split(/(?=^#{1,3} )/m).filter(section => section.includes(" run review --agent "));
+            expect(passes, host).toHaveLength(phases.length);
+            for (const [index, phase] of phases.entries()) {
+                const pass = passes[index]!;
+                expect(pass, host).toStartWith(`### ${phase} `);
+                expect(pass.match(/parax-agent\.ts" --host \w+ run review --agent "\$REVIEW_AGENT" < "\$\w+"/g), phase)
+                    .toEqual([`parax-agent.ts" --host ${host} run review --agent "$REVIEW_AGENT" < "$${prompt}_PROMPT_FILE"`]);
+            }
         }
     });
 

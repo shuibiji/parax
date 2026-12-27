@@ -24,8 +24,6 @@ metadata:
 It can use a Plan or ship a standalone diff; it updates VERSION and CHANGELOG but does not deploy the application.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash
@@ -358,9 +356,9 @@ A repository Ship authorizes ordinary named commits, branch push and PR/MR deliv
 **Two modes, determined once before Step 1:**
 - **Pipeline** (a plan is selected): the plan-completion audit checks the full primary plan;
   the pre-landing review additionally validates and walks every independent CASE scenario when
-  present. Step 20 records the ship against that plan's basename. <!-- parax-decision:route:pipeline -->
+  present. Step 20 records the ship against that plan's basename.
 - **Standalone** (no plan): every plan-scoped step prints one line and skips itself —
-  nothing blocks a plain "merge, test, push, PR" ship. <!-- parax-decision:route:standalone -->
+  nothing blocks a plain "merge, test, push, PR" ship.
 
 ### Locate the plan and freeze the mode
 

@@ -24,8 +24,6 @@ metadata:
 Use for the focused engineering gate or through autoplan.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

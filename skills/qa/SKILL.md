@@ -22,8 +22,6 @@ metadata:
 Record the results and repair only authorized, reproduced failures. A Plan is optional.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

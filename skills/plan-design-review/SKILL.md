@@ -23,8 +23,6 @@ metadata:
 Use before code; audit a running page with design-review.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

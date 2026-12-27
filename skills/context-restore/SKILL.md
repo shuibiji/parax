@@ -348,8 +348,6 @@ If you already tried to log a finding this session, use that result instead of l
 
 If this skill includes an EXIT PLAN MODE GATE, follow its conditions before leaving plan mode.
 
-<!-- parax-decision:route:direct -->
-
 # /parax:context-restore — Restore Saved Working Context
 
 Load a saved handoff and present it clearly. This entry can run without a Plan or a

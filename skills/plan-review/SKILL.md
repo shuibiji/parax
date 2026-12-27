@@ -24,8 +24,6 @@ metadata:
 Challenges its premises, scope, alternatives, technical completeness, and delivery risks before implementation.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash

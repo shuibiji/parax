@@ -23,8 +23,6 @@ metadata:
 Use after choosing a direction, not to explore alternatives.
 
 
-<!-- parax-decision:route:direct -->
-
 ## Preamble (run first)
 
 ```bash
