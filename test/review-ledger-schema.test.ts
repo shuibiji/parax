@@ -449,7 +449,8 @@ describe("generated Review Ledger records", () => {
         expect(ship.payload).toContain('"findings":FINDINGS_JSON');
         const instructions = readFileSync(join(ROOT, ship.file), "utf8");
         expect(instructions).toMatch(/skipped entry[^.\n]*requires `file`/);
-        expect(instructions).toContain('{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}');
+        const example = instructions.match(/`findings` = array of per-finding records.*?(\{[^{}]*"action"[^{}]*\})/s);
+        expect(example?.[1]).toBe('{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}');
     });
 
     test("Codex writes the branch-scoped review inputs through the strict writer", () => {

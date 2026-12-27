@@ -133,7 +133,7 @@ ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
 
 ## Tests
 
-`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式以及 Claude、Codex、AGY 的安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和 Claude、Codex 的正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。`test/todos-cli.test.ts` 验证命令的退出码、诊断和文件内容；`test/todos-mutation-guards.test.ts` 在隔离副本中移除命令或更改规则，验证实际用例能发现这些改动。
+`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式以及 Claude、Codex、AGY 的安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和 Claude、Codex 的正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。`test/todos-cli.test.ts` 验证命令的退出码、诊断和文件内容。
 
 `test/skill-e2e-todos.test.ts` 用实际 Skill、用户选择、命令回执和项目根目录的文件核对待办读写。`test/skill-e2e-dynamic-generators.test.ts` 把生成规则与封闭情境交给模型，核对以下三项决定，不调用工具。这两份付费测试须另行批准后运行。
 

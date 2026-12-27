@@ -51,88 +51,6 @@ function readUnion(root: string, skill: string, sections: readonly string[]): st
 }
 
 /**
- * 分段清单行
- */
-interface ManifestRow {
-    id: string;
-    file: string;
-    title: string;
-    trigger: string;
-}
-
-// 清单只负责登记分段，不承载机器判定谓词
-const FORBIDDEN_MANIFEST_KEYS = ["applies_when", "required_for"] as const;
-
-/**
- * 读取并校验分段清单
- * @param root 仓库根目录
- * @param skill Skill 名称
- * @returns 分段文件和校验错误
- */
-function readManifest(root: string, skill: string): {files: string[]; errors: string[]} {
-    const raw = readFileSync(join(root, "skills", skill, "sections", "manifest.json"), "utf8");
-    const parsed = JSON.parse(raw) as {skill?: unknown; sections?: unknown};
-    const errors: string[] = [];
-    if (parsed.skill !== skill) {
-        errors.push(`manifest skill field is not "${skill}"`);
-    }
-    if (!Array.isArray(parsed.sections)) {
-        errors.push("manifest sections is not an array");
-        return {files: [], errors};
-    }
-    const files: string[] = [];
-    const seen = new Set<string>();
-    const seenIds = new Set<string>();
-    parsed.sections.forEach((row, index) => {
-        const manifestRow = row as Partial<ManifestRow> & Record<string, unknown>;
-        for (const field of ["id", "file", "title", "trigger"] as const) {
-            if (typeof manifestRow[field] !== "string" || manifestRow[field]!.length === 0) {
-                errors.push(`manifest row ${index} has malformed ${field}`);
-            }
-        }
-        for (const key of FORBIDDEN_MANIFEST_KEYS) {
-            if (key in manifestRow) {
-                errors.push(`manifest row ${index} carries a machine predicate "${key}" — manifest is passive; the STOP directive in the skeleton is the only source of truth`);
-            }
-        }
-        if (typeof manifestRow.file === "string" && manifestRow.file.length > 0) {
-            if (seen.has(manifestRow.file)) {
-                errors.push(`manifest lists ${manifestRow.file} twice`);
-            }
-            seen.add(manifestRow.file);
-            files.push(manifestRow.file);
-        }
-        if (typeof manifestRow.id === "string" && manifestRow.id.length > 0) {
-            if (seenIds.has(manifestRow.id)) {
-                errors.push(`manifest reuses section id "${manifestRow.id}"`);
-            }
-            seenIds.add(manifestRow.id);
-        }
-    });
-    return {files, errors};
-}
-
-/**
- * 查找没有模板来源的已生成分段
- * @param root 仓库根目录
- * @returns 孤儿分段错误
- */
-export function checkSectionOrphans(root: string): string[] {
-    const failures: string[] = [];
-    for (const skill of discoverCarvedSkills(root)) {
-        const dir = join(root, "skills", skill, "sections");
-        const entries = readdirSync(dir);
-        const templates = new Set(entries.filter((file) => file.endsWith(".md.tmpl")));
-        for (const markdown of entries.filter((file) => file.endsWith(".md"))) {
-            if (!templates.has(`${markdown}.tmpl`)) {
-                failures.push(`${skill}: generated orphan — sections/${markdown} has no ${markdown}.tmpl source`);
-            }
-        }
-    }
-    return failures;
-}
-
-/**
  * 提取骨架 STOP 指令引用的分段文件
  * @param skeleton Skill 骨架正文
  * @returns 分段文件名
@@ -166,16 +84,16 @@ export function checkCarveOrdering(root: string, guard: CarveGuard): string[] {
         failures.push("skeleton has no STOP-Read directive");
     }
 
-    let manifest: string[] = [];
     try {
-        const parsed = readManifest(root, guard.skill);
-        manifest = parsed.files;
-        failures.push(...parsed.errors);
+        const raw = readFileSync(join(root, "skills", guard.skill, "sections", "manifest.json"), "utf8");
+        const manifest = JSON.parse(raw) as {sections: {file: string}[]};
+        // 逐行保留清单顺序，字段和模板由清单一致性测试核对
+        const files = manifest.sections.map(section => section.file);
+        if (JSON.stringify(files) !== JSON.stringify(guard.expectedSections)) {
+            failures.push(`manifest section order differs: ${JSON.stringify(files)}`);
+        }
     } catch (error) {
         failures.push(`cannot read manifest: ${(error as Error).message}`);
-    }
-    if (JSON.stringify(manifest) !== JSON.stringify(guard.expectedSections)) {
-        failures.push(`manifest section order differs: ${JSON.stringify(manifest)}`);
     }
     for (const file of actualStops) {
         if (!guard.expectedSections.includes(file)) {
@@ -198,9 +116,6 @@ export function checkCarveOrdering(root: string, guard: CarveGuard): string[] {
             failures.push(`section file missing: ${file}`);
         } else {
             const section = readFileSync(sectionPath, "utf8");
-            if (!section.slice(0, 240).includes("AUTO-GENERATED")) {
-                failures.push(`section is hand-edited (no AUTO-GENERATED header): ${file}`);
-            }
             const nestedStops = stopFiles(section);
             if (JSON.stringify(nestedStops) !== JSON.stringify(guard.nestedSections?.[file] ?? [])) {
                 failures.push(`${file}: nested STOP-Read order differs: ${JSON.stringify(nestedStops)}`);

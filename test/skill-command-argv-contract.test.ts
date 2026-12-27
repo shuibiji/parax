@@ -26,6 +26,63 @@ const ok = <T extends {ok: boolean}>(result: T): void => expect(result.ok).toBe(
  */
 const bad = <T extends {ok: boolean}>(result: T): void => expect(result.ok).toBe(false);
 
+/**
+ * 从 Markdown 的 Bash 代码块中按顺序提取命令参数
+ * @param lines 代码块中的命令行
+ */
+function markdownArgs(...lines: string[]): string[][] {
+    const dir = mkdtempSync(join(tmpdir(), "skill-argv-"));
+    try {
+        const doc = join(dir, "SKILL.md");
+        writeFileSync(doc, ["```bash", ...lines, "```"].join("\n"));
+        return extractInvocations(dir, [doc]).map(call => call.args);
+    } finally {
+        rmSync(dir, {recursive: true, force: true});
+    }
+}
+
+describe("Markdown command arguments", () => {
+    test("rejects a quoted reasoning effort containing spaces as one argument", () => {
+        const [args] = markdownArgs('bun ${PARAX_ROOT}/bin/parax-agent.ts --host claude run review "too high"');
+        expect(parseAgentArgv(args!, {allowPlaceholders: true})).toMatchObject({
+            ok: false, error: 'invalid reasoning effort "too high"',
+        });
+    });
+
+    test("validates literal search values beside runtime placeholders", () => {
+        const calls = markdownArgs(
+            'bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type "<type>" --limit "<limit>" --query "$QUERY"',
+            'bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type "<type>" --limit 0',
+            'bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type unknown --limit "<limit>"',
+        );
+        // 只给占位符填入合法值，相邻实参原样交给解析器
+        const values = new Map([["<type>", "pitfall"], ["<limit>", "5"]]);
+        expect(calls.map(args => parseLearningArgv(args.map(arg => values.get(arg) ?? arg)))).toEqual([
+            {ok: true, value: {cmd: "search", type: "pitfall", limit: 5, query: "$QUERY"}},
+            {ok: false, error: expect.stringContaining('illegal --limit "0"')},
+            {ok: false, error: expect.stringContaining('illegal --type "unknown"')},
+        ]);
+    });
+
+    test("preserves command substitution and quoted queries across Bash continuations", () => {
+        const [config, ...searches] = markdownArgs(
+            "VALUE=$(bun bin/parax-config.ts get codex_reviews)",
+            "bun bin/parax-learning.ts search --query 'two words'",
+            "bun bin/parax-learning.ts search --query \\",
+            "  'next line'",
+            'bun bin/parax-learning.ts search --query "--timeout" --limit 20',
+        );
+        expect(parseConfigArgv(config!)).toEqual({
+            ok: true, value: {cmd: "get", key: "codex_reviews", ignoredArgs: []},
+        });
+        expect(searches.map(parseLearningArgv)).toEqual([
+            {ok: true, value: {cmd: "search", query: "two words", limit: 10}},
+            {ok: true, value: {cmd: "search", query: "next line", limit: 10}},
+            {ok: true, value: {cmd: "search", query: "--timeout", limit: 20}},
+        ]);
+    });
+});
+
 describe("config argv", () => {
     test("accepts documented get, set, reset, is-set, list, and defaults shapes", () => {
         ok(parseConfigArgv(["get", "codex_reviews"]));

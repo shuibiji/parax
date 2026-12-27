@@ -7,7 +7,6 @@ import {
     checkCommandContracts,
     CLOSED_SETS,
     discoverSkillDocs,
-    extractInvocations,
     summarizeCoverage,
 } from "./helpers/skill-command-checks.ts";
 
@@ -16,14 +15,6 @@ const ROOT = join(import.meta.dir, "..");
 const DOCS = discoverSkillDocs(ROOT);
 
 describe("Skill command invocation contracts", () => {
-    test("discovers at least one document", () => {
-        expect(DOCS.length).toBeGreaterThan(0);
-    });
-
-    test("extracts at least one invocation", () => {
-        expect(extractInvocations(ROOT, DOCS).length).toBeGreaterThan(0);
-    });
-
     test("keeps parser coverage above collapse thresholds", () => {
         const coverage = summarizeCoverage(ROOT, DOCS);
         expect(coverage.invocations).toBeGreaterThanOrEqual(200);
