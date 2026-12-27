@@ -330,7 +330,7 @@ describe("browser daemon process", () => {
     test("keeps live registrations after failed health checks and rejects incompatible concurrent starts", async () => {
         const fx = fixture();
         const path = browserPaths(fx.stateRoot, fx.slug).daemonFile;
-        const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
+        const child = Bun.spawn([process.execPath, "-e", 'console.log("ready"); await Bun.sleep(30000)', BROWSER_DAEMON_MARKER], {stdout: "pipe", stderr: "ignore"});
         let reply = {ok: false, runtimeVersion: "1", stopping: false, active: false};
         let exitOnHealth = false;
         const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: async () => {
@@ -345,7 +345,8 @@ describe("browser daemon process", () => {
         const options = {...fx, runtimeRoot: ROOT, runtimeVersion: "1"};
         const lock = acquireBrowserProfileLock(`${path}.startup.lock`)!;
         try {
-            await waitUntil(() => verifyBrowserProcessIdentity(child.pid, state.commandMarker));
+            expect((await child.stdout.getReader().read()).done).toBe(false);
+            expect(verifyBrowserProcessIdentity(child.pid, state.commandMarker)).toBe(true);
             const waiting = ensureBrowserDaemon(options);
             await Bun.sleep(10);
             reply = {...reply, ok: true, stopping: true};
@@ -372,13 +373,14 @@ describe("browser daemon process", () => {
 
     test("matches Windows drive and UNC aliases but keeps distinct roots separate", async () => {
         const fx = fixture();
-        const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
+        const child = Bun.spawn([process.execPath, "-e", 'console.log("ready"); await Bun.sleep(30000)', BROWSER_DAEMON_MARKER], {stdout: "pipe", stderr: "ignore"});
         const launchTarget = {PARAX_BROWSER_REPO_ROOT: "C:\\Code\\App", PARAX_BROWSER_EXECUTABLE_PATH: "C:\\Tools\\Chrome.exe"};
         const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => Response.json({
             ok: true, runtimeVersion: "1", active: false, stopping: false, launchTarget,
         })});
         try {
-            await waitUntil(() => verifyBrowserProcessIdentity(child.pid, BROWSER_DAEMON_MARKER));
+            expect((await child.stdout.getReader().read()).done).toBe(false);
+            expect(verifyBrowserProcessIdentity(child.pid, BROWSER_DAEMON_MARKER)).toBe(true);
             writeBrowserState(browserPaths(fx.stateRoot, fx.slug).daemonFile, {
                 version: 1, pid: child.pid, port: server.port!, slug: fx.slug, controlToken: "local-test-control",
                 commandMarker: BROWSER_DAEMON_MARKER, startedAt: new Date().toISOString(), runtimeVersion: "1",

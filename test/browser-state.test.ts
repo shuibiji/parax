@@ -176,12 +176,9 @@ describe("browser state", () => {
 
     test("verifies process identity and reclaims dead daemon state", async () => {
         const paths = browserPaths(fixture(), "owner-repo");
-        const child = Bun.spawn(["bun", "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER], {stdout: "ignore", stderr: "ignore"});
+        const child = Bun.spawn([process.execPath, "-e", 'console.log("ready"); await Bun.sleep(30000)', BROWSER_DAEMON_MARKER], {stdout: "pipe", stderr: "ignore"});
         children.push(child);
-        const deadline = Date.now() + 2000;
-        while (!verifyBrowserProcessIdentity(child.pid, BROWSER_DAEMON_MARKER) && Date.now() < deadline) {
-            await Bun.sleep(10);
-        }
+        expect((await child.stdout.getReader().read()).done).toBe(false);
         expect(verifyBrowserProcessIdentity(child.pid, BROWSER_DAEMON_MARKER)).toBe(true);
         expect(verifyBrowserProcessIdentity(child.pid, "not-the-marker")).toBe(false);
 

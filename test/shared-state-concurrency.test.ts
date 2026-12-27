@@ -275,6 +275,12 @@ describe("Claude settings", () => {
     const settingsFile = join(configDir, "settings.json");
     const runtime = join(home, ".parax", "runtimes", "claude");
     mkdirSync(runtime, {recursive: true});
+    writeFileSync(join(runtime, ".parax-owned.json"), JSON.stringify({
+      package: "parax-skills",
+      version: "0.9.0",
+      host: "claude",
+      installation: {method: "release", baseUrl: "https://example.test/releases"},
+    }, null, 2) + "\n");
     const original = {
       theme: "dark",
       hooks: {
@@ -302,6 +308,7 @@ describe("Claude settings", () => {
     expect(changedWhileLocked, "uninstall rewrote settings before lock release").toBe(false);
     expect(runtimeRemovedWhileLocked, "uninstall removed targets before its settings transaction").toBe(false);
     expect(result.exitCode, result.stderr).toBe(0);
+    expect(existsSync(runtime)).toBe(false);
     expect(statSync(settingsFile).ino).not.toBe(inodeBefore);
     expect(readFileSync(foreignTemp, "utf8")).toBe("foreign writer\n");
     const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as typeof original;
