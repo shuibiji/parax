@@ -2,7 +2,7 @@
  * @fileoverview 验证 Codex 生成技能使用宿主原生协议和安全接线
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
@@ -258,7 +258,25 @@ describe("Codex generated skills use the native agent protocol", () => {
         }
     });
 
+    test("learn resolves the installed Codex runtime from HOME", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-codex-default-path-"));
+        try {
+            const runtimeRoot = join(home, ".parax", "runtimes", "codex");
+            mkdirSync(runtimeRoot, {recursive: true});
+            symlinkSync(join(ROOT, "bin"), join(runtimeRoot, "bin"), "junction");
+            const expression = skill("learn").match(/\$\{PARAX_ROOT:-[^}]+\}/)?.[0];
+            const check = `test "${expression}" = "$HOME/.parax/runtimes/codex" && test -d "${expression}/bin"`;
+            const probe = Bun.spawnSync(["sh", "-c", check], {
+                cwd: home, env: {HOME: home, PATH: process.env.PATH},
+            });
+            expect(probe.exitCode, probe.stderr.toString()).toBe(0);
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+
     test("review-chain skills avoid substituting local Codex for external review", () => {
+        expect(skill("codex")).toContain('parax-agent.ts" --host codex preflight');
         expect(skill("codex")).toContain("--host codex run challenge");
         expect(skill("plan-review")).toContain("## Phase 5: Outside Voice");
         expect(skill("plan-eng-review")).toContain("## Outside Voice");

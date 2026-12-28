@@ -47,13 +47,24 @@ function logHookError(message: string): void {
 function readStdin(): Promise<string> {
     return new Promise((resolveInput) => {
         let buffer = "";
+        /**
+         * 结束读取并关闭仍在等待输入的管道
+         */
+        const finish = (): void => {
+            clearTimeout(timer);
+            process.stdin.removeAllListeners();
+            process.stdin.pause();
+            process.stdin.unref?.();
+            process.stdin.destroy();
+            resolveInput(buffer);
+        };
+        const timer = setTimeout(finish, 2_000);
         process.stdin.setEncoding("utf-8");
         process.stdin.on("data", (chunk) => {
             buffer += chunk;
         });
-        process.stdin.on("end", () => resolveInput(buffer));
-        process.stdin.on("error", () => resolveInput(buffer));
-        setTimeout(() => resolveInput(buffer), 2000);
+        process.stdin.on("end", finish);
+        process.stdin.on("error", finish);
     });
 }
 
@@ -63,7 +74,6 @@ function readStdin(): Promise<string> {
  */
 function defer(event: FallbackEvent): void {
     process.stdout.write(JSON.stringify({hookSpecificOutput: {hookEventName: event}}));
-    process.exit(0);
 }
 
 /**
@@ -75,7 +85,6 @@ function inject(event: FallbackEvent, additionalContext: string): void {
     process.stdout.write(JSON.stringify({
         hookSpecificOutput: {hookEventName: event, additionalContext},
     }));
-    process.exit(0);
 }
 
 /**
@@ -84,19 +93,19 @@ function inject(event: FallbackEvent, additionalContext: string): void {
 async function main(): Promise<void> {
     const raw = await readStdin();
     if (!raw.trim()) {
-        process.exit(0);
+        return;
     }
     let stdin: HookStdin;
     try {
         stdin = JSON.parse(raw);
     } catch (error) {
         logHookError(`stdin parse: ${(error as Error).message}`);
-        process.exit(0);
+        return;
     }
 
     const event = stdin?.hook_event_name;
     if (event !== "PostToolUse" && event !== "PostToolUseFailure") {
-        process.exit(0);
+        return;
     }
     const toolName = stdin.tool_name || "";
     if (toolName !== "AskUserQuestion" && !/^mcp__.+__AskUserQuestion$/.test(toolName)) {
@@ -117,6 +126,5 @@ async function main(): Promise<void> {
 if (import.meta.main) {
     main().catch((error) => {
         logHookError(`main crash: ${(error as Error).message}`);
-        process.exit(0);
     });
 }

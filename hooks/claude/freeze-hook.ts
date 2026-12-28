@@ -21,8 +21,7 @@ function deny(reason: string): void {
  */
 async function main(): Promise<void> {
     const input = JSON.parse(await Bun.stdin.text());
-    if (!input || typeof input !== "object" || Array.isArray(input)
-        || typeof input.hook_event_name !== "string" || !input.hook_event_name) {
+    if (typeof input?.hook_event_name !== "string" || !input.hook_event_name) {
         throw new Error("Hook event cannot be identified");
     }
     if (input.hook_event_name !== "PreToolUse") {

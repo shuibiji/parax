@@ -75,7 +75,7 @@ test("packs one offline runtime and verifies its GitHub release download locally
         }
         const tarball = join(dist, archive);
         const entries = execFileSync("tar", ["-tzf", tarball], opts).trimEnd().split(/\r?\n/);
-        for (const path of ["package.json", "skills/", "bin/", "lib/", "hosts/", "hooks/", "assets/pretext/pretext.js",
+        for (const path of ["package.json", "setup.ts", "skills/", "bin/", "lib/", "hosts/", "hooks/", "assets/pretext/pretext.js",
             "node_modules/playwright/cli.js", "node_modules/@clack/prompts/package.json"]) {
             expect(entries).toContain(path);
         }
@@ -88,7 +88,6 @@ test("packs one offline runtime and verifies its GitHub release download locally
         const packed = JSON.parse(readFileSync(join(unpacked, "package.json"), "utf8"));
         expect(packed).not.toHaveProperty("devDependencies");
         for (const key of ["eval:compare", "eval:list", "eval:summary", "test:select"] as const) {
-            expect(packed.scripts).not.toHaveProperty(key);
             expect(entries).not.toContain(manifest.scripts[key].slice("bun ".length));
         }
         expect(packed.scripts).toEqual({build: manifest.scripts.build});
@@ -105,6 +104,10 @@ test("packs one offline runtime and verifies its GitHub release download locally
                 const cmd = readFileSync(join(unpacked, `${file}.cmd`), "utf8");
                 expect(cmd).toContain(`bun "%~dp0${entry.split("/").at(-1)}.ts"`);
                 expect(cmd).toContain("%USERPROFILE%\\.bun\\bin\\bun.exe");
+                expect(cmd).toContain("%BUN_INSTALL%\\bin\\bun.exe");
+                if (file === "hooks/codex/safety-hook") {
+                    expect(cmd).toMatch(/"%SystemRoot%\\System32\\findstr\.exe" .*2>nul/);
+                }
                 expect(cmd).not.toMatch(/\bbash\b/i);
             }
         }
@@ -139,14 +142,15 @@ test("rejects a foreign package, malformed version or mismatched VERSION before 
     }
 });
 
-test.each(process.platform === "win32" ? [false, true] : [false])("all hook launchers find Bun (PATH only: %s)", pathOnly => {
+test.each(process.platform === "win32" ? ["profile", "path", "install"] : ["profile"])("all hook launchers find Bun via %s", source => {
     const home = mkdtempSync(join(tmpdir(), "hook home-"));
     try {
         const windows = process.platform === "win32";
-        const bin = join(home, pathOnly ? "custom" : ".bun/bin");
-        const env = {...process.env, HOME: home, USERPROFILE: home, BUN_INSTALL: "",
+        const bin = join(home, source === "profile" ? ".bun/bin" : "custom (Bun)/bin");
+        const env = {...process.env, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home, TMP: home, PARAX_STATE_ROOT: join(home, "state"),
+            BUN_INSTALL: source === "install" ? join(home, "custom (Bun)") : "",
             PATH: windows ? `${process.env.SystemRoot}\\System32` : home};
-        if (pathOnly) {
+        if (source === "path") {
             env.PATH = bin;
         }
         mkdirSync(bin, {recursive: true});

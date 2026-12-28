@@ -39,8 +39,7 @@ $BunExe = (Get-Command bun -CommandType Application -ErrorAction SilentlyContinu
 if (-not (Test-Bun $BunExe)) {
     $BunExe = "$BunRoot\bin\bun.exe"
     if (-not (Test-Bun $BunExe)) {
-        $Url = if ($env:PARAX_BUN_INSTALL_URL) { $env:PARAX_BUN_INSTALL_URL } else { 'https://bun.sh/install.ps1' }
-        & { Invoke-RestMethod $Url | Invoke-Expression }
+        & { Invoke-RestMethod 'https://bun.sh/install.ps1' | Invoke-Expression }
         if (-not (Test-Bun $BunExe)) {
             throw 'Bun 1.3.8 or newer is required.'
         }

@@ -94,6 +94,11 @@ function activate(mode: "careful" | "freeze") {
 }
 
 describe("AGY native safety", () => {
+    test("normalizes the AGY Freeze receipt root", () => {
+        env.PARAX_STATE_ROOT = `${home}/sub/../.parax/`;
+        activate("freeze");
+    });
+
     test("requires the installed standalone command and matching on-disk session for each receipt", () => {
         expect(cli([CAREFUL, "careful-enable"])).toEqual({requested: true});
         expect(cli([FREEZE, "activate"])).toEqual({requested: true});
@@ -184,7 +189,9 @@ describe("AGY native safety", () => {
         expect(hook("careful-hook", "{").decision).toBe("deny");
         expect(hook("careful-hook", {hookEventName: "PreToolUse", conversationId: "one", toolCall: {name: []}}).decision).toBe("deny");
         writeFileSync(join(sessions, "session-one/careful"), "invalid");
-        expect(pre("run_command", high).decision).toBe("deny");
+        const invalid = pre("run_command", {CommandLine: "pwd"});
+        expect(invalid.decision).toBe("deny");
+        expect(invalid.reason).toContain("Invalid AGY careful activation record");
     });
 
     test("forces confirmation when shared checks fail", () => {
@@ -314,7 +321,6 @@ test("Stop resumes only the interrupted active ParaX main turn once, never durin
     expect(hook("recovery-hook", event)).toEqual({});
     writeFileSync(transcriptPath, JSON.stringify(user));
     expect(hook("recovery-hook", event)).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
-    expect(handleAgyRecoveryHook(event, {...env, PARAX_SUPERVISED_JOB_ID: "job-123"})).toEqual({});
     expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "job-123"})).toEqual({});
     expect(hook("recovery-hook", event, {PARAX_SUPERVISED_JOB_ID: "   "})).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
     expect(existsSync(join(home, ".parax"))).toBe(false);

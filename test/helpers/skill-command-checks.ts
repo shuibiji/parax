@@ -3,24 +3,31 @@
  */
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
-import {AGENT_SUBCOMMANDS, parseAgentArgv} from "../../bin/parax-agent";
-import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../../bin/parax-config.ts";
-import {LEARNING_SUBCOMMANDS, parseLearningArgv} from "../../bin/parax-learning.ts";
+import {DEFAULT_EXTERNAL_AGENT, type AgentName} from "../../lib/agents/driver";
+import {parseAgentArgv} from "../../bin/parax-agent";
+import {parseConfigArgv} from "../../bin/parax-config.ts";
+import {parseLearningArgv} from "../../bin/parax-learning.ts";
 import {parseNextVersionArgv} from "../../bin/parax-next-version.ts";
-import {REVIEW_LOG_SUBCOMMANDS, parseReviewLogArgv} from "../../bin/parax-review-log.ts";
-import {
-    VERSION_BUMP_SUBCOMMANDS,
-    parseVersionBumpArgv,
-} from "../../bin/parax-version-bump.ts";
+import {parseReviewLogArgv} from "../../bin/parax-review-log.ts";
+import {parseVersionBumpArgv} from "../../bin/parax-version-bump.ts";
 
-// 子命令闭集直接引用生产入口常量
-export const CLOSED_SETS: Record<string, readonly string[]> = {
-    "parax-agent": AGENT_SUBCOMMANDS,
-    "parax-config": CONFIG_SUBCOMMANDS,
-    "parax-learning": LEARNING_SUBCOMMANDS,
-    "parax-version-bump": VERSION_BUMP_SUBCOMMANDS,
-    "parax-review-log": REVIEW_LOG_SUBCOMMANDS,
-};
+/**
+ * 用宿主对应的外审目标和会话编号展开文档参数
+ * @param args 文档中的外审命令参数
+ */
+export function agentDocumentArgs(args: readonly string[]) {
+    const host = args[args.indexOf("--host") + 1];
+    return args.map((arg, index) => {
+        const previous = args[index - 1];
+        if (previous === "--agent" && isPlaceholder(arg)) {
+            return DEFAULT_EXTERNAL_AGENT[host as AgentName] ?? arg;
+        }
+        if ((previous === "--resume" || previous === "resume") && isPlaceholder(arg)) {
+            return "11111111-1111-4111-8111-111111111111";
+        }
+        return arg;
+    });
+}
 
 // 完整参数检查直接调用生产解析器
 const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; error?: string}> = {
@@ -28,13 +35,19 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
      * 解析外审入口参数
      * @param args 命令参数
      */
-    "parax-agent": (args) => parseAgentArgv(args, {allowPlaceholders: true}),
+    "parax-agent": (args) => parseAgentArgv(agentDocumentArgs(args)),
     /**
      * 解析 parax-config 参数
      * @param args 命令参数
      * @returns 参数校验结果
      */
-    "parax-config": (args) => parseConfigArgv(args, {allowPlaceholders: true}),
+    "parax-config": (args) => {
+        const values: Record<string, string[]> = {
+            get: ["update_check"], "is-set": ["update_check"], reset: ["update_check"],
+            set: ["update_check", "true"], review: ["claude", "codex"],
+        };
+        return parseConfigArgv(args.flatMap(arg => arg === "$@" ? values[args[0]!] ?? [] : [arg]));
+    },
     /**
      * 解析 parax-learning 参数
      * @param args 命令参数
@@ -235,40 +248,6 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
         }
     }
     return output;
-}
-
-/**
- * 命令合同检查的覆盖计数
- */
-interface ContractCoverage {
-    invocations: number;
-    subcommandsChecked: number;
-    argvChecked: number;
-}
-
-/**
- * 汇总实际进入合同检查的命令数量
- * @param root 仓库根目录
- * @param files 待扫描文件
- * @returns 覆盖计数
- */
-export function summarizeCoverage(root: string, files: string[]): ContractCoverage {
-    const coverage: ContractCoverage = {invocations: 0, subcommandsChecked: 0, argvChecked: 0};
-    for (const invocation of extractInvocations(root, files)) {
-        coverage.invocations += 1;
-        const subcommand = invocation.args[0];
-        if (
-            CLOSED_SETS[invocation.cmd] &&
-            subcommand !== undefined &&
-            !isPlaceholder(subcommand)
-        ) {
-            coverage.subcommandsChecked += 1;
-        }
-        if (ARGV_PARSERS[invocation.cmd] && (invocation.inBash || invocation.args.length > 0)) {
-            coverage.argvChecked += 1;
-        }
-    }
-    return coverage;
 }
 
 /**

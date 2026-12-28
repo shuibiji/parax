@@ -8,18 +8,13 @@ import {prepareAgentCatalog, previewAgentCatalog} from "../lib/agents/catalog.ts
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents/driver.ts";
 import type {ConfigMenuApi, ExternalRouteChoice} from "../lib/config/menu.ts";
 import {
-    getConfigValue, isKnownKey, paraxStateRoot, readMaxConcurrency, readProjectCarefulPatterns,
+    CONFIG_KEYS, isKnownKey, paraxStateRoot, readMaxConcurrency, readProjectCarefulPatterns,
     readUserConfig, validatedSettings, validateSet, writeProjectCarefulPatterns,
 } from "../lib/config/settings.ts";
 import {
     applyConfigChanges, configProjectSlug, configSnapshot, externalRouteChoices, externalRouteSummary, localTools,
     resolveDefaults, resolveList, saveChanges, storedCatalog,
 } from "../lib/config/store.ts";
-
-/**
- * 仅在终端编辑时加载配置菜单
- */
-const loadConfigMenu = () => import("../lib/config/menu.ts");
 
 // CLI 接受的配置子命令
 export const CONFIG_SUBCOMMANDS = [
@@ -57,14 +52,14 @@ type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 
 // 已解析的配置命令参数
 type ConfigArgs =
-    | {cmd: "show"; agent?: AgentName; json: boolean; ignoredArgs: string[]}
-    | {cmd: "review"; choice: ExternalRouteChoice; ignoredArgs: string[]}
-    | {cmd: "refresh"; scope: AgentName | "all"; ignoredArgs: string[]}
-    | {cmd: "concurrency"; limit?: number; ignoredArgs: string[]}
-    | {cmd: "careful-patterns"; action: "get" | "set" | "clear"; scope: "--global" | "--project"; ignoredArgs: string[]}
-    | {cmd: "get" | "is-set" | "reset"; key: string; ignoredArgs: string[]}
-    | {cmd: "set"; key: string; value: string; ignoredArgs: string[]}
-    | {cmd: "list" | "defaults"; ignoredArgs: string[]};
+    | {cmd: "show"; agent?: AgentName; json: boolean}
+    | {cmd: "review"; choice: ExternalRouteChoice}
+    | {cmd: "refresh"; scope: AgentName | "all"}
+    | {cmd: "concurrency"; limit?: number}
+    | {cmd: "careful-patterns"; action: "get" | "set" | "clear"; scope: "--global" | "--project"}
+    | {cmd: "get" | "is-set" | "reset"; key: string}
+    | {cmd: "set"; key: string; value: string}
+    | {cmd: "list" | "defaults"};
 
 // 通用命令参数解析结果
 type ArgvParseResult<T> =
@@ -82,25 +77,13 @@ function isSubcommand(command: string): command is ConfigSubcommand {
 }
 
 /**
- * 判断文本是否是文档中的参数占位符
- *
- * @param value 待检查文本
- * @returns 文本是否含占位符语法
- */
-function isPlaceholder(value: string): boolean {
-    return /^[<{$]/.test(value) || value.includes("{{");
-}
-
-/**
  * 解析配置命令的完整参数
  *
  * @param argv 命令行参数
- * @param options 占位符解析选项
  * @returns 解析后的子命令参数或错误
  */
 export function parseConfigArgv(
     argv: readonly string[],
-    options: {allowPlaceholders?: boolean} = {},
 ): ArgvParseResult<ConfigArgs> {
     const [rawCommand = "", ...args] = argv;
     if (!isSubcommand(rawCommand)) {
@@ -109,7 +92,6 @@ export function parseConfigArgv(
             error: `unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})`,
         };
     }
-    const placeholder = options.allowPlaceholders && args.length === 1 && args[0] === "$@";
     /**
      * 只接受已登记的工具名
      * @param value 命令行传入的宿主或复核目标
@@ -118,12 +100,12 @@ export function parseConfigArgv(
     if (rawCommand === "show") {
         let agent: AgentName | undefined;
         let json = false;
-        for (let i = 0; !placeholder && i < args.length; i++) {
+        for (let i = 0; i < args.length; i++) {
             if (args[i] === "--json" && !json) {
                 json = true;
             } else if (args[i] === "--agent" && !agent) {
                 const name = args[++i];
-                agent = options.allowPlaceholders && name === "<H>" ? "claude" : agentName(name);
+                agent = agentName(name);
                 if (!agent) {
                     return {ok: false, error: "expected --agent <claude|codex|agy>"};
                 }
@@ -131,34 +113,34 @@ export function parseConfigArgv(
                 return {ok: false, error: "expected show [--agent H] [--json]"};
             }
         }
-        return {ok: true, value: {cmd: rawCommand, agent, json, ignoredArgs: []}};
+        return {ok: true, value: {cmd: rawCommand, agent, json}};
     }
     if (rawCommand === "concurrency") {
-        const limit = placeholder || (options.allowPlaceholders && args[0] === "<N>") ? undefined : args[0];
+        const limit = args[0];
         if (args.length > 1 || (limit !== undefined && !/^[1-9]\d*$/.test(limit))) {
             return {ok: false, error: "expected concurrency [positive integer]"};
         }
-        return {ok: true, value: {cmd: rawCommand, limit: limit === undefined ? undefined : Number(limit), ignoredArgs: []}};
+        return {ok: true, value: {cmd: rawCommand, limit: limit === undefined ? undefined : Number(limit)}};
     }
     if (rawCommand === "refresh") {
-        const scope = placeholder || args[0] === undefined || args[0] === "all" || (options.allowPlaceholders && args[0] === "<H>")
+        const scope = args[0] === undefined || args[0] === "all"
             ? "all" : agentName(args[0]);
         if (!scope || args.length > 1) {
             return {ok: false, error: "expected refresh [claude|codex|agy|all]"};
         }
-        return {ok: true, value: {cmd: rawCommand, scope, ignoredArgs: []}};
+        return {ok: true, value: {cmd: rawCommand, scope}};
     }
     if (rawCommand === "review") {
-        const [h, t, model, effort] = placeholder ? ["<H>", "<T>"] : args;
-        const host = options.allowPlaceholders && h === "<H>" ? AGENT_NAMES.find(name => name !== t) : agentName(h);
-        const target = host && (t === "--reset" || (options.allowPlaceholders && t === "<T>"))
+        const [h, t, model, effort] = args;
+        const host = agentName(h);
+        const target = host && t === "--reset"
             ? DEFAULT_EXTERNAL_AGENT[host] : agentName(t);
         if (!host || !target || target === host || args.length > 4 || (t === "--reset" && args.length !== 2)
             || (effort && /[\s\p{Cc}"'`]/u.test(effort))
             || args.slice(2).some(arg => !arg.trim() || arg.trim().startsWith("-"))) {
             return {ok: false, error: "expected review H --reset | H T [M [E]] (distinct agents)"};
         }
-        return {ok: true, value: {cmd: rawCommand, choice: {host, target, model, effort}, ignoredArgs: []}};
+        return {ok: true, value: {cmd: rawCommand, choice: {host, target, model, effort}}};
     }
     if (rawCommand === "careful-patterns") {
         const [action, scope] = args;
@@ -166,52 +148,21 @@ export function parseConfigArgv(
             || (scope !== "--global" && scope !== "--project")) {
             return {ok: false, error: "expected careful-patterns <get|set|clear> <--project|--global>"};
         }
-        return {ok: true, value: {cmd: rawCommand, action, scope, ignoredArgs: []}};
+        return {ok: true, value: {cmd: rawCommand, action, scope}};
     }
     if (rawCommand === "list" || rawCommand === "defaults") {
-        return {
-            ok: true,
-            value: {
-                cmd: rawCommand,
-                ignoredArgs: args,
-            },
-        };
+        return {ok: true, value: {cmd: rawCommand}};
     }
     const key = args[0] ?? "";
-    if (!(options.allowPlaceholders && isPlaceholder(key)) && !isKnownKey(key)) {
-        return {
-            ok: false,
-            error: `unknown key "${key}"`,
-        };
-    }
-    if (rawCommand === "get" || rawCommand === "is-set" || rawCommand === "reset") {
-        return {
-            ok: true,
-            value: {
-                cmd: rawCommand,
-                key,
-                ignoredArgs: args.slice(1),
-            },
-        };
-    }
-    const value = args[1] ?? "";
-    const placeholderAllowed = options.allowPlaceholders
-        && (isPlaceholder(key) || isPlaceholder(value));
-    if (!placeholderAllowed) {
+    if (rawCommand === "set") {
+        const value = args[1] ?? "";
         const error = validateSet(key, value);
-        if (error) {
-            return {ok: false, error};
-        }
+        return error ? {ok: false, error} : {ok: true, value: {cmd: rawCommand, key, value}};
     }
-    return {
-        ok: true,
-        value: {
-            cmd: rawCommand,
-            key,
-            value,
-            ignoredArgs: args.slice(2),
-        },
-    };
+    if (!isKnownKey(key)) {
+        return {ok: false, error: `unknown key "${key}"`};
+    }
+    return {ok: true, value: {cmd: rawCommand, key}};
 }
 
 /**
@@ -236,7 +187,7 @@ function toolSummary(tools: ReturnType<typeof localTools>["tools"], compact = fa
  * @param cwd 项目工作目录
  */
 export async function editConfig(api?: ConfigMenuApi, env = process.env, cwd = process.cwd()) {
-    const {runConfigMenu, showCatalogRefresh} = await loadConfigMenu();
+    const {runConfigMenu, showCatalogRefresh} = await import("../lib/config/menu.ts");
     const root = paraxStateRoot(env);
     const {tools, catalogs} = localTools(root, undefined, env);
     const batch = await runConfigMenu({
@@ -335,7 +286,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             return 0;
         }
         case "get": {
-            process.stdout.write(getConfigValue(args.key)!);
+            process.stdout.write(validatedSettings(readUserConfig()).stored[args.key] ?? CONFIG_KEYS[args.key]!.default);
             return 0;
         }
         case "set": {
@@ -381,7 +332,7 @@ async function main(): Promise<void> {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
         process.stderr.write(
             "parax config: no interactive terminal; use parax config "
-            + "list|get|set|reset|defaults|is-set|careful-patterns|show|review|refresh|concurrency\n",
+            + `${CONFIG_SUBCOMMANDS.join("|")}\n`,
         );
         process.exitCode = 1;
         return;

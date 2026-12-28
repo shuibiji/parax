@@ -4,36 +4,23 @@
 
 import {
     existsSync,
-    lstatSync,
-    readlinkSync,
     readFileSync,
     rmSync,
 } from "node:fs";
-import {dirname, join, resolve, sep, win32} from "node:path";
+import {join, resolve, sep, win32} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
-import {readParaxPackageName} from "./host-install.ts";
+import {linkedSource} from "./host-install.ts";
 import {withFileLock, writeFileAtomic} from "../file-write.ts";
 
 /**
- * 判断技能链接是否指向自管 Codex 运行时或旧版 ParaX 包
+ * 判断技能链接是否指向自管 Codex 运行时
  * @param path 技能发现目录中的入口
  * @param canonical 已确认归属的技能目录，未安装时为空
  */
 export function isOwnedCodexSkill(path: string, canonical: string | null): boolean {
-    try {
-        if (!lstatSync(path).isSymbolicLink()) {
-            return false;
-        }
-        const source = resolve(dirname(path), readlinkSync(path));
-        if (canonical && (source === canonical || source.startsWith(`${canonical}${sep}`))) {
-            return true;
-        }
-        const match = source.match(/^(.*)[/\\]\.agents[/\\]skills[/\\]parax-[^/\\]+$/);
-        return Boolean(match && readParaxPackageName(match[1]!) !== null);
-    } catch {
-        return false;
-    }
+    const source = linkedSource(path);
+    return canonical !== null && source !== null && (source === canonical || source.startsWith(`${canonical}${sep}`));
 }
 
 /**
@@ -42,15 +29,12 @@ export function isOwnedCodexSkill(path: string, canonical: string | null): boole
 interface CodexHooksChange {
     path: string;
     changed: boolean;
-    removed: number;
-    fileRemoved: boolean;
 }
 
 /**
  * Codex Hook 安装状态
  */
 interface CodexHooksInspection {
-    path: string;
     owned: number;
     expected: number;
     total: number;
@@ -78,13 +62,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @param path hooks.json 路径
  * @returns 可安全合并的配置对象
  */
-function readHooksConfig(path: string): CodexHooksConfig {
+function readHooksConfig(path: string) {
     if (!existsSync(path)) {
-        return {};
+        return {before: "", config: {} as CodexHooksConfig};
     }
     let value: unknown;
+    let before: string;
     try {
-        value = JSON.parse(readFileSync(path, "utf8"));
+        before = readFileSync(path, "utf8");
+        value = JSON.parse(before);
     } catch (error) {
         throw new Error(`invalid Codex hooks file ${path}: ${(error as Error).message}`);
     }
@@ -99,10 +85,10 @@ function readHooksConfig(path: string): CodexHooksConfig {
             throw new Error(`invalid Codex hooks file ${path}: ${event} must be an array`);
         }
     }
-    return value as CodexHooksConfig;
+    return {before, config: value as CodexHooksConfig};
 }
 
-// 原生注册和旧版命令清理共用的入口名
+// 原生 Hook 入口名
 const CODEX_HOOKS = {safety: "safety-hook", question: "question-fallback-hook", recovery: "recovery-hook"};
 
 /**
@@ -140,45 +126,32 @@ function paraxHookEntries(runtimeRoot: string, platform = process.platform) {
 }
 
 /**
- * 从登记表取出当前和旧运行时拥有的命令
- * @param runtimeRoots 可确认所有权的运行时目录
+ * 从登记表取出当前运行时拥有的命令
+ * @param runtimeRoot 可确认所有权的运行时目录
  * @param platform 运行平台
  */
-function ownedCommands(runtimeRoots: readonly string[], platform = process.platform): Set<string> {
-    const commands = new Set<string>();
-    for (const root of runtimeRoots) {
-        const groups = Object.values(paraxHookEntries(root, platform)).flat();
-        for (const {hooks} of groups) {
-            commands.add(hooks[0]!.command);
-        }
-        for (const name of Object.values(CODEX_HOOKS)) {
-            const path = platform === "win32" ? win32.resolve : resolve;
-            commands.add(JSON.stringify(path(root, "hosts/codex/hooks", name)));
-            if (platform === "win32") {
-                commands.add(JSON.stringify(path(root, "hooks/codex", name)));
-            }
-        }
-    }
-    return commands;
+function ownedCommands(runtimeRoot: string, platform = process.platform): Set<string> {
+    const groups = Object.values(paraxHookEntries(runtimeRoot, platform)).flat();
+    return new Set(groups.map(group => group.hooks[0]!.command));
 }
 
 /**
  * 从配置中删除指定 ParaX 运行时的 Hook 命令
  * @param config Codex Hook 配置
- * @param runtimeRoots 可确认所有权的运行时目录
+ * @param runtimeRoot 可确认所有权的运行时目录
  * @param platform 运行平台
  * @returns 删除的命令数量
  */
 function stripOwnedHooks(
     config: CodexHooksConfig,
-    runtimeRoots: readonly string[],
+    runtimeRoot: string,
     platform = process.platform,
 ): number {
     const hooks = config.hooks;
     if (!hooks) {
         return 0;
     }
-    const owned = ownedCommands(runtimeRoots, platform);
+    const owned = ownedCommands(runtimeRoot, platform);
     let removed = 0;
     for (const [event, rawEntries] of Object.entries(hooks)) {
         if (!rawEntries.length) {
@@ -216,14 +189,14 @@ function stripOwnedHooks(
 /**
  * 统计指定运行时拥有的 Hook 命令
  * @param config Codex Hook 配置
- * @param runtimeRoots 可确认所有权的运行时目录
+ * @param runtimeRoot 可确认所有权的运行时目录
  * @returns Hook 命令数量
  */
 function countOwnedHooks(
     config: CodexHooksConfig,
-    runtimeRoots: readonly string[],
+    runtimeRoot: string,
 ): number {
-    const owned = ownedCommands(runtimeRoots);
+    const owned = ownedCommands(runtimeRoot);
     let count = 0;
     for (const rawEntries of Object.values(config.hooks ?? {})) {
         for (const rawEntry of rawEntries) {
@@ -258,19 +231,16 @@ function countExpectedHooks(config: CodexHooksConfig, runtimeRoot: string) {
  * 检查用户级 ParaX Codex Hooks 的安装状态
  * @param runtimeRoot 当前 Codex ParaX 运行时目录
  * @param codexHome Codex 配置根目录
- * @param legacyRuntimeRoots 可确认所有权的旧运行时目录
  * @returns Hook 安装状态
  */
 export function inspectCodexHooks(
     runtimeRoot: string,
     codexHome: string,
-    legacyRuntimeRoots: readonly string[] = [],
 ): CodexHooksInspection {
     const path = join(resolve(codexHome), "hooks.json");
-    const config = readHooksConfig(path);
+    const {config} = readHooksConfig(path);
     return {
-        path,
-        owned: countOwnedHooks(config, [runtimeRoot, ...legacyRuntimeRoots]),
+        owned: countOwnedHooks(config, runtimeRoot),
         ...countExpectedHooks(config, runtimeRoot),
     };
 }
@@ -279,22 +249,18 @@ export function inspectCodexHooks(
  * 安装用户级 ParaX Codex Hooks
  * @param runtimeRoot 当前 Codex ParaX 运行时目录
  * @param codexHome Codex 配置根目录
- * @param legacyRuntimeRoots 可迁移的旧运行时目录
  * @param platform 运行平台
  * @returns 写入状态
  */
 export function installCodexHooks(
     runtimeRoot: string,
     codexHome: string,
-    legacyRuntimeRoots: readonly string[] = [],
     platform = process.platform,
 ): CodexHooksChange {
     const path = join(resolve(codexHome), "hooks.json");
     return withFileLock(path, "Codex hooks", () => {
-        const before = existsSync(path) ? readFileSync(path, "utf8") : "";
-        const config = readHooksConfig(path);
-        const roots = [runtimeRoot, ...legacyRuntimeRoots];
-        const removed = stripOwnedHooks(config, roots, platform);
+        const {before, config} = readHooksConfig(path);
+        stripOwnedHooks(config, runtimeRoot, platform);
         const hooks = config.hooks ?? {};
         for (const [event, entries] of Object.entries(paraxHookEntries(runtimeRoot, platform))) {
             hooks[event] = [...(hooks[event] ?? []), ...entries];
@@ -304,44 +270,34 @@ export function installCodexHooks(
         if (content !== before) {
             writeFileAtomic(path, content);
         }
-        return {
-            path,
-            changed: content !== before,
-            removed,
-            fileRemoved: false,
-        };
+        return {path, changed: content !== before};
     });
 }
 
 /**
  * 移除用户级 ParaX Codex Hooks
- * @param runtimeRoots 可确认所有权的运行时目录
+ * @param runtimeRoot 可确认所有权的运行时目录
  * @param codexHome Codex 配置根目录
  * @returns 删除状态
  */
 export function removeCodexHooks(
-    runtimeRoots: readonly string[],
+    runtimeRoot: string,
     codexHome: string,
-): CodexHooksChange {
+): {removed: number} {
     const path = join(resolve(codexHome), "hooks.json");
     if (!existsSync(path)) {
-        return {path, changed: false, removed: 0, fileRemoved: false};
+        return {removed: 0};
     }
     return withFileLock(path, "Codex hooks", () => {
-        const before = readFileSync(path, "utf8");
-        const config = readHooksConfig(path);
-        const removed = stripOwnedHooks(config, runtimeRoots);
-        if (removed === 0) {
-            return {path, changed: false, removed, fileRemoved: false};
+        const {config} = readHooksConfig(path);
+        const removed = stripOwnedHooks(config, runtimeRoot);
+        if (removed > 0) {
+            if (Object.keys(config).length === 0) {
+                rmSync(path, {force: true});
+            } else {
+                writeFileAtomic(path, `${JSON.stringify(config, null, 2)}\n`);
+            }
         }
-        if (Object.keys(config).length === 0) {
-            rmSync(path, {force: true});
-            return {path, changed: true, removed, fileRemoved: true};
-        }
-        const content = `${JSON.stringify(config, null, 2)}\n`;
-        if (content !== before) {
-            writeFileAtomic(path, content);
-        }
-        return {path, changed: content !== before, removed, fileRemoved: false};
+        return {removed};
     });
 }

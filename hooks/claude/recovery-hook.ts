@@ -19,16 +19,15 @@ import {paraxStateRoot} from "../../lib/config/settings.ts";
 function readStdin(): Promise<string> {
     return new Promise((resolveInput) => {
         let buffer = "";
-        let settled = false;
         /**
-         * 完成标准输入读取并清理计时器
+         * 结束读取并关闭仍在等待输入的管道
          */
         const finish = (): void => {
-            if (settled) {
-                return;
-            }
-            settled = true;
             clearTimeout(timer);
+            process.stdin.removeAllListeners();
+            process.stdin.pause();
+            process.stdin.unref?.();
+            process.stdin.destroy();
             resolveInput(buffer);
         };
         const timer = setTimeout(finish, 2_000);
@@ -65,22 +64,15 @@ function logHookError(message: string): void {
  */
 async function main(): Promise<void> {
     const raw = await readStdin();
-    if (!raw.trim()) {
-        return;
-    }
     let input: ClaudeRecoveryHookInput;
     try {
         input = JSON.parse(raw) as ClaudeRecoveryHookInput;
     } catch {
         return;
     }
-    try {
-        const result = handleClaudeRecoveryHook(input);
-        if (result.output) {
-            process.stdout.write(JSON.stringify(result.output));
-        }
-    } catch (error) {
-        logHookError((error as Error).message);
+    const result = handleClaudeRecoveryHook(input);
+    if (result.output) {
+        process.stdout.write(JSON.stringify(result.output));
     }
 }
 

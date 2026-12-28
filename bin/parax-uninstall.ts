@@ -2,7 +2,7 @@
 /**
  * @fileoverview 安全卸载 ParaX 自管运行时与集成
  */
-import {cancel, confirm, intro, isCancel, note, outro} from "@clack/prompts";
+import {cancel, confirm, intro, note, outro} from "@clack/prompts";
 import {
     copyFileSync,
     existsSync,
@@ -18,7 +18,7 @@ import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
-import {paraxDbPath} from "../lib/db/connection.ts";
+import {paraxDbPath} from "../lib/db";
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {isProcessAlive} from "../lib/platform/process.ts";
 import {codexSkillsRoot, hostConfigRoot} from "../lib/platform/skill-routing-files.ts";
@@ -45,13 +45,6 @@ import {
     isOwnedCodexSkill,
     removeCodexHooks,
 } from "../lib/platform/codex-hooks.ts";
-import {
-    codexMarketplaceRoot,
-    codexPluginId,
-    legacyCodexPluginIdentity,
-    legacyCodexRuntimeRoot,
-    removeCodexPlugin,
-} from "../lib/platform/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
@@ -63,7 +56,6 @@ import {
     runtimeRoot,
     type ClaudeSettings,
     HOST_DIR,
-    hostEnvironment,
     isLegacyParaxSkill,
     linkedSource,
     PARAX_PACKAGE_NAME,
@@ -91,10 +83,6 @@ const CODEX_RUNTIME = runtimeRoot(getHostConfig("codex"));
 const AGY_RUNTIME = runtimeRoot(getHostConfig("agy"));
 // 三家共用的父目录只在卸载后判空清理
 const RUNTIMES_PARENT = dirname(CLAUDE_RUNTIME);
-// 旧版 Codex 递归运行时目录
-const LEGACY_CODEX_RUNTIME = legacyCodexRuntimeRoot(HOME);
-// 旧版 Codex 插件身份
-const LEGACY_CODEX_PLUGIN_IDENTITY = legacyCodexPluginIdentity(PACKAGE_VERSION);
 
 /**
  * 描述待停止的已验证后台服务
@@ -272,9 +260,6 @@ function regularFile(path: string): boolean {
  * @returns 待停止的后台服务列表
  */
 function collectDaemons(stateDir: string): DaemonShutdown[] {
-    if (!existsSync(stateDir)) {
-        return [];
-    }
     const projects = join(stateDir, "projects");
     if (!regularDirectory(projects)) {
         return [];
@@ -334,8 +319,8 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
                          *
                          * @returns 停止操作完成后的 Promise
                          */
-                        async stop(): Promise<void> {
-                            await stopDesignDaemon({
+                        stop(): Promise<void> {
+                            return stopDesignDaemon({
                                 daemon: {
                                     pid: state.pid,
                                     port: state.port,
@@ -406,7 +391,7 @@ async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<boolean>
 /**
  * 收集归 ParaX 所有且可安全删除的目标
  * @param options 卸载范围和宿主目录
- * @returns 删除目标和旧版 Codex 插件归属
+ * @returns 删除目标、链接和待清理目录
  */
 function collectTargets(options: {
     agyOnly: boolean;
@@ -448,10 +433,9 @@ function collectTargets(options: {
         cleanupDirs.push(RUNTIMES_PARENT);
     }
     if (agyOnly) {
-        return {targets, links, legacyDirs, cleanupDirs, legacyCodexOwned: false};
+        return {targets, links, legacyDirs, cleanupDirs};
     }
     const skills = codexSkillsRoot(codexHome);
-    const legacyCodexOwned = collectRuntime(LEGACY_CODEX_RUNTIME, "codex");
     for (const link of ownedClaudeSkills(join(claudeConfigDir, "skills"), claudeOwned)) {
         links.add(link);
         if (basename(link) === "SKILL.md" && readdirSync(dirname(link)).length === 1) {
@@ -525,7 +509,7 @@ function collectTargets(options: {
             const db = basename(paraxDbPath(state));
             const entries = shared ? [
                 db, `${db}-wal`, `${db}-shm`, "projects", "tmp", "claude-recovery", "codex-recovery",
-                "slug-cache", "codex-hooks", "hook-errors.log", "chromium-profile",
+                "slug-cache", "codex-hooks", "hook-errors.log",
                 "agy-hooks", "design-daemon.log", "design-daemon.log.1", ".codex-model-probe", ...Object.values(UPDATE_STATE_FILES),
             ].filter(name => pathEntryExists(join(state, name))) : readdirSync(state);
             targets.push(...entries.map(name => join(state, name))
@@ -534,7 +518,7 @@ function collectTargets(options: {
     } else if (keepState && existsSync(recoveryPaths().root)) {
         targets.push(recoveryPaths().root);
     }
-    return {targets: [...new Set([...links, ...legacyDirs, ...targets])], links, legacyDirs, cleanupDirs, legacyCodexOwned};
+    return {targets: [...new Set([...links, ...legacyDirs, ...targets])], links, legacyDirs, cleanupDirs};
 }
 
 /**
@@ -610,7 +594,7 @@ async function main(): Promise<void> {
             "Usage: parax uninstall [--host agy] [--force] [--keep-state]",
             "",
             "  --host agy    remove only the AGY runtime and plugin",
-            "  --force       delete without the confirmation preview",
+            "  --force       show the removal preview and skip confirmation",
             "  --keep-state  preserve parax plans, ledgers, learnings, and preferences",
             "",
             "This command leaves the shared Bun installation and Git source checkout in place.",
@@ -636,12 +620,12 @@ async function main(): Promise<void> {
     }
 
     const daemons = agyOnly ? [] : collectDaemons(stateDir);
-    const {targets, links, legacyDirs, cleanupDirs, legacyCodexOwned} = collectTargets({agyOnly, keepState, stateDir, claudeConfigDir, codexHome});
+    const {targets, links, legacyDirs, cleanupDirs} = collectTargets({agyOnly, keepState, stateDir, claudeConfigDir, codexHome});
     let hookCount = 0;
     if (!agyOnly) {
         hookCount = ownedHookCount(settingsPath);
         try {
-            hookCount += inspectCodexHooks(CODEX_RUNTIME, codexHome, [LEGACY_CODEX_RUNTIME]).owned;
+            hookCount += inspectCodexHooks(CODEX_RUNTIME, codexHome).owned;
         } catch {
             // 配置损坏时仍继续移除能够确认所有权的其他目标
         }
@@ -653,12 +637,6 @@ async function main(): Promise<void> {
 
     const preview = daemons.map((daemon) => `Stop ${daemon.label} (${daemon.stateFile})`);
     preview.push(...targets, ...cleanupDirs.map(path => `Remove if empty: ${path}`));
-    const codexEnv = legacyCodexOwned ? hostEnvironment("codex") : null;
-    const pluginId = legacyCodexOwned && (codexEnv || existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME)))
-        ? codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY) : null;
-    if (pluginId) {
-        preview.push(`Codex plugin registration ${pluginId}`);
-    }
     if (hookCount > 0) {
         preview.push(`${hookCount} ParaX-managed host hook entries`);
     }
@@ -683,7 +661,7 @@ async function main(): Promise<void> {
                 message: "Continue?",
                 initialValue: false,
             });
-            if (isCancel(approved) || approved !== true) {
+            if (approved !== true) {
                 cancel("Uninstall cancelled");
                 return;
             }
@@ -707,33 +685,6 @@ async function main(): Promise<void> {
 
     let removed = 0;
     let failed = 0;
-    if (pluginId) {
-        /**
-         * 报告旧插件清理失败并终止卸载
-         * @param message 失败原因
-         */
-        function failPluginRemoval(message: string): void {
-            console.error(`  warning: could not remove Codex plugin ${pluginId}: ${message}`);
-            console.error(
-                `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries.`
-                + " ParaX uninstall incomplete: 1 operation(s) failed.",
-            );
-            process.exitCode = 1;
-        }
-        if (!codexEnv) {
-            return failPluginRemoval("Codex CLI is unavailable to remove the legacy marketplace registration");
-        }
-        let result;
-        try {
-            result = removeCodexPlugin(LEGACY_CODEX_RUNTIME, LEGACY_CODEX_PLUGIN_IDENTITY, ROOT, codexEnv);
-        } catch (error) {
-            return failPluginRemoval((error as Error).message);
-        }
-        if (result.foreignRegistration) {
-            return failPluginRemoval(`Codex registration ${pluginId} is foreign and was preserved`);
-        }
-        removed += Number(result.pluginRemoved) + Number(result.marketplaceRemoved);
-    }
     if (!agyOnly) {
         try {
             removed += removeOwnedHooks(settingsPath);
@@ -742,10 +693,7 @@ async function main(): Promise<void> {
             console.error(`  warning: could not update ${settingsPath}: ${(error as Error).message}`);
         }
         try {
-            removed += removeCodexHooks(
-                [CODEX_RUNTIME, LEGACY_CODEX_RUNTIME],
-                codexHome,
-            ).removed;
+            removed += removeCodexHooks(CODEX_RUNTIME, codexHome).removed;
         } catch (error) {
             failed++;
             console.error(`  warning: could not update ${join(codexHome, "hooks.json")}: ${(error as Error).message}`);

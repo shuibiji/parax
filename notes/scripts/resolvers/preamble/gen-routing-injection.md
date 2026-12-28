@@ -73,6 +73,6 @@ SESSION_KIND 是 spawned ─▶ 静默跳过
 
 ## Tests
 
-免费：`test/gen-routing-injection.test.ts`、`test/preamble-assembly.test.ts`、`test/routing-probe.test.ts`、`test/skill-routing-files.test.ts`、`test/routing-section-checks.test.ts`、`test/touchfiles.test.ts`。
+免费：`test/gen-routing-injection.test.ts`、`test/preamble-assembly.test.ts`、`test/routing-probe.test.ts`、`test/skill-routing-files.test.ts`、`test/touchfiles.test.ts`。
 
 付费（获批后运行）：`test/skill-e2e-auq-invocation.test.ts`、`test/skill-e2e-routing.test.ts`、`test/skill-e2e-codex-real.test.ts`。

@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
@@ -78,7 +78,6 @@ function commandResult(command: unknown, cwd: unknown = sandbox): HookOutput {
  * @param args Git 参数
  */
 function git(...args: string[]): void {
-    expect(existsSync(sandbox)).toBe(true);
     const result = spawnSync("git", ["-C", sandbox, ...args], {
         cwd: sandbox,
         env,
@@ -125,7 +124,7 @@ describe("Claude Careful input and wiring", () => {
             hooks: [{type: "command", command: '"${PARAX_ROOT}"/hooks/claude/careful-hook'}],
         }]);
         const generated = readFileSync(join(process.env.PARAX_GENERATED_ROOT || ROOT, "skills/careful/SKILL.md"), "utf8");
-        const installed = Bun.YAML.parse(rewriteClaudeSkill(generated, sandbox).split("---\n")[1]!) as {
+        const installed = Bun.YAML.parse(claudeRuntimePaths(generated, sandbox).split("---\n")[1]!) as {
             hooks: {PreToolUse: Array<{hooks: Array<{command: string}>}>};
         };
         expect(installed.hooks.PreToolUse[0]?.hooks[0]?.command)
@@ -137,17 +136,18 @@ describe("Claude Careful input and wiring", () => {
     test("Windows quotes the entire Claude command for plugin and skill hooks", () => {
         const root = "C:\\Para X\\runtime";
         for (const name of ["careful", "freeze"]) {
-            const skill = readFileSync(join(ROOT, "skills", name, "SKILL.md"), "utf8");
-            const installed = rewriteClaudeSkill(skill, root, "win32");
+            const skill = readFileSync(join(process.env.PARAX_GENERATED_ROOT || ROOT, "skills", name, "SKILL.md"), "utf8");
+            const installed = claudeRuntimePaths(skill, root, "win32");
             const header = Bun.YAML.parse(installed.split("---\n")[1]!) as {
                 hooks: {PreToolUse: Array<{hooks: [{command: string}]}>};
             };
+            expect(header.hooks.PreToolUse.length).toBeGreaterThan(0);
             for (const group of header.hooks.PreToolUse) {
                 expect(group.hooks[0].command).toBe(`"C:/Para X/runtime/hooks/claude/${name}-hook.cmd"`);
             }
         }
         const hooks = JSON.parse(readFileSync(join(ROOT, "hooks/claude/hooks.json"), "utf8")).hooks;
-        expect(rewriteClaudeSkill(hooks.Stop[0].hooks[0].command, root, "win32"))
+        expect(claudeRuntimePaths(hooks.Stop[0].hooks[0].command, root, "win32"))
             .toBe('"C:/Para X/runtime/hooks/claude/recovery-hook.cmd"');
     });
 
@@ -407,8 +407,9 @@ describe("Careful additive patterns", () => {
         expect(existsSync(state)).toBe(false);
         patterns("custom command\n", true);
         for (const cwd of [sandbox, "", 42]) {
-            expect(commandResult("custom command", cwd).hookSpecificOutput?.permissionDecisionReason)
-                .toContain("Project rule matched: custom command");
+            expect(commandResult("custom command", cwd).hookSpecificOutput).toMatchObject({
+                permissionDecision: "ask", permissionDecisionReason: expect.stringContaining("Custom rule matched: custom command"),
+            });
         }
         expect(existsSync(join(state, "slug-cache"))).toBe(false);
     });
@@ -416,10 +417,12 @@ describe("Careful additive patterns", () => {
     test("checks global rules before the current project's rules", () => {
         patterns("terraform\n");
         patterns("destroy\n", true);
-        expect(commandResult("terraform destroy").hookSpecificOutput?.permissionDecisionReason)
-            .toContain("Project rule matched: terraform");
-        expect(commandResult("custom destroy").hookSpecificOutput?.permissionDecisionReason)
-            .toContain("Project rule matched: destroy");
+        expect(commandResult("terraform destroy").hookSpecificOutput).toMatchObject({
+            permissionDecision: "ask", permissionDecisionReason: expect.stringContaining("Custom rule matched: terraform"),
+        });
+        expect(commandResult("custom destroy").hookSpecificOutput).toMatchObject({
+            permissionDecision: "ask", permissionDecisionReason: expect.stringContaining("Custom rule matched: destroy"),
+        });
     });
 
     test("does not borrow another project's patterns or an unknown project", () => {
@@ -433,8 +436,9 @@ describe("Careful additive patterns", () => {
     test("preserves earlier built-in decisions and cleanup exceptions", () => {
         patterns(".*\n");
         expect(commandResult("rm -rf /").hookSpecificOutput?.permissionDecision).toBe("deny");
-        expect(commandResult("rm -rf data").hookSpecificOutput?.permissionDecisionReason)
-            .toContain("recursive delete");
+        expect(commandResult("rm -rf data").hookSpecificOutput).toMatchObject({
+            permissionDecision: "ask", permissionDecisionReason: expect.stringContaining("recursive delete"),
+        });
         expect(commandResult("rm -rf dist")).toEqual({});
     });
 

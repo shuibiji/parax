@@ -28,13 +28,11 @@ type Result = {exitCode: number; stdout: string; stderr: string};
 let sandbox = UNINITIALIZED_DIR;
 let home = "";
 let bothHome = "";
-let legacyHome = "";
 let configDir = "";
 let packageRoot = "";
 let bothSetup: Result = {exitCode: -1, stdout: "", stderr: "both-host setup did not run"};
 let chain: Result = {exitCode: -1, stdout: "", stderr: "upgrade chain did not run"};
 let noInstallRepair: Result = {exitCode: -1, stdout: "", stderr: "empty repair did not run"};
-let legacyRepair: Result = {exitCode: -1, stdout: "", stderr: "legacy repair did not run"};
 let claudeOnlyRepair: Result = {exitCode: -1, stdout: "", stderr: "Claude-only repair did not run"};
 let claudeOnlyRepairCreatedCodex = false;
 let upgradedCodexSkills: string[] = [];
@@ -111,13 +109,12 @@ beforeAll(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-upgrade-repair-"));
     home = join(sandbox, "home");
     bothHome = join(sandbox, "both-home");
-    legacyHome = join(sandbox, "legacy-home");
     configDir = join(home, ".claude");
     const prefix = join(sandbox, "release");
     const packDir = join(sandbox, "pack");
     const cwd = join(sandbox, "cwd");
     const fakeBin = join(sandbox, "fake-bin");
-    for (const dir of [home, bothHome, legacyHome, configDir, prefix, packDir, cwd, fakeBin]) {
+    for (const dir of [home, bothHome, configDir, prefix, packDir, cwd, fakeBin]) {
         mkdirSync(dir, {recursive: true});
     }
 
@@ -147,16 +144,6 @@ beforeAll(() => {
     writeFileSync(newManifest, JSON.stringify({...manifest, version: REMOTE_VERSION}, null, 2));
 
     const cli = join(packageRoot, "bin", "parax.ts");
-    const legacyRuntime = join(legacyHome, ".codex", "skills", "parax");
-    mkdirSync(legacyRuntime, {recursive: true});
-    writeFileSync(join(legacyRuntime, "package.json"), JSON.stringify(PACKAGE_METADATA));
-    writeFileSync(join(legacyRuntime, ".parax-owned.json"), JSON.stringify({
-        package: PACKAGE_NAME,
-        version: PACKAGE_METADATA.version,
-        host: "codex",
-        installation: {method: "release", baseUrl: "http://127.0.0.1:1"},
-    }));
-    legacyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin, legacyHome));
 
     bothSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, env(fakeBin, bothHome));
     if (bothSetup.exitCode !== 0) {
@@ -320,19 +307,6 @@ describe("release upgrade repairs every installed host", () => {
         expect(noInstallRepair.stderr).toContain("no parax-owned host installation found");
     });
 
-    test("repair migrates an owned legacy Codex runtime to the single discovery root", () => {
-        expect(legacyRepair.exitCode, `${legacyRepair.stdout}\n${legacyRepair.stderr}`).toBe(0);
-        expect(existsSync(join(legacyHome, ".codex", "skills", "parax"))).toBe(false);
-        expect(existsSync(join(legacyHome, ".parax", "runtimes", "codex", ".parax-owned.json"))).toBe(true);
-        expect(existsSync(join(
-            legacyHome,
-            ".codex",
-            "skills",
-            "parax-plan",
-            "SKILL.md",
-        ))).toBe(true);
-    });
-
     test("repair preserves host selection instead of installing whichever CLI is on PATH", () => {
         expect(claudeOnlyRepair.exitCode, `${claudeOnlyRepair.stdout}\n${claudeOnlyRepair.stderr}`).toBe(0);
         expect(claudeOnlyRepairCreatedCodex).toBe(false);
@@ -346,8 +320,6 @@ describe("release upgrade repairs every installed host", () => {
         expect(upgradedCodexSkills).toContain("parax-careful");
         expect(upgradedCodexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
         expect(codexSafetyCount(home)).toBe(2);
-        expect(existsSync(join(home, ".codex", "skills", "parax"))).toBe(false);
-        expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
         expect(existsSync(packageRoot)).toBe(true);
         expect(realpathSync(packageRoot).startsWith(realpathSync(sandbox))).toBe(true);
         expect(readFileSync(join(home, ".parax", "install", "current-version"), "ascii")).toBe(`${REMOTE_VERSION}\n`);

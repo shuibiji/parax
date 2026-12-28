@@ -193,6 +193,13 @@ describe("Context Save entry", () => {
         const claude = rewriteClaudeSkillInvocations(renderTemplate(template, "context-save"), ["context-save", "context-restore"]);
         const codex = buildExternalSkill(getHostConfig("codex"), "context-save", TEMPLATE, ROOT, join(home, "generated")).files[0]!.content;
         for (const output of [claude, codex]) {
+            const contextSave = output.replace(/\s+/g, " ");
+            expect(contextSave).toContain(
+                "Keep these keys in English. Values follow the user's language",
+            );
+            expect(contextSave).toContain(
+                "TypeScript derives the filename slug; do not sanitize the title or construct a checkpoint filename",
+            );
             const headings = ["Step 1 — Gather current state", "Step 2 — Summarize the handoff", "Step 3 — Try to determine session duration", "Step 4 — Prepare private input", "Step 5 — Publish and report", "## List flow"];
             const positions = headings.map((heading) => output.indexOf(heading));
             expect(positions.every((position) => position > 0)).toBe(true);

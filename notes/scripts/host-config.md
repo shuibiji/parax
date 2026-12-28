@@ -87,4 +87,4 @@
 
 ## Tests
 
-`test/host-config.test.ts`；注册表本身另见 `test/host-machinery.test.ts`；安装资源另见 `test/setup-runtime-assets.test.ts`，以全新安装目标中的实际文件为准。
+`test/host-config.test.ts`；注册表本身另见 `test/host-machinery.test.ts`；安装资源另见 `test/release-install-setup.test.ts`、`test/release-install-codex.test.ts`、`test/release-install-doctor.test.ts`、`test/agy-lifecycle.test.ts`、`test/source-install-setup.test.ts`，以全新安装目标中的实际文件为准。

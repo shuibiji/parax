@@ -15,7 +15,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -51,7 +51,7 @@ function installSkills(root: string): void {
         mkdirSync(join(pluginRoot, "skills", entry.name), {recursive: true});
         writeFileSync(
             target,
-            rewriteClaudeSkill(readFileSync(source, "utf8"), root),
+            claudeRuntimePaths(readFileSync(source, "utf8"), root),
         );
     }
 }

@@ -8,8 +8,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 import {getHostConfig} from "../hosts/index.ts";
-import {applyPathRewrites} from "../scripts/host-docs.ts";
-import {rewriteClaudeSkill} from "../setup.ts";
+import {applyPathRewrites, claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {replaceApprovedMockups, replaceReviewReport} from "../lib/services/plan.ts";
 import {caseReviewBlock as block, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
 
@@ -105,7 +104,7 @@ test.each(["claude", "codex"] as const)("%s reads and repairs the existing CASE 
      * 按对应宿主的安装规则展开命令路径
      * @param text 生成产物中的命令块
      */
-    const rewrite = (text: string) => host === "claude" ? rewriteClaudeSkill(text, ROOT) : applyPathRewrites(text, getHostConfig(host));
+    const rewrite = (text: string) => host === "claude" ? claudeRuntimePaths(text, ROOT) : applyPathRewrites(text, getHostConfig(host));
     expect(JSON.parse(output(run(fx, rewrite(block(PRODUCT, "const {readPlanCase}"))))).case).toEqual(saved);
     fx.env.CASE_INPUT = join(fx.repo, "corrected.md");
     const revised = saved.body.replace("the basket is emptied", "both items remain in the basket");

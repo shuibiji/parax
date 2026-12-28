@@ -101,7 +101,7 @@ function holdLiveLock(target: string): () => void {
   mkdirSync(lockDir, {recursive: true});
   writeFileSync(
     join(lockDir, "owner.json"),
-    `${JSON.stringify({pid: process.pid, token: `test-${process.pid}`, createdAt: Date.now()})}\n`,
+    `${JSON.stringify({pid: process.pid, token: `test-${process.pid}`})}\n`,
   );
   return () => rmSync(lockDir, {recursive: true, force: true});
 }
@@ -145,7 +145,7 @@ describe("shared atomic file operations", () => {
     mkdirSync(lockDir);
     writeFileSync(
       join(lockDir, "owner.json"),
-      `${JSON.stringify({pid: deadPid, token: "dead", createdAt: Date.now()})}\n`,
+      `${JSON.stringify({pid: deadPid, token: "dead"})}\n`,
     );
 
     expect(withFileLock(target, "test transaction", () => "recovered")).toBe("recovered");
@@ -164,29 +164,13 @@ describe("shared atomic file operations", () => {
     expect(existsSync(lockDir)).toBe(false);
   });
 
-  test("allows a same-process nested transaction to reuse the outer lock", () => {
-    const target = join(sandbox, "nested-lock.json");
-    const lockDir = `${target}.lock`;
-    const result = withFileLock(target, "outer transaction", () => {
-      expect(existsSync(lockDir)).toBe(true);
-      const inner = withFileLock(target, "inner transaction", () => {
-        expect(existsSync(lockDir)).toBe(true);
-        return "inner";
-      });
-      expect(existsSync(lockDir)).toBe(true);
-      return inner;
-    });
-    expect(result).toBe("inner");
-    expect(existsSync(lockDir)).toBe(false);
-  });
-
   test("release does not delete a lock whose owner token changed", () => {
     const target = join(sandbox, "changed-owner.json");
     const lockDir = `${target}.lock`;
     withFileLock(target, "test transaction", () => {
       writeFileSync(
         join(lockDir, "owner.json"),
-        `${JSON.stringify({pid: process.pid, token: "replacement", createdAt: Date.now()})}\n`,
+        `${JSON.stringify({pid: process.pid, token: "replacement"})}\n`,
       );
     });
     expect(existsSync(lockDir)).toBe(true);
@@ -201,14 +185,14 @@ describe("shared atomic file operations", () => {
       const original = {...fs};
       mock.module("node:fs", () => ({...original, writeFileSync(path, ...args) {
         original.writeFileSync(path, ...args);
-        console.log((original.statSync(path).mode & 0o777).toString(8));
+        console.log(path !== process.argv[1], (original.statSync(path).mode & 0o777).toString(8));
       }}));
       process.umask(0o022);
       const {writeFileAtomic} = await import("./lib/file-write.ts");
       writeFileAtomic(process.argv[1], "new");
     `, target], {cwd: ROOT, env: childEnv()});
     expect(result.exitCode, result.stderr.toString()).toBe(0);
-    expect(result.stdout.toString()).toBe("600\n");
+    expect(result.stdout.toString()).toBe("true 600\n");
     expect(readFileSync(target, "utf8")).toBe("new");
   });
 

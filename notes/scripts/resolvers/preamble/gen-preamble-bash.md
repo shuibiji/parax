@@ -58,4 +58,4 @@
 
 ## Tests
 
-`test/gen-preamble-bash.test.ts`、`test/preamble-bash-execution.test.ts`、`test/routing-probe.test.ts`、`test/upgrade-check.test.ts`、`test/slug-import-safety.test.ts`、`test/slug.test.ts`。
+`test/gen-preamble-bash.test.ts`、`test/preamble-bash-execution.test.ts`、`test/routing-probe.test.ts`、`test/upgrade-check.test.ts`、`test/slug.test.ts`。

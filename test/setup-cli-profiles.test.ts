@@ -124,12 +124,7 @@ function generatedCodexModel(home: string): string | null {
  */
 function runCodexSetup(args: string[], home: string, fx = fixture()): Result & {home: string} {
     const codex = join(fx.sandbox, "bin", "codex");
-    writeFileSync(codex, `#!/bin/sh
-case "$*" in
-  "plugin list --marketplace parax-local --json") printf '%s\\n' '{"installed":[]}' ;;
-  "plugin marketplace list --json") printf '%s\\n' '{"marketplaces":[]}' ;;
-esac
-`);
+    writeFileSync(codex, "#!/bin/sh\nexit 0\n");
     chmodSync(codex, 0o755);
     return runSetup(args, BROWSER_EXECUTABLE, {CODEX_HOME: home}, fx);
 }
@@ -144,6 +139,19 @@ afterEach(() => {
 });
 
 describe("non-interactive Setup", () => {
+    test("refuses a flat Claude link to a sibling of the owned skill root", () => {
+        const fx = fixture();
+        expect(runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx).exitCode).toBe(0);
+        const sibling = join(fx.home, ".parax/runtimes/claude/claude-skills-other");
+        const link = join(fx.home, ".claude/skills/parax-plan");
+        mkdirSync(sibling);
+        symlinkSync(sibling, link, "junction");
+        const result = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {}, fx);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain(`foreign legacy Claude skill blocks migration at ${link}`);
+        expect(existsSync(link)).toBe(true);
+    });
+
     test("migrates the legacy ParaX skill at the Claude plugin path and preserves foreign entries", () => {
         const fx = fixture();
         const plugin = join(fx.home, ".claude/skills/parax");
@@ -357,7 +365,6 @@ describe("non-interactive Setup", () => {
         writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
             pid: process.pid,
             token: "setup-cli-profile-test",
-            createdAt: Date.now(),
         })}\n`);
         const child = Bun.spawn([
             process.execPath,

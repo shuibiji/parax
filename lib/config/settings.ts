@@ -56,8 +56,6 @@ export const CONFIG_KEYS: Record<string, KeySpec> = Object.fromEntries(
 // 支持的分支命名模式
 type BranchNamingMode = "ask" | "smart";
 
-// 项目设置允许的顶层字段
-const PROJECT_SETTING_FIELDS = new Set(["version", "branch_naming", "base_branch", "protected_branches"]);
 // 分支命名设置允许的字段
 const BRANCH_NAMING_FIELDS = new Set(["mode", "pattern"]);
 // 项目标识允许的字符
@@ -340,8 +338,9 @@ export function deriveProjectIdentity(cwd = process.cwd(), persistCache = false,
     const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
     const root = paraxStateRoot(env);
     const cacheFile = join(root, "slug-cache", slugCacheKey(cwd));
+    const cache = slug === "" ? readCache(cacheFile) : "";
     if (slug === "") {
-        const cached = keepSlugCharacters(readCache(cacheFile));
+        const cached = keepSlugCharacters(cache);
         const remote = outermostRemoteRepo(cwd, env);
         if (cached !== "") {
             // 两种记录要重新算：子目录记成了自己的名字；上层空 .git 的目录名盖住了下面带 origin 的仓库
@@ -367,7 +366,7 @@ export function deriveProjectIdentity(cwd = process.cwd(), persistCache = false,
     if (slug === "") {
         slug = keepSlugCharacters(basename(cwd));
     }
-    if (persistCache && slug !== "" && override === undefined && readCache(cacheFile) !== slug) {
+    if (persistCache && slug !== "" && override === undefined && cache !== slug) {
         writeCache(cacheFile, slug);
     }
     return {slug: slug || "unknown", ...(gitRemote && {gitRemote})};
@@ -396,20 +395,6 @@ export function safeSlug(slug: string): string {
 }
 
 /**
- * 返回项目配置所在的单库路径
- * @param slug 项目标识
- * @param env 路径环境变量
- * @returns 单库路径
- */
-export function projectSettingsPath(
-    slug: string,
-    env: Readonly<NodeJS.ProcessEnv> = process.env,
-): string {
-    safeSlug(slug);
-    return paraxDbPath(paraxStateRoot(env));
-}
-
-/**
  * 判断值是否为普通对象
  * @param value 待检查值
  * @returns 是否为普通对象
@@ -426,12 +411,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @returns 已校验项目设置
  */
 function parseProjectSettings(value: Record<string, unknown> & {version: 1}, source: string, checkedBase?: string): ProjectSettings {
-    for (const key of Object.keys(value)) {
-        if (!PROJECT_SETTING_FIELDS.has(key)) {
-            throw new Error(`invalid project settings in ${source}: unknown field ${key}`);
-        }
-    }
-
     let branchNaming: BranchNamingSettings | undefined;
     if (value.branch_naming !== undefined) {
         if (!isRecord(value.branch_naming)) {
@@ -506,7 +485,7 @@ export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = p
     if (!isKnownKey(key)) {
         return null;
     }
-    return resolveGet(validatedSettings(readUserConfig(env)).stored, key);
+    return validatedSettings(readUserConfig(env)).stored[key] ?? CONFIG_KEYS[key]!.default;
 }
 
 /**
@@ -559,10 +538,13 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
 function storedValue(row: UserConfigRow, spec: KeySpec): string {
     const {key, values} = spec;
     const raw = row[key];
-    if (values.includes("true") && raw !== 0 && raw !== 1) {
-        throw new Error(`config: invalid stored flag for "${key}"`);
+    if (values.includes("true")) {
+        if (raw !== 0 && raw !== 1) {
+            throw new Error(`config: invalid stored flag for "${key}"`);
+        }
+        return String(raw === 1);
     }
-    const value = typeof raw === "number" ? String(raw === 1) : raw;
+    const value = raw as string;
     const error = validateSet(key, value);
     if (error) {
         throw new Error(`config: ${error}`);
@@ -600,11 +582,10 @@ export function readMaxConcurrency(stateRoot: string): number {
 }
 
 /**
- * 校验并发上限，单独写入或交给整批配置的事务保存
- * @param db 单独写入时的连接，批量保存前传 null
+ * 校验并发上限并返回配置事务的写入操作
  * @param limit 并发上限
  */
-export function setMaxConcurrency(db: Database | null, limit: number) {
+export function setMaxConcurrency(limit: number) {
     if (!Number.isInteger(limit) || limit <= 0) {
         throw new Error("Concurrency must be a positive integer");
     }
@@ -618,9 +599,6 @@ export function setMaxConcurrency(db: Database | null, limit: number) {
             VALUES (?1, ?2, ?3, ?2, ?3, ?2, ?4) ON CONFLICT(user_id) DO UPDATE SET
             max_concurrency = excluded.max_concurrency, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
         [newId(), userId, utcNow(), limit]);
-    }
-    if (db) {
-        withTransaction(db, save);
     }
     return save;
 }
@@ -780,7 +758,8 @@ export function mergeProjectSettings(db: Database, change: ProjectSettingsChange
  * @param batch 是否整批保存
  */
 export function validateProjectChange(change: ProjectSettingsChange, env: Readonly<NodeJS.ProcessEnv>, batch: boolean) {
-    const path = projectSettingsPath(change.slug, env);
+    safeSlug(change.slug);
+    const path = paraxDbPath(paraxStateRoot(env));
     return change.branch && (batch || !existsSync(path))
         ? parseProjectSettings({...change.branch, version: 1}, path).base_branch : undefined;
 }

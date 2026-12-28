@@ -16,12 +16,10 @@ import {
 import {homedir, tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {
     inspectRoutingInstructions,
-    projectRoutingInstructionPath,
     readRoutingInstructions,
     routingInstructionPath,
     writeRoutingInstructions,
@@ -86,21 +84,6 @@ afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
     }
-});
-
-describe("routing Skill wiring", () => {
-    test("uses strict TypeScript status and global write commands", () => {
-        const preamble = genPreambleBash("${PARAX_ROOT}/bin/", "claude");
-        const setup = genRoutingInjection("${PARAX_ROOT}/bin/", "claude", 2);
-        expect(preamble).toContain(
-            "parax-preamble-start.ts\" --host claude",
-        );
-        expect(preamble).not.toContain("grep -q \"## Skill routing\"");
-        expect(setup).toContain(
-            "parax-skill-routing.ts\" --host claude",
-        );
-        expect(setup).toContain("parax-config.ts\" set routing_declined true");
-    });
 });
 
 /**
@@ -256,7 +239,7 @@ describe("Skill routing files", () => {
             const project = join(fx.root, "project");
             mkdirSync(project);
             const global = routingInstructionPath(host, fx.env);
-            const local = projectRoutingInstructionPath(host, project);
+            const local = join(project, host === "claude" ? "CLAUDE.md" : "AGENTS.md");
             mkdirSync(dirname(global), {recursive: true});
             writeFileSync(global, "## Skill routing\n");
             writeFileSync(local, Buffer.from([0xff]));
@@ -277,10 +260,10 @@ describe("Skill routing files", () => {
         const fx = fixture();
         const project = join(fx.root, "project");
         mkdirSync(project);
-        expect(projectRoutingInstructionPath("claude", project)).toBe(
+        expect(inspectRoutingInstructions("claude", project, fx.env).project?.path).toBe(
             join(project, "CLAUDE.md"),
         );
-        expect(projectRoutingInstructionPath("codex", project)).toBe(
+        expect(inspectRoutingInstructions("codex", project, fx.env).project?.path).toBe(
             join(project, "AGENTS.md"),
         );
     });
@@ -386,12 +369,12 @@ describe("Skill routing files", () => {
                 routing: "absent",
             },
             project: {
-                path: projectRoutingInstructionPath("claude", project),
+                path: join(project, "CLAUDE.md"),
                 routing: "absent",
             },
             effective: null,
         });
-        writeFileSync(projectRoutingInstructionPath("claude", project), `${routingBlockForHost("claude")}\n`);
+        writeFileSync(join(project, "CLAUDE.md"), `${routingBlockForHost("claude")}\n`);
         expect(inspectRoutingInstructions("claude", project, fx.env).effective).toBe("project");
         writeRoutingInstructions("claude", routingBlockForHost("claude"), fx.env);
         expect(inspectRoutingInstructions("claude", project, fx.env).effective).toBe("global");

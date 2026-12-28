@@ -8,13 +8,15 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {join} from "node:path";
 
 import {
     inspectCodexHooks,
+    isOwnedCodexSkill,
     installCodexHooks,
     removeCodexHooks,
 } from "../lib/platform/codex-hooks.ts";
@@ -62,7 +64,7 @@ function hooksConfig(): Record<string, unknown> {
     return JSON.parse(readFileSync(join(codexHome, "hooks.json"), "utf8")) as Record<string, unknown>;
 }
 
-type HookGroups = Record<string, {matcher?: string; hooks: {command: string}[]}[]>;
+type HookGroups = Record<string, {matcher?: string; hooks: {type: string; command: string}[]}[]>;
 
 /**
  * 收集指定事件组中的原生命令
@@ -82,35 +84,41 @@ function expectedCommand(name: string): string {
 }
 
 describe("Codex Hook lifecycle", () => {
-    test("Windows installs one native command set and removes prior extensionless commands", () => {
+    test("rejects a Codex skill link to a sibling with the same prefix", () => {
+        const canonical = join(runtimeRoot, "codex-skills");
+        const link = join(codexHome, "parax-plan");
+        mkdirSync(`${canonical}-other`);
+        symlinkSync(`${canonical}-other`, link, "junction");
+        expect(isOwnedCodexSkill(link, canonical)).toBe(false);
+        const owned = join(codexHome, "parax-review");
+        expect(isOwnedCodexSkill(owned, canonical)).toBe(false);
+        mkdirSync(join(canonical, "review"), {recursive: true});
+        symlinkSync(join(canonical, "review"), owned, "junction");
+        expect(isOwnedCodexSkill(owned, canonical)).toBe(true);
+        expect(isOwnedCodexSkill(owned, null)).toBe(false);
+        expect(isOwnedCodexSkill(canonical, canonical)).toBe(false);
+    });
+
+    test("Windows installs one native command set", () => {
         const root = "C:\\Para X\\runtime";
-        const legacy = JSON.stringify(`${root}\\hooks\\codex\\safety-hook`);
-        writeFileSync(join(codexHome, "hooks.json"), JSON.stringify({hooks: {SessionEnd: [{hooks: [{command: legacy}]}]}}));
-        expect(installCodexHooks(root, codexHome, [], "win32").removed).toBe(1);
+        expect(installCodexHooks(root, codexHome, "win32").changed).toBe(true);
         const installed = commands(hooksConfig().hooks as HookGroups);
         expect(new Set(installed)).toEqual(new Set([
             '"C:/Para X/runtime/hooks/codex/safety-hook.cmd"',
             '"C:/Para X/runtime/hooks/codex/recovery-hook.cmd"',
             '"C:/Para X/runtime/hooks/codex/question-fallback-hook.cmd"',
         ]));
-        expect(installCodexHooks(root, codexHome, [], "win32")).toMatchObject({changed: false, removed: 9});
+        expect(installCodexHooks(root, codexHome, "win32").changed).toBe(false);
     });
 
     test("installs one ParaX hook set and preserves foreign hooks on rerun", () => {
-        mkdirSync(codexHome, {recursive: true});
         writeFileSync(join(codexHome, "hooks.json"), JSON.stringify({
             description: "user hooks",
             hooks: {
                 PreToolUse: [{
                     matcher: "mcp__docs__search",
                     hooks: [{type: "command", command: "/opt/user-hook"}],
-                }, ...["Bash", "apply_patch"].map((matcher) => ({
-                    matcher,
-                    hooks: [{type: "command", command: JSON.stringify(join(runtimeRoot, "hosts/codex/hooks/safety-hook"))}],
-                }))],
-                SessionEnd: [{hooks: [{
-                    type: "command", command: JSON.stringify(join(runtimeRoot, "hosts/codex/hooks/safety-hook")),
-                }]}],
+                }],
             },
         }, null, 2) + "\n");
 
@@ -136,7 +144,9 @@ describe("Codex Hook lifecycle", () => {
                 .toContain(expectedCommand("recovery-hook"));
         }
         expect(config.hooks.PreToolUse?.[1]?.matcher).toBe("Bash|apply_patch");
-        expect(JSON.stringify(config)).toContain("/opt/user-hook");
+        expect(config.hooks.PreToolUse?.[0]).toEqual({
+            matcher: "mcp__docs__search", hooks: [{type: "command", command: "/opt/user-hook"}],
+        });
         const safety = expectedCommand("safety-hook");
         expect(commands(config.hooks).filter(command => command === safety)).toHaveLength(2);
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
@@ -147,7 +157,6 @@ describe("Codex Hook lifecycle", () => {
     });
 
     test("serializes concurrent installation into one exact ParaX hook set", async () => {
-        mkdirSync(codexHome, {recursive: true});
         writeFileSync(join(codexHome, "hooks.json"), `${JSON.stringify({
             description: "user hooks",
             hooks: {
@@ -185,6 +194,9 @@ installCodexHooks(process.argv[2], process.argv[3]);
         const safety = expectedCommand("safety-hook");
         expect(commands(config.hooks as HookGroups).filter(command => command === safety)).toHaveLength(2);
         expect(config).toHaveProperty("description", "user hooks");
+        expect((config.hooks as HookGroups).PreToolUse?.[0]).toEqual({
+            matcher: "mcp__docs__search", hooks: [{type: "command", command: "/opt/user-hook"}],
+        });
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
             owned: 9,
             expected: 9,
@@ -193,7 +205,6 @@ installCodexHooks(process.argv[2], process.argv[3]);
     });
 
     test("removes only ParaX entries and keeps the foreign configuration", () => {
-        mkdirSync(codexHome, {recursive: true});
         writeFileSync(join(codexHome, "hooks.json"), JSON.stringify({
             description: "user hooks",
             hooks: {
@@ -205,8 +216,8 @@ installCodexHooks(process.argv[2], process.argv[3]);
         }, null, 2) + "\n");
         installCodexHooks(runtimeRoot, codexHome);
 
-        const removed = removeCodexHooks([runtimeRoot], codexHome);
-        expect(removed).toMatchObject({changed: true, removed: 9, fileRemoved: false});
+        const removed = removeCodexHooks(runtimeRoot, codexHome);
+        expect(removed.removed).toBe(9);
         expect(hooksConfig()).toEqual({
             description: "user hooks",
             hooks: {
@@ -218,51 +229,24 @@ installCodexHooks(process.argv[2], process.argv[3]);
         });
     });
 
-    test("migrates old commands and preserves adjacent commands and unrelated events", () => {
-        const old = join(sandbox, "previous");
-        installCodexHooks(old, codexHome);
+    test("reinstalls hooks and preserves adjacent commands and unrelated events", () => {
+        installCodexHooks(runtimeRoot, codexHome);
         const config = hooksConfig() as unknown as HookFixture;
         const foreign = {type: "command", command: "/opt/user/recovery-hook"};
         config.hooks.SessionEnd[1]!.hooks.push(foreign);
         Object.assign(config.hooks, {SessionStart: []});
         writeFileSync(join(codexHome, "hooks.json"), JSON.stringify(config));
-        expect(installCodexHooks(runtimeRoot, codexHome, [old]).removed).toBe(9);
-        expect(inspectCodexHooks(runtimeRoot, codexHome, [old])).toMatchObject({owned: 9, expected: 9});
-        expect(removeCodexHooks([runtimeRoot], codexHome).removed).toBe(9);
-        expect(hooksConfig()).toEqual({hooks: {SessionEnd: [{hooks: [foreign]}], SessionStart: []}});
-    });
-
-    test("counts both layouts, replaces mixed registrations and removes legacy commands directly", () => {
-        const path = join(codexHome, "hooks.json");
         installCodexHooks(runtimeRoot, codexHome);
-        const current = readFileSync(path, "utf8");
-        const previous = JSON.parse(current) as {hooks: HookGroups};
-        for (const group of Object.values(previous.hooks).flat()) {
-            for (const hook of group.hooks) {
-                const name = basename(JSON.parse(hook.command), ".cmd");
-                hook.command = JSON.stringify(join(runtimeRoot, "hosts/codex/hooks", name));
-            }
-        }
-        writeFileSync(path, JSON.stringify(previous));
-        expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({owned: 9, expected: 0, total: 9});
-        expect(removeCodexHooks([runtimeRoot], codexHome)).toMatchObject({removed: 9, fileRemoved: true});
-
-        const mixed = JSON.parse(current);
-        for (const [event, groups] of Object.entries(previous.hooks)) {
-            mixed.hooks[event].push(...groups);
-        }
-        writeFileSync(path, JSON.stringify(mixed));
-        expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({owned: 18, expected: 9, total: 9});
-        expect(installCodexHooks(runtimeRoot, codexHome).removed).toBe(18);
-        expect(readFileSync(path, "utf8")).toBe(current);
+        expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({owned: 9, expected: 9});
+        expect(removeCodexHooks(runtimeRoot, codexHome).removed).toBe(9);
+        expect(hooksConfig()).toEqual({hooks: {SessionEnd: [{hooks: [foreign]}], SessionStart: []}});
     });
 
     test("removes a ParaX-only hooks file", () => {
         installCodexHooks(runtimeRoot, codexHome);
         expect(existsSync(join(codexHome, "hooks.json"))).toBe(true);
 
-        expect(removeCodexHooks([runtimeRoot], codexHome))
-            .toMatchObject({changed: true, removed: 9, fileRemoved: true});
+        expect(removeCodexHooks(runtimeRoot, codexHome).removed).toBe(9);
         expect(existsSync(join(codexHome, "hooks.json"))).toBe(false);
     });
 
@@ -311,7 +295,6 @@ installCodexHooks(process.argv[2], process.argv[3]);
     });
 
     test("refuses to overwrite malformed user Hook configuration", () => {
-        mkdirSync(codexHome, {recursive: true});
         const path = join(codexHome, "hooks.json");
         writeFileSync(path, "{broken\n");
 

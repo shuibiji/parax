@@ -17,7 +17,6 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {BROWSER_DAEMON_ONLY_ENV} from "../lib/browser/browser-state.ts";
-import {codexMarketplaceRoot, legacyCodexRuntimeRoot} from "../lib/platform/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
 import {
     agyPluginRoot,
@@ -25,7 +24,6 @@ import {
     CURRENT_VERSION_FILE,
     DEFAULT_INSTALL_ROOT,
     INSTALL_ROOT_FILE,
-    hostEnvironment,
     PARAX_PACKAGE_NAME,
     pathEntryExists,
     readRuntimeOwnership,
@@ -41,8 +39,6 @@ import {BUILD_ENV, type HostConfig} from "../scripts/host-config.ts";
 
 // ParaX 状态根目录
 let STATE_ROOT: string;
-// Setup Repair 支持的旧 Codex 安装目录
-const LEGACY_CODEX_RUNTIME_ROOT = legacyCodexRuntimeRoot();
 // 是否展示面向用户的交互终端界面
 const HUMAN_TUI = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 // CLI 帮助文本
@@ -113,11 +109,11 @@ function readManifest(path: string): PackageManifest {
 /**
  * 读取受管宿主的安装来源和实际版本
  * @param host 宿主配置
- * @param root 待核对的安装目录
- * @param marker 已读取的归属记录
  * @returns 已确认归属的宿主，目录不存在时返回 null
  */
-function ownedHost(host: HostConfig, root = runtimeRoot(host), marker = readRuntimeOwnership(root)): OwnedHost | null {
+function ownedHost(host: HostConfig): OwnedHost | null {
+    const root = runtimeRoot(host);
+    const marker = readRuntimeOwnership(root);
     try {
         lstatSync(root);
     } catch (error) {
@@ -283,11 +279,11 @@ async function upgradeStep<T>(label: string, success: string, operation: () => T
 function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
     const backups: RuntimeBackup[] = [];
     try {
-        const roots = new Set(hosts.flatMap(({host, root}) => [root, runtimeRoot(host)]));
+        const roots = hosts.map(({root}) => root);
         if (hosts.some(({host}) => host.name === "agy")) {
             const plugin = agyPluginRoot();
             assertAgyPluginAvailable(plugin);
-            roots.add(plugin);
+            roots.push(plugin);
         }
         for (const root of roots) {
             if (!existsSync(root)) {
@@ -366,7 +362,7 @@ function verifyRepairedRuntimes(
     installation: RuntimeInstallation,
 ): void {
     const expected = sourceKey(installation);
-    for (const host of new Set(hosts.map((entry) => entry.host))) {
+    for (const {host} of hosts) {
         const repaired = ownedHost(host);
         if (!repaired || repaired.version !== version) {
             throw new Error(`${host.name} runtime did not reach the verified version ${version}`);
@@ -381,11 +377,6 @@ function verifyRepairedRuntimes(
         const key = sourceKey(repaired.installation);
         if (key !== expected) {
             throw new Error(`${host.name} runtime changed installation mode to ${key}`);
-        }
-    }
-    for (const {host, root} of hosts) {
-        if (root !== runtimeRoot(host) && existsSync(root)) {
-            throw new Error(`legacy runtime was not removed: ${root}`);
         }
     }
 }
@@ -419,11 +410,6 @@ function recordSuccess(oldVersion: string, version: string): void {
  * @param action 升级与运行时更新动作
  */
 async function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => void | Promise<void>): Promise<RuntimeBackup[]> {
-    // 升级必须迁走旧目录，缺少注销市场的命令时先停下
-    if (hosts.some(({root}) => root === LEGACY_CODEX_RUNTIME_ROOT)
-        && existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME_ROOT)) && !hostEnvironment("codex")) {
-        throw new Error("Install Codex CLI before upgrading so setup can remove the legacy marketplace registration.");
-    }
     const backups = backupRuntimes(hosts);
     try {
         await action();
@@ -620,18 +606,6 @@ async function upgradeRelease(hosts: readonly OwnedHost[], baseUrl: string, loca
 }
 
 /**
- * 读取 Git 仓库中的指定文件
- *
- * @param source Git 安装源
- * @param revision 提交
- * @param path 仓库内路径
- * @returns 指定提交中的文件内容
- */
-function gitFile(source: string, revision: string, path: string): string {
-    return requireCommand("Git release inspection", ["git", "show", `${revision}:${path}`], source);
-}
-
-/**
  * 对干净的 Git 安装源执行快进升级
  *
  * @param hosts 已安装宿主
@@ -669,7 +643,7 @@ async function upgradeGit(
             if (ancestry.exitCode !== 0) {
                 throw new Error("Git source cannot be updated by fast-forward");
             }
-            const nextManifest = JSON.parse(gitFile(source, next, "package.json")) as PackageManifest;
+            const nextManifest = JSON.parse(requireCommand("Git release inspection", ["git", "show", `${next}:package.json`], source)) as PackageManifest;
             if (
                 !nextManifest || nextManifest.name !== local.name
                 || typeof nextManifest.version !== "string"
@@ -734,16 +708,7 @@ async function main(): Promise<void> {
     }
     STATE_ROOT = paraxStateRoot();
     const hosts = ALL_HOST_CONFIGS
-        .flatMap((host) => {
-            const installations = [ownedHost(host)];
-            if (host.name === "codex") {
-                const legacy = readRuntimeOwnership(LEGACY_CODEX_RUNTIME_ROOT);
-                if (legacy?.host === "codex") {
-                    installations.push(ownedHost(host, LEGACY_CODEX_RUNTIME_ROOT, legacy));
-                }
-            }
-            return installations;
-        })
+        .map(ownedHost)
         .filter((host): host is OwnedHost => host !== null);
     if (hosts.length === 0) {
         throw new Error("no parax-owned host installation found; run parax setup first");

@@ -9,7 +9,7 @@ import {currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {withParaxDbReadOnly} from "../lib/db";
 import {readUserConfig} from "../lib/config/settings";
 import {seedConfig} from "./helpers/support-e2e-cases.ts";
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -41,7 +41,7 @@ async function session(action: "save" | "cancel" | "pending") {
         mkdirSync(dirname(skill), {recursive: true});
         mkdirSync(join(plugin, ".claude-plugin"));
         writeFileSync(join(plugin, ".claude-plugin/plugin.json"), '{"name":"parax","version":"1.0.0"}\n');
-        writeFileSync(skill, rewriteClaudeSkill(readFileSync(fx.skillPath, "utf8"), fx.root));
+        writeFileSync(skill, claudeRuntimePaths(readFileSync(fx.skillPath, "utf8"), fx.root));
         const env = {HOME: fx.root, CLAUDE_CONFIG_DIR: configDir, PARAX_STATE_ROOT: join(fx.root, ".parax"),
             PARAX_PROJECT_SLUG: "menu", PARAX_SESSION_KIND: "interactive"};
         const stored = {update_check: "false", external_reviews: "disabled"};

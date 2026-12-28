@@ -12,20 +12,20 @@ import {agyDriver} from "../lib/agents/agy.ts";
 import {claudeDriver} from "../lib/agents/claude.ts";
 import {codexDriver, DEFAULT_CODEX_TIMEOUT_MS, parseCodexTimeoutMs} from "../lib/agents/codex.ts";
 import {projectStateDir, withParaxDbReadOnly} from "../lib/db";
-import {writeJson} from "../lib/file-write.ts";
+import {writeFileAtomic} from "../lib/file-write.ts";
 import {deriveSlug, getConfigValue, paraxStateRoot} from "../lib/config/settings.ts";
 
 const drivers = {agy: agyDriver, claude: claudeDriver, codex: codexDriver};
 
 // CLI 接受的子命令，也是技能散文校验的运行时契约
-export const CODEX_SUBCOMMANDS = [
+const CODEX_SUBCOMMANDS = [
     "probe",
     "detect",
     "run",
     "resume",
 ] as const;
 // 外审入口还支持直接指定模式和清除会话
-export const AGENT_SUBCOMMANDS = [...CODEX_SUBCOMMANDS, "preflight", "review", "consult", "reset-session"] as const;
+const AGENT_SUBCOMMANDS = [...CODEX_SUBCOMMANDS, "preflight", "review", "consult", "reset-session"] as const;
 // 单个 Codex 子命令
 type CodexSubcommand = (typeof CODEX_SUBCOMMANDS)[number];
 
@@ -37,9 +37,9 @@ const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 // 各子命令规范化后的参数
 type CodexArgs =
-    | {cmd: "probe" | "detect"; model?: string; effort?: string; ignoredArgs: string[]}
-    | {cmd: "run"; mode: string; effort?: string; model?: string; scope?: string[]; ignoredArgs: string[]}
-    | {cmd: "resume"; sessionId: string; effort?: string; model?: string; ignoredArgs: string[]};
+    | {cmd: "probe" | "detect"; model?: string; effort?: string}
+    | {cmd: "run"; mode: string; effort?: string; model?: string; scope?: string[]}
+    | {cmd: "resume"; sessionId: string; effort?: string; model?: string};
 
 // Codex 参数解析的成功或失败结果
 type CodexArgvParseResult =
@@ -47,23 +47,12 @@ type CodexArgvParseResult =
     | {ok: false; error: string; mode?: string};
 
 /**
- * 判断参数是否为文档占位符
- * @param value 待检查的参数值
- * @returns 值是否为占位符
- */
-function isPlaceholder(value: string): boolean {
-    return /^[<{$]/.test(value) || value.includes("{{");
-}
-
-/**
  * 解析 Codex 命令的完整参数
  * @param argv 原始参数序列
- * @param options 解析选项
  * @returns 解析后的参数或错误信息
  */
 function parseCodexArgv(
     argv: readonly string[],
-    options: {allowPlaceholders?: boolean} = {},
 ): CodexArgvParseResult {
     const [rawCommand = "", ...rawArgs] = argv;
     const args: string[] = [];
@@ -95,7 +84,7 @@ function parseCodexArgv(
                 }
                 scope = value ? [flag, value] : [flag];
             }
-        } else if (flag.startsWith("-") && !(options.allowPlaceholders && isPlaceholder(flag))) {
+        } else if (flag.startsWith("-")) {
             return invalid(`unknown option "${flag}"`);
         } else {
             args.push(flag);
@@ -123,18 +112,17 @@ function parseCodexArgv(
     }
     const overrides = {...(model ? {model} : {}), ...(effort ? {effort} : {})};
     if (command === "probe" || command === "detect") {
-        return {ok: true, value: {cmd: command, ...overrides, ignoredArgs: command === "probe" ? args.slice(1) : args}};
+        return {ok: true, value: {cmd: command, ...overrides}};
     }
     if (command === "run") {
         const mode = args[0] ?? "consult";
         return {
             ok: true,
-            value: {cmd: command, mode, ...overrides, ...(scope ? {scope} : {}), ignoredArgs: args.slice(2)},
+            value: {cmd: command, mode, ...overrides, ...(scope ? {scope} : {})},
         };
     }
     const sessionId = args[0] ?? "";
-    const placeholderAllowed = options.allowPlaceholders && isPlaceholder(sessionId);
-    if (!placeholderAllowed && !SESSION_ID_RE.test(sessionId)) {
+    if (!SESSION_ID_RE.test(sessionId)) {
         return {
             ok: false,
             error: sessionId
@@ -142,7 +130,7 @@ function parseCodexArgv(
                 : "resume requires a session id: bun parax-agent.ts --host <host> resume <session-id> (prompt on stdin)",
         };
     }
-    return {ok: true, value: {cmd: command, sessionId, ...overrides, ignoredArgs: args.slice(2)}};
+    return {ok: true, value: {cmd: command, sessionId, ...overrides}};
 }
 
 /**
@@ -218,7 +206,7 @@ function saveSession(repoRoot: string, agent: AgentName, sessionId: string): boo
         }).trim() || "HEAD";
         const file = sessionFile(repoRoot, agent);
         const record = {session_id: sessionId, branch, saved_at: new Date().toISOString()};
-        writeJson(file, record);
+        writeFileAtomic(file, `${JSON.stringify(record)}\n`, 0o600);
         return true;
     } catch (error) {
         process.stderr.write(`consult session not saved: ${(error as Error).message}\n`);
@@ -240,9 +228,8 @@ function hasNoEffort(agent: AgentName, model: string): boolean {
 /**
  * 解析外审入口的宿主、目标和各模式参数
  * @param argv 命令行参数
- * @param options 文档占位符选项
  */
-export function parseAgentArgv(argv: readonly string[], options: {allowPlaceholders?: boolean} = {}) {
+export function parseAgentArgv(argv: readonly string[]) {
     let host = "";
     const args: string[] = [];
     let target: string | undefined;
@@ -275,7 +262,7 @@ export function parseAgentArgv(argv: readonly string[], options: {allowPlacehold
         args.unshift("run");
     }
     const known = (AGENT_SUBCOMMANDS as readonly string[]).includes(command);
-    const parsed = known && command !== "reset-session" ? parseCodexArgv(args, options) : {ok: true as const, value: null};
+    const parsed = known && command !== "reset-session" ? parseCodexArgv(args) : {ok: true as const, value: null};
     if (parsed.ok && parsed.value?.cmd === "run") {
         mode = parsed.value.mode;
     } else if (!parsed.ok) {
@@ -283,7 +270,7 @@ export function parseAgentArgv(argv: readonly string[], options: {allowPlacehold
     }
     let agent: AgentName;
     try {
-        agent = resolveExternalAgent(host, options.allowPlaceholders && target && isPlaceholder(target) ? undefined : target);
+        agent = resolveExternalAgent(host, target);
     } catch (error) {
         return {host, target, command, mode, agent: null, ok: false as const, error: (error as Error).message};
     }

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 用目录锁协调跨进程写入，原子替换文件和 JSON 数据
+ * @fileoverview 用目录锁协调跨进程写入，原子替换文件
  */
 
 import {randomUUID} from "node:crypto";
@@ -12,7 +12,6 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import {homedir} from "node:os";
 import {dirname, join} from "node:path";
 
 // 目录锁的重试间隔
@@ -20,9 +19,6 @@ const LOCK_RETRY_MS = 25;
 
 // 目录锁的等待上限
 const LOCK_TIMEOUT_MS = 5_000;
-
-// 当前进程已持有的同步事务锁
-const ACTIVE_LOCKS = new Set<string>();
 
 // 无有效所有者锁的回收宽限时间
 const LOCK_OWNER_GRACE_MS = 1_000;
@@ -33,7 +29,6 @@ const LOCK_OWNER_GRACE_MS = 1_000;
 interface LockOwner {
     pid: number;
     token: string;
-    createdAt: number;
 }
 
 /**
@@ -50,7 +45,6 @@ function readLockOwner(lockDir: string): LockOwner | null {
         const owner = value as Partial<LockOwner>;
         return Number.isInteger(owner.pid) && owner.pid! > 0
             && typeof owner.token === "string" && owner.token.length > 0
-            && typeof owner.createdAt === "number" && Number.isFinite(owner.createdAt)
             ? owner as LockOwner
             : null;
     } catch {
@@ -127,7 +121,7 @@ function tryAcquireFileLock(lockDir: string, token: string): boolean {
         return false;
     }
 
-    const owner: LockOwner = {pid: process.pid, token, createdAt: Date.now()};
+    const owner: LockOwner = {pid: process.pid, token};
     try {
         writeFileSync(join(lockDir, "owner.json"), `${JSON.stringify(owner)}\n`, "utf8");
         return true;
@@ -157,9 +151,6 @@ function releaseFileLock(lockDir: string, token: string): void {
  */
 export function withFileLock<T>(target: string, label: string, action: () => T): T {
     const lockDir = `${target}.lock`;
-    if (ACTIVE_LOCKS.has(lockDir)) {
-        return action();
-    }
     const token = `${process.pid}-${randomUUID()}`;
     const deadline = Date.now() + LOCK_TIMEOUT_MS;
     mkdirSync(dirname(target), {recursive: true});
@@ -171,11 +162,9 @@ export function withFileLock<T>(target: string, label: string, action: () => T):
         Bun.sleepSync(LOCK_RETRY_MS);
     }
 
-    ACTIVE_LOCKS.add(lockDir);
     try {
         return action();
     } finally {
-        ACTIVE_LOCKS.delete(lockDir);
         releaseFileLock(lockDir, token);
     }
 }
@@ -192,7 +181,7 @@ export async function withFileLockAsync<T>(
     target: string,
     label: string,
     action: () => Promise<T>,
-    timeoutMs = LOCK_TIMEOUT_MS,
+    timeoutMs: number,
 ): Promise<T> {
     const lockDir = `${target}.lock`;
     const token = `${process.pid}-${randomUUID()}`;
@@ -233,33 +222,4 @@ export function writeFileAtomic(target: string, content: string, mode?: number):
         rmSync(temp, {force: true});
         throw error;
     }
-}
-
-/**
- * 将波浪号路径展开为用户主目录
- * @param path 原始路径
- * @returns 展开后的路径
- */
-function expandTilde(path: string): string {
-    if (path === "~") {
-        return homedir();
-    }
-    if (path.startsWith("~/")) {
-        return `${homedir()}/${path.slice(2)}`;
-    }
-    return path;
-}
-
-/**
- * 原子覆盖写入单个 JSON 对象
- * @param path JSON 文件路径
- * @param value 待写入值
- */
-export function writeJson(path: string, value: unknown): void {
-    const text = JSON.stringify(value);
-    if (typeof text !== "string") {
-        throw new TypeError("file-write: value is not JSON-serializable (undefined/function/symbol)");
-    }
-    const real = expandTilde(path);
-    writeFileAtomic(real, `${text}\n`);
 }

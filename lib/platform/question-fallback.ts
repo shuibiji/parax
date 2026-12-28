@@ -7,10 +7,9 @@ export const SESSION_KIND_ENV = "PARAX_SESSION_KIND";
 
 /**
  * 读取会话类型，默认按交互会话处理
- * @param env 进程环境变量
  */
-export function readSessionKind(env: Readonly<NodeJS.ProcessEnv> = process.env): "spawned" | "interactive" {
-    return env[SESSION_KIND_ENV] === "spawned" ? "spawned" : "interactive";
+export function readSessionKind(): "spawned" | "interactive" {
+    return process.env[SESSION_KIND_ENV] === "spawned" ? "spawned" : "interactive";
 }
 
 /**

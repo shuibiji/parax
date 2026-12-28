@@ -147,7 +147,7 @@ test("search and export require live QA, design and test plan sources in the ind
         db.run(`INSERT INTO parax_designs (${columns}, kind, run_key, content)
             VALUES (${values}, 'approval', 'r', 'Quartz design')`, [project]);
         db.run(`INSERT INTO parax_test_plans (${columns}, source, branch, repo, generated_on, content)
-            VALUES (${values}, 'review', 'main', 'fixture', 't', 'Quartz tests')`, [project]);
+            VALUES (${values}, 'eng-review', 'main', 'fixture', 't', 'Quartz tests')`, [project]);
         for (const table of tables) {
             const column = table === "parax_qa_runs" ? "report" : "content";
             const {content} = db.query<{content: string}, []>(`SELECT ${column} AS content FROM ${table}`).get()!;

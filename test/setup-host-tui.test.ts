@@ -9,7 +9,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {editConfig} from "../bin/parax-config.ts";
-import {applyConfigChanges, resolveConfigMenuSpecs} from "../lib/config/store.ts";
+import {applyConfigChanges, currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {prepareAgentCatalog, readAgentCatalog} from "../lib/agents/catalog";
 import {readExternalRoutes} from "../lib/agents/routes";
 import {getConfigValue, readMaxConcurrency, readProjectSnapshot, readUserConfig, writeProjectSettings} from "../lib/config/settings";
@@ -187,7 +187,7 @@ describe("production setup host behavior", () => {
  * @param specs 公开设置及当前值
  * @param api 题目应答
  */
-async function runSettingsMenu(specs: ReturnType<typeof resolveConfigMenuSpecs>, api: ConfigMenuApi) {
+async function runSettingsMenu(specs: ReturnType<typeof currentConfigMenuSpecs>, api: ConfigMenuApi) {
     let menu = true;
     const result = await runConfigMenu({specs, tools: "", reviews: [], globalPatterns: "", branches: async () => [], catalogs: [],
         seed: async () => [], externalRouteSummary: () => "", refresh: async () => ({candidates: [], preview: []})}, {
@@ -203,9 +203,17 @@ async function runSettingsMenu(specs: ReturnType<typeof resolveConfigMenuSpecs>,
     return result?.changes ?? null;
 }
 
+/**
+ * 从隔离配置快照读取全局枚举菜单
+ * @param env 配置目录
+ */
+function globalSpecs(env = {PARAX_STATE_ROOT: join(sandbox, "defaults")}) {
+    return currentConfigMenuSpecs(sandbox, env).filter(spec => spec.scope === "global" && spec.action === "set");
+}
+
 describe("public config menu", () => {
     test("keeps the original menu numbers for all seven public enums", () => {
-        const specs = resolveConfigMenuSpecs({});
+        const specs = globalSpecs();
         expect(specs.map((spec) => spec.key)).toEqual([
             "routing_declined",
             "branch_naming_default",
@@ -231,7 +239,7 @@ describe("public config menu", () => {
             `import {currentConfigMenuSpecs} from ${JSON.stringify(join(ROOT, "lib/config/store.ts"))}; console.log(JSON.stringify(currentConfigMenuSpecs()));`,
         ], home);
         expect(result.exitCode, result.stderr).toBe(0);
-        const specs = JSON.parse(result.stdout) as ReturnType<typeof resolveConfigMenuSpecs>;
+        const specs = JSON.parse(result.stdout) as ReturnType<typeof currentConfigMenuSpecs>;
         expect(specs.find(({key}) => key === "update_check")).toMatchObject({current: "false", source: "set"});
         expect(specs).toHaveLength(18);
         expect(specs[17]).toMatchObject({number: 18, key: "monitor_enabled", scope: "global", action: "set", current: "false"});
@@ -262,7 +270,7 @@ describe("public config menu", () => {
             },
         };
 
-        const changes = await runSettingsMenu(resolveConfigMenuSpecs({}), api);
+        const changes = await runSettingsMenu(globalSpecs(), api);
         expect(changes).toEqual([{
             key: "update_check",
             label: "Automatic update checks",
@@ -273,7 +281,7 @@ describe("public config menu", () => {
     });
 
     test("cancelling configuration leaves the settings unchanged", async () => {
-        const specs = resolveConfigMenuSpecs({});
+        const specs = globalSpecs();
         const cancelled = Symbol("cancelled");
         let message = "";
         const cancelApi: ConfigMenuApi = {
@@ -303,7 +311,7 @@ describe("public config menu", () => {
     });
 
     test("cancelling the second edit discards the batch without confirmation", async () => {
-        const specs = resolveConfigMenuSpecs({});
+        const specs = globalSpecs();
         const cancelled = Symbol("cancelled");
         const replies = ["false", cancelled];
         let selections = 0;
@@ -323,7 +331,7 @@ describe("public config menu", () => {
     });
 
     test("selecting the current value makes no change and needs no confirmation", async () => {
-        const specs = resolveConfigMenuSpecs({});
+        const specs = globalSpecs();
         expect(await runSettingsMenu(specs, {
             ...BASE_CONFIG_MENU_API,
             multiselect: async () => ["update_check"],
@@ -335,7 +343,9 @@ describe("public config menu", () => {
     });
 
     test("returns the confirmed reset of an explicit setting", async () => {
-        const specs = resolveConfigMenuSpecs({update_check: "false"});
+        const env = {PARAX_STATE_ROOT: join(sandbox, "explicit-reset")};
+        applyConfigChanges([{key: "update_check", action: "set", label: "Update", previous: "true", value: "false"}], env);
+        const specs = globalSpecs(env);
         const changes = await runSettingsMenu(specs, {
             ...BASE_CONFIG_MENU_API,
             multiselect: async () => ["update_check"],
@@ -813,7 +823,7 @@ describe("public parax config command", () => {
         const home = join(sandbox, "bare-config-home");
         mkdirSync(home, {recursive: true});
         const result = run([process.execPath, CLI, "config"], home);
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stderr).toContain("config list|get|set|reset|defaults");
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("config get|set|reset|list|defaults|is-set|careful-patterns|show|review|refresh|concurrency");
     });
 });

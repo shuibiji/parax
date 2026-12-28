@@ -326,12 +326,15 @@ describe("release archive parax doctor", () => {
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
         const file = join(value.home, ".parax/runtimes/claude/package.json");
-        writeFileSync(file, JSON.stringify({...JSON.parse(readFileSync(file, "utf8")), version: "0.9.0"}));
-        const result = doctorWithoutWrites(value);
-        expect(result.exitCode, output(result)).toBe(1);
-        expect(result.stdout).toContain(`Claude Code runtime package.json version 0.9.0 differs from ownership marker version ${packageVersion}`);
-        expect(result.stdout).not.toContain(`[ok] Claude Code runtime ${packageVersion}`);
-        expect(result.stdout).toContain("Repair: parax setup --repair");
+        const pkg = JSON.parse(readFileSync(file, "utf8"));
+        for (const version of ["0.9.0", "0999.0.0"]) {
+            writeFileSync(file, JSON.stringify({...pkg, version}));
+            const result = doctorWithoutWrites(value);
+            expect(result.exitCode, output(result)).toBe(1);
+            expect(result.stdout).toContain(`Claude Code runtime package.json version ${version} differs from ownership marker version ${packageVersion}`);
+            expect(result.stdout).not.toContain(`[ok] Claude Code runtime ${packageVersion}`);
+            expect(result.stdout).toContain("Repair: parax setup --repair");
+        }
     }, 30_000);
 
     test("reports a healthy Codex installation and checks generated metadata", () => {
@@ -345,37 +348,12 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("Installed hosts: codex");
         expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 18/18");
-        expect(result.stdout).toContain("Codex legacy recursive runtime absent");
-        expect(result.stdout).toContain("Codex legacy plugin registration absent");
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
         expect(result.stdout).toContain("skills 29/29");
         expect(result.stdout).toContain("generated artifacts 29/29");
         expect(result.stdout).toContain("OpenAI Codex CLI hooks configured 9/9");
         expect(result.stdout).toContain("Codex hook trust: review the ParaX definitions in /hooks");
         expect(result.stdout).toContain("HEALTHY");
-    });
-
-    test("counts installed Codex skills separately from CLI availability and registry errors", () => {
-        const value = fixture("offline-codex");
-        value.env.PATH = value.env.PATH!.split(delimiter)
-            .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
-        const installed = setup(value, "codex");
-        expect(installed.exitCode, output(installed)).toBe(0);
-        const offline = doctorWithoutWrites(value);
-        expect(offline.exitCode, output(offline)).toBe(0);
-        expect(offline.stdout).toContain("Codex CLI not detected");
-        expect(offline.stdout).toContain("OpenAI Codex CLI skills 29/29");
-        expect(offline.stdout).not.toContain("Repair:");
-
-        const bin = join(value.root, "bin");
-        mkdirSync(bin);
-        symlinkSync(process.execPath, join(bin, process.platform === "win32" ? "codex.exe" : "codex"), "file");
-        value.env.PATH = `${bin}${delimiter}${value.env.PATH}`;
-        const broken = doctorWithoutWrites(value);
-        expect(broken.exitCode).toBe(1);
-        expect(broken.stdout).toContain("Codex plugin command failed");
-        expect(broken.stdout).toContain("OpenAI Codex CLI skills 29/29");
-        expect(broken.stdout).not.toContain("Repair:");
     });
 
     if (process.platform === "linux") {
@@ -388,7 +366,7 @@ describe("release archive parax doctor", () => {
             writeFileSync(join(windows, "codex"), '#!/bin/sh\ntouch "$HOME/invoked"\nexit 9\n', {mode: 0o755});
             writeFileSync(join(linux, "wslpath"), `#!/bin/sh
 case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2" ;; esac\n`, {mode: 0o755});
-            writeFileSync(join(linux, "codex"), `#!/bin/sh\necho '{"marketplaces":[],"installed":[]}'\n`, {mode: 0o755});
+            writeFileSync(join(linux, "codex"), `#!/bin/sh\nexit 0\n`, {mode: 0o755});
             for (const host of ["claude", "agy"]) {
                 symlinkSync(join(windows, "codex"), join(windows, host));
             }
@@ -408,7 +386,6 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
             withParaxDb(value.env.PARAX_STATE_ROOT, db => setExternalRoute(db, "claude", "agy"));
             const checked = doctorWithoutWrites(value);
             expect(checked.exitCode, output(checked)).toBe(0);
-            expect(checked.stdout).toContain("Codex legacy plugin registration absent");
             expect(checked.stdout).toContain("AGY CLI not detected");
             expect(checked.stdout).toContain("AGY second voice is not installed");
             expect(checked.stdout).toContain("Claude second voice is not installed");
@@ -475,54 +452,36 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         expect(conflict.stdout).not.toContain("Repair:");
     }, 30_000);
 
-    test("recognizes a migratable Codex link with only the legacy runtime installed", () => {
-        const value = fixture("legacy-codex");
-        const skills = join(value.env.CODEX_HOME, "skills");
-        const legacy = join(skills, "parax");
-        mkdirSync(legacy, {recursive: true});
-        writeFileSync(join(legacy, ".parax-owned.json"), JSON.stringify({
-            package: "parax-skills", version: packageVersion, host: "codex",
-            installation: {method: "release", baseUrl: "https://example.test/releases"},
-        }));
-        const source = join(value.root, "source");
-        const plan = join(source, ".agents/skills/parax-plan");
-        mkdirSync(plan, {recursive: true});
-        writeFileSync(join(source, "package.json"), '{"name":"parax-skills"}');
-        symlinkSync(plan, join(skills, "parax-plan"), "dir");
-        value.env.PATH = value.env.PATH!.split(delimiter)
-            .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
-        const marketplace = join(legacy, "codex-marketplace");
-        mkdirSync(marketplace);
-        const blocked = doctorWithoutWrites(value);
-        expect(blocked.exitCode).toBe(1);
-        expect(blocked.stdout).toContain("Codex legacy recursive runtime remains");
-        expect(blocked.stdout).not.toContain("Repair:");
-        rmSync(marketplace, {recursive: true});
-        const hooks = join(value.env.CODEX_HOME, "hooks.json");
-        writeFileSync(hooks, "{broken");
-        const invalid = doctorWithoutWrites(value);
-        expect(invalid.exitCode).toBe(1);
-        expect(invalid.stdout).toContain("invalid Codex hooks file");
-        expect(invalid.stdout).not.toContain("Repair:");
-        rmSync(hooks);
-        const path = value.env.PATH;
-        const bin = join(value.root, "bin");
-        mkdirSync(bin);
-        symlinkSync(process.execPath, join(bin, process.platform === "win32" ? "codex.exe" : "codex"), "file");
-        value.env.PATH = `${bin}${delimiter}${path}`;
-        writeFileSync(join(value.env.CODEX_HOME, "config.toml"), "");
-        const unavailable = doctorWithoutWrites(value);
-        expect(unavailable.exitCode).toBe(1);
-        expect(unavailable.stdout).toContain("Codex plugin command failed");
-        expect(unavailable.stdout).not.toContain("Repair:");
-        value.env.PATH = path;
+    test("reports current Codex skill links and hooks left without a runtime", () => {
+        const value = fixture("codex-remnants");
+        const installed = setup(value, "codex");
+        expect(installed.exitCode, output(installed)).toBe(0);
+        rmSync(join(value.home, ".parax/runtimes/codex"), {recursive: true});
         const result = doctorWithoutWrites(value);
         expect(result.exitCode).toBe(1);
+        expect(result.stdout).toContain("skill links remain without an owned runtime");
+        expect(result.stdout).toContain("owned hooks remain without an owned runtime");
         expect(result.stdout).not.toContain("foreign skill conflict");
-        expect(result.stdout).toContain("Repair: parax setup --repair");
-        const repair = parax(value, "setup", "--repair", "--quiet");
-        expect(repair.exitCode, output(repair)).toBe(0);
-        expect(existsSync(join(skills, "parax-plan/SKILL.md"))).toBe(true);
+    });
+
+    test("reports a foreign Codex skill without a runtime", () => {
+        const value = fixture("codex-foreign");
+        mkdirSync(join(value.env.CODEX_HOME, "skills/parax-plan"), {recursive: true});
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toContain("foreign skill conflict: parax-plan");
+        expect(result.stdout).not.toContain("Repair:");
+    });
+
+    test("reports malformed Codex hooks beside an unowned runtime", () => {
+        const value = fixture("codex-invalid-hooks");
+        mkdirSync(join(value.home, ".parax/runtimes/codex"), {recursive: true});
+        mkdirSync(value.env.CODEX_HOME, {recursive: true});
+        writeFileSync(join(value.env.CODEX_HOME, "hooks.json"), "{broken");
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toContain("invalid Codex hooks file");
+        expect(result.stdout).not.toContain("Repair:");
     });
 
     test("checks native hook wrappers, POSIX execute permissions and companion entries for all hosts", () => {
@@ -681,6 +640,31 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         expect(text).toContain("UNHEALTHY");
     });
 
+    test("reports a flat Claude skill link into the package as a remnant without a runtime", () => {
+        const value = fixture("claude-flat-remnant");
+        const flat = join(value.configDir, "skills", "parax-plan");
+        mkdirSync(flat, {recursive: true});
+        symlinkSync(join(ROOT, "skills/plan/SKILL.md"), join(flat, "SKILL.md"), "file");
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toContain("partial Claude Code installation");
+        expect(result.stdout).toContain("skill links remain without an owned runtime");
+        expect(result.stdout).not.toContain("foreign skill conflict");
+        expect(result.stdout).not.toContain("Repair:");
+    });
+
+    test("reports a flat link to a sibling of the Claude skill root as foreign", () => {
+        const value = fixture("claude-sibling");
+        const sibling = join(value.home, ".parax/runtimes/claude/claude-skills-other");
+        mkdirSync(sibling, {recursive: true});
+        const skills = join(value.configDir, "skills");
+        mkdirSync(skills, {recursive: true});
+        symlinkSync(sibling, join(skills, "parax-plan"), "junction");
+        const result = doctorWithoutWrites(value);
+        expect(result.exitCode).toBe(1);
+        expect(result.stdout).toContain("foreign skill conflict: parax-plan");
+    });
+
     test("withholds repair for foreign Claude entries but keeps it for an independent host", () => {
         const value = fixture("blocked-claude");
         const installed = setup(value, "both");
@@ -688,11 +672,19 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const skills = join(value.configDir, "skills");
         const flat = join(skills, "parax-plan");
         mkdirSync(flat);
+        const empty = doctorWithoutWrites(value);
+        expect(empty.exitCode).toBe(1);
+        expect(empty.stdout).toContain("foreign skill conflict: parax-plan");
+        expect(empty.stdout).not.toContain("Repair:");
+        rmSync(flat, {recursive: true});
+        const sibling = join(value.home, ".parax/runtimes/claude/claude-skills-other");
+        mkdirSync(sibling);
+        symlinkSync(sibling, flat, "junction");
         const legacy = doctorWithoutWrites(value);
         expect(legacy.exitCode).toBe(1);
         expect(legacy.stdout).toContain("foreign skill conflict: parax-plan");
         expect(legacy.stdout).not.toContain("Repair:");
-        rmSync(flat, {recursive: true});
+        rmSync(flat);
         const plugin = join(skills, "parax");
         rmSync(plugin);
         mkdirSync(plugin);

@@ -3,7 +3,7 @@
  */
 
 import {afterEach, beforeEach, describe, expect, spyOn, test} from "bun:test";
-import * as childProcess from "node:child_process";
+import childProcess from "node:child_process";
 import {existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -14,8 +14,6 @@ import {
     cancelClaudeRecovery,
     handleClaudeRecoveryHook,
     inspectClaudeRecovery,
-    isRetryableClaudeRecoveryError,
-    isSafeClaudeRecoveryPermission,
     readClaudeRecoverySession,
     recoveryPaths,
     runClaudeRecoveryWorker,
@@ -58,6 +56,8 @@ beforeEach(() => {
         HOME: home,
         PARAX_STATE_ROOT: stateRoot,
         PARAX_SUPERVISED_JOB_ID: undefined,
+        CLAUDE_CODE_REMOTE: undefined,
+        PARAX_RECOVERY_WORKER_TOKEN: undefined,
     };
 });
 
@@ -66,9 +66,26 @@ afterEach(() => {
 });
 
 describe("Claude recovery classification", () => {
+    /**
+     * 通过真实失败事件验证分类，用当前进程持锁避免启动外部恢复任务
+     * @param error 宿主返回的错误
+     * @param mode 本次失败事件的权限模式
+     */
+    function fail(error: unknown, mode: string | undefined) {
+        const value = session({permissionMode: mode ?? "default"});
+        writeClaudeRecoverySession(value, env);
+        const lock = recoveryPaths(env, value.sessionId).lockFile!;
+        writeFileSync(lock, JSON.stringify({pid: process.pid, token: "active-launch-lock-token"}));
+        handleClaudeRecoveryHook({
+            hook_event_name: "StopFailure", error, session_id: value.sessionId,
+            cwd: value.cwd, transcript_path: value.transcriptPath, permission_mode: mode,
+        }, env);
+        return readClaudeRecoverySession(value.sessionId, env);
+    }
+
     test("allows only transient Claude API failures", () => {
         for (const error of ["rate_limit", "overloaded", "server_error"]) {
-            expect(isRetryableClaudeRecoveryError(error), error).toBe(true);
+            expect(fail(error, "default"), error).toMatchObject({status: "waiting", lastError: error, failures: 1});
         }
         for (const error of [
             "authentication_failed",
@@ -81,16 +98,18 @@ describe("Claude recovery classification", () => {
             "",
             undefined,
         ]) {
-            expect(isRetryableClaudeRecoveryError(error), String(error)).toBe(false);
+            expect(fail(error, "default"), String(error)).toMatchObject({status: "failed", lastError: error ?? "unknown", failures: 0});
         }
     });
 
     test("preserves safe modes without escalating plan or bypass sessions", () => {
         for (const mode of ["default", "acceptEdits", "dontAsk"]) {
-            expect(isSafeClaudeRecoveryPermission(mode), mode).toBe(true);
+            expect(fail("server_error", mode), mode).toMatchObject({status: "waiting", permissionMode: mode, failures: 1});
         }
         for (const mode of ["plan", "bypassPermissions", "delegate", "", undefined]) {
-            expect(isSafeClaudeRecoveryPermission(mode), String(mode)).toBe(false);
+            expect(fail("server_error", mode), String(mode)).toMatchObject({
+                status: "failed", failures: 0, lastError: mode === undefined ? "session_mismatch" : "unsafe_permission_mode",
+            });
         }
     });
 });
@@ -111,7 +130,7 @@ describe("Claude recovery state", () => {
         })).toBe(0);
         expect(existsSync(join(home, "resumed"))).toBe(false);
         expect(readClaudeRecoverySession(value.sessionId, env)).toEqual(value);
-        expect(existsSync(lock)).toBe(true);
+        expect(JSON.parse(readFileSync(lock, "utf8"))).toEqual({pid: worker.pid, token: worker.token});
     });
 
     test("writes private atomic state and reads the exact schema", () => {
@@ -243,22 +262,24 @@ describe("Claude recovery state", () => {
         };
         const lock = recoveryPaths(env, value.sessionId).lockFile!;
         writeFileSync(lock, JSON.stringify({pid: process.pid, token: "active-launch-lock-token"}));
-        expect(handleClaudeRecoveryHook(failure, env).action).toBe("worker-already-running");
+        expect(handleClaudeRecoveryHook(failure, env).output).toBeUndefined();
+        expect(JSON.parse(readFileSync(lock, "utf8"))).toEqual({pid: process.pid, token: "active-launch-lock-token"});
         expect(readClaudeRecoverySession(value.sessionId, env)).toEqual(value);
         rmSync(lock);
-        expect(handleClaudeRecoveryHook(failure, env).action).toBe("skipped:stale_worker");
+        expect(handleClaudeRecoveryHook(failure, env).output).toBeUndefined();
+        expect(existsSync(lock)).toBe(false);
         expect(readClaudeRecoverySession(value.sessionId, env)).toMatchObject({
             status: "failed", lastError: "stale_worker", failures: 1, worker: null,
         });
     });
 
-    test("cleans a dead worker without counting it as stopped or stale", () => {
+    test("cleans a dead worker without reporting a refusal or stale state", () => {
         const value = session({
             status: "waiting",
             worker: {pid: 2_147_483_647, token: "dead-worker-token-0001", startedAt: "2026-08-28T00:00:00.000Z"},
         });
         writeClaudeRecoverySession(value, env);
-        expect(stopAllClaudeRecoveryWorkers(env)).toEqual({stopped: 0, refused: 0, stale: 0});
+        expect(stopAllClaudeRecoveryWorkers(env)).toEqual({refused: 0, stale: 0});
         expect(readClaudeRecoverySession(value.sessionId, env)).toBeNull();
     });
 

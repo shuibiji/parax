@@ -19,21 +19,12 @@ const HOST_CONFIG_MAP: Record<string, HostConfig> = Object.fromEntries(
 export const ALL_HOST_NAMES: string[] = ALL_HOST_CONFIGS.map((config) => config.name);
 
 /**
- * 判断名称是否为已登记宿主
- * @param name 待检查的宿主名称
- * @returns 名称是否为已登记宿主
- */
-function isKnownHost(name: string): boolean {
-    return Object.hasOwn(HOST_CONFIG_MAP, name);
-}
-
-/**
  * 按名称读取宿主配置
  * @param name 宿主名称
  * @returns 对应的宿主配置
  */
 export function getHostConfig(name: string): HostConfig {
-    if (!isKnownHost(name)) {
+    if (!Object.hasOwn(HOST_CONFIG_MAP, name)) {
         throw new Error(`Unknown host '${name}'. Valid hosts: ${ALL_HOST_NAMES.join(", ")}`);
     }
     return HOST_CONFIG_MAP[name]!;

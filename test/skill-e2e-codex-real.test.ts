@@ -577,9 +577,6 @@ describeCodex("real Codex paid E2E", () => {
                 expect(realpathSync(exposed)).toBe(realpathSync(join(canonicalRoot, name)));
             }
             expect(existsSync(join(auth.codexHome, "auth.json"))).toBe(Boolean(auth.login));
-            expect(existsSync(join(skillsDir, "parax"))).toBe(false);
-            expect(existsSync(join(auth.codexHome, "plugins", "cache", "parax-local")))
-                .toBe(false);
             expect(existsSync(join(REPO, ".agents"))).toBe(false);
             expect(existsSync(join(repo, "CLAUDE.md"))).toBe(false);
             expect(existsSync(join(repo, "AGENTS.md"))).toBe(false);

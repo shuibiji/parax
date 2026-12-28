@@ -153,20 +153,6 @@ function state(sessionId = SESSION_ID): ClaudeRecoverySession {
     return value!;
 }
 
-/**
- * 判断测试子进程是否仍然存活
- * @param pid 进程编号
- * @returns 进程是否存活
- */
-function processAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch {
-        return false;
-    }
-}
-
 beforeAll(async () => {
     fakeBin = mkdtempSync(join(tmpdir(), "parax-fake-cli-"));
     const script = join(fakeBin, WINDOWS ? "claude.ts" : "claude");
@@ -189,7 +175,6 @@ appendFileSync(process.env.PARAX_FAKE_CLAUDE_LOG!, JSON.stringify({
     pid: process.pid,
     argv: process.argv.slice(2),
     cwd: process.cwd(),
-    permissionMode: process.env.PARAX_RECOVERY_PERMISSION_MODE ?? null,
     workerToken: process.env.PARAX_RECOVERY_WORKER_TOKEN ?? null,
     claudeCode: process.env.CLAUDECODE ?? null,
 }) + "\\n");
@@ -243,6 +228,9 @@ beforeEach(() => {
         PARAX_CLAUDE_RECOVERY_DELAYS_MS: "0,0,0",
     };
     delete env.PARAX_SUPERVISED_JOB_ID;
+    delete env.CLAUDE_CODE_REMOTE;
+    delete env.PARAX_RECOVERY_WORKER_TOKEN;
+    delete env.PARAX_CLAUDE_RECOVERY_RUN_TIMEOUT_MS;
     writeConfig(true);
 });
 
@@ -269,6 +257,21 @@ describe("Claude recovery Hook wiring", () => {
                 '"${PARAX_ROOT}"/hooks/claude/recovery-hook',
             ]);
         }
+    });
+
+    test("processes a complete recovery event while stdin stays open", async () => {
+        const child = Bun.spawn([process.execPath, `${HOOK}.ts`], {
+            env, stdin: "pipe", stdout: "pipe", stderr: "pipe", timeout: 4500,
+        });
+        const start = Date.now();
+        child.stdin.write(JSON.stringify(payload({
+            hook_event_name: "UserPromptExpansion", expansion_type: "slash_command",
+            command_name: "parax:implement", command_source: "plugin", prompt: "/parax:implement",
+        })));
+        await child.stdin.flush();
+        expect(await child.exited).toBe(0);
+        expect(Date.now() - start).toBeGreaterThanOrEqual(1900);
+        expect(state()).toMatchObject({skill: "implement", status: "active"});
     });
 
     test("fails open on empty malformed and unrelated inputs", () => {
@@ -513,7 +516,7 @@ describe("Claude recovery Skill lifetime", () => {
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toBe("");
         expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
-        expect(processAlive(pid)).toBe(false);
+        expect(isProcessAlive(pid)).toBe(false);
     });
 });
 
@@ -671,7 +674,7 @@ describe("Claude recovery failure handling", () => {
             () => state().status === "failed" && state().worker === null,
             "timed-out recovery cleanup",
         );
-        expect(processAlive(pid)).toBe(false);
+        expect(isProcessAlive(pid)).toBe(false);
     });
 
     test("ignores a delayed duplicate failure after successful recovery", async () => {

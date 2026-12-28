@@ -11,7 +11,7 @@ import {join} from "node:path";
 import {PassThrough} from "node:stream";
 import {setMaxConcurrency} from "../lib/config/settings";
 import {writeClaudeRecoverySession} from "../lib/recovery/claude-recovery";
-import {ensureProject, paraxDbPath, projectStateDir, withParaxDb, withParaxDbReadOnly} from "../lib/db";
+import {ensureProject, paraxDbPath, projectStateDir, withParaxDb, withTransaction, withParaxDbReadOnly} from "../lib/db";
 import {createJobBatch} from "../lib/orchestrator/runtime-store";
 import type {JobStatus, RunKind, RunStatus} from "../lib/orchestrator/runtime-types";
 import {buildMonitorSnapshot, renderMonitorFrame, runMonitor, type MonitorViewState} from "../lib/orchestrator/monitor-view";
@@ -93,7 +93,7 @@ test("missing and empty v1 databases stay empty and untouched", async () => {
 
 test("project and batch filters keep machine-wide slots and priority order", async () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 7);
+        withTransaction(db, setMaxConcurrency(7));
         const b = batch(db, "b", ["queued", "failed", "gate_pending", "reviewing", "completed", "blocked"]);
         const a = batch(db, "a", ["cancelled", "running", "merge_pending", "blocked", "queued"]);
         const other = batch(db, "foreign", ["running"], "other");

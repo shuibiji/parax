@@ -81,10 +81,9 @@ export function isProcessAlive(pid: number): boolean {
  * 读取进程命令行
  * @param pid 进程编号
  * @param throwIfAlive 读取失败且进程仍存活时是否抛错
- * @param execFileSync 调用方读取系统命令输出的函数
  * @returns 进程命令行或空字符串
  */
-export function processCommand(pid: number, throwIfAlive = false, execFileSync = childProcess.execFileSync): string {
+export function processCommand(pid: number, throwIfAlive = false): string {
     if (!isProcessAlive(pid)) {
         return "";
     }
@@ -94,7 +93,7 @@ export function processCommand(pid: number, throwIfAlive = false, execFileSync =
             command = readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
         }
         if (process.platform === "darwin") {
-            command = execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+            command = childProcess.execFileSync("ps", ["-p", String(pid), "-o", "command="], {
                 encoding: "utf8",
                 stdio: ["ignore", "pipe", "ignore"],
             }).trim();
@@ -102,11 +101,11 @@ export function processCommand(pid: number, throwIfAlive = false, execFileSync =
         if (process.platform === "win32") {
             const options = {encoding: "utf8" as const, stdio: "pipe" as const};
             try {
-                command = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+                command = childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
                     `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
                 ], options).trim();
             } catch {
-                command = execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
+                command = childProcess.execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
                     options).trim().replace(/^CommandLine=/i, "");
             }
         }

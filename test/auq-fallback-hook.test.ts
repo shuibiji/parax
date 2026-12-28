@@ -29,7 +29,7 @@ function runHook(input: unknown, env: Record<string, string> = {}) {
         input: typeof input === "string" ? input : JSON.stringify(input),
         encoding: "utf8",
         timeout: 5000,
-        env: {...process.env, HOME: home, PARAX_STATE_ROOT: state, ...env},
+        env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: state, ...env},
     });
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
@@ -66,6 +66,19 @@ describe("AUQ failure fallback", () => {
         for (const response of ["answered", {content: "answered"}, {content: [{text: "answered"}]}, {ok: true}, 0, false]) {
             expect(isErrorResponse(response)).toBe(false);
         }
+    });
+
+    test("returns a complete result after two seconds with stdin still open", async () => {
+        const child = Bun.spawn([process.execPath, `${HOOK}.ts`], {
+            env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: state},
+            stdin: "pipe", stdout: "pipe", stderr: "pipe", timeout: 4500,
+        });
+        const start = Date.now();
+        child.stdin.write(JSON.stringify({hook_event_name: "PostToolUse", tool_name: "Bash"}));
+        await child.stdin.flush();
+        expect(await child.exited).toBe(0);
+        expect(Date.now() - start).toBeGreaterThanOrEqual(1900);
+        expect(await new Response(child.stdout).json()).toEqual({hookSpecificOutput: {hookEventName: "PostToolUse"}});
     });
 
     test("the live hook handles pending questions, direct text and one retry in that order", () => {
@@ -109,7 +122,7 @@ describe("AUQ failure fallback", () => {
         const args = WINDOWS ? ["/d", "/s", "/c", `""${entry}.cmd""`] : [];
         const result = spawnSync(WINDOWS ? process.env.ComSpec! : entry, args, {
             windowsVerbatimArguments: WINDOWS, input: "{", encoding: "utf8",
-            env: {...process.env, HOME: home, USERPROFILE: home, BUN_INSTALL: "",
+            env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: state, USERPROFILE: home, BUN_INSTALL: "",
                 PATH: WINDOWS ? `${process.env.SystemRoot}\\System32` : home},
         });
         expect([result.status, result.stdout, result.stderr]).toEqual([0, "", ""]);

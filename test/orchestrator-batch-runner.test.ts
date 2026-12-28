@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {delimiter, basename, join} from "node:path";
 import {BROWSER_DAEMON_MARKER, worktreeBrowserKey, writeBrowserState} from "../lib/browser/browser-state";
 import {setMaxConcurrency, writeProjectSettings} from "../lib/config/settings";
-import {ensureProject, withParaxDb, type JobRow, type JobRunRow} from "../lib/db";
+import {ensureProject, withParaxDb, withTransaction, type JobRow, type JobRunRow} from "../lib/db";
 import {isProcessAlive} from "../lib/orchestrator/runtime-process";
 import {claimSlot} from "../lib/orchestrator/runtime-slots";
 import {claimJobForRun, createJobBatch, finishJobRun, listProjectJobs, markJobRunRunning, transitionJobStatus} from "../lib/orchestrator/runtime-store";
@@ -284,7 +284,7 @@ test("top-level help lists orchestrate and the old run command exits with usage"
 function recordSplits() {
     env.TMUX = join(box, "splits");
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         db.run("UPDATE parax_user_configs SET monitor_enabled = 1");
     });
     writeFileSync(join(box, "tmux"), `#!${process.execPath}
@@ -836,7 +836,7 @@ test("disabled parallel review blocks before route lookup", () => {
     env.SCENARIO = "external";
     prepare();
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         db.run("UPDATE parax_user_configs SET external_reviews='disabled'");
     });
     const child = runWithPreload(`

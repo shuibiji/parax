@@ -3,6 +3,7 @@
  * @fileoverview 读写并清理项目级 Freeze 边界状态
  */
 
+import {resolve} from "node:path";
 import {
     clearFreezeBoundary,
     freezeProjectSlug,
@@ -104,7 +105,7 @@ async function main(): Promise<void> {
             }
             const slug = freezeProjectSlug(process.cwd());
             freezeStatePath(slug);
-            console.log(JSON.stringify({mode: "freeze", active: true, conversationId, slug, state_root: paraxStateRoot()}));
+            console.log(JSON.stringify({mode: "freeze", active: true, conversationId, slug, state_root: resolve(paraxStateRoot())}));
             return;
         }
         dispatch(parseArgs(argv));

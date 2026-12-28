@@ -5,6 +5,7 @@ import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from
 import {
     existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
+import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -105,10 +106,10 @@ beforeEach(() => {
         symlinkSync(Bun.which(name)!, join(bin, name));
     }
     symlinkSync(process.execPath, join(bin, "bun"));
-    executable(join(bin, "curl"), 'case "$2" in "$BASE"/*) exec "$REAL_CURL" "$@" ;; *) exit 98 ;; esac');
+    executable(join(bin, "curl"), 'case "$2" in https://bun.sh/install) exec "$REAL_CURL" "$1" "$BASE/bun-install" ;; "$BASE"/*) exec "$REAL_CURL" "$@" ;; *) exit 98 ;; esac');
     env = {
         HOME: home, TMPDIR: tmp, PATH: bin, BASE: base, REAL_CURL: Bun.which("curl")!, REAL_BUN: process.execPath,
-        BUN_INSTALL: join(home, ".bun"), PARAX_RELEASE_BASE_URL: base, PARAX_BUN_INSTALL_URL: `${base}/bun-install`,
+        BUN_INSTALL: join(home, ".bun"), PARAX_RELEASE_BASE_URL: base,
     };
 });
 
@@ -126,6 +127,13 @@ test("bare install without a native host exits before writes or downloads", asyn
     expect(readdirSync(home)).toEqual([]);
     expect(readdirSync(tmp)).toEqual([]);
     expect(requests).toEqual([]);
+});
+
+test("bare install accepts AGY as the only native host", async () => {
+    executable(join(bin, "agy"), "exit 0");
+    const result = await install();
+    expect(result.status, result.err).toBe(0);
+    expect(setupCall()).toEqual({method: "release", source: base, args: []});
 });
 
 test("bare install fetches latest and launches the version selected by Setup", async () => {
@@ -256,8 +264,36 @@ test.each(["constructor", "toString"])("the public CLI rejects inherited command
     expect(result.stdout.toString()).toStartWith("Usage: parax ");
 });
 
+if (process.platform === "win32") {
+    test("the emitted Windows launcher forwards spaced arguments and returns the runtime exit code", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax user "));
+        const bin = join(home, "Local AppData", "parax", "bin");
+        const install = join(home, ".parax", "install");
+        const runtime = join(install, "releases", "1.0.0", "bin");
+        const launcher = join(bin, "parax.cmd");
+        try {
+            mkdirSync(runtime, {recursive: true});
+            writeFileSync(join(runtime, "parax.ts"), 'console.log(JSON.stringify(process.argv.slice(2))); process.exit(37);');
+            const env = {...process.env, USERPROFILE: home, TEST_BIN: bin, TEST_INSTALL: install, TEST_BUN: process.execPath};
+            // 使用安装器实际写入口和版本指针的代码，不改用户注册表
+            const ps = readFileSync(join(root, "install.ps1"), "utf8");
+            const activation = ps.slice(ps.indexOf("[IO.Directory]::CreateDirectory($BinDir)"), ps.indexOf("$userPath ="));
+            const setup = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+                '$ErrorActionPreference="Stop"; $Version="1.0.0"; $BinDir=$env:TEST_BIN; $InstallRoot=$env:TEST_INSTALL; $BunExe=$env:TEST_BUN; $Launcher=Join-Path $BinDir "parax.cmd"; ' + activation], {env, encoding: "utf8"});
+            expect(setup.status, setup.stderr).toBe(0);
+            expect(readFileSync(join(install, "current-version"))).toEqual(Buffer.from("1.0.0\n", "ascii"));
+            const result = spawnSync("cmd.exe", ["/d", "/s", "/c", `""${launcher}" "two words" plain"`], {env, encoding: "utf8", windowsVerbatimArguments: true});
+            expect(result.status, result.stderr).toBe(37);
+            expect(JSON.parse(result.stdout.trim())).toEqual(["two words", "plain"]);
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
+    });
+}
+
 test("PowerShell binds named switches, gates activation and emits the Windows launcher", () => {
     const ps = readFileSync(join(root, "install.ps1"), "utf8");
+    expect(ps).toContain("Get-Command agy -ErrorAction SilentlyContinue");
     const params = ps.match(/^\[CmdletBinding\(\)\]\r?\nparam\(([\s\S]*?)\n\)/m)?.[1];
     expect(params?.match(/\[\w+\]\$\w+/g)).toEqual([
         "[string]$TargetHost", "[string]$Version", "[string]$BaseUrl",

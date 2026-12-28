@@ -184,16 +184,17 @@ describe("paid test selection by changed files", () => {
     });
 
     test.each(["scripts/gen-llms-txt.ts", "scripts/host-docs.ts"])("selects the exact setup and build consumers of %s", (path) => {
-        expect(selectTests([path]).selected.sort()).toEqual([
-            "test/skill-e2e-careful-activation.test.ts",
+        const expected = [
             "test/skill-e2e-carve-ab.test.ts",
             "test/skill-e2e-codex-planning-host.test.ts",
             "test/skill-e2e-codex-real.test.ts",
-            "test/skill-e2e-config.test.ts",
             "test/skill-e2e-design-consultation.test.ts",
             "test/skill-e2e-plan-design-review.test.ts",
-            "test/skill-e2e-routing.test.ts",
-        ]);
+        ];
+        if (path === "scripts/host-docs.ts") {
+            expected.push("test/skill-e2e-careful-activation.test.ts", "test/skill-e2e-config.test.ts", "test/skill-e2e-routing.test.ts");
+        }
+        expect(selectTests([path]).selected.sort()).toEqual(expected.sort());
     });
 
     test("follows static runtime imports through helpers without expanding global or type-only imports", () => {
@@ -420,12 +421,13 @@ describe("paid test selection by changed files", () => {
         const codex = "test/skill-e2e-codex-real.test.ts";
         for (const dependency of ["skills/config/SKILL.md.tmpl", "skills/config/SKILL.md", "bin/parax-config.ts",
             "bin/parax-branch-guard.ts", "bin/parax-slug.ts", "lib/safety/branch-guard.ts", "lib/config/settings.ts",
-            "lib/file-write.ts", "setup.ts"]) {
+            "lib/file-write.ts", "scripts/host-docs.ts"]) {
             const selected = selectTests([dependency]);
             expect(selected.reason).toBe("diff");
             expect(selected.selected).toContain(claude);
             expect(selected.selected).toContain(codex);
         }
+        expect(selectTests(["setup.ts"]).selected).toEqual([codex]);
         for (const file of [claude, codex]) {
             expect(selectTests([file]).selected).toEqual([file]);
             expect(selectTests(["README.md"]).selected).not.toContain(file);
@@ -506,7 +508,7 @@ describe("paid test selection by changed files", () => {
                 "design-consultation", "context-checkpoint", "ship-release-steps", "design-review-handoff", "ship-changelog-partial-recovery"], ["lib/db/connection.ts", "lib/db/schema.ts"]],
             [["codex-real"], ["lib/safety/freeze.ts", "hooks/codex/safety-hook", "hooks/codex/safety-hook.ts"]],
             [["careful-activation"], ["hooks/claude/careful-hook", "hooks/claude/careful-hook.ts"]],
-            [["claude-recovery"], ["hooks/claude/recovery-hook", "hooks/claude/recovery-hook.ts", "hooks/claude/hooks.json"]],
+            [["claude-recovery"], ["hooks/claude/recovery-hook", "hooks/claude/recovery-hook.ts"]],
             [["claude-recovery"], ["lib/recovery/recovery.ts", "lib/file-write.ts"]],
             [[...codex, "design-consultation", "design-shotgun"], ["lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"]],
         ] as const) {

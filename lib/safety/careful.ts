@@ -134,7 +134,7 @@ function highRisk(command: string, cwd: string): string | null {
     const refs = args.filter((arg) => !arg.startsWith("-"));
     const targetsDefault = refs.slice(1).some((arg) => (explicitForce || arg.startsWith("+"))
         && arg.replace(/^\+/, "").split(":").at(-1)?.replace(/^refs\/heads\//, "") === defaultBranch);
-    const bareDefault = args.length > 0 && args.every((arg) => arg === "-f" || arg === "--force")
+    const bareDefault = args.every((arg) => arg === "-f" || arg === "--force")
         && gitOutput(cwd, ["branch", "--show-current"]) === defaultBranch;
     return targetsDefault || bareDefault
         ? `HIGH: force-push to the default branch (${defaultBranch}) is blocked.`
@@ -156,7 +156,7 @@ function patternReason(command: string, text: string): string | null {
             throw result.error;
         }
         if (result.status === 0) {
-            return `Project rule matched: ${pattern}`;
+            return `Custom rule matched: ${pattern}`;
         }
         if (result.status !== 1 && result.status !== 2) {
             throw new Error(`pattern matcher failed: ${result.stderr.trim() || result.status}`);
@@ -181,7 +181,7 @@ function additiveReason(command: string, cwd: string): string | null {
     } catch {
         return null;
     }
-    if (slug === "unknown" || /^\.+$/.test(slug)) {
+    if (slug === "unknown") {
         return null;
     }
     return patternReason(command, readProjectCarefulPatterns(slug));

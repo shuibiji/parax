@@ -106,7 +106,7 @@ applyPathRewrites：保留外审清单中与 agents/openai.yaml 并列的禁读�
 | 跨 Skill 路径指向 `SKILL.md` | 缺少 `install.globalSkillRoot` 时保留原文；已配置时返回安装路径，使用时优先取 `PARAX_SKILLS_ROOT`，未设置或为空时用 `$HOME` 下的 `globalSkillRoot` | `rewriteCrossSkillPaths` | `test/host-docs.test.ts`：核对 Codex 和 AGY 的安装路径及 Claude 原文 |
 | 跨 Skill 路径指向 `SKILL.md.tmpl` | 本步保留源模板路径 | `rewriteCrossSkillPaths` | `test/host-docs.test.ts`：同一输入中的模板路径保留，正式文件路径改写 |
 | 外审提示中的仓库禁读目录 | 保留与 `agents/openai.yaml` 并列的 `.claude/skills/` | `CLAUDE_SKILL_INSTALL_PATH` 与检查器共用 | `test/host-docs.test.ts`：两家外部宿主的 codex 与 plan 提示原文和安装路径分别核对 |
-| Claude 本机路径 | 使用运行时绝对路径，Windows 的 Hook 使用 `.cmd` 包装器 | `claudeRuntimePaths` | `test/setup-platform-contract.test.ts`、`test/release-install-doctor.test.ts` |
+| Claude 本机路径 | 使用运行时绝对路径，Windows 的 Hook 使用 `.cmd` 包装器 | `claudeRuntimePaths` | `test/careful-hook.test.ts`、`test/freeze-hook.test.ts`、`test/release-install-setup.test.ts`、`test/release-install-doctor.test.ts` |
 | Codex 安装构建指定 `PARAX_CODEX_INSTALL_SKILLS_ROOT` | 用实际安装目录替换默认目录，运行时仍优先用 `PARAX_SKILLS_ROOT` | `applyPathRewrites` | `test/release-install-codex.test.ts` |
 | 宿主路径替换 | 按 Flow 中的配置顺序逐项替换 | `applyPathRewrites` | `test/host-docs.test.ts`：按顺序替换路径；Codex 产物里的项目说明文件写作 `AGENTS.md` |
 

@@ -3,7 +3,7 @@
  */
 import {readFileSync} from "node:fs";
 import {hasAgyAnswers} from "../platform/question-fallback.ts";
-import {isApiRecoveryEnabled, isSupervisedSession, isTransientApiErrorMessage, RECOVERY_PROMPT} from "./recovery.ts";
+import {isApiRecoveryEnabled, isTransientApiErrorMessage, RECOVERY_PROMPT} from "./recovery.ts";
 
 interface AgyRecoveryHookInput {
     hookEventName: string;
@@ -70,7 +70,7 @@ export function handleAgyRecoveryHook(
     input: AgyRecoveryHookInput,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): {decision: "continue"; reason: string} | Record<string, never> {
-    if (isSupervisedSession(env) || input.hookEventName !== "Stop"
+    if (input.hookEventName !== "Stop"
         || !input.conversationId || input.conversationId !== input.rootConversationId
         || input.terminationReason !== "ERROR" || input.continuationActive !== false || input.executionNum !== 0
         || !isTransientApiErrorMessage(input.error) || !activeTurn(input.transcriptPath, input.lastUserInput)

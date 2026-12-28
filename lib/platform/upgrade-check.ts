@@ -143,9 +143,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * @returns 字段是否一致
  */
 function exactFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
-    const expected = new Set(fields);
-    return Object.keys(value).length === expected.size
-        && Object.keys(value).every((field) => expected.has(field));
+    return Object.keys(value).length === fields.length && fields.every(field => Object.hasOwn(value, field));
 }
 
 /**
@@ -154,15 +152,12 @@ function exactFields(value: Record<string, unknown>, fields: readonly string[]):
  * @returns 暂缓条目，正文非法时返回 null
  */
 function parseSnooze(content: string): SnoozeEntry | null {
-    if (content.includes("\0") || content.includes("\r") || !content.endsWith("\n") || content.endsWith("\n\n")) {
-        return null;
-    }
     const match = content.match(/^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)) ([123]) (0|[1-9]\d*)\n$/);
     if (!match) {
         return null;
     }
     const epoch = Number(match[3]);
-    if (!Number.isSafeInteger(epoch) || epoch < 0) {
+    if (!Number.isSafeInteger(epoch)) {
         return null;
     }
     return {
@@ -222,21 +217,12 @@ export function writeSnooze(remoteVer: string) {
 }
 
 /**
- * 序列化规范的更新缓存
- * @param entry 缓存条目
- * @returns 带唯一末尾换行的 JSON
- */
-function serializeCache(entry: CacheEntry): string {
-    return `${JSON.stringify(entry)}\n`;
-}
-
-/**
  * 解析规范的更新缓存正文
  * @param content 状态文件正文
  * @returns 缓存条目，正文非法时返回 null
  */
 function parseCache(content: string): CacheEntry | null {
-    if (content.includes("\0") || content.includes("\r") || !content.endsWith("\n") || content.indexOf("\n") !== content.length - 1) {
+    if (content.includes("\r") || content.indexOf("\n") !== content.length - 1) {
         return null;
     }
     let value: unknown;
@@ -298,7 +284,7 @@ function readCache(files: UpdateFiles): CacheEntry | null {
 function writeCache(files: UpdateFiles, entry: CacheEntry, warn: (message: string) => void): void {
     try {
         withFileLock(files.cache, "parax update state", () => {
-            writeFileAtomic(files.cache, serializeCache(entry));
+            writeFileAtomic(files.cache, `${JSON.stringify(entry)}\n`);
         });
     } catch (error) {
         warn(`parax-upgrade-check: cache was not saved: ${(error as Error).message}`);
@@ -311,9 +297,6 @@ function writeCache(files: UpdateFiles, entry: CacheEntry, warn: (message: strin
  * @returns 升级前版本，正文非法时返回 null
  */
 function parseVersionMarker(content: string): string | null {
-    if (content.includes("\0") || content.includes("\r")) {
-        return null;
-    }
     const match = content.match(/^((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\n$/);
     return match?.[1] ?? null;
 }
@@ -411,8 +394,8 @@ export async function runUpgradeCheck(force: boolean, warn: (message: string) =>
     const baseUrl = source?.method === "release" ? source.baseUrl
         : (process.env.PARAX_RELEASE_BASE_URL || DEFAULT_RELEASE_BASE_URL).replace(/\/+$/, "");
     const cached = force ? null : readCache(files);
-    if (cached && cached.baseUrl === baseUrl && cached.local === local && cacheMinutesOld(cached) >= 0) {
-        const ageMin = cacheMinutesOld(cached);
+    const ageMin = cached ? cacheMinutesOld(cached) : -1;
+    if (cached && cached.baseUrl === baseUrl && cached.local === local && ageMin >= 0) {
         if (cached.token === "UP_TO_DATE" && ageMin < CACHE_TTL_UP_TO_DATE) {
             return;
         }

@@ -100,7 +100,7 @@ export function routingInstructionPath(
  * @param projectRoot 项目根目录
  * @returns 项目指令文件路径
  */
-export function projectRoutingInstructionPath(
+function projectRoutingInstructionPath(
     host: RoutingHost,
     projectRoot: string,
 ): string {

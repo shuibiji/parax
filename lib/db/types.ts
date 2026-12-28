@@ -131,15 +131,6 @@ export interface JobRunRow extends AuditFields {
 }
 
 /**
- * 按键保存当前用户、设备等本机状态
- */
-export interface LocalStateRow {
-    state_key: string;
-    state_value: string;
-    updated_at: string;
-}
-
-/**
  * 正式方案的各个章节，缺席的章节为 null
  */
 export interface PlanRow extends ProjectFields {

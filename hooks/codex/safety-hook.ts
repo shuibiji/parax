@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 在 Codex PreToolUse 中执行 Careful 和 Freeze 安全检查
+ * @fileoverview 在 Codex PreToolUse 中执行安全检查，在 SessionEnd 清理会话
  */
 
 import {randomUUID} from "node:crypto";
@@ -61,6 +61,18 @@ function sessionStateDir(sessionId: unknown): string {
 }
 
 /**
+ * 读取或写入 Careful 状态前拒绝指向其他目录的会话链接
+ * @param sessionId Codex 会话编号
+ */
+function carefulSessionDir(sessionId: unknown): string {
+    const dir = sessionStateDir(sessionId);
+    if (lstatSync(dir, {throwIfNoEntry: false})?.isSymbolicLink()) {
+        throw new Error("Careful session directory is a symbolic link");
+    }
+    return dir;
+}
+
+/**
  * 输出 Codex 支持的阻止决定
  * @param reason 阻止原因
  */
@@ -81,6 +93,9 @@ function pass(): void {
  */
 function readState(path: string): string | null {
     try {
+        if (!lstatSync(path).isFile()) {
+            throw new Error("Careful session state is invalid");
+        }
         return readFileSync(path, "utf8");
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -147,11 +162,12 @@ function handleCarefulControl(input: CodexHookInput, command: string): boolean {
     if ((action === "careful-enable" && token) || (action === "careful-approve" && !token)) {
         return false;
     }
-    const dir = sessionStateDir(input.session_id);
+    const dir = carefulSessionDir(input.session_id);
     if (action === "careful-enable") {
         mkdirSync(dir, {recursive: true, mode: 0o700});
+        chmodSync(dir, 0o700);
         const marker = join(dir, "careful");
-        writeFileAtomic(marker, "active\n");
+        writeFileAtomic(marker, "active\n", 0o600);
         process.stdout.write(JSON.stringify({
             hookSpecificOutput: {
                 hookEventName: "PreToolUse",
@@ -165,7 +181,7 @@ function handleCarefulControl(input: CodexHookInput, command: string): boolean {
         block("[careful] approval token does not match the pending command.");
         return true;
     }
-    writeFileAtomic(join(dir, "approved"), `${pending.token}\n`);
+    writeFileAtomic(join(dir, "approved"), `${pending.token}\n`, 0o600);
     pass();
     return true;
 }
@@ -179,13 +195,9 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
     if (!command.trim()) {
         return false;
     }
-    const dir = sessionStateDir(input.session_id);
-    const active = readState(join(dir, "careful"));
-    if (active === null) {
+    const dir = carefulSessionDir(input.session_id);
+    if (!sessionActive(dir, "careful")) {
         return false;
-    }
-    if (active !== "active\n") {
-        throw new Error("Careful activation state cannot be confirmed");
     }
     const result = checkCareful(command, typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
     if (result.verdict === CAREFUL_VERDICT.HIGH) {
@@ -206,7 +218,7 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
     }
     const token = sameCommand ? pending.token : randomUUID();
     if (!sameCommand) {
-        writeFileAtomic(pendingPath, `${JSON.stringify({command, token})}\n`);
+        writeFileAtomic(pendingPath, `${JSON.stringify({command, token})}\n`, 0o600);
     }
     const entry = resolve(import.meta.dir, "../../bin/parax-codex-safety.ts");
     const quotedEntry = JSON.stringify(process.platform === "win32" ? entry.replaceAll("\\", "/") : entry);
@@ -222,11 +234,12 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
 }
 
 /**
- * 严格读取本会话的 Freeze 开启记录
+ * 严格读取本会话的安全模式开启记录
  * @param dir 当前会话目录
+ * @param mode 安全模式
  */
-function freezeActive(dir: string): boolean {
-    const path = join(dir, "freeze");
+function sessionActive(dir: string, mode: "freeze" | "careful"): boolean {
+    const path = join(dir, mode);
     let stats;
     try {
         stats = lstatSync(path);
@@ -237,7 +250,7 @@ function freezeActive(dir: string): boolean {
         throw error;
     }
     if (!stats.isFile() || readFileSync(path, "utf8") !== "active\n") {
-        throw new Error("Freeze session activation record is invalid");
+        throw new Error(mode === "freeze" ? "Freeze session activation record is invalid" : "Careful activation state cannot be confirmed");
     }
     return true;
 }
@@ -326,7 +339,7 @@ function enforceFreeze(input: CodexHookInput, command: string): boolean {
     if (input.tool_name !== "apply_patch") {
         return false;
     }
-    if (!freezeActive(sessionStateDir(input.session_id))) {
+    if (!sessionActive(sessionStateDir(input.session_id), "freeze")) {
         return false;
     }
     const cwd = input.cwd === undefined ? process.cwd() : input.cwd;
@@ -358,8 +371,7 @@ async function main(): Promise<void> {
         block("[parax] Could not parse the native Hook event; safety checks could not run.");
         return;
     }
-    if (!input || typeof input !== "object" || Array.isArray(input)
-        || typeof input.hook_event_name !== "string" || !input.hook_event_name) {
+    if (typeof input?.hook_event_name !== "string" || !input.hook_event_name) {
         block("[parax] Hook event cannot be identified; safety checks could not run.");
         return;
     }

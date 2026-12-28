@@ -16,7 +16,6 @@ const SCOPE_RULES: [string, RegExp[]][] = [
     ["BACKEND", [
         /\.(rb|py|go|rs|java|kt|php|ex|exs)$/,
         /\/(models|controllers|services|middleware|handlers|repositories)\//,
-        /\bserver\.(ts|js|go|py|rb)$/,
         // 非前端的 TypeScript 和 JavaScript 文件归入后端范围
         /\.(ts|js|mjs|cjs|mts|cts)$/,
         // 其余系统与后端语言源码同样归入后端范围
@@ -37,7 +36,7 @@ const SCOPE_RULES: [string, RegExp[]][] = [
         /(^|\/)(config|\.github|\.vscode)\//,
         /\.env\.|\.eslintrc|\.prettierrc/,
         // 锁文件中的依赖版本变化归入配置范围
-        /(^|\/)(bun\.lock|bun\.lockb|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Gemfile\.lock|poetry\.lock|Cargo\.lock|go\.sum|composer\.lock)$/,
+        /(^|\/)(bun\.lock|bun\.lockb|yarn\.lock|Gemfile\.lock|poetry\.lock|Cargo\.lock|go\.sum|composer\.lock)$/,
         // 依赖声明文件同样归入配置范围
         /(^|\/)(Gemfile|requirements\.txt|go\.mod)$/,
     ]],
@@ -51,15 +50,15 @@ const SCOPE_RULES: [string, RegExp[]][] = [
         /\.(sql|prisma)$/,
     ]],
     ["API", [
-        /(^|\/)(api|routes|endpoints|graphql)\//,
+        /(^|\/)(api|graphql)\//,
         /\bopenapi\.|\bswagger\./,
         /\.(graphql|gql)$/,
         /controller|route|endpoint/,
     ]],
     ["AUTH", [
-        /\/(auth|login|session|oauth|sso)\//,
-        /\b(auth|authenticate|authorize|permission|role|jwt|token)\.(ts|js|rb|py|go)$/,
-        /(auth|session|jwt|oauth|permission|role)/,
+        /\/(login|sso)\//,
+        /\btoken\.(ts|js|rb|py|go)$/,
+        /(auth|session|jwt|permission|role)/,
     ]],
 ];
 
@@ -92,7 +91,7 @@ function main(): void {
         const untracked = execFileSync(
             "git", ["ls-files", "--others", "--exclude-standard", "-z"], options,
         ).split("\0").filter(Boolean);
-        files = [...new Set([...tracked, ...untracked])];
+        files = [...tracked, ...untracked];
     } catch (error) {
         process.stderr.write(`${(error as Error).message}\n`);
         process.exitCode = 1;
@@ -101,9 +100,10 @@ function main(): void {
 
     for (const file of files) {
         const frontend = FRONTEND_PATTERNS.some((pattern) => pattern.test(file));
+        output.FRONTEND ||= frontend;
         for (const [name, patterns] of SCOPE_RULES) {
             // 前端文件不归入后端范围
-            if (output[name] || (name === "BACKEND" && frontend)) {
+            if (name === "FRONTEND" || output[name] || (name === "BACKEND" && frontend)) {
                 continue;
             }
             for (const pattern of patterns) {

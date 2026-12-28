@@ -7,7 +7,7 @@ import {appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFile
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
-import {ensureProject, withParaxDb} from "../lib/db";
+import {ensureProject, withParaxDb, withTransaction} from "../lib/db";
 import {createJobBatch} from "../lib/orchestrator/runtime-store";
 import {buildMonitorSnapshot} from "../lib/orchestrator/monitor-view";
 import {closeBatchPanesIfSettled, listLiveViewerJobs, openLogViewer, openMonitorIfEnabled} from "../lib/orchestrator/monitor-tmux";
@@ -82,7 +82,7 @@ afterEach(() => {
  */
 function enable() {
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 4);
+        withTransaction(db, setMaxConcurrency(4));
         db.run("UPDATE parax_user_configs SET monitor_enabled = 1");
     });
 }
@@ -99,7 +99,7 @@ function calls(command?: string): string[][] {
 test("missing config, default off, nested monitor, Windows and missing TMUX make no calls", async () => {
     expect(await openMonitorIfEnabled("batch")).toBeFalse();
     expect(existsSync(state)).toBeFalse();
-    withParaxDb(state, db => setMaxConcurrency(db, 4));
+    withParaxDb(state, db => withTransaction(db, setMaxConcurrency(4)));
     expect(await openMonitorIfEnabled("batch")).toBeFalse();
     expect(await openLogViewer(job, owner)).toBeFalse();
     await closeBatchPanesIfSettled("batch", "completed");

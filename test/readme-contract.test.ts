@@ -100,7 +100,6 @@ describe("split bilingual README contract", () => {
                 "`hooks.json`", "`PreToolUse`", "`PostToolUse`", "`Stop`", "`SessionStart`", "~/.gemini/GEMINI.md"]) {
                 expect(text).toContain(fact);
             }
-            expect(text).not.toContain("parax@parax-local");
             expect(text).toContain("~/.parax/runtimes/codex/codex-skills/parax-*");
             expect(text).toContain("$CODEX_HOME/skills/parax-*");
             expect(text).toContain("$CODEX_HOME/hooks.json");

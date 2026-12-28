@@ -22,8 +22,7 @@ import {basename, isAbsolute, join, resolve} from "node:path";
 
 import {isApiRecoveryEnabled, isSupervisedSession, MAX_RECOVERY_FAILURES, RECOVERY_PROMPT, recoveryDelayMs} from "./recovery.ts";
 import {stripClaudeParentEnv} from "../agents/claude.ts";
-import {paraxDbPath} from "../db";
-import {isCanonicalIsoTimestamp} from "../db/records.ts";
+import {isCanonicalIsoTimestamp, paraxDbPath} from "../db";
 import {writeFileAtomic} from "../file-write.ts";
 import {paraxStateRoot} from "../config/settings.ts";
 import {isProcessAlive, processCommand, processOrGroupAlive, terminateProcessGroup} from "../platform/process.ts";
@@ -110,7 +109,6 @@ export interface ClaudeRecoveryHookInput {
  * Hook 处理结果
  */
 interface ClaudeRecoveryHookResult {
-    action: string;
     output?: Record<string, unknown>;
 }
 
@@ -155,15 +153,9 @@ interface ClaudeRecoveryRecord {
  * 恢复进程停止结果
  */
 interface ClaudeRecoveryStopSummary {
-    stopped: number;
     refused: number;
     stale: number;
 }
-
-/**
- * 恢复进程启动结果
- */
-type WorkerSpawnResult = "spawned" | "busy" | "failed";
 
 /**
  * 将未知值收窄为普通对象
@@ -202,10 +194,7 @@ function validWorker(
     if (!worker) {
         return false;
     }
-    const keys = Object.keys(worker).sort();
-    const expected = ["pid", "token", "startedAt"].sort();
-    return keys.length === expected.length
-        && expected.every((key, index) => keys[index] === key)
+    return Object.keys(worker).length === 3
         && positiveInteger(worker.pid)
         && typeof worker.token === "string"
         && WORKER_TOKEN.test(worker.token)
@@ -223,22 +212,7 @@ function validSession(value: unknown): value is ClaudeRecoverySession {
     if (!state) {
         return false;
     }
-    const keys = Object.keys(state).sort();
-    const expected = [
-        "cwd",
-        "failures",
-        "lastError",
-        "permissionMode",
-        "sessionId",
-        "skill",
-        "status",
-        "transcriptPath",
-        "updatedAt",
-        "version",
-        "worker",
-    ].sort();
-    return keys.length === expected.length
-        && expected.every((key, index) => keys[index] === key)
+    return Object.keys(state).length === 11
         && state.version === RECOVERY_VERSION
         && typeof state.sessionId === "string"
         && SESSION_ID.test(state.sessionId)
@@ -278,8 +252,8 @@ function nowIso(): string {
  * @param value Claude 错误类型
  * @returns 是否允许恢复
  */
-export function isRetryableClaudeRecoveryError(value: unknown): value is string {
-    return typeof value === "string" && RETRYABLE_ERRORS.has(value);
+function isRetryableClaudeRecoveryError(value: string): boolean {
+    return RETRYABLE_ERRORS.has(value);
 }
 
 /**
@@ -287,8 +261,8 @@ export function isRetryableClaudeRecoveryError(value: unknown): value is string 
  * @param value 权限模式
  * @returns 是否允许尝试
  */
-export function isSafeClaudeRecoveryPermission(value: unknown): value is string {
-    return typeof value === "string" && SAFE_PERMISSION_MODES.has(value);
+function isSafeClaudeRecoveryPermission(value: string): boolean {
+    return SAFE_PERMISSION_MODES.has(value);
 }
 
 /**
@@ -334,16 +308,6 @@ function ensureRecoveryDirectories(paths: ClaudeRecoveryPaths): void {
 }
 
 /**
- * 原子写入私有会话状态
- * @param path 会话状态文件
- * @param state 恢复会话状态
- */
-function writeSessionFile(path: string, state: ClaudeRecoverySession): void {
-    writeFileAtomic(path, `${JSON.stringify(state, null, 2)}\n`);
-    chmodSync(path, 0o600);
-}
-
-/**
  * 写入并校验 Claude 恢复会话
  * @param state 恢复会话状态
  * @param env 路径环境变量
@@ -357,7 +321,7 @@ export function writeClaudeRecoverySession(
     }
     const paths = recoveryPaths(env, state.sessionId);
     ensureRecoveryDirectories(paths);
-    writeSessionFile(paths.sessionFile!, state);
+    writeFileAtomic(paths.sessionFile!, `${JSON.stringify(state, null, 2)}\n`, 0o600);
 }
 
 /**
@@ -400,10 +364,10 @@ function removeClaudeRecoverySession(
  */
 function ownsWorker(state: ClaudeRecoverySession): boolean {
     const worker = state.worker;
-    if (!worker || !isProcessAlive(worker.pid)) {
+    if (!worker) {
         return false;
     }
-    const command = processCommand(worker.pid, false, execFileSync);
+    const command = processCommand(worker.pid);
     return command.includes(CLAUDE_RECOVERY_WORKER_MARKER)
         && command.includes(state.sessionId)
         && command.includes(worker.token);
@@ -421,8 +385,7 @@ function readLaunchLock(lockFile: string): {pid: number; token: string} | null {
         if (!lock) {
             return null;
         }
-        const keys = Object.keys(lock).sort();
-        if (keys.length !== 2 || keys[0] !== "pid" || keys[1] !== "token") {
+        if (Object.keys(lock).length !== 2) {
             return null;
         }
         return positiveInteger(lock.pid)
@@ -473,7 +436,6 @@ function releaseLaunchLock(lockFile: string, token: string): void {
  * @returns 新令牌或空值
  */
 function claimLaunchLock(lockFile: string): string | null {
-    mkdirSync(resolve(lockFile, ".."), {recursive: true, mode: 0o700});
     for (let attempt = 0; attempt < 2; attempt++) {
         const token = randomBytes(18).toString("base64url");
         try {
@@ -511,8 +473,7 @@ function transferLaunchLock(lockFile: string, token: string, pid: number): void 
     if (readLaunchLock(lockFile)?.token !== token) {
         throw new Error("Claude recovery launch lock changed during spawn");
     }
-    writeFileAtomic(lockFile, `${JSON.stringify({pid, token})}\n`);
-    chmodSync(lockFile, 0o600);
+    writeFileAtomic(lockFile, `${JSON.stringify({pid, token})}\n`, 0o600);
 }
 
 /**
@@ -571,26 +532,19 @@ function commonInput(input: ClaudeRecoveryHookInput): {
 }
 
 /**
- * 判断正常停止信息中的终态
+ * 判断停止信息是否要求等待用户回复
  * @param message 最后一条助手消息
- * @returns 完成等待或未知
  */
-function stopDisposition(message: unknown): "complete" | "awaiting" | "unknown" {
+function awaitsUser(message: unknown): boolean {
     if (typeof message !== "string") {
-        return "unknown";
+        return false;
     }
     const matches = [...message.matchAll(
         /\*\*(DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT)\*\*|^STATUS:\s*(DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT)\b/gm,
     )];
     const last = matches.at(-1);
     const status = last?.[1] ?? last?.[2];
-    if (status === "DONE" || status === "DONE_WITH_CONCERNS") {
-        return "complete";
-    }
-    if (status === "BLOCKED" || status === "NEEDS_CONTEXT") {
-        return "awaiting";
-    }
-    return "unknown";
+    return status === "BLOCKED" || status === "NEEDS_CONTEXT";
 }
 
 /**
@@ -612,24 +566,23 @@ function markFailed(
         updatedAt: nowIso(),
         worker: ownsWorker(state) ? state.worker : null,
     }, env);
-    return {action: `skipped:${error}`};
+    return {};
 }
 
 /**
  * 启动单个会话的恢复进程
  * @param state 待恢复会话状态
  * @param env 恢复进程环境
- * @returns 是否成功启动
+ * @returns 已有启动任务或本次启动成功时返回真
  */
 function spawnRecoveryWorker(
     state: ClaudeRecoverySession,
     env: Readonly<NodeJS.ProcessEnv>,
-): WorkerSpawnResult {
+): boolean {
     const paths = recoveryPaths(env, state.sessionId);
-    ensureRecoveryDirectories(paths);
     const token = claimLaunchLock(paths.lockFile!);
     if (!token) {
-        return "busy";
+        return true;
     }
     let descriptor: number | null = null;
     let childPid: number | null = null;
@@ -655,7 +608,7 @@ function spawnRecoveryWorker(
             child.once("error", () => {
                 // 启动错误由当前函数写入恢复状态
             });
-            return "failed";
+            return false;
         }
         childPid = child.pid;
         transferLaunchLock(paths.lockFile!, token, childPid);
@@ -666,12 +619,12 @@ function spawnRecoveryWorker(
         }, env);
         child.unref();
         spawned = true;
-        return "spawned";
+        return true;
     } catch {
         if (childPid !== null) {
             terminateProcessGroup(childPid);
         }
-        return "failed";
+        return false;
     } finally {
         try {
             if (!spawned) {
@@ -687,24 +640,18 @@ function spawnRecoveryWorker(
 
 /**
  * 关闭恢复功能时安全停止当前会话的恢复进程
- * @param sessionId Claude 会话编号
+ * @param state 当前会话状态
  * @param env 路径和运行环境
  * @returns Hook 处理结果
  */
 function disableRecoverySession(
-    sessionId: string,
+    state: ClaudeRecoverySession | null,
     env: Readonly<NodeJS.ProcessEnv>,
 ): ClaudeRecoveryHookResult {
-    const state = readClaudeRecoverySession(sessionId, env);
-    if (!state) {
-        return {action: "disabled"};
-    }
-    const cancelled = cancelClaudeRecovery(sessionId, env);
-    if (cancelled.cancelled) {
-        return {action: "disabled"};
+    if (!state || cancelSession(state, env).cancelled) {
+        return {};
     }
     return {
-        action: "blocked-disable-failure",
         output: {
             decision: "block",
             reason: "ParaX recovery is disabled, but its running process could not be stopped safely. "
@@ -726,17 +673,17 @@ function handleExpansion(
     const common = commonInput(input);
     if (!isApiRecoveryEnabled(env)) {
         return common
-            ? disableRecoverySession(common.sessionId, env)
-            : {action: "disabled"};
+            ? disableRecoverySession(readClaudeRecoverySession(common.sessionId, env), env)
+            : {};
     }
     const skill = paraxSkill(input);
     if (!common || !skill || !existsSync(common.cwd)) {
-        return {action: "ignored-expansion"};
+        return {};
     }
     const existing = readClaudeRecoverySession(common.sessionId, env);
     if (existing) {
         const takeover = handleUserPrompt(existing, env);
-        if (takeover.output || takeover.action === "worker-prompt") {
+        if (takeover.output || takeover.workerPrompt) {
             return takeover;
         }
     }
@@ -753,7 +700,7 @@ function handleExpansion(
         updatedAt: nowIso(),
         worker: null,
     }, env);
-    return {action: "armed"};
+    return {};
 }
 
 /**
@@ -768,18 +715,17 @@ function handleStop(
     input: ClaudeRecoveryHookInput,
     env: Readonly<NodeJS.ProcessEnv>,
 ): ClaudeRecoveryHookResult {
-    const disposition = stopDisposition(input.last_assistant_message);
-    if (disposition === "awaiting") {
+    if (awaitsUser(input.last_assistant_message)) {
         writeClaudeRecoverySession({
             ...state,
             status: "awaiting-user",
             updatedAt: nowIso(),
             worker: null,
         }, env);
-        return {action: "awaiting-user"};
+        return {};
     }
     removeClaudeRecoverySession(state.sessionId, env);
-    return {action: disposition === "complete" ? "completed" : "stopped"};
+    return {};
 }
 
 /**
@@ -791,16 +737,15 @@ function handleStop(
 function handleUserPrompt(
     state: ClaudeRecoverySession,
     env: Readonly<NodeJS.ProcessEnv>,
-): ClaudeRecoveryHookResult {
+): ClaudeRecoveryHookResult & {workerPrompt?: boolean} {
     if (
         state.worker
         && env.PARAX_RECOVERY_WORKER_TOKEN === state.worker.token
     ) {
-        return {action: "worker-prompt"};
+        return {workerPrompt: true};
     }
     if (state.status === "resuming" && ownsWorker(state)) {
         return {
-            action: "blocked-concurrent-prompt",
             output: {
                 decision: "block",
                 reason: "ParaX is recovering this Claude session. Wait for recovery to finish or "
@@ -809,10 +754,9 @@ function handleUserPrompt(
         };
     }
     if (state.status === "waiting") {
-        const result = cancelClaudeRecovery(state.sessionId, env);
+        const result = cancelSession(state, env);
         if (!result.cancelled) {
             return {
-                action: "blocked-cancel-failure",
                 output: {
                     decision: "block",
                     reason: "ParaX could not safely stop the pending recovery process. "
@@ -820,7 +764,7 @@ function handleUserPrompt(
                 },
             };
         }
-        return {action: "user-takeover"};
+        return {};
     }
     if (state.status === "awaiting-user" || state.status === "active") {
         writeClaudeRecoverySession({
@@ -828,10 +772,10 @@ function handleUserPrompt(
             status: "active",
             updatedAt: nowIso(),
         }, env);
-        return {action: "continued"};
+        return {};
     }
     removeClaudeRecoverySession(state.sessionId, env);
-    return {action: "user-takeover"};
+    return {};
 }
 
 /**
@@ -865,7 +809,7 @@ function handleFailure(
         return markFailed(state, "awaiting_user", env);
     }
     if (state.status === "resumed" || state.status === "failed") {
-        return {action: "ignored-terminal-state"};
+        return {};
     }
     const workerOwned = ownsWorker(state);
     if (
@@ -873,11 +817,11 @@ function handleFailure(
         && workerOwned
         && env.PARAX_RECOVERY_WORKER_TOKEN !== state.worker.token
     ) {
-        return {action: "worker-already-running"};
+        return {};
     }
     if (state.status === "waiting") {
         return workerOwned || launchLockActive(recoveryPaths(env, state.sessionId).lockFile!)
-            ? {action: "worker-already-running"}
+            ? {}
             : markFailed(state, "stale_worker", env);
     }
     if (state.status === "resuming" && !workerOwned) {
@@ -896,15 +840,8 @@ function handleFailure(
         worker: workerOwned ? state.worker : null,
     };
     writeClaudeRecoverySession(pending, env);
-    if (pending.worker) {
-        return {action: "worker-already-running"};
-    }
-    const spawned = spawnRecoveryWorker(pending, env);
-    if (spawned === "spawned") {
-        return {action: "scheduled"};
-    }
-    if (spawned === "busy") {
-        return {action: "worker-already-running"};
+    if (pending.worker || spawnRecoveryWorker(pending, env)) {
+        return {};
     }
     return markFailed(pending, "worker_start_failed", env);
 }
@@ -920,7 +857,7 @@ export function handleClaudeRecoveryHook(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ClaudeRecoveryHookResult {
     if (isSupervisedSession(env)) {
-        return {action: "supervised-handoff"};
+        return {};
     }
     const event = typeof input.hook_event_name === "string" ? input.hook_event_name : "";
     if (event === "UserPromptExpansion") {
@@ -930,14 +867,14 @@ export function handleClaudeRecoveryHook(
         ? input.session_id
         : null;
     if (!sessionId) {
-        return {action: "ignored"};
+        return {};
     }
     const state = readClaudeRecoverySession(sessionId, env);
     if (!state) {
-        return {action: "ignored"};
+        return {};
     }
     if (!isApiRecoveryEnabled(env)) {
-        return disableRecoverySession(sessionId, env);
+        return disableRecoverySession(state, env);
     }
     switch (event) {
         case "UserPromptSubmit":
@@ -950,9 +887,9 @@ export function handleClaudeRecoveryHook(
             if (state.status !== "waiting" && state.status !== "resuming") {
                 removeClaudeRecoverySession(sessionId, env);
             }
-            return {action: "session-ended"};
+            return {};
         default:
-            return {action: "ignored"};
+            return {};
     }
 }
 
@@ -1165,7 +1102,6 @@ export async function runClaudeRecoveryWorker(
                 || before.worker?.token !== token
                 || before.status !== "waiting"
                 || before.failures < 1
-                || before.failures > MAX_RECOVERY_FAILURES
             ) {
                 return 0;
             }
@@ -1278,6 +1214,16 @@ export function cancelClaudeRecovery(
     if (!state) {
         return {cancelled: false, reason: "session not found"};
     }
+    return cancelSession(state, env);
+}
+
+/**
+ * 取消已读取的恢复会话，发信号前核对进程身份
+ * @param state 当前会话状态
+ * @param env 路径和运行环境
+ */
+function cancelSession(state: ClaudeRecoverySession, env: Readonly<NodeJS.ProcessEnv>) {
+    const {sessionId} = state;
     const paths = recoveryPaths(env, sessionId);
     if (!state.worker) {
         const lock = readLaunchLock(paths.lockFile!);
@@ -1363,7 +1309,7 @@ export function inspectClaudeRecovery(
         if (state.status === "resuming") {
             result.resuming++;
         }
-        const missingWorker = (state.status === "waiting" || state.status === "resuming")
+        const missingWorker = state.status === "waiting"
             && !state.worker
             && !launchLockActive(recoveryPaths(env, sessionId).lockFile!);
         if ((state.worker && !ownsWorker(state)) || missingWorker) {
@@ -1377,13 +1323,13 @@ export function inspectClaudeRecovery(
 /**
  * 停止全部可核对所有权的 Claude 恢复进程
  * @param env 路径和运行环境
- * @returns 停止、拒绝和失效数量
+ * @returns 拒绝和失效数量
  */
 export function stopAllClaudeRecoveryWorkers(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ClaudeRecoveryStopSummary {
     const paths = recoveryPaths(env);
-    const result: ClaudeRecoveryStopSummary = {stopped: 0, refused: 0, stale: 0};
+    const result: ClaudeRecoveryStopSummary = {refused: 0, stale: 0};
     if (!existsSync(paths.sessionsDir)) {
         return result;
     }
@@ -1405,17 +1351,16 @@ export function stopAllClaudeRecoveryWorkers(
             const sessionPaths = recoveryPaths(env, sessionId);
             if (launchLockActive(sessionPaths.lockFile!)) {
                 result.refused++;
-            } else if (state.status === "waiting" || state.status === "resuming") {
+            } else if (state.status === "waiting") {
                 result.stale++;
             }
             continue;
         }
-        const cancelled = cancelClaudeRecovery(sessionId, env);
+        const cancelled = cancelSession(state, env);
         if (cancelled.cancelled) {
-            if (cancelled.reason === "worker stopped") {
-                result.stopped++;
-            }
-        } else if (cancelled.reason === "worker identity mismatch") {
+            continue;
+        }
+        if (cancelled.reason === "worker identity mismatch") {
             result.refused++;
         } else {
             result.stale++;

@@ -7,7 +7,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
-import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
+import {ensureProject, withParaxDb, withTransaction, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/services/decision-log";
 import {applyAutopilot} from "../lib/orchestrator/mode-autopilot";
 import {isProcessAlive} from "../lib/orchestrator/runtime-process";
@@ -180,9 +180,9 @@ if (external) {
     writeFileSync(home+'/artifact','Review this change');
     save({reviewPath:home+'/artifact'});
     if (scenario === 'wait-review') {
-        const {withParaxDb} = await import('${root}/lib/db');
+        const {withParaxDb, withTransaction} = await import('${root}/lib/db');
         const {setMaxConcurrency} = await import('${root}/lib/config/settings');
-        withParaxDb(stateRoot, db => setMaxConcurrency(db, 1));
+        withParaxDb(stateRoot, db => withTransaction(db, setMaxConcurrency(1)));
     }
 } else if (input.skill === 'review') {
     if (scenario === 'pending-review') {
@@ -333,7 +333,7 @@ function publish(design = false) {
     const project = join(state, "projects", slug);
     const plan = seedPlan(project, key, "# Plan: Search\n\n## Implementation Tasks\n\n_No tasks_\n\n## PARAX REVIEW REPORT\n\n| Plan Eng Review | clean |\n", branch);
     seedCase(project, plan, "### S1: Search\nGiven a book exists\nWhen I search by title\nThen the book is listed\n");
-    withParaxDb(state, db => setMaxConcurrency(db, 1));
+    withParaxDb(state, db => withTransaction(db, setMaxConcurrency(1)));
     const voice = {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0};
     const input = join(box, "batch.json");
     writeFileSync(input, JSON.stringify({planReview: {unresolved: 0, critical_gaps: 0, issues_found: 0, mode: "HOLD_SCOPE",
@@ -378,7 +378,7 @@ function interrupted(skill: JobRow["skill_name"], receipt: object, kind: "review
  */
 function pendingSettlement(supervisorPid: number) {
     return withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         const job = createJobBatch(db, {project_id: ensureProject(db, {slug: "other"}).id, workflow_mode: "guided", jobs: [
             {skill_name: "implement", assignment: "Index", agent_code: "claude", execution_mode: "current", worktree_path: repo, worktree_branch: branch},
         ]})[0]!;
@@ -483,7 +483,7 @@ test.each(["standard", "guided"])("%s queues the external review with its receip
         publish();
     }
     pendingSettlement(process.pid);
-    withParaxDb(state, db => setMaxConcurrency(db, 2));
+    withParaxDb(state, db => withTransaction(db, setMaxConcurrency(2)));
     env.SCENARIO = "wait-review";
     const result = run(0, "orchestrate", "--mode", mode, ...args);
     const job = result.jobs.at(-1)!;
@@ -500,7 +500,7 @@ test("guided recovery keeps the original handoff action when the next job runs o
     const job = run(1, "orchestrate", "--mode", "guided", "--assignment", `parax-plan://${slug}/${key}`).jobs[0]!;
     pendingSettlement(process.pid);
     expect(run(0, "resume", job.id)).toMatchObject({action: "full", jobs: [{id: job.id, status: "queued"}]});
-    withParaxDb(state, db => setMaxConcurrency(db, 2));
+    withParaxDb(state, db => withTransaction(db, setMaxConcurrency(2)));
     env.SCENARIO = "wait-review";
     const result = run(0, "resume", job.id);
     expect(result.jobs).toMatchObject([{id: job.id, skill_name: "implement", status: "completed"}, {skill_name: "review", status: "queued"}]);
@@ -610,7 +610,7 @@ test("live resume only observes; stop reaps the tree and preserves logs and the 
     const job = status.jobs[0]!;
     env.TMUX = "test";
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         db.run("UPDATE parax_user_configs SET monitor_enabled=1");
     });
     writeFileSync(join(box, "tmux"), '#!/bin/sh\ntouch "$HOME/monitor"\n', {mode: 0o755});
@@ -993,7 +993,7 @@ test("a disabled review stops before external route resolution", () => {
     writeFileSync(reviewPath, "Review material");
     const id = interrupted("review", {reviewPath});
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         db.run("UPDATE parax_user_configs SET external_reviews='disabled'");
     });
     const preload = join(box, "route.js");

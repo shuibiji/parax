@@ -62,7 +62,7 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-config.test.ts": [
         "test/helpers/support-e2e-cases.ts",
         "skills/config/**", "bin/parax-config.ts", "bin/parax-branch-guard.ts", "bin/parax-slug.ts",
-        "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/file-write.ts", "setup.ts", "scripts/host-docs.ts",
+        "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/file-write.ts", "scripts/host-docs.ts",
         "lib/agents/catalog.ts", "lib/agents/driver.ts", "lib/agents/routes.ts", "lib/orchestrator/runtime-types.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/claude-bin.ts", "test/helpers/auq-capture.ts",
     ],
@@ -582,7 +582,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 路由:注入的路由表来自这个 resolver
     "test/skill-e2e-routing.test.ts": [
-        "setup.ts", "scripts/host-docs.ts", "test/helpers/routing-section.ts",
+        "scripts/host-docs.ts", "test/helpers/routing-section.ts",
         "lib/platform/skill-routing-rules.ts",
         "scripts/resolvers/preamble/gen-routing-injection.ts",
         "skills/**/SKILL.md", "skills/*/SKILL.md.tmpl",
@@ -723,15 +723,15 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-careful-activation.test.ts": [
         "test/helpers/checkout-state.ts", "test/helpers/e2e-finalization.ts", "test/helpers/autoplan-dual-voice.ts",
         "skills/careful/**", "hooks/claude/careful-hook*",
-        "lib/safety/careful.ts", "bin/parax-slug.ts",
+        "lib/safety/careful.ts",
         "lib/config/settings.ts", "lib/orchestrator/runtime-types.ts", "lib/safety/branch-guard.ts",
-        "setup.ts", "scripts/host-docs.ts",
+        "scripts/host-docs.ts",
     ],
     "test/skill-e2e-claude-recovery.test.ts": [
         "bin/parax-recovery.ts", "lib/recovery/claude-recovery.ts",
         "lib/recovery/recovery.ts", "lib/file-write.ts", "lib/config/settings.ts",
         "lib/orchestrator/runtime-types.ts",
-        "hooks/claude/recovery-hook*", "hooks/claude/hooks.json", "setup.ts",
+        "hooks/claude/recovery-hook*",
     ],
     "test/skill-e2e-codex-continuity.test.ts": [
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts", "test/helpers/e2e-finalization.ts",
@@ -954,7 +954,6 @@ const serviceModules: Record<string, string[]> = {
     "bin/parax-phase-tasks.ts": ["lib/services/phase-tasks.ts"],
     "bin/parax-learning.ts": ["lib/services/learning.ts"],
     "bin/parax-upgrade-check.ts": ["lib/platform/upgrade-check.ts"],
-    "bin/parax-agy-safety.ts": ["lib/safety/agy-session.ts"],
     "lib/agents/codex.ts": ["lib/platform/skill-routing-files.ts", "lib/platform/skill-routing-rules.ts"],
     "lib/services/qa.ts": ["lib/services/qa-common.ts", "lib/services/qa-visual-comparison.ts"],
 };
@@ -987,13 +986,8 @@ for (const [suite, patterns] of Object.entries(suiteDependencies)) {
     const files = new Set([suite]);
     for (const file of files) {
         for (const dependency of runtimeImports(file)) {
-            // 安装入口共用的宿主构建脚本按各套件的登记选测
-            if (file === "setup.ts" && dependency.startsWith("scripts/host-")) {
-                continue;
-            }
-            // 安装入口只用目录枚举，文本生成器只取计划阶段常量，保留直接依赖即可
-            if ((file === "setup.ts" && dependency === "scripts/gen-llms-txt.ts")
-                || (file.startsWith("scripts/resolvers/") && dependency === "lib/services/plan.ts")) {
+            // 文本生成器只取计划阶段常量，保留直接依赖即可
+            if (file.startsWith("scripts/resolvers/") && dependency === "lib/services/plan.ts") {
                 patterns.push(dependency);
             } else {
                 files.add(dependency);

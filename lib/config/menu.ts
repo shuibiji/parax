@@ -62,53 +62,12 @@ export interface ConfigMenuApi {
 const DEFAULT_CONFIG_MENU_API: ConfigMenuApi = {
     text,
     multiline,
-    /**
-     * 显示单选提示
-     * @param options 单选提示选项
-     * @returns 用户选择结果
-     */
-    select(options) {
-        return select(options);
-    },
-    /**
-     * 显示多选提示
-     * @param options 多选提示选项
-     * @returns 用户选择结果
-     */
-    multiselect(options) {
-        return multiselect(options);
-    },
-    /**
-     * 显示确认提示
-     * @param options 确认提示选项
-     * @returns 用户确认结果
-     */
-    confirm(options) {
-        return confirm(options);
-    },
-    /**
-     * 显示只读说明块
-     * @param message 说明内容
-     * @param title 说明标题
-     */
-    note(message, title) {
-        note(message, title);
-    },
-    /**
-     * 判断提示结果是否为取消标记
-     * @param value 提示结果
-     * @returns 是否已取消
-     */
-    isCancel(value) {
-        return isCancel(value);
-    },
-    /**
-     * 显示取消说明
-     * @param message 取消说明
-     */
-    cancel(message) {
-        cancelPrompt(message);
-    },
+    select,
+    multiselect,
+    confirm,
+    note,
+    isCancel,
+    cancel: cancelPrompt,
 };
 
 /**
@@ -227,12 +186,9 @@ async function chooseConfigMenuValue(
     if (selected === "__reset__") {
         return {key: spec.key, label: spec.label, action: "reset", previous: spec.current};
     }
-    if (typeof selected !== "string" || !spec.values.includes(selected)) {
-        throw new Error(`invalid value for ${spec.key}`);
-    }
     return selected === spec.current
         ? null
-        : {key: spec.key, label: spec.label, action: "set", value: selected, previous: spec.current};
+        : {key: spec.key, label: spec.label, action: "set", value: selected as string, previous: spec.current};
 }
 
 /**
@@ -454,7 +410,7 @@ async function editProject(state: ConfigMenuState, selected: ConfigMenuSpec[], b
             }
         } else if (spec.key === "protected_branches") {
             const builtIn = new Set<string>(DEFAULT_PROTECTED_BRANCHES);
-            const initialValues = (settings.protected_branches ?? []).filter(name => !builtIn.has(name));
+            const initialValues = settings.protected_branches ?? [];
             const choices = [...new Set([...initialValues, ...names])].filter(name => !builtIn.has(name));
             const picked = await api.multiselect({message, initialValues, required: false, options: [
                 ...choices.map(value => ({value, label: value})), {value: "", label: "Add names or globs"},
@@ -530,7 +486,7 @@ export async function runConfigMenu(state: ConfigMenuState, api: ConfigMenuApi =
     } else if (state.projectError) {
         api.note(state.projectError, "Project unavailable");
     }
-    const blocks = await api.multiselect({
+    const selection = await api.multiselect({
         message: "Select changes, submit empty to finish, or cancel to discard",
         options: [
             {value: "settings", label: "Global"},
@@ -540,12 +496,10 @@ export async function runConfigMenu(state: ConfigMenuState, api: ConfigMenuApi =
         ],
         required: false,
     });
-    if (api.isCancel(blocks)) {
+    if (api.isCancel(selection)) {
         return cancel();
     }
-    if (!Array.isArray(blocks)) {
-        throw new Error(`invalid config selection: ${String(blocks)}`);
-    }
+    const blocks = selection as string[];
     const batch: ConfigMenuBatch & {changes: ConfigMenuChange[]; reviews: ExternalRouteChoice[]} = {changes: [], reviews: []};
     const lines: string[] = [];
     if (blocks.includes("refresh")) {

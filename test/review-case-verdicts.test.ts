@@ -9,7 +9,7 @@ import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {replaceApprovedMockups, replaceReviewReport} from "../lib/services/plan.ts";
 import {caseReviewBlock, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
 
@@ -93,7 +93,7 @@ test.each(["claude", "codex"] as const)("%s consumes the same published CASE thr
     const fx = fixture();
     const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
     fx.env.PLAN_SNAPSHOT = output(run(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" read-published "$PLAN_FILE"'));
-    const generated = host === "claude" ? rewriteClaudeSkill(readFileSync(skill, "utf8"), root)
+    const generated = host === "claude" ? claudeRuntimePaths(readFileSync(skill, "utf8"), root)
         : buildExternalSkill(getHostConfig("codex"), "review", `${skill}.tmpl`, root, fx.env.TMPDIR).files[0]!.content;
     const entry = join(fx.env.TMPDIR!, "review.md");
     writeFileSync(entry, generated);

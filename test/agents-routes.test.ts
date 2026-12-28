@@ -6,6 +6,7 @@ import {afterEach, beforeEach, expect, test} from "bun:test";
 import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {AGENT_CHECK_EXIT, probeCli} from "../lib/agents/driver";
 import {readExternalRoutes, resolveExternalRoute, setExternalRoute} from "../lib/agents/routes";
 import {readMaxConcurrency, setMaxConcurrency} from "../lib/config/settings";
 import {ensureLocalIdentity, withParaxDb, withTransaction} from "../lib/db";
@@ -34,6 +35,12 @@ function expectDefaults() {
     ]);
     expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "codex"});
 }
+
+test("Codex is unavailable when its CLI is missing from PATH", () => {
+    expect(probeCli("codex", {PATH: sandbox})).toEqual({
+        available: false, exitCode: AGENT_CHECK_EXIT.NOT_INSTALLED, reason: "codex CLI not found on PATH",
+    });
+});
 
 test("missing and unseeded databases return defaults without creating state or sidecars", () => {
     expectDefaults();
@@ -152,10 +159,10 @@ test("follow never stores a recommendation", () => {
 test("concurrency uses the current user and accepts only positive integers", () => {
     withParaxDb(root, db => {
         for (const value of [0, -1, 1.5, NaN]) {
-            expect(() => setMaxConcurrency(db, value)).toThrow(/positive integer/);
+            expect(() => setMaxConcurrency(value)).toThrow(/positive integer/);
         }
         expect(db.query("SELECT * FROM parax_local_state").all()).toEqual([]);
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         expect(readMaxConcurrency(root)).toBe(1);
         expect(db.query("SELECT user_id, explicit_keys_json FROM parax_user_configs").values()).toEqual([[ensureLocalIdentity(db).userId, "[]"]]);
     });

@@ -7,7 +7,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {setMaxConcurrency} from "../lib/config/settings";
-import {ensureProject, withParaxDb, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
+import {ensureProject, withParaxDb, withTransaction, withParaxDbReadOnly, type JobRow, type JobRunRow} from "../lib/db";
 import {appendEvent, createDecision} from "../lib/services/decision-log";
 import {
     claimJobForRun, createJobBatch, finishJobRun, markJobRunRunning, readBatchSnapshot, replaceJobSummary, transitionJobStatus,
@@ -129,9 +129,9 @@ if (skill===process.env.UNPUBLISHED) {
 } else if (scenario==='review-breaker') {
     save({reviewPath:input.reviewLog ? undefined : h+'/calls',events:[failure]});
 } else if (scenario==='wait-review' || scenario==='resume-offline') {
-    const {withParaxDb}=await import('${root}/lib/db');
+    const {withParaxDb, withTransaction}=await import('${root}/lib/db');
     const {setMaxConcurrency}=await import('${root}/lib/config/settings');
-    withParaxDb(stateRoot,db=>setMaxConcurrency(db,1));
+    withParaxDb(stateRoot,db=>withTransaction(db, setMaxConcurrency(1)));
     save({reviewPath:h+'/calls',events:process.env.STOP_EVENT ? [JSON.parse(process.env.STOP_EVENT)] : [failure]});
 } else if (skill==='plan') {
     const {seedPlan,seedCase}=await import('${root}/test/helpers/artifact-handoff.ts');
@@ -206,15 +206,15 @@ if (skill===process.env.UNPUBLISHED) {
             writer('review-log',['write'],{type:skill,via:'autoplan',status:open ? 'issues_open' : 'clean',plan:'${key}',unresolved:open,issues_found:open,...details[skill]});
         }
         if (skill==='plan-eng-review' && scenario==='queue-implement') {
-            const {withParaxDb,ensureProject}=await import('${root}/lib/db');
+            const {withParaxDb,ensureProject, withTransaction}=await import('${root}/lib/db');
             const {setMaxConcurrency}=await import('${root}/lib/config/settings');
             const {claimJobForRun,createJobBatch}=await import('${root}/lib/orchestrator/runtime-store');
             withParaxDb(stateRoot,db=>{
                 const [other]=createJobBatch(db,{project_id:ensureProject(db,{slug:'other'}).id,workflow_mode:'standard',
                     jobs:[{skill_name:'review',execution_mode:'worker_readonly',agent_code:'codex',assignment:'Check'}]});
-                setMaxConcurrency(db,2);
+                withTransaction(db, setMaxConcurrency(2));
                 claimJobForRun(db,other.id,'queued','step','codex');
-                setMaxConcurrency(db,1);
+                withTransaction(db, setMaxConcurrency(1));
             });
         }
         const noUi=skill==='plan-review' && !['no-ui','open-ui','design-checkpoint'].includes(scenario)
@@ -700,7 +700,7 @@ function writeDispatch(second = false) {
     Object.assign(dispatch.tasks[0], {executionMode: "worker_worktree", unit});
     if (second) {
         dispatch.tasks.push({...dispatch.tasks[0], taskKey: "T2"});
-        withParaxDb(state, db => setMaxConcurrency(db, 2));
+        withParaxDb(state, db => withTransaction(db, setMaxConcurrency(2)));
     }
     writeFileSync(file, JSON.stringify({...dispatch, regression: unit}));
     return {file, dispatch, unit};
@@ -951,7 +951,7 @@ test("stop releases the active worker and resume reconciles the saved unit check
     const step = readFileSync(live, "utf8");
     expect(run(0, "status").active).toBe(1);
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         db.run("UPDATE parax_user_configs SET monitor_enabled=1");
     });
     env.TMUX = "test";
@@ -1017,7 +1017,7 @@ test("auto judges proposals and dispatches the newly signed scope with the origi
 test.each(["auto", "autopilot", "parallel", "external", "drift", "offline", "same drive"])("full capacity respects the current gate: %s", lane => {
     const external = lane === "external" || lane === "drift" || lane === "offline";
     const occupied = withParaxDb(state, db => {
-        setMaxConcurrency(db, external ? 2 : 1);
+        withTransaction(db, setMaxConcurrency(external ? 2 : 1));
         const [job] = createJobBatch(db, {project_id: ensureProject(db, {slug: "other"}).id, workflow_mode: "standard",
             jobs: [{skill_name: "review", execution_mode: "worker_readonly", agent_code: "codex", assignment: "Check"}]});
         const claim = claimJobForRun(db, job!.id, "queued", "step", "codex");
@@ -1759,7 +1759,7 @@ test.each(["parallel", "single"])("a signed revision after %s delivery rechecks 
     expect(queued.jobs.at(-1)).toMatchObject({skill_name: "implement", status: "queued"});
     expect(queued.summary.lane).toBe("single");
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 2);
+        withTransaction(db, setMaxConcurrency(2));
         db.run("UPDATE parax_reviews SET status='issues_open' WHERE kind='plan-eng-review'");
     });
     const result = run(1, "resume", waiting.first.id);
@@ -1772,7 +1772,7 @@ test("a queued first Implement must still have clean engineering evidence at lau
     const waiting = run(0, ...pilot());
     expect(waiting.jobs.at(-1)).toMatchObject({skill_name: "implement", status: "queued"});
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 2);
+        withTransaction(db, setMaxConcurrency(2));
         db.run("UPDATE parax_reviews SET status='issues_open' WHERE kind='plan-eng-review'");
     });
     const result = run(1, "resume", waiting.first.id);
@@ -1979,7 +1979,7 @@ test("resuming delivery after a completed parallel batch restores the parent mon
     expect(waiting.summary.parallelBatch).toBeDefined();
     delete env.REVIEW_EVENTS;
     withParaxDb(state, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         db.run("UPDATE parax_user_configs SET monitor_enabled=1");
     });
     env.TMUX = "test";

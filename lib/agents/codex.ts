@@ -10,7 +10,7 @@ import {paraxStateRoot} from "../config/settings.ts";
 import {codexHomeDir} from "../platform/skill-routing-files.ts";
 import {
     AGENT_CHECK_EXIT, AGENT_RUN_STATUS, type AgentCheck, type AgentDriver, type AgentRequest, type AgentTokens,
-    agentResult, authFailureReason, capText, parseUsage, probeCli, runtimeBinEnv, spawnWithTimeout,
+    agentResult, authFailureReason, capText, parseUsage, runtimeBinEnv, spawnWithTimeout,
 } from "./driver.ts";
 
 // 外审和图片生成共用的默认超时
@@ -64,10 +64,9 @@ function probe(): AgentCheck {
             return {available: false, exitCode: AGENT_CHECK_EXIT.PROBE_ERROR, reason: (error as Error).message};
         }
     }
-    const check = probeCli("codex", env);
-    if (!check.available) {
-        return check;
-    }
+    const {stdout} = spawnWithTimeout(["codex", "--version"], {repoRoot: process.cwd(), prompt: "", timeoutMs: 30_000}, env);
+    const version = stdout.match(/\d+\.\d+\.\d+/)?.[0];
+    const check: AgentCheck = {available: true, exitCode: AGENT_CHECK_EXIT.AVAILABLE, version};
     if (!check.version) {
         check.reason = "could not determine version";
     } else if (["0.120.0", "0.120.1", "0.120.2"].includes(check.version)) {
@@ -132,7 +131,7 @@ function probeModel(model?: string): AgentCheck {
             if (match) {
                 const age = now - Number(match[2]);
                 const ttl = match[1] === "MODEL_OK" ? 3600 : 900;
-                if (Number.isFinite(age) && age >= 0 && age < ttl && match[3] === times) {
+                if (age >= 0 && age < ttl && match[3] === times) {
                     const model_status = match[1] as "MODEL_OK" | "MODEL_UNUSABLE";
                     return {available: model_status === "MODEL_OK", exitCode: model_status === "MODEL_OK" ? 0 : 1,
                         model_status, reason: `${model_status} (cached, not tested in this invocation)`};
@@ -392,7 +391,7 @@ function runCodexImagegen(prompt: string, outputPath: string, repoRoot: string) 
     }
     try {
         const timeoutMs = parseCodexTimeoutMs(process.env.CODEX_TIMEOUT_MS ?? DEFAULT_CODEX_TIMEOUT_MS);
-        if (!isAbsolute(outputPath) || outputPath !== resolve(outputPath) || !outputPath.endsWith(".png")) {
+        if (outputPath !== resolve(outputPath) || !outputPath.endsWith(".png")) {
             return failure("imagegen requires an absolute PNG output path");
         }
         const resolvedOutput = realpathSync(dirname(outputPath));

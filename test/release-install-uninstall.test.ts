@@ -21,9 +21,6 @@ import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PACKAGE_VERSION = (JSON.parse(
-    readFileSync(join(ROOT, "package.json"), "utf8"),
-) as {version: string}).version;
 const EXTERNAL_CLAUDE_MCP = '{"mcpServers":{"repository":{"command":"/opt/repository-mcp","args":[]}}}\n';
 const EXTERNAL_CODEX_MCP = '[mcp_servers.repository]\ncommand = "/opt/repository-mcp"\n';
 type RunResult = {exitCode: number; stdout: string; stderr: string};
@@ -153,9 +150,6 @@ type InstallState = {
     codexRuntime: boolean;
     claudeSkills: string[];
     codexSkills: string[];
-    codexPlugin: boolean;
-    codexMarketplace: boolean;
-    codexCache: boolean;
     ownedHooks: number;
     codexHooks: {owned: number; expected: number};
     state: boolean;
@@ -167,9 +161,6 @@ const UNMEASURED: InstallState = {
     codexRuntime: false,
     claudeSkills: [],
     codexSkills: [],
-    codexPlugin: false,
-    codexMarketplace: false,
-    codexCache: false,
     ownedHooks: -1,
     codexHooks: {owned: -1, expected: -1},
     state: false,
@@ -211,32 +202,6 @@ function ownedHookCount(settingsPath: string): number {
 }
 
 /**
- * 读取 Codex 插件和市场登记状态
- * @param environment 隔离环境变量
- * @returns Codex 登记状态
- */
-function readCodexRegistrations(
-    environment: LifecycleEnvironment,
-): {plugin: boolean; marketplace: boolean} {
-    const plugins = run(["codex", "plugin", "list", "--json"], sandbox, environment);
-    const marketplaces = run(
-        ["codex", "plugin", "marketplace", "list", "--json"],
-        sandbox,
-        environment,
-    );
-    expect(plugins.exitCode, plugins.stderr).toBe(0);
-    expect(marketplaces.exitCode, marketplaces.stderr).toBe(0);
-    const installed = (JSON.parse(plugins.stdout) as {installed?: Array<{pluginId?: unknown}>})
-        .installed ?? [];
-    const listed = (JSON.parse(marketplaces.stdout) as {marketplaces?: Array<{name?: unknown}>})
-        .marketplaces ?? [];
-    return {
-        plugin: installed.some((row) => row.pluginId === "parax@parax-local"),
-        marketplace: listed.some((row) => row.name === "parax-local"),
-    };
-}
-
-/**
  * 读取指定主目录的安装状态
  * @param targetHome 目标主目录
  * @param targetState 目标状态目录
@@ -248,24 +213,12 @@ function readInstallState(
     targetState: string,
     environment: LifecycleEnvironment,
 ): InstallState {
-    const registrations = readCodexRegistrations(environment);
     const {owned, expected} = inspectCodexHooks(join(targetHome, ".parax", "runtimes", "codex"), environment.CODEX_HOME);
     return {
         claudeRuntime: existsSync(join(targetHome, ".parax", "runtimes", "claude")),
         codexRuntime: existsSync(join(targetHome, ".parax", "runtimes", "codex")),
         claudeSkills: registeredSkills(join(targetHome, ".claude", "skills"), true),
         codexSkills: registeredSkills(join(targetHome, ".codex", "skills")),
-        codexPlugin: registrations.plugin,
-        codexMarketplace: registrations.marketplace,
-        codexCache: existsSync(join(
-            targetHome,
-            ".codex",
-            "plugins",
-            "cache",
-            "parax-local",
-            "parax",
-            PACKAGE_VERSION,
-        )),
         ownedHooks: ownedHookCount(join(targetHome, ".claude", "settings.json")),
         codexHooks: {owned, expected},
         state: existsSync(targetState),
@@ -628,9 +581,6 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterFirstSetup.codexSkills).toContain("parax-review");
         expect(afterFirstSetup.codexSkills).toContain("parax-ship");
         expect(afterFirstSetup.codexSkills).toContain("parax-careful");
-        expect(afterFirstSetup.codexPlugin).toBe(false);
-        expect(afterFirstSetup.codexMarketplace).toBe(false);
-        expect(afterFirstSetup.codexCache).toBe(false);
         expect(afterFirstSetup.ownedHooks).toBe(0);
         expect(afterFirstSetup.codexHooks).toEqual({owned: 9, expected: 9});
 
@@ -638,9 +588,6 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterFullUninstall.codexRuntime).toBe(false);
         expect(afterFullUninstall.claudeSkills).toEqual([]);
         expect(afterFullUninstall.codexSkills).toEqual([]);
-        expect(afterFullUninstall.codexPlugin).toBe(false);
-        expect(afterFullUninstall.codexMarketplace).toBe(false);
-        expect(afterFullUninstall.codexCache).toBe(false);
         expect(afterFullUninstall.ownedHooks).toBe(0);
         expect(afterFullUninstall.codexHooks).toEqual({owned: 0, expected: 0});
         expect(afterFullUninstall.state).toBe(false);
@@ -662,9 +609,6 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterReinstall.codexRuntime).toBe(true);
         expect(afterReinstall.claudeSkills).toEqual(afterFirstSetup.claudeSkills);
         expect(afterReinstall.codexSkills).toEqual(afterFirstSetup.codexSkills);
-        expect(afterReinstall.codexPlugin).toBe(afterFirstSetup.codexPlugin);
-        expect(afterReinstall.codexMarketplace).toBe(afterFirstSetup.codexMarketplace);
-        expect(afterReinstall.codexCache).toBe(afterFirstSetup.codexCache);
         expect(afterReinstall.ownedHooks).toBe(afterFirstSetup.ownedHooks);
         expect(afterReinstall.codexHooks).toEqual({owned: 9, expected: 9});
     });

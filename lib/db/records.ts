@@ -8,7 +8,7 @@ import {isAbsolute, join} from "node:path";
 import {normalizeGitRemote} from "../git-repo";
 import {assertProjectSlug, withParaxDb, withParaxDbReadOnly} from "./connection";
 import {withTransaction} from "./transaction";
-import type {AuditFields, LocalStateRow, ProjectRow, SearchFtsRow} from "./types";
+import type {AuditFields, ProjectRow, SearchFtsRow} from "./types";
 
 // 支持按主键查询的项目业务表，不含全文索引
 const PROJECT_TABLES = new Set([
@@ -84,7 +84,7 @@ function runtimeVersion(): string {
  */
 export function ensureLocalIdentity(db: Database): {userId: string; machineId: string} {
     return withTransaction(db, () => {
-        const state = db.query<LocalStateRow, [string]>("SELECT * FROM parax_local_state WHERE state_key = ?");
+        const state = db.query<{state_value: string}, [string]>("SELECT state_value FROM parax_local_state WHERE state_key = ?");
         const user = state.get("current_user_id");
         const machine = state.get("current_machine_id");
         if (user && machine) {

@@ -8,7 +8,7 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:f
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {replaceApprovedMockups, replaceReviewReport} from "../lib/services/plan.ts";
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {caseReviewBlock, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
@@ -56,7 +56,7 @@ function run(fx: ReturnType<typeof fixture>, host: string, marker: string) {
     const block = caseReviewBlock(file, marker);
     const snapshot = spawnSync(process.execPath, [join(ROOT, "bin/parax-plan.ts"), "read-published", fx.plan], {cwd: fx.repo, env: fx.env, encoding: "utf8"});
     expect(snapshot.status, snapshot.stderr).toBe(0);
-    return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", host === "claude" ? rewriteClaudeSkill(block, ROOT) : block], {
+    return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", host === "claude" ? claudeRuntimePaths(block, ROOT) : block], {
         cwd: fx.repo, env: {...fx.env, PLAN_SNAPSHOT: snapshot.stdout}, encoding: "utf8",
     });
 }

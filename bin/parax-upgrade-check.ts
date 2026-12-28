@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     }
     if (args[0] === "--snooze") {
         if (args.length !== 2 || !VERSION_PATTERN.test(args[1]!)) {
-            process.stderr.write(`${UPGRADE_CHECK_USAGE.trimEnd()}\n`);
+            process.stderr.write(UPGRADE_CHECK_USAGE);
             process.exit(2);
         }
         const entry = writeSnooze(args[1]!);
@@ -29,7 +29,7 @@ async function main(): Promise<void> {
         return;
     }
     if (args.length > 1 || (args.length === 1 && args[0] !== "--force")) {
-        const argument = args.find((value) => value !== "--force") ?? args[1] ?? args[0];
+        const argument = args.find((value) => value !== "--force") ?? args[1];
         process.stderr.write(
             `parax-upgrade-check: unknown argument "${argument}"\n${UPGRADE_CHECK_USAGE}`,
         );

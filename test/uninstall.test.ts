@@ -9,6 +9,7 @@ import {
     readdirSync,
     mkdtempSync,
     readFileSync,
+    readlinkSync,
     rmSync,
     statSync,
     symlinkSync,
@@ -167,13 +168,8 @@ function createLayout() {
         })}\n`,
     );
     const codexHooks = join(env.CODEX_HOME, "hooks.json");
-    const codexHookCommand = JSON.stringify(join(
-        codexRuntime,
-        "hosts",
-        "codex",
-        "hooks",
-        "safety-hook",
-    ));
+    const safetyHook = join(codexRuntime, "hooks/codex/safety-hook");
+    const codexHookCommand = JSON.stringify(process.platform === "win32" ? `${safetyHook.replaceAll("\\", "/")}.cmd` : safetyHook);
     writeFileSync(codexHooks, JSON.stringify({
         description: "keep",
         hooks: {
@@ -276,6 +272,18 @@ describe("parax-uninstall", () => {
         expect(readdirSync(releases)).toEqual(["2.0.0"]);
         expect(existsSync(join(install, "current-version"))).toBe(false);
         expect(readFileSync(join(install, "private"), "utf8")).toBe("keep");
+    });
+
+    test("preserves an unrelated chromium-profile in a shared state root", () => {
+        const profile = join(stateRoot, "chromium-profile");
+        mkdirSync(profile, {recursive: true});
+        writeFileSync(join(profile, "private"), "keep");
+        writeFileSync(join(stateRoot, "parax.db"), "state");
+        const sharedRoot = process.platform === "win32" ? "PARAX_SKILLS_ROOT" : "PARAX_INSTALL_ROOT";
+        const result = run(["--force"], undefined, stateRoot, {[sharedRoot]: stateRoot});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(existsSync(join(stateRoot, "parax.db"))).toBe(false);
+        expect(readFileSync(join(profile, "private"), "utf8")).toBe("keep");
     });
 
     test("keeps state while removing owned releases from a shared install root", () => {
@@ -398,50 +406,6 @@ describe("parax-uninstall", () => {
         expect(readdirSync(stateRoot)).toEqual(["private"]);
     });
 
-    test.each([false, true])("uninstall without Codex requires a CLI only for a legacy marketplace: %s", (marketplace) => {
-        const legacy = join(env.CODEX_HOME, "skills", "parax");
-        mkdirSync(legacy, {recursive: true});
-        writeFileSync(join(legacy, ".parax-owned.json"), JSON.stringify({
-            package: "parax-skills", version: "1.0.0", host: "codex",
-            installation: {method: "release", baseUrl: "https://example.test/releases"},
-        }));
-        if (marketplace) {
-            mkdirSync(join(legacy, "codex-marketplace"));
-        }
-        const result = run(["--force"], undefined, stateRoot, {PATH: sandbox});
-        expect(result.exitCode, result.stderr).toBe(marketplace ? 1 : 0);
-        expect(result.stdout.includes("Codex plugin registration parax@parax-local")).toBe(marketplace);
-        expect(existsSync(legacy)).toBe(marketplace);
-        if (marketplace) {
-            expect(result.stderr).toContain("could not remove Codex plugin");
-        }
-    });
-
-    if (process.platform === "linux") {
-        test("uninstall uses the native Codex CLI after a Windows shim on WSL", () => {
-            const legacy = join(env.CODEX_HOME, "skills/parax");
-            mkdirSync(join(legacy, "codex-marketplace"), {recursive: true});
-            writeFileSync(join(legacy, ".parax-owned.json"), JSON.stringify({
-                package: "parax-skills", version: "1.0.0", host: "codex",
-                installation: {method: "release", baseUrl: "https://example.test/releases"},
-            }));
-            const native = join(sandbox, "native");
-            mkdirSync(native);
-            writeFileSync(join(sandbox, "wslpath"), `#!/bin/sh
-case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n`, {mode: 0o755});
-            writeFileSync(join(sandbox, "codex"), '#!/bin/sh\necho invoked > "$HOME/shim"\nexit 9\n', {mode: 0o755});
-            writeFileSync(join(native, "codex"), `#!/bin/sh\necho '{"marketplaces":[],"installed":[]}'\n`, {mode: 0o755});
-            const blocked = run(["--force"], undefined, stateRoot, {PATH: sandbox});
-            expect(blocked.exitCode).toBe(1);
-            expect(blocked.stderr).toContain("could not remove Codex plugin");
-            expect(existsSync(legacy)).toBe(true);
-            const result = run(["--force"], undefined, stateRoot, {PATH: `${sandbox}:${native}`});
-            expect(result.exitCode, result.stderr).toBe(0);
-            expect(existsSync(join(home, "shim"))).toBe(false);
-            expect(existsSync(legacy)).toBe(false);
-        });
-    }
-
     test("protects a recorded Git source inside state before removing runtimes", () => {
         const {runtime} = createLayout();
         const source = join(stateRoot, "checkout");
@@ -484,6 +448,15 @@ case "$2" in */native/*) echo "$2" ;; *) printf '%s\\n' 'C:\\commands' ;; esac\n
         for (const path of Object.values(paths)) {
             expect(existsSync(path)).toBe(true);
         }
+    });
+
+    test("preserves a Claude skill link to a sibling of the owned root", () => {
+        const {runtime} = createLayout();
+        const link = join(configDir, "skills/parax-plan");
+        symlinkDirectory(join(runtime, "claude-skills-other"), link);
+        const result = run(["--force", "--keep-state"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(readlinkSync(link)).toBe(join(runtime, "claude-skills-other"));
     });
 
     test("previews and removes only the owned legacy skill links and empty directories", () => {

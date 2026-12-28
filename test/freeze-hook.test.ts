@@ -8,7 +8,7 @@ import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {freezeStatePath, writeFreezeBoundary} from "../lib/safety/freeze.ts";
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
@@ -93,8 +93,8 @@ afterEach(() => {
 
 describe("Claude freeze hook wrapper", () => {
     test("mounts Edit and Write only through the installed Skill frontmatter", () => {
-        const template = readFileSync(join(ROOT, "skills/freeze/SKILL.md.tmpl"), "utf8");
-        const installed = rewriteClaudeSkill(template, home);
+        const template = readFileSync(join(ROOT, "skills/freeze/SKILL.md"), "utf8");
+        const installed = claudeRuntimePaths(template, home);
         const frontmatter = Bun.YAML.parse(installed.split("---\n")[1]!) as {hooks: {PreToolUse: Array<{matcher: string; hooks: Array<{type: string; command: string}>}>}};
         const command = process.platform === "win32"
             ? `"${home.replaceAll("\\", "/")}/hooks/claude/freeze-hook.cmd"` : `"${home}"/hooks/claude/freeze-hook`;

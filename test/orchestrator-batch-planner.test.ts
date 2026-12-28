@@ -3,7 +3,8 @@
  */
 import {Database} from "bun:sqlite";
 import {expect, test} from "bun:test";
-import {ensureProject, PARAX_DDL} from "../lib/db";
+import {ensureProject} from "../lib/db";
+import {PARAX_DDL} from "../lib/db/schema";
 import {
     buildGuidedDispatchPreview, confirmAndPersistDispatch, planExecutionWaves, type DispatchPreview, type WaveTaskInput,
 } from "../lib/orchestrator/batch-planner";

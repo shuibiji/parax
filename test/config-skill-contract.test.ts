@@ -10,7 +10,7 @@ import {withParaxDbReadOnly} from "../lib/db";
 import {localBranches} from "../lib/safety/branch-guard.ts";
 import {slugCacheKey} from "../lib/config/settings.ts";
 import type {ConfigMenuSpec} from "../lib/config/menu.ts";
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -80,7 +80,7 @@ if (import.meta.main) {
     symlinkSync(join(ROOT, "bin/parax-design.ts"), join(runtime, "bin/parax-design.ts"));
     let product;
     if (host === "claude") {
-        product = rewriteClaudeSkill(readFileSync(join(ROOT, "skills/config/SKILL.md"), "utf8"), runtime);
+        product = claudeRuntimePaths(readFileSync(join(ROOT, "skills/config/SKILL.md"), "utf8"), runtime);
     } else if (host === "codex") {
         product = readFileSync(codexSkillPath("config"), "utf8");
     } else {

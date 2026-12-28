@@ -5,7 +5,7 @@ import {expect} from "bun:test";
 import {basename, dirname, join, normalize} from "node:path";
 import {readStoredPlan} from "../../lib/services/plan.ts";
 import {readQaRun} from "../../lib/services/qa.ts";
-import {parsePlanRef} from "../../lib/db/records.ts";
+import {parsePlanRef} from "../../lib/db";
 import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import type {CompleteShipFixture} from "./complete-ship-fixture.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";

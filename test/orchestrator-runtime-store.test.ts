@@ -7,7 +7,7 @@ import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getConfigValue, setMaxConcurrency} from "../lib/config/settings";
-import {ensureProject, withParaxDb} from "../lib/db";
+import {ensureProject, withParaxDb, withTransaction} from "../lib/db";
 import {
     claimJobForRun, completeJobAndEnqueueNext, countActiveJobRuns, createJobBatch, findJob, finishJobRun,
     listActiveJobRuns, listJobRuns, listProjectJobs, markJobRunRunning, readBatchSnapshot, transitionJobStatus,
@@ -36,7 +36,7 @@ test("cold writes install the runtime tables and four indexes", () => {
 });
 
 test("empty runtime reads leave the database alone without sidecars", () => {
-    withParaxDb(root, db => setMaxConcurrency(db, 7));
+    withParaxDb(root, db => withTransaction(db, setMaxConcurrency(7)));
     expect(getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toBe("false");
     expect(readBatchSnapshot(root, "batch")).toBeNull();
     expect(findJob(root, "job")).toBeNull();
@@ -82,7 +82,7 @@ function claim(db: Database, jobId: string) {
 
 test("reopening the database and enabling the monitor preserve live jobs and receipts", () => {
     const batch = withParaxDb(root, db => {
-        setMaxConcurrency(db, 7);
+        withTransaction(db, setMaxConcurrency(7));
         const job = queue(db);
         markJobRunRunning(db, claim(db, job.id), "session", receipt.result_summary_json);
         return job.batch_id;
@@ -101,7 +101,7 @@ test("reopening the database and enabling the monitor preserve live jobs and rec
 
 test("a stored monitor flag of 2 is invalid even without an explicit override", () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 7);
+        withTransaction(db, setMaxConcurrency(7));
         db.run("PRAGMA ignore_check_constraints = ON; UPDATE parax_user_configs SET monitor_enabled = 2");
     });
     expect(() => getConfigValue("monitor_enabled", {PARAX_STATE_ROOT: root})).toThrow('invalid stored flag for "monitor_enabled"');
@@ -139,7 +139,7 @@ test("batch inserts share one project and mode, reserve job numbers and roll bac
 test.each(["same job", "last slot"])("two processes race for the %s", async scenario => {
     const ids = withParaxDb(root, db => {
         const id = queue(db).id;
-        setMaxConcurrency(db, scenario === "same job" ? 2 : 1);
+        withTransaction(db, setMaxConcurrency(scenario === "same job" ? 2 : 1));
         return [id, scenario === "same job" ? id : queue(db, "second").id];
     });
     const code = `
@@ -169,7 +169,7 @@ test.each(["same job", "last slot"])("two processes race for the %s", async scen
 
 test("one slot passes from step to review to resumed step and is reclaimed on interruption", () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         const job = queue(db);
         const first = claim(db, job.id);
         expect(listActiveJobRuns(root)).toEqual([first]);

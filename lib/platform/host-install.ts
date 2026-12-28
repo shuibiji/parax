@@ -209,7 +209,7 @@ function parseRuntimeOwnership(value: unknown): RuntimeOwnershipMarker | null {
         return null;
     }
     const installation = record(marker.installation);
-    if (!installation || typeof installation.method !== "string") {
+    if (!installation) {
         return null;
     }
     if (installation.method === "release") {
@@ -345,11 +345,11 @@ export function readRuntimeOwnership(root: string): RuntimeOwnershipMarker | nul
 /**
  * 判断运行时目录是否归指定宿主管理
  * @param root 运行时目录
- * @param host 指定宿主，省略时只检查标记
+ * @param host 指定宿主
  */
-export function isOwnedRuntimeRoot(root: string, host?: string): boolean {
+export function isOwnedRuntimeRoot(root: string, host: string): boolean {
     const marker = readRuntimeOwnership(root);
-    return marker !== null && (host === undefined || marker.host === host);
+    return marker?.host === host;
 }
 
 /**

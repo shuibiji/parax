@@ -2,7 +2,7 @@
  * @fileoverview 定义敏感信息扫描的匹配规则
  */
 
-export type SensitiveTier = "HIGH" | "MEDIUM" | "LOW";
+export type SensitiveTier = "HIGH" | "MEDIUM";
 
 interface SensitivePattern {
     id: string;
@@ -63,9 +63,6 @@ export function isPlaceholderSpan(span: string): boolean {
  * @returns 每个字符的熵值
  */
 function shannonEntropy(value: string): number {
-    if (value.length === 0) {
-        return 0;
-    }
     const frequencies = new Map<string, number>();
     for (const character of value) {
         frequencies.set(character, (frequencies.get(character) ?? 0) + 1);
@@ -105,9 +102,8 @@ function isCredentialEnvName(fullMatch: string): boolean {
  * @returns 密码是否为占位内容
  */
 function urlPasswordIsPlaceholder(span: string): boolean {
-    const password = span.match(/:\/\/[^:]+:([^@]+)@/)?.[1] ?? "";
-    return password.length === 0
-        || /^(\$\{.+\}|\$[A-Z_][A-Z0-9_]*)$/.test(password)
+    const password = span.match(/:\/\/[^:]+:([^@]+)@/)![1]!;
+    return /^(\$\{.+\}|\$[A-Z_][A-Z0-9_]*)$/.test(password)
         || URL_PASSWORD_PLACEHOLDERS.has(password)
         || STRUCTURAL_PLACEHOLDERS.some((regex) => regex.test(password));
 }
@@ -119,9 +115,6 @@ function urlPasswordIsPlaceholder(span: string): boolean {
  */
 function luhnValid(span: string): boolean {
     const digits = span.replace(/[ \-]/g, "");
-    if (!/^\d{13,19}$/.test(digits)) {
-        return false;
-    }
     let sum = 0;
     let alternate = false;
     for (let index = digits.length - 1; index >= 0; index--) {
@@ -145,7 +138,7 @@ function luhnValid(span: string): boolean {
  */
 function isPublicIpv4(span: string): boolean {
     const octets = span.split(".").map(Number);
-    if (octets.length !== 4 || octets.some((value) => value > 255)) {
+    if (octets.some((value) => value > 255)) {
         return false;
     }
     const [first, second] = octets;
@@ -170,7 +163,7 @@ function insideUuid(match: RegExpExecArray): boolean {
     const start = match.index + relative;
     const end = start + span.length;
     const from = Math.max(0, start - 40);
-    const window = (match.input ?? "").slice(from, end + 40);
+    const window = match.input.slice(from, end + 40);
     UUID.lastIndex = 0;
     let uuid: RegExpExecArray | null;
     while ((uuid = UUID.exec(window)) !== null) {
@@ -221,7 +214,7 @@ function isParcelId(span: string, match: RegExpExecArray): boolean {
     }
     const relative = match[1] === undefined ? 0 : Math.max(0, match[0].indexOf(match[1]));
     const start = match.index + relative;
-    const window = (match.input ?? "").slice(Math.max(0, start - 400), start + span.length + 400);
+    const window = match.input.slice(Math.max(0, start - 400), start + span.length + 400);
     PARCEL.lastIndex = 0;
     let parcel: RegExpExecArray | null;
     while ((parcel = PARCEL.exec(window)) !== null) {
@@ -238,10 +231,7 @@ function isParcelId(span: string, match: RegExpExecArray): boolean {
  * @returns 地址形状是否有效
  */
 function looksLikeWallet(span: string): boolean {
-    if (/^0x[a-fA-F0-9]{40}$/.test(span)) {
-        return !/^(.)\1{39}$/.test(span.slice(2).toLowerCase());
-    }
-    return span.length >= 26 && span.length <= 62;
+    return !span.startsWith("0x") || !/^(.)\1{39}$/.test(span.slice(2).toLowerCase());
 }
 
 export const SENSITIVE_PATTERNS: readonly SensitivePattern[] = [
@@ -273,7 +263,7 @@ export const SENSITIVE_PATTERNS: readonly SensitivePattern[] = [
     {id: "google.api_key", tier: "MEDIUM", regex: /\b(AIza[0-9A-Za-z\-_]{35})\b/},
     {id: "jwt", tier: "MEDIUM", regex: /\b(eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})\b/},
     {id: "env.kv", tier: "MEDIUM", regex: /^[ \t]*(?:export[ \t]+)?["']?[A-Za-z0-9_.-]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|DSN|AUTH|COOKIE|SESSION|PRIVATE)["']?[ \t]*[:=][ \t]*["']?([^\s'"]{8,})["']?/i, validate: (span, match) => isCredentialEnvName(match[0]) && !/^\$\{?[A-Za-z_]/.test(span) && shannonEntropy(span) >= 3},
-    {id: "auth.bearer", tier: "MEDIUM", regex: /\bBearer[ \t]+([A-Za-z0-9._~+/=-]{20,})\b/, nearRegex: /authorization/i, nearWindow: 80, validate: (span) => !/^\$\{?[A-Za-z_]/.test(span) && shannonEntropy(span) >= 3},
+    {id: "auth.bearer", tier: "MEDIUM", regex: /\bBearer[ \t]+([A-Za-z0-9._~+/=-]{20,})\b/, nearRegex: /authorization/i, nearWindow: 80, validate: (span) => shannonEntropy(span) >= 3},
     {id: "pii.email", tier: "MEDIUM", regex: /\b([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b/},
     {id: "pii.phone.e164", tier: "MEDIUM", regex: /(?<![\w.])(\+?[1-9]\d{0,2}[ \-.]?\(?\d{2,4}\)?[ \-.]?\d{3,4}[ \-.]?\d{3,4})(?![\w.])/, validate: (span, match) => !insideUuid(match) && span.replace(/\D/g, "").length >= 10 && !isCompactTimestamp(span) && !isParcelId(span, match)},
     {
@@ -296,6 +286,4 @@ export const SENSITIVE_PATTERNS: readonly SensitivePattern[] = [
     {id: "internal.url_private", tier: "MEDIUM", regex: /(https?:\/\/(?:localhost|127\.0\.0\.1):\d{2,5}\/[^\s)]+)/},
     {id: "legal.nda_marker", tier: "MEDIUM", regex: /\b(CONFIDENTIAL|UNDER NDA|ATTORNEY[- ]CLIENT|PRIVILEGED|DO NOT DISTRIBUTE|EYES ONLY)\b/},
     {id: "legal.named_criticism", tier: "MEDIUM", regex: /\b(incompetent|negligent|fraudulent|fraud|fired|terminated|harassed|underperforming)\b/i, nearRegex: /\b[A-Z][a-z]+ [A-Z][a-z]+\b/, nearWindow: 80},
-    {id: "internal.user_path", tier: "LOW", regex: /(\/(?:Users|home)\/[a-z][a-z0-9_\-]+\/[^\s)]*)/},
-    {id: "hygiene.todo", tier: "LOW", regex: /\b(TODO\([^)]+\))/},
 ];

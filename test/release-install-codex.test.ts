@@ -135,9 +135,6 @@ function brokenCrossSkillReferences(
     const failures: string[] = [];
     for (const skill of skills) {
         const prose = readFileSync(join(skillsDir, skill, "SKILL.md"), "utf8");
-        if (prose.includes("/.codex/skills/parax/codex-marketplace/")) {
-            failures.push(`${skill} still points to the legacy Codex marketplace`);
-        }
         for (const match of prose.matchAll(
             /\$\{PARAX_SKILLS_ROOT:-([^`\n]+?)\}\/(parax-[^/\s`]+)\/SKILL\.md/g,
         )) {
@@ -149,32 +146,6 @@ function brokenCrossSkillReferences(
         }
     }
     return failures;
-}
-
-/**
- * 读取旧版 Codex 插件注册状态
- * @param cwd 命令工作目录
- * @returns 插件和市场是否仍存在
- */
-function legacyRegistrations(cwd: string): {plugin: boolean; marketplace: boolean} {
-    const plugins = run(["codex", "plugin", "list", "--json"], cwd, isolatedEnv());
-    const marketplaces = run(
-        ["codex", "plugin", "marketplace", "list", "--json"],
-        cwd,
-        isolatedEnv(),
-    );
-    expect(plugins.exitCode, plugins.stderr).toBe(0);
-    expect(marketplaces.exitCode, marketplaces.stderr).toBe(0);
-    const installed = (JSON.parse(plugins.stdout) as {
-        installed?: Array<{pluginId?: unknown}>;
-    }).installed ?? [];
-    const listed = (JSON.parse(marketplaces.stdout) as {
-        marketplaces?: Array<{name?: unknown}>;
-    }).marketplaces ?? [];
-    return {
-        plugin: installed.some((row) => row.pluginId === "parax@parax-local"),
-        marketplace: listed.some((row) => row.name === "parax-local"),
-    };
 }
 
 beforeAll(() => {
@@ -352,7 +323,6 @@ describe("release archive installation selects Codex", () => {
         expect(namesAfterRepair).toEqual(namesBeforeRepair);
         expect(repairDoctorResult.exitCode, `${repairDoctorResult.stdout}\n${repairDoctorResult.stderr}`)
             .toBe(0);
-        expect(repairDoctorResult.stdout).toContain("Codex legacy plugin registration absent");
         expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI hooks configured 9/9");
         expect(repairDoctorResult.stdout).toContain("HEALTHY");
     });
@@ -404,40 +374,10 @@ describe("release archive installation selects Codex", () => {
         expect(plan).not.toContain("/parax:plan");
         expect(metadata).toContain("display_name: \"ParaX Plan\"");
         expect(metadata).toContain("default_prompt: \"Use $parax-plan for this task.\"");
-        expect(brokenCrossSkillReferences(canonicalRoot, skills, exposedRoot)).toEqual([]);
-    });
-
-    test("setup removes every legacy discovery source and leaves package sources clean", () => {
-        const registrations = legacyRegistrations(sandbox);
-        expect(registrations).toEqual({plugin: false, marketplace: false});
-        expect(existsSync(join(env.CODEX_HOME, "skills", "parax"))).toBe(false);
-        expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
-        expect(existsSync(join(home, ".parax", "runtimes", "codex", "codex-marketplace"))).toBe(false);
         expect(existsSync(join(installedPackage, ".agents"))).toBe(false);
-    });
-
-    test("the cross-Skill path guard rejects a legacy marketplace path", () => {
-        const canonicalRoot = join(home, ".parax", "runtimes", "codex", "codex-skills");
-        const skillPath = join(canonicalRoot, "parax-autoplan", "SKILL.md");
-        const source = readFileSync(skillPath, "utf8");
-        const current = `\${PARAX_SKILLS_ROOT:-${join(env.CODEX_HOME, "skills")}}/parax-plan-review/SKILL.md`;
-        const former = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills/parax/codex-marketplace/plugins/parax/skills}/plan-review/SKILL.md";
-        expect(source).toContain(current);
-        writeFileSync(skillPath, source.replace(current, former));
-        try {
-            const mutated = readFileSync(skillPath, "utf8");
-            expect(mutated).not.toContain(current);
-            expect(brokenCrossSkillReferences(
-                canonicalRoot,
-                ["parax-autoplan"],
-                join(env.CODEX_HOME, "skills"),
-            )).toEqual(["parax-autoplan still points to the legacy Codex marketplace"]);
-            writeFileSync(skillPath, source.replace(current, "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan-review/SKILL.md"));
-            expect(brokenCrossSkillReferences(canonicalRoot, ["parax-autoplan"], join(env.CODEX_HOME, "skills")))
-                .toEqual(["parax-autoplan uses the wrong Codex Skill root: $HOME/.codex/skills"]);
-        } finally {
-            writeFileSync(skillPath, source);
-        }
+        const source = readFileSync(join(canonicalRoot, "parax-autoplan", "SKILL.md"), "utf8");
+        expect(source).toContain(`\${PARAX_SKILLS_ROOT:-${join(env.CODEX_HOME, "skills")}}/parax-plan-review/SKILL.md`);
+        expect(brokenCrossSkillReferences(canonicalRoot, skills, exposedRoot)).toEqual([]);
     });
 
     test("Codex selection creates no Claude runtime Skills or settings", () => {
@@ -483,7 +423,7 @@ describe("release archive installation selects Codex", () => {
         const projects = join(paths.PARAX_STATE_ROOT, "projects");
         writeFileSync(state, "data");
         mkdirSync(projects, {recursive: true});
-        const records = ["slug-cache", "codex-hooks", "chromium-profile"].map(name => join(paths.PARAX_STATE_ROOT, name));
+        const records = ["slug-cache", "codex-hooks"].map(name => join(paths.PARAX_STATE_ROOT, name));
         for (const dir of records) {
             mkdirSync(dir, {recursive: true});
         }

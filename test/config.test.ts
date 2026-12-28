@@ -15,8 +15,8 @@ import {readExternalRoutes} from "../lib/agents/routes";
 import {prepareAgentCatalog, readAgentCatalog} from "../lib/agents/catalog";
 import {withParaxDb, withParaxDbReadOnly} from "../lib/db";
 import {getConfigValue, resolveGet, validateSet} from "../lib/config/settings.ts";
-import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../bin/parax-config.ts";
-import {applyConfigChanges, resolveConfigMenuSpecs} from "../lib/config/store.ts";
+import {CONFIG_SUBCOMMANDS} from "../bin/parax-config.ts";
+import {applyConfigChanges, currentConfigMenuSpecs} from "../lib/config/store.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -50,7 +50,7 @@ describe("parax-config branch naming", () => {
         expect(validateSet("branch_naming_default", "ask")).toBeNull();
         expect(validateSet("branch_naming_default", "smart")).toBeNull();
         expect(validateSet("branch_naming_default", "conventional")).not.toBeNull();
-        expect(resolveConfigMenuSpecs({})
+        expect(currentConfigMenuSpecs(ROOT, {PARAX_STATE_ROOT: join(tmpdir(), `parax-config-defaults-${crypto.randomUUID()}`)})
             .find(({key}) => key === "branch_naming_default"))
             .toMatchObject({
                 current: "ask",
@@ -175,15 +175,9 @@ esac`, {mode: 0o755});
         return {state, env, calls, cache, run};
     }
 
-    test("eleven commands accept the published positional placeholders", () => {
+    test("publishes eleven config commands", () => {
         expect(CONFIG_SUBCOMMANDS).toEqual(["get", "set", "reset", "list", "defaults", "is-set", "careful-patterns",
             "show", "review", "refresh", "concurrency"]);
-        for (const cmd of ["show", "review", "refresh", "concurrency"]) {
-            expect(parseConfigArgv([cmd, "$@"], {allowPlaceholders: true}).ok).toBe(true);
-        }
-        for (const argv of [["show", "--agent", "<H>"], ["review", "<H>", "<T>"], ["refresh", "<H>"], ["concurrency", "<N>"]]) {
-            expect(parseConfigArgv(argv, {allowPlaceholders: true}).ok).toBe(true);
-        }
     });
 
     test("recovery and external reviews track explicit defaults until reset", () => {
@@ -196,10 +190,10 @@ esac`, {mode: 0o755});
                 expect(JSON.parse(run(0, "list"))).toContainEqual({key, value: initial, source: "set"});
                 run(0, "reset", key);
                 expect(run(0, "is-set", key)).toBe("false");
-                const specs = resolveConfigMenuSpecs({[key]: value});
+                applyConfigChanges([{action: "set", key, label: key, value, previous: initial}], env);
+                const specs = currentConfigMenuSpecs(ROOT, env).filter(row => row.scope === "global" && row.action === "set");
                 expect(specs).toHaveLength(7);
                 expect(specs.find(row => row.key === key)).toMatchObject({current: value, source: "set"});
-                applyConfigChanges([{action: "set", key, label: key, value, previous: initial}], env);
                 expect(getConfigValue(key, env)).toBe(value);
             }
             run(0, "concurrency", "8");

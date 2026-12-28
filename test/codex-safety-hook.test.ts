@@ -2,7 +2,7 @@
  * @fileoverview 验证 Codex safety Hook 的会话激活、一次性确认和冻结边界
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {basename, join} from "node:path";
@@ -295,6 +295,62 @@ function approve(token: string): void {
 }
 
 describe("Codex careful hook", () => {
+    test("keeps Careful session and approval files private", () => {
+        const dir = sessionDirectory();
+        mkdirSync(dir, {recursive: true});
+        chmodSync(dir, 0o755);
+        enable();
+        approve(pending("git reset --hard HEAD~1").token);
+        if (!WINDOWS) {
+            expect(statSync(dir).mode & 0o777).toBe(0o700);
+            for (const name of ["careful", "pending.json", "approved"]) {
+                expect(statSync(join(dir, name)).mode & 0o777).toBe(0o600);
+            }
+        }
+    });
+
+    test("refuses a linked Careful session directory without touching its target", () => {
+        const external = join(sandbox, "external");
+        mkdirSync(external);
+        chmodSync(external, 0o755);
+        mkdirSync(join(stateRoot, "codex-hooks", "sessions"), {recursive: true});
+        symlinkSync(external, sessionDirectory(), "junction");
+        const result = output(preTool("session-a", "Bash", `bun "${SAFETY_CLI}" careful-enable`));
+        expect(result).toMatchObject({decision: "block"});
+        expect(readdirSync(external)).toEqual([]);
+        if (!WINDOWS) {
+            expect(statSync(external).mode & 0o777).toBe(0o755);
+        }
+    });
+
+    test.each(["approval", "retry"])("refuses a linked Careful session directory on %s", action => {
+        const command = "git reset --hard HEAD~1";
+        enable();
+        const {token} = pending(command);
+        if (action === "retry") {
+            approve(token);
+        }
+        const external = join(sandbox, "external");
+        renameSync(sessionDirectory(), external);
+        symlinkSync(external, sessionDirectory(), "junction");
+        const attempt = action === "retry" ? command : `bun "${SAFETY_CLI}" careful-approve ${token}`;
+        expect(output(preTool("session-a", "Bash", attempt))).toMatchObject({decision: "block"});
+        expect(JSON.parse(readFileSync(join(external, "pending.json"), "utf8"))).toEqual({command, token});
+        expect(existsSync(join(external, "approved"))).toBe(action === "retry");
+    });
+
+    test.each(["careful", "pending.json", "approved"])("refuses linked Careful state: %s", name => {
+        const command = "git reset --hard HEAD~1";
+        enable();
+        approve(pending(command).token);
+        const path = join(sessionDirectory(), name);
+        const external = join(sandbox, "external");
+        writeFileSync(external, readFileSync(path));
+        rmSync(path);
+        symlinkSync(external, path, "file");
+        expect(output(preTool("session-a", "Bash", command))).toMatchObject({decision: "block"});
+    });
+
     test("confirms activation natively and isolates other sessions", () => {
         expect(output(preTool("session-a", "Bash", "git reset --hard HEAD~1"))).toEqual({});
         enable();
@@ -550,7 +606,7 @@ describe("Codex careful hook", () => {
         for (const cwd of [42, ""]) {
             const result = output({...preTool("session-a", "Bash", "custom command"), cwd}, {PARAX_PROJECT_SLUG: ""});
             expect(result.decision).toBe("block");
-            expect(String(result.reason)).toContain("Project rule matched: custom command");
+            expect(String(result.reason)).toContain("Custom rule matched: custom command");
         }
     });
 

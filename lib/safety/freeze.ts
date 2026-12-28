@@ -74,19 +74,13 @@ export function freezeStatePath(
  * @returns 规范边界或空值
  */
 function parseFreezeBoundary(content: string): string | null {
-    if (
-        content.length < 3
-        || !content.endsWith("\n")
-        || content.endsWith("\n\n")
-    ) {
+    if (!content.endsWith("\n")) {
         return null;
     }
     const boundary = content.slice(0, -1);
     const directory = resolve(boundary);
     if (
         directory === parse(directory).root
-        || !boundary.endsWith("/")
-        || !isAbsolute(boundary)
         || /[\0\r\n]/.test(boundary)
         || `${directory}/` !== boundary
     ) {
@@ -173,7 +167,7 @@ function canonicalFreezeBoundary(requested: string, cwd: string): string {
     if (physical === parse(physical).root) {
         throw new Error("Freeze directory cannot be the filesystem root");
     }
-    const boundary = `${physical.replace(/\/+$/, "")}/`;
+    const boundary = `${physical}/`;
     if (Buffer.byteLength(`${boundary}\n`) > MAX_FREEZE_BOUNDARY_BYTES || parseFreezeBoundary(`${boundary}\n`) === null) {
         throw new Error("Freeze directory cannot be represented as canonical state");
     }

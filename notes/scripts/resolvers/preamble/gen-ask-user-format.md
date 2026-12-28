@@ -83,8 +83,8 @@ Codex 的普通题在正文解释背景、选错的后果、取舍和适用的�
 免费测试：
 
 - `test/gen-ask-user-format.test.ts`、`test/resolver-ask-user-format.test.ts`、`test/preamble-assembly.test.ts`：两份指南、三家宿主规则与前言层级。
-- `test/auq-format-checks.test.ts`、`test/auq-invocation-helpers.test.ts`：首题工具输入、逐项评分和选项文字。
-- `test/auq-fallback-hook.test.ts`、`test/auq-harness-audit.test.ts`、`test/hermetic-wiring.test.ts`、`test/touchfiles.test.ts`：失败提示、入口覆盖、环境隔离与选测。
+- `test/auq-format-checks.test.ts`：首题工具输入、逐项评分和选项文字。
+- `test/auq-fallback-hook.test.ts`、`test/hermetic-wiring.test.ts`、`test/touchfiles.test.ts`：失败提示、入口覆盖、环境隔离与选测。
 
 付费测试须另行批准，本单不运行：
 

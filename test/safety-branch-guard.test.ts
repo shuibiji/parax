@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 
 import {
     DEFAULT_PROTECTED_BRANCHES,
-    isProtectedBranch,
+    protectionStatus,
     suggestBranchName,
     suggestSmartBranchName,
     validateBranchName,
@@ -22,15 +22,15 @@ describe("protected branch guard", () => {
             "test",
         ]);
         for (const branch of DEFAULT_PROTECTED_BRANCHES) {
-            expect(isProtectedBranch(
+            expect(protectionStatus(
                 branch,
                 "trunk",
                 DEFAULT_PROTECTED_BRANCHES,
             )).toBe(true);
         }
-        expect(isProtectedBranch("trunk", "trunk", DEFAULT_PROTECTED_BRANCHES))
+        expect(protectionStatus("trunk", "trunk", DEFAULT_PROTECTED_BRANCHES))
             .toBe(true);
-        expect(isProtectedBranch(
+        expect(protectionStatus(
             "release/2.0",
             "trunk",
             [...DEFAULT_PROTECTED_BRANCHES, "release/*"],
@@ -38,30 +38,33 @@ describe("protected branch guard", () => {
     });
 
     test("does not protect descendants of an exact protected name", () => {
-        expect(isProtectedBranch("test/fixture", "main", DEFAULT_PROTECTED_BRANCHES))
+        expect(protectionStatus("test/fixture", "main", DEFAULT_PROTECTED_BRANCHES))
             .toBe(false);
-        expect(isProtectedBranch("developer/tools", "main", DEFAULT_PROTECTED_BRANCHES))
+        expect(protectionStatus("developer/tools", "main", DEFAULT_PROTECTED_BRANCHES))
             .toBe(false);
     });
 
     test("matches only complete branch patterns", () => {
-        expect(isProtectedBranch("release/2.0", "main", ["release/*"])).toBe(true);
-        expect(isProtectedBranch("release-candidate", "main", ["release/*"])).toBe(false);
-        expect(isProtectedBranch("develop", "main", ["develop"])).toBe(true);
+        expect(protectionStatus("release/2.0", "main", ["release/*"])).toBe(true);
+        expect(protectionStatus("release-candidate", "main", ["release/*"])).toBe(false);
+        expect(protectionStatus("release-candidate", null, ["release/*"])).toBeNull();
+        expect(protectionStatus("develop", "main", ["develop"])).toBe(true);
     });
 });
 
 describe("branch name suggestions", () => {
     test("uses conventional typed names as the smart fallback", () => {
-        expect(suggestBranchName({
+        expect(suggestSmartBranchName({
+            observedBranches: [],
             type: "feat",
             slug: "checkout flow",
-        })).toBe("feat/checkout-flow");
-        expect(suggestBranchName({
+        }).name).toBe("feat/checkout-flow");
+        expect(suggestSmartBranchName({
+            observedBranches: [],
             type: "fix",
             slug: "login timeout",
             ticket: "PROJ-42",
-        })).toBe("fix/PROJ-42-login-timeout");
+        }).name).toBe("fix/PROJ-42-login-timeout");
     });
 
     test("uses an explicit project template without adding a prefix", () => {

@@ -12,20 +12,6 @@ import {countBranchReviews} from "../lib/services/review-log.ts";
 import {listRecentPlanDirections} from "../lib/services/plan-direction.ts";
 
 /**
- * 输出最近三份方向的编号
- * @param slug 项目代号
- */
-function directions(slug: string): number {
-    try {
-        console.log(`Direction files: ${JSON.stringify(listRecentPlanDirections(slug))}`);
-        return 0;
-    } catch (error) {
-        console.error((error as Error).message);
-        return 1;
-    }
-}
-
-/**
  * 按顺序读取恢复资料，保留各项独立的结果和错误
  */
 function main(): number {
@@ -61,7 +47,12 @@ function main(): number {
             code = 1;
         }
     }
-    code = directions(slug) || code;
+    try {
+        console.log(`Direction files: ${JSON.stringify(listRecentPlanDirections(slug))}`);
+    } catch (error) {
+        console.error((error as Error).message);
+        code = 1;
+    }
     const git = spawnSync("git", ["branch", "--show-current"], {encoding: "utf8", env: {...process.env, LANGUAGE: "C"}});
     let branch: string | undefined;
     let gitCode = 0;

@@ -15,6 +15,7 @@ import {homedir} from "node:os";
 import {dirname, join, sep} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser/browser-chromium.ts";
+import {compareVersionStrings, VERSION_PATTERN} from "../lib/services/version.ts";
 import {inspectClaudeRecovery} from "../lib/recovery/claude-recovery.ts";
 import {inspectCodexHooks, isOwnedCodexSkill} from "../lib/platform/codex-hooks.ts";
 import {readExternalRoutes} from "../lib/agents/routes.ts";
@@ -22,16 +23,6 @@ import {type AgentName, runtimeBinEnv} from "../lib/agents/driver.ts";
 import {codexChildEnv} from "../lib/agents/codex.ts";
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {codexSkillsRoot, hostConfigRoot, readRoutingInstructions, routingInstructionPath} from "../lib/platform/skill-routing-files.ts";
-import {
-    codexPluginId,
-    codexPluginPaths,
-    legacyCodexPluginIdentity,
-    legacyCodexRuntimeRoot,
-    listCodexMarketplaces,
-    listInstalledCodexPlugins,
-    marketplaceMatches,
-    pluginMatches,
-} from "../lib/platform/codex-plugin.ts";
 import {
     agyPluginRoot,
     codexHomeDir,
@@ -189,44 +180,23 @@ function canonicalRoot(state: HostState): string {
 }
 
 /**
- * 返回 Claude Code 插件暴露技能的目录
- *
- * @returns Claude Code 插件技能根目录
- */
-function claudeSkillsRoot(): string {
-    return join(CLAUDE_PLUGIN_ROOT, "skills");
-}
-
-/**
- * 返回技能在持久运行时中的规范目录
- *
- * @param state 宿主状态
- * @param skill 预期技能
- * @returns 技能规范目录
- */
-function expectedCanonical(state: HostState, skill: ExpectedSkill): string {
-    return join(canonicalRoot(state), skill.externalName);
-}
-
-/**
  * 按 Setup 的降级规则核对归属标记和包版本
  * @param state 宿主状态
- * @param root 受管运行时目录
  * @param markerVersion 归属标记中的版本
  */
-function inspectDowngrade(state: HostState, root: string, markerVersion: string): string | undefined {
+function inspectDowngrade(state: HostState, markerVersion: string): string | undefined {
     let installed: unknown;
     try {
-        const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as PackageMetadata;
+        const pkg = JSON.parse(readFileSync(join(state.root, "package.json"), "utf8")) as PackageMetadata;
         installed = pkg.version;
-        if (root === state.root && pkg.name !== PARAX_PACKAGE_NAME) {
+        if (pkg.name !== PARAX_PACKAGE_NAME) {
             fail(`${state.host.displayName} runtime package.json name must be ${PARAX_PACKAGE_NAME}`, true);
         }
     } catch {
         // 缺失或损坏的清单仍可凭有效标记修复
     }
     for (const version of [markerVersion, installed]) {
-        if (typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version) && Bun.semver.order(version, packageVersion) > 0) {
+        if (typeof version === "string" && VERSION_PATTERN.test(version) && compareVersionStrings(version, packageVersion) > 0) {
             blockRepair(state, `${state.host.displayName} runtime version ${version} is newer than ${packageVersion}`);
             break;
         }
@@ -248,12 +218,13 @@ function inspectRuntimeAssets(state: HostState): void {
     let healthy = 0;
     for (const asset of assets) {
         const path = join(state.root, asset);
-        if (!pathEntryExists(path)) {
-            fail(`${state.host.displayName} runtime asset missing: ${asset}`, true);
-            continue;
-        }
         try {
-            if (lstatSync(path).isSymbolicLink()) {
+            const entry = lstatSync(path, {throwIfNoEntry: false});
+            if (!entry) {
+                fail(`${state.host.displayName} runtime asset missing: ${asset}`, true);
+                continue;
+            }
+            if (entry.isSymbolicLink()) {
                 fail(`${state.host.displayName} runtime asset is not durable: ${asset}`, true);
                 continue;
             }
@@ -351,57 +322,6 @@ function inspectClaudePlugin(state: HostState): void {
 }
 
 /**
- * 检查旧版 Codex 插件和递归运行时是否已经移除
- * @param state Codex 宿主状态
- */
-function inspectLegacyCodexInstallation(state: HostState): void {
-    const identity = legacyCodexPluginIdentity(packageVersion);
-    const legacyRoot = legacyCodexRuntimeRoot();
-    const paths = codexPluginPaths(legacyRoot, identity);
-    const codexEnv = hostEnvironment("codex");
-    const legacy = readRuntimeOwnership(legacyRoot);
-    if (legacy?.host === "codex") {
-        inspectDowngrade(state, legacyRoot, legacy.version);
-        fail(`Codex legacy recursive runtime remains: ${legacyRoot}`, Boolean(codexEnv) || !existsSync(paths.marketplaceRoot));
-    } else if (pathEntryExists(legacyRoot)) {
-        warn(`Unmanaged directory at ${legacyRoot} was preserved`);
-    } else {
-        pass("Codex legacy recursive runtime absent");
-    }
-    if (!codexEnv) {
-        warn("Codex CLI not detected; install codex manually to check legacy plugin registrations");
-        return;
-    }
-
-    try {
-        const marketplace = listCodexMarketplaces(ROOT, codexEnv)
-            .find((row) => row.name === identity.marketplace);
-        if (marketplace) {
-            if (marketplaceMatches(marketplace, paths, identity)) {
-                fail(`Codex legacy marketplace remains: ${identity.marketplace}`, true);
-            } else {
-                blockRepair(state, `Codex foreign marketplace conflict: ${identity.marketplace}`);
-            }
-        }
-        const pluginId = codexPluginId(identity);
-        const plugin = listInstalledCodexPlugins(ROOT, codexEnv, identity.marketplace)
-            .find((row) => row.pluginId === pluginId);
-        if (plugin) {
-            if (pluginMatches(plugin, paths, identity)) {
-                fail(`Codex legacy plugin remains: ${pluginId}`, true);
-            } else {
-                blockRepair(state, `Codex foreign plugin conflict: ${pluginId}`);
-            }
-        }
-        if (!marketplace && !plugin) {
-            pass("Codex legacy plugin registration absent");
-        }
-    } catch (error) {
-        blockRepair(state, `Codex plugin registry cannot be inspected: ${(error as Error).message}`);
-    }
-}
-
-/**
  * 检查宿主技能、链接与生成产物
  *
  * @param state 宿主状态
@@ -413,7 +333,7 @@ function inspectSkills(state: HostState): void {
         && typeof state.host.generation.metadataFormat === "string";
 
     for (const skill of state.expectedSkills) {
-        const canonical = expectedCanonical(state, skill);
+        const canonical = join(canonicalRoot(state), skill.externalName);
         const canonicalSkillFile = join(canonical, "SKILL.md");
         let canonicalHealthy = true;
         if (!existsSync(canonicalSkillFile)) {
@@ -449,7 +369,7 @@ function inspectSkills(state: HostState): void {
                     canonicalHealthy = false;
                 }
             }
-            const exposed = join(claudeSkillsRoot(), skill.externalName);
+            const exposed = join(CLAUDE_PLUGIN_ROOT, "skills", skill.externalName);
             if (!existsSync(join(exposed, "SKILL.md"))) {
                 fail(
                     `${state.host.displayName} exposed skill missing: ${skill.externalName}/SKILL.md`,
@@ -705,13 +625,8 @@ function inspectClaudeRecoveryState(): void {
  * @param state Codex 宿主状态
  */
 function inspectCodexHookConfiguration(state: HostState): void {
-    const legacyRuntime = legacyCodexRuntimeRoot();
     try {
-        const inspection = inspectCodexHooks(
-            state.root,
-            CODEX_HOME,
-            [legacyRuntime],
-        );
+        const inspection = inspectCodexHooks(state.root, CODEX_HOME);
         const summary = `OpenAI Codex CLI hooks configured ${inspection.expected}/${inspection.total}`;
         if (inspection.expected === inspection.total && inspection.owned === inspection.total) {
             pass(summary);
@@ -791,7 +706,7 @@ function inspectOwnedHost(state: HostState): void {
     if (owner !== PARAX_PACKAGE_NAME) {
         fail(`${state.host.displayName} ${RUNTIME_OWNERSHIP_FILE} package must be ${PARAX_PACKAGE_NAME}`, true);
     }
-    const version = inspectDowngrade(state, state.root, marker);
+    const version = inspectDowngrade(state, marker);
     if (version !== marker) {
         fail(`${state.host.displayName} runtime package.json version ${version ?? "unknown"} differs from ownership marker version ${marker}`, true);
     } else if (version === packageVersion) {
@@ -810,7 +725,6 @@ function inspectOwnedHost(state: HostState): void {
         inspectClaudePlugin(state);
         inspectClaudeHooks(state);
     } else {
-        inspectLegacyCodexInstallation(state);
         inspectCodexHookConfiguration(state);
     }
 }
@@ -859,7 +773,7 @@ function inspectUnownedHost(state: HostState): void {
                 continue;
             }
             const source = linkedSource(target);
-            if (source === legacyRoot || source?.startsWith(`${legacyRoot}${sep}`)) {
+            if (source === legacyRoot || source?.startsWith(`${legacyRoot}${sep}`) || isLegacyParaxSkill(target)) {
                 remnants++;
             } else {
                 conflicts++;
@@ -868,9 +782,6 @@ function inspectUnownedHost(state: HostState): void {
         }
         hookRemnants = legacyClaudeHooks(state.root).count;
     } else {
-        const legacyRuntime = legacyCodexRuntimeRoot();
-        const legacy = !state.rootExists ? readRuntimeOwnership(legacyRuntime) : null;
-        const migratable = legacy?.host === "codex";
         const canonicalSkillsRoot = join(state.root, HOST_DIR.CODEX_SKILLS);
         for (const skill of state.expectedSkills) {
             const target = join(CODEX_SKILLS_DIR, skill.externalName);
@@ -878,7 +789,7 @@ function inspectUnownedHost(state: HostState): void {
                 continue;
             }
             const source = linkedSource(target);
-            if (isOwnedCodexSkill(target, null) || (!migratable && source === join(canonicalSkillsRoot, skill.externalName))) {
+            if (source === join(canonicalSkillsRoot, skill.externalName)) {
                 remnants++;
             } else {
                 conflicts++;
@@ -886,62 +797,15 @@ function inspectUnownedHost(state: HostState): void {
             }
         }
 
-        const identity = legacyCodexPluginIdentity(packageVersion);
-        const paths = codexPluginPaths(legacyRuntime, identity);
-        const codexEnv = hostEnvironment("codex");
-        if (codexEnv && (state.rootExists || migratable || pathEntryExists(paths.configFile))) {
-            try {
-                const marketplace = listCodexMarketplaces(ROOT, codexEnv)
-                    .find((row) => row.name === identity.marketplace);
-                if (marketplace) {
-                    if (marketplaceMatches(marketplace, paths, identity)) {
-                        remnants++;
-                    } else {
-                        conflicts++;
-                        fail(`Codex foreign marketplace conflict: ${identity.marketplace}`);
-                    }
-                }
-                const pluginId = codexPluginId(identity);
-                const plugin = listInstalledCodexPlugins(ROOT, codexEnv, identity.marketplace)
-                    .find((row) => row.pluginId === pluginId);
-                if (plugin) {
-                    if (pluginMatches(plugin, paths, identity)) {
-                        remnants++;
-                    } else {
-                        conflicts++;
-                        fail(`Codex foreign plugin conflict: ${pluginId}`);
-                    }
-                }
-            } catch (error) {
-                if (state.rootExists || migratable) {
-                    conflicts++;
-                    fail(`Codex plugin registry cannot be inspected: ${(error as Error).message}`);
-                } else {
-                    warn(`Codex plugin registry could not be checked: ${(error as Error).message}`);
-                }
-            }
-        } else if (!codexEnv && (state.rootExists || pathEntryExists(paths.configFile))) {
-            warn("Codex CLI not detected; install codex manually to check legacy plugin registrations");
-        }
         try {
-            hookRemnants = inspectCodexHooks(
-                state.root,
-                CODEX_HOME,
-                [legacyRuntime],
-            ).owned;
+            hookRemnants = inspectCodexHooks(state.root, CODEX_HOME).owned;
         } catch (error) {
-            if (state.rootExists || migratable) {
+            if (state.rootExists) {
                 conflicts++;
                 fail(`Codex hooks are invalid: ${(error as Error).message}`);
             } else {
                 warn(`Codex hooks could not be inspected: ${(error as Error).message}`);
             }
-        }
-        if (migratable) {
-            inspectDowngrade(state, legacyRuntime, legacy.version);
-            const canRemove = !existsSync(paths.marketplaceRoot) || Boolean(codexEnv);
-            fail(`Codex legacy recursive runtime remains: ${legacyRuntime}`, conflicts === 0 && canRemove);
-            return;
         }
     }
 
@@ -951,11 +815,7 @@ function inspectUnownedHost(state: HostState): void {
             fail("owned hooks remain without an owned runtime");
         }
         if (remnants > 0) {
-            let message = "Codex plugin or legacy skill registrations remain without an owned runtime";
-            if (state.host.name === "claude") {
-                message = "skill links remain without an owned runtime";
-            }
-            fail(message);
+            fail("skill links remain without an owned runtime");
         }
     }
 
@@ -1046,11 +906,6 @@ function main(): void {
         process.exit(2);
     }
 
-    const configNames = ALL_HOST_CONFIGS.map(({name}) => name);
-    if (!configNames.includes("claude") || !configNames.includes("codex") || !configNames.includes("agy")) {
-        throw new Error("registered host configuration is incomplete");
-    }
-
     const states = ALL_HOST_CONFIGS.map((host): HostState => {
         const root = runtimeRoot(host);
         const marker = readRuntimeOwnership(root);
@@ -1088,7 +943,7 @@ function main(): void {
                 AGY_PLUGIN_ROOT = agyPluginRoot();
             }
         } catch (error) {
-            if (state.marker || (state.host.name === "codex" && isOwnedRuntimeRoot(legacyCodexRuntimeRoot(), "codex"))) {
+            if (state.marker) {
                 invalidRepairRoot = true;
             }
             fail(`${state.host.displayName} inspection failed: ${(error as Error).message}`);

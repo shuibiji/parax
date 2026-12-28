@@ -15,7 +15,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {lifecyclePath} from "./helpers/lifecycle-isolation.ts";
-import {resolveConfigMenuSpecs} from "../lib/config/store.ts";
+import {applyConfigChanges, currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {resolveGet, validateSet} from "../lib/config/settings.ts";
 import {isApiRecoveryEnabled} from "../lib/recovery/recovery.ts";
 import {isProcessAlive} from "../lib/platform/process.ts";
@@ -44,7 +44,7 @@ describe("Claude recovery public configuration", () => {
                 hook_event_name: "UserPromptExpansion", session_id: "manual", cwd: home,
                 permission_mode: "default", transcript_path: join(home, "transcript.jsonl"),
                 expansion_type: "slash_command", command_source: "plugin", command_name: "parax:implement",
-            }, env)).toEqual({action: "supervised-handoff"});
+            }, env).output).toBeUndefined();
             expect(existsSync(recoveryPaths(env).root)).toBe(false);
         } finally {
             rmSync(home, {recursive: true, force: true});
@@ -57,7 +57,7 @@ describe("Claude recovery public configuration", () => {
         expect(validateSet("api_recovery_enabled", "false")).toBeNull();
         expect(validateSet("api_recovery_enabled", "yes")).toContain("allowed: true | false");
 
-        const spec = resolveConfigMenuSpecs({})
+        const spec = currentConfigMenuSpecs(ROOT, {PARAX_STATE_ROOT: join(tmpdir(), `parax-recovery-defaults-${crypto.randomUUID()}`)})
             .find(({key}) => key === "api_recovery_enabled");
         expect(spec).toMatchObject({
             key: "api_recovery_enabled",
@@ -69,11 +69,17 @@ describe("Claude recovery public configuration", () => {
     });
 
     test("the interactive recovery setting has a display label and respects the stored value", () => {
-        const spec = resolveConfigMenuSpecs({api_recovery_enabled: "false"})
-            .find(({key}) => key === "api_recovery_enabled");
-        expect(spec).toMatchObject({current: "false", source: "set"});
-        expect(spec?.label.trim()).toBeTruthy();
-        expect(spec?.label).not.toBe("api_recovery_enabled");
+        const home = mkdtempSync(join(tmpdir(), "parax-recovery-menu-"));
+        try {
+            const env = {PARAX_STATE_ROOT: home};
+            applyConfigChanges([{key: "api_recovery_enabled", action: "set", label: "Recovery", previous: "true", value: "false"}], env);
+            const spec = currentConfigMenuSpecs(home, env).find(({key}) => key === "api_recovery_enabled");
+            expect(spec).toMatchObject({current: "false", source: "set"});
+            expect(spec?.label.trim()).toBeTruthy();
+            expect(spec?.label).not.toBe("api_recovery_enabled");
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
     });
 });
 
@@ -206,13 +212,6 @@ describe("Claude recovery lifecycle ownership", () => {
         expect(runtime.indexOf("resolveRuntimeDependencies()")).toBeLessThan(runtime.indexOf("copyHostRuntimeAssets(host"));
     });
 
-    test("Doctor checks recovery workers and plugin Hook registration", () => {
-        const doctor = source("bin/parax-doctor.ts");
-        expect(doctor).toContain("inspectClaudeRecovery");
-        expect(doctor).toContain("Claude API recovery state");
-        expect(doctor).toContain("inspectClaudeHooks(state)");
-    });
-
     test("Doctor reports malformed recovery state without changing it", () => {
         const home = mkdtempSync(join(tmpdir(), "parax-recovery-doctor-"));
         const stateRoot = join(home, ".parax");
@@ -252,11 +251,11 @@ describe("Claude recovery lifecycle ownership", () => {
     test("Uninstall stops only verified recovery workers before state removal", () => {
         const uninstall = source("bin/parax-uninstall.ts");
         expect(uninstall).toContain("inspectClaudeRecovery");
-        const stop = uninstall.indexOf("stopAllClaudeRecoveryWorkers()");
+        const stop = uninstall.indexOf("!agyOnly && !stopRecoveryWorkers()");
         const removal = uninstall.indexOf("rmSync(target");
         expect(stop).toBeGreaterThan(-1);
         expect(stop).toBeLessThan(removal);
-        expect(uninstall.slice(stop, removal)).toContain("recoveryStop.refused > 0");
+        expect(uninstall.slice(0, stop)).toContain("recoveryStop.refused > 0");
     });
 
     test("the bilingual README states scope default and hard-hang boundary", () => {

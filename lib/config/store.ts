@@ -50,7 +50,7 @@ export function applyConfigChanges(
     batch?: ConfigMenuBatch,
 ) {
     for (const change of changes) {
-        if (!isKnownKey(change.key)) {
+        if (change.action === "reset" && !isKnownKey(change.key)) {
             throw new Error(`config: unknown key "${change.key}"`);
         }
         if (change.action === "set") {
@@ -86,7 +86,7 @@ export function resolveList(
  * 按清单编号解析枚举键的值和显式来源
  * @param stored 已存配置
  */
-export function resolveConfigMenuSpecs(stored: Record<string, string>): ConfigMenuSpec[] {
+function resolveConfigMenuSpecs(stored: Record<string, string>): ConfigMenuSpec[] {
     return CONFIG_ITEMS.flatMap<ConfigMenuSpec>((item, index) => "default" in item ? [{
         number: index + 1, key: item.key, scope: "global", action: "set", label: item.label,
         current: resolveGet(stored, item.key)!, defaultValue: item.default,
@@ -254,7 +254,7 @@ type SettingChange = {key: string; action: "reset"} | {key: string; action: "set
  */
 export function saveChanges(changes: readonly SettingChange[], env = process.env, batch?: ConfigMenuBatch) {
     const checkedBase = batch?.project ? validateProjectChange(batch.project, env, true) : undefined;
-    const saveConcurrency = batch?.concurrency === undefined ? undefined : setMaxConcurrency(null, batch.concurrency);
+    const saveConcurrency = batch?.concurrency === undefined ? undefined : setMaxConcurrency(batch.concurrency);
     const root = paraxStateRoot(env);
     const reviews = batch?.reviews ?? [];
     const prepared = batch?.catalogs ?? [];

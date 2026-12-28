@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {parseAgentArgv} from "../bin/parax-agent";
 import {agySkillsRoot, codexSkillsRoot} from "./helpers/generated-host-products";
-import {checkCommandContracts, CLOSED_SETS, extractInvocations} from "./helpers/skill-command-checks";
+import {agentDocumentArgs, checkCommandContracts, discoverSkillDocs, extractInvocations} from "./helpers/skill-command-checks";
 import {parseConfigArgv} from "../bin/parax-config.ts";
 import {parseLearningArgv} from "../bin/parax-learning.ts";
 import {parseReviewLogArgv} from "../bin/parax-review-log.ts";
@@ -44,7 +44,7 @@ function markdownArgs(...lines: string[]): string[][] {
 describe("Markdown command arguments", () => {
     test("rejects a quoted reasoning effort containing spaces as one argument", () => {
         const [args] = markdownArgs('bun ${PARAX_ROOT}/bin/parax-agent.ts --host claude run review "too high"');
-        expect(parseAgentArgv(args!, {allowPlaceholders: true})).toMatchObject({
+        expect(parseAgentArgv(args!)).toMatchObject({
             ok: false, error: 'invalid reasoning effort "too high"',
         });
     });
@@ -73,7 +73,7 @@ describe("Markdown command arguments", () => {
             'bun bin/parax-learning.ts search --query "--timeout" --limit 20',
         );
         expect(parseConfigArgv(config!)).toEqual({
-            ok: true, value: {cmd: "get", key: "external_reviews", ignoredArgs: []},
+            ok: true, value: {cmd: "get", key: "external_reviews"},
         });
         expect(searches.map(parseLearningArgv)).toEqual([
             {ok: true, value: {cmd: "search", query: "two words", limit: 10}},
@@ -93,6 +93,16 @@ describe("config argv", () => {
         ok(parseConfigArgv(["defaults"]));
     });
 
+    test("accepts concrete config arguments and rejects unexpanded shell arguments", () => {
+        ok(parseConfigArgv(["show", "--agent", "codex"]));
+        ok(parseConfigArgv(["review", "claude", "codex"]));
+        ok(parseConfigArgv(["refresh", "agy"]));
+        ok(parseConfigArgv(["concurrency", "2"]));
+        for (const cmd of ["get", "show", "review", "refresh", "concurrency"]) {
+            bad(parseConfigArgv([cmd, "$@"]));
+        }
+    });
+
     test("rejects missing keys, missing values, and unsupported values", () => {
         bad(parseConfigArgv(["get"]));
         bad(parseConfigArgv(["reset"]));
@@ -100,34 +110,47 @@ describe("config argv", () => {
         bad(parseConfigArgv(["set", "external_reviews", "sometimes"]));
     });
 
-    test("preserves legacy trailing positional argument handling", () => {
+    test("ignores trailing config arguments", () => {
         expect(parseConfigArgv(["get", "external_reviews", "extra"])).toEqual({
             ok: true,
-            value: {cmd: "get", key: "external_reviews", ignoredArgs: ["extra"]},
+            value: {cmd: "get", key: "external_reviews"},
         });
         expect(parseConfigArgv(["list", "extra"])).toEqual({
             ok: true,
-            value: {cmd: "list", ignoredArgs: ["extra"]},
+            value: {cmd: "list"},
         });
     });
 });
 
 describe("agent argv", () => {
     const hostArgs = ["--host", "claude"];
+    const sessionId = "11111111-1111-4111-8111-111111111111";
 
-    test("accepts document placeholders and rejects invalid host, target and mode arguments", () => {
-        ok(parseAgentArgv([...hostArgs, "consult", "--resume", "$SESSION_ID", "--agent", "$REVIEW_AGENT"], {allowPlaceholders: true}));
+    test("accepts concrete consult arguments and rejects unexpanded session and agent names", () => {
+        ok(parseAgentArgv([...hostArgs, "consult", "--resume", sessionId, "--agent", "codex"]));
+        bad(parseAgentArgv([...hostArgs, "consult", "--resume", "$SESSION_ID", "--agent", "codex"]));
+        bad(parseAgentArgv([...hostArgs, "consult", "--resume", sessionId, "--agent", "$REVIEW_AGENT"]));
+        ok(parseAgentArgv(agentDocumentArgs([...hostArgs, "consult", "--resume", "$SESSION_ID", "--agent", "$REVIEW_AGENT"])));
+    });
+
+    test("rejects invalid host, target and mode arguments", () => {
         bad(parseAgentArgv(["preflight"]));
         bad(parseAgentArgv([...hostArgs, "review", "--agent", "claude"]));
         expect(parseAgentArgv([...hostArgs, "unknown"])).toMatchObject({
             ok: false, error: "unknown subcommand (probe | detect | run | resume | preflight | review | consult | reset-session)",
         });
-        bad(parseAgentArgv([...hostArgs, "preflight", "--resume", "$SESSION_ID"]));
+        bad(parseAgentArgv([...hostArgs, "preflight", "--resume", sessionId]));
         bad(parseAgentArgv([...hostArgs, "run", "review", "--effort"]));
         bad(parseAgentArgv([...hostArgs, "reset-session", "extra"]));
     });
 
     const root = join(import.meta.dir, "..");
+
+    test("matches every complete argv against its production parser", () => {
+        const docs = discoverSkillDocs(root);
+        expect(docs.length).toBeGreaterThan(0);
+        expect(checkCommandContracts(root, docs)).toEqual([]);
+    });
 
     test("rejects invalid agent commands after a multiline prompt in a pipeline", () => {
         const dir = mkdtempSync(join(tmpdir(), "agent-argv-"));
@@ -146,30 +169,31 @@ describe("agent argv", () => {
     });
 
     test("validates agent invocations across all three generated hosts", () => {
-        expect(CLOSED_SETS["parax-agent"]).toContain("preflight");
         const docs = new Bun.Glob("**/*.md");
         for (const [host, cwd] of Object.entries({claude: join(root, "skills"), codex: codexSkillsRoot(), agy: agySkillsRoot()})) {
             const files = [...docs.scanSync({cwd, absolute: true})];
             const calls = extractInvocations(cwd, files).filter(call => call.cmd === "parax-agent");
             expect(calls.length, cwd).toBeGreaterThan(0);
             for (const {args, file, line} of calls) {
-                expect(parseAgentArgv(args, {allowPlaceholders: true}), `${file}:${line}`).toMatchObject({ok: true, host});
+                expect(parseAgentArgv(agentDocumentArgs(args)), `${file}:${line}`).toMatchObject({ok: true, host});
             }
         }
     });
 
-    test("accepts documented probe, run, effort, and resume placeholder shapes", () => {
+    test("accepts documented probe, run, effort, and resume arguments", () => {
         ok(parseAgentArgv([...hostArgs, "probe"]));
         expect(parseAgentArgv([...hostArgs, "run", "review"])).toStrictEqual({
             host: "claude", target: undefined, command: "run", mode: "review", agent: "codex", ok: true,
-            value: {cmd: "run", mode: "review", ignoredArgs: []},
+            value: {cmd: "run", mode: "review"},
         });
         ok(parseAgentArgv([...hostArgs, "run", "review", "high"]));
-        ok(parseAgentArgv([...hostArgs, "resume", "<session_id>"], {allowPlaceholders: true}));
+        ok(parseAgentArgv([...hostArgs, "resume", sessionId]));
+        ok(parseAgentArgv(agentDocumentArgs([...hostArgs, "resume", "<session_id>"])));
     });
 
     test("rejects missing or invalid resume IDs and malformed effort", () => {
         bad(parseAgentArgv([...hostArgs, "resume"]));
+        bad(parseAgentArgv([...hostArgs, "resume", "<session_id>"]));
         bad(parseAgentArgv([...hostArgs, "resume", "not-a-session"]));
         bad(parseAgentArgv([...hostArgs, "run", "review", "too high"]));
     });
@@ -177,7 +201,7 @@ describe("agent argv", () => {
     test("preserves open run modes and ignored trailing arguments", () => {
         expect(parseAgentArgv([...hostArgs, "run", "custom-mode", "low", "extra"])).toEqual({
             host: "claude", target: undefined, command: "run", mode: "custom-mode", agent: "codex", ok: true,
-            value: {cmd: "run", mode: "custom-mode", effort: "low", ignoredArgs: ["extra"]},
+            value: {cmd: "run", mode: "custom-mode", effort: "low"},
         });
     });
 });
@@ -247,6 +271,20 @@ describe("version-bump argv", () => {
         expect(duplicate.ok && duplicate.value.subcommand === "write" && duplicate.value.version)
             .toBe("1.2.3");
     });
+});
+
+test("base-branch honors --fallback-base when Git is unavailable", () => {
+    const empty = mkdtempSync(join(tmpdir(), "base-branch-path-"));
+    try {
+        const cli = join(import.meta.dir, "../bin/parax-base-branch.ts");
+        const result = Bun.spawnSync([process.execPath, cli, "--fallback-base", "trunk"], {
+            cwd: empty, env: {HOME: empty, PATH: empty},
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toBe("PLATFORM: unknown\nBASE_BRANCH: trunk\n");
+    } finally {
+        rmSync(empty, {recursive: true, force: true});
+    }
 });
 
 describe("next-version argv", () => {

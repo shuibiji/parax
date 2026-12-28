@@ -23,7 +23,7 @@ import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-write
 import {applyCatalogs, prepareAgentCatalog, readAgentCatalog} from "./lib/agents/catalog.ts";
 import {paraxStateRoot} from "./lib/config/settings.ts";
 import {withParaxDb, withTransaction} from "./lib/db";
-import {compareVersionStrings} from "./lib/services/version.ts";
+import {compareVersionStrings, VERSION_PATTERN} from "./lib/services/version.ts";
 import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
     agyPluginRoot,
@@ -33,7 +33,6 @@ import {
     readRuntimeOwnership,
     releaseBaseUrl,
     isOwnedRuntime,
-    isOwnedRuntimeRoot,
     pathEntryExists,
     type ClaudeSettings,
     hostEnvironment,
@@ -59,18 +58,6 @@ import {
     installCodexHooks,
     isOwnedCodexSkill,
 } from "./lib/platform/codex-hooks.ts";
-import {
-    codexMarketplaceRoot,
-    codexPluginId,
-    codexPluginPaths,
-    legacyCodexPluginIdentity,
-    legacyCodexRuntimeRoot,
-    listCodexMarketplaces,
-    listInstalledCodexPlugins,
-    marketplaceMatches,
-    pluginMatches,
-    removeCodexPlugin,
-} from "./lib/platform/codex-plugin.ts";
 import {stopAllClaudeRecoveryWorkers} from "./lib/recovery/claude-recovery.ts";
 
 // ParaX 包根目录
@@ -93,10 +80,6 @@ let CODEX_SKILLS_DIR: string;
 let AGY_PLUGIN_ROOT: string;
 // Claude 插件规范源目录
 const CLAUDE_CANONICAL_PLUGIN_ROOT = join(CLAUDE_RUNTIME_ROOT, HOST_DIR.CLAUDE_PLUGIN);
-// 旧版 Codex marketplace 运行时目录
-const LEGACY_CODEX_RUNTIME_ROOT = legacyCodexRuntimeRoot();
-// 旧版 Codex marketplace 插件身份
-const LEGACY_CODEX_PLUGIN_IDENTITY = legacyCodexPluginIdentity(PACKAGE_VERSION);
 // Setup 安装事务的锁定目标
 const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
 // 完整 Setup 安装事务的等待上限
@@ -146,12 +129,9 @@ function installationForHost(target: HostConfig): RuntimeInstallation {
         return INSTALLATION;
     }
     for (const host of [target, ...ALL_HOST_CONFIGS.filter(candidate => candidate !== target)]) {
-        const roots = host.name === "codex" ? [runtimeRoot(host), LEGACY_CODEX_RUNTIME_ROOT] : [runtimeRoot(host)];
-        for (const root of roots) {
-            const marker = readRuntimeOwnership(root);
-            if (marker?.host === host.name && marker.installation.method === "release") {
-                return marker.installation;
-            }
+        const marker = readRuntimeOwnership(runtimeRoot(host));
+        if (marker?.host === host.name && marker.installation.method === "release") {
+            return marker.installation;
         }
     }
     return {method: "release", baseUrl: DEFAULT_RELEASE_BASE_URL};
@@ -397,7 +377,7 @@ function installRuntime(host: HostConfig, root: string, installation: RuntimeIns
  * @param value 待检查的版本值
  */
 function isReleaseVersion(value: unknown): value is string {
-    return typeof value === "string" && /^\d+\.\d+\.\d+$/.test(value);
+    return typeof value === "string" && VERSION_PATTERN.test(value);
 }
 
 /**
@@ -406,39 +386,24 @@ function isReleaseVersion(value: unknown): value is string {
  * @returns 包清单和所有权标记中的有效版本
  */
 function installedRuntimeVersions(host: HostConfig): string[] {
-    const roots = [runtimeRoot(host)];
-    if (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex")) {
-        roots.push(LEGACY_CODEX_RUNTIME_ROOT);
-    }
+    const root = runtimeRoot(host);
     const versions: string[] = [];
-    for (const root of roots) {
-        for (const path of [
-            join(root, "package.json"),
-            join(root, RUNTIME_OWNERSHIP_FILE),
-        ]) {
-            try {
-                const value = (
-                    JSON.parse(readFileSync(path, "utf8")) as {version?: unknown}
-                ).version;
-                if (isReleaseVersion(value)) {
-                    versions.push(value);
-                }
-            } catch {
-                // 缺失或损坏的单个文件由现有所有权证据触发修复
+    for (const path of [
+        join(root, "package.json"),
+        join(root, RUNTIME_OWNERSHIP_FILE),
+    ]) {
+        try {
+            const value = (
+                JSON.parse(readFileSync(path, "utf8")) as {version?: unknown}
+            ).version;
+            if (isReleaseVersion(value)) {
+                versions.push(value);
             }
+        } catch {
+            // 缺失或损坏的单个文件由现有所有权证据触发修复
         }
     }
     return versions;
-}
-
-/**
- * 判断宿主是否存在当前或可迁移的旧版运行时
- * @param host 宿主配置
- * @returns 是否存在归 ParaX 所有的安装
- */
-function hasOwnedHostInstallation(host: HostConfig): boolean {
-    return isOwnedRuntime(host)
-        || (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex"));
 }
 
 /**
@@ -455,7 +420,7 @@ function assertRuntimeAvailable(host: HostConfig): void {
     if (!isReleaseVersion(PACKAGE_VERSION)) {
         throw new Error(`invalid ParaX source version: ${PACKAGE_VERSION}`);
     }
-    if (!allowDowngrade && hasOwnedHostInstallation(host)) {
+    if (!allowDowngrade && isOwnedRuntime(host)) {
         const newer = installedRuntimeVersions(host)
             .find((version) => compareVersionStrings(version, PACKAGE_VERSION) > 0);
         if (newer) {
@@ -479,18 +444,10 @@ function installableClaudeSkills(): string[] {
 /**
  * 列出可安装到 Codex 的生成技能
  * @param host Codex 宿主配置
- * @returns 内部名称和外部名称列表
+ * @returns 外部名称列表
  */
-function installableCodexSkills(host: HostConfig): Array<{name: string; externalName: string}> {
-    return templateDirectories(REPO_ROOT).map(name => ({name, externalName: generatedSkillName(name, host)}));
-}
-
-/**
- * 检查宿主命令是否可用
- * @param command 宿主命令
- */
-function cliOnPath(command: string): boolean {
-    return hostEnvironment(command) !== null;
+function installableCodexSkills(host: HostConfig): string[] {
+    return templateDirectories(REPO_ROOT).map(name => generatedSkillName(name, host));
 }
 
 /**
@@ -586,35 +543,8 @@ function assertSkillsAvailable(host: HostConfig): void {
         return;
     }
 
-    const codexEnv = hostEnvironment("codex");
-    if (codexEnv) {
-        const legacyPaths = codexPluginPaths(
-            LEGACY_CODEX_RUNTIME_ROOT,
-            LEGACY_CODEX_PLUGIN_IDENTITY,
-        );
-        const marketplace = listCodexMarketplaces(REPO_ROOT, codexEnv)
-            .find((row) => row.name === LEGACY_CODEX_PLUGIN_IDENTITY.marketplace);
-        if (
-            marketplace
-            && !marketplaceMatches(marketplace, legacyPaths, LEGACY_CODEX_PLUGIN_IDENTITY)
-        ) {
-            throw new Error(
-                `refusing to replace foreign Codex marketplace ${LEGACY_CODEX_PLUGIN_IDENTITY.marketplace} at ${String(marketplace.root)}`,
-            );
-        }
-        const pluginId = codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY);
-        const plugin = listInstalledCodexPlugins(
-            REPO_ROOT,
-            codexEnv,
-            LEGACY_CODEX_PLUGIN_IDENTITY.marketplace,
-        ).find((row) => row.pluginId === pluginId);
-        if (plugin && !pluginMatches(plugin, legacyPaths, LEGACY_CODEX_PLUGIN_IDENTITY)) {
-            throw new Error(`refusing to replace foreign Codex plugin ${pluginId}`);
-        }
-    }
-
     const canonical = isOwnedRuntime(host) ? join(runtimeRoot(host), HOST_DIR.CODEX_SKILLS) : null;
-    for (const {externalName} of installableCodexSkills(host)) {
+    for (const externalName of installableCodexSkills(host)) {
         const target = join(CODEX_SKILLS_DIR, externalName);
         if (pathEntryExists(target) && !isOwnedCodexSkill(target, canonical)) {
             throw new Error(
@@ -622,21 +552,6 @@ function assertSkillsAvailable(host: HostConfig): void {
             );
         }
     }
-}
-
-/**
- * 将 Claude 技能中的运行时占位符改写为持久路径
- * @param source 原始技能内容
- * @param runtimeDir 持久运行时根目录
- * @param platform 运行平台
- * @returns 保留原始 Skill 名称的安装内容
- */
-export function rewriteClaudeSkill(
-    source: string,
-    runtimeDir = CLAUDE_RUNTIME_ROOT,
-    platform = process.platform,
-): string {
-    return claudeRuntimePaths(source, runtimeDir, platform);
 }
 
 /**
@@ -675,7 +590,7 @@ function installClaudeSkills(): number {
         mkdirSync(canonical, {recursive: true});
         writeFileSync(
             join(canonical, "SKILL.md"),
-            rewriteClaudeSkill(readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8")),
+            claudeRuntimePaths(readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8"), CLAUDE_RUNTIME_ROOT),
             "utf8",
         );
         copyFileSync(join(canonical, "SKILL.md"), join(CLAUDE_RUNTIME_ROOT, "skills", name, "SKILL.md"));
@@ -689,7 +604,7 @@ function installClaudeSkills(): number {
                 mkdirSync(dirname(target), {recursive: true});
                 writeFileSync(
                     target,
-                    rewriteClaudeSkill(readFileSync(join(sections, file), "utf8")),
+                    claudeRuntimePaths(readFileSync(join(sections, file), "utf8"), CLAUDE_RUNTIME_ROOT),
                     "utf8",
                 );
                 copyFileSync(target, join(CLAUDE_RUNTIME_ROOT, "skills", name, "sections", file));
@@ -746,7 +661,7 @@ function writeClaudePluginHooks(pluginRoot: string): void {
     writeFileSync(
         target,
         JSON.stringify(JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "claude", "hooks.json"), "utf8"),
-            (_key, value) => typeof value === "string" ? rewriteClaudeSkill(value) : value), null, 2) + "\n",
+            (_key, value) => typeof value === "string" ? claudeRuntimePaths(value, CLAUDE_RUNTIME_ROOT) : value), null, 2) + "\n",
         "utf8",
     );
 }
@@ -870,43 +785,16 @@ function installGeneratedHost(host: HostConfig): void {
         }
 
         let linked = 0;
-        for (const {externalName} of installableCodexSkills(host)) {
+        for (const externalName of installableCodexSkills(host)) {
             const generatedSkill = join(generatedDir, externalName);
-            if (!existsSync(join(generatedSkill, "SKILL.md"))) {
-                continue;
-            }
             const canonical = join(canonicalRoot, externalName);
             copyForce(generatedSkill, canonical);
             linkSkill(canonical, join(hostSkills, externalName));
             linked++;
         }
 
-        let removeLegacy = resolve(LEGACY_CODEX_RUNTIME_ROOT) !== resolve(root)
-            && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex");
-        if (cliOnPath("codex")) {
-            const removed = removeCodexPlugin(
-                LEGACY_CODEX_RUNTIME_ROOT,
-                LEGACY_CODEX_PLUGIN_IDENTITY,
-                REPO_ROOT,
-                hostEnvironment("codex")!,
-            );
-            if (removed.foreignRegistration) {
-                throw new Error("refusing to remove a foreign Codex plugin registration");
-            }
-        } else if (removeLegacy && existsSync(codexMarketplaceRoot(LEGACY_CODEX_RUNTIME_ROOT))) {
-            removeLegacy = false;
-            console.warn(`Preserved legacy Codex runtime at ${LEGACY_CODEX_RUNTIME_ROOT}: `
-                + "Codex CLI is unavailable to remove plugin registrations. Install Codex and run parax setup --repair.");
-        }
-        if (removeLegacy) {
-            rmSync(LEGACY_CODEX_RUNTIME_ROOT, {recursive: true, force: true});
-        }
         removeOwnedCodexBuildOutput(host);
-        const hooks = installCodexHooks(
-            root,
-            CODEX_HOME,
-            [LEGACY_CODEX_RUNTIME_ROOT],
-        );
+        const hooks = installCodexHooks(root, CODEX_HOME);
 
         log(`parax: linked ${linked} ${host.name} skills into ${hostSkills}/parax-*`);
         log(`  hooks: ${hooks.path}${hooks.changed ? " (updated)" : " (unchanged)"}`);
@@ -934,7 +822,7 @@ function installFor(host: HostConfig): void {
  * @returns 宿主命令是否位于 PATH
  */
 function hostCliAvailable(host: HostConfig): boolean {
-    return cliOnPath(host.cliCommand);
+    return hostEnvironment(host.cliCommand) !== null;
 }
 
 /**
@@ -1067,7 +955,7 @@ async function main(): Promise<void> {
     }
 
     if (repair) {
-        const targets = ALL_HOST_CONFIGS.filter(hasOwnedHostInstallation);
+        const targets = ALL_HOST_CONFIGS.filter(isOwnedRuntime);
         if (targets.length === 0) {
             throw new Error("no parax-owned host installation found; run `parax setup --host <host>` first");
         }

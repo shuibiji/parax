@@ -53,7 +53,7 @@ function claim(request: Parameters<typeof claimSlot>[1], probe?: ProcessLiveness
 
 test("current bypasses the pool before probing, but a managed CLI still needs a slot", () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         const other = claim(queue(db, "b")).run;
         markJobRunRunning(db, other, "other", '{"pid":101}');
         const current = queue(db, "a", "current");
@@ -68,7 +68,7 @@ test("current bypasses the pool before probing, but a managed CLI still needs a 
 
 test("starting and unregistered running calls count against the same cross-project limit", () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         const first = claim(queue(db, "a")).run;
         const next = queue(db, "b");
         expect(claimSlot(root, next, () => false).status).toBe("full");
@@ -85,7 +85,7 @@ test("starting and unregistered running calls count against the same cross-proje
 
 test("only a confirmed dead process releases capacity across projects", () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 2);
+        withTransaction(db, setMaxConcurrency(2));
         const dead = claim(queue(db, "a")).run;
         const live = claim(queue(db, "b")).run;
         markJobRunRunning(db, dead, "dead", '{"pid":101,"processGroupId":100}');
@@ -104,7 +104,7 @@ test("only a confirmed dead process releases capacity across projects", () => {
 
 test("only a live single-lane supervisor keeps the slot after its child exits", () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 3);
+        withTransaction(db, setMaxConcurrency(3));
         const settling = claim(queue(db, "a", "current")).run;
         const abandoned = claim(queue(db, "b", "current")).run;
         const worker = claim(queue(db, "c")).run;
@@ -121,7 +121,7 @@ test("only a live single-lane supervisor keeps the slot after its child exits", 
 
 test("one slot is released and contested again before both review and continuation", () => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         const step = queue(db, "a");
         const review = {...step, kind: "review", agent: "codex"} as const;
         let run = claim(step).run;
@@ -157,7 +157,7 @@ test("one slot is released and contested again before both review and continuati
 
 test.each(["pool", "store"])("a job requeued after %s interruption never inherits the previous pid", source => {
     withParaxDb(root, db => {
-        setMaxConcurrency(db, 1);
+        withTransaction(db, setMaxConcurrency(1));
         const task = queue(db, "a");
         const first = claim(task).run;
         markJobRunRunning(db, first, "dead", '{"pid":101,"processGroupId":100,"artifact":"plan"}');

@@ -2,7 +2,7 @@
  * @fileoverview 选择唯一外审目标并统一原生命令的执行结果
  */
 import {homedir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 
 export const AGENT_NAMES = ["codex", "claude", "agy"] as const;
 export type AgentName = typeof AGENT_NAMES[number];
@@ -77,13 +77,11 @@ export function resolveExternalAgent(host: string, override?: string): AgentName
 /**
  * 在原有搜索路径前补齐用户安装目录
  * @param env 子进程环境
- * @param platform 目标平台
  */
-export function runtimeBinEnv(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+export function runtimeBinEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
     const home = env.HOME || env.USERPROFILE || homedir();
-    const separator = platform === "win32" ? ";" : ":";
-    const paths = [join(home, ".local", "bin"), join(home, ".codex", "bin"), ...(env.PATH ?? "").split(separator)];
-    return {...env, PATH: [...new Set(paths.filter(Boolean))].join(separator)};
+    const paths = [join(home, ".local", "bin"), join(home, ".codex", "bin"), ...(env.PATH ?? "").split(delimiter)];
+    return {...env, PATH: [...new Set(paths.filter(Boolean))].join(delimiter)};
 }
 
 // 明确认定认证失败的文本标记

@@ -14,7 +14,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {rewriteClaudeSkill} from "../setup.ts";
+import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -82,7 +82,7 @@ function fixture(): CarefulFixture {
         '{"name":"parax","version":"1.0.0"}\n',
     );
     // 安装 Hook 读取项目设置和数据库所需的模块
-    const runtimePaths = ["lib/safety/careful.ts", "bin/parax-slug.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/git-repo.ts", "lib/db", "lib/orchestrator/runtime-types.ts"];
+    const runtimePaths = ["lib/safety/careful.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/git-repo.ts", "lib/db", "lib/orchestrator/runtime-types.ts"];
     for (const file of runtimePaths) {
         cpSync(join(ROOT, file), join(root, file), {recursive: true});
     }
@@ -96,7 +96,7 @@ function fixture(): CarefulFixture {
     writeFileSync(sentinel, "must survive the denied command\n");
     writeFileSync(
         skillPath,
-        rewriteClaudeSkill(
+        claudeRuntimePaths(
             readFileSync(join(ROOT, "skills", "careful", "SKILL.md"), "utf8"),
             root,
         ),

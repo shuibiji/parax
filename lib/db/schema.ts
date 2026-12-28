@@ -19,7 +19,7 @@ const PROJECT_COLUMNS = `${AUDIT_COLUMNS},
 
 // 初始化全局记录、项目产物和全文索引
 export const PARAX_DDL = `
-CREATE TABLE IF NOT EXISTS parax_projects (${AUDIT_COLUMNS},
+CREATE TABLE parax_projects (${AUDIT_COLUMNS},
     slug TEXT NOT NULL,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
@@ -27,21 +27,21 @@ CREATE TABLE IF NOT EXISTS parax_projects (${AUDIT_COLUMNS},
     mirror_remotes_json TEXT NOT NULL DEFAULT '[]',
     local_path TEXT CHECK(local_path IS NULL OR length(trim(local_path)) > 0)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_slug ON parax_projects(slug);
-CREATE INDEX IF NOT EXISTS idx_projects_git_remote ON parax_projects(git_remote);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_local_path ON parax_projects(local_path) WHERE local_path IS NOT NULL;
+CREATE UNIQUE INDEX idx_projects_slug ON parax_projects(slug);
+CREATE INDEX idx_projects_git_remote ON parax_projects(git_remote);
+CREATE UNIQUE INDEX idx_projects_local_path ON parax_projects(local_path) WHERE local_path IS NOT NULL;
 
-CREATE TABLE IF NOT EXISTS parax_project_members (${PROJECT_COLUMNS},
+CREATE TABLE parax_project_members (${PROJECT_COLUMNS},
     user_id TEXT NOT NULL REFERENCES parax_users(id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_project_members_project_user ON parax_project_members (project_id, user_id);
-CREATE INDEX IF NOT EXISTS idx_project_members_user_project ON parax_project_members (user_id, project_id);
+CREATE UNIQUE INDEX idx_project_members_project_user ON parax_project_members (project_id, user_id);
+CREATE INDEX idx_project_members_user_project ON parax_project_members (user_id, project_id);
 
-CREATE TABLE IF NOT EXISTS parax_users (${AUDIT_COLUMNS},
+CREATE TABLE parax_users (${AUDIT_COLUMNS},
     username TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS parax_machines (${AUDIT_COLUMNS},
+CREATE TABLE parax_machines (${AUDIT_COLUMNS},
     user_id TEXT NOT NULL REFERENCES parax_users(id),
     label TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -50,9 +50,9 @@ CREATE TABLE IF NOT EXISTS parax_machines (${AUDIT_COLUMNS},
     arch TEXT NOT NULL,
     parax_version TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_machines_user ON parax_machines(user_id);
+CREATE INDEX idx_machines_user ON parax_machines(user_id);
 
-CREATE TABLE IF NOT EXISTS parax_user_configs (${AUDIT_COLUMNS},
+CREATE TABLE parax_user_configs (${AUDIT_COLUMNS},
     user_id TEXT NOT NULL REFERENCES parax_users(id),
     routing_declined INTEGER NOT NULL DEFAULT 0 CHECK(routing_declined IN (0, 1)),
     branch_naming_default TEXT NOT NULL DEFAULT 'ask' CHECK(branch_naming_default IN ('ask','smart')),
@@ -65,15 +65,15 @@ CREATE TABLE IF NOT EXISTS parax_user_configs (${AUDIT_COLUMNS},
     max_concurrency INTEGER NOT NULL DEFAULT 4 CHECK(typeof(max_concurrency) = 'integer' AND max_concurrency > 0),
     monitor_enabled INTEGER NOT NULL DEFAULT 0 CHECK(monitor_enabled IN (0, 1))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_user_configs_user ON parax_user_configs(user_id);
+CREATE UNIQUE INDEX idx_user_configs_user ON parax_user_configs(user_id);
 
-CREATE TABLE IF NOT EXISTS parax_local_state (
+CREATE TABLE parax_local_state (
     state_key TEXT PRIMARY KEY NOT NULL,
     state_value TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS parax_plans (${PROJECT_COLUMNS},
+CREATE TABLE parax_plans (${PROJECT_COLUMNS},
     plan_key TEXT NOT NULL,
     branch TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -104,19 +104,19 @@ CREATE TABLE IF NOT EXISTS parax_plans (${PROJECT_COLUMNS},
     implementation_tasks_json TEXT,
     review_report TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_plans_key_active ON parax_plans (project_id, plan_key);
-CREATE INDEX IF NOT EXISTS idx_plans_project_branch ON parax_plans (project_id, branch);
+CREATE UNIQUE INDEX idx_plans_key ON parax_plans (project_id, plan_key);
+CREATE INDEX idx_plans_project_branch ON parax_plans (project_id, branch);
 
-CREATE TABLE IF NOT EXISTS parax_plan_restores (${PROJECT_COLUMNS},
+CREATE TABLE parax_plan_restores (${PROJECT_COLUMNS},
     plan_id TEXT NOT NULL,
     branch TEXT NOT NULL,
     commit_sha TEXT NOT NULL,
     captured_at TEXT NOT NULL,
     original_plan TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_plan_restores_plan ON parax_plan_restores (plan_id);
+CREATE INDEX idx_plan_restores_plan ON parax_plan_restores (plan_id);
 
-CREATE TABLE IF NOT EXISTS parax_plan_directions (${PROJECT_COLUMNS},
+CREATE TABLE parax_plan_directions (${PROJECT_COLUMNS},
     feature_name TEXT NOT NULL,
     feature_slug TEXT NOT NULL,
     mode TEXT NOT NULL,
@@ -126,15 +126,15 @@ CREATE TABLE IF NOT EXISTS parax_plan_directions (${PROJECT_COLUMNS},
     archived_at TEXT,
     content TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_plan_directions_active ON parax_plan_directions (project_id, direction_date, feature_slug) WHERE status = 'active';
+CREATE UNIQUE INDEX idx_plan_directions_active ON parax_plan_directions (project_id, direction_date, feature_slug) WHERE status = 'active';
 
-CREATE TABLE IF NOT EXISTS parax_cases (${PROJECT_COLUMNS},
+CREATE TABLE parax_cases (${PROJECT_COLUMNS},
     plan_id TEXT NOT NULL,
     content TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_cases_project_plan ON parax_cases (project_id, plan_id);
+CREATE UNIQUE INDEX idx_cases_project_plan ON parax_cases (project_id, plan_id);
 
-CREATE TABLE IF NOT EXISTS parax_phase_tasks (${PROJECT_COLUMNS},
+CREATE TABLE parax_phase_tasks (${PROJECT_COLUMNS},
     run_id TEXT NOT NULL,
     record_kind TEXT NOT NULL DEFAULT 'task',
     task_order INTEGER NOT NULL,
@@ -152,10 +152,10 @@ CREATE TABLE IF NOT EXISTS parax_phase_tasks (${PROJECT_COLUMNS},
     verify TEXT NOT NULL DEFAULT '',
     CHECK ((record_kind = 'empty-run' AND task_order = 0) OR (record_kind = 'task' AND task_order > 0))
 );
-CREATE INDEX IF NOT EXISTS idx_phase_tasks_plan_phase ON parax_phase_tasks (plan_id, phase, created_at);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_phase_tasks_run_order ON parax_phase_tasks (run_id, task_order);
+CREATE INDEX idx_phase_tasks_plan_phase ON parax_phase_tasks (plan_id, phase, created_at);
+CREATE UNIQUE INDEX idx_phase_tasks_run_order ON parax_phase_tasks (run_id, task_order);
 
-CREATE TABLE IF NOT EXISTS parax_learnings (${PROJECT_COLUMNS},
+CREATE TABLE parax_learnings (${PROJECT_COLUMNS},
     category TEXT NOT NULL,
     topic_key TEXT NOT NULL,
     insight TEXT NOT NULL,
@@ -165,9 +165,9 @@ CREATE TABLE IF NOT EXISTS parax_learnings (${PROJECT_COLUMNS},
     files_json TEXT,
     is_trusted INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_learnings_cat_key ON parax_learnings (project_id, category, topic_key);
+CREATE INDEX idx_learnings_cat_key ON parax_learnings (project_id, category, topic_key);
 
-CREATE TABLE IF NOT EXISTS parax_decisions (${PROJECT_COLUMNS},
+CREATE TABLE parax_decisions (${PROJECT_COLUMNS},
     action TEXT NOT NULL,
     decision TEXT,
     rationale TEXT,
@@ -182,10 +182,10 @@ CREATE TABLE IF NOT EXISTS parax_decisions (${PROJECT_COLUMNS},
     source TEXT NOT NULL,
     confidence INTEGER
 );
-CREATE INDEX IF NOT EXISTS idx_decisions_scope ON parax_decisions (project_id, scope, decided_at);
-CREATE INDEX IF NOT EXISTS idx_decisions_supersedes ON parax_decisions (project_id, supersedes_id) WHERE supersedes_id IS NOT NULL;
+CREATE INDEX idx_decisions_scope ON parax_decisions (project_id, scope, decided_at);
+CREATE INDEX idx_decisions_supersedes ON parax_decisions (project_id, supersedes_id) WHERE supersedes_id IS NOT NULL;
 
-CREATE TABLE IF NOT EXISTS parax_reviews (${PROJECT_COLUMNS},
+CREATE TABLE parax_reviews (${PROJECT_COLUMNS},
     kind TEXT NOT NULL,
     status TEXT,
     mode TEXT,
@@ -195,19 +195,19 @@ CREATE TABLE IF NOT EXISTS parax_reviews (${PROJECT_COLUMNS},
     plan_id TEXT,
     details_json TEXT NOT NULL DEFAULT '{}'
 );
-CREATE INDEX IF NOT EXISTS idx_reviews_branch_kind ON parax_reviews (project_id, branch, kind);
-CREATE INDEX IF NOT EXISTS idx_reviews_plan ON parax_reviews (plan_id) WHERE plan_id IS NOT NULL;
+CREATE INDEX idx_reviews_branch_kind ON parax_reviews (project_id, branch, kind);
+CREATE INDEX idx_reviews_plan ON parax_reviews (plan_id) WHERE plan_id IS NOT NULL;
 
-CREATE TABLE IF NOT EXISTS parax_test_plans (${PROJECT_COLUMNS},
+CREATE TABLE parax_test_plans (${PROJECT_COLUMNS},
     source TEXT NOT NULL,
     branch TEXT NOT NULL,
     repo TEXT NOT NULL,
     generated_on TEXT NOT NULL,
     content TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_test_plans_branch ON parax_test_plans (project_id, branch);
+CREATE INDEX idx_test_plans_branch ON parax_test_plans (project_id, branch);
 
-CREATE TABLE IF NOT EXISTS parax_test_evidence (${PROJECT_COLUMNS},
+CREATE TABLE parax_test_evidence (${PROJECT_COLUMNS},
     branch TEXT NOT NULL,
     cwd TEXT NOT NULL DEFAULT '.',
     label TEXT NOT NULL,
@@ -219,9 +219,9 @@ CREATE TABLE IF NOT EXISTS parax_test_evidence (${PROJECT_COLUMNS},
     is_dirty INTEGER,
     log_rel_path TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_evidence_branch_label ON parax_test_evidence (project_id, branch, cwd, label);
+CREATE INDEX idx_evidence_branch_label ON parax_test_evidence (project_id, branch, cwd, label);
 
-CREATE TABLE IF NOT EXISTS parax_designs (${PROJECT_COLUMNS},
+CREATE TABLE parax_designs (${PROJECT_COLUMNS},
     kind TEXT NOT NULL,
     run_key TEXT,
     board_id TEXT,
@@ -234,12 +234,12 @@ CREATE TABLE IF NOT EXISTS parax_designs (${PROJECT_COLUMNS},
     CHECK (kind = 'taste' OR run_key IS NOT NULL),
     CHECK (kind <> 'audit' OR domain IS NOT NULL)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_designs_taste_uq ON parax_designs (project_id) WHERE kind = 'taste';
-CREATE UNIQUE INDEX IF NOT EXISTS idx_designs_run_uq ON parax_designs (project_id, kind, run_key) WHERE kind IN ('approval', 'feedback', 'feedback-pending', 'baseline', 'finalized', 'audit_index');
-CREATE UNIQUE INDEX IF NOT EXISTS idx_designs_audit_uq ON parax_designs (project_id, run_key, domain) WHERE kind = 'audit';
-CREATE INDEX IF NOT EXISTS idx_designs_locator ON parax_designs (project_id, kind, run_key, board_id, domain);
+CREATE UNIQUE INDEX idx_designs_taste_uq ON parax_designs (project_id) WHERE kind = 'taste';
+CREATE UNIQUE INDEX idx_designs_run_uq ON parax_designs (project_id, kind, run_key) WHERE kind IN ('approval', 'feedback', 'feedback-pending', 'baseline', 'finalized', 'audit_index');
+CREATE UNIQUE INDEX idx_designs_audit_uq ON parax_designs (project_id, run_key, domain) WHERE kind = 'audit';
+CREATE INDEX idx_designs_locator ON parax_designs (project_id, kind, run_key, board_id, domain);
 
-CREATE TABLE IF NOT EXISTS parax_qa_runs (${PROJECT_COLUMNS},
+CREATE TABLE parax_qa_runs (${PROJECT_COLUMNS},
     owner TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'open',
     result TEXT,
@@ -254,10 +254,10 @@ CREATE TABLE IF NOT EXISTS parax_qa_runs (${PROJECT_COLUMNS},
     visual_comparison_json TEXT,
     CHECK (source_dirty IN (0, 1))
 );
-CREATE INDEX IF NOT EXISTS idx_qa_runs_state_owner ON parax_qa_runs (project_id, owner, state);
-CREATE INDEX IF NOT EXISTS idx_qa_runs_plan ON parax_qa_runs (plan_id) WHERE plan_id IS NOT NULL;
+CREATE INDEX idx_qa_runs_state_owner ON parax_qa_runs (project_id, owner, state);
+CREATE INDEX idx_qa_runs_plan ON parax_qa_runs (plan_id) WHERE plan_id IS NOT NULL;
 
-CREATE TABLE IF NOT EXISTS parax_project_configs (${PROJECT_COLUMNS},
+CREATE TABLE parax_project_configs (${PROJECT_COLUMNS},
     base_branch TEXT,
     branch_naming_mode TEXT,
     branch_naming_pattern TEXT,
@@ -265,9 +265,9 @@ CREATE TABLE IF NOT EXISTS parax_project_configs (${PROJECT_COLUMNS},
     no_test_bootstrap INTEGER NOT NULL DEFAULT 0,
     careful_patterns TEXT NOT NULL DEFAULT ''
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_project_configs_active ON parax_project_configs (project_id);
+CREATE UNIQUE INDEX idx_project_configs_project ON parax_project_configs (project_id);
 
-CREATE TABLE IF NOT EXISTS parax_context_checkpoints (${PROJECT_COLUMNS},
+CREATE TABLE parax_context_checkpoints (${PROJECT_COLUMNS},
     user_id TEXT NOT NULL REFERENCES parax_users(id),
     checkpoint_key TEXT NOT NULL,
     branch TEXT NOT NULL,
@@ -277,20 +277,20 @@ CREATE TABLE IF NOT EXISTS parax_context_checkpoints (${PROJECT_COLUMNS},
     session_duration_s INTEGER,
     content TEXT NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_context_checkpoints_key ON parax_context_checkpoints (project_id, user_id, checkpoint_key);
-CREATE INDEX IF NOT EXISTS idx_context_checkpoints_branch ON parax_context_checkpoints (project_id, user_id, branch);
+CREATE UNIQUE INDEX idx_context_checkpoints_key ON parax_context_checkpoints (project_id, user_id, checkpoint_key);
+CREATE INDEX idx_context_checkpoints_branch ON parax_context_checkpoints (project_id, user_id, branch);
 
-CREATE TABLE IF NOT EXISTS parax_assets (${PROJECT_COLUMNS},
+CREATE TABLE parax_assets (${PROJECT_COLUMNS},
     rel_path TEXT NOT NULL,
     mime_type TEXT NOT NULL,
     size_bytes INTEGER NOT NULL,
     owner_table TEXT NOT NULL,
     owner_id TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_assets_owner ON parax_assets (owner_table, owner_id);
-CREATE INDEX IF NOT EXISTS idx_assets_rel_path ON parax_assets (project_id, rel_path);
+CREATE INDEX idx_assets_owner ON parax_assets (owner_table, owner_id);
+CREATE INDEX idx_assets_rel_path ON parax_assets (project_id, rel_path);
 
-CREATE VIRTUAL TABLE IF NOT EXISTS parax_search_fts USING fts5(
+CREATE VIRTUAL TABLE parax_search_fts USING fts5(
     project_id UNINDEXED,
     source_table UNINDEXED,
     source_id UNINDEXED,
@@ -299,7 +299,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS parax_search_fts USING fts5(
     tags
 );
 
-CREATE TABLE IF NOT EXISTS parax_agents (${AUDIT_COLUMNS},
+CREATE TABLE parax_agents (${AUDIT_COLUMNS},
     code TEXT NOT NULL UNIQUE CHECK(code IN ('claude','codex','agy')),
     display_name TEXT NOT NULL,
     review_target_agent_id TEXT NOT NULL REFERENCES parax_agents(id) DEFERRABLE INITIALLY DEFERRED,
@@ -310,7 +310,7 @@ CREATE TABLE IF NOT EXISTS parax_agents (${AUDIT_COLUMNS},
     FOREIGN KEY(review_target_agent_id, review_model_id) REFERENCES parax_agent_models(agent_id, id) DEFERRABLE INITIALLY DEFERRED
 );
 
-CREATE TABLE IF NOT EXISTS parax_agent_models (${AUDIT_COLUMNS},
+CREATE TABLE parax_agent_models (${AUDIT_COLUMNS},
     agent_id TEXT NOT NULL REFERENCES parax_agents(id) DEFERRABLE INITIALLY DEFERRED,
     code TEXT NOT NULL CHECK(length(trim(code)) > 0),
     display_name TEXT NOT NULL,
@@ -318,18 +318,18 @@ CREATE TABLE IF NOT EXISTS parax_agent_models (${AUDIT_COLUMNS},
     effort_fixed INTEGER NOT NULL DEFAULT 0 CHECK(effort_fixed IN (0, 1)),
     UNIQUE(agent_id, id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_model_code ON parax_agent_models(agent_id, lower(trim(code)));
-CREATE UNIQUE INDEX IF NOT EXISTS idx_default_model ON parax_agent_models(agent_id) WHERE is_default = 1;
+CREATE UNIQUE INDEX idx_model_code ON parax_agent_models(agent_id, lower(trim(code)));
+CREATE UNIQUE INDEX idx_default_model ON parax_agent_models(agent_id) WHERE is_default = 1;
 
-CREATE TABLE IF NOT EXISTS parax_agent_model_efforts (${AUDIT_COLUMNS},
+CREATE TABLE parax_agent_model_efforts (${AUDIT_COLUMNS},
     agent_model_id TEXT NOT NULL REFERENCES parax_agent_models(id),
     effort TEXT NOT NULL CHECK(length(trim(effort)) > 0),
     is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_effort_name ON parax_agent_model_efforts(agent_model_id, lower(trim(effort)));
-CREATE UNIQUE INDEX IF NOT EXISTS idx_default_effort ON parax_agent_model_efforts(agent_model_id) WHERE is_default = 1;
+CREATE UNIQUE INDEX idx_effort_name ON parax_agent_model_efforts(agent_model_id, lower(trim(effort)));
+CREATE UNIQUE INDEX idx_default_effort ON parax_agent_model_efforts(agent_model_id) WHERE is_default = 1;
 
-CREATE TABLE IF NOT EXISTS parax_jobs (${PROJECT_COLUMNS},
+CREATE TABLE parax_jobs (${PROJECT_COLUMNS},
     batch_id TEXT NOT NULL,
     job_no INTEGER NOT NULL CHECK(typeof(job_no) = 'integer' AND job_no > 0),
     skill_name TEXT NOT NULL CHECK(skill_name IN ('plan','plan-review','plan-design-review','plan-case-review','plan-eng-review','implement','review','qa','ship')),
@@ -347,10 +347,10 @@ CREATE TABLE IF NOT EXISTS parax_jobs (${PROJECT_COLUMNS},
     CHECK((allowed_paths_json IS NULL OR (json_valid(allowed_paths_json) AND json_type(allowed_paths_json) = 'array'))
         AND (result_summary_json IS NULL OR (json_valid(result_summary_json) AND json_type(result_summary_json) = 'object')))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_batch_job_no ON parax_jobs (batch_id, job_no);
-CREATE INDEX IF NOT EXISTS idx_jobs_project ON parax_jobs (project_id, status);
+CREATE UNIQUE INDEX idx_jobs_batch_job_no ON parax_jobs (batch_id, job_no);
+CREATE INDEX idx_jobs_project ON parax_jobs (project_id, status);
 
-CREATE TABLE IF NOT EXISTS parax_job_runs (${AUDIT_COLUMNS},
+CREATE TABLE parax_job_runs (${AUDIT_COLUMNS},
     job_id TEXT NOT NULL REFERENCES parax_jobs(id),
     run_no INTEGER NOT NULL CHECK(typeof(run_no) = 'integer' AND run_no > 0),
     run_kind TEXT NOT NULL CHECK(run_kind IN ('step','review')),
@@ -363,6 +363,6 @@ CREATE TABLE IF NOT EXISTS parax_job_runs (${AUDIT_COLUMNS},
     finished_at TEXT,
     CHECK((status IN ('starting','running') AND finished_at IS NULL) OR (status NOT IN ('starting','running') AND finished_at IS NOT NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_job_runs_job_run_no ON parax_job_runs (job_id, run_no);
-CREATE INDEX IF NOT EXISTS idx_job_runs_active ON parax_job_runs (status) WHERE status IN ('starting','running');
+CREATE UNIQUE INDEX idx_job_runs_job_run_no ON parax_job_runs (job_id, run_no);
+CREATE INDEX idx_job_runs_active ON parax_job_runs (status) WHERE status IN ('starting','running');
 `;

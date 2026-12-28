@@ -14,7 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {isLegacyParaxSkill, isOwnedRuntimeRoot} from "../lib/platform/host-install.ts";
+import {isLegacyParaxSkill, isOwnedRuntimeRoot, readRuntimeOwnership} from "../lib/platform/host-install.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -58,19 +58,25 @@ describe("platform runtime ownership marker", () => {
             version: "1.0.0",
             host: "claude",
             installation: {method: "release", baseUrl: "https://example.test/releases"},
-        }))).toBe(true);
+        }), "claude")).toBe(true);
         expect(isOwnedRuntimeRoot(runtime({
             package: "parax-skills",
             version: "1.0.0",
             host: "agy",
             installation: {method: "release", baseUrl: "https://example.test/releases"},
-        }))).toBe(true);
+        }), "agy")).toBe(true);
         expect(isOwnedRuntimeRoot(runtime({
             package: "parax",
             version: "1.0.0",
             host: "codex",
             installation: {method: "git", source: temporaryRoot()},
-        }))).toBe(true);
+        }), "codex")).toBe(true);
+    });
+
+    test("rejects a valid runtime owned by another host", () => {
+        const root = runtime({package: "parax-skills", version: "1.0.0", host: "codex",
+            installation: {method: "release", baseUrl: "https://example.test/releases"}});
+        expect(isOwnedRuntimeRoot(root, "claude")).toBe(false);
     });
 
     test("rejects open missing and contradictory marker fields", () => {
@@ -132,11 +138,9 @@ describe("platform runtime ownership marker", () => {
                 installation: {method: "git", source: "/srv/../srv/parax"},
             },
         ];
-        const accepted = mutations
-            .map((marker, index) => ({index, owned: isOwnedRuntimeRoot(runtime(marker))}))
-            .filter((item) => item.owned)
-            .map((item) => item.index);
-        expect(accepted).toEqual([]);
+        for (const marker of mutations) {
+            expect(readRuntimeOwnership(runtime(marker))).toBeNull();
+        }
     });
 
     test("recognizes a legacy skill only inside a real directory", () => {
@@ -159,7 +163,7 @@ describe("platform runtime ownership marker", () => {
             `${JSON.stringify({name: "parax", version: "1.0.0"})}\n`,
         );
         symlinkSync(join(source, "bin"), join(root, "bin"));
-        expect(isOwnedRuntimeRoot(root)).toBe(false);
+        expect(isOwnedRuntimeRoot(root, "claude")).toBe(false);
     });
 
     test("publishes a validated canonical marker and preserves it after rejection", () => {

@@ -25,7 +25,6 @@ import {
     readProjectNoTestBootstrap,
     setProjectNoTestBootstrap,
     paraxStateRoot,
-    projectSettingsPath,
     type ProjectSettings,
     resolveBranchSettings,
     writeProjectSettings,
@@ -76,7 +75,7 @@ describe("config settings storage", () => {
 
     test("uses the single database for project config receipts", () => {
         expect(paraxStateRoot(env)).toBe(env.PARAX_STATE_ROOT!);
-        expect(projectSettingsPath("owner-repo", env)).toBe(
+        expect(writeProjectSettings("owner-repo", {base_branch: "trunk"}, env).path).toBe(
             join(env.PARAX_STATE_ROOT!, "parax.db"),
         );
     });
@@ -117,7 +116,7 @@ describe("config settings storage", () => {
 
         const settings: ProjectSettings = {version: 1, branch_naming: {mode: "smart", pattern: "{ticket}-{slug}"},
             base_branch: "trunk", protected_branches: ["production"]};
-        expect(first).toEqual({changed: true, path: projectSettingsPath("owner-repo", env), settings});
+        expect(first).toEqual({changed: true, path: join(paraxStateRoot(env), "parax.db"), settings});
         expect(second).toEqual({...first, changed: false});
         expect(stored()).toMatchObject({base_branch: "trunk", branch_naming_mode: "smart",
             branch_naming_pattern: "{ticket}-{slug}", protected_branches_json: '["production"]'});
@@ -228,19 +227,18 @@ writeProjectSettings("owner-repo", patch, process.env);
     test("rejects an invalid first base before registering the project or creating the database", () => {
         expect(() => writeProjectSettings("owner-repo", {base_branch: "bad name"}, env, projectRoot))
             .toThrow("invalid base_branch");
-        expect(existsSync(projectSettingsPath("owner-repo", env))).toBe(false);
+        expect(existsSync(join(paraxStateRoot(env), "parax.db"))).toBe(false);
     });
 
     test.each([
-        {other: true}, {branch_naming: "smart"}, {branch_naming: {mode: "automatic"}},
+        {branch_naming: "smart"}, {branch_naming: {mode: "automatic"}},
         {branch_naming: {mode: "smart", unexpected: true}}, {branch_naming: {mode: "smart", pattern: ""}},
         {branch_naming: {mode: "smart", pattern: 42}}, {base_branch: ""}, {base_branch: " trunk "},
         {protected_branches: [""]}, {protected_branches: "main"},
     ])("rejects invalid patch %j without changing the stored row", (patch) => {
         writeProjectSettings("owner-repo", {base_branch: "trunk"}, env);
         const before = stored();
-        const message = "other" in patch ? "unknown field other" : "invalid project settings";
-        expect(() => writeProjectSettings("owner-repo", patch as ProjectSettings, env)).toThrow(message);
+        expect(() => writeProjectSettings("owner-repo", patch as ProjectSettings, env)).toThrow("invalid project settings");
         expect(stored()).toEqual(before);
     });
 
@@ -266,14 +264,14 @@ writeProjectSettings("owner-repo", patch, process.env);
     });
 
     test("uses the default policy without creating an absent project config", () => {
-        const path = projectSettingsPath("owner-repo", env);
+        const path = join(paraxStateRoot(env), "parax.db");
         expect(existsSync(path)).toBe(false);
         expect(resolveBranchSettings("owner-repo", env).naming).toEqual({mode: "ask"});
         expect(existsSync(path)).toBe(false);
     });
 
     test("rejects unsafe project slugs", () => {
-        expect(() => projectSettingsPath("../other", env)).toThrow("invalid project slug");
+        expect(() => resolveBranchSettings("../other", env)).toThrow("invalid project slug");
     });
 });
 

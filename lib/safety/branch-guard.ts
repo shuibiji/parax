@@ -32,13 +32,13 @@ interface BranchSuggestionOptions {
     type: BranchType;
     slug: string;
     ticket?: string;
-    pattern?: string;
+    pattern: string;
 }
 
 /**
  * 智能分支名称建议参数
  */
-interface SmartBranchSuggestionOptions extends BranchSuggestionOptions {
+interface SmartBranchSuggestionOptions extends Omit<BranchSuggestionOptions, "pattern"> {
     observedBranches: readonly string[];
 }
 
@@ -150,7 +150,7 @@ export function detectBase(root: string, configured?: string): string | null {
  * @param patterns 额外受保护名称或模式
  * @returns 是否受保护
  */
-export function isProtectedBranch(
+function isProtectedBranch(
     branch: string,
     base: string | null,
     patterns: readonly string[],
@@ -177,13 +177,13 @@ export function protectionStatus(name: string, base: string | null, patterns: re
  * @returns 分支名称
  */
 export function suggestBranchName(options: BranchSuggestionOptions): string {
-    const type = branchSegment(options.type);
+    const type = options.type;
     const slug = branchSegment(options.slug);
     const ticket = branchSegment(options.ticket ?? "", true);
     if (!slug) {
         throw new Error("branch slug is empty after normalization");
     }
-    const pattern = options.pattern ?? (ticket ? "{type}/{ticket}-{slug}" : "{type}/{slug}");
+    const pattern = options.pattern;
     const template = ticket ? pattern.replaceAll("{ticket}", ticket) : pattern.replace(
         /[/-]*(?:\{ticket\}[/-]*)+/g, (slot: string, offset: number) => {
             if (offset === 0 || offset + slot.length === pattern.length) {
@@ -236,8 +236,7 @@ function observedConvention(branch: string): {
     prefix: string;
     separator: "/" | "-" | "_";
 } | null {
-    const normalized = branch.replace(/^origin\//, "");
-    const match = normalized.match(/^([A-Za-z]+)([\/_-])(.+)$/);
+    const match = branch.match(/^([A-Za-z]+)([\/_-])(.+)$/);
     if (!match) {
         return null;
     }
