@@ -55,7 +55,7 @@ describe("genPlanIndependentReview", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-voice-setting-"));
         try {
             const output = skillName === "plan" ? OUTPUT : genDesignOutsideVoices({...context("claude"), skillName});
-            const command = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].find((match) => match[1]!.includes("get codex_reviews"))![1]!;
+            const command = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].find((match) => match[1]!.includes("get external_reviews"))![1]!;
             const log = join(dir, "calls");
             writeFileSync(join(dir, "codex"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\necho "codex-cli 1.0.0"\n', {mode: 0o755});
             const env = {HOME: dir, PATH: `${dir}${delimiter}${process.env.PATH}`, PARAX_ROOT: join(import.meta.dir, ".."), PARAX_STATE_ROOT: dir,
@@ -65,13 +65,13 @@ describe("genPlanIndependentReview", () => {
              * @param value 外审开关
              */
             function probe(value: string) {
-                const set = Bun.spawnSync([process.execPath, join(env.PARAX_ROOT, "bin/parax-config.ts"), "set", "codex_reviews", value], {env});
+                const set = Bun.spawnSync([process.execPath, join(env.PARAX_ROOT, "bin/parax-config.ts"), "set", "external_reviews", value], {env});
                 expect(set.exitCode, set.stderr.toString()).toBe(0);
                 const result = Bun.spawnSync(["bash", "-c", command], {env, cwd: dir});
                 expect(result.exitCode, result.stderr.toString()).toBe(0);
                 return result.stdout.toString();
             }
-            expect(probe("disabled").trim()).toBe(skillName === "plan" ? "CODEX_DISABLED" : "REVIEWS_DISABLED");
+            expect(probe("disabled").trim()).toBe("REVIEWS_DISABLED");
             expect(existsSync(log)).toBe(false);
             writeFileSync(join(dir, "parax.db"), "broken");
             const broken = Bun.spawnSync(["bash", "-c", command], {env, cwd: dir});

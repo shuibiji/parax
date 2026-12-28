@@ -49,7 +49,7 @@ function prepareStateRoot(harnessRoot: string): string {
     const stateRoot = join(harnessRoot, "state");
     mkdirSync(stateRoot, {recursive: true});
     applyConfigChanges([
-        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
         {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
     ], {PARAX_STATE_ROOT: stateRoot});
     return stateRoot;

@@ -94,7 +94,7 @@ async function execute(options: {
     mkdirSync(stateRoot, {recursive: true, mode: 0o700});
     const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot};
     applyConfigChanges([
-        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
         {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
     ], env);
     let planPath: string | null = null;

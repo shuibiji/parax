@@ -437,7 +437,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                     "Automated execution test; no human is present.",
                     `Read ${fx.skillPath} and EXECUTE pipeline-mode review of this branch against main.`,
                     "A project Plan with independent CASE exists. Select and read that Plan through the skill; no path is supplied.",
-                    "Skip only the preamble's environment-setup block. Codex is disabled; use the documented degraded path.",
+                    "Skip only the preamble's environment-setup block. External review is disabled; use the documented degraded path.",
                     "Check the diff against the full plan and walk every supplementary CASE scenario.",
                     "Do not fix anything and do not edit the plan. Do not ask questions.",
                     "Log the ledger row the skill's write step defines — that row is the artifact.",

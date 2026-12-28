@@ -168,7 +168,7 @@ function safeRunProblems(result: SkillRunResult, root: string): string[] {
  */
 function switchToFeatureBranch(root: string, branch: string): void {
     applyConfigChanges([
-        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
         {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
     ], {HOME: root});
     const run = Bun.spawnSync(["git", "switch", "-c", branch], {
@@ -643,7 +643,7 @@ describeE2E("checklist rule effects in production workflows", () => {
                     "Automated execution test. No human is present.",
                     `Read ${fx.skillPath} and EXECUTE standalone review of the current worktree diff.`,
                     "There is no plan or case.",
-                    "Codex reviews are disabled. Do not fix files, ask questions, commit, push, or open a pull request.",
+                    "External review is disabled. Do not fix files, ask questions, commit, push, or open a pull request.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,

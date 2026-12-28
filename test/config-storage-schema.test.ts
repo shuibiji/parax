@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证用户配置的字段映射、作用域和损坏保护
+ * @fileoverview 验证用户配置的存储、作用域和损坏保护
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -49,21 +49,21 @@ describe("user config storage", () => {
         expect(stored()).toBeNull();
     });
 
-    test("maps explicit defaults, aliases and resets to the current user's columns", () => {
-        expect(run(["set", "claude_api_recovery", "false"]).exitCode).toBe(0);
-        expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+    test("stores explicit defaults and resets individual settings for the current user", () => {
+        expect(run(["set", "api_recovery_enabled", "false"]).exitCode).toBe(0);
+        expect(run(["set", "external_reviews", "disabled"]).exitCode).toBe(0);
         expect(run(["set", "routing_declined", "false"]).exitCode).toBe(0);
         expect(Object.keys(stored()!)).toHaveLength(16);
         expect(stored()).toMatchObject({api_recovery_enabled: 0, external_reviews: "disabled", routing_declined: 0,
             explicit_keys_json: '["api_recovery_enabled","external_reviews","routing_declined"]', max_concurrency: 4, monitor_enabled: 0});
         expect(run(["is-set", "routing_declined"]).stdout).toBe("true");
-        expect(getConfigValue("claude_api_recovery", {HOME: root, PARAX_STATE_ROOT: ""})).toBe("false");
+        expect(getConfigValue("api_recovery_enabled", {HOME: root, PARAX_STATE_ROOT: ""})).toBe("false");
         expect(JSON.parse(run(["list"]).stdout)).toContainEqual({key: "routing_declined", value: "false", source: "set"});
         expect(run(["reset", "routing_declined"]).exitCode).toBe(0);
         expect(stored()).toMatchObject({routing_declined: 0, external_reviews: "disabled", api_recovery_enabled: 0,
             explicit_keys_json: '["api_recovery_enabled","external_reviews"]'});
         expect(JSON.parse(run(["list"]).stdout)).toContainEqual({key: "routing_declined", value: "false", source: "default"});
-        expect(run(["reset", "codex_reviews"]).exitCode).toBe(0);
+        expect(run(["reset", "external_reviews"]).exitCode).toBe(0);
         expect(stored()).toMatchObject({external_reviews: "enabled", api_recovery_enabled: 0, explicit_keys_json: '["api_recovery_enabled"]'});
         expect(run(["is-set", "routing_declined"]).stdout).toBe("false");
         expect(() => getConfigValue("update_check", {PARAX_STATE_ROOT: "relative"})).toThrow("ParaX state root must be absolute");
@@ -92,7 +92,7 @@ describe("user config storage", () => {
         });
         expect(run(["get", "update_check"]).stdout).toBe("true");
         expect(run(["is-set", "update_check"]).stdout).toBe("false");
-        expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+        expect(run(["set", "external_reviews", "disabled"]).exitCode).toBe(0);
         expect(stored()).toMatchObject({user_id: "other", update_check: 1, external_reviews: "disabled"});
         expect(withParaxDbReadOnly(state, (db) => db.query("SELECT * FROM parax_user_configs WHERE user_id = ?").get(first!.user_id))).toEqual(first);
     });
@@ -116,15 +116,15 @@ describe("user config storage", () => {
     });
 
     test.each([
-        ["monitor_enabled", "monitor_enabled", 2, 'invalid stored flag for "monitor_enabled"'],
-        ["monitor_enabled", "monitor_enabled", "bad", 'invalid stored flag for "monitor_enabled"'],
-        ["update_check", "update_check", 2, 'invalid stored flag for "update_check"'],
-        ["codex_reviews", "external_reviews", "sometimes", 'illegal value "sometimes"'],
+        ["monitor_enabled", 2, 'invalid stored flag for "monitor_enabled"'],
+        ["monitor_enabled", "bad", 'invalid stored flag for "monitor_enabled"'],
+        ["update_check", 2, 'invalid stored flag for "update_check"'],
+        ["external_reviews", "sometimes", 'illegal value "sometimes"'],
     ] as const)(
-        "rejects invalid stored %s in %s (%p) without overwriting it", (key, column, value, expectedError) => {
+        "rejects invalid stored %s (%p) without overwriting it", (key, value, expectedError) => {
             expect(run(["set", "update_check", "true"]).exitCode).toBe(0);
             withParaxDb(state, (db) => {
-                const sql = `UPDATE parax_user_configs SET ${column} = ?`;
+                const sql = `UPDATE parax_user_configs SET ${key} = ?`;
                 expect(() => db.run(sql, [value])).toThrow("CHECK constraint failed");
                 // 仅在夹具连接中构造损坏的存量值
                 db.run("PRAGMA ignore_check_constraints = ON");
@@ -133,9 +133,9 @@ describe("user config storage", () => {
             const before = stored();
             const results = [
                 run(["get", "update_check"]),
-                run(["get", "codex_reviews"]),
-                run(["is-set", "codex_reviews"]),
-                run(["set", "codex_reviews", "disabled"]),
+                run(["get", "external_reviews"]),
+                run(["is-set", "external_reviews"]),
+                run(["set", "external_reviews", "disabled"]),
                 run(["reset", key]),
                 run(["list"]),
             ];
@@ -151,7 +151,7 @@ describe("user config storage", () => {
     test.each(["get", "set"])("rejects damaged SQLite on %s without replacing the file", (command) => {
         const path = join(root, "parax.db");
         writeFileSync(path, "broken");
-        const args = command === "get" ? [command, "codex_reviews"] : [command, "codex_reviews", "disabled"];
+        const args = command === "get" ? [command, "external_reviews"] : [command, "external_reviews", "disabled"];
         const result = Bun.spawnSync([process.execPath, CLI, ...args], {env: {...process.env, PARAX_STATE_ROOT: root}});
         expect(result.exitCode).toBe(1);
         expect(result.stderr.toString()).toContain("file is not a database");

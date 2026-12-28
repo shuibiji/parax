@@ -182,7 +182,7 @@ describe("Codex imagegen adapter", () => {
     test("uses the current Codex model, workspace write, and the marker contract without the review switch", () => {
         const fx = fixture();
         writeFakeCodex(fx, [`PARAX_IMAGE_SAVED=${fx.imagePath}`]);
-        const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "codex_reviews", "disabled"], {
+        const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "external_reviews", "disabled"], {
             env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
         });
         expect(set.exitCode, set.stderr.toString()).toBe(0);

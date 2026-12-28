@@ -205,7 +205,7 @@ describe("confirmed Plan workflow", () => {
         expect(Object.hasOwn(RESOLVERS, "PLAN_INDEPENDENT_REVIEW")).toBe(true);
         const output = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!(context(host));
         expectOrder(output, [
-            'parax-config.ts" get codex_reviews',
+            'parax-config.ts" get external_reviews',
             `parax-agent.ts" --host ${host} preflight`,
             "`agent` as `REVIEW_AGENT`",
             `use ${ask}`,

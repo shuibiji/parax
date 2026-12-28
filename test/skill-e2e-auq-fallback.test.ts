@@ -50,7 +50,7 @@ describeE2E("question-tool fallback with real agents", () => {
             tmpPrefix: "parax-e2e-auq-interactive-",
         });
         try {
-            seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"});
+            seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"});
             const before = readFileSync(join(fx.root, "src/app.js"), "utf8");
             const result = await runSkill({
                 prompt: `Read ${fx.skillPath}. Execute the Implement mode fork using real Plan selection. Skip only the startup commands. Use the default Plan selection block for the current branch. No standalone authorization has been given.`,

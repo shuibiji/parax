@@ -316,7 +316,7 @@ async function execute(options: ScenarioOptions): Promise<void> {
         writeFileSync(join(fx.root, relative), content);
     }
 
-    seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"});
+    seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"});
     const formalPlanPath = options.formalPlanInput === undefined
         ? null
         : publishReviewPlan(fx.root, options.formalPlanInput);

@@ -66,7 +66,7 @@ async function waitFor(predicate: () => boolean, label: string): Promise<void> {
  * @param enabled 是否开启
  */
 function writeConfig(enabled: boolean): void {
-    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "claude_api_recovery", String(enabled)], {env});
+    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "api_recovery_enabled", String(enabled)], {env});
     expect(set.exitCode, set.stderr.toString()).toBe(0);
 }
 
@@ -459,7 +459,7 @@ describe("Claude recovery Skill lifetime", () => {
                 expect(statSync(dbPath).mtimeMs).toBe(before);
             } else {
                 const replacement = join(home, "replacement");
-                const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "claude_api_recovery", "false"],
+                const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "api_recovery_enabled", "false"],
                     {env: {...env, PARAX_STATE_ROOT: replacement}});
                 expect(set.exitCode, set.stderr.toString()).toBe(0);
                 renameSync(join(replacement, "parax.db"), dbPath);

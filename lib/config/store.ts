@@ -16,12 +16,12 @@ import type {ConfigMenuChange, ConfigMenuSpec, ConfigMenuBatch, ExternalRouteCho
 import {DEFAULT_PROTECTED_BRANCHES} from "../safety/branch-guard";
 import {
     CONFIG_KEYS, CONFIG_SETTINGS, MONITOR_SETTING,
-    deriveSlug, explicitValue, isKnownKey, publicKey, resolveGet, validatedSettings, validateSet,
+    deriveSlug, isKnownKey, resolveGet, validatedSettings, validateSet,
     mergeProjectSettings, paraxStateRoot, readProjectSnapshot, readUserConfig, setMaxConcurrency, validateProjectChange,
 } from "./settings";
 import {DEFAULT_MAX_CONCURRENCY} from "../orchestrator/runtime-types";
 
-// 清单顺序决定聊天编号，只有带列名的七项接受 get、set 和 reset
+// 清单顺序决定聊天编号，只有带默认值的七项接受 get、set 和 reset
 const CONFIG_ITEMS = [
     ...CONFIG_SETTINGS,
     {key: "global.careful_patterns", scope: "global", action: "careful-patterns", label: "Global rules", values: ["replace", "clear"]},
@@ -87,10 +87,10 @@ export function resolveList(
  * @param stored 已存配置
  */
 export function resolveConfigMenuSpecs(stored: Record<string, string>): ConfigMenuSpec[] {
-    return CONFIG_ITEMS.flatMap<ConfigMenuSpec>((item, index) => "column" in item ? [{
+    return CONFIG_ITEMS.flatMap<ConfigMenuSpec>((item, index) => "default" in item ? [{
         number: index + 1, key: item.key, scope: "global", action: "set", label: item.label,
         current: resolveGet(stored, item.key)!, defaultValue: item.default,
-        source: explicitValue(stored, item.key) !== undefined ? "set" : "default", values: item.values,
+        source: Object.hasOwn(stored, item.key) ? "set" : "default", values: item.values,
     }] : []);
 }
 
@@ -153,7 +153,7 @@ export function configSnapshot(cwd: string, env: NodeJS.ProcessEnv) {
         projectError = (error as Error).message;
     }
     for (const [index, item] of CONFIG_ITEMS.entries()) {
-        if ("column" in item) {
+        if ("default" in item) {
             continue;
         }
         const spec = {...item, number: index + 1};
@@ -301,14 +301,14 @@ function writeSettings(db: Database, changes: readonly SettingChange[], globalPa
         patch.set("careful_patterns", globalPatterns);
     }
     for (const change of changes) {
-        const spec = CONFIG_KEYS[publicKey(change.key)]!;
+        const spec = CONFIG_KEYS[change.key]!;
         if (change.action === "reset") {
-            explicit.delete(spec.column);
+            explicit.delete(spec.key);
         } else {
-            explicit.add(spec.column);
+            explicit.add(spec.key);
         }
         const value = change.action === "reset" ? spec.default : change.value;
-        patch.set(spec.column, spec.values.includes("true") ? Number(value === "true") : value);
+        patch.set(spec.key, spec.values.includes("true") ? Number(value === "true") : value);
     }
     if (!row && !explicit.size && !patch.has("careful_patterns")) {
         return;

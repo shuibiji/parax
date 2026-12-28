@@ -446,7 +446,7 @@ PARAX_CODEX_EXPLICIT=1 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude pref
 ```
 
 Do this before building a complete business prompt. The explicit marker bypasses
-only the automatic `codex_reviews` switch, not authentication, sandboxing, or user
+only the automatic `external_reviews` switch, not authentication, sandboxing, or user
 permission, and never changes the persisted switch. `run` and `resume` use the same
 marker but do not repeat the model request.
 

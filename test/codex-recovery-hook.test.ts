@@ -161,7 +161,7 @@ test("ignores unrelated resets and clears diagnostics on cancellation and termin
 test("disabling API recovery disarms the active turn and prevents new records", () => {
     send(submit);
     applyConfigChanges([{
-        action: "set", key: "claude_api_recovery", label: "API failure recovery", previous: "true", value: "false",
+        action: "set", key: "api_recovery_enabled", label: "API failure recovery", previous: "true", value: "false",
     }], env);
     send(failure);
     expect(inspectCodexRecovery(env).sessions).toBe(0);

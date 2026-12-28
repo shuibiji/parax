@@ -142,7 +142,7 @@ Never try a third agent. Keep image generation and visual comparison on Codex.
 For this standalone check only, read the setting before probing or dispatching either voice:
 
 ```bash
-REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
+REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get external_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
   bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight
 else

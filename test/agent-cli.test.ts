@@ -124,18 +124,18 @@ test.each(["", "0", "-1", "Infinity", "invalid"])("rejects invalid external time
 });
 
 test("disabled reviews skip even preflight and never run a CLI", () => {
-    expect(Bun.spawnSync([process.execPath, join(bin, "parax-config.ts"), "set", "codex_reviews", "disabled"], {env, cwd: repo}).exitCode).toBe(0);
+    expect(Bun.spawnSync([process.execPath, join(bin, "parax-config.ts"), "set", "external_reviews", "disabled"], {env, cwd: repo}).exitCode).toBe(0);
     for (const cmd of ["preflight", "review"]) {
         expect(call([cmd, "--host", "codex"], 1)).toMatchObject({agent: "claude", status: "unavailable",
-            reason: "codex_reviews disabled; re-enable: parax config set codex_reviews enabled (explicit /codex bypasses)"});
+            reason: "external_reviews disabled; re-enable: parax config set external_reviews enabled (explicit /codex bypasses)"});
     }
     expect(existsSync(join(repo, "calls"))).toBe(false);
 });
 
 test("disabled reviews stop before querying the review dictionary", () => {
-    expect(Bun.spawnSync([process.execPath, join(bin, "parax-config.ts"), "set", "codex_reviews", "disabled"], {env, cwd: repo}).exitCode).toBe(0);
+    expect(Bun.spawnSync([process.execPath, join(bin, "parax-config.ts"), "set", "external_reviews", "disabled"], {env, cwd: repo}).exitCode).toBe(0);
     withParaxDb(join(repo, ".parax"), db => db.run("ALTER TABLE parax_agents RENAME TO unavailable_agents"));
-    expect(call(["preflight", "--host", "codex"], 1)).toMatchObject({agent: "claude", reason: expect.stringContaining("codex_reviews disabled")});
+    expect(call(["preflight", "--host", "codex"], 1)).toMatchObject({agent: "claude", reason: expect.stringContaining("external_reviews disabled")});
     expect(existsSync(join(repo, "calls"))).toBe(false);
 });
 

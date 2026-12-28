@@ -51,15 +51,15 @@ describe("Claude recovery public configuration", () => {
     });
 
     test("defaults to on and remains visible in parax config", () => {
-        expect(resolveGet({}, "claude_api_recovery")).toBe("true");
-        expect(validateSet("claude_api_recovery", "true")).toBeNull();
-        expect(validateSet("claude_api_recovery", "false")).toBeNull();
-        expect(validateSet("claude_api_recovery", "yes")).toContain("allowed: true | false");
+        expect(resolveGet({}, "api_recovery_enabled")).toBe("true");
+        expect(validateSet("api_recovery_enabled", "true")).toBeNull();
+        expect(validateSet("api_recovery_enabled", "false")).toBeNull();
+        expect(validateSet("api_recovery_enabled", "yes")).toContain("allowed: true | false");
 
         const spec = resolveConfigMenuSpecs({})
-            .find(({key}) => key === "claude_api_recovery");
+            .find(({key}) => key === "api_recovery_enabled");
         expect(spec).toMatchObject({
-            key: "claude_api_recovery",
+            key: "api_recovery_enabled",
             current: "true",
             defaultValue: "true",
             source: "default",
@@ -68,11 +68,11 @@ describe("Claude recovery public configuration", () => {
     });
 
     test("the interactive recovery setting has a display label and respects the stored value", () => {
-        const spec = resolveConfigMenuSpecs({claude_api_recovery: "false"})
-            .find(({key}) => key === "claude_api_recovery");
+        const spec = resolveConfigMenuSpecs({api_recovery_enabled: "false"})
+            .find(({key}) => key === "api_recovery_enabled");
         expect(spec).toMatchObject({current: "false", source: "set"});
         expect(spec?.label.trim()).toBeTruthy();
-        expect(spec?.label).not.toBe("claude_api_recovery");
+        expect(spec?.label).not.toBe("api_recovery_enabled");
     });
 });
 

@@ -334,7 +334,7 @@ test("Stop resumes only the interrupted active ParaX main turn once, never durin
     const answered = {type: "GENERIC", status: "DONE", content: "A1: Red"};
     writeFileSync(transcriptPath, [user, ask, answered].map((step) => JSON.stringify(step)).join("\n"));
     expect(hook("recovery-hook", event)).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
-    const configured = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "claude_api_recovery", "false"], {env, cwd: home});
+    const configured = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "api_recovery_enabled", "false"], {env, cwd: home});
     expect(configured.exitCode, configured.stderr.toString()).toBe(0);
     expect(hook("recovery-hook", event)).toEqual({});
 });

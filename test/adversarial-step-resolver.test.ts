@@ -58,8 +58,8 @@ describe("explicit full-review override", () => {
     });
 });
 
-describe("Codex review switch", () => {
-    test("gates both Codex passes", () => {
+describe("External review switch", () => {
+    test("gates Pass 2 and Pass 3", () => {
         expect(output).toContain("gates Pass 2 AND Pass 3");
         expect(output).toContain("`disabled` → skip external calls. Pass 1 remains the only outside review.");
     });
@@ -72,8 +72,8 @@ describe("Codex review switch", () => {
         expect(text).toContain("For an unusable result, report the actual exit status and the returned reason or relevant diagnostic");
     });
 
-    test("explains how to enable Codex reviews", () => {
-        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled');
+    test("explains how to enable external reviews", () => {
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-config.ts" set external_reviews enabled');
     });
 });
 

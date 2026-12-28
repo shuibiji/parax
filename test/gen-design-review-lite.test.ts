@@ -145,7 +145,7 @@ describe("genDesignReviewLite", () => {
         expect(output.match(/parax-agent\.ts/g)).toHaveLength(1);
         expect(output).toContain("### External design check\n");
         expect(output).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-agent.ts\" --host " + host + " run consult <<'PARAX_DESIGN_LITE'");
-        expect(text).toContain("The adapter honors `codex_reviews`. If disabled, skip the opinion and keep the static findings.");
+        expect(text).toContain("The adapter honors `external_reviews`. If disabled, skip the opinion and keep the static findings.");
         expect(text).toContain("Never try a third agent");
         expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
         expect(text).toContain('Only a `codex` target uses `web_search="cached"`');

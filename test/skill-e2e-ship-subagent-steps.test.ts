@@ -124,7 +124,7 @@ function scene(prefix: string, opts: {plantDefect: boolean}): SkillFixture {
         tmpPrefix: prefix,
     });
     applyConfigChanges([
-        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
         {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
     ], {HOME: fx.root});
     git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
@@ -379,7 +379,7 @@ describeE2E("Ship steps that use subagents", () => {
                 steps: "Step 11 (the adversarial review, including its ledger record)",
                 situation: [
                     "- Branch feature/rate-limiter against base main. Steps 1-10 already ran and were clean.",
-                    "- There is no plan file (standalone ship). Codex is disabled — use the single-voice path.",
+                    "- There is no plan file (standalone ship). External review is disabled; use the single-voice path.",
                     "- Report findings; do NOT fix them.",
                 ],
                 report: "STEP11.md",

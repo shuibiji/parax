@@ -204,7 +204,7 @@ periodic("review interruption recovery", () => {
             writeFileSync(join(scene.root, "src/math.js"), PARTIAL_SOURCE);
             const env = {...process.env, HOME: scene.root, PARAX_STATE_ROOT: join(scene.root, ".parax")};
             applyConfigChanges([
-                {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+                {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
                 {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
             ], env);
             scene.planPath = publishCasePlan(scene.root, scene.root, env,

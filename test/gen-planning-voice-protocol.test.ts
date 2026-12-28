@@ -85,7 +85,7 @@ describe("planning voice protocol", () => {
             for (const [input, timeout, body] of cases) {
                 const output = [genPlanningVoicePreflight(input), genPlanningVoicePass(input, "plan-review")].join("\n");
                 const commands = Array.from(output.matchAll(/`((?:CODEX_TIMEOUT_MS=\d+ )?bun [^`\n]+)`/g), (match) => match[1]!)
-                    .filter((command) => !command.includes(" set codex_reviews "));
+                    .filter((command) => !command.includes(" set external_reviews "));
                 const actual = commands.map((command) => {
                     const result = Bun.spawnSync(["bash", "-c", `bun() {
     printf '%s\\n' "$@"
@@ -104,7 +104,7 @@ ${command}`], {
                 });
                 const config = join(runtime, "bin", "parax-config.ts");
                 const codex = join(runtime, "bin", "parax-agent.ts");
-                expect(actual).toEqual([`${config}\nget\ncodex_reviews\n`, `${codex}\n--host\nclaude\npreflight\n`,
+                expect(actual).toEqual([`${config}\nget\nexternal_reviews\n`, `${codex}\n--host\nclaude\npreflight\n`,
                     `${codex}\n--host\nclaude\nrun\nreview\n--agent\nagy\ntimeout=${timeout}\n${body}\n`]);
             }
         } finally {
@@ -114,7 +114,7 @@ ${command}`], {
 
     test.each(["autoplan", "plan-review"])("%s configuration read runs through a spaced installation path", (skillName) => {
         const output = genPlanningVoicePreflight({...ctx, skillName});
-        const command = /`(bun [^`\n]+ get codex_reviews)`/.exec(output)?.[1];
+        const command = /`(bun [^`\n]+ get external_reviews)`/.exec(output)?.[1];
         expect(command).toBeDefined();
         const home = mkdtempSync(join(tmpdir(), "parax-planning-command-"));
         try {
@@ -134,7 +134,7 @@ ${command}`], {
     test("Claude preflight respects the switch and probe exitCode", () => {
         const output = genPlanningVoicePreflight(ctx);
         expect(output).toContain("If `disabled`, do not probe or invoke the external reviewer");
-        expect(output).toContain('`bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`');
+        expect(output).toContain('`bun "${PARAX_ROOT}/bin/parax-config.ts" set external_reviews enabled`');
         expect(flat(output)).toContain("If the configuration read fails, report the diagnostic and keep the blind Claude review");
         expect(flat(output)).toContain("parse its JSON `exitCode`");
         expect(output).toContain("Never infer availability from the `available` field alone");
@@ -165,8 +165,8 @@ ${command}`], {
     });
     test.each(["plan-review", "plan-eng-review"])("%s announces the standard step and how to turn it off before probing", (skillName) => {
         const output = genPlanningVoicePreflight({...ctx, skillName});
-        const notice = output.indexOf('Running the outside voice automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled`.');
-        expect(output).toContain('`bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`');
+        const notice = output.indexOf('Running the outside voice automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set external_reviews disabled`.');
+        expect(output).toContain('`bun "${PARAX_ROOT}/bin/parax-config.ts" set external_reviews enabled`');
         expect(notice).toBeGreaterThan(-1);
         expect(output.indexOf('parax-agent.ts" --host claude preflight')).toBeGreaterThan(notice);
     });

@@ -218,7 +218,7 @@ function setupMechanismFixture(tmpPrefix: string): SkillFixture {
         tmpPrefix,
     });
     initializePlanFixture(fx);
-    setConfig(fx, "codex_reviews", "disabled");
+    setConfig(fx, "external_reviews", "disabled");
     return fx;
 }
 
@@ -307,7 +307,7 @@ periodic("Plan common mechanism effects", () => {
                 alternatives_considered: "Share across origins", scope: "repo", source: "user", confidence: 8,
             }));
             expect(saved.status, saved.stderr).toBe(0);
-            setConfig(fx, "codex_reviews", "disabled");
+            setConfig(fx, "external_reviews", "disabled");
             logLearning(fx, {
                 type: "architecture",
                 key: "bounded-cache-limit",

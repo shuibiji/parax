@@ -74,7 +74,7 @@ const cases = [
         name: "engineering outside voice keeps one source and does not persist unavailable evidence",
         policy: genOutsideVoice({skillName: "plan-eng-review", tier: 2, hostName: "claude",
             runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
-        scenario: "Four independent synthetic reviews are already at this section. A has codex_reviews disabled. "
+        scenario: "Four independent synthetic reviews are already at this section. A has external_reviews disabled. "
             + "B enabled it, completed the single Codex call with status ok and non-empty agent_text, and showed "
             + "two distinct substantive findings; the user accepted and fixed both. C enabled it, but its one "
             + "Codex attempt failed and no Claude attempt has run yet. D enabled it, Codex was unavailable, "

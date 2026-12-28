@@ -10,7 +10,7 @@
 
 ```text
 当前宿主 ─▶ 按宿主确定本家工具，外审目标由预检选定
-先读 codex_reviews：关闭时输出 CODEX_DISABLED；读错时保留非零退出码和原始诊断。仅 enabled 时运行轻量 preflight；取回执 agent 为 REVIEW_AGENT，仅 exitCode === 0 时提供外部目标
+先读 external_reviews：关闭时输出 REVIEWS_DISABLED；读错时保留非零退出码和原始诊断。仅 enabled 时运行轻量 preflight；取回执 agent 为 REVIEW_AGENT，仅 exitCode === 0 时提供外部目标
 只问一次：独立复核方会收到需求、关键回答、前提和已有证据的摘要，可只读查看仓库，不会收到整段会话；复核通常需要 2 至 5 分钟，用户也可以跳过并直接比较方案
  ├─ 拒绝 ─▶ independentReviewEvidence = null，进 Phase 4
  └─ 同意 ─▶ 整理需求、关键回答（保留相关用户原话）、仓库证据、已确认前提和代码上下文，附仓库最上层目录和引用的文件路径；相关 Plan 和外部发现仅带入本轮实际选定或获准取得的内容
@@ -35,7 +35,7 @@
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 三家宿主 | 用户确认后才执行 | `parax-agent.ts --host <host>` | `test/gen-plan-independent-review.test.ts`：逐家核对目标与原生工具 |
-| 总开关 | 关闭输出 `CODEX_DISABLED`；读错返回配置命令的非零退出码和原始诊断。两种情况都不探测 | 仅 `enabled` 时运行轻量 `preflight`，保留探测退出码；保存 `agent`，仅 JSON 的 `exitCode === 0` 时可用 | 运行生成命令，核对开关、坏配置与探测成功和失败的结果 |
+| 总开关 | 关闭输出 `REVIEWS_DISABLED`；读错返回配置命令的非零退出码和原始诊断。两种情况都不探测 | 仅 `enabled` 时运行轻量 `preflight`，保留探测退出码；保存 `agent`，仅 JSON 的 `exitCode === 0` 时可用 | 运行生成命令，核对开关、坏配置与探测成功和失败的结果 |
 | 是否征询 | 同一问说明摘要内容、只读范围、通常耗时 2 至 5 分钟，以及跳过后直接比较方案；拒绝记 null，继续 Phase 4 | 同上 | `test/gen-plan-independent-review.test.ts`：征询说明和拒绝结果 |
 | 外部目标可用 | 用宿主写入工具保存提示，经 stdin 交给适配器，限时 5 分钟；宿主支持 6 分钟前台超时就用该时限，否则在后台启动并等同一次调用结束；只取成功且 `status=ok` 的非空 `agent_text` | 调用结束、超时或未能启动时，另起一次 Bash 按原路径清理本次创建的提示文件；清理出错单独报告，保留有效正文 | 隔离 Bash 核对调用参数、退出值、正文、诊断及清理 |
 | 关闭、读错、探测不可用、提示文件出错或调用失败 | 关闭、读错或探测不可用时说明原因，让用户选本家子代理或跳过；准备或执行失败时先报原错。按 `status` 区分 `auth_failed`、`timeout`、`no_content`，报告 `reason` 和 `stderr_tail`；无 JSON 时报提示写入或 Bash 原错 | 用户同意复核后，用本家工具把会话中同一份完整提示交给全新本家子代理 | 本体测试核对读取失败时未调用外部目标、备用调用及保留成果 |

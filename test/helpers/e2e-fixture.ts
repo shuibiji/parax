@@ -154,7 +154,7 @@ export function setupSkillFixture(options: {
  */
 export function configurePlanning(state: string, reviews: "enabled" | "disabled"): void {
     applyConfigChanges([
-        {action: "set", key: "codex_reviews", value: reviews, label: "Reviews", previous: "enabled"},
+        {action: "set", key: "external_reviews", value: reviews, label: "Reviews", previous: "enabled"},
         {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
     ], {PARAX_STATE_ROOT: state});
 }

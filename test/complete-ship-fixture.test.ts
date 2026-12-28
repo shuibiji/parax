@@ -82,7 +82,7 @@ describe("complete Ship split-root fixture", () => {
         expect(existsSync(join(value.homeRoot, ".claude", ".credentials.json"))).toBe(false);
         configurePlanning(join(value.homeRoot, ".parax"), "enabled");
         const config = runCompleteShipCommand(value, process.execPath, [
-            join(value.runtimeRoot, "bin", "parax-config.ts"), "get", "codex_reviews",
+            join(value.runtimeRoot, "bin", "parax-config.ts"), "get", "external_reviews",
         ]);
         expect(config.status).toBe(0);
         expect(config.stdout, "PARAX_STATE_ROOT-only config read the enabled default")

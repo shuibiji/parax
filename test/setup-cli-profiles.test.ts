@@ -558,8 +558,8 @@ describe("non-interactive Setup", () => {
         const env = {...process.env, HOME: fx.home, PARAX_STATE_ROOT: configDir};
         const initial = [
             {key: "branch_naming_default", value: "smart", source: "set"},
-            {key: "claude_api_recovery", value: "false", source: "set"},
-            {key: "codex_reviews", value: "disabled", source: "set"},
+            {key: "api_recovery_enabled", value: "false", source: "set"},
+            {key: "external_reviews", value: "disabled", source: "set"},
         ];
         applyConfigChanges(initial.map(({key, value}) => ({action: "set", key, value, label: key, previous: ""})), env);
         const before = readUserConfig(env);

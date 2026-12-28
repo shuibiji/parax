@@ -19,16 +19,16 @@ export function genPlanIndependentReview(ctx: BuildContext): string {
 Read the review setting before probing the external reviewer:
 
 \`\`\`bash
-REVIEW_SETTING=$(bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
+REVIEW_SETTING=$(bun "\${PARAX_ROOT}/bin/parax-config.ts" get external_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
   bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} preflight
 else
-  echo CODEX_DISABLED
+  echo REVIEWS_DISABLED
 fi
 \`\`\`
 
 Keep the preflight JSON's \`agent\` as \`REVIEW_AGENT\` and use it for \`<agent>\` (codex, claude, or agy).
-Only \`exitCode === 0\` enables the external reviewer. For CODEX_DISABLED, a setting read error,
+Only \`exitCode === 0\` enables the external reviewer. For REVIEWS_DISABLED, a setting read error,
 or an unavailable probe, explain the reason (report the original diagnostic on error) and offer a fresh
 ${local} reviewer or a skip. In every case, use ${ask} to ask whether the user wants one independent
 review before comparing approaches. In the same question, explain that the reviewer gets a structured

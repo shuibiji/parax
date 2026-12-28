@@ -228,8 +228,8 @@ parax setup --host all
 | 拒绝添加 Skill 路由（`routing_declined`） | 关闭 |
 | 分支创建方式 | 每次询问完整分支名 |
 | 自动检查更新 | 开启 |
-| 自动外部复核（`codex_reviews`） | 启用 |
-| API 中断恢复（`claude_api_recovery`） | 开启 |
+| 自动外部复核（`external_reviews`） | 启用 |
+| API 中断恢复（`api_recovery_enabled`） | 开启 |
 | 跳过手动工程评审建议（`skip_eng_review`） | 关闭 |
 | 自动打开任务监控（`monitor_enabled`） | 关闭 |
 
@@ -296,11 +296,11 @@ parax config set routing_declined false
 
 ### API 中断恢复
 
-Claude API 中断恢复：新安装默认开启。三个宿主共用 `claude_api_recovery` 开关。重复运行 Setup 会保留你的选择。
+Claude API 中断恢复：新安装默认开启。三个宿主共用 `api_recovery_enabled` 开关。重复运行 Setup 会保留你的选择。
 
 ```bash
-parax config set claude_api_recovery true
-parax config set claude_api_recovery false
+parax config set api_recovery_enabled true
+parax config set api_recovery_enabled false
 ```
 
 Claude Code 会先完成自己的 API 重试。如果正在执行 ParaX Skill 的会话仍因 `rate_limit`、`overloaded` 或 `server_error` 触发 `StopFailure`，ParaX 会启动一个临时进程，在原工作目录中以原权限模式恢复同一个会话。恢复不会提高权限，也不会用于远程网页会话。同一会话连续失败时，最多自动恢复三次。永久错误以及不安全或无法识别的权限模式只记录状态，不会自动恢复。

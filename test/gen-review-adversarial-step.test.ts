@@ -104,7 +104,7 @@ describe("gen-review-adversarial-step", () => {
 
     test("records the gate from the structured check, availability and diff size", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
-        expect(output).toContain("GATE: \"pass\" or \"fail\" when Pass 3 completed, using `has_p1` (true: fail for P0 or P1; false: pass); \"informational\" when Pass 3 was required but Codex was disabled or unavailable, or Pass 3 failed; \"skipped\" when `baseState` is `resolved` or `worktree-only`, `diffLines < 200`, and the user did not request it.");
+        expect(output).toContain("GATE: \"pass\" or \"fail\" when Pass 3 completed, using `has_p1` (true: fail for P0 or P1; false: pass); \"informational\" when Pass 3 was required but external review was disabled, Codex was unavailable, or Pass 3 failed; \"skipped\" when `baseState` is `resolved` or `worktree-only`, `diffLines < 200`, and the user did not request it.");
         expect(output).toContain("SOURCE records only the model sources that returned a usable result; failed attempts are reported but are not sources.");
     });
 });
@@ -428,7 +428,7 @@ test("preserves generated command paths and input with a spaced runtime director
         const commands = [...output.matchAll(/`((?:REPO_ROOT="\$_REPO_ROOT" )?bun [^`\n]+)`/g)].map((match) => match[1]!);
         commands.push(...[...output.matchAll(/```bash\n([\s\S]*?)```/g)]
             .map((match) => match[1]!).filter((block) => block.includes("parax-review-log.ts")));
-        const args = [["get", "codex_reviews"], ["set", "codex_reviews", "enabled"], ["--host", "claude", "preflight"], ["--host", "claude", "run", "challenge", "--agent", "codex"], ["write"]];
+        const args = [["get", "external_reviews"], ["set", "external_reviews", "enabled"], ["--host", "claude", "preflight"], ["--host", "claude", "run", "challenge", "--agent", "codex"], ["write"]];
         expect(commands).toHaveLength(args.length);
         for (const [index, command] of commands.entries()) {
             const runnable = command.replace("<clean|issues_found>", "issues_found")

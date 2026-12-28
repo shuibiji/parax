@@ -213,7 +213,7 @@ describe("generated Bash execution", () => {
                 CASE_REVIEW_RECORD: JSON.stringify({type: "plan-case-review", via: "autoplan", plan: basename(plan), status: "clean", unresolved: 0, issues_found: 0}),
                 REVIEW_RECORD: JSON.stringify({type: "review", plan: basename(plan), status: "clean", issues_found: 0, critical: 0, informational: 0, quality_score: 10}),
             };
-            execFileSync(process.execPath, [join(ROOT, "bin/parax-config.ts"), "set", "codex_reviews", "disabled"], {cwd: repo, env});
+            execFileSync(process.execPath, [join(ROOT, "bin/parax-config.ts"), "set", "external_reviews", "disabled"], {cwd: repo, env});
             env.TASK_FILE = execFileSync(process.execPath, [join(ROOT, "bin/parax-phase-tasks.ts"), "publish", "plan-eng-review", plan, plan], {cwd: repo, env, encoding: "utf8"}).trim().match(/^PHASE_TASKS_PUBLISHED=(.+)$/)![1]!;
             env.PLAN_SNAPSHOT = execFileSync(process.execPath, [join(ROOT, "bin/parax-plan.ts"), "read-published", plan], {cwd: repo, env, encoding: "utf8"});
         });
@@ -242,7 +242,7 @@ describe("generated Bash execution", () => {
             const listPlans = block.trim() === 'bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?';
             const selectPlan = block.startsWith("# PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
             const reviewDiff = skill === "review" && block.includes('if ! DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD); then');
-            const localStep = listPlans || selectPlan || reviewDiff || ["# PARAX_PLAN_CANDIDATE_LIST_BEGIN", 'parax-config.ts" get codex_reviews',
+            const localStep = listPlans || selectPlan || reviewDiff || ["# PARAX_PLAN_CANDIDATE_LIST_BEGIN", 'parax-config.ts" get external_reviews',
                 "if DIFF_BASE=$(git merge-base", "_INPUT=$(mktemp", '"$DECISION_JSON" | bun', 'REVIEW_RECORD" | bun',
                 'QA_RUN_DIR="$QA_RUN_DIR" bun', 'CHECK_ARGS=(--label'].some((marker) => block.includes(marker));
             if (!local && !localCli && !localStep) {

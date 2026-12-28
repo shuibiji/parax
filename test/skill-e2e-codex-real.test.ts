@@ -205,7 +205,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         // 日志位于夹具外，避免代理将证据当输入读取
         const teeLog = join(auth.home, "adapter.jsonl");
         mkdirSync(join(root, ".parax/tmp"), {recursive: true});
-        seedSettings(join(root, ".parax"), {codex_reviews: "enabled", update_check: "false"});
+        seedSettings(join(root, ".parax"), {external_reviews: "enabled", update_check: "false"});
         tee = teeAdapter(root, teeLog, auth);
 
         const result: SkillRunResult = await runSkill({

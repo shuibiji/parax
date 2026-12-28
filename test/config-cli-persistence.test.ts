@@ -99,22 +99,22 @@ afterEach(() => {
 
 describe("parax-config real CLI persistence", () => {
   test("set persists; get, list, and is-set read the same row", () => {
-    expect(run(["is-set", "codex_reviews"])).toEqual({
+    expect(run(["is-set", "external_reviews"])).toEqual({
       exitCode: 0,
       stdout: "false",
       stderr: "",
     });
 
-    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
-    expect(run(["get", "codex_reviews"]).stdout).toBe("disabled");
-    expect(run(["is-set", "codex_reviews"]).stdout).toBe("true");
+    expect(run(["set", "external_reviews", "disabled"]).exitCode).toBe(0);
+    expect(run(["get", "external_reviews"]).stdout).toBe("disabled");
+    expect(run(["is-set", "external_reviews"]).stdout).toBe("true");
     const list = JSON.parse(run(["list"]).stdout) as Array<Record<string, string>>;
-    expect(list).toContainEqual({key: "codex_reviews", value: "disabled", source: "set"});
+    expect(list).toContainEqual({key: "external_reviews", value: "disabled", source: "set"});
     expect(existsSync(join(home, ".parax", "parax.db"))).toBe(false);
   });
 
   test("a second setting preserves the first; invalid input changes nothing", () => {
-    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+    expect(run(["set", "external_reviews", "disabled"]).exitCode).toBe(0);
     expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
     expect(stored()).toMatchObject({external_reviews: "disabled", update_check: 0});
 
@@ -124,7 +124,7 @@ describe("parax-config real CLI persistence", () => {
     expect(stored()).toEqual(before);
   });
   test("applies selected set and reset actions in one transaction", () => {
-    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+    expect(run(["set", "external_reviews", "disabled"]).exitCode).toBe(0);
     expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
 
     const result = runBatch([
@@ -145,7 +145,7 @@ describe("parax-config real CLI persistence", () => {
   });
 
   test("rejects an invalid batch before changing any stored value", () => {
-    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+    expect(run(["set", "external_reviews", "disabled"]).exitCode).toBe(0);
     const before = stored();
     const result = runBatch([
       {key: "skip_eng_review", label: "Skip engineering review", action: "set", value: "true", previous: "false"},
@@ -160,7 +160,7 @@ describe("parax-config real CLI persistence", () => {
       ["branch_naming_default", "smart"],
       ["routing_declined", "true"],
       ["update_check", "false"],
-      ["codex_reviews", "disabled"],
+      ["external_reviews", "disabled"],
       ["skip_eng_review", "true"],
     ] as const;
     const writers = settings.map(([key, value]) => Bun.spawn([process.execPath, SOURCE, "set", key, value], {

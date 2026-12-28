@@ -322,6 +322,6 @@ test("reports inline AGY recovery without creating or cancelling queued sessions
         cancelled: false, reason: "agy uses inline hook recovery with no queued sessions",
     });
     expect(readdirSync(env.PARAX_STATE_ROOT)).toEqual([]);
-    run([...CLI, "config", "set", "claude_api_recovery", "false"]);
+    run([...CLI, "config", "set", "api_recovery_enabled", "false"]);
     expect(JSON.parse(run(status))).toEqual({enabled: false, mode: "inline_hook", sessions: 0, records: []});
 });

@@ -17,15 +17,15 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 ## Global settings
 
-[配置清单](../lib/config/store.ts) `CONFIG_ITEMS` 的顺序决定编号、范围、标签、选项和动作。共 18 项，含 9 项全局设置、3 条路由和 6 项项目设置。第 1 至 6 项和第 18 项分别取自[设置库](../lib/config/settings.ts)的 `CONFIG_SETTINGS` 和 `MONITOR_SETTING`。设置库据此生成 `CONFIG_KEYS`，通用键到用户配置列的映射只含这七项。第 7 项全局附加规则和第 8 项并发上限由专用入口读写各自的用户配置列。`list`、`defaults` 和 `show.settings` 都只列这七键。增删配置时同步清单、读写、下表及[独立合同预期](../test/config-skill-contract.test.ts)，由[业务列测试](../test/config.test.ts)核对实际表列与宿主。
+[配置清单](../lib/config/store.ts) `CONFIG_ITEMS` 的顺序决定编号、范围、标签、选项和动作。共 18 项，含 9 项全局设置、3 条路由和 6 项项目设置。第 1 至 6 项和第 18 项分别取自[设置库](../lib/config/settings.ts)的 `CONFIG_SETTINGS` 和 `MONITOR_SETTING`。设置库据此生成 `CONFIG_KEYS`，七个通用键与用户配置列同名。第 7 项全局附加规则和第 8 项并发上限由专用入口读写各自的用户配置列。`list`、`defaults` 和 `show.settings` 都只列这七键。增删配置时同步清单、读写、下表及[独立合同预期](../test/config-skill-contract.test.ts)，由[业务列测试](../test/config.test.ts)核对实际表列与宿主。
 
 | ID | Key | Default / source | Choices / action |
 |---|---|---|---|
 | 1 | `routing_declined` | `false` | `true`, `false` |
 | 2 | `branch_naming_default` | `ask` | `ask`, `smart` |
 | 3 | `update_check` | `true` | `true`, `false` |
-| 4 | `claude_api_recovery` | `true` | `true`, `false` |
-| 5 | `codex_reviews` | `enabled` | `enabled`, `disabled` |
+| 4 | `api_recovery_enabled` | `true` | `true`, `false` |
+| 5 | `external_reviews` | `enabled` | `enabled`, `disabled` |
 | 6 | `skip_eng_review` | `false` | `true`, `false` |
 | 7 | `global.careful_patterns` | 内置加全局，显示条数 | `careful-patterns` 指定 `--global` |
 | 8 | `max_concurrency` | 4 | 1/2/4/8 或自定正整数 |
@@ -54,7 +54,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 ## Commands and storage
 
-3.1 配置中心的 `parax config` 共 12 个子命令：`get`、`set`、`reset`、`list`、`defaults`、`is-set`、`careful-patterns`、`show`、`review`、`model`、`refresh`、`concurrency`。H 代表宿主，T 代表复核工具，取值均为 `claude`、`codex`、`agy`。[设置库](../lib/config/settings.ts)的 `publicKey` 将列名转为公开键，两组键名互通：`claude_api_recovery` 与 `api_recovery_enabled`、`codex_reviews` 与 `external_reviews`。每组共用一列、一个显式设置标记，列表各占一项。项目分支操作由独立 CLI 处理。
+3.1 配置中心的 `parax config` 共 12 个子命令：`get`、`set`、`reset`、`list`、`defaults`、`is-set`、`careful-patterns`、`show`、`review`、`model`、`refresh`、`concurrency`。H 代表宿主，T 代表复核工具，取值均为 `claude`、`codex`、`agy`。`get`、`is-set`、`set` 和 `reset` 只接受上述七键。遇到未知键时报告 `unknown key`，退出码为 1，不建库。项目分支操作由独立 CLI 处理。
 
 | Input | CLI and result |
 |---|---|
@@ -77,7 +77,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 `parax_local_state` 的 `current_user_id` 键指向当前用户。`parax_user_configs` 每个用户最多一行，共 16 列：五列审计字段、`user_id`、六个带取值约束的非空开关、`careful_patterns`（默认空串）、`explicit_keys_json`（默认 `[]`）、`max_concurrency`（正整数，默认 4）和 `monitor_enabled`（0 或 1，默认 0）。[设置库](../lib/config/settings.ts)的 `validatedSettings` 校验该行的七个配置值。无用户行时监控默认关闭，已存标志值非法时报错。并发上限独立于七键，缺库或当前用户缺配置行时取 [DEFAULT_MAX_CONCURRENCY](../lib/orchestrator/runtime-types.ts)（4）。
 
-`explicit_keys_json` 记录显式设置的数据库列名。`claude_api_recovery` 对应 `api_recovery_enabled`，`codex_reviews` 对应 `external_reviews`，其余五键与列同名。`explicitValue` 优先按公开键取值，找不到时再按列名取值。布尔值存 0 或 1，命名和外审偏好存文本。`set` 写实际值并加入列名，值与默认值相同也记作 `set`。`reset` 写回表中对应的真实默认值，只移除该列名；尚无配置行时保持缺席。`list`、`is-set` 和菜单按列名是否在数组内判断来源。批量写入先校验全部输入，在同一事务内合并选中列与显式键，一次插入或更新，值和来源都相同时保留更新时间。
+`explicit_keys_json` 记录显式设置的键名。布尔值存 0 或 1，命名和外审偏好存文本。`set` 写实际值并加入列名，值与默认值相同也记作 `set`。`reset` 写回表中对应的真实默认值，只移除该列名；尚无配置行时保持缺席。`list`、`is-set` 和菜单按列名是否在数组内判断来源。批量写入先校验全部输入，在同一事务内合并选中列与显式键，一次插入或更新，值和来源都相同时保留更新时间。
 
 恢复 Hook 和 worker 通过[设置库](../lib/config/settings.ts)的 `getConfigValue` 按传入环境读取开关，读取失败时停用恢复。worker 监听状态根下的 `parax.db` 与 `parax.db-wal`，任一发生变更就重读开关。关闭时移除当前进程持有的等待会话，恢复中的进程不再发起下一次重试。轮询会话时不查库。
 

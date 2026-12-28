@@ -66,14 +66,14 @@ describe("Markdown command arguments", () => {
 
     test("preserves command substitution and quoted queries across Bash continuations", () => {
         const [config, ...searches] = markdownArgs(
-            "VALUE=$(bun bin/parax-config.ts get codex_reviews)",
+            "VALUE=$(bun bin/parax-config.ts get external_reviews)",
             "bun bin/parax-learning.ts search --query 'two words'",
             "bun bin/parax-learning.ts search --query \\",
             "  'next line'",
             'bun bin/parax-learning.ts search --query "--timeout" --limit 20',
         );
         expect(parseConfigArgv(config!)).toEqual({
-            ok: true, value: {cmd: "get", key: "codex_reviews", ignoredArgs: []},
+            ok: true, value: {cmd: "get", key: "external_reviews", ignoredArgs: []},
         });
         expect(searches.map(parseLearningArgv)).toEqual([
             {ok: true, value: {cmd: "search", query: "two words", limit: 10}},
@@ -85,10 +85,10 @@ describe("Markdown command arguments", () => {
 
 describe("config argv", () => {
     test("accepts documented get, set, reset, is-set, list, and defaults shapes", () => {
-        ok(parseConfigArgv(["get", "codex_reviews"]));
-        ok(parseConfigArgv(["set", "codex_reviews", "disabled"]));
-        ok(parseConfigArgv(["is-set", "codex_reviews"]));
-        ok(parseConfigArgv(["reset", "codex_reviews"]));
+        ok(parseConfigArgv(["get", "external_reviews"]));
+        ok(parseConfigArgv(["set", "external_reviews", "disabled"]));
+        ok(parseConfigArgv(["is-set", "external_reviews"]));
+        ok(parseConfigArgv(["reset", "external_reviews"]));
         ok(parseConfigArgv(["list"]));
         ok(parseConfigArgv(["defaults"]));
     });
@@ -96,14 +96,14 @@ describe("config argv", () => {
     test("rejects missing keys, missing values, and unsupported values", () => {
         bad(parseConfigArgv(["get"]));
         bad(parseConfigArgv(["reset"]));
-        bad(parseConfigArgv(["set", "codex_reviews"]));
-        bad(parseConfigArgv(["set", "codex_reviews", "sometimes"]));
+        bad(parseConfigArgv(["set", "external_reviews"]));
+        bad(parseConfigArgv(["set", "external_reviews", "sometimes"]));
     });
 
     test("preserves legacy trailing positional argument handling", () => {
-        expect(parseConfigArgv(["get", "codex_reviews", "extra"])).toEqual({
+        expect(parseConfigArgv(["get", "external_reviews", "extra"])).toEqual({
             ok: true,
-            value: {cmd: "get", key: "codex_reviews", ignoredArgs: ["extra"]},
+            value: {cmd: "get", key: "external_reviews", ignoredArgs: ["extra"]},
         });
         expect(parseConfigArgv(["list", "extra"])).toEqual({
             ok: true,

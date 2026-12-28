@@ -212,8 +212,8 @@ describe("public config menu", () => {
             "routing_declined",
             "branch_naming_default",
             "update_check",
-            "claude_api_recovery",
-            "codex_reviews",
+            "api_recovery_enabled",
+            "external_reviews",
             "skip_eng_review",
             "monitor_enabled",
         ]);
@@ -312,7 +312,7 @@ describe("public config menu", () => {
         let cancellations = 0;
         const changes = await runSettingsMenu(specs, {
             ...BASE_CONFIG_MENU_API,
-            multiselect: async () => ["update_check", "codex_reviews", "skip_eng_review"],
+            multiselect: async () => ["update_check", "external_reviews", "skip_eng_review"],
             select: async () => replies[selections++],
             isCancel: (value) => value === cancelled,
             cancel() {
@@ -804,8 +804,8 @@ describe("public parax config command", () => {
             {key: "routing_declined", value: "false"},
             {key: "branch_naming_default", value: "ask"},
             {key: "update_check", value: "true"},
-            {key: "claude_api_recovery", value: "true"},
-            {key: "codex_reviews", value: "enabled"},
+            {key: "api_recovery_enabled", value: "true"},
+            {key: "external_reviews", value: "enabled"},
             {key: "skip_eng_review", value: "false"},
             {key: "monitor_enabled", value: "false"},
         ]);

@@ -368,7 +368,7 @@ describe("gen-design-runtime", () => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain("If preflight fails, report the reason and run only the local check");
         expect(output).toContain("On REVIEWS_DISABLED or a setting read error, skip both calls");
-        expect(output).toContain('parax-config.ts" get codex_reviews');
+        expect(output).toContain('parax-config.ts" get external_reviews');
         expect(output).toContain("keep a usable Claude");
     });
     test.each([
@@ -437,7 +437,7 @@ describe("gen-design-runtime", () => {
         expect(start).toBeGreaterThan(-1);
         expect(end).toBeGreaterThan(start);
         const automatic = output.slice(start, end).replace(/\s+/g, " ");
-        expect(automatic).toContain("Reuse the parent's retained `codex_reviews` switch and probe result");
+        expect(automatic).toContain("Reuse the parent's retained `external_reviews` switch and probe result");
         expect(automatic).toContain("Do not repeat the optional-review question, binary check, or parallel dispatch");
         const blind = automatic.indexOf("Dispatch a fresh Claude blind review");
         const contextual = automatic.indexOf("Only after the blind attempt returns or fails");
@@ -473,7 +473,7 @@ describe("generated design runtime commands", () => {
         writeFileSync(join(fx.bin, "codex"), `#!/bin/sh
 printf 'called' > "${called}"
 `, {mode: 0o755});
-        const result = run(fx, block(genDesignOutsideVoices({...ctx, skillName}), "get codex_reviews"));
+        const result = run(fx, block(genDesignOutsideVoices({...ctx, skillName}), "get external_reviews"));
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain("file is not a database");
         expect(result.stdout).toBe("");

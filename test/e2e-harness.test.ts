@@ -405,7 +405,7 @@ describe("ParaX command extraction", () => {
     test("extracts sorted unique ParaX commands from Bash calls", () => {
         const commands = extractParaxCommands({toolCalls: [
             {tool: "Bash", resultStatus: "success", input: {command: "bun ${PARAX_ROOT}/bin/parax-version-bump.ts classify"}},
-            {tool: "Bash", resultStatus: "success", input: {command: "bun /x/bin/parax-config.ts get codex_reviews"}},
+            {tool: "Bash", resultStatus: "success", input: {command: "bun /x/bin/parax-config.ts get external_reviews"}},
             {tool: "Bash", resultStatus: "success", input: {command: "bun /x/bin/parax-config.ts list"}},
             {tool: "Bash", resultStatus: "success", input: {command: "cat /x/bin/parax-plan.ts"}},
             {tool: "Bash", resultStatus: "error", input: {command: "bun /x/bin/parax-plan.ts select-default"}},

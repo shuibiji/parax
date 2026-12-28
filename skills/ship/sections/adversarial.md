@@ -83,11 +83,11 @@ diff exists — `no-diff` remains unforceable (nothing to review).
 
 Never cascade to a third provider. For a selected Claude or AGY target, run the full Pass 2 challenge when available and record `gate: skipped` for Pass 3 regardless of size or override.
 Read the master switch first; it gates Pass 2 AND Pass 3:
-`bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews`.
+`bun "${PARAX_ROOT}/bin/parax-config.ts" get external_reviews`.
 
 - `disabled` → skip external calls. Pass 1 remains the only outside review.
-  Tag `[external-disabled]`, and print "External review off (codex_reviews disabled). Re-enable:
-  `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
+  Tag `[external-disabled]`, and print "External review off (external_reviews disabled). Re-enable:
+  `bun "${PARAX_ROOT}/bin/parax-config.ts" set external_reviews enabled`."
 - If the switch read fails, report its diagnostic, skip the probe and external calls, and continue with Claude.
   Tag `[external-unavailable]`. The config command supplies the default when the user has not set this preference.
 - Probe only after a successful `enabled` read: `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight`.
@@ -299,8 +299,8 @@ keep the completed review results and diagnostics; do not claim that the record 
 STATUS = "clean" if no findings across ALL usable passes, "issues_found" if any usable
 pass found findings. SOURCE records only the model sources that returned a usable result;
 failed attempts are reported but are not sources. GATE: "pass" or "fail" when Pass 3 completed,
-using `has_p1` (true: fail for P0 or P1; false: pass); "informational" when Pass 3 was required but Codex was disabled or
-unavailable, or Pass 3 failed; "skipped" when `baseState` is `resolved` or `worktree-only`,
+using `has_p1` (true: fail for P0 or P1; false: pass); "informational" when Pass 3 was required but external review was disabled,
+Codex was unavailable, or Pass 3 failed; "skipped" when `baseState` is `resolved` or `worktree-only`,
 `diffLines < 200`, and the user did not request it. For Claude and AGY targets always use "skipped".
 Write the two consensus counts exactly as synthesized above. If no pass produced usable review evidence, do NOT persist;
 report `source: unavailable` in the review output instead.

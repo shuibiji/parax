@@ -31,24 +31,24 @@ const MAX_DEPTH = 64;
 
 // 配置菜单前六项的取值和默认值
 export const CONFIG_SETTINGS = [
-    {key: "routing_declined", column: "routing_declined", label: "Routing declined", default: "false", values: ["true", "false"]},
-    {key: "branch_naming_default", column: "branch_naming_default", label: "Branch creation", default: "ask", values: ["ask", "smart"]},
-    {key: "update_check", column: "update_check", label: "Automatic update checks", default: "true", values: ["true", "false"]},
-    {key: "claude_api_recovery", column: "api_recovery_enabled", label: "API failure recovery", default: "true", values: ["true", "false"]},
-    {key: "codex_reviews", column: "external_reviews", label: "External reviews", default: "enabled", values: ["enabled", "disabled"]},
-    {key: "skip_eng_review", column: "skip_eng_review", label: "Skip engineering review prompts & Dashboard gate", default: "false", values: ["true", "false"]},
+    {key: "routing_declined", label: "Routing declined", default: "false", values: ["true", "false"]},
+    {key: "branch_naming_default", label: "Branch creation", default: "ask", values: ["ask", "smart"]},
+    {key: "update_check", label: "Automatic update checks", default: "true", values: ["true", "false"]},
+    {key: "api_recovery_enabled", label: "API failure recovery", default: "true", values: ["true", "false"]},
+    {key: "external_reviews", label: "External reviews", default: "enabled", values: ["enabled", "disabled"]},
+    {key: "skip_eng_review", label: "Skip engineering review prompts & Dashboard gate", default: "false", values: ["true", "false"]},
 ] as const;
 
 // 监控开关在配置菜单中排在最后
-export const MONITOR_SETTING = {key: "monitor_enabled", column: "monitor_enabled", label: "Monitor enabled", default: "false", values: ["true", "false"]} as const;
+export const MONITOR_SETTING = {key: "monitor_enabled", label: "Monitor enabled", default: "false", values: ["true", "false"]} as const;
 
 interface KeySpec {
-    column: keyof UserConfigRow;
+    key: keyof UserConfigRow;
     default: string;
     values: readonly string[];
 }
 
-// 按公开键查找七项用户偏好的存储列和取值规则
+// 按键名查找七项用户偏好的取值规则
 export const CONFIG_KEYS: Record<string, KeySpec> = Object.fromEntries(
     [...CONFIG_SETTINGS, MONITOR_SETTING].map(item => [item.key, item]),
 );
@@ -496,27 +496,6 @@ export function readUserConfig(env: Readonly<NodeJS.ProcessEnv> = process.env): 
 }
 
 /**
- * 将列名别名还原成公开键
- * @param key 用户输入的键名
- */
-export function publicKey(key: string): string {
-    return Object.keys(CONFIG_KEYS).find(name => CONFIG_KEYS[name]!.column === key) ?? key;
-}
-
-/**
- * 从公开键或数据库列名读取显式设置
- * @param stored 已存配置
- * @param key 公开配置键
- */
-export function explicitValue(stored: Record<string, string>, key: string) {
-    const column = CONFIG_KEYS[key]!.column;
-    if (Object.hasOwn(stored, key)) {
-        return stored[key];
-    }
-    return Object.hasOwn(stored, column) ? stored[column] : undefined;
-}
-
-/**
  * 读取配置值并应用默认回落
  *
  * @param key 配置键
@@ -537,7 +516,7 @@ export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = p
  * @returns 配置键是否已定义
  */
 export function isKnownKey(key: string): boolean {
-    return Object.hasOwn(CONFIG_KEYS, publicKey(key));
+    return Object.hasOwn(CONFIG_KEYS, key);
 }
 
 /**
@@ -551,7 +530,7 @@ export function validateSet(key: string, value: string): string | null {
     if (!isKnownKey(key)) {
         return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
     }
-    const spec = CONFIG_KEYS[publicKey(key)]!;
+    const spec = CONFIG_KEYS[key]!;
     if (!spec.values.includes(value)) {
         return `illegal value "${value}" for "${key}" (allowed: ${spec.values.join(" | ")})`;
     }
@@ -569,19 +548,18 @@ export function resolveGet(stored: Record<string, string>, key: string): string 
     if (!isKnownKey(key)) {
         return null;
     }
-    const name = publicKey(key);
-    return explicitValue(stored, name) ?? CONFIG_KEYS[name]!.default;
+    return Object.hasOwn(stored, key) ? stored[key]! : CONFIG_KEYS[key]!.default;
 }
 
 /**
  * 将指定列还原为命令值
  * @param row 用户配置行
- * @param key 已知配置键
+ * @param spec 配置键和取值规则
  */
-function storedValue(row: UserConfigRow, key: string): string {
-    const spec = CONFIG_KEYS[key]!;
-    const raw = row[spec.column];
-    if (spec.values.includes("true") && raw !== 0 && raw !== 1) {
+function storedValue(row: UserConfigRow, spec: KeySpec): string {
+    const {key, values} = spec;
+    const raw = row[key];
+    if (values.includes("true") && raw !== 0 && raw !== 1) {
         throw new Error(`config: invalid stored flag for "${key}"`);
     }
     const value = typeof raw === "number" ? String(raw === 1) : raw;
@@ -600,10 +578,10 @@ export function validatedSettings(row: UserConfigRow | null) {
     const stored: Record<string, string> = {};
     const explicit = new Set<string>(JSON.parse(row?.explicit_keys_json ?? "[]"));
     if (row) {
-        for (const [key, spec] of Object.entries(CONFIG_KEYS)) {
-            const value = storedValue(row, key);
-            if (explicit.has(spec.column)) {
-                stored[key] = value;
+        for (const spec of Object.values(CONFIG_KEYS)) {
+            const value = storedValue(row, spec);
+            if (explicit.has(spec.key)) {
+                stored[spec.key] = value;
             }
         }
     }

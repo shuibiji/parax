@@ -126,7 +126,7 @@ describeE2E("required-plan Skills stop without a business object", () => {
                 tmpPrefix: `parax-e2e-no-plan-${item.skill}-`,
             });
             try {
-                seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
+                seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
                 expect(businessRows(fx), "no-plan fixture did not start clean").toEqual([]);
                 const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
 
@@ -214,7 +214,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
         });
         try {
             git(fx.root, "checkout", "-b", "feature/no-diff");
-            seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
+            seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
             const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
             const result = await drive(fx, {
                 skill: "review",
@@ -253,7 +253,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-unreadable-",
         });
         try {
-            seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
+            seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
             const plan = `parax-plan://${fixtureEnv(fx).PARAX_PROJECT_SLUG}/tester--main-plan-20261001-100000.md`;
             const before = await Bun.file(join(fx.root, "src/app.js")).text();
 
@@ -288,7 +288,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
             const firstGoal = "Rename the greeting.";
             const secondGoal = "Export value 2.";
             const env = {...process.env, ...fixtureEnv(fx)};
-            seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"}, env);
+            seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"}, env);
             const first = publish(fx, firstGoal);
             const second = publish(fx, secondGoal);
             const before = businessRows(fx);

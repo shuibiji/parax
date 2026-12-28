@@ -530,7 +530,7 @@ export function setupCompleteShipFixture(options: {
             tmpRoot,
         });
         const config = [
-            {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+            {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
             {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
         ] as const;
         applyConfigChanges(config, env);

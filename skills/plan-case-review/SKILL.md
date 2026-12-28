@@ -700,11 +700,11 @@ Set it in each external call. Use its value for `<agent>` and uppercase it for `
 Never try a third provider. If there is no preflight receipt, omit the agent field rather than guessing.
 
 Run this once for the planning workflow and reuse the result in later planning review phases.
-Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
+Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get external_reviews` first.
 
 - If `disabled`, do not probe or invoke the external reviewer. Keep the Claude subagent only, tag
-  `[external-disabled]`, and print "External review off (codex_reviews disabled). Re-enable:
-  `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
+  `[external-disabled]`, and print "External review off (external_reviews disabled). Re-enable:
+  `bun "${PARAX_ROOT}/bin/parax-config.ts" set external_reviews enabled`."
 - If the configuration read fails, report the diagnostic and keep the blind Claude review. Skip the
   external probe and call; use `[external-unavailable]`.
 - If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight` once and parse its JSON

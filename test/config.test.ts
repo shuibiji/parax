@@ -23,11 +23,11 @@ const ROOT = join(import.meta.dir, "..");
 
 describe("parax-config closed and unknown keys", () => {
     test("rejects an unsupported closed-key value", () => {
-        expect(validateSet("codex_reviews", "bogus")).not.toBeNull();
+        expect(validateSet("external_reviews", "bogus")).not.toBeNull();
     });
 
     test("accepts a supported closed-key value", () => {
-        expect(validateSet("codex_reviews", "disabled")).toBeNull();
+        expect(validateSet("external_reviews", "disabled")).toBeNull();
     });
 
     test("rejects an unknown key", () => {
@@ -186,23 +186,21 @@ esac`, {mode: 0o755});
         }
     });
 
-    test("aliases share values, metadata and explicit column names without expanding the menu", () => {
+    test("recovery and external reviews track explicit defaults until reset", () => {
         return fixture(({state, run, env}) => {
-            for (const [alias, key, value] of [["api_recovery_enabled", "claude_api_recovery", "false"], ["external_reviews", "codex_reviews", "disabled"]] as const) {
-                expect(validateSet(alias, "wrong")).toContain(`for "${alias}"`);
-                expect(resolveGet({[alias]: value}, key)).toBe(value);
-                expect(resolveGet({[key]: value}, alias)).toBe(value);
-                const specs = resolveConfigMenuSpecs({[alias]: value});
+            for (const [key, initial, value] of [["api_recovery_enabled", "true", "false"], ["external_reviews", "enabled", "disabled"]] as const) {
+                expect(validateSet(key, "wrong")).toContain(`for "${key}"`);
+                expect(run(0, "get", key)).toBe(initial);
+                run(0, "set", key, initial);
+                expect(run(0, "is-set", key)).toBe("true");
+                expect(JSON.parse(run(0, "list"))).toContainEqual({key, value: initial, source: "set"});
+                run(0, "reset", key);
+                expect(run(0, "is-set", key)).toBe("false");
+                const specs = resolveConfigMenuSpecs({[key]: value});
                 expect(specs).toHaveLength(7);
                 expect(specs.find(row => row.key === key)).toMatchObject({current: value, source: "set"});
-                applyConfigChanges([{action: "set", key: alias, label: key, value, previous: ""}], env);
-                expect(getConfigValue(alias, env)).toBe(value);
-                expect(run(0, "get", key)).toBe(value);
-                expect(run(0, "is-set", alias)).toBe("true");
-                run(0, "reset", key);
-                expect(run(0, "is-set", alias)).toBe("false");
-                run(0, "set", alias, value);
-                expect(run(0, "is-set", key)).toBe("true");
+                applyConfigChanges([{action: "set", key, label: key, value, previous: initial}], env);
+                expect(getConfigValue(key, env)).toBe(value);
             }
             run(0, "concurrency", "8");
             expect(run(0, "concurrency")).toBe("8");
@@ -237,7 +235,7 @@ esac`, {mode: 0o755});
     test("preferences leave the dictionary empty until a review is saved", () => {
         return fixture(({state, run, calls}) => {
             run(0, "set", "external_reviews", "disabled");
-            expect(run(0, "get", "codex_reviews")).toBe("disabled");
+            expect(run(0, "get", "external_reviews")).toBe("disabled");
             run(0, "set", "update_check", "false");
             run(0, "reset", "external_reviews");
             run(0, "careful-patterns", "clear", "--global");

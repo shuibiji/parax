@@ -93,7 +93,7 @@ describeE2E("Ship release steps through a real agent", () => {
         });
         try {
             applyConfigChanges([
-                {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+                {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
                 {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
             ], {HOME: fx.root});
             // 固定 CHANGELOG 枚举功能提交时使用的远端基线

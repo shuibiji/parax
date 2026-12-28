@@ -150,7 +150,7 @@ async function runArm(label: "CARVED" | "INLINED", runs: ArmRun[]) {
         }
 
         const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
-        seedConfig(fx.root, {codex_reviews: "disabled", update_check: "false"});
+        seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"});
         const planPath = publishFindingPlan(fx, CARVE_AB_PLAN);
         const before = readPublishedPlan(fx.root, env, planPath).body;
         const result = await runFindingReview(fx, SKILL, planPath);

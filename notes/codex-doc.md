@@ -142,7 +142,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-sessio
 
 各驱动检查可执行文件、认证来源和版本。以下模型预检和迁移仅适用于 Codex 目标。Codex 目录取去除首尾空白的 `CODEX_HOME`；未设置或为空时取 `homedir()` 下的 `.codex`。认证只检查非空的 `CODEX_API_KEY`、`OPENAI_API_KEY`，以及该目录下的 `auth.json` 是否为文件；实际认证以 CLI 返回为准。非空 CODEX_API_KEY 优先，否则把非空 OPENAI_API_KEY 交给 Codex 子进程的 CODEX_API_KEY；都没有时使用本机登录。凭证值不输出，认证文件内容不读取、不复制、不改写。登录、换密钥和修改宿主模型配置由用户操作。
 
-显式入口用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。该标记只绕过 ParaX 的自动外审开关，不绕过选路、认证、只读沙箱或用户授权。自动调用在 `probe`、`preflight` 和业务派发前读取 `codex_reviews`，关闭时返回启用命令，读取失败时报告原错。显式调用也要读取复核路由，读取失败就停止。普通外审同意不设置显式入口标记。设计出图沿独立的 `$imagegen` 能力执行。
+显式入口用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。该标记只绕过 ParaX 的自动外审开关，不绕过选路、认证、只读沙箱或用户授权。自动调用在 `probe`、`preflight` 和业务派发前读取 `external_reviews`，关闭时返回启用命令，读取失败时报告原错。显式调用也要读取复核路由，读取失败就停止。普通外审同意不设置显式入口标记。设计出图沿独立的 `$imagegen` 能力执行。
 
 `probe` 和 `preflight` 通过开关、选路和参数检查后，先做轻量探测。只有显式调用且目标为 Codex 时，轻量探测通过后才检查模型（可传 `--model <model>`），并用 `model_status` 记录结果。业务命令不重复请求模型预检。已知问题版本只给警告。驱动返回的探测结果含 `available`、`exitCode`、`reason` 和可选 `version`，只读字段 `model`、`effort` 返回手选值，跟随时为 `null`。仅 `exitCode === 0` 表示目标可用，调用方将 `preflight.agent` 保存为 `REVIEW_AGENT`，按各自入口的流程处理失败和降级。
 
@@ -156,7 +156,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-sessio
 
 ### Adapter and Command Shapes
 
-业务入口为 `bin/parax-agent.ts --host <host>`。Claude 和 AGY 默认选 Codex，Codex 默认选 Claude，可用 `parax config review` 更改。有前置预检时，后续 `run <mode>`、`review`、`consult`、`reset-session` 都紧跟 `--agent "$REVIEW_AGENT"`，以 `preflight.agent` 为准。目标限 `claude`、`codex`、`agy` 且排除当前宿主；失败返回实际回执，不再尝试第三家。自动调用沿用 `codex_reviews` 开关，显式入口用 `PARAX_CODEX_EXPLICIT=1`。原生调用、探测、续跑和图片处理复用 `lib/agents/`。`lib/agents/codex.ts` 负责封装和执行 `$imagegen` 请求，`bin/parax-design.ts` 输出图片回执。
+业务入口为 `bin/parax-agent.ts --host <host>`。Claude 和 AGY 默认选 Codex，Codex 默认选 Claude，可用 `parax config review` 更改。有前置预检时，后续 `run <mode>`、`review`、`consult`、`reset-session` 都紧跟 `--agent "$REVIEW_AGENT"`，以 `preflight.agent` 为准。目标限 `claude`、`codex`、`agy` 且排除当前宿主；失败返回实际回执，不再尝试第三家。自动调用沿用 `external_reviews` 开关，显式入口用 `PARAX_CODEX_EXPLICIT=1`。原生调用、探测、续跑和图片处理复用 `lib/agents/`。`lib/agents/codex.ts` 负责封装和执行 `$imagegen` 请求，`bin/parax-design.ts` 输出图片回执。
 
 `preflight` 和 `probe` 探测当前目标；`run`、`review`、`consult` 执行业务，`consult --agent "$REVIEW_AGENT" --resume <session-id>` 和 `resume <session-id>` 续接确认过的会话，`reset-session` 清除当前项目所选目标的指针。Claude、AGY 用完整差异和提示评审；下表的原生命令列只描述 Codex 目标。`detect` 取基线与 HEAD 的共同祖先，检查到 HEAD 的提交变化，再检查暂存、未暂存及未跟踪文件；失败保留 Git 诊断；`run` 和 `consult --resume` 在执行后共用内部事件解析与诊断。`run <mode> --agent "$REVIEW_AGENT"` 和 `consult --agent "$REVIEW_AGENT" --resume <session-id>` 供各调用方使用，独立入口在相同命令上表达原生范围、明确模型和续接深度；其他 Skill 的调用顺序和默认时限按各自合同。未知旗标报错；自定义模式和普通尾部位置参数保留。模型缓存和指针使用绝对状态根，HOME 为空时回落系统主目录。
 

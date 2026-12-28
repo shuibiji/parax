@@ -293,7 +293,7 @@ async function runScenario(
     writeFileSync(join(codexHome, "auth.json"), "{}\n");
     const stateRoot = join(home, ".parax");
     applyConfigChanges([
-        {key: "codex_reviews", action: "set", value: "enabled", previous: "enabled", label: "External reviews"},
+        {key: "external_reviews", action: "set", value: "enabled", previous: "enabled", label: "External reviews"},
         {key: "routing_declined", action: "set", value: "true", previous: "false", label: "Routing declined"},
         {key: "update_check", action: "set", value: "false", previous: "true", label: "Automatic update checks"},
     ], {PARAX_STATE_ROOT: stateRoot});

@@ -44,7 +44,7 @@ async function session(action: "save" | "cancel" | "pending") {
         writeFileSync(skill, rewriteClaudeSkill(readFileSync(fx.skillPath, "utf8"), fx.root));
         const env = {HOME: fx.root, CLAUDE_CONFIG_DIR: configDir, PARAX_STATE_ROOT: join(fx.root, ".parax"),
             PARAX_PROJECT_SLUG: "menu", PARAX_SESSION_KIND: "interactive"};
-        const stored = {update_check: "false", codex_reviews: "disabled"};
+        const stored = {update_check: "false", external_reviews: "disabled"};
         seedConfig(fx.root, stored, env);
         const globalBefore = readUserConfig(env)!;
         expect(globalBefore).toMatchObject({update_check: 0, external_reviews: "disabled"});

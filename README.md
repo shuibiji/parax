@@ -228,8 +228,8 @@ The seven global keys have built-in defaults. Setup does not write a ParaX prefe
 | Decline Skill routing (`routing_declined`) | Off |
 | Branch creation | Ask for the complete name each time |
 | Automatic update checks | On |
-| Automatic external reviews (`codex_reviews`) | Enabled |
-| API recovery (`claude_api_recovery`) | On |
+| Automatic external reviews (`external_reviews`) | Enabled |
+| API recovery (`api_recovery_enabled`) | On |
 | Skip manual engineering review recommendations (`skip_eng_review`) | Off |
 | Automatically open the task monitor (`monitor_enabled`) | Off |
 
@@ -296,11 +296,11 @@ parax config set routing_declined false
 
 ### API recovery
 
-Claude API recovery is enabled by default on new installations. Codex and Antigravity share the `claude_api_recovery` setting. Setup preserves your choice.
+Claude API recovery is enabled by default on new installations. Codex and Antigravity share the `api_recovery_enabled` setting. Setup preserves your choice.
 
 ```bash
-parax config set claude_api_recovery true
-parax config set claude_api_recovery false
+parax config set api_recovery_enabled true
+parax config set api_recovery_enabled false
 ```
 
 Claude Code performs its own API retries first. If an active ParaX turn still ends with `StopFailure` because of `rate_limit`, `overloaded`, or `server_error`, ParaX can start a short-lived worker that resumes the same session with the same working directory and permission mode. It never raises permissions or resumes remote web sessions. A chain of consecutive failures gets no more than three automatic recovery attempts. Permanent errors and unsafe or unknown permission modes are recorded but not resumed.

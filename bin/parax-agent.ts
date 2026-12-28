@@ -345,7 +345,7 @@ function agentMain(argv: readonly string[]): number {
             process.env.HOME = homedir();
         }
         const disabled = command !== "reset-session" && !explicit && command !== "detect"
-            && getConfigValue("codex_reviews") === "disabled";
+            && getConfigValue("external_reviews") === "disabled";
         const route = !disabled && command !== "detect" ? resolveExternalRoute(paraxStateRoot(), host) : undefined;
         if (parsed.agent === null) {
             return fail(new Error(parsed.error));
@@ -353,7 +353,7 @@ function agentMain(argv: readonly string[]): number {
         agent = target === undefined && route ? resolveExternalAgent(host, route.target) : parsed.agent;
         if (disabled) {
             return send({
-                reason: "codex_reviews disabled; re-enable: parax config set codex_reviews enabled (explicit /codex bypasses)",
+                reason: "external_reviews disabled; re-enable: parax config set external_reviews enabled (explicit /codex bypasses)",
             });
         }
         if (!parsed.ok) {

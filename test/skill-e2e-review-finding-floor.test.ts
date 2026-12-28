@@ -67,7 +67,7 @@ describeE2E("review finding floor with planted defects", () => {
             let failure: unknown;
             try {
                 applyConfigChanges([
-                    {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+                    {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
                     {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
                 ], {HOME: fx.root});
                 const planPath = publishFindingPlan(fx, seed!);

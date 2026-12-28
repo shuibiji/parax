@@ -165,12 +165,12 @@ Never try a third provider. If there is no preflight receipt, omit the agent fie
 
 ${target}
 
-Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` once for this review.
+Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get external_reviews\` once for this review.
 If \`disabled\`, skip this entire Outside Voice section. Do not probe, dispatch ${local}, or write an outside record.
-Print "Outside voice skipped (codex_reviews disabled). Re-enable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled\`." and continue with the primary review's outputs.
+Print "Outside voice skipped (external_reviews disabled). Re-enable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set external_reviews enabled\`." and continue with the primary review's outputs.
 If the configuration read fails, report the diagnostic and skip this entire Outside Voice section.
 Continue with the primary review without probing, dispatching a reviewer, or writing an outside record.
-If the command returns \`enabled\`, print: "Running the outside voice automatically (standard step). Disable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled\`." Then run
+If the command returns \`enabled\`, print: "Running the outside voice automatically (standard step). Disable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set external_reviews disabled\`." Then run
 \`bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} preflight\` once and parse its JSON \`exitCode\`.
 Only \`exitCode === 0\` makes the external reviewer available; any other result makes it unavailable. Never infer availability from
 \`available\` alone. Keep the concrete result for the single external attempt below.`;
@@ -181,11 +181,11 @@ Only \`exitCode === 0\` makes the external reviewer available; any other result 
 ${target}
 
 Run this once for the planning workflow and reuse the result in later planning review phases.
-Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` first.
+Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get external_reviews\` first.
 
 - If \`disabled\`, do not probe or invoke the external reviewer. Keep the ${local} subagent only, tag
-  \`[external-disabled]\`, and print "External review off (codex_reviews disabled). Re-enable:
-  \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled\`."
+  \`[external-disabled]\`, and print "External review off (external_reviews disabled). Re-enable:
+  \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set external_reviews enabled\`."
 - If the configuration read fails, report the diagnostic and keep the blind ${local} review. Skip the
   external probe and call; use \`[external-unavailable]\`.
 - If the command returns \`enabled\`, run \`bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} preflight\` once and parse its JSON

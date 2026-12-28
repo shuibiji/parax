@@ -8,7 +8,7 @@ import {prepareAgentCatalog, previewAgentCatalog, type ModelChange} from "../lib
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents/driver.ts";
 import type {ConfigMenuApi, ExternalRouteChoice} from "../lib/config/menu.ts";
 import {
-    getConfigValue, isKnownKey, paraxStateRoot, publicKey, readMaxConcurrency, readProjectCarefulPatterns,
+    getConfigValue, isKnownKey, paraxStateRoot, readMaxConcurrency, readProjectCarefulPatterns,
     readUserConfig, validatedSettings, validateSet, writeProjectCarefulPatterns,
 } from "../lib/config/settings.ts";
 import {
@@ -372,7 +372,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             return 0;
         }
         case "is-set": {
-            const isSet = validatedSettings(readUserConfig()).stored[publicKey(args.key)] !== undefined;
+            const isSet = validatedSettings(readUserConfig()).explicit.has(args.key);
             process.stdout.write(isSet ? "true" : "false");
             return 0;
         }

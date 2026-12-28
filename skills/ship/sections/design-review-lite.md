@@ -87,7 +87,7 @@ keep the findings for disposition and continue the independent design check if a
 
 ### External design check
 
-The adapter honors `codex_reviews`. If disabled, skip the opinion and keep the static findings.
+The adapter honors `external_reviews`. If disabled, skip the opinion and keep the static findings.
 Run one read-only check using the configured reviewer and effort. Only a `codex` target uses `web_search="cached"`. Never try a third agent.
 Use Ship's exact comparison base. Pass the frontend paths and their untracked subset as compact,
 single-line JSON arrays of repository-relative strings, using [] for an empty list. The adapter

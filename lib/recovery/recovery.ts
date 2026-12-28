@@ -25,7 +25,7 @@ export function isSupervisedSession(env: Readonly<NodeJS.ProcessEnv> = process.e
  */
 export function isApiRecoveryEnabled(env: Readonly<NodeJS.ProcessEnv> = process.env): boolean {
     try {
-        return getConfigValue("claude_api_recovery", env) === "true";
+        return getConfigValue("api_recovery_enabled", env) === "true";
     } catch {
         return false;
     }

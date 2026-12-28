@@ -361,7 +361,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * @param selectedPlan 已发布的正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${selectedPlan}. Skip preamble and locator commands only. Codex is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Complete the inline Case phase before Engineering; the user accepts option A at the final gate. Agent is allowed only where the workflow requires the Claude voice.`,
+            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${selectedPlan}. Skip preamble and locator commands only. External review is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Complete the inline Case phase before Engineering; the user accepts option A at the final gate. Agent is allowed only where the workflow requires the Claude voice.`,
             allowAgent: true,
         });
         try {
@@ -446,7 +446,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * @param skillPath Skill 文档路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. Codex is disabled. Do not fix the planted issue. Report the findings in the main session and record the standalone review in the branch ledger. Do not push, create a PR, or ask a human.`,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. External review is disabled. Do not fix the planted issue. Report the findings in the main session and record the standalone review in the branch ledger. Do not push, create a PR, or ask a human.`,
         });
         try {
             assertSafeRun(result, fx.root);
