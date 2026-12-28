@@ -7,7 +7,6 @@ import {existsSync, mkdirSync, mkdtempSync, chmodSync, rmSync, writeFileSync} fr
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {findProject, withParaxDbReadOnly, withProjectRead, withProjectWrite} from "../lib/db";
-import {parseTestPlanInput} from "../lib/services/test-plan.ts";
 
 const cli = join(import.meta.dir, "../bin/parax-test-plan.ts");
 const input = {
@@ -46,9 +45,10 @@ function snapshot(...args: string[]) {
  */
 function rejected(args: string[], stdin = JSON.stringify(input)) {
     const result = run([process.execPath, cli, ...args], stdin);
-    expect(result.status).toBeGreaterThan(0);
+    expect(result.status).toBe(1);
     expect(result.stderr.trim()).not.toBe("");
     expect(result.stdout).toBe("");
+    return result.stderr.trim();
 }
 
 beforeEach(() => {
@@ -91,7 +91,7 @@ test("an invalid origin path falls back to N/A in the saved checklist", () => {
     expect(snapshot("read", value.path)).toEqual(value);
 });
 
-test("a relative state root is rejected before creating a checklist directory", () => {
+test("a relative state root is rejected before creating the project database", () => {
     env.PARAX_STATE_ROOT = "relative";
     const result = run([process.execPath, cli, "write", "--source", "ship"], JSON.stringify(input));
     expect(result.status).toBe(1);
@@ -99,57 +99,58 @@ test("a relative state root is rejected before creating a checklist directory", 
     expect(existsSync(join(repo, "relative"))).toBe(false);
 });
 
-test("four own fields are required on an object rather than an array", () => {
-    expect(() => parseTestPlanInput(Object.assign([], input))).toThrow("expected the four Test Plan fields");
-    const {edgeCases, ...rest} = input;
-    const inherited = Object.assign(Object.create({edgeCases}), rest, {extra: []});
-    expect(() => parseTestPlanInput(inherited)).toThrow("edgeCases");
-});
-
 test("source and semantic input must match the closed write interface", () => {
     for (const args of [["write"], ["write", "--source", "qa"], ["write", "--source", "ship", "--source", "ship"]]) {
-        rejected(args);
+        expect(rejected(args)).toStartWith("usage: parax-test-plan.ts ");
     }
     const {edgeCases, ...missing} = input;
-    for (const value of [missing, {...input, unknown: edgeCases}, {...input, edgeCases: []}, {...input, edgeCases: [" "]}, {...input, edgeCases: ["first\n## More"]}, {...input, edgeCases: ["- nested"]}]) {
-        rejected(["write", "--source", "eng-review"], JSON.stringify(value));
+    for (const value of [[], missing, {...input, unknown: edgeCases}]) {
+        expect(rejected(["write", "--source", "eng-review"], JSON.stringify(value))).toBe("expected the four Test Plan fields");
+    }
+    for (const value of [{...input, edgeCases: []}, {...input, edgeCases: [" "]}, {...input, edgeCases: ["first\n## More"]}, {...input, edgeCases: ["- nested"]}]) {
+        expect(rejected(["write", "--source", "eng-review"], JSON.stringify(value)))
+            .toBe("edgeCases must contain non-empty, single-line entries without Markdown headings or list prefixes");
     }
     rejected(["write", "--source", "ship"], "{");
 });
 
 test.each([
-    ["/plan-eng-review", "/ship"], ["## Edge Cases", "## Critical Paths"], ["## Critical Paths", "## Other"],
-    ["- An empty result", "An empty result"], ["Repo: fixture/lookup", "Repository: fixture/lookup"],
-])("rejects a stored checklist with altered %s", (before, after) => {
+    ["/plan-eng-review", "/ship", "Test Plan metadata does not match its record"],
+    ["## Edge Cases", "## Critical Paths", "invalid Test Plan section: Edge Cases"],
+    ["## Critical Paths", "## Other", "invalid Test Plan section: Critical Paths"],
+    ["- An empty result", "An empty result", "invalid Test Plan section: Edge Cases"],
+    ["Repo: fixture/lookup", "Repository: fixture/lookup", "invalid Test Plan metadata or section count"],
+])("rejects a stored checklist with altered %s", (before, after, message) => {
     const {path, body} = snapshot("write", "--source", "eng-review");
     const changed = body.replace(before, after);
     expect(changed).not.toBe(body);
     withProjectWrite(join(env.HOME!, ".parax"), "fixture-lookup", (db, project) => {
         db.run("UPDATE parax_test_plans SET content = ? WHERE project_id = ? AND id = ?", [changed, project, path]);
     });
-    rejected(["read", path]);
+    expect(rejected(["read", path])).toBe(message);
 });
 
 test("lists distinct publications without creating storage on cold or invalid requests", () => {
     const state = join(env.HOME!, ".parax");
     expect(snapshot("list")).toEqual([]);
-    rejected(["read", "missing"]);
-    rejected(["write", "--source", "ship"], "{}");
+    expect(rejected(["read", "missing"])).toBe("Test plan not found: missing");
+    expect(rejected(["write", "--source", "ship"], "{}")).toBe("expected the four Test Plan fields");
     expect(existsSync(state)).toBe(false);
     const first = snapshot("write", "--source", "ship");
     const second = snapshot("write", "--source", "ship");
     expect(first.path).not.toBe(second.path);
-    rejected(["read", join(root, first.path)]);
-    rejected(["read", crypto.randomUUID()]);
+    for (const id of [join(root, first.path), crypto.randomUUID()]) {
+        expect(rejected(["read", id])).toBe(`Test plan not found: ${id}`);
+    }
     env.PARAX_PROJECT_SLUG = "peer";
     expect(snapshot("list")).toEqual([]);
-    rejected(["read", first.path]);
+    expect(rejected(["read", first.path])).toBe(`Test plan not found: ${first.path}`);
     const peer = snapshot("write", "--source", "eng-review");
     expect(withProjectRead(state, "peer", (db, project) => db.query(`SELECT source_id, content FROM parax_search_fts
         WHERE project_id = ? AND source_table = 'parax_test_plans'`).all(project)))
         .toEqual([{source_id: peer.path, content: peer.body}]);
     delete env.PARAX_PROJECT_SLUG;
-    rejected(["read", peer.path]);
+    expect(rejected(["read", peer.path])).toBe(`Test plan not found: ${peer.path}`);
     chmodSync(state, 0o555);
     try {
         expect(snapshot("list")).toEqual([second, first].map(({path, branch, repo, generatedOn}) => ({path, branch, repo, generatedOn, source: "ship"})));

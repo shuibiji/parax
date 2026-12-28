@@ -17,12 +17,12 @@ import {
     renderDesignSystemInput,
 } from "../lib/design/design-system.ts";
 import {readRestore} from "../lib/services/plan-restore.ts";
-import {sanitizeBranch} from "../lib/git-repo.ts";
+import {gitOutput, sanitizeBranch} from "../lib/git-repo.ts";
 import {formatPlanRef, parsePlanRef, withProjectRead, withProjectWrite, type PlanRow} from "../lib/db";
 import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot, slugify} from "../lib/config/settings.ts";
 import {
     planRow, readPlanRow, readStoredPlan, storedSnapshot, storePlan,
-    planGitOutput, projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, requireProjectPlanRef,
+    projectSlug, repositoryRoot, revisionDirectory, snapshotDurablePlan, requireProjectPlanRef,
     type EngFailureMode,
     type FailureMode,
     PLAN_BASE_SECTION_FIELDS,
@@ -51,7 +51,7 @@ import {
     updatePlanBase,
 } from "../lib/services/plan.ts";
 
-// 同一秒内分配计划编号的最大尝试次数
+// 从当前秒起逐秒生成的候选计划编号数
 const PLAN_ALLOCATION_ATTEMPTS = 60;
 /**
  * 正式计划引用和修订工作稿路径
@@ -117,7 +117,7 @@ function publishPlan(input: string): PlanSnapshot {
     const initialFields = parsePlan(initialBody);
     const root = repositoryRoot();
     // 不在任何分支上时按 HEAD 处理
-    const branch = planGitOutput(["branch", "--show-current"], root) || "HEAD";
+    const branch = gitOutput(["branch", "--show-current"], root) || "HEAD";
     const user = loginName();
     const branchKey = sanitizeBranch(branch);
     assertAbsoluteStateRoot();
@@ -323,15 +323,6 @@ function parseAcceptedPlanInput(value: unknown): PlanBaseDraft {
 }
 
 /**
- * 从文件读取计划基础正文语义
- * @param path 语义输入路径
- * @returns 关联元数据、独立复核证据和十四个可选正文节点
- */
-function readPlanBaseDraft(path: string): ReturnType<typeof parsePlanBaseDraft> {
-    return parsePlanBaseDraft(readJson(path, "PLAN_INPUT"));
-}
-
-/**
  * 读取并解析修订工作稿快照
  * @param revisionPath 已校验的工作稿路径
  */
@@ -415,16 +406,6 @@ function rewrite(
 }
 
 /**
- * 从受管输入替换修订中的批准设计稿
- * @param revisionPath 受管计划修订路径
- * @param inputPath 完整批准列表的 JSON 路径
- */
-function replaceMockups(revisionPath: string, inputPath: string): void {
-    const input = readJson(inputPath, "APPROVED_MOCKUPS_INPUT");
-    rewritePlan(revisionPath, (plan) => replaceApprovedMockups(plan, input));
-}
-
-/**
  * 使用完整工作副本发布计划修订
  * @param rawPlanRef 正式计划引用
  * @param rawRevisionPath 修订工作副本路径
@@ -474,7 +455,7 @@ async function main(): Promise<number> {
     // 列表只给摘要，默认选定后读完整快照
     if (command === "list" || command === "select-default") {
         const branch = command === "list" ? undefined
-            : process.argv[3] || planGitOutput(["branch", "--show-current"], repositoryRoot()) || "HEAD";
+            : process.argv[3] || gitOutput(["branch", "--show-current"], repositoryRoot()) || "HEAD";
         const rows = candidates(branch);
         if (rows.length === 0) {
             console.log("NO_PLAN");
@@ -524,7 +505,7 @@ async function main(): Promise<number> {
     const targetArg = process.argv[3];
     if (!targetArg) {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...]"
+            "usage: parax-plan.ts <publish | list | select-default [branch] | find-related <keyword> [keyword...]"
             + " | read-published|prepare-revision <plan-ref> | publish-revision <plan-ref> <revision.md>"
             + " | read-revision|update-base <revision.md> | set-restore-point <revision.md> <restore-id>"
             + " | replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-design-proposal|replace-mockups <revision.md> <input.json>"
@@ -594,7 +575,7 @@ async function main(): Promise<number> {
         const target = validateStagedPlanPath(revisionPath);
         // 替换基础计划节点
         if (command === "replace-base") {
-            const input = readPlanBaseDraft(inputPath);
+            const input = parsePlanBaseDraft(readJson(inputPath, "PLAN_INPUT"));
             rewritePlan(target, (plan) => {
                 const {title, reviewerConcerns, supersedes, restorePoint} = extractPlanBase(plan);
                 if (input.supersedes !== supersedes || input.restorePoint !== restorePoint) {
@@ -632,7 +613,9 @@ async function main(): Promise<number> {
     }
     // 替换已批准原型节点
     if (command === "replace-mockups") {
-        replaceMockups(validateStagedPlanPath(revisionPath), inputPath);
+        const target = validateStagedPlanPath(revisionPath);
+        const input = readJson(inputPath, "APPROVED_MOCKUPS_INPUT");
+        rewritePlan(target, (plan) => replaceApprovedMockups(plan, input));
         process.stdout.write("APPROVED_MOCKUPS_REPLACED\n");
         return 0;
     }

@@ -53,7 +53,7 @@ Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_
           → 成功 → 展示 record；清理失败另报，仍按已保存处理
           → 准备失败 → 报原错并说明未写；写入命令失败 → 报原错、留输入，不自动重写，继续无关工作
 后续调用读取历史方向 → 已有方向 ID（含已归档方向）→ 用 read <id> 读取完整正文
-                   → 未指定路径 → latest → 返回编号 → read 完整正文
+                   → 未指定方向 ID → latest → 返回编号 → read 完整正文
                                        → none → 按无方向材料处理
 方向查询／归档／write／read 失败 → 报告错误，停止依赖步骤，保留输入和诊断
 ```
@@ -64,15 +64,15 @@ Plan Review 通过 `parax-plan-direction.ts write <input.json>` 向 `parax_plan_
 |---|---|---|---|
 | 模式 | 范围扩展和选择性扩展执行本阶段，其余模式本阶段不操作方向产物 | 扩展提案决定之后执行 | 入口条件和顺序 |
 | 归档 | 只列老于 30 天或分支已合并／删除的候选 | 返回编号和原因；每个方向编号单独批准后 archive，保留原文并返回同一编号 | 文字和命令顺序；真实归档接口 |
-| 语义输入 | 只接受规定的字段和取值 | SELECTIVE_EXPANSION 的 platonicIdeal=null 并省略对应节点；接受和延期清单从范围决定派生，延期条目保留该项的 reasoning | 生成 JSON 交真实输入解析函数 |
-| 发布 | 同日同功能标识替换，其他日期留历史 | TS 生成正文规定的固定结构；write 返回方向编号再 read；最终成功才清理 | 路径和命令断言；真实 writer 固定结构及回读 |
-| 历史读取 | latest 选择当前 Repo、Branch 的最新活动方向，none 为正常缺席 | 有方向编号时 read 完整正文；read 也接受本项目归档记录 | 真实 latest/read 的路径、正文和缺席返回 |
+| 语义输入 | 只接受规定的字段和取值 | SELECTIVE_EXPANSION 的 platonicIdeal=null 并省略对应节点；接受和延期清单从范围决定派生，延期条目保留该项的 reasoning | 生成 JSON 经方向 CLI 写入并按回执编号读回 |
+| 发布 | 同日同功能标识替换，其他日期留历史 | TS 生成正文规定的固定结构；write 返回方向编号再 read；最终成功才清理 | 方向编号和命令断言；真实 writer 固定结构及回读 |
+| 历史读取 | latest 选择当前 Repo、Branch 的最新活动方向，none 为正常缺席 | 有方向编号时 read 完整正文；read 也接受本项目归档记录 | 真实 latest/read 的方向编号、正文和缺席返回 |
 | 方向操作失败 | 保留已有输入和诊断 | 报实际错误，只停依赖该结果的步骤 | 生成说明；模拟 write/read 非零退出与输入保留 |
 | AGY 派发与等答 | `invoke_subagent` 全新上下文只读复核，记录返回标识 | `send_message` 或事件唤醒时只收对应任务的终态，单次等待超时不另派 | `test/gen-plan-direction.test.ts`：核对工具、只读限制和等待条件 |
 | 规格复核 | 三家宿主均在全新上下文逐项复核；沿用已有决定，只问新的范围或方向变化 | 先处理意见，再判断是否结束。无问题、无采纳修正、同一未决问题连续两轮或第三轮均结束；修正和剩余顾虑合并保存，有变化才写读，继续时用新正文 | 三家宿主生成文字：逐项答复、停止条件和再派发顺序 |
 | 复核不可用 | 说明本轮不可用，保留最后严格读回的方向文档及此前的有效意见 | 继续 Plan Review；全程无可用轮次则不写统计 | 失败、超时、空结果的生成指引 |
 | 复核结果展示 | 结束后给摘要，用户要看才给原文 | 列轮次、发现和修正数；缺分保留意见，给出最近的实际评分及轮次，从未给分就说明 | 三家宿主生成文字 |
-| 统计记录 | 有可用轮次且五项数据齐全才记录，评分取最近的 1 至 10 的整数；缺数据略过，不补派复核 | 按规定顺序提供五个字段，不含 via；TS 绑定当前正式 Plan，写入统计行并返回记录，成功后展示回执并清理输入 | 生成样例交生产解析器；真实 CLI 回执与 库内记录；生成 Bash 块的成功清理 |
+| 统计记录 | 有可用轮次且五项数据齐全才记录，评分取最近的 1 至 10 的整数；缺数据略过，不补派复核 | 按规定顺序提供五个字段，不含 via；TS 绑定当前正式 Plan，写入统计行并返回记录，成功后展示回执并清理输入 | 生成样例交统计 CLI 写入，核对回执和库内记录；生成 Bash 块的成功清理 |
 | 统计失败 | 保留方向文档与正式 Plan，继续独立工作 | 准备失败报错并说明未写；写入命令失败报错、留输入、不自动重写；回执成功后清理失败只报清理错误 | 暂存与清理指引；真实 CLI 拒绝无效输入；生成 Bash 块保留报错与输入并继续 |
 
 ## Dependencies
@@ -81,7 +81,7 @@ parax-plan-direction.ts；parax-spec-review.ts；派发独立复核方的宿主�
 
 ## Tests
 
-- `test/gen-plan-direction.test.ts` 将方向和统计示例交给各自的生产解析器，核对三家宿主派发与复核指引；用模拟命令执行生成的 Bash 块，检查方向写读顺序和失败退出、统计写入失败时保留输入，以及成功时的回执和清理。
-- `test/plan-direction.test.ts` 实跑方向 CLI 的写入、读取、历史发现、归档和拒绝分支；`test/spec-review-metrics.test.ts` 实跑统计 CLI，核对回执、库内记录 和无效输入。
+- `test/gen-plan-direction.test.ts` 通过方向 CLI 写入生成的方向示例并按编号读回，核对三家宿主派发与复核指引；用模拟命令执行生成的 Bash 块，检查方向写读顺序和失败退出、统计写入失败时保留输入，以及成功时的回执和清理。
+- `test/plan-direction.test.ts` 实跑方向 CLI 的写入、读取、历史发现、归档和拒绝分支；`test/spec-review-metrics.test.ts` 通过统计 CLI 写入生成的统计示例，核对回执、库内记录和无效输入。
 - `test/resolver-sections-contract.test.ts` 核对 `PLAN_DIRECTION` 注册的生产函数；`test/plan-review-premise-gate.test.ts` 核对模板中的执行顺序；`test/touchfiles.test.ts` 核对单改生成器时选中的套件。
-- 付费套件 `test/skill-e2e-plan-review-interruption-recovery.test.ts` 的 `expansion` 场景从本轮写入回执核对同路径读回的正文、三项提案各自的决定，以及复核方收到的正文和首份可用的五维答复。缺评分仍保留有效意见。
+- 付费套件 `test/skill-e2e-plan-review-interruption-recovery.test.ts` 的 `expansion` 场景从本轮写入回执核对同一方向编号读回的正文、三项提案各自的决定，以及复核方收到的正文和首份可用的五维答复。缺评分仍保留有效意见。

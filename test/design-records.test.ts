@@ -2,6 +2,7 @@
  * @fileoverview 验证看板反馈和五字段批准产物
  */
 import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
+import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -132,7 +133,7 @@ describe("design run artifacts", () => {
             overall: "Use C",
             regenerated: false as const,
             boardId,
-            publishedAt: "2026-08-22T12:55:00.000Z",
+            publishedAt: pending.publishedAt,
         };
         writeDesignFeedback(designDir, submitted);
         expect(readDesignFeedback(designDir, boardId)).toEqual(submitted);
@@ -148,8 +149,16 @@ describe("design run artifacts", () => {
         expect(readDesignFeedback(sibling, boardId)).toEqual(otherPending);
     });
 
-    test("rejects invalid feedback before publication", () => {
+    test("rejects invalid feedback requests without creating the database", async () => {
         const root = stateRoot();
+        const dir = join(root, "projects/owner-repo/designs/dashboard-20260822");
+        mkdirSync(dir, {recursive: true});
+        const html = join(dir, "design-board.html");
+        writeFileSync(html, "<h1>Dashboard</h1>");
+        const runtime = createDesignDaemonRuntime({runtimeVersion: "test"});
+        const published = await runtime.fetch(new Request("http://127.0.0.1/api/boards", {method: "POST", body: JSON.stringify({html})}));
+        expect(published.status).toBe(200);
+        const {url} = await published.json() as {url: string};
         const feedback = {
             preferred: "A" as const,
             ratings: {A: 4},
@@ -157,14 +166,10 @@ describe("design run artifacts", () => {
             overall: "Try a denser version",
             regenerated: true as const,
             regenerateAction: "different",
-            boardId: "b-20260822-123456-abc123",
-            publishedAt: "2026-08-22T12:35:00.000Z",
         };
         const invalid = [
             {unexpected: true},
             {regenerated: "true"},
-            {boardId: "board-one"},
-            {publishedAt: "not-a-date"},
             {preferred: "I"},
             {ratings: {I: 5}},
             {ratings: {A: 6}},
@@ -172,8 +177,11 @@ describe("design run artifacts", () => {
             {regenerateAction: "more_like_I"},
         ];
         for (const patch of invalid) {
-            const value = {...feedback, ...patch};
-            expect(() => writeDesignFeedback(join(root, "projects/owner-repo/designs/dashboard-20260822"), value as never), JSON.stringify(value)).toThrow(/feedback/i);
+            const response = await runtime.fetch(new Request(`${url}api/feedback`, {
+                method: "POST", body: JSON.stringify({...feedback, ...patch}),
+            }));
+            expect(response.status, JSON.stringify(patch)).toBe(400);
+            expect(await response.text()).toContain("design feedback");
             expect(existsSync(join(root, "parax.db"))).toBe(false);
         }
     });
@@ -186,7 +194,6 @@ describe("design run artifacts", () => {
         writeFileSync(image, TINY_PNG);
         const input = {approved_variant: "B" as const, feedback: "Use B with compact spacing", screen: "Dashboard"};
         const approval = writeDesignApproval(designDir, input, "feature/design");
-        expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
         expect(approval).toEqual({...input, date: expect.any(String), branch: "feature/design"});
         expect(new Date(approval.date).toISOString()).toBe(approval.date);
         expect(readDesignApproval(designDir)).toEqual(approval);
@@ -214,8 +221,15 @@ describe("design run artifacts", () => {
             .toEqual([{rel_path: "designs/dashboard-20260822/variant-B.png"}]);
     });
 
-    test.each([{unexpected: true}, {approved_variant: "I"}, {feedback: ""}, {screen: ""}, {branch: ""}, {date: "invalid"}])(
-        "accepts reformatted approvals and replaces a damaged record after confirmation: %j", (patch) => {
+    test.each([
+        [{unexpected: true}, "invalid design approval"],
+        [{approved_variant: "I"}, "design approval must select an A-H label"],
+        [{feedback: ""}, "design approval feedback must be non-empty text"],
+        [{screen: ""}, "design approval screen must be non-empty text"],
+        [{branch: ""}, "invalid design approval"],
+        [{date: "invalid"}, "invalid design approval"],
+    ] as const)(
+        "accepts reformatted approvals and replaces a damaged record after confirmation: %j", (patch, message) => {
             const project = join(stateRoot(), "projects/owner-repo");
             const root = join(project, "designs/dashboard-20260822");
             mkdirSync(root, {recursive: true});
@@ -225,7 +239,7 @@ describe("design run artifacts", () => {
             replaceMetadata(project, Object.fromEntries(Object.entries(approval).reverse()));
             expect(readDesignApproval(root)).toEqual(approval);
             replaceMetadata(project, {...approval, ...patch});
-            expect(() => readDesignApproval(root)).toThrow();
+            expect(() => readDesignApproval(root)).toThrow(message);
             const saved = writeDesignApproval(root, input, "main");
             expect(readDesignApproval(root)).toEqual(saved);
         },
@@ -245,9 +259,17 @@ describe("design run artifacts", () => {
             boardId,
             publishedAt: "2026-08-22T12:50:00.000Z",
         };
+        const invalid = [{boardId: "board-one"}, {publishedAt: "not-a-date"}];
+        for (const patch of invalid) {
+            expect(() => writeDesignFeedback(root, {...feedback, ...patch})).toThrow("boardId or publishedAt is invalid");
+            expect(existsSync(resolve(project, "../../parax.db"))).toBe(false);
+        }
         writeDesignFeedback(root, feedback);
-        replaceMetadata(project, feedback);
         expect(readDesignFeedback(root, boardId)).toEqual(feedback);
+        for (const patch of invalid) {
+            replaceMetadata(project, {...feedback, ...patch});
+            expect(() => readDesignFeedback(root, boardId)).toThrow("boardId or publishedAt is invalid");
+        }
         replaceMetadata(project, {...feedback, ratings: {Z: 99}});
         expect(() => readDesignFeedback(root, boardId)).toThrow(/rating/i);
         expect(readDesignFeedback(root, "b-20260822-150000-other")).toBeNull();

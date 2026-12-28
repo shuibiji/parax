@@ -2,7 +2,7 @@
  * @fileoverview 按批次发布、读取和聚合规划阶段任务
  */
 
-import {basename, resolve} from "node:path";
+import {resolve} from "node:path";
 import type {Database} from "bun:sqlite";
 import {insertRows, newId, parsePlanRef, utcNow, withProjectRead, withProjectWrite, type PhaseTaskRow} from "../db";
 import {
@@ -12,7 +12,7 @@ import {
     planRow, readPlanRow, storedSnapshot,
     extractImplementationTasks,
     isImplementationEffort,
-    rewritePlan, validatedFields, validateStagedPlanPath,
+    rewritePlan, validatedFields,
     readImplementationTaskDrafts,
     readUtf8File,
     replaceImplementationTasks,
@@ -67,20 +67,6 @@ export function repositoryRoot(): string {
         throw new Error("PHASE_TASKS: NOT_GIT_REPOSITORY");
     }
     return resolve(root);
-}
-
-/**
- * 严格读取阶段任务机制使用的文本文件
- * @param path 文件路径
- * @param label 错误标签
- * @returns 经过字节合同校验的文本
- */
-function readText(path: string, label: string): string {
-    const text = readUtf8File(path, label);
-    if (text.includes("\0") || text.includes("\r")) {
-        throw new Error(`${label} must use LF text without NUL: ${path}`);
-    }
-    return text;
 }
 
 /**
@@ -146,13 +132,11 @@ function recentCommits(root: string): Set<string> {
  * 校验值是单行非空字符串
  * @param value 待检查值
  * @param label 错误中的字段名称
- * @returns 已收窄的字符串
  */
-function oneLine(value: unknown, label: string): string {
+function oneLine(value: unknown, label: string): void {
     if (typeof value !== "string" || value.trim() === "" || /[\r\n]/.test(value)) {
         throw new Error(`${label} must be a non-empty single-line string`);
     }
-    return value;
 }
 
 /**
@@ -250,10 +234,7 @@ function tasksFromSource(
     }
     const prefixes = PLAN_REVIEW_PHASES.map((candidate) => `${candidate} — `);
     for (const task of node.tasks) {
-        if (!prefixes.some((prefix) => (
-            task.surfacedBy.startsWith(prefix)
-            && task.surfacedBy.slice(prefix.length).trim() !== ""
-        ))) {
+        if (!prefixes.some((prefix) => task.surfacedBy.startsWith(prefix))) {
             throw new Error("Plan task has an invalid planning review source");
         }
     }
@@ -343,12 +324,11 @@ export function publishPhaseTaskBatch(phaseName: string, rawPlanRef: string, sou
     const phase = parsePhase(phaseName);
     const planRef = requireProjectPlanRef(rawPlanRef);
     const resolvedSource = validateTaskSource(source, planRef);
-    const planKey = basename(planRef);
+    const {slug, planKey} = parsePlanRef(planRef);
     const commit = currentCommit(root);
     const branch = currentBranch(root);
-    const {slug} = parsePlanRef(planRef);
     readPlanRow(paraxStateRoot(), slug, planKey);
-    const stagedTasks = resolvedSource === planRef ? null : tasksFromSource(readText(resolvedSource, "Plan"), phase);
+    const stagedTasks = resolvedSource === planRef ? null : tasksFromSource(readUtf8File(resolvedSource, "Plan"), phase);
     return withProjectWrite(paraxStateRoot(), slug, (db, projectId, user) => {
         const current = planRow(db, projectId, planKey);
         const tasks = stagedTasks ?? tasksFromSource(storedSnapshot(slug, current), phase);
@@ -376,7 +356,6 @@ export function publishPhaseTaskBatch(phaseName: string, rawPlanRef: string, sou
 /**
  * 选择每个阶段最新且仍然适用的任务
  * @param taskBatches 已校验的各阶段任务批次
- * @param planKey 选定的方案编号
  * @param branch 当前分支
  * @param commits 最近提交集合
  * @param phases 显式指定的必跑阶段，留空时汇总所有适用批次
@@ -384,15 +363,13 @@ export function publishPhaseTaskBatch(phaseName: string, rawPlanRef: string, sou
  */
 function selectTasks(
     taskBatches: readonly PhaseTaskBatch[],
-    planKey: string,
     branch: string,
     commits: ReadonlySet<string>,
     phases: readonly PlanReviewPhase[],
 ): ImplementationTaskDraft[] {
     const applicablePhases = phases.length === 0 ? PLAN_REVIEW_PHASES : phases;
     const applicable = taskBatches.filter((batch) => (
-        batch.metadata.plan === planKey
-        && batch.metadata.branch === branch
+        batch.metadata.branch === branch
         && commits.has(batch.metadata.commit)
         && applicablePhases.includes(batch.metadata.phase)
     ));
@@ -489,8 +466,7 @@ function aggregateBatches(
             }
             const {tasks: drafts, placeholder} = readImplementationTaskDrafts(path);
             const rows = extractImplementationTasks(replaceImplementationTasks("", drafts, placeholder))!.tasks;
-            if (rows.some((task) => task.checked || !task.surfacedBy.startsWith(`${phase} — `)
-                || !task.surfacedBy.slice(`${phase} — `.length).trim())) {
+            if (rows.some((task) => task.checked || !task.surfacedBy.startsWith(`${phase} — `))) {
                 throw new Error(`invalid planning review source or checked task for ${phase}`);
             }
             groups.push({
@@ -501,10 +477,10 @@ function aggregateBatches(
         tasks = mergeTasks(groups);
     } else {
         const phases = operands.map(parsePhase);
-        const planKey = basename(planRef);
-        const history = withProjectRead(paraxStateRoot(), parsePlanRef(planRef).slug, (db, id) =>
+        const {slug, planKey} = parsePlanRef(planRef);
+        const history = withProjectRead(paraxStateRoot(), slug, (db, id) =>
             batches(db, id, "p.plan_key = ?", [planKey])) ?? [];
-        tasks = selectTasks(history, planKey, currentBranch(root), recentCommits(root), phases);
+        tasks = selectTasks(history, currentBranch(root), recentCommits(root), phases);
     }
     return {tasks, placeholder: tasks.length ? null : "No tasks emitted from any review phase for this Plan."};
 }
@@ -524,12 +500,13 @@ export function aggregatePhaseTasksIntoPlan(
     operands: readonly string[],
 ): "tasks" | "empty" {
     const planRef = requireProjectPlanRef(rawPlanRef);
-    if (!isPlanRevisionFor(resolve(stagedPath), planRef)) {
+    const revision = resolve(stagedPath);
+    if (!isPlanRevisionFor(revision, planRef)) {
         throw new Error("PHASE_TASKS: INVALID_PLAN_REVISION");
     }
     const input = aggregateBatches(planRef, root, operands);
     try {
-        rewritePlan(validateStagedPlanPath(stagedPath), (plan) => replaceImplementationTasks(plan, input.tasks, input.placeholder));
+        rewritePlan(revision, (plan) => replaceImplementationTasks(plan, input.tasks, input.placeholder));
     } catch (error) {
         throw new Error(`phase task aggregate could not update staged Plan: ${(error as Error).message.trim()}`);
     }

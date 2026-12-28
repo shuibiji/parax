@@ -2,11 +2,11 @@
  * @fileoverview 校验计划引用与工作稿，读写正式计划及其生成段落
  */
 
-import {execFileSync} from "node:child_process";
 import {existsSync, lstatSync, readFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 import type {Database} from "bun:sqlite";
 import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot} from "../config/settings.ts";
+import {gitOutput} from "../git-repo.ts";
 import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {isVisualTarget} from "./case-visual-target.ts";
 import {
@@ -15,8 +15,8 @@ import {
 } from "../db";
 import {parseDesignSystem} from "../design/design-system.ts";
 
-// 规范计划文件名及其时间戳
-export const PLAN_FILE_PATTERN = /^[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)*--[a-z0-9]+(?:-[a-z0-9]+)*-plan-(\d{8}-\d{6})\.md$/;
+// 规范计划文件名
+export const PLAN_FILE_PATTERN = /^[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)*--[a-z0-9]+(?:-[a-z0-9]+)*-plan-\d{8}-\d{6}\.md$/;
 // 规划评审阶段按任务合并顺序排列
 export const PLAN_REVIEW_PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
 export type PlanReviewPhase = (typeof PLAN_REVIEW_PHASES)[number];
@@ -25,7 +25,7 @@ export const REVIEW_REPORT_HEADING = "## PARAX REVIEW REPORT";
 // 草稿评审遗留问题的固定二级标题
 const REVIEWER_CONCERNS_HEADING = "## Reviewer Concerns";
 // 已批准设计稿的固定二级标题
-export const APPROVED_MOCKUPS_HEADING = "## Approved Mockups";
+const APPROVED_MOCKUPS_HEADING = "## Approved Mockups";
 // 拟议设计系统的固定二级标题
 const PROPOSED_DESIGN_HEADING = "## Proposed DESIGN.md";
 // 已批准设计方向的固定二级标题
@@ -452,20 +452,12 @@ export function updatePlanBase(text: string, update: PlanBaseUpdate): string {
     const sections = {...current.sections};
     for (const [field] of PLAN_BASE_SECTION_FIELDS) {
         if (Object.hasOwn(update, field)) {
-            const value = update[field];
-            if (typeof value !== "string") {
-                throw new Error(`Plan ${field} must be a non-empty string`);
-            }
-            sections[field] = value;
+            sections[field] = update[field]!;
         }
     }
     for (const field of ["independentReviewEvidence", "reviewerConcerns"] as const) {
         if (Object.hasOwn(update, field)) {
-            const value = update[field];
-            if (typeof value !== "string") {
-                throw new Error(`Plan ${field} must be a non-empty string`);
-            }
-            current[field] = value;
+            current[field] = update[field]!;
         }
     }
     return replacePlanBase(text, {...current, sections});
@@ -508,7 +500,7 @@ function tableCells(line: string, columns: number, label: string): string[] {
  * @param sections 已定位的二级段落
  * @returns 失败模式记录，不存在节点时返回空值
  */
-export function extractFailureModes(text: string, sections = secondLevelSections(text)): FailureMode[] | null {
+function extractFailureModes(text: string, sections: MarkdownSection[]): FailureMode[] | null {
     const body = sectionBody(text, FAILURE_MODES_HEADING, sections);
     if (body === null) {
         return null;
@@ -550,7 +542,7 @@ export function extractFailureModes(text: string, sections = secondLevelSections
  * @param sections 已定位的二级段落
  * @returns 工程评审失败模式记录，不存在节点时返回空值
  */
-export function extractEngFailureModes(text: string, sections = secondLevelSections(text)): EngFailureMode[] | null {
+function extractEngFailureModes(text: string, sections: MarkdownSection[]): EngFailureMode[] | null {
     const body = sectionBody(text, ENG_FAILURE_MODES_HEADING, sections);
     if (body === null) {
         return null;
@@ -781,7 +773,7 @@ export function extractImplementationTasks(text: string, sections = secondLevelS
     }
     const tasks: ImplementationTask[] = [];
     for (let offset = 0; offset < taskLines.length; offset += 6) {
-        const heading = /^- \[([ x])\] \*\*(T([1-9]\d*) \((P[123])\))\*\* — ([^—\n]+) — (.+)$/
+        const heading = /^- \[([ x])\] \*\*T([1-9]\d*) \((P[123])\)\*\* — ([^—\n]+) — (.+)$/
             .exec(taskLines[offset]!);
         const surfaced = /^  - Surfaced by: (.+)$/.exec(taskLines[offset + 1]!);
         const effortHuman = /^  - Human effort: (~[1-9]\d*(?:min|h|d|w))$/.exec(taskLines[offset + 2]!);
@@ -791,7 +783,7 @@ export function extractImplementationTasks(text: string, sections = secondLevelS
         if (!heading || !surfaced || !effortHuman || !effortCc || !files || !verify) {
             throw new Error("Implementation Tasks contains a malformed task record");
         }
-        const id = `T${heading[3]!}`;
+        const id = `T${heading[2]!}`;
         if (id !== `T${tasks.length + 1}`) {
             throw new Error("Implementation Tasks IDs must be unique and sequential from T1");
         }
@@ -800,18 +792,14 @@ export function extractImplementationTasks(text: string, sections = secondLevelS
             throw new Error("Implementation Tasks Files must contain non-empty paths");
         }
         const checked = heading[1] === "x";
-        const priority = heading[4] as ImplementationTask["priority"];
-        const component = heading[5]!.trim();
-        const title = heading[6]!.trim();
+        const priority = heading[3] as ImplementationTask["priority"];
+        const component = heading[4]!.trim();
+        const title = heading[5]!.trim();
         const surfacedBy = surfaced[1]!.trim();
-        const effortHumanValue = effortHuman[1] as ImplementationEffort;
-        const effortCcValue = effortCc[1] as ImplementationEffort;
         const verifyText = verify[1]!.trim();
         if (
             taskLines[offset] !== `- [${checked ? "x" : " "}] **${id} (${priority})** — ${component} — ${title}`
             || taskLines[offset + 1] !== `  - Surfaced by: ${surfacedBy}`
-            || taskLines[offset + 2] !== `  - Human effort: ${effortHumanValue}`
-            || taskLines[offset + 3] !== `  - Claude Code effort: ${effortCcValue}`
             || taskLines[offset + 4] !== `  - Files: ${fileList.join(", ")}`
             || taskLines[offset + 5] !== `  - Verify: ${verifyText}`
         ) {
@@ -824,8 +812,8 @@ export function extractImplementationTasks(text: string, sections = secondLevelS
             component,
             title,
             surfacedBy,
-            effortHuman: effortHumanValue,
-            effortCc: effortCcValue,
+            effortHuman: effortHuman[1] as ImplementationEffort,
+            effortCc: effortCc[1] as ImplementationEffort,
             files: fileList,
             verify: verifyText,
         });
@@ -1067,7 +1055,7 @@ export function extractProposedDesign(text: string, sections = secondLevelSectio
 }
 
 /**
- * 校验并替换计划中的拟议 DESIGN.md 段落
+ * 用波浪线围栏包住拟议的 DESIGN.md，按章节顺序插入计划
  *
  * @param text 完整的计划 Markdown
  * @param body 新的设计系统正文
@@ -1093,7 +1081,7 @@ export function replaceProposedDesign(text: string, body: string): string {
  * @param sections 已定位的二级段落
  * @returns 已批准设计方向，不存在时返回空值
  */
-export function extractApprovedDesignDirection(text: string, sections = secondLevelSections(text)): string | null {
+function extractApprovedDesignDirection(text: string, sections: MarkdownSection[]): string | null {
     return sectionBody(text, APPROVED_DESIGN_DIRECTION_HEADING, sections);
 }
 
@@ -1105,7 +1093,7 @@ export function extractApprovedDesignDirection(text: string, sections = secondLe
  * @returns 替换设计方向后的计划文本
  */
 export function replaceApprovedDesignDirection(text: string, body: string): string {
-    const content = semanticSectionBody(body, "Approved Design Direction").replace(/\n+$/, "");
+    const content = semanticSectionBody(body, "Approved Design Direction");
     const without = removeSection(text, APPROVED_DESIGN_DIRECTION_HEADING);
     return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content);
 }
@@ -1174,7 +1162,7 @@ function approvedMockupTable(rows: readonly ApprovedMockup[]): string {
  * @param sections 已定位的二级段落
  * @returns 批准设计稿列表，没有节点时返回空列表
  */
-export function extractApprovedMockups(text: string, sections = secondLevelSections(text)): ApprovedMockup[] {
+function extractApprovedMockups(text: string, sections: MarkdownSection[]): ApprovedMockup[] {
     const body = sectionBody(text, APPROVED_MOCKUPS_HEADING, sections);
     if (body === null) {
         return [];
@@ -1367,29 +1355,11 @@ export function projectPlanRef(ref: string, slug: string) {
 }
 
 /**
- * 读取 Git 命令输出
- * @param args Git 参数
- * @param cwd Git 工作目录
- * @returns 成功时的输出或失败时的空值
- */
-export function planGitOutput(args: string[], cwd: string): string | null {
-    try {
-        return execFileSync("git", args, {
-            cwd,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-        }).trim();
-    } catch {
-        return null;
-    }
-}
-
-/**
  * 读取当前仓库最上层目录
  * @returns 仓库最上层目录的规范路径
  */
 export function repositoryRoot(): string {
-    const root = planGitOutput(["rev-parse", "--show-toplevel"], process.cwd());
+    const root = gitOutput(["rev-parse", "--show-toplevel"], process.cwd());
     if (!root) {
         throw new Error("PLAN: NOT_GIT_REPOSITORY");
     }

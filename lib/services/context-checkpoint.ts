@@ -278,7 +278,7 @@ function parseContextCheckpoint(content: string, checkpointKey: string): Context
     const headings = markdownHeadings(lines.slice(end + 2).join("\n"))
         .filter((heading) => heading.level <= 3)
         .map((heading) => ({...heading, index: heading.index + end + 2}));
-    if (headings.length !== 5 || headings[0]!.index !== end + 2
+    if (headings.length !== 5
         || headings[1]!.index < end + 4 || lines.slice(end + 3, headings[1]!.index).some((line) => line !== "")
         || !lines[end + 2]!.startsWith("## Working on: ")) {
         throw new Error("Context checkpoint must contain the five fixed headings");
@@ -343,7 +343,7 @@ export function readContextCheckpoint(
     path: string,
     directory: string,
 ): ContextCheckpoint {
-    if (!isAbsolute(path) || resolve(path) !== path || dirname(path) !== directory) {
+    if (resolve(path) !== path || dirname(path) !== directory) {
         throw new Error(`Context checkpoint path is outside the current project directory: ${path}`);
     }
     const row = withCheckpointRows(directory, basename(path), ([first]) => first);
@@ -391,7 +391,7 @@ function titleSlug(title: string): string {
 }
 
 /**
- * 将保存时间转换为 存档键中的 UTC 时间
+ * 将保存时间转换为存档键中的 UTC 时间
  * @param timestamp 保存时间
  */
 function checkpointTimestamp(timestamp: string): string {

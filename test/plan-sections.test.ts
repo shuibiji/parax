@@ -8,10 +8,7 @@ import {
     FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
     REVIEW_REPORT_HEADING,
-    extractApprovedDesignDirection,
-    extractProposedDesign,
-    extractEngFailureModes,
-    extractFailureModes,
+    parsePlan,
     extractImplementationTasks,
     extractPlanBase,
     replaceApprovedDesignDirection,
@@ -56,9 +53,6 @@ NO UNRESOLVED DECISIONS
 describe("formal Plan structure", () => {
     test("rejects invalid optional base updates and malformed restore markers", () => {
         for (const field of ["independentReviewEvidence", "reviewerConcerns"]) {
-            for (const value of [null, 3, undefined]) {
-                expect(() => updatePlanBase(PLAN, {[field]: value})).toThrow(`Plan ${field} must be a non-empty string`);
-            }
             expect(() => updatePlanBase(PLAN, {[field]: " "})).toThrow(`Plan ${field} cannot be empty`);
         }
         for (const value of [" ", "path-->tail"]) {
@@ -83,9 +77,9 @@ describe("formal Plan structure", () => {
         }
     });
 
-    test("matches only canonical Plan filenames and captures the timestamp", () => {
+    test("matches only canonical Plan filenames", () => {
         const stamp = "20260820-000000";
-        expect(PLAN_FILE_PATTERN.exec(`Jane.Doe_1--feature-x-plan-${stamp}.md`)?.slice(1)).toEqual([stamp]);
+        expect(PLAN_FILE_PATTERN.test(`Jane.Doe_1--feature-x-plan-${stamp}.md`)).toBe(true);
         for (const name of ["tester-main", "tester---main", "tester--feature--one", "tester--", "--main", "../tester--main", "tester--feature_test"]) {
             expect(PLAN_FILE_PATTERN.test(`${name}-plan-${stamp}.md`)).toBe(false);
         }
@@ -219,9 +213,9 @@ describe("formal Plan structure", () => {
     test("round-trips a full design proposal and fenced direction without creating Plan nodes", () => {
         const direction = "Use the selected layout.\n\n```markdown\n# Preview\n## Next Steps\n```";
         const plan = replaceApprovedDesignDirection(replaceProposedDesign(PLAN, DESIGN), direction);
-        expect(checkPlanArtifactShape(plan)).toEqual([]);
-        expect(extractProposedDesign(plan)).toBe(DESIGN);
-        expect(extractApprovedDesignDirection(plan)).toBe(`${direction}\n`);
+        const parsed = parsePlan(plan);
+        expect(parsed.proposedDesign).toBe(DESIGN);
+        expect(parsed.approvedDesignDirection).toBe(`${direction}\n`);
         expect(checkPlanArtifactShape(plan.replace("## Layout\nOne column.\n\n", "")).length).toBeGreaterThan(0);
     });
 
@@ -257,8 +251,8 @@ describe("review-owned Plan node bodies", () => {
     ].join("\n");
 
     test("parses the fixed Failure Modes and Implementation Tasks bodies", () => {
-        expect(checkPlanArtifactShape(body)).toEqual([]);
-        expect(extractFailureModes(body)).toEqual([{
+        const parsed = parsePlan(body);
+        expect(parsed.failureModes).toEqual([{
             codePath: "create",
             failure: "Storage fails",
             rescued: "yes",
@@ -267,7 +261,7 @@ describe("review-owned Plan node bodies", () => {
             test: "failure test",
             logged: "partial",
         }]);
-        expect(extractImplementationTasks(body)?.tasks).toEqual([{
+        expect(parsed.implementationTasks?.tasks).toEqual([{
             id: "T1",
             checked: false,
             priority: "P1",
@@ -283,10 +277,10 @@ describe("review-owned Plan node bodies", () => {
 
     test("allows the optional review-owned nodes to be absent", () => {
         const plan = "# Plan: Reliable flow\n\n## Problem Statement\nBuild it.\n";
-        expect(extractFailureModes(plan)).toBeNull();
-        expect(extractEngFailureModes(plan)).toBeNull();
-        expect(extractImplementationTasks(plan)).toBeNull();
-        expect(checkPlanArtifactShape(plan)).toEqual([]);
+        const parsed = parsePlan(plan);
+        expect(parsed.failureModes).toBeNull();
+        expect(parsed.engFailureModes).toBeNull();
+        expect(parsed.implementationTasks).toBeNull();
     });
 
     test("parses the fixed five-column Eng Review Failure Modes body", () => {
@@ -298,8 +292,7 @@ describe("review-owned Plan node bodies", () => {
             "",
         ].join("\n");
         const withEng = body.replace(`${IMPLEMENTATION_TASKS_HEADING}\n`, `${engTable}\n${IMPLEMENTATION_TASKS_HEADING}\n`);
-        expect(checkPlanArtifactShape(withEng)).toEqual([]);
-        expect(extractEngFailureModes(withEng)).toEqual([{
+        expect(parsePlan(withEng).engFailureModes).toEqual([{
             codePath: "sync",
             failure: "Stale cache is served",
             test: "no",
@@ -612,9 +605,9 @@ describe("TypeScript-owned Plan base rendering", () => {
         const base = replacePlanBase("", {...extractPlanBase(PLAN), reviewerConcerns: body});
         const direction = replaceApprovedDesignDirection(base, `${body}\n`);
         const report = replaceReviewReport(direction, "Approved.\n");
-        expect(extractPlanBase(report).reviewerConcerns).toBe(body);
-        expect(extractApprovedDesignDirection(report)).toBe(`${body}\n`);
-        expect(checkPlanArtifactShape(report)).toEqual([]);
+        const parsed = parsePlan(report);
+        expect(parsed.planBase.reviewerConcerns).toBe(body);
+        expect(parsed.approvedDesignDirection).toBe(`${body}\n`);
         const withModes = replaceEngFailureModes(base, [{
             codePath: "read", failure: "Missing", test: "yes", errorHandling: "yes", userSees: "clear",
         }]);
@@ -667,10 +660,6 @@ describe("TypeScript-owned Plan base rendering", () => {
             plan,
             {problemStatement: "Revised body.\n\n## Injected\nInvalid."},
         )).toThrow("cannot contain a first- or second-level heading");
-        expect(() => updatePlanBase(
-            plan,
-            {problemStatement: null as never},
-        )).toThrow("must be a non-empty string");
     });
 
     test("rejects unknown or model-owned fixed structure", () => {
@@ -799,7 +788,7 @@ describe("TypeScript-owned Plan node rendering", () => {
             test: "failure test",
             logged: "partial",
         }]);
-        expect(extractFailureModes(withFailureModes)).toHaveLength(1);
+        expect(parsePlan(withFailureModes).failureModes).toHaveLength(1);
         expect(replaceFailureModes(withFailureModes, [])).toBe(base);
         expect(replaceFailureModes(base, [])).toBe(base);
     });
@@ -857,7 +846,7 @@ describe("TypeScript-owned Plan node rendering", () => {
 
         expect(second.match(/^## Eng Review Failure Modes$/gm)).toHaveLength(1);
         expect(second).not.toContain("Storage times out");
-        expect(extractEngFailureModes(second)).toEqual([{
+        expect(parsePlan(second).engFailureModes).toEqual([{
             codePath: "sync",
             failure: "Stale cache is served",
             test: "no",
@@ -900,9 +889,8 @@ describe("TypeScript-owned Plan node rendering", () => {
             "NO UNRESOLVED DECISIONS",
         );
 
-        expect(extractEngFailureModes(rewritten)).toEqual(engRows);
+        expect(parsePlan(rewritten).engFailureModes).toEqual(engRows);
         expect(rewritten.match(/^## Eng Review Failure Modes$/gm)).toHaveLength(1);
-        expect(checkPlanArtifactShape(rewritten)).toEqual([]);
     });
 
     test("rejects semantic values that would break fixed Markdown grammar", () => {

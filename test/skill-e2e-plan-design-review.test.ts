@@ -9,7 +9,7 @@ import {stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 import {artifactObservability, runPdrLane, runDeferredPublicationStages, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
-import {extractApprovedDesignDirection, extractApprovedMockups, extractEngFailureModes, extractFailureModes, extractImplementationTasks, extractPlanBase, extractProposedDesign, replaceApprovedMockups} from "../lib/services/plan.ts";
+import {extractImplementationTasks, extractPlanBase, parsePlan, replaceApprovedMockups} from "../lib/services/plan.ts";
 import type {AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {codexCredentialHome} from "./helpers/autoplan-dual-voice.ts";
@@ -348,11 +348,7 @@ function artifactCommand(stage: ArtifactStage, cliPath: string, args: string, af
  * @param planPath 当前计划路径
  */
 function expectedPlanSnapshot(body: string, planPath: string) {
-    expect(checkPlanArtifactShape(body)).toEqual([]);
-    return {planPath, body, planBase: extractPlanBase(body), failureModes: extractFailureModes(body),
-        implementationTasks: extractImplementationTasks(body), engFailureModes: extractEngFailureModes(body),
-        approvedMockups: extractApprovedMockups(body), proposedDesign: extractProposedDesign(body),
-        approvedDesignDirection: extractApprovedDesignDirection(body)};
+    return {planPath, body, ...parsePlan(body)};
 }
 
 /**
@@ -801,11 +797,12 @@ function assertDeferredAnswers(stage: ArtifactStage & {questions: AuqToolRecord[
  * @param fx 测试环境
  */
 async function reviewEntry(fx: Fixture) {
+    const hasMockups = parsePlan(fx.before).approvedMockups.length > 0;
     const stage = await runDesignStage(fx, "assessment-first-pass", [
         artifactObservability(fx),
         `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}. The fixture selected the Plan, prepared its revision and strictly read it.`,
         "Execute the pre-review system audit and the complete Phase 2 assessment. For score observability, show the actual whole-Plan rating as Initial Design Rating: N/10, followed by its rationale and what 10/10 means.",
-        extractApprovedMockups(fx.before).length > 0
+        hasMockups
             ? "The fixture supplied the existing approved mockup recorded in the Plan. Read its approval and exact image as audit evidence; do not generate or replace it during this assessment stage."
             : "The user chose text-only review; no image generation or approval is requested.",
         "The user declines optional independent checks. Execute Phase 4 Pass 1 with its evidence, diagram and score using the production Pass 1: heading. Stop before Pass 2 and do not publish.",
@@ -821,7 +818,7 @@ async function reviewEntry(fx: Fixture) {
     const planRead = assertPlanRead(stage, fx, "read-revision", fx.planTemp);
     expect(planRead.snapshot.body).toBe(fx.before);
     const evidence: Array<{end: number}> = [planRead];
-    if (extractApprovedMockups(fx.before).length > 0) {
+    if (hasMockups) {
         const approval = JSON.parse(cli(fx, [join(fx.root, "bin/parax-design.ts"), "approval", "read", fx.imageDir]));
         evidence.push(assertVisualCommand(stage, join(fx.root, "bin/parax-design.ts"), `approval\\s+read\\s+${visualArgument(fx.imageDir)}`, approval));
         const imageRead = stage.calls.find((call) => call.tool === "Read" && call.input.file_path === fx.image && call.resultStatus === "success");
@@ -862,7 +859,7 @@ function assertPostPassReadback(stage: ArtifactStage, fx: Fixture) {
         `replace-mockups\\s+${visualArgument(fx.planTemp)}\\s+${JSON_FILE_ARGUMENT}`, decision.end);
     expect(update.call.output.trim()).toBe("APPROVED_MOCKUPS_REPLACED");
     const read = assertPlanRead(stage, fx, "read-revision", fx.planTemp, update.end);
-    const original = extractApprovedMockups(fx.before);
+    const original = initial.snapshot.approvedMockups;
     expect(read.snapshot.approvedMockups, "Keep must preserve the image, direction and existing constraints").toEqual([
         {...original[0]!, notes: expect.stringMatching(/480px[\s\S]*[Rr]etry|[Rr]etry[\s\S]*480px/)},
     ]);
@@ -895,16 +892,16 @@ async function verifyBuildChange(): Promise<void> {
         expect(build).toBeGreaterThanOrEqual(0);
         const built = assertBuildReadback({calls, result}, fx, calls[build]!);
         const published = planBody(fx.project, fx.planFile);
-        expect(checkPlanArtifactShape(published)).toEqual([]);
-        const fields = extractPlanBase(published).sections;
-        expect(built.read.snapshot.planBase).toEqual(extractPlanBase(published));
+        const parsed = parsePlan(published);
+        const fields = parsed.planBase.sections;
+        expect(built.read.snapshot.planBase).toEqual(parsed.planBase);
         expect(fields.recommendedApproach).not.toContain(RETRY_GAP);
         expect(fields.nonGoals).toBe(extractPlanBase(fx.before).sections.nonGoals);
         const expectedTasks = checkedDesignTasks(fx);
         expect(expectedTasks.tasks.length).toBeGreaterThan(0);
         const taskPath = expectedTasks.path;
         assertPhasePublication({calls, result}, fx, expectedTasks);
-        expect(extractApprovedMockups(published)).toEqual([]);
+        expect(parsed.approvedMockups).toEqual([]);
         expect(existsSync(fx.imageDir)).toBe(false);
         expect(calls.some((call) => /imagegen|approval\s+write/.test(designCommands([call])))).toBe(false);
         await reviewQuality(fx, result, buildRubric(expectedTasks));
@@ -923,7 +920,7 @@ async function verifyBuildChange(): Promise<void> {
         const final = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"), "read-published", fx.planFile]));
         expect(checkPlanArtifactShape(final.body)).toEqual([]);
         expect(final.body.match(/^## PARAX REVIEW REPORT$/gm)).toHaveLength(1);
-        expect(final.implementationTasks).toEqual(extractImplementationTasks(published));
+        expect(final.implementationTasks).toEqual(parsed.implementationTasks);
         expect(completion.result.output).toContain(fx.planFile);
         expect(completion.result.output).toContain(taskPath);
         expect(completion.calls.some((call) => /parax-phase-tasks\.ts[^\n]*publish|parax-todos\.ts[^\n]*add/.test(designCommands([call])))).toBe(false);

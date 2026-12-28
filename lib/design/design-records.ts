@@ -2,7 +2,7 @@
  * @fileoverview 读写设计看板反馈与批准记录，列出项目设计产物
  */
 import {lstatSync, realpathSync, statSync} from "node:fs";
-import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {basename, dirname, join, relative, resolve, sep} from "node:path";
 
 import type {Database} from "bun:sqlite";
 import {
@@ -140,12 +140,10 @@ export function parseDesignFeedback(value: unknown): DesignFeedback {
  * 校验持久化反馈中的看板归属和发布时间
  * @param value 反馈产物内容
  */
-function normalizeStoredDesignFeedback(value: unknown): StoredDesignFeedback {
+function assertFeedbackMetadata(value: unknown): asserts value is Pick<StoredDesignFeedback, "boardId" | "publishedAt"> {
     if (!isRecord(value) || typeof value.boardId !== "string" || !BOARD_ID.test(value.boardId) || !isCanonicalIsoTimestamp(value.publishedAt)) {
         throw new Error("design feedback boardId or publishedAt is invalid");
     }
-    const {boardId, publishedAt, ...input} = value;
-    return {...parseDesignFeedback(input), boardId, publishedAt};
 }
 
 /**
@@ -232,10 +230,10 @@ export function saveDesign(db: Database, projectId: string, userId: string, row:
  * @param feedback 已绑定看板的反馈
  */
 export function writeDesignFeedback(designDir: string, feedback: StoredDesignFeedback): void {
-    const stored = normalizeStoredDesignFeedback(feedback);
+    assertFeedbackMetadata(feedback);
     const {root, slug, runKey} = designScope(designDir);
     withProjectWrite(root, slug, (db, project, user) => saveDesign(db, project, user, {
-        kind: stored.regenerated ? "feedback-pending" : "feedback", runKey, boardId: stored.boardId, meta: stored,
+        kind: feedback.regenerated ? "feedback-pending" : "feedback", runKey, boardId: feedback.boardId, meta: feedback,
     }));
 }
 
@@ -255,11 +253,14 @@ export function readDesignFeedback(designDir: string, boardId: string): StoredDe
     if (!row) {
         return null;
     }
-    const value = normalizeStoredDesignFeedback(JSON.parse(row.meta_json));
-    if (value.boardId !== boardId || value.regenerated !== (row.kind === "feedback-pending")) {
+    const value: unknown = JSON.parse(row.meta_json);
+    assertFeedbackMetadata(value);
+    const {boardId: storedId, publishedAt, ...input} = value;
+    const feedback = parseDesignFeedback(input);
+    if (storedId !== boardId || feedback.regenerated !== (row.kind === "feedback-pending")) {
         throw new Error("design feedback does not match its board or action");
     }
-    return value;
+    return {...feedback, boardId, publishedAt};
 }
 
 /**
@@ -286,10 +287,7 @@ export function clearPendingFeedback(designDir: string, boardId: string): boolea
  * 校验用户确认的批准业务字段
  * @param value 待校验的输入
  */
-function parseApprovalInput(value: unknown): DesignApprovalInput {
-    if (!isRecord(value) || !hasExactFields(value, ["approved_variant", "feedback", "screen"])) {
-        throw new Error("design approval input must contain exactly approved_variant, feedback and screen");
-    }
+function approvalFields(value: Record<string, unknown>): DesignApprovalInput {
     if (!isDesignVariantLabel(value.approved_variant)) {
         throw new Error("design approval must select an A-H label");
     }
@@ -307,7 +305,7 @@ function parseApprovalInput(value: unknown): DesignApprovalInput {
  * @param variant 已确认的方案
  */
 function validateApprovedImage(designDir: string, variant: DesignVariantLabel): void {
-    if (!isAbsolute(designDir) || designDir !== resolve(designDir) || !statSync(designDir).isDirectory()) {
+    if (designDir !== resolve(designDir) || !statSync(designDir).isDirectory()) {
         throw new Error("design approval requires an existing absolute design directory");
     }
     const path = join(designDir, `variant-${variant}.png`);
@@ -327,7 +325,7 @@ function parseApproval(designDir: string, value: unknown): StoredDesignApproval 
         || !isCanonicalIsoTimestamp(value.date) || typeof value.branch !== "string" || !value.branch.trim()) {
         throw new Error(`invalid design approval in ${designDir}`);
     }
-    const input = parseApprovalInput({approved_variant: value.approved_variant, feedback: value.feedback, screen: value.screen});
+    const input = approvalFields(value);
     const approval = {
         approved_variant: input.approved_variant, feedback: input.feedback,
         date: value.date, screen: input.screen, branch: value.branch,
@@ -353,7 +351,10 @@ export function readDesignApproval(designDir: string): StoredDesignApproval {
  * @param branch 当前仓库派生的分支
  */
 export function writeDesignApproval(designDir: string, value: unknown, branch: string): StoredDesignApproval {
-    const input = parseApprovalInput(value);
+    if (!isRecord(value) || !hasExactFields(value, ["approved_variant", "feedback", "screen"])) {
+        throw new Error("design approval input must contain exactly approved_variant, feedback and screen");
+    }
+    const input = approvalFields(value);
     validateApprovedImage(designDir, input.approved_variant);
     if (!branch.trim()) {
         throw new Error("design approval requires the current repository branch");
@@ -368,7 +369,7 @@ export function writeDesignApproval(designDir: string, value: unknown, branch: s
 }
 
 /**
- * 批量读取项目记录，按批准时间或成品修改时间倒序列出有效项
+ * 批量读取项目记录，按批准记录更新时间或成品修改时间倒序列出有效项
  * @param root 状态根目录
  * @param slug 项目标识
  * @param kind 产物类别

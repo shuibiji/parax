@@ -10,6 +10,7 @@ import {
     readContextCheckpoint,
     writeContextCheckpoint,
 } from "../lib/services/context-checkpoint.ts";
+import {gitResult} from "../lib/git-repo.ts";
 import {projectStateDir} from "../lib/db";
 import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot} from "../lib/config/settings.ts";
 
@@ -25,29 +26,25 @@ function currentProject() {
  * 读取实际分支，区分 detached HEAD、非 Git 目录和命令错误
  */
 function currentBranch(): string {
-    const probe = Bun.spawnSync(["git", "rev-parse", "--is-inside-work-tree"], {
-        stdout: "pipe", stderr: "pipe", env: {...process.env, LC_ALL: "C"},
-    });
+    const env = {...process.env, LC_ALL: "C"};
+    const probe = gitResult(["rev-parse", "--is-inside-work-tree"], process.cwd(), env);
     if (probe.exitCode !== 0) {
-        const error = probe.stderr.toString();
-        if (probe.exitCode === 128 && /^fatal: not a git repository \(/m.test(error)) {
+        if (probe.exitCode === 128 && /^fatal: not a git repository \(/m.test(probe.stderr)) {
             return "unknown";
         }
-        throw new Error(error.trim() || "Could not determine Git context");
+        throw new Error(probe.stderr.trim() || "Could not determine Git context");
     }
-    if (probe.stdout.toString().trim() !== "true") {
+    if (probe.stdout !== "true") {
         throw new Error("Context checkpoint requires a Git working directory");
     }
-    const result = Bun.spawnSync(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], {
-        stdout: "pipe", stderr: "pipe", env: {...process.env, LC_ALL: "C"},
-    });
+    const result = gitResult(["symbolic-ref", "--quiet", "--short", "HEAD"], process.cwd(), env);
     if (result.exitCode === 1) {
         return "HEAD";
     }
-    if (result.exitCode !== 0 || result.stdout.toString().trim() === "") {
-        throw new Error(result.stderr.toString().trim() || "Could not read the current Git branch");
+    if (result.exitCode !== 0 || result.stdout === "") {
+        throw new Error(result.stderr.trim() || "Could not read the current Git branch");
     }
-    return result.stdout.toString().trim();
+    return result.stdout;
 }
 
 /**

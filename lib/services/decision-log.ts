@@ -67,12 +67,9 @@ export function createDecision(
     if (!SOURCES.includes(source)) {
         throw new Error("source must be user, skill, or agent");
     }
-    let confidence: number | undefined;
-    if (input.confidence !== undefined) {
-        if (!Number.isInteger(input.confidence) || Number(input.confidence) < 1 || Number(input.confidence) > 10) {
-            throw new Error("confidence must be an integer from 1 to 10");
-        }
-        confidence = Number(input.confidence);
+    const {confidence} = input;
+    if (confidence !== undefined && (!Number.isInteger(confidence) || confidence < 1 || confidence > 10)) {
+        throw new Error("confidence must be an integer from 1 to 10");
     }
     for (const field of ["rationale", "alternatives_considered", "branch", "issue", "session"] as const) {
         if (value[field] !== null && typeof value[field] === "object") {

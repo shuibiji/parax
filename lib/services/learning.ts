@@ -169,15 +169,12 @@ function visibleLearnings(slug: string) {
  */
 export function learningStats(slug: string, values: LearningValues) {
     const {records, rawCount} = visibleLearnings(slug);
-    const byType: Record<string, number> = Object.assign(Object.create(null),
-        Object.fromEntries(values.types.map((type) => [type, 0])));
-    const bySource: Record<string, number> = Object.assign(Object.create(null),
-        Object.fromEntries([...values.sources, "unknown"].map((source) => [source, 0])));
+    const byType = Object.fromEntries(values.types.map((type) => [type, 0]));
+    const bySource = Object.fromEntries([...values.sources, "unknown"].map((source) => [source, 0]));
     let confidenceTotal = 0;
     for (const record of records) {
-        byType[record.type] = (byType[record.type] ?? 0) + 1;
-        const source = record.source ?? "unknown";
-        bySource[source] = (bySource[source] ?? 0) + 1;
+        byType[record.type]!++;
+        bySource[record.source ?? "unknown"]!++;
         confidenceTotal += record.confidence;
     }
     return {
@@ -232,9 +229,8 @@ export function searchLearnings(
         const tokens = options.query.toLowerCase().split(/\s+/).filter(Boolean);
         if (tokens.length > 0) {
             list = list.filter((record) => {
-                const files = Array.isArray(record.files) ? record.files : [];
-                const haystacks = [record.key, record.insight, ...files]
-                    .filter((value) => typeof value === "string").map((value) => value.toLowerCase());
+                const haystacks = [record.key, record.insight, ...(record.files ?? [])]
+                    .map((value) => value.toLowerCase());
                 return tokens.some((token) => (
                     haystacks.some((haystack) => haystack.includes(token))
                 ));

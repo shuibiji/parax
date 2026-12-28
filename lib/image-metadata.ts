@@ -33,7 +33,7 @@ const JPEG_SOF = new Set([
  * @returns 图片尺寸
  */
 function dimensions(width: number, height: number, type: string): {width: number; height: number} {
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
+    if (width < 1 || height < 1) {
         throw new Error(`invalid ${type} image dimensions`);
     }
     return {width, height};
@@ -137,7 +137,7 @@ function webpDimensions(bytes: Buffer): {width: number; height: number} | null {
         }
         return dimensions(bytes.readUInt16LE(26) & 0x3fff, bytes.readUInt16LE(28) & 0x3fff, "WebP");
     }
-    throw new Error(`unsupported WebP image chunk: ${kind || "unknown"}`);
+    throw new Error(`unsupported WebP image chunk: ${kind}`);
 }
 
 /**

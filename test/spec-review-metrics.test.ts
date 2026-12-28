@@ -16,6 +16,7 @@ import {
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
+import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
 import {parsePlanRef} from "../lib/db";
 import {PLAN_BASE_SECTION_FIELDS} from "../lib/services/plan.ts";
 
@@ -30,7 +31,6 @@ type Fixture = {
     state: string;
     tmp: string;
     plan: string;
-    analytics: string;
 };
 
 /**
@@ -45,6 +45,10 @@ function run(fixture: Fixture, command: string[], stdin?: string) {
         cwd: fixture.repo,
         env: {
             ...process.env,
+            PARAX_PROJECT_SLUG: undefined,
+            GIT_DIR: undefined,
+            GIT_WORK_TREE: undefined,
+            GIT_INDEX_FILE: undefined,
             HOME: fixture.home,
             PARAX_STATE_ROOT: fixture.state,
             TMPDIR: fixture.tmp,
@@ -86,7 +90,6 @@ function fixture(): Fixture {
         state,
         tmp,
         plan: "",
-        analytics: join(state, "analytics", "spec-review.jsonl"),
     };
     git(value, "init", "-q", "-b", "main");
     git(value, "config", "user.name", "spec review fixture");
@@ -157,14 +160,18 @@ describe("Spec Review analytics", () => {
     test("binds both metric rows to the Plan and excludes them from completed reviews", () => {
         const value = fixture();
         const {planKey} = parsePlanRef(value.plan);
-        const first = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
+        const rules = genPlanDirection({skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"});
+        const path = join(value.tmp, "metrics.json");
+        writeFileSync(path, [...rules.matchAll(/```json\n([\s\S]*?)\n```/g)][1]![1]!);
+        const first = run(value, ["bun", CLI, "write", "plan-review", value.plan, path]);
         expect(first.exitCode, first.stderr.toString()).toBe(0);
         const output = JSON.parse(first.stdout.toString()) as {
             record: Record<string, unknown>;
         };
         const project = planProject({PARAX_STATE_ROOT: value.state}, value.plan);
-        expect(existsSync(value.analytics)).toBe(false);
-        expect(output.record).toMatchObject({
+        expect(existsSync(join(value.state, "analytics", "spec-review.jsonl"))).toBe(false);
+        expect(output.record).toEqual({
+            ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
             skill: "plan-review",
             plan: planKey,
             iterations: 2,
@@ -173,17 +180,16 @@ describe("Spec Review analytics", () => {
             remaining: 1,
             quality_score: 8,
         });
-        expect(output.record["ts"]).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-        expect(Object.hasOwn(output.record, "via")).toBe(false);
         expect(statSync(join(value.state, "parax.db")).mode & 0o777).toBe(0o600);
 
-        const second = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, {
+        const metrics = {
             iterations: 1,
             issues_found: 0,
             issues_fixed: 0,
             remaining: 0,
             quality_score: 10,
-        })]);
+        };
+        const second = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, metrics)]);
         expect(second.exitCode, second.stderr.toString()).toBe(0);
         const lines = projectRows(project, `SELECT details_json FROM parax_reviews r JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
             WHERE kind = 'spec-review' AND status IS NULL AND p.plan_key = ? ORDER BY r.rowid`, planKey)
@@ -191,19 +197,9 @@ describe("Spec Review analytics", () => {
         const read = run(value, ["bun", join(ROOT, "bin/parax-review-log.ts"), "read"]);
         expect(read.exitCode).toBe(0);
         expect(JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!)).toEqual([]);
-        expect(lines).toHaveLength(2);
-        const records = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
-        expect(Object.keys(records[0]!)).toEqual([
-            "skill",
-            "ts",
-            "plan",
-            "iterations",
-            "issues_found",
-            "issues_fixed",
-            "remaining",
-            "quality_score",
-        ]);
-        expect(records[1]).toMatchObject({iterations: 1, quality_score: 10});
+        const secondRecord = JSON.parse(second.stdout.toString()).record;
+        expect(secondRecord).toEqual({skill: "plan-review", ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), plan: planKey, ...metrics});
+        expect(lines.map((line) => JSON.parse(line))).toEqual([output.record, secondRecord]);
     });
 
     test("accepts CRLF metrics JSON and rejects NUL without adding another row", () => {
@@ -229,9 +225,11 @@ describe("Spec Review analytics", () => {
         const result = run(value, ["bun", CLI, "write", "plan", value.plan, path]);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const output = JSON.parse(result.stdout.toString()) as {record: Record<string, unknown>};
-        expect(output.record).toMatchObject({
+        expect(output.record).toEqual({
+            ts: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
             skill: "plan",
             plan: parsePlanRef(value.plan).planKey,
+            iterations: 2, issues_found: 4, issues_fixed: 3, remaining: 1, quality_score: 8,
         });
     });
 
@@ -258,38 +256,36 @@ describe("Spec Review analytics", () => {
 
     test("rejects invalid caller fields before creating analytics", () => {
         const value = fixture();
+        const fields = "Spec Review input fields must be exactly: iterations, issues_found, issues_fixed, remaining, quality_score";
         const invalid = [
-            {iterations: 0},
-            {iterations: 4},
-            {issues_found: -1},
-            {issues_fixed: -1},
-            {remaining: -1},
-            {quality_score: 0},
-            {quality_score: 11},
-            {via: "autoplan"},
-            {skill: "plan-review"},
-        ];
-        for (const overrides of invalid) {
+            [{iterations: 0}, "iterations must be an integer from 1 to 3"],
+            [{iterations: 4}, "iterations must be an integer from 1 to 3"],
+            [{issues_found: -1}, `issues_found must be an integer from 0 to ${Number.MAX_SAFE_INTEGER}`],
+            [{issues_fixed: -1}, `issues_fixed must be an integer from 0 to ${Number.MAX_SAFE_INTEGER}`],
+            [{remaining: -1}, `remaining must be an integer from 0 to ${Number.MAX_SAFE_INTEGER}`],
+            [{quality_score: 0}, "quality_score must be an integer from 1 to 10"],
+            [{quality_score: 11}, "quality_score must be an integer from 1 to 10"],
+            [{via: "autoplan"}, fields],
+            [{skill: "plan-review"}, fields],
+            [{remaining: undefined}, fields],
+        ] as const;
+        for (const [overrides, message] of invalid) {
             const result = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, overrides)]);
             expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
+            expect(result.stderr.toString().trim()).toBe(`spec-review: ${message}`);
         }
         expect(metricCount(value)).toBe(0);
     });
 
-    test("appends without rewriting history and rejects a file path in place of a formal Plan reference", () => {
+    test("writes to the database and rejects a file path in place of a formal Plan reference", () => {
         const value = fixture();
-        mkdirSync(join(value.state, "analytics"), {recursive: true});
-        writeFileSync(value.analytics, "not-json\n");
-        const before = readFileSync(value.analytics, "utf8");
-        const malformed = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
-        expect(malformed.exitCode).toBe(0);
-        expect(readFileSync(value.analytics, "utf8")).toBe(before);
-
-        rmSync(value.analytics);
+        const saved = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
+        expect(saved.exitCode, saved.stderr.toString()).toBe(0);
         const outside = join(value.tmp, basename(value.plan));
         writeFileSync(outside, planBody(planProject({PARAX_STATE_ROOT: value.state}, value.plan), value.plan));
         const rejected = run(value, ["bun", CLI, "write", "plan-review", outside, input(value)]);
         expect(rejected.exitCode).toBe(1);
+        expect(rejected.stderr.toString()).toContain("PLAN: INVALID_PLAN_PATH");
         expect(metricCount(value)).toBe(1);
     });
 });

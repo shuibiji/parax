@@ -190,7 +190,7 @@ export function parseDesignSystem(content: string): ParsedDesignSystem {
             errors.push("'## Decisions Log' must contain the three-column table and at least one decision");
         } else {
             const malformed = lines.slice(2).some((line) => {
-                const row = /^\| (\d{4}-\d{2}-\d{2}) \| ([^|]+) \| ([^|]+) \|$/.exec(line);
+                const row = /^\| ([^|]+) \| ([^|]+) \| ([^|]+) \|$/.exec(line);
                 return row === null
                     || !isCalendarDate(row[1]!)
                     || row[2]!.trim() !== row[2]
@@ -275,7 +275,7 @@ function isCalendarDate(value: string): boolean {
  * @param value 待解析值
  * @returns 闭合语义输入
  */
-export function parseDesignSystemInput(value: unknown): DesignSystemInput {
+function parseDesignSystemInput(value: unknown): DesignSystemInput {
     if (!isRecord(value)) {
         throw new Error("design system input must be an object");
     }

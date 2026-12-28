@@ -22,14 +22,13 @@ import {
     type DesignSystemInput,
     inspectDesignSystem,
     parseDesignSystem,
-    parseDesignSystemInput,
     readDesignSystemInputFile,
     renderDesignSystemInput,
     writeDesignSystemInput,
 } from "../lib/design/design-system.ts";
 import {
-    extractApprovedDesignDirection,
     extractProposedDesign,
+    parsePlan,
     replaceApprovedDesignDirection,
     replaceApprovedMockups,
     replaceFailureModes,
@@ -183,45 +182,26 @@ describe("design system artifact", () => {
     });
 
     test("validates closed structured input fields and real decision dates", () => {
-        expect(parseDesignSystemInput(systemInput("Input Project"))).toEqual(
-            systemInput("Input Project"),
-        );
-        const rendered = renderDesignSystemInput(systemInput("Input Project"));
-        expect(rendered.content).toBe(system("Input Project"));
+        const path = join(fixture().root, "input.json");
+        const input = systemInput("Input Project");
+        writeFileSync(path, JSON.stringify(input));
+        const parsed = readDesignSystemInputFile(path);
+        expect(parsed).toEqual(input);
+        expect(renderDesignSystemInput(parsed).content).toBe(system("Input Project"));
 
-        const {project: _project, ...withoutProject} = systemInput("Input Project");
-        const invalid: unknown[] = [
-            {...systemInput("Input Project"), extra: "value"},
-            {...systemInput("Input Project"), motion: undefined},
-            withoutProject,
-            {...systemInput("Input Project"), decision: {date: "2026-08-24", decision: "Initial system"}},
-            {
-                ...systemInput("Input Project"),
-                decision: {
-                    date: "2026-02-30",
-                    decision: "Invalid date",
-                    rationale: "Must not roll into March",
-                },
-            },
-            {
-                ...systemInput("Input Project"),
-                decision: {
-                    date: "2026-08-24",
-                    decision: "Invalid | decision",
-                    rationale: "Must not change table columns",
-                },
-            },
+        const {project: _project, ...withoutProject} = input;
+        const invalid: [unknown, RegExp][] = [
+            [{...input, extra: "value"}, /input must contain exactly/],
+            [{...input, motion: null}, /input motion is invalid/],
+            [withoutProject, /input must contain exactly/],
+            [{...input, decision: {date: "2026-08-24", decision: "Initial system"}}, /decision must contain exactly/],
+            [{...input, decision: {...input.decision, date: "2026-02-30"}}, /must be a real YYYY-MM-DD date/],
+            [{...input, decision: {...input.decision, decision: "Invalid | decision"}}, /table separators/],
         ];
-        const accepted: number[] = [];
-        for (const [index, input] of invalid.entries()) {
-            try {
-                parseDesignSystemInput(input);
-                accepted.push(index);
-            } catch {
-                // 无效结构化输入被拒绝即符合预期
-            }
+        for (const [value, error] of invalid) {
+            writeFileSync(path, JSON.stringify(value));
+            expect(() => readDesignSystemInputFile(path)).toThrow(error);
         }
-        expect(accepted).toEqual([]);
     });
 
     test("renders identical Markdown when staged JSON fields are reordered", () => {
@@ -262,15 +242,11 @@ describe("design system artifact", () => {
             ),
             Buffer.from([0xff, 0x0a]),
         ];
-        const accepted: number[] = [];
-        for (const [index, content] of mutations.entries()) {
-            const fx = fixture();
+        const fx = fixture();
+        for (const content of mutations) {
             writeFileSync(fx.target, content);
-            if (inspectDesignSystem(fx.target).status === "canonical") {
-                accepted.push(index);
-            }
+            expect(inspectDesignSystem(fx.target).status).toBe("invalid");
         }
-        expect(accepted).toEqual([]);
     });
 
     test("treats missing as optional but rejects linked and non-file candidates", () => {
@@ -287,7 +263,9 @@ describe("design system artifact", () => {
 
     test("reads and replaces unique Plan sections outside fenced examples", () => {
         const original = [
-            "# Plan",
+            "# Plan: Sample",
+            "",
+            "## Problem Statement",
             "",
             "```markdown",
             "## Proposed DESIGN.md",
@@ -297,7 +275,7 @@ describe("design system artifact", () => {
             "```",
             "",
             "## Implementation Tasks",
-            "- Build the screen.",
+            "_No implementation changes._",
             "",
         ].join("\n");
         const withProposal = replaceProposedDesign(original, system("Plan Project"));
@@ -305,9 +283,14 @@ describe("design system artifact", () => {
             "- **Image:** /designs/design-system-20260824/variant-C.png",
             "- **Direction:** Use the compact dashboard",
         ].join("\n"));
-        expect(extractProposedDesign(complete)).toBe(system("Plan Project"));
-        expect(extractApprovedDesignDirection(complete)).toContain("/designs/design-system-20260824/variant-C.png");
-        expect(complete.indexOf("## Proposed DESIGN.md")).toBeLessThan(complete.indexOf("## Implementation Tasks"));
+        const parsed = parsePlan(complete);
+        expect(parsed.proposedDesign).toBe(system("Plan Project"));
+        expect(parsed.approvedDesignDirection).toContain("/designs/design-system-20260824/variant-C.png");
+        const fenceEnd = complete.indexOf("\n```\n");
+        const proposal = complete.indexOf("## Proposed DESIGN.md", fenceEnd);
+        expect(fenceEnd).toBeGreaterThan(0);
+        expect(proposal).toBeGreaterThan(fenceEnd);
+        expect(proposal).toBeLessThan(complete.indexOf("## Implementation Tasks", fenceEnd));
         expect(complete.match(/## Proposed DESIGN\.md/g)).toHaveLength(2);
     });
 
@@ -342,9 +325,9 @@ describe("design system artifact", () => {
                     : replaceApprovedDesignDirection(current, content);
                 const heading = node === "proposal" ? "## Proposed DESIGN.md" : "## Approved Design Direction";
                 const body = node === "proposal" ? `~~~~markdown\n${content.trimEnd()}\n~~~~` : content;
-                expect(checkPlanArtifactShape(current)).toEqual([]);
+                const parsed = parsePlan(current);
                 expect(current).toBe(`${prefix.trimEnd()}\n\n${heading}\n\n${body}\n\n${retained}`);
-                expect(node === "proposal" ? extractProposedDesign(current) : extractApprovedDesignDirection(current))
+                expect(node === "proposal" ? parsed.proposedDesign : parsed.approvedDesignDirection)
                     .toBe(content.endsWith("\n") ? content : `${content}\n`);
             }
         },

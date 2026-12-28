@@ -17,7 +17,7 @@ import {parseDesignArgv} from "../bin/parax-design.ts";
 import {readDesignApproval, writeDesignApproval} from "../lib/design/design-records.ts";
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
-import {extractApprovedMockups, replaceApprovedMockups} from "../lib/services/plan.ts";
+import {parsePlan, replaceApprovedMockups} from "../lib/services/plan.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -246,7 +246,7 @@ describe("Codex imagegen adapter", () => {
             WHERE kind = 'approval' AND run_key = ?`, basename(outputDir))[0]!.meta_json;
         const approvedBytes = approvalJson();
         const plan = join(project, "fixture-main-plan-20260910-000000.md");
-        const planBody = replaceApprovedMockups("# Plan\n\n## Problem Statement\nReview checkout states.\n", {mockups: [
+        const planBody = replaceApprovedMockups("# Plan: Checkout\n\n## Problem Statement\nReview checkout states.\n", {mockups: [
             {screen: "Checkout", path: images[0]!, direction: "Calm editor", notes: "Keep the current hierarchy"},
         ]});
         writeFileSync(plan, planBody);
@@ -272,7 +272,7 @@ describe("Codex imagegen adapter", () => {
         expect(JSON.parse(failed.stdout)).toMatchObject({status: "failed", image_path: null, stderr_tail: "Image tool unavailable"});
         expect(images.map((path) => readFileSync(path))).toEqual([updated, previous, previous]);
         expect(readFileSync(plan, "utf8")).toBe(planBody);
-        const retained = extractApprovedMockups(readFileSync(plan, "utf8"));
+        const retained = parsePlan(readFileSync(plan, "utf8")).approvedMockups;
         expect(retained).toHaveLength(1);
         expect(retained[0]!.path).toBe(images[0]!);
         expect(readFileSync(retained[0]!.path)).toEqual(updated);

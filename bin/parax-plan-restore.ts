@@ -29,7 +29,6 @@ function repositoryRoot(): string {
 function dispatch(argv: readonly string[]): number {
     try {
         const root = repositoryRoot();
-        assertAbsoluteStateRoot();
         if (argv[0] === "capture" && argv.length === 2) {
             const plan = requireProjectPlanRef(argv[1]!);
             const branch = gitOutput(["branch", "--show-current"], root);
@@ -41,6 +40,7 @@ function dispatch(argv: readonly string[]): number {
             process.stdout.write(`RESTORE_FILE=${captureRestore(paraxStateRoot(), plan, branch, commit)}\n`);
             return 0;
         }
+        assertAbsoluteStateRoot();
         if (argv[0] === "read" && argv.length === 2) {
             const restored = readRestore(paraxStateRoot(), deriveSlug(process.cwd(), false), argv[1]!);
             process.stdout.write(`${JSON.stringify(restored)}\n`);

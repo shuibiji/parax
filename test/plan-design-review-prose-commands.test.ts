@@ -9,7 +9,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, w
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 
-import {extractApprovedMockups, extractImplementationTasks, replaceApprovedMockups} from "../lib/services/plan.ts";
+import {extractImplementationTasks, parsePlan, replaceApprovedMockups} from "../lib/services/plan.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -333,7 +333,7 @@ describe("plan-design-review executable production prose", () => {
         merge(fx, [approve(fx, label, direction)]);
         expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
         publish(fx);
-        expect(extractApprovedMockups(planBody(planProject(fx.env, fx.plan), fx.plan))).toEqual([
+        expect(parsePlan(planBody(planProject(fx.env, fx.plan), fx.plan)).approvedMockups).toEqual([
             {screen: "Checkout", path: join(fx.design, `variant-${label}.png`), direction, notes: "Keep inline validation"},
         ]);
         expect(planBody(planProject(fx.env, fx.plan), fx.otherPlan)).toBe(other);

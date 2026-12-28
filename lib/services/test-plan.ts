@@ -25,7 +25,7 @@ export function parseTestPlanInput(input: unknown): Input {
     }
     const fields = input as Input;
     for (const key of keys) {
-        if (!Object.hasOwn(fields, key) || !Array.isArray(fields[key]) || fields[key].length === 0 || fields[key].some((item) =>
+        if (!Array.isArray(fields[key]) || fields[key].length === 0 || fields[key].some((item) =>
             typeof item !== "string" || !item.trim() || /[\r\n]/.test(item)
             || /^\s*(?:#{1,6}(?:\s|$)|(?:[-+*]|\d+[.)])\s)/.test(item))) {
             throw new Error(`${key} must contain non-empty, single-line entries without Markdown headings or list prefixes`);

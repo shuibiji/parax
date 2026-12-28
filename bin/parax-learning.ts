@@ -196,13 +196,6 @@ function dispatch(argv: readonly string[]): number {
     }
 }
 
-/**
- * 运行经验管理 CLI 并设置退出状态
- */
-function main(): void {
-    process.exitCode = dispatch(process.argv.slice(2));
-}
-
 if (import.meta.main) {
-    main();
+    process.exitCode = dispatch(process.argv.slice(2));
 }

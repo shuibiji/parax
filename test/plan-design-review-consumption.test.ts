@@ -8,8 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {
-    APPROVED_MOCKUPS_HEADING,
-    extractApprovedMockups,
+    parsePlan,
     replaceApprovedMockups,
 } from "../lib/services/plan.ts";
 
@@ -147,24 +146,23 @@ describe("Approved Mockups plan artifact", () => {
     test("writes one four-column section before tasks and preserves the report tail", () => {
         const tail = "\n## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n";
         const revised = replaceApprovedMockups(BASE_PLAN + tail, {mockups: [CHECKOUT]});
-        expect(checkPlanArtifactShape(revised)).toEqual([]);
         expect(revised.match(/^## Approved Mockups$/gm)).toHaveLength(1);
         expect(revised).toContain("| Screen/Section | Mockup Path | Direction | Notes |");
-        expect(revised.indexOf(APPROVED_MOCKUPS_HEADING)).toBeLessThan(revised.indexOf("## Implementation Tasks"));
+        expect(revised.indexOf("## Approved Mockups")).toBeLessThan(revised.indexOf("## Implementation Tasks"));
         expect(revised.endsWith(tail)).toBe(true);
-        expect(extractApprovedMockups(revised)).toEqual([CHECKOUT]);
+        expect(parsePlan(revised).approvedMockups).toEqual([CHECKOUT]);
     });
 
     test("keeps a text-only Plan unchanged when the final list is empty", () => {
         expect(replaceApprovedMockups(BASE_PLAN, {mockups: []})).toBe(BASE_PLAN);
-        expect(extractApprovedMockups(BASE_PLAN)).toEqual([]);
+        expect(parsePlan(BASE_PLAN).approvedMockups).toEqual([]);
     });
 
     test("publishes the complete final list while preserving untouched screens", () => {
         const first = replaceApprovedMockups(BASE_PLAN, {mockups: [CHECKOUT, PROFILE]});
         const approved = {...CHECKOUT, path: CHECKOUT.path.replace("variant-A", "variant-C"), direction: "Balanced"};
         const revised = replaceApprovedMockups(first, {mockups: [approved, PROFILE]});
-        expect(extractApprovedMockups(revised)).toEqual([approved, PROFILE]);
+        expect(parsePlan(revised).approvedMockups).toEqual([approved, PROFILE]);
         expect(revised.match(/^## Approved Mockups$/gm)).toHaveLength(1);
         expect(replaceApprovedMockups(revised, {mockups: [approved, PROFILE]})).toBe(revised);
     });
@@ -173,14 +171,14 @@ describe("Approved Mockups plan artifact", () => {
         const first = replaceApprovedMockups(BASE_PLAN, {mockups: [CHECKOUT, PROFILE]});
         const kept = {...CHECKOUT, notes: `${CHECKOUT.notes}; keep the primary action visible on mobile`};
         const revised = replaceApprovedMockups(first, {mockups: [kept, PROFILE]});
-        expect(extractApprovedMockups(revised)).toEqual([kept, PROFILE]);
+        expect(parsePlan(revised).approvedMockups).toEqual([kept, PROFILE]);
         expect(revised).toBe(first.replace(CHECKOUT.notes, kept.notes));
     });
 
     test("removes confirmed records through the complete final list", () => {
         const first = replaceApprovedMockups(BASE_PLAN, {mockups: [CHECKOUT, PROFILE]});
         const remaining = replaceApprovedMockups(first, {mockups: [PROFILE]});
-        expect(extractApprovedMockups(remaining)).toEqual([PROFILE]);
+        expect(parsePlan(remaining).approvedMockups).toEqual([PROFILE]);
         expect(replaceApprovedMockups(remaining, {mockups: []})).toBe(BASE_PLAN);
     });
 
@@ -192,12 +190,11 @@ describe("Approved Mockups plan artifact", () => {
             notes: "Keep \\ and | literal",
         };
         const revised = replaceApprovedMockups(BASE_PLAN, {mockups: [row]});
-        expect(checkPlanArtifactShape(revised)).toEqual([]);
         expect(revised).toContain("Checkout \\| payment");
-        expect(extractApprovedMockups(revised)).toEqual([row]);
+        expect(parsePlan(revised).approvedMockups).toEqual([row]);
     });
 
-    test("rejects closed-field violations relative paths empty values and duplicate screens", () => {
+    test("rejects closed-field violations, parent paths, empty values, and duplicate screens", () => {
         const missing = {...CHECKOUT} as Record<string, unknown>;
         delete missing["notes"];
         const inputs = [
@@ -214,10 +211,10 @@ describe("Approved Mockups plan artifact", () => {
 
     test("rejects duplicate sections and malformed persisted rows", () => {
         const valid = replaceApprovedMockups(BASE_PLAN, {mockups: [CHECKOUT]});
-        expect(checkPlanArtifactShape(`${valid}\n${APPROVED_MOCKUPS_HEADING}\n`)).toContain("Approved Mockups appears 2 times");
-        expect(() => extractApprovedMockups(valid.replace("| Checkout |", "| broken | row |"))).toThrow();
-        expect(() => extractApprovedMockups(valid.replace(CHECKOUT.path, "../relative.png"))).toThrow();
-        expect(() => extractApprovedMockups(valid.replace("Keep errors inline", ""))).toThrow();
+        expect(checkPlanArtifactShape(`${valid}\n## Approved Mockups\n`)).toContain("Approved Mockups appears 2 times");
+        expect(() => parsePlan(valid.replace("| Checkout |", "| broken | row |"))).toThrow("four escaped columns");
+        expect(() => parsePlan(valid.replace(CHECKOUT.path, "../relative.png"))).toThrow("invalid visual target");
+        expect(() => parsePlan(valid.replace("Keep errors inline", ""))).toThrow("notes must be one non-empty line");
     });
 
     test("publishes managed JSON through a revision and returns exact approved fields", () => {

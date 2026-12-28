@@ -3,15 +3,11 @@
  * @fileoverview 记录 Plan 和 Plan Review 的 Spec Review 统计
  */
 
-import {
-    lstatSync,
-    readFileSync,
-} from "node:fs";
 import {resolve} from "node:path";
 
 import {paraxStateRoot} from "../lib/config/settings.ts";
 import {newId, parsePlanRef, utcNow, withProjectWrite} from "../lib/db";
-import {planRow, readPlanRow, storedSnapshot, requireProjectPlanRef} from "../lib/services/plan.ts";
+import {planRow, readPlanRow, readUtf8File, storedSnapshot, requireProjectPlanRef} from "../lib/services/plan.ts";
 
 // 可以写入 Spec Review 统计的 Skill
 const SPEC_REVIEW_SKILLS = ["plan", "plan-review"] as const;
@@ -30,19 +26,15 @@ interface SpecReviewInput {
     quality_score: number;
 }
 
-interface SpecReviewRecord extends SpecReviewInput {
-    skill: (typeof SPEC_REVIEW_SKILLS)[number];
-    ts: string;
-    plan: string;
-}
+type SpecReviewSkill = (typeof SPEC_REVIEW_SKILLS)[number];
 
 /**
  * 判断值是否为可以写入统计的 Skill
  * @param value 待检查值
  * @returns 是否为 plan 或 plan-review
  */
-function isSpecReviewSkill(value: unknown): value is SpecReviewRecord["skill"] {
-    return SPEC_REVIEW_SKILLS.includes(value as SpecReviewRecord["skill"]);
+function isSpecReviewSkill(value: unknown): value is SpecReviewSkill {
+    return SPEC_REVIEW_SKILLS.includes(value as SpecReviewSkill);
 }
 
 /**
@@ -52,35 +44,6 @@ function isSpecReviewSkill(value: unknown): value is SpecReviewRecord["skill"] {
  */
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * 读取不含 NUL 的 UTF-8 文本
- * @param path 文件路径
- * @param label 错误标签
- * @returns 规范 UTF-8 文本
- */
-function readStrictText(path: string, label: string): string {
-    let stats;
-    try {
-        stats = lstatSync(path);
-    } catch {
-        throw new Error(`${label} is unreadable: ${path}`);
-    }
-    if (!stats.isFile()) {
-        throw new Error(`${label} must be a regular file: ${path}`);
-    }
-    const bytes = readFileSync(path);
-    let text: string;
-    try {
-        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
-    } catch {
-        throw new Error(`${label} must be valid UTF-8: ${path}`);
-    }
-    if (text.includes("\0")) {
-        throw new Error(`${label} must not contain NUL: ${path}`);
-    }
-    return text;
 }
 
 /**
@@ -108,7 +71,7 @@ function boundedInteger(
  * @param value 原始 JSON 值
  * @returns 规范统计输入
  */
-export function parseSpecReviewInput(value: unknown): SpecReviewInput {
+function parseSpecReviewInput(value: unknown): SpecReviewInput {
     if (!isRecord(value)) {
         throw new Error("Spec Review input must be one JSON object");
     }
@@ -130,7 +93,11 @@ export function parseSpecReviewInput(value: unknown): SpecReviewInput {
  * @returns 规范统计输入
  */
 function readInput(path: string): SpecReviewInput {
-    const text = readStrictText(resolve(path), "Spec Review input");
+    const resolved = resolve(path);
+    const text = readUtf8File(resolved, "Spec Review input");
+    if (text.includes("\0")) {
+        throw new Error(`Spec Review input must not contain NUL: ${resolved}`);
+    }
     let value: unknown;
     try {
         value = JSON.parse(text) as unknown;
@@ -148,7 +115,7 @@ function readInput(path: string): SpecReviewInput {
  * @returns 本次写入的统计记录
  */
 function writeMetrics(
-    skill: SpecReviewRecord["skill"],
+    skill: SpecReviewSkill,
     rawPlanRef: string,
     inputPath: string,
 ) {

@@ -2,14 +2,15 @@
  * @fileoverview 验证方向产物语义示例、宿主复核和归档确认
  */
 import {describe, expect, test} from "bun:test";
+import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
-import {parsePlanDirectionInput} from "../lib/services/plan-direction";
-import {parseSpecReviewInput} from "../bin/parax-spec-review.ts";
+
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"};
+const PLAN_REF = "parax-plan://acme-widget/acme-widget--main-plan-20260824-120000.md";
 
 /**
  * 用模拟命令执行方向规则里含指定命令的 Bash 块
@@ -41,7 +42,7 @@ function runDirectionBlock(
                 TMPDIR: dir,
                 PARAX_ROOT: dir,
                 CALLS: calls,
-                PLAN_FILE: join(dir, "plan.md"),
+                PLAN_FILE: PLAN_REF,
                 PLAN_DIRECTION_INPUT: join(dir, "input.json"),
                 SPEC_REVIEW_INPUT: join(dir, "input.json"),
             },
@@ -68,13 +69,24 @@ const RECORD_IMPORTS = "import {existsSync, readFileSync} from \"node:fs\";\n";
 
 describe("gen-plan-direction", () => {
 
-    test("both generated JSON examples pass their production parsers", () => {
+    test("writes and reads the generated direction example through the CLI", () => {
         const output = genPlanDirection(ctx);
-        const [direction, metrics] = [...output.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => JSON.parse(match[1]!));
-        const parsed = parsePlanDirectionInput(direction);
-        expect(parsed.mode).toBe("SCOPE_EXPANSION");
-        expect(parsed.scopeDecisions[0]?.decision).toBe("ACCEPTED");
-        expect(parseSpecReviewInput(metrics)).toEqual({iterations: 2, issues_found: 4, issues_fixed: 3, remaining: 1, quality_score: 8});
+        const dir = mkdtempSync(join(tmpdir(), "parax-direction-example-"));
+        try {
+            const options = {cwd: dir, env: {PATH: process.env.PATH, HOME: dir, TMPDIR: dir}, encoding: "utf8"} as const;
+            execFileSync("git", ["init", "-q", "-b", "main"], options);
+            execFileSync("git", ["remote", "add", "origin", "https://example.com/acme/widget.git"], options);
+            const cli = join(import.meta.dir, "../bin/parax-plan-direction.ts");
+            const input = join(dir, "input.json");
+            writeFileSync(input, output.match(/```json\n([\s\S]*?)\n```/)![1]!);
+            const receipt = execFileSync(process.execPath, [cli, "write", input], options).trim();
+            expect(receipt).toStartWith("PLAN_DIRECTION=");
+            const body = execFileSync(process.execPath, [cli, "read", receipt.slice("PLAN_DIRECTION=".length)], options);
+            expect(body).toContain("Branch: main | Mode: EXPANSION");
+            expect(body).toContain("| 1 | ... | M | ACCEPTED | ... |");
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
         expect(output).toContain("Supply only these fields in this order:");
         expect(output).toContain("This statistic never includes `via`.");
         expect(output).toContain("Accepted and Deferred lists are derived from `scopeDecisions`");
@@ -136,7 +148,7 @@ process.exit(4);
 `,
         }, (result, dir) => {
             expect(result.status).toBe(0);
-            expect(result.calls).toEqual([["write", "plan-review", join(dir, "plan.md"), join(dir, "input.json")]]);
+            expect(result.calls).toEqual([["write", "plan-review", PLAN_REF, join(dir, "input.json")]]);
             expect(result.stderr).toContain("Spec Review metrics unavailable: ledger locked");
             expect(result.stderr).toContain("Spec Review metrics exit: 4");
             expect(existsSync(join(dir, "input.json"))).toBe(true);
@@ -149,7 +161,7 @@ process.exit(4);
 `,
         }, (result, dir) => {
             expect(result.status).toBe(0);
-            expect(result.calls).toEqual([["write", "plan-review", join(dir, "plan.md"), join(dir, "input.json")]]);
+            expect(result.calls).toEqual([["write", "plan-review", PLAN_REF, join(dir, "input.json")]]);
             expect(result.stdout).toContain("recorded");
             expect(existsSync(join(dir, "input.json"))).toBe(false);
         });

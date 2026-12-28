@@ -2,20 +2,18 @@
 /**
  * @fileoverview 写入并读回工程评审和 Ship 的四节测试清单
  */
-import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {newId, refreshFts, utcNow, withProjectRead, withProjectWrite, type TestPlanRow} from "../lib/db";
-import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot, safeSlug} from "../lib/config/settings.ts";
+import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot} from "../lib/config/settings.ts";
+import {gitOutput, gitResult} from "../lib/git-repo.ts";
 import {parseTestPlan, parseTestPlanInput, renderTestPlan, TEST_PLAN_REPO, type TestPlanSource} from "../lib/services/test-plan.ts";
 
 /**
  * 从远端地址取不含主机和认证信息的仓库路径
  */
 function repositoryLabel(): string {
-    let remote: string;
-    try {
-        remote = execFileSync("git", ["remote", "get-url", "origin"], {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}).trim();
-    } catch {
+    const remote = gitOutput(["remote", "get-url", "origin"]);
+    if (!remote) {
         return "N/A";
     }
     let path: string;
@@ -60,7 +58,11 @@ function readTestPlan(slug: string, id: string) {
  * @param gitRemote 首次登记项目时使用的远端地址
  */
 function writeTestPlan(slug: string, source: TestPlanSource, input: unknown, gitRemote?: string) {
-    const branch = execFileSync("git", ["branch", "--show-current"], {encoding: "utf8"}).trim() || "HEAD";
+    const result = gitResult(["branch", "--show-current"], process.cwd());
+    if (result.exitCode !== 0) {
+        throw new Error(result.stderr.trim() || "Could not read the current Git branch");
+    }
+    const branch = result.stdout || "HEAD";
     const date = new Date().toLocaleDateString("sv-SE");
     const repo = repositoryLabel();
     const id = newId();
@@ -82,7 +84,6 @@ function writeTestPlan(slug: string, source: TestPlanSource, input: unknown, git
 function main(args: string[]): void {
     assertAbsoluteStateRoot();
     const {slug, gitRemote} = deriveProjectIdentity();
-    safeSlug(slug);
     let snapshot;
     if (args.length === 2 && args[0] === "read" && args[1]) {
         snapshot = readTestPlan(slug, args[1]);
