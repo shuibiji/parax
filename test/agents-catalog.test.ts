@@ -224,7 +224,7 @@ test("a cold single refresh ignores broken peers and initialization later attemp
     publish({...model("secret"), visibility: "hide"});
     const catalogs = await prepare();
     expect(catalogs.map(list => [list.agent, list.models])).toEqual([["codex", []], ["claude", []]]);
-    applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "claude", effort: "high"}]});
+    applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "claude"}]});
     expect(await prepare()).toEqual([]);
     expect(readFileSync(join(sandbox, "calls"), "utf8")).toBe("call\n");
 });
@@ -233,10 +233,13 @@ test("zero candidates and unavailable sources are initialized once without inven
     cli("agy", "models", "exit 2");
     const catalogs = await prepare();
     expect(catalogs.map(list => list.models)).toEqual([[], [], []]);
-    applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "agy", effort: "custom"}]});
+    expect(() => applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "agy", effort: "custom"}]}))
+        .toThrow(/effort/);
+    expect(snapshot()).toBeNull();
+    applyConfigChanges([], env, {catalogs, reviews: [{host: "codex", target: "agy"}]});
     expect(await prepare()).toEqual([]);
     expect(snapshot()!.models).toEqual([]);
-    expect(readExternalRoutes(root)[0]).toEqual({host: "codex", target: "agy", model: null, effort: "custom"});
+    expect(readExternalRoutes(root)[0]).toEqual({host: "codex", target: "agy", model: null, effort: null});
 });
 
 test("Claude GET uses grouped user credentials, native paging and one help lookup only for undisclosed efforts", async () => {
@@ -374,9 +377,9 @@ test("duplicate source keys yield empty cold catalogs but fail explicit refresh"
     await expect(prepare()).rejects.toThrow(/^codex: Duplicate model code$/);
 });
 
-test("unknown model errors trim both the name and the suggested command without changing case", () => {
+test("unknown models retain their spelling and point to the target refresh", () => {
     expect(() => applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "  MyModel  "}]}))
-        .toThrow(/^Unknown model for codex: MyModel\. Run parax config model add codex MyModel first$/);
+        .toThrow(/^Unknown model for codex: MyModel\. Run parax config refresh codex$/);
 });
 
 test("empty and malformed sources preserve all rows and reject a partial all-source refresh", async () => {
@@ -422,7 +425,7 @@ test("changed auto rows are physically replaced with stable keys; identical refr
     publish(model("alpha", ["high", "low"], "low"), model("beta", ["low", "HiGH", "medium"]));
     await refresh("codex");
     applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "beta", effort: "high"},
-        {host: "agy", target: "codex", effort: "custom"}]});
+        {host: "agy", target: "codex"}]});
     const before = snapshot()!;
     withParaxDb(root, db => db.run(`CREATE TABLE deleted (name TEXT);
         CREATE TRIGGER record_models AFTER DELETE ON parax_agent_models BEGIN INSERT INTO deleted VALUES (old.code); END;
@@ -433,7 +436,7 @@ test("changed auto rows are physically replaced with stable keys; identical refr
     const after = snapshot()!;
     expect(after.hosts).toEqual(before.hosts);
     expect(after.models[0]).toMatchObject({id: before.models[1]!.id, code: "BETA", created_at: before.models[1]!.created_at});
-    expect(readExternalRoutes(root).slice(1)).toMatchObject([{model: "BETA", effort: "HiGH"}, {model: null, effort: "custom"}]);
+    expect(readExternalRoutes(root).slice(1)).toMatchObject([{model: "BETA", effort: "HiGH"}, {model: null, effort: null}]);
     expect(await refresh("codex")).toEqual([{agent: "codex", models: {added: 0, updated: 0, deleted: 0},
         efforts: {added: 0, updated: 0, deleted: 0}, migrations: []}]);
     expect(snapshot()).toEqual(after);
@@ -461,31 +464,16 @@ test("retiring one level clears only that effort; retiring a model clears every 
     expect(withParaxDbReadOnly(root, db => db.query("PRAGMA foreign_key_check").all())).toEqual([]);
 });
 
-test("undisclosed capability keeps explicit effort and an explicit fixed capability clears it", async () => {
+test.each([{}, {effort: {supported: false}}])("refresh clears an effort when levels disappear: %j", async capabilities => {
     env.ANTHROPIC_API_KEY = "fixture";
-    using request = http({data: [{id: "proxy"}]});
+    using request = http({data: [{id: "proxy", capabilities: {effort: {medium: {supported: true}}}}]});
     await refresh("claude");
     applyConfigChanges([], env, {reviews: [{host: "agy", target: "claude", model: "proxy", effort: "medium"}]});
-    request.mockResolvedValueOnce(Response.json({data: [{id: "proxy", display_name: "Proxy"}]}));
-    await refresh("claude");
-    expect(readExternalRoutes(root)[2]?.effort).toBe("medium");
-    request.mockResolvedValueOnce(Response.json({data: [{id: "proxy", capabilities: {effort: {supported: false}}}]}));
-    await refresh("claude");
+    request.mockResolvedValueOnce(Response.json({data: [{id: "proxy", capabilities}]}));
+    expect((await refresh("claude"))[0]!.migrations).toEqual([
+        {host: "agy", from: {model: "proxy", effort: "medium"}, to: {model: "proxy", effort: null}},
+    ]);
     expect(readExternalRoutes(root)[2]).toMatchObject({target: "claude", model: "proxy", effort: null});
-});
-
-test("manual entries win collisions including a fully shadowed automatic list", async () => {
-    applyConfigChanges([], env, {model: {action: "add", agent: "codex", code: "Custom"}});
-    const manual = snapshot()!.models[0]!;
-    publish(model(" CUSTOM ", ["high"]), model("second"));
-    await refresh("codex");
-    expect(snapshot()!.models).toEqual([manual, expect.objectContaining({code: "second", is_default: 1})]);
-    applyConfigChanges([], env, {reviews: [{host: "claude", target: "codex", model: "Custom", effort: "max"}]});
-    publish(model("custom", ["low"]));
-    expect((await refresh("codex"))[0]!.models).toEqual({added: 0, updated: 0, deleted: 1});
-    expect(snapshot()!.models).toEqual([manual]);
-    expect(snapshot()!.efforts).toEqual([]);
-    expect(readExternalRoutes(root)[1]).toMatchObject({model: "Custom", effort: "max"});
 });
 
 test("concurrent initialization skips an already committed peer and keeps its pinned model", async () => {

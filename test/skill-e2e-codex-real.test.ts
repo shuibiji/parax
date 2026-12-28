@@ -23,6 +23,7 @@ import {applyConfigChanges, currentConfigMenuSpecs} from "../lib/config/store.ts
 import {withProjectRead} from "../lib/db";
 import {readUserConfig, writeProjectSettings} from "../lib/config/settings.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
+import {lifecyclePath} from "./helpers/lifecycle-isolation.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {isolatedCodexHome, runCodexAdapter, type CodexAuth, type CodexResult} from "./helpers/codex-real.ts";
@@ -512,9 +513,17 @@ describeCodex("real Codex paid E2E", () => {
                 PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
                 PARAX_HOST: "codex",
                 PARAX_SESSION_KIND: "spawned",
+                PATH: lifecyclePath(auth.home),
+                CLAUDE_CONFIG_DIR: join(auth.home, ".claude"),
+                GEMINI_HOME: join(auth.home, ".gemini"),
+                XDG_CACHE_HOME: join(auth.home, ".cache"),
+                XDG_CONFIG_HOME: join(auth.home, ".config"),
+                PARAX_SKILLS_ROOT: "",
+                ANTHROPIC_BASE_URL: "",
+                ANTHROPIC_MODEL: "",
                 OPENAI_API_KEY: "",
                 CODEX_API_KEY: "",
-            });
+            }, {credentials: "none"});
             let firstInstall: string[] | undefined;
             for (let attempt = 0; attempt < 2; attempt++) {
                 const setup = spawnSync(
@@ -707,9 +716,17 @@ describeCodex("real Codex paid E2E", () => {
                 PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
                 PARAX_HOST: "codex",
                 PARAX_SESSION_KIND: "spawned",
+                PATH: lifecyclePath(auth.home),
+                CLAUDE_CONFIG_DIR: join(auth.home, ".claude"),
+                GEMINI_HOME: join(auth.home, ".gemini"),
+                XDG_CACHE_HOME: join(auth.home, ".cache"),
+                XDG_CONFIG_HOME: join(auth.home, ".config"),
+                PARAX_SKILLS_ROOT: "",
+                ANTHROPIC_BASE_URL: "",
+                ANTHROPIC_MODEL: "",
                 OPENAI_API_KEY: "",
                 CODEX_API_KEY: "",
-            });
+            }, {credentials: "none"});
             const setup = spawnSync(
                 process.execPath,
                 [join(REPO, "setup.ts"), "--host", "codex", "--quiet"],

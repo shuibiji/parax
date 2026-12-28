@@ -6,7 +6,7 @@ import {existsSync} from "node:fs";
 
 import {readExternalRoutes, reviewEffort, setExternalRoute} from "../agents/routes";
 import {
-    applyCatalogs, catalogChoices, probeAgentVersion, readAgentCatalog, type AgentCatalog,
+    applyCatalogs, probeAgentVersion, readAgentCatalog, type AgentCatalog,
 } from "../agents/catalog";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../agents/driver";
 import {
@@ -238,7 +238,7 @@ function selectedModel(catalogs: AgentCatalog[], choice: ExternalRouteChoice) {
     const normalized = code.toLowerCase();
     const model = catalogs.find(list => list.agent === choice.target)?.models.find(row => row.code.toLowerCase() === normalized);
     if (!model) {
-        throw new Error(`Unknown model for ${choice.target}: ${code}. Run parax config model add ${choice.target} ${code} first`);
+        throw new Error(`Unknown model for ${choice.target}: ${code}. Run parax config refresh ${choice.target}`);
     }
     return model;
 }
@@ -258,15 +258,14 @@ export function saveChanges(changes: readonly SettingChange[], env = process.env
     const root = paraxStateRoot(env);
     const reviews = batch?.reviews ?? [];
     const prepared = batch?.catalogs ?? [];
-    const editCatalog = reviews.length || batch?.refresh || batch?.model;
+    const editCatalog = reviews.length || batch?.refresh;
     if (editCatalog && !existsSync(paraxDbPath(root))) {
-        const choices = catalogChoices([], prepared, batch?.model);
         for (const choice of reviews) {
-            reviewEffort(choice.effort ?? null, selectedModel(choices, choice));
+            reviewEffort(choice.effort ?? null, selectedModel(prepared, choice));
         }
     }
     return withParaxDb(root, db => withTransaction(db, () => {
-        const result = editCatalog ? applyCatalogs(db, prepared, batch?.refresh, batch?.model) : undefined;
+        const result = editCatalog ? applyCatalogs(db, prepared, batch?.refresh) : undefined;
         if (reviews.length) {
             const catalogs = readAgentCatalog(db);
             for (const choice of reviews) {
@@ -330,7 +329,7 @@ function writeSettings(db: Database, changes: readonly SettingChange[], globalPa
 }
 
 /**
- * 只探测选中的工具，列出候选来源和档位能力
+ * 只探测选中的工具，列出候选模型和档位能力
  * @param root 状态根目录
  * @param agent 可选的工具和宿主过滤条件
  * @param env 工具运行环境
@@ -339,8 +338,8 @@ export function localTools(root: string, agent?: AgentName, env = process.env) {
     const catalogs = storedCatalog(root);
     const tools = AGENT_NAMES.filter(name => !agent || agent === name).map(name => ({
         ...probeAgentVersion(name, env),
-        models: (catalogs.find(list => list.agent === name)?.models ?? []).map(({code, display_name, is_default, source, effort_fixed, efforts}) => ({
-            code, name: display_name, recommended: !!is_default, source, effort_fixed,
+        models: (catalogs.find(list => list.agent === name)?.models ?? []).map(({code, display_name, is_default, effort_fixed, efforts}) => ({
+            code, name: display_name, recommended: !!is_default, effort_fixed,
             efforts: efforts.map(level => ({effort: level.effort, recommended: !!level.is_default})),
         })),
     }));

@@ -44,7 +44,7 @@ export function resolveExternalRoute(stateRoot: string, host: string) {
 }
 
 /**
- * 已知档位按候选名匹配，能力未知时保留用户输入
+ * 只保存所选模型清单中的档位
  * @param effort 指定的档位
  * @param model 手选模型的档位信息
  */
@@ -56,10 +56,10 @@ export function reviewEffort(effort: string | null, model?: {code: string; effor
         throw new Error(`Invalid reasoning effort "${effort}"`);
     }
     const level = model?.efforts.find(row => row.effort.toLowerCase() === effort.toLowerCase());
-    if (model && (model.effort_fixed || (model.efforts.length && !level))) {
-        throw new Error(`Unknown effort for ${model.code}: ${effort}`);
+    if (!level || model?.effort_fixed) {
+        throw new Error(`Unknown effort for ${model?.code ?? "Follow tool"}: ${effort}`);
     }
-    return level?.effort ?? effort;
+    return level.effort;
 }
 
 /**

@@ -75,7 +75,7 @@ let afterStatus = "";
 function run(command: string[], cwd: string, env: Record<string, string> = {}): RunResult {
     const p = Bun.spawnSync(command, {
         cwd,
-        env: {...process.env, ...env},
+        env,
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -92,7 +92,7 @@ function run(command: string[], cwd: string, env: Record<string, string> = {}): 
  * @returns 标准输出
  */
 function git(...args: string[]): string {
-    const r = run(["git", ...args], ROOT);
+    const r = run(["git", ...args], ROOT, baseEnv);
     if (r.exitCode !== 0) {
         throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
     }
@@ -106,7 +106,7 @@ function git(...args: string[]): string {
 function isolatedEnv(): Record<string, string> {
     return {
         ...baseEnv,
-        PATH: `${join(sandbox, "fake-bin")}:${process.env.PATH ?? ""}`,
+        PATH: `${join(sandbox, "fake-bin")}:${baseEnv.PATH}`,
     };
 }
 

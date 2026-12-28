@@ -12,7 +12,7 @@ import {delimiter, dirname, join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
 import {readClaudeRecoverySession} from "../lib/recovery/claude-recovery.ts";
 import {packFixture, PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+import {lifecycleEnvironment, lifecyclePath, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_METADATA = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
@@ -54,12 +54,9 @@ let afterStatus = "";
  */
 function run(command: string[], cwd: string, childEnv: Record<string, string> = {}): Result {
     process.stderr.write(`[fixture] start ${command.join(" ")}\n`);
-    const environment = {...process.env, ...childEnv};
-    delete environment.PARAX_INSTALL_METHOD;
-    delete environment.PARAX_INSTALL_SOURCE;
     const p = Bun.spawnSync(command, {
         cwd,
-        env: environment,
+        env: childEnv,
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -105,7 +102,7 @@ function env(
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
         PARAX_INSTALL_ROOT: join(targetHome, ".parax", "install"),
-        PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
+        PATH: `${fakeBin}${delimiter}${lifecyclePath(sandbox)}`,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });
 }
@@ -574,7 +571,7 @@ describe("release upgrade repairs every installed host", () => {
             const windows = process.platform === "win32";
             const args = windows ? ["/d", "/s", "/c", `"${command}"`] : ["-c", command];
             const hook = spawnSync(windows ? process.env.ComSpec! : "sh", args, {
-                cwd: sandbox, env: {...process.env, ...isolated, PARAX_SESSION_KIND: "interactive"},
+                cwd: sandbox, env: {...isolated, PARAX_SESSION_KIND: "interactive"},
                 input: JSON.stringify(payload), windowsVerbatimArguments: windows,
             });
             expect(hook.status, hook.stderr.toString()).toBe(0);

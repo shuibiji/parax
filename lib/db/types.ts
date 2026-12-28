@@ -82,7 +82,6 @@ export interface AgentModelRow extends AuditFields {
     code: string;
     display_name: string;
     is_default: Flag;
-    source: "auto" | "manual";
     effort_fixed: Flag;
 }
 

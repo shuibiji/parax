@@ -78,12 +78,9 @@ let afterStatus = "";
  * @returns 命令结果
  */
 function run(command: string[], cwd: string, env: Record<string, string> = {}, input?: string): RunResult {
-    const childEnv = {...process.env, ...env};
-    delete childEnv.PARAX_INSTALL_METHOD;
-    delete childEnv.PARAX_INSTALL_SOURCE;
     const result = Bun.spawnSync(command, {
         cwd,
-        env: childEnv,
+        env,
         stdin: input === undefined ? undefined : Buffer.from(input),
         stdout: "pipe",
         stderr: "pipe",

@@ -54,19 +54,19 @@ function schema(db: Database): Record<string, number> {
     return Object.fromEntries(tables.map(({name, columns}) => [name, columns]));
 }
 
-test("first write creates the 27 v1 tables with 359 columns, 26 foreign keys and private files", () => {
+test("first write creates the 27 v1 tables with 358 columns, 26 foreign keys and private files", () => {
     expect(paraxDbPath(root)).toBe(join(root, "parax.db"));
     expect(projectStateDir(root, "demo")).toBe(join(root, "projects", "demo"));
     const tables = withParaxDb(root, schema);
     expect(tables).toEqual({
         parax_projects: 11, parax_project_members: 7, parax_users: 6, parax_machines: 12, parax_user_configs: 16, parax_local_state: 3,
-        parax_agents: 11, parax_agent_models: 11, parax_agent_model_efforts: 8,
+        parax_agents: 11, parax_agent_models: 10, parax_agent_model_efforts: 8,
         parax_plans: 35, parax_plan_restores: 11, parax_plan_directions: 14, parax_cases: 8, parax_phase_tasks: 21,
         parax_learnings: 14, parax_decisions: 19, parax_reviews: 14, parax_test_plans: 11, parax_test_evidence: 16,
         parax_designs: 15, parax_qa_runs: 18, parax_project_configs: 12, parax_context_checkpoints: 14, parax_assets: 11,
         parax_search_fts: 6, parax_jobs: 20, parax_job_runs: 15,
     });
-    expect(Object.values(tables).reduce((sum, n) => sum + n, 0)).toBe(359);
+    expect(Object.values(tables).reduce((sum, n) => sum + n, 0)).toBe(358);
     expect(readdirSync(root)).toEqual(["parax.db"]);
     if (process.platform !== "win32") {
         expect(statSync(root).mode & 0o777).toBe(0o700);

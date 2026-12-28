@@ -1,14 +1,15 @@
 /**
  * @fileoverview 生命周期测试的临时目录与环境变量守卫
  */
-import {existsSync, mkdirSync, realpathSync} from "node:fs";
+import {existsSync, mkdirSync, realpathSync, symlinkSync} from "node:fs";
 import {homedir, tmpdir} from "node:os";
-import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 const ISOLATED_PATH_KEYS = [
     "HOME",
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
+    "GEMINI_HOME",
     "PARAX_STATE_ROOT",
     "XDG_CACHE_HOME",
     "XDG_CONFIG_HOME",
@@ -99,6 +100,26 @@ export function assertLifecycleIsolation(
 }
 
 /**
+ * 排除本机 agy 所在目录，单独保留同目录的安装工具
+ * @param sandbox 临时根目录
+ */
+export function lifecyclePath(sandbox: string): string {
+    const path = (process.env.PATH ?? "").split(delimiter).filter(dir => dir && !Bun.which("agy", {PATH: dir})).join(delimiter);
+    const bin = join(sandbox, "host-tools");
+    for (const name of ["bun", "codex", "claude"]) {
+        const command = Bun.which(name);
+        if (command && !Bun.which(name, {PATH: path})) {
+            mkdirSync(bin, {recursive: true});
+            const link = join(bin, basename(command));
+            if (!existsSync(link)) {
+                symlinkSync(command, link, "file");
+            }
+        }
+    }
+    return [bin, path].join(delimiter);
+}
+
+/**
  * 创建经过硬校验的生命周期测试环境
  * @param sandbox 临时根目录
  * @param overrides 调整后的临时路径或普通环境变量
@@ -108,10 +129,14 @@ export function lifecycleEnvironment(
     overrides: Readonly<Record<string, string>> = {},
 ): LifecycleEnvironment {
     const home = overrides.HOME ?? join(sandbox, "home");
+    // 夹具合并父进程环境时也要移除模型服务凭据和路由
+    const inherited = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_|CODEX_API_KEY$|OPENAI_API_KEY$)/.test(key));
     const env: LifecycleEnvironment = {
+        ...Object.fromEntries(inherited.map(key => [key, undefined])),
         HOME: home,
         CLAUDE_CONFIG_DIR: join(home, ".claude"),
         CODEX_HOME: join(home, ".codex"),
+        GEMINI_HOME: join(home, ".gemini"),
         PARAX_STATE_ROOT: join(sandbox, "parax-state"),
         XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
         XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
@@ -128,6 +153,7 @@ export function lifecycleEnvironment(
         ...overrides,
     };
     assertLifecycleIsolation(sandbox, env);
+    env.PATH ??= lifecyclePath(sandbox);
     for (const key of [
         "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PARAX_STATE_ROOT",
         "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "npm_config_prefix", "npm_config_cache",

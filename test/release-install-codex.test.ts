@@ -70,7 +70,7 @@ function run(
 ): RunResult {
     const process = Bun.spawnSync(command, {
         cwd,
-        env: {PATH: globalThis.process.env.PATH, ...environment},
+        env: environment,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -88,7 +88,7 @@ function run(
  * @returns Git 标准输出
  */
 function git(...args: string[]): string {
-    const result = run(["git", ...args], ROOT);
+    const result = run(["git", ...args], ROOT, env);
     if (result.exitCode !== 0) {
         throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
     }

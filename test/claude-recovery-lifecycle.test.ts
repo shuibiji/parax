@@ -14,6 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
+import {lifecyclePath} from "./helpers/lifecycle-isolation.ts";
 import {resolveConfigMenuSpecs} from "../lib/config/store.ts";
 import {resolveGet, validateSet} from "../lib/config/settings.ts";
 import {isApiRecoveryEnabled} from "../lib/recovery/recovery.ts";
@@ -96,7 +97,8 @@ describe("Claude recovery lifecycle ownership", () => {
             ], {
                 cwd: ROOT,
                 env: {
-                    ...process.env,
+                    PATH: lifecyclePath(home),
+                    GEMINI_HOME: join(home, ".gemini"),
                     HOME: home,
                     CLAUDE_CONFIG_DIR: join(home, ".claude"),
                     CODEX_HOME: join(home, ".codex"),
@@ -125,7 +127,8 @@ describe("Claude recovery lifecycle ownership", () => {
             ], {
                 cwd: ROOT,
                 env: {
-                    ...process.env,
+                    PATH: lifecyclePath(home),
+                    GEMINI_HOME: join(home, ".gemini"),
                     HOME: home,
                     CLAUDE_CONFIG_DIR: join(home, ".claude"),
                     CODEX_HOME: join(home, ".codex"),
@@ -225,7 +228,8 @@ describe("Claude recovery lifecycle ownership", () => {
             ], {
                 cwd: ROOT,
                 env: {
-                    ...process.env,
+                    PATH: lifecyclePath(home),
+                    GEMINI_HOME: join(home, ".gemini"),
                     HOME: home,
                     CLAUDE_CONFIG_DIR: join(home, ".claude"),
                     CODEX_HOME: join(home, ".codex"),

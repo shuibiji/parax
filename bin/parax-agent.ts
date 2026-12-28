@@ -227,7 +227,7 @@ function saveSession(repoRoot: string, agent: AgentName, sessionId: string): boo
 }
 
 /**
- * 只对目标工具清单中明确无档位的模型省略档位
+ * 判断本次模型是否应略过继承的档位
  * @param agent 本次复核工具
  * @param model 本次指定的模型
  */
@@ -370,7 +370,7 @@ function agentMain(argv: readonly string[]): number {
         const selected = route?.target === agent ? route : undefined;
         model = request.model ?? selected?.model;
         effort = request.effort ?? selected?.effort;
-        if (route && model && effort && hasNoEffort(agent, model)) {
+        if (!request.effort && model && effort && hasNoEffort(agent, model)) {
             effort = undefined;
         }
         const driver = drivers[agent];

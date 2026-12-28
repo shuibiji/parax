@@ -20,6 +20,9 @@ import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-write.ts";
+import {applyCatalogs, prepareAgentCatalog, readAgentCatalog} from "./lib/agents/catalog.ts";
+import {paraxStateRoot} from "./lib/config/settings.ts";
+import {withParaxDb, withTransaction} from "./lib/db";
 import {compareVersionStrings} from "./lib/services/version.ts";
 import {ensureBrowserChromium} from "./lib/browser/browser-chromium.ts";
 import {
@@ -1088,7 +1091,16 @@ async function main(): Promise<void> {
     }
 
     chooseCodexModel(targets, modelArg);
+    const stateRoot = paraxStateRoot();
     await installTargets(targets, false);
+    if (!process.exitCode) {
+        const stored = withParaxDb(stateRoot, readAgentCatalog);
+        const catalogs = await prepareAgentCatalog(undefined, stored, process.env,
+            message => console.warn(`Model catalog unavailable: ${printable(message)}`));
+        if (catalogs.length) {
+            withParaxDb(stateRoot, db => withTransaction(db, () => applyCatalogs(db, catalogs)));
+        }
+    }
 }
 
 if (import.meta.main) {

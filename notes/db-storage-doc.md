@@ -2,7 +2,7 @@
 
 <!-- @fileoverview 约定本机单库的结构、连接、事务和项目隔离规则 -->
 
-业务代码从 [lib/db](../lib/db/index.ts) 导入，向 `bun:sqlite` 同步入口传入绝对路径 `stateRoot`。状态根优先取 `PARAX_STATE_ROOT`，缺省为展开后的 `~/.parax`。[建表语句](../lib/db/schema.ts)定义 `PARAX_SCHEMA_VERSION = 1`，由唯一的 `PARAX_DDL` 创建 27 表、359 列、26 个硬外键。复合外键计一条，统计排除 SQLite 内部表和 FTS5 影子表。
+业务代码从 [lib/db](../lib/db/index.ts) 导入，向 `bun:sqlite` 同步入口传入绝对路径 `stateRoot`。状态根优先取 `PARAX_STATE_ROOT`，缺省为展开后的 `~/.parax`。[建表语句](../lib/db/schema.ts)定义 `PARAX_SCHEMA_VERSION = 1`，由唯一的 `PARAX_DDL` 创建 27 表、358 列、26 个硬外键。复合外键计一条，统计排除 SQLite 内部表和 FTS5 影子表。
 
 ## Storage layout
 
@@ -27,7 +27,7 @@
 | `parax_user_configs` | 16 | 每用户一行。前六项偏好的默认值依次为 `0`、`ask`、`1`、`1`、`enabled`、`0`，均非空；`careful_patterns` 默认空串，`explicit_keys_json` 默认 `[]` 且为数组，`max_concurrency` 为正整数，默认 4；末列 `monitor_enabled` 为非空整数，只取 0 或 1，默认 0 |
 | `parax_local_state` | 3 | `state_key` 为主键，另存 `state_value`、`updated_at`，只登记当前用户和设备两个身份键 |
 | `parax_agents` | 11 | `code` 在 `claude`、`codex`、`agy` 中唯一，`display_name` 必填；每家保存复核目标、可空的模型与档位、自身目录初始化标记 |
-| `parax_agent_models` | 11 | `agent_id` 外键指向 `parax_agents.id`，延迟到提交时检查；`display_name` 必填，`UNIQUE(agent_id, id)` 供目标与模型的复合外键引用，`idx_model_code` 保证 `(agent_id, lower(trim(code)))` 唯一 |
+| `parax_agent_models` | 10 | `agent_id` 外键指向 `parax_agents.id`，延迟到提交时检查；`display_name` 必填，`UNIQUE(agent_id, id)` 供目标与模型的复合外键引用，`idx_model_code` 保证 `(agent_id, lower(trim(code)))` 唯一 |
 | `parax_agent_model_efforts` | 8 | `agent_model_id` 外键指向 `parax_agent_models.id`；`idx_effort_name` 保证 `(agent_model_id, lower(trim(effort)))` 唯一 |
 
 | Project table | Columns | Purpose and constraints |
@@ -58,13 +58,13 @@
 
 ## Review dictionary
 
-三张字典表共 30 列，均以五列审计字段开头，不设 `machine_id`。模型代码和档位名去掉首尾空格后须有内容，档位名不限枚举。两表的 `is_default` 均为非空 0/1，默认 0。`idx_default_model` 和 `idx_default_effort` 只索引 `is_default = 1` 的记录，每个工具至多一个推荐模型，每个模型至多一个推荐档位。允许模型没有档位。
+三张字典表共 29 列，均以五列审计字段开头，不设 `machine_id`。模型代码和档位名去掉首尾空格后须有内容，档位名不限枚举。两表的 `is_default` 均为非空 0/1，默认 0。`idx_default_model` 和 `idx_default_effort` 只索引 `is_default = 1` 的记录，每个工具至多一个推荐模型，每个模型至多一个推荐档位。允许模型没有档位。
 
-`parax_agents.review_target_agent_id` 必填，引用 `parax_agents.id` 且须与自身 `id` 不同。`(review_target_agent_id, review_model_id)` 引用 `parax_agent_models(agent_id, id)`，两条外键均延迟至提交检查。模型为 `NULL` 时仍检查目标。`review_effort` 为可空文本，有值时去掉首尾空格后须有内容。写入方校验已知档位的归属。`catalog_initialized` 为 0 或 1，默认 0，只记录本工具是否已尝试初始化。
+`parax_agents.review_target_agent_id` 必填，引用 `parax_agents.id` 且须与自身 `id` 不同。`(review_target_agent_id, review_model_id)` 引用 `parax_agent_models(agent_id, id)`，两条外键均延迟至提交检查。模型为 `NULL` 时仍检查目标。`review_effort` 为可空文本，有值时须绑定模型且去掉首尾空格后须有内容。写入方只接受所选模型清单内的档位。`catalog_initialized` 为 0 或 1，默认 0，只记录本工具是否已尝试初始化。
 
-`parax_agent_models.source` 为 `auto`（默认）或 `manual`。`effort_fixed` 为 0 或 1，默认 0，取 1 表示明确没有独立档位。26 条外键按被引用表计：模型 2、宿主 2、任务 1、项目 17、用户 4。
+`parax_agent_models.effort_fixed` 为 0 或 1，默认 0，取 1 表示明确没有独立档位。26 条外键按被引用表计：模型 2、宿主 2、任务 1、项目 17、用户 4。
 
-建表不填目录。首次保存路由、手填或刷新时，在事务内分配三个宿主主键，先写默认跨家目标与空覆盖，再按需写模型和档位。刷新时延迟复合外键允许同一主键先删后插。来源、跟随和刷新规则见[配置中心](config-doc.md#review-routing)。
+建表不填目录。普通安装成功、保存路由或主动刷新首次写字典时，在事务内分配三个宿主主键，先写默认跨家目标与空覆盖，再按需写模型和档位。刷新时延迟复合外键允许同一主键先删后插。跟随与刷新规则见[配置中心](config-doc.md#catalog-lifecycle)。
 
 ## Connection flow
 

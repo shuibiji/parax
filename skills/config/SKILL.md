@@ -21,7 +21,7 @@ Keep cwd, state root and project identity. Never launch the terminal editor. In 
 ## Choose one path
 
 - Full command: run directly, no popup. Preserve argv including errors, help, unknown commands and extra arguments. Exception: `review H` alone for a known host is a bare key. For clear natural language or `<number|key> <value>`, use the inventory to map exactly one unambiguous allowed action. No confirmation. Quote operands as data in argv (`"$@"`) or stdin. Never eval user text. Write once, never retry. Relay stdout, stderr and exit code.
-- Bare number or key: read the inventory and ask exactly one native question for that item only. Include key, current value, source and choices. Use AskUserQuestion (including MCP, max four options) on Claude, `request_user_input` on Codex, `ask_question` on AGY. Offer concurrency 1/2/4/8 plus built-in Other, not a fifth option. For review offer either other host (follow) or reset; accept a complete model/effort choice, no follow-up. If absent, over capacity, unsupported or definitely not shown, list all choices once in text and wait. If shown or delivery is uncertain, wait without repeating.
+- Bare number or key: read the inventory and ask exactly one native question for that item only. Include key, current value, source and choices. Use AskUserQuestion (including MCP, max four options) on Claude, `request_user_input` on Codex, `ask_question` on AGY. Offer concurrency 1/2/4/8 plus built-in Other, not a fifth option. For review offer either other host (follow) or reset; accept a complete choice from the target catalog, no follow-up. If absent, over capacity, unsupported or definitely not shown, list all choices once in text and wait. If shown or delivery is uncertain, wait without repeating.
 - No arguments: zero popups. Show all 18 rows in this order in your reply, one line each: `number. key | current | source | values` (literal fields; list all options). Include rules as counts. Use each bracketed heading on its own line:
   [Global] 1..8, 18. monitor_enabled (default false; auto-open parax monitor for managed tasks where supported; manual use stays available)
   [Routes] 9..11
@@ -38,8 +38,8 @@ Use the returned scope, action and values. For set items also offer reset. Map a
 
 ## Commands
 
-`list` and `defaults` cover seven keys, including `api_recovery_enabled` and `external_reviews`. `get KEY`, `is-set KEY`, `set KEY VALUE` and `reset KEY` (remove override) accept only these seven keys. False or silent output can succeed on exit 0. `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]`, `review H T --effort E` (distinct hosts), `refresh [H|all]`, `concurrency [N]` (positive integer, omit to read).
-Use `model add T M` before selecting an unknown model; `model remove T M` removes custom entries only and clears affected overrides. Refresh keeps custom entries. Omit model or effort to follow.
+`list` and `defaults` cover seven keys, including `api_recovery_enabled` and `external_reviews`. `get KEY`, `is-set KEY`, `set KEY VALUE` and `reset KEY` (remove override) accept only these seven keys. False or silent output can succeed on exit 0. `show [--agent H] [--json]`, `review H --reset`, `review H T [M [E]]` (distinct hosts), `refresh [H|all]`, `concurrency [N]` (positive integer, omit to read).
+Choose M from the target tool's catalog and E from that model's listed levels. Omit either to Follow tool. Without a selected model or listed levels, omit E. Use `show --agent T --json` to inspect candidates. Saving a route fills uninitialized catalogs. An explicit refresh changes only the requested catalogs, clears retired choices and keeps the previous data on failure.
 
 Run only the matching line. For `careful-patterns` replace `get --global` with the exact `get|set|clear` and `--global|--project`; never infer scope. Pass replacement rules verbatim on stdin through EOF. Global commands need no Git. For `--project` prefix the command with the same worktree guard as item 16.
 
@@ -53,7 +53,6 @@ bun "${PARAX_ROOT}/bin/parax-config.ts" reset "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" careful-patterns get --global
 bun "${PARAX_ROOT}/bin/parax-config.ts" show "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" review "$@"
-bun "${PARAX_ROOT}/bin/parax-config.ts" model "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" refresh "$@"
 bun "${PARAX_ROOT}/bin/parax-config.ts" concurrency "$@"
 ```

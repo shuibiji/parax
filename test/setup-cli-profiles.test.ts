@@ -25,8 +25,10 @@ import {
     readClaudeRecoverySession,
     writeClaudeRecoverySession,
 } from "../lib/recovery/claude-recovery.ts";
+import {readAgentCatalog} from "../lib/agents/catalog";
+import {withParaxDbReadOnly} from "../lib/db";
 import {readUserConfig} from "../lib/config/settings.ts";
-import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
+import {lifecycleEnvironment, lifecyclePath} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SETUP = join(ROOT, "setup.ts");
@@ -48,7 +50,7 @@ function fixture(): {sandbox: string; home: string; path: string} {
     const claude = join(bin, "claude");
     writeFileSync(claude, "#!/bin/sh\nexit 0\n");
     chmodSync(claude, 0o755);
-    return {sandbox, home, path: `${bin}${delimiter}${process.env.PATH ?? ""}`};
+    return {sandbox, home, path: `${bin}${delimiter}${lifecyclePath(sandbox)}`};
 }
 
 /**
@@ -365,16 +367,13 @@ describe("non-interactive Setup", () => {
             "--quiet",
         ], {
             cwd: ROOT,
-            env: {
-                ...process.env,
-                ...lifecycleEnvironment(fx.sandbox, {
-                    HOME: fx.home,
-                    CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
-                    PARAX_STATE_ROOT: stateRoot,
-                    PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
-                    PATH: fx.path,
-                }),
-            },
+            env: lifecycleEnvironment(fx.sandbox, {
+                HOME: fx.home,
+                CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+                PARAX_STATE_ROOT: stateRoot,
+                PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+                PATH: fx.path,
+            }),
             stdin: "ignore",
             stdout: "pipe",
             stderr: "pipe",
@@ -400,9 +399,51 @@ describe("non-interactive Setup", () => {
         expect(existsSync(runtimeFile)).toBe(true);
     });
 
+    test("help, invalid arguments and partial setup leave the database absent", () => {
+        const fx = fixture();
+        for (const [argv, code] of [[["--help"], 0], [["--unknown"], 2]] as const) {
+            expect(runSetup([...argv], BROWSER_EXECUTABLE, {}, fx).exitCode).toBe(code);
+        }
+        const invalid = runSetup(["--host", "claude"], BROWSER_EXECUTABLE, {PARAX_STATE_ROOT: "relative"}, fx);
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stderr).toContain("state root must be absolute");
+        expect(invalid.stdout).not.toContain("Playwright Chromium");
+        mkdirSync(join(fx.home, ".parax/runtimes/codex"), {recursive: true});
+        const partial = runSetup(["--host", "both"], BROWSER_EXECUTABLE, {}, fx);
+        expect(partial.exitCode).toBe(1);
+        expect(partial.stdout).toContain("Claude Code: ready");
+        expect(partial.stderr).toContain("refusing to replace foreign codex runtime");
+        expect(existsSync(join(fx.home, ".parax/parax.db"))).toBe(false);
+    });
+
+    test("ordinary setup initializes each catalog once after unlocking even with a broken cache", () => {
+        const fx = fixture();
+        const state = join(fx.home, ".parax");
+        const cache = join(fx.home, ".codex");
+        mkdirSync(cache);
+        writeFileSync(join(cache, "models_cache.json"), "{");
+        writeFileSync(join(fx.sandbox, "bin", "agy"), `#!/bin/sh
+[ -f "$PARAX_STATE_ROOT/parax.db" ] && [ ! -d "$HOME/.parax/setup.lock" ] || exit 2
+echo "$*" >> "$HOME/calls"
+echo orchestrator
+`, {mode: 0o755});
+        for (const args of [["--host", "claude", "--quiet"], ["--host", "claude"]]) {
+            const result = runSetup(args, BROWSER_EXECUTABLE, {}, fx);
+            expect(result.exitCode, result.stderr).toBe(0);
+            if (args.includes("--quiet")) {
+                expect(result.stderr).toContain("Model catalog unavailable: codex:");
+                expect(result.stdout).toContain("Claude Code: ready");
+            }
+            const catalogs = withParaxDbReadOnly(state, readAgentCatalog);
+            expect(catalogs?.map(row => [row.agent, row.initialized, row.models.map(model => model.code)]))
+                .toEqual([["codex", true, []], ["claude", true, []], ["agy", true, ["orchestrator"]]]);
+            expect(readFileSync(join(fx.home, "calls"), "utf8")).toBe("models\n");
+        }
+    }, 30_000);
+
     test.each(["claude", "codex", "both"])("installs explicit %s without host CLIs and keeps repair offline", (host) => {
         const fx = fixture();
-        const PATH = (process.env.PATH ?? "").split(delimiter)
+        const PATH = lifecyclePath(fx.sandbox).split(delimiter)
             .filter(dir => dir && !Bun.which("claude", {PATH: dir}) && !Bun.which("codex", {PATH: dir})).join(delimiter);
         const result = runSetup(["--host", host, "--quiet"], BROWSER_EXECUTABLE, {PATH}, fx);
         expect(result.exitCode, result.stderr).toBe(0);
@@ -416,7 +457,11 @@ describe("non-interactive Setup", () => {
             const skill = claude ? ".claude/skills/parax/skills/plan" : ".codex/skills/parax-plan";
             expect(existsSync(join(fx.home, skill, "SKILL.md"))).toBe(true);
         }
-        const repair = runSetup(["--repair", "--quiet"], "/missing/parax-chromium", {PATH}, fx);
+        expect(withParaxDbReadOnly(join(fx.home, ".parax"), db => db.query("SELECT catalog_initialized FROM parax_agents").values()))
+            .toEqual([[1], [1], [1]]);
+        const state = join(fx.sandbox, "repair");
+        const repair = runSetup(["--repair", "--quiet"], "/missing/parax-chromium", {PATH, PARAX_STATE_ROOT: state}, fx);
+        expect(existsSync(join(state, "parax.db"))).toBe(false);
         expect(repair.exitCode, repair.stderr).toBe(0);
         expect(repair.stdout).toContain("Playwright Chromium: skipped");
     });
@@ -444,16 +489,13 @@ describe("non-interactive Setup", () => {
             "--quiet",
         ],{
             cwd: ROOT,
-            env: {
-                ...process.env,
-                ...lifecycleEnvironment(fx.sandbox,{
-                    HOME: fx.home,
-                    CLAUDE_CONFIG_DIR: join(fx.home,".claude"),
-                    PARAX_STATE_ROOT: join(fx.home,".parax"),
-                    PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
-                    PATH: fx.path,
-                }),
-            },
+            env: lifecycleEnvironment(fx.sandbox,{
+                HOME: fx.home,
+                CLAUDE_CONFIG_DIR: join(fx.home,".claude"),
+                PARAX_STATE_ROOT: join(fx.home,".parax"),
+                PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+                PATH: fx.path,
+            }),
             stdin: "ignore",
             stdout: "pipe",
             stderr: "pipe",
@@ -472,16 +514,13 @@ describe("non-interactive Setup", () => {
         const stateRoot = join(fx.home, ".parax");
         const sessionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
         const token = "setup-owned-worker-token-123456";
-        const childEnv = {
-            ...process.env,
-            ...lifecycleEnvironment(fx.sandbox, {
-                HOME: fx.home,
-                CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
-                PARAX_STATE_ROOT: stateRoot,
-                PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
-                PATH: fx.path,
-            }),
-        };
+        const childEnv = lifecycleEnvironment(fx.sandbox, {
+            HOME: fx.home,
+            CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+            PARAX_STATE_ROOT: stateRoot,
+            PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+            PATH: fx.path,
+        });
         const worker = spawn(
             process.execPath,
             [
@@ -555,7 +594,7 @@ describe("non-interactive Setup", () => {
         const fx = fixture();
         const configDir = join(fx.home, ".parax");
         const config = join(ROOT, "bin/parax-config.ts");
-        const env = {...process.env, HOME: fx.home, PARAX_STATE_ROOT: configDir};
+        const env = {HOME: fx.home, PARAX_STATE_ROOT: configDir};
         const initial = [
             {key: "branch_naming_default", value: "smart", source: "set"},
             {key: "api_recovery_enabled", value: "false", source: "set"},
@@ -571,16 +610,13 @@ describe("non-interactive Setup", () => {
             "--quiet",
         ], {
             cwd: ROOT,
-            env: {
-                ...process.env,
-                ...lifecycleEnvironment(fx.sandbox, {
-                    HOME: fx.home,
-                    CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
-                    PARAX_STATE_ROOT: configDir,
-                    PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
-                    PATH: fx.path,
-                }),
-            },
+            env: lifecycleEnvironment(fx.sandbox, {
+                HOME: fx.home,
+                CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
+                PARAX_STATE_ROOT: configDir,
+                PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+                PATH: fx.path,
+            }),
             stdin: "ignore",
             stdout: "pipe",
             stderr: "pipe",

@@ -18,7 +18,8 @@ import {
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {BROWSER_EXECUTABLE} from "./helpers/install-browser-locator.ts";
-import {paraxDbPath, withParaxDb, withTransaction} from "../lib/db";
+import {setExternalRoute} from "../lib/agents/routes";
+import {paraxDbPath, withParaxDb} from "../lib/db";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -58,12 +59,9 @@ function run(
     cwd: string,
     env: Record<string, string> = {},
 ): Result {
-    const childEnv = {...process.env, ...env};
-    delete childEnv.PARAX_INSTALL_METHOD;
-    delete childEnv.PARAX_INSTALL_SOURCE;
     const child = Bun.spawnSync(command, {
         cwd,
-        env: childEnv,
+        env,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -291,7 +289,7 @@ describe("release archive parax doctor", () => {
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
 
-        value.env.PATH = (process.env.PATH ?? "").split(delimiter)
+        value.env.PATH = value.env.PATH!.split(delimiter)
             .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
         const result = doctorWithoutWrites(value);
 
@@ -359,7 +357,7 @@ describe("release archive parax doctor", () => {
 
     test("counts installed Codex skills separately from CLI availability and registry errors", () => {
         const value = fixture("offline-codex");
-        value.env.PATH = (process.env.PATH ?? "").split(delimiter)
+        value.env.PATH = value.env.PATH!.split(delimiter)
             .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
         const installed = setup(value, "codex");
         expect(installed.exitCode, output(installed)).toBe(0);
@@ -394,7 +392,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
             for (const host of ["claude", "agy"]) {
                 symlinkSync(join(windows, "codex"), join(windows, host));
             }
-            const path = (process.env.PATH ?? "").split(delimiter)
+            const path = value.env.PATH!.split(delimiter)
                 .filter(dir => dir && !Bun.which("claude", {PATH: dir}) && !Bun.which("agy", {PATH: dir}));
             value.env.PATH = [windows, linux, ...path].join(delimiter);
             writeFileSync(join(value.env.CODEX_HOME, "config.toml"), "");
@@ -407,12 +405,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
             const repair = parax(value, "setup", "--repair", "--quiet");
             expect(repair.exitCode, output(repair)).toBe(0);
             expect(repair.stdout).toContain("OpenAI Codex CLI: ready");
-            withParaxDb(value.env.PARAX_STATE_ROOT, db => withTransaction(db, () => {
-                db.run(`INSERT INTO parax_agents VALUES
-                    ('a1','u','t','u','t','claude','Claude','a3',NULL,NULL,0),
-                    ('a2','u','t','u','t','codex','Codex','a1',NULL,NULL,0),
-                    ('a3','u','t','u','t','agy','AGY','a2',NULL,NULL,0)`);
-            }));
+            withParaxDb(value.env.PARAX_STATE_ROOT, db => setExternalRoute(db, "claude", "agy"));
             const checked = doctorWithoutWrites(value);
             expect(checked.exitCode, output(checked)).toBe(0);
             expect(checked.stdout).toContain("Codex legacy plugin registration absent");
@@ -496,7 +489,7 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         mkdirSync(plan, {recursive: true});
         writeFileSync(join(source, "package.json"), '{"name":"parax-skills"}');
         symlinkSync(plan, join(skills, "parax-plan"), "dir");
-        value.env.PATH = (process.env.PATH ?? "").split(delimiter)
+        value.env.PATH = value.env.PATH!.split(delimiter)
             .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
         const marketplace = join(legacy, "codex-marketplace");
         mkdirSync(marketplace);
@@ -565,12 +558,11 @@ case "$2" in */windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2
         const value = fixture("shared-agy");
         const installed = setup(value, "both");
         expect(installed.exitCode, output(installed)).toBe(0);
-        withParaxDb(value.env.PARAX_STATE_ROOT, db => withTransaction(db, () => {
-            db.run(`INSERT INTO parax_agents VALUES
-                ('a1','u','t','u','t','claude','Claude','a3',NULL,NULL,0),
-                ('a2','u','t','u','t','codex','Codex','a3',NULL,NULL,0),
-                ('a3','u','t','u','t','agy','AGY','a1',NULL,NULL,0)`);
-        }));
+        withParaxDb(value.env.PARAX_STATE_ROOT, db => {
+            setExternalRoute(db, "claude", "agy");
+            setExternalRoute(db, "codex", "agy");
+            setExternalRoute(db, "agy", "claude");
+        });
         const bin = join(value.home, ".local", "bin");
         mkdirSync(bin, {recursive: true});
         writeFileSync(join(bin, "agy"), '#!/bin/sh\ntouch "$HOME/invoked"\n', {mode: 0o755});

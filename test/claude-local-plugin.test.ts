@@ -56,7 +56,7 @@ let enabledListResult: Result = {exitCode: -1, stdout: "", stderr: "enabled plug
 function run(command: string[]): Result {
     const child = Bun.spawnSync(command, {
         cwd: sandbox,
-        env: {...process.env, ...env},
+        env,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",

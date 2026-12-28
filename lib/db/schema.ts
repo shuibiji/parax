@@ -304,7 +304,7 @@ CREATE TABLE IF NOT EXISTS parax_agents (${AUDIT_COLUMNS},
     display_name TEXT NOT NULL,
     review_target_agent_id TEXT NOT NULL REFERENCES parax_agents(id) DEFERRABLE INITIALLY DEFERRED,
     review_model_id TEXT,
-    review_effort TEXT CHECK(review_effort IS NULL OR length(trim(review_effort)) > 0),
+    review_effort TEXT CHECK(review_effort IS NULL OR (review_model_id IS NOT NULL AND length(trim(review_effort)) > 0)),
     catalog_initialized INTEGER NOT NULL DEFAULT 0 CHECK(catalog_initialized IN (0, 1)),
     CHECK(review_target_agent_id <> id),
     FOREIGN KEY(review_target_agent_id, review_model_id) REFERENCES parax_agent_models(agent_id, id) DEFERRABLE INITIALLY DEFERRED
@@ -315,7 +315,6 @@ CREATE TABLE IF NOT EXISTS parax_agent_models (${AUDIT_COLUMNS},
     code TEXT NOT NULL CHECK(length(trim(code)) > 0),
     display_name TEXT NOT NULL,
     is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0, 1)),
-    source TEXT NOT NULL DEFAULT 'auto' CHECK(source IN ('auto', 'manual')),
     effort_fixed INTEGER NOT NULL DEFAULT 0 CHECK(effort_fixed IN (0, 1)),
     UNIQUE(agent_id, id)
 );

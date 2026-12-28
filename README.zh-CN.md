@@ -165,6 +165,8 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 终端 `parax config` 展示本机工具、复核路由、全局偏好，在工作树里还会展示当前项目。按 Global、Routes、Project、Refresh 分组选改。并发上限可选 1、2、4、8 或 Custom，基础分支从本地分支中单选，附加保护可多选分支或填写通配模式。在 Changes 确认一次即可整批保存，按 Esc 放弃整批。
 
+复核模型从目标工具的清单中选，推理档位从该模型支持的列表中选，也可选 `Follow tool`。未选模型或没有可用档位时，档位跟随工具。运行 `parax config refresh codex` 可单独刷新 Codex。刷新成功会清除已下线的选择，失败则保留原清单。
+
 需要独立意见时，Claude Code 的 `/parax:codex` 和 Antigravity 的 `/parax-codex` 默认请 Codex 复核，Codex 的 `$parax-codex` 默认请 Claude 复核。目标不可用时，这个 Skill 会说明原因并停止，不再尝试第三家。
 
 ## 安装
@@ -219,7 +221,9 @@ parax setup --host agy
 parax setup --host all
 ```
 
-加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。宿主 CLI 由你单独安装，Setup 只检查是否装好。
+加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。宿主 CLI 由你单独安装，Setup 不代装。
+
+选中的集成全部安装成功后，Setup 建好本机数据库（默认 `~/.parax/parax.db`），逐家尝试获取三家工具的模型清单。缺凭据、离线或缓存损坏时继续安装，不触发登录。保存复核路由时只补尚未尝试的工具。Repair 和 Doctor 都跳过清单获取。`--quiet` 保留状态与诊断。
 
 七个全局键都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
 

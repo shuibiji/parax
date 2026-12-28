@@ -12,7 +12,7 @@ import {
     select,
     text,
 } from "@clack/prompts";
-import {catalogChoices, compareEfforts, type AgentCatalog, type ModelChange, type previewAgentCatalog} from "../agents/catalog";
+import {compareEfforts, type AgentCatalog, type previewAgentCatalog} from "../agents/catalog";
 import {AGENT_NAMES, type AgentName} from "../agents/driver";
 import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "../safety/branch-guard";
 import type {ProjectSettingsChange, ProjectSettings, readProjectSnapshot} from "./settings";
@@ -267,7 +267,6 @@ export interface ConfigMenuBatch {
     globalPatterns?: string;
     project?: ProjectSettingsChange;
     catalogs?: AgentCatalog[];
-    model?: ModelChange;
     refresh?: AgentName | "all";
 }
 
@@ -301,61 +300,32 @@ async function chooseExternalRoute(current: ExternalRouteChoice, catalogs: Agent
     if (api.isCancel(target)) {
         return null;
     }
-    const list = catalogs.find(row => row.agent === target)!;
+    const models = catalogs.find(row => row.agent === target)?.models ?? [];
     const follow = {value: "", label: "Follow tool"};
     const model = await api.select({
         message: `Model for ${target}`,
-        options: [follow, ...list.models.map(row => ({value: row.code, label: row.code, hint: row.is_default ? "recommended" : row.source}))],
+        options: [follow, ...models.map(row => ({value: row.code, label: row.code, hint: row.is_default ? "recommended" : undefined}))],
         initialValue: target === current.target ? current.model ?? "" : "",
     });
     if (api.isCancel(model)) {
         return null;
     }
-    const selected = list.models.find(row => row.code === model);
-    const choice: ExternalRouteChoice = {host, target: list.agent, model: selected?.code};
-    if (!selected?.effort_fixed) {
-        const levels = [...(selected?.efforts ?? [])].sort((a, b) => compareEfforts(a.effort, b.effort));
+    const selected = models.find(row => row.code === model);
+    const choice: ExternalRouteChoice = {host, target: target as AgentName, model: selected?.code};
+    if (selected?.efforts.length) {
+        const levels = [...selected.efforts].sort((a, b) => compareEfforts(a.effort, b.effort));
         const initialValue = target === current.target && choice.model === current.model ? current.effort ?? "" : "";
-        const effort = levels.length ? await api.select({
+        const effort = await api.select({
             message: `Effort for ${choice.model}`,
             options: [follow, ...levels.map(row => ({value: row.effort, label: row.effort, hint: row.is_default ? "recommended" : undefined}))],
             initialValue,
-        }) : await api.text({message: `Effort for ${choice.model ?? target} (blank to Follow tool)`, initialValue,
-            validate: value => value && (value.startsWith("-") || /[\s\p{Cc}"'`]/u.test(value)) ? "Enter one effort name" : undefined});
+        });
         if (api.isCancel(effort)) {
             return null;
         }
         choice.effort = effort ? String(effort) : undefined;
     }
     return choice;
-}
-
-/**
- * 收集一项手填模型变更，删除时只展示手填项
- * @param catalogs 本批可选目录
- * @param api 终端提示接口
- */
-async function manageModel(catalogs: AgentCatalog[], api: ConfigMenuApi): Promise<ModelChange | null> {
-    const action = await api.select({message: "Manage models", options: [{value: "add", label: "Add model"}, {value: "remove", label: "Remove model"}]});
-    if (api.isCancel(action)) {
-        return null;
-    }
-    const target = await api.select({message: "Tool", options: AGENT_NAMES.map(value => ({value, label: value}))});
-    if (api.isCancel(target)) {
-        return null;
-    }
-    const {agent, models} = catalogs.find(row => row.agent === target)!;
-    if (action === "add") {
-        const code = await api.text({message: "Model code", initialValue: "",
-            validate: value => !value?.trim() || value.trim().startsWith("-") ? "Enter a model code" : undefined});
-        return api.isCancel(code) ? null : {action, agent, code: String(code).trim()};
-    }
-    const options = models.filter(row => row.source === "manual").map(row => ({value: row.code, label: row.code}));
-    if (!options.length) {
-        throw new Error(`No manual models for ${agent}`);
-    }
-    const code = await api.select({message: "Remove manual model", options});
-    return api.isCancel(code) ? null : {action: "remove", agent, code: String(code)};
 }
 
 /**
@@ -603,35 +573,16 @@ export async function runConfigMenu(state: ConfigMenuState, api: ConfigMenuApi =
         }
     }
     if (blocks.includes("review")) {
-        const selected = await api.multiselect({message: "Which hosts?", options: [
-            ...reviews.map(row => ({value: row.host, label: externalRouteSummary(row)})),
-            {value: "manage", label: "Manage models"},
-        ], required: false});
+        const selected = await api.multiselect({message: "Which hosts?",
+            options: reviews.map(row => ({value: row.host, label: externalRouteSummary(row)})), required: false});
         if (api.isCancel(selected)) {
             return cancel();
         }
-        const picks = selected as string[];
-        const hosts = picks.filter(name => name !== "manage");
+        const hosts = selected as string[];
         if (hosts.length && !blocks.includes("refresh")) {
             batch.catalogs = await state.seed();
         }
-        let catalogs = catalogChoices(state.catalogs, batch.catalogs ?? []);
-        if (picks.includes("manage")) {
-            const change = await manageModel(catalogs, api);
-            if (!change) {
-                return cancel();
-            }
-            batch.model = change;
-            catalogs = catalogChoices(catalogs, [], change);
-            lines.push(`Model: ${change.action} ${change.agent} ${change.code}`);
-            for (const row of reviews) {
-                if (change.action === "remove" && row.target === change.agent && row.model === change.code) {
-                    row.model = undefined;
-                    row.effort = undefined;
-                    lines.push(externalRouteSummary(row));
-                }
-            }
-        }
+        const catalogs = [...(batch.catalogs ?? []), ...state.catalogs];
         for (const host of hosts) {
             const current = reviews.find(row => row.host === host)!;
             const choice = await chooseExternalRoute(current, catalogs, api);

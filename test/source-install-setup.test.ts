@@ -45,13 +45,9 @@ let beforeStatus = "";
  * @param cwd 工作目录
  */
 function run(command: string[], cwd: string): Result {
-    const childEnv = {...process.env, ...env};
-    delete childEnv.PARAX_SKILLS_ROOT;
-    delete childEnv.PARAX_INSTALL_METHOD;
-    delete childEnv.PARAX_INSTALL_SOURCE;
     const result = Bun.spawnSync(command, {
         cwd,
-        env: childEnv,
+        env,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -82,7 +78,6 @@ beforeAll(() => {
         USERPROFILE: join(sandbox, "home"),
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
         GEMINI_HOME: join(sandbox, "home/.gemini"),
-        CODEX_API_KEY: "test-only-key",
     });
     beforeHead = realGit("rev-parse", "HEAD");
     beforeRefs = realGit("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");

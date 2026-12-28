@@ -4,7 +4,7 @@
  */
 import {readFileSync} from "node:fs";
 
-import {prepareAgentCatalog, previewAgentCatalog, type ModelChange} from "../lib/agents/catalog.ts";
+import {prepareAgentCatalog, previewAgentCatalog} from "../lib/agents/catalog.ts";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, type AgentName} from "../lib/agents/driver.ts";
 import type {ConfigMenuApi, ExternalRouteChoice} from "../lib/config/menu.ts";
 import {
@@ -32,7 +32,6 @@ export const CONFIG_SUBCOMMANDS = [
     "careful-patterns",
     "show",
     "review",
-    "model",
     "refresh",
     "concurrency",
 ] as const;
@@ -49,8 +48,7 @@ const CONFIG_USAGE = [
     "  parax config is-set <key>            report whether a value is explicit",
     "  parax config careful-patterns <get|set|clear> <--project|--global>  set reads stdin",
     "  parax config show [--agent H] [--json]",
-    "  parax config review H --reset | H T [M [E]] | H T --effort E",
-    "  parax config model add T M | model remove T M",
+    "  parax config review H --reset | H T [M [E]]",
     "  parax config refresh [H|all]",
     "  parax config concurrency [N]",
 ].join("\n");
@@ -61,7 +59,6 @@ type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 type ConfigArgs =
     | {cmd: "show"; agent?: AgentName; json: boolean; ignoredArgs: string[]}
     | {cmd: "review"; choice: ExternalRouteChoice; ignoredArgs: string[]}
-    | {cmd: "model"; model: ModelChange; ignoredArgs: string[]}
     | {cmd: "refresh"; scope: AgentName | "all"; ignoredArgs: string[]}
     | {cmd: "concurrency"; limit?: number; ignoredArgs: string[]}
     | {cmd: "careful-patterns"; action: "get" | "set" | "clear"; scope: "--global" | "--project"; ignoredArgs: string[]}
@@ -151,27 +148,17 @@ export function parseConfigArgv(
         }
         return {ok: true, value: {cmd: rawCommand, scope, ignoredArgs: []}};
     }
-    if (rawCommand === "model") {
-        const [action, target, code] = placeholder ? ["add", "claude", "<M>"] : args;
-        const agent = agentName(target);
-        if ((!placeholder && args.length !== 3) || (action !== "add" && action !== "remove") || !agent
-            || !code?.trim() || code.trim().startsWith("-")) {
-            return {ok: false, error: "expected model <add|remove> <claude|codex|agy> <code>"};
-        }
-        return {ok: true, value: {cmd: rawCommand, model: {action, agent, code: code.trim()}, ignoredArgs: []}};
-    }
     if (rawCommand === "review") {
         const [h, t, model, effort] = placeholder ? ["<H>", "<T>"] : args;
         const host = options.allowPlaceholders && h === "<H>" ? AGENT_NAMES.find(name => name !== t) : agentName(h);
         const target = host && (t === "--reset" || (options.allowPlaceholders && t === "<T>"))
             ? DEFAULT_EXTERNAL_AGENT[host] : agentName(t);
-        const effortOnly = model === "--effort";
         if (!host || !target || target === host || args.length > 4 || (t === "--reset" && args.length !== 2)
-            || (effortOnly && !effort) || (effort && /[\s\p{Cc}"'`]/u.test(effort))
-            || args.slice(2).some((arg, index) => !arg.trim() || (arg.trim().startsWith("-") && !(index === 0 && effortOnly)))) {
-            return {ok: false, error: "expected review H --reset | H T [M [E]] | H T --effort E (distinct agents)"};
+            || (effort && /[\s\p{Cc}"'`]/u.test(effort))
+            || args.slice(2).some(arg => !arg.trim() || arg.trim().startsWith("-"))) {
+            return {ok: false, error: "expected review H --reset | H T [M [E]] (distinct agents)"};
         }
-        return {ok: true, value: {cmd: rawCommand, choice: {host, target, model: effortOnly ? undefined : model, effort}, ignoredArgs: []}};
+        return {ok: true, value: {cmd: rawCommand, choice: {host, target, model, effort}, ignoredArgs: []}};
     }
     if (rawCommand === "careful-patterns") {
         const [action, scope] = args;
@@ -237,7 +224,7 @@ function toolSummary(tools: ReturnType<typeof localTools>["tools"], compact = fa
         `${tool.agent}: ${tool.error ?? tool.version ?? "not installed"}`,
         ...(compact ? [] : tool.models).map(model => {
             const levels = model.efforts.map(level => level.effort + (level.recommended ? " (recommended)" : ""));
-            return `  ${model.code}${model.recommended ? " (recommended)" : ""} [${model.source}]: ${levels.join(", ") || (model.effort_fixed ? "fixed" : "unknown")}`;
+            return `  ${model.code}${model.recommended ? " (recommended)" : ""}: ${levels.join(", ") || (model.effort_fixed ? "fixed" : "unknown")}`;
         }),
     ].join("\n")).join("\n");
 }
@@ -320,10 +307,6 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             saveChanges([], process.env, {reviews: [args.choice], catalogs});
             return 0;
         }
-        case "model": {
-            saveChanges([], process.env, {model: args.model});
-            return 0;
-        }
         case "refresh": {
             const catalogs = await prepareAgentCatalog(args.scope, []);
             console.log(JSON.stringify(saveChanges([], process.env, {refresh: args.scope, catalogs})));
@@ -398,7 +381,7 @@ async function main(): Promise<void> {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
         process.stderr.write(
             "parax config: no interactive terminal; use parax config "
-            + "list|get|set|reset|defaults|is-set|careful-patterns|show|review|model|refresh|concurrency\n",
+            + "list|get|set|reset|defaults|is-set|careful-patterns|show|review|refresh|concurrency\n",
         );
         process.exitCode = 1;
         return;

@@ -175,10 +175,10 @@ esac`, {mode: 0o755});
         return {state, env, calls, cache, run};
     }
 
-    test("twelve commands accept the published positional placeholders", () => {
+    test("eleven commands accept the published positional placeholders", () => {
         expect(CONFIG_SUBCOMMANDS).toEqual(["get", "set", "reset", "list", "defaults", "is-set", "careful-patterns",
-            "show", "review", "model", "refresh", "concurrency"]);
-        for (const cmd of ["show", "review", "model", "refresh", "concurrency"]) {
+            "show", "review", "refresh", "concurrency"]);
+        for (const cmd of ["show", "review", "refresh", "concurrency"]) {
             expect(parseConfigArgv([cmd, "$@"], {allowPlaceholders: true}).ok).toBe(true);
         }
         for (const argv of [["show", "--agent", "<H>"], ["review", "<H>", "<T>"], ["refresh", "<H>"], ["concurrency", "<N>"]]) {
@@ -251,9 +251,8 @@ esac`, {mode: 0o755});
 
     test("syntax and self-review errors precede probes, pulls and database creation", () => {
         return fixture(({run, state, calls}) => {
-            for (const argv of [["model", "$@"], ["model", "add", "agy"], ["model", "remove", "codex", " "],
-                ["model", "add", "x", "m"], ["model", "add", "agy", "-m"], ["model", "list", "agy", "m"], ["model", "add", "agy", "m", "extra"],
-                ["review", "agy", "claude", "--effort", "too high"], ["3"], ["update_check"], ["max_concurrency", "8"], ["review", "claude"], ["get", "base_branch"],
+            for (const argv of [["model", "add", "agy", "m"], ["model", "remove", "agy", "m"],
+                ["review", "claude", "codex", "--effort", "high"], ["review", "agy", "claude", "--effort", "too high"], ["3"], ["update_check"], ["max_concurrency", "8"], ["review", "claude"], ["get", "base_branch"],
                 ["set", "careful_patterns", "rule"], ["unknown"], ["show", "--bad"], ["show", "--agent"], ["show", "--agent", "x"], ["show", "a"],
                 ["show", "--agent", "agy", "--agent", "codex"], ["review", "agy", "agy"], ["review", "agy", "unknown"],
                 ["review", "claude", "codex", "--effort"], ["review", "claude", "--reset", "extra"], ["refresh", "x"], ["refresh", "all", "agy"],
@@ -345,33 +344,23 @@ esac`, {mode: 0o755});
         });
     });
 
-    test("model commands stay local, reject duplicates and remove every reference only for manual entries", () => {
-        return fixture(({run, state, calls}) => {
-            expect(run(1, "model", "remove", "claude", "missing")).toContain("Unknown model");
+    test("only listed models and their disclosed efforts can be saved", () => {
+        return fixture(({run, state}) => {
+            expect(run(1, "review", "codex", "claude", "missing")).toContain("config refresh claude");
+            expect(run(1, "review", "codex", "claude", "gateway", "high")).toContain("Unknown effort");
             expect(existsSync(state)).toBe(false);
-            run(0, "model", "add", "claude", " Custom ");
-            expect(run(1, "model", "add", "claude", "custom")).toContain("already exists");
-            expect(existsSync(calls)).toBe(false);
-            expect(withParaxDbReadOnly(state, db => db.query("SELECT catalog_initialized FROM parax_agents").values())).toEqual([[0], [0], [0]]);
-            expect(run(1, "review", "codex", "claude", "missing")).toContain("model add");
-            run(0, "review", "codex", "claude", "custom", "experimental");
-            run(0, "review", "agy", "claude", "Custom", "high");
-            expect(run(1, "model", "remove", "codex", "alpha")).toContain("manual");
+            run(0, "review", "codex", "claude", "gateway");
+            run(0, "review", "claude", "codex", "alpha", "high");
             const shown = JSON.parse(run(0, "show", "--json"));
-            expect(shown.tools[1].models).toMatchObject([{code: "gateway", source: "auto", effort_fixed: 0},
-                {code: "Custom", source: "manual", effort_fixed: 0, efforts: []}]);
-            expect(shown.tools[2].models[0]).toMatchObject({source: "auto", effort_fixed: 1});
-            expect(shown.reviews[0]).toMatchObject({model: {manual: "Custom"}, effort: {manual: "experimental"}});
+            expect(shown.tools[1].models).toEqual([{code: "gateway", name: "gateway", recommended: true, effort_fixed: 0, efforts: []}]);
+            expect(shown.tools[2].models[0].effort_fixed).toBe(1);
+            expect(shown.reviews[0]).toMatchObject({model: {manual: "gateway"}, effort: "follow"});
+            expect(shown.reviews[1]).toMatchObject({model: {manual: "alpha"}, effort: {manual: "high"}});
             const text = run(0, "show");
             expect(text).toContain("unknown");
             expect(text).toContain("fixed");
-            run(0, "model", "remove", "claude", "CUSTOM");
-            expect(readExternalRoutes(state).filter(row => row.target === "claude")).toMatchObject([
-                {host: "codex", model: null, effort: null}, {host: "agy", model: null, effort: null},
-            ]);
-            expect(run(1, "model", "remove", "claude", "custom")).toContain("Unknown model");
-            run(0, "review", "claude", "agy", "--effort", "high");
-            expect(readExternalRoutes(state)[1]).toMatchObject({target: "agy", model: null, effort: "high"});
+            expect(run(1, "review", "codex", "claude", "gateway", "high")).toContain("Unknown effort");
+            expect(readExternalRoutes(state)[0]).toMatchObject({model: "gateway", effort: null});
         });
     });
 
@@ -379,7 +368,7 @@ esac`, {mode: 0o755});
         return fixture(({run, state, cache}) => {
             for (const [args, target, model, effort] of [
                 [["codex", "alpha", "high"], "codex", "alpha", "high"], [["codex", "beta"], "codex", "beta", null],
-                [["codex", "--effort", "low"], "codex", null, "low"], [["agy"], "agy", null, null], [["--reset"], "codex", null, null],
+                [["agy"], "agy", null, null], [["--reset"], "codex", null, null],
             ] as const) {
                 run(0, "review", "claude", ...args);
                 const rows = readExternalRoutes(state);

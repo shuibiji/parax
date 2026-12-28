@@ -16,6 +16,7 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {withFileLock, writeFileAtomic} from "../lib/file-write.ts";
+import {lifecyclePath} from "./helpers/lifecycle-isolation.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -39,7 +40,9 @@ interface RunResult {
  */
 function childEnv(): Record<string, string> {
   return {
-    PATH: process.env.PATH,
+    PATH: lifecyclePath(sandbox),
+    CODEX_HOME: join(home, ".codex"),
+    GEMINI_HOME: join(home, ".gemini"),
     PARAX_BROWSER_EXECUTABLE_PATH: process.env.PARAX_BROWSER_EXECUTABLE_PATH,
     HOME: home,
     TMPDIR: sandbox,

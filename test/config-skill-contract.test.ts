@@ -199,14 +199,14 @@ describe("session configuration entry", () => {
             expect(existsSync(fx.state)).toBe(false);
             expect(global("review", ["claude", "agy"]).stdout).toBe("");
             expect(global("refresh", ["claude"], 1).stderr).toContain("No API credentials");
-            expect(global("model", ["add", "claude", "custom"]).stdout).toBe("");
-            expect(global("review", ["codex", "claude", "custom", "high"]).stdout).toBe("");
+            expect(global("review", ["codex", "claude", "custom"], 1).stderr).toContain("config refresh claude");
             mkdirSync(join(fx.root, ".claude"), {recursive: true});
             writeFileSync(join(fx.root, ".claude/settings.json"), JSON.stringify({env: {ANTHROPIC_API_KEY: "fixture"}}));
             expect(JSON.parse(global("refresh", ["claude"]).stdout)[0]).toMatchObject({agent: "claude", models: {added: 1}});
             const shown = JSON.parse(global("show", ["--agent", "claude", "--json"]).stdout);
-            expect(shown.tools[0].models).toMatchObject([{code: "remote", source: "auto"}, {code: "custom", source: "manual"}]);
-            expect(global("model", ["remove", "claude", "custom"]).stdout).toBe("");
+            expect(shown.tools[0].models).toEqual([{code: "remote", name: "remote", recommended: true, effort_fixed: 0, efforts: []}]);
+            expect(global("review", ["codex", "claude", "remote", "high"], 1).stderr).toContain("Unknown effort");
+            expect(global("review", ["codex", "claude", "remote"]).stdout).toBe("");
             expect(global("concurrency", ["5"]).stdout).toBe("");
             expect(global("concurrency").stdout).toBe("5");
             expect(global("set", ["update_check", "false"]).stdout).toBe("");
@@ -222,6 +222,7 @@ describe("session configuration entry", () => {
             expect(read.status, read.stderr).toBe(0);
             specs[2] = {...specs[2]!, current: "false", source: "set"};
             specs[7] = {...specs[7]!, current: "5", source: "custom"};
+            specs[8] = {...specs[8]!, current: "codex → claude: model manual remote, effort follow"};
             specs[9] = {...specs[9]!, current: "claude → agy: model follow, effort follow", source: "custom target"};
             expect(JSON.parse(read.stdout)).toEqual(specs);
             expect(account()).toEqual(original);

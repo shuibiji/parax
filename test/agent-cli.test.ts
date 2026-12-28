@@ -184,11 +184,11 @@ function seedRoutes() {
     const root = join(repo, ".parax");
     withParaxDb(root, db => withTransaction(db, () => {
         db.run(`INSERT INTO parax_agent_models VALUES
-            ('m1','u','t','u','t','a1','claude-model','Claude',1,'auto',0),
-            ('m2','u','t','u','t','a2','codex-model','Codex',1,'auto',0),
-            ('m3','u','t','u','t','a3','agy-model','AGY',1,'auto',0),
-            ('custom','u','t','u','t','a3','custom','Custom',0,'manual',0),
-            ('flat','u','t','u','t','a3','flat-model','Flat',0,'auto',1);
+            ('m1','u','t','u','t','a1','claude-model','Claude',1,0),
+            ('m2','u','t','u','t','a2','codex-model','Codex',1,0),
+            ('m3','u','t','u','t','a3','agy-model','AGY',1,0),
+            ('custom','u','t','u','t','a3','custom','Custom',0,0),
+            ('flat','u','t','u','t','a3','flat-model','Flat',0,1);
             INSERT INTO parax_agent_model_efforts VALUES
             ('e1','u','t','u','t','m1','max',1),
             ('e2','u','t','u','t','m2','ultra',1),
@@ -224,21 +224,16 @@ test.each([
     ["agy", "claude", "m1", "max"],
     ["claude", "codex", "m2", "ultra"],
     ["codex", "agy", "m3", "persistent"],
-] as const)("%s applies the four manual combinations for %s", (host, agent, modelId, level) => {
+] as const)("%s applies the saved route choices for %s", (host, agent, modelId, level) => {
     const root = seedRoutes();
-    for (const m of [0, 1] as const) {
-        for (const e of [0, 1] as const) {
-            withParaxDb(root, db => setExternalRoute(db, host, agent, {
-                review_model_id: m ? modelId : null, review_effort: e ? level : null,
-            }));
-            const model = m ? `${agent}-model` : null;
-            const effort = e ? level : null;
-            expect(call(["preflight", "--host", host])).toMatchObject({agent, model, effort, status: "ok"});
-            expect(call(["review", "--host", host]).agent).toBe(agent);
-            expectOverrides(agent, model, effort);
-            expect(call(["consult", "--resume", id, "--host", host]).agent).toBe(agent);
-            expectOverrides(agent, model, effort);
-        }
+    for (const [model, effort] of [[null, null], [modelId, null], [modelId, level]] as const) {
+        withParaxDb(root, db => setExternalRoute(db, host, agent, {review_model_id: model, review_effort: effort}));
+        const code = model ? `${agent}-model` : null;
+        expect(call(["preflight", "--host", host])).toMatchObject({agent, model: code, effort, status: "ok"});
+        expect(call(["review", "--host", host]).agent).toBe(agent);
+        expectOverrides(agent, code, effort);
+        expect(call(["consult", "--resume", id, "--host", host]).agent).toBe(agent);
+        expectOverrides(agent, code, effort);
     }
 });
 
@@ -275,7 +270,7 @@ test.each([["m3", "agy-model"], ["custom", "custom"]] as const)("%s keeps one-ti
     expectOverrides("agy", "custom", "high");
 });
 
-test("a model with no effort omits the argument and reports null", () => {
+test("a fixed model follows by default and passes single-use effort through", () => {
     const root = seedRoutes();
     withParaxDb(root, db => setExternalRoute(db, "claude", "agy", {
         review_model_id: "flat", review_effort: null,
@@ -283,26 +278,27 @@ test("a model with no effort omits the argument and reports null", () => {
     expect(call(["preflight", "--host", "claude"])).toMatchObject({agent: "agy", model: "flat-model", effort: null});
     expect(call(["review", "--host", "claude"]).agent).toBe("agy");
     expectOverrides("agy", "flat-model", null);
-    expect(call(["preflight", "--host", "claude", "--xhigh"]).effort).toBeNull();
+    expect(call(["preflight", "--host", "claude", "--xhigh"]).effort).toBe("xhigh");
     call(["consult", "--host", "claude", "--effort", "max"]);
-    expectOverrides("agy", "flat-model", null);
+    expectOverrides("agy", "flat-model", "max");
     call(["review", "--host", "claude", "-m", "agy-model", "ultra"]);
     expectOverrides("agy", "agy-model", "ultra");
 });
 
-test("a one-time model without efforts drops inherited and explicit levels for the effective target", () => {
+test("a one-time fixed model drops only inherited effort for the effective target", () => {
     const root = seedRoutes();
     const args = ["--host", "claude", "--model", "flat-model"];
     expect(call(["preflight", ...args])).toMatchObject({agent: "agy", model: "flat-model", effort: null});
     call(["review", ...args]);
     expectOverrides("agy", "flat-model", null);
     call(["consult", ...args, "--resume", id, "--effort", "max"]);
-    expectOverrides("agy", "flat-model", null);
+    expectOverrides("agy", "flat-model", "max");
     withParaxDb(root, db => setExternalRoute(db, "codex", "claude"));
     call(["--host", "agy", "--agent", "codex", "review", "-m", "flat-model", "--xhigh"]);
     expectOverrides("codex", "flat-model", "xhigh");
     call(["--host", "codex", "--agent", "agy", "review", "-m", "flat-model", "--xhigh"]);
-    expectOverrides("agy", "flat-model", null);
+    expectOverrides("agy", "flat-model", "xhigh");
+    expect(call(["preflight", "--host", "claude"])).toMatchObject({agent: "agy", model: "agy-model", effort: "persistent"});
 });
 
 test("one-time overrides take precedence independently for preflight, run and resume", () => {

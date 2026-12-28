@@ -56,10 +56,10 @@ test("missing and unseeded databases return defaults without creating state or s
 function seedAgents(db: Database) {
     withTransaction(db, () => {
         db.run(`INSERT INTO parax_agent_models VALUES
-            ('m1','u','t','u','t','a1','first','First',1,'auto',0),
-            ('m2','u','t','u','t','a2','second','Second',1,'auto',0),
-            ('m3','u','t','u','t','a3','third','Third',1,'auto',1),
-            ('m4','u','t','u','t','a2','other','Other',0,'auto',0);
+            ('m1','u','t','u','t','a1','first','First',1,0),
+            ('m2','u','t','u','t','a2','second','Second',1,0),
+            ('m3','u','t','u','t','a3','third','Third',1,1),
+            ('m4','u','t','u','t','a2','other','Other',0,0);
             INSERT INTO parax_agent_model_efforts VALUES
             ('e1','u','t','u','t','m1','low',1),
             ('e2','u','t','u','t','m2','medium',1),
@@ -85,7 +85,7 @@ test("target and model ownership are checked at commit even with nullable overri
             expect(() => db.run(`UPDATE parax_agents SET ${change}`)).toThrow(/CHECK/);
         }
         expect(() => db.run("UPDATE parax_agent_models SET effort_fixed = 2")).toThrow(/CHECK/);
-        expect(() => db.run("UPDATE parax_agent_models SET source = 'other'")).toThrow(/CHECK/);
+        expect(() => db.run("UPDATE parax_agents SET review_effort = 'high' WHERE code = 'claude'")).toThrow(/CHECK/);
         expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });
     expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "agy"});
@@ -121,10 +121,20 @@ test("the writer rejects invalid agents, model owners and efforts without changi
     });
 });
 
-test("model and effort follow independently without storing a recommendation", () => {
+test("effort requires a bound model with disclosed levels", () => {
     withParaxDb(root, db => {
         seedAgents(db);
-        for (const [model, effort, args] of [[null, null, {}], ["m4", null, {model: "other"}], [null, "high", {effort: "high"}],
+        expect(() => setExternalRoute(db, "claude", "codex", {...choice, review_model_id: null})).toThrow(/effort/i);
+        db.run("DELETE FROM parax_agent_model_efforts WHERE agent_model_id = 'm4'");
+        expect(() => setExternalRoute(db, "claude", "codex", choice)).toThrow(/effort/i);
+        expect(resolveExternalRoute(root, "claude")).toEqual({target: "codex"});
+    });
+});
+
+test("follow never stores a recommendation", () => {
+    withParaxDb(root, db => {
+        seedAgents(db);
+        for (const [model, effort, args] of [[null, null, {}], ["m4", null, {model: "other"}],
             ["m4", "high", {model: "other", effort: "high"}]] as const) {
             setExternalRoute(db, "claude", "codex", {review_model_id: model, review_effort: effort});
             expect(resolveExternalRoute(root, "claude")).toStrictEqual({target: "codex", ...args});

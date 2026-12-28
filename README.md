@@ -165,6 +165,8 @@ Use `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config`
 
 In a terminal, `parax config` shows local tools, review routes, global settings and, inside a working tree, the current project. Choose Global, Routes, Project or Refresh. Pick concurrency 1/2/4/8 or Custom. Choose a local base branch and additional protected names or globs. Confirm the Changes summary once to save everything, or press Esc to discard the batch.
 
+Choose a review model from the target tool’s catalog and an effort level from that model’s list, or select `Follow tool`. Without a selected model or a list of supported levels, effort follows the tool. Run `parax config refresh codex` to refresh just Codex. A successful refresh clears retired choices; a failed refresh keeps the previous catalog.
+
 For an explicit second opinion, `/parax:codex` and `/parax-codex` ask Codex by default. In Codex, `$parax-codex` asks Claude. If the reviewer is unavailable, the Skill reports the reason and stops. It never tries a third provider.
 
 ## Installation
@@ -220,6 +222,8 @@ parax setup --host all
 ```
 
 Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed. Install host CLIs separately; Setup checks for them without downloading them.
+
+After all selected integrations install successfully, Setup creates the local database (`~/.parax/parax.db` by default) and tries each tool’s model catalog once. Missing credentials, offline tools and invalid caches do not block installation or trigger sign-in. Saving a review route fills any untried catalogs. Repair and Doctor skip discovery. `--quiet` keeps status and diagnostics visible.
 
 The seven global keys have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
 

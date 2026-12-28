@@ -6,6 +6,7 @@ import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
 import type * as hosts from "../../hosts";
+import {hostEnvironment} from "../platform/host-install";
 import {codexHomeDir, hostConfigRoot} from "../platform/skill-routing-files";
 import {stripClaudeParentEnv} from "./claude";
 import {AGENT_NAMES, DEFAULT_EXTERNAL_AGENT, runtimeBinEnv, spawnWithTimeout, type AgentName} from "./driver";
@@ -43,8 +44,8 @@ export function compareEfforts(left: string, right: string): number {
  * @param env 调用环境
  */
 function queryCli(agent: AgentName, command: "--version" | "models" | "--help", env: NodeJS.ProcessEnv) {
-    const childEnv = runtimeBinEnv(env);
-    if (!Bun.which(agent, {PATH: childEnv.PATH})) {
+    const childEnv = hostEnvironment(agent, runtimeBinEnv(env));
+    if (!childEnv) {
         return null;
     }
     if (agent === "claude") {
@@ -297,25 +298,20 @@ export interface AgentCatalog {
         code: string;
         display_name: string;
         is_default: number;
-        source: AgentModelRow["source"];
         effort_fixed: number;
         efforts: Array<{id?: string; effort: string; is_default: number}>;
     }>;
 }
 
-export interface ModelChange {
-    action: "add" | "remove";
-    agent: AgentName;
-    code: string;
-}
-
 /**
- * 在事务外准备指定范围，普通保存只补尚未尝试过的工具
+ * 在事务外准备清单，安装与路由保存只补尚未尝试的工具
  * @param scope 主动刷新范围，普通保存时留空
  * @param stored 已存目录和各家的初始化标记
  * @param env 清单来源的调用环境
+ * @param onUnavailable 安装时报告单家错误并继续初始化其余工具
  */
-export async function prepareAgentCatalog(scope: AgentName | "all" | undefined, stored: AgentCatalog[], env = process.env): Promise<AgentCatalog[]> {
+export async function prepareAgentCatalog(scope: AgentName | "all" | undefined, stored: AgentCatalog[],
+    env = process.env, onUnavailable?: (message: string) => void): Promise<AgentCatalog[]> {
     const catalogs: AgentCatalog[] = [];
     for (const agent of AGENT_NAMES) {
         if (scope ? scope !== "all" && scope !== agent : stored.some(list => list.agent === agent && list.initialized)) {
@@ -337,12 +333,15 @@ export async function prepareAgentCatalog(scope: AgentName | "all" | undefined, 
                 const preferred = keys.indexOf(model.defaultEffort ?? "");
                 const index = preferred >= 0 ? preferred : Math.max(0, keys.indexOf("medium"));
                 return {code: model.code, display_name: model.display_name, is_default: Number(i === 0),
-                    source: "auto", effort_fixed: Number(model.fixed),
+                    effort_fixed: Number(model.fixed),
                     efforts: model.efforts.map((effort, j) => ({effort, is_default: Number(j === index)}))};
             });
         } catch (error) {
-            if (scope || (agent === "codex" && (error as NodeJS.ErrnoException).code !== "ENOENT")) {
-                throw new Error(`${agent}: ${(error as Error).message}`);
+            const message = `${agent}: ${(error as Error).message}`;
+            if (onUnavailable) {
+                onUnavailable(message);
+            } else if (scope || (agent === "codex" && (error as NodeJS.ErrnoException).code !== "ENOENT")) {
+                throw new Error(message);
             }
         }
         if (scope && !catalog.models.length) {
@@ -363,69 +362,12 @@ export function readAgentCatalog(db: Database): AgentCatalog[] {
     const efforts = Map.groupBy(db.query<AgentModelEffortRow, []>("SELECT * FROM parax_agent_model_efforts").all(), row => row.agent_model_id);
     return agents.map(agent => ({
         agent: agent.code, initialized: !!agent.catalog_initialized,
-        models: models.filter(row => row.agent_id === agent.id).map(({id, code, display_name, is_default, source, effort_fixed}) => ({
-            id, code, display_name, is_default, source, effort_fixed,
+        models: models.filter(row => row.agent_id === agent.id).map(({id, code, display_name, is_default, effort_fixed}) => ({
+            id, code, display_name, is_default, effort_fixed,
             efforts: (efforts.get(id) ?? []).map(level => ({id: level.id, effort: level.effort, is_default: level.is_default}))
                 .sort((a, b) => compareEfforts(a.effort, b.effort)),
         })),
     }));
-}
-
-/**
- * 让手填项优先占用同名代码，再从剩余自动项中选推荐
- * @param list 新拉取的自动候选
- * @param manual 已有的手填候选
- */
-function automaticModels(list: AgentCatalog, manual: {code: string}[]) {
-    const names = new Set(manual.map(row => key(row.code)));
-    return list.models.filter(row => !names.has(key(row.code))).map((row, i) => ({...row, is_default: Number(i === 0)}));
-}
-
-/**
- * 在预览或提交时核对同名项及其来源
- * @param change 手填模型操作
- * @param found 同一工具下的同名项
- */
-function checkModelChange(change: ModelChange, found?: {source: AgentModelRow["source"]} | null) {
-    const {agent, action, code} = change;
-    if (action === "add") {
-        if (found) {
-            throw new Error(`Model already exists for ${agent}: ${code}`);
-        }
-    } else if (!found) {
-        throw new Error(`Unknown model for ${agent}: ${code}`);
-    } else if (found.source !== "manual") {
-        throw new Error("Only manual models can be removed");
-    }
-}
-
-/**
- * 按刷新、手填的顺序合成可供选择的目录
- * @param stored 已存清单
- * @param prepared 本批拉取的清单
- * @param change 手填模型操作
- */
-export function catalogChoices(stored: AgentCatalog[], prepared: AgentCatalog[], change?: ModelChange): AgentCatalog[] {
-    return AGENT_NAMES.map(agent => {
-        const current = stored.find(list => list.agent === agent);
-        const fresh = prepared.find(list => list.agent === agent);
-        let models = current?.models.slice() ?? [];
-        if (fresh) {
-            const manual = models.filter(row => row.source === "manual");
-            models = [...automaticModels(fresh, manual), ...manual];
-        }
-        if (change?.agent === agent) {
-            const code = change.code.trim();
-            const found = models.find(row => key(row.code) === key(code));
-            checkModelChange(change, found);
-            if (change.action === "add") {
-                models.push({code, display_name: code, source: "manual", is_default: 0, effort_fixed: 0, efforts: []});
-            } else {
-                models = models.filter(row => row !== found);
-            }
-        }
-        return {agent, initialized: !!(fresh || current?.initialized), models};
-    });
 }
 
 /**
@@ -448,10 +390,10 @@ function matchCatalog(db: Database | null, hosts: AgentRow[], list: AgentCatalog
     const owner = hosts.find(row => row.code === list.agent);
     const previous = owner && db ? db.query<AgentModelRow, [string]>("SELECT * FROM parax_agent_models WHERE agent_id = ?").all(owner.id) : [];
     const levels = owner && db ? db.query<AgentModelEffortRow, [string]>(`SELECT e.* FROM parax_agent_model_efforts e
-        JOIN parax_agent_models m ON e.agent_model_id = m.id WHERE m.agent_id = ? AND m.source = 'auto'`).all(owner.id) : [];
-    const oldModels = new Map(previous.filter(row => row.source === "auto").map(row => [key(row.code), row]));
+        JOIN parax_agent_models m ON e.agent_model_id = m.id WHERE m.agent_id = ?`).all(owner.id) : [];
+    const oldModels = new Map(previous.map(row => [key(row.code), row]));
     const oldLevels = Map.groupBy(levels, row => row.agent_model_id);
-    const models = automaticModels(list, previous.filter(row => row.source === "manual")).map(model => {
+    const models = list.models.map(model => {
         const old = oldModels.get(key(model.code));
         const id = old?.id ?? newId();
         const efforts = model.efforts.map(level => {
@@ -468,18 +410,11 @@ function matchCatalog(db: Database | null, hosts: AgentRow[], list: AgentCatalog
         if (host.review_target_agent_id !== owner?.id || !host.review_model_id) {
             continue;
         }
-        const old = previous.find(row => row.id === host.review_model_id);
-        if (old?.source !== "auto") {
-            continue;
-        }
+        const old = previous.find(row => row.id === host.review_model_id)!;
         const retained = models.find(row => row.id === old.id);
         const effort = host.review_effort;
-        if (retained) {
-            const unavailable = retained.effort_fixed || (retained.efforts.length && effort
-                && !retained.efforts.some(row => key(row.effort) === key(effort)));
-            if (!effort || !unavailable) {
-                continue;
-            }
+        if (retained && (!effort || retained.efforts.some(row => key(row.effort) === key(effort)))) {
+            continue;
         }
         migrations.push({host: host.code, from: {model: old.code, effort}, to: {model: retained?.code ?? null, effort: null}});
     }
@@ -523,10 +458,10 @@ function replaceModels(db: Database, owner: AgentRow, group: ReturnType<typeof m
         return;
     }
     db.run(`DELETE FROM parax_agent_model_efforts WHERE agent_model_id IN
-        (SELECT id FROM parax_agent_models WHERE agent_id = ? AND source = 'auto')`, [owner.id]);
-    db.run("DELETE FROM parax_agent_models WHERE agent_id = ? AND source = 'auto'", [owner.id]);
+        (SELECT id FROM parax_agent_models WHERE agent_id = ?)`, [owner.id]);
+    db.run("DELETE FROM parax_agent_models WHERE agent_id = ?", [owner.id]);
     for (const {id, old, code, display_name, is_default, effort_fixed} of models) {
-        db.run("INSERT INTO parax_agent_models VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto', ?)",
+        db.run("INSERT INTO parax_agent_models VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [id, old?.created_by ?? userId, old?.created_at ?? now, userId, now, owner.id, code, display_name, is_default, effort_fixed]);
     }
     for (const model of models) {
@@ -538,13 +473,12 @@ function replaceModels(db: Database, owner: AgentRow, group: ReturnType<typeof m
 }
 
 /**
- * 持有配置写锁时建立跨家目标，按范围刷新后再处理手填项
+ * 在写事务中建立跨家目标并按范围更新目录
  * @param db 当前写事务连接
  * @param prepared 事务外准备的自动清单
  * @param scope 主动刷新范围，留空时跳过已初始化的工具
- * @param change 手填模型操作
  */
-export function applyCatalogs(db: Database, prepared: AgentCatalog[], scope?: AgentName | "all", change?: ModelChange) {
+export function applyCatalogs(db: Database, prepared: AgentCatalog[], scope?: AgentName | "all") {
     const {userId} = ensureLocalIdentity(db);
     const now = utcNow();
     const query = db.query<AgentRow, []>("SELECT * FROM parax_agents");
@@ -570,22 +504,6 @@ export function applyCatalogs(db: Database, prepared: AgentCatalog[], scope?: Ag
             db.run("UPDATE parax_agents SET catalog_initialized = 1, updated_by = ?, updated_at = ? WHERE id = ?", [userId, now, owner.id]);
         }
         results.push(group.result);
-    }
-    if (change) {
-        const {agent, action} = change;
-        const code = change.code.trim();
-        const owner = agents.find(row => row.code === agent)!;
-        const model = db.query<Pick<AgentModelRow, "id" | "source">, [string, string]>(
-            "SELECT id, source FROM parax_agent_models WHERE agent_id = ? AND lower(trim(code)) = lower(?)").get(owner.id, code);
-        checkModelChange(change, model);
-        if (action === "add") {
-            db.run("INSERT INTO parax_agent_models VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?5, 0, 'manual', 0)",
-                [newId(), userId, now, owner.id, code]);
-        } else {
-            db.run(`UPDATE parax_agents SET review_model_id = NULL, review_effort = NULL,
-                updated_by = ?, updated_at = ? WHERE review_model_id = ?`, [userId, now, model!.id]);
-            db.run("DELETE FROM parax_agent_models WHERE id = ? AND source = 'manual'", [model!.id]);
-        }
     }
     return results;
 }
