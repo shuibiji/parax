@@ -475,7 +475,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -581,8 +581,7 @@ Read the independent CASE for this exact Plan, including when no Case report has
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {readPlanCase} = await import(`${root}/lib/services/case.ts`);
-const {checkPlanCaseBody} = await import(`${root}/lib/services/case.ts`);
+const {readPlanCase, checkPlanCaseBody} = await import(`${root}/lib/services/case.ts`);
 const snapshot = await Bun.stdin.json();
 const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 if (found) {
@@ -595,7 +594,7 @@ Only `null` means both record and report link are absent: proceed without BDD. O
 
 For a broken link, unreadable or invalid CASE, report the actual diagnostic, stop the dependent analysis and continue independent checks. Use applicable validated behavior in Architecture, Tests and the checklist. If it conflicts with the Plan, surface the specific discrepancy; do not infer completion, modify CASE or count scenarios as implemented tests. For an uncontracted business conflict, stop and ask the user. If `planBase.supersedes` names an earlier Plan, strictly `read-published` that sibling for background only. Report its actual read error and continue with the current Plan.
 
-**Same-run continuation:** Use the same project, branch, exact Plan, caller, saved answers, inputs, receipts and counts to find the first unfinished step. Before publication read the original revision; wait on a pending question or outside call. After publication use the durable Plan and retained tasks; do not recreate the business revision. After task publication finish remaining TODOs and closeout; after Ledger finish the pending direction summary, dashboard or report using retained output. After report publication finish only pending learning, handoff, self-check, exit and deferred TODO saves. Complete missing readbacks without repeating successful writes. If a required path, decision, count or receipt is missing, state `NEEDS_CONTEXT` and the last successful step. Recheck changed content against accepted decisions; start a fresh revision and fresh counts only on an explicit new run.
+**Same-run continuation:** Use the same project, branch, exact Plan, caller, saved answers, inputs, receipts and counts to find the first unfinished step. Before publication read the original revision; wait on a pending question or outside call. After publication use the durable Plan and retained tasks; do not recreate the business revision. After task publication finish remaining TODOs and closeout; after Ledger finish the pending direction summary, dashboard or report using retained output. After report publication finish only pending learning, handoff, self-check, exit and deferred TODO saves. Complete missing readbacks without repeating successful writes. If a required path, input, decision, count or receipt is missing, state `NEEDS_CONTEXT` and the last successful step. Recheck changed content against accepted decisions; start a fresh revision and fresh counts only on an explicit new run.
 
 ## Step 0: Scope Challenge
 

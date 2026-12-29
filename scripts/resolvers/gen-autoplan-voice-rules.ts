@@ -44,10 +44,7 @@ change, not the other way around.
 (not a preference), the final-gate framing says so explicitly: "Both voices
 believe this is a security/feasibility risk, not just a preference."`,
     "phase-order": "Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
-    "user-challenge-trigger": `when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision. ${DIRECTION_CHANGE}`,
-    "eng-architecture-override": `- Architecture: explicit over clever (P5); the external reviewer disagrees with a valid reason without changing
-  the user's direction → TASTE; if both voices recommend the same change to the user's stated direction → USER CHALLENGE;
-  if only one voice recommends that change → TASTE. ${DIRECTION_CHANGE}.`,
+    "eng-architecture-override": `- Architecture: explicit over clever (P5). A reasoned objection that preserves the user's direction is TASTE.`,
     "outside-skip": `Skip \`## Phase 5: Outside Voice\` in standalone plan-review and \`## Outside Voice — Independent Challenge\` in standalone plan-eng-review.
 Autoplan runs its own outside review in each phase — use only the results available in that phase.
 For plan-design-review, use the existing Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings instead of the standalone parallel review. Keep plan-case-review on its own review path.`,

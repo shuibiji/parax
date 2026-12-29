@@ -405,7 +405,7 @@ List the existing formal Plans for this project:
 bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?
 ```
 
-Show each `PLAN_CANDIDATE` reference, title and Problem Statement in the returned order, newest key first.
+Show each `PLAN_CANDIDATE` reference, title and Problem Statement in the returned order, newest timestamp first.
 Show nothing for `NO_PLAN`. To inspect one, use `parax-plan.ts read-published "<exact-plan-ref>"`.
 Report an invalid formal Plan; do not treat it as absent.
 
@@ -509,8 +509,9 @@ Do not return a source list without explaining its effect on this Plan.
 
 If first-principles reasoning shows that the conventional approach does not hold here, say so explicitly:
 the usual practice rests on an assumption, the evidence from this discussion shows that assumption does
-not hold here, and state what follows from that. When there is no such finding, say that the conventional
-approach holds here. A premise contradicting that conclusion needs stronger evidence.
+not hold here, and state what follows from that. Say the conventional approach holds here only when supported.
+If the search yields no suitable precedent, report that gap and leave the premise open. A premise
+contradicting an established conclusion needs stronger evidence.
 
 ---
 
@@ -653,10 +654,10 @@ formal reference, readable key, metadata, Markdown headings, heading order, and 
 | 3 | `constraints` | `## Constraints` | Technical limits, compatibility requirements, and behavior that must remain unchanged |
 | 4 | `narrowestWedge` | `## Narrowest Wedge` | The smallest complete implementation that solves the confirmed problem |
 | 5 | `nonGoals` | `## Non-goals` | Work explicitly excluded from this Plan |
-| 6 | `premises` | `## Premises` | Engineering premises confirmed by the user |
+| 6 | `premises` | `## Premises` | Engineering premises confirmed by the user or authorized policy |
 | 7 | `independentReviewEvidence` | `## Independent Review Evidence` | The one usable optional review and the user's decision on each premise it challenged |
 | 8 | `approachesConsidered` | `## Approaches Considered` | Summarize the two or three engineering approaches already compared and their relative effort. For each approach the user explicitly ruled out during the discussion, use one line to name it, mark it as rejected, and include the reason if one was given. |
-| 9 | `recommendedApproach` | `## Recommended Approach` | The approach selected by the user and the reason for that choice |
+| 9 | `recommendedApproach` | `## Recommended Approach` | The user’s choice with any reason given, or the authorized policy’s choice with its required reason |
 | 10 | `risksAndDrawbacks` | `## Risks & Drawbacks` | Risks, costs, and limits of the selected approach |
 | 11 | `dependencies` | `## Dependencies` | Dependencies required for implementation |
 | 12 | `openQuestions` | `## Open Questions` | Questions still unresolved at publication |
@@ -666,8 +667,8 @@ formal reference, readable key, metadata, Markdown headings, heading order, and 
 
 These fields define the fixed catalog and order of possible Plan sections, not fifteen mandatory Markdown
 sections. Pass `null` when a field has no confirmed content or only restates what is already settled;
-otherwise, pass a non-empty string. Give each confirmed decision its own bullet and include the reason
-if one was given in the discussion. TypeScript
+otherwise, pass a non-empty string. Give each confirmed decision its own bullet; keep any reason the user gave
+and always include the rationale for policy decisions. TypeScript
 omits `null` fields and renders every present section in the fixed order, including fields that gain content
 in a later revision. Do not invent content, emit empty sections, or use placeholders such as `None.`.
 

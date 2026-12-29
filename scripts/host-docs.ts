@@ -190,7 +190,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             content,
             "The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current\n" +
             "conversation, including Bash calls after this Skill returns. It runs\n" +
-            "`${PARAX_ROOT}/hooks/claude/careful-hook`, whose TypeScript entry calls the shared\n" +
+            "`${PARAX_ROOT}/hooks/claude/careful-hook` (`.cmd` on Windows), whose TypeScript entry calls the shared\n" +
             "`lib/safety/careful.ts` rules. Other Skill calls do not activate Careful.\n" +
             "\n" +
             "Confirm that the host loaded this Skill and mounted its Hook before saying protection\n" +
@@ -319,7 +319,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         content = replaceRequired(
             content,
             "The current conversation keeps any Edit and Write Hooks mounted by Freeze.",
-            "The native registration in `hooks/codex/safety-hook` and this session's existing Freeze record remain.",
+            "The native registration in `$CODEX_HOME/hooks.json` points to `hooks/codex/safety-hook` and remains in place, as does this session's existing Freeze record.",
             skillName,
         );
     }

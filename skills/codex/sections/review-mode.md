@@ -64,10 +64,6 @@ bun -e '
   const fs = require("node:fs");
   const cp = require("node:child_process");
   const options = {encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"]};
-  /**
-   * 读取选定范围的完整 Git 输出
-   * @param args Git 参数
-   */
   function git(args) {
     return cp.execFileSync("git", args, options);
   }
@@ -121,7 +117,7 @@ printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
 ```
 
-Label this output custom instructions via exec, with its actual diff range. Preserve
+Label the actual review target and diff range, noting custom instructions only when supplied. Preserve
 the result and real exit, then remove the actual prompt file before displaying it.
 
 ### Gate and comparison
@@ -133,7 +129,7 @@ in order. The adapter has already checked completion and terminal failures:
 bun -e '
   const result = JSON.parse(require("node:fs").readFileSync(process.env.RESULT_FILE, "utf8"));
   const text = typeof result.agent_text === "string" ? result.agent_text : "";
-  const verified = result.status === "ok" && result.exit_code === 0 && text.trim().length > 0
+  const verified = result.status === "ok" && result.exit_code === 0
     && /\[P[012]\]|\bP[012]:/.test(text);
   const gate = verified && !/\[P[01]\]|\bP[01]:/.test(text) ? "pass" : "fail";
   console.log(JSON.stringify({gate, verified}));

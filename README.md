@@ -340,7 +340,7 @@ parax uninstall
 
 Uninstall removes only locations, Skill links, and Hook entries that ParaX can prove it owns. Foreign Hooks, same-name Skills, marketplaces, and plugins are left alone. ParaX checks each runtime separately and removes `~/.parax/runtimes/` only when empty. It preserves other files and retained upgrade backups there and skips the directory if it is a symlink or junction.
 
-Use `parax uninstall --host agy` to remove only the managed Antigravity plugin and runtime, keeping the other hosts and shared state. A full uninstall removes `~/.parax/install` and the ParaX-managed launcher, even with `--keep-state`. It leaves the shared Bun installation and any Git checkout in place.
+Use `parax uninstall --host agy` to remove only the managed Antigravity plugin and runtime, keeping the other hosts and shared state. A full uninstall removes the managed install root (default `~/.parax/install`) and launcher, even with `--keep-state`. In a shared directory it removes only managed releases and `current-version`. It leaves the shared Bun installation and any Git checkout in place.
 
 ## Diagnose and repair
 

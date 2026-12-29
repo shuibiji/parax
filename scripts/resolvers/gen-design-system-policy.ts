@@ -40,7 +40,7 @@ export function genDesignSystemPolicy(rawMode?: string): string {
     if (mode === "consultation") {
         writePolicy = `For root output, start from the validated \`system check\` result. For Plan output, start from
 the selected Plan's proposal. Keep confirmed choices and any rationale or constraints that still apply.
-Only when the final proposal adopts the approved image, use verified or user-confirmed typography, color and spacing. Label estimates as suggested defaults; honor explicit final choices.
+Use typography, color and spacing taken from an image only when the final proposal adopts that approved image and the values are verified or user-confirmed. Label estimates as suggested defaults; honor explicit final choices.
 Use other available design context for relevant constraints.
 ${SYSTEM_INPUT_RULE}
 Use a managed temporary input path, retained as \`DESIGN_SYSTEM_STAGED\` for root output or
@@ -115,7 +115,7 @@ bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 
 Compare \`proposedDesign\` with the complete confirmed proposal and its ordered history. Compare
 \`approvedDesignDirection\` with the confirmed direction or the original Plan value (including \`null\`)
-on the text-only path. Publish only after both match:
+on the text-only and HTML fallback paths. Publish only after both match:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?

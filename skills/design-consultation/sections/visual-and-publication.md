@@ -29,8 +29,8 @@ or text only. Resolve one adjustment at a time. For fonts give 3–5 candidates 
 each evokes; offer the HTML preview below for font specimens, then return to this font decision.
 For color give 2–3 palettes with hex values and reasons. Explain which aesthetics suit this product
 and its layout, spacing or motion tradeoffs. Check coherence after each change, update the full proposal
-and honor the final choice. For example, check whether expressive motion with a minimal system is
-intentional, whether color must carry a lightly decorated layout, or whether dense data needs a grid
+and honor the final choice. Ask whether expressive motion with a minimal or brutalist system is
+intentional. Check whether color must carry a lightly decorated layout, or whether dense data needs a grid
 alongside editorial layouts. Reuse confirmed choices.
 
 ## Three Preview Briefs
@@ -59,6 +59,8 @@ Send concrete issues through `pass:false` and `issues`; reread regenerated image
 Mark unavailable checks as skipped without claiming quality. Show all three actual images inline before
 asking for the first Board feedback. If the user wants another iteration, keep their chosen direction
 and feedback, change what they requested through this same loop, and approve the revised direction.
+After final Submit, run `compare --serve` again for a new Board ID and URL. Before final Submit,
+use `board reload` on the open Board. Without a Board, continue in conversation.
 
 ### Design Setup
 
@@ -127,8 +129,8 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 `{"id":"...","url":"...","sourceDir":"..."}`. Retain the exact `id` as `BOARD_ID`,
 `url` as `BOARD_URL`, and verify `sourceDir` equals this directory. HTML alone is not publication.
 
-Successful publication replaces older Boards for this directory only after full validation. Other
-directories remain available. Capacity, active-version conflicts, invalid discovery, and HTML or
+Successful publication replaces older Boards for this directory only after full validation. Active Boards in other directories remain available.
+At capacity the least recently used completed Board can be evicted. Capacity, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
 If the Board server cannot start, read the actual images and collect a chat choice and feedback with
 AskUserQuestion, then follow the same confirmation and approval below.
@@ -307,7 +309,7 @@ and apply the user's confirmed design choices.
 
 For root output, start from the validated `system check` result. For Plan output, start from
 the selected Plan's proposal. Keep confirmed choices and any rationale or constraints that still apply.
-Only when the final proposal adopts the approved image, use verified or user-confirmed typography, color and spacing. Label estimates as suggested defaults; honor explicit final choices.
+Use typography, color and spacing taken from an image only when the final proposal adopts that approved image and the values are verified or user-confirmed. Label estimates as suggested defaults; honor explicit final choices.
 Use other available design context for relevant constraints.
 Stage one temporary JSON object with exactly these fields:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
@@ -389,7 +391,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 
 Compare `proposedDesign` with the complete confirmed proposal and its ordered history. Compare
 `approvedDesignDirection` with the confirmed direction or the original Plan value (including `null`)
-on the text-only path. Publish only after both match:
+on the text-only and HTML fallback paths. Publish only after both match:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?

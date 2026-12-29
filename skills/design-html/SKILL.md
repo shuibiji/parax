@@ -537,7 +537,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -598,11 +598,11 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" finalized list
 ```
 
 ```bash
-find "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/" -mindepth 2 -maxdepth 2 \
+find "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/${PARAX_PROJECT_SLUG:-$SLUG}/designs/" -mindepth 2 -maxdepth 2 \
   -type f -name 'variant-*.png' -exec ls -t -- {} +
 ```
 
-Use the Plan selection block once for the current branch's formal Plan when applicable.
+Use the Plan selection block once for the current branch's formal Plan, falling back to the latest formal Plan in the project if this branch has none.
 Select the most recently modified applicable approval by its database update time, finalized page by
 its `metadata.html_file`, and variant by its PNG. The variant listing is discovery, never image approval.
 Each list row includes the approval or finalized metadata, the exact design directory, and `mtimeMs` from the approval record or page file. The newest applicable item comes first (later full path first on ties). Read full page content only after selection. Successful empty results are normal. If find returns no candidate output and its diagnostic says the
@@ -615,7 +615,7 @@ report it and skip only work that needs the root system, including export. Do no
 - **Case A: an approval exists.** Use the selected approval list row, including its exact directory
   and all five fields: `approved_variant`, `feedback`, `date`, `screen`, `branch`.
   For an explicitly named directory without that result, use
-  `parax-design.ts approval read "<exact-design-dir>"`. Read the exact `variant-<approved_variant>.png`
+  `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "<exact-design-dir>"`. Read the exact `variant-<approved_variant>.png`
   pixels and use the feedback. Use an applicable formal Plan for design context, not to replace the
   approved image. If this task has a prior finalized page and the user hasn't said whether to evolve it or start fresh,
   ask which they prefer.
@@ -624,20 +624,20 @@ report it and skip only work that needs the root system, including export. Do no
   if present. If a variant is available, read it for visual context and show the candidate PNG inline
   before asking the user to choose a source. The variant is still unapproved. Offer `/parax:design-shotgun`
   or a user-supplied PNG. Offer direct Plan-to-HTML only when a formal Plan is available.
-- **Case C: neither approval, Plan nor variants.** Offer preceding design work (`/parax:design-consultation`, `/parax:design-shotgun`, or `/parax:plan-design-review`) or a
+- **Case C: neither approval, Plan nor variants.** Offer preceding design work (`/parax:design-consultation`, `/parax:design-shotgun`, or `/parax:plan-design-review` after obtaining a formal Plan) or a
   freeform description. A prior prototype alone does not trigger Evolve automatically.
 
 If the user chooses Shotgun in Case B or a design skill in Case C, tell them which skill to run
 and to return here afterward. End this invocation before asking for a screen name or preparing a directory.
 
-If you plan to combine sources from different screens or tasks and the user hasn't said which to use,
+Only if the sources you plan to combine conflict and the user hasn't said which to use,
 show their exact paths, explain each source's purpose, and ask which belong on this page. A Plan's Approved Mockups row
 uses its recorded `screen`, `path`, `direction` and `notes`; read the recorded PNG,
 not today's approval in its directory. A user-supplied PNG requires reading its pixels
 but not manufacturing an approval. If chosen for a new page, record its path in approved-mockup mode.
 
 When evolving a published page from this skill, whether named directly or chosen from the list, run
-`parax-design.ts finalized read "<exact-design-dir>"` once for the selected directory. Use its `metadata`
+`bun "${PARAX_ROOT}/bin/parax-design.ts" finalized read "<exact-design-dir>"` once for the selected directory. Use its `metadata`
 and complete `content`. Starting from that version preserves user edits. If the read fails, report the error
 and skip only work that needs that page. For any other prototype, read its source file in full.
 Ask for a screen name only if neither the user nor the selected source provides one.
@@ -689,9 +689,10 @@ the committed `assets/pretext/pretext.js` from the runtime directory (its LICENS
 bun "${PARAX_ROOT}/bin/parax-design-html.ts" inline "<template.html>" "<staged-finalized.html>"
 ```
 
-Use `Pretext` from that bundle and preview the returned `targetPath`. With the bundle missing or unreadable,
+On success use `Pretext` from that bundle and preview the returned `targetPath`. With the bundle missing or unreadable,
 use the network import in the staged HTML instead:
 `import { prepare, layout, prepareWithSegments, walkLineRanges, layoutNextLine, layoutWithLines } from 'https://esm.sh/@chenglou/pretext'`.
+Import `materializeLineRange` as well when chat needs the actual line text. Preview the staged HTML directly.
 Add an `<!-- FALLBACK: ... -->` comment giving the actual bundle error. For a template or output error,
 report the original diagnostic and fix the affected stage; do not switch to the CDN.
 For a framework component, reuse Pretext without reinstalling it if the project already pins version 0.0.8
@@ -753,7 +754,7 @@ status of unrelated ParaX workflows and must not be replaced with ad-hoc Playwri
 
 Compile framework code before previewing it; component source is not a webpage. When the browser
 is available, load the staged page for verification
-(vanilla also via `parax-browser.ts load-html "<staged-finalized.html>"`) and capture all four widths:
+(vanilla also via `bun "${PARAX_ROOT}/bin/parax-browser.ts" load-html "<staged-finalized.html>"`) and capture all four widths:
 
 ```bash
 PREVIEW_BASE="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/${PARAX_PROJECT_SLUG:-$SLUG}/browser" &&
@@ -821,9 +822,9 @@ Report the actual paths, pending project writes and checks that ran.
 
 ## Section self-check
 
-Use all three sections at their specified stages: Read linked sections when supplied, or use
-their inline content. Confirm accurate source consumption, generation, real rendering,
-four-width checks, approval, the save receipt and the chosen delivery action.
+For each stage reached, read the linked section or use its inline content. Confirm accurate source consumption
+and report actual generation, rendering, four-width checks, approval, save receipt and delivery where applicable.
+State which checks did not run and why, including declined installation or an unverified browser status.
 
 _Capture learnings_: follow the preamble's Operational Self-Improvement rules and record each reusable finding that would save at least five minutes in a future session. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 

@@ -64,7 +64,7 @@ Use the directory the user supplied. If you need to ask, follow the rule for the
 
 - **Directory choices on AGY:** Use `ask_question` to collect the user's choice.
 - **Directory choices on other hosts:** If no directory was supplied, use AskUserQuestion to obtain the user's exact path.
-- **Open-ended path on any host:** In an interactive session, ask in plain text and wait for the exact path. In a spawned session, stop without asking in chat or changing the boundary.
+- **Open-ended path on any host:** In an interactive session, ask in plain text and wait for the exact path. In a spawned session, report the missing path and stop without asking in chat or changing the boundary.
 
 If the question tool is unavailable or fails when offering choices, stop without changing
 the boundary. Do the same if the user cancels or gives no answer to either kind of question.
@@ -72,8 +72,8 @@ Never choose a default directory. Use the request's
 working directory and pass the selected path as one safely quoted literal argument.
 A directory outside the repository is allowed; the filesystem root is rejected.
 
-If project detection falls back to `unknown`, stop and ask for an explicit project
-slug before setting the boundary. Never pass that fallback as `SLUG`. An explicit
+If project detection falls back to `unknown`, stop before setting the boundary. In an interactive session ask for an explicit project
+slug; in a spawned session report the missing slug without asking. Never pass that fallback as `SLUG`. An explicit
 `SLUG` or `PARAX_PROJECT_SLUG` of `unknown` remains valid.
 
 For this set, use the legal explicit `SLUG` if supplied. Otherwise, after the user
@@ -108,8 +108,8 @@ After the Skill returns, replies, compaction and switching projects keep this se
 checks active. New conversations must invoke Freeze again. Each enabled session
 reads the current request's project boundary on each edit. Absence adds no
 restriction; errors and outside targets are refused. Explain the actual reason. For
-an outside target, show the boundary and ask the user to choose a new Freeze
-directory or explicitly invoke `/parax:unfreeze`. Careful approval does not override it.
+an outside target, show the boundary. In a spawned session report the refusal and stop.
+In an interactive session ask the user to choose a new Freeze directory or explicitly invoke `/parax:unfreeze`. Careful approval does not override it.
 If the host reports a Hook failure, report protection as unconfirmed. Do not claim an
 edit was blocked or undone. `/parax:unfreeze` clears the project boundary without
 changing Careful or the session's activation.

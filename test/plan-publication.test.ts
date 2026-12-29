@@ -228,7 +228,7 @@ describe("Plan confirmation and publication contract", () => {
     test("publishes the accepted Plan only after the final decision", () => {
         for (const source of [WRITING_TEMPLATE, WRITING_GENERATED]) {
             const text = readFileSync(source, "utf8").replace(/\s+/g, " ");
-            const decision = text.indexOf("Ask for one final decision through AskUserQuestion");
+            const decision = text.indexOf("Ask for one final decision using the host's choice tool");
             const publish = text.indexOf("parax-plan.ts\" publish");
             expect(decision).toBeGreaterThanOrEqual(0);
             expect(publish).toBeGreaterThan(decision);
@@ -246,8 +246,6 @@ describe("Plan confirmation and publication contract", () => {
         expect(text).toContain("ask the user in plain text to confirm or correct the premises and wait for their answer");
         expect(text).toContain("On AGY use `ask_question`; on Codex follow the preamble's `request_user_input` rules");
         expect(text).toContain("Use the host's choice tool and fallback rules to list every approach");
-        const engineering = readFileSync(join(ROOT, "skills/plan-eng-review/SKILL.md.tmpl"), "utf8");
-        expect(engineering).toContain("AskUserQuestion on Claude, `ask_question` on AGY or `request_user_input` on Codex");
         expect(text).toContain("Complete Plan draft — Accept, Revise, or Restart?");
         expect(text).toContain("show the complete draft again, and repeat this decision");
         expect(text).toContain("return to Phase 2: Requirement Clarification");
@@ -256,10 +254,8 @@ describe("Plan confirmation and publication contract", () => {
 
     test("keeps managed handoff rules without repository-only links", () => {
         const plan = readFileSync(WRITING_TEMPLATE, "utf8");
-        const autoplan = readFileSync(join(ROOT, "skills/autoplan/SKILL.md.tmpl"), "utf8");
         expect(plan).toContain("Accept alone grants no dispatch permission");
-        expect(autoplan).toContain("follow the parent's selected phases and gates");
-        expect(plan + autoplan).not.toContain("notes/orchestration-doc.md");
+        expect(plan).not.toContain("notes/orchestration-doc.md");
     });
 
     test("rejects arguments for stdin-only publication", () => {

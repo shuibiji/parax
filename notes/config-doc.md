@@ -54,7 +54,7 @@ Claude 的 `/parax:config`、Codex 的 `$parax-config` 和 AGY 的 `/parax-confi
 
 ## Commands and storage
 
-3.1 配置中心的 `parax config` 共 11 个子命令：`get`、`set`、`reset`、`list`、`defaults`、`is-set`、`careful-patterns`、`show`、`review`、`refresh`、`concurrency`。H 代表宿主，T 代表复核工具，取值均为 `claude`、`codex`、`agy`。`get`、`is-set`、`set` 和 `reset` 只接受上述七键。遇到未知键时报告 `unknown key`，退出码为 1，不建库。项目分支操作由独立 CLI 处理。
+`parax config` 共 11 个子命令：`get`、`set`、`reset`、`list`、`defaults`、`is-set`、`careful-patterns`、`show`、`review`、`refresh`、`concurrency`。H 代表宿主，T 代表复核工具，取值均为 `claude`、`codex`、`agy`。`get`、`is-set`、`set` 和 `reset` 只接受上述七键。遇到未知键时报告 `unknown key`，退出码为 1，不建库。项目分支操作由独立 CLI 处理。
 
 | Input | CLI and result |
 |---|---|

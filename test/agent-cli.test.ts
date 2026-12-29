@@ -127,7 +127,7 @@ test("disabled reviews skip even preflight and never run a CLI", () => {
     expect(Bun.spawnSync([process.execPath, join(bin, "parax-config.ts"), "set", "external_reviews", "disabled"], {env, cwd: repo}).exitCode).toBe(0);
     for (const cmd of ["preflight", "review"]) {
         expect(call([cmd, "--host", "codex"], 1)).toMatchObject({agent: "claude", status: "unavailable",
-            reason: "external_reviews disabled; re-enable: parax config set external_reviews enabled (explicit /codex bypasses)"});
+            reason: "external_reviews disabled; re-enable: parax config set external_reviews enabled (explicit invocation bypasses)"});
     }
     expect(existsSync(join(repo, "calls"))).toBe(false);
 });

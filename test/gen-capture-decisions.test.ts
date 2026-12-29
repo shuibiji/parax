@@ -177,7 +177,7 @@ describe("plan records after publication", () => {
         const output = genCaptureDecisions("plan");
         expect(output).toContain("Plan published successfully.\nDecision Log write failed: <actual error>");
         expect(output).toContain("Continue with any remaining decisions. Keep the published Plan.");
-        expect(output).toContain("For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.");
+        expect(output).toContain("For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan reference and snapshot to the caller.");
     });
 });
 

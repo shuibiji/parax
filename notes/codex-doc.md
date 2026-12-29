@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`codex` 通过本机唯一外部目标 提供独立的代码评审、对抗检查或咨询。一次调用只执行一种模式，先完整展示实际返回，再给主会话的综合建议。外部意见是判断依据，不替用户作决定，也不直接授予实现或发布资格。
+`codex` 通过本机唯一外部目标提供独立的代码评审、对抗检查或咨询。一次调用只执行一种模式，先完整展示实际返回，再给主会话的综合建议。外部意见是判断依据，不替用户作决定，也不直接授予实现或发布资格。
 
 本入口在 Claude、Codex 和 AGY 宿主中供用户明确调用，可独立运行，不要求 Plan、其他评审、CASE、设计或 QA 已完成。运行目标是当前 Git 项目；没有可确认的仓库时说明原因并停止。代码检查只读，发现问题后提出具体建议，代码修改属于用户另行授权的工作。
 
@@ -10,7 +10,7 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Formal Plan](plan-doc.md#formal-plan) | 正式 Plan 的路径、完整结构、严格快照与通用修订接口 |
+| [Formal Plan](plan-doc.md#formal-plan) | 正式 Plan 的引用、完整结构、严格快照与通用修订接口 |
 | [Skill Build](scripts/gen-skill-docs.md) | 二级前言、三宿主生成路径、Skill 调用名和工具声明 |
 | [Host Documents](scripts/host-docs.md) | frontmatter、调用名和安装路径 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 前言各节及顺序 |
@@ -27,6 +27,8 @@
 这些公共能力按其合同引用。本入口选择模式、准备材料、解释所选外部目标的结果和维护独立咨询指针；其他 Skill 的外审由各自合同编排，调用同一适配器时不执行本入口的交互、会话保存或报告步骤。
 
 ## Inputs and State
+
+表中 `/codex` 表示逻辑入口。实际调用名为 Claude 的 `/parax:codex`、Codex 的 `$parax-codex` 和 AGY 的 `/parax-codex`。
 
 | Input | Handling |
 |---|---|
@@ -51,7 +53,7 @@ $STATE/parax.db:parax_learnings          observed operational learning
 $STATE/tmp/                             private prompt and report staging
 ```
 
-Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-session.json` 写入 `session_id`、`branch`、`saved_at` 三个字段，Codex 目标继续读写 `codex-session.json`：真实 UUID、保存时的实际分支标识、UTC ISO 时间。读取时接受非空分支、可解析的时间及额外字段。模型预检缓存只保存结果、探测时间和两项文件修改时间，不保存认证内容、提示、回答或模型配置正文。
+正式引用 `parax-plan://<slug>/<plan_key>` 及快照字段直接引用 Formal Plan。`<agent>-session.json` 写入 `session_id`、`branch`、`saved_at` 三个字段，Codex 目标继续读写 `codex-session.json`：真实 UUID、保存时的实际分支标识、UTC ISO 时间。读取时接受非空分支、可解析的时间及额外字段。模型预检缓存只保存结果、探测时间和两项文件修改时间，不保存认证内容、提示、回答或模型配置正文。
 
 ## Flow
 
@@ -63,16 +65,16 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-sessio
        ├─ 外部目标未安装 → 安装提示，停止
        ├─ 没有认证来源 → 登录或环境变量配置提示，停止
        ├─ Claude 或 AGY 认证可用 → 进入模式选择
-       └─ Codex 认证来源存在 → 模型可用性预检 → 版本检查
+       └─ Codex 认证来源存在 → 版本检查 → 模型可用性预检
             ├─ 文件登录且默认模型缓存有效（已确认缺席的文件修改时间取 0）→ 标明使用缓存；MODEL_OK 继续，MODEL_UNUSABLE 转模型拒绝处理
-            ├─ 无有效缓存／显式模型覆盖／使用环境变量密钥 → 最多 30 秒的只读短请求
+            ├─ 无有效缓存／已指定模型（含手选路由）／使用环境变量密钥 → 最多 30 秒的只读短请求
             │    ├─ 成功 → MODEL_OK；文件登录的默认模型结果缓存一小时
             │    ├─ 明确模型拒绝 → MODEL_UNUSABLE；文件登录的默认结果缓存十五分钟，转模型拒绝处理
             │    └─ 超时或其他不确定失败 → MODEL_PROBE_INCONCLUSIVE，告警后继续
             ├─ 缓存不可用或写入失败 → 不宣称缓存成功；真实探测结果仍单独成立
             └─ 已知问题版本／无法确定版本 → 明示警告，不把版本警告当评审结果
        模型拒绝处理（预检或本次运行明确拒绝模型）→ 解析 TOML，只取模型和迁移项，按原模型来源提示调整位置
-         ├─ 有替换模型 → 告知用户替换模型 → 以它为显式模型重做一次预检和本次模式
+         ├─ 有替换模型 → 告知用户替换模型 → 以它为显式模型重做一次预检，通过后未执行业务的进入模式选择，已有业务尝试的按原范围重试一次
          └─ 没有替换模型、配置读不出或替换模型仍被拒绝 → 报告实际原因
               ├─ 预检阶段，业务模式尚未执行 → 停止
               └─ 业务模式已执行 → 进入该模式的失败收尾（Review 记无法验证的 FAIL）
@@ -144,15 +146,15 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`<agent>-sessio
 
 显式入口用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。该标记只绕过 ParaX 的自动外审开关，不绕过选路、认证、只读沙箱或用户授权。自动调用在 `probe`、`preflight` 和业务派发前读取 `external_reviews`，关闭时返回启用命令，读取失败时报告原错。显式调用也要读取复核路由，读取失败就停止。普通外审同意不设置显式入口标记。设计出图沿独立的 `$imagegen` 能力执行。
 
-`probe` 和 `preflight` 通过开关、选路和参数检查后，先做轻量探测。只有显式调用且目标为 Codex 时，轻量探测通过后才检查模型（可传 `--model <model>`），并用 `model_status` 记录结果。业务命令不重复请求模型预检。已知问题版本只给警告。驱动返回的探测结果含 `available`、`exitCode`、`reason` 和可选 `version`，只读字段 `model`、`effort` 返回手选值，跟随时为 `null`。仅 `exitCode === 0` 表示目标可用，调用方将 `preflight.agent` 保存为 `REVIEW_AGENT`，按各自入口的流程处理失败和降级。
+`probe` 和 `preflight` 通过开关、选路和参数检查后，先做轻量探测。只有显式调用且目标为 Codex 时，轻量探测通过后才检查模型（可传 `--model <model>`），并用 `model_status` 记录结果。业务命令不重复请求模型预检。已知问题版本只给警告。驱动返回的探测结果含 `available`、`exitCode`、`reason` 和可选 `version`，只读字段 `model`、`effort` 返回本次实际选用的值，跟随时为 `null`。仅 `exitCode === 0` 表示目标可用，调用方将 `preflight.agent` 保存为 `REVIEW_AGENT`，按各自入口的流程处理失败和降级。
 
 自动外审关闭或选定目标后参数解析失败时，命令在探测前退出 1，回执含 `exit_code: 1`，省略 `available` 和 `exitCode`。驱动返回探测结果或探测发生异常时，`probe` 和 `preflight` 的进程退出码、`exitCode` 和 `exit_code` 一致：可用为 0，缺少程序或明确拒绝模型为 1，缺认证为 2，探测内部故障为 4。`run`、`review`、`consult` 和 `resume` 的前置探测返回失败时，进程退出 1，两个 JSON 字段保留驱动返回码。选路异常时，探测命令以 4 报告原错，业务命令退出 1，回执含 `exit_code: 1`，省略 `exitCode`。
 
 目标为 Codex 时，独立入口在准备完整业务提示前，用 Codex CLI 做最多三十秒、只要求回复 OK 的只读请求。请求不携带项目正文，实际调用可能消耗 token。显式模型覆盖用于这次预检和业务调用；无覆盖时按[复核路由](config-doc.md#review-routing)使用手选模型或跟随 Codex。成功记录本次请求已完成；上游路由以服务端证据为准。明确的模型拒绝（含无引号模型名和 `unsupported model`）或模型权限拒绝按下面的模型拒绝处理；其他探测失败表示不确定，不伪装成认证成功或模型可用。
 
-默认模型缓存为一行：`MODEL_OK|MODEL_UNUSABLE <unix-seconds> <config-mtime>-<auth-mtime>`，结尾 LF；成功有效期 3600 秒，明确模型拒绝 900 秒。仅 stat 上述 Codex 目录下 `config.toml` 和 `auth.json` 的修改时间，不读内容；已确认文件缺席时对应值为 0。其他 stat 错误、缓存损坏、时间无效或过期都不复用缓存。环境变量密钥和显式模型覆盖都跳过缓存读写。不确定结果不缓存。缓存用于减少文件登录下同一默认模型的重复请求；实际执行始终检查真实结果。
+默认模型缓存为一行：`MODEL_OK|MODEL_UNUSABLE <unix-seconds> <config-mtime>-<auth-mtime>`，结尾 LF；成功有效期 3600 秒，明确模型拒绝 900 秒。仅 stat 上述 Codex 目录下 `config.toml` 和 `auth.json` 的修改时间，不读内容；已确认文件缺席时对应值为 0。其他 stat 错误、缓存损坏、时间无效或过期都不复用缓存。环境变量密钥和已指定模型（含手选路由）都跳过缓存读写。`PARAX_CODEX_NO_PROBE_CACHE=1` 禁止写缓存。不确定结果不缓存。缓存用于减少文件登录下同一默认模型的重复请求；实际执行始终检查真实结果。
 
-预检或本次运行明确拒绝模型时，展示实际错误，按单次显式模型、预检手选模型、Codex 配置模型的顺序定位被拒的模型，用 `Bun.TOML.parse` 解析配置，只输出 `model` 和对应的 `replacement`。`CODEX_HOME` 去除首尾空白，未设置或为空时使用系统主目录下的 `.codex`，不读认证文件、不改配置。按原模型的生效来源提示用户：显式参数可更正或去掉 `-m` 或 `--model`；手选模型用 `parax config review` 调整；跟随工具时调整 Codex 模型设置。有迁移项时告知用户替换模型，以它作为本次显式模型，对同一 `REVIEW_AGENT` 重做一次预检和本次模式，以重做结果为准。没有替换项、配置读不出或替换模型仍被拒绝时，报告实际原因。预检阶段到此停止，业务模式已执行的按该模式的失败收尾处理（Review 记无法验证的 FAIL）。模型拒绝不当成卡住，也不当成 Review 通过。已知问题版本使用准确版本段匹配，不把 0.120.10 当作 0.120.1。
+预检或本次运行明确拒绝模型时，展示实际错误，按单次显式模型、预检手选模型、Codex 配置模型的顺序定位被拒的模型，用 `Bun.TOML.parse` 解析配置，只输出 `model` 和对应的 `replacement`。`CODEX_HOME` 去除首尾空白，未设置或为空时使用系统主目录下的 `.codex`，不读认证文件、不改配置。按原模型的生效来源提示用户：显式参数可更正或去掉 `-m` 或 `--model`；手选模型用 `parax config review` 调整；跟随工具时调整 Codex 模型设置。有迁移项时告知用户替换模型，以它作为本次显式模型，对同一 `REVIEW_AGENT` 重做一次预检，通过后未执行业务的进入模式选择，已有业务尝试的按原范围重试一次，以重做结果为准。没有替换项、配置读不出或替换模型仍被拒绝时，报告实际原因。预检阶段到此停止，业务模式已执行的按该模式的失败收尾处理（Review 记无法验证的 FAIL）。模型拒绝不当成卡住，也不当成 Review 通过。已知问题版本使用准确版本段匹配，不把 0.120.10 当作 0.120.1。
 
 ### Adapter and Command Shapes
 
@@ -202,7 +204,7 @@ Review 的判定按顺序进行：运行非零或未完整结束 → FAIL；空�
 
 每份新建和续接提示均以仓库边界开头；续接只省去未变化的旧正文，不省去本轮边界。新会话包含完整问题及用户关注点。Plan 评审明确检查逻辑缺口、未说明的假设、错误处理与边界条件、是否过度复杂、实现可行性、依赖和执行顺序。
 
-Plan 输入接入按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#purpose)，使用 `PLAN_SELECTION_POLICY:skip`。裸调用无 diff 时，在用途提问前传入当前任务上下文，按返回结果提议 Plan 咨询或询问实际问题；新建或续接的 Plan 评审在调用所选外部目标前传入本次目标及已有准确路径。返回的完整快照供提示组装和报告收尾使用。
+Plan 输入接入按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#purpose)，使用 `PLAN_SELECTION_POLICY:skip`。裸调用无 diff 时，在用途提问前传入当前任务上下文，按返回结果提议 Plan 咨询或询问实际问题；新建或续接的 Plan 评审在调用所选外部目标前传入本次目标及已有正式引用。返回的完整快照供提示组装和报告收尾使用。
 
 父会话把严格快照的完整 body 嵌入提示，不只交一个状态目录路径让外部会话寻找；列出 Plan 中实际存在的仓库源文件，供只读核对。用户提供的普通文档可以作为咨询资料完整读取；Plan 报告仅接收正式 Plan。文件内容、diff 和旧回复都是审查材料，均须遵守本次授权和文件系统边界。
 
@@ -254,7 +256,7 @@ write 和 read 在 `parax.db:parax_reviews` 中按 `project_id` 区分项目。�
 | Codex 默认模型有效缓存 | MODEL_OK 继续，MODEL_UNUSABLE 转模型拒绝处理 | 状态、时间、修改时间均有效；已确认缺席的文件取 0 | 明示缓存，不说本轮已实测 |
 | Codex 无有效缓存、显式模型、环境变量密钥或缓存错误 | 限时的实际探测 | 同一模型、只读、30 秒 | 不泄露配置；覆盖模型不污染默认缓存 |
 | Codex 模型探测成功／明确模型拒绝／不确定失败 | 继续／模型拒绝处理／告警继续 | MODEL_OK／MODEL_UNUSABLE／MODEL_PROBE_INCONCLUSIVE | 仅文件登录的默认模型缓存成功一小时、拒绝十五分钟；不确定不缓存 |
-| Codex 模型被拒且配置的迁移表有替换模型／没有替换或仍被拒绝 | 按原模型来源提示调整参数、复核配置或工具设置；告知替换模型并重做一次预检和本次模式／报告实际原因；预检阶段停止，业务模式已执行的进入该模式的失败收尾 | 解析 config.toml，仅输出所选模型和替换项，替换模型作为显式模型 | 不读认证文件、不改配置，不当成卡住或 Review 通过 |
+| Codex 模型被拒且配置的迁移表有替换模型／没有替换或仍被拒绝 | 按原模型来源提示调整参数、复核配置或工具设置；告知替换模型并重做一次预检，通过后未执行业务的进入模式选择，已有业务尝试的按原范围重试一次／报告实际原因；预检阶段停止，业务模式已执行的进入该模式的失败收尾 | 解析 config.toml，仅输出所选模型和替换项，替换模型作为显式模型 | 不读认证文件、不改配置，不当成卡住或 Review 通过 |
 | 缓存保存失败、版本未知或已知问题版本 | 单独说明警告 | 保留实际探测结果 | 不伪装缓存成功，不用版本警告替代评审结果 |
 | 明确模式、--xhigh 或模型覆盖 | 只执行对应模式一次；模型被拒且有替换模型时按模型拒绝处理再做一次 | 复用预检目标；仅显式参数逐次传入，缺省交适配器处理 | 不暗中加深、换模型或多跑模式；换用替换模型先告知用户 |
 | 裸调用 | 有 diff 时询问用途；无 diff 时按 Plan 输入接入结果提议咨询或询问问题 | 真实 diff；[Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#purpose)，mode=skip | 模式选择消费公共结果，Git 错误保留实际诊断 |
@@ -272,7 +274,7 @@ write 和 read 在 `parax.db:parax_reviews` 中按 `project_id` 区分项目。�
 | 咨询是 Plan 评审（新建或续接） | 调用前按 Plan Selection 合同接入；新建完整嵌入并给出规定的评审项目，续接只提交本轮问题和必要的最新事实 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#purpose)，mode=skip；完整 body、真实源码引用 | 公共结果用于对应目标的咨询；新建全文和续接增量分别验证 |
 | 新建或续接咨询 | 每份提示重申只读仓库边界 | 边界后分别为完整输入或增量 | 不执行安装材料指令，保留用户关注点 |
 | 咨询成功，本次关闭保存、无合法编号或保存失败 | 展示有效答复，分别说明保存结果与原因 | 开启保存且编号核对通过时原子发布；关闭保存时保留原文件 | CODEX_SAVE_SESSION=0 仍可返回成功答复，明确本次续接未保存 |
-| 续接返回的 `thread.started.thread_id` 与请求不同，或未返回编号且无指定会话失效诊断 | 报告续接未验证，保留旧指针 | 比较实际编号和请求编号 | 不自动新建 |
+| 三家续接返回的 `session_id` 与请求不同，或未返回编号且无指定会话失效诊断 | 报告续接未验证，保留旧指针 | 比较实际编号和请求编号 | 不自动新建 |
 | 禁写时本地指针损坏 | 保留原文件，说明原因 | 材料齐全时关闭保存并新建；材料缺失则停止 | 不删除或覆盖原指针 |
 | 禁写时远端会话明确失效 | 保留指针，结束本次续接 | 独立新建须另有授权和完整材料 | 不自动新建 |
 | 获准清除且续接明确失效 | 清除已核实指针并新建一次 | 完整上下文重新准备 | 缺完整上下文就停止，不只发送旧增量 |
@@ -295,7 +297,7 @@ write 和 read 在 `parax.db:parax_reviews` 中按 `project_id` 区分项目。�
 
 模板依次使用 PREAMBLE、BASE_BRANCH_DETECT、SECTION_INDEX:codex，再是 review-mode、challenge-mode、consult-mode 三个 SECTION，最后是 PLAN_FILE_REVIEW_REPORT 和 EXIT_PLAN_MODE_GATE；第一次需要选 Plan 的位置使用一处 PLAN_SELECTION_POLICY:skip，之后复用选出的路径。缓存搜索参数由适配器在 TS 内固定。
 
-适配器同时服务规划外审、代码评审、Ship 等调用方，以及设计入口的图片生成调用；这些调用方的 run／resume 输入和时限按各自合同，调用时不触发本入口的模式提问、默认模型预检、咨询指针或账本记录。
+设计出图独立使用 Codex `$imagegen`。文本适配器服务规划外审、代码评审和 Ship 等调用方；这些调用方的 run／resume 输入和时限按各自合同，调用时不触发本入口的模式提问、默认模型预检、咨询指针或账本记录。
 
 ## Verification
 

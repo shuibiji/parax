@@ -1,6 +1,5 @@
 {
   "skill": "codex",
-  "version": 1,
   "sections": [
     {"id": "review-mode", "file": "review-mode.md", "title": "Review mode", "trigger": "starting the selected code review of a concrete diff"},
     {"id": "challenge-mode", "file": "challenge-mode.md", "title": "Challenge mode", "trigger": "starting the selected adversarial check of the branch changes"},

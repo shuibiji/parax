@@ -55,7 +55,8 @@ base URL before creating Scope, and use those page URLs for navigation. On the m
 a target, ask for the running URL.
 A start command must have a real
 readiness signal. Source fixes require a clean worktree and separate authorization; report-only
-skips source, test, CI and documentation writes, not the audit or report. A depth choice never
+skips source, test, CI and documentation writes unless separately authorized on a writable project
+(such as test bootstrap), not the audit or report. A depth choice never
 authorizes credentials, secret-bearing URLs, or destructive browser actions.
 
 ${genBrowserCapabilityProbe("design-review", hostName)}
@@ -145,7 +146,7 @@ bun "\${PARAX_ROOT}/bin/parax-browser.ts" console
 bun "\${PARAX_ROOT}/bin/parax-browser.ts" network
 \`\`\`
 
-Run the applicable dimensions in this order: First Impression, Design System Extraction,
+Run the applicable phases in this order: First Impression, Design System Extraction,
 Page-by-Page Visual Audit, Interaction Flow, Cross-Page Consistency, then Report, Scoring, and
 Regression. Check hierarchy, typography, color, spacing, layout, motion, accessibility, responsive
 states, loading/error/empty states, keyboard and pointer flows, Console errors, failed requests, and

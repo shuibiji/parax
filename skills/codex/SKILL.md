@@ -447,8 +447,8 @@ PARAX_CODEX_EXPLICIT=1 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude pref
 
 Do this before building a complete business prompt. The explicit marker bypasses
 only the automatic `external_reviews` switch, not authentication, sandboxing, or user
-permission, and never changes the persisted switch. `run` and `resume` use the same
-marker but do not repeat the model request.
+permission, and never changes the persisted switch. `review`, `run challenge`, `consult` and
+`consult --resume` use the same marker but do not repeat the model request.
 
 Only `exitCode === 0` in the preflight JSON makes the target available. For Claude or AGY, continue on that result.
 On failure report the actual target's diagnostic. For both targets skip the Codex-specific probe and
@@ -497,7 +497,8 @@ Explain how to change the original selection: correct or remove an explicit `-m`
 use `parax config review` for a manually selected model, or update the Codex model setting
 when following the CLI. Do not change any settings yourself.
 If a replacement exists, name it, set it as this invocation's explicit model, repeat the probe once
-with `--agent "$REVIEW_AGENT"`, then retry the selected mode once with the same scope and materials.
+with `--agent "$REVIEW_AGENT"`. On success before any business attempt, continue at Step 1.
+Only after a business attempt, retry the selected mode once with the same scope and materials.
 If no replacement exists, the config cannot be read, or the replacement is rejected, report the reason.
 Stop if no business attempt occurred; otherwise finish the actual mode's failure
 handling, including Review's unverified FAIL record. Do not loop or switch providers.
@@ -598,7 +599,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -752,7 +753,8 @@ Use actual findings, fixed=0 for this read-only entry. Review PASS means clean;
 Review FAIL means issues_found, including a valid zero-findings verification failure.
 Advisory is issues_found when there are real findings, otherwise clean. Clean here
 never grants engineering or shipping clearance. Type, gate, and status must agree;
-no plan or mode field belongs in this branch-scoped record. Supply only business
+no plan or mode field belongs in this branch-scoped record. The report row covers Review and
+recorded Challenge or Consult advice; it does not identify which mode produced a record. Supply only business
 fields via stdin. The writer sets the timestamp and commit and records the current
 branch in `parax_reviews.branch` in the same database transaction:
 
@@ -767,7 +769,7 @@ row as proof this invocation wrote successfully. After the record step, clean on
 this invocation's unneeded output capture files; retain materials needed to diagnose
 failure. Report cleanup failure separately. Without an accurate Plan or when the user
 requires read-only output, skip Plan writes and the dependent exit checks; never
-create an empty Plan. Reuse the selected path rather than discovering another Plan.
+create an empty Plan. Reuse the selected reference rather than discovering another Plan.
 
 For an allowed Plan report, the current write must have succeeded. Strictly read:
 
@@ -807,7 +809,7 @@ Each review type logs different fields:
 - **plan-case-review**: `status`, `unresolved`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when `readPlanCase` returns a record
 - **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree · {source}"
-- **codex-review**: `status`, `gate`, `findings`, `findings_fixed`
+- **codex-review** (Review and recorded Challenge/Consult advice): `status`, `gate`, `findings`, `findings_fixed`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
 Show the recorded `source`, `host` and `agent` when present. Never infer a missing host.
@@ -833,7 +835,7 @@ Produce this markdown table:
 | Design Review | `/parax:plan-design-review` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
 | Plan Case Review | `/parax:plan-case-review` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | `/parax:plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| {Agent} Review | `/parax:codex review`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
+| {Agent} Review | `/parax:codex` (Review, Challenge or Consult) | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
 ```
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
@@ -854,7 +856,7 @@ Include the link even with zero reviews; keep Runs at 0 and Status at not run in
 A CASE link establishes neither review success nor implementation. Do not duplicate BDD or create a Case report node.
 **Eng Review row** — aggregate `type:"plan-eng-review"` entries for the current plan
 basename. **External review row** — aggregate `type:"codex-review"` entries for this
-branch (external reviews carry no plan field — a consult against a diff has no plan;
+branch (external reviews carry no plan field — a Review can run without a Plan;
 scoping by branch keeps the row visible), and say in the row that it is this branch's result.
 Render the `gate` field (pass | fail | advisory) in the Status column.
 

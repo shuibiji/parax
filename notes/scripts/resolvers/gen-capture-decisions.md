@@ -47,7 +47,7 @@ plan：
         替换一条有效决定 ─▶ printf '%s' "$DECISION_JSON" | bun parax-decision.ts supersede "<目标 id>"
   成功返回实际保存的决定事件和 id；结果不明时不自动重写，也不用同文旧记录确认
   某条写入失败 ─▶ 原样打印两行：Plan published successfully. / Decision Log write failed: <真实错误>；继续其余已选决定，保留已发布 Plan
-  独立调用继续 Handoff；被其他流程调用时完成适用后续步骤，再将正式路径和快照交还调用方
+  独立调用继续 Handoff；被其他流程调用时完成适用后续步骤，再将正式引用和快照交还调用方
 ```
 
 ## Branches

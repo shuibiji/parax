@@ -76,7 +76,7 @@ describe("shared project Plan discovery", () => {
         const text = flat(genPlanSelectionPolicy("required"));
         expect(text).toContain("When step 2 applies, run this block once.");
         expect(text).toContain('parax-plan.ts" list');
-        expect(text).toContain("show each exact reference with its parsed `planBase.sections.problemStatement` and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.");
+        expect(text).toContain("show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement` and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.");
         expect(text).toContain("Never choose a candidate by position, modification time, or `Supersedes`.");
     });
 

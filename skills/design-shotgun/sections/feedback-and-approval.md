@@ -81,8 +81,8 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 `{"id":"...","url":"...","sourceDir":"..."}`. Retain the exact `id` as `BOARD_ID`,
 `url` as `BOARD_URL`, and verify `sourceDir` equals this directory. HTML alone is not publication.
 
-Successful publication replaces older Boards for this directory only after full validation. Other
-directories remain available. Capacity, active-version conflicts, invalid discovery, and HTML or
+Successful publication replaces older Boards for this directory only after full validation. Active Boards in other directories remain available.
+At capacity the least recently used completed Board can be evicted. Capacity, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
 If the Board server cannot start, read the actual images and collect a chat choice and feedback with
 AskUserQuestion, then follow the same confirmation and approval below.
@@ -264,7 +264,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 

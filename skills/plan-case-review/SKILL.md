@@ -399,7 +399,7 @@ Report any write error, identify the affected decision, and continue the current
 
 **Managed single-stage (`auto` / `autopilot`):** When dispatched independently by the orchestrator, read the assigned formal Plan directly and run all stage checks. Resolve routine in-scope choices under `auto_policy` and record the reasons; return to the parent for scope drift, missing permission or personal risk acceptance, and never sign for the user. Apply this rule instead of the manual questions and stops during preparation and review, including each `{type:"decision",reason}` in `events`. Use the preparation, audit, preflight and publication steps below on the assigned Plan, without standalone selection or next-step dispatch. For the formal Plan's `## Implementation Tasks`, override the section's phase-only and zero-task examples: include earlier phases' tasks alongside this stage's tasks in `replace-tasks`, even if this stage adds none. `parax-phase-tasks.ts publish` filters by phase and publishes only this stage's tasks. Publish this stage's Plan revision, phase tasks and review record using `parax-review-log.ts write` for the main row (`via: "autoplan"`) and return the publication receipt to the parent.
 
-## Select and prepare the Plan (standalone)
+## Select and prepare the Plan (standalone and managed single-stage)
 
 Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
 
@@ -467,7 +467,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -569,7 +569,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 Preparation or strict read failure stops dependent work. The published Plan is unchanged. Use the latest complete working snapshot after every confirmed edit.
 
-## System audit (standalone)
+## System audit (standalone and managed single-stage)
 
 Run:
 
@@ -593,7 +593,7 @@ Use relevant records for this exact Plan under the dashboard's seven-day window.
 
 Use the latest **complete** `read-revision` result, including `planBase`, `failureModes`, `engFailureModes`, `implementationTasks`, design text and `approvedMockups`. Absent optional sources contribute nothing. Distinguish present risks (including `TEST?=no`) from target behavior. Use a task's Verify only for confirmed observable behavior; build, file, commit and review constraints stay in the Plan. Never infer requirements from a QA checklist.
 
-With an exact upstream task run ID, run `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$TASKS_FILE"`; compare its Plan identity and consume complete metadata and tasks. For cross-phase inputs in standalone mode only, run `prepare-revision "$PLAN_FILE"` separately. Retain just its printed `PLAN_TEMP` value as `SOURCE_PLAN_TEMP`, leaving the business `PLAN_TEMP` intact:
+Given an upstream task ID, set `TASKS_FILE` to the bare `run_id`. Run `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$TASKS_FILE"`. Compare `metadata.plan` with the `plan_key` (basename of `PLAN_FILE`). On error or mismatch, report it and stop dependent work. Use the full metadata and tasks. Only for standalone cross-phase inputs, run `prepare-revision "$PLAN_FILE"` separately. Retain just its printed `PLAN_TEMP` value as `SOURCE_PLAN_TEMP`, leaving the business `PLAN_TEMP` intact:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$SOURCE_PLAN_TEMP" || exit $?
@@ -630,7 +630,7 @@ For an existing CASE record, the reader returns its formal reference and complet
 
 ## Prepare and save scenarios
 
-After successful intake, **read the complete `${PARAX_ROOT}/skills/bdd/SKILL.md`** before drafting. Express confirmed requirements at their actual abstraction level. Use its flat scenario format, titles, Given/When/Then, language and quality rules. Copy each `approvedMockups[].path` verbatim into `<!-- parax-visual-target: <approved-key> -->` in an applicable scenario. Cover every approved key, whether an absolute path, a relative path or an asset ID. Never substitute the resolved local path. Fence and doc-string examples never count as scenarios or image associations. No applicable behavior: explain and stop publication, without an empty scenario, file deletion or completion record.
+After successful intake, **read the complete `${PARAX_ROOT}/skills/bdd/SKILL.md`** before drafting. Express confirmed requirements at their actual abstraction level. Use its flat scenario format, titles, Given/When/Then, language and quality rules. Copy each `approvedMockups[].path` verbatim into `<!-- parax-visual-target: <approved-key> -->` in an applicable scenario. Use at most one marker per scenario, on its own line. Cover every approved key, whether an absolute path, a relative path or an asset ID. Never substitute the resolved local path. Fence and doc-string examples never count as scenarios or image associations. No applicable behavior: explain and stop publication, without an empty scenario, record deletion or completion record.
 
 For each actual save, first check the complete body, its sources, all image associations and authorization. For a blocking finding before the first legal save, ask one question with the affected text, source, consequence and recommended Apply / Keep / Defer choice. Wait for the answer; an outside-scope item also needs its own Add / Skip / Build choice. Respect source ownership, retain any deferral without guessing its outcome, and save only lawful confirmed behavior. This preparation decision does not start the full Review Section or replace its later coverage check. Use the following step for the initial save and for later authorized corrections.
 
@@ -786,7 +786,7 @@ Present each usable outside output in full under its own header: the external re
 `CLAUDE SUBAGENT (plan case review — blind review)`; with one usable voice, present that one. When
 both outside voices are usable, then build the consensus table only after both have returned,
 with one row per fixed check group: Then testability · Fidelity to Plan requirements · Omissions visible to a fresh reader ·
-Happy-path and applicable boundary/failure/invalid-input coverage For each check group record each voice's
+Happy-path and applicable boundary/failure/invalid-input coverage. For each check group record each voice's
 judgment from its own output: `CONFIRMED` when the two judgments agree, `DISAGREE` when they
 explicitly differ. A critical finding raised by only one voice is still flagged. The table
 must label the blind and contextual inputs and state that they had intentionally different context.
@@ -815,14 +815,12 @@ sections. Read a section in full before doing its step; do not work from memory.
 |------|-------------------|
 | starting the full behavior review after CASE preparation, counter-evidence and independent review | `sections/review-sections.md` |
 
-Once preparation, counter-evidence and independent review have reached their actual outcomes, read and execute the complete section now.
-
 > **STOP.** Before starting the full behavior review after CASE preparation, counter-evidence and independent review, Read `${PARAX_ROOT}/skills/plan-case-review/sections/review-sections.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-## Section self-check (standalone)
+## Section self-check (standalone and managed single-stage)
 
-After handoff and next-step choice, verify the indexed `sections/review-sections.md` was read in full (or executed inline), behavior coverage and individual decisions checked, external results or unavailability recorded, and CASE, Plan, phase tasks and unified report verified at their actual paths. Finish any missing work before exit.
+After handoff and any applicable choice, or immediately if none, verify the indexed `sections/review-sections.md` was read in full (or executed inline), behavior coverage and individual decisions checked, external results or unavailability recorded, and CASE, Plan, phase tasks and unified report verified at their actual paths. Finish any missing work before exit.
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 
@@ -847,7 +845,7 @@ Before leaving plan mode, check the results from this run. If a required item is
 A malformed, ambiguous, or unreadable ledger blocks exit. Report its error; do not treat it as empty history.
 Leave plan mode only after the applicable checks pass. Review prose elsewhere in the Plan does not replace the structured final report.
 
-If host Plan Mode previously forbade writing project-root `TODOS.md`, write retained approved Add proposals under their existing decisions only after actually exiting. Report actual receipts, then give the selected next command.
+After actual Plan Mode exit, save deferred approved Add proposals to project-root `TODOS.md` and report receipts. In managed mode now return the verified CASE, phase receipt and unresolved items to the parent. Otherwise give the selected command, if any.
 
 ## Same-run continuation
 
@@ -855,4 +853,4 @@ Confirm project, branch, caller and the exact formal Plan when obtained. Recover
 
 For each completed writer (Plan fields, CASE, tasks or report) with readback pending, only read the exact target, compare the retained input and recheck. Compare changed content and revisit affected checks under existing authority. A readable bad CASE awaiting correction retains its original finding. Report an unreadable required file or invalid claimed completion and stop that dependency. With an active external invocation wait for its terminal result; consume a completed result once. If dispatch or a write is unconfirmed, state what is unknown and follow only retries supported by the owning operation.
 
-Keep unanswered decisions at their question; do not repeat answered choices or successful checks, TODOs, ledger entries or publications. Use the original task receipt, report output, report revision and strict readbacks at their respective stopping points; never regenerate an already rendered report just to stage or read it. Resume remaining cleanup, learning, handoff or exit. Do not recreate successfully consumed inputs. Missing necessary evidence: `NEEDS_CONTEXT` with the precise missing item. On user stop, stop subsequent writes and report what was actually saved and what remains. No cross-file rollback. A user-requested new review starts over on the exact formal Plan and rechecks its current CASE.
+Keep unanswered decisions at their question; do not repeat answered choices or successful checks, TODOs, ledger entries or publications. Use the original task receipt, report output, report revision and strict readbacks at their respective stopping points; never regenerate an already rendered report just to stage or read it. Resume remaining cleanup, learning, handoff or exit. Do not recreate successfully consumed inputs. Missing necessary evidence: `NEEDS_CONTEXT` with the precise missing item. On user stop, stop subsequent writes and report what was actually saved and what remains. No cross-step rollback. A user-requested new review starts over on the exact formal Plan and rechecks its current CASE.

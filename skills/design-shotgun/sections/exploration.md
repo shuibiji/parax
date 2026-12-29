@@ -98,9 +98,9 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 ```
 
 Consume returned likes and dislikes with their confidence and counts. In the same discovery scope
-and order as entry, use at most ten prior approvals as preference background. Reuse this run's approval list. No records is normal. Report any
-Taste, discovery or individual read error and skip just the affected optional data. Current constraints
-and choices stand.
+and order as entry, use at most ten prior approvals as preference background. Reuse this run's approval list. No records is normal.
+Report row warnings and skip damaged entries. On list failure report the error and continue without
+history. On Taste failure report the error and skip that profile. Current constraints and choices stand.
 
 Use a descriptive kebab-case screen name and the local date for the generation directory:
 

@@ -197,9 +197,10 @@ describe("full Design review artifact consumption", () => {
             "Papyrus, Comic Sans, Lobster, Impact, Jokerman", "Inter, Roboto, Open Sans or Poppins",
             "tabular-nums", "10–20%", "color-scheme", "ease-out", "ease-in-out",
             "total visible words", "filler-word count and percentage", "3–5 real high-impact",
-            "Each category starts at A", "one letter grade", "half a letter grade",
-            "Polish does not lower the grade", "Minimum is F", "hierarchy/typography/spacing 15% each",
-            "color/interaction/responsive/content 10% each", "AI slop/motion/performance 5% each",
+            "Use the Review Policy for grade deductions, the minimum grade and category weights",
+            "Start each category at A", "one letter grade per high-impact finding", "half a grade per medium-impact finding",
+            "F as the minimum", "Record polish findings without a deduction", "hierarchy, typography and spacing at 15% each",
+            "color, interaction, responsive and content at 10% each", "aiSlop, motion and performance at 5% each",
             "marketing/landing, app UI or hybrid", "Restore only the stash created with the user's authorization",
         ];
         for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {

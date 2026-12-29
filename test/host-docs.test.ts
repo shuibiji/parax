@@ -228,7 +228,7 @@ describe("Codex safety Skills", () => {
             rewriteCodexSafetySkill(renderTemplate(template, "unfreeze", getHostConfig("codex")), "unfreeze"), ["freeze"],
         );
         expect(claude).toContain("set by `/parax:freeze`");
-        expect(renderTemplate(template, "unfreeze", getHostConfig("agy"))).toContain("On AGY, the boundary no longer restricts `write_file` and `edit_file`");
+        expect(renderTemplate(template, "unfreeze", getHostConfig("agy"))).toContain("On AGY, `write_file` and `edit_file` have no Freeze directory restriction while the boundary is absent.");
         expect(claude).toContain("Normal Write/Edit checks");
         for (const body of [claude, codex]) {
             expect(body).toContain("If `PARAX_STATE_ROOT` is unset or empty, use `$HOME/.parax`");
@@ -236,6 +236,7 @@ describe("Codex safety Skills", () => {
         }
         expect(codex).toContain("set by `$parax-freeze`");
         expect(codex).toContain("Normal apply_patch checks");
+        expect(codex).toContain("`$CODEX_HOME/hooks.json` points to `hooks/codex/safety-hook`");
         expect(claude).not.toMatch(/apply_patch|Codex|safety-hook/);
         expect(codex).not.toMatch(/Write\/Edit|Edit and Write Hooks|Claude Code only/);
         expect(codex).not.toContain("`/freeze`");

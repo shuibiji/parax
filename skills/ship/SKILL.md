@@ -430,7 +430,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -514,7 +514,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 1. Capture `BRANCH_STATUS=$(bun "${PARAX_ROOT}/bin/parax-branch-guard.ts" status)` before changing any file.
    Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
-   exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
+   exit: STOP and report the actual settings or Git diagnostic.
    Read and update project branch settings only through `parax-branch-guard.ts`. Never query or patch `~/.parax/parax.db` directly or recover partial settings with shell text tools.
    - Exit 3 or `base: null` → STOP before switching branches or editing release files. The default
      branch could not be established. Restore origin access or configure `base_branch`; never infer
@@ -528,8 +528,8 @@ sections. Read a section in full before doing its step; do not work from memory.
      - `smart` → classify the work and run `parax-branch-guard.ts suggest --type <type> --text "<task>"`.
 
    Use the `suggest` receipt for its exact candidate. For every user-supplied name use
-   `parax-branch-guard.ts validate --name "<name>"`. Exit 2 means the name is invalid:
-   ask for another name or stop. Exit 3 or `remote: "unknown"` means the live remote could
+   `parax-branch-guard.ts validate --name "<name>"`. Only exit 2 with `valid: false` on stdout means the name is invalid:
+   ask for another name or stop. For other exit 2 failures report stderr and STOP. Exit 3 or `remote: "unknown"` means the live remote could
    not be checked: STOP before switching, creating, fetching, or editing release files.
 
    Only a candidate receipt with `protected: false` may proceed to confirmation. Otherwise
@@ -996,7 +996,7 @@ The full create/update procedure (idempotency, self-check) is in the section bel
 
 ## Step 20: Persist ship metrics
 
-Only after the PR/MR and required platform readbacks are confirmed, log coverage and plan completion data to the ledger as an audit trail — readable with
+Standalone Ship only (in managed Ship, return these fields in the receipt's `ledger` for the parent to record after checking gates). Only after the PR/MR and required platform readbacks are confirmed, log coverage and plan completion data to the ledger as an audit trail — readable with
 `parax-review-log.ts read`, but note no skill consumes these fields automatically today,
 so do not count on a downstream step reacting to them.
 Substitute REAL values from earlier steps; `plan` is the located plan's basename

@@ -34,7 +34,7 @@ statistic after the parent's publication.
 final position, with sections that have no content omitted entirely. This is the complete draft, not a summary.
 Do not publish it yet.
 
-Ask for one final decision through AskUserQuestion. Follow the preamble's AskUserQuestion Format;
+Ask for one final decision using the host's choice tool. Follow the preamble's AskUserQuestion Format;
 when the tool is available, actually call it in the same response as the displayed draft:
 `Complete Plan draft — Accept, Revise, or Restart?`
 
@@ -115,7 +115,7 @@ Plan published successfully.
 Decision Log write failed: <actual error>
 ```
 
-Continue with any remaining decisions. Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.
+Continue with any remaining decisions. Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan reference and snapshot to the caller.
 
 ---
 
@@ -127,7 +127,7 @@ Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`. When a parent requested a 
 handoff, finish the applicable self-check and learning capture, and return those exact values to it.
 
 For a standalone `spawned` session, recommend `/parax:autoplan` in one line without asking or launching.
-For a standalone interactive session, use one AskUserQuestion with these options:
+For a standalone interactive session, use the host's choice tool and fallback rules for one question with these options:
 
 - A) Run `/parax:autoplan` now (recommended): Plan Review, Plan Design Review for UI changes,
   Plan Case Review, then Plan Eng Review.

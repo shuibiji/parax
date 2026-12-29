@@ -442,8 +442,7 @@ believe this is a security/feasibility risk, not just a preference."
   apply the user-challenge trigger and keep the original requirement until the user accepts the change at the final gate. Privacy and authorization for actual external actions
   follow their owning public permission rules, not this automatic business classification.
 
-Queue disputed premises for the final gate and keep the original direction. A User Challenge arises when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision. A change to the user's stated direction is only a recommendation until the user
-accepts it at the final gate; retain the original requirement meanwhile. Ask permission at the first applicable external search and reuse that answer for this run. A decline skips the search. Never auto-authorize external actions.
+Queue disputed premises for the final gate and keep the original direction. Ask permission at the first applicable external search and reuse that answer for this run. A decline skips the search. Never auto-authorize external actions.
 
 Record every business decision as it forms, including Mechanical decisions. In `planBase.reviewerConcerns`, preserve previous concerns and append to `### Decision Audit Trail` with columns `# | Phase | Decision | Classification | Principle | Rationale | Rejected`. Supply the complete merged `reviewerConcerns` value to the existing `update-base` stdin writer, then read the revision. A tentative choice is not a durable decision; when a genuinely lasting decision forms, follow the loaded phase's Capture Decisions rule immediately and return here. Do not repeat it at closeout.
 
@@ -519,7 +518,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -558,8 +557,6 @@ Each successful `read-published` call returns one canonical JSON snapshot. Retai
 fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable Plan, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining stage and downstream handoff.
-
-Only for `NO_PLAN` (no candidate or the default candidate does not fit the goal):
 
 ## Prerequisite Skill Offer
 
@@ -622,7 +619,7 @@ bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" capture "$PLAN_FILE" || exit $?
 # PARAX_AUTOPLAN_RESTORE_CAPTURE_END
 ```
 
-Keep the exact restore ID in `RESTORE_FILE`. This immutable manual-recovery record preserves the original Plan only; it does not undo CASE, image, task or ledger changes. Verify the returned path, branch and original Plan, then bind the restore point to this revision:
+Keep the exact restore ID in `RESTORE_FILE`. This immutable manual-recovery record preserves the original Plan only; it does not undo CASE, image, task or ledger changes. Verify the returned restore ID, branch and original Plan, then bind the restore point to this revision:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" read "$RESTORE_FILE" || exit $?
@@ -655,7 +652,7 @@ Do not write, annotate, or complete any item in this mode.
 
 Read project instructions, recent commits, changes against `BASE_BRANCH`, relevant code, callers and direct dependencies. Read the exact Plan's applicable history using `bun "${PARAX_ROOT}/bin/parax-review-log.ts" read`. Reuse evidence across phases and fill gaps at source; history does not establish current completion.
 
-Read the full generated `${PARAX_ROOT}/skills/plan-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-design-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-case-review/SKILL.md` and `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` for their inline steps. Follow the generated section index and read each applicable Section in full at its step, or execute its inline body on the other host. For no UI, use the Phase 2 reference route below. Do not run optional Case Review, Consultation, Shotgun or downstream implementation.
+Read the full generated `${PARAX_ROOT}/skills/plan-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-design-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-case-review/SKILL.md` and `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` for their inline steps. Follow the generated section index and read each applicable Section in full at its step, or execute its inline body on Codex and AGY. For no UI, use the Phase 2 reference route below. Do not run optional Case Review, Consultation, Shotgun or downstream implementation.
 
 Keep the phase investigation, counter-evidence, substantive decisions, checks, node writers, required outputs and task staging. Each phase returns its own `IMPLEMENTATION_TASKS_INPUT`, including a genuine zero-task result. Save each path separately before the next phase overwrites the shared task node. Do not repeat standalone preambles, Plan selection/preparation/publication, phase task publication, TODO adds, final records, dashboard/report, next-skill handoff or exit.
 
@@ -824,10 +821,7 @@ Apply authorized changes to Case-owned Plan fields first and strictly read them 
 
 Always run Engineering last, even when standalone engineering review is configured to skip. Leave configuration unchanged. Strictly reread the latest Plan and the complete exact CASE delivered above. Use Engineering's inline structure and visual checks; stop dependent work on a missing or invalid handoff. Run Scope Challenge with current code evidence; a proposed reduction stays a recommendation until accepted and rechecked. Retain `FULL_REVIEW` for unchanged scope.
 
-- Architecture: explicit over clever (P5); the external reviewer disagrees with a valid reason without changing
-  the user's direction → TASTE; if both voices recommend the same change to the user's stated direction → USER CHALLENGE;
-  if only one voice recommends that change → TASTE. A change to the user's stated direction is only a recommendation until the user
-accepts it at the final gate; retain the original requirement meanwhile.
+- Architecture: explicit over clever (P5). A reasoned objection that preserves the user's direction is TASTE.
 
 Run after Scope Challenge, before Architecture, Code Quality, Tests and Performance.
 Use the latest Plan revision and the exact CASE saved, read back, and reviewed in the preceding phase.
@@ -921,7 +915,7 @@ the final gate · data flow · five-column failure modes for new code paths
 (omit the five-column failure modes section when there are no new code paths) · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·
 actual outside-review source and any limitation; consensus table only with two usable opinions.
 
-Perform Architecture, Code Quality, Tests and Performance in order. Assess actual test coverage separately from BDD targets. During Tests, use the original `parax-test-plan.ts write --source eng-review` and retain `TEST_PLAN_FILE` from its returned snapshot. The writer validates all four sections before saving atomically. Revisit affected analysis and update the checklist after later changes. Write engineering's five-column `engFailureModes` for new code paths; its legitimate absence leaves the requirement table untouched. Retain `PLAN_ENG_REVIEW_TASKS_INPUT`, actual mode, unresolved decisions, issues, critical gaps, final checklist path and evidence.
+Perform Architecture, Code Quality, Tests and Performance in order. Assess actual test coverage separately from BDD targets. During Tests, use the original `parax-test-plan.ts write --source eng-review` and retain `TEST_PLAN_FILE` from its returned snapshot. The writer validates all four sections before saving atomically. Revisit affected analysis and update the checklist after later changes. Write engineering's five-column `engFailureModes` for new code paths; its legitimate absence leaves the requirement table untouched. Retain `PLAN_ENG_REVIEW_TASKS_INPUT`, actual mode, unresolved decisions, issues, critical gaps, final checklist ID and evidence.
 
 **Phase 3 complete.** Engineering reviewed the current CASE and returned its checklist and task input.
 
@@ -1019,8 +1013,7 @@ PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan, expected] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {readPlanCase} = await import(`${root}/lib/services/case.ts`);
-const {checkPlanCaseBody} = await import(`${root}/lib/services/case.ts`);
+const {readPlanCase, checkPlanCaseBody} = await import(`${root}/lib/services/case.ts`);
 const snapshot = await Bun.stdin.json();
 const actual = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 if (!actual || actual.path !== expected) {
@@ -1204,8 +1197,8 @@ After the exit checks pass, leave plan mode using this host's completion rules. 
 
 ## Same-run continuation
 
-Confirm the same project, branch, formal Plan and original caller. Recover the original paths, inputs, decisions, counters, actual command outcomes and snapshots; continue at the first unfinished step. If required evidence is missing, report `NEEDS_CONTEXT` and name it. Report an unreadable required artifact or invalid result as the actual error. Do not create a recovery file or another shared revision.
+Confirm the same project, branch, formal Plan and original caller. Recover the original references, IDs, working paths, inputs, decisions, counters, actual command outcomes and snapshots; continue at the first unfinished step. If required evidence is missing, report `NEEDS_CONTEXT` and name it. Report an unreadable required artifact or invalid result as the actual error. Do not create a recovery file or another shared revision.
 
-After restore capture use the original path and finish only its read or metadata update. For a completed writer finish the pending strict read and comparison. Wait on an active invocation; never replay an unconfirmed write blindly. Continue incomplete phase checks; once Case is complete, read the CASE back with `readPlanCase` before Engineering. If contents changed, return to the earliest affected phase, Engineering last. Resume partial task publication at the original receipts/remaining inputs only after approval. If the merge already succeeded, read the current revision rather than repeating it. Do not ask answered questions, reset the two completion attempts/three revision cycles, or re-create cleaned inputs.
+After restore capture use the original restore ID and finish only its read or metadata update. For a completed writer finish the pending strict read and comparison. Wait on an active invocation; never replay an unconfirmed write blindly. Continue incomplete phase checks; once Case is complete, read the CASE back with `readPlanCase` before Engineering. If contents changed, return to the earliest affected phase, Engineering last. Resume partial task publication at the original receipts/remaining inputs only after approval. If the merge already succeeded, read the current revision rather than repeating it. Do not ask answered questions, reset the two completion attempts/three revision cycles, or re-create cleaned inputs.
 
 An unanswered gate waits; a rejected gate ends the run. With unchanged accepted content, finish only pending Plan/readback, batch, Case record, same report, learning, handoff, exit or post-exit TODO writes. Stop dependent work on actual business failures; auxiliary decision, learning and metrics errors follow their own continuation rules. On stop report the last successful step, changed files and unfinished work; no cross-artifact rollback.

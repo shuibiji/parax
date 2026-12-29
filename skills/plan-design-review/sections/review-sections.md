@@ -29,7 +29,7 @@ the current Plan, repository, and visual evidence. Below 8, perform the full pas
 reports this round's evidence and score; any new issue uses the full finding flow. For zero findings,
 name the actual screens, states, production files, and Plan fields examined before reporting no issue.
 
-On the visual path only, when a scored pass is below 7/10, ask once whether to show a 10/10 example. With consent, use the same host image backend and a complete dimension-specific brief to create `${TMPDIR:-/tmp}/parax-ideal-<dimension>.png`, using the kebab-case pass name. Read the actual image for the user. This temporary example creates no approval; only confirmed requirements enter the revision. Text-only or unavailable: describe improvements without offering generation.
+On the visual path only, when a scored pass is below 7/10, ask once whether to show a 10/10 example. With consent, use Codex `$imagegen` from Design Setup and a complete dimension-specific brief to create `${TMPDIR:-/tmp}/parax-ideal-<dimension>.png`, using the kebab-case pass name. Read the actual image for the user. This temporary example creates no approval; only confirmed requirements enter the revision. Text-only or unavailable: describe improvements without offering generation.
 
 After a standalone pass with findings, show its final result after the accepted changes and strict readback, and wait for feedback before the next pass. Reuse an explicit answer to continue on that final result. Zero findings: show evidence and continue. Inline: use the parent’s pass-end decision rules.
 
@@ -199,7 +199,7 @@ re-entering image generation.
 
 For this review's visual path, if important changes exist, use one AskUserQuestion:
 
-- **Regenerate**: use each screen’s final selected group directory and the host's image backend to create the updated
+- **Regenerate**: use each screen’s final selected group directory and Codex `$imagegen` from Design Setup to create the updated
   options. Complete image checks, Board feedback, summary confirmation, and strict approval again.
 - **Keep current mockups**: retain the approved images and directions, merging the confirmed final
   constraints not shown in those images into each record's Notes. Preserve still-valid constraints
@@ -264,7 +264,7 @@ rm -f -- "$APPROVED_MOCKUPS_INPUT"
 Include only implementation work from this review's final decisions. Replace the entire
 `Implementation Tasks` node; do not copy, append, or merge tasks from the incoming Plan or earlier
 phases. With no work from this review, use the zero-task input below even if the Plan already has
-tasks. Do not invent work for a finding that needs none. Image generation, Boards, feedback, and
+tasks. Image generation, Boards, feedback, and
 review reporting are not application implementation tasks.
 
 Synthesize findings into build-actionable semantic task records. Rejected and deferred
@@ -385,10 +385,6 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
 The project stores one ordered batch in `parax_phase_tasks`. Use the returned run ID for new and reused batches. A zero-task run stores only `empty-run` at order 0. Publication returns only the run ID; `read` returns `metadata.kind=phase-complete` and `task_count:0`.
-
-Show the user the task list and exact run ID from the strict result's `path` field. Priorities describe
-implementation work: P1 before release, P2 in the same branch, and P3 later TODO. They do not turn
-this informational design review into a Ship gate.
 
 ### Write Approved TODOs
 

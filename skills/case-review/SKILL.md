@@ -393,7 +393,7 @@ Use the formal requirements, applicable requirement and engineering failure mode
 approved mockups and actual tasks. Risks and current failures do not prescribe a desired `Then`.
 Keep each row's original `path` as its CASE key. Use the Plan's slug and the complete snapshot's
 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` mapping from
-`${PARAX_ROOT}/lib/services/plan.ts`. For each row, open the resolved PNG at the same row index.
+`${PARAX_ROOT}/lib/services/plan.ts`. Import `paraxStateRoot` from `${PARAX_ROOT}/lib/config/settings.ts`. For each row, open the resolved PNG at the same row index.
 When an image is unavailable, use confirmed textual constraints, report the missing visual evidence,
 and leave its original key in the association check.
 
@@ -464,7 +464,7 @@ changes that depend on that decision. Do not run the owning Skill.
 
 With explicit permission covering the correction and a clear, consistent formal source, reread
 the full current CASE. Preserve user edits and unaffected scenarios. Correct missing behavior,
-reversed expectations or ambiguity; split mixed behaviors and remove confirmed duplicates. For a
+reversed expectations or ambiguity; split mixed behaviors and remove confirmed duplicates and confirmed out-of-scope content. For a
 cancelled feature remove cases used solely by it, update shared cases and their visual markers,
 and keep the still-valid behaviors. Renumber and correct markers as needed within the authorization.
 Check the complete proposed body, all formal mockup associations and affected semantics before
@@ -503,13 +503,14 @@ saved changes and diagnostics without promising rollback.
 ## Resume and report
 
 On a same-run return, verify the retained exact Plan, CASE, review scope, permission, previous
-answers, completed checks and save results against the current files. Continue at the first
+answers, completed checks and save results against the current formal Plan and CASE. Continue at the first
 unfinished step. If the writer succeeded, complete only its outstanding readback and checks.
 If the write result is unknown, inspect actual content before deciding what remains. Show changes
 since the earlier read and recheck affected content under the existing authority; never overwrite
 it with an old conclusion. Missing required evidence: use NEEDS_CONTEXT and name the missing
 input. Missing permission: stay report-only or wait under the shared question rules. Report an
-unreadable input or invalid claimed result. Do not repeat answered questions, recreate consumed
+unreadable input or invalid claimed result. Stop work that depends on an invalid claimed result.
+Do not repeat answered questions, recreate consumed
 temporary inputs, or repeat successful learning writes. A new review starts from current sources.
 
 Deliver findings, actual scope, verified saved fixes, remaining issues and limits in this session.

@@ -165,7 +165,9 @@ for (const {host, self, command, text} of DOCUMENTS) {
         test("distinguishes revision saves from downstream validation and checks applicable coverage", () => {
             expect(body).toContain("`savePlanCase` calls `checkPlanCaseBody`");
             expect(body).toContain("all images approved in that revision");
-            expect(body).toContain("Case Review and downstream readers use");
+            expect(body).toContain("Plan Eng Review, Review and Autoplan");
+            expect(body).toContain("`readPlanCase` and `checkPlanCaseBody` directly with the working snapshot");
+            expect(body).toContain("Case Review and other CLI consumers use");
             const runtime = host === "codex" ? "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}" : "${PARAX_ROOT}";
             expect(body).toContain(`bun "${runtime}/bin/parax-case-validate.ts" <plan-or-case-body.md>`);
             expect(body).toContain("A formal `parax-plan://<slug>/<plan_key>` input checks its stored CASE against all approved images");

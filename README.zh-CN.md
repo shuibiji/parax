@@ -340,7 +340,7 @@ parax uninstall
 
 Uninstall 只删除能够证明归 ParaX 所有的目录、Skill 链接和 Hook 条目；不属于 ParaX 的 Hook、同名 Skill、marketplace 或 plugin 都会保留。ParaX 逐家核对运行时归属，保留 `~/.parax/runtimes/` 下的其他文件和升级备份，目录清空后才删除它。遇到符号链接或目录联接时跳过整个运行时目录。
 
-用 `parax uninstall --host agy` 只移除受管的 Antigravity 插件和运行时，保留其他宿主与共享状态。完整卸载会删除 `~/.parax/install` 和 ParaX 自己的启动器，即使指定 `--keep-state` 也会清理这两处。共享的 Bun 和 Git 源码目录都会保留。
+用 `parax uninstall --host agy` 只移除受管的 Antigravity 插件和运行时，保留其他宿主与共享状态。完整卸载会清理受管安装根（默认 `~/.parax/install`）和自有启动器，即使指定 `--keep-state` 也会清理。安装根混有其他内容时，只删除受管发行目录和 `current-version`。共享的 Bun 和 Git 源码目录都会保留。
 
 ## 检查与修复
 

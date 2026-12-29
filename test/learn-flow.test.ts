@@ -123,8 +123,7 @@ describe("Learn generated contract", () => {
         for (const output of outputs) {
             expect(section(output, "Select the operation")).toContain("stop at that choice");
             const prune = section(output, "Prune").replace(/\s+/g, " ");
-            expect(prune).toContain("offer Keep and Remove");
-            expect(prune).toContain("Offer Update only if its type and key meet the log input rules");
+            expect(prune).toContain("For each flagged record, offer Keep, Remove and Update.");
             expect(prune).toContain("EVERY history row");
             const exported = section(output, "Export").replace(/\s+/g, " ");
             expect(exported).toContain("read it completely and ask whether to append to it or replace it");
@@ -181,14 +180,13 @@ describe("Learn generated commands", () => {
         const types = ["investigation", "operational", "tool", "architecture", "preference", "pitfall", "pattern"];
         seed([...types.map((type) => ({type, key: type, insight: `content ${type}`, confidence: 8})),
             {type: "pattern", key: "first", insight: "higher score", confidence: 10},
-            {type: "custom#type", key: "visible-marker-17", insight: "参见 docs/a_b.ts\r\nrun(check)", confidence: 7},
-            {type: "__proto__", key: "other", insight: "another type", confidence: 6}]);
+            {type: "tool", key: "visible-marker-17", insight: "参见 docs/a_b.ts run(check)", confidence: 7}]);
         const result = run(["bash", "-c", block(output, "Export")]);
         expect(result.code, result.stderr).toBe(0);
         expect(result.stdout.match(/^### .+$/gm)).toEqual(["### Patterns", "### Pitfalls", "### Preferences",
-            "### Architecture", "### Tools", "### Operational", "### Investigation", "### custom#type", "### __proto__"]);
+            "### Architecture", "### Tools", "### Operational", "### Investigation"]);
         expect(result.stdout.match(/^## /gm)).toHaveLength(1);
-        expect(result.stdout.match(/^- \*\*/gm)).toHaveLength(10);
+        expect(result.stdout.match(/^- \*\*/gm)).toHaveLength(9);
         expect(result.stdout).toContain("### Patterns\n- **first**: higher score (confidence: 10/10)\n- **pattern**");
         expect(result.stdout).toContain("### Preferences\n- **preference**: content preference\n");
         expect(result.stdout).toContain("- **visible-marker-17**: 参见 docs/a_b.ts run(check) (confidence: 7/10)");

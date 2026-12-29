@@ -17,7 +17,7 @@ metadata:
 
 # /parax:upgrade
 
-Update the owned ParaX installation, preserve its recorded source, and explain the
+Update the owned ParaX installation, use its recorded source unless a release base is explicitly supplied, and explain the
 actual result. This works independently of Plan, CASE, design, review, or QA. The
 current business project and its artifacts are not upgrade targets, unless that
 project is itself the recorded ParaX Git source.
@@ -118,6 +118,9 @@ saved. Return to the original task without installing.
 
 ## Run the upgrade
 
+For a direct request with an explicit release base, append `--base-url "$REQUESTED_BASE_URL"`
+to the applicable upgrade command below, using the exact supplied URL. Never add it for inline upgrades.
+
 For an unpinned direct upgrade request or the user's explicit **Upgrade now** choice for
 this notification, run the production upgrader once (`parax upgrade`):
 
@@ -128,19 +131,19 @@ bun "${PARAX_ROOT}/bin/parax-upgrade.ts"
 The upgrader reads valid Setup ownership markers and actual package versions.
 Package identity is the name parax-skills; descriptions are not identity. All
 owned Runtime directories must agree on source and identity, but may have different
-versions, including the owned legacy Codex directory at `$HOME/.codex/skills/parax`.
-Include it even when a current Runtime also exists; an absent or unowned legacy
-directory is left alone, as in Setup Repair. Start from the lowest Runtime version, or the previous current-version
+versions. Only the three current Runtime locations are checked. Start from the
+lowest installed Runtime version, or the previous current-version
 pointer for an explicit release switch.
 Missing/invalid ownership or conflicting sources stop the operation.
 
-The production command preserves the recorded source:
+The production command keeps the recorded installation method:
 
 - `release`: `parax upgrade` moves forward only, using the latest release from the
   recorded release source. For an explicit version, the CLI is `parax upgrade --version <X.Y.Z>`.
   It can upgrade or downgrade, reusing a cached copy of the requested version offline.
   Setup Repair must succeed before activation. `--base-url <url>` selects the
-  release source for Repair and verification; Git rejects it.
+  release source for Repair and verification; successful Repair records that base in
+  `.parax-owned.json`. An early already-current return leaves the recorded base unchanged. Git rejects it.
 - `git`: `--version` is for release installs only. Git requires a clean source,
   its actual upstream, a fetch, and a verified fast-forward target. It does not
   stash, reset, discard work, or change upstream.
@@ -155,9 +158,9 @@ bun "${PARAX_ROOT}/bin/parax-upgrade.ts" --version "$REQUESTED_VERSION"
 Before mutation it backs up every owned Runtime directory and records any absent
 current destination. For AGY, it also backs up the owned plugin directory and
 refuses to overwrite a foreign plugin. Repair refreshes the plugin without
-changing its enablement. Verify the plugin name, ownership, and version. Setup Repair moves an owned legacy Codex installation to the
-current directory. Verify each host's current identity/version/source and removal
-of the owned legacy directory. Installation, Repair, or final verification failure
+changing its enablement. It verifies the plugin name, ownership, and version.
+It verifies each host's current identity/version/source.
+Installation, Repair, or final verification failure
 restores each original Runtime location and removes a current Runtime created by
 this attempt at an originally absent location. The same applies to the AGY plugin.
 Report whether restoration actually succeeded. Rollback covers only those Runtime
@@ -177,21 +180,23 @@ stop after its work finishes. This does not inspect or kill other projects' proc
 
 On upgrade, the command writes just-upgraded-from and clears last-update-check and
 update-snoozed under the state lock. On downgrade, it clears old notices without
-writing just-upgraded-from. Do not write these files again. Notification
+writing just-upgraded-from. Same-version Repair preserves all three files. Do not write these files again. Notification
 maintenance follows the verified installation. Notification failures warn and continue
 through backup cleanup, the actual installation result, and available release notes.
 Report the incomplete notification state without retrying or undoing the installation.
 Backup-cleanup warnings do not roll back the verified new Runtimes; report the
 retained paths.
 
-Consume the real exit code and exact result, not an incidental word like "success":
+Consume the real exit code and exact result. When stdin and stdout are both terminals, the CLI
+prints `ParaX <local> is already current (verified target: <remote>)`, `ParaX repaired at <version> using <source>`,
+`ParaX upgraded from <old> to <new> using <source>` or `ParaX downgraded from <old> to <new> using <source>`.
+Use that final message instead of expecting a machine receipt. Otherwise use the receipts below:
 
 - Nonzero, missing, or conflicting results: report the actual failure/state. Do not
   claim upgrade success or show **Show what's new**. Inline failure returns to the
   original task only if its required Runtime is actually usable; otherwise name
   that limitation. The user can retry later with an explicit `/parax:upgrade` request.
-- `PARAX_ALREADY_CURRENT <local> <remote>`: no switch is needed for the requested
-  target or forward-only update. Distinguish this from the release notification. Do not
+- `PARAX_ALREADY_CURRENT <local> <remote>`: no switch is needed for a forward-only update. Distinguish this from the release notification. Do not
   reinstall or claim every possible source is latest; finish below.
 - `PARAX_UPGRADE_OK <source> <old> <new>`: installation passed verification. Keep
   any notification or backup-cleanup warnings in the report. Source is `release` or `git`.
@@ -200,7 +205,7 @@ Consume the real exit code and exact result, not an incidental word like "succes
 ## Show what's new
 
 For same-version Repair, report the version and skip the change interval.
-On downgrade, report the switch from old to new. Only after a forward PARAX_UPGRADE_OK,
+On downgrade, report the switch from old to new. Only after a verified forward upgrade (terminal message or PARAX_UPGRADE_OK),
 read CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout.
 Prefer the updated calling host, otherwise another updated host
 (Claude: `$HOME/.parax/runtimes/claude`; Codex: `$HOME/.parax/runtimes/codex`; AGY: `$HOME/.parax/runtimes/agy`).

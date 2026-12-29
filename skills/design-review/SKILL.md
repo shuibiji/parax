@@ -330,7 +330,7 @@ If this skill includes an EXIT PLAN MODE GATE, follow its conditions before leav
 
 Review rendered behavior on a running real page. Static source inspection supports the audit but does
 not replace browser proof. A missing Plan is valid. If the user requests only a report, do not
-edit source. Source fixes and commits require separate authorization and a clean worktree.
+edit source. Source fixes and commits require separate authorization. Start source fixes only with a clean worktree.
 
 ## Prior Decisions
 
@@ -486,7 +486,8 @@ base URL before creating Scope, and use those page URLs for navigation. On the m
 a target, ask for the running URL.
 A start command must have a real
 readiness signal. Source fixes require a clean worktree and separate authorization; report-only
-skips source, test, CI and documentation writes, not the audit or report. A depth choice never
+skips source, test, CI and documentation writes unless separately authorized on a writable project
+(such as test bootstrap), not the audit or report. A depth choice never
 authorizes credentials, secret-bearing URLs, or destructive browser actions.
 
 ### Browser capability gate
@@ -603,7 +604,7 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" console
 bun "${PARAX_ROOT}/bin/parax-browser.ts" network
 ```
 
-Run the applicable dimensions in this order: First Impression, Design System Extraction,
+Run the applicable phases in this order: First Impression, Design System Extraction,
 Page-by-Page Visual Audit, Interaction Flow, Cross-Page Consistency, then Report, Scoring, and
 Regression. Check hierarchy, typography, color, spacing, layout, motion, accessibility, responsive
 states, loading/error/empty states, keyboard and pointer flows, Console errors, failed requests, and

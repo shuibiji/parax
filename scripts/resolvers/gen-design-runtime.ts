@@ -194,8 +194,8 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 \`{"id":"...","url":"...","sourceDir":"..."}\`. Retain the exact \`id\` as \`BOARD_ID\`,
 \`url\` as \`BOARD_URL\`, and verify \`sourceDir\` equals this directory. HTML alone is not publication.
 
-Successful publication replaces older Boards for this directory only after full validation. Other
-directories remain available. ${keepsDeclinedImage ? "In standalone PDR, capacity" : "Capacity"}, active-version conflicts, invalid discovery, and HTML or
+Successful publication replaces older Boards for this directory only after full validation. Active Boards in other directories remain available.
+At capacity the least recently used completed Board can be evicted. ${keepsDeclinedImage ? "In standalone PDR, capacity" : "Capacity"}, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
 ${keepsDeclinedImage
         ? `If the Board server cannot start, standalone PDR shows the images and collects the choice and feedback

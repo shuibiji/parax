@@ -52,7 +52,7 @@ describe("next-step recommendation chain", () => {
         expect(cases).toContain("Honor an existing explicit choice without asking again");
         expect(engineering).toContain("If no blockers or failed items remain and reviews are complete");
         expect(engineering).toContain("recommend `/parax:implement`. No mandatory Case rerun");
-        expect(engineering).toContain("If blockers remain without another applicable handoff, explain and end there");
+        expect(engineering).toContain("If blockers or failed items remain without another applicable handoff, explain and end there");
     });
 
     test("execution handoffs and Codex advice do not grant release clearance", () => {

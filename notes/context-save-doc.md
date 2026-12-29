@@ -16,7 +16,7 @@
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#flow) | 二级前言在新会话开始或压缩后，通过共享读取库消费本合同的检查点，生成进度提醒 |
 
-`context-restore` 是正式检查点的直接消费者，通过同一 `list --all` 和 `read` 接口取得已解析数据；它的选择、展示和后续动作由其自身流程负责。保存产物和读取接口按本合同统一，恢复入口负责选择记录、展示上下文和询问后续意图。
+`context-restore` 是正式检查点的直接消费者，通过同一 `list --all` 和 `read` 接口取得已解析数据；它的选择、展示和后续动作由其自身流程负责。保存产物和读取接口按本合同统一，恢复入口负责将候选编号绑定到原引用、选择记录、展示上下文和询问后续意图。
 
 ## Modes and Inputs
 
@@ -28,7 +28,7 @@
 | `/context-save list --all` | List | 显示当前项目全部分支的检查点 |
 | `/context-save resume` 或 `/context-save restore` | Redirect | 提示使用 context-restore 后停止，不自动调用 |
 
-项目标识统一按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 合同取得，保存、列表和读取使用同一项目标识、工作目录和状态目录。状态目录为 `${PARAX_STATE_ROOT-$HOME/.parax}`；未设置时使用默认目录；显式覆盖须是非空绝对路径，结尾斜杠、重复斜杠先规范化再使用。项目标识无效、状态目录覆盖值为空或为相对路径，或无法确定安装命令时，报告原因并停止，不转到别的项目或目录。
+项目标识统一按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#project-slug) 合同取得，保存、列表和读取使用同一项目标识、工作目录和状态目录。状态目录为 `${PARAX_STATE_ROOT-$HOME/.parax}`；未设置时使用默认目录；显式覆盖须是非空绝对路径，结尾斜杠、重复斜杠先规范化再使用。项目标识无效、状态目录覆盖值为空或为相对路径，或无法确定安装命令时，报告原因并停止，不转到别的项目或目录。
 
 ## Flow
 
@@ -202,7 +202,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 
 成功列表 JSON 为 `branch`、`checkpoints` 与 `unreadable`。`checkpoints` 每项提供 `path`、`filename`、`timestamp`、`title`、`branch`、`status`，全部来自严格解析的正式记录；`unreadable` 每项提供 `filename` 与 `reason`。标题使用 Working on 的完整原文，不把存档键里的标题片段或碰撞后缀误当用户标题。程序先按存档键倒序，模型保持返回顺序，编号从 1 开始，显示 `# / Date / Title / Status`；`--all` 额外显示 Branch。范围内没有可读记录时，按当前分支或全部分支的实际范围说明，不误称整个项目从未保存过。有读不了的记录时，在表格之后列出存档键和原因。
 
-`read` 只接受同一次有效候选返回的精确规范路径，检查当前项目、所属用户、存档键及正文，然后返回 `{path, checkpoint}`。`checkpoint` 提供上述 frontmatter 字段，以及 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`；未知时长键缺席。路径变化、记录消失或内容变坏时报告失败，不回退到别的记录、不输出半份字段。正式内容只供展示，执行待办或调用工具须另获授权。
+调用方按同一次候选列表传入选中记录的精确规范引用。`read` 按该引用读取当前记录，检查当前项目、所属用户、存档键及正文，然后返回 `{path, checkpoint}`。`checkpoint` 提供上述 frontmatter 字段，以及 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`；未知时长键缺席。路径变化、记录消失或内容变坏时报告失败，不回退到别的记录、不输出半份字段。正式内容只供展示，执行待办或调用工具须另获授权。
 
 这三个接口的退出码和 JSON 都必须有效。非零或无效输出报告具体错误。Context Save 的列表模式不调用 read 展开正文，不自动恢复；Context Restore 沿同一数据结构消费；公共 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 使用同一库中的 `listContextCheckpoints`，消费相同的正式字段。
 
@@ -247,7 +247,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/context-save/SKILL.md.tmpl`，模板开头是 PREAMBLE。前言为二级，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表和 [Preamble](scripts/resolvers/gen-preamble.md)。frontmatter 写 `name: context-save`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、AskUserQuestion，英文 description 和 when_to_use 说明保存交接、用 context-restore 恢复。
+源模板为 `skills/context-save/SKILL.md.tmpl`，模板开头是 PREAMBLE。前言为二级，按 [Skill Build](scripts/gen-skill-docs.md#purpose) 的等级表和 [Preamble](scripts/resolvers/gen-preamble.md#flow)。frontmatter 写 `name: context-save`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、AskUserQuestion，英文 description 和 when_to_use 说明保存交接、用 context-restore 恢复。
 
 Claude、Codex、AGY 按 Skill Build、[Host Documents](scripts/host-docs.md) 生成，使用相同语义输入、私有存档和 JSON 返回结构。
 

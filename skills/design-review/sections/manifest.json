@@ -1,5 +1,4 @@
 {
-  "$schema": "https://parax.dev/schemas/section-manifest.json",
   "skill": "design-review",
   "version": 1,
   "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
@@ -19,7 +18,7 @@
     {
       "id": "report-and-followup",
       "file": "report-and-followup.md",
-      "title": "Audit report, DESIGN proposal, and existing TODO update",
+      "title": "Audit report and existing TODO update",
       "trigger": "publishing the final audit and updating existing project TODOs"
     }
   ]

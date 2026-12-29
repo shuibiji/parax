@@ -10,7 +10,7 @@
 
 | Contract | Responsibility |
 |---|---|
-| [Freeze](freeze-doc.md) | 唯一项目边界、项目和状态目录定位、严格状态读取、clear 字段及各宿主会话生命周期 |
+| [Freeze 状态](freeze-doc.md#state-and-commands) 与[会话生命周期](freeze-doc.md#directory-and-lifecycle) | 唯一项目边界、项目和状态目录定位、严格状态读取、clear 字段及各宿主会话生命周期 |
 | [Skill Build](scripts/gen-skill-docs.md) | 无前言等级、模板展开、各宿主产物路径和构建失败 |
 | [Host Documents](scripts/host-docs.md) | 宿主调用名称、frontmatter、路径及 Codex 安全说明改写 |
 | [Careful](careful-doc.md) | 独立的命令检查与批准，Unfreeze 不解除它 |
@@ -42,7 +42,7 @@
   原生 Hook 未启用或未受信任 → 不作为解除前置条件，仍遵守本次 Bash 权限
   ├─ 当前项目、绝对状态目录或安装命令无法确定 → 停止并报告，不转用其他位置
   └─ 上下文明确 → 执行当前项目的 clear
-       ├─ 宿主拒绝执行或命令无法启动 → 报告未完成，不换工具直接删除
+       ├─ 宿主拒绝执行或命令无法启动 → 报告未完成，仅在上下文明确且允许检查时按原项目 read，不直接删除
        ├─ 项目目录缺席 → 直接返回 absent，不建目录、不改权限、不取锁
        └─ 项目目录存在 → 取得项目边界的文件事务锁
             ├─ 目录查询、加锁或删除失败 → 返回失败
@@ -56,7 +56,7 @@
             合法状态的删除失败 → 返回失败
        消费命令结果
          ├─ 非零、JSON 无效、字段矛盾或 path 不匹配 → 报告失败，不宣称解除
-         │    └─ 在已确定的同一上下文使用 read 确认当前状态
+         │    └─ 仅上下文明确且获准时在同一项目用 read 确认状态，否则报告状态未明
          │         ├─ 缺席 → 说明目前没有项目边界，不把失败的 clear 改判成功
          │         ├─ 存在合法边界 → 说明当前边界，不推断删除过程、不再次清除
          │         └─ 无法读取 → 说明状态无法确认，不承诺未改变或已回滚
@@ -76,7 +76,7 @@
 
 ## State and Commands
 
-唯一解除目标按 Freeze 合同：
+唯一解除目标按 [Freeze](freeze-doc.md#state-and-commands)：
 
 ```text
 $STATE_ROOT/projects/$SLUG/freeze-dir.txt
@@ -91,7 +91,7 @@ bun "${PARAX_ROOT}/bin/parax-freeze.ts" clear
 
 状态入口 `clearFreezeBoundary` 先检查项目目录，缺席即返回 absent；已有目录在锁内读取并删除状态项，删除成功即返回。清理不扫描历史临时文件，不清空项目目录或会话目录。`clear` 只操作固定状态项，不删除其中记载的目录及内容，不跟随状态文件符号链接删除目标；目录删除失败时保留错误。
 
-合法状态的格式按 Freeze 合同严格读取。空文件、非法编码、多行、非法边界格式、符号链接、非普通文件及读取错误均按状态异常处理。显式解除允许移除无法取得可信边界的状态项；删除成功才返回 corrupt。若删除状态项失败，例如实际为目录，报告失败，不扩大删除范围。原冻结目录失效不阻止清理固定状态项。
+合法状态的格式按 [Freeze](freeze-doc.md#state-and-commands) 严格读取。空文件、非法编码、多行、非法边界格式、符号链接、非普通文件及读取错误均按状态异常处理。显式解除允许移除无法取得可信边界的状态项；删除成功才返回 corrupt。若删除状态项失败，例如实际为目录，报告失败，不扩大删除范围。原冻结目录失效不阻止清理固定状态项。
 
 | removed | changed | boundary | Meaning |
 |---|---|---|---|
@@ -116,7 +116,7 @@ bun "${PARAX_ROOT}/bin/parax-freeze.ts" read
 
 Unfreeze 不以原生 Hook 是否启用、受信任或当前会话是否开启 Freeze 作为清理项目状态的前置条件，也不执行 Codex 或 AGY 的 activate。状态命令仍须遵守宿主对本次 Bash 调用的实际权限与其他检查；受阻就报告，不绕过。
 
-AGY 通过 `run_command` 在原项目执行相同的 `clear`，不传 `--confirmed-session`。执行受阻或结果无效时保留失败，允许检查时按原上下文调用 `read`。`PreToolUse(write_file|edit_file)` 继续核对已有的会话标记和项目边界。边界缺席返回 `allow`，检查异常仍返回 `deny`；不会解除 Careful。`SessionStart` 只清理超过七天未使用的其他会话，规则见 [Freeze](freeze-doc.md#agy-activation)。
+AGY 通过 `run_command` 在原项目执行相同的 `clear`，不传 `--confirmed-session`。执行受阻或结果无效时保留失败，允许检查时按原上下文调用 `read`。`PreToolUse(write_file|edit_file)` 继续核对已有的会话标记和项目边界。边界缺席返回 `allow`，检查异常仍返回 `deny`；不会解除 Careful。受管会话跳过 `SessionStart` 清理，其他会话只清理超过七天未使用的其他会话，见 [Careful](careful-doc.md#agy-activation)。
 
 Claude 只保留已由 Freeze Skill 挂载的本会话 Edit/Write Hook；Codex 保留原生 Hook 注册和本会话已有的 freeze 记录。没有会话范围时不会因为 Unfreeze 创建它。正常检查在项目边界缺席时不追加目录限制，但原生检查故障、会话记录错误、宿主权限及 Careful 仍按各自规则处理。
 

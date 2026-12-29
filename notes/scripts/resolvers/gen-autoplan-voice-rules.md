@@ -12,16 +12,15 @@
 
 - audit：复核记录随 [Autoplan 的 Batch Review Input](../../autoplan-doc.md#batch-review-input) 批量事务一起写入，两个 voice 对象按各阶段实际复核结果填写 `status`（`clean` 或 `issues_found`）、`host`、`agent`、`source` 和共识计数。两个对象的 `<agent>` 都取 Phase 0.5 的回执原值，来源按实际结果写 `<agent>+subagent`、`<agent>-only`、`subagent-only` 或 `unavailable`；没有预检回执时省略 `agent`；可用意见少于两份时两数均为 0，不从缺席的表取数。
 
-`FRAGMENTS` 提供三家宿主共用的八个静态片段：
+`FRAGMENTS` 提供三家宿主共用的七个静态片段：
 
 - classification：每项决定都要分类。Mechanical 只有一个明显正确的答案，直接定。Taste 包括各有取舍的可行方案、涉及 3 至 5 个受影响文件或范围还拿不准的提议，以及有理由的不同意见。不改用户方向的 Taste 自动定，在最终关口说明推荐；要改变方向的只提建议，获接受前保留原要求。两路都建议对用户定下的前提、范围或方案作同一项改动（合并、拆分、增加或删除）时，归为 User Challenge，由用户在最终关口决定。在该关口说明原方向、改动建议、实际来源和理由、可能遗漏之处及判断错的代价。用户原方向是默认选择；若两路都指出安全或可行性风险，在最终关口明确说明，由用户决定。
-- phase-order：阶段顺序一行：开始 → 外部复核预检→ 需求评审 → 适用时的设计评审 → Case → 工程评审 → 最终关口。
-- user-challenge-trigger：对用户既定方向的同一项具体改动，两路都推荐才触发 User Challenge；只有一路推荐的改动按偏好取舍处理。涉及改变用户既定方向时，只提出推荐，最终关口接受前保留原要求。
-- eng-architecture-override：架构方案优先选清楚、容易理解的做法；不改变用户方向的不同看法记为偏好取舍；两路都推荐对用户既定方向作同一项改动时，该改动才记为 User Challenge；只有一路推荐的改动记为偏好取舍。涉及改变用户既定方向时，只提出推荐，最终关口接受前保留原要求。
+- phase-order：阶段顺序一行：开始 → 外部复核预检 → 需求评审 → 适用时的设计评审 → Case → 工程评审 → 最终关口。
+- eng-architecture-override：架构优先清晰直接的方案，有理由且不改变用户方向的异议记为偏好取舍。
 - outside-skip：三家宿主跳过独立需求评审的 `## Phase 5: Outside Voice` 和独立工程评审的 Outside Voice 独立挑战段，这两个阶段各自运行 Autoplan 复核，只用本阶段实际可用的意见。设计通过 [Design Runtime](gen-design-runtime.md#purpose) 的 Autoplan 分支使用父级预检和前序需求发现，Case 沿自己的复核路径执行。
 - verification：最终关口前逐阶段核对实际产物：需求评审的前提评估、十一项检查的发现（适用项没有发现问题时，简述查了什么，以及为什么判断没有问题）、不在范围和已有内容；无 UI 时记录跳过设计；有 UI 时核对七项检查和实际视觉状态，核对已采用设计图的引用和说明；涉及改变用户既定方向的候选图，在最终关口获用户接受前仍是建议，仅有文字或图片不可用时说明限制；按 `CASE_FILE` 的正式引用核对已保存并复核的完整 CASE 记录、对当前 Plan 的覆盖和适用的图片关联；工程评审的架构发现、测试缺口决定、不在范围和已有内容、实际测试清单编号 `TEST_PLAN_FILE`；最后核对 Plan、CASE、实际存在的批准图、适用的阶段任务和清单彼此一致。复核结果按实际来源核对：需求和工程阶段保留实际外审来源、可用意见及限制，两份意见都可用才核对共识表；适用设计核对已有七项检查对照表及真实来源和降级。
 - final-summary：决定总数及三类各多少；每个 User Challenge 的原方向、建议及实际来源、理由、可能遗漏、错了的代价；每个偏好取舍写明推荐及理由；有其他可行方案时说明其影响，未找到其他可行方案时，原方案有已知限制才说明；自动决定数；各阶段结果和实际复核来源，Case 列出已保存并复核的正式记录引用 `parax-case://<slug>/<plan_key>` 及复核限制。需求和工程阶段只摘要实际取得的意见并注明来源与限制；两份意见都可用才报告一致数（需求 5 项、工程 6 项），否则共识为 N/A。无 UI 只报设计跳过；有 UI 时展示七项检查的实际结果、视觉状态、复核来源和限制。
-- important-gates：有争议的前提和所有 User Challenge 都留到唯一的最终业务关口，中途不另加前提确认；加载进来的 Skill 里其余业务提问都按三类决定处理，采用设计图若不改变用户既定方向，按偏好取舍自动决定并在最终关口展示；若会改变既定方向，按 user-challenge-trigger 区分 Taste 和 User Challenge，在最终关口获用户接受前保留原要求。隐私和实际外部动作的授权按 [Autoplan](../../autoplan-doc.md#decisions-and-audit) 引用的所属公共权限规则执行。
+- important-gates：有争议的前提和所有 User Challenge 都留到唯一的最终业务关口，中途不另加前提确认；加载进来的 Skill 里其余业务提问都按三类决定处理，采用设计图若不改变用户既定方向，按偏好取舍自动决定并在最终关口展示；若会改变既定方向，按 classification 区分 Taste 和 User Challenge，在最终关口获用户接受前保留原要求。隐私和实际外部动作的授权按 [Autoplan](../../autoplan-doc.md#decisions-and-audit) 引用的所属公共权限规则执行。
 
 ## Flow
 
@@ -49,7 +48,7 @@ Case → 实际用例准备、保存检查及反证 → 按当前宿主的 Case 
 | 缺失或未知片段 | 失败 | 抛错，禁止原型链取值 | 空、未知、constructor、__proto__ |
 | 三个规划片段 | 复用共享协议 | 一次 preflight，后续 pass 复用目标 | 三家宿主分别核对 |
 | audit | 填入当前宿主 | `planningFragment` 使用 `ctx.hostName` | 核对审计来源和身份 |
-| 八个静态片段 | 选共享文本，内容见上文各片段 | classification、phase-order、user-challenge-trigger、eng-architecture-override、outside-skip、verification、final-summary、important-gates | 逐片段构建 |
+| 七个静态片段 | 选共享文本，内容见上文各片段 | classification、phase-order、eng-architecture-override、outside-skip、verification、final-summary、important-gates | 逐片段构建 |
 | User Challenge、争议前提或涉及用户既定方向的 Taste | 保留原要求，最终接受前只提出推荐 | 交唯一最终业务关口；其余业务提问按三类决定自动处理 | 三家宿主文字断言；单路不提前采用方向变更 |
 | 隐私和实际外部动作授权 | 按所属公共权限规则执行 | 引用 Autoplan 的权限边界，不作为业务提问自动决定 | 真实授权与图片 Taste 决定分开 |
 | 阶段与复核时机 | 片段描述四阶段，主审深度不缩减 | 需求和工程主体检查前复核；需求没有失败模式、工程没有新代码路径时，接受对应表由原 writer 移除的结果；工程使用本轮 Case 主审交接的完整 CASE，没有合法交接时只暂停依赖它的工程和发布步骤；有 UI 时，各宿主在视觉结束后经原设计入口复核再做七项检查；Case 在实际用例准备和反证后、完整主审前使用自己的复核生成器 | Case 保留宿主降级和完整主审的文字断言 |

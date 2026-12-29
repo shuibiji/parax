@@ -340,7 +340,7 @@ function agentMain(argv: readonly string[]): number {
         agent = target === undefined && route ? resolveExternalAgent(host, route.target) : parsed.agent;
         if (disabled) {
             return send({
-                reason: "external_reviews disabled; re-enable: parax config set external_reviews enabled (explicit /codex bypasses)",
+                reason: "external_reviews disabled; re-enable: parax config set external_reviews enabled (explicit invocation bypasses)",
             });
         }
         if (!parsed.ok) {

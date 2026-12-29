@@ -580,7 +580,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -620,7 +620,7 @@ fields for this run. If an optional field is `null`, it has no content. Do not r
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining phase.
 
-Immediately prepare the one complete business revision:
+Use the selected snapshot to check the problem statement against this task. Reuse the default selection check if already done. Then prepare the one complete business revision:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
@@ -718,9 +718,9 @@ Design-related TODOs
 
 UI scope includes new or changed screens, pages, forms, navigation, visual components, frontend
 frameworks, design-system tokens/component contracts, responsive behavior, and anything that changes
-what users see, click, enter, wait for, recover from, or complete. Backend/API/infrastructure/internal
-refactors, frontend edits with no user-visible effect, and internal build/test/logging changes have
-no UI scope. Cite the Plan passages, production files, and visible behavior before classifying.
+what users see, click, enter, wait for, recover from, or complete. Only if none of these apply, exclude
+backend/API/infrastructure/internal refactors, frontend edits with no user-visible effect, and
+internal build/test/logging changes. Cite the Plan passages, production files, and visible behavior before classifying.
 
 Compare the confirmed scope in this snapshot with `PLAN_SNAPSHOT.approvedMockups`. For affected records, reuse the explicit decision to keep, change Notes, or remove; if it does not settle an affected reference, resolve it under this invocation’s decision rules. If cancellation is unconfirmed or the Plan still conflicts, return the specific conflict to its requirement owner. Do not publish conflicting references or pass them to Case as synchronized.
 
@@ -884,8 +884,8 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 `{"id":"...","url":"...","sourceDir":"..."}`. Retain the exact `id` as `BOARD_ID`,
 `url` as `BOARD_URL`, and verify `sourceDir` equals this directory. HTML alone is not publication.
 
-Successful publication replaces older Boards for this directory only after full validation. Other
-directories remain available. In standalone PDR, capacity, active-version conflicts, invalid discovery, and HTML or
+Successful publication replaces older Boards for this directory only after full validation. Active Boards in other directories remain available.
+At capacity the least recently used completed Board can be evicted. In standalone PDR, capacity, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
 If the Board server cannot start, standalone PDR shows the images and collects the choice and feedback
 in chat with AskUserQuestion. If only the Board step fails inside Autoplan, report the error and continue
@@ -1178,7 +1178,7 @@ At Phase 1, read the entire Section but execute only its Phase 1 route. Full exe
 
 ## Section self-check
 
-After the Section's Handoff, confirm that Claude read the generated `sections/review-sections.md`
+Standalone only: after the Section's Handoff, confirm that Claude read the generated `sections/review-sections.md`
 pointed to by the index, or that Codex or AGY executed the same inline Section. Verify Phase 4–6 ran in
 order; every pass has current evidence, Passes 1–6 have initial/final scores and Pass 7 has resolved/deferred counts; each finding had its own question;
 applicable TODO decisions finished inside the corresponding pass; and the post-pass ran only once
@@ -1219,6 +1219,6 @@ After the gate and actual exit from restricted Plan Mode, save each permission-d
 Resume the first unfinished step for the same project, branch and Plan; inline resumes in the original Autoplan run. Follow the shared blocks for their own receipts and recovery. Report `NEEDS_CONTEXT` with the missing path, decision or evidence.
 
 1. **Business revision:** use the original `PLAN_TEMP` and strict snapshot. After a successful writer, finish its readback before continuing the current pass. Keep answered decisions; required design changes and final approvals need explicit confirmation in standalone mode.
-2. **Final group choice:** use each group's retained approval and PNG. If only the final group is undecided, settle it in the original feedback conversation (inline: parent Taste), without regenerating or approving again.
+2. **Final group choice:** use each group’s retained approval and PNG. If the approval was saved but its receipt is missing, run `approval read` from **Confirm and Save Approval** on that directory. Verify the label, feedback, screen and PNG. If only the final group is undecided, settle it in the original feedback conversation (inline: parent Taste), without regenerating or approving again.
 3. **No-UI reference publication:** finish `read-published`, compare the complete mockup list, show the Plan reference and explain CASE and engineering/QA impacts. Stop without design completion artifacts.
 4. **Permission-deferred TODO:** after actual exit, resume the original Add with its `sourceKey`; keep successful receipts and report the outcome of each remaining item.

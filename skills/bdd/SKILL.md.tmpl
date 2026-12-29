@@ -63,8 +63,9 @@ permanent identity across runs. Example headings and steps inside Markdown fence
 strings do not count as real scenarios or coverage.
 
 When Plan Case Review saves a revision, `savePlanCase` calls `checkPlanCaseBody` to check the
-structure and associations for all images approved in that revision. Case Review and downstream
-readers use `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" <plan-or-case-body.md>`. A formal
+structure and associations for all images approved in that revision. Plan Eng Review, Review and Autoplan
+use `readPlanCase` and `checkPlanCaseBody` directly with the working snapshot. Case Review
+and other CLI consumers use `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" <plan-or-case-body.md>`. A formal
 `parax-plan://<slug>/<plan_key>` input checks its stored CASE against all approved images; a body input checks structure and the
 markers themselves. Semantic quality remains LLM-judged: verify the title, abstraction level,
 observable Then, and actual requirements.

@@ -16,7 +16,7 @@
 | [Host Documents](scripts/host-docs.md) | 调用名称、frontmatter、安装路径和 Codex 安全 Hook 说明的改写 |
 | [Careful](careful-doc.md) | Bash 危险命令检查与批准；不替代 Freeze 的编辑边界 |
 
-`unfreeze` 是同一项目边界的显式删除入口，通过 `parax-freeze.ts clear` 接线。
+[Unfreeze](unfreeze-doc.md#state-and-commands) 是同一项目边界的显式删除入口，通过 `parax-freeze.ts clear` 接线。
 
 ## Inputs and Outputs
 
@@ -40,11 +40,10 @@
 
 进入 Freeze（独立运行）
   ├─ 原生 Hook 未启用、未获所需信任或挂载失败 → 停止，不宣称已启用
-  ├─ 项目标识非法或推导失败、状态根为非空相对路径或读写位置不一致 → 停止，不写入别处
   └─ 按实际宿主建立当前会话范围
        ├─ Claude → 宿主加载 Skill frontmatter 的 Edit/Write Hook
        │    ├─ 宿主报告挂载不可用 → 停止
-       │    └─ 本会话挂载就绪 → 取得用户目录
+       │    └─ 本会话挂载就绪 → 取得用户目录后推导项目
        ├─ AGY → 询问和 set 前独立调用 activate → run_command 检查会话、项目与状态目录
        │    ├─ 成功写入 freeze → overwrite.CommandLine 追加会话参数 → CLI 核对本次回执 → 取得用户目录
        │    └─ 身份、写入、执行或确认失败 → 停止，不设置项目边界
@@ -64,7 +63,8 @@
   ├─ 有目录选项 → 用宿主提问工具让用户选择，工具缺失或失败就停止
   ├─ 需要自由输入路径 → interactive 用纯文本询问并等待；spawned 直接停止
   ├─ 用户取消或未回答 → 停止，不改变项目边界
-  └─ 已经给出或选定目录 → 校验输入
+  └─ 已经给出或选定目录 → 校验输入与本宿主的项目、状态目录
+       ├─ 项目标识非法、推导失败、状态根为非空相对路径或读写位置不一致 → 停止，不写入别处
        ├─ 空值、纯空白、不存在、非目录、无法表示或解析为文件系统根目录
        │    └─ 报错停止，原边界保持不变
        ├─ 项目或状态目录与本次上下文不一致 → 报错停止
@@ -104,7 +104,7 @@
                           ├─ 全部在边界内或等于边界 → PASS，AGY 返回 allow
                           └─ 任一越界 → 拒绝整个编辑，不执行部分补丁
             状态文件作为编辑目标 → 使用相同包含规则
-            拒绝之后 → 说明原因，由用户重新 Freeze 或 Unfreeze；保留拒绝结果
+            拒绝之后 → 说明原因，interactive 询问是否重新 Freeze 或 Unfreeze，spawned 报告后停止；保留拒绝结果
 
 边界与会话变化
   ├─ 再次 Freeze → 按本宿主重新进入设置流程；Codex、AGY 启用幂等
@@ -134,7 +134,7 @@
 
 ### Claude Activation
 
-Claude 直接采用 Skill 级原生挂载：`skills/freeze/SKILL.md.tmpl` 的 frontmatter 分别声明 `PreToolUse(Edit)`、`PreToolUse(Write)`，两项均调用安装后的 `hooks/claude/freeze-hook`。挂载来源是本 Skill，生效范围由宿主管理；本会话加载 Freeze 后才参与编辑检查，未加载 Freeze 的其他会话不因项目文件存在而受限。
+Claude 直接采用 Skill 级原生挂载：`skills/freeze/SKILL.md.tmpl` 的 frontmatter 分别声明 `PreToolUse(Edit)`、`PreToolUse(Write)`，两项均调用安装后的 `hooks/claude/freeze-hook`（Windows 用 `.cmd` 包装器）。挂载来源是本 Skill，生效范围由宿主管理；本会话加载 Freeze 后才参与编辑检查，未加载 Freeze 的其他会话不因项目文件存在而受限。
 
 这是 Claude 的唯一 Freeze 检查挂载点。进入 Skill 即由宿主建立其会话作用域，随后取得用户目录；Claude 的设置流程直接使用 set/read/clear。原生挂载未就绪、被禁用、未获所需信任或宿主报告加载失败时，停止并说明实际原因。挂载状态以本次宿主反馈为准。
 
@@ -236,7 +236,7 @@ set/read/clear 只有退出零且 JSON、字段类型、状态路径和边界值
 
 ### Event and Input
 
-检查发生在受保护工具执行前。解析完整 JSON 和实际工具输入类型，不从原始文本用正则截取 JSON 字段。Codex 先分发规范的 activate 请求，其余非编辑事件不追加 Freeze 限制，并沿其他安全检查自身的规则处理。Claude 的执行资格来自本 Skill 的原生会话挂载；Codex 按真实 session_id 读取本会话记录，未启用时不读取项目边界。无法解析输入、无法可靠识别事件、会话记录损坏或发生可捕获的检查错误时，输出有效拒绝并说明原因。
+检查发生在受保护工具执行前。解析完整 JSON 和实际工具输入类型，不从原始文本用正则截取 JSON 字段。Codex 先分发规范的 activate 请求，其余非编辑事件不追加 Freeze 限制，并沿其他安全检查自身的规则处理。AGY 按 `conversationId` 核对当前会话标记，有效时更新活跃时间并读取项目边界，标记缺席则略过。Claude 的执行资格来自本 Skill 的原生会话挂载；Codex 按真实 session_id 读取本会话记录，未启用时不读取项目边界。无法解析输入、无法可靠识别事件、会话记录损坏或发生可捕获的检查错误时，输出有效拒绝并说明原因。
 
 当前会话已启用且项目边界有效时，Claude 的 `Write`、`Edit` 必须有非空字符串 `file_path`。合法非编辑事件无需 `file_path`；已知编辑事件缺少目标或字段类型错误必须拒绝。
 
@@ -278,7 +278,7 @@ Codex 的拒绝形状：
 { "decision": "block", "reason": "<specific reason>" }
 ```
 
-Claude 拒绝使用 `[freeze]`。Codex 用 `[freeze]` 报告确定越界，`[parax]` 报告共享入口或检查失败。包装器启动或运行失败写 stderr 并退出 2；SessionEnd 清理失败写 stderr 并退出 1。拒绝后说明原因，请用户选择其他边界或显式 Unfreeze。Careful 批准与 Bash 权限均不改变用户选定的范围。
+Claude 包装器故障返回 `[freeze]` deny，退出 0。AGY 越界及包装器故障返回 `[freeze]` deny，检查异常返回 `[parax]` deny，均退出 0。Codex 用 `[freeze]` 报告确定越界，`[parax]` 报告共享入口或检查失败。Codex 包装器启动或运行失败写 stderr 并退出 2；SessionEnd 清理失败写 stderr 并退出 1。拒绝后说明原因，spawned 报告后停止，interactive 请用户选择其他边界或显式 Unfreeze。Careful 批准与 Bash 权限均不改变用户选定的范围。
 
 ## Branches
 
@@ -297,7 +297,7 @@ Claude 拒绝使用 `[freeze]`。Codex 用 `[freeze]` 报告确定越界，`[par
 | Codex 重复启用同一会话 | 幂等确认 | 原子写入同一固定记录 | 会话记录仍是同一份 |
 | 已明确目录或有目录选项 | 已有路径直接使用；有选项时由用户选择 | 选择题用宿主工具，工具失败就停止 | 使用用户确定的准确目录 |
 | 需要自由输入路径 | `interactive` 用纯文本询问并等待，`spawned` 停止 | 后者不在聊天中提问，也不设置边界 | 已有边界在用户回答前保持不变 |
-| 项目推导失败 | 停止启用、设置、读取或解除 | 拒绝推导失败的 `unknown` | 显式 `unknown` 可正常设置、读取和解除 |
+| 项目推导失败 | 停止启用、设置、读取或解除 | 拒绝推导失败的 `unknown`，interactive 询问明确标识，spawned 报告后停止 | 显式 `unknown` 可正常设置、读取和解除 |
 | 取消、未回答或无法取得回答 | 停止设置 | 不调用 set 改边界 | 项目边界保持取消前的内容或缺席状态，会话作用域按自身规则保留 |
 | 非法项目、状态根为非空相对路径或读写位置不一致 | 报错停止 | 不转用另一个项目或状态目录 | writer 与 reader 使用同一个绝对状态目录 |
 | 目录空白、不存在、非目录、无法表示或解析为文件系统根目录（含 Windows 盘符根目录） | 报错，不发布 | `set` 校验输入并解析物理路径 | 原边界保持不变 |
@@ -307,7 +307,7 @@ Claude 拒绝使用 `[freeze]`。Codex 用 `[freeze]` 报告确定越界，`[par
 | 输入解析失败或事件范围无法确定 | 拒绝 | 宿主能识别的拒绝 JSON | 没有把解析错误当 PASS |
 | 规范启用请求之外的合法非编辑事件 | 不追加 Freeze 编辑限制 | 由该工具及其他检查自己处理 | 不把缺少文件字段的非编辑事件误判越界 |
 | Codex、AGY 本会话记录真正缺席 | 视为未启用 | 不读取项目边界，Freeze 不追加限制 | 会话启用独立于其他会话与项目文件 |
-| Codex 会话记录损坏、非普通文件、符号链接或不可读 | 拒绝编辑 | 严格读取本会话记录并返回准确错误 | 不把记录错误当成未启用 |
+| Codex 或 AGY 会话记录损坏、非普通文件、符号链接或不可读 | 拒绝编辑 | 严格读取本会话记录并返回准确错误 | 不把记录错误当成未启用 |
 | 已启用会话但项目状态缺席 | 不追加目录限制 | 严格读取返回缺席 | 不混同读失败和缺席 |
 | 已启用会话的状态错误或物理边界无法确认 | 拒绝 | 保留准确错误 | 空文件、符号链接、非法编码、失效边界等均不放行 |
 | 编辑目标缺失、类型错误或补丁目标不完整 | 拒绝整个调用 | 完整解析工具输入及全部目标 | 整份补丁拒绝 |
@@ -331,7 +331,7 @@ Claude 拒绝使用 `[freeze]`。Codex 用 `[freeze]` 报告确定越界，`[par
 
 ## Build and Runtime Wiring
 
-Claude 的 Freeze 检查由本 Skill frontmatter 声明并随本会话生效。生成后的两项 Edit/Write 命令均定位安装后的 `hooks/claude/freeze-hook`，由 TS 调用共享边界策略。Claude 正文对应“原生 Skill 挂载 → 取得目录 → set → 结果说明”，Unfreeze 对应“clear → 当前会话 Hook 因边界缺席不限制”。
+Claude 的 Freeze 检查由本 Skill frontmatter 声明并随本会话生效。生成后的两项 Edit/Write 命令均定位安装后的 `hooks/claude/freeze-hook`（Windows 用 `.cmd` 包装器），由 TS 调用共享边界策略。Claude 正文对应“原生 Skill 挂载 → 取得目录 → set → 结果说明”，Unfreeze 对应“clear → 当前会话 Hook 因边界缺席不限制”。
 
 Codex 通过原生注册安装同步 `PreToolUse(Bash|apply_patch)` 和 `SessionEnd`，处理器为 `hooks/codex/safety-hook`。实际编辑输入的 `tool_name` 为 `apply_patch`，Bash 与补丁都从 `tool_input.command` 读取。其正文对应“activate → 当前原生确认 → 取得目录 → set → 结果说明”，不会把 Claude frontmatter 当作 Codex 的 Hook 注册入口。
 

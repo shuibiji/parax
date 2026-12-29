@@ -35,7 +35,7 @@ describe("Plan Skill publication wiring", () => {
 
     test("publishes accepted Plan fields only after approval", () => {
         const text = template().replace(/\s+/g, " ");
-        const approval = text.indexOf("Ask for one final decision through AskUserQuestion");
+        const approval = text.indexOf("Ask for one final decision using the host's choice tool");
         const publication = text.indexOf("parax-plan.ts\" publish");
         expect(text).toContain("serialize the accepted complete Plan fields as one JSON string");
         expect(text).toContain("parax-plan.ts\" publish");

@@ -1,8 +1,8 @@
 <!-- AUTO-GENERATED from design-html/sections/preview-and-finalize.md.tmpl — do not edit directly -->
 ## Render, refine and save
 
-Preview the separate staged file. For standalone HTML use the inline command's returned `targetPath`;
-for a component compile and render it with the installed package. Use the actual preview address.
+Preview the separate staged file. For standalone HTML use the returned `targetPath` after successful inlining
+or the staged HTML with module imports on CDN fallback. For a component compile and render it with the installed package. Use the actual preview address.
 When automated inspection is available, wait for fonts and layout. At 375, 768, 1024 and 1440 inspect
 screenshots, Console, network, DOM and accessibility. Exercise the primary action, focus, labels,
 states and navigation. Check measured lines, height, wrapping, overflow, dark mode and reduced motion.

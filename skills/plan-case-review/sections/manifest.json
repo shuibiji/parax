@@ -1,5 +1,4 @@
 {
-  "$schema": "https://parax.dev/schemas/section-manifest.json",
   "skill": "plan-case-review",
   "version": 1,
   "sections": [

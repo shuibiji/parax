@@ -28,8 +28,10 @@ function expectOrder(text: string, markers: string[]): void {
 
 test("scope choice precedes the four sections and accepted reductions are staged", () => {
     expect(entry.slice(0, entry.indexOf("\n---", 3))).not.toContain("  - Edit");
+    const engineering = readFileSync(join(directory, "SKILL.md.tmpl"), "utf8");
+    expect(engineering).toContain("AskUserQuestion on Claude, `ask_question` on AGY or `request_user_input` on Codex");
     expectOrder(entry, ["## Capture Decisions", "prepare-revision", 'read-revision "$PLAN_TEMP"', "## Step 0: Scope Challenge", "more than 8 files", "more than 2 new classes or services",
-        "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "SCOPE_REDUCED", "FULL_REVIEW", "sections/review-sections.md"]);
+        "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", 'update-base "$PLAN_TEMP"', 'read-revision "$PLAN_TEMP"', "SCOPE_REDUCED", "FULL_REVIEW", "sections/review-sections.md"]);
 });
 
 test("standalone CASE validation uses the staged snapshot and inline tasks exist before handoff", () => {
@@ -42,7 +44,7 @@ test("standalone CASE validation uses the staged snapshot and inline tasks exist
     expect(inline.match(/checkPlanCaseBody\(/g)).toHaveLength(1);
     expect(inline).toContain("checkPlanCaseBody(caseBody, PLAN_SNAPSHOT.approvedMockups.map(m => m.path))");
     expect(inline).not.toMatch(/parax-case-validate|checkCaseVisualTargets/);
-    expectOrder(entry, ["const {readPlanCase}", "const {checkPlanCaseBody}", "checkPlanCaseBody(found.body, snapshot.approvedMockups.map"]);
+    expectOrder(entry, ["const {readPlanCase, checkPlanCaseBody}", "const found = readPlanCase(", "checkPlanCaseBody(found.body, snapshot.approvedMockups.map"]);
     expectOrder(section, ['replace-tasks', 'read-revision "$PLAN_TEMP"', `printf '%s\\n' "$PLAN_SNAPSHOT"`, 'PLAN_ENG_REVIEW_TASKS_INPUT', 'publish-revision "$PLAN_FILE" "$PLAN_TEMP"']);
 });
 
@@ -57,14 +59,14 @@ test("managed Engineering returns decisions and publishes its own tagged phase a
 });
 
 test("the checklist follows the coverage diagram before performance and the outside opinion", () => {
-    expectOrder(section, ["### 1. Architecture", "### 2. Code Quality", "### 3. Tests", "COVERAGE", "QUALITY", 'parax-test-plan.ts" write --source eng-review', "TEST_PLAN_FILE", "Prompt/LLM changes", "### 4. Performance", "## Required Outputs"]);
+    expectOrder(section, ["### 1. Architecture", "### 2. Code Quality", "### 3. Tests", "COVERAGE", "QUALITY", 'parax-test-plan.ts" write --source eng-review', "TEST_PLAN_FILE", "Prompt/LLM changes", "### 4. Performance", "## Outside Voice — Independent Challenge", "## Required Outputs"]);
 });
 
 test("Codex inlines Tests and requests one standalone outside opinion", () => {
     const output = buildExternalSkill(getHostConfig("codex"), "plan-eng-review", join(directory, "SKILL.md.tmpl"), join(directory, "../.."));
     const body = output.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
     expectOrder(body, ["## Step 0: Scope Challenge", "more than 2 new classes or services",
-        "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Required Outputs"]);
+        "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Outside Voice — Independent Challenge", "## Required Outputs"]);
     expectOrder(body, ["## Outside Voice — Independent Challenge", '--host codex run review --agent "$REVIEW_AGENT"', "fresh Codex subagent", "## Required Outputs"]);
     expect(body).not.toMatch(/(?:with|use) `?Write`?\b/i);
     expect(body).not.toContain("- Outside voice:");

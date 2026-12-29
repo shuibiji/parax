@@ -79,7 +79,7 @@ List the existing formal Plans for this project:
 bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?
 ```
 
-Show each `PLAN_CANDIDATE` reference, title and Problem Statement in the returned order, newest key first.
+Show each `PLAN_CANDIDATE` reference, title and Problem Statement in the returned order, newest timestamp first.
 Show nothing for `NO_PLAN`. To inspect one, use `parax-plan.ts read-published "<exact-plan-ref>"`.
 Report an invalid formal Plan; do not treat it as absent.
 
@@ -149,8 +149,9 @@ Do not return a source list without explaining its effect on this Plan.
 
 If first-principles reasoning shows that the conventional approach does not hold here, say so explicitly:
 the usual practice rests on an assumption, the evidence from this discussion shows that assumption does
-not hold here, and state what follows from that. When there is no such finding, say that the conventional
-approach holds here. A premise contradicting that conclusion needs stronger evidence.
+not hold here, and state what follows from that. Say the conventional approach holds here only when supported.
+If the search yields no suitable precedent, report that gap and leave the premise open. A premise
+contradicting an established conclusion needs stronger evidence.
 
 ---
 

@@ -12,7 +12,7 @@
 
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
-| [/plan](plan-doc.md#formal-plan)、[/design-consultation](design-consultation-doc.md#consultation-system) | /design-shotgun | 正式 Plan 背景、项目最上层的 DESIGN.md；Plan reader / system check | 只采用适用 Plan 背景；无候选、全部不相关或全部不采用时继续独立探索；消费根规范与同一快照的设计约束；选定 Approved Mockups 行时读准确 PNG |
+| [/plan](plan-doc.md#formal-plan)、[/design-consultation](design-consultation-doc.md#consultation-system) | /design-shotgun | 正式 Plan 背景、项目最上层的 DESIGN.md；Plan reader / system check | 只采用适用 Plan 背景；无候选、全部不相关或全部不采用时继续独立探索；消费根规范与同一快照的设计约束；选定 Approved Mockups 行时保留原键，解析后读本地 PNG |
 | 已选设计目录 | /design-shotgun | 目录中当前的 `variant-<LABEL>.png` | Revisit 直接读图，不要求目录有批准记录，不宣称恢复旧轮次 |
 | 当前项目已有批准记录 | /design-shotgun | 项目库 `approval`；公共 `approval list` | 展示前读历史候选摘要；概念前最多采用十份严格结果作为偏好背景 |
 | /design-shotgun | [Consultation](design-consultation-doc.md#consultation-workflow) 和 Shotgun | 项目库 `taste`；`taste show` | 本 Skill 按公共规则处理已确认拒绝或本轮批准的适用偏好写入；Consultation 和 PDR 只读 |
@@ -60,15 +60,15 @@ Entry → prior learnings → existing public image capability check only / brow
   → approval list → first five candidates
        empty list → choose an input without history candidates
        candidates → show returned rows → keep the user's chosen input or offer new / improve / Revisit
-       discovery error → discard partial paths; individual read error → skip only that candidate; keep other inputs
+       list failure → report the error and continue without history; damaged row → report the warning and skip that row
 Input choice:
   ├─ new / improve:
-  │    complete context / brief already supplied → reuse; read any additional unread path the user explicitly supplied under its input rule; if the user selected an Approved Mockups row from the existing Plan snapshot as a visual reference, read its exact PNG only if unread this run and apply the image and the row’s direction and notes to the relevant brief → Taste
+  │    complete context / brief already supplied → reuse; read any additional unread path the user explicitly supplied under its input rule; if the user selected an Approved Mockups row from the existing Plan snapshot as a visual reference, keep its original key and resolve the local PNG before reading it if unread this run and apply the image and the row’s direction and notes to the relevant brief → Taste
   │    missing context → project/system context + optional Plan background
   │         exact background path → strict read; otherwise parax-plan.ts list → read-published
   │         relevant content → prefill; none / all irrelevant / all declined → continue without Plan background
           discovery error → discard partial paths; read error → skip that background, keep other valid inputs
-          selected Plan mockup → read its exact PNG with direction and notes; failure stops use of that image
+          selected Plan mockup → keep the original key, resolve and read the local PNG with direction and notes; failure stops use of that image
   │         → five context items and variant count (default 3, up to 8; max two clarification rounds)
   │    → public Taste / reuse up to ten prior approval records
   │         no records → continue with returned Taste and current context
@@ -88,7 +88,7 @@ Input choice:
        regenerate → confirm reference use and briefs → new / improve generation path
 public feedback / confirmed rejection Taste → final approval → public Taste handling / consume applicable results
   ├─ invoked by another skill → learning → return strict approval / exact directory and PNG / confirmed feedback / direction / constraints
-  └─ standalone → A: refine approved PNG and direction with current constraints and requested changes / recommend HTML / C: use the exact Plan already authorized for writeback or list readable project Plans for the user to select the target; verify the full list in the revision, publish and verify it in that Plan / done
+  └─ standalone → A: refine approved PNG and direction with current constraints and requested changes / recommend HTML / C: use the exact Plan already authorized for writeback or list candidate summaries and strictly read the selected Plan; verify the full list in the revision, publish and verify it in that Plan / done
        no applicable writeback target → retain approved images, report no writeback, recommend Plan
        C writeback changes behavior / interaction / visual constraints → explain CASE / prior engineering impact and give manual advice
        C error → report writeback status, keep approved images → learning and handoff
@@ -100,11 +100,11 @@ public feedback / confirmed rejection Taste → final approval → public Taste 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 长期决定 | 适用长期决定形成时按当前权限和公共规则记录，随后返回当前步骤 | 入口载入 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md#design-decisions)；新决定、改口、不适用和失败按公共规则 | 无 Plan 也按同一适用范围即时处理 |
-| 入口选择 | 展示历史候选后仍保留新探索、准确原图改进和 Revisit 三路；已明确的输入直接沿用 | 按更新时间降序展示 `approval list` 前五项 | 无候选照常选输入；枚举错弃本次部分路径，单项错跳过该项，均报告原错并保留其他输入 |
+| 入口选择 | 展示历史候选后仍保留新探索、准确原图改进和 Revisit 三路；已明确的输入直接沿用 | 按更新时间降序展示 `approval list` 前五项 | 无候选照常选输入；列表失败则无历史继续，单条损坏按告警略过，均报告原错并保留其他输入 |
 | 上下文 | 已有完整上下文与设计说明时直接复用，仅按原规则补读用户明确另给的未读路径，再进入偏好步骤；缺项时收集五项上下文和方案数量（默认三张，重要页面最多八张），最多两轮补问后明示假设 | 使用调用方已给信息，或由项目、系统和适用的可选 Plan 内容预填；不确定或冲突的内容在原有补问中澄清 | 沿用已有明确确认，生成前仍补齐所缺的输入、数量和费用决定 |
 | 可选 Plan 背景 | 只采用相关内容；无候选、全部不相关或全部不采用时继续独立探索 | 明确背景路径直接 read-published；收集上下文时未指定路径才沿用 Formal Plan 规范发现并逐份严格读取 | 不把背景路径当已确定的写入目标，不把文件名或时间当相关性证明 |
-| Plan 背景或已选图片 | 可选背景读错报告并略过；选定某一行时实际读图 | 明确背景路径失败不另选；枚举失败弃部分路径；单份读错保留其余有效快照 | 从同一快照取选定行的 PNG、方向及约束；选定 PNG 读错只停依赖该图的步骤 |
-| 偏好与概念 | 应用入口 UX 规则；采用可用 Taste 及最多十份批准背景 | 与入口候选重叠的沿用本轮严格结果；枚举或单份读取出错只略过受影响资料 | 两种历史用途各按原上限；无记录照常形成概念；只在未固定的设计元素上区分方案，过于相似时重做较弱项 |
+| Plan 背景或已选图片 | 可选背景读错报告并略过；选定某一行时实际读图 | 明确背景路径失败不另选；枚举失败弃部分路径；单份读错保留其余有效快照 | 保留同一快照选定行的原键，解析本地 PNG，采用该行方向及约束；选定 PNG 读错只停依赖该图的步骤 |
+| 偏好与概念 | 应用入口 UX 规则；采用可用 Taste 及最多十份批准背景 | 复用入口列表；单条损坏按告警略过，列表失败报告原错并无历史继续 | 两种历史用途各按原上限；无记录照常形成概念；只在未固定的设计元素上区分方案，过于相似时重做较弱项 |
 | 概念调整 | 修改概念最多两轮；也可增减方案 | 更新完整列表和 briefs 后重新确认 | 达到轮数上限仍需用户批准生成后才花费图片额度 |
 | 原图获取 | 概念与 briefs 确认后、生成前，取得运行页面真实截图或用户准确图片 | 用截图返回的 `path` 复制到 `current.png`；与生成目标重合的输入先留副本；实际分析写入每个已确认的完整 brief，分析改变已确认选择时重新确认改变的 brief | 实际读取像素，失败不采用旧同名文件 |
 | 原图缺失 | 提供准确图、切换到新探索并按已确认文字 briefs 出图、只保留文字并跳过出图，或停止 | 停在原图输入，保留已确认上下文与 briefs | 不声称已完成截图分析 |
@@ -113,7 +113,7 @@ public feedback / confirmed rejection Taste → final approval → public Taste 
 | 生成及更换原图 | 上下文、概念、数量／费用、完整 briefs、准确目录和原标签列表确认后执行公共生成检查（原图改进还需原图分析写入 briefs），复用本轮成功的能力检查 | 重生沿同一输入分析，同日原路径写入按公共规则覆盖原图；明确换图则重读重确认；检查后先展示实际图片再开 Board | current.png 不进比较列表、批准和 Plan；不拿旧失败图片作本轮结果 |
 | 批准与 Taste | 完成公共 Taste 处理并消费适用实际结果后，按调用方式收尾 | 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 使用公共允许的跳过长期偏好写入结果；成功结果不被后续失败撤销或重复写 |
 | 调用方返回 | 向调用方交回已有批准结果 | 适用 Learning 处理后，返回严格批准、准确目录和 PNG、确认反馈、方向与仍有效约束 | 不进入独立四选项，不因此写回 Plan |
-| 结尾选择 | 独立运行时选择迭代、推荐 HTML、写回 Plan 或结束 | A 用准确获批 PNG、确认方向、仍有效约束和本次修改要求迭代；C 沿用用户已授权写回的准确 Plan，否则列出项目可读候选供用户选定目标 | 不把背景或默认候选当作写回授权，不重问已有决定 |
+| 结尾选择 | 独立运行时选择迭代、推荐 HTML、写回 Plan 或结束 | A 用准确获批 PNG、确认方向、仍有效约束和本次修改要求迭代；C 沿用用户已授权写回的准确 Plan，否则列出候选摘要，选定目标后严格读取 | 不把背景或默认候选当作写回授权，不重问已有决定 |
 | Plan output affects earlier reviews | 写回改变行为或设计约束时说明旧用例、工程结论的影响 | 按手动链给适用建议 | 只说明影响，Case 与工程评审由用户按建议运行 |
 | Plan 写回 | 保留其他 screen，替换或确认移除后写完整列表 | 准确 Plan → 唯一修订 → replace-mockups → 核对工作稿完整列表 → 发布并核对正式路径和完整列表 | 失败只停写回，交付已批准图及真实写回状态 |
 | 写回目标缺失 | 保留已批准图片，说明未写回并推荐 /parax:plan | 只在选择 C 后检查准确正式 Plan；无目标不进入修订 | 图片保留，如实说明未写回 |
@@ -123,11 +123,11 @@ public feedback / confirmed rejection Taste → final approval → public Taste 
 
 ```text
 长期决定 → 适用长期决定形成时按当前权限和公共规则记录，随后返回当前步骤
-入口选择 → 查本项目经验 → 入口展开 UX 规则 → 发现最多五个候选并在展示前逐份严格读批准 → 已明确的输入直接沿用，否则在新探索、准确原图改进或 Revisit 中选择；无候选继续选择其他输入，发现失败弃部分路径，单项读错只略过该项；报告原错，继续其他输入
+入口选择 → 查本项目经验 → 入口展开 UX 规则 → 运行一次 `approval list`，展示前五个候选 → 已明确的输入直接沿用，否则在新探索、准确原图改进或 Revisit 中选择；无候选继续选择其他输入，列表失败则无历史继续，单条损坏按告警略过；报告原错，继续其他输入
 上下文 → 已有完整上下文与设计说明则复用，仅按原规则补读用户明确另给的未读路径，再进入偏好步骤；缺项时用适用资料预填五项上下文并询问方案数量（默认三张，最多八张），最多两轮补问后明示假设；沿用已有明确确认，生成前补齐所缺决定
 可选 Plan 背景 → 明确背景路径直接严格读；收集上下文时未指定路径才规范发现并逐份严格读 → 只用相关内容；无候选、全部不相关或全部不采用时继续独立探索
-Plan 背景或已选图片 → 可选背景报错只略过受影响资料；选择 Plan 图片则从同一快照取准确 PNG、方向和约束 → 读图，失败只停该图的使用
-偏好与概念 → 应用入口 UX 规则；结合可用 Taste 和最多十份严格批准结果，重叠项沿用；无记录或可选读取失败时继续用其余资料形成概念，只在未固定的元素上拉开差异
+Plan 背景或已选图片 → 可选背景报错只略过受影响资料；选择 Plan 图片则保留快照原键，解析本地 PNG，采用该行方向和约束 → 读图，失败只停该图的使用
+偏好与概念 → 应用入口 UX 规则；结合可用 Taste 和同一列表中最多十份批准结果；无记录或可选读取失败时继续用其余资料形成概念，只在未固定的元素上拉开差异
 概念调整 → 修改概念最多两轮；也可增减方案
 原图获取 → 概念与 briefs 确认后、生成前，取得运行页面真实截图或用户准确图片；分析写入已确认的完整 brief，改变已确认选择时重新确认
 原图缺失 → 提供准确图、切换到新探索并按已确认文字 briefs 出图、只保留文字并跳过出图，或停止
@@ -136,7 +136,7 @@ Revisit 后再生成 → 先确认参考用途及完整 briefs
 生成及更换原图 → 上下文、概念、数量／费用、完整 briefs、准确目录和原标签列表确认后执行公共生成检查（原图改进还需原图分析写入 briefs），复用本轮成功的能力检查；同日原路径写入覆盖原图
 批准与 Taste → 完成公共 Taste 处理并消费适用实际结果后，按调用方式收尾
 调用方返回 → 适用 Learning 处理后交回严格批准、准确目录和 PNG、确认反馈、方向与仍有效约束，不进入独立四选项或写回 Plan
-结尾选择 → 独立运行时选择沿获批 PNG、方向和仍有效约束按本次反馈迭代、推荐 HTML、写回 Plan 或结束；C 沿用已授权的准确写回路径，缺目标时列出项目可读候选供用户选定
+结尾选择 → 独立运行时选择沿获批 PNG、方向和仍有效约束按本次反馈迭代、推荐 HTML、写回 Plan 或结束；C 沿用已授权的准确写回路径，缺目标时列出项目候选摘要，选定后严格读取
 Plan output affects earlier reviews → 写回改变行为或设计约束时说明影响，按手动链给适用建议
 Plan 写回 → 保留其他 screen，替换或确认移除后写完整列表，核对修订后发布并核对正式目标和全表；失败只停写回，保留交付
 写回目标缺失 → 保留已批准图片，说明未写回并推荐 /parax:plan
@@ -149,7 +149,7 @@ Plan 写回 → 保留其他 screen，替换或确认移除后写完整列表，
 
 入口执行共享前言，再按 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 展开 `{{PRIOR_LEARNINGS}}`，然后只执行 `DESIGN_CAPABILITY` 检查图片能力。随后在入口调用已有 `bun "${PARAX_ROOT}/bin/parax-browser.ts" status`，保留 `available` 与 `reason` 供原图步骤使用；读取 `PRIOR_DECISIONS`（读法与[Prior Decisions](scripts/resolvers/gen-prior-decisions.md)相同），并在历史会话或输入选择之前展开现有 `UX_PRINCIPLES`，再区分新的视觉探索、以原图为依据的改进，以及 Existing Design Inputs 中的 Revisit。三者都可独立运行，也可使用调用方提供的输入。新探索或原图改进已有完整上下文和设计说明时，直接复用，仅在用户明确另给尚未读取的准确路径时按该输入的原规则补读，然后进入偏好步骤；已有明确确认继续使用，生成前仍补齐所缺的概念、数量、费用和完整 briefs 确认。需要收集上下文时，先取得五项内容：谁使用、要完成的任务、当前实现、进入和离开页面的用户流、空/加载/错误/长内容等边界状态。读取现有页面与组件、通过 `system check` 消费项目最上层的 `DESIGN.md`，并按下述方式读取可选的 [正式 Plan](plan-doc.md#formal-plan) 背景。已有资料预填，并在同一个上下文问题中询问方案数量（默认三张，重要页面最多八张）；补问最多两轮，随后明示仍未确认的假设；准确输入、生成数量和费用确认仍是生成前必需的决定。默认遵守既有系统，用户明确同意的偏离进入所有相关 briefs。
 
-可选 Plan 背景沿用 [Formal Plan](plan-doc.md#formal-plan) 的项目归属与正式引用规则。需要补读用户或上游给出的准确背景路径时，直接调用现有 `parax-plan.ts read-published` 严格读取该路径，不重新搜索；收集上下文时，没有准确背景引用才用 `parax-plan.ts list` 取得 `PLAN_CANDIDATE`，逐份 `read-published`。从各自完整快照判断相关性，将适用内容预填五项上下文，不把文件名、分支、时间或 mtime 当作相关性证明。不确定或相互矛盾的背景留给原有上下文补问，不自动合并冲突要求。根规范由 `system check` 提供；所用 Plan 严格快照中的 `proposedDesign`、`approvedDesignDirection` 按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md#purpose) 的 consumer 规则读取。即使上下文已齐，用户选定 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 某行作视觉参考时，也须用本轮实际读到的该行准确 `path` 的 PNG，将画面及其 `direction`、`notes` 用在相关 brief；读图失败报告原错，只停依赖该图的步骤。没有候选、全部不相关或用户全部不采用时，直接根据当前项目资料和用户需求继续独立视觉探索。
+可选 Plan 背景沿用 [Formal Plan](plan-doc.md#formal-plan) 的项目归属与正式引用规则。需要补读用户或上游给出的准确背景路径时，直接调用现有 `parax-plan.ts read-published` 严格读取该路径，不重新搜索；收集上下文时，没有准确背景引用才用 `parax-plan.ts list` 取得 `PLAN_CANDIDATE`，逐份 `read-published`。从各自完整快照判断相关性，将适用内容预填五项上下文，不把文件名、分支、时间或 mtime 当作相关性证明。不确定或相互矛盾的背景留给原有上下文补问，不自动合并冲突要求。根规范由 `system check` 提供；所用 Plan 严格快照中的 `proposedDesign`、`approvedDesignDirection` 按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md#purpose) 的 consumer 规则读取。即使上下文已齐，用户选定 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 某行作视觉参考时，保留 `row.path` 原键（绝对路径、项目相对键或资产 ID）。本轮未读时，用 `lib/services/plan.ts` 的 `mockupPaths(stateRoot, slug, [row.path])` 解析本地路径并打开 PNG，将画面及其 `direction`、`notes` 用在相关 brief；读图失败报告原错，只停依赖该图的步骤。没有候选、全部不相关或用户全部不采用时，直接根据当前项目资料和用户需求继续独立视觉探索。
 
 可选 Plan 背景查询出错时报告路径和原错。枚举失败就弃用这次部分路径；单份严格读取失败就略过该份，继续其余候选；明确背景路径读错时不另选。保留已有有效资料，直接需求还缺什么就沿原上下文问题补什么。背景快照不授权改 Plan；只有结尾选择 C 后才按 [Approved Result and Plan Writeback](#shotgun-publication) 确定准确写入目标。
 
@@ -211,7 +211,7 @@ Design Shotgun 完成本轮图片批准和公共 Taste 处理，并消费适用�
 
 独立运行的结尾选择使用一次 AskUserQuestion，提供四个选项：A 继续迭代，用准确的获批 PNG、确认的方向、仍有效的约束和本次具体修改要求细化该方案（原图改进仍保留已确认的原图分析），回到公共生成和 Board 流程，最终提交后另发新板并使用新 ID 和 URL，未结束的板仍按原 URL 重载，再完成反馈确认和批准；B 推荐 `/parax:design-html`；C 写回用户选定的准确正式 Plan；D 结束。用户已授权将本轮结果写回某一准确路径时，直接沿用该决定进入 C。选 C 时若只给了写回意愿，就只补写回目标，不再问是否写回。
 
-C 使用 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md#flow) 的 `explicit` 模式：已授权准确写回路径就严格读取该路径；尚未指定路径就走列出项目候选的分支，展示可读正式 Plan 的准确路径和 Problem Statement，让用户选定。背景路径和默认发现的首项都不自动成为写回目标；仅将用户为本次写回选定的准确路径作为 `PLAN_FILE`，消费该路径通过 `read-published` 取得的完整 `PLAN_SNAPSHOT`；没有适用正式 Plan 时，保留已批准图片，说明本次没有写回并推荐先运行 `/parax:plan`。取得准确目标及严格快照后，依次 `prepare-revision` 并保留返回路径、`read-revision`，再使用 `replace-mockups "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT"`。输入结构直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)，提供保留、替换或经确认移除后的完整最终列表。它消费最新严格 Plan 快照，不用仅含本次图片的局部列表覆盖其他 screen；写后用 `read-revision` 核对准确 `PLAN_TEMP` 及完整 `approvedMockups` 与预期列表一致，再 `publish-revision`。用 `read-published` 核对准确 `PLAN_FILE` 和同一完整列表后，才报告写回完成。查询目标、准备修订、写入、发布或回读失败时，报告原错和写回状态，只停写回；保留批准图，继续适用的 Learning 和交付。选择 B、D 或完成 C 后执行本轮适用的 Learning 处理，再交付准确产物路径；选择 A 回到当前视觉流程继续。
+C 使用 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md#flow) 的 `explicit` 模式：已授权准确写回路径就严格读取该路径；尚未指定路径就走列出项目候选的分支，展示候选引用、标题和问题摘要，让用户选定后再严格读取。背景路径和默认发现的首项都不自动成为写回目标；仅将用户为本次写回选定的准确路径作为 `PLAN_FILE`，消费该路径通过 `read-published` 取得的完整 `PLAN_SNAPSHOT`；没有适用正式 Plan 时，保留已批准图片，说明本次没有写回并推荐先运行 `/parax:plan`。取得准确目标及严格快照后，依次 `prepare-revision` 并保留返回路径、`read-revision`，再使用 `replace-mockups "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT"`。输入结构直接引用 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)，提供保留、替换或经确认移除后的完整最终列表。它消费最新严格 Plan 快照，不用仅含本次图片的局部列表覆盖其他 screen；写后用 `read-revision` 核对准确 `PLAN_TEMP` 及完整 `approvedMockups` 与预期列表一致，再 `publish-revision`。用 `read-published` 核对准确 `PLAN_FILE` 和同一完整列表后，才报告写回完成。查询目标、准备修订、写入、发布或回读失败时，报告原错和写回状态，只停写回；保留批准图，继续适用的 Learning 和交付。选择 B、D 或完成 C 后执行本轮适用的 Learning 处理，再交付准确产物路径；选择 A 回到当前视觉流程继续。
 
 获准写回若改变已有流程、交互或视觉约束，交接时说明对同一 Plan 的 CASE 和旧工程结论的实际影响，按 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow) 给适用建议。只发布本入口获准的完整图片列表。
 
@@ -221,7 +221,7 @@ C 使用 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md#
 
 Taste 的结构、算法、命令、读写、确认和失败规则由 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 及其正式依赖负责。
 
-概念形成前用 `taste show` 读取偏好，并按 [Existing Designs](#shotgun-existing) 的范围和顺序取最多十份项目批准记录 作为选择与反馈背景。复用入口的 `approval list` 结果。枚举或单份读取出错沿用同节的处理；`taste show` 失败时报告原错，略过该档案，用可用的批准背景与当前约束继续。
+概念形成前用 `taste show` 读取偏好，并按 [Existing Designs](#shotgun-existing) 的范围和顺序取最多十份项目批准记录作为选择与反馈背景。复用入口的 `approval list` 结果。列表失败或单条损坏沿用同节的处理；`taste show` 失败时报告原错，略过该档案，用可用的批准背景与当前约束继续。
 
 公共反馈过程按真实确认处理拒绝；收到最终批准回执后，有确认理由时用 `taste show --reason` 只读核对完整偏好档案，按返回的 `conflicts` 处理冲突。概念阶段展示的每维前三项只作背景。是否更新长期偏好按 [Design Runtime](scripts/resolvers/gen-design-runtime.md#purpose) 的冲突确认与失败规则处理，当前明确选择继续生效；读取旧输入不冒充本轮新的批准。
 
@@ -253,4 +253,4 @@ Taste 的结构、算法、命令、读写、确认和失败规则由 [Design Ru
 
 公共工具自身验证直接引用 [Contract Dependencies](#dynamic-contracts) 的 Tests。
 
-本 Skill 验证自己的接线与业务：入口仅查图片能力，完整输入确认后才生成检查并复用本轮成功的能力检查；图片与浏览器能力分别取得真实结果；UX 规则在历史会话或输入选择前展开，新探索、原图改进和 Revisit 均使用，概念阶段不重复展开；复用调用方已给的完整上下文与设计说明，仅按原规则补读用户明确另给的未读路径；收集时用适用资料预填五项上下文、同一问题询问方案数量及最多两轮补问；可选 Plan 背景无候选、全部不相关或全部不采用时继续独立探索，明确背景路径直接严格读取且不重新搜索，枚举失败弃该次部分路径、单份读错只略过该份；选定 Plan 图按该行路径实际读取并采用方向及约束；结尾 C 直接沿用已授权写回的准确路径，缺目标时列出项目可读候选供用户选定，严格快照来自该路径，背景或默认候选不自动成为写入目标；五个选择候选与最多十份只读批准背景用途分开；历史候选逐份严格读取后展示，三路入口均保留，已明确的输入不重问，无候选或无批准背景记录时正常继续，可选发现或读取失败只略过受影响资料，五份和十份中重叠的有效结果沿用；准确目录和图片列表进入公共步骤；明确选定的 Revisit 目录直接读取当前方案 PNG，无须历史批准记录；原图在概念与 briefs 确认后、生成前截取或读取，真实分析进入已确认的完整 brief，分析改变已确认选择时重新确认；获取、读取或分析失败时停在原图输入，由用户补图、切换到新探索并按已确认文字 briefs 出图、只保留文字并跳过出图，或停止；同日原路径重新生成覆盖原图，已引用这些路径的 Plan 看到新内容；概念在有效约束和已准偏离内只用可变元素拉开差异，修改最多两轮并确认数量；视觉结果和适用 Taste 处理结果的真实消费，包括公共允许的跳过长期偏好写入结果；首次 Revisit 不生成且不重复生成确认；Board 前展示实际保留图片；调用方返回与独立结尾四个选择分别收尾，A 从准确获批图和本次修改要求继续；仅经批准且有准确正式目标时写回 Plan，保留其他 screen，无目标不伪造写回；写回确实改变行为、交互或视觉约束时说明 CASE 和旧工程结论的实际影响，只给手动建议；C 核对修订及正式目标的完整列表，失败不挡图片交付；同轮从首个未完成步骤继续，受限写入与已保存回执分开，实际退出后按原权限与决定续做。
+本 Skill 验证自己的接线与业务：入口仅查图片能力，完整输入确认后才生成检查并复用本轮成功的能力检查；图片与浏览器能力分别取得真实结果；UX 规则在历史会话或输入选择前展开，新探索、原图改进和 Revisit 均使用，概念阶段不重复展开；复用调用方已给的完整上下文与设计说明，仅按原规则补读用户明确另给的未读路径；收集时用适用资料预填五项上下文、同一问题询问方案数量及最多两轮补问；可选 Plan 背景无候选、全部不相关或全部不采用时继续独立探索，明确背景路径直接严格读取且不重新搜索，枚举失败弃该次部分路径、单份读错只略过该份；选定 Plan 图保留原键，解析并读取本地 PNG 并采用方向及约束；结尾 C 直接沿用已授权写回的准确路径，缺目标时列出项目候选摘要，选定后严格读取，严格快照来自该路径，背景或默认候选不自动成为写入目标；五个选择候选与最多十份只读批准背景用途分开；一次 `approval list` 取前五项展示，三路入口均保留，已明确的输入不重问，无候选或无批准背景记录时正常继续，单条损坏按告警略过，列表失败报告原错并无历史继续，Taste 复用同一列表取最多十项；准确目录和图片列表进入公共步骤；明确选定的 Revisit 目录直接读取当前方案 PNG，无须历史批准记录；原图在概念与 briefs 确认后、生成前截取或读取，真实分析进入已确认的完整 brief，分析改变已确认选择时重新确认；获取、读取或分析失败时停在原图输入，由用户补图、切换到新探索并按已确认文字 briefs 出图、只保留文字并跳过出图，或停止；同日原路径重新生成覆盖原图，已引用这些路径的 Plan 看到新内容；概念在有效约束和已准偏离内只用可变元素拉开差异，修改最多两轮并确认数量；视觉结果和适用 Taste 处理结果的真实消费，包括公共允许的跳过长期偏好写入结果；首次 Revisit 不生成且不重复生成确认；Board 前展示实际保留图片；调用方返回与独立结尾四个选择分别收尾，A 从准确获批图和本次修改要求继续；仅经批准且有准确正式目标时写回 Plan，保留其他 screen，无目标不伪造写回；写回确实改变行为、交互或视觉约束时说明 CASE 和旧工程结论的实际影响，只给手动建议；C 核对修订及正式目标的完整列表，失败不挡图片交付；同轮从首个未完成步骤继续，受限写入与已保存回执分开，实际退出后按原权限与决定续做。

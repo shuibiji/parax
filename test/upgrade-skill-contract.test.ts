@@ -105,7 +105,8 @@ describe("Upgrade entry contract", () => {
         expect(prose).toContain("staleRecovered");
         expect(prose).toContain("without force/restart");
         expect(prose).toContain("only those Runtime directories");
-        expect(prose).toContain("including the owned legacy Codex directory");
+        expect(prose).toContain("Only the three current Runtime locations are checked");
+        expect(prose).toContain('append `--base-url "$REQUESTED_BASE_URL"` to the applicable upgrade command below');
         expect(prose).toContain("Backup-cleanup warnings do not roll back");
         expect(prose).toContain("PARAX_UPGRADE_OK <source> <old> <new>");
         expect(prose).toContain("CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout");
@@ -118,7 +119,7 @@ describe("Upgrade entry contract", () => {
         expect(prose).toContain("For a standalone invocation, finish after");
         expect(prose).toContain("For same-version Repair, report the version and skip the change interval.");
         expect(prose).toContain("On downgrade, report the switch from old to new");
-        expect(prose).toContain("Only after a forward PARAX_UPGRADE_OK, read CHANGELOG.md");
+        expect(prose).toContain("Only after a verified forward upgrade (terminal message or PARAX_UPGRADE_OK), read CHANGELOG.md");
     });
 
     test.each([SOURCE, PRODUCT])("leaves the completed-change notice with the preamble", (text) => {

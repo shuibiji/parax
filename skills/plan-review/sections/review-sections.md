@@ -20,7 +20,7 @@ Draw the entire system with new and existing component boundaries, dependencies 
 
 ### 2. Error & Rescue
 
-Build a table per fallible method, service or path: failure and exception class, whether rescued, response, user-visible result and test. Flag catch-alls, swallowed errors and generic logs without operation, argument and request context. Identify appropriate backoff, visible degradation or rethrow with context; specify the missing response for each gap. For Expansion include chaos scenarios; for Selective include them for accepted additions; for Hold map all applicable paths; for Reduction focus on critical paths. Distinguish malformed output, empty response, invalid JSON and refusal for model calls.
+Build a table per new fallible method, service or path: failure and exception class, whether rescued, response, user-visible result and test. Flag catch-alls, swallowed errors and generic logs without operation, argument and request context. Identify appropriate backoff, visible degradation or rethrow with context; specify the missing response for each gap. For Expansion include chaos scenarios; for Selective include them for accepted additions; for Hold map all applicable paths; for Reduction focus on critical paths. Distinguish malformed output, empty response, invalid JSON and refusal for model calls.
 
 ### 3. Security
 
@@ -28,11 +28,11 @@ Check new interfaces, parameters, paths and jobs; input validation for missing, 
 
 ### 4. Data Flow & Interaction
 
-Diagram `input -> validate -> transform -> persist -> output` with missing, empty, wrong type, oversized, exception, timeout, memory, duplicate key, lock, stale, partial and encoding paths. State how each is handled and tested. Check repeat submissions, stale tokens, deploy-time submits, navigation, slow network, retries in flight, changing pages of results, zero or large result sets, partially completed jobs, duplicate jobs and backlog. Give a correction for each unhandled case.
+For each new data path, diagram `input -> validate -> transform -> persist -> output` with missing, empty, wrong type, oversized, exception, timeout, memory, duplicate key, conflict, lock, stale, partial and encoding paths. State how each is handled and tested. Check repeat submissions, stale tokens, deploy-time submits, navigation, slow network, retries in flight, changing pages of results, zero or large result sets, partially completed jobs, duplicate jobs and backlog. Give a correction for each unhandled case.
 
 ### 5. Code Quality
 
-Check module conventions, duplication with file and line, naming by purpose, error handling patterns and specific missing cases. Flag premature abstraction and fragile happy-path logic. Propose simplifying new methods with more than five branches.
+Check module conventions, duplication with file and line, naming by purpose, error handling patterns and specific missing cases. Flag premature abstraction and fragile happy-path logic. Propose simplification only for a concrete maintenance problem.
 
 ### 6. Tests
 
@@ -40,11 +40,11 @@ Diagram new user interactions, data flows, code paths, asynchronous jobs, extern
 
 ### 7. Performance
 
-Check association preloading, production data size, indexes, caches, worst-case job payload, runtime and retries. Identify the three slowest paths and estimated p99; assess connection-pool pressure for databases, Redis and HTTP.
+Check association preloading, production data size, indexes, caches, worst-case job payload, runtime and retries. Identify the three slowest new paths and estimated p99; assess connection-pool pressure for databases, Redis and HTTP.
 
 ### 8. Observability
 
-Check structured entry, exit and branch logs, healthy and failure metrics, trace IDs, alerts, day-one dashboard panels, reconstruction of a reported failure weeks later, administrative tooling and runbook response. A Failure Mode with `logged:no` or `logged:partial` is an observability finding. Apply the mode's operating standard, including accepted additions.
+For each new path check structured entry, exit and branch logs, healthy and failure metrics, trace IDs, alerts, day-one dashboard panels, reconstruction of a reported failure weeks later, administrative tooling and runbook response. A Failure Mode with `logged:no` or `logged:partial` is an observability finding. Apply the mode's operating standard, including accepted additions.
 
 ### 9. Deployment
 
@@ -92,7 +92,7 @@ Use the returned project design system together with `proposedDesign` and `appro
 
 Use these writers at the point of each decision, not as a batch before Outside Voice:
 
-1. Stage only the changed non-empty base fields as a flat JSON object. Each string contains the complete new field body. Pass it on stdin to `parax-plan.ts update-base "$PLAN_TEMP"`; skip the command when none changed. Only nested requirement clarification can change `independentReviewEvidence` and `reviewerConcerns`, under its own adoption rules.
+1. Stage only the changed non-empty base fields as a flat JSON object. Each string contains the complete new field body. Pass it on stdin to `parax-plan.ts update-base "$PLAN_TEMP"`; skip the command when none changed. Only nested requirement clarification can change `independentReviewEvidence` and `reviewerConcerns`, under its own adoption rules. Inline Autoplan may also update the `Decision Audit Trail` in `reviewerConcerns` under its parent rules.
 2. Submit the complete seven-field Failure Modes array (`codePath`, `failure`, `rescued`, `rescueAction`, `userSees`, `test`, `logged`) to `parax-plan.ts replace-failure-modes "$PLAN_TEMP" "$FAILURE_MODES_INPUT"`. Use `yes | no | partial` for `rescued` and `logged`. An empty array removes this section. A row with `rescued:no`, no test, and a silent user result is a `CRITICAL GAP`. Preserve the separate engineering registry.
 3. Keep the complete task input for accepted implementable work only; exclude deferred and rejected work. Use the task writer below, including its empty-task form.
 
@@ -272,7 +272,7 @@ Persist accepted decisions in existing Plan fields: `nonGoals` for exclusions; `
 
 ### TODO proposals
 
-Keep already approved Phase 3 deferrals for the TODO writer. For every undecided candidate present What, Why, Pros, Cons, Context (motivation, current state and starting point), separate estimates of human and AI-assisted effort based on the actual work, P1/P2/P3 and dependencies or blockers. Ask separately: **A)** Add to TODOS.md; **B)** Skip; **C)** Build in this Plan. Build changes the Plan and task input, not implementation code. Write and strictly read each change, revisit affected sections including previously skipped ones that now apply, and update this run's Plan Direction only if it exists and vision or scope changed. Redisplay affected final outputs, diagrams and tasks.
+Keep already approved Phase 3 deferrals for the TODO writer. For every undecided candidate present What, Why, Pros, Cons, Context (motivation, current state and starting point), separate estimates of human and AI-assisted effort based on the actual work, P1/P2/P3 and dependencies or blockers. Ask separately: **A)** Add to TODOS.md; **B)** Skip; **C)** Build in this Plan. Build changes the Plan and task input, not implementation code. Write and strictly read each change. If this run has a Plan Direction and vision or scope changed, rewrite it with the same `featureSlug` and strictly read the `PLAN_DIRECTION` ID just returned. Then revisit affected sections, including skipped ones that now apply. Redisplay affected final outputs, diagrams and tasks.
 
 ### Completion Summary
 
@@ -335,7 +335,7 @@ If the write result is unclear and a dependent step or retry needs it, pass `che
 
 ### Persist the Review Ledger transaction
 
-Managed single-stage: use the entry's flat main record with `via: "autoplan"` instead of the standalone transaction below. Keep any usable outside result separate.
+Managed single-stage: use the entry's flat main record with `via: "autoplan"` instead of the standalone transaction below. For a usable outside result, send a separate JSON object to `parax-review-log.ts write`: `type: "outside-voice"`, `phase: "plan-review"`, the same `plan`, actual `source` and `findings`, `status` (`clean` for zero findings, otherwise `issues_found`), `consensus_confirmed: 0` and `consensus_disagree: 0`. Include known `host` and `agent`; omit `via`.
 
 ### Ledger write
 
@@ -474,7 +474,7 @@ Managed single-stage: skip this choice and all next-skill dispatch. After the ap
 
 Standalone: use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:plan-design-review` first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer `/parax:plan-design-review` to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
 
-Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Unless `skip_eng_review=true`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case; allow a direct engineering choice. When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
+Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Reuse this run's `skip_eng_review` result; only when it is `false`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case (omit on `true`, and on a read error report the error and omit the recommendation while still allowing a direct engineering choice). When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
 
 In one AskUserQuestion present only applicable choices in manual order (Design, Case, Engineering), plus finish here. Retain the selection. Finish Learning, section self-check, exit gate and any deferred TODO write first. Then load and execute only the selected complete generated Skill by the host's normal invocation or loading mechanism. Pass the exact `PLAN_FILE` and `REPORT_PLAN_SNAPSHOT` from the report publication, plus the run ID from `PHASE_TASKS_PUBLISHED` when handing directly to Case. If the user chose to stop, finish here.
 

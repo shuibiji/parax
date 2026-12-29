@@ -3,8 +3,8 @@
 
 Run all applicable baseline phases before editing. Phase 1: capture the actual full desktop page,
 identify its purpose, first three noticeable details and one-word impression; check whether each
-area's purpose is clear within two seconds. Phase 2: sample computed styles from at most 500
-rendered elements (not an entire-site census), record font usage counts, warm/cool/mixed palette,
+area's purpose is clear within two seconds. Phase 2: sample computed styles from the first 500
+rendered elements. Report the actual sample size and record font usage counts, warm/cool/mixed palette,
 actual h1–h6, spacing, touch issues (show first 20) and performance. More than three fonts or
 twelve non-grey colors warrants a consistency check. Use the Setup system check: offer export only
 for missing or canonical. Use the page-derived proposal, full preview, existing-system diff and
@@ -25,7 +25,7 @@ Review the ten dimensions, recording observations rather than mechanically assig
 - Visual Hierarchy: one primary action and visual anchor per view, a clear reading path,
   appropriate density, no competing emphasis or accidental overlap, purposeful white space,
   first-screen purpose clear within three seconds and hierarchy still visible when blurred.
-- Typography: up to three fonts, 1.25/1.333 scale, body 16px+, support 12px+,
+- Typography: up to three fonts (two by default on marketing pages), 1.25/1.333 scale, body 16px+, support 12px+,
   body line height 1.5, heading line height 1.15–1.25, measure 45–75 characters (66 as a reference),
   no skipped heading levels and at least two weights. Check Papyrus, Comic Sans, Lobster, Impact, Jokerman;
   flag a potentially generic primary choice of Inter, Roboto, Open Sans or Poppins without
@@ -66,9 +66,9 @@ Review the ten dimensions, recording observations rather than mechanically assig
   critical-font preload and visible fallback-text changes. Without measurement do not claim a pass.
 
 Classify the actual page as marketing/landing, app UI or hybrid before applying hard rules.
-Marketing pages need clear identity, first-screen composition and action, and purposeful showcases
+Apply the rules by region on hybrid pages. Marketing pages need clear identity, first-screen composition and action, and purposeful showcases
 and motion. App UI needs restrained hierarchy, readable density, little distraction and concrete
-task copy. Across both, check CSS tokens, deliberate fonts, one job per section, necessary cards,
+task copy. Keep cards out of marketing heroes. Elsewhere use cards only as interactive objects. Across both, check CSS tokens, deliberate fonts, one job per section, necessary cards,
 visible form labels, visited/unvisited links and heading-to-content spacing. Existing systems and
 explicit user direction remain constraints, not permission to rewrite their choices.
 Apply the seven actual litmus checks (clear purpose, visual anchor, scannable headings, one job
@@ -90,12 +90,10 @@ concrete recommendation and page. For a Phase 3–5 finding that deviates from r
 without applicable approval, raise its severity when recording it; use that impact for grading,
 baseline and triage. A source-only observation cannot masquerade as a browser
 finding. Group duplicate symptoms. Phase 6: grade all ten categories and both headline scores.
-Each category starts at A. Each high-impact finding lowers it by one letter grade; each medium
-finding lowers it by half a letter grade. Polish does not lower the grade. Minimum is F.
+Use the Review Policy for grade deductions, the minimum grade and category weights.
 A means intentional and polished; B solid with minor inconsistencies; C functional but generic;
 D visibly unfinished; F harmful to usability. Explain the judgment rather than inventing a
-machine rounding rule for half grades. Design Score uses hierarchy/typography/spacing 15% each,
-color/interaction/responsive/content 10% each, and AI slop/motion/performance 5% each.
+machine rounding rule for half grades.
 AI Slop also receives its own headline grade and a short verdict. Keep actual reasons with the scores.
 Write Quick Wins with 3–5 real high-impact fixes taking under 30 minutes each; if fewer exist,
 say so rather than inventing findings. Prefer the supplied old baseline path. When Regression
@@ -232,7 +230,8 @@ append. If the audit write fails or its result is unconfirmed, report the error 
 with the available findings.
 
 Triage high, medium and polish in that order; mark unfixable, unauthorized or report-only
-items deferred with reasons. Report-only skips only the fix loop, not final publication.
+items deferred with reasons. Report-only skips fixes, post-fix review and project writes. Separately authorized test setup on a writable project is outside report-only scope; follow the intake rules for that setup.
+Publish once the baseline, required sections and finding dispositions are complete.
 
 For each authorized fix, preserve the actual before and reproduction steps. For nontrivial
 layout, hierarchy or spacing, if generation is authorized and the single-image backend is
@@ -244,7 +243,7 @@ Read and show the generated target with the actual before. Skip trivial changes 
 backends; report a generation failure without using an old file as a success.
 
 Prefer CSS and edit only the smallest source owner. Immediately patch `filesChanged` on the
-same finding, leaving `commitSha` blank until the commit exists. Wait for commit authorization
+same finding, omitting `commitSha` until the commit exists. Wait for commit authorization
 if needed; stage only this issue's changed files and commit `style(design): FINDING-NNN — <description>`.
 Patch that ID with the actual commit, then repeat the affected action at the same page/state and
 viewport, inspect snapshot changes and Console, and retain the real after. Record the actual
@@ -259,11 +258,11 @@ external dependencies; leave existing tests and CI untouched. Run only that file
 commit it separately when authorized as `test(design): regression test for FINDING-NNN` and record
 the test commit in Fix Result. If it fails, fix once; on continued failure delete the new test and
 defer with the reason. Defer after two minutes of unsuccessful exploration. Skip CSS-only and
-unverified fixes or a declined missing framework. Test commits do not count toward fix risk.
+unverified fixes or when no framework exists and the user declined setup. Test commits do not count toward fix risk.
 
 Every five fixes or after a revert, calculate risk: +15% per revert, +0% per CSS-only file,
 +5% per JSX/TSX/component file, +1% per fix after ten, +20% for unrelated files. Above 20%,
-stop and ask; stop after 30 fixes. In the final audit, revisit every affected page. Save and Read
+stop and ask; stop after 30 fixes. In the final audit, revisit every affected page. Save and read
 all new final-audit screenshots under the current report's `screenshots/` directory, using an
 unused report/page/state filename rather than a temporary scratch directory. Compare actual
 after screenshots with any generated target using available real comparison capability,

@@ -87,7 +87,7 @@ failure, or invalid-input cases. Cite the plan evidence for every finding. For e
 finding, state what is wrong, its severity, and a concrete fix. For each of these four check groups,
 give an explicit judgment and its evidence; if evidence is insufficient, say that the group cannot be judged`,
         consensusDimensions: `Then testability · Fidelity to Plan requirements · Omissions visible to a fresh reader ·
-Happy-path and applicable boundary/failure/invalid-input coverage`,
+Happy-path and applicable boundary/failure/invalid-input coverage.`,
     },
 };
 

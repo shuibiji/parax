@@ -13,7 +13,7 @@ report the diagnostic, leave the root file untouched and continue work independe
 Read project CLAUDE.md, README, frontend package information, pages and components, styles and
 assets. Use repository search to find relevant sources. Establish the requirement and publication target:
 
-- For an exact Plan use `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-plan-path>"`.
+- For an exact Plan use `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-plan-ref>"`.
   A user-supplied Plan defaults to Plan output. If it is reference only, or upstream supplied it only
   as background, use it only as context. Keep root DESIGN.md as the output unless the user separately
   requests Plan publication. Do not rediscover an exact background path to read it again. Supplementary
@@ -107,7 +107,7 @@ printf '%s\n' "$_PLAN_LIST"
 
 If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
@@ -212,10 +212,10 @@ For each site record the URL, fonts, palette, layout, spacing density and aesthe
 actual screenshot path and which steps succeeded. Mark observations you could not verify, especially
 exact fonts or values. Research images are references, not design variants or approvals.
 
-Skip login-blocked or inaccessible sites and explain why. On individual failure retain actual evidence
+Skip login-blocked or inaccessible sites and explain why. For each failed command or search, explain the cause, retain actual evidence
 and continue; report the actual number reached. With browser unavailable use search results only.
 With unavailable or failed search, state there is no current network evidence and use project materials
-and design knowledge. Declining research skips search and site visits. Gaps do not block consultation.
+and design knowledge. Declining research skips search, visits, screenshots and snapshots. Gaps do not block consultation.
 
 Explain the landscape after research: distinguish category conventions users expect,
 emerging trends supported by actual sources, and their fit for this product. Describe where the

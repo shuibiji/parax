@@ -101,6 +101,7 @@ describe("Plan selection generator", () => {
             const policy = genPlanSelectionPolicy(mode);
             const exit = `\n\n\`NO_PLAN\` → ${action}\n\n`;
             expect(policy, mode).toContain(exit);
+            expect(policy, mode).toContain("For a successful, nonempty list, show each exact reference with its parsed `planBase.title` and `planBase.sections.problemStatement`");
             expect(policy.endsWith(handoff), mode).toBe(true);
             common.add(policy.slice(0, -handoff.length).replace(exit, "\n\n"));
         }

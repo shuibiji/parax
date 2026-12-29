@@ -98,7 +98,7 @@ Each review type logs different fields:
 - **plan-case-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when \`readPlanCase\` returns a record
 - **outside-voice**: \`status\`, \`findings\`, \`consensus_confirmed\`, \`consensus_disagree\`, \`commit\` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree · {source}"
-- **codex-review**: \`status\`, \`gate\`, \`findings\`, \`findings_fixed\`
+- **codex-review** (Review and recorded Challenge/Consult advice): \`status\`, \`gate\`, \`findings\`, \`findings_fixed\`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
 Show the recorded \`source\`, \`host\` and \`agent\` when present. Never infer a missing host.
@@ -124,7 +124,7 @@ Produce this markdown table:
 | Design Review | \`/parax-plan-design-review\` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
 | Plan Case Review | \`/parax-plan-case-review\` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | \`/parax-plan-eng-review\`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| {Agent} Review | \`/parax-codex review\`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
+| {Agent} Review | \`/parax-codex\` (Review, Challenge or Consult) | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
 \`\`\`
 
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan
@@ -145,7 +145,7 @@ Include the link even with zero reviews; keep Runs at 0 and Status at not run in
 A CASE link establishes neither review success nor implementation. Do not duplicate BDD or create a Case report node.
 **Eng Review row** — aggregate \`type:"plan-eng-review"\` entries for the current plan
 basename. **External review row** — aggregate \`type:"codex-review"\` entries for this
-branch (external reviews carry no plan field — a consult against a diff has no plan;
+branch (external reviews carry no plan field — a Review can run without a Plan;
 scoping by branch keeps the row visible), and say in the row that it is this branch's result.
 Render the \`gate\` field (pass | fail | advisory) in the Status column.
 

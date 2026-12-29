@@ -76,7 +76,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
       Accept → publish → 正常返回两项成功输出 / Publication Recovery 确认已发布
              → 有有效复核结果才写统计 → Capture Decisions
              → 独立调用：Phase 6 → Section self-check → Capture Learnings → Important Rules
-             → 父流程借用新 Plan：跳过 Phase 6 → 自检和适用收尾 → 返回准确路径和快照
+             → 父流程借用新 Plan：跳过 Phase 6 → 自检和适用收尾 → 返回正式引用和快照
       Revise → 修改并重新展示、确认
       Restart → Phase 2
 父流程仅借用需求重梳 → 按公共重梳合同执行适用阶段、复核统计及完整候选决定
@@ -102,7 +102,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
 相关 Plan 查找失败 → 报告错误，不使用旧 Plan，继续
 允许外部搜索 → 搜索后把证据送入前提挑战
 拒绝搜索或搜索不可用 → 说明并跳过整个搜索阶段
-常规做法适用或前提不成立 → 分别说明适用结论或失效假设
+按证据说明常规做法适用或假设失效；缺少合适先例就保留未决前提
 前提得到确认 → 三家宿主都可选一次独立复核，外部目标不可用时由用户选择本家全新子代理或跳过，再比较方案
 用户不同意前提 → 修订并重做受影响的调查澄清
 用户停止前提讨论 → 结束，不发布
@@ -157,18 +157,18 @@ spawned 交接 → 只推荐 autoplan 后结束
 | 相关 Plan 查找失败 | 报告错误，不使用旧 Plan，继续 | Phase 2.5 | 原始错误可见 |
 | 允许外部搜索 | 搜索后把证据送入前提挑战 | Phase 2.75 | 查询不带项目名或内部标识 |
 | 拒绝搜索或搜索不可用 | 说明并跳过整个搜索阶段 | Phase 2.75 | 拒绝后没有外部搜索 |
-| 常规做法适用或前提不成立 | 分别说明适用结论或失效假设 | Phase 2.75 | 后续前提挑战引用实际证据 |
+| 常规做法适用、前提不成立或缺少先例 | 分别说明适用结论、失效假设或证据缺口 | Phase 2.75 | 后续前提挑战引用实际证据 |
 | 前提得到确认 | 进入可选独立复核，再比较方案 | Phase 3 | 确认发生在方案之前 |
 | 用户不同意前提 | 修订并重做受影响的调查澄清 | Phase 3 | 修订后的前提再次展示 |
 | 用户停止前提讨论 | 结束，不发布 | Phase 3 | 没有正式 Plan |
 | 独立复核返回结果或没有结果 | 消费公共步骤的真实结果，进入 Phase 4 | Plan Independent Review | 证据不冒充用户决定；字段按实际结果填写 |
-| 方案尚未选定 | 停在 Phase 4 | AskUserQuestion | 没有提前综合或发布 |
+| 方案尚未选定 | 停在 Phase 4 | 宿主提问工具 | 没有提前综合或发布 |
 | Spec Review 有问题 | 修改草稿，最多三轮 | Phase 5 | 检查五方面并报告实际轮次 |
 | Spec Review 无未解决问题 | 结束复核并展示完整草稿 | Phase 5 | 不为凑三轮重复派发 |
 | 连续两轮出现相同问题 | 停止复核，将剩余问题写入 reviewerConcerns | Phase 5 | 未解决问题逐项出现在完整草稿中 |
 | 三轮结束仍有未解决问题 | 停止复核，将剩余问题写入 reviewerConcerns | Phase 5 | 不要求问题连续重复，也不派第四轮 |
 | Spec Review 不可用 | 说明草稿未复核，继续展示 | Phase 5 | 没有伪造复核结果 |
-| 统计输入暂存失败 | 报告暂存原错，跳过统计，继续使用已发布的 Plan | Phase 5 的 Write | 不调用统计写入器，不尝试清理 |
+| 统计输入暂存失败 | 报告暂存原错，跳过统计，继续使用已发布的 Plan | Phase 5 的宿主文件编辑器 | 不调用统计写入器，不尝试清理 |
 | Spec Review 统计写入失败 | 保留统计输入，报告原错，继续使用已发布的 Plan | 发布成功后的 parax-spec-review.ts write | 仅在至少一轮有效结果且取得正式 Plan 后尝试；失败不否定发布 |
 | 统计写入成功但临时输入清理失败 | 保留写入回执，单独报告清理错误并继续交接 | 仅在统计写入成功后清理 `SPEC_REVIEW_INPUT` | 不重写已追加的记录 |
 | 完整草稿已展示但尚未取得发布决定 | 按 Ask User Format 停下等待 | Phase 5 | 工具可用时实际调用；其他情况按公共提问合同；决定返回前不发布、不进入 Handoff |
@@ -238,7 +238,7 @@ Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 `parax-agent.ts --hos
 
 1. 读 `CLAUDE.md`（存在时）；按 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `read` 模式取得待办。本阶段只消费和需求有关的内容，不写、不标注、不完成任何 TODO；已完成项只作背景。
 2. 运行 `git log --oneline -30` 和 `git diff origin/main --stat 2>/dev/null`，了解最近的改动。
-3. 用 Grep/Glob 找到和需求最相关的代码区域。
+3. 用宿主的代码与文件搜索工具找到和需求最相关的代码区域。
 4. 列出本项目已有的正式 Plan：
 
    ```bash
@@ -269,11 +269,11 @@ TypeScript 保证：关键词 1 至 5 个，每个非空、首尾不带空白、
 
 ### Phase 2.75: External Practices
 
-搜索之前用 AskUserQuestion 问用户：允许用概括性的类别词搜索（不带项目名和内部标识），还是跳过、保持私密。选择跳过时，跳过整个阶段，进入 Phase 3，只用已有的知识和证据，不做外部搜索。搜索不可用时说明 `Search unavailable — proceeding with in-distribution knowledge only.` 后跳过整个阶段。
+搜索之前用宿主提问工具询问用户：允许用概括性的类别词搜索（不带项目名和内部标识），还是跳过、保持私密。选择跳过时，跳过整个阶段，进入 Phase 3，只用已有的知识和证据，不做外部搜索。搜索不可用时说明 `Search unavailable — proceeding with in-distribution knowledge only.` 后跳过整个阶段。
 
 允许时，搜索和需求直接相关的成熟做法、当前 API 或工具、已知限制和反例，读前 2 至 3 条结果。证据分级和来源要求直接引用 [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)；本阶段综合大家已知的成熟做法、搜索和当前讨论提供的信息、常规假设在本次证据下是否成立。
 
-常规做法在这里不成立时，明确说出：大家这样做是因为某个假设，本次讨论的证据说明这个假设在这里不成立，因此会怎样。没有这样的发现时，说明常规做法在这里成立。搜索结果是 Phase 3 的输入：常规做法不成立的理由成为要挑战的前提；常规做法站得住时，与之矛盾的前提需要更强的证据。
+常规做法在这里不成立时，明确说出：大家这样做是因为某个假设，本次讨论的证据说明这个假设在这里不成立，因此会怎样。有适用证据才说明常规做法在这里成立。没有合适先例时如实说明，保留未决前提。搜索结果是 Phase 3 的输入：常规做法不成立的理由成为要挑战的前提；常规做法站得住时，与之矛盾的前提需要更强的证据。
 
 ### Phase 3: Premise Challenge
 
@@ -319,7 +319,7 @@ APPROACH A: [Name]
   Ships:    [how the change reaches real use]
 ```
 
-至少有一个改动最小的方案（文件最少、差异最小、最快交付），一个长期最好的方案；差异足够大时，可以再加一个换角度定义问题的方案，独立复核提出的原型可以作为它的起点。写出 `RECOMMENDATION: Choose [X] because [reason].`。受管 `autopilot` 按[调用边界](#invocation-boundaries)选择并记录理由。手动选择时用一次 AskUserQuestion 把每个方案列成编号选项。**STOP**：用户选定之前，不进入 Phase 4.5 或之后的任何步骤。
+至少有一个改动最小的方案（文件最少、差异最小、最快交付），一个长期最好的方案；差异足够大时，可以再加一个换角度定义问题的方案，独立复核提出的原型可以作为它的起点。写出 `RECOMMENDATION: Choose [X] because [reason].`。受管 `autopilot` 按[调用边界](#invocation-boundaries)选择并记录理由。手动选择时用一次宿主提问工具把每个方案列成编号选项。**STOP**：用户选定之前，不进入 Phase 4.5 或之后的任何步骤。
 
 ### Phase 4.5: Plan Synthesis
 
@@ -329,7 +329,7 @@ APPROACH A: [Name]
 
 本阶段向 [Plan Sections](scripts/resolvers/gen-plan-sections.md) 提供已确认内容，消费它定义的十五个语义字段。发布输入另外包含本节的 `title` 和 Phase 5 填写的 `reviewerConcerns`；后者记录 Spec Review 因连续重复或达到三轮上限而结束时仍未解决的问题。`reviewerConcerns` 有内容时为非空字符串，没有时为 `null` 并省略该节点，不写空字符串或占位内容；语义正文使用用户语言。正式 Plan 的容器、扩展节点归属和通用读写接口见 [Formal Plan](#formal-plan)。
 
-Plan 记录决定，省略对话过程：每个决定写一条并附上理由；讨论中被否掉的方案只写一行；空的、或只是重复已定内容的字段为 `null`。不设篇幅上限，篇幅只能来自真正未决的问题。
+Plan 记录决定，省略对话过程：每个决定写一条，用户给出理由时一并保留，策略决定始终记录理由；讨论中被否掉的方案只写一行；空的、或只是重复已定内容的字段为 `null`。不设篇幅上限，篇幅只能来自真正未决的问题。
 
 ### Phase 5: Formal Plan
 
@@ -347,7 +347,7 @@ Spec Review 在第一次展示草稿之前运行：
 然后：
 
 1. 按将要写入的样子展示完整的正式 Plan：有内容的节点按固定顺序全部显示，没有内容的节点省略。展示草稿全文，此时不发布。
-2. 受管 `autopilot` 按[调用边界](#invocation-boundaries)取得发布决定。手动流程在展示后同一个回复中按 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 提问：`Complete Plan draft — Accept, Revise, or Restart?`。工具可用时必须实际调用 AskUserQuestion；工具缺席、调用失败和等待答复均按公共合同处理。尚未取得发布决定时停下等待，不发布、不结束、不进入 Phase 6。
+2. 受管 `autopilot` 按[调用边界](#invocation-boundaries)取得发布决定。手动流程在展示后同一个回复中按 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 提问：`Complete Plan draft — Accept, Revise, or Restart?`。工具可用时必须实际调用宿主提问工具；工具缺席、调用失败和等待答复均按公共合同处理。尚未取得发布决定时停下等待，不发布、不结束、不进入 Phase 6。
 3. Accept（推荐）：冻结展示的内容并发布。Revise：按要求修改指定部分，重新展示完整草稿，再问一次，沿用本轮 Spec Review 结果。Restart：丢弃草稿和已选方向，回到 Phase 2，不发布。
 4. 只有 Accept 才发布；发布成功后处理有效复核统计，再执行 Capture Decisions。独立调用进入 Phase 6；父流程借用新 Plan 跳过 Phase 6，完成应做收尾后返回。仅借用需求重梳时按 Invocation Boundaries 由父流程接纳候选和发布，不执行此处独立发布。新 Plan 没有 Accept 时不发布、不写发布后统计，也不执行 Capture Decisions。
 5. Accept 后，把接受的字段序列化成一个 JSON 字符串，在同一个 Bash 调用中赋值给 `PLAN_JSON` 并运行：
@@ -358,7 +358,7 @@ Spec Review 在第一次展示草稿之前运行：
 
    输入是一个扁平的封闭对象，恰好包含 `title` 和十六个字段，不含 `supersedes` 和 `restorePoint`；不写中间文件。发布失败时报告原始错误，原因解决前不重试；中断或输出不完整时，按 [Publication Recovery](#publication-recovery) 核实实际写入结果。
 6. 正常调用只有同时返回 `PLAN_PUBLISHED=<ref>` 和从已校验正文生成的 `PLAN_SNAPSHOT=<json>` 才算发布成功。把这个引用保留为 `PLAN_FILE`，使用返回的快照；不另选 Plan，不从 Markdown 重建快照。发布时的正式引用、`plan_key`、`Supersedes:`、同秒顺延和失败情况见第五节。
-7. 至少一轮 Spec Review 有可用结果时，使用上述返回的 `PLAN_FILE` 写一条统计。用 Write 把本轮真实的 `{"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}` 这样的封闭对象写进 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` 下的 `SPEC_REVIEW_INPUT`。输入键顺序不限；`iterations` 为 1 至 3，三个问题数是非负整数，`quality_score` 为 1 至 10。暂存失败时报告原错，跳过统计并继续交接；暂存成功后运行：
+7. 至少一轮 Spec Review 有可用结果时，使用上述返回的 `PLAN_FILE` 写一条统计。用宿主文件编辑器把本轮真实的 `{"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}` 这样的封闭对象写进 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` 下的 `SPEC_REVIEW_INPUT`。输入键顺序不限；`iterations` 为 1 至 3，三个问题数是非负整数，`quality_score` 为 1 至 10。暂存失败时报告原错，跳过统计并继续交接；暂存成功后运行：
 
    ```bash
    bun "${PARAX_ROOT}/bin/parax-spec-review.ts" write plan "$PLAN_FILE" "$SPEC_REVIEW_INPUT" &&
@@ -385,7 +385,7 @@ Revise、Restart、没有 Accept 的草稿和发布前中断都不执行这一�
 独立调用返回 `PLAN_FILE` 和 `PLAN_SNAPSHOT`，然后问用户要不要现在就跑下一个评审。父流程借用跳过本节，按 Invocation Boundaries 返回：
 
 - spawned 会话不问，用一行推荐 `/parax:autoplan` 后结束。
-- 其他会话用一次 AskUserQuestion（公共前言的决定简报格式）：A) 现在跑 `/parax:autoplan`（推荐：按顺序跑 plan-review，有界面改动时跑 plan-design-review，然后跑 plan-case-review，最后跑 plan-eng-review）；B) 现在跑 `/parax:plan-eng-review`；C) 现在跑 `/parax:plan-review`；D) 先不跑。
+- 其他会话用一次宿主提问工具（公共前言的决定简报格式）：A) 现在跑 `/parax:autoplan`（推荐：按顺序跑 plan-review，有界面改动时跑 plan-design-review，然后跑 plan-case-review，最后跑 plan-eng-review）；B) 现在跑 `/parax:plan-eng-review`；C) 现在跑 `/parax:plan-review`；D) 先不跑。
 - 选 A、B、C 时，按当前宿主已有的 Skill 调用或加载执行方式启动所选入口，传入刚发布的准确 `PLAN_FILE` 和 `PLAN_SNAPSHOT`，通过已有生成 Skill 路径取得完整正文并执行其合同；选 D 时结束。
 
 ### Recommended Manual Flow
@@ -508,7 +508,7 @@ approvedMockups, proposedDesign, approvedDesignDirection
 
 ### Implementation Tasks Format
 
-`## Implementation Tasks` 每条任务固定六行：`- [ ] **T<n> (P1|P2|P3)** — <component> — <title>`、`Surfaced by`、`Human effort`、`Claude Code effort`、`Files`、`Verify`；工作量只允许 `~<正整数><min|h|d|w>`；`Verify` 是非空的单行验证说明，可写人工检查步骤或含管道符的命令，如 `bun test | tee results.log`；编号从 T1 连续。没有任务时整节只有一行斜体说明。
+`## Implementation Tasks` 每条任务固定六行：`- [ ] **T<n> (P1|P2|P3)** — <component> — <title>`、`Surfaced by`、`Human effort`、`Claude Code effort`、`Files`、`Verify`；工作量只允许 `~<正整数><min|h|d|w>`；`Verify` 是非空的单行验证说明，可写人工检查步骤或含管道符的命令，如 `bun test | tee results.log`；编号从 T1 连续。没有任务时整节只有一行斜体说明。通用读写也接受已勾选的 `[x]`；新任务和阶段发布须用未勾选的 `[ ]`。
 
 任务的语义输入、暂存、阶段发布和编排聚合仍引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md)，不在本节另写公共执行流程。
 

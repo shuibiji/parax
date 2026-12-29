@@ -222,7 +222,7 @@ DESIGN.md、TODOS.md 固定在项目根目录。正式 Plan、CASE、清单、�
 
 Step 1 首项运行 `parax-branch-guard.ts status`。detached、策略基线未知或策略命令错误就停止；项目禁止的分支操作不改用 worktree 绕过。当前分支允许交付就留在原处。受保护时，`ask` 只接受用户给出的完整名称并校验；`smart` 可给出建议，用户另给的名称仍须校验。
 
-Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校验结果。仅在候选名称有效且远端状态已知时，回执中的 `protected` 表示该名称是否命中 `status` 所用的有效策略基线或保护模式；基线未知时，命中已知保护模式返回 `true`，其余返回 `null`。名称是否合法、是否已存在仍看各自字段。只有 `protected: false` 才可请用户确认创建，或在已重名时明确确认复用；获准后才创建并切换或切到已有分支。其余候选沿用换名或停止的选择。无效名称（退出 2）须换名才可继续，远端未知（退出 3）停止。只有 Ship 使用候选的 `protected`；Implement 不读取它。
+Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校验结果。仅在候选名称有效且远端状态已知时，回执中的 `protected` 表示该名称是否命中 `status` 所用的有效策略基线或保护模式；基线未知时，命中已知保护模式返回 `true`，其余返回 `null`。名称是否合法、是否已存在仍看各自字段。只有 `protected: false` 才可请用户确认创建，或在已重名时明确确认复用；获准后才创建并切换或切到已有分支。其余候选沿用换名或停止的选择。`status` 的非预期失败按设置或 Git 原错停止。`validate` 仅退出 2 且 stdout 返回 `valid:false` 时换名，其余退出 2 报 stderr 原错并停止，远端未知（退出 3）停止。只有 Ship 使用候选的 `protected`；Implement 不读取它。
 
 原分支已获准，或获准切换且实际成功后，在同一步的 `### Detect platform and base branch` 中展开一次 `BASE_BRANCH_DETECT`。按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)用 `--fallback-base` 传入入口已校验的 `status.base`，直接使用输出的 `PLATFORM` 和 `BASE_BRANCH`。
 
@@ -409,7 +409,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 ### Documentation and PR
 
-[受管自动档](orchestration-doc.md#m4-automatic-modes)沿用原交付授权。`autopilot` 创建和更新时都在 Summary 前原样插入父控的 `prHeader`，以 `auto_policy` 标明自推前提、自动决定与略过的评审及理由。检查、发送、平台回读使用同一份完整正文。父控核实 PR/MR 并记账后停手，不合主干、不强推、不发版。独立 Ship 权限不变。
+[受管自动档](orchestration-doc.md#m4-automatic-modes)沿用原交付授权。`autopilot` 每次创建或更新前都把全部假设与事件保存到 `receiptPath`，以该路径为末参执行 `prHeaderCommand`，把最新 stdout 原样插在 Summary 前，以 `auto_policy` 标明自推前提、自动决定与略过的评审及理由。检查、发送、平台回读使用同一份完整正文。受管子步将 Step 20 的 `ledger` 输入随回执交还，父控核实 PR/MR 和关口后执行 Step 20 记账并停手，不合主干、不强推、不发版。独立 Ship 权限不变。
 
 文档同步在 push 后、PR 创建前，已授权且有完整入口才执行；不可用或失败报实际限制并继续。有文档改动时，父流程按回执的 `files_updated` 报告实际改动的文档，使用 `commit_sha` 对应的新提交核对受影响的验证和 QA。依 `pushed` 衔接既有推送：已推到目标远端就沿用结果，不重复推送；尚未推送则完成必要验证及普通 push，确认远端后再交付 PR。无改动的回执为 `files_updated=[]`、`commit_sha=null`、`pushed=false`、`documentation_section=null`，直接继续 PR，不为文档另行提交、推送或生成文档节。
 

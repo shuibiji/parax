@@ -30,7 +30,7 @@ describe("genPlanSections", () => {
     test("uses null for empty or redundant fields and forbids placeholders", () => {
         const flat = OUTPUT.replace(/\s+/g, " ");
         expect(flat).toContain("Pass `null` when a field has no confirmed content or only restates what is already settled; otherwise, pass a non-empty string.");
-        expect(flat).toContain("Give each confirmed decision its own bullet and include the reason if one was given in the discussion.");
+        expect(flat).toContain("Give each confirmed decision its own bullet; keep any reason the user gave and always include the rationale for policy decisions.");
         expect(OUTPUT).toContain("Do not invent content, emit empty sections, or use placeholders such as `None.`.");
         expect(flat).toContain("TypeScript omits `null` fields and renders every present section in the fixed order, including fields that gain content in a later revision.");
         expect(flat).toContain("TypeScript owns the formal reference, readable key, metadata, Markdown headings, heading order, and publication transaction.");

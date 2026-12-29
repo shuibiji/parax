@@ -10,7 +10,6 @@ for the reader and each business call. Leave corrupt or stale pointers in place.
 if [ "${CODEX_SAVE_SESSION:-1}" != 0 ]; then
   umask 077
   SLUG=$(bun "${PARAX_ROOT}/bin/parax-slug.ts") || exit $?
-  mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp" || exit $?
 else
   : "${SLUG:?set the read-only project slug}"
 fi
@@ -92,6 +91,8 @@ otherwise the host's tracked background task and wait for its actual exit.
 New conversation:
 
 ```bash
+umask 077
+mkdir -p "$(dirname "$RESULT_FILE")" || exit $?
 effort=()
 if [ "${CODEX_EFFORT:-}" = xhigh ]; then
   effort=(xhigh)
@@ -109,6 +110,8 @@ exit "$rc"
 Continue:
 
 ```bash
+umask 077
+mkdir -p "$(dirname "$RESULT_FILE")" || exit $?
 effort=()
 if [ "${CODEX_EFFORT:-}" = xhigh ]; then
   effort=(xhigh)

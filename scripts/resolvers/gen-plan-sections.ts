@@ -21,10 +21,10 @@ formal reference, readable key, metadata, Markdown headings, heading order, and 
 | 3 | \`constraints\` | \`## Constraints\` | Technical limits, compatibility requirements, and behavior that must remain unchanged |
 | 4 | \`narrowestWedge\` | \`## Narrowest Wedge\` | The smallest complete implementation that solves the confirmed problem |
 | 5 | \`nonGoals\` | \`## Non-goals\` | Work explicitly excluded from this Plan |
-| 6 | \`premises\` | \`## Premises\` | Engineering premises confirmed by the user |
+| 6 | \`premises\` | \`## Premises\` | Engineering premises confirmed by the user or authorized policy |
 | 7 | \`independentReviewEvidence\` | \`## Independent Review Evidence\` | The one usable optional review and the user's decision on each premise it challenged |
 | 8 | \`approachesConsidered\` | \`## Approaches Considered\` | Summarize the two or three engineering approaches already compared and their relative effort. For each approach the user explicitly ruled out during the discussion, use one line to name it, mark it as rejected, and include the reason if one was given. |
-| 9 | \`recommendedApproach\` | \`## Recommended Approach\` | The approach selected by the user and the reason for that choice |
+| 9 | \`recommendedApproach\` | \`## Recommended Approach\` | The user’s choice with any reason given, or the authorized policy’s choice with its required reason |
 | 10 | \`risksAndDrawbacks\` | \`## Risks & Drawbacks\` | Risks, costs, and limits of the selected approach |
 | 11 | \`dependencies\` | \`## Dependencies\` | Dependencies required for implementation |
 | 12 | \`openQuestions\` | \`## Open Questions\` | Questions still unresolved at publication |
@@ -34,8 +34,8 @@ formal reference, readable key, metadata, Markdown headings, heading order, and 
 
 These fields define the fixed catalog and order of possible Plan sections, not fifteen mandatory Markdown
 sections. Pass \`null\` when a field has no confirmed content or only restates what is already settled;
-otherwise, pass a non-empty string. Give each confirmed decision its own bullet and include the reason
-if one was given in the discussion. TypeScript
+otherwise, pass a non-empty string. Give each confirmed decision its own bullet; keep any reason the user gave
+and always include the rationale for policy decisions. TypeScript
 omits \`null\` fields and renders every present section in the fixed order, including fields that gain content
 in a later revision. Do not invent content, emit empty sections, or use placeholders such as \`None.\`.`;
 }

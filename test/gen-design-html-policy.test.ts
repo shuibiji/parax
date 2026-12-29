@@ -92,10 +92,12 @@ describe("gen-design-html-policy", () => {
         expect(text).toContain("Do not replace it with a discovered file");
         expect(text).toMatch(/Case A.*selected approval list (row|record).*five fields/);
         for (const name of ["design-consultation", "design-shotgun", "plan-design-review"]) {
-            expect(text).toContain(`/parax:${name}`);
+            expect(text).toContain(`/parax-${name}`);
         }
         expect(text).toContain("Read full page content only after selection");
         expect(text).toContain("from the owning project package");
+        expect(text).toContain('bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "<exact-design-dir>"');
+        expect(text).toContain("latest formal Plan in the project");
         expect(text).toContain("approved_variant");
         expect(text).toContain("metadata.html_file");
         expect(text).not.toContain("`finalized.*`");
@@ -107,8 +109,8 @@ describe("gen-design-html-policy", () => {
         expect(text).toContain("Offer direct Plan-to-HTML only when a formal Plan is available.");
         expect(text).toMatch(/Case C\W+neither approval\W+Plan\W+nor variants\W+offer preceding design work\b/i);
         expect(text).toContain("The variant listing is discovery, never image approval.");
-        expect(text).toMatch(/combine sources from different screens or tasks[^.]*hasn't said which to use[^.]*exact paths[^.]*purpose[^.]*ask/i);
-        expect(text).toMatch(/published page[^.]*named directly[^.]*`parax-design\.ts finalized read "<exact-design-dir>"`/i);
+        expect(text).toMatch(/sources you plan to combine conflict[^.]*hasn't said which to use[^.]*exact paths[^.]*purpose[^.]*ask/i);
+        expect(text).toMatch(/published page[^.]*named directly[^.]*`bun "\$\{PARAX_ROOT\}\/bin\/parax-design\.ts" finalized read "<exact-design-dir>"`/i);
         expect(text).toMatch(/other prototype[^.]*read (?:its|the) source file in full/i);
         expect(text).toContain("preserves user edits");
     });
@@ -129,6 +131,7 @@ describe("gen-design-html-policy", () => {
         const found = run(fx, approval);
         expect(found.status, found.stderr).toBe(0);
         expect(JSON.parse(found.stdout)).toEqual({approvals: []});
+        delete fx.env.SLUG;
         const images = run(fx, variants);
         expect(images.status, images.stderr).toBe(0);
         expect(images.stdout.trim()).toBe(png);
@@ -183,9 +186,10 @@ describe("gen-design-html-policy", () => {
         const probe = genBrowserCapabilityProbe("design-html", "claude");
         const probeStart = output.indexOf(probe);
         expect(probeStart).toBeGreaterThanOrEqual(0);
-        expect(output.indexOf('`parax-browser.ts load-html "<staged-finalized.html>"`')).toBeGreaterThanOrEqual(probeStart + probe.length);
+        expect(output.indexOf('`bun "${PARAX_ROOT}/bin/parax-browser.ts" load-html "<staged-finalized.html>"`')).toBeGreaterThanOrEqual(probeStart + probe.length);
         expect(output).toContain("committed `assets/pretext/pretext.js`");
         expect(output).toContain("https://esm.sh/@chenglou/pretext");
+        expect(output).toContain("materializeLineRange");
         expect(output).toContain("<!-- FALLBACK:");
         expect(output).toContain("`targetPath`");
         expect(output).toMatch(/bundle (?:is )?missing or unreadable/);
@@ -213,7 +217,7 @@ describe("gen-design-html-policy", () => {
 
     test("presents the actual preview after available checks and before feedback", () => {
         const text = policyText.replace(/\s+/g, " ");
-        const load = text.indexOf('`parax-browser.ts load-html "<staged-finalized.html>"`');
+        const load = text.indexOf('`bun "${PARAX_ROOT}/bin/parax-browser.ts" load-html "<staged-finalized.html>"`');
         const fixes = text.indexOf("repeat affected checks");
         const present = text.indexOf("Open the actual preview for the user");
         const feedback = text.indexOf("Follow the preview section for inline evidence");

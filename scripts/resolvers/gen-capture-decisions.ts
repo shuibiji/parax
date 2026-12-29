@@ -43,7 +43,7 @@ Plan published successfully.
 Decision Log write failed: <actual error>
 \`\`\`
 
-Continue with any remaining decisions. Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.`;
+Continue with any remaining decisions. Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan reference and snapshot to the caller.`;
     }
     const summary = skillName === "plan-review"
         ? `

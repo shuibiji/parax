@@ -189,14 +189,14 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 
 1. 先按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 consultation 分支读取现有系统，消费其完整内容或缺失结果。已有系统存在时让用户选择按现有系统调整、重新提出设计方向或取消。取消即结束咨询，不进入后续资料、提案或写入；重新提出方向仍保留原文件和 Decisions Log，直到最终确认与正常发布。根规范读错时报告原错，保留原文件，暂停依赖它的判断与写入，继续独立取材。随后读取当前宿主的项目说明（Claude 的 `CLAUDE.md`、Codex 和 AGY 的 `AGENTS.md`）、`README`、前端 package 信息、现有页面与组件、样式和资产；仓库检索使用现有仓库搜索工具，按需读取准确源码。
 2. 读取可选 Plan 背景并确定项目文件输出或 Plan 输出，按下面三个条件处理。提案前不创建 Plan 修订；修订在最终文档确认后的发布步骤创建。
-   - 用户直接提供准确 Plan 时，通过 `bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "<exact-plan-path>"` 取得完整快照，默认采用该 Plan 输出并说明准确目标；用户明确说仅作参考时保持项目文件输出。当前上游只交入准确背景路径时，同样严格读取并保持项目文件输出，不因交接背景而获得写回授权。已有明确路径不重新搜索。
+   - 用户直接提供准确 Plan 时，通过 `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-plan-ref>"` 取得完整快照，默认采用该 Plan 输出并说明准确目标；用户明确说仅作参考时保持项目文件输出。当前上游只交入准确背景路径时，同样严格读取并保持项目文件输出，不因交接背景而获得写回授权。已有明确路径不重新搜索。
    - 已有主要 Plan 时，补充图片或其他背景不改变它的约束，除非用户明确更换需求来源。用户已明确按直接需求或准确非 Plan 来源独立完成时，直接采用该来源，不自动查找历史 Plan。其余没有明确 Plan 输入、也没有要求 Plan 输出时，运行 `bun "${PARAX_ROOT}/bin/parax-plan.ts" list`，对返回的每个 `PLAN_CANDIDATE` 引用逐份调用 `read-published`，从完整快照的实际问题和目标判断是否与当前任务相关。只采用相关内容预填产品问题；不确定或相互矛盾的内容留给产品问题澄清，不自动合并冲突要求。返回 `NO_PLAN`、全部不相关或用户全部不采用时，直接根据当前项目资料与用户需求继续项目文件输出。
    - 用户要求把提案写入 Plan、但尚未提供准确目标时，先完成已获准且不依赖目标的取材，包括项目资料、用户已给的背景和下述可独立读取的偏好资料；采用已有结果，不重复读取。再引用 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的 `choose` 模式，消费其实际返回的准确路径与完整快照。返回 `NO_PLAN` 时，说明尚无 Plan 输出目标，请用户提供准确 Plan 或明确改为项目文件输出；未决定则等待，不擅自改成项目文件输出。确定 Plan 输出后只保留这一份 `PLAN_FILE` 与 `PLAN_SNAPSHOT`，后续发布使用同一目标。
 
    发现或读取报错时按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 报告实际来源和原因。枚举失败弃用部分引用；枚举成功才逐份读取，略过读坏的可选材料，使用其余可用资料继续。必需 Plan 读取失败时保留既定需求和目标，只停依赖这份 Plan 的步骤。
 
    采用的产品问题、用户、范围和设计节点均取自同一次完整快照；背景路径不自动成为输出目标。采用 `approvedMockups` 时，保留每行 `path` 原键供 CASE 关联。用该快照所属 Plan 的 `slug` 调用 `lib/services/plan.ts` 的 `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))`，按原行顺序一次解析本地路径。按 `screen` 匹配页面，沿用该行 `direction`、`notes` 的约束；引用画面前打开返回列表中同一行的 PNG。图读失败报告原错，只暂停依赖画面的判断，文字约束仍保留。空列表照常咨询，不更新四列表或重新批准旧图。
-3. 代码库为空且产品目的不清楚时，建议先运行 `/parax:plan`，用户也可以直接继续。随后只执行 `DESIGN_SETUP` 中已有图片能力检查，并调用已有 `bun ${PARAX_ROOT}/bin/parax-browser.ts status`，保留 `available` 与 `reason` 供研究步骤使用。
+3. 代码库为空且产品目的不清楚时，建议先运行 `/parax:plan`，用户也可以直接继续。随后只执行 `DESIGN_CAPABILITY` 中已有图片能力检查，并调用已有 `bun "${PARAX_ROOT}/bin/parax-browser.ts" status`，保留 `available` 与 `reason` 供研究步骤使用。
 4. 已有系统、项目资料、可选 Plan 背景和能力检查处理完成后、第一次产品问题之前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 的 `PRIOR_LEARNINGS`。核实其与本轮任务和已读资料的关系，实际用于提案才报告应用；读取与失败边界直接按公共合同。
 5. 在第一次产品问题中预填已经取得的产品名、用途、目标用户、领域及产品类型，产品名缺失时就在这一问补齐；同时询问是否进行领域研究，并明确告诉用户：随时可以直接在对话里讨论任何一项，按对话需要灵活提问。用户只补齐或更正缺项。随后用一个具体问题确认最希望用户记住的产品特点或体验；已有明确答复时直接使用。该答复进入完整提案的差异化理由。使用已核实的 Learning，不重复询问资料里已经明确的信息。
 
@@ -206,17 +206,17 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 8. 用户可接受提案并生成预览、调整某一部分、要求其他差异化选择、重新提出方向，或跳过图片并确认文本。需要调整时一次聚焦一个问题：字体提供三至五个具体候选，说明理由和各自给人的感受，先提供查看预览的选择；用户想比较时，沿用下文临时 HTML 预览页展示这些候选的样张，再回来确定字体；颜色提供二至三套带 hex 值的 palette，说明配色理由；风格方向说明哪些方向适合本产品及原因；layout/spacing/motion 结合本产品类型说明具体取舍。决定后检查它与其余部分的搭配并更新完整提案。有意选择非常规搭配时说明影响并遵从最终决定。视觉预览默认提供，生成前确认完整提案和同一页面三个方向的 briefs；已确认的决定直接沿用。
 9. 视觉路径在完整提案、三份 briefs、准确目录和图片列表确认后，只进入一次 `DESIGN_RUNTIME:consultation`，复用本轮已成功的能力检查，由该组合生成并检查图片，本入口在首次收集 Board 反馈前展示三图，再继续公共反馈与批准；图片能力不可用且用户没有跳过预览时，按 [Visual Preview](#consultation-visuals) 写并打开 HTML 预览后进入完整文档确认；文本路径进入完整文档确认。最终在宿主允许写入时按下文发布项目最上层的 `DESIGN.md` 或选定 Plan；项目文件模式随后写入已随最终文档一起确认的项目说明提醒。完成共享 Learning 处理并向用户交付准确路径、确认的方向、最终提案采用的获批 PNG 路径（如有）和仍需注意的约束；文档发布后，本轮有页面级方案图或实际页面布局时建议 `/parax:design-html`。
 
-**可选研究的真实接线：**先用宿主 WebSearch 寻找五至十个同领域产品。访问页面时使用第 3 步取得的 `parax-browser.ts status` 的 `available` 与 `reason`。可用时选择三至五个相关网站，逐站使用同一个浏览器入口：
+**可选研究的真实接线：**先用宿主的网页搜索工具寻找五至十个同领域产品。访问页面时使用第 3 步取得的 `parax-browser.ts status` 的 `available` 与 `reason`。可用时选择三至五个相关网站，逐站使用同一个浏览器入口：
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-reference-url>"
-bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot "<exact-research-png>"
-bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot
+bun "${PARAX_ROOT}/bin/parax-browser.ts" goto "<exact-reference-url>"
+bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<exact-research-png>"
+bun "${PARAX_ROOT}/bin/parax-browser.ts" snapshot
 ```
 
 研究截图的请求路径为 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/browser/design-research-<site-name>.png`。在次工作树中，`parax-browser.ts screenshot` 会将 `<project>/browser/*.png` 这类直属文件写入[当前工作树的浏览器运行目录](browse-doc.md#runtime)。保存成功后用返回的 `path` 读取截图，并消费 snapshot 的可见文字与结构。逐站分析实际使用的字体、配色、布局方式、间距密度和风格方向；说明各项观察的依据，无法确认的项目如实标明，不凭截图猜定精确字体或数值。把准确 URL、上述五项分析和实际截图路径保留在本轮资料中，供后续三层综合与提案引用；这些截图只作研究参考，与预览图和批准图分开。每站分别记录是否真正打开、截图和读取成功，实际可访问网站少于目标数量时说明实际数量。
 
-站点需要登录或阻拦访问时跳过该站并说明；单站命令失败记录实际失败和已取得的证据。浏览器返回不可用时仅使用搜索结果；搜索工具也不可用或本轮搜索失败时，说明没有取得当前网络证据，再根据已读项目资料与已有知识提出建议。`status` 调用报错或返回无法解析时说明探测失败，不当作成功；该轮研究使用已经取得的其他证据。用户选择不研究时直接跳过搜索和浏览器步骤。提案中的参考 URL 只列本轮实际取得的来源。研究证据不足不阻断咨询，但必须在提案依据中如实说明。
+站点需要登录或阻拦访问时跳过该站并说明；单站命令失败记录实际失败和已取得的证据。浏览器返回不可用时仅使用搜索结果；搜索工具也不可用或本轮搜索失败时，说明没有取得当前网络证据，再根据已读项目资料与已有知识提出建议。`status` 调用报错或返回无法解析时说明探测失败，不当作成功；该轮研究使用已经取得的其他证据。用户选择不研究时直接跳过搜索、访问、截图和快照。提案中的参考 URL 只列本轮实际取得的来源。研究证据不足不阻断咨询，但必须在提案依据中如实说明。
 
 完成研究后，综合三层内容：
 
@@ -270,7 +270,7 @@ bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot
 
 确认完整提案与 briefs 并进入视觉预览后，本入口准备准确目录 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/design-system-YYYYMMDD/`，`YYYYMMDD` 使用本地当天日期。三份 briefs 使用同一产品名、实际页面类型及本产品在该页面展示的具体内容，分别呈现原始、更大胆、更克制的 A/B/C 方向。将 briefs、该目录和图片目标列表交给 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 consultation 分支；固定图片名与公共文件操作仍由动态合同负责，同一天的反馈、重新生成和重新开始都沿用这一个目录。公共生成与检查在这些输入就绪后执行，复用此前已成功的能力检查。
 
-生成、检查、Board、反馈确认、批准及失败出口由动态合同执行。本入口在公共逐图检查中补充以下反套路要求，首次 Board 发布及每次重新生成后的 Board 重新加载前都适用：实际读取本轮每张图片，对照完整 brief 检查紫色渐变首屏、通用三列 SaaS 格、所有内容居中、Inter 正文字体、图库素材式画面、system-ui 字体、渐变主按钮、所有元素统一气泡圆角。字体项结合已确认提案和可取得的字体依据核对，不凭栅格图片猜定精确字体。
+生成、检查、Board、反馈确认、批准及失败出口由动态合同执行。本入口在公共逐图检查中补充以下反套路要求，首次 Board 发布及每次重新生成后的 Board 重新加载前都适用：实际读取本轮每张图片，对照完整 brief 检查紫色渐变首屏、带彩色圆形图标的三列 SaaS 格、所有内容居中且间距相同、Inter 正文字体、图库素材式画面、以 system-ui 或 -apple-system 为主要字体、渐变主按钮、所有元素统一气泡圆角。字体项结合已确认提案和可取得的字体依据核对，不凭栅格图片猜定精确字体。
 
 用户明确点名或坚持的设计选择，说明取舍后遵从已确认决定，不借检查擅自改换方向；没有此类明确要求而出现上述问题时，将具体问题交给公共检查现有的 `pass:false` 与 `issues`，按既有失败分支处理并提出重新生成，失败图及列表的处置沿公共合同。重新生成后实际读取新图并再次检查，不因沿用原路径而复用旧检查结论。检查成功或按公共规则注明跳过时，保留图片供比较；未检查的图不宣称质量已核实。首次收集 Board 反馈前向用户内联展示本轮实际的 A/B/C 图片，沿用已有读图结果，再按公共反馈和批准流程继续。
 
@@ -311,7 +311,7 @@ bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot
 
 ### Project Design Reminder
 
-项目最上层的 `DESIGN.md` 成功发布并严格回读后，使用现有 Read/Write 文件工具把下面的固定说明写入项目最上层的 `CLAUDE.md`（Codex 和 AGY 按 [Host Documents](scripts/host-docs.md#flow) 使用 `AGENTS.md`）；文件不存在时创建，存在时先完整读取并保留其他内容。已有 `## Design System` 节时保留其中仍有效的项目约束并补齐这四条说明；已有相同说明时不重复添加。拟改内容与原文有冲突时，在前面的同一次最终文档确认中说明准确差异，不在发布后擅自覆盖用户要求。
+项目最上层的 `DESIGN.md` 成功发布并严格回读后，使用宿主的文件读写工具把下面的固定说明写入项目最上层的 `CLAUDE.md`（Codex 和 AGY 按 [Host Documents](scripts/host-docs.md#flow) 使用 `AGENTS.md`）；文件不存在时创建，存在时先完整读取并保留其他内容。已有 `## Design System` 节时保留其中仍有效的项目约束并补齐这四条说明；已有相同说明时不重复添加。拟改内容与原文有冲突时，在前面的同一次最终文档确认中说明准确差异，不在发布后擅自覆盖用户要求。
 
 ```markdown
 ## Design System

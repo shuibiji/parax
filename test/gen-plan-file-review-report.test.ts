@@ -35,7 +35,7 @@ describe("gen-plan-file-review-report", () => {
         expect(output).toContain("Never infer a missing host.");
         expect(output).toContain("| Outside Voice |");
         expect(output).toContain('- **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree · {source}"');
-        expect(output).toContain("| {Agent} Review | `/parax-codex review` | Independent second opinion, this branch |");
+        expect(output).toContain("| {Agent} Review | `/parax-codex` (Review, Challenge or Consult) | Independent second opinion, this branch |");
         expect(output).toContain("the selected Plan's `type:\"outside-voice\"` records with `phase:\"plan-review\"` or `phase:\"plan-eng-review\"`");
         expect(output).toContain("For each row, first apply the Plan or branch scope described below and discard records older than seven days. Set Runs to the number of remaining records and take Status and Findings from the latest remaining record of that type. Use those selected results for VERDICT; a row with no remaining records is not run.");
     });

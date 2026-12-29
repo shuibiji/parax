@@ -31,7 +31,7 @@
 
 Claude、Codex 可明确识别的非 Bash 检查事件、未激活会话，以及合法 Bash 事件中缺少命令、命令为空或类型有误的输入，均不追加 Careful 命令限制；其他 Hook 仍按各自职责处理。
 
-Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex 的共享 Hook 先校验原生事件：空原始输入、损坏输入或无法识别的事件以 `[parax]` 原因返回 block，说明检查未完成，不签发 token。依赖不可用或无法完成本次必要命令检查时，按 MEDIUM 处理并说明实际原因。
+Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex 的共享 Hook 先校验原生事件：空原始输入、损坏输入或无法识别的事件以 `[parax]` 原因返回 block，说明检查未完成，不签发 token。Codex 启用、批准及非空 Bash 命令检查需要会话身份，缺失时 block，不签发 token。已取得准确命令但依赖不可用或必要命令检查失败时，按 MEDIUM 处理并说明实际原因。
 
 激活、会话身份或清理结果未确认时，报告实际限制。激活依据必须来自当前会话。
 
@@ -58,10 +58,10 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
  ├─ AGY 包装器启动或运行失败 → force_ask
  ├─ 空原始输入 → Claude PASS；Codex 共享入口 block，不签发 token
  ├─ 非空原始输入的 JSON 解析失败 → Claude MEDIUM；Codex 共享入口 block，不签发 token
- ├─ 必要命令检查失败 → MEDIUM
  └─ 输入可解析
       ├─ Codex 原生事件无法识别或结构无效 → block，不签发 token
-      ├─ Codex 的 SessionEnd → 清理当前会话状态 → 成功则结束；失败则报告未确认解除
+      ├─ Codex 的 SessionEnd → 清理当前会话；缺身份或清理失败时写 stderr，退出 1
+      ├─ Codex 启用、批准或非空 Bash 命令检查缺会话身份 → block，不签发 token
       ├─ Codex 启用控制（只认安装目录中该入口的完整独立调用）→ 记录当前会话；重复启用保持激活
       ├─ Codex 批准控制（同样只认完整独立调用）
       │    ├─ 未获用户批准 → 保持等待，不执行控制命令
@@ -69,7 +69,7 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
       │    └─ token 匹配 → 记录一次批准，等待原命令重试
       ├─ 非 Bash 事件或明确未激活 → PASS
       ├─ 合法 Bash 事件中的 command 缺失、为空或非字符串 → 不追加 Careful 限制
-      ├─ 当前会话身份无法确认 → 报告限制；必要安全检查无法完成则 MEDIUM
+      ├─ 已取得准确命令但必要检查失败 → MEDIUM
       └─ 已激活的 Bash 检查 → 完整命令文本
                 ├─ 命中 IFS、含 base64 解码的命令替换或解码后交给 shell 的混淆形态 → MEDIUM
                 └─ HIGH 判定
@@ -98,7 +98,7 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
       │    └─ 拒绝或未回答 → 不执行，Careful 仍激活
       └─ Codex → block
            ├─ 因检查失败无法取得准确命令 → 说明限制，不签发 token；取得准确输入后重新检查
-           └─ 准确命令可得 → 记录准确命令和待批准 token
+           └─ 准确命令可得 → 同一命令沿用 token，另一条 MEDIUM 命令覆盖唯一 pending 并换 token
                 ├─ 拒绝或未回答 → 不生成批准，不重试
                 └─ 用户批准 → careful-approve <token>
                      ├─ token 不匹配当前 pending → block，保持未批准
@@ -111,7 +111,7 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
 
 ## Activation and Lifecycle
 
-Claude 的 Careful 检查由本 Skill frontmatter 声明 `PreToolUse(Bash)` Hook，调用本 Skill 后由宿主挂载并随本会话生效；Skill 返回后其他轮次的 Bash 调用同样经过检查，会话结束时宿主结束这个作用域。Hook 命令定位安装后的 `hooks/claude/careful-hook`，由 TS 调用共享命令判定。其他 Skill 的调用不挂载 Careful。
+Claude 的 Careful 检查由本 Skill frontmatter 声明 `PreToolUse(Bash)` Hook，调用本 Skill 后由宿主挂载并随本会话生效；Skill 返回后其他轮次的 Bash 调用同样经过检查，会话结束时宿主结束这个作用域。Hook 命令定位安装后的 `hooks/claude/careful-hook`（Windows 使用 `.cmd` 包装器），由 TS 调用共享命令判定。其他 Skill 的调用不挂载 Careful。
 
 Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入口先用已安装运行时的绝对路径替换示例中的 `${PARAX_ROOT}`，路径含空格时用引号括住整个脚本路径，再单独执行这条命令。Hook 在 Shell 展开变量前读取命令原文。
 
@@ -160,7 +160,7 @@ CLI 核对对应会话的标记后才输出 `mode=careful`、`active=true`、`co
 
 ### Medium Risk
 
-按下表顺序取第一条内置匹配，返回相应危险原因。匹配作用于完整命令字符串；SQL 匹配不区分大小写。
+按下表顺序取第一条内置匹配，返回相应危险原因。AGY 从 `CommandLine` 取命令，Claude 和 Codex 从 `tool_input.command` 取命令。递归删除与强推检查去掉引号外的行尾注释并合并反斜杠续行，其余六类匹配原始命令。SQL 匹配不区分大小写。
 
 | Order | Family | Handling |
 |---|---|---|
@@ -177,7 +177,7 @@ CLI 核对对应会话的标记后才输出 `mode=careful`、`active=true`、`co
 
 ### Additive Patterns
 
-`STATE_ROOT` 使用非空 `PARAX_STATE_ROOT`，否则使用 `~/.parax`。两级规则由用户通过 [parax config careful-patterns](config-doc.md#commands-and-storage) 查看、替换或清空。Hook 按需只读当前用户和当前项目的 `careful_patterns`。项目按[工作目录](scripts/resolvers/preamble/gen-preamble-bash.md#project-slug)识别，不写缓存。缺库、缺行或空串表示没有附加规则；项目身份未知时只使用全局规则。
+`STATE_ROOT` 取自 `PARAX_STATE_ROOT`，非空时须为绝对路径，纯空白和相对路径均拒绝；未设置或为空串时用 `~/.parax`。两级规则由用户通过 [parax config careful-patterns](config-doc.md#commands-and-storage) 查看、替换或清空。Hook 按需只读当前用户和当前项目的 `careful_patterns`。项目按[工作目录](scripts/resolvers/preamble/gen-preamble-bash.md#project-slug)识别，不写缓存。缺库、缺行或空串表示没有附加规则；项目身份未知时只使用全局规则。
 
 内置规则未命中时才匹配附加规则。先全局、后当前项目，第一条有效匹配进入 `MEDIUM`。每行一条 POSIX ERE，跳过空行、以 `#` 开头的注释和无效表达式。`grep -E` 退出码 1 或 2 时继续下一条。读取或匹配失败时说明检查不完整并进入 `MEDIUM`。启用和检查均不执行规则文本，也不创建或修改规则。`HIGH`、内置警告和生成目录清理例外仍优先生效。
 
@@ -203,7 +203,7 @@ Codex 包装器缺少 Bun 或运行崩溃时以 stderr 说明原因并退出 2�
 {"decision":"block","reason":"[careful] <specific reason>"}
 ```
 
-`MEDIUM` 使用“准确命令、一次批准、原样重试一次”的宿主适配。检查失败且无法取得准确命令时，只返回说明限制的 block，不签发 token；取得准确输入后重新走正常检查。先由 Hook 保存待批准命令，再向用户展示准确命令和原因。检查失败时说明未完成的检查，命中危险规则时说明具体风险。用户明确同意后，原样执行 Hook 本次返回的独立批准命令，其中已填入安装路径和本次 token。命令格式如下：
+`MEDIUM` 使用“准确命令、一次批准、原样重试一次”的宿主适配。Codex 控制或非空命令检查缺会话身份，或检查失败且缺少准确命令时，只返回说明限制的 block，不签发 token；取得准确输入后重新走正常检查。先由 Hook 保存待批准命令，再向用户展示准确命令和原因。检查失败时说明未完成的检查，命中危险规则时说明具体风险。用户明确同意后，原样执行 Hook 本次返回的独立批准命令，其中已填入安装路径和本次 token。命令格式如下：
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
@@ -220,12 +220,12 @@ AGY `PreToolUse` 的 `PASS` 返回 `{"decision":"allow"}`，仍遵守宿主权�
 | Artifact | Content | Writer | Reader and Lifecycle |
 |---|---|---|---|
 | `${STATE_ROOT}/codex-hooks/sessions/<session-key>/careful` | `active` 和末尾换行 | Codex 启用控制事件 | 同会话后续 Bash；SessionEnd 清理当前会话目录 |
-| 同一 Codex 会话目录的 `pending.json` | JSON 字段 `command`、`token`，保留完整准确命令 | 首次需要批准的 MEDIUM 检查 | 批准控制读取；相符的获批命令通过本次 Careful 检查时移除 |
+| 同一 Codex 会话目录的 `pending.json` | JSON 字段 `command`、`token`，保留完整准确命令 | 每次不同命令触发 MEDIUM 时覆盖单槽 | 批准控制读取；相符的获批命令通过本次 Careful 检查时移除 |
 | 同一 Codex 会话目录的 `approved` | 准确 token 和末尾换行 | 已获用户批准的控制事件 | 相符的获批命令通过本次 Careful 检查时消费一次；SessionEnd 清理 |
 | `${STATE_ROOT}/agy-hooks/sessions/session-<conversationId>/careful` | `active` 和末尾换行 | AGY 原生启用请求 | CLI 与本会话命令检查；读取有效记录时更新会话活跃时间 |
 | 两级配置的 `careful_patterns` | 一行一条模式 | 用户维护 | 检查时按全局、当前项目顺序只读消费 |
 
-`session-key` 由当前会话编号转换为可安全用作目录名的字符串。每条待批准记录保存准确命令和本次请求的 token；批准时匹配当前 pending 的 token，命令未变且尚未批准时沿用原记录。重试时逐字比较命令原文，相符时才读取批准。
+`session-key` 由当前会话编号转换为可安全用作目录名的字符串。每个会话只有一个 pending，其他 MEDIUM 命令会覆盖它并生成新 token。待批准记录保存准确命令和本次请求的 token；批准时匹配当前 pending 的 token，命令未变且尚未批准时沿用原记录。重试时逐字比较命令原文，相符时才读取批准。
 
 TS 负责以原子方式写入会话文件。模型不拼造另一个会话的目录或 token。读取、写入或清理失败时保留真实错误和未确认状态，不把失败返回视为成功启用、成功批准或成功解除。
 
@@ -241,13 +241,13 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求；Hook 原子写入成功后返回原生启用确认 | 只认本次原生确认，不只看 CLI exit 0 |
 | 重复启用 | 保持激活 | Claude 沿用同一会话的挂载，Codex、AGY 使用同一会话标记 | 不产生另一会话或通用批准 |
 | 显示文字、其他脚本或复合命令里出现控制命令 | 不当作启用或批准 | 只识别完整的规范入口调用，其余按普通 Bash 检查 | 不借控制分支放行同一条命令里的其他内容 |
-| 宿主接线、身份或激活未确认 | 说明保护限制 | 不宣称生效；必要检查失败时进入 MEDIUM | 缺失接线、错误身份不冒充成功 |
+| 宿主接线、身份或激活未确认 | 说明保护限制 | 不宣称生效；Codex 控制或非空命令检查缺身份时 block 且不签发 token | 缺失接线、错误身份不冒充成功 |
 | 会话结束 | Claude 由宿主结束挂载；Codex 清理当前会话 | Codex 的 SessionEnd 删除本会话安全状态 | 后续新会话不继承激活，其他会话保持原状 |
 | 清理失败 | 保留未确认解除 | 报告真实失败 | 不声称已清理，不扩大删除范围 |
 | 空原始输入 | Claude PASS；Codex block | Claude 返回 `{}`；Codex 共享入口说明事件无法解析，不签发 token | 分别验证两宿主的结果 |
 | Codex 原生事件无法识别或结构无效 | block | 共享入口说明检查未完成，不签发 token | 不把可解析 JSON 当作合法原生事件 |
 | 非空原始输入的 JSON 解析失败 | Claude MEDIUM；Codex block | Claude 询问；Codex 在解析阶段停止，不签发 token | 两个宿主均说明解析失败 |
-| 必要命令检查失败 | MEDIUM | 说明未完成的检查 | 不静默放行，不伪造危险匹配 |
+| 已确认身份和命令，必要检查失败 | MEDIUM | 说明未完成的检查 | 不静默放行，不伪造危险匹配 |
 | 可识别非 Bash 事件或明确未激活 | PASS | 不追加 Careful 命令限制 | 不影响正常会话和其他 Hook 职责 |
 | 合法 Bash 事件中的 command 缺失、为空或非字符串 | 不追加 Careful 限制 | 保留其他 Hook 的职责 | 与损坏或无法识别的原生事件分开 |
 | IFS、含 base64 解码的命令替换或解码后交给 shell 的混淆形态 | MEDIUM | 在 HIGH 和清理例外之前判断 | 命令文本只识别、不执行 |
@@ -272,7 +272,7 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | Codex MEDIUM 获批且原命令重试 | 先重判，再消费相符批准 | `careful-approve`，原样重试一次 | 改变命令不复用批准；相符重试只消费一次 |
 | 重试变为 HIGH | 拒绝 | 先判 HIGH，再考虑普通批准 | 任何旧批准仍受 HIGH 限制 |
 | 重试变为 PASS | 交宿主原权限 | 消费该命令相符的批准及 pending；不动不相符的批准 | 一次批准不残留到后续调用 |
-| Codex 检查失败且没有准确命令 | block 并说明限制 | 不签发 token；取得准确输入后重新检查 | 不猜造命令、token 或批准 |
+| Codex 控制或非空命令检查缺身份，或检查失败且缺少准确命令 | block 并说明限制 | 不签发 token；取得准确输入后重新检查 | 不猜造命令、token 或批准 |
 | HIGH | 本次保护中拒绝 | Claude、AGY deny；Codex block 且不签发可批准重试 | 与 MEDIUM 的“先暂停再批准”分开 |
 | 有 Plan、无 Plan、部分上游或其他工作流 | 相同命令规则 | 消费当前命令及宿主上下文 | 不把上游完成状态当作危险命令批准 |
 
@@ -280,9 +280,9 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 
 | Layer | Owner | Contract |
 |---|---|---|
-| Skill identity | `skills/careful/SKILL.md.tmpl` frontmatter | `name: careful`，工具声明为 `Bash`；英文 description 和 when_to_use 说明当前会话的破坏性命令提醒，普通警告仍可由用户批准 |
+| Skill identity | `skills/careful/SKILL.md.tmpl` frontmatter | `name: careful`，工具声明为 `Bash`；description 说明命令范围、普通批准和高危拒绝，when_to_use 说明使用场景及与 Freeze 的区别 |
 | 模板与生成正文 | `skills/careful/SKILL.md.tmpl`、公共 Skill Build | 模板承载本合同语义，生成目录与宿主命名按公共合同 |
-| Claude 挂载、事件与输出 | `skills/careful/SKILL.md.tmpl` frontmatter 的 `PreToolUse(Bash)`、`hooks/claude/careful-hook`、`hooks/claude/careful-hook.ts` | 本会话的 Bash 判定；wrapper 交给 Bun |
+| Claude 挂载、事件与输出 | `skills/careful/SKILL.md.tmpl` frontmatter 的 `PreToolUse(Bash)`、`hooks/claude/careful-hook`（Windows 为 `careful-hook.cmd`）、`hooks/claude/careful-hook.ts` | 本会话的 Bash 判定；wrapper 交给 Bun |
 | 共享判定 | `lib/safety/careful.ts` 的 `checkCareful` | 完整命令规则、顺序和三种业务结果；各宿主消费相同结果 |
 | AGY 激活与输出 | `bin/parax-agy-safety.ts`、`hooks/agy/careful-hook`、`hooks/agy/safety-hook.ts`、`lib/safety/agy-session.ts` | CLI 核对启用回执，安全 Hook 检查命令。`lib/safety/agy-session.ts` 管理 AGY 会话目录和过期清理；非受管会话启动时，`hooks/agy/recovery-hook.ts` 在 `SessionStart` 调用 `cleanAgySessions` |
 | Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hooks/codex/safety-hook.ts` | 控制入口和准确命令的一次批准；HIGH 与普通批准分开 |

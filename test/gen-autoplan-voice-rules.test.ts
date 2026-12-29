@@ -9,7 +9,7 @@ import {LEGACY_AGENT_LEVEL} from "./helpers/test-contract-patterns.ts";
 
 const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"};
 const fragments = ["setup", "plan-review", "eng-review", "classification", "phase-order",
-    "user-challenge-trigger", "eng-architecture-override", "outside-skip", "verification",
+    "eng-architecture-override", "outside-skip", "verification",
     "final-summary", "audit", "important-gates"];
 
 describe("Autoplan voice fragments", () => {
@@ -76,8 +76,7 @@ describe("Autoplan voice fragments", () => {
          */
         const flat = (fragment: string): string => genAutoplanVoiceRules({...ctx, hostName}, fragment).replace(/\s+/g, " ");
         expect(flat("classification")).toContain("that meets the user-challenge trigger: both voices recommend it. If only one voice recommends that change, it is a Taste decision instead.");
-        expect(flat("user-challenge-trigger")).toContain("when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision.");
-        expect(flat("eng-architecture-override")).toContain("if both voices recommend the same change to the user's stated direction → USER CHALLENGE; if only one voice recommends that change → TASTE.");
+        expect(flat("eng-architecture-override")).toBe("- Architecture: explicit over clever (P5). A reasoned objection that preserves the user's direction is TASTE.");
         for (const fragment of ["plan-review", "eng-review"]) {
             expect(flat(fragment)).toContain("When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.");
             expect(flat(fragment)).toContain("If only one voice recommends that change, it is a Taste decision: the user's original direction stays the default and the change is shown at the final gate.");
@@ -97,14 +96,10 @@ describe("Autoplan voice fragments", () => {
     });
 
     test.each(["claude", "codex", "agy"])("%s retains stated direction until final acceptance in every decision fragment", (hostName) => {
-        for (const fragment of ["classification", "user-challenge-trigger", "eng-architecture-override", "plan-review", "eng-review"]) {
+        for (const fragment of ["classification", "plan-review", "eng-review"]) {
             const text = genAutoplanVoiceRules({...ctx, hostName}, fragment).replace(/\s+/g, " ");
             const rule = "A change to the user's stated direction is only a recommendation until the user accepts it at the final gate; retain the original requirement meanwhile";
-            if (fragment === "user-challenge-trigger") {
-                expect(text).toEndWith(rule);
-            } else {
-                expect(text).toContain(`${rule}.`);
-            }
+            expect(text).toContain(`${rule}.`);
         }
     });
     test.each(["claude", "agy", "codex"])("%s uses parent preflight and keeps actual design results", (hostName) => {

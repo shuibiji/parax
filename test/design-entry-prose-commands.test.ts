@@ -355,9 +355,9 @@ describe("generated design entry command consumption", () => {
                 direction: "Existing direction", notes: "Keep keyboard recovery",
             }]});
             const plan = seedPlan(fx.project, "fixture--main-plan-20260910-000000.md", original);
-            const reader = intake.match(/`(bun [^`\n]+ read-published "<exact-plan-path>")`/);
+            const reader = intake.match(/`(bun [^`\n]+ read-published "<exact-plan-ref>")`/);
             expect(reader).not.toBeNull();
-            const before = JSON.parse(ok(fx, reader![1]!.replace("<exact-plan-path>", "$PLAN_FILE"), {PLAN_FILE: plan}));
+            const before = JSON.parse(ok(fx, reader![1]!.replace("<exact-plan-ref>", "$PLAN_FILE"), {PLAN_FILE: plan}));
             expect(before.planPath).toBe(plan);
             assertSystemContent(before.proposedDesign, SYSTEM, priorDecisions);
             const retained = parseDesignSystem(before.proposedDesign);

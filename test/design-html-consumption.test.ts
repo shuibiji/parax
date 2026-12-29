@@ -53,7 +53,7 @@ function contractProblems(html: string, review: string): string[] {
         'parax-design.ts" approval list',
         'parax-design.ts" finalized prepare',
         'parax-design.ts" finalized list',
-        "parax-design.ts finalized read",
+        'parax-design.ts" finalized read',
         'parax-design-html.ts" inline',
         "375,768,1024,1440",
         'parax-design.ts" finalized write',

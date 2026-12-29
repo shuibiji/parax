@@ -19,7 +19,6 @@ metadata:
   version: "1.0.0"
 ---
 
-
 Careful checks `run_command` on AGY and Bash on other hosts before execution
 for the rest of this conversation. Ordinary risks are MEDIUM and require a decision; clearly catastrophic simple commands are
 HIGH and are refused while protection is active. PASS adds no Careful restriction;
@@ -27,8 +26,7 @@ the host's own permissions still apply.
 
 ## Activation
 
-On AGY, use the installed `PreToolUse(run_command)` Hook instead of the frontmatter
-mount below. Substitute the literal absolute runtime path and issue one standalone
+On AGY, use the installed `PreToolUse(run_command)` Hook. Substitute the literal absolute runtime path and issue one standalone
 `bun "${PARAX_ROOT}/bin/parax-agy-safety.ts" careful-enable` call. Only the Hook
 may append `--confirmed-session <conversationId>` via `overwrite.CommandLine`.
 Require exit zero and this call's disk-verified `mode=careful`, `active=true` and
@@ -46,7 +44,7 @@ For the other hosts, follow their activation instructions:
 
 The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current
 conversation, including Bash calls after this Skill returns. It runs
-`${PARAX_ROOT}/hooks/claude/careful-hook`, whose TypeScript entry calls the shared
+`${PARAX_ROOT}/hooks/claude/careful-hook` (`.cmd` on Windows), whose TypeScript entry calls the shared
 `lib/safety/careful.ts` rules. Other Skill calls do not activate Careful.
 
 Confirm that the host loaded this Skill and mounted its Hook before saying protection
@@ -56,7 +54,7 @@ the scope and return to that task. The host ends the Hook's scope with the conve
 
 ## Command checks
 
-The Hook parses JSON and uses the complete `tool_input.command` string. It checks,
+The Hook reads the full command from `CommandLine` on AGY or `tool_input.command` on Bash hosts. It checks,
 in order: session scope, command presence, obfuscated shell text, HIGH rules,
 standalone generated-directory cleanup, the eight MEDIUM families, global extra
 patterns, and current-project extra patterns. The first applicable result wins.
@@ -98,7 +96,8 @@ ordinary checks.
 
 ### MEDIUM
 
-Match the first family in this order against the full command; SQL is case-insensitive.
+Use the first matching family in this order. Recursive `rm` and force-push checks strip unquoted shell comments
+and join backslash continuations. The other six families match the original command; SQL is case-insensitive.
 
 | Pattern | Risk |
 |---------|------|

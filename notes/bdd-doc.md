@@ -102,7 +102,7 @@ Given／When／Then 对应 Arrange／Act／Assert，两种层级都采用后面�
 
 固定场景标识和关键字使用英文，标题与步骤语义跟随用户语言。编号仅用于本轮排序。Markdown 围栏和 doc-string 内的示例标题或步骤不算正式场景，也不计作覆盖。
 
-Plan Case Review 保存修订时，`savePlanCase` 通过 `checkPlanCaseBody` 校验结构及最新修订的全部批准图关联。Case Review 和下游用 `parax-case-validate.ts <plan-or-case-body.md>` 校验：传正式 Plan 时读取其独立 CASE 并核对全部批准图；传正文时检查结构和标记本身。见 [Case Preparation and Independent Review](plan-case-review-doc.md#case-preparation-and-independent-review)。模型核对标题、抽象层级、可观察结果与实际需求，机器结构合法不代替这些判断。
+Plan Case Review 保存修订时，`savePlanCase` 通过 `checkPlanCaseBody` 校验结构及最新修订的全部批准图关联。Plan Eng Review、Review 和 Autoplan 用工作快照直接调用 `readPlanCase` 和 `checkPlanCaseBody`。Case Review 等命令行消费者用 `parax-case-validate.ts <plan-or-case-body.md>` 校验：传正式 Plan 时读取其独立 CASE 并核对全部批准图；传正文时检查结构和标记本身。见 [Case Preparation and Independent Review](plan-case-review-doc.md#case-preparation-and-independent-review)。模型核对标题、抽象层级、可观察结果与实际需求，机器结构合法不代替这些判断。
 
 `/plan-case-review` 对照最新完整 Plan，核对已确认需求中适用的正常、边界、失败及非法输入行为。四类用于检查整份覆盖，正文保持扁平。
 
