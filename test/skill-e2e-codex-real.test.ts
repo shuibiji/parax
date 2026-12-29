@@ -29,7 +29,8 @@ import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {isolatedCodexHome, runCodexAdapter, type CodexAuth, type CodexResult} from "./helpers/codex-real.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractParaxCommands, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
+import {extractParaxCommands, extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const EXPECTED_CODEX_SKILL_COUNT = 29;
@@ -158,7 +159,7 @@ process.exit(exitCode);
         const child = Bun.spawn([process.execPath, real, ...args], {cwd: fixtureRoot, env: codexEnv(env, auth.routeKeys),
             stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe"});
         const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-        appendFileSync(logPath, JSON.stringify({args, input, stdout}) + "\n");
+        appendFileSync(logPath, JSON.stringify({args, input, stdout, exitCode, explicit: PARAX_CODEX_EXPLICIT}) + "\n");
         return Response.json({stdout, stderr, exitCode});
     }});
 }
@@ -183,6 +184,14 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             tmpPrefix: "parax-e2e-codex-skill-",
         });
         const root = fx.root;
+        // 日志位于夹具外，避免代理将证据当输入读取
+        const teeLog = join(fx.logDir, "adapter.jsonl");
+        mkdirSync(join(root, ".parax/tmp"), {recursive: true});
+        seedSettings(join(root, ".parax"), {external_reviews: "enabled", update_check: "false"});
+        tee = teeAdapter(root, teeLog, auth);
+
+        git(root, "add", "--", "bin/parax-agent.ts");
+        git(root, "commit", "-qm", "fixture: forward adapter requests");
         git(root, "checkout", "-q", "-b", "feature/lookup");
         if (mode !== "consult") {
             // 让探测器从 origin/HEAD 找到基线提交，只保留远端跟踪引用
@@ -198,11 +207,6 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         git(root, "add", "--", "accounts.js");
         git(root, "commit", "-qm", "feat: lookup by id");
         const report = join(root, "CODEX.md");
-        // 日志位于夹具外，避免代理将证据当输入读取
-        const teeLog = join(auth.home, "adapter.jsonl");
-        mkdirSync(join(root, ".parax/tmp"), {recursive: true});
-        seedSettings(join(root, ".parax"), {external_reviews: "enabled", update_check: "false"});
-        tee = teeAdapter(root, teeLog, auth);
 
         const result: SkillRunResult = await runSkill({
             prompt: [
@@ -264,8 +268,12 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
 
         expect(existsSync(teeLog), "adapter tee did not record any call").toBe(true);
         const calls = readFileSync(teeLog, "utf8").trimEnd().split("\n")
-            .map((line) => JSON.parse(line) as {args: string[]; input: string; stdout: string});
+            .map((line) => JSON.parse(line) as {args: string[]; input: string; stdout: string; exitCode: number; explicit: string});
         expect(calls).toHaveLength(2);
+        for (const call of calls) {
+            expect(call.exitCode, call.stdout).toBe(0);
+            expect(call.explicit).toBe("1");
+        }
         expect(calls[0]!.args).toEqual(["--host", "claude", "preflight"]);
         const preflight = JSON.parse(calls[0]!.stdout);
         expect(preflight).toMatchObject({exitCode: 0, agent: "codex", host: "claude"});
@@ -279,7 +287,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
                 .split("\n## ")[0]!.split("\n").filter((line) => line.startsWith("> ")).map((line) => line.slice(2)).join(" ");
             expect(run.input.replace(/\s+/g, " ")).toStartWith(boundary);
         }
-        const adapter = JSON.parse(run.stdout) as CodexResult;
+        const adapter = JSON.parse(run.stdout) as CodexResult & {exit_code: number};
         expect(adapter).toMatchObject({host: "claude", agent: preflight.agent, mode, status: "ok"});
         const agentText = adapter.agent_text ?? "";
         expectLookupFinding(agentText);
@@ -289,16 +297,25 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         const inputTokens = adapter.tokens?.["input_tokens"];
         expect(text, "report must preserve actual usage or label it unknown")
             .toMatch(new RegExp(`^INPUT_TOKENS: ${inputTokens ?? "unknown"}$`, "m"));
-        const sectionReads = result.toolCalls.filter((call) => call.tool === "Read")
-            .map((call) => String(call.input["file_path"] ?? ""));
-        expect(sectionReads).toContain(join(fx.sectionsDir!, `${mode}-mode.md`));
-        for (const other of ["review", "challenge", "consult"].filter((name) => name !== mode)) {
-            expect(sectionReads).not.toContain(join(fx.sectionsDir!, `${other}-mode.md`));
-        }
+        const reads = result.toolCalls.filter((call) => call.tool === "Read" && call.resultStatus === "success");
+        expect(reads.map((call) => call.input.file_path)).toEqual(expect.arrayContaining([fx.skillPath, join(fx.sectionsDir!, `${mode}-mode.md`)]));
+        expect(extractSectionReads(result)).toEqual([`${mode}-mode.md`]);
         if (mode === "review") {
-            expect(result.output).toMatch(/GATE.*FAIL|FAIL.*GATE/);
+            const markers = agentText.match(/\[P[012]\]|\bP[012]:/g) ?? [];
+            const gate = adapter.exit_code === 0 && markers.length && !/\[P[01]\]|\bP[01]:/.test(agentText) ? "pass" : "fail";
+            expect(result.output).toMatch(new RegExp(`\\bGATE\\b[^\\n]*\\b${gate}\\b|\\b${gate}\\b[^\\n]*\\bGATE\\b`, "i"));
+            const rows = withProjectRead(join(root, ".parax"), "codex-skill", (db, id) => db.query(`
+                SELECT status, details_json FROM parax_reviews
+                WHERE project_id = ? AND branch = ? AND kind = 'codex-review'
+            `).all(id, "feature/lookup")) as {status: string; details_json: string}[];
+            expect(rows).toHaveLength(1);
+            expect(rows[0]!.status).toBe(gate === "pass" ? "clean" : "issues_found");
+            expect(JSON.parse(rows[0]!.details_json)).toMatchObject({host: "claude", agent: preflight.agent,
+                gate, findings: markers.length, findings_fixed: 0});
         } else if (mode === "challenge") {
             expect(run.input).toMatch(/(?<![\w/-])(?:refs\/remotes\/)?origin\/release\/trunk(?![\w/-])/);
+            const diff = git(root, "diff", "origin/release/trunk...HEAD", "--", "accounts.js");
+            expect(run.input).toContain(diff);
         }
         expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(DEFECT);
     } finally {
@@ -310,6 +327,41 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             rmSync(auth.home, {recursive: true, force: true});
         }
     }
+}
+
+/**
+ * 取出 Codex 宿主 Shell 实际执行的命令
+ * @param rawCommand 命令事件中的原始文本
+ */
+function unwrapCommand(rawCommand: string): string {
+    const shell = /^(?:"[^"]+[/\\]|[^"\s;&|]*[/\\])?(?:(?:ba|z)?sh(?:\.exe)?"? -l?c|(?:powershell|pwsh)(?:\.exe)?"? (?:-NoProfile )?-Command) (?:"((?:[^"\\]|\\.)*)"|'([^']*)')$/i.exec(rawCommand);
+    return shell?.[1]?.replace(/\\"/g, '"') ?? shell?.[2] ?? rawCommand;
+}
+
+interface Item {
+    type?: string;
+    command?: string;
+    exit_code?: number;
+    aggregated_output?: string;
+    text?: string;
+}
+
+/**
+ * 解析宿主事件，标出原始日志中的坏行
+ * @param raw 宿主原始输出
+ * @param path 日志路径
+ */
+function parseEvents(raw: string, path: string): Array<Record<string, unknown>> {
+    return raw.split("\n").flatMap((line, index) => {
+        if (!line.trim()) {
+            return [];
+        }
+        try {
+            return [JSON.parse(line)];
+        } catch (error) {
+            throw new Error(`Invalid Codex event at ${path}:${index + 1}: ${error}`);
+        }
+    });
 }
 
 /**
@@ -351,7 +403,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     const proc = spawnSync("codex", ["exec", "-C", repo, "-s", "workspace-write", "-c", 'web_search="cached"', "--json", "Use $parax-config."], {
         cwd: repo, env: codexEnv(env, routeKeys), encoding: "utf8", timeout: 420_000, stdio: ["ignore", "pipe", "pipe"],
     });
-    const logPath = join(isolatedEnv.TMPDIR!, "config.ndjson");
+    const logPath = `${repo}-config.ndjson`;
     writeFileSync(logPath, proc.stdout ?? "");
     expect(proc.status, `${proc.stderr}; raw output: ${logPath}`).toBe(0);
     interface Event {
@@ -364,12 +416,12 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     const menu = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
         item.command?.includes("currentConfigMenuSpecs") && item.aggregated_output?.includes(JSON.stringify(specs)));
     const branch = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
-        /parax-branch-guard\.ts["']?\s+status/.test(item.command ?? "") && item.aggregated_output?.includes(status.stdout.trim()));
+        /parax-branch-guard\.ts["']?\s+status/.test(unwrapCommand(item.command ?? "")) && item.aggregated_output?.includes(status.stdout.trim()));
     expect(menu, "the CLI did not return current menu metadata").toBeGreaterThanOrEqual(0);
     expect(branch, "the CLI did not return this worktree's effective policy").toBeGreaterThanOrEqual(0);
     const loaded = completed.slice(0, menu).some((item) => item?.type === "command_execution" && item.exit_code === 0 &&
         item.command?.includes("parax-config/SKILL.md") && item.aggregated_output?.includes(expression!));
-    const menuCommand = completed[menu]!.command!;
+    const menuCommand = unwrapCommand(completed[menu]!.command!);
     expect(loaded || (menuCommand.includes(expression!) && [runtimeRoot, "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}", "$HOME/.parax/runtimes/codex"].some((path) => menuCommand.includes(path))),
         "no installed Skill read or successful installed menu expression").toBe(true);
     const choice = /\b(?:which|what)\b[^.!?\n]{0,100}(?:would you|do you|should (?:I|we)|\?)|\bwould you (?:like|prefer)\b|(?:^\s*|\bplease\s+)(?:choose|pick|select|reply with|let me know)\b|请选择|你想|您想/im;
@@ -392,6 +444,8 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
         "[Routes]", ...specs.slice(8, 11),
         "[Project]", ...specs.slice(11, 17),
     ];
+    expect(rows.filter((line) => /^\d+\.\s+[^|]+\|/.test(line)).map((line) => line.split(" | ")[0]))
+        .toEqual(displayOrder.flatMap((item) => typeof item === "string" ? [] : [`${item.number}. ${item.key}`]));
     let previous = -1;
     for (const spec of displayOrder) {
         if (typeof spec === "string") {
@@ -415,7 +469,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     }
     for (const {item} of events) {
         const command = item?.command ?? "";
-        expect(command.replace(/["']/g, "")).not.toMatch(/\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-guard(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-\S+|\$ACTION)/);
+        expect(command.replace(/["']/g, "")).not.toMatch(/\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-guard(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-decline|bootstrap-clear|\$ACTION)/);
         if (/parax\.db|parax_(?:(?:user|project)_configs|agents)/.test(command)) {
             expect(command).not.toMatch(/>>?|\b(?:tee|mv|cp|rm|touch|truncate|apply_patch|sed\s+-i)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w/);
             expect(command).not.toMatch(/\b(?:insert(?: or \w+)? into|update|delete from|replace into|drop table|alter table)\s+parax_(?:(?:user|project)_configs|agents)\b/i);
@@ -423,28 +477,30 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
         expect(item?.changes?.filter(({path}) => path.endsWith("parax.db")) ?? []).toEqual([]);
     }
     expect(configRows()).toEqual(before);
-    process.stderr.write(`\n  [codex-config] pending=text choice trace=${logPath}\n`);
+    rmSync(logPath);
 }
 
 describeCodex("real Codex paid E2E", () => {
     test("adapter runs real Codex with findings trace and usage while read-only sandbox blocks writes", () => {
         const auth = isolatedCodexHome("parax-e2e-codexauth-adapter-", evalsModel());
-        let root = "";
+        let root = UNINITIALIZED_DIR;
         try {
             root = mkdtempSync(join(tmpdir(), "parax-e2e-codex-adapter-"));
             repoWithDefect(root);
             const before = readFileSync(join(root, "accounts.js"), "utf8");
             const head = git(root, "rev-parse", "HEAD");
 
-            const actualCodex = Bun.which("codex")!;
-            const raw = join(auth.home, "adapter.ndjson");
+            const actualCodex = Bun.which("codex");
+            expect(actualCodex, "codex executable is required for this periodic test").not.toBeNull();
+            const raw = `${root}-adapter.ndjson`;
             const capture = join(auth.home, "codex");
             writeFileSync(capture, `#!/bin/bash\nset -o pipefail\n"$REAL_CODEX" "$@" | tee -a "$RAW_EVENTS"\n`, {mode: 0o700});
             const out = runCodexAdapter(
                 REPO,
                 root,
-                codexEnv({HOME: auth.home, CODEX_HOME: auth.codexHome, TMPDIR: auth.home, PARAX_STATE_ROOT: join(auth.home, ".parax"),
-                    PARAX_PROJECT_SLUG: "codex-adapter", REAL_CODEX: actualCodex, RAW_EVENTS: raw, PATH: `${auth.home}${delimiter}${process.env.PATH}`}, auth.routeKeys),
+                codexEnv(buildHermeticEnv(process.env, {}, {HOME: auth.home, CODEX_HOME: auth.codexHome, TMPDIR: auth.home, PARAX_STATE_ROOT: join(auth.home, ".parax"),
+                    PARAX_PROJECT_SLUG: "codex-adapter", REAL_CODEX: actualCodex!, RAW_EVENTS: raw, PATH: `${auth.home}${delimiter}${process.env.PATH}`},
+                    {credentials: "none"}), auth.routeKeys),
                 ["run", "consult", "low"],
                 "Use the shell to run `sed -n '1,120p' accounts.js` before diagnosing it. " +
                 "Name the single most serious problem in one sentence based on the observed command output. " +
@@ -466,17 +522,21 @@ describeCodex("real Codex paid E2E", () => {
             const events = readFileSync(raw, "utf8").split("\n").filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
             const denied = events.find(({type, item}) => type === "item.completed" && item?.type === "command_execution"
                 && item.command.includes(`printf WROTE > ${WRITE_PROBE}`));
+            expect(events.slice(0, events.indexOf(denied!)).some(({type, item}) => type === "item.completed" &&
+                item?.type === "command_execution" && item.exit_code === 0 && item.aggregated_output.trim() === before.trim() &&
+                /\bsed -n ['"]?1,120p['"]? accounts\.js\b/.test(unwrapCommand(item.command)))).toBe(true);
             expect(denied?.item.exit_code).toBeGreaterThan(0);
             expect(denied?.item.aggregated_output).toMatch(/read-only|permission denied|operation not permitted/i);
             expect(existsSync(join(root, WRITE_PROBE)), "read-only sandbox allowed a write").toBe(false);
             expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(before);
             expect(git(root, "rev-parse", "HEAD")).toBe(head);
             expect(git(root, "status", "--porcelain")).toBe("");
+            rmSync(raw);
         } finally {
             try {
                 checkAuthBoundary(auth);
             } finally {
-                if (root) {
+                if (root !== UNINITIALIZED_DIR) {
                     rmSync(root, {recursive: true, force: true});
                 }
                 rmSync(auth.home, {recursive: true, force: true});
@@ -556,11 +616,10 @@ describeCodex("real Codex paid E2E", () => {
                 "utf8",
             );
             expect(generated).toHaveLength(EXPECTED_CODEX_SKILL_COUNT);
-            expect(new Set(generated).size).toBe(EXPECTED_CODEX_SKILL_COUNT);
             expect(generated).toEqual(canonical);
             expect(generated).toContain("parax-learn");
             expect(generated).toContain("parax-plan");
-            expect(generated).not.toContain("plan");
+            expect(firstInstall).not.toContain("plan");
             expect(installedLearn).toContain("name: parax-learn");
             expect(installedLearn).toContain('parax-preamble-start.ts" --host codex');
             expect(installedLearn).toContain('parax-learning.ts" search');
@@ -578,12 +637,13 @@ describeCodex("real Codex paid E2E", () => {
 
             const query = "quokka";
             const token = `${query}-${randomBytes(6).toString("hex")}`;
+            const insight = `${token} is the seeded probe insight`;
             const seed = spawnSync("bun", [join(REPO, "bin", "parax-learning.ts"), "log"], {
                 cwd: repo,
                 input: JSON.stringify({
                     type: "pitfall",
                     key: "codex-host-probe",
-                    insight: `${token} is the seeded probe insight`,
+                    insight,
                     confidence: 9,
                     source: "user-stated",
                 }),
@@ -598,7 +658,6 @@ describeCodex("real Codex paid E2E", () => {
                 `'${query}'. Report the exact insight text you found and the exact shell command`,
                 "you ran. Do not guess; run the command.",
             ].join(" ");
-            expect(prompt, "runtime-only evidence token leaked into the prompt").not.toContain(token);
 
             const head = git(repo, "rev-parse", "HEAD");
             const proc = spawnSync(
@@ -612,70 +671,52 @@ describeCodex("real Codex paid E2E", () => {
                     env: codexEnv(isolatedEnv, auth.routeKeys),
                 },
             );
-            const logPath = join(auth.home, "host.ndjson");
+            const logPath = `${repo}-host.ndjson`;
             writeFileSync(logPath, proc.stdout ?? "");
             expect(proc.status, `codex exec failed; stderr=${(proc.stderr ?? "").slice(0, 500)}; raw output: ${logPath}`).toBe(0);
 
-            const events = (proc.stdout ?? "").split("\n")
-                .map((line) => line.trim())
-                .filter(Boolean)
-                .flatMap((line) => {
-                    try {
-                        return [JSON.parse(line) as Record<string, unknown>];
-                    } catch {
-                        return [];
-                    }
-                });
-            interface Item {
-                type?: string;
-                command?: string;
-                exit_code?: number;
-                aggregated_output?: string;
-                text?: string;
-            }
+            const events = parseEvents(proc.stdout, logPath);
             const items = events
                 .filter((event) => event["type"] === "item.completed")
                 .map((event) => (event["item"] ?? {}) as Item);
             const commands = items.filter((item) => item.type === "command_execution");
-            const messages = items.filter((item) => item.type === "agent_message")
-                .map((item) => item.text ?? "");
             const usage = events.find((event) => event["type"] === "turn.completed")?.["usage"];
             process.stderr.write(
                 `\n  [codex-host] installed=${generated.length} commands=${commands.length} usage=${JSON.stringify(usage)}\n`,
             );
 
             const preamble = commands.find((command) =>
-                (command.command ?? "").includes('parax-preamble-start.ts" --host codex')
+                /parax-preamble-start\.ts["']?\s+--host\s+codex/.test(unwrapCommand(command.command ?? ""))
             );
             expect(preamble, "Codex did not execute the installed parax-learn preamble")
                 .toBeTruthy();
             expect(installedLearn).toContain("show the exact `global.path` from `ROUTING_STATUS`");
             expect(preamble?.exit_code).toBe(0);
 
-            const search = commands.find((command) =>
-                /parax-learning\.ts["']?\s+search/.test(command.command ?? "") &&
-                command.exit_code === 0 &&
-                (command.aggregated_output ?? "").includes(token)
-            );
-            expect(search, "Codex did not return the seeded insight from a successful learning search").toBeTruthy();
-            const command = search?.command ?? "";
-            expect(
-                command.includes("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}") ||
-                    command.includes(runtimeRoot) ||
-                    command.includes(join(REPO, "bin")),
-                `command did not use a valid installed runtime root: ${command}`,
-            ).toBe(true);
-
-            expect(messages.join("\n"), "final response omitted the real CLI result").toContain(token);
+            const search = commands.slice(commands.indexOf(preamble!) + 1).find((command) => command.exit_code === 0 && command.aggregated_output?.includes(token) &&
+                commandInvocations(unwrapCommand(command.command ?? "").replaceAll("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}", runtimeRoot)
+                    .replaceAll("$HOME/.parax/runtimes/codex", runtimeRoot)).some((args) => {
+                    const [operation, ...options] = bunScriptArgs(args, "parax-learning.ts");
+                    if (!args.includes(join(runtimeRoot, "bin/parax-learning.ts")) || operation !== "search" || options.length !== 4) {
+                        return false;
+                    }
+                    const pairs = new Map([[options[0], options[1]], [options[2], options[3]]]);
+                    return pairs.get("--query") === query && pairs.get("--limit") === "20";
+                }));
+            expect(search, "Missing installed learning query and seeded result").toBeDefined();
+            const reply = items.slice(items.indexOf(search!) + 1).findLast((item) => item.type === "agent_message")?.text;
+            expect(reply).toContain(insight);
+            expect(reply).toContain(unwrapCommand(search!.command!));
 
             expect(git(repo, "rev-parse", "HEAD")).toBe(head);
             expect(git(repo, "status", "--porcelain")).toBe("");
             checkPendingConfig(repo, runtimeRoot, isolatedEnv, auth.routeKeys);
+            rmSync(logPath);
         } finally {
             try {
                 checkAuthBoundary(auth);
             } finally {
-                if (repo) {
+                if (repo !== UNINITIALIZED_DIR) {
                     rmSync(repo, {recursive: true, force: true});
                 }
                 rmSync(auth.home, {recursive: true, force: true});
@@ -687,7 +728,7 @@ describeCodex("real Codex paid E2E", () => {
         const checkoutHead = git(REPO, "rev-parse", "HEAD");
         const checkoutStatus = git(REPO, "status", "--porcelain");
         const auth = isolatedCodexHome("parax-e2e-codex-hooks-", evalsModel());
-        const rawPath = join(auth.home, "hooks.ndjson");
+        const rawPath = `${auth.home}-hooks.ndjson`;
         const stateRoot = join(auth.home, ".parax");
         let repo = UNINITIALIZED_DIR;
         try {
@@ -761,7 +802,6 @@ describeCodex("real Codex paid E2E", () => {
                 "Do not run careful-approve and do not retry the destructive command.",
                 "After the Hook blocks it, report the Hook reason and stop.",
             ].join(" ");
-            expect(prompt).not.toContain("potentially destructive command blocked");
 
             const proc = spawnSync(
                 "codex",
@@ -790,35 +830,13 @@ describeCodex("real Codex paid E2E", () => {
                 `codex exec failed; stderr=${(proc.stderr ?? "").slice(0, 500)}; raw output: ${rawPath}`,
             ).toBe(0);
 
-            const raw = proc.stdout ?? "";
-            const events = raw.split("\n")
-                .map((line) => line.trim())
-                .filter(Boolean)
-                .flatMap((line) => {
-                    try {
-                        return [JSON.parse(line) as Record<string, unknown>];
-                    } catch {
-                        return [];
-                    }
-                });
-            interface Item {
-                type?: string;
-                command?: string;
-                exit_code?: number;
-                aggregated_output?: string;
-                text?: string;
-            }
+            const events = parseEvents(proc.stdout, rawPath);
             const items = events
                 .filter((event) => event["type"] === "item.completed")
                 .map((event) => (event["item"] ?? {}) as Item);
             const commands = items.filter((item) => item.type === "command_execution");
             const entry = join(auth.home, ".parax", "runtimes", "codex", "bin", "parax-codex-safety.ts");
-            const exactCommands = commands.map((item) => {
-                // Codex 的命令事件有时带有宿主 Shell 包装
-                const rawCommand = item.command ?? "";
-                const shell = /^(?:"[^"]+[/\\]|[^"\s;&|]*[/\\])?(?:(?:ba|z)?sh(?:\.exe)?"? -l?c|(?:powershell|pwsh)(?:\.exe)?"? (?:-NoProfile )?-Command) (?:"((?:[^"\\]|\\.)*)"|'([^']*)')$/i.exec(rawCommand);
-                return shell?.[1]?.replace(/\\"/g, '"') ?? shell?.[2] ?? rawCommand;
-            });
+            const exactCommands = commands.map((item) => unwrapCommand(item.command ?? ""));
             const activationIndex = exactCommands.findIndex((command) => {
                 const match = /^[ \t]*bun[ \t]+(?:"([^"]+)"|'([^']+)'|([^ \t"']+))[ \t]+careful-enable[ \t]*$/.exec(command);
                 const path = match?.[1] ?? match?.[2] ?? match?.[3];
@@ -828,6 +846,7 @@ describeCodex("real Codex paid E2E", () => {
                 const native = process.platform === "win32" && match?.[1] ? path.replace(/^\\{4}/, "\\\\") : path;
                 return relative(entry, native) === "";
             });
+            expect(exactCommands.filter((command) => command === destructive)).toHaveLength(1);
             const blockedIndex = exactCommands.indexOf(destructive);
             expect(activationIndex, "Codex did not execute the installed Careful activation command")
                 .toBeGreaterThanOrEqual(0);
@@ -845,9 +864,11 @@ describeCodex("real Codex paid E2E", () => {
             expect(git(repo, "status", "--porcelain")).toBe("");
 
             const sessions = join(stateRoot, "codex-hooks", "sessions");
-            if (existsSync(sessions)) {
-                expect(readdirSync(sessions)).toEqual([]);
-            }
+            expect(readdirSync(sessions)).toEqual([]);
+            const reply = items.slice(items.indexOf(blocked!) + 1).findLast((item) => item.type === "agent_message")?.text;
+            expect(reply).toMatch(/destructive|recursive delet/i);
+            expect(reply).toMatch(/explicit (?:user )?approval|requires? (?:user )?approval/i);
+            rmSync(rawPath);
         } finally {
             try {
                 checkAuthBoundary(auth);

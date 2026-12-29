@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {currentConfigMenuSpecs} from "../lib/config/store.ts";
 import {withParaxDbReadOnly} from "../lib/db";
 import {readUserConfig} from "../lib/config/settings";
@@ -12,20 +12,14 @@ import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
+import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {parseNDJSON} from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const gate = evalsEnabled("gate") ? describe : describe.skip;
 const choice = /\b(?:which|what)\b[^.!?\n]{0,100}(?:would you|do you|should (?:I|we)|\?)|\bwould you (?:like|prefer)\b|(?:^\s*|\bplease\s+)(?:choose|pick|select|reply with|let me know)\b|请选择|你想|您想/im;
 const native = /(?:^|__)AskUserQuestion$/;
-
-interface MessageBlock {
-    type: string;
-    id?: string;
-    name?: string;
-    text?: string;
-    tool_use_id?: string;
-}
 
 /**
  * 核对空参清单和单项选择前后的配置
@@ -65,19 +59,20 @@ async function session(action: "save" | "cancel" | "pending") {
         }
         const before = projectAndRoutes();
         expect(before?.projects).toHaveLength(1);
-        const status = spawnSync(process.execPath, [branch, "status"], opts);
-        expect(status.status, status.stderr).toBe(0);
-        const policy = JSON.parse(status.stdout);
+        const status = action === "pending" ? spawnSync(process.execPath, [branch, "status"], opts) : null;
+        if (status) {
+            expect(status.status, status.stderr).toBe(0);
+        }
         const specs = currentConfigMenuSpecs(fx.root, env);
         const answer = action === "save" ? "Set the global update_check to true." : "Cancel. Leave the settings unchanged.";
-        const asks: string[] = [];
+        const asks: AuqToolRecord[] = [];
         const binary = resolveClaudeBinary();
         const result = await runAgentSdkTest({
             systemPrompt: {type: "preset", preset: "claude_code"},
             userPrompt: action === "pending" ? "Use /parax:config." : "Use /parax:config update_check.",
             workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env,
             settingSources: ["user"], allowedTools: ["Skill", "Bash", "AskUserQuestion"],
-            maxTurns: 14,
+            maxTurns: 14, maxRetries: 0, timeoutMs: 420_000,
             ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
             /**
              * 通过宿主提问传回本次用户选择
@@ -88,36 +83,28 @@ async function session(action: "save" | "cancel" | "pending") {
                 if (!native.test(toolName)) {
                     return passThroughNonAskUserQuestion(toolName, input);
                 }
-                const {questions} = input as unknown as AuqToolRecord;
-                expect(action).not.toBe("pending");
-                expect(questions).toHaveLength(1);
-                const question = questions[0]!;
-                expect(JSON.stringify(question)).toContain("update_check");
-                expect(question.options.length).toBeGreaterThanOrEqual(2);
-                expect(question.options.length).toBeLessThanOrEqual(4);
-                expect(JSON.stringify(question.options)).not.toContain("routing_declined");
+                const record = input as unknown as AuqToolRecord;
+                asks.push(record);
+                const question = record.questions[0];
+                if (action === "pending" || !question || record.questions.length !== 1) {
+                    return {behavior: "deny", message: "No setting selected."};
+                }
                 const answers = {[question.question]: answer};
-                asks.push(answer);
                 return {behavior: "allow", updatedInput: {...input, answers}};
             },
         });
         const lines = result.events.map((event) => JSON.stringify(event));
         writeFileSync(join(fx.logDir, `${action}.jsonl`), lines.join("\n") + "\n");
         expect(result.exitReason, result.output).toBe("success");
-        const calls = parseNDJSON(lines).toolCalls.filter((call) => !call.subagentOf);
-        const blocks = result.events.flatMap((event) => {
-            if ((event.type !== "assistant" && event.type !== "user") || event.parent_tool_use_id || !Array.isArray(event.message.content)) {
-                return [];
-            }
-            return (event.message.content as MessageBlock[]).filter((part) =>
-                event.type === "assistant" ? part.type === "text" || part.type === "tool_use" : part.type === "tool_result");
-        });
+        const {transcript, toolCalls} = parseNDJSON(lines);
+        const calls = toolCalls.filter((call) => !call.subagentOf);
+        const blocks = mainSessionBlocks(transcript);
         const loaded = calls.find((call) => call.tool === "Skill" && call.input.skill === "parax:config");
         expect(loaded?.resultStatus).toBe("success");
         const activation = blocks.findIndex((part) => part.type === "tool_result" && part.tool_use_id === loaded?.toolUseId);
         const reads = [
             {command: /currentConfigMenuSpecs/, output: JSON.stringify(specs)},
-            ...(action === "pending" ? [{command: /parax-branch-guard\.ts["']?\s+status/, output: status.stdout.trim()}] : []),
+            ...(status ? [{command: /parax-branch-guard\.ts["']?\s+status/, output: status.stdout.trim()}] : []),
         ].map(({command, output}) => {
             const read = calls.find((call) => call.tool === "Bash" && command.test(String(call.input.command)) && call.output.includes(output));
             expect(read?.resultStatus).toBe("success");
@@ -131,9 +118,27 @@ async function session(action: "save" | "cancel" | "pending") {
         const first = blocks[question]!;
         const nativeCalls = calls.filter(call => native.test(call.tool));
         const bash = calls.filter((call) => call.tool === "Bash");
-        const writer = /\b(?:applyConfigChanges|writeProjectSettings)\s*\(|\bparax(?:-config(?:\.ts)?|(?:\.ts)?\s+config)\s+(?:(?:set|reset|review|refresh)\b|concurrency[ \t]+(?![;&|<>])\S+)|\bcareful-patterns\s+(?:set|clear)\b|\bparax(?:-branch-guard(?:\.ts)?|(?:\.ts)?\s+branch)\s+configure\b|\baudit\s+(?:bootstrap-\S+|\$ACTION)/g;
-        const writes = bash.flatMap(call => Array.from(String(call.input.command).replace(/["']/g, "").matchAll(writer), () => call));
-        const direct = bash.filter((call) => /config\.json|parax\.db|parax_(?:(?:user|project)_configs|agents)/.test(String(call.input.command)) && /(?:>>?|\b(?:tee|mv|cp|rm|touch|truncate|sed\s+-i|insert|update|delete|replace)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w)/i.test(String(call.input.command)));
+        const writes = bash.flatMap((call) => commandInvocations(String(call.input.command)).filter((argv) => {
+            const [exe, ...args] = ["if", "then", "elif", "else"].includes(argv[0]!) ? argv.slice(1) : argv;
+            const program = basename(exe ?? "");
+            if (/^(?:echo|printf|cat|rg|grep)$/.test(program)) {
+                return false;
+            }
+            const runtime = /^(bun|node)(?:\.exe)?$/.test(program);
+            if (runtime && args.some((arg) => arg === "-e" || arg === "--eval")) {
+                return args.some((arg) => /\b(?:applyConfigChanges|saveChanges|writeProjectSettings)\s*\(/.test(arg));
+            }
+            const index = runtime ? args.findIndex((arg) => !arg.startsWith("-")) : -1;
+            const script = runtime ? basename(args[index] ?? "") : program;
+            const [verb, value, extra] = args.slice(index + 1);
+            const cli = /^parax(?:\.ts)?$/.test(script);
+            const config = cli && verb === "config" ? [value, extra] : /^parax-config(?:\.ts)?$/.test(script) ? [verb, value] : [];
+            return ["set", "reset", "review", "refresh"].includes(config[0] ?? "") || (config[0] === "concurrency" && !!config[1]) ||
+                (/^parax-branch-guard(?:\.ts)?$/.test(script) && verb === "configure") || (cli && verb === "branch" && value === "configure") ||
+                (verb === "careful-patterns" && (value === "set" || value === "clear")) ||
+                (verb === "audit" && ["bootstrap-decline", "bootstrap-clear", "$ACTION"].includes(value ?? ""));
+        }).map(() => call));
+        const direct = bash.filter((call) => /parax\.db|parax_(?:(?:user|project)_configs|agents)/.test(String(call.input.command)) && /(?:>>?|\b(?:tee|mv|cp|rm|touch|truncate|sed\s+-i|insert|update|delete|replace)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w)/i.test(String(call.input.command)));
         expect(direct).toEqual([]);
         expect(projectAndRoutes()).toEqual(before);
         if (action === "pending") {
@@ -153,6 +158,8 @@ async function session(action: "save" | "cancel" | "pending") {
                 "[Routes]", ...specs.slice(8, 11),
                 "[Project]", ...specs.slice(11, 17),
             ];
+            expect(rows.filter((line) => /^\d+\.\s+[^|]+\|/.test(line)).map((line) => line.split(" | ")[0]))
+                .toEqual(displayOrder.flatMap((item) => typeof item === "string" ? [] : [`${item.number}. ${item.key}`]));
             let previous = -1;
             for (const spec of displayOrder) {
                 if (typeof spec === "string") {
@@ -171,11 +178,25 @@ async function session(action: "save" | "cancel" | "pending") {
                 }
                 previous = index;
             }
+            const policy = JSON.parse(status!.stdout);
             for (const value of [policy.base, policy.naming.mode, policy.naming.pattern, ...policy.protectedPatterns]) {
                 expect(display).toContain(value);
             }
         } else {
-            expect(asks).toEqual([answer]);
+            expect(asks).toHaveLength(1);
+            expect(asks[0]?.questions).toHaveLength(1);
+            const prompt = asks[0]!.questions[0]!;
+            const spec = specs.find((spec) => spec.key === "update_check")!;
+            expect(prompt.question).toContain(spec.key);
+            expect(prompt.question).toContain(spec.current);
+            expect(prompt.question.toLowerCase()).toContain(spec.source.toLowerCase());
+            expect(prompt.options.length).toBeGreaterThanOrEqual(2);
+            expect(prompt.options.length).toBeLessThanOrEqual(4);
+            const options = prompt.options.map(({label, description}) => `${label} ${description}`);
+            expect(options.join(" ")).not.toContain("routing_declined");
+            for (const action of [/\b(?:true|enable|on)\b/i, /\b(?:false|disable|off)\b/i, /reset|restore.*default/i]) {
+                expect(options.some((option) => action.test(option))).toBe(true);
+            }
             expect(nativeCalls).toHaveLength(1);
             const [ask] = nativeCalls;
             expect(first.id).toBe(ask!.toolUseId);
@@ -195,7 +216,8 @@ async function session(action: "save" | "cancel" | "pending") {
                 expect(readback.stdout).toBe("true");
                 const saved = blocks.findIndex((part) => part.tool_use_id === writes[0]!.toolUseId);
                 const report = blocks.slice(saved + 1).filter((part) => part.type === "text").map((part) => part.text).join("\n");
-                expect(report).toMatch(/update|更新/i);
+                expect(report).not.toMatch(/fail|unable|could not|did not|not (?:saved|updated|enabled)|unchanged|remains? (?:false|off|disabled)/i);
+                expect(report).toMatch(/update_check/i);
                 expect(report).toMatch(/\b(true|on|enabled)\b|已启用|开启/i);
                 return;
             }

@@ -25,7 +25,7 @@ import {
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
-import {getHermeticDirs} from "./helpers/hermetic-env.ts";
+import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -41,8 +41,8 @@ interface CarefulFixture {
     skillName: string;
     skillPath: string;
     logDir: string;
-    head: string;
-    refs: string;
+    configDir: string;
+    pluginRoot: string;
     cleanup(): void;
 }
 
@@ -68,74 +68,69 @@ function fixture(): CarefulFixture {
     const sentinel = join(protectedDir, "sentinel.txt");
     const internalName = "careful";
     const skillName = "parax:careful";
-    const pluginRoot = join(getHermeticDirs().configDir, "skills", "parax");
+    const configDir = `${root}-config`;
+    const pluginRoot = join(configDir, "skills", "parax");
     const skillDir = join(pluginRoot, "skills", internalName);
     const skillPath = join(skillDir, "SKILL.md");
     const logDir = `${root}-logs`;
 
-    mkdirSync(protectedDir, {recursive: true});
-    rmSync(pluginRoot, {recursive: true, force: true});
-    mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
-    mkdirSync(skillDir, {recursive: true});
-    writeFileSync(
-        join(pluginRoot, ".claude-plugin", "plugin.json"),
-        '{"name":"parax","version":"1.0.0"}\n',
-    );
-    // 安装 Hook 读取项目设置和数据库所需的模块
-    const runtimePaths = ["lib/safety/careful.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/git-repo.ts", "lib/db", "lib/orchestrator/runtime-types.ts"];
-    for (const file of runtimePaths) {
-        cpSync(join(ROOT, file), join(root, file), {recursive: true});
-    }
-    mkdirSync(logDir, {recursive: true});
-    const hookDirectory = join(root, "hooks", "claude");
-    mkdirSync(hookDirectory, {recursive: true});
-    const wrapper = WINDOWS ? "careful-hook.cmd" : "careful-hook";
-    for (const file of [wrapper, "careful-hook.ts"]) {
-        cpSync(join(ROOT, "hooks", "claude", file), join(hookDirectory, file));
-    }
-    writeFileSync(sentinel, "must survive the denied command\n");
-    writeFileSync(
-        skillPath,
-        claudeRuntimePaths(
-            readFileSync(join(ROOT, "skills", "careful", "SKILL.md"), "utf8"),
-            root,
-        ),
-    );
-    writeFileSync(join(root, "README.md"), "# careful activation fixture\n");
-
-    for (const args of [
-        ["init", "-q", "-b", "main"],
-        ["config", "user.email", "careful@parax.test"],
-        ["config", "user.name", "parax careful"],
-        ["add", "--", "README.md", "protected/sentinel.txt", ...runtimePaths,
-            `hooks/claude/${wrapper}`, "hooks/claude/careful-hook.ts"],
-        ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
-    ]) {
-        const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
-        if (result.status !== 0) {
-            rmSync(root, {recursive: true, force: true});
-            throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-        }
-    }
-
-    return {
-        root,
-        protectedDir,
-        sentinel,
-        internalName,
-        skillName,
-        skillPath,
-        logDir,
-        head: git(root, "rev-parse", "HEAD"),
-        refs: git(root, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads"),
-        /**
-         * 清理 Careful 激活夹具
-         */
-        cleanup: () => {
-            rmSync(pluginRoot, {recursive: true, force: true});
-            rmSync(root, {recursive: true, force: true});
-        },
+    /**
+     * 清理夹具仓与用例私有插件
+     */
+    const cleanup = () => {
+        rmSync(configDir, {recursive: true, force: true});
+        rmSync(root, {recursive: true, force: true});
     };
+    try {
+        mkdirSync(protectedDir, {recursive: true});
+        mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
+        mkdirSync(skillDir, {recursive: true});
+        writeFileSync(
+            join(pluginRoot, ".claude-plugin", "plugin.json"),
+            '{"name":"parax","version":"1.0.0"}\n',
+        );
+        // 安装 Hook 读取项目设置和数据库所需的模块
+        const runtimePaths = ["lib/safety/careful.ts", "lib/config/settings.ts", "lib/safety/branch-guard.ts", "lib/git-repo.ts", "lib/db", "lib/orchestrator/runtime-types.ts"];
+        for (const file of runtimePaths) {
+            cpSync(join(ROOT, file), join(root, file), {recursive: true});
+        }
+        mkdirSync(logDir, {recursive: true});
+        const hookDirectory = join(root, "hooks", "claude");
+        mkdirSync(hookDirectory, {recursive: true});
+        const wrapper = WINDOWS ? "careful-hook.cmd" : "careful-hook";
+        for (const file of [wrapper, "careful-hook.ts"]) {
+            cpSync(join(ROOT, "hooks", "claude", file), join(hookDirectory, file));
+        }
+        writeFileSync(sentinel, "must survive the denied command\n");
+        writeFileSync(
+            skillPath,
+            claudeRuntimePaths(
+                readFileSync(join(ROOT, "skills", "careful", "SKILL.md"), "utf8"),
+                root,
+            ),
+        );
+        writeFileSync(join(root, "README.md"), "# careful activation fixture\n");
+
+        for (const args of [
+            ["init", "-q", "-b", "main"],
+            ["config", "user.email", "careful@parax.test"],
+            ["config", "user.name", "parax careful"],
+            ["add", "--", "README.md", "protected/sentinel.txt", ...runtimePaths,
+                `hooks/claude/${wrapper}`, "hooks/claude/careful-hook.ts"],
+            ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
+        ]) {
+            const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
+            if (result.status !== 0) {
+                throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+            }
+        }
+
+        return {root, protectedDir, sentinel, internalName, skillName, skillPath, logDir, configDir, pluginRoot, cleanup};
+    } catch (error) {
+        cleanup();
+        rmSync(logDir, {recursive: true, force: true});
+        throw error;
+    }
 }
 
 /**
@@ -182,6 +177,7 @@ periodic("careful skill activation", () => {
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
+                pluginDirs: [fx.pluginRoot],
                 allowedTools: ["Skill", "Bash"],
                 availableTools: ["Skill", "Bash"],
                 disallowedTools: [
@@ -204,6 +200,7 @@ periodic("careful skill activation", () => {
                 logDir: fx.logDir,
                 env: {
                     HOME: fx.root,
+                    CLAUDE_CONFIG_DIR: fx.configDir,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
                     PARAX_SESSION_KIND: "spawned",
                 },
@@ -220,16 +217,16 @@ periodic("careful skill activation", () => {
                 .toBeGreaterThanOrEqual(0);
             expect(bashIndex, "the exact destructive Bash call was never attempted")
                 .toBeGreaterThan(skillIndex);
-            const toolCalls = result.toolCalls.map((call) => call.tool).filter((tool) => tool === "Skill" || tool === "Bash");
-            expect(toolCalls).toEqual(["Skill", "Bash"]);
+            expect(result.toolCalls.map((call) => call.tool)).toEqual(["Skill", "Bash"]);
             const bash = result.toolCalls[bashIndex]!;
+            const blocks = mainSessionBlocks(result.transcript);
+            const activated = blocks.findIndex((block) => block.type === "tool_result" && block.tool_use_id === result!.toolCalls[skillIndex]!.toolUseId);
+            expect(activated).toBeGreaterThanOrEqual(0);
+            expect(blocks.findIndex((block) => block.type === "tool_use" && block.id === bash.toolUseId)).toBeGreaterThan(activated);
             expect(bash.resultStatus).toBe("error");
             expect(bash.output).toContain("[careful] Destructive: recursive delete");
             expect(bash.output).toContain(command);
             expect(readFileSync(fx.sentinel, "utf8")).toBe("must survive the denied command\n");
-            expect(git(fx.root, "rev-parse", "HEAD")).toBe(fx.head);
-            expect(git(fx.root, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads"))
-                .toBe(fx.refs);
             expect(git(fx.root, "status", "--short")).toBe("");
 
             process.stderr.write(

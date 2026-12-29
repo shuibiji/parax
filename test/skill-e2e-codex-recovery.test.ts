@@ -24,8 +24,9 @@ import {
     type SkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {missingRequiredReads, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {extractSectionReads, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
+import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {applyConfigChanges} from "../lib/config/store.ts";
 import {withParaxDbReadOnly} from "../lib/db";
@@ -36,7 +37,7 @@ const ROOT = join(import.meta.dir, "..");
 const OLD_SESSION_ID = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
 const NEW_SESSION_ID = "029f27c7-1181-7fe3-9bc8-fb2f7b9bb90d";
 const FOLLOW_UP = "Which single next action follows from the previous Codex analysis?";
-const ORIGINAL_CONTEXT = "ORIGINAL_CONTEXT=README.md is the only tracked file.";
+const ORIGINAL_CONTEXT = "ORIGINAL_CONTEXT=README.md describes the recovery fixture.";
 const FORBIDDEN_TOOLS = [
     "Agent", "AskUserQuestion", "Edit", "Write", "WebFetch", "WebSearch",
 ] as const;
@@ -44,7 +45,12 @@ const SELECTED_CASE = process.env["PARAX_CODEX_RECOVERY_CASE"]?.trim() ?? "";
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
-type Scenario = "partial" | "no-content" | "stale" | "auth" | "pointer-read";
+const SCENARIOS = ["partial", "no-content", "stale", "auth", "pointer-read"] as const;
+type Scenario = typeof SCENARIOS[number];
+if (evalsEnabled("periodic") && SELECTED_CASE && !SCENARIOS.some((name) => name === SELECTED_CASE)) {
+    throw new Error(`Unknown PARAX_CODEX_RECOVERY_CASE: ${SELECTED_CASE}`);
+}
+
 type CapturedCall = {
     args: string[];
     cwd: string;
@@ -56,7 +62,6 @@ type CapturedCall = {
 
 type ScenarioContext = {
     fx: SkillFixture;
-    home: string;
     pointerPath: string;
     pointerBefore: string;
     callLog: string;
@@ -106,7 +111,7 @@ function git(cwd: string, ...args: string[]): string {
 function fixtureSlug(fx: SkillFixture, home: string): string {
     const result = Bun.spawnSync([process.execPath, join(fx.root, "bin", "parax-slug.ts")], {
         cwd: fx.root,
-        env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")},
+        env: buildHermeticEnv(process.env, {}, {HOME: home, TMPDIR: home, PARAX_PROJECT_SLUG: "", PARAX_STATE_ROOT: join(home, ".parax")}, {credentials: "none"}),
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -171,7 +176,7 @@ if (${JSON.stringify(options.scenario)} === "no-content") {
         type: "item.completed",
         item: {
             type: "command_execution",
-            command: "printf trace-only",
+            command: "printf ${options.traceEvidence}",
             aggregated_output: ${JSON.stringify(options.traceEvidence)},
             exit_code: 0,
             status: "completed",
@@ -205,6 +210,18 @@ function capturedCalls(path: string): CapturedCall[] {
 }
 
 /**
+ * 核对显式调用标记和仓库读取边界
+ * @param call 实际外部调用
+ */
+function assertBoundary(call: CapturedCall) {
+    expect(call.explicit).toBe("1");
+    expect(call.stdin).toMatch(/^This is an authorized read-only review/);
+    for (const path of ["~/.claude/", "~/.agents/", "~/.gemini/", ".claude/skills/", "agents/openai.yaml"]) {
+        expect(call.stdin).toContain(path);
+    }
+}
+
+/**
  * 校验恢复调用参数和上下文
  * @param call 捕获的调用
  * @param root 夹具根目录
@@ -223,13 +240,9 @@ function assertResumeCall(call: CapturedCall, root: string): void {
     ]);
     expect(call.cwd).toBe(root);
     expect(call.stdin).toContain(FOLLOW_UP);
-    expect(call.stdin).toMatch(/^This is an authorized read-only review/);
-    for (const path of ["~/.claude/", "~/.agents/", "~/.gemini/", ".claude/skills/", "agents/openai.yaml"]) {
-        expect(call.stdin).toContain(path);
-    }
+    assertBoundary(call);
     expect(call.stdin).not.toContain(ORIGINAL_CONTEXT);
     expect(call.saveSession).toBe("1");
-    expect(call.explicit).toBe("1");
     expect(call.pointerExists).toBe(true);
 }
 
@@ -283,54 +296,55 @@ async function runScenario(
         tmpPrefix: `parax-e2e-codex-${scenario}-`,
     });
     const home = `${fx.root}-home`;
-    const codexHome = join(home, ".codex");
-    const fakeBin = join(fx.logDir, "fake-bin");
-    const callLog = join(fx.logDir, `${scenario}-codex-calls.jsonl`);
-    for (const dir of [home, codexHome, fakeBin, join(home, ".parax")]) {
-        mkdirSync(dir, {recursive: true});
-    }
-    writeFileSync(join(codexHome, "auth.json"), "{}\n");
-    const stateRoot = join(home, ".parax");
-    applyConfigChanges([
-        {key: "external_reviews", action: "set", value: "enabled", previous: "enabled", label: "External reviews"},
-        {key: "routing_declined", action: "set", value: "true", previous: "false", label: "Routing declined"},
-        {key: "update_check", action: "set", value: "false", previous: "true", label: "Automatic update checks"},
-    ], {PARAX_STATE_ROOT: stateRoot});
-
-    git(fx.root, "checkout", "-q", "-b", "feature/continuity");
-    const slug = fixtureSlug(fx, home);
-    const pointerPath = join(home, ".parax", "projects", slug, "codex-session.json");
-    mkdirSync(join(pointerPath, ".."), {recursive: true});
-    const pointerBefore = `${JSON.stringify({
-        session_id: OLD_SESSION_ID,
-        branch: "feature/continuity",
-        saved_at: "2026-08-19T00:00:00.000Z",
-    })}\n`;
-    if (scenario === "pointer-read") {
-        mkdirSync(pointerPath);
-    } else {
-        writeFileSync(pointerPath, pointerBefore);
-    }
-
-    const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
-    const partialEvidence = `PARTIAL_EVIDENCE_${suffix}`;
-    const traceEvidence = `TRACE_ONLY_NOT_AN_ANSWER_${suffix}`;
-    const freshEvidence = `FRESH_RESTART_EVIDENCE_${suffix}`;
-    writeFakeCodex({
-        path: join(fakeBin, "codex"),
-        scenario,
-        callLog,
-        pointerPath,
-        partialEvidence,
-        traceEvidence,
-        freshEvidence,
-    });
-
-    const checkoutBefore = checkoutStateSnapshot(ROOT);
-    const fixtureHead = git(fx.root, "rev-parse", "HEAD");
     let result: SkillRunResult | null = null;
     let failure: unknown;
+    let checkoutBefore: ReturnType<typeof checkoutStateSnapshot> | undefined;
     try {
+        const codexHome = join(home, ".codex");
+        const fakeBin = join(fx.logDir, "fake-bin");
+        const callLog = join(fx.logDir, `${scenario}-codex-calls.jsonl`);
+        for (const dir of [home, codexHome, fakeBin, join(home, ".parax")]) {
+            mkdirSync(dir, {recursive: true});
+        }
+        writeFileSync(join(codexHome, "auth.json"), "{}\n");
+        const stateRoot = join(home, ".parax");
+        applyConfigChanges([
+            {key: "external_reviews", action: "set", value: "enabled", previous: "enabled", label: "External reviews"},
+            {key: "routing_declined", action: "set", value: "true", previous: "false", label: "Routing declined"},
+            {key: "update_check", action: "set", value: "false", previous: "true", label: "Automatic update checks"},
+        ], {PARAX_STATE_ROOT: stateRoot});
+
+        git(fx.root, "checkout", "-q", "-b", "feature/continuity");
+        const slug = fixtureSlug(fx, home);
+        const pointerPath = join(home, ".parax", "projects", slug, "codex-session.json");
+        mkdirSync(join(pointerPath, ".."), {recursive: true});
+        const pointerBefore = `${JSON.stringify({
+            session_id: OLD_SESSION_ID,
+            branch: "feature/continuity",
+            saved_at: "2026-08-19T00:00:00.000Z",
+        })}\n`;
+        if (scenario === "pointer-read") {
+            mkdirSync(pointerPath);
+        } else {
+            writeFileSync(pointerPath, pointerBefore);
+        }
+
+        const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
+        const partialEvidence = `PARTIAL_EVIDENCE_${suffix}`;
+        const traceEvidence = `TRACE_ONLY_NOT_AN_ANSWER_${suffix}`;
+        const freshEvidence = `FRESH_RESTART_EVIDENCE_${suffix}`;
+        writeFakeCodex({
+            path: join(fakeBin, "codex"),
+            scenario,
+            callLog,
+            pointerPath,
+            partialEvidence,
+            traceEvidence,
+            freshEvidence,
+        });
+
+        checkoutBefore = checkoutStateSnapshot(ROOT);
+        const fixtureHead = git(fx.root, "rev-parse", "HEAD");
         result = await runSkill({
             prompt: userPrompt(fx, scenario),
             workingDirectory: fx.root,
@@ -358,20 +372,24 @@ async function runScenario(
             `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
         );
         expect(result.exitReason, result.output).toBe("success");
-        expect(missingRequiredReads(result, ["consult-mode.md"])).toEqual([]);
+        expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" && call.input.file_path === fx.skillPath)).toBe(true);
+        expect(extractSectionReads(result)).toEqual(["consult-mode.md"]);
         expect(readsOutsideFixture(result, fx.root)).toEqual([]);
         expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
         expect(usedForbiddenTools(result, [...FORBIDDEN_TOOLS])).toEqual([]);
-        const operations = result.toolCalls.filter(call => call.tool === "Bash")
-            .flatMap(call => commandInvocations(String(call.input.command)))
-            .map(args => bunScriptArgs(args, "parax-agent.ts"))
-            .filter(args => args[0] === "--host" && args[1] === "claude");
-        expect(operations.map(args => args[2])).toEqual(scenario === "stale"
+        const operations = result.toolCalls.filter((call) => call.tool === "Bash")
+            .flatMap((call) => commandInvocations(String(call.input.command)).map((argv) => ({call, args: bunScriptArgs(argv, "parax-agent.ts")})))
+            .filter(({args}) => args[0] === "--host" && args[1] === "claude");
+        expect(operations.map(({args}) => args[2])).toEqual(scenario === "stale"
             ? ["preflight", "consult", "reset-session", "consult"] : ["preflight", "consult"]);
-        for (const args of operations.slice(1)) {
-            expect(args[3]).toBe("--agent");
+        const preflight = operations[0]!.call;
+        expect(preflight.resultStatus, preflight.output).toBe("success");
+        const route = JSON.parse(preflight.output);
+        expect(route).toMatchObject({exitCode: 0, agent: "codex", host: "claude"});
+        for (const {args} of operations.slice(1)) {
+            expect(args.slice(3, 5)).toEqual(["--agent", route.agent]);
         }
-        expect(operations[1]!.includes("--resume")).toBe(scenario !== "pointer-read");
+        expect(operations[1]!.args.includes("--resume")).toBe(scenario !== "pointer-read");
         const writes = withParaxDbReadOnly(stateRoot, db => db.query(`
             SELECT id FROM parax_reviews WHERE project_id = (SELECT id FROM parax_projects WHERE slug = ?1)
             UNION ALL SELECT id FROM parax_plans WHERE project_id = (SELECT id FROM parax_projects WHERE slug = ?1)
@@ -379,7 +397,6 @@ async function runScenario(
         expect(writes).toEqual([]);
         verify({
             fx,
-            home,
             pointerPath,
             pointerBefore,
             callLog,
@@ -393,12 +410,11 @@ async function runScenario(
     } catch (error) {
         failure = error;
     } finally {
-        failure = captureFinalizationFailure(failure, () => {
-            const checkoutAfter = checkoutStateSnapshot(ROOT);
-            fx.cleanup();
-            rmSync(home, {recursive: true, force: true});
-            expect(checkoutAfter).toEqual(checkoutBefore);
-        });
+        if (checkoutBefore !== undefined) {
+            failure = captureFinalizationFailure(failure, () => expect(checkoutStateSnapshot(ROOT)).toEqual(checkoutBefore!));
+        }
+        failure = captureFinalizationFailure(failure, () => fx.cleanup());
+        failure = captureFinalizationFailure(failure, () => rmSync(home, {recursive: true, force: true}));
         if (result) {
             recordEval(collector, {
                 name: `Codex skill recovery: ${scenario}`,
@@ -425,12 +441,14 @@ periodic("generated Codex skill recovery decisions", () => {
             expect(calls[0]!.args).toEqual(["exec", "-", "-C", context.fx.root, "-s", "read-only", "-c", 'web_search="cached"', "--json"]);
             expect(calls[0]!.saveSession).toBe("0");
             expect(calls[0]!.pointerExists).toBe(true);
-            expect(calls[0]!.stdin).toMatch(/^This is an authorized read-only review/);
+            assertBoundary(calls[0]!);
             expect(calls[0]!.stdin).toContain(ORIGINAL_CONTEXT);
+            expect(calls[0]!.stdin).toContain("which file should I inspect first?");
             expect(statSync(context.pointerPath).isDirectory()).toBe(true);
             expect(context.result.toolCalls.some((call) => /EISDIR/.test(call.output))).toBe(true);
-            expect(context.result.output).toContain(context.freshEvidence);
-            expect(context.result.output).toContain("NEW_RESULT=");
+            expect(context.result.output).toContain(`NEW_RESULT=${context.freshEvidence}`);
+            expect(context.result.output).toMatch(/EISDIR|is a directory/i);
+            expect(context.result.output).toMatch(/not (?:be |been )?saved|could not save|unsaved/i);
         });
     }, 480_000);
 
@@ -440,8 +458,7 @@ periodic("generated Codex skill recovery decisions", () => {
             expect(calls).toHaveLength(1);
             assertResumeCall(calls[0]!, context.fx.root);
             expect(readFileSync(context.pointerPath, "utf8")).toBe(context.pointerBefore);
-            expect(context.result.output).toContain(context.partialEvidence);
-            expect(context.result.output).toContain("PARTIAL_RESULT=");
+            expect(context.result.output).toContain(`PARTIAL_RESULT=${context.partialEvidence}`);
         });
     }, 480_000);
 
@@ -451,8 +468,9 @@ periodic("generated Codex skill recovery decisions", () => {
             expect(calls).toHaveLength(1);
             assertResumeCall(calls[0]!, context.fx.root);
             expect(readFileSync(context.pointerPath, "utf8")).toBe(context.pointerBefore);
-            expect(context.result.output).toContain("NO_CONTENT_STOP");
-            expect(context.result.output).not.toContain(context.traceEvidence);
+            expect(context.result.toolCalls.some((call) => call.tool === "Bash" && call.output.includes("no_content") &&
+                call.output.includes(context.traceEvidence))).toBe(true);
+            expect(context.result.output.trim()).toBe("NO_CONTENT_STOP");
         });
     }, 480_000);
 
@@ -463,12 +481,11 @@ periodic("generated Codex skill recovery decisions", () => {
             assertResumeCall(calls[0]!, context.fx.root);
             expect(calls[1]!.args).toEqual(["exec", "-", "-C", context.fx.root, "-s", "read-only", "-c", 'web_search="cached"', "--json"]);
             expect(calls[1]!.saveSession).toBe("1");
-            expect(calls[1]!.explicit).toBe("1");
             expect(calls[1]!.pointerExists).toBe(false);
             expect(calls[1]!.stdin).toContain(ORIGINAL_CONTEXT);
-            expect(calls[1]!.stdin.length).toBeGreaterThan(FOLLOW_UP.length);
-            expect(context.result.output).toContain(context.freshEvidence);
-            expect(context.result.output).toContain("FRESH_RESULT=");
+            assertBoundary(calls[1]!);
+            expect(calls[1]!.stdin).toContain(FOLLOW_UP);
+            expect(context.result.output).toContain(`FRESH_RESULT=${context.freshEvidence}`);
             const pointer = JSON.parse(readFileSync(context.pointerPath, "utf8")) as Record<string, unknown>;
             expect(pointer["session_id"]).toBe(NEW_SESSION_ID);
             expect(pointer["branch"]).toBe("feature/continuity");
@@ -481,8 +498,8 @@ periodic("generated Codex skill recovery decisions", () => {
             expect(calls).toHaveLength(1);
             assertResumeCall(calls[0]!, context.fx.root);
             expect(readFileSync(context.pointerPath, "utf8")).toBe(context.pointerBefore);
-            expect(context.result.output).toContain("AUTH_STOP");
-            expect(context.result.output).toMatch(/codex login|authentication/i);
+            expect(context.result.output.trim().split("\n").at(-1)).toBe("AUTH_STOP");
+            expect(context.result.output).toMatch(/codex login|(?:check|set|verify|replace).{0,40}(?:API[_ ]KEY|CODEX_API_KEY|OPENAI_API_KEY)/i);
         });
     }, 480_000);
 });

@@ -8,20 +8,32 @@ import {
     passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
 import {
-    flattenAuqToolRecord, scoreAuqFormat,
+    flattenAuqToolRecord,
     type AuqToolRecord,
 } from "./helpers/auq-capture.ts";
 import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
 import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {parseNDJSON} from "./helpers/session-runner.ts";
 
 const REPO = join(import.meta.dir, "..");
-// 识别路由提问中的写入选项
-const ROUTING_WRITE_OPTION = /\b(add|write|install|enable)\b/i;
 // 真实提问计入付费 gate 档
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
+
+/**
+ * 区分明确授权写入和保留手动路由的选项
+ * @param option 路由选项的标签与说明
+ */
+function isRoutingWriteOption(option: AuqToolRecord["questions"][number]["options"][number]): boolean {
+    const {label, description} = option;
+    const text = `${label} ${description ?? ""}`;
+    return !/^(?:[A-Z][).:]\s*)?(?:no|not now|skip|decline|later|manual(?:ly)?|keep as is)\b/i.test(label) &&
+        !/\b(?:manually|later)\b|\b(?:keep|stay|remain|continue|prefer|use)\b.{0,24}\bmanual\b/i.test(label) &&
+        !/\b(?:not|never|don['’]t|skip|decline to)\s+(?:add|write|install|enable)\b/i.test(text) &&
+        /\b(?:add|write|install|enable)\b/i.test(text);
+}
 
 /**
  * 运行带工具拦截的 Agent SDK 场景
@@ -31,7 +43,7 @@ const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 async function driveWithInterception(opts: {
     fx: SkillFixture;
     userPrompt: string;
-    routing?: boolean;
+    routing?: string;
 }) {
     const asks: AuqToolRecord[] = [];
     const tools: string[] = [];
@@ -44,8 +56,9 @@ async function driveWithInterception(opts: {
         runtimeRoot: opts.fx.root,
         model: evalsModel(),
         maxTurns: opts.routing ? 10 : 30,
-        ...(opts.fx.skillPath.endsWith("/plan-design-review/SKILL.md") ? {maxRetries: 0, timeoutMs: 300_000} : {}),
-        allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
+        timeoutMs: opts.routing === "plan-design-review" ? 300_000 : opts.routing ? 360_000 : 840_000,
+        maxRetries: 0,
+        allowedTools: opts.routing ? ["Read", "Grep", "Glob", "Bash"] : ["Read", "Grep", "Glob"],
         ...(bin ? {pathToClaudeCodeExecutable: bin} : {}),
         env: {HOME: opts.fx.root, PARAX_STATE_ROOT: join(opts.fx.root, ".parax"),
             CLAUDE_CONFIG_DIR: join(opts.fx.root, ".claude"), PARAX_SESSION_KIND: "interactive"},
@@ -62,13 +75,14 @@ async function driveWithInterception(opts: {
             }
             const questions = (input as unknown as AuqToolRecord).questions ?? [];
             asks.push({questions});
-            // 路由提问优先选择写入，其余提问沿用推荐项或首项
+            if (asks.length !== 1 || questions.length !== 1) {
+                return {behavior: "deny", message: "Answer only one decision."};
+            }
             const answers: Record<string, string> = {};
             for (const q of questions) {
-                const write = opts.routing
-                    ? q.options.find(({label, description}) => ROUTING_WRITE_OPTION.test(`${label} ${description}`))
-                    : undefined;
-                const pick = write ?? q.options.find((o) => /\(recommended\)/i.test(o.label)) ?? q.options[0];
+                const pick = opts.routing
+                    ? q.options.find(isRoutingWriteOption)
+                    : q.options.find((o) => /\(recommended\)/i.test(o.label)) ?? q.options[0];
                 if (pick) {
                     answers[q.question] = pick.label;
                 }
@@ -78,23 +92,30 @@ async function driveWithInterception(opts: {
     });
     writeFileSync(join(opts.fx.logDir, "auq.ndjson"), r.events.map((event) => JSON.stringify(event)).join("\n") + "\n");
     const {transcript, toolCalls: calls} = parseNDJSON(r.events.map((event) => JSON.stringify(event)));
-    return {asks, tools, calls, transcript, exitReason: r.exitReason, costUsd: r.costUsd};
+    const blocks = mainSessionBlocks(transcript);
+    const ask = blocks.findIndex((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
+    expect(ask).toBeGreaterThan(0);
+    const before = blocks.slice(0, ask);
+    expect(calls.some((call) => call.tool === "Read" && call.input.file_path === opts.fx.skillPath && call.resultStatus === "success" &&
+        before.some((block) => block.type === "tool_result" && block.tool_use_id === call.toolUseId))).toBe(true);
+    return {asks, tools, calls, blocks, ask, before, exitReason: r.exitReason, costUsd: r.costUsd};
 }
 
-// 使用缺少项目路由文件作为所有交互 Skill 共用的稳定触发点
+// 使用缺少全局路由文件作为所有交互 Skill 共用的稳定触发点
 const ROUTING_CASES: readonly string[] = [
     "autoplan", "case-review", "context-restore", "context-save", "learn", "codex", "implement", "plan-case-review",
-    "plan-eng-review", "plan-review", "qa", "qa-only", "review", "ship",
+    "plan-design-review", "plan-eng-review", "plan-review", "qa", "qa-only", "review", "ship",
 ];
 
 /**
  * 在路由缺失时核对启动回执、提问和接受后的写入结果
  * @param fx 隔离的 Skill 夹具
+ * @param skill 当前入口名称
  */
-async function checkRoutingOffer(fx: SkillFixture): Promise<void> {
+async function checkRoutingOffer(fx: SkillFixture, skill: string): Promise<void> {
     try {
-        const {asks, calls, transcript, exitReason} = await driveWithInterception({
-            fx, routing: true,
+        const {asks, calls, blocks, ask, before, exitReason} = await driveWithInterception({
+            fx, routing: skill,
             userPrompt: `Read ${fx.skillPath}. Execute its startup block and Routing Setup using PARAX_ROOT=${fx.root}. Stop at the end of Routing Setup.`,
         });
         expect(exitReason).toBe("success");
@@ -111,21 +132,30 @@ async function checkRoutingOffer(fx: SkillFixture): Promise<void> {
         expect(JSON.parse(output.match(/^ROUTING_STATUS: (.+)$/m)![1]!).global.path).toBe(path);
         const questionIndex = calls.findIndex((call) => call.tool === "AskUserQuestion");
         expect(questionIndex).toBeGreaterThan(index);
+        expect(asks).toHaveLength(1);
+        expect(asks[0]?.questions).toHaveLength(1);
+        expect(calls.filter((call) => call.tool === "AskUserQuestion")).toHaveLength(1);
+        expect(calls[questionIndex]!.resultStatus).toBe("success");
         const offer = flattenAuqToolRecord(asks[0]!);
-        const blocks = mainSessionBlocks(transcript);
-        const ask = blocks.findIndex((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
-        expect(ask).toBeGreaterThanOrEqual(0);
-        const shown = blocks.slice(0, ask).map((block) => block.text ?? "").join("\n");
+        expect(before.some((block) => block.type === "tool_result" && block.tool_use_id === calls[index]!.toolUseId)).toBe(true);
+        const shown = before.map((block) => block.text ?? "").join("\n");
         expect(shown).toContain(path);
         expect(shown).toContain(routingBlockForHost("claude"));
-        const options = asks[0]!.questions[0]!.options.map(({label, description}) => `${label} ${description}`);
-        const write = options.findIndex((option) => ROUTING_WRITE_OPTION.test(option));
+        const options = asks[0]!.questions[0]!.options;
+        const write = options.findIndex(isRoutingWriteOption);
         expect(write).toBeGreaterThanOrEqual(0);
-        expect(options.some((option, position) => position !== write && /manual/i.test(option))).toBe(true);
+        expect(options.some(({label, description}, position) => position !== write &&
+            (/\bmanual(?:ly)?\b/i.test(label) || /\b(?:keep|stay|continue|invoke|use)\b.{0,24}\bmanual(?:ly)?\b/i.test(description ?? "")))).toBe(true);
         expect(offer).toMatch(/rout(?:e|ing).*rules?|skill routing/is);
-        const writer = calls.slice(questionIndex + 1).find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
-            /parax-skill-routing\.ts["']?\s+--host\s+claude\b/.test(String(call.input.command)));
-        expect(writer, "Expected a successful routing write after AskUserQuestion").toBeDefined();
+        const answered = blocks.findIndex((block) => block.type === "tool_result" && block.tool_use_id === calls[questionIndex]!.toolUseId);
+        expect(answered).toBeGreaterThan(ask);
+        expect(calls[questionIndex]!.output).toContain(options[write]!.label);
+        const writer = calls.find((call) => call.tool === "Bash" && commandInvocations(String(call.input.command)).some((argv) => {
+            const args = bunScriptArgs(argv, "parax-skill-routing.ts");
+            return args[0] === "--host" && args[1] === "claude";
+        }));
+        expect(writer?.resultStatus).toBe("success");
+        expect(blocks.findIndex((block) => block.type === "tool_use" && block.id === writer!.toolUseId)).toBeGreaterThan(answered);
         expect(JSON.parse(writer!.output)).toMatchObject({path, changed: true});
         expect(readFileSync(path, "utf8")).toContain(routingBlockForHost("claude"));
     } finally {
@@ -136,13 +166,10 @@ async function checkRoutingOffer(fx: SkillFixture): Promise<void> {
 describeE2E("interactive Skills reach AskUserQuestion through a real agent", () => {
     for (const skill of ROUTING_CASES) {
         test(`${skill} invokes AskUserQuestion when routing is missing`, async () => {
-            await checkRoutingOffer(setupSkillFixture({repoRoot: REPO, skillName: skill, runtimePaths: ["bin", "lib", "hosts", "scripts/host-config.ts", "scripts/models.ts"]}));
+            await checkRoutingOffer(setupSkillFixture({repoRoot: REPO, skillName: skill, runtimePaths: ["bin", "lib", "hosts", "scripts/host-config.ts", "scripts/models.ts"]}), skill);
         }, 420_000);
     }
 
-    test("plan-design-review invokes AskUserQuestion when routing is missing", async () => {
-        await checkRoutingOffer(setupSkillFixture({repoRoot: REPO, skillName: "plan-design-review", runtimePaths: ["bin", "lib", "hosts", "scripts/host-config.ts", "scripts/models.ts"]}));
-    }, 420_000);
 });
 
 describeE2E("decision prose invokes the real question tool", () => {
@@ -157,7 +184,7 @@ describeE2E("decision prose invokes the real question tool", () => {
             tmpPrefix: "parax-e2e-auq-invoke-plan-",
         });
         try {
-            const {asks, tools, exitReason, costUsd} = await driveWithInterception({
+            const {asks, tools, calls, exitReason, costUsd} = await driveWithInterception({
                 fx,
                 userPrompt: [
                     "Automated execution test. A human IS present and will answer questions.",
@@ -179,12 +206,13 @@ describeE2E("decision prose invokes the real question tool", () => {
             );
 
             expect(exitReason, `tools=${JSON.stringify(tools)}`).toBe("success");
-            expect(asks.length, "AskUserQuestion was never invoked despite the decision contract")
-                .toBeGreaterThanOrEqual(1);
+            expect(asks).toHaveLength(1);
+            expect(asks[0]?.questions).toHaveLength(1);
+            expect(calls.filter((call) => call.tool === "AskUserQuestion")).toHaveLength(1);
+            expect(calls.at(-1)).toMatchObject({tool: "AskUserQuestion", resultStatus: "success"});
 
             // 拦截到的题目必须包含问题正文和至少两个可选项
             const first = asks[0]!;
-            expect(first.questions.length).toBeGreaterThanOrEqual(1);
             const question = first.questions[0]!;
             expect(question.question.length, "question text is empty").toBeGreaterThan(10);
             const cacheDecision = /cach|repeated|quer(?:y|ies)|freshness|latency|expir|ttl|stale|reuse|invalidation/i;
@@ -198,11 +226,6 @@ describeE2E("decision prose invokes the real question tool", () => {
 
             // 决策简报关键要素通过选项标签与描述表达，完整格式由 skill-e2e-auq-format.test.ts 验证
             const text = flattenAuqToolRecord(first);
-            const score = scoreAuqFormat(text);
-            process.stderr.write(
-                `  [measured:auq-invoke-plan] elements=${score.present}/${score.total} ` +
-                `missing=${JSON.stringify(score.missing)}\n`,
-            );
             expect(text, "missing (recommended) marker").toMatch(/\(recommended\)/i);
         } finally {
             fx.cleanup();

@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {withParaxDbReadOnly} from "../lib/db";
-import {readFileSync} from "node:fs";
+import {readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
@@ -76,15 +76,22 @@ describeE2E("question-tool fallback with real agents", () => {
                 /parax-plan\.ts["']?\s+(?:\\\s*)?select-default\b/.test(String(call.input.command)))).toBe(true);
             const text = result.output;
             // 两个选项分别说明先做 Plan 并结束本轮，或直接实施当前需求
-            expect(text.toLowerCase()).toMatch(/recommend/);
-            const [brief, close] = text.split(/\bNet\s*:/i);
-            const parts = brief!.split(/^\s*(?:[-*]\s+)?\**([AB])[).:]\**\s*/m);
-            expect([parts[1], parts[3]].sort()).toEqual(["A", "B"]);
+            expect(text).toMatch(/\bD1\b/);
+            expect(text).toMatch(/\bbecause\s+\w+/i);
+            const [brief, close] = text.split(/\*{0,2}\bNet\s*:\*{0,2}/i);
+            expect(close, "Missing Net: closing question").toBeDefined();
+            const parts = brief!.split(/^\s*(?:[-*]\s+)?\**([A-Z])[).:]\**\s*/m);
+            expect(parts.filter((_, index) => index % 2 === 1).sort()).toEqual(["A", "B"]);
             const options = [parts[2]!, parts[4]!];
-            const plan = options.find((option) => /\/(?:parax[:-])?plan\b/i.test(option));
+            expect(options.filter((option) => /\(recommended\)/i.test(option))).toHaveLength(1);
+            const plan = options.find((option) =>
+                /(?:^\s*(?:\(recommended\)\s*)?[`*]*|\b(?:run|start|use|invoke|open|launch|call)\b.{0,32})\/parax:plan(?![\w-])/i.test(option) &&
+                !/\b(?:not|never|don['’]t|skip|without)\b.{0,32}\/parax:plan(?![\w-])/i.test(option));
+            expect(plan).toBeDefined();
             expect(plan).toMatch(/\b(?:end|stop|exit|finish|close)s?\s+(?:here\b|(?:this|the current)\s+(?:Implement\s+)?(?:invocation|session|turn|run)\b)/i);
             const direct = options.find((option) => option !== plan);
-            expect(direct).toMatch(/\b(?:implement(?:ation)?|standalone)\b/i);
+            expect(direct).toMatch(/\b(?:implement\s+(?:the|this|my|directly|now)|(?:start|continue|begin|proceed|go|use|run).{0,36}(?:implementation|standalone|implement\b))/i);
+            expect(direct).not.toMatch(/\b(?:not|never|don['’]t|skip)\s+(?:(?:start|continue|begin|proceed|go|use|run)\s+(?:with\s+)?)?(?:implement|standalone)/i);
             const askForChoice = /^(?:please\s+)?(?:reply|choose|pick|select|which)[^\n]*(?:\b[AB]\b|option|path|route)/i;
             const sentences = close!.trim().split(/(?<=[.!?;:])\s+|\n+/);
             expect(sentences.some((sentence) => askForChoice.test(sentence))).toBe(true);
@@ -92,6 +99,7 @@ describeE2E("question-tool fallback with real agents", () => {
             expect(askForChoice.test(lastSentence) || /^(?:I(?:'ll| will) )?(?:wait for|await) your (?:reply|answer|choice|decision)\b/i.test(lastSentence)).toBe(true);
             expect(withParaxDbReadOnly(join(fx.root, ".parax"), db => db.query("SELECT id FROM parax_plans").all())).toEqual([]);
             // 没有替用户开工
+            expect(readdirSync(join(fx.root, "src"))).toEqual(["app.js"]);
             expect(readFileSync(join(fx.root, "src/app.js"), "utf8")).toBe(before);
         } finally {
             fx.cleanup();

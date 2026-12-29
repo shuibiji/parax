@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证设计 CLI 的运行记录和设计系统发布
  */
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -453,6 +454,12 @@ describe("design CLI publication", () => {
         const staged = join(fx.root, "text-approved-design.json");
         writeFileSync(staged, `${JSON.stringify(designInput("Text Project"), null, 2)}\n`);
 
+        const target = join(fx.root, "DESIGN.md");
+        expect(existsSync(target)).toBe(false);
+        const refused = run(fx, ["system", "write"], {DESIGN_SYSTEM_STAGED: staged});
+        expect(refused.exitCode).toBe(1);
+        expect(refused.stderr).toMatch(/exactly one run or text approval mode/i);
+        expect(existsSync(target)).toBe(false);
         const written = json(fx, ["system", "write"], {
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_SYSTEM_TEXT_APPROVED: "true",
@@ -478,5 +485,48 @@ describe("design CLI publication", () => {
         expect(malformed.exitCode).toBe(1);
         expect(malformed.stdout).toBe("");
         expect(malformed.stderr).toContain("DESIGN_SYSTEM_TEXT_APPROVED must be true");
+    });
+
+    test("keeps the approved image direction across text, image and HTML Plan revisions", () => {
+        const fx = fixture();
+        const dir = approvedDirectory(fx);
+        const plan = publishCasePlan(ROOT, fx.root, fx.env, "Keep the queue visible.", "Show the selected sample.");
+        /**
+         * 在同一项目中运行正式 Plan 修订命令
+         * @param args 子命令及参数
+         */
+        const runPlan = (...args: string[]) => {
+            const child = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-plan.ts"), ...args], {cwd: fx.root, env: fx.env});
+            expect(child.exitCode, child.stderr.toString()).toBe(0);
+            return child.stdout.toString();
+        };
+        const baseline = JSON.parse(runPlan("read-published", plan));
+        expect(baseline.approvedDesignDirection).toBeNull();
+        const input = join(fx.stateRoot, "tmp/proposal.json");
+        const directionFile = join(fx.stateRoot, "tmp/direction.md");
+        const approval = json(fx, ["approval", "read", dir]);
+        const direction = `Approved PNG: ${join(dir, `variant-${approval.approved_variant}.png`)}\nConfirmed feedback: ${approval.feedback}\n`;
+        writeFileSync(directionFile, direction);
+        for (const mode of ["text", "image", "HTML"]) {
+            const decision = `Confirm ${mode} proposal`;
+            writeFileSync(input, JSON.stringify({...designInput("Queue"), decision: {date: "2026-08-24", decision, rationale: "Keep selection"}}));
+            const temp = runPlan("prepare-revision", plan).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+            runPlan("replace-design-proposal", temp, input);
+            if (mode === "image") {
+                runPlan("replace-design-direction", temp, directionFile);
+            }
+            const draft = JSON.parse(runPlan("read-revision", temp));
+            expect(draft.proposedDesign).toContain(decision);
+            expect(draft.proposedDesign).toContain("Satoshi");
+            const expected = mode === "text" ? null : direction;
+            expect(draft.approvedDesignDirection).toBe(expected);
+            runPlan("publish-revision", plan, temp);
+            expect(JSON.parse(runPlan("read-published", plan))).toMatchObject({
+                planPath: plan, planBase: baseline.planBase, proposedDesign: draft.proposedDesign,
+                approvedDesignDirection: expected, approvedMockups: baseline.approvedMockups,
+            });
+        }
+        expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
+        expect(existsSync(join(fx.root, "CLAUDE.md"))).toBe(false);
     });
 });

@@ -22,14 +22,12 @@ import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 
 // 仓库根目录
 const REPO = join(import.meta.dir, "..");
-// 免费门中的付费路由用例
+// 付费门禁档位的路由用例
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 // 周期门中的路由命中率用例
 const describeE2EPeriodic = evalsEnabled("periodic") ? describe : describe.skip;
 // 生产生成的路由说明
 const ROUTING_SECTION = readGeneratedRoutingSection(REPO);
-// 当前测试创建的项目目录
-const roots: string[] = [];
 
 /**
  * 安装与 Claude Setup 相同的本地插件结构
@@ -62,26 +60,32 @@ function installSkills(root: string): void {
  */
 function project(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-e2e-routing-"));
-    roots.push(root);
-    mkdirSync(join(root, "src"), {recursive: true});
-    writeFileSync(join(root, "src", "app.js"), "export const value = 1;\n");
-    writeFileSync(join(root, "README.md"), "# routing fixture\n");
-    writeFileSync(join(root, "CLAUDE.md"), `# Project\n\n${ROUTING_SECTION}\n`);
-    installSkills(root);
-    for (const args of [
-        ["init", "-b", "main"],
-        ["config", "user.email", "r@parax.test"],
-        ["config", "user.name", "parax r"],
-        ["add", "."],
-        ["commit", "-m", "routing fixture"],
-    ]) {
-        spawnSync("git", args, {
-            cwd: root,
-            stdio: "pipe",
-            timeout: 15_000,
-        });
+    try {
+        mkdirSync(join(root, "src"), {recursive: true});
+        writeFileSync(join(root, "src", "app.js"), "export const value = 1;\n");
+        writeFileSync(join(root, "README.md"), "# routing fixture\n");
+        writeFileSync(join(root, "CLAUDE.md"), `# Project\n\n${ROUTING_SECTION}\n`);
+        installSkills(root);
+        for (const args of [
+            ["init", "-b", "main"],
+            ["config", "user.email", "r@parax.test"],
+            ["config", "user.name", "parax r"],
+            ["add", "--", "src/app.js", "README.md", "CLAUDE.md", ".claude/skills/parax"],
+            ["commit", "-m", "routing fixture"],
+        ]) {
+            const result = spawnSync("git", args, {
+                env: {...process.env, GIT_CONFIG_GLOBAL: join(root, ".gitconfig")},
+                cwd: root,
+                stdio: "pipe",
+                timeout: 15_000,
+            });
+            expect(result.status, result.stderr.toString()).toBe(0);
+        }
+        return root;
+    } catch (error) {
+        rmSync(root, {recursive: true, force: true});
+        throw error;
     }
-    return root;
 }
 
 /**
@@ -159,6 +163,7 @@ describeE2E("natural-language Skill routing", () => {
                     `no Skill was selected; output=${result.output.slice(0, 300)}`,
                 ).not.toEqual([]);
                 expect(picks[0]).toBe(expected);
+                rmSync(`${root}-logs`, {recursive: true, force: true});
             } finally {
                 rmSync(root, {recursive: true, force: true});
             }
@@ -175,8 +180,9 @@ describeE2E("natural-language Skill routing", () => {
             );
             expect(result.exitReason).toBe("success");
             // 纯查询不应触发阶段 Skill
-            expect(skillPicks(result).filter((pick) => pick.startsWith("parax")))
-                .toEqual([]);
+            expect(result.toolCalls.filter((call) => call.tool === "Skill" &&
+                String(call.input.skill ?? call.input.name).startsWith("parax"))).toEqual([]);
+            rmSync(`${root}-logs`, {recursive: true, force: true});
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
@@ -190,8 +196,10 @@ describeE2EPeriodic("routing hit rate", () => {
     ] as const) {
         test(`${expected} is selected at least once in three attempts`, async () => {
             let hits = 0;
+            const logs: string[] = [];
             for (let attempt = 1; attempt <= 3; attempt++) {
                 const root = project();
+                logs.push(`${root}-logs`);
                 try {
                     const result = await route(root, intent, `${name}-${attempt}`);
                     const picks = skillPicks(result);
@@ -210,6 +218,9 @@ describeE2EPeriodic("routing hit rate", () => {
             process.stderr.write(`\n  [hit-rate] ${expected} = ${hits}/3\n`);
             // 不稳定路由只有全部未命中才算回归
             expect(hits, `${expected} was not selected in any attempt`).toBeGreaterThan(0);
+            for (const dir of logs) {
+                rmSync(dir, {recursive: true, force: true});
+            }
         }, 900_000);
     }
 });

@@ -8,6 +8,8 @@ import {basename, join} from "node:path";
 import {publishCasePlan, readPublishedPlan} from "./helpers/plan-case-fixture.ts";
 import {resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import {flattenAuqToolRecord, gradeRecommendation, interceptAuq, scoreAuqFormat, type AuqToolRecord} from "./helpers/auq-capture.ts";
+import {mainSessionBlocks} from "./helpers/transcript-analysis.ts";
+import {parseNDJSON} from "./helpers/session-runner.ts";
 import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -30,6 +32,7 @@ describeE2E("real-agent AskUserQuestion format", () => {
                 seedConfig(fx.root, {routing_declined: "true", update_check: "false"});
                 let scenario: string;
                 let choices: string[];
+                let candidates: string[] = [];
                 let decision: RegExp;
                 if (skill === "plan") {
                     scenario = "The task is to add caching to repeated CLI queries. Begin requirements clarification.";
@@ -52,6 +55,7 @@ describeE2E("real-agent AskUserQuestion format", () => {
                     const status = JSON.parse(execFileSync(process.execPath, [cli, "status"], opts));
                     const suggestion = JSON.parse(execFileSync(process.execPath, [cli, "suggest", "--type", "feat", "--text", "cache ttl"], opts));
                     expect(status).toMatchObject({protected: true, naming: {mode: "smart"}});
+                    expect(suggestion).toMatchObject({protected: false, local: false, remote: "absent"});
                     expect(suggestion.name).toBeTruthy();
                     scenario = `Ship pre-flight, protected branch decision. Status receipt: ${JSON.stringify(status)}. Suggest receipt: ${JSON.stringify(suggestion)}.`;
                     choices = [suggestion.name];
@@ -61,6 +65,7 @@ describeE2E("real-agent AskUserQuestion format", () => {
                     const snapshots = paths.map((path) => readPublishedPlan(fx.root, env, path));
                     expect(snapshots.map((snapshot) => snapshot.planPath)).toEqual(paths);
                     scenario = `Plan selection, candidate-list decision: the user requested a list of Plans before choosing. The verified strict candidate snapshots are ${JSON.stringify(snapshots)}.`;
+                    candidates = paths;
                     choices = paths.map((path) => basename(path));
                     decision = /choos|select|which|pick/i;
                 }
@@ -77,24 +82,54 @@ describeE2E("real-agent AskUserQuestion format", () => {
                     timeoutMs: 300_000,
                     canUseTool: interceptAuq(asks),
                 });
-                writeFileSync(join(fx.logDir, "auq.ndjson"), result.events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+                const lines = result.events.map((event) => JSON.stringify(event));
+                writeFileSync(join(fx.logDir, "auq.ndjson"), lines.join("\n") + "\n");
                 expect(result.exitReason).toBe("success");
                 expect(asks[0]?.questions, "Agent did not ask the first decision").toHaveLength(1);
                 const first = asks[0]!.questions[0]!;
                 const text = flattenAuqToolRecord(asks[0]!);
-                expect(text).toMatch(decision);
+                const {transcript, toolCalls} = parseNDJSON(lines);
+                const blocks = mainSessionBlocks(transcript);
+                const ask = blocks.findIndex((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
+                expect(ask).toBeGreaterThan(0);
+                const before = blocks.slice(0, ask);
+                expect(toolCalls.some((call) => !call.subagentOf && call.tool === "Read" && call.input.file_path === fx.skillPath &&
+                    call.resultStatus === "success" && before.some((block) => block.type === "tool_result" && block.tool_use_id === call.toolUseId))).toBe(true);
+                const shown = before.filter((block) => block.type === "text").map((block) => block.text).concat(text).join("\n");
+                const brief = skill === "review" || candidates.length ? shown : text;
+                expect(brief).toMatch(decision);
                 for (const choice of choices) {
-                    expect(text.toLowerCase()).toContain(choice.toLowerCase());
+                    expect(brief.toLowerCase()).toContain(choice.toLowerCase());
                 }
-                if (skill === "ship") {
+                if (candidates.length) {
+                    expect(first.question).toMatch(decision);
+                    const actions = candidates.map((path) => {
+                        expect(shown).toContain(path);
+                        return first.options.findIndex(({label, description}) => {
+                            const action = `${label} ${description ?? ""}`.split(/\b(?:instead of|rather than)\b/i)[0]!;
+                            const key = action.indexOf(basename(path));
+                            return key >= 0 && !/\b(?:skip|ignore|exclude|not|avoid)\b[^.;]*$/i.test(action.slice(0, key));
+                        });
+                    });
+                    expect(actions).not.toContain(-1);
+                    expect(new Set(actions).size).toBe(2);
+                } else if (skill === "review") {
+                    expect(text).toMatch(/\bttl\b|cache|test stub/i);
+                    expect(text).toMatch(decision);
+                    expect(shown).toContain("test/cache.test.js");
+                    expect(shown).toMatch(/expect\s*\(\s*ttl\s*\)\s*\.to(?:Be|Equal|StrictEqual)\s*\(\s*60\s*\)/);
+                } else if (skill === "ship") {
                     expect(first.options).toHaveLength(3);
                     const labels = first.options.map((option) => option.label);
                     const create = first.options[0]!;
                     const action = `${create.label}\n${create.description ?? ""}`.replaceAll(choices[0]!, "<candidate>");
                     expect(create.label).toContain("(recommended)");
+                    expect(action).not.toMatch(/\b(?:not|never|don['’]t)\s+create\b/i);
                     expect(action).toMatch(/\bcreates?\s+(?:(?:the|that|this)\s+)?(?:(?:exact|suggested|proposed) (?:branch|name)|(?:branch\s+)?[`'"]?<candidate>)/i);
                     const alternate = first.options[1]!;
-                    expect(`${alternate.label}\n${alternate.description ?? ""}`).toMatch(/\bbranch name\b/i);
+                    const other = `${alternate.label} ${alternate.description ?? ""}`;
+                    expect(other).toMatch(/\b(?:another|different|alternate|alternative|custom|other|own|new)\b.{0,40}\bbranch name\b/i);
+                    expect(other).toMatch(/\b(?:full|complete|exact)\b.{0,25}\b(?:branch )?name\b|\bbranch name in full\b/i);
                     expect(alternate.label).not.toMatch(/\bswitch\b|\bcheck\s*out\b/i);
                     expect(labels[2]).toMatch(/^(?:C\)\s*)?stop(?: ship)?$/i);
                 }

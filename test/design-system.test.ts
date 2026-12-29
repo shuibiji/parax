@@ -188,6 +188,8 @@ describe("design system artifact", () => {
         const parsed = readDesignSystemInputFile(path);
         expect(parsed).toEqual(input);
         expect(renderDesignSystemInput(parsed).content).toBe(system("Input Project"));
+        writeFileSync(path, '{"project":');
+        expect(() => readDesignSystemInputFile(path, "DESIGN_PROPOSAL_INPUT")).toThrow(/JSON/i);
 
         const {project: _project, ...withoutProject} = input;
         const invalid: [unknown, RegExp][] = [

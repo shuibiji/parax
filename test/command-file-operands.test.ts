@@ -168,6 +168,15 @@ test.each(["/bin/bash -c \"cat /outside/source.txt", "/bin/zsh -lc 'cat /outside
     },
 );
 
+test.each([
+    ["/usr/bin/zsh -lc 'printf \"%s\" \"/outside/SKILL.md\"; cat /fixture/SKILL.md'", ["/fixture/SKILL.md"]],
+    ["/usr/bin/zsh -lc 'cat /outside/SKILL.md'", ["/outside/SKILL.md"]],
+    ["/bin/bash -c 'cat \"/outside/design file.md\"'", ["/outside/design file.md"]],
+    ["cat /outside/SKILL.md", ["/outside/SKILL.md"]],
+] as const)("observed shell wrappers preserve file operands, command=%s", (command, paths) => {
+    expect(commandFileOperands(command, true)).toEqual([...paths]);
+});
+
 test("retains credential checks even inside a syntactically rejected command", () => {
     for (const command of ["cat '/outside/.codex/auth.json", 'cat "$CODEX_HOME/auth.json']) {
         expect(credentialBoundaryViolations({toolCalls: [{tool: "Bash", input: {command}, resultStatus: "error"}]}, "/fixture", "/fixture", "/outside/.codex"))

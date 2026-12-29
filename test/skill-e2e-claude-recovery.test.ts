@@ -2,8 +2,8 @@
  * @fileoverview 付费验证 StopFailure 通过生产 Hook 恢复同一个真实 Claude 会话
  */
 import {randomUUID} from "node:crypto";
-import {existsSync, lstatSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
-import {homedir} from "node:os";
+import {copyFileSync, existsSync, readFileSync, readdirSync, rmSync} from "node:fs";
+import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {join} from "node:path";
 import {afterAll, describe, expect, test} from "bun:test";
 
@@ -51,7 +51,6 @@ interface RecoveryOutput {
     result?: unknown;
     total_cost_usd?: unknown;
     num_turns?: unknown;
-    model?: unknown;
 }
 
 /**
@@ -121,6 +120,7 @@ function runHook(
     const args = WINDOWS ? [process.env.ComSpec!, "/d", "/s", "/c", `""${hook}""`] : [hook];
     const child = Bun.spawnSync(args, {
         windowsVerbatimArguments: WINDOWS,
+        timeout: 20_000,
         cwd,
         env,
         stdin: Buffer.from(JSON.stringify(input)),
@@ -165,7 +165,7 @@ function recoveryOutput(text: string): RecoveryOutput {
     });
     const output = rows.at(-1);
     if (!output) {
-        throw new Error("Recovery worker log did not contain Claude JSON output");
+        throw new Error(`Recovery worker log did not contain Claude JSON output: ${text.trim().slice(-500)}`);
     }
     return output;
 }
@@ -178,15 +178,11 @@ periodic("real Claude StopFailure recovery", () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "implement",
-            runtimePaths: ["bin", "hooks", "hosts", "lib"],
+            runtimePaths: ["bin", "hooks", "hosts", "lib", "scripts/host-config.ts", "scripts/models.ts"],
             fixtures: {"README.md": "Recovery fixture\n"},
             tmpPrefix: "parax-e2e-claude-recovery-",
         });
         const hook = join(fx.root, "hooks", "claude", WINDOWS ? "recovery-hook.cmd" : "recovery-hook");
-        const operatorCredentials = join(homedir(), ".claude", ".credentials.json");
-        const credentialMtime = existsSync(operatorCredentials)
-            ? statSync(operatorCredentials).mtimeMs
-            : null;
         let initial: SkillRunResult | null = null;
         let id = "";
         let workerCost = 0;
@@ -203,7 +199,7 @@ periodic("real Claude StopFailure recovery", () => {
                 ].join(" "),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
-                allowedTools: ["Read"],
+                allowedTools: [],
                 disallowedTools: ["Agent", "Bash", "Edit", "Write", "WebFetch", "WebSearch"],
                 maxTurns: 2,
                 timeout: 360_000,
@@ -215,15 +211,13 @@ periodic("real Claude StopFailure recovery", () => {
                 credentials: "operator",
             });
             expect(initial.exitReason, initial.output).toBe("success");
-            expect(initial.output).toContain("INITIAL_SESSION_READY");
+            expect(initial.toolCalls).toEqual([]);
+            expect(initial.output.trim()).toBe("INITIAL_SESSION_READY");
 
             id = sessionId(initial);
-            if (credentialMtime !== null) {
-                expect(lstatSync(join(dirs.configDir, ".credentials.json")).isSymbolicLink())
-                    .toBe(true);
-            }
+            expect(existsSync(join(dirs.configDir, ".credentials.json"))).toBe(false);
             const transcript = findTranscript(join(dirs.configDir, "projects"), id);
-            const tokenCountBefore = readFileSync(transcript, "utf8").split(token).length - 1;
+            const before = readFileSync(transcript, "utf8").length;
             recoveryEnv = hermeticChildEnv(fx.root, {
                 PARAX_STATE_ROOT: stateRoot,
                 PARAX_CLAUDE_RECOVERY_DELAYS_MS: "0,0,0",
@@ -265,7 +259,13 @@ periodic("real Claude StopFailure recovery", () => {
             expect(failed.stdout).toBe("");
 
             await waitFor(
-                () => readClaudeRecoverySession(id, env)?.status === "resumed",
+                () => {
+                    const session = readClaudeRecoverySession(id, env);
+                    if (session?.status === "failed") {
+                        throw new Error(session.lastError ?? "Claude recovery failed");
+                    }
+                    return session?.status === "resumed";
+                },
                 "real Claude recovery",
             );
             expect(readClaudeRecoverySession(id, env)).toMatchObject({
@@ -279,18 +279,19 @@ periodic("real Claude StopFailure recovery", () => {
 
             const logPath = recoveryPaths(env, id).logFile!;
             const log = readFileSync(logPath, "utf8");
-            writeFileSync(join(fx.logDir, "claude-recovery-worker.log"), log);
             const recovered = recoveryOutput(log);
-            expect(recovered.session_id).toBe(id);
-            expect(recovered.result).toBe(token);
-            const transcriptAfter = readFileSync(transcript, "utf8");
-            expect(transcriptAfter.split(token).length - 1).toBeGreaterThan(tokenCountBefore);
             workerCost = typeof recovered.total_cost_usd === "number"
                 ? recovered.total_cost_usd
                 : 0;
             workerTurns = typeof recovered.num_turns === "number"
                 ? recovered.num_turns
                 : 0;
+            expect(recovered.session_id).toBe(id);
+            expect(recovered.result).toBe(token);
+            const added = readFileSync(transcript, "utf8").slice(before).trim().split("\n").filter(Boolean).map((row) => JSON.parse(row));
+            expect(added.some((row) => row.type === "assistant" && row.sessionId === id && Array.isArray(row.message?.content) &&
+                row.message.content.some((block: {type?: string; text?: unknown} | null) =>
+                    block?.type === "text" && typeof block.text === "string" && block.text.trim() === token))).toBe(true);
             process.stderr.write(
                 `\n  [claude-recovery] session=${id} status=resumed `
                 + `turns=${initial.turnsUsed + workerTurns} `
@@ -299,18 +300,29 @@ periodic("real Claude StopFailure recovery", () => {
         } catch (error) {
             failure = error;
         } finally {
-            let recoveryStateSafe = true;
-            if (id && recoveryEnv && readClaudeRecoverySession(id, recoveryEnv)) {
-                const cancelled = cancelClaudeRecovery(id, recoveryEnv);
-                if (!cancelled.cancelled) {
-                    recoveryStateSafe = false;
-                    failure ??= new Error(`Recovery cleanup failed: ${cancelled.reason}`);
-                }
+            let recoveryStateSafe = !id || !recoveryEnv;
+            const env = recoveryEnv;
+            if (id && env) {
+                failure = captureFinalizationFailure(failure, () => {
+                    if (readClaudeRecoverySession(id, env)) {
+                        const cancelled = cancelClaudeRecovery(id, env);
+                        if (!cancelled.cancelled) {
+                            throw new Error(`Recovery cleanup failed: ${cancelled.reason}`);
+                        }
+                    }
+                    recoveryStateSafe = true;
+                });
+                failure = captureFinalizationFailure(failure, () => {
+                    const log = recoveryPaths(env, id).logFile;
+                    if (log && existsSync(log)) {
+                        copyFileSync(log, join(fx.logDir, "claude-recovery-worker.log"));
+                    }
+                });
             }
-            if (credentialMtime !== null
-                && statSync(operatorCredentials).mtimeMs !== credentialMtime) {
-                failure ??= new Error("Operator Claude credentials changed during recovery test");
+            if (recoveryStateSafe) {
+                failure = captureFinalizationFailure(failure, () => rmSync(stateRoot, {recursive: true, force: true}));
             }
+            failure = captureFinalizationFailure(failure, () => fx.cleanup());
             if (initial) {
                 recordEval(collector, {
                     name: "real Claude StopFailure recovery",
@@ -325,10 +337,6 @@ periodic("real Claude StopFailure recovery", () => {
                     ...(failure === undefined ? {} : {error: String(failure)}),
                 });
             }
-            if (recoveryStateSafe) {
-                rmSync(stateRoot, {recursive: true, force: true});
-            }
-            fx.cleanup();
         }
         if (failure !== undefined) {
             throw failure;

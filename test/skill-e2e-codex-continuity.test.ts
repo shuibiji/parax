@@ -8,18 +8,19 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
-    statSync,
-    symlinkSync,
     writeFileSync,
 } from "node:fs";
-import {homedir, tmpdir} from "node:os";
-import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {delimiter, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {afterAll, describe, expect, test} from "bun:test";
 
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
-import {testRoute, runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
+import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
+import {commandInvocations} from "./helpers/command-file-operands.ts";
+import {isolatedCodexHome, runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval,
 } from "./helpers/e2e-fixture.ts";
@@ -37,7 +38,6 @@ const periodic = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] ==
 
 interface ContinuityResult extends CodexResult {
     session_saved?: boolean;
-    exit_code?: number;
 }
 
 interface CapturedCall {
@@ -113,6 +113,15 @@ function jsonLines(path: string): Array<Record<string, unknown>> {
 }
 
 /**
+ * 取出 Codex 宿主 Shell 实际执行的命令
+ * @param rawCommand 命令事件中的原始文本
+ */
+function unwrapCommand(rawCommand: string): string {
+    const shell = /^(?:"[^"]+[/\\]|[^"\s;&|]*[/\\])?(?:(?:ba|z)?sh(?:\.exe)?"? -l?c|(?:powershell|pwsh)(?:\.exe)?"? (?:-NoProfile )?-Command) (?:"((?:[^"\\]|\\.)*)"|'([^']*)')$/i.exec(rawCommand);
+    return shell?.[1]?.replace(/\\"/g, '"') ?? shell?.[2] ?? rawCommand;
+}
+
+/**
  * 提取完成的命令执行事件
  * @param events 原始事件列表
  * @returns 命令执行事件
@@ -135,33 +144,22 @@ periodic("real Codex production continuity", () => {
         mkdirSync(TEMP_ROOT, {recursive: true});
         const sandbox = mkdtempSync(join(TEMP_ROOT, "parax-codex-continuity-"));
         const logDir = `${sandbox}-logs`;
+        const model = evalsModel();
+        let auth: ReturnType<typeof isolatedCodexHome> | undefined;
         let evidenceRecorded = false;
         try {
-            const home = join(sandbox, "home");
-            const codexHome = join(home, ".codex");
+            auth = isolatedCodexHome("parax-continuity-auth-", model, TEMP_ROOT);
+            const {home, codexHome, login, routeKeys} = auth;
             const repo = join(sandbox, "repo");
             const captureBin = join(sandbox, "bin");
             const callsPath = join(logDir, "calls.jsonl");
             const newRawPath = join(logDir, "new-session.ndjson");
             const resumeRawPath = join(logDir, "resume.ndjson");
-            for (const dir of [home, codexHome, repo, captureBin, logDir]) {
+            for (const dir of [repo, captureBin, logDir]) {
                 mkdirSync(dir, {recursive: true});
             }
 
-            const sourceCodexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
-            const {lines} = testRoute(sourceCodexHome, evalsModel());
-            if (lines.length) {
-                writeFileSync(join(codexHome, "config.toml"), lines.join("\n") + "\n", {mode: 0o600});
-            }
-            const key = process.env.CODEX_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || "";
             const linkedAuth = join(codexHome, "auth.json");
-            let login: {sourceAuth: string; sourceAuthMtimeMs: number} | undefined;
-            if (!key) {
-                const sourceAuth = join(sourceCodexHome, "auth.json");
-                expect(existsSync(sourceAuth), `Codex login is required: ${sourceAuth}`).toBe(true);
-                login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
-                symlinkSync(sourceAuth, linkedAuth);
-            }
             const realCodex = Bun.which("codex");
             expect(realCodex, "codex executable is required for this periodic test").not.toBeNull();
 
@@ -193,25 +191,22 @@ periodic("real Codex production continuity", () => {
                 "Return exactly CONTINUITY_TOKEN=<the exact value I asked you to remember in the previous turn>.",
                 "Do not inspect repository files and do not run a command.",
             ].join("\n");
-            expect(followUp).not.toContain(marker);
-
-            const env = {
+            const env = buildHermeticEnv(process.env, {}, {
                 HOME: home, TMPDIR: sandbox, PARAX_PROJECT_SLUG: "codex-continuity",
                 CODEX_HOME: codexHome,
                 PARAX_STATE_ROOT: join(home, ".parax"),
                 XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
                 XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
-                CODEX_API_KEY: key,
-                OPENAI_API_KEY: "",
                 CODEX_SAVE_SESSION: "1",
-                PARAX_CODEX_EXPLICIT: "1",
                 CODEX_TIMEOUT_MS: "240000",
-                PATH: `${captureBin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-            };
+                PATH: `${captureBin}${delimiter}${process.env.PATH ?? "/usr/bin:/bin"}`,
+            }, {extraAllow: ["CODEX_API_KEY", "OPENAI_API_KEY", ...routeKeys]});
             const checkoutBefore = checkoutStateSnapshot(ROOT);
             const fixtureHead = git(repo, "rev-parse", "HEAD");
             const startedAt = Date.now();
             let failure: unknown;
+            let newEvents: ReturnType<typeof jsonLines> = [];
+            let resumeEvents: ReturnType<typeof jsonLines> = [];
             let newResult: ContinuityResult | null = null;
             let resumeResult: ContinuityResult | null = null;
 
@@ -227,7 +222,9 @@ periodic("real Codex production continuity", () => {
                 process.stderr.write(
                     `\n  [codex-continuity:new] status=${newResult.status} session=${newResult.session_id}\n`,
                 );
+                newEvents = jsonLines(newRawPath);
                 expect(newResult.status, newResult.reason).toBe("ok");
+                expect(newResult.agent_text?.trim()).toBe("NEW_SESSION_READY");
                 expect(newResult.session_saved).toBe(true);
                 expect(newResult.session_id ?? "").toMatch(
                     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
@@ -235,7 +232,7 @@ periodic("real Codex production continuity", () => {
                 const sessionId = newResult.session_id!;
                 expect(newResult.trace ?? "").toMatch(/\[codex ran\][^\n]*pwd/);
 
-                const pointerPath = join(env.PARAX_STATE_ROOT, "projects", env.PARAX_PROJECT_SLUG, "codex-session.json");
+                const pointerPath = join(env.PARAX_STATE_ROOT!, "projects", env.PARAX_PROJECT_SLUG!, "codex-session.json");
                 const pointerAfterNew = JSON.parse(readFileSync(pointerPath, "utf8")) as Record<string, unknown>;
                 expect(pointerAfterNew).toEqual(expect.objectContaining({
                     session_id: newResult.session_id,
@@ -254,17 +251,17 @@ periodic("real Codex production continuity", () => {
                 process.stderr.write(
                     `  [codex-continuity:resume] status=${resumeResult.status} session=${resumeResult.session_id}\n`,
                 );
+                resumeEvents = jsonLines(resumeRawPath);
                 expect(resumeResult.status, resumeResult.reason).toBe("ok");
                 expect(resumeResult.session_id).toBe(sessionId);
                 expect(resumeResult.session_saved).toBe(true);
-                expect(resumeResult.agent_text ?? "").toContain(`CONTINUITY_TOKEN=${marker}`);
+                expect(resumeResult.agent_text?.trim()).toBe(`CONTINUITY_TOKEN=${marker}`);
 
                 const captured = jsonLines(callsPath) as unknown as CapturedCall[];
                 expect(captured).toHaveLength(2);
                 expect(captured[0]!.args).toEqual(["exec", "-", "-C", repo, "-s", "read-only", "-c", 'web_search="cached"', "--json", "-c", 'model_reasoning_effort="low"']);
                 expect(captured[0]!.stdin).toBe(newPrompt);
                 expect(captured[1]!.stdin).toBe(followUp);
-                expect(captured[1]!.stdin).not.toContain(marker);
                 expect(captured[1]!.cwd).toBe(repo);
                 expect(captured[1]!.args).toEqual([
                     "exec",
@@ -278,13 +275,15 @@ periodic("real Codex production continuity", () => {
                     "--json", "-c", 'model_reasoning_effort="medium"',
                 ]);
 
-                const newEvents = jsonLines(newRawPath);
-                const resumeEvents = jsonLines(resumeRawPath);
                 expect(newEvents.some((event) => event["type"] === "thread.started")).toBe(true);
                 expect(resumeEvents.some((event) => event["type"] === "thread.started")).toBe(true);
-                const commands = commandExecutions(newEvents);
-                expect(commands.length).toBeGreaterThan(0);
-                expect(commands.some((event) => String(event["command"] ?? "").includes("pwd"))).toBe(true);
+                const paths = [repo, realpathSync(repo)];
+                const reply = newEvents.findIndex((event) => event.type === "item.completed" &&
+                    (event.item as {text?: string})?.text?.trim() === "NEW_SESSION_READY");
+                expect(reply).toBeGreaterThan(0);
+                expect(commandExecutions(newEvents.slice(0, reply)).some((item) => item.exit_code === 0 && paths.includes(String(item.aggregated_output).trim()) &&
+                    commandInvocations(unwrapCommand(String(item.command))).some((args) => args.length === 1 && args[0] === "pwd"))).toBe(true);
+                expect(commandExecutions(resumeEvents)).toEqual([]);
 
                 const pointerAfterResume = JSON.parse(readFileSync(pointerPath, "utf8")) as Record<string, unknown>;
                 expect(pointerAfterResume["session_id"]).toBe(sessionId);
@@ -313,10 +312,8 @@ periodic("real Codex production continuity", () => {
                         turnsUsed: [newResult, resumeResult].filter(Boolean).length,
                         usageReported: false,
                         exitReason: failure === undefined ? "success" : "assertion_failed",
-                        model: "local-codex-cli",
-                        toolCalls: commandExecutions(
-                            existsSync(newRawPath) ? jsonLines(newRawPath) : [],
-                        ).map(() => ({tool: "command_execution"})),
+                        model: model ?? "local-codex-cli",
+                        toolCalls: commandExecutions([...newEvents, ...resumeEvents]).map(() => ({tool: "command_execution"})),
                     },
                     transcriptDir: logDir,
                     ...(failure === undefined ? {} : {
@@ -329,6 +326,9 @@ periodic("real Codex production continuity", () => {
                 throw failure;
             }
         } finally {
+            if (auth) {
+                rmSync(auth.home, {recursive: true, force: true});
+            }
             rmSync(sandbox, {recursive: true, force: true});
             if (!evidenceRecorded) {
                 rmSync(logDir, {recursive: true, force: true});
