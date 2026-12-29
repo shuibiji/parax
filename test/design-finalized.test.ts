@@ -47,15 +47,14 @@ describe("finalized design", () => {
     test("writes exactly ten fields and returns actual source without normalizing it", () => {
         const fx = fixture();
         const result = writeFinalizedDesign(fx);
-        expect(Object.keys(result.metadata)).toEqual([
-            "source_mockup", "source_plan", "mode", "html_file", "pretext_tier", "framework",
-            "iterations", "date", "screen", "branch",
+        expect(Object.keys(result.metadata).sort()).toEqual([
+            "branch", "date", "framework", "html_file", "iterations", "mode", "pretext_tier", "screen", "source_mockup", "source_plan",
         ]);
         expect(result.metadata).toMatchObject({...fx.input, branch: "main", html_file: join(fx.designDir, "finalized.html")});
-        expect(result.metadata.date).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+        expect(result.metadata.date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
         expect(result.content).toBe(readFileSync(fx.stagedPath, "utf8"));
         expect(readFinalizedDesign(fx.designDir)).toEqual(result);
-        expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.html"]);
+        expect(readdirSync(fx.designDir)).toEqual(["finalized.html"]);
     });
 
     test("prepares the local calendar day across UTC midnight", () => {
@@ -91,7 +90,7 @@ describe("finalized design", () => {
         writeFileSync(fx.stagedPath, "<main>User changed this with a wider button</main>");
         const refined = writeFinalizedDesign({...fx, input: {...fx.input, iterations: 1}});
         expect(refined.metadata).toMatchObject({mode: "freeform", iterations: 1});
-        expect(refined.content).toContain("wider button");
+        expect(refined.content).toBe("<main>User changed this with a wider button</main>");
         const evolved = writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve", iterations: 0}});
         expect(evolved.metadata).toMatchObject({mode: "evolve", iterations: 0, source_mockup: null, source_plan: null});
     });
@@ -137,6 +136,7 @@ describe("finalized design", () => {
         expect(() => writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve", source_mockup: png}})).toThrow(/ENOENT/);
         expect(readFinalizedDesign(fx.designDir)).toEqual(evolved);
         expect(writeFinalizedDesign({...fx, input: {...fx.input, mode: "plan-driven", source_plan: plan}}).metadata.source_plan).toBe(plan);
+        expect(projectRows(project, "SELECT plan_id FROM parax_designs")).toEqual([{plan_id: null}]);
     });
 
     test.each([
@@ -159,29 +159,41 @@ describe("finalized design", () => {
         expect(() => writeFinalizedDesign({...fx, input: {
             ...fx.input, mode: "plan-driven", source_plan: "parax-plan://owner-repo/tester-main-plan-20260825-100000.md",
         }})).toThrow("invalid finalized source_plan");
-        for (const patch of [
-            {mode: "approved-mockup"}, {mode: "plan-driven"}, {iterations: -1}, {iterations: 0.5},
-            {framework: "constructor"}, {framework: "react"}, {screen: "dashboard"},
-            {pretext_tier: ""}, {pretext_tier: "DOM-first"}, {source_mockup: "relative.png"}, {unexpected: true},
-        ]) {
-            expect(() => writeFinalizedDesign({...fx, input: {...fx.input, ...patch}})).toThrow();
+        const image = join(fx.root, "selected.png");
+        writeFileSync(image, PNG);
+        const sourceError = "finalized sources do not match the selected mode";
+        const fieldError = "invalid finalized mode, framework, pretext_tier, screen, or iterations";
+        const outputError = "finalized extension, screen, or branch does not match the output";
+        for (const [patch, error] of [
+            [{mode: "approved-mockup"}, sourceError], [{mode: "plan-driven"}, sourceError],
+            [{mode: "freeform", source_mockup: image}, sourceError],
+            [{mode: "approved-mockup", source_mockup: "relative.png"}, "invalid finalized source_mockup"],
+            [{iterations: -1}, fieldError], [{iterations: 0.5}, fieldError], [{framework: "constructor"}, fieldError],
+            [{framework: "react"}, outputError], [{screen: "dashboard"}, outputError],
+            [{pretext_tier: ""}, fieldError], [{pretext_tier: "DOM-first"}, fieldError],
+            [{unexpected: true}, "finalized design requires exactly: source_mockup, source_plan, mode, pretext_tier, framework, iterations, screen"],
+        ] as const) {
+            expect(() => writeFinalizedDesign({...fx, input: {...fx.input, ...patch}})).toThrow(error);
         }
         expect(readdirSync(fx.designDir)).toEqual([]);
         expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
     test.each([
-        {html_file: "finalized.html"}, {screen: "dashboard"}, {date: "yesterday"}, {date: "2026-09-23"},
-        {branch: ""}, {unexpected: true},
+        "staged file outside the design directory", {screen: "dashboard"}, {date: "yesterday"}, {date: "2026-09-23"},
+        {date: "2026-02-31T00:00:00.000Z"}, {branch: ""}, {unexpected: true},
     ])("rejects malformed selected metadata without hiding it in discovery: %j", (patch) => {
         const fx = fixture("dashboard-wide");
         const {metadata} = writeFinalizedDesign(fx);
-        const invalid = "html_file" in patch ? {html_file: fx.stagedPath} : patch;
+        const invalid = typeof patch === "string" ? {html_file: fx.stagedPath} : patch;
+        const error = "unexpected" in invalid
+            ? "finalized design requires exactly: source_mockup, source_plan, mode, html_file, pretext_tier, framework, iterations, date, screen, branch"
+            : "invalid finalized output path, date, screen, or branch";
         withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ?", [JSON.stringify({...metadata, ...invalid}), id]);
         });
-        expect(() => readFinalizedDesign(fx.designDir)).toThrow();
-        expect(() => listFinalizedDesigns(fx.stateRoot, "owner-repo")).toThrow();
+        expect(() => readFinalizedDesign(fx.designDir)).toThrow(error);
+        expect(() => listFinalizedDesigns(fx.stateRoot, "owner-repo")).toThrow(error);
     });
 
     test("starts fresh over corrupt metadata and retires the previous format", () => {
@@ -195,7 +207,7 @@ describe("finalized design", () => {
         writeFileSync(stagedPath, content);
         writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework: "vue"}});
         expect(readFinalizedDesign(fx.designDir)).toMatchObject({content, metadata: {framework: "vue"}});
-        expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.vue"]);
+        expect(readdirSync(fx.designDir)).toEqual(["finalized.vue"]);
     });
 
     test.each([["vanilla", "html"], ["vue", "vue"]])("preserves the old page when the %s replacement fails at commit", (framework, extension) => {

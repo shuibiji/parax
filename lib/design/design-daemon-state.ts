@@ -113,11 +113,10 @@ export function removeDesignDaemonState(stateFile: string): void {
 /**
  * 核对设计守护进程的命令标记
  * @param pid 进程编号
- * @param marker 命令标记
  * @returns 进程身份是否匹配
  */
-export function verifyDesignDaemonIdentity(pid: number, marker: string): boolean {
-    return marker.length > 0 && processCommand(pid).includes(marker);
+export function verifyDesignDaemonIdentity(pid: number): boolean {
+    return processCommand(pid).includes(DESIGN_DAEMON_MARKER);
 }
 
 /**

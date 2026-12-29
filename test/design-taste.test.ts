@@ -27,6 +27,9 @@ function fixture(slug = "owner-repo") {
     mkdirSync(dirname(variant), {recursive: true});
     writeFileSync(variant, TINY_PNG);
     const project = join(stateRoot, "projects", slug);
+    /**
+     * 读取库中原始偏好记录
+     */
     const stored = () => projectRows(project, "SELECT meta_json FROM parax_designs WHERE kind = 'taste' AND run_key IS NULL")[0]!.meta_json as string;
     return {root, stateRoot, slug, variant, project, stored};
 }
@@ -160,22 +163,23 @@ describe("design taste profile", () => {
         const later = new Date("2027-09-10T10:00:00.000Z");
         expect(readDesignTasteProfile(fx.stateRoot, fx.slug, later).dimensions.fonts[opposite][0]!.confidence).toBeLessThan(0.6);
         const result = recordDesignTaste({...fx, action, reason: "fonts: GEIST", now: later});
-        expect(result.conflicts).toHaveLength(1);
-        expect(result.conflicts[0]).toContain("Geist");
-        expect(result.conflicts[0]).toContain(opposite);
-        expect(result.conflicts[0]).toContain("0.75");
+        expect(result.conflicts).toEqual([
+            `fonts: "Geist" was ${opposite} with stored confidence 0.75. Both preferences are retained.`,
+        ]);
         expect(result.profile.dimensions.fonts[opposite][0]!.confidence).toBe(0.75);
         expect(result.profile.dimensions.fonts[action][0]!.confidence).toBe(0.5);
-        const weak = fixture();
-        recordDesignTaste({...weak, action: opposite, reason: "fonts: Geist", now: NOW});
-        expect(recordDesignTaste({...weak, action, reason: "fonts: Geist", now: NOW}).conflicts).toEqual([]);
+        for (const count of [1, 2]) {
+            const weak = fixture();
+            seedFonts(weak, opposite, [{value: "Geist", count}]);
+            expect(recordDesignTaste({...weak, action, reason: "fonts: Geist", now: NOW}).conflicts).toEqual([]);
+        }
     });
 
     test.each(["approved", "rejected"] as const)("sorts %s by decayed confidence times action count and returns three", (action) => {
         const fx = fixture();
         const old = new Date("2025-09-10T10:00:00.000Z");
         seedFonts(fx, action, [
-            {value: "Old", count: 5, seen: old}, {value: "One", count: 1}, {value: "Three", count: 3},
+            {value: "Old", count: 5, seen: old}, {value: "One", count: 1}, {value: "Three", count: 3, seen: new Date("2026-08-13T10:00:00.000Z")},
             {value: "Two", count: 2}, {value: "Four", count: 4},
         ]);
         const bytes = fx.stored();
@@ -228,8 +232,11 @@ describe("design taste profile", () => {
         withProjectWrite(fx.stateRoot, fx.slug, (db, project) => {
             db.run("UPDATE parax_designs SET meta_json = ? WHERE project_id = ?", [content, project]);
         });
-        expect(() => readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toThrow();
-        expect(() => recordDesignTaste({...fx, action: "rejected", now: NOW})).toThrow();
+        const error = patch === "{broken\n" ? SyntaxError
+            : field === "preference" || (typeof patch === "object" && "fonts" in patch)
+                ? "invalid design taste dimension: fonts" : "invalid design taste profile";
+        expect(() => readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toThrow(error);
+        expect(() => recordDesignTaste({...fx, action: "rejected", now: NOW})).toThrow(error);
         expect(fx.stored()).toBe(content);
     });
 

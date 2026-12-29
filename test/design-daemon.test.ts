@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {clearPendingFeedback, readDesignFeedback} from "../lib/design/design-records.ts";
-import {ensureDesignDaemon, stopDesignDaemon} from "../lib/design/design-daemon-client.ts";
+import {ensureDesignDaemon, stopDesignDaemon, type EnsuredDesignDaemon} from "../lib/design/design-daemon-client.ts";
 import {designDaemonPaths} from "../lib/design/design-daemon-state.ts";
 import {isProcessAlive} from "../lib/platform/process.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
@@ -32,6 +32,15 @@ function request(method: string, path: string, body?: unknown, headers: Record<s
 }
 
 /**
+ * 通过健康接口读取看板计数
+ */
+async function health() {
+    const response = await runtime.fetch(request("GET", "/health"));
+    expect(response.status).toBe(200);
+    return response.json();
+}
+
+/**
  * 创建固定文件名的看板
  * @param screen 界面名称
  * @param text 页面正文
@@ -52,7 +61,7 @@ async function publish(html: string): Promise<{id: string; url: string; sourceDi
     const response = await runtime.fetch(request("POST", "/api/boards", {html}));
     expect(response.status, await response.clone().text()).toBe(200);
     const board = await response.json() as {id: string; url: string; sourceDir: string};
-    expect(Object.keys(board)).toEqual(["id", "url", "sourceDir"]);
+    expect(Object.keys(board).sort()).toEqual(["id", "sourceDir", "url"]);
     expect(board.id).toMatch(/^b-\d{8}-\d{6}-[a-z0-9]+$/);
     expect(board.url).toBe(`http://127.0.0.1:43123/boards/${board.id}/`);
     return board;
@@ -81,16 +90,26 @@ afterEach(() => {
     rmSync(root, {recursive: true, force: true});
 });
 
-test("starts the design daemon with the running Bun executable when PATH is empty", async () => {
-    const daemon = await ensureDesignDaemon({
-        stateRoot: root, slug: "owner-repo", runtimeRoot: join(import.meta.dir, ".."),
-        runtimeVersion: "test-version", daemonEnv: {PATH: root},
-    });
+test("starts the design daemon with the running Bun executable when Bun is missing from PATH", async () => {
+    const path = process.env.PATH;
+    let daemon: EnsuredDesignDaemon | undefined;
     try {
+        process.env.PATH = root;
+        daemon = await ensureDesignDaemon({
+            stateRoot: root, slug: "owner-repo", runtimeRoot: join(import.meta.dir, ".."),
+            runtimeVersion: "test-version",
+        });
         expect(daemon.spawned).toBe(true);
         expect(await (await fetch(`http://127.0.0.1:${daemon.port}/health`)).json()).toMatchObject({ok: true, version: "test-version"});
     } finally {
-        await stopDesignDaemon({daemon});
+        if (path === undefined) {
+            delete process.env.PATH;
+        } else {
+            process.env.PATH = path;
+        }
+        if (daemon) {
+            await stopDesignDaemon({daemon});
+        }
     }
 }, 15_000);
 
@@ -111,7 +130,7 @@ if (process.platform !== "win32") {
             if (isProcessAlive(daemon.pid)) {
                 process.kill(daemon.pid, "SIGCONT");
             }
-            await stopDesignDaemon({daemon: await ensureDesignDaemon(options), force: true});
+            await stopDesignDaemon({daemon, force: true});
         }
     }, 15_000);
 }
@@ -129,10 +148,19 @@ writeFileSync(process.argv[process.argv.indexOf("--state-file") + 1], JSON.strin
 }));
 await Bun.sleep(10_000);
 `);
-    await expect(ensureDesignDaemon({
-        stateRoot: root, slug: "owner-repo", runtimeRoot: root, runtimeVersion: "test-version",
-        daemonEnv: {PARAX_SUPERVISED_JOB_ID: "fixture-job"},
-    })).rejects.toThrow(/invalid design daemon state: .*\nStartup log:\nfixture startup failed/);
+    const previousJob = process.env.PARAX_SUPERVISED_JOB_ID;
+    try {
+        process.env.PARAX_SUPERVISED_JOB_ID = "fixture-job";
+        await expect(ensureDesignDaemon({
+            stateRoot: root, slug: "owner-repo", runtimeRoot: root, runtimeVersion: "test-version",
+        })).rejects.toThrow(/invalid design daemon state: .*\nStartup log:\nfixture startup failed/);
+    } finally {
+        if (previousJob === undefined) {
+            delete process.env.PARAX_SUPERVISED_JOB_ID;
+        } else {
+            process.env.PARAX_SUPERVISED_JOB_ID = previousJob;
+        }
+    }
     const {pid, job} = JSON.parse(readFileSync(stateFile, "utf8"));
     try {
         const deadline = Date.now() + 2_000;
@@ -159,10 +187,7 @@ describe("design daemon endpoints", () => {
         expect(first.sourceDir).toBe(join(root, "projects", "owner-repo", "designs", "dashboard-20260908"));
         expect(second.sourceDir).toBe(join(root, "projects", "owner-repo", "designs", "settings-20260908"));
         expect(second.id).not.toBe(first.id);
-        expect(runtime.counts()).toEqual({boards: 2, activeBoards: 2});
-        const health = await runtime.fetch(request("GET", "/health"));
-        expect(health.status).toBe(200);
-        expect(await health.json()).toMatchObject({ok: true, version: "test-version", boards: 2, activeBoards: 2});
+        expect(await health()).toMatchObject({ok: true, version: "test-version", boards: 2, activeBoards: 2});
         for (const {id} of [first, second]) {
             const progress = await runtime.fetch(request("GET", `/boards/${id}/api/progress`));
             expect(progress.status).toBe(200);
@@ -180,7 +205,7 @@ describe("design daemon endpoints", () => {
         const first = await publish(html);
         const second = await publish(html);
         expect(second.id).not.toBe(first.id);
-        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
+        expect(await health()).toMatchObject({boards: 1, activeBoards: 1});
         const submitted = await runtime.fetch(request("POST", `/boards/${second.id}/api/feedback`, feedback()));
         expect(submitted.status).toBe(200);
         const third = await publish(html);
@@ -192,7 +217,7 @@ describe("design daemon endpoints", () => {
                 expect(response.status).toBe(404);
             }
         }
-        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
+        expect(await health()).toMatchObject({boards: 1, activeBoards: 1});
     });
 
     test("keeps the hosted HTML when a publication cannot read its input", async () => {
@@ -204,7 +229,7 @@ describe("design daemon endpoints", () => {
         const page = await runtime.fetch(request("GET", `/boards/${board.id}/`));
         expect(page.status).toBe(200);
         expect(await page.text()).toContain("round one");
-        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
+        expect(await health()).toMatchObject({boards: 1, activeBoards: 1});
     });
 
     test("subtracts same-directory active boards before checking capacity", async () => {
@@ -215,7 +240,7 @@ describe("design daemon endpoints", () => {
         await publish(html);
         const rejected = await runtime.fetch(request("POST", "/api/boards", {html: boardHtml("extra")}));
         expect(rejected.status).toBe(503);
-        expect(runtime.counts()).toEqual({boards: 3, activeBoards: 3});
+        expect(await health()).toMatchObject({boards: 3, activeBoards: 3});
         for (const board of [settings, account]) {
             expect((await runtime.fetch(request("GET", `/boards/${board.id}/`))).status).toBe(200);
         }
@@ -244,7 +269,7 @@ describe("design daemon endpoints", () => {
         expect((await runtime.fetch(request("GET", `/boards/${second.id}/`))).status).toBe(404);
         expect((await runtime.fetch(request("GET", `/boards/${first.id}/`))).status).toBe(200);
         expect((await runtime.fetch(request("GET", `/boards/${active.id}/`))).status).toBe(200);
-        expect(runtime.counts()).toEqual({boards: 3, activeBoards: 2});
+        expect(await health()).toMatchObject({boards: 3, activeBoards: 2});
     });
 
     test("regenerates and reloads the same board before final submission", async () => {
@@ -264,7 +289,7 @@ describe("design daemon endpoints", () => {
         expect(await submitted.json()).toEqual({received: true, action: "submitted"});
         expect(readDesignFeedback(board.sourceDir, board.id))
             .toEqual({...feedback(), boardId: board.id, publishedAt: storedPending.publishedAt});
-        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 0});
+        expect(await health()).toMatchObject({boards: 1, activeBoards: 0});
     });
 
     test.each([[false, false], [true, false], [false, true], [true, true]])(
@@ -311,7 +336,7 @@ describe("design daemon endpoints", () => {
             const progress = await runtime.fetch(request("GET", `/boards/${board.id}/api/progress`));
             expect(await progress.json()).toEqual({status: "done"});
             expect((await runtime.fetch(request("POST", `/boards/${other.id}/api/feedback`, feedback(true)))).status).toBe(200);
-            expect(runtime.counts()).toEqual({boards: 2, activeBoards: 1});
+            expect(await health()).toMatchObject({boards: 2, activeBoards: 1});
         },
     );
 
@@ -325,7 +350,7 @@ describe("design daemon endpoints", () => {
         expect(reloaded.status).toBe(409);
         const page = await runtime.fetch(request("GET", `/boards/${board.id}/`));
         expect(await page.text()).toContain("round one");
-        expect(runtime.counts().activeBoards).toBe(0);
+        expect(await health()).toMatchObject({boards: 1, activeBoards: 0});
         const current = await publish(html);
         expect(current.id).not.toBe(board.id);
         expect(readDesignFeedback(current.sourceDir, current.id)).toBeNull();
@@ -402,7 +427,7 @@ describe("design daemon endpoints", () => {
         expect((await runtime.fetch(request("POST", "/shutdown"))).status).toBe(200);
     });
 
-    test("extends active-board idle time four times and closes at 28 hours", async () => {
+    test("closes at 28 idle hours after a single four-hour grace period for active boards", async () => {
         let now = 0;
         let shutdowns = 0;
         runtime = createDesignDaemonRuntime({
@@ -428,7 +453,7 @@ describe("design daemon endpoints", () => {
         expect(shutdowns).toBe(1);
     });
 
-    test.each(["publish", "feedback", "reload"])("successful %s restarts idle time and all four extensions", async (action) => {
+    test.each(["publish", "feedback", "reload"])("successful %s restarts idle time and the four-hour grace period", async (action) => {
         const hour = 60 * 60 * 1000;
         let now = 0;
         runtime = createDesignDaemonRuntime({

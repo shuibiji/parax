@@ -45,6 +45,17 @@ function fixture() {
 }
 
 /**
+ * 还原报告范围中逐行转义的引用路径
+ * @param scope 报告的范围正文
+ */
+function referencePaths(scope: string): string[] {
+    const referenceRows = scope.match(/^- References:\n((?:  - .*(?:\n|$))*)/m)?.[1] ?? "";
+    return [...referenceRows.matchAll(/^  - (.*)$/gm)].map((match) =>
+        match[1]!.replace(/\\([\\`*_\[\]#|])/g, "$1").replaceAll("&#10;", "\n")
+            .replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
+}
+
+/**
  * 写入收尾测试所需的合成阶段输入和正式基线
  * @param fx 报告夹具
  * @param mode 本次审查范围
@@ -281,7 +292,7 @@ describe("Design report structural contract", () => {
             expect(report.sections.Findings).toContain(`- ${field}:\n  - [Screenshot](<${Bun.pathToFileURL(path).href}>)`);
         }
         expect(projectRows(fx.project, "SELECT rel_path FROM parax_assets ORDER BY rel_path"))
-            .toEqual([image, fx.image].map((path) => ({rel_path: path.slice(fx.project.length + 1)})));
+            .toEqual([image, fx.image].map((path) => ({rel_path: path.slice(fx.project.length + 1).replaceAll("\\", "/")})));
         expect(report.sections.Findings).toContain("- Files Changed:\n  - src/lookup.ts");
         expect(readDesignReport(fx.reportPath).findings[0]).toMatchObject({evidence: [image], before: [fx.image], after: [image]});
     });
@@ -291,11 +302,13 @@ describe("Design report structural contract", () => {
         const outside = join(fx.root, "reference.png");
         writeFileSync(outside, PNG);
         const scope = writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, references: [outside]});
-        expect(scope.sections.Scope).toContain(outside);
+        expect(referencePaths(scope.sections.Scope!)).toEqual([outside]);
         expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding, [field]: [outside]}))
             .toThrow("screenshots");
-        const valid = writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
-        fx.replace(valid.content.replace(Bun.pathToFileURL(fx.image).href, Bun.pathToFileURL(outside).href));
+        const target = join(dirname(fx.image), `${field}.png`);
+        writeFileSync(target, PNG);
+        const valid = writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding, [field]: [target]});
+        fx.replace(valid.content.replace(Bun.pathToFileURL(target).href, Bun.pathToFileURL(outside).href));
         expect(() => readDesignReport(fx.reportPath)).toThrow("screenshots");
     });
 
@@ -336,9 +349,9 @@ describe("Design report structural contract", () => {
             const fx = fixture();
             const bytes = fx.content();
             const input = {...fx.scope, limitations};
-            expect(() => createDesignReport(fx.root, "fixture", input)).toThrow();
+            expect(() => createDesignReport(fx.root, "fixture", input)).toThrow("design report text must be non-empty");
             expect(fx.content()).toEqual(bytes);
-            expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow();
+            expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow("design report text must be non-empty");
             expect(fx.content()).toEqual(bytes);
         },
     );
@@ -349,18 +362,14 @@ describe("Design report structural contract", () => {
         writeFileSync(plan, "# Synthetic reference\n");
         const references = [plan, fx.image];
         const created = createDesignReport(fx.root, "fixture", {...fx.scope, references});
-        const referenceRows = created.sections.Scope!.match(/^- References:\n((?:  - .*(?:\n|$))*)/m)?.[1] ?? "";
-        const readback = [...referenceRows.matchAll(/^  - (.*)$/gm)].map((match) =>
-            match[1]!.replace(/\\([\\`*_\[\]#|])/g, "$1").replaceAll("&#10;", "\n")
-                .replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
-        expect(readback).toEqual(references);
+        expect(referencePaths(created.sections.Scope!)).toEqual(references);
         expect(readDesignReport(fx.reportPath)).toEqual(created);
         const bytes = fx.content();
         const annotated = references.map((path, i) => i === index ? `${path} — selected reference` : path);
         const input = {...fx.scope, references: annotated};
-        expect(() => createDesignReport(fx.root, "fixture", input)).toThrow();
+        expect(() => createDesignReport(fx.root, "fixture", input)).toThrow("ENOENT");
         expect(fx.content()).toEqual(bytes);
-        expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow();
+        expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow("ENOENT");
         expect(fx.content()).toEqual(bytes);
         expect(readDesignReport(fx.reportPath)).toEqual(created);
     });
@@ -463,9 +472,9 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath)).toEqual(updated);
     });
 
-    test("keeps an unmarked final report intact when its rationale boundary is ambiguous", () => {
+    test.each(["Layout", "Layout\n\nContrast"])("keeps an unmarked final report intact for baseline %j", (rationale) => {
         const fx = fixture();
-        writeDesignReportScores(fx.reportPath, "baseline", {...GRADES, rationale: "Layout\n\nContrast"});
+        writeDesignReportScores(fx.reportPath, "baseline", {...GRADES, rationale});
         const final = writeDesignReportScores(fx.reportPath, "final", {...GRADES, rationale: "Updated spacing"});
         const unmarked = final.content.replace(/^<!-- baseline-length: \d+ -->\n/m, "");
         fx.replace(unmarked);
@@ -495,45 +504,48 @@ describe("Design report structural contract", () => {
     });
 
     test.each([
-        ["duplicate scope", /$/, "\n## Scope\n\nDuplicate\n"],
-        ["duplicate finding", "### FINDING-001", "### FINDING-001\n\n### FINDING-001"],
-        ["invalid finding ID", "### FINDING-001", "### FINDING-1"],
-        ["invalid impact", "- Impact: medium", "- Impact: invalid"],
-        ["missing title", "- Title: Small queue action\n", ""],
-        ["reordered section", /$/, "\n## First Impression\n\nOut of order\n"],
-    ] as const)("rejects %s without writing a patch or an index", (_, target, replacement) => {
+        ["duplicate scope", /$/, "\n## Scope\n\nDuplicate\n", "unknown, duplicate, or reordered design report section: Scope"],
+        ["duplicate finding", /### FINDING-001[\s\S]+$/, "$&\n$&", "invalid or duplicate design report finding ID"],
+        ["invalid finding ID", "### FINDING-001", "### FINDING-1", "invalid design report finding ID"],
+        ["invalid impact", "- Impact: medium", "- Impact: invalid", "invalid design report finding impact or category"],
+        ["missing title", "- Title: Small queue action\n", "", "design report requires fields: id, title, impact, category, page, evidence, observation, recommendation"],
+        ["reordered section", /$/, "\n## First Impression\n\nOut of order\n", "unknown, duplicate, or reordered design report section: First Impression"],
+    ] as const)("rejects %s without writing a patch or an index", (_, target, replacement, error) => {
         const fx = fixture();
         writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
         const original = fx.content();
         const content = original.replace(target, replacement);
         expect(content).not.toBe(original);
         fx.replace(content);
-        expect(() => readDesignReport(fx.reportPath)).toThrow();
-        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {title: "Changed"})).toThrow();
-        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
+        expect(() => readDesignReport(fx.reportPath)).toThrow(error);
+        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {title: "Changed"})).toThrow(error);
+        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow(error);
         expect(fx.content()).toBe(content);
         expect(fx.content("audit_index")).toBeUndefined();
     });
 
-    test.each([{category: "constructor"}, {impact: "urgent"}, {fixStatus: "done"}, {title: ""}, {unexpected: true}])(
-        "rejects a malformed finding patch without changing the report: %j", (patch) => {
-            const fx = fixture();
-            writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
-            const bytes = fx.content();
-            expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", patch)).toThrow();
-            expect(fx.content()).toEqual(bytes);
-        },
-    );
+    test.each([
+        [{category: "constructor"}, "invalid design report finding impact or category"],
+        [{impact: "urgent"}, "invalid design report finding impact or category"],
+        [{fixStatus: "done"}, "invalid design report fix status"], [{title: ""}, "design report text must be non-empty"],
+        [{unexpected: true}, "design report requires fields: ; optional: title, impact, category, page, evidence, fixStatus, commitSha, filesChanged, before, after, observation, recommendation, fixResult"],
+    ] as const)("rejects a malformed finding patch without changing the report: %j", (patch, error) => {
+        const fx = fixture();
+        writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
+        const bytes = fx.content();
+        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", patch)).toThrow(error);
+        expect(fx.content()).toEqual(bytes);
+    });
 
     test("rejects missing screenshots and invalid report operations without changing the report", () => {
         const fx = fixture();
         writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
         const bytes = fx.content();
         const evidence = [join(dirname(fx.image), "missing.png")];
-        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {evidence})).toThrow();
+        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {evidence})).toThrow("ENOENT");
         expect(fx.content()).toEqual(bytes);
-        expect(() => writeDesignReportSection(fx.reportPath, "Findings", {body: "Wrong operation"})).toThrow();
-        expect(() => writeDesignReportScores(fx.reportPath, "final", GRADES)).toThrow();
+        expect(() => writeDesignReportSection(fx.reportPath, "Findings", {body: "Wrong operation"})).toThrow("use the finding, scores, or finalize operation for this design report section");
+        expect(() => writeDesignReportScores(fx.reportPath, "final", GRADES)).toThrow("design report final scores require the actual baseline scores");
         expect(fx.content()).toEqual(bytes);
     });
 
@@ -541,7 +553,7 @@ describe("Design report structural contract", () => {
         const fx = fixture();
         const bytes = fx.content();
         expect(Object.keys(readDesignReport(fx.reportPath).sections)).toEqual(["Scope"]);
-        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
+        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow("design report lacks completed sections: First Impression, Inferred Design System, Scores, Quick Wins, Interaction Flows, Cross-Page Consistency");
         expect(fx.content()).toEqual(bytes);
         expect(fx.content("audit_index")).toBeUndefined();
     });
@@ -574,7 +586,7 @@ describe("Design report structural contract", () => {
             db.run("DELETE FROM parax_designs WHERE project_id = ? AND kind = 'baseline'", [id]);
         });
         const bytes = fx.content();
-        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
+        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow("design report baseline does not match the persisted Phase 6 baseline");
         expect(fx.content()).toEqual(bytes);
         expect(fx.content("audit_index")).toBeUndefined();
     });
@@ -603,10 +615,9 @@ describe("Design report structural contract", () => {
 
     test("publishes a Quick report without inventing full-scope nodes or final grades", () => {
         const fx = fixture();
-        completeBaseline(fx, "Quick");
+        const baseline = completeBaseline(fx, "Quick");
         writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, mode: "Quick",
             limitations: ["Synthetic quick audit", "No final browser assessment is claimed"]});
-        const baseline = writeDesignBaseline(fx.reportPath);
         const bytes = fx.baselineJson();
         const finalized = finalizeDesignReport(fx.reportPath, "tester", "main");
         expect(finalized.sections).not.toHaveProperty("Interaction Flows");
@@ -615,7 +626,7 @@ describe("Design report structural contract", () => {
         expect(finalized.scores?.final).toBeNull();
         expect(fx.baselineJson()).toBe(bytes);
         expect(readDesignBaseline(baseline.path)).toEqual(baseline.baseline);
-        expect(fx.content("audit_index")).toContain(`Report: ${fx.reportPath}`);
+        expect(fx.content("audit_index")).toBe(`${finalized.sections["PR Summary"]}\n\nReport: ${fx.reportPath}\n`);
     });
 
     test("derives report-only counts and writes an index only after real dispositions", () => {
@@ -623,14 +634,13 @@ describe("Design report structural contract", () => {
         writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
         completeBaseline(fx);
         expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow("actual disposition");
+        expect(fx.content("audit_index")).toBeUndefined();
         writeDesignReportFinding(fx.reportPath, "FINDING-001", {fixStatus: "deferred", fixResult: "Report only"});
         const finalized = finalizeDesignReport(fx.reportPath, "tester", "main");
         expect(readDesignReport(fx.reportPath)).toEqual(finalized);
         expect(finalized.sections.Summary).toContain("Deferred findings: 1");
         expect(finalized.sections.Summary).toContain("B → not assessed");
         expect(finalized.scores?.final).toBeNull();
-        const index = fx.content("audit_index");
-        expect(index).toContain(finalized.sections["PR Summary"]!);
-        expect(index).toContain(`Report: ${fx.reportPath}`);
+        expect(fx.content("audit_index")).toBe(`${finalized.sections["PR Summary"]}\n\nReport: ${fx.reportPath}\n`);
     });
 });

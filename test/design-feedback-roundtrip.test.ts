@@ -16,6 +16,7 @@ import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, readDe
 import {isProcessAlive} from "../lib/platform/process.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const originalEnv = {HOME: process.env.HOME, TMPDIR: process.env.TMPDIR};
 const sandboxes: string[] = [];
 const daemons: EnsuredDesignDaemon[] = [];
 
@@ -40,12 +41,14 @@ function fixture() {
     const root = mkdtempSync(join(tmpdir(), "parax-design-roundtrip-"));
     sandboxes.push(root);
     const stateRoot = join(root, ".parax");
+    process.env.HOME = root;
+    process.env.TMPDIR = root;
     return {
+        root,
         stateRoot,
         slug: "owner-repo",
         runtimeVersion: "test-version",
         runtimeRoot: ROOT,
-        daemonEnv: {PARAX_STATE_ROOT: stateRoot, HOME: root, TMPDIR: root},
     };
 }
 
@@ -74,14 +77,24 @@ async function submit(url: string, regenerated = false): Promise<Response> {
 }
 
 afterEach(async () => {
-    for (const daemon of daemons.splice(0)) {
-        if (!sandboxes.some((root) => daemon.stateFile.startsWith(`${root}${sep}`))) {
-            throw new Error("daemon cleanup escaped the test sandbox");
+    try {
+        for (const daemon of daemons.splice(0)) {
+            if (!sandboxes.some((root) => daemon.stateFile.startsWith(`${root}${sep}`))) {
+                throw new Error("daemon cleanup escaped the test sandbox");
+            }
+            await stopDesignDaemon({daemon, force: true});
         }
-        await stopDesignDaemon({daemon, force: true});
-    }
-    for (const root of sandboxes.splice(0)) {
-        rmSync(root, {recursive: true, force: true});
+        for (const root of sandboxes.splice(0)) {
+            rmSync(root, {recursive: true, force: true});
+        }
+    } finally {
+        for (const [key, value] of Object.entries(originalEnv)) {
+            if (value === undefined) {
+                delete process.env[key];
+            } else {
+                process.env[key] = value;
+            }
+        }
     }
 });
 
@@ -105,20 +118,39 @@ describe("design daemon feedback round-trip", () => {
     test("releases the listening port when writing daemon state fails", async () => {
         const {stateRoot} = fixture();
         const stateFile = join(stateRoot, "design.json");
-        const probe = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: () => new Response()});
-        const port = probe.port!;
-        await probe.stop(true);
-        expect(() => startDesignDaemon({stateFile, port, runtimeVersion: ""})).toThrow("invalid design daemon state");
+        const listen = Bun.serve;
+        let port = 0;
+        /**
+         * 在服务停止前记下系统分配的端口
+         * @param options 守护进程的监听配置
+         */
+        const serve = spyOn(Bun, "serve").mockImplementation((options) => {
+            const server = listen(options);
+            port = server.port!;
+            return server;
+        });
+        try {
+            expect(() => startDesignDaemon({stateFile, runtimeVersion: "", onExit: () => {}})).toThrow("invalid design daemon state");
+        } finally {
+            serve.mockRestore();
+        }
+        expect(port).toBeGreaterThan(0);
         const next = Bun.serve({hostname: "127.0.0.1", port, fetch: () => new Response()});
         await next.stop(true);
     });
 
-    test("removes daemon signal handlers on stop", () => {
+    test("removes daemon signal handlers on stop", async () => {
         const {stateRoot, runtimeVersion} = fixture();
         const signals = ["SIGINT", "SIGTERM"] as const;
         const before = signals.map(signal => process.listenerCount(signal));
-        const daemon = startDesignDaemon({stateFile: join(stateRoot, "design.json"), runtimeVersion});
-        daemon.stop();
+        const stateFile = join(stateRoot, "design.json");
+        const exit = Promise.withResolvers<number>();
+        startDesignDaemon({stateFile, runtimeVersion, onExit: exit.resolve});
+        const {port} = readDesignDaemonState(stateFile)!;
+        const response = await fetch(`http://127.0.0.1:${port}/shutdown`, {method: "POST"});
+        expect(response.status).toBe(200);
+        expect(await exit.promise).toBe(0);
+        expect(existsSync(stateFile)).toBe(false);
         expect(signals.map(signal => process.listenerCount(signal))).toEqual(before);
     });
 
@@ -141,7 +173,7 @@ describe("design daemon feedback round-trip", () => {
             });
             await expect(ensureDesignDaemon(options)).rejects.toThrow("invalid design daemon health response");
         } finally {
-            server.stop(true);
+            await server.stop(true);
         }
     });
 
@@ -149,6 +181,7 @@ describe("design daemon feedback round-trip", () => {
         const options = fixture();
         const paths = designDaemonPaths(options.stateRoot, options.slug);
         const requests: string[] = [];
+        let lock: ReturnType<typeof acquireDesignDaemonLock> = null;
         const server = Bun.serve({
             hostname: "127.0.0.1",
             port: 0,
@@ -164,13 +197,13 @@ describe("design daemon feedback round-trip", () => {
                 });
             },
         });
-        writeDesignDaemonState(paths.stateFile, {
-            pid: process.pid, port: server.port!, startedAt: new Date().toISOString(), version: "older-version",
-            serverPath: join(ROOT, "bin", "parax-design.ts"), cmdlineMarker: DESIGN_DAEMON_MARKER,
-        });
-        const before = readFileSync(paths.stateFile);
-        const lock = path === "waiting" ? acquireDesignDaemonLock(paths.lockFile) : null;
         try {
+            writeDesignDaemonState(paths.stateFile, {
+                pid: process.pid, port: server.port!, startedAt: new Date().toISOString(), version: "older-version",
+                serverPath: join(ROOT, "bin", "parax-design.ts"), cmdlineMarker: DESIGN_DAEMON_MARKER,
+            });
+            const before = readFileSync(paths.stateFile);
+            lock = path === "waiting" ? acquireDesignDaemonLock(paths.lockFile) : null;
             await expect(ensureDesignDaemon(options)).rejects.toThrow("invalid design daemon health response");
             expect(readFileSync(paths.stateFile)).toEqual(before);
             expect(requests).toEqual(path === "attach" ? ["/health"] : ["/health", "/health"]);
@@ -178,7 +211,7 @@ describe("design daemon feedback round-trip", () => {
             expect((await fetch(`http://127.0.0.1:${server.port}/health`)).status).toBe(200);
         } finally {
             lock?.release();
-            server.stop(true);
+            await server.stop(true);
         }
     }, 15_000);
 
@@ -209,23 +242,35 @@ describe("design daemon feedback round-trip", () => {
             status = 409;
             await expect(publishDesignBoard({daemon, html})).rejects.toThrow(/HTTP 409/);
         } finally {
-            server.stop(true);
+            await server.stop(true);
         }
     });
 
     test("concurrent starters share one process and feedback reads follow the current board", async () => {
         const options = fixture();
-        const [first, second] = await Promise.all([ensureDesignDaemon(options), ensureDesignDaemon(options)]);
-        daemons.push(first);
+        /**
+         * 每次启动成功后立即登记待清理的进程
+         */
+        async function start() {
+            const daemon = await ensureDesignDaemon(options);
+            if (!daemons.some(item => item.pid === daemon.pid)) {
+                daemons.push(daemon);
+            }
+            return daemon;
+        }
+        const starters = [start(), start()] as const;
+        // 等两路都结束再传递错误，确保清理覆盖晚到的进程
+        await Promise.allSettled(starters);
+        const [first, second] = await Promise.all(starters);
         expect(first.pid).toBe(second.pid);
         expect(first.port).toBe(second.port);
         expect([first.spawned, second.spawned].filter(Boolean)).toHaveLength(1);
         expect(existsSync(join(designDaemonPaths(options.stateRoot, options.slug).projectDir, "design-daemon-startup.log"))).toBe(false);
         expect(existsSync(join(options.stateRoot, "design-daemon-startup.log"))).toBe(false);
         const discovery = readDesignDaemonState(first.stateFile)!;
-        expect(Object.keys(discovery)).toEqual(["pid", "port", "startedAt", "version", "serverPath", "cmdlineMarker"]);
+        expect(Object.keys(discovery).sort()).toEqual(["cmdlineMarker", "pid", "port", "serverPath", "startedAt", "version"]);
         expect(discovery.serverPath).toBe(join(ROOT, "bin", "parax-design.ts"));
-        expect(verifyDesignDaemonIdentity(discovery.pid, discovery.cmdlineMarker)).toBe(true);
+        expect(verifyDesignDaemonIdentity(discovery.pid)).toBe(true);
 
         const html = boardHtml(options.stateRoot, "checkout");
         const old = await publishDesignBoard({daemon: first, html});
@@ -244,8 +289,8 @@ describe("design daemon feedback round-trip", () => {
             ...feedback(true), boardId: current.id, publishedAt: expect.any(String),
         });
         const cliRead = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-design.ts"), "feedback", "read", current.sourceDir, current.id], {
-            cwd: options.daemonEnv.HOME,
-            env: {...process.env, ...options.daemonEnv, PARAX_PROJECT_SLUG: options.slug},
+            cwd: options.root,
+            env: {...process.env, PARAX_STATE_ROOT: options.stateRoot, PARAX_PROJECT_SLUG: options.slug},
             stdout: "pipe",
             stderr: "pipe",
         });
@@ -276,27 +321,12 @@ describe("design daemon feedback round-trip", () => {
             const input = {...feedback(), overall: `Target ${index}`};
             boards.push({board, input});
         }
-        /**
-         * 提交指定看板的反馈并核对回执
-         * @param target 本次发布的看板和反馈内容
-         */
-        async function submitTarget(target: {board: {url: string}; input: object}) {
-            const {board, input} = target;
+        for (const {board, input} of boards) {
             const response = await fetch(`${board.url}api/feedback`, {
                 method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(input),
             });
             expect(await response.json()).toEqual({received: true, action: "submitted"});
         }
-        await submitTarget(boards[0]!);
-        await submitTarget(boards[1]!);
-        await submitTarget(boards[2]!);
-        await submitTarget(boards[3]!);
-        await submitTarget(boards[4]!);
-        await submitTarget(boards[5]!);
-        await submitTarget(boards[6]!);
-        await submitTarget(boards[7]!);
-        await submitTarget(boards[8]!);
-        await submitTarget(boards[9]!);
         expect(new Set(boards.map(({board}) => board.id)).size).toBe(10);
         const project = join(options.stateRoot, "projects", options.slug);
         const rows = projectRows(project, `SELECT run_key, board_id, meta_json FROM parax_designs
@@ -333,8 +363,8 @@ describe("design daemon feedback round-trip", () => {
         const board = await publishDesignBoard({daemon, html: boardHtml(options.stateRoot, "checkout")});
         expect((await submit(board.url, true)).status).toBe(200);
         expect((await submit(board.url)).status).toBe(200);
-        expect(() => readDesignFeedback(relative(process.cwd(), board.sourceDir), board.id)).toThrow();
-        expect(() => readDesignFeedback(join(options.stateRoot, "missing"), board.id)).toThrow();
+        expect(() => readDesignFeedback(relative(process.cwd(), board.sourceDir), board.id)).toThrow("expected the exact project design directory");
+        expect(() => readDesignFeedback(join(options.stateRoot, "missing"), board.id)).toThrow("expected the exact project design directory");
         expect(existsSync(join(options.stateRoot, "missing"))).toBe(false);
         withProjectWrite(options.stateRoot, options.slug, (db, project) => {
             db.run("UPDATE parax_designs SET meta_json = '{' WHERE project_id = ? AND kind = 'feedback-pending'", [project]);
@@ -343,7 +373,7 @@ describe("design daemon feedback round-trip", () => {
         withProjectWrite(options.stateRoot, options.slug, (db, project) => {
             db.run("DELETE FROM parax_designs WHERE project_id = ? AND kind = 'feedback'", [project]);
         });
-        expect(() => readDesignFeedback(board.sourceDir, board.id)).toThrow();
+        expect(() => readDesignFeedback(board.sourceDir, board.id)).toThrow(SyntaxError);
     }, 20_000);
 
     test("does not convert a refused publication into a successful board response", async () => {
@@ -353,7 +383,7 @@ describe("design daemon feedback round-trip", () => {
         const html = boardHtml(options.stateRoot, "checkout");
         const board = await publishDesignBoard({daemon, html});
         rmSync(html);
-        await expect(publishDesignBoard({daemon, html})).rejects.toThrow(/publish|ENOENT/i);
+        await expect(publishDesignBoard({daemon, html})).rejects.toThrow(/publish design board failed with HTTP 400.*ENOENT/i);
         expect((await fetch(board.url)).status).toBe(200);
     }, 20_000);
 });

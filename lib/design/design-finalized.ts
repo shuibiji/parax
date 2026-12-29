@@ -4,12 +4,12 @@
 
 import {projectPlanRef} from "../services/plan.ts";
 import {lstatSync, mkdirSync, readFileSync, rmSync} from "node:fs";
-import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
+import {basename, dirname, extname, join, resolve} from "node:path";
 
 import {designRow, designScope, listDesignRecords, saveDesign} from "./design-records.ts";
 import {writeFileAtomic} from "../file-write.ts";
 import {readImageMetadata} from "../image-metadata.ts";
-import {projectStateDir, withProjectRead, withProjectWrite} from "../db";
+import {isCanonicalIsoTimestamp, projectStateDir, utcNow, withProjectRead, withProjectWrite} from "../db";
 
 // 成品输入方式
 const MODES = ["approved-mockup", "plan-driven", "freeform", "evolve"] as const;
@@ -69,7 +69,7 @@ function fieldsOf(value: unknown, fields: readonly string[]): Record<string, unk
  * @param path 实际文件路径
  */
 function readContent(path: string): string {
-    if (!isAbsolute(path) || path !== resolve(path) || !lstatSync(path).isFile()) {
+    if (path !== resolve(path) || !lstatSync(path).isFile()) {
         throw new Error(`finalized design requires an exact regular file: ${path}`);
     }
     const content = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(readFileSync(path));
@@ -81,11 +81,10 @@ function readContent(path: string): string {
 
 /**
  * 校验本次成品的来源、格式和迭代次数
- * @param value 本次语义输入
+ * @param input 已核对字段的语义输入
  * @param slug 所属项目
  */
-function parseInput(value: unknown, slug: string): FinalizedDesignInput {
-    const input = fieldsOf(value, INPUT_FIELDS);
+function parseInput(input: Record<string, unknown>, slug: string): FinalizedDesignInput {
     if (!MODES.includes(input.mode as FinalizedDesignInput["mode"])
         || typeof input.framework !== "string" || !Object.hasOwn(EXTENSIONS, input.framework)
         || !PRETEXT_TIERS.includes(input.pretext_tier as (typeof PRETEXT_TIERS)[number])
@@ -104,7 +103,7 @@ function parseInput(value: unknown, slug: string): FinalizedDesignInput {
             }
             continue;
         }
-        if (typeof source !== "string" || !isAbsolute(source) || source !== resolve(source)) {
+        if (typeof source !== "string" || source !== resolve(source)) {
             throw new Error(`invalid finalized ${key}`);
         }
     }
@@ -148,15 +147,15 @@ export function prepareFinalizedDesign(stateRoot: string, slug: string, screen: 
 /**
  * 校验成品的十字段元数据
  * @param designDir 成品所在目录
+ * @param slug 所属项目
  * @param meta 库内记录
  */
-function readMetadata(designDir: string, meta: unknown): FinalizedDesignMetadata {
+function readMetadata(designDir: string, slug: string, meta: unknown): FinalizedDesignMetadata {
     const value = fieldsOf(meta, METADATA_FIELDS);
-    const input = parseInput(Object.fromEntries(INPUT_FIELDS.map((key) => [key, value[key]])), designScope(designDir).slug);
+    const input = parseInput(value, slug);
     if (typeof value.html_file !== "string" || dirname(value.html_file) !== designDir
         || !(EXTENSIONS[input.framework] as readonly string[]).some((extension) => basename(value.html_file as string) === `finalized.${extension}`)
-        || typeof value.date !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value.date)
-        || !Number.isFinite(Date.parse(value.date))
+        || !isCanonicalIsoTimestamp(value.date)
         || typeof value.branch !== "string" || !value.branch.trim()
         || basename(designDir).slice(0, -9) !== input.screen) {
         throw new Error("invalid finalized output path, date, screen, or branch");
@@ -171,7 +170,7 @@ function readMetadata(designDir: string, meta: unknown): FinalizedDesignMetadata
 export function readFinalizedDesign(designDir: string): FinalizedDesign {
     const {root, slug, runKey} = checkDirectory(designDir);
     const row = withProjectRead(root, slug, (db, project) => designRow(db, project, "finalized", runKey));
-    const metadata = readMetadata(designDir, row && JSON.parse(row.meta_json));
+    const metadata = readMetadata(designDir, slug, row && JSON.parse(row.meta_json));
     return {designDir, metadata, content: readContent(metadata.html_file)};
 }
 
@@ -186,7 +185,7 @@ export function writeFinalizedDesign(options: {
     branch: string;
 }): FinalizedDesign {
     const {root, slug, runKey} = checkDirectory(options.designDir);
-    const input = parseInput(options.input, slug);
+    const input = parseInput(fieldsOf(options.input, INPUT_FIELDS), slug);
     if (input.source_mockup !== null && (!lstatSync(input.source_mockup).isFile() || readImageMetadata(input.source_mockup).mimeType !== "image/png")) {
         throw new Error("finalized source_mockup must be a PNG");
     }
@@ -205,7 +204,7 @@ export function writeFinalizedDesign(options: {
         pretext_tier: input.pretext_tier,
         framework: input.framework,
         iterations: input.iterations,
-        date: new Date().toISOString(),
+        date: utcNow(),
         screen: input.screen,
         branch: options.branch,
     };
@@ -251,7 +250,7 @@ export function writeFinalizedDesign(options: {
  */
 export function listFinalizedDesigns(stateRoot: string, slug: string): ListedFinalizedDesign[] {
     return listDesignRecords(stateRoot, slug, "finalized", (designDir, value) => {
-        const metadata = readMetadata(designDir, value);
+        const metadata = readMetadata(designDir, designScope(designDir).slug, value);
         return {row: {designDir, metadata}, file: metadata.html_file};
     });
 }

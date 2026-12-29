@@ -7,6 +7,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -118,6 +119,7 @@ function runCli(
             FAKE_CODEX_CALL_LOG: fx.callLog,
             FAKE_IMAGE_OUTPUT_DIR: fx.outputDir,
             FAKE_IMAGE_PATH: fx.imagePath,
+            CODEX_TIMEOUT_MS: undefined,
             CODEX_API_KEY: "",
             OPENAI_API_KEY: "",
             ...extraEnv,
@@ -194,11 +196,10 @@ describe("Codex imagegen adapter", () => {
             image_path: fx.imagePath,
         });
         const call = JSON.parse(readFileSync(fx.callLog, "utf8"));
-        expect(call.argv).toContain("exec");
-        expect(call.argv).toContain("workspace-write");
-        expect(call.argv).toContain('web_search="cached"');
-        expect(call.argv).toContain("--json");
-        expect(call.argv.join(" ")).not.toMatch(/model=|model_provider|gpt-image|gpt-\d/i);
+        expect(call.argv).toEqual([
+            "exec", "-", "-C", realpathSync(fx.root), "-s", "workspace-write", "--add-dir", realpathSync(fx.outputDir),
+            "-c", 'web_search="cached"', "--json",
+        ]);
         expect(call.auth).toEqual({codex: null, openai: null});
         expect(call.prompt).toContain("$imagegen");
         expect(call.prompt).toContain(`PARAX_IMAGE_SAVED=${fx.imagePath}`);
@@ -224,7 +225,7 @@ describe("Codex imagegen adapter", () => {
         expect(result.status, result.stdout).toBe(0);
         expect(readFileSync(fx.imagePath)).toEqual(Buffer.from(TINY_PNG_BASE64, "base64"));
         const invalid = runCli(fx, {FAKE_IMAGE_BYTES: Buffer.from("not an image").toString("base64")});
-        expect(invalid.status).not.toBe(0);
+        expect(invalid.status).toBe(1);
         expect(JSON.parse(invalid.stdout)).toMatchObject({status: "failed", image_path: null, reason: expect.stringMatching(/image media/) });
     });
 
@@ -268,21 +269,22 @@ describe("Codex imagegen adapter", () => {
         const second = {...fx, outputDir, imagePath: images[1]!};
         writeFakeCodex(second, [`PARAX_IMAGE_SAVED=${second.imagePath}`]);
         const failed = runCli(second, {FAKE_CODEX_EXIT: "1"});
-        expect(failed.status).not.toBe(0);
+        expect(failed.status).toBe(1);
         expect(JSON.parse(failed.stdout)).toMatchObject({status: "failed", image_path: null, stderr_tail: "Image tool unavailable"});
         expect(images.map((path) => readFileSync(path))).toEqual([updated, previous, previous]);
-        expect(readFileSync(plan, "utf8")).toBe(planBody);
-        const retained = parsePlan(readFileSync(plan, "utf8")).approvedMockups;
+        const actualPlan = readFileSync(plan, "utf8");
+        expect(actualPlan).toBe(planBody);
+        const retained = parsePlan(actualPlan).approvedMockups;
         expect(retained).toHaveLength(1);
         expect(retained[0]!.path).toBe(images[0]!);
-        expect(readFileSync(retained[0]!.path)).toEqual(updated);
         expect(approvalJson()).toBe(approvedBytes);
         expect(readDesignApproval(outputDir)).toEqual(approval);
         const hostedAfter = await (await runtime.fetch(new Request(board.url))).text();
         expect(hostedAfter).toBe(hostedBefore);
         expect(hostedAfter).toContain(previous.toString("base64"));
         expect(hostedAfter).not.toContain(updated.toString("base64"));
-        expect(runtime.counts()).toEqual({boards: 1, activeBoards: 1});
+        const health = await runtime.fetch(new Request("http://127.0.0.1:43123/health"));
+        expect(await health.json()).toMatchObject({boards: 1, activeBoards: 1});
     });
 
     test("rejects a different image in the requested directory", () => {
@@ -290,16 +292,16 @@ describe("Codex imagegen adapter", () => {
         const other = join(fx.outputDir, "different.png");
         writeFakeCodex(fx, [`PARAX_IMAGE_SAVED=${other}`]);
         const result = runCli(fx, {FAKE_IMAGE_PATH: other});
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBe(1);
         expect(JSON.parse(result.stdout)).toMatchObject({status: "failed", image_path: null, reason: expect.stringMatching(/exact requested output/) });
     });
 
     test("returns the actual Codex failure without an image success result", () => {
         const fx = fixture();
         writeFakeCodex(fx, [`PARAX_IMAGE_SAVED=${fx.imagePath}`]);
-        const result = runCli(fx, {FAKE_CODEX_EXIT: "1"});
-        expect(result.status).not.toBe(0);
-        expect(JSON.parse(result.stdout)).toMatchObject({status: "failed", image_path: null, stderr_tail: "Image tool unavailable", exit_code: 1});
+        const result = runCli(fx, {FAKE_CODEX_EXIT: "17"});
+        expect(result.status).toBe(1);
+        expect(JSON.parse(result.stdout)).toMatchObject({status: "failed", image_path: null, stderr_tail: "Image tool unavailable", exit_code: 17});
     });
 
     test("rejects completion without the required image marker", () => {
@@ -309,8 +311,10 @@ describe("Codex imagegen adapter", () => {
         writeFakeCodex(fx, ["Image generated successfully."]);
 
         const result = runCli(fx);
-        expect(result.status).not.toBe(0);
-        expect(JSON.parse(result.stdout).status).toBe("failed");
-        expect(result.stdout).not.toContain(decoy);
+        expect(result.status).toBe(1);
+        expect(JSON.parse(result.stdout)).toEqual({
+            status: "failed", image_path: null, reason: "Codex imagegen did not return the PARAX_IMAGE_SAVED marker",
+            malformed_lines: 0, exit_code: 0,
+        });
     });
 });

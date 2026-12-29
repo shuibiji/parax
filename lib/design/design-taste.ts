@@ -1,7 +1,7 @@
 /**
  * @fileoverview 管理项目设计偏好的确认记录、置信度和读写
  */
-import {isAbsolute, resolve} from "node:path";
+import {resolve} from "node:path";
 
 import {isCanonicalIsoTimestamp, withProjectRead, withProjectWrite} from "../db";
 import {designRow, saveDesign} from "./design-records.ts";
@@ -62,11 +62,11 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boo
  */
 function validVariant(value: unknown): value is string {
     return typeof value === "string" && !value.includes("\0")
-        && isAbsolute(value) && resolve(value) === value && value.endsWith(".png");
+        && resolve(value) === value && value.endsWith(".png");
 }
 
 /**
- * 创建只读时使用的空档案
+ * 创建首次读取或写入时使用的空档案
  * @param ts 当前时间
  */
 function emptyProfile(ts: string): DesignTasteProfile {
@@ -91,7 +91,7 @@ function validPreference(value: unknown): value is Preference {
     return isRecord(value)
         && exactKeys(value, ["value", "confidence", "approved_count", "rejected_count", "last_seen"])
         && typeof value.value === "string" && value.value.trim().length > 0
-        && typeof value.confidence === "number" && Number.isFinite(value.confidence)
+        && typeof value.confidence === "number"
         && value.confidence >= 0 && value.confidence <= 1
         && Number.isSafeInteger(value.approved_count) && (value.approved_count as number) >= 0
         && Number.isSafeInteger(value.rejected_count) && (value.rejected_count as number) >= 0
@@ -226,8 +226,7 @@ export function recordDesignTaste(options: {
     now?: Date;
 }): {profile: DesignTasteProfile; conflicts: string[]} {
     const {action, variant, reason} = options;
-    if ((action !== "approved" && action !== "rejected") || !validVariant(variant)
-        || (reason !== undefined && typeof reason !== "string")) {
+    if (!validVariant(variant)) {
         throw new Error("design taste requires an action, an exact PNG path, and an optional reason");
     }
     const ts = (options.now ?? new Date()).toISOString();
@@ -236,7 +235,7 @@ export function recordDesignTaste(options: {
         const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(ts);
         const signals = extractSignals(reason);
         const conflicts = tasteConflicts(profile, action, signals)
-            .map(message => `${message} Both preferences are retained; confirm the current choice.`);
+            .map(message => `${message} Both preferences are retained.`);
         for (const dimension of DIMENSIONS) {
             for (const value of signals[dimension] ?? []) {
                 const bucket = profile.dimensions[dimension][action];

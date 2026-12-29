@@ -268,8 +268,8 @@ function inspect(from: string) {
     const selected = packageManager(owner.dir);
     const locked = pinned(owner.manifestPath, selected.lockPath);
     return {
-        ...owner,
-        ...selected,
+        dir: owner.dir,
+        manager: selected.manager,
         locked,
         installed: locked && canImportPretext(owner.dir, selected.lockPath),
     };

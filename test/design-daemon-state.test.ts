@@ -26,6 +26,14 @@ import {
 } from "../lib/design/design-daemon-state.ts";
 
 const dirs: string[] = [];
+const state = {
+    pid: process.pid,
+    port: 41234,
+    startedAt: "2026-08-22T12:00:00.000Z",
+    version: "1.2.3",
+    serverPath: join(import.meta.dir, "..", "bin", "parax-design.ts"),
+    cmdlineMarker: "parax-design-daemon",
+};
 
 /**
  * 创建隔离的设计守护进程状态目录
@@ -64,15 +72,6 @@ describe("design daemon state", () => {
     test("atomically writes, reads, and removes private discovery state", () => {
         const {stateRoot, slug} = fixture();
         const paths = designDaemonPaths(stateRoot, slug);
-        const state = {
-            pid: process.pid,
-            port: 41234,
-            startedAt: "2026-08-22T12:00:00.000Z",
-            version: "1.2.3",
-            serverPath: join(import.meta.dir, "..", "bin", "parax-design.ts"),
-            cmdlineMarker: "parax-design-daemon",
-        };
-
         writeDesignDaemonState(paths.stateFile, state);
         expect(readDesignDaemonState(paths.stateFile)).toEqual(state);
         expect(statSync(paths.stateFile).mode & 0o077).toBe(0);
@@ -91,7 +90,7 @@ describe("design daemon state", () => {
         if (kind === "directory") {
             mkdirSync(stateFile);
         } else {
-            writeFileSync(stateFile, kind === "json" ? "{" : JSON.stringify({pid: process.pid, port: "41234"}));
+            writeFileSync(stateFile, kind === "json" ? "{" : JSON.stringify({...state, port: "41234"}));
         }
         const before = kind === "directory" ? readdirSync(stateFile) : readFileSync(stateFile);
         expect(() => readDesignDaemonState(stateFile)).toThrow();
@@ -107,7 +106,6 @@ describe("design daemon state", () => {
         first!.release();
         expect(existsSync(lockFile)).toBe(false);
 
-        mkdirSync(join(stateRoot, "projects", slug), {recursive: true});
         writeFileSync(lockFile, "999999998\n");
         const reclaimed = acquireDesignDaemonLock(lockFile);
         expect(reclaimed).not.toBeNull();
@@ -162,15 +160,15 @@ describe("design daemon state", () => {
         try {
             Object.defineProperty(process, "platform", {value: "win32"});
             query.mockReturnValueOnce("bun daemon-run --marker parax-design-daemon");
-            expect(verifyDesignDaemonIdentity(process.pid, "parax-design-daemon")).toBe(true);
+            expect(verifyDesignDaemonIdentity(process.pid)).toBe(true);
             expect(query.mock.calls[0]?.[0]).toBe("powershell.exe");
             expect(query.mock.calls[0]?.[1]).toContain(`$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${process.pid}').CommandLine`);
             query.mockImplementationOnce(() => { throw new Error("CIM unavailable"); });
             query.mockReturnValueOnce("CommandLine=bun daemon-run --marker parax-design-daemon");
-            expect(verifyDesignDaemonIdentity(process.pid, "parax-design-daemon")).toBe(true);
+            expect(verifyDesignDaemonIdentity(process.pid)).toBe(true);
             expect(query.mock.calls[2]?.slice(0, 2)).toEqual(["wmic", ["process", "where", `processid=${process.pid}`, "get", "commandline", "/value"]]);
             query.mockReturnValueOnce("unrelated command");
-            expect(verifyDesignDaemonIdentity(process.pid, "parax-design-daemon")).toBe(false);
+            expect(verifyDesignDaemonIdentity(process.pid)).toBe(false);
         } finally {
             Object.defineProperty(process, "platform", {value: platform});
             query.mockRestore();
@@ -178,8 +176,7 @@ describe("design daemon state", () => {
     });
 
     test("requires the command marker before treating a live PID as the daemon", () => {
-        expect(verifyDesignDaemonIdentity(process.pid, "parax-design-daemon")).toBe(false);
-        expect(verifyDesignDaemonIdentity(999999999, "parax-design-daemon")).toBe(false);
-        expect(verifyDesignDaemonIdentity(process.pid, "")).toBe(false);
+        expect(verifyDesignDaemonIdentity(process.pid)).toBe(false);
+        expect(verifyDesignDaemonIdentity(999999999)).toBe(false);
     });
 });

@@ -52,10 +52,6 @@ interface DesignDaemonRuntime {
      * 检查是否达到空闲关闭时间
      */
     idleCheck(): boolean;
-    /**
-     * 统计全部看板与活动看板
-     */
-    counts(): {boards: number; activeBoards: number};
 }
 
 // 设计看板路由及可选子路径
@@ -285,7 +281,6 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
 
     return {
         fetch,
-        counts,
         /**
          * 检查空闲期限及活动看板的四小时延长期
          */
@@ -302,15 +297,6 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
     };
 }
 
-// 已启动守护进程的连接与停止句柄
-interface StartedDesignDaemon {
-    port: number;
-    /**
-     * 停止守护进程并清理发现文件
-     */
-    stop(): void;
-}
-
 /**
  * 启动本地设计守护进程并写入发现文件
  * @param options 版本、监听与生命周期配置
@@ -318,17 +304,14 @@ interface StartedDesignDaemon {
 export function startDesignDaemon(options: {
     stateFile: string;
     runtimeVersion: string;
-    port?: number;
-    idleMs?: number;
-    checkMs?: number;
     maxBoards?: number;
     logPath?: string;
     /**
      * 接收守护进程退出状态码
      * @param code 退出状态码
      */
-    onExit?: (code: number) => void;
-}): StartedDesignDaemon {
+    onExit: (code: number) => void;
+}): void {
     let server: ReturnType<typeof Bun.serve> | null = null;
     let interval: ReturnType<typeof setInterval> | null = null;
     let stopped = false;
@@ -361,7 +344,7 @@ export function startDesignDaemon(options: {
      * 停止服务并清理发现文件
      * @param code 退出状态码
      */
-    function stop(code = 0): void {
+    function stop(code: number): void {
         if (stopped) {
             return;
         }
@@ -374,7 +357,7 @@ export function startDesignDaemon(options: {
         server?.stop();
         removeDesignDaemonState(options.stateFile);
         log(`stopped code=${code}`);
-        options.onExit?.(code);
+        options.onExit(code);
     }
     const runtime = createDesignDaemonRuntime({
         ...options,
@@ -384,7 +367,7 @@ export function startDesignDaemon(options: {
         onShutdown: () => setTimeout(() => stop(0), 25),
         log,
     });
-    server = Bun.serve({hostname: "127.0.0.1", port: options.port ?? 0, fetch: runtime.fetch});
+    server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: runtime.fetch});
     const port = server.port;
     if (typeof port !== "number") {
         server.stop();
@@ -403,10 +386,9 @@ export function startDesignDaemon(options: {
         server.stop();
         throw error;
     }
-    interval = setInterval(() => runtime.idleCheck(), options.checkMs ?? 60_000);
+    interval = setInterval(() => runtime.idleCheck(), 60_000);
     interval.unref();
     log(`started port=${port} version=${options.runtimeVersion}`);
     process.on("SIGTERM", onSignal);
     process.on("SIGINT", onSignal);
-    return {port, stop};
 }

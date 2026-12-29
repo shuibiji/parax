@@ -3,9 +3,9 @@
  * @fileoverview 管理产物、审计与设计看板守护进程
  */
 import {spawn} from "node:child_process";
-import {lstatSync, readFileSync, realpathSync} from "node:fs";
+import {lstatSync, readFileSync} from "node:fs";
 import {userInfo} from "node:os";
-import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
+import {basename, dirname, join, resolve, sep} from "node:path";
 
 import {
     PARAX_ENV,
@@ -388,10 +388,10 @@ function optionalEnv(name: string): string | null {
 }
 
 /**
- * 读取报告命令提交的 JSON 语义输入
+ * 按严格 UTF-8 读取设计命令的 JSON 输入
  * @param path 输入文件路径
  */
-function reportInput(path: string): unknown {
+function readJsonInput(path: string): unknown {
     return JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(path))));
 }
 
@@ -544,7 +544,7 @@ function dispatchAudit(args: Extract<DesignArgs, {cmd: "audit"}>): number {
         return 0;
     }
     if (args.action === "report-create") {
-        process.stdout.write(`${JSON.stringify(createDesignReport(stateRoot(), slug(), reportInput(args.input)))}\n`);
+        process.stdout.write(`${JSON.stringify(createDesignReport(stateRoot(), slug(), readJsonInput(args.input)))}\n`);
         return 0;
     }
     if (args.action === "baseline-read") {
@@ -568,11 +568,11 @@ function dispatchAudit(args: Extract<DesignArgs, {cmd: "audit"}>): number {
     if (args.action === "report-read") {
         result = readDesignReport(args.reportPath);
     } else if (args.action === "report-section") {
-        result = writeDesignReportSection(args.reportPath, args.target, reportInput(args.input));
+        result = writeDesignReportSection(args.reportPath, args.target, readJsonInput(args.input));
     } else if (args.action === "report-finding") {
-        result = writeDesignReportFinding(args.reportPath, args.target, reportInput(args.input));
+        result = writeDesignReportFinding(args.reportPath, args.target, readJsonInput(args.input));
     } else if (args.action === "report-scores") {
-        result = writeDesignReportScores(args.reportPath, args.target, reportInput(args.input));
+        result = writeDesignReportScores(args.reportPath, args.target, readJsonInput(args.input));
     } else if (args.action === "baseline-write") {
         result = writeDesignBaseline(args.reportPath);
     } else {
@@ -609,13 +609,10 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         }
         const input = resolve(args.input);
         const managedDir = join(stateRoot(), "tmp");
-        if (dirname(input) !== managedDir || !input.endsWith(".json")
-            || !lstatSync(input).isFile()
-            || dirname(realpathSync(input)) !== realpathSync(managedDir)) {
+        if (dirname(input) !== managedDir || !input.endsWith(".json") || !lstatSync(input).isFile()) {
             throw new Error("approval input must be a JSON file in the managed temporary directory");
         }
-        const value: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(input)));
-        const approval = writeDesignApproval(args.designDir, value, currentBranch());
+        const approval = writeDesignApproval(args.designDir, readJsonInput(input), currentBranch());
         process.stdout.write(`${JSON.stringify(approval)}\n`);
         return 0;
     }
@@ -656,10 +653,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             process.stdout.write(`${JSON.stringify(readFinalizedDesign(args.designDir))}\n`);
             return 0;
         }
-        const input: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(args.input))));
         const written = writeFinalizedDesign({
             designDir: args.designDir,
-            input,
+            input: readJsonInput(args.input),
             stagedPath: resolve(args.stagedPath),
             branch: currentBranch(),
         });
@@ -701,7 +697,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     if (args.cmd === "compare") {
         const designDir = dirname(args.output);
         checkProjectDesignDir(designDir);
-        if (!isAbsolute(args.output) || args.output !== resolve(args.output)
+        if (args.output !== resolve(args.output)
             || basename(args.output) !== "design-board.html"
             || args.images.some((image) => image !== resolve(image) || dirname(image) !== designDir)) {
             throw new Error("compare requires exact image paths and design-board.html in one design directory");
@@ -726,8 +722,6 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         startDesignDaemon({
             stateFile: args.stateFile,
             runtimeVersion: args.runtimeVersion,
-            idleMs: Number(process.env["PARAX_DESIGN_DAEMON_IDLE_MS"]) || undefined,
-            checkMs: Number(process.env["PARAX_DESIGN_DAEMON_CHECK_MS"]) || undefined,
             maxBoards: Number(process.env["PARAX_DESIGN_DAEMON_MAX_BOARDS"]) || undefined,
             logPath: process.env[DESIGN_DAEMON_LOG_ENV],
             /**

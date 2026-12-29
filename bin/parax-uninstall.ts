@@ -310,7 +310,7 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
         if (regularFile(designStateFile)) {
             try {
                 const state = readDesignDaemonState(designStateFile);
-                if (state && verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
+                if (state && verifyDesignDaemonIdentity(state.pid)) {
                     daemons.push({
                         label: `Design daemon for ${entry.name}`,
                         stateFile: designStateFile,

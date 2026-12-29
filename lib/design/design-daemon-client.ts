@@ -2,7 +2,7 @@
  * @fileoverview 管理设计守护进程的客户端通信与生命周期
  */
 import {spawn, type ChildProcess} from "node:child_process";
-import {closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {closeSync, openSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {isAbsolute, join} from "node:path";
 
 import {PARAX_ENV} from "../config/settings.ts";
@@ -70,7 +70,7 @@ async function health(state: DesignDaemonState): Promise<Health | null> {
         response = await fetch(`http://127.0.0.1:${state.port}/health`, {signal: AbortSignal.timeout(1000)});
         return await readHealth(response);
     } catch (error) {
-        if (verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
+        if (verifyDesignDaemonIdentity(state.pid)) {
             throw new Error(`design daemon PID ${state.pid} health check failed: ${(error as Error).message}`);
         }
         if (response) {
@@ -128,7 +128,7 @@ async function waitForExit(pid: number): Promise<boolean> {
  * @param state 发现文件中的进程状态
  */
 async function signalVerifiedDaemon(state: DesignDaemonState): Promise<void> {
-    if (!isProcessAlive(state.pid) || state.pid === process.pid || !verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
+    if (!isProcessAlive(state.pid) || state.pid === process.pid || !verifyDesignDaemonIdentity(state.pid)) {
         return;
     }
     try {
@@ -136,7 +136,7 @@ async function signalVerifiedDaemon(state: DesignDaemonState): Promise<void> {
     } catch {
         return;
     }
-    if (!await waitForExit(state.pid) && verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
+    if (!await waitForExit(state.pid) && verifyDesignDaemonIdentity(state.pid)) {
         try {
             process.kill(state.pid, "SIGKILL");
         } catch {
@@ -160,14 +160,13 @@ async function requestShutdown(state: DesignDaemonState): Promise<Response | nul
 
 /**
  * 复用或启动匹配当前版本的设计守护进程
- * @param options 项目目录、运行时版本和启动环境
+ * @param options 项目目录、运行时版本和运行时根目录
  */
 export async function ensureDesignDaemon(options: {
     stateRoot: string;
     slug: string;
     runtimeVersion: string;
     runtimeRoot: string;
-    daemonEnv?: Record<string, string>;
 }): Promise<EnsuredDesignDaemon> {
     const paths = designDaemonPaths(options.stateRoot, options.slug);
     const existing = readDesignDaemonState(paths.stateFile);
@@ -201,13 +200,11 @@ export async function ensureDesignDaemon(options: {
             await signalVerifiedDaemon(fresh);
             removeDesignDaemonState(paths.stateFile);
         }
-        mkdirSync(paths.projectDir, {recursive: true});
         writeFileSync(startupLog, "", {encoding: "utf8", mode: 0o600});
         const env: NodeJS.ProcessEnv = {
             ...process.env,
             [PARAX_ENV.STATE_ROOT]: options.stateRoot,
             [DESIGN_DAEMON_LOG_ENV]: join(options.stateRoot, "design-daemon.log"),
-            ...options.daemonEnv,
         };
         delete env[SUPERVISED_JOB_ID_ENV];
         let child: ChildProcess;
@@ -311,7 +308,7 @@ export async function stopDesignDaemon(options: {daemon: EnsuredDesignDaemon; fo
         return;
     }
     const state = readDesignDaemonState(options.daemon.stateFile);
-    if (!state || state.pid !== options.daemon.pid || state.pid === process.pid || !verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
+    if (!state || state.pid !== options.daemon.pid || state.pid === process.pid || !verifyDesignDaemonIdentity(state.pid)) {
         throw new Error("design daemon process identity could not be verified");
     }
     const response = await requestShutdown(state);

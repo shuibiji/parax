@@ -3,7 +3,7 @@
  */
 
 import {lstatSync, mkdirSync, realpathSync} from "node:fs";
-import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
+import {basename, dirname, join, resolve, sep} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 
 import {validateBrowserUrl} from "../browser/browser-commands.ts";
@@ -217,12 +217,12 @@ function reportBody(value: unknown, level: number): string {
  * @param value 截图路径列表
  * @param reportPath 本次主报告的路径
  */
-function reportImages(value: unknown, reportPath: string): string[] {
+function reportImages(value: unknown, reportPath: string): void {
     if (!Array.isArray(value) || value.length === 0) {
         throw new Error("design report requires at least one actual screenshot");
     }
-    return value.map((path) => {
-        if (typeof path !== "string" || !isAbsolute(path) || path !== resolve(path) || !lstatSync(path).isFile()) {
+    for (const path of value) {
+        if (typeof path !== "string" || path !== resolve(path) || !lstatSync(path).isFile()) {
             throw new Error("design report screenshot must be an exact regular file");
         }
         if (!realpathSync(path).startsWith(join(realpathSync(dirname(reportPath)), "screenshots") + sep)) {
@@ -232,8 +232,7 @@ function reportImages(value: unknown, reportPath: string): string[] {
         if (image.mimeType !== "image/png") {
             throw new Error("design report screenshot must be a PNG");
         }
-        return path;
-    });
+    }
 }
 
 /**
@@ -320,7 +319,7 @@ function reportFields(content: string, labels: Record<string, string>, lists: re
                 }
                 result[current] = [];
             } else {
-                result[current] = reportUnescape(field[2] ?? "");
+                result[current] = reportUnescape(field[2]);
             }
         } else if (current !== null && Array.isArray(result[current]) && line.startsWith("  - ")) {
             const item = line.slice(4);
@@ -487,7 +486,7 @@ function reportScope(value: unknown, slug: string, checkFiles = true): Record<st
             if (projectPlanRef(text, slug)) {
                 return text;
             }
-            if (!isAbsolute(text) || text !== resolve(text) || (checkFiles && !lstatSync(text).isFile())) {
+            if (text !== resolve(text) || (checkFiles && !lstatSync(text).isFile())) {
                 throw new Error("design report references must name actual files or a formal Plan in the current project");
             }
             return text;
@@ -504,7 +503,7 @@ const SCOPE_LABELS = {url: "URL", mode: "Mode", pages: "Pages", references: "Ref
  * @param path 主报告绝对路径
  */
 function reportLocation(path: string) {
-    if (!isAbsolute(path) || path !== resolve(path) || !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path))
+    if (path !== resolve(path) || !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path))
         || !/^design-audit-\d{8}$/.test(basename(dirname(path))) || basename(dirname(dirname(path))) !== "designs") {
         throw new Error("design report requires the exact domain report in its dated audit directory");
     }
@@ -528,7 +527,7 @@ function parseDesignReport(reportPath: string, content: string, slug: string): R
     let last = -1;
     for (const heading of roots.slice(1)) {
         const order = REPORT_SECTIONS.indexOf(heading.title as typeof REPORT_SECTIONS[number]);
-        if (heading.level !== 2 || order <= last || order < 0) {
+        if (heading.level !== 2 || order <= last) {
             throw new Error(`unknown, duplicate, or reordered design report section: ${heading.title}`);
         }
         last = order;
@@ -582,9 +581,6 @@ function replaceReportSection(content: string, title: string, body: string): str
     const headings = reportHeadings(content).filter((heading) => heading.level === 2);
     const found = headings.find((heading) => heading.title === title);
     const order = REPORT_SECTIONS.indexOf(title as typeof REPORT_SECTIONS[number]);
-    if (order < 0) {
-        throw new Error("unknown design report section");
-    }
     const start = found?.start ?? headings.find((heading) =>
         REPORT_SECTIONS.indexOf(heading.title as typeof REPORT_SECTIONS[number]) > order,
     )?.start ?? lines.length;
@@ -655,7 +651,7 @@ function updateDesignReport(reportPath: string, update: (report: ReportSnapshot,
 }
 
 /**
- * 在项目日期目录建立主报告及截图目录
+ * 生成主报告的逻辑路径，将报告存入数据库并创建截图目录
  * @param stateRoot 状态根目录
  * @param slug 项目标识
  * @param input 已确定的 Scope 语义
@@ -769,11 +765,10 @@ export function writeDesignReportScores(reportPath: string, phase: string, input
         let baselineRationale = previous.rationale;
         if (previous.final) {
             const boundary = /^<!-- baseline-length: (\d+) -->/.exec(report.sections.Scores!);
-            const end = boundary ? Number(boundary[1]) : baselineRationale.indexOf("\n\n");
-            if (end < 0 || (!boundary && end !== baselineRationale.lastIndexOf("\n\n"))) {
+            if (!boundary) {
                 throw new Error("design report has no distinct baseline rationale boundary");
             }
-            baselineRationale = baselineRationale.slice(0, end);
+            baselineRationale = baselineRationale.slice(0, Number(boundary[1]));
         }
         const body = renderReportScores({baseline: previous.baseline, final: grades, rationale: `${baselineRationale}\n\n${rationale}`});
         // 在评分表前记录分界，保留两段理由各自的 Markdown 段落
@@ -881,9 +876,9 @@ function designReportSummary(report: ReportSnapshot): {body: string; line: strin
             counts.deferred++;
         }
     }
-    const scores = report.scores;
-    const design = scores ? `${scores.baseline.designScore} → ${scores.final?.designScore ?? "not assessed"}` : "not assessed";
-    const slop = scores ? `${scores.baseline.aiSlopScore} → ${scores.final?.aiSlopScore ?? "not assessed"}` : "not assessed";
+    const scores = report.scores!;
+    const design = `${scores.baseline.designScore} → ${scores.final?.designScore ?? "not assessed"}`;
+    const slop = `${scores.baseline.aiSlopScore} → ${scores.final?.aiSlopScore ?? "not assessed"}`;
     const line = `${report.findings.length} findings; ${counts.verified} verified, `
         + `${counts["best-effort"]} best-effort, ${counts.reverted} reverted; `
         + `${counts.deferred} deferred; Design ${design}; AI Slop ${slop}`;

@@ -3,9 +3,9 @@
  */
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {delimiter, dirname, join} from "node:path";
+import {basename, delimiter, dirname, join, sep} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
@@ -94,7 +94,7 @@ function json(result: CommandResult): Record<string, unknown> {
 }
 
 /**
- * 创建指定方案的看板并隔离浏览器打开命令
+ * 准备指定方案的图片与看板命令
  * @param fx 设计命令的测试环境
  * @param screen 界面名称
  * @param labels 本次使用的原标签
@@ -107,6 +107,15 @@ function comparison(fx: Fixture, screen = "checkout", labels = ["A", "B", "C"]) 
         writeFileSync(path, TINY_PNG);
         return path;
     });
+    const output = join(designDir, "design-board.html");
+    return {designDir, images, output, args: ["compare", "--images", images.join(","), "--output", output]};
+}
+
+/**
+ * 用本地命令记录浏览器打开的地址
+ * @param fx 设计命令的测试环境
+ */
+function captureOpenedUrls(fx: Fixture): string {
     const bin = join(fx.root, "bin");
     mkdirSync(bin, {recursive: true});
     const opened = join(fx.root, "opened-urls.txt");
@@ -125,8 +134,33 @@ appendFileSync(process.env.TEST_OPENED_URLS, process.argv.at(-1) + "\\n");
     }
     fx.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
     fx.env.TEST_OPENED_URLS = opened;
-    const output = join(designDir, "design-board.html");
-    return {designDir, images, output, opened, args: ["compare", "--images", images.join(","), "--output", output]};
+    return opened;
+}
+
+/**
+ * 核对本地生成和服务发布的两份回执
+ * @param result 服务命令的执行结果
+ * @param board 本次比较的图片和输出目录
+ */
+function publication(result: CommandResult, board: ReturnType<typeof comparison>) {
+    expect(result.status, result.stderr).toBe(0);
+    const outputs = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
+    expect(outputs).toHaveLength(2);
+    expect(outputs[0]).toEqual({outputPath: board.output, variants: board.images.length});
+    expect(outputs[1]).toEqual({
+        id: expect.stringMatching(/^b-\d{8}-\d{6}-[a-z0-9]+$/), url: expect.any(String), sourceDir: realpathSync(board.designDir),
+    });
+    expect(new URL(outputs[1].url).pathname).toBe(`/boards/${outputs[1].id}/`);
+    return outputs[1];
+}
+
+/**
+ * 查询批准记录关联的图片
+ * @param project 项目目录
+ */
+function approvalImages(project: string) {
+    return projectRows(project, `SELECT a.rel_path FROM parax_assets a JOIN parax_designs d ON d.id = a.owner_id
+        WHERE a.owner_table = 'parax_designs' AND d.kind = 'approval'`);
 }
 
 afterEach(async () => {
@@ -175,17 +209,23 @@ describe("design artifact CLI", () => {
         const board = comparison(fx);
         json(run(fx, board.args, {}));
         const original = readFileSync(board.output, "utf8");
-        for (const images of [
-            [board.images[0]!, board.images[0]!, board.images[2]!],
-            Array(9).fill(board.images[0]),
-            [fx.image],
-            [join(board.designDir, "current.png")],
-            [join(board.designDir, "variant-I.png")],
-            [join(board.designDir, "variant-H.png")],
-            [board.images[0]!, `${board.designDir}/../${board.designDir.split("/").at(-1)}/variant-B.png`],
-        ]) {
+        const current = join(board.designDir, "current.png");
+        const invalid = join(board.designDir, "variant-I.png");
+        writeFileSync(current, TINY_PNG);
+        writeFileSync(invalid, TINY_PNG);
+        const indirect = [board.designDir, "..", basename(board.designDir), "variant-B.png"].join(sep);
+        for (const [images, diagnostic] of [
+            [[board.images[0]!, board.images[0]!, board.images[2]!], "design board image labels must be distinct"],
+            [Array(9).fill(board.images[0]), "design board requires one to eight images"],
+            [[fx.image], "compare requires exact image paths"],
+            [[current], "design board image must be named variant-<A-H>.png"],
+            [[invalid], "design board image must be named variant-<A-H>.png"],
+            [[join(board.designDir, "variant-H.png")], "ENOENT"],
+            [[board.images[0]!, indirect], "compare requires exact image paths"],
+        ] as const) {
             const failed = run(fx, ["compare", "--images", images.join(","), "--output", board.output], {});
-            expect(failed.status).not.toBe(0);
+            expect(failed.status).toBe(1);
+            expect(failed.stderr).toContain(diagnostic);
             expect(failed.stdout).toBe("");
             expect(readFileSync(board.output, "utf8")).toBe(original);
         }
@@ -203,63 +243,59 @@ describe("design artifact CLI", () => {
         const written = json(run(fx, ["approval", "write", board.designDir, input], {}));
         expect(written).toEqual({...confirmed, date: expect.any(String), branch: "main"});
         expect(json(run(fx, ["approval", "read", board.designDir], {}))).toEqual(written);
+        expect(approvalImages(join(fx.stateRoot, "projects/owner-repo"))).toEqual([{rel_path: "designs/checkout-20260908/variant-H.png"}]);
         expect(readFileSync(board.images[0]!)).toEqual(TINY_PNG);
     });
 
     test("compare serve publishes new image bytes with two outputs and opens only its returned URL", async () => {
         const fx = fixture();
         const board = comparison(fx);
+        const opened = captureOpenedUrls(fx);
         const first = run(fx, [...board.args, "--serve"], {});
-        expect(first.status, first.stderr).toBe(0);
-        const initial = first.stdout.trim().split("\n").map((line) => JSON.parse(line));
-        expect(initial).toHaveLength(2);
-        expect(initial[0]).toEqual({outputPath: board.output, variants: 3});
-        expect(initial[1]).toEqual({id: expect.stringMatching(/^b-\d{8}-\d{6}-[a-z0-9]+$/), url: expect.any(String), sourceDir: board.designDir});
+        const initial = publication(first, board);
         expect(first.stderr).toContain("DAEMON_STARTED");
         for (const marker of ["BOARD_PUBLISHED", "BOARD_URL", "SERVE_STARTED"]) {
             expect(first.stderr).toContain(marker);
         }
-        const before = await (await fetch(initial[1].url)).text();
+        const before = await (await fetch(initial.url)).text();
         expect(before).toContain(TINY_PNG.toString("base64"));
         // 追加尾随字节仍是有效 PNG，且能证明托管页面确实读取了新文件
         const updated = Buffer.concat([TINY_PNG, Buffer.from("next comparison")]);
         writeFileSync(board.images[0]!, updated);
         const next = run(fx, [...board.args, "--serve"], {});
-        expect(next.status, next.stderr).toBe(0);
-        const outputs = next.stdout.trim().split("\n").map((line) => JSON.parse(line));
-        expect(outputs).toHaveLength(2);
-        expect(outputs[1].id).not.toBe(initial[1].id);
+        const updatedBoard = publication(next, board);
+        expect(updatedBoard.id).not.toBe(initial.id);
         expect(next.stderr).toContain("DAEMON_ATTACHED");
-        expect((await fetch(initial[1].url)).status).toBe(404);
-        expect(await (await fetch(outputs[1].url)).text()).toContain(updated.toString("base64"));
+        expect((await fetch(initial.url)).status).toBe(404);
+        expect(await (await fetch(updatedBoard.url)).text()).toContain(updated.toString("base64"));
         const deadline = Date.now() + 2_000;
-        while ((!existsSync(board.opened) || readFileSync(board.opened, "utf8").trim().split("\n").length < 2) && Date.now() < deadline) {
+        while ((!existsSync(opened) || readFileSync(opened, "utf8").trim().split("\n").length < 2) && Date.now() < deadline) {
             await Bun.sleep(20);
         }
-        expect(readFileSync(board.opened, "utf8").trim().split("\n")).toEqual([initial[1].url, outputs[1].url]);
+        expect(readFileSync(opened, "utf8").trim().split("\n")).toEqual([initial.url, updatedBoard.url]);
     }, 20_000);
 
     test("compare serve reports a refused publication without success markers or opening a URL", async () => {
         const fx = fixture();
         const firstBoard = comparison(fx);
+        const openedFile = captureOpenedUrls(fx);
         const first = run(fx, [...firstBoard.args, "--serve"], {PARAX_DESIGN_DAEMON_MAX_BOARDS: "1"});
-        expect(first.status, first.stderr).toBe(0);
-        const published = JSON.parse(first.stdout.trim().split("\n")[1]!);
+        const published = publication(first, firstBoard);
         const deadline = Date.now() + 2_000;
-        while (!existsSync(firstBoard.opened) && Date.now() < deadline) {
+        while (!existsSync(openedFile) && Date.now() < deadline) {
             await Bun.sleep(20);
         }
-        const opened = readFileSync(firstBoard.opened, "utf8");
+        const opened = readFileSync(openedFile, "utf8");
         const secondBoard = comparison(fx, "settings");
         const failed = run(fx, [...secondBoard.args, "--serve"], {});
-        expect(failed.status).not.toBe(0);
+        expect(failed.status).toBe(1);
         expect(failed.stderr).toContain("HTTP 503");
         expect(failed.stdout.trim().split("\n")).toHaveLength(1);
         expect(JSON.parse(failed.stdout)).toEqual({outputPath: secondBoard.output, variants: 3});
         for (const marker of ["BOARD_PUBLISHED", "BOARD_URL", "SERVE_STARTED"]) {
             expect(failed.stderr).not.toContain(marker);
         }
-        expect(readFileSync(firstBoard.opened, "utf8")).toBe(opened);
+        expect(readFileSync(openedFile, "utf8")).toBe(opened);
         expect((await fetch(published.url)).status).toBe(200);
     }, 20_000);
 
@@ -281,7 +317,10 @@ describe("design artifact CLI", () => {
         const project = join(fx.stateRoot, "projects/owner-repo");
         expect(projectRows(project, "SELECT kind, meta_json FROM parax_designs")).toEqual([{kind: "approval", meta_json: JSON.stringify(written)}]);
         writeFileSync(input, JSON.stringify({...confirmed, approved_variant: "C", feedback: "Use the quieter confirmed layout."}));
-        expect(json(run(fx, ["approval", "write", board.designDir, input], {}))).toMatchObject({approved_variant: "C", feedback: "Use the quieter confirmed layout."});
+        const changed = json(run(fx, ["approval", "write", board.designDir, input], {}));
+        expect(changed).toMatchObject({approved_variant: "C", feedback: "Use the quieter confirmed layout."});
+        expect(json(run(fx, ["approval", "read", board.designDir], {}))).toEqual(changed);
+        expect(approvalImages(project)).toEqual([{rel_path: "designs/checkout-20260908/variant-C.png"}]);
         expect(readFileSync(board.images[2]!)).toEqual(TINY_PNG);
     });
 
@@ -295,23 +334,25 @@ describe("design artifact CLI", () => {
         const confirmed = {approved_variant: "A", feedback: "Keep the content order.", screen: "Checkout"};
         for (const invalid of [null, {...confirmed, extra: true}, {...confirmed, feedback: " "}, {...confirmed, screen: ""}, {...confirmed, approved_variant: "I"}]) {
             writeFileSync(input, JSON.stringify(invalid));
-            expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
+            expect(run(fx, ["approval", "write", board.designDir, input], {}).status).toBe(1);
             expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
         }
         writeFileSync(input, JSON.stringify(confirmed));
         const outside = join(fx.root, "approval.json");
         writeFileSync(outside, JSON.stringify(confirmed));
-        expect(run(fx, ["approval", "write", board.designDir, outside], {}).stderr).toContain("managed");
+        const unmanaged = run(fx, ["approval", "write", board.designDir, outside], {});
+        expect(unmanaged.status).toBe(1);
+        expect(unmanaged.stderr).toContain("managed");
         rmSync(board.images[0]!);
-        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
+        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).toBe(1);
         writeFileSync(board.images[0]!, "not an image");
-        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
+        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).toBe(1);
         writeFileSync(board.images[0]!, TINY_PNG);
         json(run(fx, ["approval", "write", board.designDir, input], {}));
         withProjectWrite(fx.stateRoot, "owner-repo", (db, id) => {
             db.run("UPDATE parax_designs SET meta_json = '{broken' WHERE project_id = ?", [id]);
         });
-        expect(run(fx, ["approval", "read", board.designDir], {}).status).not.toBe(0);
+        expect(run(fx, ["approval", "read", board.designDir], {}).status).toBe(1);
         expect(run(fx, ["approval", "write", board.designDir, input], {}).status).toBe(0);
         expect(json(run(fx, ["approval", "read", board.designDir], {}))).toMatchObject(confirmed);
     });
@@ -411,7 +452,6 @@ describe("design artifact CLI", () => {
 
     test("rejects invalid target and screenshot before requesting analysis", () => {
         const fx = fixture();
-        writeFileSync(fx.image, TINY_PNG);
         const bad = join(fx.root, "bad.png");
         writeFileSync(bad, "not an image");
         for (const [mockup, screenshot] of [[bad, fx.image], [fx.image, bad]] as const) {
@@ -432,9 +472,12 @@ describe("design artifact CLI", () => {
 
     test("always resolves the design system target from the project root", () => {
         const fx = fixture();
-        const result = json(run(fx, ["system", "check"], {}));
-
-        expect(result["target"]).toBe(join(fx.root, "DESIGN.md"));
+        const initialized = spawnSync("git", ["init", "-b", "main"], {cwd: fx.root, env: fx.env, encoding: "utf8"});
+        expect(initialized.status, initialized.stderr).toBe(0);
+        const root = join(fx.root, "src", "nested");
+        mkdirSync(root, {recursive: true});
+        const result = json(run({...fx, root}, ["system", "check"], {}));
+        expect(result.target).toBe(join(realpathSync(fx.root), "DESIGN.md"));
     });
 
     test("records confirmed taste reasons through approved and rejected commands", () => {
@@ -472,12 +515,14 @@ describe("design artifact CLI", () => {
             ["taste", "rejected", board.images[0]!, "--reason"],
             ["taste", "approved", board.images[0]!, "--reason", ""],
             ["taste", "rejected", board.images[0]!, "--other", "reason"],
-            ["taste", "approved", "variant-A.png"],
         ]) {
             const result = run(fx, args, {});
-            expect(result.status).not.toBe(0);
+            expect(result.status).toBe(2);
             expect(result.stdout).toBe("");
         }
+        const relative = run(fx, ["taste", "approved", "variant-A.png"], {});
+        expect(relative.status).toBe(1);
+        expect(relative.stdout).toBe("");
         expect(existsSync(join(fx.stateRoot, "parax.db"))).toBe(false);
     });
 
@@ -491,7 +536,7 @@ describe("design artifact CLI", () => {
         });
         const args = action === "show" ? ["taste", action] : ["taste", action, board.images[0]!];
         const result = run(fx, args, {});
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBe(1);
         expect(result.stdout).toBe("");
         expect(projectRows(project, "SELECT meta_json FROM parax_designs")).toEqual([{meta_json: "{broken"}]);
     });
@@ -511,7 +556,7 @@ describe("design artifact CLI", () => {
         withProjectWrite(fx.stateRoot, "owner-repo", (db, project, user) =>
             saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
         const check = json(run(fx, args, {}));
-        expect(check.conflicts).toEqual([expect.stringContaining('"Geist" was rejected with stored confidence 0.75')]);
+        expect(check.conflicts).toEqual(['fonts: "Geist" was rejected with stored confidence 0.75.']);
         expect(json(run(fx, ["taste", "show", "--reason", "fonts: Other"], {}))).toEqual({conflicts: []});
         expect(projectRows(join(fx.stateRoot, "projects", "owner-repo"), "SELECT meta_json FROM parax_designs"))
             .toEqual([{meta_json: JSON.stringify(meta)}]);
@@ -530,13 +575,14 @@ describe("design artifact CLI", () => {
             saveDesign(db, project, user, {kind: "taste", runKey: null, meta}));
         const result = run(fx, ["taste", "approved", board.images[2]!, "--reason", "fonts: GEIST"], {});
         const payload = json(result);
-        expect(result.stderr).toContain('"Geist" was rejected with stored confidence 0.75');
-        expect(payload.conflicts).toHaveLength(1);
+        const conflict = 'fonts: "Geist" was rejected with stored confidence 0.75. Both preferences are retained.';
+        expect(result.stderr).toBe(`NOTE: ${conflict}\n`);
+        expect(payload.conflicts).toEqual([conflict]);
         const shown = json(run(fx, ["taste", "show"], {}));
         const fonts = (shown.dimensions as {fonts: {approved: unknown[]; rejected: unknown[]}}).fonts;
-        expect(fonts.approved).toHaveLength(1);
-        expect(fonts.rejected).toHaveLength(1);
-        expect(shown.sessions).toHaveLength(4);
+        expect(fonts.approved).toEqual([expect.objectContaining({value: "GEIST", approved_count: 1, rejected_count: 0})]);
+        expect(fonts.rejected).toEqual([expect.objectContaining({value: "Geist", approved_count: 0, rejected_count: 3})]);
+        expect(shown.sessions).toEqual([...sessions, {ts: expect.any(String), action: "approved", variant: board.images[2], reason: "fonts: GEIST"}]);
     });
 
 });
