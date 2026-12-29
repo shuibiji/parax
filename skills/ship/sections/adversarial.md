@@ -325,7 +325,7 @@ report `source: unavailable` in the review output instead.
 
 ### Refresh learnings for the headline feature on this branch
 
-The top-of-skill learnings pull was keyed to "release ship" broadly. Before the
+The Step 8 learnings pull was keyed to "release ship" broadly. Before the
 VERSION/CHANGELOG step, re-pull learnings keyed to THIS branch's headline feature so
 any prior version-bump or CHANGELOG pitfalls for similar features surface.
 

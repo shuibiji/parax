@@ -4,31 +4,17 @@
 
 Set `PR_REPO` to the selected target repository. For GitLab API calls, use the actual source and target project IDs (`SOURCE_PROJECT_ID`, `TARGET_PROJECT_ID`) and set `GITLAB_HOST` to the host of the selected target. Query its open entries with `gh pr list --repo "$PR_REPO" --base <base> --head <branch-name> --state open --json number,url,title,headRepositoryOwner,headRepository` or `glab mr list --repo "$PR_REPO" --target-branch <base> --source-branch <branch-name> --output json`; select the exact source repository, source branch and target base. Keep the selected number or GitLab IID as `PR_ID`; bind update and readback to that entry. For a new entry, take its identity from the create receipt. Create only after a successful query yields no exact match. Report a failed query and stop the platform write. Keep partial receipts and retry only an unfinished action.
 
-If an **open** PR/MR already exists: **update** the PR body using
+1. Compose and inspect `TITLE_SUBJECT` as `<type>: <summary>` from the actual changes. Regenerate the complete body in `PR_BODY_FILE` from this run's test output, coverage audit and review results. Inspect both before sending.
+2. Only for an existing match, use the current `title` returned by `gh pr list` or `glab mr list`. If missing, read it from the selected entry with `gh pr view "$PR_ID" --repo "$PR_REPO" --json title -q .title` or `glab mr view "$PR_ID" --repo "$PR_REPO" -F json`. Reuse its subject without the old version only if it fits the format and accurately describes the changes.
+3. For both paths use `NEW_TITLE=$(bun "${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts" "$NEW_VERSION" "$TITLE_SUBJECT")`. Check the full title: `v<NEW_VERSION> <type>: <summary>`.
+4. For an existing entry, update the body with
 `gh pr edit "$PR_ID" --repo "$PR_REPO" --body-file "$PR_BODY_FILE"` (GitHub) or `glab api --hostname "$GITLAB_HOST" --method PUT "projects/$TARGET_PROJECT_ID/merge_requests/$PR_ID" --field "description=@$PR_BODY_FILE"` (GitLab).
-Always regenerate the PR body from scratch using this run's fresh results (test
-output, coverage audit, review findings, adversarial review). Never reuse stale PR
-body content from a prior run.
+   Only if the title differs, run `gh pr edit "$PR_ID" --repo "$PR_REPO" --title "$NEW_TITLE"` or `glab mr update "$PR_ID" --repo "$PR_REPO" -t "$NEW_TITLE"`.
+   Only for the GitHub `repository.pullRequest.projectCards` retirement error on update, use `repos/$PR_REPO/pulls/$PR_ID` via GitHub REST with identical content and permission.
+5. For a new entry, use the create command below with `NEW_TITLE` and the inspected body. Take `PR_ID` from the creation receipt. Never read or edit a nonexistent entry.
+6. **Self-check:** use one full platform readback of that exact entry to compare both title and body with the inspected values. For a title mismatch, retry the title edit once and verify again. Report any remaining mismatch and stop before Step 20. Retain partial receipts and resume only unfinished actions.
 
-**Always update the PR title to start with `v$NEW_VERSION`.** PR titles use the format
-`v<NEW_VERSION> <type>: <summary>` — version ALWAYS first, no exceptions, no "custom
-title kept intentionally" escape hatch. The shared helper `parax-pr-title-rewrite.ts`
-is the single source of truth for the rule.
-
-1. Read the current title: `CURRENT=$(gh pr view "$PR_ID" --repo "$PR_REPO" --json title -q .title)` (or
-   `glab mr view "$PR_ID" --repo "$PR_REPO" -F json | jq -r .title`).
-2. Compose the inspected `TITLE_SUBJECT` as `<type>: <summary>` from the actual changes. Reuse the existing subject without its version prefix if it already meets that format and describes the changes. For a new entry, compose it the same way. Apply the existing version helper to that subject:
-   `NEW_TITLE=$(bun "${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts" "$NEW_VERSION" "$TITLE_SUBJECT")`.
-3. If `NEW_TITLE` differs from `CURRENT`, run `gh pr edit "$PR_ID" --repo "$PR_REPO" --title "$NEW_TITLE"` (or
-   `glab mr update "$PR_ID" --repo "$PR_REPO" -t "$NEW_TITLE"`).
-4. **Self-check:** read the selected entry’s full title back and compare it with `NEW_TITLE`. If it differs, retry the title edit once; report a remaining mismatch and stop before recording delivery.
-
-This keeps the title truthful when Step 12's queue-drift detection rebumps a stale
-version, and forces the format on PRs that were created without it.
-
-Use the same composed and inspected title and body for both update and create. Only for the specific GitHub `repository.pullRequest.projectCards` retirement error on update, use the selected GitHub REST endpoint `repos/$PR_REPO/pulls/$PR_ID` with that identical content and permission. Read back both fields from that exact entry and compare with the complete inspected title and body before continuing to Step 20.
-
-If no PR/MR exists: create a pull request (GitHub) or merge request (GitLab) using
+Use the create commands below only for a new request on
 the platform and base branch selected in Step 1.
 
 The PR/MR body should contain these sections (omit a section entirely when its step
@@ -123,7 +109,6 @@ For managed `autopilot`, before each create or update, save all assumptions and 
 
 ```bash
 gh pr create --repo "$PR_REPO" --base <base> --title "$NEW_TITLE" --body-file "$PR_BODY_FILE"
-
 ```
 
 **If GitLab:**

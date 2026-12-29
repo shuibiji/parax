@@ -28,7 +28,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | Design HTML / Design Review | [Source Readers](design-html-doc.md#source-readers)、[Selected Reference Readers](design-review-doc.md#selected-reference-readers) | 严格读取选定成品或报告，源码和历史截图只是输入或线索 |
 | Implement | [Workflow Handoffs](implement-doc.md#workflow-handoffs) | 实际需求、代码及验证限制，本轮检查另取执行证据 |
 | Review | [QA Input](review-doc.md#qa) | 交准确 owner、run 和报告，消费者自行核对当前性 |
-| Ship | [Ship Test Plan Artifact](ship-doc.md#ship-test-plan-artifact)、[Shared QA Methodology](scripts/resolvers/gen-qa-methodology.md) | 消费 Ship 交付的四节清单；历史只报告结果只作辅助，Ship 自行执行有界验证 |
+| Ship | [Plan Verification](scripts/resolvers/gen-review-completion-audit.md)、[Ship Test Plan Artifact](ship-doc.md#ship-test-plan-artifact)、[Shared QA Methodology](scripts/resolvers/gen-qa-methodology.md) | Ship 在 Step 8.1 的 Plan Verification 内联使用只读检查；QA-only 消费 Ship 交付的四节清单；历史只报告结果只作辅助，Ship 自行执行有界验证 |
 
 ## Inputs and Outputs
 
@@ -69,7 +69,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
        ├─ 经验读取失败 → 报原错，保留此前成功结果，继续独立检查
        ├─ TODO check → 相关 open 项纳入实际检查，completed 作历史；missing 略过，读取失败只停待办依赖
        ├─ 指定 open run → 从该运行取原 Plan 来源；原值为 null 时按直接需求继续，不另发现 Plan。新检查允许独立继续时也用 null
-       ├─ 工程或 Ship 清单 → 沿用指定或交接的准确路径和适用的四节 reader 结果；发现时坏候选报原错并继续，其余无相关候选略过，选定必需清单失败停依赖
+       ├─ 工程或 Ship 清单 → 沿用指定或交接的清单 ID 和适用的四节 reader 结果；发现时坏候选报原错并继续，其余无相关候选略过，选定必需清单失败停依赖
        ├─ 新检查的 Plan 待选／测试清单多相关候选 → 按所属规则选择；未决定停选择依赖
        ├─ 准确 Plan → 使用本轮仍适用的完整快照、工程要求及对应独立 CASE；缺少所需输入才读
        │    ├─ CASE 记录和报告链接都无 → NOT_PROVIDED，继续已有要求
@@ -79,7 +79,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
        ├─ 所需正式结果未发布／材料坏或冲突／预期未定 → 停相关依赖并交所属方
        ├─ 设计系统真缺席 → 继续；无正式 CASE 且某屏缺 Plan 批准图 → 跳过正式比较，该屏视觉项记 UNVERIFIED；正式 CASE 缺必需映射 → 整组视觉比较记 UNVERIFIED。文字和行为仍可检查
        ├─ 选定成品／报告 → 严格读取，作为输入或线索
-       └─ 清单需修订 → 按generatedBy交工程评审或Ship；Ship先交接，明确完整调用后才取得实际新路径
+       └─ 清单需修订 → 按generatedBy交工程评审或Ship；Ship先交接，明确完整调用后才取得新清单 ID
   → Phase 1 Initialize：首次调用取 help；复用准确 open run 或有效列表，缺选择依据才 list/read
        ├─ 多个匹配候选尚未决定 → 只选择一次；列表或所需读取失败停依赖，不当空列表
        ├─ 同 owner、需求、Plan／CASE／Design、目标及版本、范围、基线和 checkout 均匹配 → 从原停点恢复，缺所需记录或报告内容时才读
@@ -158,12 +158,12 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 
 ## Inputs and Partial Upstream Work
 
-完整采用 [Consume the Inputs](qa-doc.md#consume-the-inputs) 的来源选择与语义消费规则；只报告权限按本合同执行。恢复指定 open run 时先用该运行记录中的准确 Plan 路径或 `null`；若只有 ID，按下文 Phase 1 的首次调用规则读取该 ID 的记录。再补本次缺少的输入，原为 `null` 的运行不另发现 Plan。新检查按下表在初始化前选择来源。
+完整采用 [Consume the Inputs](qa-doc.md#consume-the-inputs) 的来源选择与语义消费规则；只报告权限按本合同执行。恢复指定 open run 时先用该运行记录中的准确 Plan 引用或 `null`；若只有 ID，按下文 Phase 1 的首次调用规则读取该 ID 的记录。再补本次缺少的输入，原为 `null` 的运行不另发现 Plan。新检查按下表在初始化前选择来源。
 
 | Input state | Handling and consumption |
 |---|---|
 | 公共选择结果允许独立继续 | 使用既有 planPath=null，从明确需求设计真实断言，保留真实缺席或错误说明 |
-| 需要选择 Plan | 沿用已选准确路径和仍适用的完整快照，缺所需快照时严格读取；其余选择、相关性和失败出口沿 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) |
+| 需要选择 Plan | 沿用已选准确引用和仍适用的完整快照，缺所需快照时严格读取；其余选择、相关性和失败出口沿 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) |
 | 准确 Plan／只有部分评审 | 使用本次完整九字段正式快照，缺少时才读；核对适用需求、验收、工程约束及两类失败模式；任务列表仅供定位 |
 | 可选上游没有做／真正缺少产物 | 从已有 Plan 或直接需求继续，说明本次证据和覆盖限制 |
 | 必需预期未定／选定材料损坏或冲突／正式结果未发布 | 停止依赖该输入的检查，报告准确问题，不自行换源或当作缺席 |
@@ -249,20 +249,20 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | 测试基础存在／命令不明／没有框架 | 沿用只读检查／确认／报告并推荐 QA | 读实际配置和测试，检查命令副作用 | 不安装或改配置，执行受阻为 UNVERIFIED |
 | 经验查询失败／TODO missing 或错误 | 保留成功经验并继续／略过／报错只停待办依赖 | 相关 open 项进入检查，使用有效 check 返回 | 不当空历史，TODO 只读 |
 | 无 Plan／部分上游／真缺席 | 从直接需求或已有正式材料检查 | null 分支或完整 strict read | 不强制补跑上游，不伪造覆盖 |
-| Plan 待选／清单多候选 | 按所属规则准确选择 | 显式或携带路径优先，清单核对内容 | 未决定停选择，不以 mtime 代选 |
+| Plan 待选／清单多候选 | 按所属规则准确选择 | 显式或携带的 Plan 引用、清单 ID 优先，清单核对内容 | 未决定停选择，不以 mtime 代选 |
 | 坏材料／冲突／必需预期未定／未发布 | 停相关依赖，交所属方 | 准确输入、错误和停点 | 不换源或当缺席，返回后重读，变化新建 |
 | CASE 记录与报告链接均缺席／存在／错链、引用目标丢失或校验失败 | 真缺席记 NOT_PROVIDED；有效时完整读取；错误时 `init` 报原错，不创建正式运行目录 | 按所选 Plan 核对记录、报告链接和完整批准图 | 有效 CASE 的每个 Then 对应实际断言；建档失败时只报告无需正式运行目录的独立检查结果 |
 | 工程或 Ship 清单缺席／可选候选出错／必需来源出错 | 继续／报错再看其余／停相关依赖 | 沿用指定或交接的四节 reader 结果，没有已选来源时才发现并按内容核对 | 不代写，不把清单当执行结果 |
-| 工程或Ship测试清单需修订 | 按准确来源交实际生产者 | 工程来源交工程评审；Ship来源只先交接，另有明确请求才运行完整Ship | 准确新路径返回后核对输入，清单纠错不授权完整发布 |
+| 工程或Ship测试清单需修订 | 按准确来源交实际生产者 | 工程来源交工程评审；Ship来源只先交接，另有明确请求才运行完整Ship | 新清单 ID 返回后核对输入，清单纠错不授权完整发布 |
 | 设计缺席／缺图／选定成品或报告 | 继续适用检查／无正式 CASE 时跳过正式比较，缺图屏视觉项记 UNVERIFIED；正式 CASE 缺必需映射时整组记 UNVERIFIED；文字与行为继续／严格读取 | consumer 与所属 reader | 历史图片和源码不当本轮运行证据 |
-| 已选 open／有列表／无列表 | 指定 open run 先取原 Plan 路径或 null，再补缺少的输入；沿用本次有效选择和记录，缺有效列表才 list；多个匹配但未定才选 | 同 owner、需求、Plan／CASE／Design、目标及版本、基线、范围和 checkout 一致，首个未完步骤续做 | 不重放已完成步骤 |
+| 已选 open／有列表／无列表 | 指定 open run 先取原 Plan 引用或 null，再补缺少的输入；沿用本次有效选择和记录，缺有效列表才 list；多个匹配但未定才选 | 同 owner、需求、Plan／CASE／Design、目标及版本、基线、范围和 checkout 一致，首个未完步骤续做 | 不重放已完成步骤 |
 | 已封存仅余收尾／要检查新输入、变化的 checkout 或其他 owner | 直接续未完成消费／新建本 owner 运行 | 不混用旧身份或证据 | 旧记录保留 |
 | init 结果未明／初次报告尚未写或未保存／恢复需用的原报告坏或丢失 | 依赖身份时先按原输入核实／确认已建且未执行才原处补建／停依赖 | 使用 init.runDir、init.run.runId；确认未创建才重试 init | 不覆盖旧报告或另建运行掩盖错误 |
 | 认证可达／受阻 | 真实会话／用户接管 | handoff/resume 及实际落点 | 无凭证泄露或假可达 |
 | 断言成立／失败／执行受阻／不适用 | 保留四种实际状态 | 对应 executor、record 与断言 | 业务结果取自实际断言，依赖失败不制造产品 FAIL |
 | Full 逐页检查／Quick／不适用或受阻 | 完整实际操作／核心冒烟／说明范围和限制 | 承接 QA Page Exploration Checklist 的全部适用项及表单、导航边界 | 不扩大目标许可，受阻不冒充边界覆盖 |
 | 页面实际交互／console 读取失败 | 每次之后检查／保留诊断 | 保存新增错误与动作 | 另查 console 中的 JS 错误，读失败不当空 |
-| 初始页面／逐页检查／截图展示受阻 | Orient 和 Explore 实际采集，逐张展示／说明限制 | 初始图及各检查页面图片保存为本轮证据，真实 viewport，Read 全部响应式输出 | 无发现也采集，采集或读取失败按证据规则处理，不漏图、不只列路径 |
+| 初始页面／逐页检查／截图展示受阻 | Orient 和 Explore 实际采集，逐张展示／说明限制 | 初始图及各检查页面图片保存为本轮证据，真实 viewport，查看全部响应式输出 | 无发现也采集，采集或读取失败按证据规则处理，不漏图、不只列路径 |
 | 适用框架／未识别或不适用／受阻 | 完整专项检查／通用检查并说明范围／保留未验证原因 | 按 QA Framework Checks 承接四类框架全部适用项 | 保持实际目标、权限和性能预算，无凭空专项通过 |
 | 正式 visual／无正式 CASE 或无必需映射／缺必需映射 | 按整组比对／略过正式比较／整组未验证 | 准确 CASE 状态、映射、本轮截图和 viewport；保留实际 0/2/3 | 不另交子集，普通观察照常，展示失败不改已得结果 |
 | 工具启动或传输失败／初次出现产品异常 | 工具按公共重试规则，已执行不重发；初次证据先保存再在已有许可内确认 | 结果未明先核实；只对确认未执行且仍获准的工具动作重试 | 业务 FAIL 不改成工具失败 |
@@ -285,7 +285,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | BASE_BRANCH_DETECT | 前言后、实际差异前 | [Base Branch](scripts/resolvers/gen-base-branch-detect.md) |
 | SECTION_INDEX:qa-only / SECTION | 基线后展示；准备和执行触发点完整读取 | [Sections](scripts/resolvers/gen-sections.md)，沿 intake、execute-and-report 两段 |
 | PRIOR_LEARNINGS | Browser 与已有测试准备后、输入及初测前 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) |
-| PLAN_SELECTION_POLICY:standalone | 完整输入消费时沿用已定来源；仅未选定时选择 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) |
+| PLAN_SELECTION_POLICY:standalone | 指定 open run 沿用原 Plan 或 null；新检查未选来源或用户明确要求重选时才选择 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) |
 | DESIGN_SYSTEM_POLICY:consumer | 适用设计输入准备 | [Design System](scripts/resolvers/gen-design-system-policy.md) |
 | TODOS_POLICY:read | 准备时用相关 open 项确定实际要检查的行为 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) |
 | QA_METHODOLOGY:baseline | 完整输入确定后，创建或恢复运行并执行 | [QA Methodology](scripts/resolvers/gen-qa-methodology.md) |
@@ -293,7 +293,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 
 主模板保持薄入口与完整阶段顺序。intake 承载范围、只读准备和上游输入；execute-and-report 完整承接六阶段、逐次 console、全部截图展示、报告和收尾。Claude 按触发点读取完整生成分段，其他宿主内联同源正文；前言和生成器内部沿独立合同。
 
-Frontmatter 保留 qa-only、tier 2 和现有版本归属，描述只报告的真实四类边界。使用 Bash、Read、Write、AskUserQuestion；WebSearch 仅用于获准检查所需的公开资料，不据此增加安装、修复或认证动作。工具缺失按实际依赖说明限制。各宿主由既有主构建器生成，分段实际执行情况在收尾核对。
+Frontmatter 保留 qa-only、tier 2 和现有版本归属，描述只报告的真实四类边界。Claude 保留 `allowed-tools` 中的 Bash、Read、Write、AskUserQuestion 和 WebSearch；Codex 和 AGY 按各自的字段白名单生成，不带 `allowed-tools`。网页搜索仅用于获准检查所需的公开资料，不据此增加安装、修复或认证动作。工具缺失按实际依赖说明限制。各宿主由既有主构建器生成，分段实际执行情况在收尾核对。
 
 ## Verification
 
@@ -305,7 +305,7 @@ Frontmatter 保留 qa-only、tier 2 和现有版本归属，描述只报告的�
 | 正文、图、表 | 每个分支的处理、执行和失败出口一致；方案引用落实为完整业务正文 |
 | 只报告与目标副作用 | 已有 dirty checkout 保留，源码/配置/测试/文档/TODO/Git 不变；目标和 checkout 全程只读，需写目标的检查交 `/parax-qa` 或记 UNVERIFIED |
 | 上游组合 | 无 Plan、只有 Plan、部分评审、CASE 存在但未收尾、真缺席、错链、坏 reader、缺图、测试清单歧义、所需产物未发布 |
-| 实际执行 | 四种边界及混合范围，准确断言、状态、认证与依赖失败；Orient 采集初始图、Explore 各检查页面无发现也取图，完整逐页实际操作、表单/导航边界、响应式/认证及框架专项，不适用或受阻说明限制；所有阶段逐次 console、全部截图 Read 展示 |
+| 实际执行 | 四种边界及混合范围，准确断言、状态、认证与依赖失败；Orient 采集初始图、Explore 各检查页面无发现也取图，完整逐页实际操作、表单/导航边界、响应式/认证及框架专项，不适用或受阻说明限制；所有阶段逐次 console、逐张查看并展示全部截图 |
 | 复现与报告 | 初次更新已保存再按许可确认一次；未再现或受阻时保留原 FAIL 和证据，同一问题只计一次；写入沿用回执，恢复或展示缺正文才读 |
 | 恢复与保存失败 | 沿用准确 open 及其所需输入；新目标或基线按新检查建 run。创建、保存或封存结果未明且后续需用时才核实；写前被拒直接保留诊断，已执行动作不重放 |
 | 只报告收尾 | 按实际可算分项和严重程度汇总，在同一报告保留评分变化；实际封存并取得 currentness 后沿用 Ledger 回执。封存后续做不重启检查、不改项目文件 |

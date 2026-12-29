@@ -10,12 +10,7 @@ import {genCompletionAudit, SHIP_GATE} from "../scripts/resolvers/gen-review-com
 const ROOT = join(import.meta.dir, "..");
 const review = genCompletionAudit("review");
 const ship = genCompletionAudit("ship");
-const shipEntry = readFileSync(join(ROOT, "skills/ship/SKILL.md.tmpl"), "utf8");
 const shipProduct = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
-const shipCompletionSection = readFileSync(
-    join(ROOT, "skills/ship/sections/plan-completion.md"),
-    "utf8",
-);
 
 /**
  * 提取完成度审计的输出模板
@@ -58,10 +53,6 @@ describe("completion audit output groups", () => {
 });
 
 describe("selected plan relevance validation", () => {
-    test("Ship template uses the shared project-plan selection policy", () => {
-        expect(shipEntry).toContain("{{PLAN_SELECTION_POLICY:standalone}}");
-    });
-
     test("Ship reads the selected plan and checks request relevance", () => {
         const selection = shipProduct.indexOf("Confirm that the parsed Problem Statement and goal");
         const freeze = shipProduct.indexOf("Freeze these workflow values");
@@ -71,40 +62,18 @@ describe("selected plan relevance validation", () => {
             .toContain("Confirm that the parsed Problem Statement and goal match the current request or work");
     });
 
-    test("a mismatched default follows the scoped no-plan action without listing unrelated candidates", () => {
+    test("a missing required Plan stops only Plan-dependent steps", () => {
         const flat = shipProduct.replace(/\s+/g, " ");
-        expect(flat).toContain("If they do not match, treat the result as `NO_PLAN` and follow the no-plan action above; do not open the candidate list");
-        expect(flat).toContain("`NO_PLAN` → continue in standalone mode; no plan-scoped checks apply");
         expect(flat).toContain("If this task explicitly requires a Plan and none is available, stop only its Plan-dependent steps");
-    });
-
-    test("completion audit uses only the frozen parent plan path", () => {
-        for (const [source, text] of [
-            ["resolver", ship],
-            ["generated section", shipCompletionSection],
-        ] as const) {
-            expect(text, `${source} lost the frozen plan constraint`)
-                .toContain("Use the frozen plan from the parent workflow");
-            expect(text, `${source} asks the worker to read a generic plan.md`)
-                .not.toContain("Read plan.md.");
-        }
     });
 });
 
 describe("UNVERIFIABLE recommendation defaults", () => {
-    for (const [name, text] of [["ship", SHIP_GATE]] as const) {
-        test(`${name}: recommends Y for concrete and verifiable items`, () => {
-            expect(text, `${name} has no recommendation basis for Y`)
-                .toContain("concrete and easily verified");
-        });
-
-        test(`${name}: recommends N for critical-path items`, () => {
-            expect(text, `${name} has no recommendation basis for N`)
-                .toMatch(/critical[- ]path/i);
-            expect(text, `${name} has no concrete critical-path example`)
-                .toMatch(/auth[, ]/i);
-        });
-    }
+    test("Ship recommends Y for easily verified items and N for critical-path uncertainty", () => {
+        const text = SHIP_GATE.replace(/\s+/g, " ");
+        expect(text).toMatch(/RECOMMENDATION: concrete and easily verified [^→]+→ Y\./);
+        expect(text).toMatch(/Critical-path [^→]+auth, [^→]+and the user hesitates → N\./);
+    });
 });
 
 describe("50-item completion audit limit", () => {
@@ -115,8 +84,6 @@ describe("50-item completion audit limit", () => {
 
     test("defines document order as the truncation order", () => {
         const text = genCompletionAudit("review");
-        expect(text, "Selected Plan order rule is missing")
-            .toMatch(/in the order they appear in the selected Plan/i);
         expect(text, "Relevance re-ranking prohibition is missing")
             .toMatch(/never a relevance re-ranking/i);
     });

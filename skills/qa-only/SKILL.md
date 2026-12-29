@@ -420,4 +420,4 @@ Show the complete report and the exact run, owner, evidence, inputs, target and 
 
 ## Section self-check (before you finish)
 
-Confirm the sections named by the Section index were read at their triggers and applied. If one was missed, read it and complete only the missing work; never replay a completed action.
+Confirm each applicable section was used at its trigger (read the pointed-to file on Claude; use the inline text on Codex and AGY). If one was missed, read it and complete only the missing work; never replay a completed action.

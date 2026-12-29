@@ -221,7 +221,7 @@ describe("generated Bash execution", () => {
         // 只按生成顺序收集命令，每个命令块由独立用例执行
         const blocks = PHASES.flatMap((skill) => bashBlocks(skill).flatMap((block, index) => {
             const snapshot = /^PLAN_SNAPSHOT=\$\(bun [^\n]+\\\n  read-published "\$PLAN_FILE"\)/.test(block);
-            const caseRead = block.startsWith("printf") && block.includes("const {readPlanCase}");
+            const caseRead = block.startsWith("printf") && block.includes("const {readPlanCase");
             const recovery = isRecoveryCommand(block);
             const local = recovery || caseRead || snapshot || block.trim() === 'bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"';
             if (!local && PLACEHOLDER.test(block)) {

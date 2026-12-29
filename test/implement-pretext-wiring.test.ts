@@ -11,7 +11,7 @@ const CLI = join(ROOT, "bin", "parax-pretext-install.ts");
 const roots: string[] = [];
 
 /**
- * 构造含目标包与另一版本相同的依赖的锁文件
+ * 按指定的 Pretext 版本构造各包管理器的锁文件
  * @param manager 包管理器
  * @param version 目标包的锁定版本
  */
@@ -118,12 +118,12 @@ describe("Implement Pretext dependency handoff", () => {
             const result = run(fx);
             expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
             expect(JSON.parse(readFileSync(fx.log, "utf8"))).toEqual(expected);
-            const pkg = JSON.parse(readFileSync(join(fx.project, "package.json"), "utf8"));
-            expect(pkg.dependencies["@chenglou/pretext"]).toBe("0.0.8");
             expect(JSON.parse(result.stdout)).toMatchObject({changed: true, manager, version: "0.0.8"});
+            rmSync(fx.log);
             const again = run(fx);
             expect(again.exitCode, again.stderr).toBe(0);
             expect(JSON.parse(again.stdout).changed).toBe(false);
+            expect(existsSync(fx.log)).toBe(false);
         });
         if (manager !== "npm") {
             test(`${manager} repairs the target entry despite another package at the pinned version`, () => {
@@ -219,11 +219,9 @@ process.exit(result.status ?? 1);`);
         };
         const options = {cwd: fx.project, env, stdout: "pipe", stderr: "pipe"} as const;
         const path = join(fx.project, fx.lockName);
-        let lock: string | undefined;
         if (state !== "no lock") {
             const prepare = Bun.spawnSync(["npm", "install", "--package-lock-only", "--ignore-scripts"], options);
             expect(prepare.exitCode, prepare.stderr.toString()).toBe(0);
-            lock = readFileSync(path, "utf8");
         }
         if (state === "unpinned manifest") {
             writeFileSync(join(fx.project, "package.json"), JSON.stringify({name: "fixture", private: true, workspaces: ["packages/*"]}));
@@ -246,11 +244,9 @@ process.exit(result.status ?? 1);`);
         expect(loaded.exitCode, loaded.stderr.toString()).toBe(0);
         expect(loaded.stdout.toString().trim()).toBe("true");
         expect(JSON.parse(install.stdout.toString())).toMatchObject({changed: true, manager: "npm"});
-        const saved = readFileSync(path, "utf8");
-        expect(JSON.parse(saved).packages[""].dependencies["@chenglou/pretext"]).toBe("0.0.8");
-        if (lock !== undefined) {
-            expect(saved).toBe(lock);
-        }
+        const packages = JSON.parse(readFileSync(path, "utf8")).packages;
+        expect(packages[""].dependencies["@chenglou/pretext"]).toBe("0.0.8");
+        expect(packages["packages/pretext"].version).toBe("0.0.8");
     });
 
     test("npm repairs the Pretext lock entry when another package has the required version", () => {
@@ -280,7 +276,10 @@ process.exit(result.status ?? 1);`);
         const options = {cwd: fx.project, env, stdout: "pipe", stderr: "pipe"} as const;
         const prepare = Bun.spawnSync(["npm", "install", "--ignore-scripts"], options);
         expect(prepare.exitCode, prepare.stderr.toString()).toBe(0);
-        expect(JSON.parse(readFileSync(lockPath, "utf8")).packages.pretext.version).toBe("0.0.7");
+        const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+        expect(lock.packages.pretext.version).toBe("0.0.7");
+        lock.packages[""].dependencies["@chenglou/pretext"] = "0.0.8";
+        writeFileSync(lockPath, JSON.stringify(lock));
         localManifest.version = "0.0.8";
         owner.dependencies["@chenglou/pretext"] = "0.0.8";
         writeFileSync(join(local, "package.json"), JSON.stringify(localManifest));

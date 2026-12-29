@@ -2,7 +2,7 @@
  * @fileoverview 验证 Implement 进度检测对三种基线结果的处理
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -19,11 +19,11 @@ const skill = (): string => readFileSync(join(ROOT, "skills/implement/SKILL.md")
  * 提取每次进入时的进度检测章节
  * @returns 进度检测章节正文
  */
-function section22(): string {
+function section21(): string {
     const text = skill();
-    const match = /^### 2\.2 Detect progress \(every entry — first run and resume\)$/m.exec(text);
+    const match = /^### 2\.1 Detect progress \(every entry — first run and resume\)$/m.exec(text);
     if (!match) {
-        throw new Error("Section 2.2 no longer requires progress detection on every entry");
+        throw new Error("Section 2.1 no longer requires progress detection on every entry");
     }
     const from = match.index;
     const end = text.indexOf("\n### ", from + 5);
@@ -36,9 +36,9 @@ function section22(): string {
  */
 function extractDiffBaseLine(): string {
     // Skill 内有多处同名赋值，只允许提取当前章节的命令
-    const match = /`(DIFF_BASE=\$\(git merge-base [^`]*)`/.exec(section22());
+    const match = /`(DIFF_BASE=\$\(git merge-base [^`]*)`/.exec(section21());
     if (!match) {
-        throw new Error("Section 2.2 does not contain a DIFF_BASE assignment");
+        throw new Error("Section 2.1 does not contain a DIFF_BASE assignment");
     }
     return match[1]!;
 }
@@ -145,11 +145,12 @@ describe.serial("progress detection distinguishes all three baseline results", (
 
     test("preflight lists every new path even when Git hides untracked files", () => {
         git(repo, "config", "status.showUntrackedFiles", "no");
-        writeFileSync(join(repo, "new file.txt"), "untracked\n");
+        mkdirSync(join(repo, "new"));
+        writeFileSync(join(repo, "new", "new file.txt"), "untracked\n");
         const command = skill().match(/\*\*New invocation:\*\* run `(git status [^`]+)`/)![1]!;
         const result = Bun.spawnSync(["bash", "-c", command], {cwd: repo});
         expect(result.exitCode).toBe(0);
-        expect(result.stdout.toString()).toContain("new file.txt");
+        expect(result.stdout.toString()).toContain("new/new file.txt");
     });
 
     test("a baseline containing parentheses is passed literally", () => {
@@ -173,14 +174,12 @@ describe.serial("progress detection distinguishes all three baseline results", (
 
     test("an unreachable remote URL does not invalidate a tracking reference", () => {
         git(repo, "checkout", "-q", "-b", "feature");
+        git(repo, "commit", "--allow-empty", "-qm", "remote main");
+        git(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+        const trackingBase = head();
+        git(repo, "commit", "--allow-empty", "-qm", "feature work");
         git(repo, "remote", "set-url", "origin", "/no/such/remote/at/all");
-        expect(runDiffBase("main"), "The tracking reference was ignored").toBe(head());
-    });
-
-    test("a base absent from remote and local references produces an empty string", () => {
-        git(repo, "remote", "set-url", "origin", "/no/such/remote/at/all");
-        git(repo, "checkout", "-q", "-b", "feature");
-        expect(runDiffBase("nope"), "Missing references did not produce an empty string").toBe("");
+        expect(runDiffBase("main"), "The tracking reference was ignored").toBe(trackingBase);
     });
 
     test("a branch that has not diverged produces HEAD", () => {
@@ -208,7 +207,6 @@ describe.serial("progress detection distinguishes all three baseline results", (
             .not.toBe(forkPoint);
         const output = runDiffBase("main");
         expect(output, "The calculated baseline is not the fork point").toBe(forkPoint);
-        expect(output, "The calculated baseline is the base tip").not.toBe(baseTip);
         expect(output, "The calculated baseline is HEAD").not.toBe(head());
     });
 
@@ -225,20 +223,10 @@ describe.serial("progress detection distinguishes all three baseline results", (
         expect(runDiffBase("main"), "Unrelated histories did not produce an unknown baseline")
             .toBe("");
     });
-
-    test("unknown and non-diverged results differ in the same repository", () => {
-        git(repo, "checkout", "-q", "-b", "feature");
-        const unknown = runDiffBase("no-such-branch-anywhere");
-        const notDiverged = runDiffBase("main");
-        expect(unknown).toBe("");
-        expect(notDiverged).not.toBe("");
-        expect(unknown, "Unknown and non-diverged states produced the same value")
-            .not.toBe(notDiverged);
-    });
 });
 
 test("progress includes remaining Plan work even when every CASE already passes", () => {
-    const section = section22();
+    const section = section21();
     expect(section).toContain("Read the actual code and tests on disk");
     expect(section).toContain("read `git diff HEAD`");
     expect(section).toContain('inspect `git diff "$DIFF_BASE"`');

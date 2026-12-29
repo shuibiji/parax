@@ -30,10 +30,10 @@ describe("review noise controls", () => {
         expect(gate).toBeGreaterThan(0);
         expect(format).toBeGreaterThan(gate);
         expect(calibration.slice(gate, format)).toMatch(/confidence to 4\s*\(suppressed from main report, goes to appendix only\)/);
-        expect(calibration.slice(gate, format)).toContain("speculative confidence 7+");
+        expect(calibration.slice(gate, format)).toContain("Do not work around this by inventing speculative confidence 7+.");
     });
 
-    test("keeps each suppression condition and its counterexample in the generated block", () => {
+    test("keeps five suppression conditions and the shared reporting exception", () => {
         const items = suppressions.split("\n- ").slice(1);
         for (const [pattern, condition] of [
             ['**"This assertion', "already covers"], ["**Consistency-only", "no behavioural difference"],
@@ -44,25 +44,44 @@ describe("review noise controls", () => {
             expect(item, pattern).toContain(condition);
         }
         const exception = suppressions.slice(suppressions.lastIndexOf("\n\n")).replace(/\s+/g, " ");
-        expect(exception).toMatch(/fails that condition.*reachable.*report it/);
+        expect(exception).toContain("When an instance fails that condition");
+        expect(exception).toContain("the edge case IS reachable on some path");
+        expect(exception).toContain("it is not a suppression: report it, and say what makes this instance different.");
     });
 });
 
 /**
- * 从主模板生成 Codex 使用的完整技能正文
+ * 生成外部宿主的完整正文，按文件顺序拼接 AGY 分段
+ * @param host 目标宿主
  * @param skill 技能目录名
  */
-function codexProduct(skill: string): string {
-    return buildExternalSkill(getHostConfig("codex"), skill, join(ROOT, "skills", skill, "SKILL.md.tmpl"), ROOT).files[0]!.content;
+function externalProduct(host: "codex" | "agy", skill: string): string {
+    const keys = ["PARAX_AGY_INSTALL_RUNTIME_ROOT", "PARAX_AGY_INSTALL_SKILLS_ROOT"];
+    const original = {...process.env};
+    try {
+        for (const key of keys) {
+            delete process.env[key];
+        }
+        const {files} = buildExternalSkill(getHostConfig(host), skill, join(ROOT, "skills", skill, "SKILL.md.tmpl"), ROOT);
+        const parts = files.filter(file => /\/references\/part-\d+\.md$/.test(file.rel));
+        return parts.length ? parts.sort((a, b) => a.rel.localeCompare(b.rel)).map(file => file.content).join("")
+            : files.find(file => file.rel.endsWith("/SKILL.md"))!.content;
+    } finally {
+        for (const key of keys) {
+            if (original[key] !== undefined) {
+                process.env[key] = original[key];
+            }
+        }
+    }
 }
 
-describe.each(["claude", "codex"])("%s suppression and calibration ordering", (host) => {
+describe.each(["claude", "codex", "agy"] as const)("%s suppression and calibration ordering", (host) => {
     const heading = suppressions.split("\n")[0]!;
 
-    const block = host === "codex" ? applyPathRewrites(suppressions, getHostConfig("codex")) : suppressions;
+    const block = host === "claude" ? suppressions : applyPathRewrites(suppressions, getHostConfig(host));
 
     test("review orders suppressions and calibration before Fix-First", () => {
-        const text = host === "codex" ? codexProduct("review") : read("skills/review/SKILL.md");
+        const text = host !== "claude" ? externalProduct(host, "review") : read("skills/review/SKILL.md");
         const suppression = text.indexOf(block);
         const step21 = text.indexOf("### 2.1 Requirement and CASE compliance");
         const confidence = text.indexOf("## Confidence Calibration");
@@ -81,7 +100,7 @@ describe.each(["claude", "codex"])("%s suppression and calibration ordering", (h
     });
 
     test("ship orders suppressions and calibration before finding classification", () => {
-        const text = host === "codex" ? codexProduct("ship") : read("skills/ship/sections/pre-merge-review.md");
+        const text = host !== "claude" ? externalProduct(host, "ship") : read("skills/ship/sections/pre-merge-review.md");
         const suppression = text.indexOf(block);
         const step4 = text.indexOf("4. Apply the review checklist in two passes:");
         const confidence = text.indexOf("## Confidence Calibration");
@@ -100,7 +119,7 @@ describe.each(["claude", "codex"])("%s suppression and calibration ordering", (h
     });
 
     test("keeps suppressions out of Implement", () => {
-        const text = host === "codex" ? codexProduct("implement") : read("skills/implement/SKILL.md");
+        const text = host !== "claude" ? externalProduct(host, "implement") : read("skills/implement/SKILL.md");
         expect(text, "Implement must not contain review suppressions")
             .not.toContain(heading);
     });

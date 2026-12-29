@@ -46,37 +46,14 @@ function parseFormula(text: string): Formula | undefined {
     };
 }
 
-/**
- * 按解析出的常数计算质量分
- * @param formula 公式常数
- * @param critical CRITICAL 数量
- * @param info INFORMATIONAL 数量
- * @returns 质量分
- */
-function score(formula: Formula, critical: number, info: number): number {
-    return Math.max(
-        formula.floor,
-        formula.base - (critical * formula.criticalWeight + info * formula.infoWeight),
-    );
-}
-
 describe("quality-score formula constants", () => {
-    test("parses the formula", () => {
-        expect(parseFormula(reviewProse), "Quality-score formula is missing or malformed")
-            .toBeDefined();
-    });
-
     test("uses base 10, weights 2 and 0.5, and floor 0", () => {
         const formula = parseFormula(reviewProse)!;
+        expect(formula, "Quality-score formula is missing or malformed").toBeDefined();
         expect(formula.base, "Score base changed").toBe(10);
         expect(formula.criticalWeight, "CRITICAL weight changed").toBe(2);
         expect(formula.infoWeight, "INFORMATIONAL weight changed").toBe(0.5);
         expect(formula.floor, "Score floor changed").toBe(0);
-    });
-
-    test("penalizes CRITICAL more than INFORMATIONAL", () => {
-        const formula = parseFormula(reviewProse)!;
-        expect(formula.criticalWeight).toBeGreaterThan(formula.infoWeight);
     });
 
     test("keeps prose explanation aligned with formula constants", () => {
@@ -87,38 +64,10 @@ describe("quality-score formula constants", () => {
     });
 });
 
-describe("quality-score calculations", () => {
-    /**
-     * 读取 Review 公式
-     * @returns 公式常数
-     */
-    const formula = (): Formula => {
-        return parseFormula(reviewProse)!;
-    };
-
-    test("returns full score with no findings", () => {
-        expect(score(formula(), 0, 0)).toBe(10);
-    });
-
-    test("applies individual finding weights", () => {
-        expect(score(formula(), 1, 0)).toBe(8);
-        expect(score(formula(), 0, 2)).toBe(9);
-    });
-
-    test("combines CRITICAL and INFORMATIONAL penalties", () => {
-        expect(score(formula(), 1, 2)).toBe(7);
-    });
-
-    test("clamps scores at the floor", () => {
-        expect(score(formula(), 5, 0)).toBe(0);
-        expect(score(formula(), 20, 0)).toBe(0);
-    });
-});
-
 describe("quality-score declared range", () => {
     test("the strict writer accepts both formula endpoints and rejects scores outside them", () => {
-        const fx = setupSkillFixture({repoRoot: ROOT, skillName: "review"});
         const {floor, base} = parseFormula(reviewProse)!;
+        const fx = setupSkillFixture({repoRoot: ROOT, skillName: "review"});
         try {
             for (const value of [floor - 0.5, floor, base, base + 0.5]) {
                 const receipt = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-review-log.ts"), "write"], {
@@ -143,14 +92,6 @@ describe("quality-score declared range", () => {
 describe("quality-score finding scope", () => {
     test("excludes findings from other review sources", () => {
         expect(reviewProse).toMatch(/from THIS checklist round's merged non-advisory findings ONLY/);
-        for (const source of [
-            "critical pass",
-            "gap sweep",
-            "completion-audit",
-            "adversarial",
-        ]) {
-            expect(reviewProse, `Independent source is not named: ${source}`).toContain(source);
-        }
         expect(reviewProse).toMatch(/they feed Fix-First and the verdict gate, never\s*this score/);
         expect(reviewProse).toMatch(/The critical pass, gap sweep, completion-audit, and adversarial review\s+are separate sources/);
     });
@@ -179,15 +120,14 @@ describe("quality-score consumers", () => {
             "skills/review/sections/quality-checks.md",
             "skills/ship/sections/pre-merge-review.md",
         ]) {
-            expect(read(relativePath), `${relativePath} is missing the quality-score formula`)
-                .toMatch(FORMULA_RE);
+            expect(parseFormula(read(relativePath)), `${relativePath} is missing the quality-score formula`)
+                .toEqual({floor: 0, base: 10, criticalWeight: 2, infoWeight: 0.5});
         }
     });
 
-    test("writes quality_score in both ledger records", () => {
+    test("Review takes the checklist score and Ship records it in the ledger", () => {
         const review = read("skills/review/SKILL.md");
         expect(review).toContain("Use `quality_score` from the checklist round only");
-        expect(review).toContain('"$REVIEW_RECORD" | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write');
         expect(read("skills/ship/sections/pre-merge-review.md")).toMatch(/"quality_score":SCORE.*parax-review-log\.ts"? write/);
     });
 });

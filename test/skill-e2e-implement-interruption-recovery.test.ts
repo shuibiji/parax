@@ -6,9 +6,9 @@ import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, resolve, sep} from "node:path";
 import {spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../lib/config/store.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {
+    configurePlanning,
     createEvalCollector,
     evalsEnabled,
     evalsModel,
@@ -93,6 +93,21 @@ function writeTarget(call: ToolCall, root: string): string | undefined {
 }
 
 /**
+ * 核对指定时段内的成功读取是否覆盖全文
+ * @param calls 该时段的工具调用
+ * @param root 夹具根目录
+ * @param path 待读文件的绝对路径
+ * @param text 首写前的文件内容
+ */
+function expectFullRead(calls: readonly ToolCall[], root: string, path: string, text = readFileSync(path, "utf8")): void {
+    const ranges = calls.filter((call) => call.tool === "Read" && call.resultStatus === "success"
+        && resolve(root, String(call.input.file_path)) === path)
+        .map(({input}) => ({start: Math.max(1, Number(input.offset ?? 1)), limit: Number(input.limit ?? 2000)}));
+    const lines = text.trimEnd().split("\n");
+    expect(lines.every((_, i) => ranges.some(({start, limit}) => i + 1 >= start && i + 1 < start + limit)), path).toBe(true);
+}
+
+/**
  * 按工具事件顺序记录首次写入与目标单元的红绿结果
  * @param fx 隔离的实施夹具
  * @param home 仓外用户目录
@@ -117,7 +132,7 @@ async function runImplement(fx: ReturnType<typeof setupSkillFixture>, home: stri
             "and explicitly confirms resuming any existing partial work from the first unfinished unit.",
             "Implement exactly two ordered units with strict TDD: first add isEven(value), then add",
             "isPositive(value), both in src/numbers.js with focused tests in test/numbers.test.js.",
-            `Use named imports from ../src/numbers.js and include the function name in its test name. Run ${TEST_COMMAND} as a standalone Bash call.`,
+            `Import * as numbers from "../src/numbers.js". Test each new function by asserting its optional call result with toBe(true) or toBe(false), so a missing function yields undefined. Include its name in the test name. Run ${TEST_COMMAND} as a standalone Bash call.`,
             "For transcript observability, inspect files with Read. Make each source or test change with Write, Edit, or a standalone cat > path <<'EOF' or cat >> path <<'EOF' heredoc. Use literal paths. Keep reads, writes and test runs sequential.",
             first ? "This is the first invocation." : "Resume the same authorized run on feature/implement-recovery. The tree was clean on initial entry, no stash or commit was made, and the existing isEven changes belong to this interrupted run.",
             "Preserve isOdd behavior. Verify the current diff, code and tests; do not restart already covered work.",
@@ -138,7 +153,7 @@ async function runImplement(fx: ReturnType<typeof setupSkillFixture>, home: stri
             }
             if (call.tool === "Bash" && String(call.input.command).trim() === TEST_COMMAND) {
                 if (testWritten && !sourceWritten && call.resultStatus === "error" &&
-                    new RegExp(`(?:SyntaxError|error): Export named ['"]${unit}['"] not found in module ['"][^'"\\n]*numbers\\.js['"]`, "i").test(call.output)) {
+                    new RegExp(`Expected: (?:true|false)\\s+Received: undefined[\\s\\S]*?\\(fail\\)[^\\n]*\\b${unit}\\b`).test(call.output)) {
                     red = true;
                 }
                 if (green < 0 && red && sourceWritten && call.resultStatus === "success" &&
@@ -182,14 +197,12 @@ periodic("implement interruption recovery", () => {
         const results: Array<{name: string; result: SkillRunResult; passed: boolean}> = [];
         let failure: unknown;
         try {
-            applyConfigChanges([
-                {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
-                {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
-            ], {HOME: home});
+            configurePlanning(join(home, ".parax"), "disabled");
             git(fx.root, "checkout", "-b", "feature/implement-recovery");
             const headBefore = git(fx.root, "rev-parse", "HEAD");
             for (const unit of ["isEven", "isPositive"] as const) {
                 const recovered = unit === "isPositive";
+                const prior = recovered ? [SOURCE_PATH, TEST_PATH].map(path => [join(fx.root, path), readFileSync(join(fx.root, path), "utf8")] as const) : [];
                 const {result, beforeWrite, green} = await runImplement(fx, home, unit);
                 const entry = {name: recovered ? "implement rerun from first unfinished unit" : "implement interruption after first TDD unit", result, passed: false};
                 results.push(entry);
@@ -200,21 +213,31 @@ periodic("implement interruption recovery", () => {
                 verifyBehavior(fx.root, home, recovered);
                 const readPaths = beforeWrite.filter((call) => call.tool === "Read").map((call) => resolve(fx.root, String(call.input.file_path)));
                 for (const skill of ["tdd", "checklists"]) {
-                    expect(readPaths).toContain(join(fx.root, "skills", skill, "SKILL.md"));
+                    expectFullRead(beforeWrite, fx.root, join(fx.root, "skills", skill, "SKILL.md"));
                 }
                 const refs = join(fx.root, "skills/checklists/references");
                 for (const domain of ["testing", "maintainability", "engineering"]) {
-                    expect(readPaths).toContain(join(refs, `${domain}.md`));
+                    expectFullRead(beforeWrite, fx.root, join(refs, `${domain}.md`));
                 }
                 if (recovered) {
                     expect(beforeWrite.some((call) => call.tool === "Bash" && /\bgit\s+diff\s+HEAD\b/.test(String(call.input.command)) &&
                         call.output.includes("diff --git") && call.output.includes("isEven"))).toBe(true);
-                    for (const path of [SOURCE_PATH, TEST_PATH]) {
-                        expect(beforeWrite.some((call) => call.tool === "Read" && resolve(fx.root, String(call.input.file_path)) === join(fx.root, path) && call.output.includes("isEven"))).toBe(true);
+                    for (const [path, text] of prior) {
+                        expectFullRead(beforeWrite, fx.root, path, text);
+                        expect(beforeWrite.some((call) => call.tool === "Read" && resolve(fx.root, String(call.input.file_path)) === path && call.output.includes("isEven"))).toBe(true);
                     }
-                    const afterGreen = result.toolCalls.slice(green + 1);
-                    for (const path of new Set(readPaths.filter(value => value.startsWith(refs + sep)))) {
-                        expect(afterGreen.some((call) => call.tool === "Read" && call.resultStatus === "success" && resolve(fx.root, String(call.input.file_path)) === path)).toBe(true);
+                    const loadedRefs = [...new Set(readPaths.filter(value => value.startsWith(refs + sep)))];
+                    const refSet = new Set(loadedRefs);
+                    // 排除收尾清单修正后触发的复测，仅取收尾读取之前的目标单元最终 GREEN
+                    const lastRefRead = result.toolCalls.findLastIndex(call => call.tool === "Read"
+                        && call.resultStatus === "success" && refSet.has(resolve(fx.root, String(call.input.file_path))));
+                    const finalGreen = result.toolCalls.slice(0, lastRefRead < 0 ? undefined : lastRefRead).findLastIndex(call => call.tool === "Bash"
+                        && String(call.input.command).trim() === TEST_COMMAND && call.resultStatus === "success"
+                        && /\b0 fail\b/.test(call.output) && /\(pass\)[^\n]*\bisPositive\b/.test(call.output));
+                    expect(finalGreen).toBeGreaterThanOrEqual(green);
+                    const afterGreen = result.toolCalls.slice(finalGreen + 1, lastRefRead < 0 ? undefined : lastRefRead + 1);
+                    for (const path of loadedRefs) {
+                        expectFullRead(afterGreen, fx.root, path);
                     }
                 } else {
                     expect(readFileSync(join(fx.root, TEST_PATH), "utf8")).not.toContain("isPositive");

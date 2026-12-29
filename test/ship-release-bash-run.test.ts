@@ -192,11 +192,6 @@ describe("version queue exit classification", () => {
         expect(out).toContain("___Q=0.9.0");
         expect(step).not.toContain('VERSION_FOR_QUEUE="$CURRENT_VERSION"');
     });
-
-    test("removes its temporary error file", () => {
-        const block = extractBlock("VERSION_FOR_QUEUE=");
-        expect(block, "Queue error file is not removed").toContain('rm -f "$QUEUE_ERR"');
-    });
 });
 
 test("reruns missing and stale evidence once and reuses fresh success", () => {

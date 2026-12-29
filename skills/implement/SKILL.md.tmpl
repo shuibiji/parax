@@ -22,13 +22,11 @@ metadata:
 
 {{PREAMBLE}}
 
-Implement the authorized requirement, verify the actual changes, and hand them to `/parax:review`. Do not run Review, QA or Ship, push, open a PR/MR, merge or release. Permission to implement, revise planning inputs, create a branch and commit are separate decisions.
+Implement the authorized requirement, verify the actual changes, and hand them to `/parax-review`. Do not run Review, QA or Ship, push, open a PR/MR, merge or release. Permission to implement, revise planning inputs, create a branch and commit are separate decisions.
 
 {{TEST_FAILURE_TRIAGE}}
 
 {{PRIOR_LEARNINGS}}
-
-Apply only learnings verified against this task. If the optional learning lookup fails, report the original error, preserve valid results, and continue independent work.
 
 ## Step 0 — Pre-flight
 
@@ -36,7 +34,7 @@ Apply only learnings verified against this task. If the optional learning lookup
 
 **Same-run continuation:** resume at the first unfinished step with the exact source, branch, worktree decision, snapshots, current unit, test output, commits and stash disposition. Keep identified current-run edits; do not restart dirty-tree intake, repeat an answered question, or replay a successful write. If only readback is missing, do that read; if an action's result is unknown, check the real target first. Recheck only changed inputs or work. Where the host temporarily restricts an authorized action (including stash restoration or a TODO write), retain the exact input, target and decision as pending, continue independent reads/work and allow normal exit. Resume the pending step when actually writable. A business stop or absent authorization remains in force.
 
-**Select the primary requirement before branch preflight.** Explicit standalone implementation of a direct request or selected non-Plan source skips Plan discovery; clarify only missing required details. Supplementary material does not displace an adopted Plan. Otherwise use the shared selector:
+**Select the primary requirement before branch preflight.** Clarify only missing required details.
 
 {{PLAN_SELECTION_POLICY:choose}}
 
@@ -85,7 +83,7 @@ bun "${PARAX_ROOT}/bin/parax-review-log.ts" read
 
    Use the strict array and the current commit after `---HEAD---` from this same call. On failure report the original error and stop work dependent on engineering evidence; never use partial stdout. Consider the latest record per type in the last seven days with `plan` equal to the exact Plan basename, including rows stored on another branch. Unbound records do not apply. Use `type: "plan-eng-review"`:
    - `issues_open`: stop production writes and return to `/parax-plan-eng-review` for the unresolved decisions or critical gaps.
-   - `clean`: check `git rev-list --count <record-commit>..HEAD` and the actual substance against the current requirement. Positive distance signals possible staleness; zero removes only that signal. A command error is not zero. Explain material changes or actual gaps; neither an absent heading nor a newer direction-review timestamp establishes when the Plan changed.
+   - `clean`: check `git rev-list --count <record-commit>..HEAD` and the actual substance against the current requirement. Positive distance signals possible staleness; zero removes only that signal. A command error is not zero. Report the original error. Explain material changes or actual gaps; neither an absent heading nor a newer direction-review timestamp establishes when the Plan changed.
    - No applicable record (including an empty Ledger), possibly stale evidence, or an actual engineering gap: explain the specific limit. Honor the user's previous choice or ask whether to run engineering review first or explicitly continue for this run. Re-review stops production writes; current-run continuation retains the limitation in the handoff without writing a false pass. With no decision, wait or report BLOCKED. A Plan Review verdict does not supply engineering evidence.
 
 3. **Independent CASE** (pipeline only). Use the selected Plan's complete strict snapshot and the producer's existing reader. Keep the returned `path` and full `body` even when the report has no link yet:
@@ -140,7 +138,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" finalized read "<exact-design-dir>"
 
 ## Step 2 — Detect progress and build
 
-### 2.2 Detect progress (every entry — first run and resume)
+### 2.1 Detect progress (every entry — first run and resume)
 
 Use actual source and assertions, including work already committed. Reuse current evidence on continuation. Set `BASE_BRANCH` in this shell to the base detected for the final branch and compute the comparison point:
 
@@ -152,11 +150,11 @@ Use actual source and assertions, including work already committed. Reuse curren
 
 Report `Scenario / Unit | Test file:line | Evidence | Coverage | Confidence` for **every in-scope Plan requirement or direct request unit**, plus each applicable CASE scenario/Then. For configuration, file boundaries or commit requirements give the real check. Explain uncertain matches as uncovered unless the user explicitly decides otherwise; a filename, function name, count or user choice is not executed verification. When all are covered, skip duplicate coding but check or run required verification before handoff. When some are covered, show remaining items (including Plan work with no CASE scenario), reuse an existing decision or confirm once and build only those. If nothing is covered, start implementation.
 
-### 2.3 Build
+### 2.2 Build
 
 Before writing code, read `${PARAX_ROOT}/skills/checklists/SKILL.md` and its writing-stage selection rules. Select from task `files`, the full scope and non-goals; use the expected touch-set for direct requests. Read each selected `${PARAX_ROOT}/skills/checklists/references/<name>.md`; if scope is unclear, explain why and read all eight domains. Do not import Review's gap sweep, skipping or parallel rules.
 
-Read `${PARAX_ROOT}/skills/tdd/SKILL.md` before writing the first test or starting a pure refactor. Read it in full. Use its test-command, infrastructure, exceptions, pure-refactoring, quality and doubles rules, including its test-writing reference when applicable. Preserve the user's existing code. Unknown infrastructure needs investigation; confirmed absence or an exception requires the corresponding explicit decision. Do not guess a command or invent a runner.
+Read `${PARAX_ROOT}/skills/tdd/SKILL.md` in full before the first implementation change, including approved configuration exceptions, non-TDD work, reuse of a failing test and pure refactoring. Use its test-command, infrastructure, exceptions, pure-refactoring, quality and doubles rules, including its test-writing reference when applicable. Preserve the user's existing code. Unknown infrastructure needs investigation; confirmed absence or an exception requires the corresponding explicit decision. Do not guess a command or invent a runner.
 
 For actual library, API or version choices, before relying on the choice:
 
@@ -191,8 +189,8 @@ Before every exit restore only this invocation's stash if one was created. If re
 
 {{CAPTURE_LEARNINGS}}
 
-Report saved, failed or unnecessary learning accurately; on write failure report the actual error and continue handoff. Reuse shared decision receipts when a lasting decision is made or superseded; do not duplicate them at exit. No Implement status file or review-log entry.
+Report saved, failed or unnecessary learning accurately. Reuse shared decision receipts when a lasting decision is made or superseded; do not duplicate them at exit. No Implement status file or review-log entry.
 
 ## Next Steps
 
-Hand off to `/parax:review` with the exact Plan or direct requirement, applicable CASE/design sources, each in-scope requirement and Then mapped to actual code, assertion or check, commands, exit codes and key output. Separate P3 items, engineering limits, missing images, accepted pre-existing failures, skipped checks, actual commits or uncommitted diff, and worktree/stash status. Identify the first unfinished unit if stopped. Report completion only for the full agreed scope with the required verification; no automatic Review, QA, Ship or release clearance.
+Hand off to `/parax-review` with the exact Plan or direct requirement, applicable CASE/design sources, each in-scope requirement and Then mapped to actual code, assertion or check, commands, exit codes and key output. Separate P3 items, engineering limits, missing images, accepted pre-existing failures, skipped checks, actual commits or uncommitted diff, and worktree/stash status. Identify the first unfinished unit if stopped. Report completion only for the full agreed scope with the required verification; no automatic Review, QA, Ship or release clearance.

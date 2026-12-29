@@ -30,11 +30,13 @@ for (const host of ["claude", "codex", "agy"]) {
         expect(audit).toContain("`<PLAN_PATH>`");
         expect(audit).toContain("`<PLAN_SNAPSHOT>`");
         expect(audit).toContain('read-published "$PLAN_PATH"');
+        expect(audit).toMatch(/^## Step 8\.1: Plan Verification$[\s\S]*^## Bounded Ship QA$/m);
     });
 
     test(`${host} sends both design finding types to Fix-First before disposition`, () => {
         const tests = cli ? readFileSync(join(dir, "sections/tests.md"), "utf8") : skill;
-        expect(tests).toContain("later, run `parax-design.ts audit bootstrap-clear` and re-run.");
+        const root = cli ? "${PARAX_ROOT}" : `\${PARAX_ROOT:-$HOME/.parax/runtimes/${host}}`;
+        expect(tests).toContain(`later, run \`bun "${root}/bin/parax-design.ts" audit bootstrap-clear\` and re-run.`);
         const review = cli ? readFileSync(join(dir, "sections/pre-merge-review.md"), "utf8") : skill;
         const design = cli ? readFileSync(join(dir, "sections/design-review-lite.md"), "utf8") : review;
         const begin = review.indexOf("## Step 9: Pre-Landing Review");

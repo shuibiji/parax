@@ -112,7 +112,7 @@ On the admitted branch, after any approved switch succeeds:
 
 {{REVIEW_DASHBOARD}}
 
-Use the relevant Review ledger results for this exact Plan (or the standalone branch). Disclose missing engineering review for a large change or design review for frontend work; prior clearance never replaces the current pre-landing review.
+Use the relevant Review ledger results for this exact Plan (or the standalone branch). Disclose missing engineering review for a large change or design review for frontend work; prior clearance never replaces the current pre-landing review. Run this review even when there is no engineering review record. For frontend work without design review, perform the static design checks and offer a page review when applicable.
 
 In pipeline mode use the selected `parax-plan.ts read-published` snapshot: `planPath`, `body`, `planBase`, `failureModes`, `implementationTasks`, `engFailureModes`, `approvedMockups`, `proposedDesign`, `approvedDesignDirection`. Assess full requirements, acceptance and constraints; keep engineering failures distinct from requirement failures. Tasks only locate work. For handed-off phase task run IDs, when needed run `parax-phase-tasks.ts read <run-id>` and check metadata.plan, metadata.phase, tasks, files and Verify. Use published partial work as such.
 
@@ -129,7 +129,7 @@ console.log(JSON.stringify(readPlanCase(basename(plan), snapshot.body, basename(
 
 Only `null` means no CASE record and no link. For a found CASE, retain the returned `path` and complete `body`; if association validation is missing, run `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_PATH"` against the full approved list and require `VALID_CASE`, exit 0. Wrong links, invalid or unreadable sources stop their dependents, not independent checks. Do not replace the selected CASE or require an upstream completion marker.
 
-Keep each approved row's original `path` as its CASE key. With the selected Plan's slug and `approvedMockups` from the frozen snapshot, call `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` from `${PARAX_ROOT}/lib/services/plan.ts`. For each relevant screen use its final approved row's `direction` and `notes` and open the resolved PNG at the same row index. A missing PNG leaves that item unverified; continue other requirements. Only for a selected design report run `parax-design.ts audit report-read <exact-report>` and inspect its actual screenshots; use `audit baseline-read <exact-baseline>` only when needed. For selected HTML use `parax-design.ts finalized read <exact-directory>` and read the actual source. Optional omissions do not gate release. An explicit visual acceptance requirement remains in completion and bounded QA.
+Keep each approved row's original `path` as its CASE key. With the selected Plan's slug and `approvedMockups` from the frozen snapshot, call `mockupPaths(paraxStateRoot(), slug, approvedMockups.map(row => row.path))` from `${PARAX_ROOT}/lib/services/plan.ts`. Import `paraxStateRoot` from `${PARAX_ROOT}/lib/config/settings.ts`. For each relevant screen use its final approved row's `direction` and `notes` and open the resolved PNG at the same row index. A missing PNG leaves that item unverified; continue other requirements. Only for a selected design report run `parax-design.ts audit report-read <exact-report>` and inspect its actual screenshots; use `audit baseline-read <exact-baseline>` only when needed. For selected HTML use `parax-design.ts finalized read <exact-directory>` and read the actual source. Optional omissions do not gate release. An explicit visual acceptance requirement remains in completion and bounded QA.
 
 Set `ENG_TEST_PLAN_FILE` to the `path` ID returned for the handed-off or confirmed relevant engineering checklist and run `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$ENG_TEST_PLAN_FILE"`; use all four sections and its body, not age or branch to infer Plan ownership. For selected QA or QA-only evidence use the exact finalized directory with `QA_RUN_DIR="$HISTORY_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` and the applicable QA_TARGET_REVISION. Use the selected receipt or the same run’s `read` for owner, target and scopes; use its `report.body` when citing report evidence. Retain actual currentness reasons, including input read errors; surface FAIL, stale or UNVERIFIED as observed. Do not adopt a historical run as this invocation's owner=ship run. Optional absence skips that source; report actual read failures and pause only dependent checks.
 
@@ -142,16 +142,11 @@ not a web service with existing deployment — verify that a distribution pipeli
 
 1. Check every delivery path confirmed in Step 1, including committed, staged, unstaged and untracked changes. If the stat shortened paths, use `git diff <comparison-ref>...HEAD --name-only` for the full committed names. Inspect new `cmd/` directories, `main.go`, `bin/`, `Cargo.toml`, `setup.py` and `package.json` changes in context to identify new entry points or packages.
 
-2. If new artifact detected, check for a release workflow:
-   ```bash
-   ls .github/workflows/ 2>/dev/null | grep -iE 'release|publish|dist'
-   grep -qE 'release|publish|deploy' .gitlab-ci.yml 2>/dev/null && echo "GITLAB_CI_RELEASE"
-   ```
+2. For each new artifact inspect the actual release jobs, triggers, build outputs and publication targets in the project's workflows, including applicable GitHub Actions or GitLab CI files. Confirm that they distribute this artifact. A filename or keyword alone is insufficient. If a read fails, report the original error and pause only the dependent decision; do not infer absence.
 
 3. **If no release pipeline exists and a new artifact was added:** Ask using the preamble's question rules for this host:
-   - "This PR adds a new binary/tool but there's no CI/CD pipeline to build and publish
-     it. Users won't be able to download the artifact after merge."
-   - A) Add a release workflow now (GitHub Actions or GitLab CI depending on platform)
+   - Name the new artifact and the distribution step confirmed missing.
+   - A) Add an authorized release workflow now (GitHub Actions or GitLab CI depending on platform)
    - B) Defer — save the agreed item to root TODOS.md through the TODO writer and report its actual receipt in the PR
    - C) Not needed — this is internal/web-only, existing deployment covers it
 
@@ -173,10 +168,7 @@ else
 fi
 ```
 
-The `if` matters: with `fetch && merge`, a failed fetch short-circuits — the merge
-never runs, yet the whole line just exits non-zero like any other error. Steps 4-5
-would then test the UNMERGED branch while this step's own heading says
-`BEFORE tests`, and a green suite would mean nothing about the merged state.
+A failed fetch skips the merge. Only if that nonzero result were ignored would Steps 4 and 5 test the unmerged branch instead of the merged state.
 
 **If `FETCH_FAILED`:** **STOP.** The base could not be fetched (offline, no such
 remote branch, auth). Do NOT continue to the tests — they would run against code
@@ -203,7 +195,7 @@ and logs. Pass that merged ref as `DIFF_BASE` to the Step 8 Completion Audit (in
 
 {{SECTION:adversarial}}
 
-## Step 12: Version bump (auto-decide)
+## Step 12: Version bump (automatic patch only for other compatible changes)
 
 Until ParaX first publishes successfully to GitHub Releases, ordinary Ship keeps the actual current version as `NEW_VERSION` and goes straight to CHANGELOG. Do not classify, allocate a slot, bump, repair or log a version decision. First release preparation uses `1.0.0`; publishing it to GitHub Releases requires separate final approval. Use the project's release decision or actual release result, not the manifest version, to establish release status. The rest of Step 12 applies to the ordinary version flow in other projects and after that release.
 
@@ -211,10 +203,10 @@ The deterministic version-state logic is the tested **`parax-version-bump`** CLI
 (classify / write / repair). The bump-LEVEL decision and queue-collision handling
 stay agent judgment; the slot pick stays `parax-next-version`.
 
-When the user or project specifies one npm manifest, pass `--manifest <repo-relative-path>` to classify, write and repair throughout. Each example below shows the selected-manifest form. Substitute the same approved path in each command. For root package.json with no explicit selection, omit both `--manifest` and its argument. Synchronize only the selected package and its existing package-lock.json and npm-shrinkwrap.json; never create missing locks or scan other packages.
+If a version file is explicitly selected, append the same `--version-path "<repo-relative-version-file>"` to classify, repair, next-version and write. Otherwise omit that option. When the user or project specifies one npm manifest, pass `--manifest <repo-relative-path>` to classify, write and repair throughout. Each example below shows the selected-manifest form. Substitute the same approved path in each command. For root package.json with no explicit selection, omit both `--manifest` and its argument. Synchronize only the selected package and its existing package-lock.json and npm-shrinkwrap.json; never create missing locks or scan other packages.
 
-1. **Classify state** — pure reader, never writes. Keep the JSON: step 3 needs three values
-   out of it, and the queue basis differs per state.
+1. **Classify state** with the read-only command below. Keep the JSON. Both FRESH and
+   ALREADY_BUMPED use the original `baseVersion` for the queue. Neither repair nor unexpected drift enters the queue.
    ```bash
    CLASSIFY_JSON=$(bun "${PARAX_ROOT}/bin/parax-version-bump.ts" classify --base <base> --manifest "<repo-relative-path>") || exit $?
    echo "$CLASSIFY_JSON"
@@ -227,11 +219,11 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
    - **FRESH** → do the bump (steps 2-4).
    - **ALREADY_BUMPED** → skip the bump, but run the queue-drift check (step 3). Reuse this invocation's `BUMP_LEVEL` if already chosen; otherwise step 3 derives it from the first changed version component.
      Recompute the desired slot from the unchanged `baseVersion`, excluding this branch's own
-     PR, then compare that result with `currentVersion`. If they differ, **AskUserQuestion**:
+     PR, then compare that result with `currentVersion`. If they differ, ask using the preamble's question rules for this host:
      rebump to the new version (rewrites CHANGELOG header + PR title) or keep current (a
      version-gate in CI may reject until resolved). On keep-current set `NEW_VERSION="$CURRENT_VERSION"`.
-   - **DRIFT_STALE_PKG** → run `bun "${PARAX_ROOT}/bin/parax-version-bump.ts" repair --manifest "<repo-relative-path>"` (syncs package.json to
-     VERSION). Then **skip steps 2-4 entirely** — no bump, and no queue check either:
+   - **DRIFT_STALE_PKG** → run `bun "${PARAX_ROOT}/bin/parax-version-bump.ts" repair --manifest "<repo-relative-path>"` (syncs the selected manifest and existing npm locks to
+     the selected version file). Then **skip steps 2-4 entirely** — no bump, and no queue check either:
      the version on disk is already claimed and repair did not change it. After successful repair set
      `NEW_VERSION="$CURRENT_VERSION"` for CHANGELOG, PR and ledger.
    - **DRIFT_UNEXPECTED** → **STOP**. Use the classifier’s base, current and selected manifest versions. If they agree, inspect the selected manifest’s existing npm locks (top-level version and root package version). Report the actual mismatching path and values before reconciliation; do not bump or repair in this state.
@@ -258,38 +250,27 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
        BUMP_LEVEL=patch
      fi
    fi
-   QUEUE_ERR=$(mktemp)
    EXCLUDE_ARGS=()
    if [ -n "${CURRENT_REQUEST_NUMBER:-}" ]; then EXCLUDE_ARGS=(--exclude-pr "$CURRENT_REQUEST_NUMBER"); fi
    QUEUE_RC=0
-   QUEUE_JSON=$(bun "${PARAX_ROOT}/bin/parax-next-version.ts" --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" "${EXCLUDE_ARGS[@]}" 2>"$QUEUE_ERR") || QUEUE_RC=$?
-   if [ "$QUEUE_RC" -ne 0 ]; then
-     if [ "$QUEUE_RC" -eq 2 ]; then echo "BUG — next-version rejected its arguments:"; fi
-     cat "$QUEUE_ERR" >&2
+   QUEUE_JSON=$(bun "${PARAX_ROOT}/bin/parax-next-version.ts" --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" "${EXCLUDE_ARGS[@]}") || QUEUE_RC=$?
+   if [ "$QUEUE_RC" -eq 2 ]; then
+     echo "BUG: next-version rejected its arguments"
    fi
-   rm -f "$QUEUE_ERR"
    [ "$QUEUE_RC" -eq 0 ] || exit "$QUEUE_RC"
    NEW_VERSION=$(echo "$QUEUE_JSON" | jq -r '.version // empty')
    printf '%s\n' "$QUEUE_JSON" | jq -r '.warnings[]?' >&2
    ```
-   **Exit 2 is a usage error, not an offline condition** — a mis-cased `--bump`, a malformed
-   version. Fix the caller and re-run this step; do NOT fall through to the local-arithmetic
-   path, which would hide the bug behind a plausible version number. (An EMPTY
-   `--current-version` does not error at all — the util silently falls back to reading
-   VERSION at `origin/<base>` and exits 0 — which is exactly why `$VERSION_FOR_QUEUE` is
-   explicitly assigned from `$BASE_VERSION` above instead of being left empty or derived
-   from the already-bumped version.)
-   Only when the successful helper reports `offline:true`: fall back to local `BUMP_LEVEL` arithmetic and print
-   `⚠ workspace-aware ship offline — using local bump only`. If `claimed` is non-empty,
+   **Exit 2 is a usage error, not an offline condition.** Correct the arguments before retrying.
+   Pass the original `baseVersion` explicitly as `--current-version`. On success, including `offline:true`,
+   use the returned `version` and warnings directly. Do not recompute the slot. If `claimed` is non-empty,
    render the queue table so the user sees landing order. If its `reason` reports `bumped past active sibling`, use its `active_siblings` and proposed `NEW_VERSION` to ask whether to advance or stop and sync. Do not compare sibling versions with the already advanced result.
 
 4. **Write the bump** (FRESH, or an approved rebump):
    ```bash
    bun "${PARAX_ROOT}/bin/parax-version-bump.ts" write --version "$NEW_VERSION" --manifest "<repo-relative-path>"
    ```
-   The CLI validates the 3-part `MAJOR.MINOR.PATCH` SemVer and writes **both**
-   VERSION and package.json. On a half-write (VERSION written, package.json failed) it
-   exits 3 — classify again and repair only the actual drift. Use only the designated manifest and its existing npm locks; if the writer lacks that target, report the exact limitation and stop the affected write.
+   Check `wrote` and `packageJson` in the receipt. The CLI writes the three-part version to the selected version file. With no default root manifest it may write only that file. With a manifest it also synchronizes that package and its existing npm locks. Exit 3 can mean preparation failed, the first write failed, or npm synchronization failed after the version was written. Report the actual error, classify again and repair only confirmed repairable drift.
 
 5. Only after a successful FRESH write, use `parax-decision.ts write` with the actual `{"decision":"Ship <version> (<level>)","rationale":"<reason>","scope":"repo","source":"skill","confidence":9}` on stdin. Keep its write receipt; report an uncertain write. Continue to CHANGELOG without writing twice. Skip the decision for ALREADY_BUMPED and repair.
 
@@ -309,7 +290,7 @@ understand what changed.
    - **Infrastructure:** migrations, config changes, route additions
    - **Models & services:** new models, services, concerns (with their tests)
    - **Controllers & views:** controllers, views, JS/React components (with their tests)
-   - **Release files:** only changed version files, CHANGELOG and root TODOS.md belong in the final group. Stage and commit only named, authorized changes; inspect the actual staged diff.
+   - **Release files:** only CHANGELOG, root TODOS.md and version files changed by an actual version update belong in the final group. Stage and commit only named, authorized changes; inspect the actual staged diff.
 
 3. **Rules for splitting:**
    - A model and its test file go in the same commit
@@ -325,10 +306,9 @@ understand what changed.
 5. Compose each commit message:
    - First line: `<type>: <summary>` (type = feat/fix/chore/refactor/docs)
    - Body: brief description of what this commit contains
-   - Only the **final commit** (VERSION + CHANGELOG) gets the version tag and
-     co-author trailer:
+   - Reserve the co-author trailer for the **final commit**. Include the version change and `(vX.Y.Z)` only for an actual bump. Otherwise describe the delivered changes without a version tag.
 
-Bind `COMMIT_FILES` to the authorized paths for this group only. Use this whole-file example only when every changed hunk in those paths belongs to this commit. Leave mixed paths for separate approved hunk selection; do not include unrelated work.
+Bind `COMMIT_FILES` to the authorized paths for this group only. Use this bump example only when every changed hunk in those paths belongs to this commit. Leave mixed paths for separate approved hunk selection; do not include unrelated work.
 
 ```bash
 git commit --only -m "$(cat <<'EOF'
@@ -408,18 +388,10 @@ upstream tracking:
 git push -u origin <branch-name>
 ```
 
-**You are NOT done.** The code is pushed but PR creation is a mandatory final step.
+**You are NOT done.** After push, update the matching open PR/MR or create one if absent. If the platform action or its readback is incomplete, report partial delivery and do not record `shipped`.
 Confirm the exact remote ref at the pushed commit. After push and before the PR, execute the available, authorized document-release workflow. Use its actual files_updated, commit_sha and pushed result. For any new documentation commit, recheck affected verification and QA at that commit even if already pushed. Reuse a receipt confirming the exact remote ref, or verify it; only push when still needed. Include only its actual documentation_section. If unavailable or failed, disclose the limitation; keep the successful push and continue.
 
 ---
-
-**PR/MR title invariant (always applies — do not skip even if you don't open the
-section below):** Any PR or MR you create OR update in the next step MUST have a title
-that starts with `v$NEW_VERSION` (the actual release version from Step 12), in the format
-`v<NEW_VERSION> <type>: <summary>`. Never create or edit a PR/MR title without this
-prefix. Compose the actual `<type>: <summary>` and apply the existing version helper:
-`bun "${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts" "$NEW_VERSION" "$TITLE_SUBJECT"`.
-The full create/update procedure (idempotency, self-check) is in the section below.
 
 {{SECTION:pr-body}}
 
@@ -478,12 +450,11 @@ Use `parax-version-bump` for deterministic version writes.
 - **Never ask for trivial confirmations** (e.g., "ready to push?", "create PR?"). DO
   stop for: version bumps (`minor`/`major`), pre-landing review findings (ASK items), and
   adversarial-review P1 findings.
-- **Always use the 3-part SemVer format** from the VERSION file.
+- **Always use the 3-part SemVer format** from the actual version file selected by `--version-path`, project configuration or the default `VERSION`.
 - **Date format in CHANGELOG:** `YYYY-MM-DD`
 - **Split commits for bisectability** — each commit = one logical change.
 - Apply Step 16 to the final content and disclose each unverified suite and its reason.
-- **Step 7 generates coverage tests.** They must pass before committing. Never commit
-  failing tests.
-- **When the user requests Ship, deliver the review and PR/MR URL.**
+- **Step 7:** All authorized tests actually added for coverage must pass before committing. Never commit failing tests.
+- **When the user requests Ship, deliver the review and PR/MR URL.** Confirm the created or updated entry before reporting its URL. Without a CLI, give the pushed branch, remote URL and manual steps. Report partial success for missing or unverified platform actions; do not record `shipped`.
 
 {{CAPTURE_LEARNINGS}}

@@ -83,6 +83,6 @@ TEST_PLAN_FILE=$(printf '%s' "$TEST_PLAN_SNAPSHOT" | jq -er .path) || exit $?
 printf '%s' "$TEST_PLAN_SNAPSHOT" | jq -er .body
 ```
 
-The writer validates the rendered checklist before saving it atomically. Hand off the returned path and all four sections to QA/QA-only. A collision, validation or write failure pauses only checklist-dependent work; keep the audit. Reuse a successful snapshot, checking an uncertain save at its exact path only when needed. Refresh only if subsequent changes affect the checklist.
+The writer validates the rendered checklist before saving it atomically. Hand off the returned checklist ID (`path`) and all four sections to QA/QA-only. A validation or write failure pauses only checklist-dependent work; keep the audit. Reuse a successful snapshot, checking an uncertain save by reading the returned checklist ID (`path`) only when needed. Refresh only if subsequent changes affect the checklist.
 
 ---

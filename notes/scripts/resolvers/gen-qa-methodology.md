@@ -193,7 +193,7 @@ parax-qa-run.ts；Browser 运行时；Plan、独立 CASE 与视觉比较；共�
 
 ## Tests
 
-`test/gen-qa-methodology.test.ts` 核对三模式的输入、回执、复现、修复、报告和封存分支，以及四处片段在 Claude、Codex 和 AGY 的实际产物。按正文顺序运行提取的命令，用替身检查含空格路径、argv、stdin 和环境。`test/mockup-paths-contract.test.ts` 核对入口与执行规则保留 CASE 原键，开图和 `sourcePath` 使用按原行解析的路径。`test/qa-skill-contract.test.ts` 核对生成器源码及三种输出的用词、三种宿主的 QA 分段与权限，以及 Ship 先 Plan Verify 后执行 QA 的模板顺序。
+`test/gen-qa-methodology.test.ts` 核对三模式的输入、回执、复现、修复、报告和封存分支，以及四处片段在 Claude、Codex 和 AGY 的实际产物。按正文顺序运行提取的命令，用替身检查含空格路径、argv、stdin 和环境。`test/mockup-paths-contract.test.ts` 核对入口与执行规则保留 CASE 原键，开图和 `sourcePath` 使用按原行解析的路径。`test/qa-skill-contract.test.ts` 核对三种输出的用词、问题分级，以及三种宿主的 QA 分段与只读交接。
 
 以下付费场景须另行批准：
 

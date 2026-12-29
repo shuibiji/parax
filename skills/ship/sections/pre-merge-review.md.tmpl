@@ -29,7 +29,7 @@ List simplification suggestions separately; they are not included in these count
 
 5. **Classify each finding from both the inline pass and the parallel-checklist
    subagents as AUTO-FIX or ASK**, per the Fix-First Heuristic in the file read in Step 9 item 1.
-   Critical findings lean toward ASK; informational lean toward AUTO-FIX.
+   Critical findings lean toward ASK; informational lean toward AUTO-FIX. Always classify a finding with a `test_stub` as ASK. Show the proposed test path and code before the Fix/Skip decision and implement it only with approval.
 
 6. **Auto-fix all AUTO-FIX items.** Apply each fix. Output one line per fix:
    `[AUTO-FIXED] [file:line] Problem → what you did`

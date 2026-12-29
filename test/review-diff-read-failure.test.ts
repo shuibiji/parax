@@ -46,7 +46,10 @@ function fixture() {
 function target(fx: ReturnType<typeof fixture>, base = "main", failStage = "", paths: string[] = []) {
     const block = caseReviewBlock(file, "inventory=partial");
     const inject = failStage ? `git() {
-        if [[ "$1" == "$FAIL_STAGE" ]]; then printf 'fixture read failure: %s\\n' "$1" >&2; return 42; fi
+        if [[ "$1" == "$FAIL_STAGE" ]]; then
+            printf 'fixture read failure: %s\\n' "$1" >&2
+            return 42
+        fi
         command git "$@"
     }\n` : "";
     return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", inject + block, "review", ...paths], {
@@ -121,6 +124,8 @@ test("unknown base retains the real diagnostic and independent untracked invento
     const fx = fixture();
     writeFileSync(join(fx.repo, "untracked"), "changed\n");
     const result = target(fx, "absent");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("REVIEW_DIFF_UNRESOLVABLE");
     expect(result.stderr).toContain("absent");
     expect(result.stdout).toContain("TRACKED: unknown | UNTRACKED: changed | INVENTORY: complete");
 });
@@ -128,6 +133,7 @@ test("unknown base retains the real diagnostic and independent untracked invento
 test.each(["diff", "ls-files"])("a failed %s command does not produce an empty review", (stage) => {
     const fx = fixture();
     const result = target(fx, "main", stage);
+    expect(result.status).toBe(0);
     expect(result.stderr).toContain(`fixture read failure: ${stage}`);
     expect(result.stdout).toContain(stage === "diff" ? "TRACKED: unknown" : "INVENTORY: partial");
     expect(result.stdout).toContain("REVIEW_DIFF_UNRESOLVABLE");
@@ -142,5 +148,4 @@ test("the target and three section pointers precede their consuming steps", () =
         expect(at, marker).toBeGreaterThan(previous);
         previous = at;
     }
-    expect(source).not.toContain("PLAN_SNAPSHOT.caseReport");
 });

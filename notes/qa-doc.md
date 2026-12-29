@@ -31,6 +31,7 @@ QA 在实际运行边界验证本次需求，保存执行结果，并在授权�
 | Design HTML | [Source Readers](design-html-doc.md#source-readers) | 明确选择成品时读取源码和严格元数据，运行证据须另行取得 |
 | Design Review | [Selected Reference Readers](design-review-doc.md#selected-reference-readers) | 已有报告和截图只是相关问题线索，不替代本轮实际检查 |
 | Implement | [Workflow Handoffs](implement-doc.md#workflow-handoffs) | 使用实际需求、代码改动和验证说明，不把实施完成当 QA 通过 |
+| Checklists | [Checklists](checklists-doc.md) | 修复前按改动范围选取编写阶段适用的清单，写入时逐项核对 |
 | Review | [QA Input](review-doc.md#qa) | 交准确 run、报告、修复和限制，修改代码后推荐重新 Review |
 | Ship | [Ship Test Plan Artifact](ship-doc.md#ship-test-plan-artifact)、[Test Run Records](ship-doc.md#test-run-records) | 可消费 Ship 交付的四节清单；QA 交本轮 run/report，Ship 自己记录发布阶段的项目测试，不借用 QA PASS |
 | QA-only | [QA-only Contract](qa-only-doc.md) | 同样的检查职责与正式产物格式；按只报告权限执行，owner 为 qa-only |
@@ -94,7 +95,7 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
        ├─ 非页面范围 → 不启动 Browser，不造截图或网页评分
        ├─ 需要 Browser → status；不可用则停止 Browser 路径并说明限制
        ├─ 已有测试依据 → 沿用明确命令；命令不明才确认，当轮即可用；获准且可写才保存 CLAUDE.md Testing
-       └─ 无测试基础 → 查询同项目 bootstrap-status，已拒绝跳过初始化；未知运行时先确认
+       └─ 无测试基础 → 查询同项目 bootstrap-status，用户明确要求恢复提示时先执行 `parax-design.ts audit bootstrap-clear`，否则沿用已有拒绝，跳过初始化；未知运行时先确认
             → 研究与方案选择、搜索不可用时采用内置推荐；多运行时按选定顺序，未知运行时明确无需测试或选 Skip 都记录同一拒绝，未决定只停初始化
             → 获准且可写才按 Browser and Test Preparation 执行；真实测试通过后处理适用 CI、文档和提交；失败保留诊断及真实处置
   → 经验检索 → 准备阶段只读已有 TODO → 消费完整输入
@@ -102,7 +103,7 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
        ├─ 已有适用 TODO check 则沿用；missing 正常略过，读取错误只影响相关待办输入
        ├─ 恢复指定运行 → 先匹配原 run ID、qa owner 及 open 状态，沿用原 Plan 或 null
        ├─ 明确只按直接需求或指定非 Plan 来源运行 → 不发现 Plan，使用 null；已有主要 Plan 时补充材料仍受该 Plan 约束
-       ├─ 工程或 Ship 测试清单 → 用 list 发现候选，按 ID 用 read 校验来源和四节 → 真缺席继续，坏记录停依赖，不自动执行生产者
+       ├─ 工程或 Ship 测试清单 → 先用指定或本轮交付的 ID，两者皆无才用 list 发现候选；按 ID 用 read 核对来源和四节，唯一相关就采用，多项相关再问 → 真缺席继续，坏记录停依赖，不自动执行生产者
        ├─ Plan 尚需用户选择／测试清单有多个适用候选 → 按所属规则取得决定；未决定停选择依赖，不覆盖公共 Plan 选择
        ├─ 有准确 Plan → 沿用完整快照 → 独立 CASE／测试清单／每屏最终采用图及文字约束
        │    ├─ CASE 记录和引用都无 → NOT_PROVIDED，按已有要求检查
@@ -114,7 +115,7 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
        ├─ 图片缺失 → 不伪造视觉验证；不依赖图片的文字和行为仍可检查
        ├─ 选定成品／历史报告 → 严格读取源码或报告，仅作适用来源及线索，不当本轮运行证据
        ├─ 接口缺少必需结果 → 报缺口，只停依赖
-       └─ 清单需改 → 工程来源交工程评审；Ship 来源交准确路径与冲突，另行明确请求完整 Ship 才进入其流程
+       └─ 清单需改 → 工程来源交工程评审；Ship 来源交准确清单 ID 与冲突，另行明确请求完整 Ship 才进入其流程
   → Phase 1 Initialize：沿用本次已选运行及记录；首次使用 runtime 读 help；尚未选定时使用已有有效列表，没有才 list
        ├─ 多个可恢复候选且尚未选定 → 由用户选；已有准确选择直接沿用
        ├─ 新检查的输入变化或旧 run 已封存 → 新建；同轮仅余封存后的交接则沿用原结果
@@ -206,7 +207,7 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
 
 检查实际仓库、分支、工作树和目标。引用既有 `BASE_BRANCH_DETECT`，差异使用真实返回的基线；不写死 main，不把空 merge-base 或 Git 失败当成没有改动。不创建分支、worktree，不自动合并或推送。默认分支上也可以验证明确的应用、接口或命令。
 
-同轮运行已封存且只余收尾时，直接按 [Finalization and Ledger](#finalization-and-ledger) 续做首个未完成步骤，不对刚恢复的 stash 再问提交或暂存。其余有工作区改动时，先区分本轮 open QA 的获准修复与首次或其他来源工作。明确继续已有 QA 时，按 [Inputs and Recovery](scripts/resolvers/gen-qa-methodology.md#inputs-and-recovery) 沿用当前记录、报告和已有输入，缺本次所需信息时才读。已确认属于本轮待验证或待提交的修复，保留现场，从原停点续做；归属不明先澄清，不提前提交或暂存。若只给运行 ID，从当前列表匹配准确 ID、qa owner 与 open 状态，再取该运行原有的 Plan 路径或 null；匹配失败停恢复。null 跳过 Plan 查找。
+同轮运行已封存且只余收尾时，直接按 [Finalization and Ledger](#finalization-and-ledger) 续做首个未完成步骤，不对刚恢复的 stash 再问提交或暂存。其余有工作区改动时，先区分本轮 open QA 的获准修复与首次或其他来源工作。明确继续已有 QA 时，按 [Inputs and Recovery](scripts/resolvers/gen-qa-methodology.md#inputs-and-recovery) 沿用当前记录、报告和已有输入，缺本次所需信息时才读。已确认属于本轮待验证或待提交的修复，保留现场，从原停点续做；归属不明先澄清，不提前提交或暂存。若只给运行 ID，从当前列表匹配准确 ID、qa owner 与 open 状态，再取该运行原有的 Plan 引用或 null；匹配失败停恢复。null 跳过 Plan 查找。
 
 首次运行或确认其他来源的已有改动时，说明它们与本次验证的关系，提供提交现有工作、暂存后继续、取消的选择，只执行用户批准的动作。暂存意味着本轮不验证被藏起的改动；若用户要验证其中的改动，先重新确认选择。记录本轮自己创建的准确 stash，不使用“最新 stash”代替。取消保留现有工作；已经暂存后才取消、失败或中断时，按 Finalization 的异常出口处理，保留待恢复的 stash。
 
@@ -243,7 +244,7 @@ Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-p
 
 ### Plan and Partial Upstream Work
 
-用户明确只按直接需求或指定非 Plan 来源（如准确 Ship 清单）运行时，沿 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 的独立出口，不另发现 Plan，planPath=null。已采用的主 Plan 继续约束补充材料，明确更换来源时才改用新输入。恢复时先匹配指定 open run，再复用其 Plan 或 null。仅新运行使用 standalone 模式，复用准确 PLAN_FILE 和仍适用的完整快照；只有选定路径尚无快照才严格读取。可选材料读错报原错，只停依赖必需材料的步骤。
+用户明确只按直接需求或指定非 Plan 来源（如准确 Ship 清单）运行时，沿 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 的独立出口，不另发现 Plan，planPath=null。已采用的主 Plan 继续约束补充材料，明确更换来源时才改用新输入。恢复时先匹配指定 open run，再复用其 Plan 或 null。仅新运行使用 standalone 模式，复用准确 PLAN_FILE 和仍适用的完整快照；只有选定引用尚无快照才严格读取。可选材料读错报原错，只停依赖必需材料的步骤。
 
 正式快照沿 [Formal Plan](plan-doc.md#formal-plan)。完整需求、范围、验收、非目标、约束和适用评审内容共同决定检查。`implementationTasks` 和已交付的阶段任务批次 ID 只作定位线索；不逐批扫描任务记录或用其取代完整需求。failureModes 与 engFailureModes 分别提供需求与工程失败模式；上游可选结果缺席不触发补跑。
 
@@ -367,7 +368,7 @@ Browser 使用执行回执指向的 `result.json`，断言还需额外日志时�
 
 只有 owner=qa、open、有证据且已确认复现的必需 FAIL 才进入 [Repair](scripts/resolvers/gen-qa-methodology.md#repair)。非必需、未稳定复现或确认受阻的失败保留原 FAIL 和证据，不授权改源码。沿用或取得 Fix now/Defer 决定；Fix now 按公共规则确认本问题准确失败的 supersede 已生效，才进 RED、最小修复、GREEN、精确复测和邻接检查。Defer 保留 FAIL。首次与确认执行分别留证；按同一问题关联，其他 PASS 不代替本问题复测。
 
-按 [Checklists](checklists-doc.md) 选取修改范围的写时检查。修复不修改既有测试或 CI；补充回归测试时只新建本问题的文件。问题提交按公共 repair 的格式写明 issue ID 和摘要，只含本问题的修复和证明；提交归属和已有改动按 [Repair](scripts/resolvers/gen-qa-methodology.md#repair) 执行，保留其他暂存内容。
+按 [Checklists](checklists-doc.md) 选取修改范围的写时检查。修复不修改既有测试或 CI；补充回归测试时只新建本问题的文件。问题提交格式、提交归属和已有改动均按 [Repair](scripts/resolvers/gen-qa-methodology.md#repair) 执行，只含本问题的修复和证明，保留其他暂存内容。
 
 回归证明沿项目现有习惯：先读邻近测试，追真实触发路径，断言预期行为而非存在性。已有有效证明就不重复生成；需要新增测试时使用不覆盖现有文件的项目命名，按已有编号递增命名 regression 文件，并以明确测试命令运行该文件。逻辑错误、console 异常采用单元或集成测试；表单、API 和数据流采用请求/响应集成测试；有 JS 行为的视觉交互采用组件测试；纯 CSS 由实际页面复测覆盖。外部依赖在这种回归单测中隔离，不把替身测试说成真实外部 E2E。测试注释只说明测试作用，不写发现日期、修复历史或调查流水账。
 
@@ -389,7 +390,7 @@ Browser 使用执行回执指向的 `result.json`，断言还需额外日志时�
 | 批准设计需要改变 | 对应设计入口 | 保留准确来源和差异，不改批准或覆盖图片 |
 | 公共 reader 或规则缺少合同要求的能力 | 公共能力或产物生产者 | 报缺口并停依赖，不解封、不造兼容层 |
 
-只有用户明确选择现在运行对应上游时才调用，携带准确输入、问题、证据和停点。表中的Ship分支先交接准确清单与冲突；只有用户另行明确请求完整Ship、确认实际发布范围和权限后才进入其完整流程，返回时消费实际交付的新清单路径。其余上游按表中所属职责运行。对方自己完成确认、发布及严格回读；重复公共前言按已有会话规则处理，保留业务确认和正式交付。取消、失败或所需结果未交付时保留原缺口。
+只有用户明确选择现在运行对应上游时才调用，携带准确输入、问题、证据和停点。表中的Ship分支先交接准确清单与冲突；只有用户另行明确请求完整Ship、确认实际发布范围和权限后才进入其完整流程，返回时消费实际交付的新清单的 `path` 主键。其余上游按表中所属职责运行。对方自己完成确认、发布及严格回读；重复公共前言按已有会话规则处理，保留业务确认和正式交付。取消、失败或所需结果未交付时保留原缺口。
 
 返回后按实际交付核对：评审修订原 Plan 就按原引用重读，Plan 发布了新记录就使用返回的正式引用，不按 Supersedes 或时间代选。重新核对 CASE、测试清单、设计和完整范围。无 Plan 且没有新 Plan 交付时继续按直接需求，不因恢复强制补规划。
 
@@ -450,7 +451,7 @@ writer 在事务提交成功后返回正式回执 `ledgerPath` 和 `records`，Q
 
 ## Handoff
 
-受管模式遵循[单路编排合同](orchestration-doc.md)。`standard` 完成本步即停；`guided` 由父控核实本轮封存结论和未结问题，改码后交回 Review，验证通过且无需复审才接 Ship。
+受管模式遵循[编排合同](orchestration-doc.md)。`standard` 完成本步即停；`guided` 由父控核实本轮封存结论和未结问题，改码后交回 Review，验证通过且无需复审才接 Ship。[自动模式](orchestration-doc.md#m4-automatic-modes)下，`auto` 和 `autopilot` 中 QA 改码回 Review 计入全批 `cross_stage_rework` 的两轮上限，达到上限后父控将 QA 限为只读验证。
 
 交付准确 run ID、目录、正式报告、目标、源提交和已知目标版本、实际输入来源、覆盖、问题、修复、提交、TODO 和未验证项。执行失败是执行结果，保存失败是未完成步骤，分别说明。本轮有 stash 时，交接准确标识、是否恢复及冲突或保留原因，不把尚未恢复说成已经恢复。
 
@@ -483,7 +484,7 @@ Ship 自己发起 owner=ship 的有界验证，不把本轮 owner=qa 改名复�
 | CASE 真缺席 | 继续已有要求 | 记录及引用都无，NOT_PROVIDED | 不声称正式 CASE 覆盖 |
 | CASE 存在／报告未收尾／引用错误 | 已有记录就读取，坏引用或内容停止 | 单库正文、准确的 `parax-case://` 引用、完整批准图集合；报告未收尾也使用已存正文 | 每场景每个 Then 对应实际断言，不把读取错误当缺席 |
 | 工程或 Ship 测试清单缺席／存在／坏记录或来源不符 | 从已有要求检查／消费／停依赖 | 同一 read 校验准确来源、ID、四节内容并核对相关性 | 不误当 Plan 或执行结果，不代写、改名、加绑定字段或强制执行生产者 |
-| 测试清单需要修订 | 按generatedBy交实际生产者 | 工程来源交工程评审；Ship来源先交接，完整Ship另需明确请求 | 返回准确新路径后核对输入并按运行规则恢复 |
+| 测试清单需要修订 | 按generatedBy交实际生产者 | 工程来源交工程评审；Ship来源先交接，完整Ship另需明确请求 | 返回新清单的准确 `path` 主键后核对输入并按运行规则恢复 |
 | 每屏有多组批准图／设计缺席／缺图 | 用正式 Plan 每屏最终采用行，保留准确 PNG、方向与备注 | 选定图缺失只影响依赖图片的检查，不用同屏其他组替代 | 不造批准、截图或视觉通过 |
 | 选定成品／历史报告 | 只作适用来源及线索 | 严格 reader 和实际源码／正文 | 不当本轮运行证据 |
 | 认证可达／受阻 | 用真实会话或等待 | handoff/resume 和实际落点 | 不读凭证，不假定成功 |
@@ -495,7 +496,7 @@ Ship 自己发起 owner=ship 的有界验证，不把本轮 owner=qa 改名复�
 | 适用框架／未识别或不适用／受阻 | 逐项专项检查／通用检查并说明范围／保留未验证原因 | Framework Checks 的 Next.js、Rails、WordPress、SPA 各项按实际目标执行 | 无凭空专项通过，布局偏移及持续使用只按真实观察和获准预算判断 |
 | 正式视觉比较／缺少必需映射 | 正式 CASE 的全部必需批准映射一次提交；缺项整组未验证 | 用实际状态、准确目标与本轮截图，消费真实结果 | 无映射正常略过，缺图不交子集，普通检查独立继续 |
 | 工具失败或操作结果未明 | 按公共重试及恢复规则处理 | 已知未执行且获准才有限重试；已执行但缺少单独补存途径或仍未明确时，不重发动作 | 保留证据和原诊断，只停依赖该记录的封存、交接 |
-| 产品异常再次复现／未再次出现／确认受阻 | 问题记录前在安全获准条件下确认一次，或保留限制 | 初次证据立即保存；同样条件下再执行一次，按实际结果更新同一报告 | 原 FAIL 和证据不删除，后一次 PASS 单独保留；同一问题不重复计数，不新增状态或放宽副作用许可 |
+| 产品异常再次复现／未再次出现／确认受阻 | 先保存初次观察和证据，再在安全获准条件下确认一次，受阻时说明限制 | 初次证据立即保存；同样条件下再执行一次，按实际结果更新同一报告 | 原 FAIL 和证据不删除，后一次 PASS 单独保留；同一问题不重复计数，不新增状态或放宽副作用许可 |
 | 无可修的必需 FAIL | 无 FAIL、未复现、非必需或确认受阻只报告实际结果 | 只处置有证据、已复现且获准的 owner=qa open run 必需 FAIL | UNVERIFIED 不授权修源码，原 FAIL 不被覆盖 |
 | Fix now／Defer／未决定 | 严重程度从高到低排序，沿用或取得实际决定 | 按级别和授权处置，获准问题按同一顺序进入公共 repair，其余保留失败和延期 | 不 supersede 延期项，不重复问 |
 | 修复有效／未验证／回归／关联不足 | 验证后记录／保留原因／撤回本问题改动／停依赖 | 本问题的 RED/GREEN、精确复测和获准提交；回归撤回后重测原失败及回归边界 | 不借其他 PASS，不碰既有工作或改 CI |
@@ -523,7 +524,7 @@ Ship 自己发起 owner=ship 的有界验证，不把本轮 owner=qa 改名复�
 | PREAMBLE | tier 2 / qa，入口一次 | [Preamble](scripts/resolvers/gen-preamble.md)，内部不改 |
 | BASE_BRANCH_DETECT | 前言后、差异前 | [Base Branch](scripts/resolvers/gen-base-branch-detect.md) |
 | SECTION_INDEX:qa / SECTION | 基线后展示；到准备、执行、修复、报告触发点完整读取 | [Sections](scripts/resolvers/gen-sections.md)，被动 manifest |
-| PRIOR_LEARNINGS | 主模板；Browser/测试准备后、初测前；修复前按组件再查询 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) |
+| PRIOR_LEARNINGS | intake 分段；Browser/测试准备后、初测前；修复前按组件再查询 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) |
 | PLAN_SELECTION_POLICY:standalone | 未明确只按非 Plan 来源运行时，初始化前采用或选择主 Plan | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow)，补充材料不解除已有主 Plan |
 | DESIGN_SYSTEM_POLICY:consumer | 适用设计材料准备 | [Design System](scripts/resolvers/gen-design-system-policy.md)，只读 |
 | QA_METHODOLOGY:baseline | 执行分段；复用已确定的输入、范围及同轮状态 | [QA Methodology](scripts/resolvers/gen-qa-methodology.md#inputs-and-recovery) |

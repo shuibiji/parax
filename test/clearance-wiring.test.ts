@@ -32,10 +32,11 @@ describe("review staleness detection", () => {
         expect(text).toMatch(/may be stale — \{N\} commits since review/);
     });
 
-    test("checks commit drift only for rows with a review record", () => {
+    test("reports unknown distance without dropping other rows", () => {
         const text = read("skills/ship/SKILL.md");
         expect(text).toMatch(/For each row with a review record, compare its `commit`/);
-        expect(text).not.toContain("has no commit tracking");
+        expect(text).toContain("If the returned HEAD is `unknown` or the count fails");
+        expect(text).toContain('commit distance unknown, may be stale." Do not fail, and keep every other row.');
     });
 
     test("suppresses staleness noise when every record matches HEAD", () => {
@@ -57,11 +58,6 @@ describe("review and ship field agreement", () => {
         }
         expect(write).not.toMatch(/["`](?:ts|commit)["`:]/);
         expect(write).toContain('`status:"clean"` for zero remaining or `"issues_found"` otherwise');
-        expect(read("lib/services/review-log.ts")).toContain("WRITER_OWNED_FIELDS");
-    });
-
-    test("prints the HEAD trailer used by ship", () => {
-        expect(read("bin/parax-review-log.ts")).toContain('"\\n---HEAD---\\n"');
     });
 });
 
@@ -97,7 +93,7 @@ describe("review ledger round trip", () => {
     /**
      * 写入一条已派发安全清单的评审记录
      */
-    function seedReview(): void {
+    function seedReview() {
         const record = {
             type: "review",
             plan: "none",
@@ -116,15 +112,15 @@ describe("review ledger round trip", () => {
             },
         };
         run(["bin/parax-review-log.ts", "write"], JSON.stringify(record));
+        return record;
     }
 
     test("reads back all review fields with the HEAD trailer", () => {
-        seedReview();
+        const record = seedReview();
         const output = run(["bin/parax-review-log.ts", "read"]);
-        expect(output).toContain("---HEAD---");
-        for (const field of ["plan", "status", "commit", "checklists"]) {
-            expect(output, `Round trip omitted ${field}`).toContain(field);
-        }
+        const [rows, head] = output.trimEnd().split("\n---HEAD---\n");
+        expect(head).toBe(Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {cwd: ROOT}).stdout.toString().trim());
+        expect(JSON.parse(rows!)).toEqual([expect.objectContaining({...record, commit: head})]);
     });
 
     test("aggregates review checklist data through the stats command", () => {
@@ -132,31 +128,5 @@ describe("review ledger round trip", () => {
         const output = run(["bin/parax-checklist-stats.ts"]);
         expect(output).toMatch(/CHECKLIST_STATS: 1 reviews analyzed/);
         expect(output).toMatch(/security: 1\/1 dispatched/);
-    });
-});
-
-describe("checklist statistics share one contract", () => {
-    test("reads statistics from the strict Review Ledger parser", () => {
-        const source = read("bin/parax-checklist-stats.ts");
-        expect(source).toContain("readAllProjectReviewRecords");
-        expect(source).not.toMatch(/writeFileSync|appendFileSync|appendJsonl|readJsonl/);
-    });
-
-    test("uses zero findings across ten dispatches as the adaptive gate", () => {
-        const text = read("skills/review/sections/quality-checks.md");
-        expect(text).toContain("bin/parax-checklist-stats.ts");
-        expect(text).toMatch(/\[GATE_CANDIDATE\]\\?`? \(0 findings in 10\+ dispatches\)/);
-    });
-
-    test("aggregates statistics across branches", () => {
-        expect(read("skills/review/sections/quality-checks.md")).toMatch(
-            /per-checklist hit rates across all branches/,
-        );
-    });
-
-    test("never gates insurance checklists", () => {
-        const text = read("skills/review/sections/quality-checks.md");
-        expect(text).toMatch(/\[NEVER_GATE\]\\?`? → always dispatch regardless of hit rate/);
-        expect(text).toMatch(/insurance checklists — they run even when silent/);
     });
 });

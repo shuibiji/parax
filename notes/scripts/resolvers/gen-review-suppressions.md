@@ -34,7 +34,7 @@
 | 未查到有效决定，范围、来源或取舍不符，或补全条件已到 | 按实际依据评审缺口；区分无对应决定、决定不匹配和已到补全时机 | 结合本轮完整的 `read-active` 结果和本次改动或需求判断；缺完整结果时执行读取命令 | `test/gen-review-suppressions.test.ts`：核对完整结果的选取、标记不匹配和补全条件已到时的处理 |
 | 有效数组伴随诊断 | 报告诊断，保留可用决定，按对应记录判断 | `parax-decision.ts read-active` | `test/gen-review-suppressions.test.ts`：核对生成文字要求读取成功时仍报告诊断，并使用返回的数组 |
 | 读取失败 | 报告真实错误，标记尚未核实；根据独立证据评审缺口，继续其余检查 | 检查 `parax-decision.ts read-active` 的退出状态 | `test/gen-review-suppressions.test.ts`：读取失败规则 |
-| 不满足条件 | 照常报告并说明不同 | `genReviewSuppressions` | `test/review-noise-floor.test.ts`：核对四条限定语是否属于对应条目，并检查条件不成立时照常报告的提示 |
+| 不满足条件 | 照常报告并说明不同 | `genReviewSuppressions` | `test/review-noise-floor.test.ts`：核对五条限定语是否属于对应条目，并检查条件不成立时照常报告的提示 |
 
 ## Dependencies
 
@@ -44,6 +44,6 @@
 
 `test/gen-review-suppressions.test.ts` 核对十类条目的标题、简化标记的匹配条件、诊断及读取失败的处理。从生成文本提取命令交给 Bash 执行，用临时脚本记录参数和标准输入：Claude 用普通和含空格的安装路径，Codex 和 AGY 都测含空格的 `PARAX_ROOT`，也测未设置时的默认路径，分别为 `$HOME/.parax/runtimes/codex` 和 `$HOME/.parax/runtimes/agy`。
 
-`test/review-noise-floor.test.ts` 核对条目的限定条件；在 Claude 入仓产物和 Codex 构建结果中，核对 review 和 ship 的完整规则及其与后续步骤的顺序，并检查 implement 不含这段规则。
+`test/review-noise-floor.test.ts` 核对条目的限定条件；在 Claude 入仓产物及 Codex、AGY 构建结果中，核对 review 和 ship 的完整规则及其与后续步骤的顺序，并检查 implement 不含这段规则。
 
 本工具没有专门的付费 E2E 用例。

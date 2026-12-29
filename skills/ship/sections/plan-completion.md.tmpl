@@ -62,7 +62,7 @@ PLAN_DONE=$(jq -r '.done + .changed' "$STEP8_AUDIT_FILE")
 
 Once the gates clear, continue to Step 8.1.
 
-**If the inline fallback ALSO fails**, use AskUserQuestion: "Plan completion audit could not run ({reason})."
+**If the inline fallback ALSO fails**, ask using the current host's question format and fallback rules from the preamble: "Plan completion audit could not run ({reason})."
 
 - **A)** Skip the audit and ship anyway. Only after this choice, keep the failure receipt for
   Step 19 and set:
@@ -89,8 +89,6 @@ PLAN_DONE=-1
 
 For this step, narrow the search to release history:
 `--query "release ship version changelog merge pr"`.
-
-### Scope Drift
 
 {{REVIEW_SCOPE_DRIFT}}
 

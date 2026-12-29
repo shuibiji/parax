@@ -402,7 +402,7 @@ Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base. On a
 
 ### Effective review target
 
-For a path-limited review, pass the exact authorized repository-relative paths as separate positional arguments to this Bash block (for example, `set -- 'src/a.ts'` in the same shell). Use no arguments only for an authorized repository-wide review. If the scope cannot be expressed by those paths, use only the permitted evidence and disclose missing coverage. Keep that same scope for all subsequent reads, delegated checks and external review; skip any broader command and report what was not reviewed.
+For a path-limited review, pass the exact authorized repository-relative paths as separate positional arguments to this shell block (for example, `set -- 'src/a.ts'` in the same shell). Use no arguments only for an authorized repository-wide review. If the scope cannot be expressed by those paths, use only the permitted evidence and disclose missing coverage. Keep that same scope for all subsequent reads, delegated checks and external review; skip any broader command and report what was not reviewed.
 
 ```bash
 root=$(git rev-parse --show-toplevel) || exit $?
@@ -439,9 +439,9 @@ if [ "$tracked" = unknown ] || [ "$inventory" = partial ]; then
 fi
 ```
 
-Only `none / none / complete` means nothing to review: finish without checklists, outside review or a review row. Keep the actual patch, inventory and diagnostics. Pass the reported `DIFF_BASE`, even when empty, to Scope Drift and the completion audit. Before scope and completion, Read every authorized untracked file in full using its path relative to the repository root (for a symlink use the link text). Preserve source errors. If an untracked body cannot be read, report `REVIEW_DIFF_UNRESOLVABLE` with its path and error. On that marker pass BLOCKED (`review-integrity`) to Scope Drift and completion, mark comparisons that need the missing evidence N/A and continue independent checks. Do not use `git diff HEAD` as a substitute, retry unchanged failed inputs or use zero as an unknown size.
+Only `none / none / complete` means nothing to review: finish without checklists, outside review or a review row. Keep the actual patch, inventory and diagnostics. Pass the reported `DIFF_BASE`, even when empty, to Scope Drift and the completion audit. Before scope and completion, read every authorized untracked file in full using its path relative to the repository root (for a symlink use the link text). Preserve source errors. If an untracked body cannot be read, report `REVIEW_DIFF_UNRESOLVABLE` with its path and error. On that marker pass BLOCKED (`review-integrity`) to Scope Drift and completion, mark comparisons that need the missing evidence N/A and continue independent checks. Do not use `git diff HEAD` as a substitute, retry unchanged failed inputs or use zero as an unknown size.
 
-Use an explicitly selected direct requirement or exact non-Plan source without historical Plan discovery. Additional material supplements a selected primary Plan. Otherwise follow the selector below. Preserve the strict snapshot and exact path; report a real read failure and stop only dependent checks. In standalone mode review the actual requirement against the diff, with no Plan clearance.
+Use an explicitly selected direct requirement or exact non-Plan source without historical Plan discovery. Additional material supplements a selected primary Plan. Otherwise follow the selector below. Preserve the strict snapshot and exact ref; report a real read failure and stop only dependent checks. In standalone mode review the actual requirement against the diff, with no Plan clearance.
 
 Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
 
@@ -623,8 +623,7 @@ For the exact selected Plan, read the independent CASE through its producer; val
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {readPlanCase} = await import(`${root}/lib/services/case.ts`);
-const {checkPlanCaseBody} = await import(`${root}/lib/services/case.ts`);
+const {readPlanCase, checkPlanCaseBody} = await import(`${root}/lib/services/case.ts`);
 const snapshot = await Bun.stdin.json();
 const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 if (found) {
@@ -685,7 +684,7 @@ Use exit 0/current=true or 3/current=false and actual returned fields. A current
 
 ### Advisory checks
 
-When a branch and baseline version are available from the project's actual version source, use `bun "${PARAX_ROOT}/bin/parax-next-version.ts" --base "$BASE_BRANCH" --bump patch --current-version "$BASE_VERSION"`. Inspect `version`, `claimed`, `offline`, `host` and `warnings`. Only with a usable signal give one line: branch version, queued claims and whether Ship should reconcile (compare numeric version components). Never bump or reserve. No version, offline, unknown host or failed read: omit the advice. If the project provides `slop:diff`, run it against the same baseline (`bun run slop:diff "$DIFF_BASE"`); report diagnostics as advisory, and disclose real failures. Do not install a checker. Scope drift, queue and slop advice do not count as unresolved defects or affect quality score.
+When a branch and baseline version are available from the project's actual version source, use `bun "${PARAX_ROOT}/bin/parax-next-version.ts" --base "$BASE_BRANCH" --bump patch --current-version "$BASE_VERSION"`. Inspect `version`, `claimed`, `offline`, `host` and `warnings`. Only with a usable signal give one line: branch version, queued claims and whether Ship should reconcile (compare numeric version components). Never bump or reserve. No version, offline, unknown host or failed read: omit the advice. Scope drift and version queue advice do not count as unresolved defects or affect quality score.
 
 _Prior learnings_: search this project's learnings:
 
@@ -852,7 +851,7 @@ Use the actual dispatch, merge, gap-sweep and score results. Disclose any gaps i
 Use the main checklist's Fix-First Heuristic for every severity. Report-only or out of scope: report without edits. If host restrictions temporarily prevent an authorized write, keep its inputs and decision, continue independent work and resume when writable. A suggestion is not a fix.
 
 - AUTO-FIX: apply the authorized mechanical change and verify it. Check the project's actual test command first; never weaken a test to pass.
-- ASK: batch outstanding decisions (up to three may be discussed individually). Show evidence, recommendation and cost. A `test_stub` always requires ASK: show the intended test file path and proposed code; implement it only when approved. With no ASK, skip the question. Reuse actual decisions.
+- ASK: batch outstanding decisions (up to three may be discussed individually). Show evidence, recommendation and cost. A `test_stub` always requires ASK: show the intended test file path and proposed code, clearly marked as not yet created or run; implement it only when approved. With no ASK, skip the question. Reuse actual decisions.
 - For an approved behavioral fix use TDD in-session: RED → verify expected target behavior fails → minimal GREEN → verify → refactor only as needed and rerun affected tests. The expected RED goes straight to GREEN. An execution error or unrelated failure is not RED. Route those and failed fix verification through the following shared triage. For an approved fix to an existing failure, repair and retest in the worktree **without committing**, including when the shared text describes a separate commit.
 
 When triage stops on a current-branch or unresolved verification failure, stop that repair path. Retain the failed command, output and coverage limit, then close this already-started review at the BLOCKED verdict and Ledger steps; do not report the finding as fixed.
@@ -952,7 +951,7 @@ If **"Skip"**:
 - After a repair, recheck affected requirements, CASE scenarios, QA, design evidence and docs. Use each affected scenario's verified post-fix `implemented` and `asserted` values in the verdict and Ledger.
 - A verified fix is `fixed` or `auto-fixed`. Only explicit acceptance without repair is `skipped`; retain its path and reason. No answer, cancellation or mere deferral leaves an unresolved problem. No decision changes the real CASE booleans or test result.
 - If the code deviates from a correct Plan, fix code. If planning is wrong, present evidence, impact and the current stopping point. Offer running the owning workflow now and returning, or handling it later. Use `/parax:plan` for an insufficient direct requirement or explicit replanning; `/parax:plan-review` for scope or direction; `/parax:plan-eng-review` for engineering constraints, failure modes and tasks; `/parax:plan-case-review` for incorrect or missing CASE; `/parax:case-review` for selected independent CASE audit; the design producer for changed approval. Do not force the whole chain.
-- If selected now, load the full generated Skill in this session. On Claude, read each applicable Section at its pointer; on Codex and AGY, use its inlined content. Then pass the exact source, decisions and evidence, and skip only already completed public preamble steps. Inline `/parax:plan` skips its Phase 6 Handoff. Only the producer publishes. On success use `parax-plan.ts read-published` at the original path for in-place revision or the returned new path for a replacement. Recheck affected CASE (even on same-path revision), engineering, design, QA and code. Never transfer old clearance. If canceled, missing sections, failed or no formal result, preserve existing work and the unresolved issue; routing alone never resolves it. A missing public interface stops only its dependent check, without a substitute parser.
+- If selected now, load the full generated Skill in this session. On Claude, read each applicable Section at its pointer; on Codex and AGY, use its inlined content. Then pass the exact source, decisions and evidence, and skip only already completed public preamble steps. Inline `/parax:plan` skips its Phase 6 Handoff. Only the producer publishes. On success use `parax-plan.ts read-published` at the original ref for in-place revision or the returned new ref for a replacement. Recheck affected CASE (even on same-ref revision), engineering, design, QA and code. Never transfer old clearance. If canceled, missing sections, failed or no formal result, preserve existing work and the unresolved issue; routing alone never resolves it. A missing public interface stops only its dependent check, without a substitute parser.
 
 ### 2.6 Evidence gate
 
@@ -1003,8 +1002,6 @@ Check root Markdown documentation affected by the changes. No root docs: skip. F
 > **STOP.** Before running the independent review after TODO and documentation checks and before the verdict, Read `${PARAX_ROOT}/skills/review/sections/adversarial.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-Only if this host ran the independent review:
-
 - Retain the exact target, full selected Plan and validated independent CASE in the parent synthesis. Apply its disposition: informational results stay informational, only actionable new or changed findings return to Fix-First. Respect existing P1 decisions, refresh affected tests, QA, design, TODO and doc evidence, and do not replay completed side effects. Disclose unavailable passes without inventing a successful record.
 
 ## Step 3 — Verdict Gate
@@ -1025,7 +1022,7 @@ With a valid CASE and complete target, `cases` contains one `{ "id":"S1", "imple
 printf '%s\n' "$REVIEW_RECORD" | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
-Use the writer's actual `ledgerPath` and `records` receipt. On failure report the diagnostic and preserve the input. A known pre-write rejection needs no readback. If persistence is uncertain, on the original write branch use `bun "${PARAX_ROOT}/bin/parax-review-log.ts" read --branch` to check this attempt's commit, Plan, type and complete business fields. A matching historical row alone does not identify this append. Reuse a confirmed save; if still uncertain, report it and stop only steps that depend on the row. For a confirmed non-write follow the public writer's retry rule. Never write directly to the review table or write a second report.
+Use the writer's actual `ledgerPath` and `records` receipt. On failure report the diagnostic and preserve the input. A known pre-write rejection needs no readback. If persistence is uncertain, on the original write branch use `bun "${PARAX_ROOT}/bin/parax-review-log.ts" read --branch` to check this attempt's commit, Plan, type and complete business fields. A matching historical row alone does not identify this append. Reuse a confirmed save; if still uncertain, report it and stop only steps that depend on the row. Retry at most once, only after confirming no write occurred, with the same valid input, Plan, branch and commit, and only when the cause of failure has cleared. Never write directly to the review table or write a second report.
 
 _Capture learnings_: follow the preamble's Operational Self-Improvement rules and record each reusable finding that would save at least five minutes in a future session. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 

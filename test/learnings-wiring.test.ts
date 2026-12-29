@@ -219,11 +219,12 @@ describe("learning Skill consumers", () => {
     test("keeps Learn outside capture-placeholder users and all capture users in the reader set", () => {
         const readerMains = skillConsumers("skills/*/SKILL.md", "_Prior learnings_");
         const readerSections = skillConsumers("skills/*/sections/*.md", "_Prior learnings_");
-        expect(readerMains.size).toBe(12);
+        expect(readerMains.size).toBe(11);
         expect([...readerSections].sort()).toEqual([
             "design-consultation",
             "plan-case-review",
             "plan-eng-review",
+            "qa",
             "qa-only",
             "ship",
         ]);

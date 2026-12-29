@@ -158,7 +158,7 @@ test("Step 4 detects Maven, Gradle and Django projects and offers offline test f
         rmSync(join(repo, file));
     }
     expect(step).toContain("H) JVM (Maven/Gradle) I) This project doesn't need tests.");
-    expect(step).toContain("If the user picks I, run `parax-design.ts audit bootstrap-decline`");
+    expect(step).toContain('If the user picks I, run `bun "${PARAX_ROOT}/bin/parax-design.ts" audit bootstrap-decline`');
     expect(step).toContain("| Django | pytest + pytest-django | `python manage.py test` |");
     expect(step).toContain("| JVM (Maven/Gradle) | JUnit 5 + AssertJ | JUnit 5 only |");
 });

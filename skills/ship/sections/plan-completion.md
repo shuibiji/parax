@@ -242,7 +242,7 @@ If the write result is unclear and a dependent step or retry needs it, pass `che
 
 Once the gates clear, continue to Step 8.1.
 
-**If the inline fallback ALSO fails**, use AskUserQuestion: "Plan completion audit could not run ({reason})."
+**If the inline fallback ALSO fails**, ask using the current host's question format and fallback rules from the preamble: "Plan completion audit could not run ({reason})."
 
 - **A)** Skip the audit and ship anyway. Only after this choice, keep the failure receipt for
   Step 19 and set:
@@ -505,8 +505,6 @@ A search result is not an applied learning. Treat every returned record as falli
 
 For this step, narrow the search to release history:
 `--query "release ship version changelog merge pr"`.
-
-### Scope Drift
 
 ## Scope Drift Detection
 

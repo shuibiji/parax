@@ -1,6 +1,6 @@
 ## Triage and repair
 
-Use `${PARAX_ROOT}/skills/qa/references/issue-taxonomy.md`. Classify the observed impact using its severity definitions. Sort critical → high → medium → low within the agreed repair tier. Without a reproduced required FAIL from this open run, report the observed result without editing code, tests or Git. Defer out-of-tier, third-party, infrastructure and out-of-scope work with its reason. Before an eligible fix search Prior Learnings for the affected component. Keep the existing Fix now/Defer decision; ask only if undecided.
+Reuse the recorded severity. Sort critical → high → medium → low within the agreed repair tier. Without a reproduced required FAIL from this open run, report the observed result without editing code, tests or Git. Defer out-of-tier, third-party, infrastructure and out-of-scope work with its reason. Before an eligible fix search Prior Learnings for the affected component.
 
 {{QA_METHODOLOGY:repair}}
 
@@ -8,4 +8,4 @@ Reuse existing proof where it fits. For supplemental automation, read adjacent t
 
 After every fifth repair or any withdrawal, evaluate stopping from observed events: start at 0%; add 15% per withdrawal, 5% per fix touching more than three files, 1% per additional fix after the fifteenth, 10% if all remaining issues are low, and 20% if unrelated files were touched. Don't count test commits or the same event twice. Above 20%, pause and obtain a decision; stop at 50 fixes. This grants no permission to touch unrelated files. Keep unresolved issues and their results.
 
-When a requirement, acceptance, engineering checklist, CASE or approved design is wrong, pause only affected work and hand the exact conflict to its producer. For Ship checklist changes, hand off the exact path and issue; wait for a separate explicit request for full Ship. After an authorized upstream revision consume its actual delivery, keep previous run evidence and recheck affected requirements, CASE, checklist and design.
+When a requirement, acceptance, engineering checklist, CASE or approved design is wrong, pause only affected work and hand the exact conflict to its producer. For Ship checklist changes, hand off the exact checklist ID (`path`) and issue; wait for a separate explicit request for full Ship. After an authorized upstream revision consume its actual delivery, keep previous run evidence and recheck affected requirements, CASE, checklist and design.

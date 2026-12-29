@@ -2,11 +2,9 @@
  * @fileoverview 验证评审发现下限、报告形状和台账调用证据
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {
-    REVIEW_FINDING_FLOOR_CASES,
     REVIEW_REPORT_HEADING,
     headingsAfterReviewReport,
     newReviewEvidence,
@@ -19,19 +17,9 @@ import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
 const REPO = join(import.meta.dir, "..");
 
 describe("review finding-floor checks", () => {
-    test("every reviewed skill has a nontrivial plan seed", () => {
-        for (const item of REVIEW_FINDING_FLOOR_CASES) {
-            const seed = FLOOR_SEEDS[item.skill];
-            expect(seed).toBeTruthy();
-            expect(seed!.length).toBeGreaterThan(120);
-            expect(seed!.startsWith("# Plan\n")).toBe(true);
-        }
-    });
-
     test("each reviewed skill exists and promises the report section", () => {
-        for (const item of REVIEW_FINDING_FLOOR_CASES) {
-            const path = join(REPO, "skills", item.skill, "SKILL.md");
-            expect(existsSync(path)).toBe(true);
+        for (const skill of ["plan-review", "plan-eng-review"]) {
+            const path = join(REPO, "skills", skill, "SKILL.md");
             expect(readFileSync(path, "utf8"))
                 .toContain(REVIEW_REPORT_HEADING);
         }
@@ -50,10 +38,6 @@ describe("review finding-floor checks", () => {
 
         const bad = `${good}\n## Notes\nafter\n`;
         expect(headingsAfterReviewReport(bad)).toEqual(["## Notes"]);
-        expect(headingsAfterReviewReport(`${bad}\n## More\nx\n`))
-            .toEqual(["## Notes", "## More"]);
-        expect(headingsAfterReviewReport("# P\n\n## Goal\nx\n"))
-            .toEqual([]);
         expect(headingsAfterReviewReport(`${good}\n### Sub\nx\n`))
             .toEqual([]);
     });

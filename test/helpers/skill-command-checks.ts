@@ -46,7 +46,7 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
             get: ["update_check"], "is-set": ["update_check"], reset: ["update_check"],
             set: ["update_check", "true"], review: ["claude", "codex"],
         };
-        return parseConfigArgv(args.flatMap(arg => arg === "$@" ? values[args[0]!] ?? [] : [arg]));
+        return parseConfigArgv(args.length === 1 && args[0] === "$@" ? ["list"] : args.flatMap(arg => arg === "$@" ? values[args[0]!] ?? [] : [arg]));
     },
     /**
      * 解析 parax-learning 参数

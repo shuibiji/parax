@@ -115,6 +115,7 @@ describe("ordered TDD cycle evidence", () => {
             edit(TEST_PATH),
             edit(PRODUCTION_PATH),
             run("error", "multiply returns the product\nExpected: 12\nReceived: undefined\n1 fail"),
+            edit(PRODUCTION_PATH),
             run("success", "2 pass\n0 fail"),
         ])).toBeNull();
     });

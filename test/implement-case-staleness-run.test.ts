@@ -40,7 +40,7 @@ function fixture() {
 }
 
 /**
- * 按宿主的实际安装路径执行入口命令
+ * 从宿主生成产物提取命令块并带最新快照执行
  * @param fx 隔离项目
  * @param host 宿主名称
  * @param marker 命令块的特征文本

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证代码评审读取独立用例、保护评论并保存实际结论
+ * @fileoverview 验证代码评审读取独立用例、校验引用并保存实际结论
  */
 import {planProject, planBody, seedPlan, seedCase, projectRows, reviewDetails} from "./helpers/artifact-handoff.ts";
 import {afterEach, expect, test} from "bun:test";
@@ -62,7 +62,7 @@ function output(result: ReturnType<typeof run>) {
  */
 function readCase(fx: ReturnType<typeof fixture>) {
     fx.env.PLAN_SNAPSHOT = output(run(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" read-published "$PLAN_FILE"'));
-    return run(fx, caseReviewBlock(skill, "const {readPlanCase}"));
+    return run(fx, caseReviewBlock(skill, "const {readPlanCase, checkPlanCaseBody}"));
 }
 
 afterEach(() => {
@@ -71,7 +71,7 @@ afterEach(() => {
     }
 });
 
-test("reads an existing CASE before report publication and preserves bad references", () => {
+test("reads an existing CASE before report publication and rejects incorrect or missing references", () => {
     const fx = fixture();
     expect(JSON.parse(output(readCase(fx)))).toBeNull();
     const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
@@ -102,7 +102,7 @@ test.each(["claude", "codex"] as const)("%s consumes the same published CASE thr
         mkdirSync(join(fx.env.HOME!, ".parax", "runtimes"), {recursive: true});
         symlinkSync(root, join(fx.env.HOME!, ".parax", "runtimes", "codex"), process.platform === "win32" ? "junction" : "dir");
     }
-    expect(JSON.parse(output(run(fx, caseReviewBlock(entry, "const {readPlanCase}"))))).toEqual(saved);
+    expect(JSON.parse(output(run(fx, caseReviewBlock(entry, "const {readPlanCase, checkPlanCaseBody}"))))).toEqual(saved);
 });
 
 test("an invalid scenario or missing approved visual association returns no partial CASE", () => {
@@ -149,7 +149,7 @@ test("both verdicts persist the presented semantic row and keep optional evidenc
         expect(actual).toContainEqual(expect.objectContaining(row));
     }
     const blocked = actual.find((row: {status: string}) => row.status === "issues_found");
-    for (const field of ["qa_run_id", "qa_result", "qa_current", "cases", "checklists"]) {
+    for (const field of ["qa_run_id", "qa_result", "qa_current", "cases", "checklists", "findings"]) {
         expect(blocked).not.toHaveProperty(field);
     }
     expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(body);

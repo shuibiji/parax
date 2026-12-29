@@ -1,5 +1,4 @@
 {
-  "$schema": "https://parax.dev/schemas/section-manifest.json",
   "skill": "qa-only",
   "version": 1,
   "note": "Passive registry: the skill prose decides when to read the section; no machine predicate here.",
