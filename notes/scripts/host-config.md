@@ -10,13 +10,15 @@
 - [构建入口](gen-skill-docs.md#flow)在检查输出目录前调用 `validateHostConfig` 校验非 Claude 宿主配置；有错就逐条打印 `host-config [<宿主名>]: <错误>` 并以 1 退出，不检查输出目录或写文件。
 - 安装入口处理帮助请求、检查技能目录后再调用 `validateAllConfigs`；卸载在实际操作前调用它。两个入口有错就逐条打印 `host-config: <错误>` 并以 1 结束，不再往下执行（`setup.ts`、`bin/parax-uninstall.ts`）；体检只读配置（`bin/parax-doctor.ts`）。
 
+共享常量包括安装和构建使用的环境变量名 `BUILD_ENV`、Codex 元数据文件名 `CODEX_METADATA_FILE` 和三家共用的运行时资源清单 `RUNTIME_ASSETS`。
+
 字段按用途分：
 
 - 身份：`name`、`displayName`、`cliCommand`、`defaultModel`、`skillPrefix`（Claude `/parax:`、Codex `$parax-`、AGY `/parax-`）
 - 路径：`globalRoot` 相对用户主目录，Claude、Codex 和 AGY 分别用 `.parax/runtimes/claude`、`.parax/runtimes/codex` 和 `.parax/runtimes/agy`；生成 Skill 时，`hostSubdir` 相对输出根目录
-- 生成：`frontmatter`（保留或删除字段、描述长度上限及超限处理）、`generation`（`generateMetadata` 决定是否写出 `agents/openai.yaml`；`metadataFormat` 供体检查找元数据文件）、`pathRewrites`
+- 生成：`frontmatter`（Claude 按 `stripFields` 删除字段，外部宿主只写 `name` 和 `description`，Codex 简介超过 `descriptionLimit` 时报错）、`generation`（`generateMetadata` 决定是否写出 `agents/openai.yaml`；`metadataFormat` 供体检查找元数据文件）、`pathRewrites`
 - 运行时：`runtimeRoot`（`globalSymlinks`）
-- 安装：`install`（`prefixable`、相对用户主目录的 `globalSkillRoot`、`linkingStrategy`）
+- 安装：`install`（相对用户主目录的 `globalSkillRoot`、供巡检区分仓内与临时产物的 `linkingStrategy`）
 - 其他：`coAuthorTrailer`
 
 生成文字中的 `${PARAX_ROOT}`、路径改写、调用改写和元数据生成见[宿主文档改写](host-docs.md#flow)；三家均生成含 `codex` 在内的全部 29 个 Skill，文件写出见[构建入口](gen-skill-docs.md#flow)。

@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {withProjectWrite} from "../lib/db";
 import {getHostConfig} from "../hosts";
-import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -105,7 +105,6 @@ afterEach(() => {
 
 describe("Learn generated contract", () => {
     test("uses tier two then prior learning and the current-project management entry", () => {
-        expect(skillPreambleContractErrors(source, "learn")).toEqual([]);
         expect(source).toContain("preamble-tier: 2");
         expect(source.indexOf("{{PREAMBLE}}")).toBeLessThan(source.indexOf("{{PRIOR_LEARNINGS}}"));
         for (const [index, output] of outputs.entries()) {

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证宿主文档改写：Skill 名称、调用写法、frontmatter、安全 Skill、Codex 元数据和路径
  */
-import {describe, expect, spyOn, test} from "bun:test";
+import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
@@ -14,7 +14,6 @@ import {
     externalSkillName,
     extractNameAndDescription,
     formatOpenAIDisplayName,
-    generatedSkillName,
     generateOpenAIYaml,
     rewriteClaudeSkillInvocations,
     rewriteCodexSafetySkill,
@@ -39,13 +38,6 @@ describe("Skill names", () => {
     test("adds the parax prefix once", () => {
         expect(externalSkillName("plan")).toBe("parax-plan");
         expect(externalSkillName("parax-plan")).toBe("parax-plan");
-    });
-
-    test("prefixes only when the host asks for it", () => {
-        const host = hostConfig("codex");
-        expect(generatedSkillName("plan", host)).toBe("parax-plan");
-        host.install.prefixable = false;
-        expect(generatedSkillName("plan", host)).toBe("plan");
     });
 });
 
@@ -88,6 +80,8 @@ describe("frontmatter", () => {
             .toBe(" First\nSecond");
         expect(extractNameAndDescription("---\nname: plan\ndescription: |\n---\n--- in body\n---\n"))
             .toEqual({name: "plan", description: ""});
+        expect(extractNameAndDescription("---\ndescription: Inline description\nallowed-tools:\n  - Bash\n---\n").description)
+            .toBe("Inline description");
         expect(extractNameAndDescription("---\nname: plan\ndescription: Plain line.\n--- \n--- in body\n---\n"))
             .toEqual({name: "plan", description: "Plain line."});
         const inline = '---\nname: "plan"\ndescription: Reviews the current plan. # catalog note\n---\n';
@@ -133,39 +127,18 @@ describe("frontmatter", () => {
             const output = transformFrontmatter(DOC.replace("description: |", `description: ${marker}`), hostConfig("codex"));
             expect(output).toBe("---\nname: plan\ndescription: |\n  Turns a request into a Plan. Second line.\n---\nBody line\n");
         }
-        const host = hostConfig("codex");
-        host.frontmatter.keepFields = ["allowed-tools"];
-        for (const tools of ["\n  - Bash\n\n  - Read\n", "\n- Bash\n\n- Read\n"]) {
-            const input = DOC.replace("\n  - Bash\n", tools);
-            expect(transformFrontmatter(input, host)).toContain(`\nallowed-tools:${tools}`);
-        }
     });
 
-    test("matches configured field names literally in both modes", () => {
+    test("the denylist matches configured field names literally", () => {
         const input = DOC.replace("preamble-tier: 2", "toolXname: other\ntool.name: keep");
         const claude = hostConfig("claude");
         claude.frontmatter.stripFields = ["tool.name"];
         expect(transformFrontmatter(input, claude)).toBe(input.replace("tool.name: keep\n", ""));
-        const codex = hostConfig("codex");
-        codex.frontmatter.keepFields = ["tool.name"];
-        expect(transformFrontmatter(input, codex)).toContain("tool.name: keep\n");
-        expect(transformFrontmatter(input, codex)).not.toContain("toolXname");
     });
 
-    test("an over-limit description fails by default or warns as configured", () => {
-        const host = hostConfig("codex");
-        host.frontmatter.descriptionLimit = 10;
-        expect(() => transformFrontmatter(DOC, host)).toThrow("max 10");
-        delete host.frontmatter.descriptionLimitBehavior;
-        expect(() => transformFrontmatter(DOC, host)).toThrow("max 10");
-        host.frontmatter.descriptionLimitBehavior = "warn";
-        const warn = spyOn(console, "warn").mockImplementation(() => {});
-        try {
-            expect(transformFrontmatter(DOC, host)).toContain("Turns a request into a Plan.");
-            expect(warn).toHaveBeenCalledTimes(1);
-        } finally {
-            warn.mockRestore();
-        }
+    test("Codex rejects descriptions over its 1024 character limit", () => {
+        const long = DOC.replace("Turns a request into a Plan.", "x".repeat(1100));
+        expect(() => transformFrontmatter(long, getHostConfig("codex"))).toThrow("max 1024");
     });
 });
 
@@ -283,7 +256,7 @@ describe("Codex metadata", () => {
         expect(() => condenseOpenAIShortDescription("Too short.")).toThrow("at least 25 characters");
         expect(condenseOpenAIShortDescription("\n\nReviews   the current diff\nfor risk.\n\nSecond paragraph."))
             .toBe("Reviews the current diff for risk.");
-        expect(condenseOpenAIShortDescription("Review the generated doc notes/scripts/host-document-transformations.md before publishing."))
+        expect(condenseOpenAIShortDescription(`Review the generated doc ${"x".repeat(50)} before publishing.`))
             .toBe("Review the generated doc...");
         const prefix = "a".repeat(60) + "😀";
         expect(condenseOpenAIShortDescription(prefix + "bbbb")).toBe(prefix + "...");
@@ -312,11 +285,10 @@ describe("paths", () => {
         for (const skill of ["codex", "plan"]) {
             const template = readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8");
             const rendered = renderTemplate(template, skill, host);
-            const exclusion = skill === "codex" ? "a top-level `.claude/skills/`, or `agents/openai.yaml`"
-                : "or at .claude/skills/ or agents/openai.yaml";
+            const exclusion = skill === "codex" ? "`~/.agents/` or `~/.gemini/`, a top-level `.claude/skills/`, or `agents/openai.yaml`"
+                : "under ~/.claude/, ~/.agents/ or ~/.gemini/, or at .claude/skills/ or agents/openai.yaml";
             const output = applyPathRewrites(`${rendered}\nRead .claude/skills/x.`, host);
-            expect(output, skill).toContain("~/.gemini/");
-            expect(output.includes(exclusion), skill).toBe(true);
+            expect(output, skill).toContain(exclusion);
             expect(output).toEndWith(`Read ${host.hostSubdir}/skills/x.`);
         }
     });

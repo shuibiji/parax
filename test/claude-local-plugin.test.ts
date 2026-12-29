@@ -188,7 +188,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
 
         expect(manifest).toEqual({
             name: "parax",
-            description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
+            description: "Gated, traceable Claude Code workflows for direct requests and formal Plans.",
             version: "1.0.0",
         });
         expect(Object.values(pluginHooks.hooks ?? {}).flat()).toHaveLength(7);

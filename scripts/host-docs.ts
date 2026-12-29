@@ -3,6 +3,7 @@
  */
 
 import type * as hosts from "../hosts";
+import type * as hostConfigModule from "./host-config.ts";
 import type {HostConfig} from "./host-config.ts";
 
 /**
@@ -24,18 +25,6 @@ export function externalSkillName(skillDir: string): string {
         return skillDir;
     }
     return `parax-${skillDir}`;
-}
-
-/**
- * 返回宿主产物中的 Skill 目录名
- * @param skillDir Skill 源目录名
- * @param hostConfig 宿主配置
- * @returns 产物目录名
- */
-export function generatedSkillName(skillDir: string, hostConfig: HostConfig): string {
-    return hostConfig.install.prefixable
-        ? externalSkillName(skillDir)
-        : skillDir;
 }
 
 /**
@@ -147,7 +136,6 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
         return header + content.slice(close.index + 1);
     }
 
-    const frontmatter = content.slice(4, close.index);
     const body = content.slice(close.index + close[0].length);
     const {name, description} = extractNameAndDescription(content);
 
@@ -155,37 +143,14 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
         frontmatterConfig.descriptionLimit
         && description.length > frontmatterConfig.descriptionLimit
     ) {
-        const behavior = frontmatterConfig.descriptionLimitBehavior ?? "error";
-        if (behavior === "error") {
-            throw new Error(
-                `${hostConfig.displayName} description for "${name}" is ${description.length} chars (max ${frontmatterConfig.descriptionLimit}). `
-                + `Compress the description in the .tmpl file.`,
-            );
-        }
-        console.warn(
-            `WARNING: ${hostConfig.displayName} description for "${name}" exceeds ${frontmatterConfig.descriptionLimit} chars`,
+        throw new Error(
+            `${hostConfig.displayName} description for "${name}" is ${description.length} chars (max ${frontmatterConfig.descriptionLimit}). `
+            + `Compress the description in the .tmpl file.`,
         );
     }
 
     const indentedDescription = description.split("\n").map((line) => `  ${line}`).join("\n");
-    let newFrontmatter = `---\nname: ${Bun.YAML.stringify(name)}\ndescription: |\n${indentedDescription}\n`;
-
-    if (frontmatterConfig.keepFields) {
-        for (const field of frontmatterConfig.keepFields) {
-            if (field === "name" || field === "description") {
-                continue;
-            }
-            const fieldMatch = frontmatter.match(
-                new RegExp(`^${RegExp.escape(field)}:(.*(?:\\n(?=\\s|$|-(?:\\s|$)).*)*)`, "m"),
-            );
-            if (fieldMatch) {
-                newFrontmatter += `${field}:${fieldMatch[1]}\n`;
-            }
-        }
-    }
-
-    newFrontmatter += "---";
-    return newFrontmatter + body;
+    return `---\nname: ${Bun.YAML.stringify(name)}\ndescription: |\n${indentedDescription}\n---${body}`;
 }
 
 /**
@@ -450,7 +415,7 @@ export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig):
     return content.replace(
         /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md(?![\w/~-]|\.\w)/g,
         (_match, skill: string) =>
-            `\${PARAX_SKILLS_ROOT:-$HOME/${skillsRoot}}/${generatedSkillName(skill, hostConfig)}/SKILL.md`,
+            `\${PARAX_SKILLS_ROOT:-$HOME/${skillsRoot}}/${externalSkillName(skill)}/SKILL.md`,
     );
 }
 
@@ -470,7 +435,8 @@ export function applyPathRewrites(content: string, hostConfig: HostConfig): stri
         result = result.replaceAll(from, () => rewrite.to);
     }
     // 宿主规则只改模板路径，最后再填入实际安装目录
-    const installed = hostConfig.name === "codex" && process.env.PARAX_CODEX_INSTALL_SKILLS_ROOT;
+    const {BUILD_ENV}: typeof hostConfigModule = require("./host-config.ts");
+    const installed = hostConfig.name === "codex" && process.env[BUILD_ENV.CODEX_INSTALL_SKILLS_ROOT];
     if (installed) {
         result = result.replaceAll(`\${PARAX_SKILLS_ROOT:-$HOME/${hostConfig.install.globalSkillRoot}}`,
             () => `\${PARAX_SKILLS_ROOT:-${installed}}`);

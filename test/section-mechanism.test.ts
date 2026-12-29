@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {codexSkillPath} from "./helpers/generated-host-products";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {getHostConfig} from "../hosts";
 
@@ -27,24 +27,25 @@ describe("host-aware SECTION rendering", () => {
         expect(output).toContain("| running the test suites (Steps 4-5) | `sections/tests.md` |");
     });
 
-    test("Codex inlines the section and resolves nested placeholders", () => {
-        const output = renderTemplate(TMPL, "ship", getHostConfig("codex"));
+    test.each(["codex", "agy"])("%s inlines the section and resolves nested placeholders", (host) => {
+        const output = renderTemplate(TMPL, "ship", getHostConfig(host));
         expect(output).toContain(HEADING);
         expect(output).not.toContain(POINTER);
         expect(output).toContain("## Test Failure Ownership Triage");
         expect(output).not.toContain("{{TEST_FAILURE_TRIAGE}}");
     });
 
-    test("Codex omits the redundant section index", () => {
-        const output = renderTemplate(TMPL, "ship", getHostConfig("codex"));
+    test.each(["codex", "agy"])("%s omits the redundant section index", (host) => {
+        const output = renderTemplate(TMPL, "ship", getHostConfig(host));
         expect(output).not.toContain("## Section index");
     });
 
     test("Ship products use the host commit trailer, an unsigned PR body and the same post-ledger check", () => {
         const dir = join(import.meta.dir, "../skills/ship");
-        const closeouts = ["claude", "codex"].map((host) => {
+        const closeouts = ["claude", "codex", "agy"].map((host) => {
             const cli = host === "claude";
-            const skill = readFileSync(cli ? join(dir, "SKILL.md") : codexSkillPath("ship"), "utf8");
+            const skill = host === "agy" ? agySkillText("ship")
+                : readFileSync(cli ? join(dir, "SKILL.md") : codexSkillPath("ship"), "utf8");
             const commit = skill.match(/^## Step 15:[\s\S]*?(?=^## Step 16:)/m)?.[0];
             const messages = [...(commit ?? "").matchAll(/^git commit --only -m "\$\(cat <<'EOF'\n([\s\S]*?)\nEOF$/gm)];
             expect(messages, host).toHaveLength(1);
@@ -53,8 +54,10 @@ describe("host-aware SECTION rendering", () => {
 
             const ledger = skill.indexOf("## Step 20:");
             const trigger = cli ? "**STOP.** Before creating or updating the PR/MR (Step 19), Read" : "## Step 19: Create PR/MR";
-            const start = skill.indexOf(trigger, skill.indexOf("## Step 17:"));
-            expect(start, host).toBeGreaterThanOrEqual(0);
+            const step17 = skill.indexOf("## Step 17:");
+            const start = skill.indexOf(trigger, step17);
+            expect(step17, host).toBeGreaterThanOrEqual(0);
+            expect(start, host).toBeGreaterThan(step17);
             expect(ledger, host).toBeGreaterThan(start);
             const section = skill.slice(start, ledger);
             if (cli) {
@@ -67,9 +70,12 @@ describe("host-aware SECTION rendering", () => {
             const check = skill.indexOf("## Section self-check", ledger);
             expect(check, host).toBeGreaterThan(ledger);
             expect(skill.slice(ledger, check), host).toContain("`ledgerPath/records`");
-            return skill.slice(check, skill.indexOf("\n---", check));
+            const end = skill.indexOf("\n---", check);
+            expect(end, host).toBeGreaterThan(check);
+            return skill.slice(check, end);
         });
         expect(closeouts[1]).toBe(closeouts[0]);
+        expect(closeouts[2]).toBe(closeouts[0]);
         expect(closeouts[1]).not.toMatch(/Section index|issued a Read/i);
         expect(closeouts[1]).toContain("full section provided there");
         expect(closeouts[1]).toContain("first unfinished action without repeating completed work");

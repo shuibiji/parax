@@ -53,7 +53,7 @@ import {copyRuntimeAsset} from "./scripts/pack-release.ts";
 import {codexSkillsRoot, hostConfigRoot} from "./lib/platform/skill-routing-files.ts";
 import {skillDirectories, templateDirectories} from "./scripts/gen-llms-txt.ts";
 import {hasGeneratedHeader} from "./scripts/gen-skill-docs.ts";
-import {applyPathRewrites, claudeRuntimePaths, externalSkillName, generatedSkillName} from "./scripts/host-docs.ts";
+import {applyPathRewrites, claudeRuntimePaths, externalSkillName} from "./scripts/host-docs.ts";
 import {
     installCodexHooks,
     isOwnedCodexSkill,
@@ -443,11 +443,10 @@ function installableClaudeSkills(): string[] {
 
 /**
  * 列出可安装到 Codex 的生成技能
- * @param host Codex 宿主配置
  * @returns 外部名称列表
  */
-function installableCodexSkills(host: HostConfig): string[] {
-    return templateDirectories(REPO_ROOT).map(name => generatedSkillName(name, host));
+function installableCodexSkills(): string[] {
+    return templateDirectories(REPO_ROOT).map(externalSkillName);
 }
 
 /**
@@ -544,7 +543,7 @@ function assertSkillsAvailable(host: HostConfig): void {
     }
 
     const canonical = isOwnedRuntime(host) ? join(runtimeRoot(host), HOST_DIR.CODEX_SKILLS) : null;
-    for (const externalName of installableCodexSkills(host)) {
+    for (const externalName of installableCodexSkills()) {
         const target = join(CODEX_SKILLS_DIR, externalName);
         if (pathEntryExists(target) && !isOwnedCodexSkill(target, canonical)) {
             throw new Error(
@@ -565,7 +564,7 @@ function writeClaudePluginManifest(pluginRoot: string): void {
         join(manifestDir, "plugin.json"),
         JSON.stringify({
             name: "parax",
-            description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
+            description: "Gated, traceable Claude Code workflows for direct requests and formal Plans.",
             version: PACKAGE_VERSION,
         }, null, 2) + "\n",
         "utf8",
@@ -785,7 +784,7 @@ function installGeneratedHost(host: HostConfig): void {
         }
 
         let linked = 0;
-        for (const externalName of installableCodexSkills(host)) {
+        for (const externalName of installableCodexSkills()) {
             const generatedSkill = join(generatedDir, externalName);
             const canonical = join(canonicalRoot, externalName);
             copyForce(generatedSkill, canonical);

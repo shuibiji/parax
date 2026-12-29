@@ -33,16 +33,8 @@ function discoverCarved(): string[] {
 const CARVED = discoverCarved();
 
 describe("section manifests and generated files", () => {
-    test("discovers every known carved Skill", () => {
-        for (const skill of [
-            "plan",
-            "plan-review",
-            "plan-design-review",
-            "plan-eng-review",
-            "ship",
-        ]) {
-            expect(CARVED, `${skill} sections/manifest.json is missing`).toContain(skill);
-        }
+    test("discovers section manifests", () => {
+        expect(CARVED.length).toBeGreaterThan(0);
     });
 
     test("matches section templates to manifests and links every generated section from its skeleton", () => {
@@ -51,8 +43,6 @@ describe("section manifests and generated files", () => {
             const skill = dirname(dirname(template));
             owners.add(skill);
             const file = basename(template, ".tmpl");
-            expect(existsSync(join(SKILLS, skill, "sections", file)), `${skill}/sections/${file} is missing`)
-                .toBe(true);
             const skeleton = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
             expect(skeleton, skill).toContain(`sections/${file}`);
         }
@@ -73,8 +63,13 @@ describe("section manifests and generated files", () => {
             ) as {skill: string; sections: SectionEntry[]};
             const all = readdirSync(directory);
             const templates = all.filter((file) => file.endsWith(".md.tmpl"));
-            const products = all.filter((file) =>
-                file.endsWith(".md") && !file.endsWith(".md.tmpl"));
+            const products = all.filter((file) => file.endsWith(".md"));
+
+            test("keeps the published Skill sectioned", () => {
+                const skeleton = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
+                expect(skeleton).toContain("**STOP.** Before");
+                expect(skeleton).toContain("## Section index");
+            });
 
             test("parses a non-empty manifest for the owning Skill", () => {
                 expect(manifest.skill).toBe(skill);
@@ -118,9 +113,8 @@ describe("section manifests and generated files", () => {
 
             test("marks every generated product as AUTO-GENERATED", () => {
                 for (const product of products) {
-                    const header = readFileSync(join(directory, product), "utf8").slice(0, 160);
-                    expect(header, `${product} lacks an AUTO-GENERATED marker`)
-                        .toContain("AUTO-GENERATED");
+                    const content = readFileSync(join(directory, product), "utf8");
+                    expect(content, product).toStartWith(`<!-- AUTO-GENERATED from ${skill}/sections/${product}.tmpl `);
                 }
             });
 

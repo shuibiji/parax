@@ -33,7 +33,7 @@
 | 二级（`tier = 2`） | 按二级顺序拼各段，提问格式使用传入宿主；模型补充段有内容时只出现一次，放在提问格式之后 | `genPreamble(2, ...)` | `test/preamble-assembly.test.ts`：三宿主核对二级各段顺序、启动参数透传与模型补充段位置 |
 | 直接调用未传模型 | 省去模型补充段。正式构建省略 `--model` 时，[构建入口](../gen-skill-docs.md#purpose)传入宿主默认模型 | `genModelOverlay` 未收到模型时返回空串 | `test/preamble-assembly.test.ts`：直接调用未传模型时无模型补充段 |
 | 某段返回空串 | 略过该段，相邻两段只隔一行空白 | `sections.filter(Boolean).join("\n\n")` | `test/preamble-assembly.test.ts`：一、二级均过滤空段且不留多余空行 |
-| 占位注册拒绝非法等级 | 抛错拦截，不调用组装器 | [占位注册的 Flow](index.md#flow) | `test/preamble-assembly.test.ts`、`test/gen-resolvers-index.test.ts`：非法等级报错 |
+| 占位注册拒绝非法等级 | 抛错拦截，不调用组装器 | [占位注册的 Flow](index.md#flow) | `test/preamble-assembly.test.ts` 核对 `-1`；`test/gen-resolvers-index.test.ts` 核对其余非法等级与两种合法等级 |
 | 计划模式规则的位置 | 紧跟启动脚本，在启动提示之前 | 两级共用顺序 | `test/preamble-assembly.test.ts`：计划模式规则在启动脚本之后、升级与路由提示之前 |
 | 启动提示的位置 | 在计划模式之后，依次放入升级提醒和路由提议 | 两级共用顺序 | `test/preamble-assembly.test.ts`：两段启动提示的位置和顺序 |
 | 先查证据和结尾三节的位置 | 一级只给简短完成状态；二级在先查证据后依次给出完成状态、经验回顾、Plan 页尾 | 两级共用顺序 | `test/preamble-assembly.test.ts`：核对结尾三个标题顺序和二级先查证据位置 |

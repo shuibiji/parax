@@ -2,7 +2,7 @@
  * @fileoverview 执行生成 Skill 的前言脚本并验证状态输出和升级隔离
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {releaseServer, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {releaseServer} from "./helpers/fixture-dirs.ts";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -35,8 +35,8 @@ function bashBlock(text: string, source: string): string {
     return match[1]!;
 }
 
-let home = "";
-let repo = UNINITIALIZED_DIR;
+const home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
+const repo = join(home, "repo ");
 let output = "";
 let status = 0;
 
@@ -63,11 +63,9 @@ function prepareGit(directory: string, ...args: string[]): void {
 }
 
 beforeAll(() => {
-    home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
     mkdirSync(join(home, ".parax"));
     const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "update_check", "false"], {env: {...baseEnv, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")}});
     expect(set.exitCode, set.stderr.toString()).toBe(0);
-    repo = join(home, "repo ");
     mkdirSync(repo);
     prepareGit(repo, "init", "-q");
     prepareGit(repo, "commit", "-q", "--allow-empty", "-m", "init");
@@ -79,6 +77,7 @@ beforeAll(() => {
             ...baseEnv,
             HOME: home,
             TMPDIR: home,
+            CLAUDE_CONFIG_DIR: join(home, ".claude"),
             PARAX_SESSION_KIND: "interactive",
             PARAX_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax"),
@@ -91,9 +90,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-    for (const directory of [home, repo]) {
-        rmSync(directory, {recursive: true, force: true});
-    }
+    rmSync(home, {recursive: true, force: true});
 });
 
 /**
@@ -121,7 +118,6 @@ describe("preamble Bash execution", () => {
     test("leaves formal project-directory creation to TypeScript writers", () => {
         const slug = echoed("SLUG");
         expect(slug).toBeDefined();
-        expect(generatedPreambleBash()).not.toContain("mkdir -p ~/.parax/projects");
         expect(existsSync(join(home, ".parax", "projects", slug!))).toBe(false);
         expect(existsSync(join(home, ".parax", "slug-cache"))).toBe(false);
     });
@@ -150,43 +146,15 @@ describe("preamble Bash execution", () => {
     });
 });
 
-describe("preamble state output", () => {
-    const required = [
-        "SLUG",
-        "HAS_ROUTING",
-        "ROUTING_STATUS",
-        "ROUTING_DECLINED",
-        "BRANCH",
-        "SESSION_KIND",
-    ];
-
-    for (const key of required) {
-        test(`prints ${key}`, () => {
-            expect(echoed(key), `${key} output is missing`).toBeDefined();
-        });
-    }
-});
-
 describe("preamble output value domains", () => {
-    test("prints a non-empty filename-safe SLUG", () => {
-        const slug = echoed("SLUG");
-        expect(slug).toBeDefined();
-        expect(slug).toBe("repo");
-        expect(slug!).not.toContain("/");
-        expect(slug!).toMatch(/^[A-Za-z0-9._-]+$/);
+    test("uses the repository name as its slug", () => {
+        expect(echoed("SLUG")).toBe("repo");
     });
 
-    test("prints one supported SESSION_KIND", () => {
-        expect(["spawned", "interactive"])
-            .toContain(echoed("SESSION_KIND") ?? "<missing>");
-    });
-
-    test("prints true or false for ROUTING_DECLINED", () => {
-        expect(["true", "false"]).toContain(echoed("ROUTING_DECLINED") ?? "<missing>");
-    });
-
-    test("prints yes or no for HAS_ROUTING", () => {
-        expect(["yes", "no"]).toContain(echoed("HAS_ROUTING") ?? "<missing>");
+    test("reports an interactive session with no routing file or refusal", () => {
+        expect(echoed("SESSION_KIND")).toBe("interactive");
+        expect(echoed("ROUTING_DECLINED")).toBe("false");
+        expect(echoed("HAS_ROUTING")).toBe("no");
     });
 
     test("uses the real Git root for project routing without printing REPO_ROOT", () => {
@@ -267,8 +235,7 @@ describe("upgrade check delegation", () => {
  * @returns 退出码、标准输出和标准错误
  */
 function runPreamble(runtime: string, stateHome: string, extra: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
-    const script = bashBlock(genPreambleBash("${PARAX_ROOT}/bin/"), "genPreambleBash");
-    const child = Bun.spawnSync(["bash", "-c", script], {
+    const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
         cwd: repo,
         env: {
             ...baseEnv,

@@ -65,7 +65,7 @@ describe("validateHostConfig", () => {
         expect(errors).toContain("cliCommand 'claude;rm'");
     });
 
-    test("rejects empty or invalid path fields and skips omitted globalSkillRoot", () => {
+    test("rejects empty or invalid path fields", () => {
         const config = hostConfig("codex");
         config.globalRoot = "";
         config.hostSubdir = ".claude dir";
@@ -82,7 +82,6 @@ describe("validateHostConfig", () => {
         expect(validateHostConfig(empty)).toEqual([
             "install.globalSkillRoot '' contains invalid characters",
         ]);
-        expect(validateHostConfig(hostConfig("claude")).join("\n")).not.toContain("install.globalSkillRoot");
     });
 
     test("rejects a default model that is not a known model", () => {
@@ -109,11 +108,16 @@ describe("validateAllConfigs", () => {
     test("reports duplicate names, output directories and global roots", () => {
         const first = hostConfig();
         const second = hostConfig();
-        second.displayName = "Second";
-        const errors = validateAllConfigs([first, second]).join("\n");
-        expect(errors).toContain("Duplicate name 'claude'");
-        expect(errors).toContain("Duplicate hostSubdir '.claude'");
-        expect(errors).toContain("Duplicate globalRoot '.parax/runtimes/claude'");
+        const codex = hostConfig("codex");
+        codex.hostSubdir = first.hostSubdir;
+        codex.globalRoot = first.globalRoot;
+        expect(validateAllConfigs([first, second, codex])).toEqual([
+            "Duplicate name 'claude' (claude and claude)",
+            "Duplicate hostSubdir '.claude' (claude and claude)",
+            "Duplicate globalRoot '.parax/runtimes/claude' (claude and claude)",
+            "Duplicate hostSubdir '.claude' (codex and claude)",
+            "Duplicate globalRoot '.parax/runtimes/claude' (codex and claude)",
+        ]);
     });
 
     test("prefixes single-config errors with the host name", () => {

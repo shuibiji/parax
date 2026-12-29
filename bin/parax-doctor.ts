@@ -44,7 +44,7 @@ import {
 import {skillDirectories, templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {agyHooks} from "../scripts/gen-skill-docs.ts";
 import {HOST_HOOKS} from "../scripts/pack-release.ts";
-import {claudeRuntimePaths, externalSkillName, generatedSkillName} from "../scripts/host-docs.ts";
+import {claudeRuntimePaths, externalSkillName} from "../scripts/host-docs.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
 
 // 当前 ParaX 包根目录
@@ -159,7 +159,7 @@ function expectedSkills(host: HostConfig): ExpectedSkill[] {
     const names = host.name === "claude"
         ? skillDirectories(SKILLS_DIR).filter(entry => existsSync(join(SKILLS_DIR, entry.name, "SKILL.md"))).map(entry => entry.name)
         : templateDirectories(ROOT);
-    return names.map(name => ({name, externalName: host.name === "claude" ? name : generatedSkillName(name, host)}))
+    return names.map(name => ({name, externalName: host.name === "claude" ? name : externalSkillName(name)}))
         .sort((left, right) => left.externalName.localeCompare(right.externalName));
 }
 
@@ -308,7 +308,7 @@ function inspectClaudePlugin(state: HostState): void {
         if (
             manifest.name !== "parax"
             || manifest.version !== packageVersion
-            || manifest.description !== "PRD-driven, gated, traceable agent workflows for Claude Code."
+            || manifest.description !== "Gated, traceable Claude Code workflows for direct requests and formal Plans."
             || Object.hasOwn(manifest, "hooks")
         ) {
             fail("Claude Code plugin manifest is missing, stale, or declares duplicate hooks", true);

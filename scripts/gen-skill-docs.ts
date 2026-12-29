@@ -2,8 +2,8 @@
 /**
  * @fileoverview 渲染技能模板并为各宿主生成技能文档
  */
-import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync} from "node:fs";
-import {dirname, join, resolve} from "node:path";
+import {existsSync, readdirSync, readFileSync, realpathSync} from "node:fs";
+import {join, resolve} from "node:path";
 
 import {getHostConfig} from "../hosts";
 import {routingBlockForHost} from "../lib/platform/skill-routing-rules.ts";
@@ -13,9 +13,9 @@ import {BUILD_ENV, CODEX_METADATA_FILE, validateHostConfig, type HostConfig} fro
 import {
     applyPathRewrites,
     condenseOpenAIShortDescription,
+    externalSkillName,
     extractNameAndDescription,
     formatOpenAIDisplayName,
-    generatedSkillName,
     generateOpenAIYaml,
     rewriteClaudeSkillInvocations,
     rewriteCodexSkillInvocations,
@@ -136,7 +136,7 @@ export const SKILL_PREAMBLE_TIERS = {
  * @param skillName Skill 目录名
  * @returns 前言合同错误
  */
-export function skillPreambleContractErrors(
+function skillPreambleContractErrors(
     template: string,
     skillName: string,
 ): string[] {
@@ -356,9 +356,6 @@ function recordSize(entries: SizeEntry[], relativePath: string, content: string)
  * @param hostName 目标宿主名
  */
 function printSizeSummary(entries: SizeEntry[], hostName: string): void {
-    if (entries.length === 0) {
-        return;
-    }
     const sorted = [...entries].sort((left, right) => right.lines - left.lines);
     const width = Math.max(5, ...sorted.map((entry) => entry.rel.length));
     console.log(`Token Budget (${hostName} host)`);
@@ -403,8 +400,8 @@ function addGeneratedHeader(content: string, source: string, host: string): stri
     if (!content.startsWith("---\n")) {
         return header + content;
     }
-    const close = content.slice(4).match(/^---[ \t]*(?:\r?\n|$)/m);
-    if (!close || close.index === undefined) {
+    const close = /^---[ \t]*(?:\r?\n|$)/m.exec(content.slice(4));
+    if (!close) {
         return header + content;
     }
     const closeStart = 4 + close.index;
@@ -434,8 +431,8 @@ export function hasGeneratedHeader(content: string, source?: string): boolean {
         return content.startsWith(marker);
     }
     const start = opening[0].length;
-    const close = content.slice(start).match(/^---[ \t]*(?:\r?\n|$)/m);
-    if (!close || close.index === undefined) {
+    const close = /^---[ \t]*(?:\r?\n|$)/m.exec(content.slice(start));
+    if (!close) {
         return false;
     }
     const lineEnd = content.indexOf("\n", start + close.index);
@@ -460,7 +457,6 @@ function emitGenerated({path, content, rel}: GeneratedFile, stale: string[]): vo
     // 引用块沿用完整正文的换行，保留切分处的空行
     const canonical = rel.includes("/references/part-") ? content : canonicalGeneratedContent(content);
     if (!DRY_RUN) {
-        mkdirSync(dirname(path), {recursive: true});
         writeFileAtomic(path, canonical);
         return;
     }
@@ -479,10 +475,10 @@ function emitGenerated({path, content, rel}: GeneratedFile, stale: string[]): vo
  * @param sourceDir Skill 模板目录
  * @returns 相对 Skill 目录的退役产物路径
  */
-export function reconcileClaudeOrphans(
+function reconcileClaudeOrphans(
     skillsDir: string,
     generatedSkills: ReadonlySet<string>,
-    sourceDir = skillsDir,
+    sourceDir: string,
 ): string[] {
     const orphans: string[] = [];
     const directories = skillDirectories(skillsDir)
@@ -590,8 +586,8 @@ function agyPath(path: string): string {
  * @param name 插件中的 Skill 名称
  */
 function agyDocuments(content: string, host: HostConfig, name: string): Record<string, string> {
-    const runtime = process.env.PARAX_AGY_INSTALL_RUNTIME_ROOT;
-    const skills = process.env.PARAX_AGY_INSTALL_SKILLS_ROOT;
+    const runtime = process.env[BUILD_ENV.AGY_INSTALL_RUNTIME_ROOT];
+    const skills = process.env[BUILD_ENV.AGY_INSTALL_SKILLS_ROOT];
     if (runtime) {
         content = content.replaceAll(`\${PARAX_ROOT:-$HOME/${host.globalRoot}}`, () => agyPath(runtime));
     }
@@ -672,7 +668,7 @@ export function agyHooks(root: string, platform = process.platform) {
  */
 function agyPlugin(host: HostConfig, repoRoot: string): Record<string, string> {
     const {version} = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
-    const root = process.env.PARAX_AGY_INSTALL_RUNTIME_ROOT || `$HOME/${host.globalRoot}`;
+    const root = process.env[BUILD_ENV.AGY_INSTALL_RUNTIME_ROOT] || `$HOME/${host.globalRoot}`;
     return {
         "plugin.json": JSON.stringify({name: "parax", version, description: "ParaX workflows for Antigravity."}, null, 2),
         "hooks.json": JSON.stringify(agyHooks(root), null, 2),
@@ -701,7 +697,7 @@ export function buildExternalSkill(
     templateContent = readTemplate(templatePath),
     skillNames?: string[],
 ): {extName: string; files: GeneratedFile[]; symlinkLoop: boolean} {
-    const extName = generatedSkillName(dirName, host);
+    const extName = externalSkillName(dirName);
     let content = renderTemplate(templateContent, dirName, host);
     if (host.name === "codex") {
         content = rewriteCodexSafetySkill(content, dirName);

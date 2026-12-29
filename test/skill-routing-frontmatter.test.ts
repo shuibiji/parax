@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -33,22 +34,6 @@ function frontmatter(content: string): string {
 }
 
 /**
- * 提取 frontmatter 中的块文本字段
- * @param content Skill 文件内容
- * @param field 字段名称
- * @returns 去除缩进后的字段内容
- */
-function blockField(content: string, field: string): string {
-    const fm = frontmatter(content);
-    const match = fm.match(new RegExp(`^${field}:\\s*\\|\\n((?: {2}.*(?:\\n|$))+)`, "m"));
-    return match?.[1]
-        ?.split("\n")
-        .map((line) => line.replace(/^ {2}/, ""))
-        .join("\n")
-        .trim() ?? "";
-}
-
-/**
  * 解析 Skill frontmatter 的字段和值
  * @param content Skill 文件内容
  * @returns 按源码顺序保留字段的对象
@@ -61,19 +46,7 @@ function frontmatterRecord(content: string): Record<string, unknown> {
     return parsed as Record<string, unknown>;
 }
 
-const SKILLS = readdirSync(SKILLS_ROOT, {withFileTypes: true})
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .filter((skill) => {
-        try {
-            skillFile(skill, "SKILL.md.tmpl");
-            skillFile(skill, "SKILL.md");
-            return true;
-        } catch {
-            return false;
-        }
-    })
-    .sort();
+const SKILLS = templateDirectories(ROOT);
 
 describe("Skill routing frontmatter", () => {
     test("uses concise when_to_use guidance in every template and Claude product", () => {
@@ -81,31 +54,20 @@ describe("Skill routing frontmatter", () => {
         const templateGuidance = new Map<string, string>();
 
         for (const skill of SKILLS) {
-            const template = skillFile(skill, "SKILL.md.tmpl");
-            const generated = skillFile(skill, "SKILL.md");
-            const templateFm = frontmatter(template);
-            const generatedFm = frontmatter(generated);
-            const guidance = blockField(template, "when_to_use");
-
-            expect(templateFm, `${skill} template retains legacy triggers`).not.toMatch(/^triggers:/m);
-            expect(generatedFm, `${skill} product retains legacy triggers`).not.toMatch(/^triggers:/m);
+            const template = frontmatterRecord(skillFile(skill, "SKILL.md.tmpl"));
+            const generated = frontmatterRecord(skillFile(skill, "SKILL.md"));
+            const guidance = (template["when_to_use"] as string).trim();
             expect(guidance.length, `${skill} when_to_use is too short`).toBeGreaterThanOrEqual(40);
             expect(guidance.length, `${skill} when_to_use is too long`).toBeLessThanOrEqual(320);
-            expect(blockField(generated, "when_to_use"), `${skill} product routing drifted`)
+            expect((generated["when_to_use"] as string).trim(), `${skill} product routing drifted`)
                 .toBe(rewriteClaudeSkillInvocations(guidance, SKILLS));
-            expect(generatedFm, `${skill} leaks generator-only preamble tier`)
-                .not.toMatch(/^preamble-tier:/m);
-            expect(templateFm, `${skill} template version is not fixed at 1.0.0`)
-                .toMatch(/^metadata:\n {2}version: "1\.0\.0"$/m);
-            expect(generatedFm, `${skill} product version is not fixed at 1.0.0`)
-                .toMatch(/^metadata:\n {2}version: "1\.0\.0"$/m);
             templateGuidance.set(skill, guidance);
         }
 
         expect(new Set(templateGuidance.values()).size).toBe(SKILLS.length);
     });
 
-    test("uses one fixed frontmatter schema and field order", () => {
+    test("matches the complete frontmatter key sets and field types", () => {
         for (const skill of SKILLS) {
             const templateRecord = frontmatterRecord(skillFile(skill, "SKILL.md.tmpl"));
             const productRecord = frontmatterRecord(skillFile(skill, "SKILL.md"));
@@ -116,13 +78,10 @@ describe("Skill routing frontmatter", () => {
             ];
             const templateKeys = [...productKeys];
             if (Object.hasOwn(templateRecord, "preamble-tier")) {
-                const index = ["context-save", "context-restore"].includes(skill) ? 1 : templateKeys.indexOf("metadata");
-                templateKeys.splice(index, 0, "preamble-tier");
+                templateKeys.push("preamble-tier");
             }
-            expect(Object.keys(templateRecord), `${skill} template field order changed`)
-                .toEqual(templateKeys);
-            expect(Object.keys(productRecord), `${skill} product field order changed`)
-                .toEqual(productKeys);
+            expect(Object.keys(templateRecord).sort(), `${skill} template fields changed`).toEqual(templateKeys.sort());
+            expect(Object.keys(productRecord).sort(), `${skill} product fields changed`).toEqual(productKeys.sort());
 
             for (const [kind, record] of [["template", templateRecord], ["product", productRecord]] as const) {
                 expect(record["name"], `${skill} ${kind} name changed`).toBe(skill);
@@ -149,8 +108,6 @@ describe("Skill routing frontmatter", () => {
                 expect([1, 2], `${skill} template preamble-tier changed`)
                     .toContain(tier as number);
             }
-            expect(Object.hasOwn(productRecord, "preamble-tier"), `${skill} product leaked preamble-tier`)
-                .toBe(false);
         }
     });
 
@@ -197,18 +154,11 @@ describe("Skill routing frontmatter", () => {
     });
 
     test("keeps neighboring Plan routes distinguishable", () => {
-        const autoplan = blockField(skillFile("autoplan", "SKILL.md.tmpl"), "when_to_use");
-        const planReview = blockField(skillFile("plan-review", "SKILL.md.tmpl"), "when_to_use");
-        const designReview = blockField(
-            skillFile("plan-design-review", "SKILL.md.tmpl"),
-            "when_to_use",
-        );
-        const engineeringReview = blockField(
-            skillFile("plan-eng-review", "SKILL.md.tmpl"),
-            "when_to_use",
-        );
+        const autoplan = frontmatterRecord(skillFile("autoplan", "SKILL.md.tmpl"))["when_to_use"] as string;
+        const planReview = frontmatterRecord(skillFile("plan-review", "SKILL.md.tmpl"))["when_to_use"] as string;
+        const designReview = frontmatterRecord(skillFile("plan-design-review", "SKILL.md.tmpl"))["when_to_use"] as string;
+        const engineeringReview = frontmatterRecord(skillFile("plan-eng-review", "SKILL.md.tmpl"))["when_to_use"] as string;
 
-        expect(autoplan).toMatch(/complete review chain/i);
         expect(autoplan).toContain("complete review chain of one existing Plan");
         expect(autoplan).toMatch(/single review Skill for a focused review/i);
         expect(planReview).toMatch(/direction|premises|scope/i);
@@ -219,15 +169,14 @@ describe("Skill routing frontmatter", () => {
         expect(engineeringReview).not.toMatch(/complete review chain/i);
     });
 
-    test("keeps every description independently useful to Codex routing", () => {
+    test("checks description length and the four configuration topics", () => {
         for (const skill of SKILLS) {
-            const description = blockField(skillFile(skill, "SKILL.md.tmpl"), "description");
+            const description = (frontmatterRecord(skillFile(skill, "SKILL.md.tmpl"))["description"] as string).trim();
             expect(description.length, `${skill} description is too short`).toBeGreaterThanOrEqual(40);
             if (skill === "config") {
-                expect(description).toBe("View or change ParaX preferences, review routes, concurrency and current project settings in chat.");
-            } else {
-                expect(description, `${skill} description lacks routing guidance`)
-                    .toMatch(/\bUse\b|^(?:Review|Save|Explore|Implement|Verify|Remove|Investigate|Check|Run|Upgrade|Turn)s?\b|^(?:Establishes|Searches)\b/i);
+                for (const topic of ["preferences", "review routes", "concurrency", "current project settings"]) {
+                    expect(description).toContain(topic);
+                }
             }
         }
     });

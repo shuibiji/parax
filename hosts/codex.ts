@@ -20,9 +20,7 @@ const codex: HostConfig = {
 
     frontmatter: {
         mode: "allowlist",
-        keepFields: ["name", "description"],
         descriptionLimit: 1024,
-        descriptionLimitBehavior: "error",
     },
 
     generation: {
@@ -42,7 +40,6 @@ const codex: HostConfig = {
     },
 
     install: {
-        prefixable: true,
         globalSkillRoot: ".codex/skills",
         linkingStrategy: "symlink-generated",
     },

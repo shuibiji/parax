@@ -20,7 +20,6 @@ const agy: HostConfig = {
 
     frontmatter: {
         mode: "allowlist",
-        keepFields: ["name", "description"],
     },
     generation: {
         generateMetadata: false,
@@ -34,7 +33,6 @@ const agy: HostConfig = {
         globalSymlinks: [...RUNTIME_ASSETS],
     },
     install: {
-        prefixable: true,
         globalSkillRoot: ".gemini/config/plugins/parax/skills",
         linkingStrategy: "symlink-generated",
     },

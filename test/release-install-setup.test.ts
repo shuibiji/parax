@@ -440,7 +440,7 @@ describe("release archive installation configures Claude as a local skills-dir p
             "utf8",
         ))).toEqual({
             name: "parax",
-            description: "PRD-driven, gated, traceable agent workflows for Claude Code.",
+            description: "Gated, traceable Claude Code workflows for direct requests and formal Plans.",
             version: "1.0.0",
         });
 

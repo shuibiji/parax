@@ -6,7 +6,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
-import {buildExternalSkill, renderTemplate, SKILL_PREAMBLE_TIERS, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill, renderTemplate, SKILL_PREAMBLE_TIERS} from "../scripts/gen-skill-docs.ts";
 import {claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {genUpgradeCheck} from "../scripts/resolvers/preamble/gen-upgrade-check.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -65,7 +65,6 @@ afterEach(() => {
 describe("Upgrade entry contract", () => {
     test("uses no placeholders or preamble", () => {
         expect(SKILL_PREAMBLE_TIERS.upgrade).toBeNull();
-        expect(skillPreambleContractErrors(SOURCE, "upgrade")).toEqual([]);
         expect(SOURCE.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
         expect(PRODUCT).not.toContain("## Preamble");
     });

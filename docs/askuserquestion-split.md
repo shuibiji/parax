@@ -3,7 +3,7 @@
 Inline summary lives in the preamble generator
 (`scripts/resolvers/preamble/gen-ask-user-format.ts`).
 That subsection is intentionally compressed because it injects into every
-tier-2+ skill's `SKILL.md`. This file is the deep reference the inline
+tier-2 skill's `SKILL.md`. This file is the deep reference the inline
 guidance points to — load it when N>4 options come up and you need
 worked examples or the full Hold / dependency / final-summary semantics.
 
@@ -12,7 +12,7 @@ worked examples or the full Hold / dependency / final-summary semantics.
 Two compliant shapes. Pick by reading the options:
 
 1. **Mutually exclusive alternatives** — the options are coherent alternatives,
-   one will be picked. Examples: "major / minor / patch / micro" for a
+   one will be picked. Examples: "major / minor / patch" for a
    version bump, "5 layout variants where the user picks one", "which
    framework: jest / vitest / mocha / none". Show every real option first.
    On Claude, offer up to four options per batch, including any required stop
@@ -24,15 +24,10 @@ Two compliant shapes. Pick by reading the options:
    If the tool cannot show every option, including any stop choice, follow the session
    rule in `AskUserQuestion Format` before displaying the question.
 
-2. **Split per-option** — the options are independent scope items, each
-   carrying its own include/defer/cut decision. Examples: "6 plan-review
-   findings, which do we fix?", "5 plan-eng-review risks, which do we
-   mitigate now?", "7 review findings, which do we repair?". Ask one item at
-   a time using the current host's format.
-
-**Default to split per-option when unsure.** Batching wrong options
-together — shoehorning orthogonal scope items into one question — is
-the same failure mode as dropping.
+2. **Independent scope items.** If the user can include, defer or cut each
+   item separately, ask about one item at a time in the current host's format.
+   Use the skill's own menu and batching rules when it specifies them. If the
+   user asks to decide item by item, keep that sequence.
 
 ## Split per-option mechanics
 
@@ -61,7 +56,8 @@ D3.1 → D3.2 → D3.3 → D3.4 → D3.5 → D3.final
 
 ### Per-option call shape
 
-For each item, present the following four actions using the current host's format.
+Use these four actions only for independent scope decisions without a
+skill-specific menu. Present each item in the current host's format.
 On interactive Codex, show all four in chat instead of opening the picker.
 On AGY, use `ask_question` for all four actions or follow the session rule above if they do not fit:
 
@@ -91,10 +87,9 @@ parent decision, resume from where they left off.
 
 ### Final summary
 
-After the chain resolves (without Hold), fire `D<N>.final` to confirm
-and validate the assembled set.
+Once all items are decided, check the combination before asking for approval.
 
-**Step 1 — validate dependencies.** If the picked set is incoherent
+**Step 1: validate dependencies.** If the picked set is incoherent
 (e.g. E3 picked Include but its required E1 was Cut), do NOT silently
 accept. Ask one question about the conflict using the current host's format:
 
@@ -103,7 +98,8 @@ accept. Ask one question about the conflict using the current host's format:
 > B) cut E3 too
 > C) leave as-is and accept the broken state"
 
-**Step 2 — confirm the assembled set.** Summarize the choices and any consequences
+**Step 2: confirm the assembled set.** Once conflicts are resolved, ask
+`D<N>.final` to confirm the choices and any consequences
 the user explicitly accepted. For example, if they keep E3 but cut its prerequisite E1,
 say which part of E3 will remain unavailable. For a set without conflicts:
 
@@ -135,51 +131,41 @@ then confirm the updated set without rerunning the chain.
 
 ## Interaction with per-skill rules
 
-This rule **overrides any per-skill "batch decisions" guidance**.
-If the skill requires one question per item, keep that sequence and use the current
-host's format for each question.
+Follow the skill's own options and batching rules. If the user requests
+individual decisions, ask one item at a time using the skill's options.
 
-## Worked example: 5 plan-eng-review risks
+## Worked example: 5 optional report features
 
-A `plan-eng-review` run finds 5 technical risks that each need a user decision:
+A user wants to choose each report feature separately:
 
-- E1) Missing cache layer — N+1 under load (~3 days, blocking)
-- E2) No retry on external API (~1 day, data-loss risk on 5xx)
-- E3) Hardcoded secrets in config (~0.5 day, security)
-- E4) Single point of failure in queue consumer (~4 days, scale)
-- E5) Missing input validation on webhook (~2 days, correctness)
+- E1) CSV export
+- E2) A print layout
+- E3) A compact table view
+- E4) Saved filters
+- E5) A chart legend
 
-User wants individual decisions per risk, not a bundled pick. The agent should:
+Check that each feature can ship on its own. Ask `D3.1` through `D3.5`
+using Include, Defer, Cut and Hold. If the user holds E3, pause before E4.
+After they resume and decide all five items, check the dependencies and
+ask `D3.final`: "Include CSV export, the compact view and the legend,
+defer the print layout and cut saved filters. Apply this scope?"
 
-1. Recognize this is a 5-option independent-scope decision → split.
-2. Check dependencies (E2 and E4 share the queue infra — surface this).
-3. Fire `D3.1` through `D3.5`, one per risk, with Include / Defer /
-   Cut / Hold buckets and an effort+risk-grounded recommendation per
-   option.
-4. After the chain, fire `D3.final` summarizing the assembled scope
-   (e.g. "Fix E1 + E3 + E5 — covers the blocking perf, security, and
-   correctness risks. Defer E2 + E4 to next cycle. A) Apply / B) Revise
-   / C) Cut more").
+A common mistake: the agent constructs a single question with E1 through E4
+as alternatives and moves E5 to the backlog. The user loses the chance to
+choose several features and never gets to decide on E5.
 
-Wrong behavior: the agent constructs a single
-AskUserQuestion with E1..E4 as four options, drops E5 with prose like
-"E5 is a webhook validation edge case, moving to TODOs". The user never
-got to weigh in on E5.
+## Worked example: 6 independent documentation updates
 
-## Worked example: 6 review findings
+The user wants to choose which pages to update:
 
-A `review` run surfaces 6 code findings that each need a user decision:
+- E1) Installation guide
+- E2) Keyboard shortcuts
+- E3) Billing FAQ
+- E4) Troubleshooting guide
+- E5) Glossary
+- E6) Accessibility guide
 
-- E1) SQL injection in query builder (~1h, critical)
-- E2) Missing null check causes white screen (~30min, critical)
-- E3) N+1 query in list endpoint (~2h, performance)
-- E4) Race condition in counter update (~3h, correctness)
-- E5) Debug log leaks PII (~15min, security)
-- E6) Dead import in utils.ts (~5min, cleanup)
-
-User wants individual decisions. The agent should:
-
-1. 6 independent scope items → split.
-2. E1 and E2 are critical — recommend Include for both.
-3. Fire `D4.1` through `D4.6`, then `D4.final` confirming the assembled
-   fix set.
+Start directly at `D4.1` and continue through `D4.6`. The initial `D4.0`
+question applies only to more than six items. After resolving any conflicts,
+ask `D4.final` to confirm the selected pages and any consequences the user
+explicitly accepted.

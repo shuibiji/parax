@@ -8,7 +8,7 @@ import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {withParaxDb, withProjectWrite} from "../lib/db";
 import {getHostConfig} from "../hosts";
-import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 import {readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/services/context-checkpoint";
 
@@ -160,7 +160,6 @@ afterEach(() => rmSync(home, {recursive: true, force: true}));
 describe("context restore production flow", () => {
     test("wires the tier-two preamble and existing interfaces on both hosts", () => {
         expect(source).toContain("preamble-tier: 2");
-        expect(skillPreambleContractErrors(source, "context-restore")).toEqual([]);
         expect(source.match(/\{\{\w+\}\}/g)).toEqual(["{{PREAMBLE}}"]);
         expect(source).toMatch(/allowed-tools:\n  - Bash\n  - Read\n  - AskUserQuestion/);
         for (const output of outputs) {

@@ -1,11 +1,11 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/parax-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/parax-hero-light.svg">
-  <img alt="ParaX：用证据做计划，按合同实现，只发布已经通过验证的结果" src="assets/readme/parax-hero-light.svg" width="100%">
+  <img alt="ParaX：用证据做计划，按合同实现，核验仓库交付结果" src="assets/readme/parax-hero-light.svg" width="100%">
 </picture>
 
 <p align="center">
-  <strong>从第一条需求到最终发布，每一步都有证据可查的软件交付流程。</strong>
+  <strong>从第一条需求到核验 PR/MR，每一步都有证据可查。</strong>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <a href="README.md">English</a>
 </p>
 
-ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过的交付流程。需求、决定、实现、测试、QA 和发布状态都记录在本机数据库和相关文件中，下一阶段不必靠聊天记录猜上一阶段到底做了什么。
+ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过的交付流程。需求、决定、实现、测试、QA 和仓库交付状态都记录在本机数据库和相关文件中，下一阶段不必靠聊天记录猜上一阶段到底做了什么。
 
 ## 为什么使用 ParaX
 
@@ -38,8 +38,8 @@ ParaX 把 AI 参与的软件开发变成一条看得见、接得上、验得过�
 测试、命令、HTTP 请求和 Browser 操作决定状态。判定通过要看执行结果，模型的口头评价不算证据。
 </td>
 <td width="50%" valign="top">
-<strong>发布前先核验，再报告结果</strong><br><br>
-Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这些检查都通过，才会报告交付完成。
+<strong>核验仓库交付结果</strong><br><br>
+Ship 检查产物、测试和仓库状态，再核验提交、推送和 PR/MR。部署应用和发布 ParaX 版本均由你另行安排。
 </td>
 </tr>
 </table>
@@ -52,14 +52,14 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 - 用产物在阶段之间交接；
 - 真实执行决定 PASS 或 FAIL；
 - 范围、风险和不可逆操作仍由用户决定；
-- 所有改动都只能发生在当前任务范围内，并且只能写入已经确认归 ParaX 管理的位置。
+- 项目改动限于获准的任务和文件。Setup 只改动已确认由 ParaX 管理的安装位置。
 
 完整理念见 [PARAX 中文版](PARAX.zh-CN.md)，英文原文见 [PARAX.md](PARAX.md)。
 
-## 从需求到发布
+## 从需求到仓库交付
 
 ```text
-/parax:plan → /parax:autoplan → /parax:plan-case-review → /parax:implement → /parax:review → /parax:qa → /parax:ship
+/parax:plan → /parax:autoplan → /parax:implement → /parax:review → /parax:qa → /parax:ship
 ```
 
 这是一条常用路径，但不要求每次都从头走到尾。`/parax:plan` 可以从一段模糊需求开始；Plan 的专项评审和 `/parax:plan-case-review` 需要先有 Plan；Implement、Review、QA 和 Ship 也可以在满足各自前置条件并通过安全检查后，直接处理当前请求或已有分支。
@@ -72,7 +72,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | Implement | 按当前合同完成的代码与测试 |
 | Review | diff 发现、修复、决定和放行状态 |
 | QA | 真实执行证据和机器判定结果 |
-| Ship | 已核验的发布文件、提交、推送和 PR/MR 状态 |
+| Ship | 已核验的提交、推送和 PR/MR 状态 |
 
 ## Skills
 
@@ -86,7 +86,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | 检查当前分支 | `/parax:review` |
 | 查看页面、截图或浏览器日志 | `/parax:browse` |
 | 执行真实行为 | `/parax:qa` 或 `/parax:qa-only` |
-| 准备一次经过验证的仓库发布 | `/parax:ship` |
+| 核验并提交仓库改动 | `/parax:ship` |
 
 <details>
 <summary><strong>查看全部 29 个 Skill</strong></summary>
@@ -101,7 +101,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:plan-review` | 检查方向、前提、范围、替代方案和完整性 |
 | `/parax:plan-eng-review` | 明确实现合同、复用、失败模式、测试和复杂度 |
 | `/parax:plan-design-review` | 在写代码前评审 Plan 中的 UI 和 UX 决定 |
-| `/parax:plan-case-review` | 给选中的 Plan 加入当前 BDD/CASE 行为合同 |
+| `/parax:plan-case-review` | 将完整 BDD 场景存入独立 CASE（`parax_cases`），将确认的需求、任务、评审结果和 CASE 链接写回正式 Plan |
 | `/parax:case-review` | 对照正式 Plan 复核已有 CASE 场景 |
 
 ### 实现、验证与发布
@@ -113,7 +113,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:browse` | 检查指定页面、保存截图或读取浏览器诊断信息 |
 | `/parax:qa` | 执行可观察行为，只修复已经复现的问题 |
 | `/parax:qa-only` | 执行同样的行为，只记录结果，不做修复 |
-| `/parax:ship` | 核对发布条件，更新发布文件，提交、推送并创建 PR/MR |
+| `/parax:ship` | 核对交付条件，更新发布文件，提交、推送并核验 PR/MR，不代部署应用或发布 ParaX |
 
 ### 设计
 
@@ -128,8 +128,8 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 | Skill | 用来做什么 |
 |---|---|
-| `/parax:bdd` | 使用 Given/When/Then 编写行为场景 |
-| `/parax:tdd` | 执行 RED → GREEN → REFACTOR |
+| `/parax:bdd` | 直接打开时只说明 Given/When/Then 规则，引导你用 `/parax:plan-case-review` 编写场景 |
+| `/parax:tdd` | 直接打开时只说明 RED → GREEN → REFACTOR 规则，引导你用 `/parax:implement` 实施 |
 | `/parax:checklists` | 让实现和评审共用同一套工程标准 |
 | `/parax:codex` | 请当前宿主的外部评审方做评审、对抗检查或咨询 |
 | `/parax:context-save` | 保存一份精简的项目工作进度 |
@@ -140,8 +140,8 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 | Skill | 用来做什么 |
 |---|---|
-| `/parax:careful` | 运行破坏性 Bash 前要求确认 |
-| `/parax:freeze` | 把 Write 和 Edit 限制在一个目录内 |
+| `/parax:careful` | 检查 Claude Code 和 Codex 的 `Bash` 及 AGY 的 `run_command`。MEDIUM 要求确认，HIGH 直接拦截 |
+| `/parax:freeze` | 把编辑限制在一个目录内，覆盖 Claude Code 的 `Write` 和 `Edit`、Codex 的 `apply_patch`、AGY 的 `write_file` 和 `edit_file` |
 | `/parax:unfreeze` | 解除当前目录写入限制 |
 | `/parax:config` | 管理全局偏好、复核路由、并发上限和项目设置 |
 | `/parax:upgrade` | 保持原安装方式升级 ParaX |
@@ -154,7 +154,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | 宿主 | 安装数量 | 使用方式 |
 |---|---:|---|
 | Claude Code | 29 个 Skill | 用 `/parax:<name>`，如 `/parax:plan`，通过 `~/.claude/skills/parax/` 下的 `parax@skills-dir` 插件发现 |
-| Codex | 29 个 Skill | 用 `$parax-<name>`，如 `$parax-plan`，通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 |
+| Codex | 29 个 Skill | 用 `$parax-<name>`，如 `$parax-plan`，默认通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现。优先使用 `PARAX_SKILLS_ROOT` 指定的绝对路径，相对路径会报错 |
 | Antigravity | 29 个 Skill | 用 `/parax-<name>`，如 `/parax-plan`，从 `~/.gemini/config/plugins/parax/skills/parax-*` 加载 |
 
 在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`，在 Antigravity（AGY）会话里用 `/parax-config`。三家都支持以下用法：
@@ -221,11 +221,11 @@ parax setup --host agy
 parax setup --host all
 ```
 
-加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。宿主 CLI 由你单独安装，Setup 不代装。
+加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，仅在未指定 `PARAX_BROWSER_EXECUTABLE_PATH` 时按需补装。指定的程序启动失败时直接报告原始错误。宿主 CLI 由你单独安装，Setup 不代装。
 
 选中的集成全部安装成功后，Setup 建好本机数据库（默认 `~/.parax/parax.db`），逐家尝试获取三家工具的模型清单。缺凭据、离线或缓存损坏时继续安装，不触发登录。保存复核路由时只补尚未尝试的工具。Repair 和 Doctor 都跳过清单获取。`--quiet` 保留状态与诊断。
 
-七个全局键都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
+七个全局键都有内置默认值，Setup 创建 SQLite 数据库时不写入全局偏好的覆盖值。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
 
 | 设置 | 默认值 |
 |---|---|
@@ -241,11 +241,11 @@ parax setup --host all
 
 执行 `parax config set monitor_enabled true` 后，在 tmux 中启动或恢复批次时会自动打开监视器。受管主步启动后可为任务打开只读 viewer，跟读标准输出和标准错误。外审不开 viewer，关闭 viewer 不影响任务。批次完成或取消时关闭本批自动窗格，失败或阻塞时留窗供排查。原生 Windows、无 tmux、窗格已放大或尺寸过小时，任务照常在后台运行。
 
-将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
+将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Ship Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。规划阶段的五列 Dashboard 保留实际状态或 `not run`，另列 `Skip Eng Review`。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
 
 ### 终端语言
 
-ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端界面，Skill 正文、对话、导出内容和用户输入的语言保持不变。
+ParaX 的终端提示和菜单固定使用英文。这只影响终端界面，Skill 正文、对话、导出内容和用户输入的语言保持不变。
 
 ### 分支创建方式
 
@@ -259,7 +259,7 @@ ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端�
 
 Claude Code 从 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/` 加载 `parax@skills-dir` 插件。该链接指向 `~/.parax/runtimes/claude` 下的插件目录。
 
-Codex 通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 `$parax-*`。默认情况下，链接位于 `~/.codex/skills/parax-*`，指向 `~/.parax/runtimes/codex/codex-skills/parax-*`，无需注册 marketplace 或 plugin。
+Codex 通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 `$parax-*`。设置 `PARAX_SKILLS_ROOT` 时优先使用该绝对路径，相对路径会报错。默认情况下，链接位于 `~/.codex/skills/parax-*`，指向 `~/.parax/runtimes/codex/codex-skills/parax-*`，无需注册 marketplace 或 plugin。
 
 Setup 在 `$CODEX_HOME/hooks.json` 中合并 ParaX 的 9 条命令，覆盖 8 种事件，用于 `$parax-careful`、`$parax-freeze`、`$parax-unfreeze`、答复缺漏时的提问回退和中断诊断。重复安装只更新这些条目，保留其他 Hook。Doctor 检查登记情况，新增或变更的定义还需在 `/hooks` 中审核并信任。
 
@@ -269,14 +269,14 @@ Antigravity 从 `~/.gemini/config/plugins/parax/` 加载插件。可用绝对路
 
 Antigravity 使用插件自带的 `rules/AGENTS.md`，Setup 不改写 `~/.gemini/GEMINI.md`。禁用或卸载插件后，这些路由规则随之停用。
 
-Claude Code 和 Codex 的 Skill 前言会先检查全局指令文件，再检查项目指令文件：
+在 Claude Code 和 Codex 中，`spawned` 会话跳过路由提议。交互会话的 Skill 前言先检查全局指令文件，再检查项目指令文件：
 
 | 宿主 | 全局文件 | 项目文件 |
 |---|---|---|
 | Claude Code | `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md` | `<仓库>/CLAUDE.md` |
 | Codex | `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` | `<仓库>/AGENTS.md` |
 
-任一文件已经包含 `## Skill routing` 时，ParaX 不会再次提议添加规则。如果两个文件都没有路由，并且用户没有拒绝过，Skill 会询问是把规则追加到全局文件，还是继续手动调用 Skill。Setup 不会写入这两个指令文件。
+任一文件已有 `## Skill routing` 时，ParaX 跳过提议。仅当 `HAS_ROUTING` 为 `no` 且 `ROUTING_DECLINED` 明确为 `false` 时，Skill 才询问要把规则追加到全局文件，还是继续手动调用。偏好读取失败时该值留空，本次跳过提议。Setup 不写这两个文件。
 
 已有 `## Skill routing` 时，可以按宿主手动补入以下一行。
 
@@ -298,9 +298,9 @@ Codex：
 parax config set routing_declined false
 ```
 
-### API 中断恢复
+### 手动会话的 API 中断恢复
 
-Claude API 中断恢复：新安装默认开启。三个宿主共用 `api_recovery_enabled` 开关。重复运行 Setup 会保留你的选择。
+Claude API 中断恢复：新安装默认开启。三个宿主共用 `api_recovery_enabled` 开关。重复运行 Setup 会保留你的选择。以下规则仅适用于手动会话。受管编排按编排器的策略重试。
 
 ```bash
 parax config set api_recovery_enabled true
@@ -352,7 +352,7 @@ parax config
 
 - **找不到 Skill：** 先运行 Doctor，确认所有权后再运行 Repair。
 - **Codex 需要登录：** 运行 `codex login`；Setup 不读取也不复制凭据内容。
-- **Browser 无法启动：** 原生 Windows 先检查 `PATH` 中能否找到 `node`。运行 `parax setup` 按需补装 Playwright Chromium，修复模式会跳过下载。要使用已有的 Chrome 或 Chromium，可用 `PARAX_BROWSER_EXECUTABLE_PATH` 指定可执行文件。
+- **Browser 无法启动：** 原生 Windows 先检查 `PATH` 中能否找到 `node`。若已设置 `PARAX_BROWSER_EXECUTABLE_PATH`，请先检查指定的程序，启动失败时会直接报告原始错误。未指定路径时，`parax setup` 会按需补装 Playwright Chromium。修复模式跳过下载。
 - **Git 升级被拒绝：** 提交或 stash ParaX 源码目录中的改动，并确认当前分支已经关联上游分支。
 - **已经存在不属于 ParaX 的同名安装：** 请自行移动或删除那项注册。ParaX 不会覆盖它。
 
@@ -367,6 +367,4 @@ parax config
 
 ## 项目
 
-[运行理念](PARAX.md) · [版本记录](CHANGELOG.md)
-
-ParaX 借鉴了 [gstack](https://github.com/garrytan/gstack) 和 [Superpowers](https://github.com/obra/superpowers) 的部分思路，但与这两个项目都没有隶属或官方认可关系。
+[运行理念](PARAX.zh-CN.md) · [版本记录](CHANGELOG.md)

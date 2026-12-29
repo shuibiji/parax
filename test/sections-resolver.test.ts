@@ -62,7 +62,7 @@ describe("Claude host emits section pointers", () => {
     });
 });
 
-describe("non-Claude hosts inline section bodies", () => {
+describe("Codex inlines section bodies", () => {
     test("section template content is inlined", () => {
         const output = genSection(context({host: "codex"}), REAL.id);
         const body = readFileSync(
@@ -90,7 +90,7 @@ describe("invalid section references fail during generation", () => {
 });
 
 describe("SECTION_INDEX follows the target host", () => {
-    test("non-Claude hosts receive an empty index", () => {
+    test("Codex receives an empty index", () => {
         expect(genSectionIndex(context({skill: "learn", host: "codex"}))).toBe("");
     });
 
@@ -98,14 +98,15 @@ describe("SECTION_INDEX follows the target host", () => {
         expect(genSectionIndex(context())).toBe(genSectionIndex(context({host: "claude"})));
     });
 
-    test("Claude index includes every registered section", () => {
+    test("Claude lists exactly the manifest rows in order", () => {
         const manifest = JSON.parse(
             readFileSync(join(ROOT, "skills", REAL.skill, "sections", "manifest.json"), "utf8"),
         ) as {sections: {file: string; trigger: string}[]};
         const lines = genSectionIndex(context()).split("\n");
-        for (const section of manifest.sections) {
-            expect(lines, `Index row for ${section.file}`).toContain(`| ${section.trigger} | \`sections/${section.file}\` |`);
-        }
+        const divider = lines.indexOf("|------|-------------------|");
+        expect(divider).toBeGreaterThan(0);
+        expect(lines.slice(divider + 1)).toEqual(manifest.sections.map(section =>
+            `| ${section.trigger} | \`sections/${section.file}\` |`));
     });
 
     test("index includes its table header", () => {

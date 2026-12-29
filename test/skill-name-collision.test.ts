@@ -2,12 +2,13 @@
  * @fileoverview 验证宿主对外 Skill 名称不会与内置命令冲突
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
+import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {
     externalSkillName,
-    generatedSkillName,
+    extractNameAndDescription,
     rewriteClaudeSkillInvocations,
 } from "../scripts/host-docs.ts";
 
@@ -20,40 +21,10 @@ const KNOWN_BUILTINS: readonly string[] = [
     "plan", "quit", "review", "rewind", "security-review", "stats", "usage",
 ];
 
-/**
- * 读取所有技能模板声明的名称
- * @returns 技能目录和模板名称
- */
-function skillNames(): Array<{skill: string; name: string}> {
-    const directory = join(ROOT, "skills");
-    const names: Array<{skill: string; name: string}> = [];
-    for (const entry of readdirSync(directory, {withFileTypes: true})) {
-        if (!entry.isDirectory()) {
-            continue;
-        }
-        const template = join(directory, entry.name, "SKILL.md.tmpl");
-        if (!existsSync(template)) {
-            continue;
-        }
-        const source = readFileSync(template, "utf8");
-        const frontmatter = source.match(/^---\n([\s\S]+?)\n---/)?.[1];
-        if (!frontmatter) {
-            continue;
-        }
-        const name = frontmatter.match(/^name:\s*(\S+)/m)?.[1]?.trim();
-        if (name) {
-            names.push({skill: entry.name, name});
-        }
-    }
-    return names;
-}
-
 describe("host Skill name collision guard", () => {
-    const names = skillNames();
-
-    test("the template enumerator reaches the current Skill set", () => {
-        expect(names.length, "the template enumerator returned no Skill names")
-            .toBeGreaterThanOrEqual(19);
+    const names = templateDirectories(ROOT).map(skill => {
+        const source = readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8");
+        return {skill, name: extractNameAndDescription(source).name};
     });
 
     test("template Skill names are unique", () => {
@@ -83,25 +54,16 @@ describe("host Skill name collision guard", () => {
             collisions.map(({skill}) => skill),
         );
         expect(rewritten).toBe("/config /parax:config /parax:plan /parax:review");
-
-        const setup = readFileSync(join(ROOT, "setup.ts"), "utf8");
-        expect(setup, "Claude Setup does not expose the parax Skill namespace")
-            .toContain('CLAUDE_PLUGIN_ROOT = join(CLAUDE_SKILLS_DIR, "parax")');
     });
 
-    test("Codex prefixes generated Skills without a marketplace plugin", () => {
-        const codex = getHostConfig("codex");
-        const generatedNames = names.map(({skill}) => generatedSkillName(skill, codex));
+    test("Codex and AGY expose unique prefixed Skill names in their discovery directories", () => {
+        const generatedNames = names.map(({skill}) => externalSkillName(skill));
         expect(generatedNames).toContain("parax-plan");
         expect(generatedNames).toContain("parax-review");
-        expect(generatedNames).not.toContain("plan");
-        expect(generatedNames).not.toContain("review");
         expect(generatedNames.every((name) => name.startsWith("parax-"))).toBe(true);
         expect(new Set(generatedNames).size).toBe(generatedNames.length);
-        expect(codex.install).toEqual({
-            prefixable: true,
-            globalSkillRoot: ".codex/skills",
-            linkingStrategy: "symlink-generated",
-        });
+        for (const [host, globalSkillRoot] of [["codex", ".codex/skills"], ["agy", ".gemini/config/plugins/parax/skills"]] as const) {
+            expect(getHostConfig(host).install).toEqual({globalSkillRoot, linkingStrategy: "symlink-generated"});
+        }
     });
 });

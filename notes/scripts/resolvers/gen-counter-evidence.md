@@ -56,7 +56,7 @@
 
 ## Tests
 
-`test/gen-counter-evidence.test.ts` 检查五个入口与默认空输出。`test/planning-question-contract.test.ts` 检查规划合题；`test/plan-eng-review-scope-gate.test.ts` 在 Claude 与 Codex 的工程成品中依次查找复杂度检查、反证标题、范围决策门槛和后续评审；`test/resolver-consumer-matrix.test.ts` 检查注册项有多个真实调用方。
+`test/gen-counter-evidence.test.ts` 检查五个入口与默认空输出。`test/planning-question-contract.test.ts` 检查规划合题；`test/plan-eng-review-scope-gate.test.ts` 在 Claude 与 Codex 的工程成品中依次查找复杂度检查、反证标题、范围决策门槛和后续评审；`test/resolver-consumer-matrix.test.ts` 检查每个注册项都有真实模板调用。
 
 以下四个付费场景须另行批准后运行。`test/skill-e2e-dynamic-generators.test.ts` 的前三例用封闭情境核对模型返回的 JSON，不调用搜索或提问工具：
 

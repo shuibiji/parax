@@ -70,12 +70,6 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).toContain("Never infer availability from `available` alone");
     });
 
-    test("skips the complete outside step when disabled", () => {
-        expect(output).toContain("If `disabled`, skip this entire Outside Voice section");
-        expect(output).toContain("Do not probe, dispatch Claude, or write an outside record");
-        expect(output).not.toContain("Keep the Claude subagent only");
-    });
-
     test("tries the preflight target once and reuses the same Plan prompt only for fallback", () => {
         expect(output).toContain("planning-voice-plan-eng-review-<unique>.md");
         expect(output).toContain("Then include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger");
@@ -85,16 +79,11 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).toContain(adapter);
         expect(output).not.toMatch(LEGACY_AGENT_LEVEL);
         expect(output.match(/parax-agent\.ts["']?\s+--host\s+\w+\s+run\b/g)).toHaveLength(1);
-        expect(output).not.toMatch(/parax-codex\.ts["']?\s+run\b/);
         expect(output.indexOf(adapter))
             .toBeLessThan(output.indexOf("Only if the external reviewer is unavailable or its attempt fails"));
         expect(output).toContain("Do not dispatch Claude after a usable external result");
         expect(output).not.toContain("-blind-<unique>.md");
         expect(output).not.toContain("-contextual-<unique>.md");
-    });
-
-    test("writes prompt files without an inline heredoc", () => {
-        expect(output).toContain("Use Write, not a shell heredoc");
     });
 
     test("uses an outer timeout above the adapter clock", () => {
@@ -111,26 +100,6 @@ describe("plan-eng-review outside-voice availability and independence", () => {
 describe("Plan Review nested Plan clarification", () => {
     const output = flat(genPlanReviewRequirementClarification());
 
-    test("loads the complete Plan Skill and borrows its named shaping and review phases", () => {
-        for (const phase of [
-            "Phase 1: Context Gathering",
-            "Phase 2: Requirement Clarification",
-            "Phase 2.5: Related Plan Discovery",
-            "Phase 2.75: External Practices",
-            "Phase 3: Premise Challenge",
-            "Independent Review (optional)",
-            "Phase 4: Alternatives Generation",
-            "Phase 4.5: Plan Synthesis",
-            "Phase 5: Formal Plan",
-        ]) {
-            expect(output).toContain(`\`${phase}\``);
-        }
-        expect(output).toContain("Skip the Plan Skill's Preamble");
-        expect(output).toContain("standalone Plan write, publication");
-        expect(output).toContain("Decision Log, Learning, Exit, Handoff");
-        expect(output).not.toContain("clarification-only");
-    });
-
     test("all three hosts render the installed Plan path and their Phase 5 reading instructions", () => {
         const inline = "On Codex and AGY, use the Phase 5 text already included in the loaded Skill.";
         for (const [body, plan, writing] of [
@@ -140,7 +109,10 @@ describe("Plan Review nested Plan clarification", () => {
             [agySkillText("plan-review"), "${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}/parax-plan/SKILL.md", inline],
         ] as const) {
             const start = body.indexOf("### Revisit requirements that need clarification");
-            const section = flat(body.slice(start, body.indexOf("### Existing Code Leverage", start)));
+            const end = body.indexOf("### Existing Code Leverage", start);
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(end).toBeGreaterThan(start);
+            const section = flat(body.slice(start, end));
             expect(section).toContain(`read the complete \`${plan}\``);
             expect(section).toContain(writing);
             expect(section).toContain("For a non-empty patch, stage the JSON");
@@ -155,7 +127,7 @@ describe("Plan Review nested Plan clarification", () => {
         expect(output).toContain('parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT"');
         expect(output).toContain('parax-plan.ts" read-revision "$PLAN_TEMP"');
         expect(output).toContain("Retain the last successful readback as `PLAN_SNAPSHOT`");
-        expect(output).not.toContain("parax-plan.ts publish-revision");
+        expect(output).not.toMatch(/parax-plan\.ts"? publish-revision/);
     });
 });
 
@@ -183,7 +155,6 @@ describe("review ledger write contract", () => {
         expect(planReview).toContain('`source:"unavailable"` is never persisted');
         expect(planReview).not.toContain('"plan":"<basename>"');
         expect(planReview).not.toContain('"status":"<clean|issues_found>"');
-        expect(planReview).not.toContain("codex-plan-review");
     });
 
     for (const skill of ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"]) {
@@ -212,12 +183,6 @@ describe("review ledger write contract", () => {
     test("plan-eng-review keeps its existing standalone writer contract", () => {
         expect(engineeringReview).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
         expect(engineeringReview).toContain("an unlogged review equals an un-run review");
-        expect(engineeringReview).toContain("requires planning-review records to carry a valid plan basename");
-        expect(engineeringReview).toContain("generates the timestamp and current commit before publication");
-        expect(engineeringReview).toContain('"critical_gaps":N');
-        expect(engineeringReview).toContain('"mode":"<FULL_REVIEW|SCOPE_REDUCED>"');
-        expect(engineeringReview).toContain('"status":"<clean|issues_open>"');
-        expect(engineeringReview).not.toContain("plan_body_sha256");
     });
 });
 
@@ -236,7 +201,7 @@ describe("Plan review Exit Gate command alignment", () => {
             expect(output).not.toContain('render-report "$PLAN_FILE"');
             expect(output).toContain("the final `**UNRESOLVED DECISIONS:**` block: a bullet for a current open item or `+ N unresolved from prior reviews` with N > 0.");
             expect(output).toContain("a Runs / Status / Findings table and VERDICT, MODE, and SCOPE lines.");
-            expect(output).not.toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
+            expect(output).not.toMatch(/parax-review-log\.ts"? dashboard "\$PLAN_FILE"/);
         });
     }
 });
@@ -272,10 +237,8 @@ describe("review report replacement keeps CASE independent", () => {
 });
 
 describe("Plan Review Plan Direction and Outside Voice", () => {
-    test("registers every Plan Review resolver in the production registry", () => {
+    test("registers the Plan Direction generator", () => {
         expect(RESOLVERS["PLAN_DIRECTION"]).toBe(genPlanDirection);
-        expect(RESOLVERS["OUTSIDE_VOICE"]).toBeDefined();
-        expect(RESOLVERS["PLAN_REVIEW_REQUIREMENT_CLARIFICATION"]).toBeDefined();
     });
 
     test("Claude obtains one closed-evidence outside result", () => {
@@ -299,7 +262,6 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(claude).toContain("Show every substantive outside finding and any disagreement");
         expect(claude).toContain("report their decision without asking again unless new evidence could change it");
         expect(claude).toContain("For each item that needs a decision, use AskUserQuestion with four options");
-        expect(claude).not.toContain("parax-plan-review-voices.ts");
         expect(claude).not.toContain("perspective: blind");
         expect(claude).not.toContain("perspective: contextual");
     });

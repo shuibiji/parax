@@ -9,7 +9,7 @@ import type {ContextCheckpoint} from "../lib/services/context-checkpoint";
 import {withParaxDb, withParaxDbReadOnly} from "../lib/db";
 
 import {getHostConfig} from "../hosts";
-import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -187,7 +187,6 @@ afterEach(() => {
 describe("Context Save entry", () => {
     test("uses the approved preamble and preserves workflow order on both hosts", () => {
         const template = readFileSync(TEMPLATE, "utf8");
-        expect(skillPreambleContractErrors(template, "context-save")).toEqual([]);
         expect(template).toContain("preamble-tier: 2");
         expect(template).toContain("  - AskUserQuestion");
         const claude = rewriteClaudeSkillInvocations(renderTemplate(template, "context-save"), ["context-save", "context-restore"]);

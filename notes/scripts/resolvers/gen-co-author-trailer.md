@@ -20,7 +20,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Claude、Codex、AGY；未给 `hostName` 时用 Claude | 输出对应配置的署名行 | `genCoAuthorTrailer` | `test/resolver-sections-contract.test.ts` 核对各宿主及默认宿主的配置；`test/gen-co-author-trailer.test.ts` 核对配置变更后的署名；`test/section-mechanism.test.ts` 核对 Claude 和 Codex 的提交消息末行署名及 PR 正文无署名 |
+| Claude、Codex、AGY；未给 `hostName` 时用 Claude | 输出对应配置的署名行 | `genCoAuthorTrailer` | `test/resolver-sections-contract.test.ts` 核对各宿主及默认宿主的配置；`test/gen-co-author-trailer.test.ts` 核对配置变更后的署名；`test/section-mechanism.test.ts` 核对 Claude、Codex 和 AGY 的提交消息末行署名及 PR 正文无署名 |
 | 宿主名未登记 | 传出查找错误 | `getHostConfig` | `test/resolver-sections-contract.test.ts`：未知宿主 |
 | 已登记宿主的署名缺失或为空字符串 | 渲染报错，指出宿主、字段和配置文件 | `genCoAuthorTrailer` | `test/gen-co-author-trailer.test.ts`：字段缺失或为空字符串时的诊断 |
 

@@ -47,14 +47,10 @@ export interface HostConfig {
     frontmatter: {
         // 字段保留或剥除模式
         mode: "allowlist" | "denylist";
-        // 白名单模式保留字段
-        keepFields?: string[];
         // 黑名单模式剥除字段
         stripFields?: string[];
         // 描述字段最大字符数
-        descriptionLimit?: number | null;
-        // 描述超限处理方式
-        descriptionLimitBehavior?: "error" | "warn";
+        descriptionLimit?: number;
     };
 
     // 宿主产物生成配置
@@ -76,11 +72,9 @@ export interface HostConfig {
 
     // 宿主安装行为
     install: {
-        // Skill 名称是否添加 parax 前缀
-        prefixable: boolean;
         // 全局 Skill 发现目录
         globalSkillRoot?: string;
-        // Skill 目录安装方式
+        // 巡检时区分仓内产物和临时生成的宿主产物
         linkingStrategy: "real-dir-symlink" | "symlink-generated";
     };
 

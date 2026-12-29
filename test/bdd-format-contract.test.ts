@@ -7,7 +7,7 @@ import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "nod
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
-import {buildExternalSkill, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 import {checkCaseShape} from "../lib/services/case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -45,7 +45,6 @@ describe("BDD shared wiring", () => {
 
     test("uses no placeholders or preamble", () => {
         expect(TEMPLATE.match(/\{\{[^}]+\}\}/g)).toBeNull();
-        expect(skillPreambleContractErrors(TEMPLATE, "bdd")).toEqual([]);
         const header = Bun.YAML.parse(TEMPLATE.slice(4, TEMPLATE.indexOf("\n---\n", 4))) as Record<string, unknown>;
         expect(header.name).toBe("bdd");
         expect(header["allowed-tools"]).toEqual(["Read"]);

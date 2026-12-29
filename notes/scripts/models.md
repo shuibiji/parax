@@ -12,7 +12,7 @@
 
 用到它的地方：
 
-- 生成技能时可以用 `--model` 指定模型。显式传入的模型名为空或不认识时，生成命令报错退出。没指定就用宿主的默认值：[Claude](../../hosts/claude.ts#L17) 默认 `claude`，[Codex](../../hosts/codex.ts#L13) 默认 `gpt`，[AGY](../../hosts/agy.ts#L13) 默认 `gemini`。
+- 生成技能时可以用 `--model` 指定模型。显式传入的模型名为空或不认识时，生成命令报错退出。没指定就用宿主的默认值：[Claude](../../hosts/claude.ts#L13) 默认 `claude`，[Codex](../../hosts/codex.ts#L16) 默认 `gpt`，[AGY](../../hosts/agy.ts#L16) 默认 `gemini`。
 - 宿主配置检查默认模型时，用它确认这个名字是认识的模型类别（见[宿主配置](host-config.md#flow)）。
 - 安装 Codex 技能时，安装程序取得模型名后，用 `resolveModel` 判断类别，再按选定的类别生成技能。参数、配置和默认值的选择见下文。
 
@@ -37,7 +37,6 @@
 
 ```text
 拿到模型名，先去掉开头和结尾的空白（空格、Tab、换行）
- ├─ 是空的 ─▶ 不认识，返回 null
  ├─ 正好就是某个类别名 ─▶ 直接用（gpt-5.6-sol 只能这样选中）
  ├─ gpt-5.4，或以 gpt-5.4- 开头 ─▶ gpt-5.4
  ├─ gpt-6-astra（6 后可加小数点和一串数字，astra 后可接连字符后缀）─▶ gpt-6-astra
@@ -49,7 +48,7 @@
  ├─ claude-sonnet-5，或以 claude-sonnet-5- 开头 ─▶ sonnet-5
  ├─ claude，或以 claude- 开头 ─▶ claude
  ├─ gemini，或以 gemini- 开头 ─▶ gemini
- └─ 其他名字 ─▶ 不认识，返回 null
+ └─ 空串或其他名字 ─▶ 不认识，返回 null
 ```
 
 分得更细的类别先判断：`gpt-5.4`、`gpt-6-astra` 排在 `gpt` 前面；`opus-4-7`、`fable-5`、`opus-4-8`、`sonnet-5` 排在 `claude` 前面。
@@ -58,7 +57,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 正好是类别名 | 直接用 | `resolveModel`（`:42`） | `test/models.test.ts`：每个类别名原样返回 |
+| 正好是类别名 | 直接用 | [`resolveModel`](../../scripts/models.ts#L42) | `test/models.test.ts`：每个类别名原样返回 |
 | 开头或结尾有空白 | 去掉后再判断 | 同上 | `test/models.test.ts`：去掉首尾空白 |
 | 带版本号的模型名 | 归到对应类别 | 同上 | `test/models.test.ts`：版本号归到对应类别 |
 | 既符合细分类别又符合大类别 | 用细分类别 | 同上 | `test/models.test.ts`：先判断更细的类别 |

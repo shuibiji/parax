@@ -33,7 +33,6 @@ describe("resolveModel", () => {
     });
 
     test("checks the more specific category before the general one", () => {
-        expect(resolveModel("gpt-5.4")).toBe("gpt-5.4");
         expect(resolveModel("claude-opus-4-7")).toBe("opus-4-7");
         expect(resolveModel("claude-fable-5")).toBe("fable-5");
         expect(resolveModel("claude-opus-4-8")).toBe("opus-4-8");

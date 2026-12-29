@@ -1,6 +1,6 @@
 # AskUserQuestion — non-ASCII / CJK characters
 
-Read this on demand when an AskUserQuestion contains Chinese (繁體/簡體),
+Read this on demand when a question contains Chinese (繁體/簡體),
 Japanese, Korean, or other non-ASCII text. The operative rule is in the
 UTF-8 guidance in `AskUserQuestion Format`; this guide explains it with an example.
 
@@ -15,14 +15,11 @@ arguments, escape only the characters required by JSON syntax.
 
 ## Why escaping fails
 
-Manually escaping requires recalling each codepoint from training, which is
-unreliable for long CJK strings — the model regularly emits the wrong codepoint.
-Example: writing `㄃` thinking it is 管 (U+7BA1), but `㄃` is actually ㄃,
-so the user sees `管理工具` rendered as `㄃3用箱`.
+A hand-written escape can select the wrong character. For example, `\u3103`
+encodes `㄃` (U+3103), not `管` (U+7BA1). Using it for the first character
+of `管理工具` gives the user `㄃理工具`.
 
-The trigger is long, multi-line questions with hundreds of CJK characters: that
-is exactly when reflexive escaping kicks in and exactly when miscoding is most
-damaging. Long ≠ escape. Keep characters literal.
+Keep the characters literal even in long, multi-line questions.
 
-- Wrong: `"question": "請選擇\uXXXX\uXXXX\uXXXX\uXXXX"`
+- Wrong: `"question": "請選擇\u3103理工具"`
 - Right: `"question": "請選擇管理工具"`

@@ -60,11 +60,17 @@ function snapshot(root: string): Map<string, string> {
 }
 
 describe("build idempotency", () => {
-    test("produces identical bytes across consecutive builds", () => {
+    test("matches the checkout from a clean build and produces identical bytes on rebuild", () => {
         const root = sandbox();
+        for (const template of new Bun.Glob("skills/**/*.md.tmpl").scanSync({cwd: root})) {
+            rmSync(join(root, template.slice(0, -".tmpl".length)), {force: true});
+        }
         runBuild(root);
         const first = snapshot(root);
-        expect(first.size).toBeGreaterThanOrEqual(29);
+        const drift = [...first]
+            .filter(([file, content]) => readFileSync(join(ROOT, file), "utf8") !== content)
+            .map(([file]) => file);
+        expect(drift).toEqual([]);
         runBuild(root);
         const second = snapshot(root);
         expect(second).toEqual(first);
@@ -72,15 +78,6 @@ describe("build idempotency", () => {
             expect(content).toContain("AUTO-GENERATED");
             expect(content).not.toContain("/tmp/unrelated-plugin");
         }
-    }, 120_000);
-
-    test("matches products in the real checkout", () => {
-        const root = sandbox();
-        runBuild(root);
-        const drift = [...snapshot(root)]
-            .filter(([file, content]) => readFileSync(join(ROOT, file), "utf8") !== content)
-            .map(([file]) => file);
-        expect(drift).toEqual([]);
     }, 120_000);
 
     test("places the generated marker after valid frontmatter", () => {

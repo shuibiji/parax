@@ -6,7 +6,7 @@
 
 生成仓库最上层目录的 `llms.txt`：一份给 AI 看的技能目录，列出每个技能的名字、文档路径和单行摘要，让 AI 不用把每个技能都读一遍就知道有哪些流程。`package.json` 的 `files` 包含 `llms.txt`，随[发布归档](../install-doc.md#release-assets)交付。
 
-模板目录名不支持空格。技能目录的发现规则（跳过以 `.` 开头的目录和 `node_modules`、`.git`、`dist`）和有主模板的技能名单（按名字排序）也由这个文件导出（`skillDirectories`、`templateDirectories`），构建入口和 skill-check 共用同一份。
+模板目录名不支持空格。技能目录的发现规则（跳过以 `.` 开头的隐藏目录（含 `.git`）和 `node_modules`、`dist`）和有主模板的技能名单（按名字排序）也由这个文件导出（`skillDirectories`、`templateDirectories`），构建入口和 skill-check 共用同一份。
 
 构建入口先用 `generateLlmsTxt({root, strict: true})` 严格检查模板并生成索引。三家宿主生成的内容一致，文档链接都指向仓库里的技能目录。写入时机与 `--dry-run` 比对规则见[构建入口](gen-skill-docs.md#branches)。
 
@@ -18,7 +18,7 @@
 # parax
 > 简短介绍
 Conventions:
-- 调用技能：Claude Code 用 /parax:<名字>，Codex 用 $parax-<名字>，AGY 用 /parax-<名字>，三家都提供 codex 技能
+- 调用技能：Claude Code 用 /parax:<名字>，Codex 用 $parax-<名字>，AGY 用 /parax-<名字>
 - 技能文档在 skills/<模板目录>/SKILL.md
 - 用技能前先读项目说明：Claude Code 读 CLAUDE.md，Codex 和 AGY 读 AGENTS.md
 ## Skills
@@ -30,7 +30,7 @@ Conventions:
 ## Flow
 
 ```text
-找出 skills/ 下有 SKILL.md.tmpl 的目录（跳过以 . 开头的目录和 node_modules、.git、dist），按名字排序
+找出 skills/ 下有 SKILL.md.tmpl 的目录（跳过以 . 开头的隐藏目录和 node_modules、dist），按名字排序
  │
 逐个读取模板并解析 frontmatter 的 name 和 description
  ├─ 这份模板读取或解析失败 ─▶ 严格模式带模板路径和原因报错停止；非严格模式记下路径和原因，跳过这一份
@@ -72,7 +72,7 @@ Conventions:
 
 ## Dependencies
 
-`scripts/host-docs.ts` 的 `extractNameAndDescription`；`lib/file-write.ts` 的 `writeFileAtomic`。
+`scripts/host-docs.ts` 的 `extractNameAndDescription`；`lib/file-write.ts` 的 `writeFileAtomic`；`lib/platform/host-install.ts` 的 `DEFAULT_RELEASE_BASE_URL`。
 
 ## Tests
 

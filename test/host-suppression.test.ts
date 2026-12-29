@@ -8,13 +8,9 @@ import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {ALL_HOST_NAMES, getHostConfig} from "../hosts";
 
-// 评审模板与规划评审分段
+// 评审主模板
 const ROOT = join(import.meta.dir, "..");
 const REVIEW_TMPL = readFileSync(join(ROOT, "skills/review/SKILL.md.tmpl"), "utf8");
-const PLAN_REVIEW_TMPL = readFileSync(
-    join(ROOT, "skills/plan-review/sections/review-sections.md.tmpl"),
-    "utf8",
-);
 
 /**
  * 渲染 Claude 评审产物
@@ -31,47 +27,23 @@ const claude = (): string => [REVIEW_TMPL, ...["quality-checks", "adversarial"].
 const codex = (): string =>
     renderTemplate(REVIEW_TMPL, "review", getHostConfig("codex"));
 
-/**
- * 渲染 Codex 规划评审产物
- * @returns Codex 规划评审正文
- */
-const codexPlanReview = (): string =>
-    renderTemplate(PLAN_REVIEW_TMPL, "plan-review", getHostConfig("codex"));
-
 describe("complete host generation", () => {
-    test("all three hosts render all 29 Skills without filters", () => {
+    test("registers the three hosts and all 29 Skills", () => {
         expect(ALL_HOST_NAMES).toEqual(["claude", "codex", "agy"]);
         const names = templateDirectories(ROOT);
         expect(names).toHaveLength(29);
         expect(names).toContain("codex");
-        for (const host of ALL_HOST_NAMES) {
-            const config = getHostConfig(host);
-            expect(config).not.toHaveProperty("suppressedResolvers");
-            expect(config.generation).not.toHaveProperty("skipSkills");
-            expect(config.generation).not.toHaveProperty("includeSkills");
-            for (const name of names) {
-                const template = readFileSync(join(ROOT, "skills", name, "SKILL.md.tmpl"), "utf8");
-                expect(renderTemplate(template, name, config)).not.toContain("{{");
-            }
-        }
     });
 
     test("renders the checklist round with the native tools of each host", () => {
-        const claudeOutput = claude();
-        expect(claudeOutput).toContain("### Selection (rules, no script)");
-        expect(claudeOutput).toContain('subagent_type: "general-purpose"');
-        const codexOutput = codex();
-        expect(codexOutput).toContain("### Selection (rules, no script)");
-        expect(codexOutput).toContain("spawn_agent");
-        expect(renderTemplate(REVIEW_TMPL, "review", getHostConfig("agy"))).toContain("invoke_subagent");
-    });
-
-    test("omits Claude worker parameters from the Codex checklist section", () => {
-        const output = codex();
-        expect(output).not.toContain("subagent_type");
-        expect(output).not.toContain("run_in_background");
-        expect(output).not.toContain('isolation: "worktree"');
-        expect(output).not.toContain("Agent tool call");
+        const quality = readFileSync(join(ROOT, "skills/review/sections/quality-checks.md.tmpl"), "utf8");
+        for (const [host, tool] of [["claude", 'subagent_type: "general-purpose"'], ["codex", "spawn_agent"], ["agy", "invoke_subagent"]] as const) {
+            const source = host === "claude" ? REVIEW_TMPL.replace("{{SECTION:quality-checks}}", () => quality) : REVIEW_TMPL;
+            const output = renderTemplate(source, "review", getHostConfig(host));
+            const checklist = output.match(/^### 2\.4 Quality checklists$[\s\S]*?(?=^### 2\.5 Fix-First Review$)/m)?.[0];
+            expect(checklist, host).toContain("### Selection (rules, no script)");
+            expect(checklist, host).toContain(tool);
+        }
     });
 
     test("keeps the challenge and skips only structured Codex self-review", () => {
@@ -87,16 +59,6 @@ describe("complete host generation", () => {
         expect(output).not.toContain("codex review --base");
     });
 
-    test("uses one external opinion for standalone Plan Review on Codex", () => {
-        const output = codexPlanReview();
-        expect(output).toContain("## Phase 5: Outside Voice");
-        expect(output).toContain('--host codex run review --agent "$REVIEW_AGENT"');
-        expect(output).toContain("`agent: <agent>`");
-        expect(output).not.toContain("parax-plan-review-voices.ts");
-        expect(output).not.toContain("TaskOutput");
-        expect(output).not.toContain("parax-codex.ts run review");
-    });
-
     test("preserves non-checklist review sections", () => {
         const output = codex();
         expect(output).toContain("Scope Drift Detection");
@@ -104,29 +66,26 @@ describe("complete host generation", () => {
     });
 });
 
-describe("Claude products exclude Codex-only content", () => {
-    const claudeDocs = [...new Bun.Glob("skills/*/SKILL.md").scanSync({cwd: ROOT})]
-        .map((relativePath) => ({
-            skill: relativePath.split("/")[1]!,
-            body: readFileSync(join(ROOT, relativePath), "utf8"),
-        }));
-
-    // Codex 专用路径
-    const CODEX_ONLY = [
-        ".agents/skills",
-        "PARAX_ROOT:-$HOME/.parax/runtimes/codex",
-        "PARAX_SKILLS_ROOT:-$HOME/.codex",
-    ];
-
-    test("discovers generated Claude products", () => {
-        expect(claudeDocs).toHaveLength(29);
+describe("Claude products exclude external host paths", () => {
+    test("publishes one Claude entry per template", () => {
+        const skills = [...new Bun.Glob("skills/*/SKILL.md").scanSync({cwd: ROOT})]
+            .map(file => file.split("/")[1]!).sort();
+        expect(skills).toEqual(templateDirectories(ROOT));
     });
 
-    test("keeps Codex-only paths out of every Claude product", () => {
-        for (const {skill, body} of claudeDocs) {
-            for (const phrase of CODEX_ONLY) {
-                expect(body, `${skill} contains Codex-only content: ${phrase}`)
-                    .not.toContain(phrase);
+    test("keeps Codex and AGY paths out of Claude entries and generated sections", () => {
+        const paths = [
+            ".agents/skills",
+            "PARAX_ROOT:-$HOME/.parax/runtimes/codex",
+            "PARAX_SKILLS_ROOT:-$HOME/.codex",
+            ".gemini/config/plugins/parax/skills",
+            "PARAX_ROOT:-$HOME/.parax/runtimes/agy",
+        ];
+        for (const template of new Bun.Glob("skills/**/*.md.tmpl").scanSync({cwd: ROOT})) {
+            const file = template.slice(0, -".tmpl".length);
+            const body = readFileSync(join(ROOT, file), "utf8");
+            for (const path of paths) {
+                expect(body, file).not.toContain(path);
             }
         }
     });

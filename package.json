@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "PRD-driven, gated, traceable agent skills for Claude Code, Codex, and Antigravity.",
+  "description": "Gated, traceable agent skills for direct requests and formal Plans in Claude Code, Codex, and Antigravity.",
   "bin": {
     "parax": "bin/parax.ts"
   },

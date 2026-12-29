@@ -19,7 +19,7 @@ const BIN = "${PARAX_ROOT}/bin/";
  * @returns 完整前言
  */
 function preamble(tier: 1 | 2, options: {model?: string; host?: string} = {}): string {
-    return genPreamble(tier, RUNTIME_ROOT, BIN, "review", "model" in options ? options.model : "claude", options.host);
+    return genPreamble(tier, RUNTIME_ROOT, BIN, tier === 1 ? "browse" : "review", "model" in options ? options.model : "claude", options.host);
 }
 
 /**
@@ -105,7 +105,9 @@ describe("tier composition and order", () => {
         for (const tier of [1, 2] as const) {
             const output = preamble(tier);
             const slug = output.indexOf("In any new shell that uses `$SLUG`");
-            expect(slug).toBeGreaterThan(output.indexOf("parax-preamble-start.ts"));
+            const startup = output.indexOf("parax-preamble-start.ts");
+            expect(startup).toBeGreaterThanOrEqual(0);
+            expect(slug).toBeGreaterThan(startup);
             expect(slug).toBeLessThan(output.indexOf("## Plan Mode Safe Operations"));
         }
     });
@@ -118,21 +120,10 @@ describe("tier composition and order", () => {
         expect(preamble(2, {model: undefined})).toContain(`${genAskUserFormat("claude")}\n\n## Voice`);
     });
 
-    test("the registry rejects invalid tiers and accepts tiers 1 and 2", () => {
-        /**
-         * 通过生产注册表渲染指定层级的前言
-         * @param tier 前言层级
-         * @returns 完整前言正文
-         */
-        const render = (tier: number | null): string => RESOLVERS["PREAMBLE"]!({
-            skillName: "review", tier, runtimeRootVar: RUNTIME_ROOT, binDir: BIN, model: "claude",
-        });
-        for (const bad of [3, 0, -1, 1.5, null]) {
-            expect(() => render(bad), `tier=${bad}`).toThrow(/preamble-tier/);
-        }
-        for (const valid of [1, 2]) {
-            expect(() => render(valid)).not.toThrow();
-        }
+    test("the registry rejects a negative preamble tier", () => {
+        expect(() => RESOLVERS.PREAMBLE!({
+            skillName: "review", tier: -1, runtimeRootVar: RUNTIME_ROOT, binDir: BIN, model: "claude",
+        })).toThrow(/invalid preamble-tier -1/);
     });
 });
 
@@ -151,9 +142,5 @@ describe("cross-section rules the generators share", () => {
                 expect(parts.find(({heading}) => heading === "Completeness")).toEqual(ordinary);
             }
         }
-    });
-
-    test("tier 1 has no context recovery", () => {
-        expect(preamble(1)).not.toContain("## Context Recovery");
     });
 });

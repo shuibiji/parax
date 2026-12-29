@@ -90,9 +90,6 @@ afterEach(() => {
  * 覆盖技能路由规则的查询和写入行为
  */
 describe("Skill routing files", () => {
-    /**
-     * 验证各宿主使用各自的全局指令路径
-     */
     test("resolves each host global instruction file from its environment", () => {
         const fx = fixture();
         expect(routingInstructionPath("claude", fx.env)).toBe(
@@ -158,9 +155,9 @@ describe("Skill routing files", () => {
         const path = routingInstructionPath("agy", env);
         mkdirSync(dirname(path), {recursive: true});
         const block = routingBlockForHost("agy");
-        writeFileSync(path, `See the heading \`## Skill routing\` below.\n${block}\n`);
-        expect(inspectRoutingInstructions("agy", root, env).global).toEqual({path, routing: "valid"});
-        writeFileSync(path, block.replace("/parax-codex", "[docs](/parax-codex/README.md)"));
+        writeFileSync(path, `See the heading \`## Skill routing\` below.\n${block.replace("## Skill routing", "")}\n`);
+        expect(inspectRoutingInstructions("agy", root, env).global).toEqual({path, routing: "absent"});
+        writeFileSync(path, block.replace("/parax-codex", "[docs](/parax-codex)"));
         expect(inspectRoutingInstructions("agy", root, env).global?.missing).toEqual(["/parax-codex"]);
     });
 
@@ -268,9 +265,6 @@ describe("Skill routing files", () => {
         );
     });
 
-    /**
-     * 验证缺失目录和文件可以一次创建
-     */
     test("creates a missing directory and writes the canonical Claude block", () => {
         const fx = fixture();
         const block = routingBlockForHost("claude");
@@ -283,25 +277,19 @@ describe("Skill routing files", () => {
         expect(statSync(result.path).mode & 0o777).toBe(0o600);
     });
 
-    /**
-     * 验证追加内容时保留原指令和文件权限
-     */
     test("preserves existing instructions, permissions, and block separation", () => {
         const fx = fixture();
         const path = routingInstructionPath("claude", fx.env);
         mkdirSync(dirname(path), {recursive: true});
         writeFileSync(path, "# Existing rules\n", "utf8");
-        chmodSync(path, 0o600);
+        chmodSync(path, 0o640);
         writeRoutingInstructions("claude", routingBlockForHost("claude"), fx.env);
         expect(readFileSync(path, "utf8")).toBe(
             `# Existing rules\n\n${routingBlockForHost("claude")}\n`,
         );
-        expect(statSync(path).mode & 0o777).toBe(0o600);
+        expect(statSync(path).mode & 0o777).toBe(0o640);
     });
 
-    /**
-     * 验证已有 Skill routing 一节就算有，文件不变
-     */
     test("treats an existing Skill routing section as present without changing bytes", () => {
         const fx = fixture();
         const path = routingInstructionPath("claude", fx.env);
@@ -330,9 +318,6 @@ describe("Skill routing files", () => {
         expect(readFileSync(path, "utf8")).toBe(existing);
     });
 
-    /**
-     * 验证读不出来的字节会报错且文件不变
-     */
     test("rejects undecodable bytes without rewriting the file", () => {
         const fx = fixture();
         const path = routingInstructionPath("claude", fx.env);
@@ -392,7 +377,10 @@ describe("Skill routing files", () => {
             project,
         ], project);
         expect(absent.exitCode, absent.stderr).toBe(3);
-        expect(JSON.parse(absent.stdout)).toMatchObject({effective: null});
+        const global = {path: join(fx.root, "claude", "CLAUDE.md"), routing: "absent"};
+        expect(JSON.parse(absent.stdout)).toEqual({
+            global, project: {path: join(project, "CLAUDE.md"), routing: "absent"}, effective: null,
+        });
 
         writeFileSync(join(project, "CLAUDE.md"), `${routingBlockForHost("claude")}\n`);
         const active = await runCliArgs(fx.env, [
@@ -403,7 +391,9 @@ describe("Skill routing files", () => {
             project,
         ], project);
         expect(active.exitCode, active.stderr).toBe(0);
-        expect(JSON.parse(active.stdout)).toMatchObject({effective: "project"});
+        expect(JSON.parse(active.stdout)).toEqual({
+            global, project: {path: join(project, "CLAUDE.md"), routing: "valid"}, effective: "project",
+        });
 
         writeFileSync(join(project, "CLAUDE.md"), Buffer.from([0xff, 0x0a]));
         const unreadable = await runCliArgs(fx.env, [
@@ -418,9 +408,6 @@ describe("Skill routing files", () => {
         expect(unreadable.stderr).toContain(join(project, "CLAUDE.md"));
     });
 
-    /**
-     * 验证生产命令写入 Codex 的调用语法
-     */
     test("writes Codex syntax through the production CLI", async () => {
         const fx = fixture();
         const result = await runCliArgs(fx.env, ["--host", "codex"]);
@@ -428,7 +415,7 @@ describe("Skill routing files", () => {
         const record = JSON.parse(result.stdout) as {changed: boolean; path: string};
         const written = readFileSync(record.path, "utf8");
         expect(record.changed).toBe(true);
-        expect(written).toContain("invoke $parax-plan");
+        expect(written).toMatch(/invoke \$parax-plan(?=$|\s)/m);
         expect(written).not.toContain("invoke /parax:plan");
     });
 
@@ -454,19 +441,11 @@ describe("Skill routing files", () => {
         expect(existsSync(join(project, "CLAUDE.md"))).toBe(false);
     });
 
-    /**
-     * 验证不支持的宿主不会写入任何文件
-     */
-    test("rejects an unsupported host without writing instructions", () => {
+    test("rejects an unsupported host without writing instructions", async () => {
         const fx = fixture();
-        const result = Bun.spawnSync([process.execPath, CLI, "--host", "other"], {
-            cwd: ROOT,
-            env: fx.env,
-            stdout: "pipe",
-            stderr: "pipe",
-        });
+        const result = await runCliArgs(fx.env, ["--host", "other"]);
         expect(result.exitCode).toBe(1);
-        expect(result.stderr.toString()).toContain("--host requires claude, codex or agy");
+        expect(result.stderr).toContain("--host requires claude, codex or agy");
         expect(existsSync(join(fx.root, "claude", "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(fx.root, "codex", "AGENTS.md"))).toBe(false);
     });

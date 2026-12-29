@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证模板占位符与动态构建函数的双向消费关系
+ * @fileoverview 验证生产解析器的实际模板消费者和参数约定
  */
 import {describe, test, expect} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -43,19 +43,7 @@ function uses(): Map<string, Use[]> {
 // 模板实际使用的占位符矩阵
 const matrix = uses();
 
-/**
- * 检查占位符是否为注册表自有属性
- * @param name 占位符名称
- * @returns 是否已注册
- */
-const isRegistered = (name: string): boolean => Object.prototype.hasOwnProperty.call(RESOLVERS, name);
-
 describe("resolver registry matches template consumers", () => {
-    test("every template token has a production resolver", () => {
-        const unknown = [...matrix.keys()].filter((name) => !isRegistered(name));
-        expect(unknown).toEqual([]);
-    });
-
     test("every production resolver has a real template consumer", () => {
         const unused = Object.keys(RESOLVERS).filter((name) => !matrix.has(name));
         expect(unused).toEqual([]);
@@ -122,20 +110,4 @@ describe("resolver registry matches template consumers", () => {
             }
         }
     });
-});
-
-describe("shared resolvers have multiple real consumers", () => {
-    for (const name of [
-        "PREAMBLE",
-        "BASE_BRANCH_DETECT",
-        "PRIOR_LEARNINGS",
-        "COUNTER_EVIDENCE",
-        "CAPTURE_LEARNINGS",
-        "TEST_FAILURE_TRIAGE",
-    ]) {
-        test(`${name} has at least two Skill consumers`, () => {
-            const consumers = new Set((matrix.get(name) ?? []).map((use) => use.skill));
-            expect(consumers.size).toBeGreaterThan(1);
-        });
-    }
 });

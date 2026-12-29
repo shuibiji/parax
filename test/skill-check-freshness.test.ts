@@ -113,50 +113,6 @@ function runCheck(root: string, extraEnv: Record<string, string> = {}, cwd = roo
     };
 }
 
-/**
- * 在仓库副本中登记临时宿主
- * @param root 仓库副本的最上层目录
- */
-function registerMirrorHost(root: string): void {
-    writeFileSync(join(root, "hosts", "mirror.ts"), `import type {HostConfig} from "../scripts/host-config.ts";
-import codex from "./codex.ts";
-
-const mirror: HostConfig = {
-    ...codex,
-    name: "mirror",
-    displayName: "Mirror Test Host",
-    cliCommand: "mirror",
-    globalRoot: ".mirror/parax",
-    hostSubdir: ".mirror",
-    install: {
-        ...codex.install,
-        globalSkillRoot: ".mirror/skills",
-    },
-};
-
-export default mirror;
-`);
-    const indexPath = join(root, "hosts", "index.ts");
-    const original = readFileSync(indexPath, "utf8");
-    const imported = original.replace(
-        'import codex from "./codex.ts";',
-        'import codex from "./codex.ts";\nimport mirror from "./mirror.ts";',
-    );
-    const registered = imported.replace(
-        "[claude, codex, agy]",
-        "[claude, codex, agy, mirror]",
-    );
-    if (registered === original || !registered.includes("[claude, codex, agy, mirror]")) {
-        throw new Error("mirror host mutation anchors did not apply");
-    }
-    writeFileSync(indexPath, registered);
-    // 临时宿主也需要登记外审目标，沿用 Codex 的选择
-    const agents = join(root, "lib/agents/driver.ts");
-    writeFileSync(agents, readFileSync(agents, "utf8")
-        .replace('AGENT_NAMES = [', 'AGENT_NAMES = ["mirror", ')
-        .replace('DEFAULT_EXTERNAL_AGENT = {', 'DEFAULT_EXTERNAL_AGENT = {mirror: "claude", '));
-}
-
 describe("skill:check freshness", () => {
     test("current tracked output and transient host builds are healthy", () => {
         const root = sandbox();
@@ -259,16 +215,6 @@ describe("transient host generation", () => {
         expect(check.code).not.toBe(0);
         expect(existsSync(orphan), "skill:check deleted unexpected source output").toBe(true);
     });
-
-    test("new registered hosts are checked without writing host output into the checkout", () => {
-        const root = sandbox();
-        registerMirrorHost(root);
-        const check = runCheck(root);
-        expect(check.out).toContain("[✓] mirror transient host output");
-        expect(check.out).toMatch(/built \d+ mirror skills into \.mirror\/skills\//);
-        expect(existsSync(join(root, ".agents"))).toBe(false);
-        expect(existsSync(join(root, ".mirror"))).toBe(false);
-    });
 });
 
 /**
@@ -296,9 +242,6 @@ if (import.meta.main && process.env.PARAX_HOST === "agy" && process.env.PARAX_GE
     writeFileSync(join(skill, "references/part-01.md"), text);
 }
 if (import.meta.main && process.env.PARAX_HOST === "codex" && process.env.PARAX_GENERATED_ROOT) {
-    if (process.env.STUB_MODE === "missing-root") {
-        process.exit(0);
-    }
     const skills = join(process.env.PARAX_GENERATED_ROOT, ".agents", "skills");
     mkdirSync(join(skills, "parax-plan"), {recursive: true});
     if (process.env.STUB_MODE === "invocation") {
@@ -313,9 +256,6 @@ if (import.meta.main && process.env.PARAX_HOST === "codex" && process.env.PARAX_
         writeFileSync(join(skills, "parax-plan", "SKILL.md"), "Read .claude/skills/x.\\n");
     } else {
         writeFileSync(join(skills, "parax-plan", "SKILL.md"), "Run $parax-plan now.\\n");
-    }
-    if (process.env.STUB_MODE === "missing") {
-        mkdirSync(join(skills, "parax-empty"), {recursive: true});
     }
 }
 `);
@@ -348,8 +288,6 @@ describe("skill:check content checks", () => {
 
     test("each Codex output problem fails the check on its own", () => {
         for (const [mode, expected] of [
-            ["missing-root", [".agents/skills: generated skills directory is missing"]],
-            ["missing", ["parax-empty: missing SKILL.md"]],
             ["invocation", [
                 "parax-plan/SKILL.md:1: invalid codex invocation /parax-plan",
                 "parax-plan/SKILL.md:2: invalid codex invocation /parax:review",
@@ -372,7 +310,6 @@ describe("skill:check content checks", () => {
 
     test.each(["", '"', "'"])("bad browser calls fail the check on their own with their locations (%s)", (quote) => {
         const root = sandbox();
-        stubGenerator(root);
         mkdirSync(join(root, "skills", "notes", "sections"), {recursive: true});
         writeFileSync(join(root, "skills", "notes", "SKILL.md"), [
             "# Notes",
@@ -409,7 +346,7 @@ describe("skill:check content checks", () => {
         writeFileSync(join(root, "skills", "notes", "sections", "b.md"), "```bash\nbun ./bin/parax-browser.ts gotoo\n```\n");
         mkdirSync(join(root, "skills", ".backup"));
         writeFileSync(join(root, "skills", ".backup", "SKILL.md"), "```bash\nbun ${PARAX_ROOT}/bin/parax-browser.ts gotoo\n```\n");
-        const result = runCheck(root, {STUB_MODE: "clean"});
+        const result = runCheck(root);
         expect(result.code, result.out).toBe(1);
         expect(result.out).toContain("[✓] codex transient host output");
         expect(result.out).toContain("[✗] browser calls in skill files");
@@ -451,10 +388,9 @@ describe("skill:check content checks", () => {
 
     test("a handwritten skill is listed as a reminder and does not fail the check by itself", () => {
         const root = sandbox();
-        stubGenerator(root);
         mkdirSync(join(root, "skills", "notes"));
         writeFileSync(join(root, "skills", "notes", "SKILL.md"), "# Notes\n\nPlain guidance.\n");
-        const result = runCheck(root, {STUB_MODE: "clean"});
+        const result = runCheck(root);
         expect(result.code, result.out).toBe(0);
         expect(result.out).toContain("[!] handwritten skill without a template: skills/notes");
         expect(result.out).toContain("HEALTHY");

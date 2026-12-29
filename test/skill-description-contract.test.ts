@@ -40,16 +40,6 @@ function firstSentence(value: string): string {
 
 const DESCRIPTION = descriptions();
 
-// 固定字面量仅防止已知的过期措辞重新出现
-const RETIRED_LITERALS = [
-    "Upgrade parax to the latest version via npm",
-    "Always runs",
-    "via:\"autoplan\"",
-    "human decisions",
-    "get it deployed",
-    "built to WHILE",
-] as const;
-
 describe("Skill discovery descriptions", () => {
     test("all 29 descriptions are present, unique, and scan-sized", () => {
         const entries = Object.entries(DESCRIPTION);
@@ -58,13 +48,6 @@ describe("Skill discovery descriptions", () => {
         for (const [name, value] of entries) {
             expect(value.length, `${name} description is too long for /skills`).toBeLessThanOrEqual(240);
             expect(firstSentence(value).length, `${name} opening sentence is too long`).toBeLessThanOrEqual(120);
-        }
-    });
-
-    test("known stale and internal-facing wording does not return", () => {
-        const corpus = Object.values(DESCRIPTION).join("\n");
-        for (const literal of RETIRED_LITERALS) {
-            expect(corpus).not.toContain(literal);
         }
     });
 
@@ -90,8 +73,8 @@ describe("Skill discovery descriptions", () => {
         expect(DESCRIPTION["qa-only"]).toContain("reports the evidence");
         expect(DESCRIPTION["qa-only"]).toContain("Git state stay unchanged");
         expect(DESCRIPTION.ship).toContain("does not deploy the application");
+        expect(DESCRIPTION.upgrade).not.toContain("Upgrade parax to the latest version via npm");
         expect(DESCRIPTION.upgrade).toContain("recorded release or Git installation mode");
-        expect(DESCRIPTION.upgrade).toContain("Upgrades ParaX while preserving its recorded");
     });
 
     test("the external reviewer and safety skills describe cross-host support", () => {

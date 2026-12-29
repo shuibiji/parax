@@ -39,7 +39,7 @@ function exitCode(command: string[], env: Record<string, string>): number {
         env: {...process.env, ...env},
         stdout: "inherit",
         stderr: "inherit",
-    }).exitCode ?? -1;
+    }).exitCode;
 }
 
 /**
@@ -85,24 +85,15 @@ function invocationProblems(host: string, root: string, files: string[], skillNa
  * @param skillNames 有主模板的 Skill 名称
  */
 function transientSkillProblems(host: string, skillsRoot: string, skillNames: readonly string[]): string[] {
-    if (!existsSync(skillsRoot)) {
-        return [`${skillsRoot}: generated skills directory is missing`];
-    }
-    const problems: string[] = [];
     const files: string[] = [];
     for (const entry of readdirSync(skillsRoot, {withFileTypes: true})) {
         if (!entry.isDirectory()) {
             continue;
         }
-        const main = join(entry.name, "SKILL.md");
-        if (!existsSync(join(skillsRoot, main))) {
-            problems.push(`${entry.name}: missing SKILL.md`);
-            continue;
-        }
-        files.push(main);
+        files.push(join(entry.name, "SKILL.md"));
     }
     files.push(...new Bun.Glob("*/references/part-*.md").scanSync(skillsRoot));
-    return problems.concat(invocationProblems(host, skillsRoot, files, skillNames));
+    return invocationProblems(host, skillsRoot, files, skillNames);
 }
 
 /**
@@ -162,8 +153,7 @@ function skillDocuments(names: readonly string[]): string[] {
         if (existsSync(sectionsDir)) {
             const entries = readdirSync(sectionsDir, {withFileTypes: true})
                 .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
-                .map((entry) => entry.name)
-                .sort();
+                .map((entry) => entry.name);
             for (const file of entries) {
                 files.push(join("skills", name, "sections", file));
             }

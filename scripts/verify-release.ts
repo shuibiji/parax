@@ -48,8 +48,10 @@ async function verifyRelease(dist = "dist", baseUrl?: string): Promise<void> {
                 dist = join(root, "dist");
                 packRelease(dist, repo, env);
             }
-            const assets = new Map(["VERSION", "install.sh", "install.ps1"].map(file => [`/latest/download/${file}`, file]));
-            assets.set(`/download/v${version}/${archive}`, archive);
+            const assets = new Map([
+                ["/latest/download/VERSION", "VERSION"],
+                [`/download/v${version}/${archive}`, archive],
+            ]);
             server = Bun.serve({
                 hostname: "127.0.0.1", port: 0,
                 /**

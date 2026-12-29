@@ -23,7 +23,7 @@ describe("host question formats", () => {
 
     test("AGY collects choices natively and leaves open questions in plain text", () => {
         expect(agy).toContain("`ask_question`");
-        expect(agy).toContain("plain text");
+        expect(agy).toContain("For open-ended questions, ask in plain text and wait in an interactive session; in a spawned session, follow the session rule instead.");
         expect(agy).toContain("pros and cons");
         expect(agy).toContain("Completeness: N/10");
         expect(agy).not.toMatch(/mcp__|request_user_input|native AskUserQuestion/);
@@ -118,7 +118,7 @@ for (const [host, output] of [["claude", claude], ["codex", codex], ["agy", agy]
         });
 
         test("independent items keep their four actions, dependencies and confirmation sequence", () => {
-            expect(text).toMatch(/more than six items ask `D<N>\.0` first/i);
+            expect(text).toMatch(/more than six items ask `D<N>\.0` first: proceed, narrow the scope, or batch/i);
             expect(text).toMatch(/dependency in the item's `D<N>\.k`/);
             expect(text).toContain("**A) Include**, **B) Defer**, **C) Cut**, **D) Hold**");
             expect(text).toMatch(/On Hold, stop and discuss; resume only when the user asks to continue or names the next item/);
@@ -139,7 +139,23 @@ for (const [host, output] of [["claude", claude], ["codex", codex], ["agy", agy]
     });
 }
 
+/**
+ * 只检查模板头部顶层工具列表中的提问授权
+ * @param template Skill 主模板
+ */
+function allowsAskUserQuestion(template: string): boolean {
+    const header = template.replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1] ?? "";
+    const tools = header.match(/^allowed-tools:\n((?:[ \t]+-.*\n?)*)/m)?.[1] ?? "";
+    return /^[ \t]+-\s*AskUserQuestion\s*$/m.test(tools);
+}
+
 describe("preamble tier determines consumers", () => {
+    test("CRLF templates grant AskUserQuestion only in the top-level tool list", () => {
+        const template = "---\r\npreamble-tier: 2\r\nallowed-tools:\r\n  - AskUserQuestion\r\n---\r\n";
+        expect(allowsAskUserQuestion(template)).toBe(true);
+        expect(allowsAskUserQuestion(template.replace("allowed-tools:", "other:"))).toBe(false);
+    });
+
     test("each Skill template and generated section match its registered tier", () => {
         const skills = readdirSync(join(ROOT, "skills"), {withFileTypes: true})
             .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
@@ -149,8 +165,11 @@ describe("preamble tier determines consumers", () => {
             const template = readFileSync(join(dir, "SKILL.md.tmpl"), "utf8");
             const declared = template.match(/^preamble-tier:\s*(\d+)/m);
             expect(declared ? Number(declared[1]) : null, skill).toBe(tier);
+            if (tier !== null) {
+                expect(allowsAskUserQuestion(template), skill).toBe(true);
+            }
             const output = readFileSync(join(dir, "SKILL.md"), "utf8");
-            expect(output.includes("## AskUserQuestion Format"), skill).toBe(tier === 2);
+            expect(/^## AskUserQuestion Format$/m.test(output), skill).toBe(tier === 2);
         }
     });
 });

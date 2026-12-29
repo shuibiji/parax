@@ -13,7 +13,7 @@ import {extractNameAndDescription} from "./host-docs.ts";
 const ROOT = join(import.meta.dir, "..");
 const OUTPUT = join(ROOT, "llms.txt");
 // 不当作技能目录的目录名，以 . 开头的目录同样跳过
-const SKIP = new Set(["node_modules", ".git", "dist"]);
+const SKIP = new Set(["node_modules", "dist"]);
 
 /**
  * Skill 索引条目
@@ -46,7 +46,7 @@ interface GenerateLlmsResult {
  * @returns 压缩后的单行说明
  */
 function oneLine(text: string): string {
-    const first = text.split(/(?<=[.!?])\s/)[0] ?? text;
+    const first = text.split(/(?<=[.!?])\s/)[0]!;
     return first.replace(/\s+/g, " ").trim();
 }
 
@@ -55,7 +55,7 @@ function oneLine(text: string): string {
  *
  * 构建入口和 skill:check 共用这一份规则
  * @param skillsDir Skill 源目录
- * @returns 跳过以 . 开头的目录和 node_modules、.git、dist 后的子目录
+ * @returns 跳过以 . 开头的目录和 node_modules、dist 后的子目录
  */
 export function skillDirectories(skillsDir: string): Dirent[] {
     return readdirSync(skillsDir, {withFileTypes: true})
@@ -117,7 +117,7 @@ export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlms
     const lines = [
         "# parax",
         "",
-        "> parax provides PRD-driven, gated, traceable skills for Claude Code, Codex and Antigravity. This file indexes every shipped skill so agents can discover the available workflows without crawling each SKILL.md file.",
+        "> parax provides gated, traceable skills for direct requests and formal Plans in Claude Code, Codex and Antigravity. This file indexes every shipped skill so agents can discover the available workflows without crawling each SKILL.md file.",
         "",
         "Conventions:",
         "- Invoke a skill with `/parax:<name>` in Claude Code, `$parax-<name>` in Codex or `/parax-<name>` in Antigravity.",

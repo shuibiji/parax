@@ -4,17 +4,18 @@
 
 ## Purpose
 
-把模板渲染出来的 Skill 文字改写成各宿主需要的样子：Skill 名字、Skill 调用写法、frontmatter、Codex 版的安全 Skill 说明、Codex 元数据和路径。外审禁读清单保留[仓库边界](../codex-doc.md)中与 `agents/openai.yaml` 并列的 `.claude/skills/` 原文。其余安装路径按宿主改写。路径改写还会读取 Codex 安装目录环境变量。各函数返回改写结果，不读写文件；需要警告时打印警告。
+把模板渲染出来的 Skill 文字改写成各宿主需要的样子：Skill 名字、Skill 调用写法、frontmatter、Codex 版的安全 Skill 说明、Codex 元数据和路径。外审禁读清单保留[仓库边界](../codex-doc.md)中与 `agents/openai.yaml` 并列的 `.claude/skills/` 原文。其余安装路径按宿主改写。路径改写还会读取 Codex 安装目录环境变量。各函数返回改写结果，不读写文件。
 
 谁在用：
 
 - [构建入口](gen-skill-docs.md#flow)：接收改写后的 Skill、分段和元数据内容，负责写入文件。
 - [技能索引](gen-llms-txt.md#flow)：读原模板头部的名字和说明，并按索引的严格或非严格模式处理解析错误。
-- `setup.ts`、`bin/parax-doctor.ts`：用 `externalSkillName` 和 `generatedSkillName` 取 Skill 名字，用 `claudeRuntimePaths` 安装和核对 Claude Hook 命令。
+- `setup.ts` 和 `bin/parax-doctor.ts` 用 `externalSkillName` 取得外部名称，用 `claudeRuntimePaths` 安装和核对 Claude Hook 命令。安装时，Codex 评审清单由 `applyPathRewrites` 改写，Claude 和 AGY 评审清单由 `claudeRuntimePaths` 改写。Claude 的技能主文件和分段也用 `claudeRuntimePaths` 改写。
+- `scripts/skill-check.ts` 复用 `skillInvocationPattern` 和 `CLAUDE_SKILL_INSTALL_PATH`，检查调用前缀和安装路径。
 
 ## Flow
 
-构建 Codex 和 AGY 版时，`buildExternalSkill` 按源目录名和宿主配置取生成名。下图只列它对本模块的调用：
+构建 Codex 和 AGY 版时，`buildExternalSkill` 用 `externalSkillName` 从源目录名取得生成名。下图只列它对本模块的调用：
 
 ```text
 渲染好的文字
@@ -35,7 +36,6 @@
 
 ```text
 externalSkillName：已经是 parax- 开头就原样返回，否则加 parax- 前缀
-generatedSkillName：宿主要求加前缀（install.prefixable）才加
 
 Skill 调用改写（skillInvocationPattern 匹配已知完整名字，三种前缀均可识别）
  ├─ Claude ─▶ /parax:<名字>
@@ -51,11 +51,8 @@ extractNameAndDescription：从 frontmatter 按标准 YAML 读取 name（去首�
 transformFrontmatter：以独占一行（允许行尾水平空白）的 --- 结束头部。没有开头的 frontmatter 或头部未闭合时原样返回；两种模式都保留正文
  ├─ denylist（Claude）：不解析 YAML，按行用正则删除 stripFields 指定的字段行（Claude 删 preamble-tier），返回剩余头部和原正文
  └─ allowlist（Codex、AGY）：调用 extractNameAndDescription 解析头部，解析错误直接抛出；成功后重写 frontmatter
-      先写 name 和多行块形式的 description
-      再加 keepFields 里除 name、description 以外的字段（值可以跨多行）
-      description 超过 descriptionLimit（Codex 为 1024 个字符）：
-        ├─ descriptionLimitBehavior 不设或为 error ─▶ 报错，要求压缩模板里的说明
-        └─ warn ─▶ 打印警告，照常输出
+      Codex 的 description 超过 1024 个字符时直接报错，要求压缩模板里的说明
+      只写 name 和多行块形式的 description
 
 rewriteCodexSafetySkill：careful、freeze、unfreeze 各有固定的几段要换；每段原文必须恰好出现一次，找不到或出现两次都报错；其他 Skill 原样返回
 
@@ -84,7 +81,6 @@ applyPathRewrites：保留外审清单中与 agents/openai.yaml 并列的禁读�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 名字已带 `parax-` | 不重复加前缀 | `externalSkillName` | `test/host-docs.test.ts`：前缀只加一次 |
-| 宿主不要求前缀 | 用原名 | `generatedSkillName` | `test/host-docs.test.ts`：按宿主要求决定前缀 |
 | Claude 调用改写，名字有长有短 | 匹配完整名字，改成 `/parax:<名字>` | `rewriteClaudeSkillInvocations` | `test/host-docs.test.ts`：短名和长名各自改成完整的 Claude 调用名 |
 | Codex 调用改写，两种写法都有 | 都改成 `$parax-<名字>` | `rewriteCodexSkillInvocations` | `test/host-docs.test.ts`：Codex 两种写法都改成美元符号写法 |
 | AGY 调用和路径 | 用 `/parax-<名字>`，保留正文里的普通工具词，安装路径在[分块前替换](gen-skill-docs.md#flow) | `skillInvocationPattern`、`applyPathRewrites` | `test/agy-generation.test.ts`、`test/host-docs.test.ts` |
@@ -94,9 +90,8 @@ applyPathRewrites：保留外审清单中与 agents/openai.yaml 并列的禁读�
 | 整理 frontmatter 时没有开头的头部，或头部未闭合 | 两种模式都原样返回全文 | `transformFrontmatter` 在选择模式前返回 | 比对返回全文；空头部后有分隔线时正文保持不变 |
 | 头部已闭合但 YAML 语法有误 | 提取名字和说明时直接抛错；Codex、AGY allowlist 调用同一提取函数，错误传给调用方 | `extractNameAndDescription`、`transformFrontmatter` | 用未闭合的引号触发解析错误；索引如何处理见[技能索引](gen-llms-txt.md#flow) |
 | denylist | 跳过 YAML 解析，即使头部语法有误也只删指定字段行，保留剩余头部和正文 | `transformFrontmatter` | `test/host-docs.test.ts`：denylist 删掉列出的字段 |
-| allowlist | 输出 name、description 及 keepFields（值可跨多行）；当前 Codex 和 AGY 只留前两项 | 同上 | `test/host-docs.test.ts`：allowlist 按保留字段重写 |
-| description 超长，error 或未设置 | 报错 | 同上 | `test/host-docs.test.ts`、`test/host-machinery.test.ts`：正式 Codex 超过 1024 字符报错；未设置 `descriptionLimitBehavior` 时默认报错 |
-| description 超长，warn | 警告一次，照常输出 | 同上 | `test/host-docs.test.ts`：超长警告 |
+| allowlist | Codex 和 AGY 只输出 name、description | 同上 | `test/host-docs.test.ts`：核对重写后的两个字段及正文 |
+| Codex 的 description 超过 1024 个字符 | 报错 | 同上 | `test/host-docs.test.ts`：按正式 Codex 配置检查超长说明 |
 | careful、freeze、unfreeze 的 Codex 版 | 换成三份 Skill 合同规定的 Codex 钩子说明 | `rewriteCodexSafetySkill` | `test/host-docs.test.ts`：渲染三份模板，检查各自的 Codex 说明片段；对照负责合同核对说明内容 |
 | 要换的原文找不到或出现两次 | 报错 | `replaceRequired` | `test/host-docs.test.ts`：缺失或重复都报错 |
 | 其他 Skill | 原样返回 | `rewriteCodexSafetySkill` | `test/host-docs.test.ts`：其他 Skill 不变 |
@@ -112,8 +107,8 @@ applyPathRewrites：保留外审清单中与 agents/openai.yaml 并列的禁读�
 
 ## Dependencies
 
-`scripts/host-config.ts` 的 `HostConfig` 类型和 `setup.ts` 传入的 `PARAX_CODEX_INSTALL_SKILLS_ROOT`。
+`scripts/host-config.ts` 提供 `HostConfig` 类型。改写时按需加载 `../hosts` 的宿主配置和 `scripts/host-config.ts` 的 `BUILD_ENV`，通过 `BUILD_ENV.CODEX_INSTALL_SKILLS_ROOT` 读取 `setup.ts` 传入的安装目录。
 
 ## Tests
 
-`test/host-docs.test.ts`；另见 `test/host-machinery.test.ts` 的宿主文档改写部分、`test/skill-name-collision.test.ts`。
+`test/host-docs.test.ts`；另见 `test/host-machinery.test.ts` 的隔离构建产物检查和 `test/skill-name-collision.test.ts`。

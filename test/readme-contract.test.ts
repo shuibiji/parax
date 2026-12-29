@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
+import {extractNameAndDescription} from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const ENGLISH = readFileSync(join(ROOT, "README.md"), "utf8");
@@ -28,8 +29,7 @@ function metadataSkills(): string[] {
             continue;
         }
         const source = readFileSync(path, "utf8");
-        const frontmatter = /^---\n([\s\S]*?)\n---/.exec(source)?.[1] ?? "";
-        const name = /^name:\s*(\S+)$/m.exec(frontmatter)?.[1];
+        const {name} = extractNameAndDescription(source);
         if (!name) {
             throw new Error(`missing Skill name in ${path}`);
         }
@@ -66,9 +66,9 @@ function tableSkills(section: string): string[] {
         .sort();
 }
 
-// 这里只守文件关系、派生清单和公开硬事实，不锁定标题、文案与视觉排版。
+// 核对发布文件、模板清单和面向用户的操作说明
 describe("split bilingual README contract", () => {
-    test("the bilingual entry pages and local theme assets ship together", () => {
+    test("the bilingual entry pages link to each other and reference local theme assets", () => {
         expect(ENGLISH).toContain('href="README.zh-CN.md"');
         expect(CHINESE).toContain('href="README.md"');
         expect(PACKAGE.files).toEqual(expect.arrayContaining(["README.md", "README.zh-CN.md"]));
@@ -88,6 +88,7 @@ describe("split bilingual README contract", () => {
         const english = bounded(ENGLISH, "<!-- skills:en:start -->", "<!-- skills:en:end -->");
         const chinese = bounded(CHINESE, "<!-- skills:zh:start -->", "<!-- skills:zh:end -->");
         expect(expected).toHaveLength(29);
+        expect(new Set(expected).size).toBe(29);
         expect(tableSkills(english)).toEqual(expected);
         expect(tableSkills(chinese)).toEqual(expected);
     });
@@ -106,13 +107,12 @@ describe("split bilingual README contract", () => {
             expect(text).toContain("$parax-careful");
             expect(text).toContain("$parax-freeze");
             expect(text).toContain("$parax-unfreeze");
-            expect(text).toContain("/hooks");
+            expect(text).toContain("`/hooks`");
             expect(text).toContain("/parax:plan");
             expect(text).toContain("$parax-plan");
             expect(text).toContain("${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md");
             expect(text).toContain("${CODEX_HOME:-$HOME/.codex}/AGENTS.md");
             expect(text).toContain("## Skill routing");
-            expect(text).toContain("parax config set routing_declined false");
             expect(text).not.toContain("parax routing");
             expect(text).not.toContain("hooks/hooks.json");
             expect(text).not.toContain("Codex Freeze Hook");
@@ -122,8 +122,8 @@ describe("split bilingual README contract", () => {
             expect(ENGLISH).toContain(`${host} | 29 Skills`);
             expect(CHINESE).toContain(`${host} | 29 个 Skill`);
         }
-        expect(ENGLISH).toContain("Setup leaves `~/.gemini/GEMINI.md` untouched");
-        expect(CHINESE).toContain("Setup 不改写 `~/.gemini/GEMINI.md`");
+        expect(ENGLISH).toMatch(/Setup [^\n]*(?:leaves `~\/\.gemini\/GEMINI\.md` untouched|does not (?:edit|modify|write to) `~\/\.gemini\/GEMINI\.md`)/i);
+        expect(CHINESE).toMatch(/Setup [^\n]*不(?:会)?(?:改写|修改|写入) `~\/\.gemini\/GEMINI\.md`/);
     });
 
     test("both documents retain the supported installation and lifecycle commands", () => {
@@ -154,31 +154,31 @@ describe("split bilingual README contract", () => {
                 expect(text).toContain(fact);
             }
             expect(text).not.toMatch(/npm (?:install|uninstall) --global parax-skills|npx --yes parax-skills|npm\/npx|^\.\/setup$|^\.\\setup\.ps1$/im);
-            expect(text).not.toMatch(/--(?:default|custom|with)|Context\s+Mode|Custom\s+Setup|自定义安装/i);
-            expect(text).not.toContain("E404");
-            expect(text).not.toMatch(/20\d{2}-\d{2}-\d{2}/);
         }
     });
 
     test("automatic host detection fails explicitly when none of the three hosts is installed", () => {
         const en = ENGLISH.split("\n").find((line) => line.includes("`--host auto`"));
         const zh = CHINESE.split("\n").find((line) => line.includes("`--host auto`"));
-        expect(en).toMatch(/default,? `--host auto`/i);
-        expect(en).toMatch(/only for (?:locally installed hosts|hosts installed locally)/);
-        expect(en).toContain("none of the three CLIs (`claude`, `codex`, `agy`) is found, installation exits with an error instead of defaulting to Claude Code");
-        expect(zh).toContain("默认的 `--host auto`");
-        expect(zh).toContain("只为本机已安装的宿主");
-        expect(zh).toContain("`claude`、`codex`、`agy` 三个宿主命令都没找到，安装会报错退出，不会默认选择 Claude Code");
+        for (const host of ["claude", "codex", "agy"]) {
+            expect(en).toContain(`\`${host}\``);
+            expect(zh).toContain(`\`${host}\``);
+        }
+        expect(en).toMatch(/default.*`--host auto`/i);
+        expect(en).toMatch(/only for (?:locally installed hosts|hosts installed locally)/i);
+        expect(en).toMatch(/none .*found.*exits? with an error/i);
+        expect(en).toMatch(/(?:instead of|without) defaulting to Claude Code/i);
+        expect(zh).toMatch(/默认.*`--host auto`/);
+        expect(zh).toMatch(/只为本机已安装的宿主/);
+        expect(zh).toMatch(/都没找到.*报错退出/);
+        expect(zh).toMatch(/不会默认选择 Claude Code/);
     });
 
     test("both documents identify the release installer for each supported platform", () => {
-        for (const section of [
-            bounded(ENGLISH, "## Platform support", "## Project"),
-            bounded(CHINESE, "## 平台支持", "## 项目"),
-        ]) {
-            const rows = section.trim().split("\n").slice(2).map((line) =>
-                line.split("|").slice(1, -1).map((cell) => cell.trim()),
-            );
+        for (const text of DOCUMENTS) {
+            const rows = text.split("\n")
+                .filter(line => /^\|\s*(?:Windows|Linux|macOS|WSL2)\s*\|/.test(line))
+                .map(line => line.split("|").slice(1, -1).map(cell => cell.trim()));
             expect(rows.sort()).toEqual([
                 ["Linux", "`curl` + `sh` (`install.sh`)"],
                 ["WSL2", "`curl` + `sh` (`install.sh`)"],

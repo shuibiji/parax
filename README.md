@@ -1,11 +1,11 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/parax-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/readme/parax-hero-light.svg">
-  <img alt="ParaX: plan with evidence, build to contract, ship what passed" src="assets/readme/parax-hero-light.svg" width="100%">
+  <img alt="ParaX: plan with evidence, build to contract, verify repository delivery" src="assets/readme/parax-hero-light.svg" width="100%">
 </picture>
 
 <p align="center">
-  <strong>Evidence-backed software delivery from the first requirement to the final release.</strong>
+  <strong>Evidence for every step from the first request to a verified pull or merge request.</strong>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-ParaX turns work done with AI into a delivery process you can inspect, resume, and verify. It records requirements, decisions, implementation, testing, QA, and release state in a local database and supporting files that the next phase can read instead of relying on chat memory.
+ParaX turns work done with AI into a delivery process you can inspect, resume, and verify. It records requirements, decisions, implementation, testing, QA, and repository delivery status in a local database and supporting files that the next phase can read instead of relying on chat memory.
 
 ## Why ParaX
 
@@ -38,8 +38,8 @@ Direction, engineering, and design reviews write approved changes and unresolved
 Tests, commands, HTTP requests, and Browser actions determine status. A model saying “looks good” is never treated as proof.
 </td>
 <td width="50%" valign="top">
-<strong>Release is verified end to end</strong><br><br>
-Ship checks artifacts, tests, repository state, commits, and the remote result. It reports delivery complete only after those checks pass.
+<strong>Verify repository delivery</strong><br><br>
+Ship checks artifacts, tests and repository state, then verifies the commit, push and PR/MR. It does not deploy the application or publish a ParaX release.
 </td>
 </tr>
 </table>
@@ -52,14 +52,14 @@ The operating rules are simple:
 - artifacts carry work between phases;
 - real execution determines PASS or FAIL;
 - the user keeps decisions about scope, risk, and irreversible actions;
-- every change stays within the selected task and only in locations ParaX has verified it owns.
+- project edits stay within the authorized task and files. Setup changes only installation locations it verifies ParaX manages.
 
 Read [PARAX.md](PARAX.md) for the complete operating philosophy.
 
-## From request to release
+## From request to repository delivery
 
 ```text
-/parax:plan → /parax:autoplan → /parax:plan-case-review → /parax:implement → /parax:review → /parax:qa → /parax:ship
+/parax:plan → /parax:autoplan → /parax:implement → /parax:review → /parax:qa → /parax:ship
 ```
 
 This is a common path, not a required sequence. `/parax:plan` can start from a rough request. Focused Plan reviews and `/parax:plan-case-review` require an existing Plan. Implement, Review, QA, and Ship can also work from a direct request or an existing branch once their own prerequisites and safety checks are satisfied.
@@ -72,7 +72,7 @@ This is a common path, not a required sequence. `/parax:plan` can start from a r
 | Implement | Code and tests built against the current contract |
 | Review | Diff findings, fixes, decisions, and clearance state |
 | QA | Executed evidence and a machine-authoritative result |
-| Ship | Verified release files, commit, push, and PR/MR state |
+| Ship | Verified commit, push and PR/MR status |
 
 ## Skills
 
@@ -86,7 +86,7 @@ Not sure where to start?
 | Review the current branch | `/parax:review` |
 | Inspect a page, screenshot, or browser log | `/parax:browse` |
 | Execute the real behavior | `/parax:qa` or `/parax:qa-only` |
-| Prepare a verified repository release | `/parax:ship` |
+| Verify and submit repository changes | `/parax:ship` |
 
 <details>
 <summary><strong>Browse all 29 Skills</strong></summary>
@@ -101,7 +101,7 @@ Not sure where to start?
 | `/parax:plan-review` | Challenges direction, premises, scope, alternatives, and completeness |
 | `/parax:plan-eng-review` | Defines the implementation contract, reuse, failures, tests, and complexity |
 | `/parax:plan-design-review` | Reviews planned UI and UX decisions before implementation |
-| `/parax:plan-case-review` | Adds the current BDD/CASE behavior contract to a selected Plan |
+| `/parax:plan-case-review` | Stores full BDD scenarios in a separate CASE (`parax_cases`) and writes confirmed requirements, tasks, review results and the CASE link back to the formal Plan |
 | `/parax:case-review` | Reviews existing CASE scenarios against their formal Plan |
 
 ### Build, verify, and release
@@ -113,7 +113,7 @@ Not sure where to start?
 | `/parax:browse` | Checks a page, captures a screenshot, or reads browser diagnostics |
 | `/parax:qa` | Executes observable behavior and repairs only reproduced failures |
 | `/parax:qa-only` | Executes the same behavior and reports results without repairs |
-| `/parax:ship` | Verifies release requirements, updates release files, commits, pushes, and opens a PR/MR |
+| `/parax:ship` | Checks delivery requirements, updates release files, then commits, pushes and verifies the PR/MR without deploying or publishing ParaX |
 
 ### Design
 
@@ -128,8 +128,8 @@ Not sure where to start?
 
 | Skill | What it does |
 |---|---|
-| `/parax:bdd` | Applies Given/When/Then scenario-writing rules |
-| `/parax:tdd` | Applies RED → GREEN → REFACTOR discipline |
+| `/parax:bdd` | Explains Given/When/Then rules when opened directly and points to `/parax:plan-case-review` to write scenarios |
+| `/parax:tdd` | Explains RED → GREEN → REFACTOR when opened directly and points to `/parax:implement` for coding |
 | `/parax:checklists` | Uses shared engineering standards during implementation and review |
 | `/parax:codex` | Requests a review, challenge, or consultation from the host's external reviewer |
 | `/parax:context-save` | Saves a compact project checkpoint |
@@ -140,8 +140,8 @@ Not sure where to start?
 
 | Skill | What it does |
 |---|---|
-| `/parax:careful` | Requires confirmation before destructive Bash operations |
-| `/parax:freeze` | Restricts Write and Edit operations to one directory |
+| `/parax:careful` | Checks `Bash` on Claude Code and Codex and `run_command` on AGY. MEDIUM requires confirmation; HIGH is blocked |
+| `/parax:freeze` | Limits edits to one directory: Claude Code `Write`/`Edit`, Codex `apply_patch`, AGY `write_file`/`edit_file` |
 | `/parax:unfreeze` | Removes the active directory write limit |
 | `/parax:config` | Manages preferences, review routes, concurrency, and project settings |
 | `/parax:upgrade` | Upgrades ParaX while preserving its installation mode |
@@ -154,7 +154,7 @@ Not sure where to start?
 | Host | Installed set | How Skills are exposed |
 |---|---:|---|
 | Claude Code | 29 Skills | `/parax:<name>`, e.g. `/parax:plan`, via `parax@skills-dir` in `~/.claude/skills/parax/` |
-| Codex | 29 Skills | `$parax-<name>`, e.g. `$parax-plan`, via links in `$CODEX_HOME/skills/parax-*` |
+| Codex | 29 Skills | `$parax-<name>`, e.g. `$parax-plan`, via links in `$CODEX_HOME/skills/parax-*` by default. An absolute `PARAX_SKILLS_ROOT` takes precedence; relative paths are rejected |
 | Antigravity | 29 Skills | `/parax-<name>`, e.g. `/parax-plan`, via `~/.gemini/config/plugins/parax/skills/parax-*` |
 
 Use `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity (AGY). All three hosts accept the same input:
@@ -221,11 +221,11 @@ parax setup --host agy
 parax setup --host all
 ```
 
-Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed. Install host CLIs separately; Setup checks for them without downloading them.
+Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed only when `PARAX_BROWSER_EXECUTABLE_PATH` is unset. If the selected executable fails to launch, Setup reports the original error. Install host CLIs separately; Setup checks for them without downloading them.
 
 After all selected integrations install successfully, Setup creates the local database (`~/.parax/parax.db` by default) and tries each tool’s model catalog once. Missing credentials, offline tools and invalid caches do not block installation or trigger sign-in. Saving a review route fills any untried catalogs. Repair and Doctor skip discovery. `--quiet` keeps status and diagnostics visible.
 
-The seven global keys have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
+The seven global keys have built-in defaults. Setup creates the SQLite database without writing global preference overrides. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
 
 | Setting | Default |
 |---|---|
@@ -241,7 +241,7 @@ Run `parax monitor [--batch <id>]` in an interactive terminal to watch the curre
 
 Run `parax config set monitor_enabled true` to open a monitor automatically in tmux when starting or resuming a batch. Each managed main step can open a read-only viewer for its job's stdout and stderr. External reviews open no viewer. Closing a viewer leaves the job running. Completion or cancellation closes the batch's automatic panes; failures and blocked jobs leave them open for inspection. On native Windows, outside tmux, or in a zoomed or small pane, jobs continue in the background.
 
-Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. This creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
+Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Ship Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. The five-column planning Dashboard keeps the actual status or `not run` and lists `Skip Eng Review` separately. Skipping creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
 
 ### Terminal language
 
@@ -259,7 +259,7 @@ For branch name suggestions, choose `smart` in `parax config` or run `parax conf
 
 Claude Code loads `parax@skills-dir` from `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/`. The plugin links to the installed runtime under `~/.parax/runtimes/claude`.
 
-Codex discovers `$parax-*` through top-level links in `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`). These point to `~/.parax/runtimes/codex/codex-skills/parax-*` by default. No marketplace or plugin registration is needed.
+Codex discovers `$parax-*` through top-level links in `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`). An absolute `PARAX_SKILLS_ROOT` overrides `$CODEX_HOME/skills`; a relative value raises an error. The links point to `~/.parax/runtimes/codex/codex-skills/parax-*` by default. No marketplace or plugin registration is needed.
 
 Setup merges nine ParaX commands across eight events in `$CODEX_HOME/hooks.json`, preserving unrelated Hooks. They handle `$parax-careful`, `$parax-freeze`, `$parax-unfreeze`, incomplete answers, and recovery diagnostics. Re-running Setup updates the same entries. Review and trust new or changed definitions in `/hooks`; Doctor checks registration separately from trust.
 
@@ -269,14 +269,14 @@ Antigravity loads the plugin from `~/.gemini/config/plugins/parax/`. An absolute
 
 Antigravity uses the plugin's `rules/AGENTS.md`. Setup leaves `~/.gemini/GEMINI.md` untouched. Disabling or removing the plugin removes its routing from the session configuration.
 
-In Claude Code and Codex, the Skill preamble checks the global instruction file first, then the project file:
+In Claude Code and Codex, `spawned` sessions skip the routing offer. In interactive sessions, the Skill preamble checks the global instruction file first, then the project file:
 
 | Host | Global file | Project file |
 |---|---|---|
 | Claude Code | `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md` | `<repo>/CLAUDE.md` |
 | Codex | `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` | `<repo>/AGENTS.md` |
 
-If either file already contains `## Skill routing`, ParaX does not offer to add the rules again. If neither file contains routing and routing has not been declined, the Skill offers to append the routing rules to the global file or keep manual Skill invocation. Setup does not write either instruction file.
+If either file contains `## Skill routing`, ParaX skips the offer. Only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is explicitly `false` does the Skill offer to append rules to the global file or keep manual invocation. If reading the preference fails, the value stays blank and the offer is skipped. Setup does not write either file.
 
 To add page checks to an existing `## Skill routing` section, copy the line for your host.
 
@@ -298,9 +298,9 @@ Declining the offer records one user-level preference. Re-enable the offer at an
 parax config set routing_declined false
 ```
 
-### API recovery
+### API recovery in manual sessions
 
-Claude API recovery is enabled by default on new installations. Codex and Antigravity share the `api_recovery_enabled` setting. Setup preserves your choice.
+Claude API recovery is enabled by default on new installations. Codex and Antigravity share the `api_recovery_enabled` setting. Setup preserves your choice. These rules apply only to manual sessions. Managed workflows use the orchestrator’s retry policy.
 
 ```bash
 parax config set api_recovery_enabled true
@@ -352,7 +352,7 @@ parax config
 
 - **A Skill is missing:** run Doctor, then Repair after ownership is confirmed.
 - **Codex needs authentication:** run `codex login`; Setup never reads or copies credential contents.
-- **Browser checks cannot start:** on native Windows, check that `node` is on `PATH`. Run `parax setup` to install Playwright Chromium if needed. Repair skips this download. To use an existing Chrome or Chromium executable, set `PARAX_BROWSER_EXECUTABLE_PATH`.
+- **Browser checks fail to start:** on native Windows, check that `node` is on `PATH`. If you set `PARAX_BROWSER_EXECUTABLE_PATH`, check that executable first. A launch failure returns the original error. With no explicit path, `parax setup` installs Playwright Chromium if needed. Repair skips the download.
 - **Git upgrade is refused:** commit or stash changes in the recorded ParaX checkout and verify that the branch has an upstream.
 - **A same-name foreign installation exists:** move or remove that registration yourself. ParaX will not overwrite it.
 

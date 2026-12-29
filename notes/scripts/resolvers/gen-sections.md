@@ -40,8 +40,8 @@ SECTION_INDEX
 
 ## Tests
 
-- `test/sections-resolver.test.ts` 核对指针、模板正文、索引、默认宿主和缺失引用。`test/section-mechanism.test.ts` 验证 Claude 和 Codex 的完整渲染。`test/gen-resolvers-index.test.ts` 核对 Codex 和 AGY 均省略分段索引。
-- `test/section-manifest-consistency.test.ts` 检查仓库中的清单结构、字段、id 和文件名的唯一性，以及清单、模板和分段产物是否齐全。
+- `test/sections-resolver.test.ts` 核对指针、模板正文、索引、默认宿主和缺失引用。`test/section-mechanism.test.ts` 验证 Claude、Codex 和 AGY 的完整渲染及 Ship 收尾顺序。`test/gen-resolvers-index.test.ts` 核对 Codex 和 AGY 均省略分段索引。
+- `test/section-manifest-consistency.test.ts` 检查仓库中的清单结构、字段、id 和文件名的唯一性，以及清单、模板和分段产物是否齐全，并核对主文件里的分段指针、索引和分段首行的模板来源。
 - `test/carve-inline.test.ts` 检查内联对照的正文、标题和分段引用；`test/carve-ab-fixture.test.ts` 核对评审计划与预期发现。
 - `test/touchfiles.test.ts` 检查生成器变动时选中的付费套件。
 - `test/skill-e2e-ship-section-loading.test.ts` 在付费运行时核对 Ship 读段和执行测试的顺序；`test/skill-e2e-carve-ab.test.ts` 校准评审判分，对比分段版和内联版的实际读取、报告发布和缺陷覆盖。

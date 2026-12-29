@@ -8,7 +8,7 @@ import {join} from "node:path";
 
 import {getHostConfig} from "../hosts/index.ts";
 import {generateLlmsTxt, templateDirectories} from "../scripts/gen-llms-txt.ts";
-import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill, renderTemplate, SKILL_PREAMBLE_TIERS} from "../scripts/gen-skill-docs.ts";
 import {RESOLVERS} from "../scripts/resolvers";
 import {genTodosFormat} from "../scripts/resolvers/gen-todos-policy.ts";
 
@@ -29,19 +29,19 @@ function tempDir(): string {
  * 在临时输出目录里运行构建入口
  * @param args 命令行参数
  * @param outputRoot 非 Claude 宿主的输出根目录
+ * @param host 待构建的宿主
  */
-function runBuild(args: string[], outputRoot: string) {
+function runBuild(args: string[], outputRoot: string, host = "codex") {
     const env: Record<string, string> = {...process.env as Record<string, string>};
     delete env["PARAX_STATE_ROOT"];
     const result = Bun.spawnSync([process.execPath, SCRIPT, ...args], {
         cwd: ROOT,
-        env: {...env, PARAX_HOST: "codex", PARAX_GENERATED_ROOT: outputRoot},
+        env: {...env, PARAX_HOST: host, PARAX_GENERATED_ROOT: outputRoot},
         stdout: "pipe",
         stderr: "pipe",
     });
     return {
         exitCode: result.exitCode,
-        stdout: result.stdout.toString(),
         stderr: result.stderr.toString(),
     };
 }
@@ -54,21 +54,33 @@ afterEach(() => {
 
 describe("renderTemplate", () => {
     test("replaces a registered placeholder with its generator output", () => {
-        const output = renderTemplate("before {{BENEFITS_FROM}} after", "plan-review");
+        const output = renderTemplate("before {{BENEFITS_FROM}} after", "autoplan");
         expect(output).not.toContain("{{");
-        expect(output.startsWith("before ")).toBe(true);
+        expect(output.startsWith("before ## Prerequisite Skill Offer")).toBe(true);
+        expect(output.endsWith(" after")).toBe(true);
     });
 
-    test("keeps the external challenge on Codex", () => {
-        const output = renderTemplate("A{{REVIEW_ADVERSARIAL_STEP}}B", "review", getHostConfig("codex"));
-        expect(output).toContain('--host codex run challenge --agent "$REVIEW_AGENT"');
-        expect(output).not.toMatch(/run (?:review|challenge|consult) (?:high|medium)/);
-        expect(RESOLVERS.REVIEW_AGENT).toBeUndefined();
+    test("keeps Claude builds independent from the session PARAX_ROOT", () => {
+        const previous = process.env["PARAX_ROOT"];
+        process.env["PARAX_ROOT"] = "/tmp/unrelated-runtime";
+        try {
+            const out = renderTemplate("---\npreamble-tier: 1\n---\n{{PREAMBLE}}", "demo", getHostConfig("claude"));
+            expect(out).toContain("${PARAX_ROOT}/bin/parax-preamble-start.ts");
+            expect(out).not.toContain("/tmp/unrelated-runtime");
+        } finally {
+            if (previous === undefined) {
+                delete process.env["PARAX_ROOT"];
+            } else {
+                process.env["PARAX_ROOT"] = previous;
+            }
+        }
     });
 
     test("rejects unknown names, including prototype names", () => {
         expect(() => renderTemplate("{{NOT_A_PLACEHOLDER}}", "plan")).toThrow("unknown placeholder {{NOT_A_PLACEHOLDER}}");
-        expect(() => renderTemplate("{{constructor}}", "plan")).toThrow("unknown placeholder {{constructor}}");
+        for (const name of ["constructor", "toString", "hasOwnProperty"]) {
+            expect(() => renderTemplate(`{{${name}}}`, "plan")).toThrow(`unknown placeholder {{${name}}}`);
+        }
     });
 
     test("rejects text that still contains placeholder braces", () => {
@@ -83,34 +95,56 @@ describe("renderTemplate", () => {
     });
 });
 
-describe("skillPreambleContractErrors", () => {
-    test("accepts a template that matches the fixed tier", () => {
-        expect(skillPreambleContractErrors("---\npreamble-tier: 2\n---\n{{PREAMBLE}}\n", "learn")).toEqual([]);
+describe("preamble contracts in the build CLI", () => {
+    test("checks the fixed assignments against all production templates", () => {
+        const {root, build} = buildSandbox();
+        expect(templateDirectories(root)).toEqual(Object.keys(SKILL_PREAMBLE_TIERS).sort());
+        const checked = build(["--dry-run"]);
+        expect(checked.exitCode, checked.stderr).toBe(0);
     });
 
-    test("reports a tier mismatch and a wrong placeholder count", () => {
-        const errors = skillPreambleContractErrors("---\npreamble-tier: 1\n---\nno placeholder\n", "learn");
-        expect(errors).toContain("learn: expected preamble-tier 2, found 1");
-        expect(errors).toContain("learn: expected 1 PREAMBLE placeholder, found 0");
+    test("reports a wrong tier on its own, then counts missing placeholders and unregistered Skills", () => {
+        const {root, build} = buildSandbox();
+        const plan = join(root, "skills/plan/SKILL.md.tmpl");
+        const source = readFileSync(plan, "utf8");
+        writeFileSync(plan, source.replace("preamble-tier: 2", "preamble-tier: 1"));
+        const mismatch = build(["--dry-run"]);
+        expect(mismatch.exitCode).toBe(1);
+        expect(mismatch.stderr.trim()).toBe("preamble-contract: plan: expected preamble-tier 2, found 1");
+        writeFileSync(plan, source);
+        const learn = join(root, "skills/learn/SKILL.md.tmpl");
+        writeFileSync(learn, readFileSync(learn, "utf8").replace("preamble-tier: 2", "preamble-tier: 1").replace("{{PREAMBLE}}", ""));
+        mkdirSync(join(root, "skills/invented"));
+        writeFileSync(join(root, "skills/invented/SKILL.md.tmpl"), source.replace("name: plan", "name: invented"));
+        const result = build(["--dry-run"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("learn: expected preamble-tier 2, found 1");
+        expect(result.stderr).toContain("learn: expected 1 PREAMBLE placeholder, found 0");
+        expect(result.stderr.split("\n").filter(line => line.includes("invented:")))
+            .toEqual(["preamble-contract: invented: missing fixed preamble assignment"]);
     });
 
-    test("rejects invalid complete tier values instead of accepting their prefixes", () => {
+    test("rejects invalid whole tier values and ignores declarations in the body", () => {
+        const {root, build} = buildSandbox();
+        const plan = join(root, "skills/plan/SKILL.md.tmpl");
+        const browse = join(root, "skills/browse/SKILL.md.tmpl");
+        const bdd = join(root, "skills/bdd/SKILL.md.tmpl");
+        const planText = readFileSync(plan, "utf8");
+        const browseText = readFileSync(browse, "utf8");
+        const bddText = readFileSync(bdd, "utf8");
+        writeFileSync(plan, planText.replace("preamble-tier: 2", "preamble-tier: 2  "));
+        writeFileSync(bdd, bddText + "\n```yaml\npreamble-tier: 2\n```\n");
+        expect(build().exitCode).toBe(0);
         for (const value of ["2.5", "2junk", "1.0", "1oops", "", "two", "3", "02"]) {
-            const template = `---\npreamble-tier: ${value}\n---\n{{PREAMBLE}}\n`;
-            expect(skillPreambleContractErrors(template, "plan"), value).not.toEqual([]);
-            expect(skillPreambleContractErrors(template, "learn"), value).not.toEqual([]);
+            writeFileSync(plan, planText.replace("preamble-tier: 2", `preamble-tier: ${value}`));
+            writeFileSync(browse, browseText.replace("preamble-tier: 1", `preamble-tier: ${value}`));
+            writeFileSync(bdd, bddText.replace("---\n", `---\npreamble-tier: ${value}\n`));
+            const result = build(["--dry-run"]);
+            expect(result.exitCode, value).toBe(1);
+            expect(result.stderr, value).toContain("plan: expected preamble-tier 2, found NaN");
+            expect(result.stderr, value).toContain("browse: expected preamble-tier 1, found NaN");
+            expect(result.stderr, value).toContain("bdd: expected preamble-tier absent, found NaN");
         }
-        for (const value of ["", "two", "2junk"]) {
-            expect(skillPreambleContractErrors(`---\npreamble-tier: ${value}\n---\n`, "bdd"), value)
-                .not.toEqual([]);
-        }
-        expect(skillPreambleContractErrors("---\npreamble-tier: 2  \n---\n{{PREAMBLE}}\n", "plan"))
-            .toEqual([]);
-        expect(skillPreambleContractErrors("---\nname: bdd\n---\n\nExample:\n```yaml\npreamble-tier: 2\n```\n", "bdd")).toEqual([]);
-    });
-
-    test("reports a Skill without a fixed assignment", () => {
-        expect(skillPreambleContractErrors("", "unregistered")).toEqual(["unregistered: missing fixed preamble assignment"]);
     });
 });
 
@@ -131,11 +165,10 @@ describe("Codex output maintenance", () => {
     test("keeps retired generated directories in a normal build and reports only those in a dry run", () => {
         const root = tempDir();
         const skills = join(root, ".agents", "skills");
-        mkdirSync(join(skills, "parax-retired"), {recursive: true});
-        writeFileSync(
-            join(skills, "parax-retired", "SKILL.md"),
-            "---\nname: parax-retired\n---\n<!-- AUTO-GENERATED from retired/SKILL.md.tmpl — do not edit directly -->\n",
-        );
+        const retired = join(skills, "parax-retired");
+        mkdirSync(retired, {recursive: true});
+        const content = "---\nname: parax-retired\n---\n<!-- AUTO-GENERATED from retired/SKILL.md.tmpl -->\n";
+        writeFileSync(join(retired, "SKILL.md"), content);
         mkdirSync(join(skills, "parax-hand-written"), {recursive: true});
         writeFileSync(join(skills, "parax-hand-written", "SKILL.md"), "user-authored\n");
         mkdirSync(join(skills, "other-tool"), {recursive: true});
@@ -145,7 +178,7 @@ describe("Codex output maintenance", () => {
         );
         const result = runBuild([], root);
         expect(result.exitCode, result.stderr).toBe(0);
-        expect(existsSync(join(skills, "parax-retired", "SKILL.md"))).toBe(true);
+        expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
         expect(readFileSync(join(skills, "parax-hand-written", "SKILL.md"), "utf8")).toBe("user-authored\n");
         expect(existsSync(join(skills, "other-tool", "SKILL.md"))).toBe(true);
         const checked = runBuild(["--dry-run"], root);
@@ -153,6 +186,10 @@ describe("Codex output maintenance", () => {
         expect(checked.stderr).toContain("orphan: .agents/skills/parax-retired");
         expect(checked.stderr).not.toContain("parax-hand-written");
         expect(checked.stderr).not.toContain("other-tool");
+        expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
+        rmSync(retired, {recursive: true});
+        const rechecked = runBuild(["--dry-run"], root);
+        expect(rechecked.exitCode, rechecked.stderr).toBe(0);
     });
 
     test("preserves authored directories in both build and dry run", () => {
@@ -164,40 +201,20 @@ describe("Codex output maintenance", () => {
         mkdirSync(join(skills, "parax-empty"), {recursive: true});
         const built = runBuild([], root);
         expect(built.exitCode, built.stderr).toBe(0);
-        expect(existsSync(join(skills, "parax-notes", "SKILL.md"))).toBe(true);
         expect(readFileSync(join(skills, "parax-notes", "SKILL.md"), "utf8")).toBe(handwritten);
         const checked = runBuild(["--dry-run"], root);
         expect(checked.exitCode, checked.stderr).toBe(0);
         expect(existsSync(join(skills, "parax-empty"))).toBe(true);
     });
 
-    test("dry run reports owned retired directories without deleting them", () => {
+    test.each(["codex", "agy"])("dry run reports missing %s output without writing", (host) => {
         const root = tempDir();
-        expect(runBuild([], root).exitCode).toBe(0);
-        const retired = join(root, ".agents", "skills", "parax-retired");
-        mkdirSync(retired, {recursive: true});
-        const content = "---\nname: parax-retired\n---\n<!-- AUTO-GENERATED from retired/SKILL.md.tmpl -->\n";
-        writeFileSync(join(retired, "SKILL.md"), content);
-        const checked = runBuild(["--dry-run"], root);
-        expect(checked.exitCode).toBe(1);
-        expect(checked.stderr).toContain("orphan: .agents/skills/parax-retired");
-        expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
-        expect(runBuild([], root).exitCode).toBe(0);
-        expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
-        expect(runBuild(["--dry-run"], root).exitCode).toBe(1);
-        rmSync(retired, {recursive: true, force: true});
-        const rechecked = runBuild(["--dry-run"], root);
-        expect(rechecked.exitCode, rechecked.stderr).toBe(0);
-    });
-
-    test("dry run reports missing output without writing", () => {
-        const root = tempDir();
-        const result = runBuild(["--dry-run"], root);
+        const result = runBuild(["--dry-run"], root, host);
         expect(result.exitCode).toBe(1);
-        expect(result.stderr).toContain("stale codex output");
+        expect(result.stderr).toContain(`stale ${host} output`);
         expect(result.stderr).toContain("same PARAX_GENERATED_ROOT");
         expect(result.stderr).toContain("without --dry-run");
-        expect(existsSync(join(root, ".agents"))).toBe(false);
+        expect(existsSync(join(root, getHostConfig(host).hostSubdir))).toBe(false);
     });
 });
 
@@ -337,7 +354,7 @@ describe("build entry rules", () => {
         const probe = Bun.spawnSync([
             process.execPath,
             "-e",
-            `const mod = require(${JSON.stringify(join(root, "scripts", "gen-skill-docs.ts"))}); console.log(typeof mod.renderTemplate === "function" ? "IMPORT_PURE" : "IMPORT_BROKEN");`,
+            `require(${JSON.stringify(join(root, "scripts", "gen-skill-docs.ts"))}); console.log("IMPORT_PURE");`,
             "--", "--catalog-mode=other",
         ], {cwd: root, stdout: "pipe", stderr: "pipe"});
         expect(probe.exitCode, probe.stderr.toString()).toBe(0);
@@ -530,7 +547,6 @@ describe("build entry rules", () => {
     test("trims YAML description values and writes frontmatter that parses back", () => {
         const {root, build} = buildSandbox();
         const longLead = "Regenerates the scenario bridge against files like Bridge.swift and TODOS.md, walking every target listed in Project.xcodeproj while preserving v1.45.0.0 compatibility shims and the long tail of settings.";
-        expect(longLead.length).toBeGreaterThan(200);
         const cases: Record<string, string> = {
             bdd: "Scenario workflow: defines the Given/When/Then rules for clear and testable behavior scenarios.\n"
                 + "Use as a Gherkin quality reference.\n\nThe second paragraph keeps the routing words for plan-case-review.",
@@ -626,24 +642,38 @@ describe("build entry rules", () => {
         writeFileSync(join(retired, "SKILL.md"), content);
         mkdirSync(join(retired, "sections"));
         writeFileSync(join(retired, "sections", "note.md"), content);
+        writeFileSync(join(retired, "sections", "old.md.tmpl"), "old\n");
+        const active = join(root, "skills/ship/sections");
+        const orphan = "<!-- AUTO-GENERATED from ship/sections/orphan.md.tmpl -->\n";
+        writeFileSync(join(active, "orphan.md"), orphan);
+        writeFileSync(join(active, "notes.md"), "user-authored\n");
+        mkdirSync(join(root, "skills/unowned"));
+        writeFileSync(join(root, "skills/unowned/SKILL.md"), "user-authored\n");
         writeFileSync(join(retired, "sections", "old.md"), "<!-- AUTO-GENERATED from retired/sections/old.md.tmpl -->\n");
         expect(build().exitCode).toBe(0);
         expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
         const checked = build(["--dry-run"]);
         expect(checked.exitCode).toBe(1);
-        expect(checked.stderr).toContain("orphan: skills/retired/SKILL.md");
-        expect(checked.stderr).toContain("orphan: skills/retired/sections/old.md");
-        expect(checked.stderr).not.toContain("sections/note.md");
+        expect(checked.stderr.split("\n").filter(line => line.includes("orphan: ")).map(line => line.trim())).toEqual([
+            "orphan: skills/retired/SKILL.md",
+            "orphan: skills/retired/sections/old.md",
+            "orphan: skills/ship/sections/orphan.md",
+        ]);
+        expect(existsSync(join(retired, "sections", "old.md"))).toBe(true);
+        expect(readFileSync(join(active, "orphan.md"), "utf8")).toBe(orphan);
+        expect(readFileSync(join(active, "notes.md"), "utf8")).toBe("user-authored\n");
+        expect(readFileSync(join(root, "skills/unowned/SKILL.md"), "utf8")).toBe("user-authored\n");
+        expect(existsSync(join(active, "tests.md"))).toBe(true);
         expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
     });
 
-    test("reports a missing Codex output directory before checking templates", () => {
+    test.each(["codex", "agy"])("reports a missing %s output directory before checking templates", (host) => {
         const {root, build} = buildSandbox();
         rmSync(join(root, "skills/learn/SKILL.md.tmpl"));
-        const result = build([], {PARAX_HOST: "codex"});
+        const result = build([], {PARAX_HOST: host});
         expect(result.exitCode).toBe(1);
-        expect(result.stderr).toContain("PARAX_GENERATED_ROOT is required for the codex host");
-        expect(existsSync(join(root, ".agents"))).toBe(false);
+        expect(result.stderr).toContain(`PARAX_GENERATED_ROOT is required for the ${host} host`);
+        expect(existsSync(join(root, getHostConfig(host).hostSubdir))).toBe(false);
     });
 
     test("skips a Codex Skill whose output directory links back to its Claude output", () => {

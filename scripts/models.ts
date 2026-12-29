@@ -41,9 +41,6 @@ const PREFIX_RULES: readonly (readonly [RegExp, Model])[] = [
  */
 export function resolveModel(input: string): Model | null {
     const normalized = input.trim();
-    if (!normalized) {
-        return null;
-    }
     if ((ALL_MODEL_NAMES as readonly string[]).includes(normalized)) {
         return normalized as Model;
     }

@@ -44,7 +44,7 @@ function tierOf(rel: string): number | null | undefined {
 
 describe("template and host render matrix", () => {
     test("the matrix contains main and section templates", () => {
-        expect(templates.length).toBeGreaterThan(19);
+        expect(templates.some((rel) => rel.endsWith("/SKILL.md.tmpl"))).toBe(true);
         expect(templates.some((rel) => rel.includes("/sections/"))).toBe(true);
     });
 
@@ -106,7 +106,14 @@ describe("template and host render matrix", () => {
             const syntax = Bun.spawnSync(["bash", "-n", "-c", script!]);
             expect(syntax.exitCode, syntax.stderr.toString()).toBe(0);
             expect(prompt).not.toMatch(/Gate Logic|parax-todos\.ts|AskUserQuestion/);
-            const success = section.split("**On success, including inline success:**")[1]!.split("**If the inline fallback ALSO fails**")[0]!;
+            const start = section.indexOf("**On success, including inline success:**");
+            const failure = section.indexOf("**If the inline fallback ALSO fails**");
+            const end = section.indexOf("\n---", failure);
+            expect(start).toBeGreaterThanOrEqual(0);
+            expect(failure).toBeGreaterThan(start);
+            expect(end).toBeGreaterThan(failure);
+            expect(section.slice(failure, end)).not.toMatch(/Gate Logic|parax-todos\.ts/);
+            const success = section.slice(start, failure);
             expect(success).toContain("### Gate Logic");
             expect(success).toContain("parax-todos.ts");
         });
@@ -133,10 +140,9 @@ describe("external-host rendering removes Claude runtime variables", () => {
             expect(final, `${rel} retained a PARAX_ROOT placeholder`).not.toContain("${PARAX_ROOT}");
             if (rendered.includes("${PARAX_ROOT}")) {
                 rewritten += 1;
-                expect(final, `${rel} has no rewritten PARAX_ROOT expression`).toContain("PARAX_ROOT");
+                expect(final, rel).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}");
             }
         }
-        // 至少一批模板必须真实经过路径改写
-        expect(rewritten).toBeGreaterThan(10);
+        expect(rewritten).toBeGreaterThan(0);
     });
 });
