@@ -105,7 +105,7 @@ function approvedDirectory(fx: ReturnType<typeof fixture>): string {
         screen: "Design system",
     })}\n`);
     const approved = json(fx, ["approval", "write", designDir, input]);
-    expect(Object.keys(approved)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
+    expect(Object.keys(approved).sort()).toEqual(["approved_variant", "branch", "date", "feedback", "screen"]);
     expect(approved).toMatchObject({
         approved_variant: "A",
         feedback: "Use the confirmed system",
@@ -256,10 +256,14 @@ describe("design CLI publication", () => {
         const env = {PARAX_PROJECT_SLUG: "other", DESIGN_APPROVAL_RUN_DIR: dir, DESIGN_SYSTEM_STAGED: staged};
         for (const args of [["approval", "read", dir], ["system", "write"], ["finalized", "read", dir],
             ["compare", "--images", join(dir, "variant-A.png"), "--output", join(dir, "design-board.html")]]) {
-            expect(run(fx, args, env).stderr).toContain("exact project design directory");
+            const rejected = run(fx, args, env);
+            expect(rejected.exitCode).toBe(1);
+            expect(rejected.stderr).toContain("exact project design directory");
         }
         expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
-        expect(run(fx, ["approval", "list"], {PARAX_PROJECT_SLUG: "../other"}).stderr).toContain("invalid project slug");
+        const invalid = run(fx, ["approval", "list"], {PARAX_PROJECT_SLUG: "../other"});
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stderr).toContain("invalid project slug");
     });
 
     test("records HEAD for approval and finalized writes from a detached checkout", () => {
@@ -337,7 +341,6 @@ describe("design CLI publication", () => {
             "{invalid}\n",
             `${JSON.stringify({...designInput("CLI Project"), extra: true})}\n`,
         ];
-        const accepted: number[] = [];
         for (const [index, content] of malformedInputs.entries()) {
             const path = join(fx.root, `invalid-design-${index}.json`);
             writeFileSync(path, content);
@@ -345,9 +348,7 @@ describe("design CLI publication", () => {
                 DESIGN_SYSTEM_STAGED: path,
                 DESIGN_APPROVAL_RUN_DIR: designDir,
             });
-            if (result.exitCode === 0) {
-                accepted.push(index);
-            }
+            expect(result.exitCode).toBe(1);
             expect(result.stdout).toBe("");
             expect(readFileSync(target, "utf8")).toBe(before);
         }
@@ -360,7 +361,6 @@ describe("design CLI publication", () => {
         expect(linkedResult.exitCode).toBe(1);
         expect(linkedResult.stdout).toBe("");
         expect(linkedResult.stderr).toMatch(/regular file/i);
-        expect(accepted).toEqual([]);
 
         writeFileSync(target, "corrupt\n");
         const invalidCheck = run(fx, ["system", "check"]);
@@ -415,6 +415,9 @@ describe("design CLI publication", () => {
         const target = join(fx.root, "DESIGN.md");
         const before = readFileSync(target, "utf8");
         const project = join(fx.stateRoot, "projects/owner-repo");
+        /**
+         * 读取当前项目的批准记录原文
+         */
         const stored = () => projectRows(project, "SELECT meta_json FROM parax_designs WHERE kind = 'approval'")[0]!.meta_json as string;
         const approval = stored();
         const env = {

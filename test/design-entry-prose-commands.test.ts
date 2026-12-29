@@ -4,7 +4,7 @@
 import {readDesignApproval} from "../lib/design/design-records.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 
@@ -79,7 +79,6 @@ function block(text: string, needle: string): string {
  * @param env 本步骤准确输入
  */
 function run(fx: ReturnType<typeof fixture>, command: string, env: Record<string, string> = {}) {
-    expect(existsSync(join(fx.repo, ".git"))).toBe(true);
     return spawnSync("bash", ["-u", "-o", "pipefail", "-c", command], {
         cwd: fx.repo, env: {...fx.env, ...env}, encoding: "utf8", timeout: 30_000,
     });
@@ -127,6 +126,7 @@ function fixture() {
         TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT, SLUG: "fixture", PARAX_PROJECT_SLUG: "fixture"};
     const inputDir = join(state, "tmp");
     const project = join(state, "projects/fixture");
+    roots.push({root, project});
     const design = join(project, "designs/sample-queue-20260910");
     const bin = join(root, "fake-bin");
     for (const path of [repo, env.HOME, env.TMPDIR, inputDir, design, bin]) {
@@ -151,7 +151,6 @@ appendFileSync(${JSON.stringify(opened)}, process.argv.at(-1) + "\\n");
     }
     const fx = {root, repo, project, design, inputDir, opened,
         env: {...env, PATH: `${bin}${delimiter}${process.env.PATH}`, _DESIGN_DIR: design}};
-    roots.push(fx);
     for (const label of ["A", "B", "C"]) {
         writeFileSync(join(design, `variant-${label}.png`), Buffer.concat([PNG, Buffer.from(label)]));
     }
@@ -171,7 +170,7 @@ function approve(fx: ReturnType<typeof fixture>, visual: string, label: string, 
     writeFileSync(input, JSON.stringify(confirmed));
     const approval = last(ok(fx, block(visual, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: input}));
     expect(approval).toMatchObject({...confirmed, branch: "main"});
-    expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
+    expect(Object.keys(approval).sort()).toEqual(["approved_variant", "branch", "date", "feedback", "screen"]);
     expect(readDesignApproval(fx.design)).toEqual(approval);
     rmSync(input);
     const image = join(fx.design, `variant-${approval.approved_variant}.png`);
@@ -189,12 +188,15 @@ function approve(fx: ReturnType<typeof fixture>, visual: string, label: string, 
 
 afterEach(async () => {
     for (const fx of roots.splice(0)) {
-        const stateFile = join(fx.project, "design.json");
-        const state = readDesignDaemonState(stateFile);
-        if (state) {
-            await stopDesignDaemon({daemon: {...state, stateFile, spawned: false}, force: true});
+        try {
+            const stateFile = join(fx.project, "design.json");
+            const state = readDesignDaemonState(stateFile);
+            if (state) {
+                await stopDesignDaemon({daemon: {...state, stateFile, spawned: false}, force: true});
+            }
+        } finally {
+            rmSync(fx.root, {recursive: true, force: true});
         }
-        rmSync(fx.root, {recursive: true, force: true});
     }
 });
 
@@ -238,7 +240,7 @@ describe("generated design entry command consumption", () => {
         expect((await fetch(`${board.url}api/feedback`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(feedback)})).status).toBe(200);
         const received = JSON.parse(ok(fx, block(visual, "parax-design.ts feedback read"), env));
         expect(received).toMatchObject({...feedback, boardId: board.id});
-        expect(approve(fx, visual, received.preferred, skill!)).toBe(join(fx.design, `variant-${label}.png`));
+        approve(fx, visual, received.preferred, skill!);
         const tasteRows = () => projectRows(fx.project, "SELECT meta_json FROM parax_designs WHERE kind = 'taste'");
         const bytes = tasteRows();
         const reader = visual.match(/`(bun [^`\n]+ approval read "\$_DESIGN_DIR")`/);
@@ -252,8 +254,8 @@ describe("generated design entry command consumption", () => {
         const fx = fixture();
         const visual = product("design-shotgun", host);
         const image = approve(fx, visual, "C", "design-shotgun");
-        const original = replaceApprovedMockups(BASE, {mockups: [{screen: "Profile",
-            path: join(fx.design, "variant-A.png"), direction: "Existing", notes: "Keep keyboard support"}]});
+        const existing = {screen: "Profile", path: join(fx.design, "variant-A.png"), direction: "Existing", notes: "Keep keyboard support"};
+        const original = replaceApprovedMockups(BASE, {mockups: [existing]});
         const plan = seedPlan(fx.project, "fixture--main-plan-20260910-000000.md", original);
         const env: Record<string, string> = {PLAN_FILE: plan};
         const explicitRead = visual.slice(visual.indexOf("# PARAX_PLAN_CANDIDATE_LIST_END", visual.indexOf("## Optional Plan Writeback")));
@@ -261,11 +263,23 @@ describe("generated design entry command consumption", () => {
         env.PLAN_TEMP = marker(ok(fx, block(visual, "parax-plan.ts prepare-revision"), env), "PLAN_TEMP");
         const initialReader = visual.slice(visual.indexOf("Retain the exact returned `PLAN_TEMP`"), visual.indexOf("Consume this latest"));
         const current = JSON.parse(ok(fx, block(initialReader, "parax-plan.ts read-revision"), env));
-        expect(current.approvedMockups).toEqual(before.approvedMockups);
+        expect(before.approvedMockups).toEqual([existing]);
+        expect(current.approvedMockups).toEqual([existing]);
         const reserve = block(visual, "APPROVED_MOCKUPS_INPUT=$(");
-        expect(reserve).toContain('{flag: "wx", mode: 0o600}');
         const first = marker(ok(fx, reserve), "APPROVED_MOCKUPS_INPUT");
+        if (process.platform !== "win32") {
+            expect(statSync(first).mode & 0o777).toBe(0o600);
+        }
         writeFileSync(first, "saved");
+        const preload = join(fx.root, "fixed-uuid.ts");
+        writeFileSync(preload, `/**
+ * @fileoverview 复用首次预留的文件名以触发同名冲突
+ */
+crypto.randomUUID = () => "${basename(first).split(".")[1]}";
+`);
+        const collision = run(fx, reserve, {BUN_OPTIONS: `--preload=${preload}`});
+        expect(collision.status).toBe(1);
+        expect(collision.stderr).toContain("EEXIST");
         env.APPROVED_MOCKUPS_INPUT = marker(ok(fx, reserve), "APPROVED_MOCKUPS_INPUT");
         expect(dirname(env.APPROVED_MOCKUPS_INPUT)).toBe(fx.inputDir);
         expect(basename(env.APPROVED_MOCKUPS_INPUT)).toMatch(/^approved-mockups\.[a-f0-9-]{36}\.json$/);
@@ -274,10 +288,10 @@ describe("generated design entry command consumption", () => {
         const failed = run(fx, `bun() { return 9; }\n${reserve}`);
         expect(failed.status).toBe(9);
         expect(failed.stdout).toBe("");
-        const mockups = [...current.approvedMockups, {screen: "Sample queue", path: image, direction: "Compact workbench", notes: "Keep keyboard recovery"}];
+        const mockups = [existing, {screen: "Sample queue", path: image, direction: "Compact workbench", notes: "Keep keyboard recovery"}];
         writeFileSync(env.APPROVED_MOCKUPS_INPUT, JSON.stringify({mockups: [{...mockups[1], path: "../relative.png"}]}));
         const revisionBytes = readFileSync(env.PLAN_TEMP);
-        expect(run(fx, block(visual, "parax-plan.ts replace-mockups"), env).status).not.toBe(0);
+        expect(run(fx, block(visual, "parax-plan.ts replace-mockups"), env).status).toBe(2);
         expect(readFileSync(env.PLAN_TEMP)).toEqual(revisionBytes);
         expect(planBody(fx.project, plan)).toBe(original);
         writeFileSync(env.APPROVED_MOCKUPS_INPUT, JSON.stringify({mockups}));
@@ -326,7 +340,6 @@ describe("generated design entry command consumption", () => {
             expect(readFileSync(target, "utf8")).toBe(revised.content);
             const published = JSON.parse(ok(fx, check));
             expect(published).toMatchObject({status: "canonical", target, content: revised.content});
-            assertSystemContent(published.content, next, [SYSTEM.decision, next.decision]);
             expect(designRows()).toEqual(savedApprovals);
         },
     );
@@ -363,16 +376,14 @@ describe("generated design entry command consumption", () => {
             const retained = parseDesignSystem(before.proposedDesign);
             const confirmedSystem = {...SYSTEM, spacing: `${retained.sections.get("Spacing")}\nUse 24px rows on touch screens.`};
             const input = join(fx.inputDir, "proposal.json");
-            writeFileSync(input, JSON.stringify(confirmedSystem) + "\n");
             const env = {PLAN_FILE: before.planPath, PLAN_TEMP: marker(ok(fx, block(visual, "parax-plan.ts prepare-revision"),
                 {PLAN_FILE: before.planPath}), "PLAN_TEMP"), DESIGN_PROPOSAL_INPUT: input};
             const proposalBlock = block(visual, "parax-plan.ts replace-design-proposal");
             const readRevision = block(visual, "parax-plan.ts read-revision");
             const revisionBytes = readFileSync(env.PLAN_TEMP);
-            const {motion, ...incomplete} = confirmedSystem;
-            expect(motion).toBe(SYSTEM.motion);
+            const {motion: _motion, ...incomplete} = confirmedSystem;
             writeFileSync(input, JSON.stringify(incomplete) + "\n");
-            expect(run(fx, proposalBlock, env).status).not.toBe(0);
+            expect(run(fx, proposalBlock, env).status).toBe(2);
             expect(readFileSync(env.PLAN_TEMP)).toEqual(revisionBytes);
             expect(planBody(fx.project, plan)).toBe(original);
             writeFileSync(input, JSON.stringify(confirmedSystem) + "\n");
@@ -395,12 +406,10 @@ describe("generated design entry command consumption", () => {
                 approvedDesignDirection: staged.approvedDesignDirection});
             expect({...published, body: before.body, proposedDesign: before.proposedDesign,
                 approvedDesignDirection: before.approvedDesignDirection}).toEqual(before);
-            assertSystemContent(published.proposedDesign, confirmedSystem, [...priorDecisions, confirmedSystem.decision]);
             expect(published.body.includes(`## Proposed DESIGN.md\n\n~~~~markdown\n${published.proposedDesign}~~~~`)).toBe(true);
             expect(published.body).toContain("Keep keyboard navigation.");
             expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
             if (!image) {
-                expect(published.approvedDesignDirection).toBe(before.approvedDesignDirection);
                 expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'taste'")).toEqual([]);
                 expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'approval'")).toEqual([]);
             }

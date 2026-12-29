@@ -78,8 +78,8 @@ describe("Design review ledger producers", () => {
             .map((match) => match[1]!)
             .filter((block) => block.includes("write-design-outside-voices"));
         expect(commands).toHaveLength(2);
-        expect(commands[0]).not.toContain('"$PLAN_FILE"');
-        expect(commands[1]).toContain('write-design-outside-voices "$PLAN_FILE"');
+        expect(commands[0]).toMatch(/write-design-outside-voices \|\| exit \$\?$/);
+        expect(commands[1]).toMatch(/write-design-outside-voices "\$PLAN_FILE" \|\| exit \$\?$/);
         for (const check of [
             "application, service, or screen purpose immediately recognizable",
             "one strong visual anchor", "scanning headlines alone", "each section have one job",
@@ -106,21 +106,8 @@ describe("Design review ledger producers", () => {
             expect(body.indexOf(check)).toBeGreaterThan(body.indexOf(baseline));
             expect(body.indexOf(triage)).toBeGreaterThan(body.indexOf(check));
             expect(body.slice(body.indexOf(check), body.indexOf(triage))).toContain("write-design-outside-voices");
-            expect(body).toContain("run a read-only check of\nrelevant frontend source");
+            expect(body).toMatch(/run a read-only check of\s+relevant frontend source/);
         }
-    });
-
-    test("lite review emits one branch-only static record", () => {
-        const commands = ledgerCommands(genDesignReviewLite("claude"), "design-review-lite");
-        expect(commands).toHaveLength(1);
-        const command = commands[0]!;
-        expect(command).not.toContain('"plan":');
-        for (const field of ["frontend_files", "findings", "mechanical_issues", "unresolved_visual_recommendations"]) {
-            expect(command).toContain(`"${field}":`);
-        }
-        expect(command).not.toMatch(/"(?:ts|commit)":/);
-        expect(command).not.toContain("audit_id");
-        expect(command).not.toContain("report_path");
     });
 
     test("generated standalone command writes one independent-check row beside lite review", () => {
@@ -130,7 +117,9 @@ describe("Design review ledger producers", () => {
         const outside = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
             .map((match) => match[1]!)
             .find((block) => block.includes("write-design-outside-voices"))!;
-        const lite = ledgerCommands(genDesignReviewLite("claude"), "design-review-lite")[0]!;
+        const liteCommands = ledgerCommands(genDesignReviewLite("claude"), "design-review-lite");
+        expect(liteCommands).toHaveLength(1);
+        const lite = liteCommands[0]!;
         const commands = [
             outside.replace("<clean|issues_found>", "clean").replace("<source>", "unavailable"),
             lite.replace("<clean|issues_found>", "clean").replace('"frontend_files":N', '"frontend_files":1').replace(/:N\b/g, ":0"),

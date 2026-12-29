@@ -108,7 +108,6 @@ export default defineConfig({
     });
     try {
         await run(root, env, process.execPath, "install", "--no-progress");
-        await run(root, env, process.execPath, join(ROOT, "bin/parax-browser.ts"), "status");
         for (const format of FORMATS) {
             const source = join(design, `finalized.${format.extension}`);
             writeFileSync(source, component(format.framework, format.language));
@@ -132,8 +131,8 @@ export default defineConfig({
             const screenshot = join(root, `${format.framework}-${format.language}.png`);
             await browser("screenshot", screenshot);
             expect(readImageMetadata(screenshot)).toMatchObject({mimeType: "image/png", width: 375});
-            const before = JSON.parse(await browser("js", "new Promise(resolve => requestAnimationFrame(() => resolve(JSON.stringify({lines:document.querySelector('main')?.dataset.lines,button:document.querySelector('#inspect')?.textContent,overflow:document.documentElement.scrollWidth>innerWidth}))))")) as {result: {value: string}};
-            expect(JSON.parse(before.result.value)).toMatchObject({lines: "1", button: "Inspect queue", overflow: false});
+            const before = JSON.parse(await browser("js", "new Promise(resolve => requestAnimationFrame(() => resolve(JSON.stringify({lines:document.querySelector('main')?.dataset.lines,status:document.querySelector('#status')?.textContent,button:document.querySelector('#inspect')?.textContent,overflow:document.documentElement.scrollWidth>innerWidth}))))")) as {result: {value: string}};
+            expect(JSON.parse(before.result.value)).toMatchObject({lines: "1", status: "Idle", button: "Inspect queue", overflow: false});
             await browser("click", "#inspect");
             const after = JSON.parse(await browser("js", "new Promise(resolve => requestAnimationFrame(() => resolve(document.querySelector('#status')?.textContent)))")) as {result: {value: string}};
             expect(after.result.value).toBe("Queue ready");
@@ -141,10 +140,12 @@ export default defineConfig({
             expect(consoleResult.result.entries.filter((entry) => entry.type === "error")).toEqual([]);
         }
     } finally {
-        Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-browser.ts"), "stop", "--force"],
-            {cwd: root, env, stdout: "ignore", stderr: "ignore"});
-        page.stop(true);
-        rmSync(sandbox, {recursive: true, force: true});
-        rmSync(browserTmp, {recursive: true, force: true});
+        try {
+            await run(root, env, process.execPath, join(ROOT, "bin/parax-browser.ts"), "stop", "--force");
+        } finally {
+            await page.stop(true);
+            rmSync(sandbox, {recursive: true, force: true});
+            rmSync(browserTmp, {recursive: true, force: true});
+        }
     }
 }, 300_000);

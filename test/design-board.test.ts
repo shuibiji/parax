@@ -22,9 +22,22 @@ function fixture(labels = ["A", "B", "C"]): string[] {
     dirs.push(dir);
     return labels.map((label) => {
         const image = join(dir, `variant-${label}.png`);
-        writeFileSync(image, TINY_PNG);
+        writeFileSync(image, Buffer.concat([TINY_PNG, Buffer.from(label)]));
         return image;
     });
+}
+
+/**
+ * 核对每张卡片的标签和内嵌图片
+ * @param html 看板正文
+ * @param images 按展示顺序传入的图片
+ */
+function expectCards(html: string, images: string[]) {
+    const cards = Array.from(html.matchAll(/<article class="variant" data-variant="([^"]*)">[\s\S]*?<\/article>/g),
+        ([card, label]) => [label, card.match(/<img src="data:image\/png;base64,([^"]+)"/)?.[1]]);
+    expect(cards).toEqual(images.map((path) => [
+        path.match(/variant-([A-H])\.png$/)![1], fs.readFileSync(path, "base64"),
+    ]));
 }
 
 /**
@@ -44,6 +57,7 @@ describe("design comparison board", () => {
     test("embeds all three images and exposes the complete comparison controls", () => {
         const images = fixture();
         const html = generateDesignBoardHtml(images);
+        expectCards(html, images);
         for (const label of ["A", "B", "C"]) {
             expect(html).toContain(`Option ${label}`);
         }
@@ -77,8 +91,9 @@ describe("design comparison board", () => {
 
     test.each(Array.from({length: 8}, (_, index) => index + 1))("embeds %i original labels and preserves their feedback keys", (count) => {
         const labels = (["A", "B", "C", "D", "E", "F", "G", "H"] as const).slice(0, count);
-        const html = generateDesignBoardHtml(fixture(labels));
-        expect([...html.matchAll(/<article class="variant" data-variant="([A-H])"/g)].map((match) => match[1])).toEqual(labels);
+        const images = fixture(labels);
+        const html = generateDesignBoardHtml(images);
+        expectCards(html, images);
         expect(html.match(/data:image\/png;base64,/g)).toHaveLength(count);
         const input = {preferred: labels.at(-1)!, ratings: Object.fromEntries(labels.map((label) => [label, 0])), comments: {}, overall: null, regenerated: false} as const;
         expect(parseDesignFeedback(input)).toEqual(input);
@@ -88,8 +103,7 @@ describe("design comparison board", () => {
         const [a, b, c] = fixture();
         for (const images of [[c!, a!, b!], [a!, c!]]) {
             const html = generateDesignBoardHtml(images);
-            expect([...html.matchAll(/<article class="variant" data-variant="([A-H])"/g)].map((match) => match[1]))
-                .toEqual(images.map((image) => image.match(/variant-([A-H])\.png$/)![1]));
+            expectCards(html, images);
         }
         const input = {preferred: "C", ratings: {A: 0, C: 5}, comments: {C: "Keep C"}, overall: null, regenerated: false} as const;
         expect(parseDesignFeedback(input)).toEqual(input);
@@ -98,8 +112,13 @@ describe("design comparison board", () => {
 
     test("rejects empty, duplicate, out-of-range and non-PNG image lists", () => {
         const [a, b, c] = fixture();
-        for (const images of [[], [a!, a!, c!], Array(9).fill(a), fixture(["I"]), fixture(["a"]), fixture(["current"])]) {
-            expect(() => generateDesignBoardHtml(images)).toThrow();
+        const countError = "design board requires one to eight images";
+        expect(() => generateDesignBoardHtml([])).toThrow(countError);
+        expect(() => generateDesignBoardHtml(fixture([..."ABCDEFGHI"]))).toThrow(countError);
+        expect(() => generateDesignBoardHtml([a!, a!, c!])).toThrow("design board image labels must be distinct");
+        for (const label of ["I", "a", "current"]) {
+            const images = fixture([label]);
+            expect(() => generateDesignBoardHtml(images)).toThrow(`design board image must be named variant-<A-H>.png: ${images[0]}`);
         }
         const zeroWidth = Buffer.from(TINY_PNG);
         zeroWidth.writeUInt32BE(0, 16);
@@ -111,7 +130,7 @@ describe("design comparison board", () => {
             expect(() => generateDesignBoardHtml([b!])).toThrow(`design board image must be a valid PNG: ${b}`);
         }
         writeFileSync(b!, Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
-        expect(() => generateDesignBoardHtml([a!, b!, c!])).toThrow();
+        expect(() => generateDesignBoardHtml([a!, b!, c!])).toThrow(`design board image must be a valid PNG: ${b}`);
         rmSync(b!);
         fs.mkdirSync(b!);
         expect(() => generateDesignBoardHtml([b!])).toThrow(`image path is not a file: ${b}`);
@@ -124,7 +143,7 @@ describe("design comparison board", () => {
         expect(parseDesignFeedback(regenerate)).toEqual(regenerate);
         for (const invalid of [
             {...input, preferred: "I"}, {...input, ratings: {I: 5}}, {...input, comments: {I: "Invalid label"}},
-            {...input, preferred: "a", ratings: {a: 5}}, {...regenerate, regenerateAction: "more_like_I"},
+            {...input, preferred: "a"}, {...input, ratings: {a: 5}}, {...regenerate, regenerateAction: "more_like_I"},
         ]) {
             expect(() => parseDesignFeedback(invalid)).toThrow();
         }
@@ -139,7 +158,7 @@ describe("design comparison board", () => {
         expect(parseDesignFeedback(input)).toEqual(input);
     });
 
-    test("rejects a missing ratings object, empty comments and empty overall text", () => {
+    test("rejects invalid ratings, empty text, missing choices and unexpected feedback fields", () => {
         for (const invalid of [
             {...feedback(), ratings: null},
             {...feedback(), ratings: {A: 0, B: 6, C: 0}},

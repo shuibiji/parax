@@ -36,13 +36,12 @@ function fixture() {
  * 执行设计 CLI 并解析 JSON 输出
  * @param fx 设计命令的测试环境
  * @param args CLI 参数
- * @param env 环境覆盖值
  * @returns JSON 输出
  */
-function command(fx: ReturnType<typeof fixture>, args: string[], env: Record<string, string> = {}): Record<string, unknown> {
+function command(fx: ReturnType<typeof fixture>, args: string[]): Record<string, unknown> {
     const child = Bun.spawnSync([process.execPath, CLI, ...args], {
         cwd: fx.root,
-        env: {...fx.env, ...env},
+        env: fx.env,
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -133,11 +132,15 @@ describe("design artifact CLI", () => {
         const staged = join(fx.root, "prototype.tsx");
         const input = join(fx.root, "input.json");
         writeFileSync(staged, "export function Dashboard() { return <main>Dashboard</main>; }\n");
-        writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null,
-            mode: "freeform", pretext_tier: "Simple layout", framework: "react", iterations: 0, screen: "dashboard"}));
+        const page = {source_mockup: null, source_plan: null,
+            mode: "freeform", pretext_tier: "Simple layout", framework: "react", iterations: 0, screen: "dashboard"};
+        writeFileSync(input, JSON.stringify(page));
         const written = command(fx, ["finalized", "write", designDir, input, staged]);
-        expect(Object.keys(written.metadata as object)).toHaveLength(10);
-        expect(written).toMatchObject({metadata: {framework: "react", html_file: join(designDir, "finalized.tsx")},
+        expect(Object.keys(written.metadata as object).sort()).toEqual([
+            "branch", "date", "framework", "html_file", "iterations", "mode", "pretext_tier", "screen", "source_mockup", "source_plan",
+        ]);
+        expect(written).toMatchObject({metadata: {...page, branch: "main", html_file: join(designDir, "finalized.tsx"),
+            date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)},
             content: "export function Dashboard() { return <main>Dashboard</main>; }\n"});
         expect(command(fx, ["finalized", "read", designDir])).toEqual(written);
     });
@@ -158,12 +161,12 @@ describe("design artifact CLI", () => {
             const rejected = Bun.spawnSync([process.execPath, CLI, ...args], {
                 cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
             });
-            expect(rejected.exitCode).not.toBe(0);
+            expect(rejected.exitCode).toBe(1);
         }
         expect(command(fx, ["audit", "report-read", path])).toEqual(created);
     });
 
-    test("recreates a same-day domain report without retaining prior findings or scores", () => {
+    test("recreates a same-day domain report without retaining the prior first impression or scores", () => {
         const fx = fixture();
         const scope = join(fx.root, "scope.json");
         writeFileSync(scope, JSON.stringify({url: "https://example.invalid/", mode: "Full",
@@ -206,7 +209,7 @@ describe("design artifact CLI", () => {
         const rejected = Bun.spawnSync([process.execPath, CLI, "audit", "report-create", scope], {
             cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
         });
-        expect(rejected.exitCode).not.toBe(0);
+        expect(rejected.exitCode).toBe(1);
         expect(projectRows(project, "SELECT content FROM parax_designs WHERE kind = 'audit'")).toEqual([{content: malformed}]);
     });
 
@@ -244,7 +247,8 @@ describe("design artifact CLI", () => {
         const rejected = Bun.spawnSync([process.execPath, CLI, "audit", "bootstrap-decline", "unexpected"], {
             cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
         });
-        expect(rejected.exitCode).not.toBe(0);
+        expect(rejected.exitCode).toBe(2);
+        expect(rejected.stderr.toString()).toContain("bootstrap-status|decline|clear with exact arguments");
     });
 
 });

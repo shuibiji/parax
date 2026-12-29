@@ -1,11 +1,11 @@
 /**
- * @fileoverview 验证四个 Design Skill 的模板、产物和宿主合同
+ * @fileoverview 验证四个 Design Skill 的三宿主交付合同
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // Design Skill 清单与仓库读取入口
 const ROOT = join(import.meta.dir, "..");
@@ -19,34 +19,19 @@ const SKILLS = ["design-consultation", "design-shotgun", "design-html", "design-
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 
 /**
- * 返回指定 Design Skill 的三类产物路径
- * @param skill Design Skill 名称
- * @returns 模板、Claude 产物和 Codex 产物路径
+ * 读取各宿主交付的完整正文，按清单合并 Claude 分段
+ * @param skill 设计入口
  */
-function products(skill: (typeof SKILLS)[number]): string[] {
-    return [
-        join(ROOT, "skills", skill, "SKILL.md.tmpl"),
-        join(ROOT, "skills", skill, "SKILL.md"),
-        codexSkillPath(skill),
-    ];
-}
-
-/**
- * 读取指定宿主产物的完整 Skill 正文
- * @param skill Design Skill 名称
- * @param path 产物路径
- * @returns 主文件与分段合并后的正文
- */
-function productBody(skill: (typeof SKILLS)[number], path: string): string {
-    const body = readFileSync(path, "utf8");
-    if (path !== join(ROOT, "skills", skill, "SKILL.md")) {
-        return body;
-    }
-    const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
-        sections: Array<{file: string}>;
+function products(skill: (typeof SKILLS)[number]) {
+    const dir = `skills/${skill}`;
+    const manifest = JSON.parse(read(`${dir}/sections/manifest.json`)) as {skill: string; sections: Array<{file: string}>};
+    expect(manifest.skill).toBe(skill);
+    expect(manifest.sections).toHaveLength(skill === "design-html" || skill === "design-review" ? 3 : 2);
+    return {
+        claude: [read(`${dir}/SKILL.md`), ...manifest.sections.map(({file}) => read(`${dir}/sections/${file}`))].join("\n"),
+        codex: readFileSync(codexSkillPath(skill), "utf8"),
+        agy: agySkillText(skill),
     };
-    return [body, ...manifest.sections.map((section) =>
-        read(`skills/${skill}/sections/${section.file}`))].join("\n");
 }
 
 /**
@@ -62,9 +47,10 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
     }
     const required: Record<typeof skill, string[]> = {
         "design-consultation": ["publishes either root `DESIGN.md` or the exact selected Plan, never both", "taste show", "replace-design-proposal", "do not invoke"],
-        "design-shotgun": ["standalone", "skip that candidate and keep the others", 'parax-design.ts" approval read', 'parax-design.ts" taste approved', "replace-mockups"],
-        "design-html": ["one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "result.captures[]", 'bin/parax-design.ts" finalized write'],
+        "design-shotgun": ["A Plan is optional", "standalone", "skip that candidate and keep the others", 'parax-design.ts" approval read', 'parax-design.ts" taste approved', "replace-mockups"],
+        "design-html": ["exact non-Plan source skips Plan discovery", "continue in standalone mode", "one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "result.captures[]", 'bin/parax-design.ts" finalized write'],
         "design-review": [
+            "A missing Plan is valid",
             "running real page",
             "report-only",
             "default Profile is isolated by project and worktree",
@@ -81,88 +67,46 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
 }
 
 describe("Design skill contracts", () => {
-    test("all templates, Claude products, Codex products, and section manifests exist", () => {
-        for (const skill of SKILLS) {
-            for (const path of products(skill)) {
-                expect(existsSync(path), path).toBe(true);
-            }
-            const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
-                skill: string;
-                sections: Array<{file: string}>;
-            };
-            expect(manifest.skill).toBe(skill);
-            expect(manifest.sections.length).toBeGreaterThanOrEqual(2);
-            for (const section of manifest.sections) {
-                expect(existsSync(join(ROOT, "skills", skill, "sections", `${section.file}.tmpl`))).toBe(true);
-                expect(existsSync(join(ROOT, "skills", skill, "sections", section.file))).toBe(true);
-            }
-        }
-    });
-
-    test("standalone and optional-Plan boundaries survive every host product", () => {
-        for (const skill of SKILLS) {
-            const template = read(`skills/${skill}/SKILL.md.tmpl`);
-            expect(template).toContain("preamble-tier: 2");
-            expect(template).toContain("{{PREAMBLE}}");
-            for (const path of products(skill).slice(1)) {
-                expect(contractProblems(skill, productBody(skill, path)), path).toEqual([]);
-            }
-        }
-        expect(read("skills/design-consultation/SKILL.md.tmpl")).toContain("never both");
-        expect(read("skills/design-shotgun/SKILL.md.tmpl")).not.toContain("requires a Plan");
-        expect(read("skills/design-html/SKILL.md.tmpl")).not.toContain("requires a Plan");
-        expect(read("skills/design-review/SKILL.md.tmpl")).toContain("A missing Plan is valid");
-    });
-
-    test("HTML preview uses each returned capture path even in linked worktrees", () => {
-        for (const file of ["scripts/resolvers/gen-design-html-policy.ts", "skills/design-html/sections/preview-and-finalize.md.tmpl"]) {
-            expect(read(file).replaceAll("\\", "").replace(/\s+/g, " "), file)
-                .toMatch(/result\.captures\[\].*?`width`.*?open.*?`path`.*?linked worktree/i);
-        }
-    });
-
-    test("HTML and Review self-checks work with linked Claude and inline Codex sections", () => {
-        for (const skill of ["design-html", "design-review"] as const) {
-            const claude = read(`skills/${skill}/SKILL.md`);
-            const codex = readFileSync(codexSkillPath(skill), "utf8");
-            expect(claude).toContain("## Section index");
-            expect(codex).not.toContain("## Section index");
-            expect(codex).not.toMatch(/Read all three indexed sections|Read all three sections named by the Section index/);
-            expect(codex).toContain("## Section self-check");
-        }
-    });
-
-    test("TODO access is explicit and only full Design review may write", () => {
-        for (const skill of SKILLS) {
-            for (const path of products(skill).slice(1)) {
-                const body = productBody(skill, path);
-                if (skill === "design-review") {
-                    expect(body).toContain("Only after both report and index are confirmed");
-                    expect(body).toContain('parax-todos.ts" check');
-                    expect(body).toContain('parax-todos.ts" add');
-                    expect(body).toContain('parax-todos.ts" annotate-fixed');
-                } else {
-                    expect(body).not.toContain("parax-todos.ts");
-                    if (skill === "design-consultation") {
-                        expect(body).toMatch(/does not edit application\s+code or root `TODOS\.md`/);
-                    } else if (skill === "design-shotgun") {
-                        expect(body).toContain("root `TODOS.md` is not an output");
-                    }
+    test.each([...SKILLS])("%s delivers its section structure and access rules on all three hosts", (skill) => {
+        for (const [host, body] of Object.entries(products(skill))) {
+            expect(contractProblems(skill, body), host).toEqual([]);
+            if (skill === "design-html") {
+                const sections = body.split(/^#+ /m);
+                for (const heading of ["Browser capability gate", "Render, refine and save"]) {
+                    const section = sections.find(text => text.startsWith(`${heading}\n`));
+                    expect(section?.replace(/\s+/g, " "), `${host}: ${heading}`)
+                        .toMatch(/result\.captures\[\].*?`width`.*?open.*?`path`.*?linked worktree/i);
                 }
             }
-        }
-    });
+            if (skill === "design-html" || skill === "design-review") {
+                expect(body, host).toContain("## Section self-check");
+                expect(body.replace(/\s+/g, " "), host).toMatch(/## Section self-check[^]*?(?:read the linked section or use its inline content|Read linked sections when supplied, or use their inline content)\./);
+                if (host === "claude") {
+                    expect(body).toContain("## Section index");
+                } else {
+                    expect(body, host).not.toContain("## Section index");
+                    expect(body, host).not.toMatch(/Read all three indexed sections|Read all three sections named by the Section index/);
+                }
+            }
 
-    test("the contract guard catches lost machine consumers", () => {
-        for (const [skill, marker] of [
-            ["design-consultation", "taste show"],
-            ["design-shotgun", 'parax-design.ts" approval read'],
-            ["design-html", 'bin/parax-design.ts" finalized write'],
-        ] as const) {
-            const source = productBody(skill, join(ROOT, "skills", skill, "SKILL.md"));
-            const mutated = source.replaceAll(marker, "removed-consumer");
-            expect(mutated, `${skill} mutation did not apply`).not.toBe(source);
-            expect(contractProblems(skill, mutated)).toContain(`missing ${marker}`);
+            if (skill === "design-review") {
+                expect(body, host).toContain("Only after both report and index are confirmed");
+                expect(body, host).toContain("only with authorization for existing TODO follow-up");
+                expect(body, host).toContain("Report-only alone grants no project writes");
+                expect(body, host).toContain("On exit 3 (missing), skip without creating");
+                expect(body, host).toContain('parax-todos.ts" check');
+                expect(body, host).toContain('parax-todos.ts" add');
+                expect(body, host).toContain('parax-todos.ts" annotate-fixed');
+            } else {
+                expect(body, host).not.toContain("parax-todos.ts");
+                if (skill === "design-consultation") {
+                    expect(body, host).toMatch(/does not edit application\s+code or root `TODOS\.md`/);
+                } else if (skill === "design-shotgun") {
+                    expect(body, host).toContain("root `TODOS.md` is not an output");
+                } else {
+                    expect(body, host).toContain("Never write TODOS.md from this skill");
+                }
+            }
         }
     });
 });

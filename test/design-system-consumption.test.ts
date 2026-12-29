@@ -21,7 +21,7 @@ const dirs: string[] = [];
  * 隔离的规范计划仓库
  */
 interface PlanFixture {
-    root: string;
+    env: Record<string, string>;
     repo: string;
     home: string;
     plan: string;
@@ -38,20 +38,20 @@ function planFixture(): PlanFixture {
     const home = join(root, "home");
     mkdirSync(repo);
     mkdirSync(home);
+    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
     for (const args of [
         ["init", "-q", "-b", "main"],
         ["config", "user.name", "design fixture"],
         ["config", "user.email", "design@fixture.test"],
     ]) {
-        const result = Bun.spawnSync(["git", ...args], {cwd: repo, stdout: "pipe", stderr: "pipe"});
+        const result = Bun.spawnSync(["git", ...args], {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
         expect(result.exitCode, result.stderr.toString()).toBe(0);
     }
     writeFileSync(join(repo, "README.md"), "fixture\n");
-    expect(Bun.spawnSync(["git", "add", "README.md"], {cwd: repo}).exitCode).toBe(0);
-    expect(Bun.spawnSync(["git", "commit", "-qm", "fixture"], {cwd: repo}).exitCode).toBe(0);
-    const env = {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
+    expect(Bun.spawnSync(["git", "add", "README.md"], {cwd: repo, env}).exitCode).toBe(0);
+    expect(Bun.spawnSync(["git", "commit", "-qm", "fixture"], {cwd: repo, env}).exitCode).toBe(0);
     const plan = publishCasePlan(ROOT, repo, env, "Build a dashboard.", "The dashboard shows the current state.");
-    return {root, repo, home, plan};
+    return {env, repo, home, plan};
 }
 
 /**
@@ -72,15 +72,13 @@ function step(file: string, start: string, end: string): string {
 /**
  * 执行计划产物命令
  * @param args 命令参数
- * @param fixture 可选的规范计划仓库
+ * @param fixture 规范计划仓库
  * @returns 命令结果
  */
-function run(args: string[], fixture?: PlanFixture): {status: number; stdout: string; stderr: string} {
+function run(args: string[], fixture: PlanFixture): {status: number; stdout: string; stderr: string} {
     const result = Bun.spawnSync(["bun", CLI, ...args], {
-        cwd: fixture?.repo ?? ROOT,
-        env: fixture
-            ? {...process.env, HOME: fixture.home, PARAX_STATE_ROOT: join(fixture.home, ".parax")}
-            : process.env,
+        cwd: fixture.repo,
+        env: fixture.env,
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -98,7 +96,7 @@ afterEach(() => {
 });
 
 describe("Design System workflow consumption", () => {
-    test("consultation Plan output is read by planning review and implementation", () => {
+    test("publishes the consultation proposal and direction for planning review", () => {
         const fixture = planFixture();
         const temp = join(fixture.home, ".parax", "tmp");
         mkdirSync(temp, {recursive: true});
@@ -201,8 +199,8 @@ describe("Design System workflow consumption", () => {
             "Do not choose the latest artifact, invent provenance, modify the original, install dependencies or integrate any code at intake",
         );
         const preflight = step("implement/SKILL.md", "## Step 0", "## Detect platform and base branch");
-        expect(preflight).not.toMatch(
-            /NO_PLAN[\s\S]{0,300}(?:STOP|BLOCKED)[\s\S]{0,300}Design/,
-        );
+        expect(preflight).toContain("Do not run Plan discovery for that choice");
+        expect(preflight).toContain("Standalone skips the Plan, engineering and CASE checks");
+        expect(preflight).not.toContain("parax-design.ts");
     });
 });

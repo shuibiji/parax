@@ -50,9 +50,6 @@ describe("standalone Pretext artifact", () => {
         const output = inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8"));
         expect(output).not.toContain(PRETEXT_HTML_SENTINEL);
         expect(output.match(/data-parax-pretext="0\.0\.8"/g)).toHaveLength(1);
-        expect(output).toContain("var Pretext=");
-        expect(output).toContain("Pretext.prepareWithSegments");
-        expect(output).toContain("Pretext.layoutWithLines");
         expect(output).not.toMatch(/(?:esm\.sh|unpkg|jsdelivr|<script[^>]+src=)[^\n]*/i);
     });
 

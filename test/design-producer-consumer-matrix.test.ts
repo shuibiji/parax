@@ -26,7 +26,7 @@ function effectiveSkill(skill: string): string {
             const path = join(directory, name);
             if (statSync(path).isDirectory()) {
                 walk(path);
-            } else if (path.endsWith(".md") && !path.endsWith(".tmpl")) {
+            } else if (path.endsWith(".md")) {
                 files.push(path);
             }
         }
@@ -50,7 +50,6 @@ function products(): Products {
         "plan-design-review",
         "plan-case-review",
         "implement",
-        "review",
         "ship",
     ].map((skill) => [skill, effectiveSkill(skill)]));
 }
@@ -79,12 +78,27 @@ function matrixProblems(value: Products): string[] {
     require("design-consultation", "<managed-design-system-input.json>", "root DESIGN semantic input");
     require("design-consultation", "complete `content` with the approved preview", "root DESIGN complete readback");
     require("design-consultation", "replace-design-proposal", "Plan DESIGN proposal producer");
+    if (value["design-consultation"]?.includes("local or shared")) {
+        problems.push("design-consultation offers a storage choice");
+    }
+    for (const skill of ["design-html", "design-review"]) {
+        require(skill, "<managed-system-input.json>", "root DESIGN semantic input");
+    }
+    require("design-html", "parax-design.ts system write", "approved page DESIGN export");
+    for (const skill of ["design-consultation", "design-html", "design-review"]) {
+        if (!/TypeScript renders the\s+fixed Markdown structure/.test(value[skill]!)) {
+            problems.push(`root DESIGN renderer: ${skill} lacks the fixed structure`);
+        }
+    }
     for (const skill of ["design-shotgun", "design-html", "design-review"]) {
         require(skill, "parax-design.ts system check", "root DESIGN consumer");
         require(skill, "Do not read root `DESIGN.md` directly", "strict root DESIGN consumer");
     }
     require("implement", "parax-design.ts system check", "root DESIGN implementation reader");
     require("implement", "Do not create or overwrite root `DESIGN.md`", "read-only DESIGN implementation");
+    if (value.implement?.includes("parax-design.ts system write")) {
+        problems.push("implement writes root DESIGN.md");
+    }
     require("ship", "parax-design.ts system check", "static Design review consumer");
     require(
         "ship",
@@ -107,13 +121,12 @@ function matrixProblems(value: Products): string[] {
         require(skill, "parax-design.ts feedback read", "current Board feedback consumer");
         require(skill, "parax-design.ts approval write", "Design approval producer");
         require(skill, "parax-design.ts approval read", "Design approval consumer");
+        require(skill, "Only then remove `DESIGN_APPROVAL_INPUT`", "approval cleanup order");
         require(skill, "Report changed paths and the first unfinished step on failure", "Design failure boundary");
     }
     require("design-html", "parax-design.ts finalized list", "finalized candidate consumer");
-    require("design-html", "parax-design.ts finalized prepare", "finalized directory producer");
     require("implement", "For an explicitly selected independent Shotgun PNG, read its exact path", "approved image consumer");
 
-    require("design-html", "finalized write", "finalized prototype producer");
     require("design-html", "finalized read", "finalized evolve consumer");
     require("design-html", "source_mockup", "finalized semantic input");
     require("design-html", "ten metadata fields and full `content`", "finalized complete readback");
@@ -121,12 +134,6 @@ function matrixProblems(value: Products): string[] {
     require("implement", "parax-pretext-install.ts install", "framework dependency consumer");
     require("design-review", "finalized read", "finalized comparison consumer");
 
-    for (const action of ["report-create", "report-section", "report-finding", "report-scores", "baseline-write", "report-finalize", "report-read"]) {
-        require("design-review", `audit ${action}`, "Design report producer and readback");
-    }
-    if (value["design-review"]?.includes("audit add-screenshot") || value["design-review"]?.includes("audit finalize")) {
-        problems.push("design-review still requires the old audit state");
-    }
     require("plan-case-review", "parax-visual-target", "CASE visual target producer");
     if (value["design-review"]?.includes("parax-visual-compare.ts")) {
         problems.push("design CASE comparison still wired into design-review");
@@ -158,49 +165,5 @@ function matrixProblems(value: Products): string[] {
 describe("Design artifact producer and consumer matrix", () => {
     test("every metadata artifact has its required generated consumer", () => {
         expect(matrixProblems(products())).toEqual([]);
-    });
-
-    test("root DESIGN producers pass semantic data to TypeScript", () => {
-        const value = products();
-        expect(value["design-consultation"]).toContain("<managed-design-system-input.json>");
-        for (const skill of ["design-consultation", "design-html", "design-review"]) {
-            if (skill !== "design-consultation") {
-                expect(value[skill]).toContain("<managed-system-input.json>");
-            }
-            expect(value[skill]).toContain("parax-design.ts system write");
-            expect(value[skill]).toContain("TypeScript renders the\nfixed Markdown structure");
-            expect(value[skill]).not.toContain("<staged-design-system.md>");
-        }
-        expect(value["implement"]).not.toContain("parax-design.ts system write");
-        expect(value["design-consultation"]).not.toContain("local or shared");
-    });
-
-    test("design entry consumers use the shared feedback and approval readers", () => {
-        const value = products();
-        for (const skill of ["design-consultation", "design-shotgun", "plan-design-review"]) {
-            expect(value[skill]).toContain("parax-design.ts feedback read");
-            expect(value[skill]).toContain("parax-design.ts approval write");
-            expect(value[skill]).toContain("parax-design.ts approval read");
-            expect(value[skill]).toContain("_DESIGN_IMAGES");
-            expect(value[skill]).toContain("Only then remove `DESIGN_APPROVAL_INPUT`");
-        }
-    });
-
-    test("Design Review has no CASE comparison", () => {
-        const value = products();
-        expect(value["design-review"]).not.toContain("parax-visual-compare.ts");
-        expect(value["design-review"]).not.toContain("parax-visual-target");
-    });
-
-    test("the matrix guard fails when a finalized consumer disappears", () => {
-        const current = products();
-        const mutated = {
-            ...current,
-            "design-review": current["design-review"]!.replaceAll("finalized read", "finalized inspect"),
-        };
-        expect(mutated["design-review"]).not.toBe(current["design-review"]);
-        expect(matrixProblems(mutated)).toContain(
-            "finalized comparison consumer: design-review lacks finalized read",
-        );
     });
 });

@@ -4,7 +4,7 @@
 import {withProjectWrite} from "../lib/db";
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
@@ -270,5 +270,25 @@ describe("finalized design", () => {
             warn.mockRestore();
         }
         expect(() => readFinalizedDesign(betaDir)).toThrow(/empty/);
+    });
+
+    test("rebuilds finalized metadata when an output file survived alone", () => {
+        const fx = fixture();
+        const html = "<!doctype html><title>Dashboard</title>\n";
+        writeFileSync(fx.stagedPath, html);
+        const first = writeFinalizedDesign(fx);
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project) => {
+            db.run("DELETE FROM parax_designs WHERE project_id = ?", [project]);
+        });
+        expect(existsSync(first.metadata.html_file)).toBe(true);
+        expect(() => readFinalizedDesign(fx.designDir)).toThrow("finalized design requires exactly");
+        expect(listFinalizedDesigns(fx.stateRoot, "owner-repo")).toEqual([]);
+
+        const recovered = writeFinalizedDesign(fx);
+        expect(recovered.content).toBe(html);
+        expect(readFinalizedDesign(fx.designDir)).toEqual(recovered);
+        expect(listFinalizedDesigns(fx.stateRoot, "owner-repo")).toEqual([
+            {designDir: fx.designDir, metadata: recovered.metadata, mtimeMs: statSync(recovered.metadata.html_file).mtimeMs},
+        ]);
     });
 });

@@ -4,10 +4,10 @@
 import {planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
-import {getHostConfig} from "../hosts/index.ts";
+import {getHostConfig} from "../hosts";
 import {applyPathRewrites, claudeRuntimePaths} from "../scripts/host-docs.ts";
 import {replaceApprovedMockups, replaceReviewReport} from "../lib/services/plan.ts";
 import {caseReviewBlock as block, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
@@ -71,8 +71,10 @@ test("reads the published CASE and saves an authorized correction to the same CA
     expect(current.plan.body).toBe(before);
     expect(current.case).toEqual(saved);
     expect(output(run(fx, validate))).toBe("VALID_CASE");
-    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(saved.body);
-    const input = output(run(fx, block(PRODUCT, "CASE_INPUT=$(mktemp"))).slice("CASE_INPUT=".length);
+    const stored = projectRows(fx.project, "SELECT id, content FROM parax_cases");
+    expect(stored).toEqual([{id: expect.any(String), content: saved.body}]);
+    const input = output(run(fx, block(PRODUCT, "CASE_INPUT=$(mktemp"))).match(/^CASE_INPUT=(.+)$/)![1]!;
+    expect(existsSync(input)).toBe(true);
     expect(basename(input)).toMatch(/^case-input\.[A-Za-z0-9]{8}$/);
     fx.env.CASE_INPUT = input;
     const save = block(PRODUCT, "const {savePlanCase}");
@@ -80,14 +82,14 @@ test("reads the published CASE and saves an authorized correction to the same CA
     const invalid = run(fx, save);
     expect(invalid.status).not.toBe(0);
     expect(invalid.stderr).toContain("Missing Then");
-    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(saved.body);
+    expect(projectRows(fx.project, "SELECT id, content FROM parax_cases")).toEqual(stored);
     const revised = saved.body.replace("the basket is emptied", "both items remain in the basket");
     writeFileSync(input, revised);
     const result = JSON.parse(output(run(fx, save)));
     expect(result).toEqual({path: saved.path, body: revised});
     expect(JSON.parse(output(run(fx, intake))).case).toEqual(result);
     expect(output(run(fx, validate))).toBe("VALID_CASE");
-    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(readFileSync(input, "utf8"));
+    expect(projectRows(fx.project, "SELECT id, content FROM parax_cases")).toEqual([{id: stored[0]!.id!, content: revised}]);
     expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(before);
 });
 
@@ -161,17 +163,20 @@ test("reads handed-off tasks and aggregates a separate source view without publi
     fx.env.DRAFT = draft;
     const tasks = join(dirname(draft), "implementation-tasks.fixture.json");
     fx.env.INPUT = tasks;
-    writeFileSync(tasks, JSON.stringify({tasks: [{checked: false, priority: "P1", component: "Checkout",
+    const task = {checked: false, priority: "P1", component: "Checkout",
         title: "Preserve the basket", surfacedBy: "plan-review — Payment recovery", effortHuman: "~1h",
-        effortCc: "~15min", files: ["checkout.ts"], verify: "The basket retains its items after payment fails."}], placeholder: null}));
+        effortCc: "~15min", files: ["checkout.ts"], verify: "The basket retains its items after payment fails."};
+    writeFileSync(tasks, JSON.stringify({tasks: [task], placeholder: null}));
     output(run(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" replace-tasks "$DRAFT" "$INPUT"'));
     const receipt = output(run(fx, 'bun "$PARAX_ROOT/bin/parax-phase-tasks.ts" publish plan-review "$PLAN_FILE" "$DRAFT"'));
     fx.env.TASK_FILE = receipt.match(/^PHASE_TASKS_PUBLISHED=(.+)$/m)![1]!;
     const phase = JSON.parse(output(run(fx, block(PRODUCT, 'read "$TASK_FILE"'))));
     expect(phase.metadata.plan).toBe(basename(fx.plan));
-    expect(phase.tasks[0].title).toBe("Preserve the basket");
-    const aggregate = output(run(fx, block(PRODUCT, 'aggregate-staged "$PLAN_FILE"')));
-    expect(JSON.parse(aggregate.split("\n").at(-1)!).implementationTasks.tasks[0].title).toBe("Preserve the basket");
+    expect(phase.tasks).toEqual([{kind: "task", priority: task.priority, component: task.component, title: task.title,
+        source_finding: "Payment recovery", effort_human: task.effortHuman, effort_cc: task.effortCc, files: task.files, verify: task.verify}]);
+    const [status, snapshot] = output(run(fx, block(PRODUCT, 'aggregate-staged "$PLAN_FILE"'))).split("\n");
+    expect(status).toBe("PHASE_TASKS_AGGREGATED=tasks");
+    expect(JSON.parse(snapshot!).implementationTasks.tasks).toEqual([{id: "T1", ...task}]);
     output(run(fx, block(PRODUCT, 'rm -- "$SOURCE_PLAN_TEMP"')));
     expect(existsSync(source)).toBe(false);
     expect(existsSync(draft)).toBe(true);

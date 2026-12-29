@@ -63,15 +63,15 @@ describe("image metadata", () => {
         expect(readImageMetadata(webpPath)).toMatchObject({mimeType: "image/webp", width: 320, height: 200});
     });
 
-    test("rejects a signature-only PNG whose IHDR is missing", () => {
+    test("rejects a PNG with a truncated IHDR", () => {
         const path = join(fixture(), "truncated.png");
         writeFileSync(path, PNG_1X1.subarray(0, 16));
-        expect(() => readImageMetadata(path)).toThrow(/PNG|IHDR|truncated|image/i);
+        expect(() => readImageMetadata(path)).toThrow("invalid PNG image: IHDR is missing or truncated");
     });
 
     test("rejects unsupported bytes regardless of the filename extension", () => {
         const path = join(fixture(), "fake.png");
         writeFileSync(path, "not an image");
-        expect(() => readImageMetadata(path)).toThrow(/unsupported|image/i);
+        expect(() => readImageMetadata(path)).toThrow("unsupported or invalid image media bytes");
     });
 });

@@ -2,22 +2,17 @@
  * @fileoverview 验证 Pretext 在四种视口宽度下的真实浏览器布局
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
 
-import {resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
+import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {PRETEXT_HTML_SENTINEL, writeStandalonePretextHtml} from "../lib/design/design-pretext.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
-const executablePath = [
-    process.env.PARAX_TEST_BROWSER_EXECUTABLE,
-    chromium.executablePath(),
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-].find((candidate): candidate is string => typeof candidate === "string" && existsSync(candidate));
+const executablePath = resolveBrowserExecutablePath();
 
 /**
  * 构造带 Pretext 布局脚本的独立页面
@@ -38,9 +33,9 @@ function html(): string {
         "function relayout(){",
         "  const prepared = Pretext.prepareWithSegments(copy.textContent, '16px Arial');",
         "  const result = Pretext.layoutWithLines(prepared, copy.clientWidth, 24);",
-        "  const lineCount = result.lines.length;",
-        "  copy.dataset.lineCount = String(lineCount);",
-        "  copy.dataset.height = String(lineCount * 24);",
+        "  copy.dataset.lines = String(result.lines.length);",
+        "  copy.dataset.lineCount = String(result.lineCount);",
+        "  copy.dataset.height = String(result.height);",
         "  copy.dataset.layoutWidth = String(copy.clientWidth);",
         "  copy.dataset.relayoutCount = String(++relayoutCount);",
         "}",
@@ -106,14 +101,16 @@ describe("Pretext real browser layout", () => {
                 const measured = await page.evaluate(`(() => {
                     const node = document.getElementById('copy');
                     return {
-                        width: ${width},
+                        width: window.innerWidth,
+                        lines: Number(node.dataset.lines),
                         lineCount: Number(node.dataset.lineCount),
                         height: Number(node.dataset.height),
                         domHeight: node.getBoundingClientRect().height,
                         overflow: node.scrollWidth > node.clientWidth,
                     };
-                })()` ) as {width: number; lineCount: number; height: number; domHeight: number; overflow: boolean};
+                })()`) as {width: number; lines: number; lineCount: number; height: number; domHeight: number; overflow: boolean};
                 expect(measured.lineCount).toBeGreaterThan(0);
+                expect(measured.lineCount).toBe(measured.lines);
                 expect(measured.height).toBe(measured.lineCount * 24);
                 expect(Math.abs(measured.domHeight - measured.height), JSON.stringify(measured)).toBeLessThanOrEqual(1);
                 expect(measured.overflow).toBe(false);

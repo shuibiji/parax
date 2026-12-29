@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Plan Case 生产方与消费方共用同一形状校验器
+ * @fileoverview 验证 CASE 正文文件的命令行校验结果与错误诊断
  */
 import {describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -15,7 +15,7 @@ const testUnreadableFile = process.platform !== "win32" &&
 
 /**
  * 运行生产 CASE 形状校验器
- * @param text CASE 或完整计划正文
+ * @param text 写入待校验文件的 CASE 正文
  * @returns 校验命令结果
  */
 function validate(text: string): {status: number; stdout: string; stderr: string} {
@@ -49,37 +49,38 @@ describe("plan-case-review production shape validator", () => {
 
     test("rejects partial, empty, and grouped files with the concrete problem", () => {
         for (const [text, problem] of [
-            ["### S1 partial\nGiven x\nWhen y\n", "Missing Then"],
-            ["# only a title\n", "No `### S<n>:` scenario blocks found"],
-            ["## Group\n\n" + VALID, "Unexpected `##` group"],
+            ["### S1: partial\nGiven x\nWhen y\n", "INVALID_CASE ### S1: partial: Missing Then"],
+            ["", "INVALID_CASE: No `### S<n>:` scenario blocks found"],
+            ["# only a title\n", "INVALID_CASE: No `### S<n>:` scenario blocks found"],
+            ["## Group\n\n" + VALID, "INVALID_CASE: Unexpected `##` group; the case contract requires a flat sequence: ## Group"],
         ] as const) {
             const result = validate(text);
             expect(result.status).toBe(2);
-            expect(result.stderr).toContain("INVALID_CASE");
-            expect(result.stderr).toContain(problem);
+            expect(result.stderr.trimEnd().split("\n")).toContain(problem);
         }
     });
 
     test("rejects noncanonical scenario identities and repeated phases", () => {
-        const invalid = [
-            "### Saved value\nGiven x\nWhen y\nThen z\n",
-            "introductory prose\n\n" + VALID,
-            VALID + "\n### S3: Skips an identity\nGiven x\nWhen y\nThen z\n",
-            "### S1: Repeats setup\nGiven x\nGiven y\nWhen z\nThen done\n",
-            "### S1: Repeats action\nGiven x\nWhen y\nWhen z\nThen done\n",
-            "### S1: Repeats outcome\nGiven x\nWhen y\nThen z\nThen done\n",
-        ];
-        for (const body of invalid) {
+        for (const [body, problem] of [
+            ["### Saved value\nGiven x\nWhen y\nThen z\n", "INVALID_CASE ### Saved value: Scenario heading must use `### S<n>: <title>`"],
+            ["introductory prose\n\n" + VALID, "INVALID_CASE: CASE body must start with the first scenario block"],
+            [VALID + "\n### S3: Skips an identity\nGiven x\nWhen y\nThen z\n", "INVALID_CASE ### S3: Skips an identity: Scenario IDs must be contiguous from S1; expected S2"],
+            ["### S1: Repeats setup\nGiven x\nGiven y\nWhen z\nThen done\n", "INVALID_CASE ### S1: Repeats setup: Given appears more than once"],
+            ["### S1: Repeats action\nGiven x\nWhen y\nWhen z\nThen done\n", "INVALID_CASE ### S1: Repeats action: When appears more than once"],
+            ["### S1: Repeats outcome\nGiven x\nWhen y\nThen z\nThen done\n", "INVALID_CASE ### S1: Repeats outcome: Then appears more than once"],
+        ] as const) {
             const result = validate(body);
             expect(result.status, body).toBe(2);
-            expect(result.stderr).toContain("INVALID_CASE");
+            expect(result.stderr.trimEnd()).toBe(problem);
         }
     });
 
     test.each(["- ", "* ", "+ ", "1. ", "12) "])("ignores steps inside a fence opened with %s", (prefix) => {
         const indent = " ".repeat(prefix.length);
         const example = [prefix + "```gherkin", indent + "Then example", indent + "```"].join("\n");
-        expect(validate(VALID.replace(/^Then .+$/m, example)).stderr).toContain("Missing Then");
+        const missing = validate(VALID.replace(/^Then .+$/m, example));
+        expect(missing.status).toBe(2);
+        expect(missing.stderr.trim()).toBe("INVALID_CASE ### S1: Returns the saved value: Missing Then");
         expect(validate(VALID.replace("When the value", `${example}\nWhen the value`)).status).toBe(0);
     });
 
@@ -97,7 +98,9 @@ describe("plan-case-review production shape validator", () => {
         const example = [open, '"""text', "### S9: Example", "Then example", '"""'].join("\n");
         const result = validate(VALID.replace("When the value", `${example}\n"""inline"""\nWhen the value`));
         expect(result.status, result.stderr).toBe(0);
-        expect(validate(VALID.replace(/^Then .+$/m, example)).stderr).toContain("Missing Then");
+        const missing = validate(VALID.replace(/^Then .+$/m, example));
+        expect(missing.status).toBe(2);
+        expect(missing.stderr.trim()).toBe("INVALID_CASE ### S1: Returns the saved value: Missing Then");
     });
 
     test.each(["###\tS2: Next", "###"])("keeps steps after %s out of the preceding scenario", (heading) => {

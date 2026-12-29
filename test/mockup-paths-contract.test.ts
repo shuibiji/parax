@@ -31,7 +31,7 @@ function checkMapping(text: string, marker: string) {
 
 for (const [file, marker] of consumers) {
     test(`${file} opens approved images by original row index`, () => {
-        checkMapping(readFileSync(join(import.meta.dir, "../skills", `${file}.md.tmpl`), "utf8"), marker);
+        checkMapping(readFileSync(join(import.meta.dir, "../skills", `${file}.md`), "utf8"), marker);
     });
 }
 

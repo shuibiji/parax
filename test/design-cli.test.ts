@@ -395,6 +395,8 @@ describe("design artifact CLI", () => {
             ["feedback", "unknown"],
             ["approval", "unknown"],
             ["board", "unknown"],
+            ["board", "reload", "/designs/checkout-20260910", "b-20260910-120000-abcdef", "extra"],
+            ["board", "reload", "/designs/checkout-20260910"],
             ["system", "unknown"],
             ["finalized", "unknown"],
             ["finalized", "dependencies", "/designs/checkout"],

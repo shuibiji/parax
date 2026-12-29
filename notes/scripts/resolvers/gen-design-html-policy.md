@@ -65,4 +65,4 @@ writer 在设计目录写入 `finalized.html` 或 `finalized.tsx`、`.jsx`、`.s
 
 ## Tests
 
-`test/gen-design-html-policy.test.ts`、`test/design-html-consumption.test.ts`；生产 writer 与 Pretext 测试提供接口依据。生成规则的验证不启动浏览器或设计模型。
+`test/gen-design-html-policy.test.ts`；生产 writer 与 Pretext 测试提供接口依据。生成规则的验证不启动浏览器或设计模型。

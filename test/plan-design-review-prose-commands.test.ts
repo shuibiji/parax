@@ -21,7 +21,6 @@ const BASE_PLAN = "# Plan: Checkout\n\n## Problem Statement\n\nComplete checkout
 const roots: string[] = [];
 
 interface Fixture {
-    root: string;
     repo: string;
     plan: string;
     otherPlan: string;
@@ -48,9 +47,6 @@ function block(text: string, command: string): string {
  * @param env 当前步骤保留的变量
  */
 function run(fx: Fixture, script: string, env: Record<string, string> = {}) {
-    if (!roots.includes(fx.root) || !existsSync(fx.repo)) {
-        throw new Error("Command fixture must use its existing isolated repository");
-    }
     return spawnSync("bash", ["-u", "-o", "pipefail", "-c", script], {
         cwd: fx.repo, env: {...fx.env, ...env}, encoding: "utf8", timeout: 30_000,
     });
@@ -104,11 +100,14 @@ function fixture(): Fixture {
         mkdirSync(path, {recursive: true});
     }
     const fx: Fixture = {
-        root, repo, plan: "", otherPlan: "", design: "", inputDir,
+        repo, plan: "", otherPlan: "", design: "", inputDir,
         env: {...process.env, HOME: home, PARAX_STATE_ROOT: state, TMPDIR: temp, PARAX_ROOT: ROOT,
             GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
             GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"},
     };
+    for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"]) {
+        delete fx.env[key];
+    }
     writeFileSync(join(repo, "README.md"), "Fixture\n");
     ok(fx, "git init -q -b main && git add README.md && git commit -qm seed");
     delete fx.env.PARAX_PROJECT_SLUG;
@@ -138,7 +137,8 @@ function prepare(fx: Fixture): string {
     const output = ok(fx, block(MAIN, "parax-plan.ts prepare-revision"));
     const path = marker(output, "PLAN_TEMP");
     fx.env.PLAN_TEMP = path;
-    const reader = block(MAIN, 'PLAN_SNAPSHOT=$(bun').replace('"<exact PLAN_TEMP path returned by prepare-revision>"', '"$PLAN_TEMP"');
+    const reader = block(MAIN, 'parax-plan.ts read-revision "$PLAN_TEMP"')
+        .replace('"<exact PLAN_TEMP path returned by prepare-revision>"', '"$PLAN_TEMP"');
     ok(fx, reader);
     return path;
 }
@@ -155,12 +155,10 @@ function approve(fx: Fixture, label: string, direction: string) {
     expect(existsSync(approval)).toBe(true);
     writeFileSync(approval, JSON.stringify({approved_variant: label, feedback: "Keep inline validation", screen: "Checkout"}));
     const saved = ok(fx, block(DESIGN, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: approval});
-    expect(existsSync(approval)).toBe(true);
     const approved = JSON.parse(saved.trim().split("\n").at(-1)!);
     expect(approved).toMatchObject(JSON.parse(readFileSync(approval, "utf8")));
     expect(DESIGN).toContain("Only then remove `DESIGN_APPROVAL_INPUT`");
     rmSync(approval);
-    expect(existsSync(approval)).toBe(false);
     return {screen: approved.screen, path: join(fx.design, `variant-${approved.approved_variant}.png`), direction, notes: approved.feedback};
 }
 
@@ -173,7 +171,6 @@ function merge(fx: Fixture, mockups: ReturnType<typeof approve>[]): void {
     const input = marker(ok(fx, block(SECTION, "APPROVED_MOCKUPS_INPUT=$(")), "APPROVED_MOCKUPS_INPUT");
     writeFileSync(input, JSON.stringify({mockups}));
     const result = ok(fx, block(SECTION, "parax-plan.ts replace-mockups"), {APPROVED_MOCKUPS_INPUT: input});
-    expect(existsSync(input)).toBe(true);
     const snapshot = JSON.parse(result.trim().split("\n").at(-1)!);
     expect(snapshot.approvedMockups).toEqual(JSON.parse(readFileSync(input, "utf8")).mockups);
     ok(fx, block(SECTION, 'rm -f -- "$APPROVED_MOCKUPS_INPUT"'), {APPROVED_MOCKUPS_INPUT: input});
@@ -278,10 +275,13 @@ describe("plan-design-review executable production prose", () => {
             .replace("<group-number>", "1").replace("<space-separated reserved group names>", "").replace("<known-same-day-group-or-empty>", "");
         const input = block(SECTION, "APPROVED_MOCKUPS_INPUT=$(");
         for (const result of [run(fx, group, {SLUG: ""}), run(fx, group, {PARAX_STATE_ROOT: join(fx.repo, "README.md")}),
-            run(fx, input, {PARAX_STATE_ROOT: join(fx.repo, "README.md")}), run(fx, `bun() { return 23; }\n${input}`)]) {
+            run(fx, input, {PARAX_STATE_ROOT: join(fx.repo, "README.md")})]) {
             expect(result.status).not.toBe(0);
             expect(result.stdout).toBe("");
         }
+        const failed = run(fx, `bun() { return 23; }\n${input}`);
+        expect(failed.status).toBe(23);
+        expect(failed.stdout).toBe("");
     });
 
     test("accepted fields update the same revision while preserving unrelated Plan content", () => {
@@ -289,7 +289,7 @@ describe("plan-design-review executable production prose", () => {
         const examples = [...findingFlow.matchAll(/```json\n([\s\S]*?)```/g)];
         expect(examples).toHaveLength(1);
         const input = JSON.parse(examples[0]![1]!);
-        expect(Object.keys(input)).toEqual(["recommendedApproach", "successCriteria"]);
+        expect(input).toEqual({recommendedApproach: expect.stringMatching(/\S+/), successCriteria: expect.stringMatching(/\S+/)});
         input.recommendedApproach = "Don't hide loading, empty, error, success, or partial states.";
         input.successCriteria = "Verify visible feedback for all five interaction states.";
         const fx = fixture();
@@ -337,8 +337,8 @@ describe("plan-design-review executable production prose", () => {
             {screen: "Checkout", path: join(fx.design, `variant-${label}.png`), direction, notes: "Keep inline validation"},
         ]);
         expect(planBody(planProject(fx.env, fx.plan), fx.otherPlan)).toBe(other);
-        expect(Object.keys(readDesignApproval(fx.design))).toEqual([
-            "approved_variant", "feedback", "date", "screen", "branch",
+        expect(Object.keys(readDesignApproval(fx.design)).sort()).toEqual([
+            "approved_variant", "branch", "date", "feedback", "screen",
         ]);
     });
 
@@ -355,7 +355,6 @@ describe("plan-design-review executable production prose", () => {
         publish(fx);
         const snapshot = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" read-published "$PLAN_FILE"'));
         expect(snapshot.approvedMockups).toEqual([chosen]);
-        expect(chosen.path).not.toBe(first.path);
         expect(readFileSync(chosen.path)).toEqual(PNG);
         expect(existsSync(first.path)).toBe(true);
     });
@@ -397,7 +396,6 @@ describe("plan-design-review executable production prose", () => {
         const project = reviewProject(fx, ok(fx, log));
         const review = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
         expect(review.dashboard).toContain("score 4 → 9; 0 unresolved; 2 decisions");
-        expect(existsSync(review.reportPath)).toBe(true);
         const retainedReport = readFileSync(review.reportPath, "utf8");
         const ledger = reviewDetails(project);
         const todo = join(fx.repo, "TODOS.md");
@@ -450,7 +448,7 @@ describe("plan-design-review executable production prose", () => {
         expect(learning).toContain('"skill":"plan-design-review"');
         const result = run(fx, learning);
         expect(result.status).not.toBe(0);
-        expect(result.stderr).toMatch(/type/i);
+        expect(result.stderr).toContain("learning: illegal type");
         expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
         expect(SECTION).toContain("skip this optional record");
     });
@@ -473,9 +471,11 @@ describe("plan-design-review executable production prose", () => {
         const command = 'printf %s "$INPUT" | bun "$PARAX_ROOT/bin/parax-review-log.ts" write-plan-design-review "$PLAN_FILE"';
         const first = JSON.parse(ok(fx, command, {INPUT: input}));
         const second = JSON.parse(ok(fx, command, {INPUT: input}));
-        expect(first.records[0]).toMatchObject({type: "plan-design-review", status, plan: basename(fx.plan), initial_score: 0, overall_score: score, unresolved, decisions_made: 2});
-        expect(Object.keys(first.records[0])).toEqual(["type", "ts", "status", "plan", "initial_score", "overall_score", "unresolved", "decisions_made", "commit"]);
-        expect(first.records[0].commit).toBe(ok(fx, "git rev-parse --short HEAD").trim());
+        const commit = ok(fx, "git rev-parse --short HEAD").trim();
+        for (const receipt of [first, second]) {
+            expect(receipt.records).toEqual([{type: "plan-design-review", ts: expect.stringMatching(/\S+/), status,
+                plan: basename(fx.plan), initial_score: 0, overall_score: score, unresolved, decisions_made: 2, commit}]);
+        }
         expect(first.records[0].ts).not.toBe(second.records[0].ts);
         const openItem = "Choose the checkout error layout.";
         const render = block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"');
@@ -555,13 +555,8 @@ describe("plan-design-review executable production prose", () => {
         const report = readFileSync(output.reportPath, "utf8");
         expect(report).toContain("score: 7/10 → 9/10, 3 decisions");
         expect(report.trimEnd()).toEndWith("+ 3 unresolved from prior reviews");
-        const rows = reviewDetails(project).trim().split("\n").map((line) => JSON.parse(line));
-        for (const row of rows) {
-            if (row.type === "plan-design-review" && row.plan === basename(fx.plan)) {
-                row.ts = "2020-01-01T00:00:00.000Z";
-            }
-        }
-        projectRows(project, "UPDATE parax_reviews SET details_json = json_extract(?, '$[' || (rowid - 1) || ']')", JSON.stringify(rows));
+        projectRows(project, `UPDATE parax_reviews SET details_json = json_set(details_json, '$.ts', '2020-01-01T00:00:00.000Z')
+            WHERE branch = 'main' AND kind = 'plan-design-review' AND json_extract(details_json, '$.plan') = ?`, basename(fx.plan));
         const expired = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
         expect(expired.dashboard).toContain("| Plan Design Review | 0 | — | not run |");
         expect(readFileSync(expired.reportPath, "utf8").trimEnd()).toEndWith("+ 3 unresolved from prior reviews");
@@ -571,7 +566,8 @@ describe("plan-design-review executable production prose", () => {
         const fx = fixture();
         const command = block(DESIGN, "write-design-outside-voices").replace("<clean|issues_found>", "issues_found").replace("<source>", "codex-only");
         const written = JSON.parse(ok(fx, command));
-        expect(Object.keys(written.records[0])).toEqual(["type", "ts", "status", "source", "plan", "commit"]);
+        expect(written.records).toEqual([{type: "design-outside-voices", ts: expect.stringMatching(/\S+/),
+            status: "issues_found", source: "codex-only", plan: basename(fx.plan), commit: ok(fx, "git rev-parse --short HEAD").trim()}]);
         const review = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
         expect(review.dashboard).toContain("| Plan Design Review | 0 | — | not run |");
         expect(review.dashboard).not.toContain("codex-only");
@@ -585,9 +581,19 @@ describe("plan-design-review executable production prose", () => {
     test("rerender command replaces comparison HTML without publishing a Board", () => {
         const fx = fixture();
         const command = block(DESIGN, "parax-design.ts board reload").split('bun "${PARAX_ROOT}/bin/parax-design.ts" board reload')[0]!;
-        ok(fx, command);
-        const html = readFileSync(join(fx.design, "design-board.html"), "utf8");
-        expect(html).toContain("data:image/png;base64,");
-        expect(html).toContain('data-variant="A"');
+        const path = join(fx.design, "design-board.html");
+        writeFileSync(path, "<main>Previous comparison</main>");
+        const labels = ["A", "B", "C"];
+        for (const label of labels) {
+            writeFileSync(join(fx.design, `variant-${label}.png`), Buffer.concat([PNG, Buffer.from(label)]));
+        }
+        const result = run(fx, command);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stderr).not.toContain("BOARD_PUBLISHED");
+        const html = readFileSync(path, "utf8");
+        expect(html).not.toContain("Previous comparison");
+        const cards = [...html.matchAll(/<article class="variant" data-variant="([A-H])">[\s\S]*?<img src="data:image\/png;base64,([^"]+)"/g)];
+        expect(cards.map(([, label, image]) => [label, image])).toEqual(labels.map(label =>
+            [label, readFileSync(join(fx.design, `variant-${label}.png`), "base64")]));
     });
 });

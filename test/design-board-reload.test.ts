@@ -2,17 +2,17 @@
  * @fileoverview 验证设计命令首开看板并在原地址重载新内容
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 
-import {parseDesignArgv} from "../bin/parax-design.ts";
+import {PNG_1X1_RGBA_BASE64} from "./helpers/test-png-samples.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
 import {DESIGN_DAEMON_MARKER, writeDesignDaemonState} from "../lib/design/design-daemon-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/58BAwAI/AL+hc2rNAAAAABJRU5ErkJggg==", "base64");
+const PNG = Buffer.from(PNG_1X1_RGBA_BASE64, "base64");
 let root: string;
 let designDir: string;
 let images: string[];
@@ -111,29 +111,35 @@ async function run(args: string[], cli = CLI) {
 }
 
 /**
+ * 核对发布回执中的看板编号、服务地址和来源目录
+ * @param stdout 比较命令的标准输出
+ */
+function publication(stdout: string): {id: string; url: string} {
+    const board = JSON.parse(stdout.trim().split("\n")[1]!);
+    expect(board).toEqual({id: expect.stringMatching(/^b-\d{8}-\d{6}-[a-f0-9]{6}$/),
+        url: `http://127.0.0.1:${server.port}/boards/${board.id}/`, sourceDir: realpathSync(designDir)});
+    return board;
+}
+
+/**
  * 用 compare 发布本轮图片并保留准确返回值
  */
 async function publish(): Promise<{id: string; url: string}> {
     const result = await run(["compare", "--images", images.join(","), "--output", html, "--serve"]);
     expect(result.code, result.stderr).toBe(0);
-    const board = JSON.parse(result.stdout.trim().split("\n")[1]!);
+    const board = publication(result.stdout);
     const deadline = Date.now() + 2000;
     while (!readFileSync(opened, "utf8") && Date.now() < deadline) {
         await Bun.sleep(20);
     }
-    expect(JSON.parse(readFileSync(opened, "utf8").trim()).url).toBe(board.url);
+    const first = JSON.parse(readFileSync(opened, "utf8").trim());
+    expect(first).toEqual({url: board.url, html: readFileSync(html, "utf8")});
+    expect(first.html).toContain(`data:image/png;base64,${PNG_1X1_RGBA_BASE64}`);
     writeFileSync(opened, "");
     return board;
 }
 
 describe("design board reload CLI", () => {
-    test("requires the exact reload arguments", () => {
-        const args = ["board", "reload", "/designs/checkout-20260910", "b-20260910-120000-abcdef"];
-        expect(parseDesignArgv(args).ok).toBe(true);
-        expect(parseDesignArgv([...args, "extra"]).ok).toBe(false);
-        expect(parseDesignArgv(args.slice(0, -1)).ok).toBe(false);
-    });
-
     test("reloads new image bytes without reopening the browser", async () => {
         const board = await publish();
         const changed = Buffer.concat([PNG, Buffer.from("next round")]);
@@ -150,7 +156,7 @@ describe("design board reload CLI", () => {
         expect(result.stderr).not.toContain("BROWSER_OPENED:");
     });
 
-    test("attaches to the published board using the runtime package without VERSION", async () => {
+    test("attaches to the same-version daemon and publishes a new board without VERSION", async () => {
         const board = await publish();
         const cli = join(root, "bin", "parax-design.ts");
         copyFileSync(CLI, cli);
@@ -159,20 +165,29 @@ describe("design board reload CLI", () => {
         const result = await run(["compare", "--images", images.join(","), "--output", html, "--serve"], cli);
         expect(result.code, result.stderr).toBe(0);
         expect(result.stderr).toContain("DAEMON_ATTACHED");
-        expect(JSON.parse(result.stdout.trim().split("\n")[1]!).id).not.toBe(board.id);
+        expect(publication(result.stdout).id).not.toBe(board.id);
     });
 
     if (process.platform === "linux") {
         test("returns a manual URL while the Linux opener is still running", async () => {
             env.TEST_OPEN_HOLD = join(root, "opener.pid");
             const result = await run(["compare", "--images", images.join(","), "--output", html, "--serve"]);
-            expect(result.code, result.stderr).toBe(0);
-            const board = JSON.parse(result.stdout.trim().split("\n")[1]!);
             const pid = Number(readFileSync(env.TEST_OPEN_HOLD, "utf8"));
-            expect(process.kill(pid, 0)).toBe(true);
-            process.kill(pid);
-            expect(result.stderr).toContain(`Open this URL in your browser: ${board.url}`);
-            expect(result.stderr).not.toContain("BROWSER_OPENED:");
+            try {
+                expect(result.code, result.stderr).toBe(0);
+                const board = publication(result.stdout);
+                expect(process.kill(pid, 0)).toBe(true);
+                expect(result.stderr).toContain(`Open this URL in your browser: ${board.url}`);
+                expect(result.stderr).not.toContain("BROWSER_OPENED:");
+            } finally {
+                try {
+                    process.kill(pid);
+                } catch (error) {
+                    if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+                        throw error;
+                    }
+                }
+            }
         });
     }
 
@@ -180,7 +195,7 @@ describe("design board reload CLI", () => {
         env.TEST_OPEN_EXIT = "5";
         const result = await run(["compare", "--images", images.join(","), "--output", html, "--serve"]);
         expect(result.code, result.stderr).toBe(0);
-        const board = JSON.parse(result.stdout.trim().split("\n")[1]!);
+        const board = publication(result.stdout);
         expect(result.stderr).toContain(`Open this URL in your browser: ${board.url}`);
         expect(result.stderr).toContain("Browser launch refused by test fixture");
         expect(result.stderr).not.toContain("BROWSER_OPENED:");

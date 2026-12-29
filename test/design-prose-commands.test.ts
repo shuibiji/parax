@@ -1,11 +1,11 @@
 /**
  * @fileoverview 执行设计产物中的生成命令并验证真实 CLI 交接
  */
+import {readImageMetadata} from "../lib/image-metadata.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -21,7 +21,6 @@ const roots: string[] = [];
 type Fixture = {
     root: string;
     repo: string;
-    home: string;
     stateRoot: string;
     env: Record<string, string>;
 };
@@ -41,11 +40,11 @@ function fixture(): Fixture {
     return {
         root,
         repo,
-        home,
         stateRoot,
         env: {
             ...process.env,
             HOME: home,
+            TMPDIR: root,
             PARAX_STATE_ROOT: stateRoot,
             PARAX_ROOT: ROOT,
             SLUG: "owner-repo",
@@ -191,7 +190,8 @@ describe("generated Design prose commands", () => {
         }))).designDir as string;
         const staged = join(fx.root, "page.html");
         const input = join(fx.root, "input.json");
-        writeFileSync(staged, "<!doctype html><title>Dashboard</title>\n");
+        const content = "<!doctype html><title>Dashboard</title>\n";
+        writeFileSync(staged, content);
         writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null,
             mode: "freeform", pretext_tier: "Simple layout", framework: "vanilla", iterations: 0, screen: "dashboard"}));
         const written = json(run(fx, substitute(block(html, "parax-design.ts finalized write"), {
@@ -201,6 +201,7 @@ describe("generated Design prose commands", () => {
             "<exact-design-dir>": designDir,
         })));
         expect(selected).toEqual(written);
+        expect(selected).toMatchObject({designDir, content, metadata: {html_file: join(designDir, "finalized.html")}});
     });
 
     test("report creation, real Browser capture, finding, baseline, and final readback execute as generated", async () => {
@@ -258,7 +259,10 @@ describe("generated Design prose commands", () => {
             }));
             expect(captured.status, `${captured.stdout}\n${captured.stderr}`).toBe(0);
             const screenshot = join(reportDir, "screenshots", "fixture-home-initial-375x812.png");
-            expect(existsSync(screenshot), `${captured.stdout}\n${captured.stderr}\n${screenshot}`).toBe(true);
+            for (const [viewport, width] of [["375x812", 375], ["768x1024", 768], ["1280x720", 1280]] as const) {
+                const path = join(reportDir, "screenshots", `fixture-home-initial-${viewport}.png`);
+                expect(readImageMetadata(path)).toMatchObject({mimeType: "image/png", width});
+            }
 
             const findingInput = join(fx.root, "finding.json");
             writeFileSync(findingInput, JSON.stringify({title: "Button spacing", impact: "polish", category: "spacing",
@@ -267,7 +271,9 @@ describe("generated Design prose commands", () => {
             const missingEvidence = run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
                 "<report-path>": reportPath, "<FINDING-NNN>": "FINDING-001", "<finding-input.json>": findingInput,
             }));
-            expect(missingEvidence.status).not.toBe(0);
+            expect(missingEvidence.status).toBe(1);
+            expect(missingEvidence.stderr).toContain("ENOENT");
+            expect(missingEvidence.stderr).toContain(join(reportDir, "screenshots", "missing.png"));
             writeFileSync(findingInput, JSON.stringify({title: "Button spacing", impact: "polish", category: "spacing",
                 page: targetUrl, evidence: [screenshot], observation: "Spacing is uneven", recommendation: "Align the button"}));
             const finding = json(run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
@@ -304,7 +310,8 @@ describe("generated Design prose commands", () => {
             const incomplete = run(fx, substitute(block(text, "parax-design.ts audit report-finalize"), {
                 "<report-path>": reportPath,
             }));
-            expect(incomplete.status).not.toBe(0);
+            expect(incomplete.status).toBe(1);
+            expect(incomplete.stderr.trim()).toBe("parax-design: design report finding lacks an actual disposition: FINDING-001");
             writeFileSync(findingInput, JSON.stringify({fixStatus: "deferred", fixResult: "Not approved for source edits"}));
             const patched = json(run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
                 "<report-path>": reportPath, "<FINDING-NNN>": "FINDING-001", "<finding-input.json>": findingInput,
@@ -324,13 +331,23 @@ describe("generated Design prose commands", () => {
             expect(reader).not.toBeNull();
             const readback = json(run(fx, reader![1]!, {REPORT: reportPath}));
             expect(readback.content).toBe(finalized.content);
+            expect(readback.content).toContain("### FINDING-001\n\n- Title: Button spacing");
             expect(readback.sections).toMatchObject({"Summary": expect.stringContaining("Deferred findings: 1")});
+            expect(readback.findings).toMatchObject([{id: "FINDING-001", title: "Button spacing", evidence: [screenshot],
+                fixStatus: "deferred", fixResult: "Not approved for source edits"}]);
+            expect(readback.scores).toMatchObject({baseline: {designScore: "B", aiSlopScore: "B", categoryGrades: grades},
+                final: {designScore: "A", aiSlopScore: "A", categoryGrades: grades}});
             expect(finalized.indexPath).toMatch(/-head-design-audit-\d{8}-\d{6}\.md$/);
-            expect(projectRows(join(fx.stateRoot, "projects/owner-repo"), "SELECT content FROM parax_designs WHERE kind = 'audit_index'")[0]!.content).toContain(reportPath);
+            expect(projectRows(join(fx.stateRoot, "projects/owner-repo"), "SELECT content FROM parax_designs WHERE kind = 'audit_index'"))
+                .toEqual([{content: `1 findings; 0 verified, 0 best-effort, 0 reverted; 1 deferred; Design B → A; AI Slop B → A\n\nReport: ${reportPath}\n`}]);
         } finally {
-            run(fx, `bun \${PARAX_ROOT}/bin/parax-browser.ts stop --force`);
-            server.kill("SIGKILL");
-            await server.exited;
+            try {
+                const stop = run(fx, 'bun "${PARAX_ROOT}/bin/parax-browser.ts" stop --force');
+                expect(stop.status, stop.stderr).toBe(0);
+            } finally {
+                server.kill("SIGKILL");
+                await server.exited;
+            }
         }
     }, 60_000);
 });

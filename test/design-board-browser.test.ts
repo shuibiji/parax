@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium, type Browser, type BrowserContext, type Page} from "playwright";
 
-import {resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
+import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {clearPendingFeedback, readDesignApproval, readDesignFeedback, writeDesignApproval} from "../lib/design/design-records.ts";
 import {generateDesignBoardHtml} from "../lib/design/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design/design-daemon.ts";
@@ -23,7 +23,7 @@ let directory: string;
 let board: {id: string; url: string};
 
 beforeAll(async () => {
-    browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH});
+    browser = await chromium.launch({headless: true, env: resolveBrowserLaunchEnv(), executablePath: resolveBrowserExecutablePath()});
 });
 
 afterAll(async () => {
@@ -55,10 +55,13 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-    await context?.close();
-    server?.stop(true);
-    if (root) {
-        rmSync(root, {recursive: true, force: true});
+    try {
+        await context?.close();
+    } finally {
+        await server?.stop(true);
+        if (root) {
+            rmSync(root, {recursive: true, force: true});
+        }
     }
 });
 
@@ -140,7 +143,9 @@ describe("design board browser feedback", () => {
         expect(await page.locator("article.variant").evaluateAll((cards) => cards.map((card) => card.getAttribute("data-variant")))).toEqual([...labels]);
         await page.locator('[data-view="grid"]').click();
         for (const label of labels) {
-            expect(await page.locator(`article[data-variant="${label}"] img`).isVisible()).toBe(true);
+            const image = page.locator(`article[data-variant="${label}"] img`);
+            expect(await image.isVisible()).toBe(true);
+            expect(await image.getAttribute("src")).toBe(`data:image/png;base64,${Buffer.concat([PNG, Buffer.from(label)]).toString("base64")}`);
         }
         const preferred = labels[0]!;
         await page.locator(`.more[data-variant="${preferred}"]`).click();
@@ -181,6 +186,7 @@ describe("design board browser feedback", () => {
         await waitForStatus(other, "This Board has already received a final choice.");
         expect(await other.locator("#status").textContent()).not.toMatch(/Feedback submitted|Generating new designs/);
         expect(await other.locator("#feedback-controls").isVisible()).toBe(true);
+        expect(await other.locator("#feedback-copy").isVisible()).toBe(true);
         expect(JSON.parse(await other.locator("#feedback-copy").innerText())).toEqual({
             preferred: "C", ratings: {A: 0, B: 0, C: 0}, comments: {}, overall: "Prefer C now", regenerated,
             ...(regenerated ? {regenerateAction: "more_like_C"} : {}),
@@ -205,6 +211,7 @@ describe("design board browser feedback", () => {
         expect(await page.locator("#status").textContent()).not.toMatch(/Feedback submitted|Generating new designs/);
         expect(await page.locator("#feedback-controls").isVisible()).toBe(true);
         expect(await page.locator("#overall").isEnabled()).toBe(true);
+        expect(await page.locator("#feedback-copy").isVisible()).toBe(true);
         expect(JSON.parse(await page.locator("#feedback-copy").innerText())).toEqual({
             preferred: null, ratings: {A: 0, B: 0, C: 0}, comments: {}, overall: text,
             regenerated: true, regenerateAction: "more_like_A",

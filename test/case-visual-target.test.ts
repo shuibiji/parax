@@ -57,11 +57,11 @@ describe("CASE visual target binding", () => {
         expect(() => extractCaseVisualTargets(body.replace(paths[0]!, "../relative.png"))).toThrow("Invalid visual target");
     });
 
-    test("Plan Case Review opens mapped files but keeps the approved keys in CASE", () => {
+    test("the generated Plan Case Review command resolves approved keys to paths in row order", () => {
         const root = join(import.meta.dir, "..");
-        const template = readFileSync(join(root, "skills/plan-case-review/SKILL.md.tmpl"), "utf8");
-        expect(template).toContain("Copy each `approvedMockups[].path` verbatim into `<!-- parax-visual-target: <approved-key> -->`");
-        const command = [...template.matchAll(/```bash\n([\s\S]*?)```/g)].find(match => match[1]!.includes("mockupPaths"))![1]!;
+        const product = readFileSync(join(root, "skills/plan-case-review/SKILL.md"), "utf8");
+        expect(product).toContain("Copy each `approvedMockups[].path` verbatim into `<!-- parax-visual-target: <approved-key> -->`");
+        const command = [...product.matchAll(/```bash\n([\s\S]*?)```/g)].find(match => match[1]!.includes("mockupPaths"))![1]!;
         const state = mkdtempSync(join(tmpdir(), "parax-case-images-"));
         try {
             withProjectWrite(state, "demo", (db, project, user) => db.run(`INSERT INTO parax_assets

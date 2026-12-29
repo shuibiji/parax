@@ -28,19 +28,10 @@ const CONTEXT: BuildContext = {
     skillName: "plan-design-review",
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
-    binDir: "${PARAX_ROOT}/bin",
+    binDir: "${PARAX_ROOT}/bin/",
+    model: getHostConfig("claude").defaultModel,
     hostName: "claude",
 };
-
-/**
- * 读取并确认产物文件存在
- * @param path 产物路径
- * @returns 文件正文
- */
-function requireText(path: string): string {
-    expect(existsSync(path), `missing product file: ${path}`).toBe(true);
-    return existsSync(path) ? readFileSync(path, "utf8") : "";
-}
 
 describe("plan-design-review build contract", () => {
     test("the skill ships a template, generated product, section pair, and passive manifest", () => {
@@ -54,9 +45,7 @@ describe("plan-design-review build contract", () => {
             expect(existsSync(path), `missing product file: ${path}`).toBe(true);
         }
 
-        const manifest = existsSync(MANIFEST)
-            ? JSON.parse(readFileSync(MANIFEST, "utf8")) as Record<string, unknown>
-            : {};
+        const manifest = JSON.parse(readFileSync(MANIFEST, "utf8")) as Record<string, unknown>;
         expect(manifest["skill"]).toBe("plan-design-review");
         expect(manifest).not.toHaveProperty("applies_when");
         expect(manifest).not.toHaveProperty("required_for");
@@ -71,27 +60,33 @@ describe("plan-design-review build contract", () => {
     });
 
     test("the template uses the shared section and host-aware design runtime resolvers", () => {
-        const template = requireText(TEMPLATE);
+        const template = readFileSync(TEMPLATE, "utf8");
         expect(template).toContain("{{SECTION_INDEX:plan-design-review}}");
         expect(template).toContain("{{SECTION:review-sections}}");
+        expect(template.split("{{ANTI_SHORTCUT}}")).toHaveLength(2);
+        expect(template.split("{{PRIOR_LEARNINGS}}")).toHaveLength(2);
+        const learnings = template.indexOf("{{PRIOR_LEARNINGS}}");
+        expect(learnings).toBeGreaterThan(template.indexOf("{{ANTI_SHORTCUT}}"));
+        expect(learnings).toBeLessThan(template.indexOf("{{SECTION_INDEX:plan-design-review}}"));
         for (const token of ["DESIGN_SETUP", "DESIGN_SHOTGUN_LOOP", "DESIGN_OUTSIDE_VOICES"]) {
             expect(template).toContain(`{{${token}}}`);
         }
     });
 
     test("Claude renders a section pointer while Codex receives the section inline", () => {
-        const template = requireText(TEMPLATE);
-        if (!template) {
-            return;
-        }
+        const template = readFileSync(TEMPLATE, "utf8");
         const claude = renderTemplate(template, "plan-design-review", getHostConfig("claude"));
         const codex = renderTemplate(template, "plan-design-review", getHostConfig("codex"));
 
         expect(claude).toContain("/skills/plan-design-review/sections/review-sections.md");
         expect(claude).toMatch(/\*\*STOP\.\*\* Before entering the Phase 1 route[^.]+execute only its Phase 1 route\. Before starting Phase 4 through 6/);
         expect(claude).not.toContain("### Pass 7: Unresolved Design Decisions");
-        for (const body of [requireText(SECTION_GENERATED), codex]) {
-            const route = body.split("**Phase 1:**")[1]!.split("**Phase 4:**")[0]!;
+        for (const body of [readFileSync(SECTION_GENERATED, "utf8"), codex]) {
+            const start = body.indexOf("**Phase 1:**");
+            const end = body.indexOf("**Phase 4:**", start);
+            expect(start).toBeGreaterThan(-1);
+            expect(end).toBeGreaterThan(start);
+            const route = body.slice(start, end);
             expect(route).toMatch(/only \*\*Merge Approved Mockups\*\*.*UI Scope Gate/);
             expect(route).toMatch(/Only a standalone or managed no-UI.*\*\*Publish the Business Plan\*\*.*Skip all other steps/);
         }
@@ -105,15 +100,16 @@ describe("plan-design-review build contract", () => {
     });
 
     test.each(["claude", "codex"])("%s loads the shared anti-shortcut clause before finding decisions", (hostName) => {
-        const text = requireText(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"));
+        const text = readFileSync(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"), "utf8");
         const clause = genAntiShortcut("plan-design-review", hostName);
         expect(text.split(clause)).toHaveLength(2);
-        expect(text.indexOf(clause)).toBeLessThan(text.indexOf(hostName === "claude" ? "**STOP.** Before entering the Phase 1 route" : "## Phase 4: Technical Design Review"));
-        expect(requireText(TEMPLATE).split("{{ANTI_SHORTCUT}}")).toHaveLength(2);
+        const learnings = text.indexOf("_Prior learnings_:");
+        expect(learnings).toBeGreaterThan(text.indexOf(clause));
+        expect(learnings).toBeLessThan(text.indexOf(hostName === "claude" ? "**STOP.** Before entering the Phase 1 route" : "## Phase 4: Technical Design Review"));
     });
 
     test.each(["claude", "codex"])("%s keeps text-only and unavailable reviews on their post-pass text path", (hostName) => {
-        const text = requireText(hostName === "claude" ? SECTION_GENERATED : codexSkillPath("plan-design-review"));
+        const text = readFileSync(hostName === "claude" ? SECTION_GENERATED : codexSkillPath("plan-design-review"), "utf8");
         const start = text.indexOf("### Post-pass Mockup Update");
         const end = text.indexOf("## Phase 5: Finalize and Publish", start);
         expect(start).toBeGreaterThan(-1);
@@ -128,8 +124,8 @@ describe("plan-design-review build contract", () => {
     });
 
     test.each(["claude", "codex"])("%s keeps pending TODOs outside the exit gate and resumes the original Add", (hostName) => {
-        const main = requireText(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"));
-        const section = hostName === "claude" ? requireText(SECTION_GENERATED) : main;
+        const main = readFileSync(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"), "utf8");
+        const section = hostName === "claude" ? readFileSync(SECTION_GENERATED, "utf8") : main;
         const pending = section.indexOf("Pending TODOs are not exit conditions");
         expect(pending).toBeGreaterThan(-1);
         expect(section.indexOf('write-plan-design-review "$PLAN_FILE"', pending)).toBeGreaterThan(pending);
@@ -147,31 +143,40 @@ describe("plan-design-review build contract", () => {
                 mkdirSync(join(root, dir));
             }
             const probe = join(root, "context-probe.ts");
-            writeFileSync(probe, `import {RESOLVERS} from ${JSON.stringify(join(ROOT, "scripts/resolvers/index.ts"))};
-const original = RESOLVERS.PARAX_REVIEW_LOG;
-RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
-    if (ctx.skillName === "plan-design-review") {
-        console.log("SECTION_CONTEXT=" + JSON.stringify(ctx));
-    }
-    return original(ctx, arg);
-};
+            // 同次构建分别记录主模板与分段独有的解析器实参
+            writeFileSync(probe, `/**
+ * @fileoverview 捕获设计评审主模板与分段的构建上下文
+ */
+import {RESOLVERS} from ${JSON.stringify(join(ROOT, "scripts/resolvers/index.ts"))};
+for (const key of ["ANTI_SHORTCUT", "PARAX_REVIEW_LOG"]) {
+    const original = RESOLVERS[key];
+    RESOLVERS[key] = (ctx, arg) => {
+        if (ctx.skillName === "plan-design-review") {
+            console.log(key + "=" + JSON.stringify(ctx));
+        }
+        return original(ctx, arg);
+    };
+}
 `);
             const result = spawnSync("bun", ["--preload", probe, join(ROOT, "scripts/gen-skill-docs.ts"), "--dry-run"], {
                 cwd: ROOT, encoding: "utf8", timeout: 30_000,
                 env: {...process.env, PARAX_HOST: "claude", HOME: join(root, "home"), PARAX_STATE_ROOT: join(root, "state"), TMPDIR: join(root, "tmp")},
             });
-            const contexts = result.stdout.split("\n").filter((line) => line.startsWith("SECTION_CONTEXT=")).map((line) => JSON.parse(line.slice("SECTION_CONTEXT=".length)));
-            expect(contexts).toEqual([{...CONTEXT, binDir: "${PARAX_ROOT}/bin/", model: "claude"}]);
             expect(result.status, result.stderr).toBe(0);
+            const lines = result.stdout.split("\n");
+            const main = lines.filter(line => line.startsWith("ANTI_SHORTCUT=")).map(line => JSON.parse(line.slice("ANTI_SHORTCUT=".length)));
+            const section = lines.filter(line => line.startsWith("PARAX_REVIEW_LOG=")).map(line => JSON.parse(line.slice("PARAX_REVIEW_LOG=".length)));
+            expect(main).toEqual([CONTEXT]);
+            expect(section).toEqual(main);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
     });
 
     test("generated Claude and Codex products carry host-correct image generation instructions", () => {
-        const claude = requireText(GENERATED);
+        const claude = readFileSync(GENERATED, "utf8");
         const codexPath = codexSkillPath("plan-design-review");
-        const codex = requireText(codexPath);
+        const codex = readFileSync(codexPath, "utf8");
         const metadataPath = join(dirname(codexPath), "agents", "openai.yaml");
 
         expect(claude).toContain('parax-agent.ts" --host claude run review --agent "$REVIEW_AGENT"');

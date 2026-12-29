@@ -53,6 +53,16 @@ function step(method: string) {
     return run(["bash", "-eu", "-o", "pipefail", "-c", block]);
 }
 
+/**
+ * 校验命令成功后解析用例回执
+ * @param method 读取或保存用例的函数名
+ */
+function successfulStep(method: string) {
+    const result = step(method);
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+}
+
 beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), "parax-case-artifact-"));
     const home = join(repo, "home");
@@ -68,7 +78,7 @@ beforeEach(() => {
     }
     const allocation = run(["bash", "-eu", "-c", caseReviewBlock(skill, "CASE_INPUT=$(mktemp")]);
     expect(allocation.status, allocation.stderr).toBe(0);
-    input = allocation.stdout.trim().slice("CASE_INPUT=".length);
+    input = allocation.stdout.trimEnd().match(/^CASE_INPUT=(.+)$/)![1]!;
     expect(existsSync(input)).toBe(true);
     plan = publishCasePlan(ROOT, repo, env, "Return the saved value to its caller.", "Reading a saved value of 42 returns 42.");
     revision = cli("plan", ["prepare-revision", plan]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
@@ -111,12 +121,12 @@ test("updates one CASE and its search entry beside a same-key Plan in another pr
     const other = join(dirname(project), "other");
     const sibling = seedPlan(other, basename(plan), planBody(project, plan));
     seedCase(other, sibling, "Other project");
-    expect(step("readPlanCase").stdout.trim()).toBe("null");
-    expect(step("savePlanCase").status).toBe(0);
+    expect(successfulStep("readPlanCase")).toBeNull();
+    expect(successfulStep("savePlanCase")).toEqual({path: plan.replace("parax-plan:", "parax-case:"), body});
     const id = projectRows(project, "SELECT id FROM parax_cases")[0]!.id!;
     const updated = body.replaceAll("42", "27");
     writeFileSync(input, updated);
-    expect(JSON.parse(step("savePlanCase").stdout).body).toBe(updated);
+    expect(successfulStep("savePlanCase").body).toBe(updated);
     expect(projectRows(project, "SELECT id, content FROM parax_cases")).toEqual([{id, content: updated}]);
     expect(projectRows(project, "SELECT source_id, content FROM parax_search_fts WHERE source_table = 'parax_cases'"))
         .toEqual([{source_id: id, content: updated}]);
@@ -131,7 +141,7 @@ test.each([0, 2])("publishes the reviewed CASE, %i current tasks and matching re
     cli("plan", ["publish-revision", plan, revision]);
     revision = cli("plan", ["prepare-revision", plan]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
     const before = planBody(planProject(env, plan), plan);
-    expect(step("readPlanCase").stdout.trim()).toBe("null");
+    expect(successfulStep("readPlanCase")).toBeNull();
     const saved = step("savePlanCase");
     expect(saved.status, saved.stderr).toBe(0);
     const path = plan.replace("parax-plan:", "parax-case:");
@@ -142,16 +152,16 @@ test.each([0, 2])("publishes the reviewed CASE, %i current tasks and matching re
     cli("plan", ["update-base", revision], JSON.stringify({successCriteria: "Reading a saved value of 27 returns 27."}));
     const updated = body.replaceAll("42", "27");
     writeFileSync(input, updated);
-    expect(JSON.parse(step("savePlanCase").stdout)).toEqual({path, body: updated});
-    expect(JSON.parse(step("readPlanCase").stdout)).toEqual({path, body: updated});
+    expect(successfulStep("savePlanCase")).toEqual({path, body: updated});
+    expect(successfulStep("readPlanCase")).toEqual({path, body: updated});
     const current = ["Restore the saved number", "Return the stored number"].slice(0, count).map((title) => ({...task, title, surfacedBy: `plan-case-review — ${title}`}));
     writeFileSync(tasks, JSON.stringify({tasks: current, placeholder: count ? null : "No new tasks from plan-case-review."}));
     cli("plan", ["replace-tasks", revision, tasks]);
     cli("plan", ["publish-revision", plan, revision]);
     const snapshot = JSON.parse(cli("plan", ["read-published", plan]));
-    expect(snapshot.planBase.sections.successCriteria).toContain("27");
+    expect(snapshot.planBase.sections.successCriteria).toBe("Reading a saved value of 27 returns 27.");
     const commit = run(["git", "rev-parse", "HEAD"]).stdout.trim();
-    const phase = cli("phase-tasks", ["publish", "plan-case-review", plan, plan]).slice("PHASE_TASKS_PUBLISHED=".length);
+    const phase = cli("phase-tasks", ["publish", "plan-case-review", plan, plan]).match(/^PHASE_TASKS_PUBLISHED=(.+)$/)![1]!;
     const phaseResult = JSON.parse(cli("phase-tasks", ["read", phase]));
     expect(snapshot.body).not.toContain(task.surfacedBy);
     expect(phaseResult.tasks).toEqual(current.map((row) => ({kind: "task", priority: row.priority, component: row.component, files: row.files, effort_human: row.effortHuman, effort_cc: row.effortCc, title: row.title, source_finding: row.title, verify: row.verify})));
@@ -162,29 +172,40 @@ test.each([0, 2])("publishes the reviewed CASE, %i current tasks and matching re
     cli("plan", ["replace-review-report", reportRevision, rendered.reportPath]);
     cli("plan", ["publish-revision", plan, reportRevision]);
     const final = JSON.parse(cli("plan", ["read-published", plan]));
-    expect(final.body.split("## PARAX REVIEW REPORT")).toHaveLength(2);
-    expect(final.body.split("\n").find((line: string) => line.startsWith("| Plan Case Review |"))).toContain(`[${basename(path)}](<${path}>)`);
+    const reports = final.body.split(/^## PARAX REVIEW REPORT$/m);
+    expect(reports).toHaveLength(2);
+    const caseRows = reports[1].split("\n").filter((line: string) => /^\|\s*Plan Case Review\s*\|/.test(line));
+    expect(caseRows).toHaveLength(1);
+    expect(caseRows[0].match(/\[[^\]]+\]\([^)]+\)/g)).toEqual([`[${basename(path)}](<${path}>)`]);
     expect(cli("case-validate", [plan])).toBe("VALID_CASE");
     expect(projectRows(planProject(env, plan), "SELECT content FROM parax_cases")[0]!.content).toBe(updated);
 });
 
 test("rejects invalid structure or incomplete image coverage before changing a saved CASE", () => {
-    const saved = step("savePlanCase");
-    expect(saved.status, saved.stderr).toBe(0);
-    const {path} = JSON.parse(saved.stdout);
+    const {path, body: saved} = successfulStep("savePlanCase");
+    expect(saved).toBe(body);
     writeFileSync(input, body.replace("Then the caller receives 42", ""));
-    expect(step("savePlanCase").stderr).toContain("Missing Then");
+    const invalid = step("savePlanCase");
+    expect(invalid.status).not.toBe(0);
+    expect(invalid.stderr).toContain("Missing Then");
     expect(projectRows(planProject(env, plan), "SELECT content FROM parax_cases")[0]!.content).toBe(body);
     const image = "/design/reading.png";
     const mockups = join(env.HOME!, ".parax/tmp/mockups.json");
     writeFileSync(mockups, JSON.stringify({mockups: [{screen: "Result", path: image, direction: "Reading", notes: "Display the value"}]}));
     cli("plan", ["replace-mockups", revision, mockups]);
-    writeFileSync(input, body);
-    expect(step("savePlanCase").stderr).toContain(`Approved visual target has no CASE scenario: ${image}`);
+    for (const incomplete of [body, body.replaceAll("42", "27")]) {
+        writeFileSync(input, incomplete);
+        const rejected = step("savePlanCase");
+        expect(rejected.status).not.toBe(0);
+        expect(rejected.stderr).toContain(`Approved visual target has no CASE scenario: ${image}`);
+        expect(projectRows(planProject(env, plan), "SELECT content FROM parax_cases")).toEqual([{content: body}]);
+    }
     const withImage = body.replace("Given", `<!-- parax-visual-target: ${image} -->\nGiven`);
     writeFileSync(input, withImage);
-    expect(JSON.parse(step("savePlanCase").stdout)).toEqual({path, body: withImage});
-    expect(run([process.execPath, join(ROOT, "bin/parax-case-validate.ts"), plan]).stderr).toContain("unknown visual target");
+    expect(successfulStep("savePlanCase")).toEqual({path, body: withImage});
+    const stale = run([process.execPath, join(ROOT, "bin/parax-case-validate.ts"), plan]);
+    expect(stale.status).toBe(2);
+    expect(stale.stderr).toContain("unknown visual target");
     cli("plan", ["publish-revision", plan, revision]);
     expect(cli("case-validate", [plan])).toBe("VALID_CASE");
 });
@@ -193,11 +214,10 @@ test("preserves a legal CRLF body and rejects NUL without changing the CASE", ()
     const crlf = body.replaceAll("\n", "\r\n");
     writeFileSync(input, crlf);
     expect(cli("case-validate", [input])).toBe("VALID_CASE");
-    const saved = step("savePlanCase");
-    expect(saved.status, saved.stderr).toBe(0);
-    const {path} = JSON.parse(saved.stdout);
+    const {path, body: saved} = successfulStep("savePlanCase");
+    expect(saved).toBe(crlf);
     expect(projectRows(planProject(env, plan), "SELECT content FROM parax_cases")[0]!.content).toBe(crlf);
-    expect(JSON.parse(step("readPlanCase").stdout)).toEqual({path, body: crlf});
+    expect(successfulStep("readPlanCase")).toEqual({path, body: crlf});
     writeFileSync(input, crlf + "\0");
     const rejected = step("savePlanCase");
     expect(rejected.status).not.toBe(0);
@@ -221,12 +241,11 @@ test("rejects a working revision as the formal CASE identity", () => {
 });
 
 test("reads a malformed CASE for review and stops on a broken or mismatched report link", () => {
-    const saved = step("savePlanCase");
-    expect(saved.status, saved.stderr).toBe(0);
-    const {path} = JSON.parse(saved.stdout);
+    const {path, body: saved} = successfulStep("savePlanCase");
+    expect(saved).toBe(body);
     seedCase(planProject(env, plan), plan, "unstructured user text\n");
-    expect(JSON.parse(step("readPlanCase").stdout).body).toBe("unstructured user text\n");
-    expect(JSON.parse(step("savePlanCase").stdout).body).toBe(body);
+    expect(successfulStep("readPlanCase").body).toBe("unstructured user text\n");
+    expect(successfulStep("savePlanCase").body).toBe(body);
     const reportFile = join(repo, "review.md");
     /**
      * 核对保存时的用例链接错误

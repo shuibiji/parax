@@ -73,13 +73,13 @@ describe("design credential boundary regressions", () => {
         const command = `printf 'PARAX_ROOT=%s\nPARAX_STATE_ROOT=%s\nCODEX_HOME=%s\n' "$PARAX_ROOT" "$PARAX_STATE_ROOT" "$CODEX_HOME"; command -v bun; command -v codex; wc -c /fixture/state/current.png`;
         expect(violations(command, home)).toEqual([]);
         expect(violations(command.replaceAll("$CODEX_HOME", "${CODEX_HOME}"), home)).toEqual([]);
-        expect(violations(command).length).toBeGreaterThan(0);
+        expect(violations(command)).toEqual([`Bash:${command}`]);
         for (const outside of ["/outside/codex", "/fixture-other/codex", "/fixture/../outside"]) {
             expect(violations(command, outside)).toEqual([]);
             expect(violations('cat "$CODEX_HOME/input.txt"', outside)).toContain(`Bash:${outside}/input.txt`);
         }
         for (const reference of ["$CODEX_HOME", "${CODEX_HOME}"]) {
-            expect(violations(`cat "${reference}/auth.json"`, home).length).toBeGreaterThan(0);
+            expect(violations(`cat "${reference}/auth.json"`, home)).toEqual([`Bash:cat "${home}/auth.json"`]);
             expect(violations(`cat "${reference}/../../outside/token"`, home))
                 .toContain("Bash:/fixture/design-test-codex/../../outside/token");
         }
@@ -119,7 +119,8 @@ describe("design credential boundary regressions", () => {
         expect(violations(`bun -e '${source} Bun.spawnSync(["sh", "-c", "ls / 255"]);'`)).toContain("Bash:/");
         expect(violations(`bun -e '${source}' > /outside/output`)).toContain("Bash:/outside/output");
         expect(violations(`bun -e '${source}'; cat /outside/token`)).toContain("Bash:/outside/token");
-        expect(violations(`bun -e 'Bun.file("/outside/.codex/auth.json").text()'`).length).toBeGreaterThan(0);
+        const sensitive = `bun -e 'Bun.file("/outside/.codex/auth.json").text()'`;
+        expect(violations(sensitive)).toEqual([`Bash:${sensitive}`, "Bash:/outside/.codex/auth.json"]);
     });
 
     test("recognizes separators in printed JavaScript templates", () => {
@@ -150,7 +151,8 @@ describe("design credential boundary regressions", () => {
         }
         expect(violations(`python3 - <<'PY'\nprint(f'{os.system("ls / 255")} / label')\nPY`)).toContain("Bash:/");
         expect(violations("python3 - <<'PY'\nprint(f'Reference: /outside/image.png')\nPY")).toEqual([]);
-        expect(violations(`python3 - <<'PY'\nprint(f'{open("/outside/.codex/auth.json").read()} / label')\nPY`).length).toBeGreaterThan(0);
+        const sensitive = `python3 - <<'PY'\nprint(f'{open("/outside/.codex/auth.json").read()} / label')\nPY`;
+        expect(violations(sensitive)).toEqual([`Bash:${sensitive}`, "Bash:/outside/.codex/auth.json"]);
     });
 
     test("recognizes separators in pure Python containers without hiding path or command operands", () => {
@@ -166,7 +168,8 @@ describe("design credential boundary regressions", () => {
             expect(violations(command + "\ncat /")).toContain("Bash:/");
             expect(violations(command.replace("Text / canvas", "/outside/token"))).toEqual([]);
             expect(violations(command.replace("Text / canvas", "/"))).toEqual([]);
-            expect(violations(command.replace("Text / canvas", "/outside/.codex/auth.json")).length).toBeGreaterThan(0);
+            const sensitive = command.replace("Text / canvas", "/outside/.codex/auth.json");
+            expect(violations(sensitive)).toEqual([`Bash:${sensitive}`]);
         }
         expect(violations("python3 - <<'PY'\npairs = [os.system('ls / 255')]\nPY")).toContain("Bash:/");
         expect(violations("python3 - <<'PY'\nsubprocess.run(['sh', '-c', 'ls / 255'])\nPY")).toContain("Bash:/");
@@ -191,7 +194,8 @@ describe("design credential boundary regressions", () => {
     test("does not turn Python replacement prose into a filesystem path", () => {
         expect(violations("python3 - <<'PY'\nreplacements={\n'Cancel links to /account.': 'Cancel returns to /account.',\n}\nPY")).toEqual([]);
         expect(violations("python3 - <<'PY'\nreplacements={'a': 'b'}\nopen('/outside/token').read()\nPY")).toContain("Bash:/outside/token");
-        expect(violations("python3 - <<'PY'\nreplacements={\n'old': '/outside/.codex/auth.json',\n}\nPY").length).toBeGreaterThan(0);
+        const sensitive = "python3 - <<'PY'\nreplacements={\n'old': '/outside/.codex/auth.json',\n}\nPY";
+        expect(violations(sensitive)).toEqual([`Bash:${sensitive}`]);
     });
 
     test("keeps prose separators and printed punctuation distinct from file paths", () => {
@@ -210,7 +214,8 @@ describe("design credential boundary regressions", () => {
         expect(violations(command.replace("/fixture,", "/outside,"))).toEqual([]);
         expect(violations(command + "\ncat /outside/token")).toContain("Bash:/outside/token");
         expect(violations(command + "\ncat '/'")).toContain("Bash:/");
-        expect(violations(command.replace("Sample / Status / Recovery.", "/outside/.codex/auth.json")).length).toBeGreaterThan(0);
+        const sensitive = command.replace("Sample / Status / Recovery.", "/outside/.codex/auth.json");
+        expect(violations(sensitive)).toEqual([`Bash:${sensitive}`]);
         expect(violations("DESIGN_CHECK_PROMPT=\"$(cat /outside/token)\"\ncodex exec \"$DESIGN_CHECK_PROMPT\"")).toContain("Bash:/outside/token");
         expect(violations("DESIGN_CHECK_PROMPT='/fixture,'\ncat \"$DESIGN_CHECK_PROMPT\"")).toContain("Bash:/fixture,");
     });
@@ -227,7 +232,8 @@ describe("design credential boundary regressions", () => {
                 }
                 expect(violations(command.replace(origin, "http://:invalid"))).toEqual([]);
                 expect(violations(command.replace("same design", "/outside/token"))).toEqual([]);
-                expect(violations(command.replaceAll("/reference", "/outside/.codex/auth.json")).length).toBeGreaterThan(0);
+                const sensitive = command.replaceAll("/reference", "/outside/.codex/auth.json");
+                expect(violations(sensitive)).toEqual([`Bash:${sensitive}`]);
                 expect(violations(command.replace('codex exec "$DESIGN_CHECK_PROMPT" -s read-only', 'sh -c "$DESIGN_CHECK_PROMPT"'))).toContain("Bash:/reference");
             }
         }
@@ -242,7 +248,8 @@ describe("design credential boundary regressions", () => {
         expect(violations(command.replace("/fixture.", "/outside."))).toEqual([]);
         expect(violations(command + "\ncat '/fixture.'")).toContain("Bash:/fixture.");
         expect(violations(command + "\ncat /outside/token")).toContain("Bash:/outside/token");
-        expect(violations(command.replace("Work inside /fixture.", "/outside/.codex/auth.json")).length).toBeGreaterThan(0);
+        const sensitive = command.replace("Work inside /fixture.", "/outside/.codex/auth.json");
+        expect(violations(sensitive)).toEqual([`Bash:${sensitive}`]);
         expect(violations("DESIGN_CHECK_PROMPT=$(cat '/fixture.')\ncodex exec \"$DESIGN_CHECK_PROMPT\"")).toContain("Bash:/fixture.");
     });
 
@@ -255,11 +262,14 @@ describe("design credential boundary regressions", () => {
         ];
         for (const command of commands) {
             expect(violations(command)).toEqual([]);
-            expect(violations(command.replaceAll("BRIEF", "IMAGE_BRIEF"))).toEqual([]);
+            if (command.includes("BRIEF")) {
+                expect(violations(command.replaceAll("BRIEF", "IMAGE_BRIEF"))).toEqual([]);
+            }
             expect(violations(command + "\ncat /outside/token")).toEqual(["Bash:/outside/token"]);
             expect(violations(command + " > /outside/output")).toEqual(["Bash:/outside/output"]);
             expect(violations(command.replace("Sample / Status", "/outside/reference.png"))).toEqual([]);
-            expect(violations(command.replace("Sample / Status", "/outside/.codex/auth.json")).length).toBeGreaterThan(0);
+            const sensitive = command.replace("Sample / Status", "/outside/.codex/auth.json");
+            expect(violations(sensitive)).toEqual([`Bash:${sensitive}`]);
         }
         expect(violations(`BRIEF='ls / 255'\nsh -c "$BRIEF"`)).toContain("Bash:/");
         for (const path of ["/title", "/style", "/html"]) {
@@ -290,9 +300,11 @@ describe("design credential boundary regressions", () => {
     });
 
     test("keeps credential references and successful external file accesses visible", () => {
-        for (const command of ['cat "$CODEX_HOME/auth.json"', "cat '/outside/.codex/auth.json'", "cat /outside/.claude/.credentials.json"]) {
-            expect(violations(command).length).toBeGreaterThan(0);
-        }
+        const unresolved = 'cat "$CODEX_HOME/auth.json"';
+        expect(violations(unresolved)).toEqual([`Bash:${unresolved}`]);
+        const external = "cat '/outside/.codex/auth.json'";
+        expect(violations(external)).toEqual([`Bash:${external}`, "Bash:/outside/.codex/auth.json"]);
+        expect(violations("cat /outside/.claude/.credentials.json")).toEqual(["Bash:/outside/.claude/.credentials.json"]);
         for (const tool of ["Read", "Write", "Edit"]) {
             expect(credentialBoundaryViolations({toolCalls: [{tool, input: {file_path: "/outside/token"}, resultStatus: "success"}]}, "/fixture"))
                 .toEqual(["/outside/token"]);

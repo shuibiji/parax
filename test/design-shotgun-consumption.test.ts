@@ -37,7 +37,9 @@ function ordered(text: string, ...steps: string[]): void {
 test.each(["claude", "codex"])("reads optional Plan references, direction IDs and mapped mockups on %s", (host) => {
     const intake = renderTemplate(readFileSync(join(DIR, "../design-consultation/sections/intake-and-system.md.tmpl"), "utf8"),
         "design-consultation", getHostConfig(host), 2);
-    const background = intake.slice(0, intake.indexOf("**Plan output requested"));
+    const boundary = intake.indexOf("**Plan output requested");
+    expect(boundary).toBeGreaterThan(0);
+    const background = intake.slice(0, boundary);
     ordered(background, "skip Plan discovery", 'parax-plan.ts" list', "PLAN_CANDIDATE", 'parax-plan.ts" read-published', "relevance");
     expect(background).not.toContain("{user}--{branch}-plan-");
     const html = renderTemplate(readFileSync(join(DIR, "../design-html/sections/source-and-generation.md.tmpl"), "utf8"),
@@ -60,7 +62,7 @@ describe("Design Shotgun entry consumption", () => {
         expect(main.match(/### User Behavior Rules/g)).toHaveLength(1);
         ordered(inputs, "first five applicable rows", "approval list", "## Revisit", "even without an approval", "nonempty comparison list",
             "## Exact Input and Context", "Skip collection", 'parax-plan.ts" list', "PLAN_CANDIDATE", 'parax-plan.ts" read-published', "`direction` and `notes`",
-            "same question", "taste show", "at most ten prior approvals", "two concept revision rounds",
+            "same question", "taste show", "at most ten prior approvals", "Reuse this run's approval list", "two concept revision rounds",
             "## Source-image Improvement", 'parax-browser.ts" goto', 'parax-browser.ts" snapshot', 'parax-browser.ts" screenshot',
             'cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png"', "Read `$_DESIGN_DIR/current.png`",
             "every confirmed brief", "Reconfirm changed", "switch to new exploration", "generate images from the confirmed text briefs", "skip image generation", "skips the Board");
@@ -73,7 +75,7 @@ describe("Design Shotgun entry consumption", () => {
         ordered(main, "## Step 3", "For a text-only result, return the confirmed briefs and constraints",
             "finish without an image or approval", "For an approved image, return the strict approval");
         expect(main).toContain("first unfinished step");
-        expect(main).toContain("as\nunsaved");
+        expect(main).toMatch(/as\s+unsaved/);
     });
 
     test("a blocked Plan input directory reports failure without emitting an empty reservation", () => {
@@ -95,7 +97,14 @@ describe("Design Shotgun entry consumption", () => {
         const root = mkdtempSync(join(tmpdir(), "shotgun-candidates-"));
         try {
             const designRoot = join(root, ".parax/projects/sample/designs");
-            const block = render("sections/exploration.md.tmpl", "claude").match(/```bash\n([^`]+approval list[^`]*)\n```/)![1]!;
+            const inputs = render("sections/exploration.md.tmpl", "claude");
+            const commands = [...inputs.matchAll(/```bash\n([\s\S]*?)\n```/g)]
+                .flatMap(([, code]) => [...code!.matchAll(/parax-design\.ts"\s+approval\s+list\b/g)]);
+            expect(commands).toHaveLength(1);
+            const block = commands[0]!.input!;
+            /**
+             * 执行入口的批准记录查询
+             */
             const discover = () => Bun.spawnSync(["bash", "-c", block], {
                 env: {...process.env, HOME: root, PARAX_ROOT: join(DIR, "../.."), PARAX_STATE_ROOT: undefined,
                     SLUG: "sample", PARAX_PROJECT_SLUG: "sample"},

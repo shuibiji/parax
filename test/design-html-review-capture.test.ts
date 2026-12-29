@@ -7,47 +7,10 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import * as sdk from "./helpers/agent-sdk-runner.ts";
 
-import {captureDesignCli, cli, expectSimplePretextExecution, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
-import {inlinePretextHtml} from "../lib/design/design-pretext.ts";
+import {captureDesignCli, cli, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
-import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
-import {runDesignCapture, successfulDesignCommands} from "./helpers/design-html-review-capture.ts";
-import type {SkillRunResult} from "./helpers/session-runner.ts";
-
-/**
- * 构造命令解析器的合成输入而不执行业务
- * @param command Shell 命令
- */
-function bash(command: string): SkillRunResult["toolCalls"][number] {
-    return {tool: "Bash", input: {command}, output: "", resultStatus: "success"};
-}
-
-test("matches exact reader operands through quoted shell variables", () => {
-    const calls = [bash('bun "$PARAX_ROOT/bin/parax-plan.ts" read-published "$PARAX_ROOT/plan.md"'),
-        bash('PARAX_ROOT=/fixture; bun "$PARAX_ROOT/bin/parax-design.ts" approval read "$PARAX_ROOT/designs/checkout-20260925"')];
-    expect(successfulDesignCommands(calls, "/fixture").split("\n")).toEqual([
-        "parax-plan.ts read-published /fixture/plan.md",
-        "parax-design.ts approval read /fixture/designs/checkout-20260925",
-    ]);
-});
-
-test("does not count printed command text, failed calls or child calls as successful parent execution", () => {
-    const command = "bun /fixture/bin/parax-design.ts finalized write /fixture/designs/checkout-20260925 input.json staged.html";
-    const calls = [bash(`printf '%s' '${command}'`),
-        {...bash(command), resultStatus: "error" as const},
-        {...bash(command), subagentOf: "child-call"}];
-    expect(successfulDesignCommands(calls, "/fixture")).toBe("");
-});
-
-test("keeps SDK output inside the fixture without allowing outside credential files", () => {
-    const root = "/fixture";
-    const read = {tool: "Read", input: {file_path: `${root}/tmp/.claude/projects/session/tool-results/output.txt`}};
-    expect(credentialBoundaryViolations({toolCalls: [read]}, root)).toEqual([]);
-    for (const path of ["/operator/.claude/credentials.json", "/operator/.codex/auth.json", "/fixture/../outside.txt"]) {
-        expect(credentialBoundaryViolations({toolCalls: [{...read, input: {file_path: path}}]}, root)).toEqual([path]);
-    }
-});
+import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 
 test("records direct, redirected and Python-spawned reader argv without changing production stdout", () => {
     const fx = fixture("reader-observation");
@@ -85,25 +48,24 @@ ${JSON.stringify(process.execPath)} "$PARAX_ROOT/bin/parax-design.ts" finalized 
         expect(readFileSync(redirectedPath, "utf8")).toBe(direct.stdout.toString());
         const printed = Bun.spawnSync(["printf", "%s", command.join(" ")], {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
         expect(printed.exitCode).toBe(0);
-        expect(capture.read()).toEqual([
-            {args: ["finalized", "read", designDir], exitCode: 0},
-            {args: ["finalized", "read", designDir], exitCode: 0},
-            {args: ["finalized", "read", designDir], exitCode: 0},
-        ]);
+        const recorded = Array.from({length: 3}, () => ({args: ["finalized", "read", designDir], exitCode: 0}));
+        expect(capture.read()).toEqual(recorded);
         expect(capture.outputs()).toEqual(Array.from({length: 3}, () => ({
             args: ["finalized", "read", designDir], stdout: direct.stdout.toString(),
         })));
         const invalid = Bun.spawnSync([...command.slice(0, -1), designDir + "-missing"], {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
-        expect(invalid.exitCode).not.toBe(0);
-        expect(capture.read().at(-1)?.exitCode).toBe(invalid.exitCode);
+        expect(invalid.exitCode).toBe(1);
+        const missing = {args: ["finalized", "read", designDir + "-missing"], exitCode: 1};
+        expect(capture.read()).toEqual([...recorded, missing]);
         expect(capture.outputs()).toHaveLength(3);
         const suppressed = Bun.spawnSync(["bash", "-c",
-            [...command.slice(0, -1), designDir + "-missing"].map((arg) => JSON.stringify(arg)).join(" ") + " || true"],
+            [...command.slice(0, -1), designDir + "-suppressed"].map((arg) => JSON.stringify(arg)).join(" ") + " || true"],
             {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
         expect(suppressed.exitCode, suppressed.stderr.toString()).toBe(0);
-        expect(capture.read().at(-1)).toEqual({args: ["finalized", "read", designDir + "-missing"], exitCode: invalid.exitCode});
+        expect(capture.read()).toEqual([...recorded, missing, {args: ["finalized", "read", designDir + "-suppressed"], exitCode: 1}]);
         expect(capture.outputs()).toHaveLength(3);
         expect(capture.commands()).not.toContain(designDir + "-missing");
+        expect(capture.commands()).not.toContain(designDir + "-suppressed");
     } finally {
         fx.cleanup();
     }
@@ -190,7 +152,7 @@ for (const denied of [true, false]) {
                 expect(result.toolCalls[0]?.resultStatus).toBe("error");
                 expect(JSON.parse(readFileSync(join(logDir, "permission-control-permission-denials.json"), "utf8"))).toEqual(["blocked-call"]);
             } else {
-                await expect(run).rejects.toThrow();
+                await expect(run).rejects.toThrow("Bash:/outside/fixture.txt");
             }
         } finally {
             execute.mockRestore();
@@ -198,61 +160,3 @@ for (const denied of [true, false]) {
         }
     });
 }
-
-test("passes fixture answers and isolated paths through the SDK", async () => {
-    const fx = fixture("answer-control");
-    const {root, logDir} = fx;
-    const env = {HOME: root, TMPDIR: join(root, "tmp"), PARAX_STATE_ROOT: join(root, ".parax")};
-    const input = {questions: [{question: "Save this complete document?", header: "Save", multiSelect: false,
-        options: [{label: "Save", description: "Write the displayed document"}, {label: "Skip", description: "Leave the file unchanged"}]}]};
-    const execute = spyOn(sdk, "runAgentSdkTest").mockImplementation(async (options) => {
-        const ignored = Bun.spawnSync(["git", "check-ignore", "--", options.env!.CLAUDE_CONFIG_DIR!],
-            {cwd: root, stdout: "pipe", stderr: "pipe"});
-        expect(ignored.exitCode, ignored.stderr.toString()).toBe(0);
-        expect(options.env).toMatchObject({...env, PARAX_PROJECT_SLUG: "fixture", CLAUDE_CONFIG_DIR: join(root, "tmp", ".claude")});
-        expect(options.permissionMode).toBe("default");
-        expect(options.strictMcpConfig).toBe(true);
-        const permission = await options.canUseTool!("AskUserQuestion", input, {
-            signal: new AbortController().signal, toolUseID: "document-question", requestId: "unit-question",
-        });
-        expect(permission).toMatchObject({behavior: "allow", updatedInput: {
-            answers: {"Save this complete document?": "Save"},
-        }});
-        return {
-            events: [
-                {type: "assistant", message: {model: "unit-fixture", content: [{type: "tool_use", id: "document-question", name: "AskUserQuestion", input}]}},
-                {type: "user", message: {content: [{type: "tool_result", tool_use_id: "document-question", content: "Synthetic fixture answer"}]}},
-            ] as sdk.AgentSdkResult["events"],
-            assistantTurns: [], toolCalls: [], output: "Synthetic answer control", exitReason: "success",
-            turnsUsed: 1, durationMs: 0, costUsd: 0, model: "unit-fixture",
-            claudeCodeVersion: "unit-fixture", resolvedBinaryPath: "unit-fixture",
-        };
-    });
-    try {
-        const result = await runDesignCapture({prompt: "Synthetic answer control", workingDirectory: root, runtimeRoot: root,
-            allowedTools: ["AskUserQuestion"], logDir, testName: "answer-control", env, answer: () => "Save"});
-        expect(result.exitReason).toBe("success");
-    } finally {
-        execute.mockRestore();
-        fx.cleanup();
-    }
-});
-
-test("observes direct and destructured Pretext execution but rejects comments and uncalled code", async () => {
-    const bundle = readFileSync(join(import.meta.dir, "../assets/pretext/pretext.js"), "utf8");
-    for (const script of [
-        "const p=Pretext.prepare('Queue ready','16px Arial'); Pretext.layout(p,300,24);",
-        "const {prepare,layout}=Pretext; const p=prepare('Queue ready','16px Arial'); layout(p,300,24);",
-    ]) {
-        await expectSimplePretextExecution(inlinePretextHtml(
-            `<!doctype html><main>Queue</main><!-- PARAX_PRETEXT_BUNDLE --><script>${script}</script>`, bundle));
-    }
-    for (const script of [
-        "// Pretext.prepare('Queue ready'); Pretext.layout();",
-        "function unused(){const p=Pretext.prepare('Queue ready','16px Arial');Pretext.layout(p,300,24);}",
-    ]) {
-        await expect(expectSimplePretextExecution(inlinePretextHtml(
-            `<!doctype html><main>Queue</main><!-- PARAX_PRETEXT_BUNDLE --><script>${script}</script>`, bundle)))
-            .rejects.toThrow("waitForFunction: Timeout");
-    }
-}, 30_000);

@@ -118,7 +118,7 @@ describe("design run artifacts", () => {
             regenerated: true as const,
             regenerateAction: "more_like_C",
             boardId,
-            publishedAt: "2026-08-22T12:50:00.000Z",
+            publishedAt: "2026-08-22T12:34:56.000Z",
         };
         expect(readDesignFeedback(designDir, boardId)).toBeNull();
         const sibling = join(root, "projects/other/designs/dashboard-20260822");
@@ -257,7 +257,7 @@ describe("design run artifacts", () => {
             regenerated: true as const,
             regenerateAction: "different",
             boardId,
-            publishedAt: "2026-08-22T12:50:00.000Z",
+            publishedAt: "2026-08-22T12:34:56.000Z",
         };
         const invalid = [{boardId: "board-one"}, {publishedAt: "not-a-date"}];
         for (const patch of invalid) {

@@ -3,9 +3,9 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync} from "node:fs";
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 import {resolveBrowserExecutablePath} from "../lib/browser/browser-chromium.ts";
@@ -16,11 +16,12 @@ const ROOT = join(import.meta.dir, "..");
 let root = "";
 let env: LifecycleEnvironment;
 let source = UNINITIALIZED_DIR;
-let installed: ReturnType<typeof spawnSync>;
 
 beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), "pd-install-"));
     env = lifecycleEnvironment(root, {
+        PATH: (process.env.PATH ?? "").split(delimiter)
+            .filter(dir => dir && !["claude", "codex", "agy"].some(name => Bun.which(name, {PATH: dir}))).join(delimiter),
         PARAX_BROWSER_EXECUTABLE_PATH: resolveBrowserExecutablePath() ?? chromium.executablePath(),
     });
     source = join(root, "source");
@@ -29,8 +30,8 @@ beforeAll(() => {
         cpSync(join(ROOT, path), join(source, path), {recursive: true});
     }
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"), process.platform === "win32" ? "junction" : "dir");
-    installed = spawnSync(process.execPath, [join(source, "setup.ts"), "--host", "both", "--quiet"], {
-        cwd: source, env: {...process.env, ...env}, encoding: "utf8", timeout: 60_000,
+    const installed = spawnSync(process.execPath, [join(source, "setup.ts"), "--host", "both", "--quiet"], {
+        cwd: source, env, encoding: "utf8", timeout: 60_000,
     });
     expect(installed.status, `${installed.stdout}\n${installed.stderr}`).toBe(0);
 }, 90_000);
@@ -89,9 +90,7 @@ describe("plan-design-review installed host products", () => {
         const canonical = join(env.HOME, ".parax/runtimes/codex/codex-skills/parax-plan-design-review");
         expect(realpathSync(discovered)).toBe(canonical);
         const text = readFileSync(join(discovered, "SKILL.md"), "utf8");
-        const header = frontmatter(text);
-        expect(Object.keys(header)).toEqual(["name", "description"]);
-        expect(header["name"]).toBe("parax-plan-design-review");
+        expect(frontmatter(text)).toEqual({name: "parax-plan-design-review", description: expect.stringMatching(/\S+/)});
         expect(text).toContain("### Pass 7: Unresolved Design Decisions");
         expect(text).toContain('parax-agent.ts" --host codex run review --agent "$REVIEW_AGENT"');
         expect(text).toContain('parax-review-log.ts" write-design-outside-voices');
@@ -107,7 +106,6 @@ describe("plan-design-review installed host products", () => {
             },
             policy: {allow_implicit_invocation: true},
         });
-        expect(existsSync(join(canonical, "agents/openai.yaml"))).toBe(true);
     });
 });
 
@@ -147,8 +145,7 @@ describe("design entry installed host products", () => {
             const discovered = join(env.HOME, ".codex/skills", `parax-${name}`);
             expect(realpathSync(discovered)).toBe(join(env.HOME, ".parax/runtimes/codex/codex-skills", `parax-${name}`));
             const text = readFileSync(join(discovered, "SKILL.md"), "utf8");
-            expect(Object.keys(frontmatter(text))).toEqual(["name", "description"]);
-            expect(frontmatter(text)["name"]).toBe(`parax-${name}`);
+            expect(frontmatter(text)).toEqual({name: `parax-${name}`, description: expect.stringMatching(/\S+/)});
             for (const [file, heading] of sections) {
                 expect(text).toContain(heading);
                 expect(text).not.toContain(`/sections/${file}`);

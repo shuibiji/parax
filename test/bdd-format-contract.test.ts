@@ -66,118 +66,14 @@ for (const {host, self, command, text} of DOCUMENTS) {
             expect(prose).toContain(`recommend \`${command}\`, then stop`);
             expect(prose).toContain("Reply only with that explanation and recommendation");
         });
-
-        test("keeps preparation and review consumption separate from case publication", () => {
-            expect(prose).toContain("reads this entire document before preparing scenarios");
-            expect(prose).toContain("continues applying these rules during the complete behavior review");
-            expect(prose).toContain("Plan Case Review owns Plan selection, requirement decisions, complete coverage, CASE storage");
-            expect(prose).toContain("image associations, readback, review records, and publication");
-            expect(prose).toContain("optional review of an existing CASE");
-            expect(prose).toContain("reports findings by default and edits that CASE only with permission");
-        });
-
-        test("preserves both abstraction levels and their interaction exceptions", () => {
-            expect(prose).toContain("Contract / function level");
-            expect(prose).toContain("Steps name the function and its inputs/outputs directly");
-            expect(prose).toContain("Feature / acceptance level");
-            expect(prose).toContain("unless the interaction path or technical boundary is the required behavior");
-        });
-
-        test("splits multiple behaviors rather than every title containing a conjunction", () => {
-            expect(prose).toContain("Split a title when it joins multiple behaviors");
-            expect(prose).toContain("no scenario depends on another's leftover state");
-        });
-
-        test("keeps delivery constraints in the Plan rather than inventing behavior scenarios", () => {
-            for (const term of ["changed-file lists", "file boundaries", "commit shape", "review/release workflow", "build/lint/typecheck"]) {
-                expect(prose).toContain(term);
-            }
-            expect(prose).toContain("Keep them in the plan for code review");
-        });
-
-        test("preserves step intent, language, data, activation, and vocabulary rules", () => {
-            for (const term of [
-                "Single-line, behavior-focused title", "Declarative over imperative", "Minimal but sufficient",
-                "Given/When/Then = Arrange/Act/Assert", "Then is a verifiable terminal state",
-                "Third person, present tense", "Use `And` to continue a phase", "`But` sparingly",
-                "Double quotes for string parameters", "doc string", "No hedging words",
-                "config.key=value", "Always active", "One stable vocabulary", "kebab-case headers",
-                "< 10 steps", "one screen",
-            ]) {
-                expect(prose, term).toContain(term);
-            }
-        });
-
-        test("separates alternative branches from useful input variations", () => {
-            expect(prose).toContain("Different branches need separate scenarios");
-            expect(prose).toContain("same-behavior input variations follow the Outline rules below");
-            expect(prose).toContain("ONLY when the **same behavior** needs multiple input variations");
-            expect(prose).toContain("Use a plain scenario when one example is enough");
-        });
-
-        test("allows deliberately invalid test data and points the checklist to the rule", () => {
-            expect(prose).toContain("unless the scenario is specifically about generic, invalid, or nonsensical input");
-            expect(prose).toContain("Data follows the **Concrete, realistic data** rule");
-        });
-
-        test("asserts agreed error returns or exceptions without inventing details", () => {
-            expect(prose).toContain("check the agreed error return value or structure");
-            expect(prose).toContain("If the contract throws, check the agreed exception type and message");
-            expect(prose).toContain("Do not invent unspecified error details");
-            expect(prose).toContain("assert the user-visible error, rejection, or other observable result");
-            expect(prose).toContain("Error outcomes follow **Error paths**");
-        });
-
-        test("returns undecided behavior to the caller without blocking confirmed requirements", () => {
-            expect(prose).toContain("Report any missing decision to the calling review");
-            expect(prose).toContain("Do not guess a `Then`");
-            expect(prose).toContain("Continue with confirmed requirements without reopening their decisions");
-            expect(prose).toContain("do not prove implementation or passing tests");
-        });
-
-        test("retains the writing-rule attribution", () => {
-            expect(prose).toContain("Automation Panda");
-            expect(prose).toContain("Gherkin Guidelines");
-            expect(prose).toContain("MIT");
-        });
     });
 
     describe(`${host} BDD body format`, () => {
         const body = bodyFormat(text);
 
-        test("requires contiguous flat scenarios with one ordered Given When Then sequence", () => {
-            expect(body).toContain("FLAT sequence of `### S<n>: <title>` scenario blocks");
-            expect(body).toContain("numbered contiguously from `S1`");
-            expect(body).toContain("exactly one `Given`, one `When`, and one `Then` in strict order");
-            expect(body).toContain("no content before the first scenario");
-            expect(body).toContain("no `##` grouping or review-record subsection");
-        });
-
-        test("preserves user language and keeps examples inside their scenario", () => {
-            expect(body).toContain("Keep the fixed scenario identifiers and Given/When/Then keywords in English");
-            expect(body).toContain("Write scenario titles and semantic steps in the user's language");
-            expect(body).toContain("preserving user-provided text unless translation or rewriting was requested");
-            expect(body).toContain("And, But, data tables, doc strings, and same-behavior Examples remain within their scenario");
-            expect(body).toContain("Markdown fences and doc strings do not count as real scenarios or coverage");
-            expect(body).toContain("not a permanent identity across runs");
-        });
-
-        test("distinguishes revision saves from downstream validation and checks applicable coverage", () => {
-            expect(body).toContain("`savePlanCase` calls `checkPlanCaseBody`");
-            expect(body).toContain("all images approved in that revision");
-            expect(body).toContain("Plan Eng Review, Review and Autoplan");
-            expect(body).toContain("`readPlanCase` and `checkPlanCaseBody` directly with the working snapshot");
-            expect(body).toContain("Case Review and other CLI consumers use");
+        test("uses the host runtime for CASE validation", () => {
             const runtime = host === "codex" ? "${PARAX_ROOT:-$HOME/.parax/runtimes/codex}" : "${PARAX_ROOT}";
             expect(body).toContain(`bun "${runtime}/bin/parax-case-validate.ts" <plan-or-case-body.md>`);
-            expect(body).toContain("A formal `parax-plan://<slug>/<plan_key>` input checks its stored CASE against all approved images");
-            expect(body).toContain("a body input checks structure and the markers themselves");
-            expect(body).toContain("Semantic quality remains LLM-judged");
-            for (const category of ["happy-path", "boundary", "failure", "invalid-input"]) {
-                expect(body).toContain(category);
-            }
-            expect(body).toContain("where applicable to confirmed requirements");
-            expect(body).toContain("not mandatory group headings");
         });
 
         test.each(["runtime", "runtime with spaces"])("executes validation from %s", (directory) => {
@@ -270,17 +166,22 @@ Examples:
 
     test("rejects second-level grouping before the scenarios", () => {
         const body = "## Group A\n### S1: x\nGiven a\nWhen b\nThen c\n";
-        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
+        expect(checkCaseShape(body)).toEqual([
+            {block: null, problem: "Unexpected `##` group; the case contract requires a flat sequence: ## Group A"},
+            {block: null, problem: "CASE body must start with the first scenario block"},
+        ]);
     });
 
     test("rejects out-of-order stages within a block", () => {
         const problems = checkCaseShape("### S1: x\nThen c\nGiven a\nWhen b\n");
-        expect(problems.some((problem) => problem.problem.includes("out of order"))).toBe(true);
+        expect(problems).toEqual([{block: "### S1: x", problem: "Given / When / Then out of order: Then → Given → When"}]);
     });
 
     test("rejects files without scenario blocks", () => {
-        expect(checkCaseShape("# Title\n\nSome prose.\n").some((problem) => problem.problem.includes("No `### S<n>:` scenario blocks found")))
-            .toBe(true);
+        expect(checkCaseShape("# Title\n\nSome prose.\n")).toEqual([
+            {block: null, problem: "Unexpected `#` group; the case contract requires a flat sequence: # Title"},
+            {block: null, problem: "No `### S<n>:` scenario blocks found"},
+        ]);
     });
 
     test("ignores headings inside Markdown fences", () => {
@@ -307,13 +208,17 @@ Examples:
 
     test("rejects an Independent Review Evidence subsection between scenarios", () => {
         const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n### S2: y\nGiven d\nWhen e\nThen f\n";
-        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
+        expect(checkCaseShape(body)).toEqual([
+            {block: null, problem: "Unexpected `##` group; the case contract requires a flat sequence: ## Independent Review Evidence"},
+        ]);
     });
 
     test.each(["#", "##", "####"])("does not let a %s review record complete an incomplete scenario", (level) => {
         const body = `### S1: Only Given and When\nGiven a\nWhen b\n\n${level} Independent Review Evidence\n\nThen this is a review note\n`;
         const problems = checkCaseShape(body);
-        expect(problems).toContainEqual({block: null, problem: expect.stringContaining(`Unexpected \`${level}\` group`)});
-        expect(problems).toContainEqual({block: "### S1: Only Given and When", problem: "Missing Then"});
+        expect(problems).toEqual([
+            {block: null, problem: `Unexpected \`${level}\` group; the case contract requires a flat sequence: ${level} Independent Review Evidence`},
+            {block: "### S1: Only Given and When", problem: "Missing Then"},
+        ]);
     });
 });

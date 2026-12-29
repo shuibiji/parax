@@ -363,6 +363,9 @@ describe("design system artifact", () => {
         const designDir = approvedDirectory(fx.stateRoot);
         const options = {target: fx.target, input: systemInput("Checked Project"), approvalRunDir: designDir};
         const project = join(fx.stateRoot, "projects/owner-repo");
+        /**
+         * 读取批准记录的原始元数据
+         */
         const stored = () => projectRows(project, "SELECT meta_json FROM parax_designs WHERE kind = 'approval'")[0]!.meta_json as string;
         const approval = stored();
         projectRows(project, "UPDATE parax_designs SET meta_json = ? WHERE kind = 'approval'", "{}\n");
@@ -397,17 +400,14 @@ describe("design system artifact", () => {
             approvalRunDir: runDir,
         });
         expect(updated.changed).toBe(true);
-        const after = readFileSync(fx.target, "utf8");
-        expect(after).toContain("| 2026-08-24 | Initial system | Approved consultation direction |");
-        expect(after).toContain("| 2026-08-28 | Primary color | Approved the blue primary palette |");
+        const primary = "| 2026-08-28 | Primary color | Approved the blue primary palette |\n";
+        expect(readFileSync(fx.target, "utf8")).toBe(system("Structured Project", "#1D4ED8") + primary);
         expect(writeDesignSystemInput({
             target: fx.target,
             input: systemInput("Structured Project", "#7C3AED", updatedInput.decision),
             approvalRunDir: runDir,
         })).toMatchObject({changed: true});
-        const repeated = readFileSync(fx.target, "utf8");
-        expect(repeated).toContain("#7C3AED");
-        expect(repeated.split("| 2026-08-28 | Primary color | Approved the blue primary palette |").length - 1).toBe(2);
+        expect(readFileSync(fx.target, "utf8")).toBe(system("Structured Project", "#7C3AED") + primary + primary);
         expect(writeDesignSystemInput({
             target: fx.target,
             input: systemInput("Renamed Project", "#1D4ED8", {
@@ -419,9 +419,8 @@ describe("design system artifact", () => {
         })).toMatchObject({changed: true});
         const renamed = parseDesignSystem(readFileSync(fx.target, "utf8"));
         expect(renamed.project).toBe("Renamed Project");
-        expect(renamed.content).toContain("Initial system");
-        expect(renamed.content).toContain("Primary color");
-        expect(renamed.content).toContain("Rename project");
+        expect(renamed.content).toBe(system("Renamed Project", "#1D4ED8") + primary + primary
+            + "| 2026-08-29 | Rename project | Use the confirmed project name |\n");
     });
 
     test("publishes an explicitly confirmed text-only system", () => {
@@ -464,27 +463,35 @@ describe("design system artifact", () => {
         writeFileSync(fx.target, original);
         const lockPath = `${fx.target}.lock`;
         mkdirSync(lockPath);
-        writeFileSync(join(lockPath, "owner.json"), JSON.stringify({pid: process.pid, token: "test", createdAt: Date.now()}));
         const decisions = ["Adopt grid", "Adopt palette"];
-        const children = decisions.map((decision) => {
-            const input = systemInput("Concurrent Project", "#0F766E", {date: "2026-08-25", decision, rationale: "Approved"});
-            return Bun.spawn([process.execPath, "-e", `
-                import {writeDesignSystemInput} from ${JSON.stringify(join(import.meta.dir, "../lib/design/design-system.ts"))};
-                console.log("ready");
-                writeDesignSystemInput(${JSON.stringify({target: fx.target, input, textApproved: true})});
-            `], {stdout: "pipe", stderr: "pipe"});
-        });
+        const children: Bun.Subprocess<"ignore", "pipe", "pipe">[] = [];
         try {
+            writeFileSync(join(lockPath, "owner.json"), JSON.stringify({pid: process.pid, token: "test"}));
+            for (const decision of decisions) {
+                const input = systemInput("Concurrent Project", "#0F766E", {date: "2026-08-25", decision, rationale: "Approved"});
+                children.push(Bun.spawn([process.execPath, "-e", `
+                    import {writeDesignSystemInput} from ${JSON.stringify(join(import.meta.dir, "../lib/design/design-system.ts"))};
+                    console.log("ready");
+                    writeDesignSystemInput(${JSON.stringify({target: fx.target, input, textApproved: true})});
+                `], {stdin: "ignore", stdout: "pipe", stderr: "pipe"}));
+            }
             for (const child of children) {
                 const {value} = await child.stdout.getReader().read();
                 expect(new TextDecoder().decode(value).trim()).toBe("ready");
             }
             await Bun.sleep(100);
+            rmSync(lockPath, {recursive: true});
+            for (const child of children) {
+                expect(await child.exited, await new Response(child.stderr).text()).toBe(0);
+            }
         } finally {
+            for (const child of children) {
+                if (child.exitCode === null) {
+                    child.kill();
+                }
+                await child.exited;
+            }
             rmSync(lockPath, {recursive: true, force: true});
-        }
-        for (const child of children) {
-            expect(await child.exited, await new Response(child.stderr).text()).toBe(0);
         }
         const content = readFileSync(fx.target, "utf8");
         expect(content.startsWith(original)).toBe(true);
