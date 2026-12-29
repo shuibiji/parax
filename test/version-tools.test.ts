@@ -14,46 +14,49 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join, win32} from "node:path";
-import {classifyState} from "../bin/parax-version-bump.ts";
 import {compareVersionParts, resolveVersionPath, VERSION_PATTERN} from "../lib/services/version.ts";
-import {
-    bumpVersion,
-    markActiveSiblings,
-    parseNextVersionArgv,
-    parseVersion,
-    pickNextSlot,
-} from "../bin/parax-next-version.ts";
-import {rewriteTitle} from "../bin/parax-pr-title-rewrite.ts";
+import {parseNextVersionArgv} from "../bin/parax-next-version.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
 describe("version-bump state classification", () => {
-    test("returns FRESH when VERSION equals the base without package drift", () => {
-        expect(classifyState("1.2.3", "1.2.3", true, "1.2.3")).toBe("FRESH");
-        expect(classifyState("1.2.3", "1.2.3", true, "")).toBe("FRESH");
-        expect(classifyState("1.2.3", "1.2.3", false, "")).toBe("FRESH");
-    });
-
-    test("returns DRIFT_UNEXPECTED when package.json differs at the base version", () => {
-        expect(classifyState("1.2.3", "1.2.3", true, "9.9.9"))
-            .toBe("DRIFT_UNEXPECTED");
-    });
-
-    test("rejects version rollback regardless of the package state", () => {
-        expect(classifyState("0.9.9", "1.0.0", false, "")).toBe("DRIFT_UNEXPECTED");
-        expect(classifyState("0.9.9", "1.0.0", true, "0.9.9")).toBe("DRIFT_UNEXPECTED");
-        expect(classifyState("0.9.9", "1.0.0", true, "1.0.0")).toBe("DRIFT_UNEXPECTED");
-    });
-
-    test("returns ALREADY_BUMPED when VERSION advanced with package.json", () => {
-        expect(classifyState("1.2.4", "1.2.3", true, "1.2.4"))
-            .toBe("ALREADY_BUMPED");
-    });
-
-    test("returns DRIFT_STALE_PKG when package.json trails VERSION", () => {
-        expect(classifyState("1.2.4", "1.2.3", true, "")).toBe("DRIFT_STALE_PKG");
-        expect(classifyState("1.2.4", "1.2.3", true, "1.2.3"))
-            .toBe("DRIFT_STALE_PKG");
+    test("classifies package drift, bumps and rollback against a local base", () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-vb-state-"));
+        const manifest = join(dir, "package.json");
+        const version = join(dir, "VERSION");
+        try {
+            expect(Bun.spawnSync(["git", "init", "-qb", "main"], {cwd: dir}).exitCode).toBe(0);
+            writeFileSync(version, "1.2.3\n");
+            expect(Bun.spawnSync(["git", "add", "VERSION"], {cwd: dir}).exitCode).toBe(0);
+            expect(Bun.spawnSync(["git", "-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "base"], {cwd: dir}).exitCode).toBe(0);
+            for (const [current, pkg, state] of [
+                ["1.2.3", "1.2.3", "FRESH"],
+                ["1.2.3", "", "FRESH"],
+                ["1.2.3", null, "FRESH"],
+                ["1.2.3", "9.9.9", "DRIFT_UNEXPECTED"],
+                ["0.9.9", null, "DRIFT_UNEXPECTED"],
+                ["0.9.9", "0.9.9", "DRIFT_UNEXPECTED"],
+                ["0.9.9", "1.2.3", "DRIFT_UNEXPECTED"],
+                ["1.2.4", "1.2.4", "ALREADY_BUMPED"],
+                ["1.2.4", "", "DRIFT_STALE_PKG"],
+                ["1.2.4", "1.2.3", "DRIFT_STALE_PKG"],
+            ] as const) {
+                writeFileSync(version, `${current}\n`);
+                if (pkg === null) {
+                    rmSync(manifest, {force: true});
+                } else {
+                    writeFileSync(manifest, JSON.stringify(pkg ? {version: pkg} : {}));
+                }
+                const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-version-bump.ts"),
+                    "classify", "--base", "main"], {cwd: dir});
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                expect(JSON.parse(result.stdout.toString())).toEqual({
+                    state, currentVersion: current, baseVersion: "1.2.3", pkgExists: pkg !== null, pkgVersion: pkg || null,
+                });
+            }
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
     });
 
     test("VERSION_PATTERN accepts canonical three-part SemVer only", () => {
@@ -147,6 +150,20 @@ describe("version-bump write and repair CLI", () => {
         }
     });
 
+    test("write identifies an explicitly empty manifest path before writing VERSION", () => {
+        const dir = mkdtempSync(join(tmpdir(), "parax-vb-"));
+        try {
+            const result = Bun.spawnSync([
+                "bun", join(ROOT, "bin", "parax-version-bump.ts"), "write", "--version", "1.2.3", "--manifest", "",
+            ], {cwd: dir});
+            expect(result.exitCode).toBe(2);
+            expect(result.stderr.toString()).toBe("parax-version-bump: --manifest must contain one canonical repository-relative path\n");
+            expect(existsSync(join(dir, "VERSION"))).toBe(false);
+        } finally {
+            rmSync(dir, {recursive: true, force: true});
+        }
+    });
+
     test("write rejects four-part versions and repair rejects malformed VERSION", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-vb-"));
         try {
@@ -190,21 +207,15 @@ describe("version-bump write and repair CLI", () => {
             ];
             for (const mutation of mutations) {
                 writeFileSync(join(dir, "VERSION"), mutation);
-                writeFileSync(
-                    join(dir, "package.json"),
-                    `${JSON.stringify({name: "x", version: "9.9.9"})}\n`,
-                );
-                expect(readFileSync(join(dir, "VERSION"), "utf8")).toBe(mutation);
+                const manifest = `${JSON.stringify({name: "x", version: "9.9.9"})}\n`;
+                writeFileSync(join(dir, "package.json"), manifest);
                 const result = Bun.spawnSync([
                     "bun",
                     join(ROOT, "bin", "parax-version-bump.ts"),
                     "repair",
                 ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
                 expect(result.exitCode, mutation).toBe(2);
-                expect((JSON.parse(readFileSync(
-                    join(dir, "package.json"),
-                    "utf8",
-                )) as {version: string}).version).toBe("9.9.9");
+                expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(manifest);
             }
         } finally {
             rmSync(dir, {recursive: true, force: true});
@@ -214,21 +225,16 @@ describe("version-bump write and repair CLI", () => {
     test("repair refuses to invent a version when VERSION is missing", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-vb-missing-"));
         try {
-            writeFileSync(
-                join(dir, "package.json"),
-                `${JSON.stringify({name: "x", version: "9.9.9"})}\n`,
-            );
-            expect(existsSync(join(dir, "VERSION"))).toBe(false);
+            const manifest = `${JSON.stringify({name: "x", version: "9.9.9"})}\n`;
+            writeFileSync(join(dir, "package.json"), manifest);
             const result = Bun.spawnSync([
                 "bun",
                 join(ROOT, "bin", "parax-version-bump.ts"),
                 "repair",
             ], {cwd: dir, stdout: "pipe", stderr: "pipe"});
             expect(result.exitCode).toBe(2);
-            expect((JSON.parse(readFileSync(
-                join(dir, "package.json"),
-                "utf8",
-            )) as {version: string}).version).toBe("9.9.9");
+            expect(existsSync(join(dir, "VERSION"))).toBe(false);
+            expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(manifest);
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }
@@ -311,7 +317,7 @@ describe("version-bump write and repair CLI", () => {
             writeFileSync(join(dir, "sub", "VERSION"), "1.2.3\n");
             writeFileSync(join(dir, "package.json"), `${JSON.stringify({version: "1.2.3"})}\n`);
             git("init", "--quiet", "--initial-branch=main");
-            git("-c", "user.name=parax test", "-c", "user.email=parax@test.invalid", "add", ".");
+            git("add", ".parax/version-path", "sub/VERSION", "package.json");
             git(
                 "-c",
                 "user.name=parax test",
@@ -375,72 +381,18 @@ describe("version-bump write and repair CLI", () => {
 });
 
 describe("next-version component calculations", () => {
-    test("three-level bumps reset lower SemVer components", () => {
-        expect(bumpVersion([1, 2, 3], "patch")).toEqual([1, 2, 4]);
-        expect(bumpVersion([1, 2, 3], "minor")).toEqual([1, 3, 0]);
-        expect(bumpVersion([1, 2, 3], "major")).toEqual([2, 0, 0]);
-    });
-
-    test("bumps cleanly from the base when no version is claimed", () => {
-        const {version, reason} = pickNextSlot([1, 2, 3], [], "patch");
-        expect(version).toEqual([1, 2, 4]);
-        expect(reason).toContain("no collision");
-    });
-
-    test("bumps past the highest claimed version while preserving release intent", () => {
-        const {version, reason} = pickNextSlot(
-            [1, 2, 3],
-            [[1, 2, 4], [1, 2, 5]],
-            "patch",
-        );
-        expect(version).toEqual([1, 2, 6]);
-        expect(reason).toContain("bumped past claimed 1.2.5");
-    });
-
-    test("parseVersion accepts canonical three-part values and compareVersionParts compares each component", () => {
-        expect(parseVersion("1.2.3")).toEqual([1, 2, 3]);
-        expect(parseVersion("1.2.3.4")).toBeNull();
-        expect(parseVersion("01.2.3")).toBeNull();
-        expect(parseVersion("1.2.3\n")).toBeNull();
-        expect(parseVersion("a.b.c")).toBeNull();
+    test("compares version components numerically", () => {
         expect(compareVersionParts([1, 2, 3], [1, 2, 4])).toBeLessThan(0);
         expect(compareVersionParts([2, 0, 0], [1, 9, 9])).toBeGreaterThan(0);
-    });
-
-    test("marks only recent unclaimed sibling versions above the base as active", () => {
-        const now = Math.floor(Date.now() / 1000);
-
-        /**
-         * 构建兄弟版本记录
-         * @param version 版本号
-         * @param timestamp 最后提交时间
-         * @param hasOpenPr 是否已有开放 PR
-         * @returns 兄弟版本记录
-         */
-        const sibling = (version: string, timestamp: number, hasOpenPr: boolean) => ({
-            path: "/x",
-            branch: "b",
-            version,
-            last_commit_ts: timestamp,
-            has_open_pr: hasOpenPr,
-            is_active: false,
-        });
-        const output = markActiveSiblings([
-            sibling("1.2.4", now - 100, false),
-            sibling("1.2.4", now - 100, true),
-            sibling("1.2.4", now - 200000, false),
-            sibling("1.2.3", now - 100, false),
-        ], [1, 2, 3]);
-        expect(output.map((entry) => entry.is_active)).toEqual([true, false, false, false]);
     });
 
     test("resolves VERSION path by flag then pin file then default", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-nv-"));
         try {
-            expect(resolveVersionPath(dir, "sub/VERSION").relativePath).toBe("sub/VERSION");
             expect(resolveVersionPath(dir).relativePath).toBe("VERSION");
             mkdirSync(join(dir, ".parax"), {recursive: true});
             writeFileSync(join(dir, ".parax", "version-path"), "packages/core/VERSION\n");
+            expect(resolveVersionPath(dir, "sub/VERSION").relativePath).toBe("sub/VERSION");
             expect(resolveVersionPath(dir).relativePath).toBe("packages/core/VERSION");
             const windowsJoin = Bun.spawnSync([process.execPath, "-e", `
                 import {mock} from "bun:test";
@@ -463,25 +415,6 @@ describe("next-version component calculations", () => {
     });
 });
 
-describe("pr-title-rewrite pure function", () => {
-    test("keeps the correct version prefix", () => {
-        expect(rewriteTitle("1.2.3", "v1.2.3 feat: x")).toBe("v1.2.3 feat: x");
-    });
-
-    test("replaces old two three and four-part version prefixes", () => {
-        expect(rewriteTitle("1.2.3", "v1.2.2 feat: x")).toBe("v1.2.3 feat: x");
-        expect(rewriteTitle("1.2.3", "v1.2.3.4 feat: x")).toBe("v1.2.3 feat: x");
-        expect(rewriteTitle("1.2.3", "v1.2 feat: x")).toBe("v1.2.3 feat: x");
-    });
-
-    test("adds a missing prefix without stripping ordinary words or v5", () => {
-        expect(rewriteTitle("1.2.3", "feat: x")).toBe("v1.2.3 feat: x");
-        expect(rewriteTitle("1.2.3", "version 5 things"))
-            .toBe("v1.2.3 version 5 things");
-        expect(rewriteTitle("1.2.3", "v5 things")).toBe("v1.2.3 v5 things");
-    });
-});
-
 describe("pr-title-rewrite CLI contract", () => {
     /**
      * 运行 PR 标题改写命令
@@ -494,13 +427,20 @@ describe("pr-title-rewrite CLI contract", () => {
             join(ROOT, "bin", "parax-pr-title-rewrite.ts"),
             ...args,
         ], {stdout: "pipe", stderr: "pipe"});
-        return {code: processResult.exitCode, out: processResult.stdout.toString().trim()};
+        return {code: processResult.exitCode, out: processResult.stdout.toString()};
     };
 
-    test("writes a normal rewrite to stdout and exits zero", () => {
-        const result = run("1.2.3", "v1.2.2 feat: x");
-        expect(result.code).toBe(0);
-        expect(result.out).toBe("v1.2.3 feat: x");
+    test.each([
+        ["v1.2.3 feat: x", "feat: x"],
+        ["v1.2.2 feat: x", "feat: x"],
+        ["v1.2.3.4 feat: x", "feat: x"],
+        ["v1.2 feat: x", "feat: x"],
+        ["feat: x", "feat: x"],
+        ["version 5 things", "version 5 things"],
+        ["v5 things", "v5 things"],
+        ["feat: x\n", "feat: x"],
+    ])("rewrites %s with exactly one trailing newline", (title, rest) => {
+        expect(run("1.2.3", title)).toEqual({code: 0, out: `v1.2.3 ${rest}\n`});
     });
 
     test("rejects malformed NEW_VERSION values with exit two", () => {
@@ -513,16 +453,6 @@ describe("pr-title-rewrite CLI contract", () => {
     test("rejects missing arguments with exit two", () => {
         expect(run("1.2.3").code).toBe(2);
     });
-
-    test("strips trailing title newlines and emits exactly one newline", () => {
-        const result = Bun.spawnSync([
-            "bun",
-            join(ROOT, "bin", "parax-pr-title-rewrite.ts"),
-            "1.2.3",
-            "feat: x\n",
-        ], {stdout: "pipe"});
-        expect(result.stdout.toString()).toBe("v1.2.3 feat: x\n");
-    });
 });
 
 test("rejects fractional request IDs while preserving automatic exclusion", () => {
@@ -530,26 +460,139 @@ test("rejects fractional request IDs while preserving automatic exclusion", () =
     expect(parsed.ok && parsed.value.excludePR).toBeNull();
 });
 
+/**
+ * 在临时目录安装本地命令替身
+ * @param dir 命令目录
+ * @param name 命令名
+ * @param script Node 脚本正文
+ */
+function installCommand(dir: string, name: string, script: string): void {
+    const stub = join(dir, name);
+    if (process.platform === "win32") {
+        writeFileSync(`${stub}.cjs`, script);
+        writeFileSync(`${stub}.cmd`, `@node "%~dp0${name}.cjs" %*\r\n`);
+    } else {
+        writeFileSync(stub, `#!/usr/bin/env node\n${script}`, {mode: 0o755});
+    }
+}
+
+/**
+ * 在临时仓库运行版本命令并读取成功结果
+ * @param dir 仓库目录
+ */
+function versionQueue(dir: string) {
+    const env = {...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GIT_ALLOW_PROTOCOL: "file"};
+    /**
+     * 调用版本队列入口
+     * @param args 工具参数
+     */
+    const queue = (...args: string[]) => Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-next-version.ts"), ...args], {cwd: dir, env});
+    /**
+     * 读取成功命令的标准输出
+     * @param args 工具参数
+     */
+    const read = (...args: string[]) => {
+        const result = queue(...args);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stderr.toString()).toBe("");
+        return JSON.parse(result.stdout.toString());
+    };
+    /**
+     * 设置本地基线和工作树
+     * @param args Git 参数
+     */
+    const git = (...args: string[]) => expect(Bun.spawnSync(["git", ...args], {cwd: dir, env}).exitCode).toBe(0);
+    git("init", "-qb", "main");
+    return {queue, read, git};
+}
+
+test("allocates past recent siblings and retains the queue if worktree discovery fails", () => {
+    const dir = mkdtempSync(join(tmpdir(), "parax-nv-siblings-"));
+    try {
+        const {git, read} = versionQueue(dir);
+        git("remote", "add", "origin", "https://github.com/example/fx");
+        const id = ["-c", "user.name=Fixture", "-c", "user.email=t@t"];
+        const old = Bun.spawnSync(["git", ...id, "commit", "--allow-empty", "-qm", "old"], {
+            cwd: dir, env: {...process.env, GIT_COMMITTER_DATE: "2001-01-01T00:00:00Z"},
+        });
+        expect(old.exitCode, old.stderr.toString()).toBe(0);
+        git(...id, "commit", "--allow-empty", "-qm", "recent");
+        const sibling = join(dir, "release candidate");
+        git("worktree", "add", "-qb", "release-candidate", sibling);
+        writeFileSync(join(sibling, "VERSION"), "0.0.3\n");
+        installCommand(dir, "gh", `
+const request = process.argv.slice(2, 4).join(" ");
+if (request === "pr list") {
+    process.stdout.write(require("node:fs").readFileSync("list"));
+} else if (request.startsWith("api ")) {
+    console.log(Buffer.from("0.0.3\\n").toString("base64"));
+} else {
+    process.exit(1);
+}`);
+        const args = ["--base", "main", "--bump", "patch", "--current-version", "0.0.2"];
+        const list = join(dir, "list");
+        writeFileSync(list, "[]");
+        expect(read(...args)).toMatchObject({
+            version: "0.0.4", active_siblings: [{path: sibling, version: "0.0.3", is_active: true}],
+        });
+        git("worktree", "add", "-qb", "stale", join(dir, "stale"), "HEAD~1");
+        git("worktree", "add", "-qb", "equal", join(dir, "equal"));
+        writeFileSync(join(dir, "stale", "VERSION"), "0.0.4\n");
+        writeFileSync(join(dir, "equal", "VERSION"), "0.0.2\n");
+        writeFileSync(list, JSON.stringify([{number: 7, headRefName: "release-candidate", isCrossRepository: false}]));
+        expect(read(...args)).toMatchObject({
+            version: "0.0.4", active_siblings: [], claimed: [{pr: 7, version: "0.0.3"}],
+            siblings: expect.arrayContaining([
+                expect.objectContaining({branch: "release-candidate", has_open_pr: true, is_active: false}),
+                expect.objectContaining({branch: "stale", has_open_pr: false, is_active: false}),
+                expect.objectContaining({branch: "equal", has_open_pr: false, is_active: false}),
+            ]),
+        });
+        installCommand(dir, "git", `
+if (process.argv[2] === "worktree") {
+    console.error("listing unavailable");
+    process.exit(1);
+}
+const git = require("node:child_process").spawnSync(${JSON.stringify(Bun.which("git"))}, process.argv.slice(2), {stdio: "inherit"});
+process.exit(git.status);`);
+        writeFileSync(list, "[]");
+        expect(read(...args)).toMatchObject({
+            host: "github", offline: false, version: "0.0.3", siblings: [], warnings: [],
+        });
+    } finally {
+        rmSync(dir, {recursive: true, force: true});
+    }
+});
+
 test("uses host-specific source branches and keeps malformed queue responses distinct from offline", () => {
     const dir = mkdtempSync(join(tmpdir(), "ship-queue-"));
     try {
-        const env = {...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GIT_ALLOW_PROTOCOL: "file"};
+        const {queue, read, git} = versionQueue(dir);
         const [versionPath, encodedName]: [string, string] = process.platform === "win32"
             ? ["pkg/ver# tag", "ver%23%20tag"] : ["pkg/ver#?", "ver%23%3F"];
         for (const name of ["gh", "glab"]) {
-            const stub = join(dir, name);
-            const script = `#!/usr/bin/env node
+            installCommand(dir, name, `
 const request = process.argv.slice(2, 4).join(" ");
 switch ("${name} " + request) {
     case "gh pr list":
     case "glab mr list":
+        if (!require("node:fs").existsSync("list")) {
+            console.error("queue unavailable");
+            process.exit(1);
+        }
         process.stdout.write(require("node:fs").readFileSync("list"));
         break;
+    case "gh pr view":
     case "glab mr view":
         process.stdout.write(require("node:fs").readFileSync("view"));
         break;
     case "gh api repos/{owner}/{repo}/contents/pkg/${encodedName}?ref=topic%2Fa":
         console.log("MS4yLjQK");
+        break;
+    case "gh api repos/{owner}/{repo}/contents/pkg/${encodedName}?ref=1.2.5":
+    case "gh api repos/{owner}/{repo}/contents/pkg/${encodedName}?ref=1.2.9":
+    case "gh api repos/{owner}/{repo}/contents/pkg/${encodedName}?ref=1.10.0":
+        console.log(Buffer.from(request.split("=")[1] + "\\n").toString("base64"));
         break;
     case "glab api projects/77/repository/files/pkg%2F${encodedName}?ref=topic%2Fa":
         console.log('{"content":"MS4yLjQK"}');
@@ -557,40 +600,23 @@ switch ("${name} " + request) {
     default:
         process.exit(1);
 }
-`;
-            if (process.platform === "win32") {
-                writeFileSync(`${stub}.cjs`, script);
-                writeFileSync(`${stub}.cmd`, `@node "%~dp0${name}.cjs" %*\r\n`);
-            } else {
-                writeFileSync(stub, script, {mode: 0o755});
-            }
+`);
         }
-        /**
-         * 在临时仓库执行版本队列命令
-         * @param args 工具参数
-         */
-        const queue = (...args: string[]) => Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-next-version.ts"), "--bump", "patch", ...args], {cwd: dir, env});
-        /**
-         * 在本地夹具中设置基线与宿主
-         * @param args Git 参数
-         */
-        const git = (...args: string[]) => expect(Bun.spawnSync(["git", ...args], {cwd: dir, env}).exitCode).toBe(0);
-        git("init", "-qb", "main");
         git("remote", "add", "origin", "https://gitlab.invalid/example/fx");
-        const args = ["--current-version", "1.2.3", "--version-path", versionPath];
+        const args = ["--bump", "patch", "--current-version", "1.2.3", "--version-path", versionPath];
         const list = join(dir, "list");
         const view = join(dir, "view");
         writeFileSync(view, '{"iid":10}');
         writeFileSync(list, JSON.stringify([{iid: 10, source_branch: "self", source_project_id: 1, target_project_id: 1}, {iid: 12, source_branch: "topic/a", source_project_id: 77, target_project_id: 1}]));
-        const mr = JSON.parse(queue(...args).stdout.toString());
+        const mr = read(...args);
         expect(mr).toMatchObject({version: "1.2.5", offline: false, claimed: [{pr: 12, branch: "topic/a"}]});
-        expect(mr.warnings).toHaveLength(1);
+        expect(mr.warnings).toEqual(["auto-excluded MR !10 (current branch's own MR)"]);
         git("-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "--allow-empty", "-qm", "base");
         const sibling = join(dir, "sibling");
         git("worktree", "add", "-qb", "topic/a", sibling);
         mkdirSync(join(sibling, "pkg"));
         writeFileSync(join(sibling, versionPath), "1.2.5\n");
-        const fork = JSON.parse(queue(...args).stdout.toString());
+        const fork = read(...args);
         expect(fork).toMatchObject({version: "1.2.6", active_siblings: [{branch: "topic/a", has_open_pr: false}]});
         git("worktree", "remove", "--force", sibling);
         for (const output of ["", "{", "null"]) {
@@ -602,25 +628,46 @@ switch ("${name} " + request) {
             });
         }
         writeFileSync(view, '{"iid":10}');
-        writeFileSync(list, "[");
-        expect(queue(...args).stderr.toString()).toContain("invalid JSON");
-        writeFileSync(list, '""');
-        expect(queue(...args).stderr.toString()).toContain("glab mr list must return a JSON array");
-        git("remote", "set-url", "origin", "https://github.com/example/fx");
-        const wrongType = queue(...args);
-        expect(wrongType.exitCode).not.toBe(0);
-        expect(wrongType.stderr.toString()).toContain("gh pr list must return a JSON array");
-        writeFileSync(list, JSON.stringify([{number: 3, headRefName: "topic/a", isCrossRepository: false}]));
-        expect(JSON.parse(queue(...args).stdout.toString())).toMatchObject({version: "1.2.5", claimed: [{pr: 3}]});
-        writeFileSync(list, "[");
-        const broken = queue(...args);
-        expect(broken.exitCode).not.toBe(0);
-        expect(broken.stderr.toString()).toContain("invalid JSON");
-        writeFileSync(list, JSON.stringify(Array(200).fill({number: 3, isCrossRepository: true})));
-        expect(JSON.parse(queue(...args).stdout.toString())).toMatchObject({version: "1.2.4", offline: false});
+        for (const host of ["gitlab", "github"]) {
+            git("remote", "set-url", "origin", `https://${host}.com/example/fx`);
+            const command = host === "github" ? "gh pr list" : "glab mr list";
+            for (const [output, error] of [["[", "returned invalid JSON"], ['""', "must return a JSON array"]] as const) {
+                writeFileSync(list, output);
+                const result = queue(...args);
+                expect(result.exitCode).toBe(3);
+                expect(result.stderr.toString()).toContain(`${command} ${error}`);
+            }
+        }
+        writeFileSync(view, "10");
+        const topic = {number: 3, headRefName: "topic/a", isCrossRepository: false};
+        writeFileSync(list, JSON.stringify([topic, {number: 10, headRefName: "self"}]));
+        expect(read(...args)).toMatchObject({version: "1.2.5", claimed: [{pr: 3}],
+            warnings: ["auto-excluded PR #10 (current branch's own PR)"]});
+        writeFileSync(view, "");
+        writeFileSync(list, JSON.stringify(Array(200).fill({...topic, isCrossRepository: true})));
+        expect(read(...args)).toMatchObject({version: "1.2.4", offline: false, claimed: [], warnings: []});
+        rmSync(list);
+        expect(read(...args)).toMatchObject({version: "1.2.4", offline: true, claimed: [], warnings: ["gh pr list failed: queue unavailable"]});
+        writeFileSync(list, "[]");
+        for (const [level, version] of [["patch", "1.2.4"], ["minor", "1.3.0"], ["major", "2.0.0"]] as const) {
+            expect(read("--bump", level, "--current-version", "1.2.3")).toMatchObject({version, reason: "no collision; clean bump from base"});
+        }
+        for (const value of ["1.2.3.4", "01.2.3", "1.2.3\n", "a.b.c"]) {
+            const invalid = queue("--bump", "patch", "--current-version", value);
+            expect(invalid.exitCode).toBe(2);
+            expect(invalid.stderr.toString()).toContain("could not parse base version");
+        }
+        for (const [first, second, highest, version] of [
+            ["topic/a", "1.2.5", "1.2.5", "1.2.6"],
+            ["1.2.5", "topic/a", "1.2.5", "1.2.6"],
+            ["1.10.0", "1.2.9", "1.10.0", "1.10.1"],
+        ] as const) {
+            writeFileSync(list, JSON.stringify([first, second].map((headRefName, number) => ({number: number + 1, headRefName}))));
+            expect(read(...args)).toMatchObject({version, reason: `bumped past claimed ${highest}`, warnings: []});
+        }
         writeFileSync(list, "[".repeat(2 * 1024 * 1024));
         const limited = queue(...args);
-        expect(limited.exitCode).not.toBe(0);
+        expect(limited.exitCode).toBe(3);
         expect(limited.stderr.toString()).toContain("response was truncated");
         writeFileSync(join(dir, "VERSION"), "invalid\n");
         git("add", "VERSION");
@@ -628,7 +675,7 @@ switch ("${name} " + request) {
         git("update-ref", "refs/remotes/origin/main", "HEAD");
         git("tag", "origin/main", "HEAD~1");
         writeFileSync(list, "[]");
-        const invalid = queue();
+        const invalid = queue("--bump", "patch");
         expect(invalid.exitCode).toBe(2);
         expect(invalid.stderr.toString()).toContain("VERSION at origin/main is not a canonical VERSION artifact");
     } finally {

@@ -65,7 +65,7 @@ describe("browser security", () => {
 
         const dangling = join(safe, "image.png");
         symlinkSync(join(outside, "missing.png"), dangling);
-        expect(() => validateBrowserPath(dangling, [safe])).toThrow();
+        expect(() => validateBrowserPath(dangling, [safe])).toThrow(/ENOENT|no such file/i);
 
         const escape = join(safe, "escape");
         symlinkSync(outside, escape);
@@ -76,17 +76,17 @@ describe("browser security", () => {
     test("validates command-specific required fields, types, and unknown keys", () => {
         expect(parseBrowserRequest({command: "goto", url: "https://example.test"}))
             .toEqual({command: "goto", url: "https://example.test"});
-        for (const request of [
-            {command: "goto"},
-            {command: "fill", target: "@e1"},
-            {command: "viewport", width: 1024, height: "768"},
-            {command: "tabs", extra: true},
-            {command: "tabs", constructor: "polluted"},
-            {command: "load-html", path: "page.html", safeDirectories: ["/"]},
-            {command: "cookies", authorized: true},
-            {command: "storage", valueAccessAuthorized: "yes"},
-        ]) {
-            expect(() => parseBrowserRequest(request), JSON.stringify(request)).toThrow();
+        for (const [request, error] of [
+            [{command: "goto"}, /url is required for goto/],
+            [{command: "fill", target: "@e1"}, /value is required for fill/],
+            [{command: "viewport", width: 1024, height: "768"}, /height must be a finite number/],
+            [{command: "tabs", extra: true}, /Unknown field 'extra' for tabs/],
+            [{command: "tabs", constructor: "polluted"}, /Unknown field 'constructor' for tabs/],
+            [{command: "load-html", path: "page.html", safeDirectories: ["/"]}, /Unknown field 'safeDirectories'/],
+            [{command: "cookies", authorized: true}, /Unknown field 'authorized'/],
+            [{command: "storage", valueAccessAuthorized: "yes"}, /valueAccessAuthorized must be a boolean/],
+        ] as const) {
+            expect(() => parseBrowserRequest(request), JSON.stringify(request)).toThrow(error);
         }
     });
 
@@ -97,23 +97,28 @@ describe("browser security", () => {
             .toThrow(/selector.*limit/i);
         expect(() => parseBrowserRequest({command: "viewport", width: 100_000, height: 100_000}))
             .toThrow(/pixel|viewport/i);
+        const widths = Array(16).fill(375);
+        expect(parseBrowserRequest({command: "responsive", path: "audit", widths}).widths).toEqual(widths);
         expect(() => parseBrowserRequest({
             command: "responsive",
             path: "audit",
-            widths: Array(101).fill(375),
-        })).toThrow(/width/i);
+            widths: Array(17).fill(375),
+        })).toThrow(/widths must contain 1-16 entries/);
     });
 
     test("recursively redacts secrets without deleting safe metadata", () => {
-        const output = JSON.stringify(redactBrowserValue({
+        expect(redactBrowserValue({
             authorization: "Bearer secret",
             cookie: "sid=secret",
             nested: {password: "secret", sessionToken: "secret"},
             safe: "visible",
             count: 2,
-        }));
-        expect(output).not.toContain("secret");
-        expect(output).toContain("visible");
-        expect(output).toContain('"count":2');
+        })).toEqual({
+            authorization: "[REDACTED]",
+            cookie: "[REDACTED]",
+            nested: {password: "[REDACTED]", sessionToken: "[REDACTED]"},
+            safe: "visible",
+            count: 2,
+        });
     });
 });

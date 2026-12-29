@@ -20,7 +20,6 @@ import {
     type BrowserDaemonState,
 } from "../lib/browser/browser-state.ts";
 
-const originalProfile = process.env.PARAX_CHROMIUM_PROFILE;
 const roots: string[] = [];
 const children: Array<ReturnType<typeof Bun.spawn>> = [];
 
@@ -61,9 +60,6 @@ afterEach(async () => {
     }
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
-    }
-    if (originalProfile !== undefined) {
-        process.env.PARAX_CHROMIUM_PROFILE = originalProfile;
     }
 });
 
@@ -114,7 +110,7 @@ describe("browser state", () => {
         expect(() => readBrowserState(join(main.browserDir, "worktrees", "a", "b", "daemon.json"))).toThrow(/path/i);
     });
 
-    test("atomically persists canonical private daemon state and preserves exact retries", () => {
+    test("persists canonical private daemon state and preserves exact retries", () => {
         const paths = browserPaths(fixture(), "owner-repo");
         const state = daemonState();
         writeBrowserState(paths.daemonFile, state);
@@ -134,6 +130,9 @@ describe("browser state", () => {
     test("returns null only for absent state and rejects malformed existing state", () => {
         const paths = browserPaths(fixture(), "owner-repo");
         expect(readBrowserState(paths.daemonFile)).toBeNull();
+        removeBrowserState(paths.daemonFile, daemonState());
+        expect(removeStaleBrowserState(paths.daemonFile)).toBe(false);
+        expect(existsSync(paths.browserDir)).toBe(false);
         mkdirSync(paths.browserDir, {recursive: true});
         for (const value of [
             {...daemonState(), slug: ""},
@@ -154,10 +153,12 @@ describe("browser state", () => {
                 JSON.stringify(value),
             ).toThrow(/state|schema/i);
         }
+        rmSync(paths.daemonFile);
         expect(() => writeBrowserState(
             paths.daemonFile,
             daemonState({commandMarker: "unrelated-process"}),
         )).toThrow(/state/i);
+        expect(existsSync(paths.daemonFile)).toBe(false);
         const alternate = join(paths.browserDir, "alternate.json");
         expect(() => writeBrowserState(alternate, daemonState())).toThrow(/path|state/i);
         expect(() => readBrowserState(alternate)).toThrow(/path|state/i);
@@ -179,8 +180,7 @@ describe("browser state", () => {
         const child = Bun.spawn([process.execPath, "-e", 'console.log("ready"); await Bun.sleep(30000)', BROWSER_DAEMON_MARKER], {stdout: "pipe", stderr: "ignore"});
         children.push(child);
         expect((await child.stdout.getReader().read()).done).toBe(false);
-        expect(verifyBrowserProcessIdentity(child.pid, BROWSER_DAEMON_MARKER)).toBe(true);
-        expect(verifyBrowserProcessIdentity(child.pid, "not-the-marker")).toBe(false);
+        expect(verifyBrowserProcessIdentity(child.pid)).toBe(true);
 
         writeBrowserState(paths.daemonFile, daemonState({pid: 999999998}));
         expect(removeStaleBrowserState(paths.daemonFile)).toBe(true);
@@ -210,12 +210,12 @@ describe("browser state", () => {
         try {
             Object.defineProperty(process, "platform", {value: "win32"});
             query.mockReturnValueOnce(BROWSER_DAEMON_MARKER);
-            expect(verifyBrowserProcessIdentity(state.pid, state.commandMarker)).toBe(true);
+            expect(verifyBrowserProcessIdentity(state.pid)).toBe(true);
             expect(query.mock.calls[0]?.[0]).toBe("powershell.exe");
             expect(JSON.stringify(query.mock.calls[0]?.[1])).toContain("Get-CimInstance Win32_Process");
             query.mockImplementationOnce(() => { throw new Error("CIM unavailable"); });
             query.mockReturnValueOnce(`CommandLine=${BROWSER_DAEMON_MARKER}`);
-            expect(verifyBrowserProcessIdentity(state.pid, state.commandMarker)).toBe(true);
+            expect(verifyBrowserProcessIdentity(state.pid)).toBe(true);
             expect(query.mock.calls[2]?.[0]).toBe("wmic");
             query.mockImplementation(() => { throw new Error("query denied"); });
             expect(() => removeStaleBrowserState(paths.daemonFile)).toThrow("query denied");

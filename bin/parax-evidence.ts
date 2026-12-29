@@ -7,7 +7,7 @@ import {randomUUID} from "node:crypto";
 import {closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync} from "node:fs";
 import {join, relative} from "node:path";
 import {constants} from "node:os";
-import {assertAbsoluteStateRoot, deriveSlug, paraxStateRoot, safeSlug} from "../lib/config/settings";
+import {assertAbsoluteStateRoot, deriveProjectIdentity, paraxStateRoot} from "../lib/config/settings";
 import {scanSensitive} from "../lib/safety/sensitive-scan";
 import {resolveVersionPath} from "../lib/services/version";
 import {newId, paraxDbPath, projectStateDir, utcNow, withProjectRead, withProjectWrite, type TestEvidenceRow} from "../lib/db";
@@ -27,9 +27,9 @@ function paths() {
     const branch = git("symbolic-ref", "--short", "HEAD").trim();
     const cwd = git("rev-parse", "--show-prefix").replace(/\/?\r?\n$/, "") || ".";
     const root = paraxStateRoot();
-    const slug = safeSlug(deriveSlug(process.cwd(), false));
+    const {slug, gitRemote} = deriveProjectIdentity(process.cwd(), false);
     const directory = projectStateDir(root, slug);
-    return {root, slug, branch, cwd, directory, logs: join(directory, "logs")};
+    return {root, slug, gitRemote, branch, cwd, directory, logs: join(directory, "logs")};
 }
 
 /**
@@ -161,7 +161,7 @@ async function run(label: string, args: string[]) {
                     VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
                 [newId(), user, utcNow(), project, branch, cwd, label, redacted ? "[REDACTED]" : command, Number(redacted),
                     exit, duration, before?.commit ?? null, dirty === null ? null : Number(dirty), log && relative(directory, log)]);
-            });
+            }, dest.gitRemote);
             console.error(`parax-evidence: recorded label=${label} exit=${exit} ledger=${paraxDbPath(root)} log=${log ?? "-"}`);
         } catch (error) {
             warn(error);

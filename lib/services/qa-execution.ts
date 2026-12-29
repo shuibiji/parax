@@ -3,20 +3,17 @@
  */
 import {spawn, spawnSync} from "node:child_process";
 import {existsSync, realpathSync} from "node:fs";
-import path, {basename, dirname, isAbsolute, join} from "node:path";
+import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {validateBrowserNavigationUrl} from "../browser/browser-commands.ts";
 import {BROWSER_LAUNCH_ENV, BROWSER_REPO_ROOT_ENV} from "../browser/browser-state.ts";
 import {PARAX_ENV} from "../config/settings.ts";
 import {terminateProcessGroup} from "../platform/process.ts";
-import {formatQaRef, inside, VISUAL_COMPARISON_ENV} from "./qa-common.ts";
+import {redactText} from "../safety/sensitive-scan.ts";
+import {formatQaRef, inside, isRecord, QA_INTERNAL_ID, visualEvidenceDir, VISUAL_COMPARISON_ENV} from "./qa-common.ts";
 import {
-    QA_INTERNAL_ID,
     QA_NOT_APPLICABLE,
-    QA_RUNS_DIR,
     QA_UNVERIFIED,
-    readQaRun,
-    redactText,
     writeQaEvidence,
     type QaAssertionResult,
     type QaExecutionKind,
@@ -90,6 +87,7 @@ interface QaExecutionContext {
     repoRoot: string;
     runtimeRoot: string;
     runDir: string;
+    run: QaRun;
 }
 
 // 外部进程的标准化执行结果
@@ -108,17 +106,6 @@ interface ProcessOptions {
     cwd: string;
     timeoutMs: number;
     env: Record<string, string>;
-}
-// 可替换的外部进程执行函数
-type ProcessRunner = (
-    argv: string[],
-    options: ProcessOptions,
-) => Promise<QaProcessResult>;
-
-// 执行器可替换的外部依赖
-interface QaExecutionDependencies {
-    runProcess?: ProcessRunner;
-    fetch?: typeof fetch;
 }
 
 // 单条执行输出的最大保留字符数
@@ -139,18 +126,6 @@ const BROWSER_ENV = [
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
- * 将普通对象值收窄为键值记录
- * @param value 待检查的值
- * @returns 普通对象；其他值返回 null
- */
-function object(value: unknown): Record<string, unknown> | null {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        return null;
-    }
-    return value as Record<string, unknown>;
-}
-
-/**
  * 判断值是否为字符串数组
  * @param value 待检查的值
  * @returns 值是否为字符串数组
@@ -166,8 +141,8 @@ function stringList(value: unknown): value is string[] {
  * @returns 无返回值
  */
 function assertExpected(value: unknown, kind: "process" | "http"): void {
-    const expected = object(value);
-    if (!expected) {
+    const expected = value;
+    if (!isRecord(expected)) {
         throw new Error("QA execution expected assertions must be an object");
     }
     const fields = kind === "process" ? ["exitCode", "stdoutIncludes", "stderrIncludes"] : ["httpStatus", "bodyIncludes", "headers"];
@@ -186,9 +161,7 @@ function assertExpected(value: unknown, kind: "process" | "http"): void {
     if (expected.httpStatus !== undefined && !Number.isInteger(expected.httpStatus)) {
         throw new Error("QA expected httpStatus must be an integer");
     }
-    const expectedHeaders = expected.headers === undefined
-        ? null
-        : object(expected.headers);
+    const expectedHeaders = isRecord(expected.headers) ? expected.headers : null;
     if (
         expected.headers !== undefined
         && (
@@ -222,9 +195,9 @@ function assertExpected(value: unknown, kind: "process" | "http"): void {
  * @returns 无返回值
  */
 function assertExecutionSpec(spec: unknown, run: QaRun): asserts spec is QaExecutionSpec {
-    const value = object(spec);
+    const value = spec;
     if (
-        !value
+        !isRecord(value)
         || typeof value.id !== "string"
         || !QA_INTERNAL_ID.test(value.id)
         || typeof value.scope !== "string"
@@ -264,9 +237,7 @@ function assertExecutionSpec(spec: unknown, run: QaRun): asserts spec is QaExecu
             assertExpected(value.expected, "process");
             break;
         case "http": {
-            const requestHeaders = value.headers === undefined
-                ? null
-                : object(value.headers);
+            const requestHeaders = isRecord(value.headers) ? value.headers : null;
             if (
                 typeof value.url !== "string"
                 || !(
@@ -295,8 +266,8 @@ function assertExecutionSpec(spec: unknown, run: QaRun): asserts spec is QaExecu
         case "visual":
             if (!Array.isArray(value.comparisons) || value.comparisons.length === 0
                 || !value.comparisons.every((item) => {
-                    const comparison = object(item);
-                    return comparison !== null
+                    const comparison = item;
+                    return isRecord(comparison)
                         && typeof comparison.scenarioId === "string"
                         && typeof comparison.sourcePath === "string"
                         && typeof comparison.screenshotPath === "string";
@@ -387,22 +358,6 @@ function inheritedEnv(names: readonly string[] = []): Record<string, string> {
         if (value !== undefined) {
             env[name] = value;
         }
-    }
-    return env;
-}
-
-/**
- * 合并经过名称校验的显式环境变量
- * @param values 需要设置的环境变量
- * @returns 可传给子进程的环境变量
- */
-function explicitEnv(values: Readonly<Record<string, string>>): Record<string, string> {
-    const env = inheritedEnv();
-    for (const [name, value] of Object.entries(values)) {
-        if (!ENV_NAME.test(name)) {
-            throw new Error(`QA process environment name is not allowed: ${name}`);
-        }
-        env[name] = value;
     }
     return env;
 }
@@ -535,13 +490,11 @@ function processUnverifiedReason(result: QaProcessResult): string | null {
  * 执行命令或浏览器规格并生成证据记录
  * @param spec 命令或浏览器执行规格
  * @param context 执行上下文
- * @param deps 可替换依赖
  * @returns 完整的执行记录
  */
 async function processRecord(
     spec: Extract<QaExecutionSpec, {kind: "command" | "browser"}>,
     context: QaExecutionContext,
-    deps: QaExecutionDependencies,
 ): Promise<QaExecutionRecord> {
     if (!spec.argv[0]) {
         throw new Error("QA process argv is required");
@@ -561,14 +514,14 @@ async function processRecord(
         argv = [process.execPath, join(context.runtimeRoot, "bin", "parax-browser.ts"), ...spec.argv];
         options = {
             kind: spec.kind,
-            cwd: safeCwd(context.repoRoot, context.repoRoot),
+            cwd: context.repoRoot,
             timeoutMs: browserTimeout(spec.argv),
             env: inheritedEnv(BROWSER_ENV),
         };
     }
-    const result = await (deps.runProcess ?? defaultRunProcess)(argv, options);
+    const result = await defaultRunProcess(argv, options);
     const finishedAt = new Date().toISOString();
-    const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
+    const evidence = writeQaEvidence(context.runDir, spec.id, {
         argv,
         cwd: options.cwd,
         started: result.started,
@@ -616,14 +569,12 @@ async function processRecord(
  * 执行视觉比较规格并关联视觉证据
  * @param spec 视觉比较规格
  * @param context 执行上下文
- * @param deps 可替换依赖
  * @param run 当前运行
  * @returns 完整的视觉执行记录
  */
 async function visualRecord(
     spec: Extract<QaExecutionSpec, {kind: "visual"}>,
     context: QaExecutionContext,
-    deps: QaExecutionDependencies,
     run: QaRun,
 ): Promise<QaExecutionRecord> {
     if (!run.plan || run.caseEvidence.status !== "VALID" || run.designEvidence.paths.length === 0) {
@@ -631,7 +582,7 @@ async function visualRecord(
     }
     const resolvedRunDir = realpathSync(context.runDir);
     const pairs = new Set<string>();
-    const visualDir = join(resolvedRunDir, "evidence", "visual");
+    const visualDir = visualEvidenceDir(resolvedRunDir);
     const screenshotRoot = join(visualDir, "screenshots");
     const comparisons = spec.comparisons.map((comparison) => {
         const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
@@ -648,24 +599,20 @@ async function visualRecord(
     });
 
     // 批准图按初始化时的状态根解析，截图归属按真实路径核对
-    const qaRunsDir = dirname(path.resolve(context.runDir));
-    const projectDir = dirname(qaRunsDir);
+    const projectDir = dirname(dirname(resolve(context.runDir)));
     const projectsDir = dirname(projectDir);
-    if (basename(qaRunsDir) !== QA_RUNS_DIR || basename(projectsDir) !== "projects") {
-        throw new Error("QA run directory has an invalid project layout");
-    }
-    const baseEnv = explicitEnv({
+    const baseEnv = {
+        ...inheritedEnv(),
         [PARAX_ENV.STATE_ROOT]: dirname(projectsDir),
-        SLUG: basename(projectDir),
+        [PARAX_ENV.PROJECT_SLUG]: basename(projectDir),
         [VISUAL_COMPARISON_ENV.RUN_DIR]: visualDir,
         [VISUAL_COMPARISON_ENV.PLAN_FILE]: run.plan.path,
         [VISUAL_COMPARISON_ENV.OWNER_TYPE]: "qa",
         [VISUAL_COMPARISON_ENV.OWNER_ID]: run.runId,
-    });
-    const cwd = safeCwd(context.repoRoot, context.repoRoot);
+    };
+    const cwd = context.repoRoot;
     const timeoutMs = timeout(spec.timeoutMs);
     const binary = join(context.runtimeRoot, "bin", "parax-visual-compare.ts");
-    const runner = deps.runProcess ?? defaultRunProcess;
     const steps: Array<{command: string; result: QaProcessResult}> = [];
     /**
      * 调用视觉比较子命令并记录结果
@@ -679,7 +626,7 @@ async function visualRecord(
         extraEnv: Record<string, string> = {},
         processTimeoutMs = timeoutMs,
     ): Promise<QaProcessResult> => {
-        const rawResult = await runner([process.execPath, binary, command], {
+        const rawResult = await defaultRunProcess([process.execPath, binary, command], {
             kind: "visual",
             cwd,
             timeoutMs: processTimeoutMs,
@@ -710,7 +657,7 @@ async function visualRecord(
         finishedAt: new Date().toISOString(),
         exitCode: result.exitCode,
         assertions: [],
-        evidence: [writeQaEvidence(context.runDir, spec.id, "result.json", {steps})],
+        evidence: [writeQaEvidence(context.runDir, spec.id, {steps})],
         unverifiedReason: redactText(reason),
     });
     const comparisonRef = formatQaRef(run.runId, "visual");
@@ -726,9 +673,7 @@ async function visualRecord(
         }
         comparison = readVisualComparison(visualDir);
     }
-    if (comparison.owner.type !== "qa" || comparison.owner.id !== run.runId
-        || comparison.context.plan !== run.plan.path
-        || comparison.context.casePath !== run.caseEvidence.path) {
+    if (comparison.owner.id !== run.runId || comparison.context.plan !== run.plan.path) {
         throw new Error("QA visual artifact identity does not match the run");
     }
     const requiredPairs = new Set(comparison.requirements.map((item) => `${item.scenarioId}:${item.sourcePath}`));
@@ -738,7 +683,7 @@ async function visualRecord(
     if (comparison.status === "open") {
         const completed = new Map(comparison.results.map((item) => [`${item.scenarioId}:${item.sourcePath}`, item]));
         const pending = comparisons.filter((target) => {
-            const pair = `${target.scenarioId.toUpperCase()}:${target.sourcePath}`;
+            const pair = `${target.scenarioId}:${target.sourcePath}`;
             const existing = completed.get(pair);
             if (existing && realpathSync(existing.screenshotPath) !== target.screenshotPath) {
                 throw new Error(`QA visual recovery screenshot does not match ${pair}`);
@@ -778,7 +723,7 @@ async function visualRecord(
         throw new Error("QA visual artifact did not finalize");
     }
     const finishedAt = new Date().toISOString();
-    const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
+    const evidence = writeQaEvidence(context.runDir, spec.id, {
         overall: comparison.overall,
         visualArtifact: comparisonRef,
     });
@@ -827,13 +772,11 @@ async function visualRecord(
  * 执行网络请求规格并生成证据记录
  * @param spec 网络请求规格
  * @param context 执行上下文
- * @param deps 可替换依赖
  * @returns 完整的请求执行记录
  */
 async function httpRecord(
     spec: Extract<QaExecutionSpec, {kind: "http"}>,
     context: QaExecutionContext,
-    deps: QaExecutionDependencies,
 ): Promise<QaExecutionRecord> {
     const method = (spec.method ?? "GET").toUpperCase();
     const url = await validateBrowserNavigationUrl(spec.url);
@@ -841,7 +784,7 @@ async function httpRecord(
     let response: Response;
     let body: string;
     try {
-        response = await (deps.fetch ?? fetch)(url, {
+        response = await fetch(url, {
             method,
             headers: spec.headers,
             body: spec.body,
@@ -851,7 +794,7 @@ async function httpRecord(
         body = await response.text();
     } catch (error) {
         const finishedAt = new Date().toISOString();
-        const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
+        const evidence = writeQaEvidence(context.runDir, spec.id, {
             url, method, error: (error as Error).message,
         });
         return {
@@ -871,7 +814,7 @@ async function httpRecord(
     }
     const finishedAt = new Date().toISOString();
     const headers = Object.fromEntries(response.headers.entries());
-    const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
+    const evidence = writeQaEvidence(context.runDir, spec.id, {
         url, method, status: response.status, headers, body: bounded(redactText(body)),
     });
     const assertions: QaAssertionResult[] = [];
@@ -912,15 +855,13 @@ async function httpRecord(
  * 校验并执行一条质量验证规格
  * @param spec 执行规格
  * @param context 执行上下文
- * @param deps 可替换依赖
  * @returns 完整的执行记录
  */
 export async function executeQaRecord(
     spec: QaExecutionSpec,
     context: QaExecutionContext,
-    deps: QaExecutionDependencies = {},
 ): Promise<QaExecutionRecord> {
-    const run = readQaRun(context.runDir);
+    const {run} = context;
     assertExecutionSpec(spec, run);
     if (run.state !== "open") {
         throw new Error("finalized QA run cannot execute a check");
@@ -933,12 +874,12 @@ export async function executeQaRecord(
         }
     }
     if (spec.kind === "http") {
-        return httpRecord(spec, context, deps);
+        return httpRecord(spec, context);
     }
     if (spec.kind === "visual") {
-        return visualRecord(spec, context, deps, run);
+        return visualRecord(spec, context, run);
     }
-    return processRecord(spec, context, deps);
+    return processRecord(spec, context);
 }
 
 /**
@@ -946,16 +887,14 @@ export async function executeQaRecord(
  * @param id 执行标识
  * @param kind 执行类型
  * @param scope 范围标签
- * @param now 记录时间
  * @returns 不适用的执行记录
  */
 export function qaNotApplicableRecord(
     id: string,
     kind: QaExecutionKind,
     scope: string,
-    now = new Date(),
 ): QaExecutionRecord {
-    const at = now.toISOString();
+    const at = new Date().toISOString();
     return {
         id,
         kind,
@@ -978,7 +917,6 @@ export function qaNotApplicableRecord(
  * @param kind 执行类型
  * @param scope 范围标签
  * @param reason 无法验证的原因
- * @param now 记录时间
  * @returns 无法验证的执行记录
  */
 export function qaUnverifiedRecord(
@@ -986,12 +924,11 @@ export function qaUnverifiedRecord(
     kind: QaExecutionKind,
     scope: string,
     reason: string,
-    now = new Date(),
 ): QaExecutionRecord {
     if (!reason.trim()) {
         throw new Error("QA unverified record requires a reason");
     }
-    const at = now.toISOString();
+    const at = new Date().toISOString();
     return {
         id,
         kind,

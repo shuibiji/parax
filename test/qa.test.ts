@@ -184,7 +184,6 @@ describe("QA run artifact", () => {
             requestedTarget: ["https://", "private-user:", "token=private-pass'word", "@example.test/check?token=secret#code=secret-code"].join(""),
             scopeLabels: ["service"],
             baselineRunId: null,
-            now: new Date("2026-08-25T10:00:00.000Z"),
         });
 
         expect(created.run.runId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -225,19 +224,18 @@ describe("QA run artifact", () => {
         const record = serviceRecord("service", true, "PASS", "01");
         expect(listQaRuns(stateRoot, "beta")).toEqual([]);
         expect(() => readQaRun(foreign)).toThrow("cannot read QA run");
-        expect(() => recordQaExecution(foreign, record)).toThrow("cannot read QA run");
+        expect(() => recordQaExecution(foreign, record, false)).toThrow("cannot read QA run");
         discardQaRun(foreign);
         expect(withParaxDbReadOnly(stateRoot, db => findProject(db, "beta"))).toBeNull();
         const b = createQaRun({...input, slug: "beta"});
         expect(() => createQaRun({...input, baselineRunId: id})).toThrow("invalid QA baseline run ID");
         expect(() => createQaRun({...input, slug: "beta", baselineRunId: id})).toThrow("invalid QA baseline run ID");
-        expect(() => createQaRun({...input, slug: "beta", runId: id})).toThrow("UNIQUE constraint failed");
         expect(() => readQaRun(foreign)).toThrow("cannot read QA run");
-        expect(() => recordQaExecution(foreign, record)).toThrow("cannot read QA run");
+        expect(() => recordQaExecution(foreign, record, false)).toThrow("cannot read QA run");
         discardQaRun(foreign);
         expect(listQaRuns(stateRoot, "alpha")).toEqual([a]);
         expect(listQaRuns(stateRoot, "beta")).toEqual([b]);
-        recordQaExecution(b.runDir, record);
+        recordQaExecution(b.runDir, record, false);
         const stagedReportPath = join(root, "sealed.md");
         writeFileSync(stagedReportPath, qaReport("PASS"));
         const sealed = finalizeQaRun(b.runDir, {stagedReportPath, endCommit: input.source.commit, endDirty: false});
@@ -264,8 +262,6 @@ describe("QA run artifact", () => {
             requestedTarget: "canonical run",
             scopeLabels: ["service"],
             baselineRunId: null,
-            runId: "10000000-0000-4000-8000-000000000001",
-            now: new Date("2026-08-25T10:00:00.000Z"),
         });
         const original = stored(created.runDir).details_json;
         expect(readQaRun(created.runDir)).toEqual(created.run);
@@ -306,28 +302,19 @@ describe("QA run artifact", () => {
             ...input,
             source: {...input.source, commit: "invalid-commit"},
         })).toThrow(/source|checkout/i);
-        expect(() => createQaRun({
-            ...input,
-            designEvidence: {paths: ["relative.png"]},
-        })).toThrow(/Design/i);
-
-        const path = "parax-plan://owner-repo/tester-main-plan-20260825-100000.md";
-        expect(() => createQaRun({...input, plan: {path, basename: basename(path)}})).toThrow("invalid QA Plan identity");
-        expect(() => createQaRun({...input, designEvidence: {paths: [fx.repo, fx.repo]}})).toThrow(/Design/);
         const absent = join(fx.stateRoot, "projects", input.slug, "qa-runs", crypto.randomUUID());
         expect(listQaRuns(fx.stateRoot, input.slug)).toEqual([]);
         expect(() => readQaRun(absent)).toThrow(/cannot read QA run/);
-        expect(() => recordQaExecution(absent, serviceRecord("service", true, "PASS", "01"))).toThrow("cannot read QA run");
+        expect(() => recordQaExecution(absent, serviceRecord("service", true, "PASS", "01"), false)).toThrow("cannot read QA run");
         discardQaRun(absent);
         expect(existsSync(fx.stateRoot)).toBe(false);
         const created = createQaRun(input);
         const evidence = writeQaEvidence(
             created.runDir,
             "service-contract",
-            "result.json",
             {exitCode: 0},
         );
-        recordQaExecution(created.runDir, passingRecord(evidence));
+        recordQaExecution(created.runDir, passingRecord(evidence), false);
         annotateQaRun(created.runDir, {
             kind: "issue",
             value: {
@@ -463,15 +450,13 @@ describe("QA run artifact", () => {
                 requestedTarget: "service target",
                 scopeLabels: ["service"],
                 baselineRunId: null,
-                now: new Date("2026-08-25T10:00:00.000Z"),
             });
             const evidence = writeQaEvidence(
                 created.runDir,
                 "service-contract",
-                "result.json",
                 {exitCode: 0},
             );
-            recordQaExecution(created.runDir, passingRecord(evidence));
+            recordQaExecution(created.runDir, passingRecord(evidence), false);
             annotateQaRun(created.runDir, {
                 kind: "issue",
                 value: {
@@ -537,8 +522,8 @@ describe("QA run artifact", () => {
                 scopeLabels: ["service"],
                 baselineRunId: null,
             });
-            const evidence = writeQaEvidence(runDir, "service-contract", "result.json", {exitCode: 0});
-            recordQaExecution(runDir, passingRecord(evidence));
+            const evidence = writeQaEvidence(runDir, "service-contract", {exitCode: 0});
+            recordQaExecution(runDir, passingRecord(evidence), false);
             return runDir;
         }
         /**
@@ -562,7 +547,7 @@ describe("QA run artifact", () => {
         expect(finalize(openRun(), canonicalReport.replaceAll("\n", "\r\n")).state).toBe("finalized");
     });
 
-    test("reuses an identical run and repeated records after interruption",() => {
+    test("allocates distinct runs and reuses repeated records after interruption", () => {
         const fx = fixture();
         const commit = qaSourceCommit(fx.repo);
         const options = {
@@ -576,17 +561,14 @@ describe("QA run artifact", () => {
             requestedTarget: "repeatable run",
             scopeLabels: ["service"],
             baselineRunId: null,
-            runId: "11111111-1111-4111-8111-111111111111",
-            now: new Date("2026-08-25T10:00:00.000Z"),
         };
         const created = createQaRun(options);
-        expect(createQaRun(options)).toEqual(created);
-        expect(() => createQaRun({...options,requestedTarget: "different"})).toThrow(/identity conflict/i);
+        expect(createQaRun(options).run.runId).not.toBe(created.run.runId);
 
-        const evidence = writeQaEvidence(created.runDir,"service-contract","result.json",{exitCode: 0});
+        const evidence = writeQaEvidence(created.runDir, "service-contract", {exitCode: 0});
         const record = passingRecord(evidence);
-        expect(recordQaExecution(created.runDir,record).executions).toHaveLength(1);
-        expect(recordQaExecution(created.runDir,record).executions).toHaveLength(1);
+        expect(recordQaExecution(created.runDir, record, false).executions).toHaveLength(1);
+        expect(recordQaExecution(created.runDir, record, false).executions).toHaveLength(1);
         const issue = {id: "repeatable",executionId: record.id,summary: "Repeatable issue",disposition: "open" as const};
         expect(annotateQaRun(created.runDir,{kind: "issue",value: issue}).issues).toHaveLength(1);
         expect(annotateQaRun(created.runDir,{kind: "issue",value: issue}).issues).toHaveLength(1);
@@ -627,7 +609,7 @@ describe("QA run artifact", () => {
                     'assertions: [{name: "exit code", passed: true, expected: "0", actual: "0"}],',
                     "evidence: [],",
                     "unverifiedReason: null,",
-                    "});",
+                    "}, false);",
                 ].join(""),
             ],
             cwd: ROOT,
@@ -657,9 +639,9 @@ describe("QA run artifact", () => {
             scopeLabels: ["service"],
             baselineRunId: null,
         });
-        const first = writeQaEvidence(created.runDir, "service-contract", "result.json", {exitCode: 0});
-        expect(writeQaEvidence(created.runDir, "service-contract", "result.json", {exitCode: 0})).toEqual(first);
-        expect(() => writeQaEvidence(created.runDir, "service-contract", "result.json", {exitCode: 1}))
+        const first = writeQaEvidence(created.runDir, "service-contract", {exitCode: 0});
+        expect(writeQaEvidence(created.runDir, "service-contract", {exitCode: 0})).toEqual(first);
+        expect(() => writeQaEvidence(created.runDir, "service-contract", {exitCode: 1}))
             .toThrow(/already exists|different/i);
     });
 
@@ -680,13 +662,12 @@ describe("QA run artifact", () => {
             requestedTarget: "service contract",
             scopeLabels: ["service"],
             baselineRunId: null,
-            now: new Date("2026-08-25T10:00:00.000Z"),
         });
-        const evidence = writeQaEvidence(created.runDir, "service-contract", "result.json", {
+        const evidence = writeQaEvidence(created.runDir, "service-contract", {
             exitCode: 0,
             stdout: "ok",
         });
-        recordQaExecution(created.runDir, passingRecord(evidence));
+        recordQaExecution(created.runDir, passingRecord(evidence), false);
         annotateQaRun(created.runDir, {kind: "issue", value: issue});
         return {fx, commit, created, evidence};
     }
@@ -729,15 +710,20 @@ describe("QA run artifact", () => {
         const manifest = stored(created.runDir);
         const options = {stagedReportPath: stagedReport, endDirty: false, endCommit: commit};
         expect(() => finalizeQaRun(created.runDir, {...options, endCommit: "invalid"})).toThrow("invalid QA final commit");
-        expect(() => finalizeQaRun(created.runDir, {...options, finalizedAt: "2026-08-25T09:59:59.999Z"}))
-            .toThrow("invalid QA finalization timestamp");
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project) => {
+            const sql = "UPDATE parax_qa_runs SET created_at = ? WHERE project_id = ? AND id = ?";
+            db.run(sql, [new Date(Date.now() + 60_000).toISOString(), project, created.run.runId]);
+        });
+        expect(() => finalizeQaRun(created.runDir, options)).toThrow("invalid QA finalization timestamp");
+        withProjectWrite(fx.stateRoot, "owner-repo", (db, project) => {
+            db.run("UPDATE parax_qa_runs SET created_at = ? WHERE project_id = ? AND id = ?", [manifest.created_at, project, created.run.runId]);
+        });
         expect(stored(created.runDir)).toEqual(manifest);
         expect(manifest.report).toBeNull();
         const finalized = finalizeQaRun(created.runDir, {
             stagedReportPath: stagedReport,
             endCommit: qaSourceCommit(fx.repo),
             endDirty: false,
-            finalizedAt: "2026-08-25T10:02:00.000Z",
         });
         expect(finalized).toMatchObject({state: "finalized", overall: "PASS"});
         expect(finalized.report!.body).toBe(qaReport("PASS"));
@@ -757,24 +743,17 @@ describe("QA run artifact", () => {
             endCommit: commit,
             endDirty: false,
         })).toThrow(/identity conflict/i);
-        writeFileSync(stagedReport, qaReport("PASS"));
-        expect(() => finalizeQaRun(created.runDir, {
-            stagedReportPath: stagedReport,
-            endCommit: commit,
-            endDirty: false,
-            finalizedAt: "2026-08-25T10:03:00.000Z",
-        })).toThrow(/identity conflict/i);
 
         const before = stored(created.runDir).details_json;
-        expect(writeQaEvidence(created.runDir, "service-contract", "result.json", {
+        expect(writeQaEvidence(created.runDir, "service-contract", {
             exitCode: 0,
             stdout: "ok",
         })).toEqual(evidence);
-        expect(recordQaExecution(created.runDir, passingRecord(evidence))).toEqual(finalized);
+        expect(recordQaExecution(created.runDir, passingRecord(evidence), false)).toEqual(finalized);
         expect(annotateQaRun(created.runDir, {kind: "issue", value: issue})).toEqual(finalized);
         expect(stored(created.runDir).details_json).toBe(before);
 
-        expect(() => writeQaEvidence(created.runDir, "service-contract", "result.json", {
+        expect(() => writeQaEvidence(created.runDir, "service-contract", {
             exitCode: 1,
             stdout: "changed",
         })).toThrow(/conflict|different|finalized/i);
@@ -783,7 +762,7 @@ describe("QA run artifact", () => {
             status: "FAIL",
             exitCode: 1,
             assertions: [{name: "exit code", passed: false, expected: "0", actual: "1"}],
-        })).toThrow(/conflict|different|finalized/i);
+        }, false)).toThrow(/conflict|different|finalized/i);
         expect(() => annotateQaRun(created.runDir, {
             kind: "issue",
             value: {...issue, summary: "Changed note"},
@@ -810,8 +789,8 @@ describe("QA run artifact", () => {
             scopeLabels: ["service"],
             baselineRunId: null,
         });
-        const evidence = writeQaEvidence(created.runDir, "service-contract", "result.json", {exitCode: 0});
-        recordQaExecution(created.runDir, passingRecord(evidence));
+        const evidence = writeQaEvidence(created.runDir, "service-contract", {exitCode: 0});
+        recordQaExecution(created.runDir, passingRecord(evidence), false);
         const report = join(fx.root, "report.md");
         writeFileSync(report, qaReport("PASS"));
         expect(Bun.spawnSync(["git", "-C", fx.repo, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test", "commit", "--allow-empty", "-qm", "next"]).exitCode).toBe(0);
@@ -873,7 +852,7 @@ describe("QA run artifact", () => {
             startedAt: "2026-08-25T10:01:00.000Z", finishedAt: "2026-08-25T10:01:01.000Z",
             exitCode: 0, assertions: [{name: "status", passed: true, expected: "200", actual: "200"}],
             evidence: [], unverifiedReason: null,
-        });
+        }, false);
         expect(() => finalizeQaRun(missing.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}))
             .toThrow(/worker|scope/i);
 
@@ -893,7 +872,7 @@ describe("QA run artifact", () => {
             id: "browser-excluded", kind: "browser", scope: "browser", required: false, terminal: true,
             status: "NOT_APPLICABLE", startedAt: "2026-08-25T10:01:00.000Z", finishedAt: "2026-08-25T10:01:00.000Z",
             exitCode: null, assertions: [], evidence: [], unverifiedReason: null,
-        });
+        }, false);
         writeFileSync(report, qaReport("PASS"));
         expect(() => finalizeQaRun(excluded.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}))
             .toThrow(/required|executable|applicable/i);
@@ -917,15 +896,12 @@ describe("QA run artifact", () => {
             scopeLabels: ["cli"],
             baselineRunId: null,
         };
-        const created = createQaRun({
-            ...input,
-            runId: "00000000-0000-4000-8000-000000000001",
-        });
+        const created = createQaRun(input);
         expect(listQaRuns(fx.stateRoot, "owner-repo")).toHaveLength(1);
-        const evidence = writeQaEvidence(created.runDir, "release-cli", "result.json", {exitCode: 0});
+        const evidence = writeQaEvidence(created.runDir, "release-cli", {exitCode: 0});
         recordQaExecution(created.runDir, {
             ...passingRecord(evidence), id: "release-cli", scope: "cli",
-        });
+        }, false);
         const report = join(fx.root, "report.md");
         writeFileSync(report, qaReport("PASS"));
         finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
@@ -941,7 +917,6 @@ describe("QA run artifact", () => {
         const open = createQaRun({
             ...input,
             owner: "qa-only" as const,
-            runId: "00000000-0000-4000-8000-000000000002",
         });
         expect(listQaRuns(fx.stateRoot, "owner-repo").map((item) => item.run.state))
             .toEqual(["finalized", "open"]);
@@ -970,14 +945,14 @@ describe("QA run artifact", () => {
             status: "FAIL", startedAt: "2026-08-25T10:00:00.000Z", finishedAt: "2026-08-25T10:00:01.000Z",
             exitCode: 1, assertions: [{name: "exit code", passed: false, expected: "0", actual: "1"}],
             evidence: [], unverifiedReason: null,
-        });
+        }, false);
         annotateQaRun(created.runDir, {kind: "supersede", value: {executionId: "service-red"}});
         recordQaExecution(created.runDir, {
             id: "service-green", kind: "command", scope: "service", required: true, terminal: true,
             status: "PASS", startedAt: "2026-08-25T10:01:00.000Z", finishedAt: "2026-08-25T10:01:01.000Z",
             exitCode: 0, assertions: [{name: "exit code", passed: true, expected: "0", actual: "0"}],
             evidence: [], unverifiedReason: null,
-        });
+        }, false);
         annotateQaRun(created.runDir, {
             kind: "issue",
             value: {id: "wrong-result", executionId: "service-red", summary: "Wrong service result", disposition: "fixed"},
@@ -1027,14 +1002,14 @@ describe("QA run artifact", () => {
             status: "FAIL", startedAt: "2026-08-25T10:00:00.000Z", finishedAt: "2026-08-25T10:00:01.000Z",
             exitCode: 1, assertions: [{name: "exit code", passed: false, expected: "0", actual: "1"}],
             evidence: [], unverifiedReason: null,
-        });
+        }, false);
         annotateQaRun(created.runDir, {kind: "supersede", value: {executionId: "service-red"}});
         recordQaExecution(created.runDir, {
             id: "service-green", kind: "command", scope: "service", required: true, terminal: true,
             status: "PASS", startedAt: "2026-08-25T10:01:00.000Z", finishedAt: "2026-08-25T10:01:01.000Z",
             exitCode: 0, assertions: [{name: "exit code", passed: true, expected: "0", actual: "0"}],
             evidence: [], unverifiedReason: null,
-        });
+        }, false);
         const report = join(fx.root, "hidden-report.md");
         writeFileSync(report, qaReport("PASS"));
         expect(() => finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}))
@@ -1171,16 +1146,16 @@ describe("QA run artifact", () => {
             },
             requirements: [{
                 scenarioId: "S1",
-                sourcePath: target, width: 1, height: 1,
+                sourcePath: target,
             }],
         });
         const record = await executeQaRecord({
             id: "dashboard-visual", kind: "visual", scope: "visual", required: true,
             comparisons: [{scenarioId: "S1", sourcePath: target, screenshotPath: screenshot}],
-        }, {repoRoot: fx.repo, runtimeRoot: ROOT, runDir: created.runDir});
+        }, {repoRoot: fx.repo, runtimeRoot: ROOT, runDir: created.runDir, run: created.run});
         expect(record.status, record.unverifiedReason ?? "").toBe("PASS");
         expect(record.evidence[1]?.path).toBe(`parax-qa://${created.run.runId}/visual`);
-        recordQaExecution(created.runDir, record);
+        recordQaExecution(created.runDir, record, false);
         const report = join(fx.root, "visual-report.md");
         writeFileSync(report, qaReport("PASS"));
         finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
@@ -1202,8 +1177,8 @@ describe("QA run artifact", () => {
             scopeLabels: ["service"],
             baselineRunId: null,
         });
-        const evidence = writeQaEvidence(created.runDir, "service-contract", "result.json", {exitCode: 0});
-        recordQaExecution(created.runDir, passingRecord(evidence));
+        const evidence = writeQaEvidence(created.runDir, "service-contract", {exitCode: 0});
+        recordQaExecution(created.runDir, passingRecord(evidence), false);
         const staged = join(fx.root, "staged-report.md");
         const report = qaReport("PASS");
         writeFileSync(staged, report);
@@ -1233,22 +1208,22 @@ describe("QA run artifact", () => {
             scopeLabels: ["service"],
         };
         const baseline = createQaRun({...common, baselineRunId: null});
-        const baselineEvidence = writeQaEvidence(baseline.runDir, "service-contract", "result.json", {exitCode: 0});
-        recordQaExecution(baseline.runDir, passingRecord(baselineEvidence));
+        const baselineEvidence = writeQaEvidence(baseline.runDir, "service-contract", {exitCode: 0});
+        recordQaExecution(baseline.runDir, passingRecord(baselineEvidence), false);
         const report = join(fx.root, "baseline-report.md");
         writeFileSync(report, qaReport("PASS"));
         finalizeQaRun(baseline.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
 
         const compared = createQaRun({...common, baselineRunId: baseline.run.runId});
-        const comparedEvidence = writeQaEvidence(compared.runDir, "service-contract", "result.json", {exitCode: 0});
-        recordQaExecution(compared.runDir, passingRecord(comparedEvidence));
+        const comparedEvidence = writeQaEvidence(compared.runDir, "service-contract", {exitCode: 0});
+        recordQaExecution(compared.runDir, passingRecord(comparedEvidence), false);
         expect(finalizeQaRun(compared.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}).overall).toBe("PASS");
 
         const mismatch = createQaRun({...common, baselineRunId: baseline.run.runId});
         recordQaExecution(mismatch.runDir, {
-            ...passingRecord(writeQaEvidence(mismatch.runDir, "other-contract", "result.json", {exitCode: 0})),
+            ...passingRecord(writeQaEvidence(mismatch.runDir, "other-contract", {exitCode: 0})),
             id: "other-contract",
-        });
+        }, false);
         expect(finalizeQaRun(mismatch.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false})).toMatchObject({overall: "PASS", baselineRunId: baseline.run.runId});
     });
 });

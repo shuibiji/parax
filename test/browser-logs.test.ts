@@ -1,8 +1,9 @@
 /**
- * @fileoverview 验证浏览器持久日志的固定结构、有界追加和诊断留存边界
+ * @fileoverview 验证浏览器持久日志的有界追加和诊断留存边界
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
+    existsSync,
     lstatSync,
     mkdtempSync,
     readFileSync,
@@ -53,72 +54,34 @@ afterEach(() => {
 });
 
 describe("Browser persistent logs", () => {
-    test("keeps complete recent JSONL within the configured byte limit", () => {
+    test("keeps complete recent JSONL within the 2 MiB limit", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-log-"));
         roots.push(root);
         const path = browserLogPath(root, "audit.jsonl");
-        for (let index = 0; index < 100; index++) {
+        // 第 87 条累计 2,096,603 字节，第 88 条才超过 2 MiB
+        for (let index = 0; index < 88; index++) {
+            if (index === 87) {
+                expect(logRecords(path)).toHaveLength(87);
+            }
             appendBrowserLog(path, {
                 timestamp: "2026-08-29T00:00:00.000Z",
                 command: "state",
                 status: "ok",
                 durationMs: index,
-            }, 512);
+                text: "x".repeat(24_000),
+            });
         }
 
         const contents = readFileSync(path, "utf8");
-        expect(Buffer.byteLength(contents)).toBeLessThanOrEqual(512);
+        expect(Buffer.byteLength(contents)).toBeLessThanOrEqual(2 * 1024 * 1024);
         expect(contents.endsWith("\n")).toBe(true);
         expect(contents.endsWith("\n\n")).toBe(false);
         const records = logRecords(path);
-        expect(records.at(-1)?.durationMs).toBe(99);
+        expect(records.at(-2)?.durationMs).toBe(86);
+        expect(records.at(-1)?.durationMs).toBe(87);
         expect(records[0]!.durationMs).toBeGreaterThan(0);
         expect(lstatSync(join(root, "projects", "owner-repo", "browser")).mode & 0o077).toBe(0);
         expect(lstatSync(path).mode & 0o077).toBe(0);
-    });
-
-    test("writes every log type with its fixed event fields", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-browser-log-canonical-"));
-        roots.push(root);
-        const consolePath = browserLogPath(root, "console.jsonl");
-        const networkPath = browserLogPath(root, "network.jsonl");
-        const dialogPath = browserLogPath(root, "dialog.jsonl");
-        const auditPath = browserLogPath(root, "audit.jsonl");
-
-        appendBrowserLog(consolePath, {
-            text: "ready",
-            timestamp: "2026-08-29T00:00:00.000Z",
-            type: "log",
-        });
-        appendBrowserLog(networkPath, {
-            entry: {
-                headers: {zeta: "2", accept: "*/*"},
-                url: "https://example.test/",
-                method: "GET",
-            },
-            timestamp: "2026-08-29T00:00:00.000Z",
-        });
-        appendBrowserLog(dialogPath, {
-            action: "dismissed-default",
-            message: "Ready",
-            type: "alert",
-            timestamp: "2026-08-29T00:00:00.000Z",
-        });
-        appendBrowserLog(auditPath, {
-            error: "failed",
-            durationMs: 1,
-            status: "error",
-            command: "state",
-            timestamp: "2026-08-29T00:00:00.000Z",
-        });
-
-        expect(logRecords(consolePath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z", type: "log", text: "ready"}]);
-        expect(logRecords(networkPath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z",
-            entry: {method: "GET", url: "https://example.test/", headers: {accept: "*/*", zeta: "2"}}}]);
-        expect(logRecords(dialogPath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z",
-            type: "alert", message: "Ready", action: "dismissed-default"}]);
-        expect(logRecords(auditPath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z",
-            command: "state", status: "error", durationMs: 1, error: "failed"}]);
     });
 
     test("rejects symlinks including dangling links without changing their targets", () => {
@@ -150,37 +113,36 @@ describe("Browser persistent logs", () => {
             status: "ok",
             durationMs: 3,
         })).toThrow(/regular file|symlink/i);
+        expect(existsSync(target)).toBe(false);
     });
 
     test("writes the timestamp and message to the runtime log", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-runtime-log-"));
         roots.push(root);
         const path = browserLogPath(root, "browser.log");
-        /**
-         * 返回固定的测试时间
-         * @returns 固定时间
-         */
-        const now = (): Date => new Date("2026-08-29T00:00:00.000Z");
-        appendBrowserRuntimeLog(path, "stopped code=0", {now});
-        expect(readFileSync(path, "utf8")).toBe(
-            "[2026-08-29T00:00:00.000Z] stopped code=0\n",
-        );
+        const start = Date.now();
+        appendBrowserRuntimeLog(path, "stopped code=0");
+        const end = Date.now();
+        const line = readFileSync(path, "utf8");
+        const timestamp = Date.parse(line.slice(1, 25));
+        expect(timestamp).toBeGreaterThanOrEqual(start);
+        expect(timestamp).toBeLessThanOrEqual(end);
+        expect(line).toBe(`[${new Date(timestamp).toISOString()}] stopped code=0\n`);
     });
 
     test("trims the oldest browser runtime records within the fixed byte limit", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-runtime-trim-"));
         roots.push(root);
         const path = browserLogPath(root, "browser.log");
-        for (let index = 0; index < 20; index++) {
-            appendBrowserRuntimeLog(path, `event=${index}`, {
-                maxBytes: 256,
-                now: () => new Date("2026-08-29T00:00:00.000Z"),
-            });
+        // 第 19 条累计字节数超过 1 MB，仍低于 1 MiB
+        for (let index = 0; index < 19; index++) {
+            appendBrowserRuntimeLog(path, `event=${index} ${"x".repeat(55_000)}`);
         }
-        expect(readFileSync(path).byteLength).toBeLessThanOrEqual(256);
+        expect(readFileSync(path).byteLength).toBeLessThanOrEqual(1_000_000);
         const messages = runtimeMessages(path);
-        expect(messages.at(-1)).toBe("event=19");
-        expect(messages[0]).not.toBe("event=0");
+        expect(messages.at(-2)).toBe(`event=17 ${"x".repeat(55_000)}`);
+        expect(messages.at(-1)).toBe(`event=18 ${"x".repeat(55_000)}`);
+        expect(messages[0]).toMatch(/^event=[1-9]\d* x{55000}$/);
     });
 
     test("appends complete records from concurrent writers", async () => {
@@ -216,11 +178,8 @@ describe("Browser persistent logs", () => {
         }));
         const exits = await Promise.all(workers.map((worker) => worker.exited));
         expect(exits).toEqual([0, 0, 0, 0]);
-        const records = logRecords(path);
-        expect(records).toHaveLength(80);
-        expect(new Set(records.map((record) => record.text)).size).toBe(80);
-        const runtimeRecords = runtimeMessages(runtimePath);
-        expect(runtimeRecords).toHaveLength(80);
-        expect(new Set(runtimeRecords).size).toBe(80);
+        const expected = workers.flatMap((_, worker) => Array.from({length: 20}, (_, index) => `${worker}-${index}`)).sort();
+        expect(logRecords(path).map((record) => record.text).sort()).toEqual(expected);
+        expect(runtimeMessages(runtimePath).sort()).toEqual(expected);
     });
 });

@@ -1,7 +1,7 @@
 /**
  * @fileoverview 创建、校验并维护质量验证运行产物
  */
-import {spawnSync} from "node:child_process";
+import {gitResult} from "../git-repo.ts";
 import {
     assertProjectSlug, findProject, findProjectRowById, isCanonicalIsoTimestamp, parsePlanRef, projectStateDir, refreshFts, utcNow,
     withParaxDb, withParaxDbReadOnly, withTransaction, withProjectRead, withProjectWrite, type QaRunRow,
@@ -24,10 +24,10 @@ import {
 } from "./qa-common.ts";
 import {parseVisualComparison} from "./qa-visual-comparison.ts";
 import {writeFileAtomic} from "../file-write.ts";
-import {deriveSlug, PARAX_ENV} from "../config/settings.ts";
+import {deriveProjectIdentity, PARAX_ENV} from "../config/settings.ts";
 import {redactText, sensitiveKey} from "../safety/sensitive-scan.ts";
 
-export {QA_INTERNAL_ID, QA_RUNS_DIR, QA_UNVERIFIED, redactText};
+export {QA_RUNS_DIR, QA_UNVERIFIED};
 
 // 执行项不适用时的状态
 export const QA_NOT_APPLICABLE = "NOT_APPLICABLE";
@@ -107,7 +107,7 @@ interface QaRegressionRecord {
     executionId: string;
 }
 
-// 延后问题对应的待办记录
+// 延期或等待交付的问题对应的待办记录
 interface QaTodoRecord {
     issueId: string;
     id: string;
@@ -141,7 +141,7 @@ export interface QaRun {
     todos: QaTodoRecord[];
     commits: QaCommitRecord[];
     baselineRunId: string | null;
-    report: {path: string; bytes: number; body?: string} | null;
+    report: {path: string; bytes: number; body: string} | null;
     overall: QaRunStatus | null;
 }
 
@@ -163,8 +163,6 @@ interface QaCurrentExpectation {
 
 // 第四版通用唯一标识格式
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-// 证据文件名格式
-const EVIDENCE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // 报告必须依次包含的标题
 const QA_REPORT_HEADINGS = [
     "# QA Report",
@@ -188,7 +186,6 @@ const QA_RUN_FIELDS = [
 const QA_PLAN_FIELDS = ["path", "basename"] as const;
 const QA_CASE_FIELDS = ["status", "path"] as const;
 const QA_DESIGN_FIELDS = ["paths"] as const;
-const QA_SOURCE_FIELDS = ["commit", "dirty", "targetRevision"] as const;
 const QA_TARGET_FIELDS = ["requested", "redacted"] as const;
 const QA_EXECUTION_FIELDS = [
     "id", "kind", "scope", "required", "terminal", "status", "startedAt",
@@ -206,12 +203,19 @@ const QA_COMMIT_FIELDS = ["issueId", "commit"] as const;
  * 解析 QA 运行和视觉比较共用的项目代号
  */
 export function qaProjectSlug(): string {
+    return qaProjectIdentity().slug;
+}
+
+/**
+ * 解析 QA 项目标识和首写登记的远端地址
+ */
+export function qaProjectIdentity(): {slug: string; gitRemote?: string} {
     const explicit = process.env[PARAX_ENV.PROJECT_SLUG]?.trim() || process.env["SLUG"]?.trim();
     if (explicit) {
         assertProjectSlug(explicit);
-        return explicit;
+        return {slug: explicit};
     }
-    return deriveSlug(process.cwd(), false);
+    return deriveProjectIdentity(process.cwd(), false, {...process.env, [PARAX_ENV.PROJECT_SLUG]: undefined});
 }
 
 /**
@@ -306,8 +310,8 @@ function redactValue(value: unknown, key = ""): unknown {
  * @param repoRoot 仓库根目录
  */
 export function qaSourceCommit(repoRoot: string): string {
-    const result = spawnSync("git", ["-C", repoRoot, "rev-parse", "HEAD"], {encoding: "utf8"});
-    if (result.status !== 0) {
+    const result = gitResult(["rev-parse", "HEAD"], repoRoot);
+    if (result.exitCode !== 0) {
         throw new Error(result.stderr.trim() || "cannot read source commit");
     }
     return result.stdout.trim();
@@ -318,8 +322,8 @@ export function qaSourceCommit(repoRoot: string): string {
  * @param repoRoot 仓库根目录
  */
 export function qaSourceDirty(repoRoot: string): boolean {
-    const result = spawnSync("git", ["-C", repoRoot, "status", "--porcelain", "--untracked-files=normal"], {encoding: "utf8"});
-    if (result.status !== 0) {
+    const result = gitResult(["status", "--porcelain", "--untracked-files=normal"], repoRoot);
+    if (result.exitCode !== 0) {
         throw new Error(result.stderr.trim() || "cannot read worktree status");
     }
     return result.stdout !== "";
@@ -376,7 +380,7 @@ function validEvidence(
             && parseVisualComparison(visualEvidenceDir(runDir), visual).status === "finalized";
     }
     const fileName = basename(value.path);
-    if (!isAbsolute(value.path) || !EVIDENCE_FILE.test(fileName)) {
+    if (!isAbsolute(value.path) || !QA_INTERNAL_ID.test(fileName)) {
         return false;
     }
     try {
@@ -477,7 +481,6 @@ function validExecution(
         status === QA_NOT_APPLICABLE
         && (
             value.required
-            || !value.terminal
             || value.exitCode !== null
             || value.assertions.length !== 0
             || value.evidence.length !== 0
@@ -606,10 +609,8 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
     }
     if (
         !isRecord(value.source)
-        || !exactFields(value.source, QA_SOURCE_FIELDS)
         || typeof value.source.commit !== "string"
         || !COMMIT_ID.test(value.source.commit)
-        || typeof value.source.dirty !== "boolean"
         || !(
             value.source.targetRevision === null
             || typeof value.source.targetRevision === "string"
@@ -652,10 +653,6 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
             value.baselineRunId === null
             || (typeof value.baselineRunId === "string" && UUID.test(value.baselineRunId))
         )
-        || !(
-            value.overall === null
-            || ["PASS", "FAIL", QA_UNVERIFIED].includes(value.overall as string)
-        )
     ) {
         return null;
     }
@@ -685,14 +682,14 @@ function parseQaRun(value: unknown, runDir: string, visual: string | null): QaRu
             return null;
         }
     } else {
+        const derived = overallStatus(executions);
         if (
-            !isCanonicalIsoTimestamp(value.finalizedAt)
+            value.finalizedAt === null
             || value.finalizedAt < value.createdAt
             || !isRecord(value.report)
             || typeof value.report.body !== "string"
-            || !validReportStructure(value.report.body, value.overall as QaRunStatus)
-            || !["PASS", "FAIL", QA_UNVERIFIED].includes(value.overall as string)
-            || value.overall !== overallStatus(executions)
+            || value.overall !== derived
+            || !validReportStructure(value.report.body, derived)
             || !value.scopeLabels.every(
                 (scope) => executions.some(
                     (item) => item.scope === scope && item.terminal,
@@ -735,41 +732,14 @@ export function createQaRun(options: {
     requestedTarget: string;
     scopeLabels: string[];
     baselineRunId: string | null;
-    runId?: string;
-    now?: Date;
+    gitRemote?: string;
 }): {runDir: string; run: QaRun} {
-    const runId = options.runId ?? randomUUID();
-    if (!UUID.test(runId)) {
-        throw new Error("invalid QA run ID");
-    }
-    if (!validPlan(options.plan) || (options.plan && parsePlanRef(options.plan.path).slug !== options.slug)) {
-        throw new Error("invalid QA Plan identity");
-    }
-    if (
-        !COMMIT_ID.test(options.source.commit)
-        || typeof options.source.dirty !== "boolean"
-        || !(
-            options.source.targetRevision === null
-            || typeof options.source.targetRevision === "string"
-        )
-    ) {
+    const runId = randomUUID();
+    if (!COMMIT_ID.test(options.source.commit)) {
         throw new Error("invalid QA source or checkout identity");
     }
-    if (options.caseEvidence.status === "VALID"
-        ? !options.caseEvidence.path || !options.plan
-            || options.caseEvidence.path !== caseRefForPlan(options.plan.path)
-        : options.caseEvidence.path !== null) {
-        throw new Error("invalid QA CASE path");
-    }
-    if (options.designEvidence.paths.some((item) => !isAbsolute(item))
-        || new Set(options.designEvidence.paths).size !== options.designEvidence.paths.length) {
-        throw new Error("invalid QA Design path");
-    }
-    if (
-        options.scopeLabels.length === 0
-        || options.scopeLabels.some((item) => !QA_INTERNAL_ID.test(item))
-        || new Set(options.scopeLabels).size !== options.scopeLabels.length
-    ) {
+    if (options.scopeLabels.some((item) => !QA_INTERNAL_ID.test(item))
+        || new Set(options.scopeLabels).size !== options.scopeLabels.length) {
         throw new Error("invalid QA scope labels");
     }
     if (options.baselineRunId !== null && !UUID.test(options.baselineRunId)) {
@@ -777,30 +747,8 @@ export function createQaRun(options: {
     }
     const runDir = join(projectStateDir(options.stateRoot, options.slug), QA_RUNS_DIR, runId);
     const target = redactText(options.requestedTarget);
-    const timestamp = (options.now ?? new Date()).toISOString();
-    if (existsSync(runDir) && !lstatSync(runDir).isDirectory()) {
-        throw new Error(`invalid QA run candidate: ${runDir}`);
-    }
+    const timestamp = utcNow();
     return withProjectWrite(options.stateRoot, options.slug, (db, project, user) => {
-        const row = findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, runId);
-        if (row) {
-            const existing = storedRun(runDir, row);
-            const same = existing.owner === options.owner
-                && existing.plan?.path === options.plan?.path
-                && existing.caseEvidence.status === options.caseEvidence.status
-                && existing.caseEvidence.path === options.caseEvidence.path
-                && sameStrings(existing.designEvidence.paths, options.designEvidence.paths)
-                && existing.source.commit === options.source.commit
-                && existing.source.dirty === options.source.dirty
-                && existing.source.targetRevision === options.source.targetRevision
-                && existing.target.redacted === target
-                && sameStrings(existing.scopeLabels, options.scopeLabels)
-                && existing.baselineRunId === options.baselineRunId;
-            if (same) {
-                return {runDir, run: existing};
-            }
-            throw new Error(`QA run identity conflict: ${runId}`);
-        }
         if (options.baselineRunId !== null
             && findProjectRowById<QaRunRow>(db, "parax_qa_runs", project, options.baselineRunId)?.state !== "finalized") {
             throw new Error("invalid QA baseline run ID");
@@ -836,7 +784,7 @@ export function createQaRun(options: {
             run.baselineRunId, run.plan?.basename ?? null, details(run)]);
         mkdirSync(join(runDir, "evidence"), {recursive: true, mode: 0o700});
         return {runDir, run};
-    });
+    }, options.gitRemote);
 }
 
 /**
@@ -880,27 +828,26 @@ export function readQaRun(runDir: string): QaRun {
  * 写入脱敏的质量验证证据
  * @param runDir 运行目录
  * @param recordId 执行记录标识
- * @param fileName 证据文件名
  * @param value 待保存的值
  * @returns 新建或复用的证据引用
  */
 export function writeQaEvidence(
     runDir: string,
     recordId: string,
-    fileName: string,
     value: unknown,
 ): QaEvidenceReference {
-    if (!QA_INTERNAL_ID.test(recordId) || !EVIDENCE_FILE.test(fileName)) {
+    if (!QA_INTERNAL_ID.test(recordId)) {
         throw new Error("invalid QA evidence identity");
     }
     return withQaRunTransaction(runDir, (run) => {
         const root = join(realpathSync(runDir), "evidence", "executions", recordId);
+        const fileName = "result.json";
         const path = join(root, fileName);
         const content = `${JSON.stringify(redactValue(value), null, 2)}\n`;
         const bytes = Buffer.byteLength(content);
         if (existsSync(path)) {
             const evidenceStat = lstatSync(path);
-            if (evidenceStat.isSymbolicLink() || !evidenceStat.isFile()) {
+            if (!evidenceStat.isFile()) {
                 throw new Error(`QA evidence must be a regular file: ${fileName}`);
             }
             const existing = readFileSync(path, "utf8");
@@ -919,46 +866,6 @@ export function writeQaEvidence(
 }
 
 /**
- * 向开放运行追加一条执行记录
- * @param runDir 运行目录
- * @param record 执行记录
- * @param dirty 执行时工作树是否有改动
- * @param run 当前运行状态
- * @param save 保存运行变更
- * @param visual 同行的视觉比较正文
- */
-function appendExecution(
-    runDir: string,
-    record: QaExecutionRecord,
-    dirty: boolean,
-    run: QaRun,
-    save: () => void,
-    visual: string | null,
-): QaRun {
-    const recordId = record.id;
-    if (!validExecution(record, runDir, run.scopeLabels, visual)) {
-        throw new Error(`invalid QA execution record: ${recordId}`);
-    }
-    const existing = run.executions.find((item) => item.id === record.id);
-    if (existing) {
-        if (JSON.stringify(existing) === JSON.stringify(record)) {
-            return run;
-        }
-        throw new Error(`QA execution identity conflict: ${record.id}`);
-    }
-    if (run.state !== "open") {
-        throw new Error("finalized QA run cannot accept execution records");
-    }
-    if (!record.terminal) {
-        throw new Error("only supersede can make a QA execution non-terminal");
-    }
-    run.source.dirty ||= dirty;
-    run.executions.push(record);
-    save();
-    return run;
-}
-
-/**
  * 在事务中向开放运行追加一条执行记录
  * @param runDir 运行目录
  * @param record 执行记录
@@ -966,7 +873,29 @@ function appendExecution(
  * @returns 更新后的运行状态
  */
 export function recordQaExecution(runDir: string, record: QaExecutionRecord, dirty = false): QaRun {
-    return withQaRunTransaction(runDir, (run, save, visual) => appendExecution(runDir, record, dirty, run, save, visual));
+    return withQaRunTransaction(runDir, (run, save, visual) => {
+        const recordId = record.id;
+        if (!validExecution(record, runDir, run.scopeLabels, visual)) {
+            throw new Error(`invalid QA execution record: ${recordId}`);
+        }
+        const existing = run.executions.find((item) => item.id === record.id);
+        if (existing) {
+            if (JSON.stringify(existing) === JSON.stringify(record)) {
+                return run;
+            }
+            throw new Error(`QA execution identity conflict: ${record.id}`);
+        }
+        if (run.state !== "open") {
+            throw new Error("finalized QA run cannot accept execution records");
+        }
+        if (!record.terminal) {
+            throw new Error("only supersede can make a QA execution non-terminal");
+        }
+        run.source.dirty ||= dirty;
+        run.executions.push(record);
+        save();
+        return run;
+    });
 }
 
 // QA 运行支持的注记输入
@@ -1149,9 +1078,9 @@ function validReportStructure(content: string, expectedStatus: QaRunStatus): boo
     ) {
         return false;
     }
-    for (let index = 1; index < headings.length; index += 1) {
+    for (let index = 1; index < headings.length - 1; index += 1) {
         const start = headings[index]!.index + 1;
-        const end = headings[index + 1]?.index ?? lines.length;
+        const end = headings[index + 1]!.index;
         if (!lines.slice(start, end).some((line) => line.trim() !== "")) {
             return false;
         }
@@ -1181,7 +1110,7 @@ function readCanonicalQaReport(
     } catch {
         throw new Error("QA report is missing");
     }
-    if (reportStat.isSymbolicLink() || !reportStat.isFile()) {
+    if (!reportStat.isFile()) {
         throw new Error("QA report must be a regular file, not a symlink");
     }
     const bytes = readFileSync(path);
@@ -1210,13 +1139,12 @@ interface QaFinalizeOptions {
     stagedReportPath: string;
     endCommit: string;
     endDirty: boolean;
-    finalizedAt?: string;
 }
 
 /**
  * 在事务中完成质量验证运行
  * @param runDir 运行目录
- * @param options 暂存报告、结束提交和完成时间
+ * @param options 暂存报告和结束时的仓库状态
  * @returns 完成后的运行状态
  */
 export function finalizeQaRun(runDir: string, options: QaFinalizeOptions): QaRun {
@@ -1225,10 +1153,6 @@ export function finalizeQaRun(runDir: string, options: QaFinalizeOptions): QaRun
             if (
                 options.endCommit !== run.source.commit
                 || readCanonicalQaReport(options.stagedReportPath, run.overall!) !== run.report!.body
-                || (
-                    options.finalizedAt !== undefined
-                    && options.finalizedAt !== run.finalizedAt
-                )
             ) {
                 throw new Error("QA finalized run identity conflict");
             }
@@ -1237,8 +1161,8 @@ export function finalizeQaRun(runDir: string, options: QaFinalizeOptions): QaRun
         if (!COMMIT_ID.test(options.endCommit)) {
             throw new Error("invalid QA final commit");
         }
-        const finalizedAt = options.finalizedAt ?? new Date().toISOString();
-        if (!isCanonicalIsoTimestamp(finalizedAt) || finalizedAt < run.createdAt) {
+        const finalizedAt = utcNow();
+        if (finalizedAt < run.createdAt) {
             throw new Error("invalid QA finalization timestamp");
         }
         if (run.owner !== "qa" && (run.source.commit !== options.endCommit || run.source.dirty !== options.endDirty)) {
@@ -1332,9 +1256,7 @@ export function checkQaRunSnapshot(run: QaRun, expected: QaCurrentExpectation): 
     const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(target) ? URL.parse(target) : null;
     const path = url?.protocol === "file:" && !url.host ? fileURLToPath(url) : target;
     const externalTarget = isAbsolute(path)
-        ? spawnSync("git", [
-            "-C", expected.repoRoot, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", path,
-        ], {stdio: "ignore"}).status !== 0
+        ? gitResult(["--literal-pathspecs", "ls-files", "--error-unmatch", "--", path], expected.repoRoot).exitCode !== 0
         : url !== null;
     if ((externalTarget || run.executions.some((item) => item.kind !== "command" && item.required)) && !expected.targetRevision) {
         reasons.push("Current target revision is unknown");

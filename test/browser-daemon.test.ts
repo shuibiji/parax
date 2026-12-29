@@ -57,13 +57,12 @@ function fixture(): {root: string; stateRoot: string; repo: string; slug: string
  * 构建带控制令牌的本地请求
  * @param body 请求正文
  * @param path 请求路径
- * @param token 控制令牌
  * @returns 本地请求
  */
-function authorized(body: unknown, path = "/command", token = "control-secret"): Request {
+function authorized(body: unknown, path = "/command"): Request {
     return new Request(`http://127.0.0.1${path}`, {
         method: "POST",
-        headers: {"content-type": "application/json", "x-parax-browser-control": token},
+        headers: {"content-type": "application/json", "x-parax-browser-control": "control-secret"},
         body: JSON.stringify(body),
     });
 }
@@ -83,21 +82,31 @@ async function waitUntil(check: () => boolean, timeoutMs = 5000): Promise<void> 
     }
 }
 
+/**
+ * 按登记的端口和令牌请求停服
+ * @param state 已发布的守护进程状态
+ */
+function stopRequest(state: BrowserDaemonState): Promise<Response> {
+    return fetch(`http://127.0.0.1:${state.port}/stop`, {
+        method: "POST", headers: {"x-parax-browser-control": state.controlToken}, body: "{}",
+    });
+}
+
 afterEach(async () => {
     for (const server of servers.splice(0)) {
         server.stop(true);
     }
-    for (const statePath of daemonStates.splice(0)) {
-        const state = readBrowserState(statePath);
-        if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
-            await stopBrowserDaemon(state, true).catch(() => undefined);
-            await waitUntil(() => !isProcessAlive(state.pid), 3000).catch(() => {
-                try { process.kill(state.pid, "SIGKILL"); } catch {}
-            });
+    try {
+        for (const statePath of daemonStates.splice(0)) {
+            const state = readBrowserState(statePath);
+            if (state && verifyBrowserProcessIdentity(state.pid)) {
+                await stopBrowserDaemon(state, true);
+            }
         }
-    }
-    for (const root of roots.splice(0)) {
-        rmSync(root, {recursive: true, force: true});
+    } finally {
+        for (const root of roots.splice(0)) {
+            rmSync(root, {recursive: true, force: true});
+        }
     }
 });
 
@@ -291,11 +300,13 @@ describe("browser daemon process", () => {
         const fx = fixture();
         const paths = browserPaths(fx.stateRoot, fx.slug);
         let stopped = 0;
-        const daemon = startBrowserDaemon({
+        startBrowserDaemon({
             slug: fx.slug,
             stateFile: paths.daemonFile,
             runtimeVersion: "1.0.0",
             logPath: paths.logFile,
+            launchTarget: {},
+            onExit: () => {},
             manager: {
                 /**
                  * 回显浏览器命令名称
@@ -315,10 +326,12 @@ describe("browser daemon process", () => {
             },
         });
         const state = readBrowserState(paths.daemonFile)!;
-        expect(state.port).toBe(daemon.port);
-        expect(statSync(paths.daemonFile).mode & 0o077).toBe(0);
-        expect(await sendBrowserCommand(state, {command: "tabs"})).toEqual({command: "tabs"});
-        await daemon.stop();
+        try {
+            expect(statSync(paths.daemonFile).mode & 0o077).toBe(0);
+            expect(await sendBrowserCommand(state, {command: "tabs"})).toEqual({command: "tabs"});
+        } finally {
+            expect((await stopRequest(state)).status).toBe(200);
+        }
         expect(existsSync(paths.daemonFile)).toBe(false);
         expect(stopped).toBe(1);
         expect(readFileSync(paths.logFile, "utf8").trimEnd().split("\n")
@@ -346,7 +359,7 @@ describe("browser daemon process", () => {
         const lock = acquireBrowserProfileLock(`${path}.startup.lock`)!;
         try {
             expect((await child.stdout.getReader().read()).done).toBe(false);
-            expect(verifyBrowserProcessIdentity(child.pid, state.commandMarker)).toBe(true);
+            expect(verifyBrowserProcessIdentity(child.pid)).toBe(true);
             const waiting = ensureBrowserDaemon(options);
             await Bun.sleep(10);
             reply = {...reply, ok: true, stopping: true};
@@ -359,7 +372,7 @@ describe("browser daemon process", () => {
             expect(readBrowserState(path)).toEqual(state);
             reply = {...reply, ok: true};
             expect(await browserDaemonStatus({...options, daemonEnv: {PARAX_BROWSER_EXECUTABLE_PATH: "/test/chrome"}}))
-                .toMatchObject({running: true, runtimeVersion: "1"});
+                .toMatchObject({running: true, runtimeVersion: "1", reason: expect.stringContaining("restart")});
             reply = {...reply, ok: false};
             exitOnHealth = true;
             await expect(ensureBrowserDaemon({...options, existingOnly: true})).rejects.toThrow("No active browser daemon");
@@ -380,7 +393,7 @@ describe("browser daemon process", () => {
         })});
         try {
             expect((await child.stdout.getReader().read()).done).toBe(false);
-            expect(verifyBrowserProcessIdentity(child.pid, BROWSER_DAEMON_MARKER)).toBe(true);
+            expect(verifyBrowserProcessIdentity(child.pid)).toBe(true);
             writeBrowserState(browserPaths(fx.stateRoot, fx.slug).daemonFile, {
                 version: 1, pid: child.pid, port: server.port!, slug: fx.slug, controlToken: "local-test-control",
                 commandMarker: BROWSER_DAEMON_MARKER, startedAt: new Date().toISOString(), runtimeVersion: "1",
@@ -392,7 +405,9 @@ describe("browser daemon process", () => {
             await expect(ensureBrowserDaemon(options)).rejects.toThrow("restart");
             launchTarget.PARAX_BROWSER_REPO_ROOT = "\\\\localhost\\Share\\App";
             daemonEnv.PARAX_BROWSER_REPO_ROOT = "//localhost/share/app";
-            expect(await browserDaemonStatus(options)).not.toHaveProperty("reason");
+            const status = await browserDaemonStatus(options);
+            expect(status).toMatchObject({running: true, pid: child.pid});
+            expect(status).not.toHaveProperty("reason");
             launchTarget.PARAX_BROWSER_REPO_ROOT = "/code/App";
             daemonEnv.PARAX_BROWSER_REPO_ROOT = "/code/app";
             await expect(ensureBrowserDaemon(options)).rejects.toThrow("restart");
@@ -431,17 +446,19 @@ describe("browser daemon process", () => {
         const fx = fixture();
         const paths = browserPaths(fx.stateRoot, fx.slug);
         let fail = true;
-        const daemon = startBrowserDaemon({slug: fx.slug, stateFile: paths.daemonFile, runtimeVersion: "1", logPath: paths.logFile,
+        startBrowserDaemon({slug: fx.slug, stateFile: paths.daemonFile, runtimeVersion: "1", logPath: paths.logFile,
+            launchTarget: {},
+            onExit: () => {},
             manager: {isActive: () => false, execute: async () => ({}), stop: async () => {
                 if (fail) {
                     throw new Error("context close failed");
                 }
             }},
         });
+        const daemon = readBrowserState(paths.daemonFile)!;
         try {
-            const response = await fetch(`http://127.0.0.1:${daemon.port}/stop`, {
-                method: "POST", headers: {"x-parax-browser-control": daemon.controlToken}, body: "{}",
-            });
+            const response = await stopRequest(daemon);
+            expect(response.status).toBe(500);
             expect(await response.json()).toEqual({ok: false, error: "context close failed"});
             expect(readBrowserState(paths.daemonFile)?.port).toBe(daemon.port);
             expect(readFileSync(paths.logFile, "utf8")).toContain("stop failed: context close failed");
@@ -449,17 +466,18 @@ describe("browser daemon process", () => {
             const original = readFileSync(paths.daemonFile);
             try {
                 writeFileSync(paths.daemonFile, "{}");
-                const failed = await fetch(`http://127.0.0.1:${daemon.port}/stop`, {
-                    method: "POST", headers: {"x-parax-browser-control": daemon.controlToken}, body: "{}",
-                });
+                const failed = await stopRequest(daemon);
+                expect(failed.status).toBe(500);
                 expect((await failed.json()).error).toContain("state schema");
-                expect((await fetch(`http://127.0.0.1:${daemon.port}/health`)).ok).toBe(true);
+                const health = await fetch(`http://127.0.0.1:${daemon.port}/health`);
+                expect(health.status).toBe(200);
+                expect(await health.json()).toMatchObject({ok: true, stopping: false});
             } finally {
                 writeFileSync(paths.daemonFile, original);
             }
         } finally {
             fail = false;
-            await daemon.stop();
+            expect((await stopRequest(daemon)).status).toBe(200);
         }
     });
 

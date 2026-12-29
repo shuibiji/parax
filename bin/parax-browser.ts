@@ -182,7 +182,6 @@ function allowedFlags(command: string): Set<string> {
     if (
         REQUEST_COMMAND_SET.has(command)
         || command === "restart"
-        || command === "daemon-run"
     ) {
         for (const flag of LAUNCH_FLAGS) {
             allowed.add(flag);
@@ -465,7 +464,7 @@ export function parseBrowserArgv(
             if (marker !== BROWSER_DAEMON_MARKER) {
                 return {ok: false, error: "daemon-run requires the browser daemon marker"};
             }
-            return {ok: true, command, launch};
+            return {ok: true, command};
         }
         return {
             ok: true,
@@ -556,29 +555,29 @@ function daemonEnv(
 /**
  * 读取当前浏览器能力状态
  * @param context 当前运行时上下文
- * @param launch 可选的浏览器启动配置
+ * @param env 守护进程启动环境
  * @returns 浏览器能力状态
  */
 function browserCapability(
     context: ReturnType<typeof runtimeContext>,
-    launch?: BrowserLaunchOptions,
+    env: Record<string, string>,
 ): ReturnType<typeof probeBrowserCapability> {
     return probeBrowserCapability(context.runtimeRoot, {
         ...process.env,
-        ...daemonEnv(context, launch),
+        ...env,
     });
 }
 
 /**
  * 拒绝执行缺少运行依赖的浏览器动作
  * @param context 当前运行时上下文
- * @param launch 可选的浏览器启动配置
+ * @param env 守护进程启动环境
  */
 function requireBrowserCapability(
     context: ReturnType<typeof runtimeContext>,
-    launch?: BrowserLaunchOptions,
+    env: Record<string, string>,
 ): void {
-    const capability = browserCapability(context, launch);
+    const capability = browserCapability(context, env);
     if (!capability.available) {
         throw new Error(
             `${capability.reason}. Run parax setup to install Playwright Chromium.`,
@@ -617,7 +616,7 @@ async function main(argv: readonly string[]): Promise<void> {
         if (running) {
             capability = {available: true, reason: "browser daemon is running"};
         } else {
-            capability = browserCapability(context);
+            capability = browserCapability(context, env);
         }
         console.log(JSON.stringify({...capability, ...daemon}));
         return;
@@ -630,7 +629,7 @@ async function main(argv: readonly string[]): Promise<void> {
         const state = await ensureBrowserDaemon({
             ...common,
             existingOnly: requiresBrowserSession(request),
-            beforeStart: () => requireBrowserCapability(context, parsed.launch),
+            beforeStart: () => requireBrowserCapability(context, env),
         });
         const result = await sendBrowserCommand(state, request);
         console.log(JSON.stringify({ok: true, command: parsed.command, result}));
@@ -709,7 +708,7 @@ async function main(argv: readonly string[]): Promise<void> {
                 await display?.close();
             }
         } else {
-            requireBrowserCapability(context, parsed.launch);
+            requireBrowserCapability(context, env);
         }
         if (old) {
             if (env[CDP_ENDPOINT]) {

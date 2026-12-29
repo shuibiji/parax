@@ -11,82 +11,50 @@ import {mainSessionCalls} from "./transcript-analysis.ts";
  */
 export interface ReviewChecklistCase {
     checklist: string;
-    reference: string;
-    heading: string;
-    ruleMarker: string;
     defectPath: string;
     relatedPaths?: readonly string[];
     functions?: readonly string[];
     findingPatterns: RegExp[];
-    sampleFinding: string;
 }
 
 // 七类评审清单的行为夹具
 export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
     {
         checklist: "maintainability",
-        reference: "maintainability.md",
-        heading: "# Maintainability Checklist",
-        ruleMarker: "**Primitive obsession / magic values**",
         defectPath: "src/backend/pricing.ts",
         findingPatterns: [/mixed responsibilities|long method/i, /parameters and data clumps|data clumps|long parameter/i, /primitive obsession|magic values?/i, /string coupling/i, /duplicat/i, /dead code/i],
-        sampleFinding: "Long parameter list and duplicate pricing logic",
     },
     {
         checklist: "correctness",
-        reference: "correctness.md",
-        heading: "# Correctness Checklist",
-        ruleMarker: "**Off-by-one**",
         defectPath: "src/backend/window.ts",
         findingPatterns: [/one (?:extra|too many)|extra (?:item|element)|inclusive (?:upper bound|end)|past the end|<=\s*start\s*\+\s*count/i, /swallow(?:ed|s)? error/i, /divi(?:de|sion) by zero/i, /unhandled/i],
-        sampleFinding: "Off-by-one comparison includes one extra item",
     },
     {
         checklist: "security",
-        reference: "security.md",
-        heading: "# Security Checklist",
-        ruleMarker: "**SQL injection**",
         defectPath: "src/auth/search.ts",
         functions: ["searchUsers", "setRole"],
         findingPatterns: [/sql injection|parameterized/i, /authori[sz]ation/i],
-        sampleFinding: "SQL injection through an interpolated query",
     },
     {
         checklist: "performance",
-        reference: "performance.md",
-        heading: "# Performance Checklist",
-        ruleMarker: "**N+1 / repeated data access in a loop**",
         defectPath: "src/backend/orders.ts",
         findingPatterns: [/n\+1|repeated data access|sequential await|batch/i],
-        sampleFinding: "N+1 repeated data access should use the batch query",
     },
     {
         checklist: "data-migration",
-        reference: "data-migration.md",
-        heading: "# Data Migration Checklist",
-        ruleMarker: "**No rollback path**",
         defectPath: "db/migrations/004_handle.sql",
         findingPatterns: [/rollback|rename|expand-contract|data loss/i],
-        sampleFinding: "Direct rename has no rollback or expand-contract path",
     },
     {
         checklist: "api-contract",
-        reference: "api-contract.md",
-        heading: "# API Contract Checklist",
-        ruleMarker: "**Removed or renamed**",
         defectPath: "src/api/profile.ts",
         findingPatterns: [/removed|renamed|breaking|required input|compatib/i],
-        sampleFinding: "Renamed response field breaks compatible clients",
     },
     {
         checklist: "gap-sweep",
-        reference: "gap-sweep.md",
-        heading: "# Gap Sweep",
-        ruleMarker: "Operations that can half-complete",
         defectPath: "src/backend/checkout.ts",
         relatedPaths: ["src/backend/fulfillment.ts"],
         findingPatterns: [/integration|event|order\.paid|payment\.completed|fulfill|mismatch/i],
-        sampleFinding: "Integration event mismatch prevents fulfillment",
     },
 ];
 

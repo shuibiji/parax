@@ -269,7 +269,6 @@ export function parseBrowserRequest(value: unknown): BrowserRequest {
 const BLOCKED_METADATA_HOSTS = new Set([
     "169.254.169.254",
     "100.100.100.200",
-    "fe80::1",
     "::ffff:169.254.169.254",
     "::ffff:a9fe:a9fe",
     "::a9fe:a9fe",
@@ -294,11 +293,10 @@ function normalizedHostname(value: string): string {
 
 /**
  * 判断主机名是否落在禁止的 IPv6 范围
- * @param value 主机名
+ * @param hostname 规范主机名
  * @returns 是否禁止访问
  */
-function blockedIpv6(value: string): boolean {
-    const hostname = normalizedHostname(value);
+function blockedIpv6(hostname: string): boolean {
     return hostname.includes(":")
         && BLOCKED_IPV6_PREFIXES.some((prefix) => hostname.startsWith(prefix));
 }
@@ -314,7 +312,8 @@ function blockedMetadataHost(value: string): boolean {
         return true;
     }
     try {
-        const normalized = normalizedHostname(new URL(`http://${hostname}`).hostname);
+        const host = hostname.includes(":") ? `[${hostname}]` : hostname;
+        const normalized = normalizedHostname(new URL(`http://${host}`).hostname);
         return BLOCKED_METADATA_HOSTS.has(normalized) || blockedIpv6(normalized);
     } catch {
         return false;
@@ -342,7 +341,7 @@ export function validateBrowserUrl(input: string): string {
     } catch {
         throw new Error("Invalid URL");
     }
-    if (!url.protocol || !["http:", "https:"].includes(url.protocol)) {
+    if (!["http:", "https:"].includes(url.protocol)) {
         throw new Error(`URL scheme ${url.protocol} is not allowed`);
     }
     if (url.username || url.password) {
@@ -439,7 +438,7 @@ export function validateBrowserPath(
 }
 
 // 敏感字段名
-const SECRET_KEY = /authorization|cookie|set-cookie|password|secret|token|credential|api.?key|session/i;
+const SECRET_KEY = /authorization|cookie|password|secret|token|credential|api.?key|session/i;
 
 /**
  * 判断请求头是否携带敏感值

@@ -2,7 +2,7 @@
  * @fileoverview 验证 Review 与 Ship 共用内联评审清单
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
@@ -25,36 +25,20 @@ function read(relativePath: string): string {
 
 describe("inline checklist wiring", () => {
     test("shared checklist contains both passes and the Fix-First heuristic", () => {
-        expect(existsSync(join(ROOT, SHARED))).toBe(true);
         const body = read(SHARED);
         expect(body).toContain("### Pass 1 — CRITICAL");
         expect(body).toContain("### Pass 2 — INFORMATIONAL");
         expect(body).toContain("## Fix-First Heuristic");
     });
 
-    test("review and ship point to the same existing checklist", () => {
+    test("every inline checklist call uses the shared path and stops on read failure", () => {
         for (const {name, file} of CONSUMERS) {
-            const body = read(file);
-            const hits = [...body.matchAll(/\$\{PARAX_ROOT\}\/(skills\/review\/checklist\.md)/g)];
-            expect(hits.length, `${name} does not point to the shared checklist`)
-                .toBeGreaterThan(0);
-            for (const hit of hits) {
-                expect(
-                    existsSync(join(ROOT, hit[1]!)),
-                    `${name} points to a missing file: ${hit[1]}`,
-                ).toBe(true);
+            const calls = read(file).split("\n\n").filter((part) => part.includes("checklist.md"));
+            expect(calls.length, name).toBeGreaterThan(0);
+            for (const call of calls) {
+                expect(call, name).toContain(`\${PARAX_ROOT}/${SHARED}`);
+                expect(call, name).toMatch(/(?:If unreadable|If the file cannot be read),[^.]*\bstop\b/i);
             }
-        }
-    });
-
-    test("both consumers stop when the checklist cannot be read", () => {
-        for (const {name, file} of CONSUMERS) {
-            const body = read(file);
-            const index = body.indexOf(SHARED);
-            expect(index, `${name} does not point to the shared checklist`).toBeGreaterThan(-1);
-            const after = body.slice(index, index + 400);
-            expect(/(?:If unreadable|If the file cannot be read),[^.]*\bstop\b/i.test(after), `${name} does not stop on a checklist read failure`)
-                .toBe(true);
         }
     });
 

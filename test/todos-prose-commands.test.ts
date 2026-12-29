@@ -1,26 +1,29 @@
 /**
- * @fileoverview 执行 Claude 与 Codex 产物中的 TODOS 生产命令
+ * @fileoverview 执行 Claude、Codex 与 AGY 产物中的 TODOS 生产命令
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // 生产命令路径与临时目录登记
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-todos.ts");
-const CLAUDE_TODO_PRODUCT = join(ROOT, "skills", "autoplan", "SKILL.md");
-const CODEX_TODO_PRODUCT = codexSkillPath("autoplan");
+const PRODUCTS = [
+    ["claude", readFileSync(join(ROOT, "skills", "autoplan", "SKILL.md"), "utf8")],
+    ["codex", readFileSync(codexSkillPath("autoplan"), "utf8")],
+    ["agy", agySkillText("autoplan")],
+] as const;
 const dirs: string[] = [];
 
 /**
  * 创建隔离的 TODOS 命令仓库
  * @returns 临时仓库和状态路径
  */
-function fixture(): {root: string; repo: string; input: string; home: string; state: string} {
+function fixture(): {repo: string; input: string; home: string; state: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-todos-prose-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -31,11 +34,11 @@ function fixture(): {root: string; repo: string; input: string; home: string; st
     }
     const initialized = Bun.spawnSync(["git", "init", "-q", repo], {stderr: "pipe"});
     expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
-    return {root, repo, input: join(root, "todo.json"), home, state};
+    return {repo, input: join(root, "todo.json"), home, state};
 }
 
 /**
- * 提取指定 TODOS 动作的唯一生产命令
+ * 提取唯一的 TODOS add 生产命令
  * @param text 生成产物正文
  * @returns 完整命令行
  */
@@ -90,9 +93,8 @@ afterEach(() => {
 });
 
 describe("generated TODOS prose commands", () => {
-    test("Claude and Codex TODO-owning products execute the generated add command", () => {
-        for (const product of [CLAUDE_TODO_PRODUCT, CODEX_TODO_PRODUCT]) {
-            const text = readFileSync(product, "utf8");
+    test("all three host products execute the generated add command", () => {
+        for (const [host, text] of PRODUCTS) {
             const generated = command(text);
             const fx = fixture();
             writeFileSync(fx.input, `${JSON.stringify({
@@ -100,16 +102,17 @@ describe("generated TODOS prose commands", () => {
                 title: "Record an approved deferred decision",
                 what: "Preserve the decision outside the selected planning scope.",
                 why: "The user chose Add rather than silently dropping the work.",
-                context: `Generated command product=${product.includes(".agents") ? "codex" : "claude"}.`,
+                context: `Generated command product=${host}.`,
                 effort: "S",
                 priority: "P2",
-                sourceKey: `autoplan:${product.includes(".agents") ? "codex" : "claude"}:D1`,
+                sourceKey: `autoplan:${host}:D1`,
             }, null, 2)}\n`);
             const first = runGenerated(fx, generated);
             expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
             const receipt = JSON.parse(String(first.stdout));
             expect(receipt).toMatchObject({changed: true, state: "open"});
             const target = todosTarget(fx);
+            expect(target).toBe(join(realpathSync(fx.repo), "TODOS.md"));
             const before = readFileSync(target, "utf8");
             expect(before).toContain(`<!-- parax-todo-id: ${receipt.id} -->`);
             const second = runGenerated(fx, generated);
@@ -119,14 +122,14 @@ describe("generated TODOS prose commands", () => {
         }
     });
 
-    test("both host commands reject a multiline context before creating a TODO", () => {
-        for (const product of [CLAUDE_TODO_PRODUCT, CODEX_TODO_PRODUCT]) {
+    test("all three hosts reject a multiline context before creating a TODO", () => {
+        for (const [, text] of PRODUCTS) {
             const fx = fixture();
             writeFileSync(fx.input, JSON.stringify({
                 component: "Tests", title: "Failed case", what: "Save failed", why: "Blocks release",
                 context: "first error\nsecond error", effort: "S", priority: "P0", sourceKey: "triage:write",
             }));
-            const result = runGenerated(fx, command(readFileSync(product, "utf8")));
+            const result = runGenerated(fx, command(text));
             expect(result.status).toBe(2);
             expect(String(result.stderr)).toContain("context must be one non-empty line");
             expect(existsSync(join(fx.repo, "TODOS.md"))).toBe(false);
@@ -134,19 +137,18 @@ describe("generated TODOS prose commands", () => {
     });
 
     test("generated TODO-owning products contain no legacy checkbox writer", () => {
-        const products = [
-            join(ROOT, "skills", "implement", "SKILL.md"),
-            join(ROOT, "skills", "review", "SKILL.md"),
-            join(ROOT, "skills", "ship", "sections", "todos.md"),
-            codexSkillPath("implement"),
-            codexSkillPath("review"),
-            codexSkillPath("ship"),
-        ];
-        for (const product of products) {
-            const text = readFileSync(product, "utf8");
-            expect(text, product).not.toMatch(/- \[ \] P[0-4]:/);
-            expect(text, product).not.toContain("with a standard header first");
-            expect(text, product).toContain("parax-todos.ts");
+        for (const skill of ["implement", "review", "ship"]) {
+            const path = join(ROOT, "skills", skill, skill === "ship" ? "sections/todos.md" : "SKILL.md");
+            for (const [host, text] of [
+                ["claude", readFileSync(path, "utf8")],
+                ["codex", readFileSync(codexSkillPath(skill), "utf8")],
+                ["agy", agySkillText(skill)],
+            ] as const) {
+                const product = `${host}/${skill}`;
+                expect(text, product).not.toMatch(/- \[ \] P[0-4]:/);
+                expect(text, product).not.toContain("with a standard header first");
+                expect(text, product).toContain("parax-todos.ts");
+            }
         }
     });
 });

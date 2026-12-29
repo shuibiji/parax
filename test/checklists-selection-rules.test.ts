@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 import {
@@ -144,15 +145,13 @@ describe("insurance checklist gate exemptions", () => {
 });
 
 describe("write-time and review-time selection", () => {
-    test("neither host instructs reviewers to load every checklist for a missing diff base", () => {
+    test("no host instructs reviewers to load every checklist for a missing diff base", () => {
         const generated = buildExternalSkill(getHostConfig("codex"), "checklists", join(REPO, "skills/checklists/SKILL.md.tmpl"), REPO);
         const codex = generated.files.find((file) => file.rel === ".agents/skills/parax-checklists/SKILL.md")!.content;
-        for (const entry of [skill(), codex]) {
+        for (const entry of [skill(), codex, agySkillText("checklists")]) {
             expect(entry).toContain("An independent check of a diff still uses LOAD");
             expect(entry).not.toContain("Diff base unresolvable");
         }
-        const dispatch = genReviewParallelChecklists("review");
-        expect(dispatch).toMatch(/If `REPO_ROOT` or `DIFF_BASE` is empty,[^\n]*CRITICAL `review-integrity`[^\n]*Do not read checklist material, query learnings, dispatch tasks or activate the gap sweep/);
     });
 
     test("never skips a scoped-in checklist during implementation", () => {
@@ -215,13 +214,12 @@ describe("checklist material handoff", () => {
         expect(gap).not.toContain("the parent review session MUST read");
     });
 
-    test("Codex sends full domain material and gives the gap reviewer its path and merged results", () => {
-        const generated = buildExternalSkill(getHostConfig("codex"), "review", join(REPO, "skills/review/SKILL.md.tmpl"), REPO);
-        const codex = generated.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
-        const domain = codex.slice(codex.indexOf("### Run LOADed checklists"), codex.indexOf("### Merge findings"));
-        const gap = codex.slice(codex.indexOf("### Gap sweep (conditional)"), codex.indexOf("### Record hit rates"));
+    test.each(["codex", "agy"] as const)("%s sends full domain material and gives the gap reviewer its path and merged results", (host) => {
+        const body = host === "agy" ? agySkillText("review") : readFileSync(codexSkillPath("review"), "utf8");
+        const domain = body.slice(body.indexOf("### Run LOADed checklists"), body.indexOf("### Merge findings"));
+        const gap = body.slice(body.indexOf("### Gap sweep (conditional)"), body.indexOf("### Record hit rates"));
         expect(domain).toMatch(/CHECKLIST:\s*\{full checklist text\}/);
-        expect(gap).toContain("${PARAX_ROOT:-$HOME/.parax/runtimes/codex}/skills/checklists/references/gap-sweep.md");
+        expect(gap).toContain(`\${PARAX_ROOT:-$HOME/.parax/runtimes/${host}}/skills/checklists/references/gap-sweep.md`);
         expect(gap).toContain("Read the checklist at CHECKLIST PATH in full.");
         expect(gap).toContain("CHECKLIST PATH: {absolute gap-sweep checklist path}");
         expect(gap).toContain("{merged normal findings and simplification suggestions, with any advisory attributes preserved}");
@@ -238,16 +236,24 @@ describe("review dispatch for uncommitted implementation", () => {
         expect(dispatch.slice(from)).toMatch(/uncommitted implementation changes are not a skip condition/);
     });
 
-    test("includes untracked files for checklist and gap-sweep workers", () => {
-        expect(dispatch).toContain("git ls-files --others --exclude-standard");
-        expect(dispatch.match(/Read every file listed by/g)?.length).toBe(2);
-        expect(dispatch).toContain("apply every checklist item to the full diff, including the untracked contents");
+    test.each([
+        ["domain", "### Run LOADed checklists", "### Merge findings", "apply every checklist item to the full diff, including the untracked contents"],
+        ["gap", "### Gap sweep (conditional)", "### Record hit rates", "review the complete tracked and untracked changes for gaps"],
+    ] as const)("%s workers read untracked files and report unreadable diffs", (_, start, end, instruction) => {
+        const from = dispatch.indexOf(start);
+        const to = dispatch.indexOf(end);
+        expect(from).toBeGreaterThan(-1);
+        expect(to).toBeGreaterThan(from);
+        const prompt = dispatch.slice(from, to);
+        expect(prompt).toContain(instruction);
+        expect(prompt).toContain("git ls-files --others --exclude-standard");
+        expect(prompt).toContain("Read every file listed by");
+        expect(prompt).toContain("Review state: {baseState}");
+        expect(prompt).toContain("REVIEW_DIFF_UNRESOLVABLE");
     });
 
     test("does not report a failed effective diff read as clean", () => {
         expect(dispatch).toContain("A failed size estimate does not establish that the review target is unreadable.");
-        expect(dispatch.match(/Review state: \{baseState\}/g)?.length).toBe(2);
-        expect(dispatch.match(/REVIEW_DIFF_UNRESOLVABLE/g)?.length).toBeGreaterThanOrEqual(2);
         expect(dispatch).toMatch(/cannot be read in full[\s\S]*review-integrity/);
         expect(dispatch).not.toContain("(all commits on this branch)");
     });

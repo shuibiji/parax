@@ -23,10 +23,8 @@ import {
     completeTodo,
     initializeTodos,
     inspectTodos,
-    readTodosSnapshot,
     todoStats,
     type TodoInput,
-    type TodosInspection,
 } from "../lib/services/todos.ts";
 
 const dirs: string[] = [];
@@ -80,11 +78,22 @@ function inspectMutation(
     target: string,
     canonical: string,
     mutation: string,
-): TodosInspection {
+) {
     expect(mutation).not.toBe(canonical);
     writeFileSync(target, mutation);
-    expect(text(target)).toBe(mutation);
     return inspectTodos(target);
+}
+
+/**
+ * 读取规范待办文档的快照
+ * @param target 待办文档路径
+ */
+function snapshotOf(target: string) {
+    const result = inspectTodos(target);
+    if (result.status !== "canonical") {
+        throw new Error(`Expected canonical TODOs: ${result.errors.join("; ")}`);
+    }
+    return result.snapshot;
 }
 
 afterEach(() => {
@@ -136,7 +145,7 @@ describe("TODOS artifact", () => {
         } finally {
             read.mockRestore();
         }
-        expect(readTodosSnapshot(target).open[0]?.priority).toBe("P0");
+        expect(snapshotOf(target).open[0]?.priority).toBe("P0");
     });
 
     test("keeps an identical rerun byte-for-byte unchanged", () => {
@@ -146,7 +155,6 @@ describe("TODOS artifact", () => {
         const second = addTodo(fx.target, input());
         expect(second).toEqual({...first, changed: false});
         expect(text(fx.target)).toBe(before);
-        expect(text(fx.target).match(/parax-todo-id/g)).toHaveLength(1);
     });
 
     test("keeps two findings on the same formal Plan as separate items", () => {
@@ -159,16 +167,16 @@ describe("TODOS artifact", () => {
         expect(a.id).toEndWith("-t1");
         expect(b.id).toEndWith("-t2");
         expect(addTodo(fx.target, first)).toEqual({...a, changed: false});
-        expect(readTodosSnapshot(fx.target).open.map((item) => item.title)).toEqual([first.title, second.title]);
+        expect(snapshotOf(fx.target).open.map((item) => item.title)).toEqual([first.title, second.title]);
     });
 
     test("sorts components and open items by their fixed deterministic keys", () => {
         const fx = fixture();
         const low = addTodo(fx.target, input({
             component: "Zulu",
-            title: "Later title",
+            title: "Alpha title",
             priority: "P3",
-            sourceKey: "zulu:later",
+            sourceKey: "zulu:alpha",
         }));
         const high = addTodo(fx.target, input({
             component: "Alpha",
@@ -178,11 +186,11 @@ describe("TODOS artifact", () => {
         }));
         const first = addTodo(fx.target, input({
             component: "Zulu",
-            title: "Earlier priority",
+            title: "Zulu title",
             priority: "P0",
-            sourceKey: "zulu:earlier",
+            sourceKey: "zulu:zulu",
         }));
-        const {open} = readTodosSnapshot(fx.target);
+        const {open} = snapshotOf(fx.target);
         expect(open.map((item) => item.component)).toEqual(["Alpha", "Zulu", "Zulu"]);
         expect(open.map((item) => item.id)).toEqual([high.id, first.id, low.id]);
     });
@@ -216,7 +224,7 @@ describe("TODOS artifact", () => {
         expect(() => addTodo(target, input({sourceKey: other, title: "Another finding"}))).toThrow("different source");
         expect(text(target)).toBe(before);
         expect(addTodo(target, input({sourceKey, title: "Updated finding"}))).toEqual({id, changed: true, state: "open"});
-        expect(readTodosSnapshot(target).open[0]?.fixed).toBe("review on main (2026-08-24), pending ship");
+        expect(snapshotOf(target).open[0]?.fixed).toBe("review on main (2026-08-24), pending ship");
     });
 
     test("keeps an open item with no recorded source intact", () => {
@@ -246,7 +254,7 @@ describe("TODOS artifact", () => {
         addTodo(fx.target, input({
             component: "Review",
             title: "Keep a low-priority note",
-            priority: "P4",
+            priority: "P2",
             sourceKey: "review:plan-a:T2",
         }));
         const seeded = text(fx.target).replace(
@@ -342,6 +350,15 @@ describe("TODOS artifact", () => {
         }
     });
 
+    test("reports an empty required field once without also reporting it missing", () => {
+        const {target} = fixture();
+        const {id} = addTodo(target, input());
+        writeFileSync(target, text(target).replace(/^\*\*What:\*\* .*$/m, "**What:** "));
+        const {errors} = inspectTodos(target);
+        expect(errors).toContain(`TODO '${id}' has empty 'What'`);
+        expect(errors).not.toContain(`TODO '${id}' is missing 'What'`);
+    });
+
     test("rejects misplaced, empty, and unknown item nodes", () => {
         const fx = fixture();
         addTodo(fx.target, input({
@@ -411,8 +428,6 @@ describe("TODOS artifact", () => {
         const canonical = text(fx.target);
         const itemStart = canonical.indexOf(`<!-- parax-todo-id: ${added.id} -->`);
         const itemEnd = canonical.indexOf("\n## Completed");
-        expect(itemStart).toBeGreaterThanOrEqual(0);
-        expect(itemEnd).toBeGreaterThan(itemStart);
         const itemBlock = canonical.slice(itemStart, itemEnd);
         const mutations = [
             {
@@ -514,6 +529,7 @@ describe("TODOS artifact", () => {
     test("rejects invalid UTF-8, symlinks, and directories", () => {
         const invalidUtf8 = fixture();
         writeFileSync(invalidUtf8.target, Buffer.from([0xc3, 0x28]));
+        expect(() => initializeTodos(invalidUtf8.target)).toThrow(`TODOS.md is invalid: TODOS.md is not valid UTF-8: ${invalidUtf8.target}`);
         expect(inspectTodos(invalidUtf8.target)).toMatchObject({
             status: "invalid",
             errors: [expect.stringContaining("valid UTF-8")],
@@ -523,6 +539,7 @@ describe("TODOS artifact", () => {
         const real = join(linked.dir, "real.md");
         writeFileSync(real, "# TODOS\n\n## Completed\n");
         symlinkSync(real, linked.target);
+        expect(() => initializeTodos(linked.target)).toThrow(`TODOS.md is invalid: TODOS.md must be a regular file: ${linked.target}`);
         expect(inspectTodos(linked.target)).toMatchObject({
             status: "invalid",
             errors: [expect.stringContaining("regular file")],
@@ -530,31 +547,17 @@ describe("TODOS artifact", () => {
 
         const directory = fixture();
         mkdirSync(directory.target);
+        expect(() => initializeTodos(directory.target)).toThrow(`TODOS.md is invalid: TODOS.md must be a regular file: ${directory.target}`);
         expect(inspectTodos(directory.target)).toMatchObject({
             status: "invalid",
             errors: [expect.stringContaining("regular file")],
         });
     });
 
-    test("removes only recognized interrupted temporary files before publication", () => {
-        const fx = fixture();
-        const interrupted = join(
-            fx.dir,
-            "TODOS.md.123.00000000-0000-4000-8000-000000000000.tmp",
-        );
-        const unrelated = join(fx.dir, "TODOS.md.backup");
-        writeFileSync(interrupted, "partial");
-        writeFileSync(unrelated, "preserve");
-
-        addTodo(fx.target, input());
-        expect(existsSync(interrupted)).toBe(false);
-        expect(text(unrelated)).toBe("preserve");
-    });
-
     test("returns a closed strictly parsed snapshot", () => {
         const fx = fixture();
         const added = addTodo(fx.target, input({dependsOn: "A plan."}));
-        const snapshot = readTodosSnapshot(fx.target);
+        const snapshot = snapshotOf(fx.target);
         expect(snapshot.content).toBe(text(fx.target));
         expect(snapshot.open).toEqual([{
             id: added.id,
@@ -583,8 +586,7 @@ describe("TODOS artifact", () => {
             .toMatchObject({changed: true, state: "completed"});
         const completed = text(fx.target);
         expect(completed).toContain("## Review\n\nNotes about the review component.\n");
-        expect(completed.indexOf("## Completed")).toBeLessThan(completed.indexOf("### Handle stale sessions"));
-        expect(inspectTodos(fx.target).status).toBe("canonical");
+        expect(snapshotOf(fx.target).completed.map(item => item.id)).toEqual([added.id]);
     });
 
     test("annotates a fix without moving the item and keeps the annotation through updates", () => {
@@ -608,8 +610,7 @@ describe("TODOS artifact", () => {
                 "**Fixed:** design-review on feature/design (2026-08-24), pending ship",
             ].join("\n"),
         );
-        expect(fixedBody.indexOf("### Handle stale sessions"))
-            .toBeLessThan(fixedBody.indexOf("## Completed"));
+        expect(snapshotOf(fx.target).open.map(item => item.id)).toEqual([added.id]);
         expect(addTodo(fx.target, input({
             dependsOn: "A stable plan.",
             blockedBy: "A verified fixture.",
@@ -628,7 +629,7 @@ describe("TODOS artifact", () => {
             date: "2026-08-25",
         })).toMatchObject({changed: true, state: "completed"});
         const completed = text(fx.target);
-        expect(completed.indexOf("## Completed")).toBeLessThan(completed.indexOf("### Handle stale sessions"));
+        expect(snapshotOf(fx.target).completed.map(item => item.id)).toEqual([added.id]);
         expect(completed).not.toContain("pending ship");
         expect(completed).toContain(
             [
@@ -678,9 +679,8 @@ describe("TODOS artifact", () => {
             date: "2026-08-25",
         })).toMatchObject({changed: true, state: "completed"});
         const completed = text(fx.target);
-        expect(completed.indexOf("## Completed")).toBeLessThan(completed.indexOf("### Handle stale sessions"));
+        expect(snapshotOf(fx.target).completed.map(item => item.id)).toEqual([added.id]);
         expect(completed).toContain("**Priority:** P1\n**Completed:** v1.2.3 (2026-08-25)");
-        expect(inspectTodos(fx.target).status).toBe("canonical");
     });
 
     test("accepts long versions, long branch names, and NUL characters in values", () => {
@@ -692,23 +692,26 @@ describe("TODOS artifact", () => {
             branch: `feature/${"b".repeat(300)}`,
             date: "2026-08-24",
         })).toMatchObject({changed: true, state: "open"});
+        expect(snapshotOf(fx.target).open[0]!.fixed).toBe(`review on feature/${"b".repeat(300)} (2026-08-24), pending ship`);
         expect(completeTodo(fx.target, {
             id: added.id,
             version: `1.2.${"3".repeat(200)}`,
             date: "2026-08-25",
         })).toMatchObject({changed: true, state: "completed"});
-        expect(inspectTodos(fx.target).status).toBe("canonical");
+        expect(snapshotOf(fx.target).completed[0]).toMatchObject({
+            completed: `v1.2.${"3".repeat(200)} (2026-08-25)`, context: "Seen in a log line with a NUL\0byte.",
+        });
     });
 
     test("sorts completed items by Completed value, title, and ID", () => {
         const fx = fixture();
         const later = addTodo(fx.target, input({
-            title: "Later release",
-            sourceKey: "review:completed:later",
+            title: "Alpha release",
+            sourceKey: "review:completed:alpha",
         }));
         const earlier = addTodo(fx.target, input({
-            title: "Earlier release",
-            sourceKey: "review:completed:earlier",
+            title: "Zulu release",
+            sourceKey: "review:completed:zulu",
         }));
         for (const id of [later.id, earlier.id]) {
             annotateTodoFixed(fx.target, {
@@ -720,7 +723,7 @@ describe("TODOS artifact", () => {
         }
         completeTodo(fx.target, {id: later.id, version: "2.0.0", date: "2026-08-25"});
         completeTodo(fx.target, {id: earlier.id, version: "1.0.0", date: "2026-08-26"});
-        const {completed} = readTodosSnapshot(fx.target);
+        const {completed} = snapshotOf(fx.target);
         expect(completed.map((item) => item.id)).toEqual([earlier.id, later.id]);
     });
 
@@ -794,12 +797,18 @@ describe("TODOS artifact", () => {
 
     test("initializes only a missing backlog and keeps canonical retries unchanged", () => {
         const fx = fixture();
+        expect(inspectTodos(fx.target).status).toBe("missing");
         expect(initializeTodos(fx.target)).toEqual({changed: true, status: "canonical"});
         expect(text(fx.target)).toBe("# TODOS\n\n## Completed\n");
         expect(statSync(fx.target).mode & 0o777).toBe(0o600);
 
+        expect(initializeTodos(fx.target)).toEqual({changed: false, status: "canonical"});
+        expect(text(fx.target)).toBe("# TODOS\n\n## Completed\n");
+        addTodo(fx.target, input());
+        const before = text(fx.target);
         chmodSync(fx.target, 0o640);
         expect(initializeTodos(fx.target)).toEqual({changed: false, status: "canonical"});
+        expect(text(fx.target)).toBe(before);
         expect(statSync(fx.target).mode & 0o777).toBe(0o640);
     });
 
@@ -841,28 +850,31 @@ describe("TODOS artifact", () => {
         expect(text(fx.target)).toBe(before);
     });
 
-    test("keeps the original bytes when the atomic replacement cannot be published", () => {
+    test("keeps the original bytes when renaming the replacement fails", () => {
         const fx = fixture();
         const added = addTodo(fx.target, input());
         const before = text(fx.target);
-        chmodSync(fx.dir, 0o500);
+        const rename = spyOn(fs, "renameSync").mockImplementationOnce(() => {
+            throw new Error("rename failed");
+        });
         try {
             expect(() => annotateTodoFixed(fx.target, {
                 id: added.id,
                 skill: "review",
                 branch: "main",
                 date: "2026-08-24",
-            })).toThrow();
+            })).toThrow("rename failed");
+            expect(rename).toHaveBeenCalledWith(expect.any(String), fx.target);
             expect(text(fx.target)).toBe(before);
         } finally {
-            chmodSync(fx.dir, 0o700);
+            rename.mockRestore();
         }
     });
 
     test("reports open, completed, and priority counts", () => {
         const fx = fixture();
         const first = addTodo(fx.target, input({priority: "P0"}));
-        addTodo(fx.target, input({sourceKey: "review:plan-a:T2", title: "Second", priority: "P2"}));
+        const second = addTodo(fx.target, input({sourceKey: "review:plan-a:T2", title: "Second", priority: "P2"}));
         annotateTodoFixed(fx.target, {
             id: first.id,
             skill: "review",
@@ -870,6 +882,9 @@ describe("TODOS artifact", () => {
             date: "2026-08-24",
         });
         completeTodo(fx.target, {id: first.id, version: "1.2.3", date: "2026-08-25"});
+        const {open, completed} = snapshotOf(fx.target);
+        expect(open.map(item => item.id)).toEqual([second.id]);
+        expect(completed.map(item => item.id)).toEqual([first.id]);
         expect(todoStats(fx.target)).toEqual({
             open: 1,
             completed: 1,

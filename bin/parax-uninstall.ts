@@ -291,7 +291,7 @@ function collectDaemons(stateDir: string): DaemonShutdown[] {
             }
             try {
                 const state = readBrowserState(browserStateFile);
-                if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+                if (state && verifyBrowserProcessIdentity(state.pid)) {
                     daemons.push({
                         label: `Browser daemon for ${entry.name}`,
                         stateFile: browserStateFile,

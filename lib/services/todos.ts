@@ -4,10 +4,7 @@
 import {
     lstatSync,
     readFileSync,
-    readdirSync,
-    rmSync,
 } from "node:fs";
-import {basename, dirname, join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../file-write.ts";
 import {VERSION_PATTERN} from "./version.ts";
@@ -16,8 +13,6 @@ import {VERSION_PATTERN} from "./version.ts";
 type TodoEffort = "S" | "M" | "L" | "XL";
 // 待办优先级
 type TodoPriority = "P0" | "P1" | "P2" | "P3" | "P4";
-// 待办文档检查状态
-type TodosStatus = "missing" | "canonical" | "invalid";
 
 // 新增或更新待办所需的字段
 export interface TodoInput {
@@ -41,7 +36,7 @@ interface TodoMutationResult {
 }
 
 // 待办文档检查结果
-export type TodosInspection =
+type TodosInspection =
     | {status: "missing"; errors: []}
     | {status: "canonical"; errors: []; snapshot: TodosSnapshot}
     | {status: "invalid"; errors: string[]; content?: string};
@@ -147,8 +142,6 @@ const COMPLETED_FIELD_ORDER = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS,
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{7,63}$/;
 // Skill 名称的格式约束
 const SKILL_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
-// 原子替换中断后可能留下的临时文件后缀
-const TODOS_TEMP_SUFFIX = /^TODOS\.md\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 
 // 严格读取后的待办候选
 interface TodosFile {
@@ -172,7 +165,7 @@ function readTodosFile(target: string): TodosFile | null {
         }
         throw error;
     }
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    if (!stat.isFile()) {
         throw new Error(`TODOS.md must be a regular file: ${target}`);
     }
     const bytes = readFileSync(target);
@@ -187,31 +180,6 @@ function readTodosFile(target: string): TodosFile | null {
         parsed: parseContent(content),
         mode: stat.mode & 0o777,
     };
-}
-
-/**
- * 清理中断后留下的已知原子临时文件
- * @param target 正式待办文件路径
- */
-function cleanupTodosTemps(target: string): void {
-    if (basename(target) !== "TODOS.md") {
-        return;
-    }
-    for (const name of readdirSync(dirname(target))) {
-        if (TODOS_TEMP_SUFFIX.test(name)) {
-            rmSync(join(dirname(target), name), {force: true});
-        }
-    }
-}
-
-/**
- * 原子发布待办文件
- * @param target 正式待办文件路径
- * @param content 规范正文
- * @param mode 需要保留的文件权限
- */
-function publishTodos(target: string, content: string, mode: number): void {
-    writeFileAtomic(target, content, mode);
 }
 
 /**
@@ -383,7 +351,7 @@ function parseTodoFields(
         fieldOrder.push(name);
     }
     for (const field of TODO_REQUIRED_FIELDS) {
-        if (!fields.get(field)?.value) {
+        if (!fields.has(field)) {
             errors.push(`TODO '${marker.id}' is missing '${field}'`);
         }
     }
@@ -395,7 +363,7 @@ function parseTodoFields(
     if (priority && !PRIORITY_RANK.has(priority as TodoPriority)) {
         errors.push(`TODO '${marker.id}' has invalid priority '${priority}'`);
     }
-    if (state === "completed" && !fields.get("Completed")?.value) {
+    if (state === "completed" && !fields.has("Completed")) {
         errors.push(`completed TODO '${marker.id}' is missing 'Completed'`);
     }
     if (state === "open" && fields.has("Completed")) {
@@ -454,7 +422,7 @@ function parseContent(content: string): ParsedDocument {
         errors.push("the file must contain exactly one '## Completed' heading");
     }
     const completedLine = completedHeadings[0] ?? lines.length;
-    const componentHeadings: Array<{name: string}> = [];
+    const componentHeadings: string[] = [];
     const componentNames = new Set<string>();
     for (const index of heading(lines, active, 2)) {
         if (index === completedLine) {
@@ -473,11 +441,10 @@ function parseContent(content: string): ParsedDocument {
             errors.push(`duplicate component heading '${name}'`);
         }
         componentNames.add(name);
-        componentHeadings.push({name});
+        componentHeadings.push(name);
     }
-    const orderedComponents = componentHeadings.map((component) => component.name);
-    const sortedComponents = [...orderedComponents].sort(compare);
-    if (orderedComponents.some((name, index) => name !== sortedComponents[index])) {
+    const sortedComponents = [...componentHeadings].sort(compare);
+    if (componentHeadings.some((name, index) => name !== sortedComponents[index])) {
         errors.push("component headings are out of order");
     }
 
@@ -555,7 +522,7 @@ function parseContent(content: string): ParsedDocument {
 
     for (const component of componentHeadings) {
         const current = items.filter((item) =>
-            item.state === "open" && item.component === component.name
+            item.state === "open" && item.component === component
         );
         const sorted = [...current].sort((left, right) => {
             const leftPriority = PRIORITY_RANK.get(
@@ -569,7 +536,7 @@ function parseContent(content: string): ParsedDocument {
                 || compare(left.id, right.id);
         });
         if (current.some((item, index) => item.id !== sorted[index]?.id)) {
-            errors.push(`TODO items in component '${component.name}' are out of order`);
+            errors.push(`TODO items in component '${component}' are out of order`);
         }
     }
     const completedItems = items.filter((item) => item.state === "completed");
@@ -652,15 +619,6 @@ function isValidUtcDate(value: string): boolean {
 }
 
 /**
- * 判断版本是否为规范的三段发布版本
- * @param value 待判断版本
- * @returns 版本是否有效
- */
-function isValidReleaseVersion(value: string): boolean {
-    return VERSION_PATTERN.test(value);
-}
-
-/**
  * 判断已修复字段是否符合固定格式
  * @param value 字段值
  * @returns 字段值是否有效
@@ -669,7 +627,6 @@ function isValidFixedValue(value: string): boolean {
     const match = value.match(/^([a-z][a-z0-9-]{0,63}) on (.+) \((\d{4}-\d{2}-\d{2})\), pending ship$/);
     return Boolean(
         match
-        && SKILL_PATTERN.test(match[1]!)
         && match[2] === match[2]!.trim()
         && isValidUtcDate(match[3]!),
     );
@@ -684,7 +641,7 @@ function isValidCompletedValue(value: string): boolean {
     const match = value.match(/^v([^\s]+) \((\d{4}-\d{2}-\d{2})\)$/);
     return Boolean(
         match
-        && isValidReleaseVersion(match[1]!)
+        && VERSION_PATTERN.test(match[1]!)
         && isValidUtcDate(match[2]!),
     );
 }
@@ -710,7 +667,7 @@ function todoSourceLine(input: TodoInput): string {
 }
 
 /**
- * 生成单条开放待办的文档行
+ * 生成开放待办和整理已完成待办共用的正文
  * @param id 待办标识
  * @param input 待办字段
  * @param hasSource 整理已有编号的条目时没有来源键
@@ -741,15 +698,6 @@ function itemLines(id: string, input: TodoInput, hasSource = true): string[] {
 }
 
 /**
- * 根据解析错误判断待办文档状态
- * @param parsed 已解析的文档
- * @returns 文档状态
- */
-function parsedStatus(parsed: ParsedDocument): Exclude<TodosStatus, "missing"> {
-    return parsed.errors.length === 0 ? "canonical" : "invalid";
-}
-
-/**
  * 确认已读取的待办文档采用规范结构
  * @param file 待办文件及解析结果，文件缺席时为空
  * @returns 原始内容和解析模型
@@ -758,8 +706,7 @@ function ensureCanonical(file: TodosFile | null): TodosFile {
     if (file === null) {
         throw new Error("TODOS.md is missing");
     }
-    const status = parsedStatus(file.parsed);
-    if (status !== "canonical") {
+    if (file.parsed.errors.length > 0) {
         throw new Error(`TODOS.md is invalid: ${file.parsed.errors.join("; ")}`);
     }
     return file;
@@ -942,18 +889,8 @@ function updateExisting(lines: string[], item: ParsedItem, input: TodoInput): st
             )!;
             return updateExisting(updated, current, input);
         } else if (!existing && value) {
-            const reparsed = parseContent(serialize(updated));
-            const current = reparsed.items.find((candidate) => candidate.id === item.id)!;
-            const managedOrder = [...TODO_REQUIRED_FIELDS, ...TODO_OPTIONAL_FIELDS] as readonly string[];
-            const fieldIndex = managedOrder.indexOf(field);
-            const previousField = managedOrder
-                .slice(0, fieldIndex)
-                .reverse()
-                .find((candidate) => current.fields.has(candidate));
-            const anchor = previousField ? current.fields.get(previousField) : undefined;
-            if (!anchor) {
-                throw new Error(`cannot place TODO field '${field}'`);
-            }
+            const anchorField = field === "Blocked by" && item.fields.has("Depends on") ? "Depends on" : "Priority";
+            const anchor = item.fields.get(anchorField)!;
             updated.splice(anchor.line + 1, 0, `**${field}:** ${value}`);
             const nextParsed = parseContent(serialize(updated));
             const nextItem = nextParsed.items.find(
@@ -1000,8 +937,8 @@ function immutableItemMatchesInput(item: ParsedItem, input: TodoInput): boolean 
         && item.fields.get("Context")?.value === input.context
         && item.fields.get("Effort")?.value === input.effort
         && item.fields.get("Priority")?.value === input.priority
-        && (item.fields.get("Depends on")?.value ?? undefined) === input.dependsOn
-        && (item.fields.get("Blocked by")?.value ?? undefined) === input.blockedBy;
+        && item.fields.get("Depends on")?.value === input.dependsOn
+        && item.fields.get("Blocked by")?.value === input.blockedBy;
 }
 
 /**
@@ -1034,23 +971,21 @@ export function inspectTodos(target: string): TodosInspection {
         if (file === null) {
             return {status: "missing", errors: []};
         }
-        const status = parsedStatus(file.parsed);
-        if (status === "canonical") {
-            return {status, errors: [], snapshot: readTodosSnapshot(file)};
+        if (file.parsed.errors.length === 0) {
+            return {status: "canonical", errors: [], snapshot: todosSnapshot(file)};
         }
-        return {status, errors: file.parsed.errors, content: file.content};
+        return {status: "invalid", errors: file.parsed.errors, content: file.content};
     } catch (error) {
         return {status: "invalid", errors: [(error as Error).message]};
     }
 }
 
 /**
- * 从待办文档或已校验的解析结果取得完整快照
- * @param source 待办文档路径或已通过规范检查的文档
- * @returns 规范正文及开放和已完成记录
+ * 提取已校验文档的正文和分区记录
+ * @param file 规范待办文档
  */
-export function readTodosSnapshot(source: string | TodosFile): TodosSnapshot {
-    const {content, parsed} = typeof source === "string" ? ensureCanonical(readTodosFile(source)) : source;
+function todosSnapshot(file: TodosFile): TodosSnapshot {
+    const {content, parsed} = file;
     return {
         content,
         open: parsed.items.filter((item) => item.state === "open").map(todoRecord),
@@ -1065,15 +1000,17 @@ export function readTodosSnapshot(source: string | TodosFile): TodosSnapshot {
  */
 export function initializeTodos(target: string): {changed: boolean; status: "canonical"} {
     return withFileLock(target, "TODOS.md", () => {
-        cleanupTodosTemps(target);
-        const inspection = inspectTodos(target);
-        if (inspection.status === "invalid") {
-            throw new Error(`TODOS.md is invalid: ${inspection.errors.join("; ")}`);
+        let file: TodosFile | null;
+        try {
+            file = readTodosFile(target);
+        } catch (error) {
+            throw new Error(`TODOS.md is invalid: ${(error as Error).message}`);
         }
-        if (inspection.status === "canonical") {
+        if (file) {
+            ensureCanonical(file);
             return {changed: false, status: "canonical"};
         }
-        publishTodos(target, "# TODOS\n\n## Completed\n", 0o600);
+        writeFileAtomic(target, "# TODOS\n\n## Completed\n", 0o600);
         return {changed: true, status: "canonical"};
     });
 }
@@ -1088,7 +1025,6 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
     const input = validateInput(rawInput);
     const id = todoId(input.component, input.sourceKey);
     return withFileLock(target, "TODOS.md", () => {
-        cleanupTodosTemps(target);
         const file = readTodosFile(target);
         if (file === null) {
             const lines = [
@@ -1105,7 +1041,7 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
             if (checked.errors.length > 0) {
                 throw new Error(`refusing invalid TODOS.md creation: ${checked.errors.join("; ")}`);
             }
-            publishTodos(target, next, 0o600);
+            writeFileAtomic(target, next, 0o600);
             return {id, changed: true, state: "open"};
         }
 
@@ -1126,17 +1062,17 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
 
         let lines = [...parsed.lines];
         if (existing) {
-            lines = updateExisting(lines, existing, input);
+            lines = sortComponent(updateExisting(lines, existing, input), input.component);
         } else {
             const bounds = componentBounds(parsed, input.component);
             if (bounds) {
                 lines.splice(bounds.end, 0, ...itemLines(id, input), "");
+                lines = sortComponent(lines, input.component);
             } else {
                 lines.splice(parsed.completedLine, 0, `## ${input.component}`, "", ...itemLines(id, input), "");
+                lines = sortComponents(lines);
             }
         }
-        lines = sortComponent(lines, input.component);
-        lines = sortComponents(lines);
         const next = serialize(lines);
         // 和原文按 LF 整理后的结果相同就不写文件，原文的换行方式保持不变
         if (next === serialize(parsed.lines)) {
@@ -1146,7 +1082,7 @@ export function addTodo(target: string, rawInput: TodoInput): TodoMutationResult
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODOS.md update: ${checked.errors.join("; ")}`);
         }
-        publishTodos(target, next, mode);
+        writeFileAtomic(target, next, mode);
         return {id, changed: true, state: "open"};
     });
 }
@@ -1172,7 +1108,6 @@ export function annotateTodoFixed(
     const branch = validateText(options.branch, "branch");
     const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
-        cleanupTodosTemps(target);
         const {parsed, mode} = ensureCanonical(readTodosFile(target));
         const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
@@ -1182,14 +1117,14 @@ export function annotateTodoFixed(
             return {id: item.id, changed: false, state: "completed"};
         }
         const value = `${skill} on ${branch} (${date}), pending ship`;
+        const existing = item.fields.get("Fixed");
+        if (existing?.value === value) {
+            return {id: item.id, changed: false, state: "open"};
+        }
         const line = `**Fixed:** ${value}`;
         const lines = [...parsed.lines];
-        const existing = item.fields.get("Fixed");
         if (existing) {
-            // 值没变就保留原行，原有的空格写法不动
-            if (existing.value !== value) {
-                lines[existing.line] = line;
-            }
+            lines[existing.line] = line;
         } else {
             const anchorField = [...TODO_OPTIONAL_FIELDS]
                 .reverse()
@@ -1201,11 +1136,7 @@ export function annotateTodoFixed(
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODO annotation: ${checked.errors.join("; ")}`);
         }
-        // 和原文按 LF 整理后的结果相同就不写文件，原文的换行方式保持不变
-        if (next === serialize(parsed.lines)) {
-            return {id: item.id, changed: false, state: "open"};
-        }
-        publishTodos(target, next, mode);
+        writeFileAtomic(target, next, mode);
         return {id: item.id, changed: true, state: "open"};
     });
 }
@@ -1242,12 +1173,11 @@ export function completeTodo(
         throw new Error(`invalid TODO id '${id}'`);
     }
     const version = validateText(options.version, "version");
-    if (!isValidReleaseVersion(version)) {
+    if (!VERSION_PATTERN.test(version)) {
         throw new Error(`version must use canonical X.Y.Z (got '${version}')`);
     }
     const date = validateDate(options.date);
     return withFileLock(target, "TODOS.md", () => {
-        cleanupTodosTemps(target);
         const {parsed, mode} = ensureCanonical(readTodosFile(target));
         const item = parsed.items.find((candidate) => candidate.id === id);
         if (!item) {
@@ -1268,23 +1198,17 @@ export function completeTodo(
         block.push(`**Completed:** v${version} (${date})`);
 
         const lines = [...parsed.lines];
-        lines.splice(item.start, item.end - item.start);
-        let reparsed = parseContent(serialize(lines));
-        if (item.component) {
-            const oldBounds = componentBounds(reparsed, item.component);
-            if (oldBounds) {
-                const body = lines.slice(oldBounds.start + 1, oldBounds.end);
-                if (body.every((line) => line.trim() === "")) {
-                    lines.splice(oldBounds.start, oldBounds.end - oldBounds.start);
-                }
-            }
+        const removed = item.end - item.start;
+        lines.splice(item.start, removed);
+        let completedLine = parsed.completedLine - removed;
+        const bounds = componentBounds(parsed, item.component!)!;
+        const end = bounds.end - removed;
+        if (lines.slice(bounds.start + 1, end).every((line) => line.trim() === "")) {
+            lines.splice(bounds.start, end - bounds.start);
+            completedLine -= end - bounds.start;
         }
-        reparsed = parseContent(serialize(lines));
-        const existingCompleted = reparsed.items.filter((candidate) =>
-            candidate.state === "completed"
-        );
-        if (existingCompleted.length === 0 && lines[reparsed.completedLine + 1] !== "") {
-            lines.splice(reparsed.completedLine + 1, 0, "");
+        if (!parsed.items.some((candidate) => candidate.state === "completed") && lines[completedLine + 1] !== "") {
+            lines.splice(completedLine + 1, 0, "");
         }
         if (lines[lines.length - 1]!.trim() !== "") {
             lines.push("");
@@ -1295,7 +1219,7 @@ export function completeTodo(
         if (checked.errors.length > 0) {
             throw new Error(`refusing invalid TODO completion: ${checked.errors.join("; ")}`);
         }
-        publishTodos(target, next, mode);
+        writeFileAtomic(target, next, mode);
         return {id: item.id, changed: true, state: "completed"};
     });
 }
@@ -1313,7 +1237,7 @@ function reorganizeItem(item: TodoReorganizeFields): {id: string; input: TodoInp
     if (item.id === undefined) {
         return {id: todoId(input.component, input.sourceKey), input};
     }
-    const id = validateText(item.id, "id");
+    const id = input.sourceKey;
     if (!ID_PATTERN.test(id)) {
         throw new Error(`invalid TODO id '${id}'`);
     }
@@ -1347,7 +1271,7 @@ export function reorganizeTodos(
     const completed = reorganize.completed.map((item) => {
         const {id, input} = reorganizeItem(item);
         const version = validateText(item.version, "version");
-        if (!isValidReleaseVersion(version)) {
+        if (!VERSION_PATTERN.test(version)) {
             throw new Error(`version must use canonical X.Y.Z (got '${version}')`);
         }
         const value = `v${version} (${validateDate(item.date)})`;
@@ -1379,15 +1303,14 @@ export function reorganizeTodos(
         throw new Error(`refusing invalid TODOS.md reorganization: ${checked.errors.join("; ")}`);
     }
     return withFileLock(target, "TODOS.md", () => {
-        cleanupTodosTemps(target);
         const file = readTodosFile(target);
         if (file === null) {
             throw new Error("TODOS.md is missing; reorganize only rewrites a malformed existing file");
         }
-        if (parsedStatus(file.parsed) === "canonical") {
+        if (file.parsed.errors.length === 0) {
             return {changed: false, status: "canonical"};
         }
-        publishTodos(target, next, file.mode);
+        writeFileAtomic(target, next, file.mode);
         return {changed: true, status: "canonical"};
     });
 }

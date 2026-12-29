@@ -147,7 +147,7 @@ describe("QA consumers", () => {
         for (const [fields, diagnostic] of [
             [{status: "issues"}, "QA record status"],
             [{plan: "/tmp/plan.md"}, "canonical plan basename"],
-            [{run_id: "not-a-uuid"}, "UUID run_id"],
+            [{run_id: "not-a-uuid"}, "lowercase UUID v4 run_id"],
             [{qa_result: "clean"}, "qa_result must be one of"],
         ] as const) {
             const result = command({...base, run_id: "123e4567-e89b-42d3-a456-426614174002", ...fields});

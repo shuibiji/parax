@@ -97,7 +97,7 @@ const ENVELOPE_END = "═══ END UNTRUSTED WEB CONTENT ═══";
  * @param content 页面正文
  * @returns 已转义正文
  */
-export function escapeEnvelopeSentinels(content: string): string {
+function escapeEnvelopeSentinels(content: string): string {
     const zeroWidthSpace = "​";
     return content
         .replaceAll(ENVELOPE_BEGIN, `═══ BEGIN UNTRUSTED WEB C${zeroWidthSpace}ONTENT ═══`)

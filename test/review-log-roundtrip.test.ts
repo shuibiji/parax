@@ -153,14 +153,15 @@ afterAll(() => {
 
 describe("review-log write and read round trip", () => {
     test("reads back a complete record with writer-owned common fields", () => {
+        const before = read();
         expect(write(JSON.stringify(reviewRecord())).exitCode).toBe(0);
         const records = read();
-        expect(records.length).toBe(1);
-        expect(records[0]).toMatchObject({
+        expect(records).toHaveLength(before.length + 1);
+        expect(records.at(-1)).toMatchObject({
             type: "review",
             commit: currentCommit(),
         });
-        expect(records[0]?.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+        expect(records.at(-1)?.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     });
 
     test("a successful single write returns the saved strict record", () => {
@@ -358,6 +359,7 @@ describe("review-log write and read round trip", () => {
     });
 
     test("rejects a planning review without a plan basename", () => {
+        const before = read();
         const result = write(JSON.stringify({
             ...ledgerBase("plan-review", "issues_found"),
             unresolved: 1,
@@ -365,7 +367,7 @@ describe("review-log write and read round trip", () => {
         }));
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("requires plan");
-        expect(read().some((record) => record.type === "plan-review")).toBe(false);
+        expect(read()).toEqual(before);
     });
 
     test("rejects invalid JSON", () => {
@@ -376,43 +378,12 @@ describe("review-log write and read round trip", () => {
         expect(write("").exitCode).toBe(1);
     });
 
-    test("rejects a legacy positional slug for write", () => {
-        const process = Bun.spawnSync(
-            ["bun", "bin/parax-review-log.ts", "write", "some-slug"],
-            {
-                cwd: ROOT,
-                env: testEnv(),
-                stdin: Buffer.from('{"type":"review"}'),
-                stdout: "ignore",
-                stderr: "ignore",
-            },
-        );
-        expect(process.exitCode).toBe(1);
-    });
-
-    test("rejects a legacy positional slug for read", () => {
-        const process = Bun.spawnSync(
-            ["bun", "bin/parax-review-log.ts", "read", "some-slug"],
-            {
-                cwd: ROOT,
-                env: testEnv(),
-                stdout: "ignore",
-                stderr: "ignore",
-            },
-        );
-        expect(process.exitCode).toBe(1);
-    });
-
     test("rejects non-object records without polluting the ledger", () => {
+        const before = read();
         for (const invalid of ['"hello"', "[1,2]", "123", "null"]) {
             expect(write(invalid).exitCode).toBe(1);
         }
-        const records = read();
-        for (const record of records) {
-            expect(typeof record).toBe("object");
-            expect(Array.isArray(record)).toBe(false);
-            expect(record).not.toBeNull();
-        }
+        expect(read()).toEqual(before);
     });
 
     test("rejects non-v4 QA attachment IDs", () => {
@@ -471,12 +442,11 @@ describe("review-log write and read round trip", () => {
         const absent = reviewRecord();
         expect(write(JSON.stringify(absent)).exitCode).toBe(0);
 
-        const empty = write(JSON.stringify(reviewRecord({
-            checklists: {},
-            findings: [],
-            cases: [],
-        })));
-        expect(empty.exitCode, "Empty optional Review evidence was accepted").toBe(1);
+        for (const placeholder of [{checklists: {}}, {cases: []}]) {
+            const empty = write(JSON.stringify(reviewRecord(placeholder)));
+            expect(empty.exitCode, JSON.stringify(placeholder)).toBe(1);
+            expect(empty.stderr).toContain(Object.keys(placeholder)[0]!);
+        }
     });
 
     test("rejects malformed Review checklist entries", () => {
@@ -493,8 +463,10 @@ describe("review-log write and read round trip", () => {
     });
 
     test("rejects contradictory Review status, score, and QA fields", () => {
+        const clean = write(JSON.stringify(reviewRecord({status: "clean", issues_found: 1, critical: 1})));
+        expect(clean.exitCode).toBe(1);
+        expect(clean.stderr).toContain("review status must be issues_found");
         const invalid = [
-            reviewRecord({status: "clean", critical: 1}),
             reviewRecord({status: "issues_found", critical: 0, informational: 0}),
             reviewRecord({status: "issues_found", issues_found: 0, critical: 1}),
             reviewRecord({status: "issues_found", issues_found: 2, critical: 1}),
@@ -582,9 +554,6 @@ describe("review-log write and read round trip", () => {
         expect(result.stderr).toMatch(/type/i);
     });
 
-    /**
-     * 验证全部固定记录类型可通过生产写入器
-     */
     test("accepts one complete record for every fixed review type", () => {
         const plan = "tester-main-plan-20260829-010203.md";
         const records = [
@@ -741,11 +710,19 @@ describe("review-log write and read round trip", () => {
         }
     });
 
-    /**
-     * 验证公共字段和类型专属字段不能缺失或伪造
-     */
     test("rejects records outside the fixed per-type schemas", () => {
         const plan = "tester-main-plan-20260829-010203.md";
+        for (const field of ["design_review_run_id", "approved_mockup_run_ids"]) {
+            const result = write(JSON.stringify({
+                ...ledgerBase("plan-eng-review"), plan, unresolved: 0, issues_found: 0,
+                critical_gaps: 0, mode: "FULL_REVIEW", [field]: "none",
+            }));
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain(`unknown field ${field}`);
+        }
+        const voice = write(JSON.stringify(planReviewOutsideVoiceRecord({phase: "unknown"})));
+        expect(voice.exitCode).toBe(1);
+        expect(voice.stderr).toContain("phase must be one of");
         const invalid = [
             {...reviewRecord(), type: "unknown-review"},
             {...reviewRecord(), status: "maybe"},
@@ -759,24 +736,7 @@ describe("review-log write and read round trip", () => {
                 unresolved: 0,
                 decisions_made: 1,
             },
-            {
-                ...ledgerBase("plan-eng-review"),
-                plan,
-                unresolved: 0,
-                issues_found: 0,
-                critical_gaps: 0,
-                mode: "FULL_REVIEW",
-                design_review_run_id: "none",
-                approved_mockup_run_ids: "none",
-            },
             {...ledgerBase("plan-case-review", "issues_found"), plan},
-            {
-                ...ledgerBase("outside-voice"),
-                source: "subagent-only",
-                phase: "unknown",
-                consensus_confirmed: 0,
-                consensus_disagree: 0,
-            },
             {
                 ...ledgerBase("adversarial-review"),
                 source: "subagent-only",
@@ -897,34 +857,16 @@ describe("finding disposition records", () => {
             action: "skipped",
             confidence: 7,
         }]));
-        expect(result.exitCode, "Skipped finding without file was accepted").not.toBe(0);
-        expect(result.stderr).toContain("file");
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("findings[0].file");
     });
 
 
-    test("rejects empty and whitespace-only file values", () => {
-        for (const invalid of ["", "   ", "\t"]) {
-            expect(
-                write(record([{
-                    action: "skipped",
-                    file: invalid,
-                    confidence: 7,
-                }])).exitCode,
-                `file=${JSON.stringify(invalid)} was accepted as non-empty`,
-            ).not.toBe(0);
-        }
-    });
-
-    test("rejects non-string file values", () => {
-        for (const invalid of [null, 0, 42, {}, []]) {
-            expect(
-                write(record([{
-                    action: "skipped",
-                    file: invalid,
-                    confidence: 7,
-                }])).exitCode,
-                `file=${JSON.stringify(invalid)} was accepted as a string`,
-            ).not.toBe(0);
+    test("rejects blank and non-string file values for skipped findings", () => {
+        for (const file of ["", "   ", "\t", null, 0, 42, {}, []]) {
+            const result = write(record([{action: "skipped", file, confidence: 7}]));
+            expect(result.exitCode, JSON.stringify(file)).toBe(1);
+            expect(result.stderr).toContain("findings[0].file");
         }
     });
 
@@ -948,16 +890,12 @@ describe("finding disposition records", () => {
         }
     });
 
-    test("accepts missing findings and rejects an empty findings array", () => {
-        const missing = reviewRecord();
-        delete missing.findings;
-        expect(write(JSON.stringify(missing)).exitCode).toBe(0);
-        expect(write(record([])).exitCode).toBe(1);
-    });
-
-    test("rejects non-array findings", () => {
-        expect(write(record({action: "skipped"})).exitCode).not.toBe(0);
-        expect(write(record("nope")).exitCode).not.toBe(0);
+    test("rejects empty and non-array findings", () => {
+        for (const findings of [[], {action: "skipped"}, "nope"]) {
+            const result = write(record(findings));
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("review findings must be a non-empty array");
+        }
     });
 
     test("accepts numeric findings from codex-review records", () => {

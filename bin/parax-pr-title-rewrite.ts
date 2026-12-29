@@ -14,10 +14,7 @@ const OLD_PREFIX_RE = /^v[0-9]+(\.[0-9]+)+ /;
  * @param title 当前标题
  * @returns 带新版本前缀的标题
  */
-export function rewriteTitle(newVersion: string, title: string): string {
-    if (title.startsWith(`v${newVersion} `)) {
-        return title;
-    }
+function rewriteTitle(newVersion: string, title: string): string {
     const rest = title.replace(OLD_PREFIX_RE, "");
     return `v${newVersion} ${rest}`;
 }

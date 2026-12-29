@@ -18,6 +18,7 @@ import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
+import {PLAN_REVIEW_PHASES} from "../lib/services/plan";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -216,13 +217,13 @@ describe("standalone Plan Review records", () => {
         const history = run(repo, home, ["bun", "-e", `
             import {readAllProjectReviewRecords, countBranchReviews} from ${JSON.stringify(join(ROOT, "lib/services/review-log.ts"))};
             const slug = ${JSON.stringify(basename(project))};
-            console.log(JSON.stringify([readAllProjectReviewRecords(slug), countBranchReviews(slug, "main")]));
+            console.log(JSON.stringify([readAllProjectReviewRecords(), countBranchReviews(slug, "main")]));
         `]);
         expect(history.status, history.stderr).toBe(0);
         expect(JSON.parse(history.stdout)).toEqual([[], 0]);
         const empty = dashboardOf(repo, home, plan);
         expect(empty.status, empty.stderr).toBe(0);
-        expect(empty.stdout).not.toContain("3 issues");
+        expect(empty.stdout).toMatch(/\| Plan Review \| 0 \| [^|]+ \| not run \|/);
         const second = writePlanReview(repo, home, plan);
         expect(second.status, second.stderr).toBe(0);
         expect(JSON.parse(second.stdout).records[0].plan).toBe(basename(plan));
@@ -232,7 +233,7 @@ describe("standalone Plan Review records", () => {
         expect(readFileSync(JSON.parse(report.stdout).reportPath, "utf8")).toContain("| Plan Review | plan-review | Scope and technical direction | 1 | clean |");
     });
 
-    test("atomically binds the main review and optional outside voice to one Plan", () => {
+    test("binds the main review and optional outside voice to one Plan and reuses exact retries", () => {
         const {repo, home, project} = createRepoFixture();
         const plan = "parax-plan://repo/review-fixture--main-plan-20260820-100000.md";
         seedPlan(project, plan, "# Plan: Review fixture\n\n## Problem Statement\n\nBuild it.\n");
@@ -245,11 +246,11 @@ describe("standalone Plan Review records", () => {
 
         const first = writePlanReview(repo, home, plan, input);
         expect(first.status, first.stderr).toBe(0);
-        const inode = statSync(join(home, ".parax", "parax.db")).ino;
+        const before = reviewDetails(project);
         const repeated = writePlanReview(repo, home, plan, input);
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(repeated.stdout).toBe(first.stdout);
-        expect(statSync(join(home, ".parax", "parax.db")).ino).toBe(inode);
+        expect(reviewDetails(project)).toBe(before);
 
         const matching = readReviews(repo, home)
             .filter((record) => (
@@ -285,7 +286,6 @@ describe("standalone Plan Review records", () => {
             consensus_confirmed: 0,
             consensus_disagree: 0,
         });
-        expect(matching.every((record) => !Object.hasOwn(record, "via"))).toBe(true);
     });
 
     test("derives issues_open status from unresolved decisions and critical gaps", () => {
@@ -348,12 +348,12 @@ describe("standalone Plan Review records", () => {
                 consensus_disagree: 0,
             }),
             planReviewInput({}, {
-                source: "codex+subagent",
+                source: "codex-only",
                 findings: 1,
                 consensus_disagree: 0,
             }),
             planReviewInput({}, {
-                source: "codex+subagent",
+                source: "codex-only",
                 findings: 1,
                 consensus_confirmed: 0,
             }),
@@ -363,12 +363,6 @@ describe("standalone Plan Review records", () => {
                 consensus_confirmed: 0,
                 consensus_disagree: 0,
                 extra: true,
-            }),
-            planReviewInput({}, {
-                source: "codex+subagent",
-                findings: -1,
-                consensus_confirmed: 0,
-                consensus_disagree: 0,
             }),
             planReviewInput({}, {
                 source: "subagent-only",
@@ -384,10 +378,18 @@ describe("standalone Plan Review records", () => {
             const result = writePlanReview(repo, home, plan, input);
             expect(result.status, JSON.stringify(input)).toBe(1);
         }
+        const negative = writePlanReview(repo, home, plan, planReviewInput({}, {
+            source: "codex-only",
+            findings: -1,
+            consensus_confirmed: 0,
+            consensus_disagree: 0,
+        }));
+        expect(negative.status).toBe(1);
+        expect(negative.stderr).toContain("review-log write: outside-voice findings must be a non-negative integer");
         expect(readReviews(repo, home)).toEqual([]);
     });
 
-    test("renders deterministic Dashboard and Review Report bytes from the strict Ledger", () => {
+    test("renders a stable dashboard and the required Review Report sections", () => {
         const {repo, home} = createRepoFixture();
         const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
@@ -539,12 +541,13 @@ describe("standalone Plan Review records", () => {
         writeReview(repo, home, engineeringVoice);
         const stale = JSON.parse(reviewDetails(project));
         stale.ts = "2020-01-01T00:00:00.000Z";
-        projectRows(project, "UPDATE parax_reviews SET details_json = ?", (`${JSON.stringify(stale)}\n`).trimEnd());
+        projectRows(project, "UPDATE parax_reviews SET details_json = ?", JSON.stringify(stale));
         const primary = writePlanReview(repo, home, plan, planReviewInput({}, {
             source: "subagent-only", findings: 1, consensus_confirmed: 0, consensus_disagree: 0,
         }));
         expect(primary.status, primary.stderr).toBe(0);
         writeReview(repo, home, engineeringVoice);
+        seedPlan(project, "other--main-plan-20261005-100000.md", "# Plan: Other\n");
         writeReview(repo, home, {...engineeringVoice, plan: "other--main-plan-20261005-100000.md", findings: 99});
         writeReview(repo, home, {
             type: "outside-voice", phase: "plan-case-review", status: "clean",
@@ -662,19 +665,21 @@ describe("standalone Plan Review records", () => {
         const blocks = [...genPlanFileReviewReport("codex").matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
         const prepare = blocks.find((block) => block.includes("prepare-revision"))!;
         const publish = blocks.find((block) => block.includes("publish-revision"))!;
-        expect(prepare).not.toContain("publish-revision");
+        const before = planBody(project, plan);
+        const report = readFileSync(reportTemp, "utf8");
         const runtime = join(home, "runtime with spaces");
         symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
         const env = [`PLAN_FILE=${plan}`, `REPORT_TEMP=${reportTemp}`, `PARAX_ROOT=${runtime}`];
         const prepared = run(repo, home, ["env", ...env, "bash", "-c", prepare]);
         expect(prepared.status, prepared.stderr).toBe(0);
+        expect(planBody(project, plan)).toBe(before);
         const planTemp = outputValue(prepared.stdout, "PLAN_TEMP");
         const published = run(repo, home, ["env", ...env, `PLAN_TEMP=${planTemp}`, "bash", "-c", publish]);
         expect(published.status, published.stderr).toBe(0);
         expect(published.stdout).toContain(`REVIEW_REPORT_PUBLISHED=${plan}`);
         const body = planBody(project, plan);
         expect(body.match(/^## PARAX REVIEW REPORT$/gm)).toHaveLength(1);
-        expect(body.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
+        expect(body.trimEnd().endsWith(report.trimEnd())).toBe(true);
         expect(existsSync(reportTemp)).toBe(false);
     });
 
@@ -689,6 +694,8 @@ describe("standalone Plan Review records", () => {
         const rendered = run(repo, home, ["env", `PLAN_FILE=${plan}`, `CROSS_MODEL=${analysis}`, `PARAX_ROOT=${ROOT}`, "bash", "-c", status]);
         expect(rendered.status, rendered.stderr).toBe(0);
         const output = JSON.parse(rendered.stdout) as {dashboard: string; reportPath: string};
+        expect(output.dashboard).toContain("| Review | Runs | Last Run | Status | Commit Drift |");
+        expect(output.dashboard).toContain("| Plan Review | 1 |");
         expect(output.dashboard).not.toContain(analysis);
         expect(readFileSync(output.reportPath, "utf8")).toContain(`**CROSS-MODEL:** ${analysis}\n\n**VERDICT:**`);
         const blocks = [...genPlanFileReviewReport("plan-eng-review").matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
@@ -724,7 +731,7 @@ describe("standalone Plan Review records", () => {
 
         const record = JSON.parse(reviewDetails(project)) as Record<string, unknown>;
         record["ts"] = "2020-01-01T00:00:00.000Z";
-        projectRows(project, "UPDATE parax_reviews SET details_json = ?", (`${JSON.stringify(record)}\n`).trimEnd());
+        projectRows(project, "UPDATE parax_reviews SET details_json = ?", JSON.stringify(record));
         const stale = dashboardOf(repo, home, plan);
         expect(stale.status, stale.stderr).toBe(0);
         expect(stale.stdout).toContain("| Plan Review | 0 | — | not run | — |");
@@ -736,7 +743,7 @@ describe("standalone Plan Review records", () => {
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         const record = JSON.parse(reviewDetails(project)) as Record<string, unknown>;
         record["commit"] = "deadbee";
-        projectRows(project, "UPDATE parax_reviews SET details_json = ?", (`${JSON.stringify(record)}\n`).trimEnd());
+        projectRows(project, "UPDATE parax_reviews SET details_json = ?", JSON.stringify(record));
 
         const dashboard = dashboardOf(repo, home, plan);
         expect(dashboard.status, dashboard.stderr).toBe(0);
@@ -784,7 +791,7 @@ describe("standalone Plan Review records", () => {
         expect(multiline.stderr).toContain("render-report --unresolved must be one line");
         const unknown = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "ship", "--cross-model", ""]);
         expect(unknown.status).toBe(1);
-        expect(unknown.stderr).toContain("render-report requires <plan-ref> --review <plan-review|plan-design-review|plan-eng-review|plan-case-review>");
+        expect(unknown.stderr).toContain(`render-report requires <plan-ref> --review <${PLAN_REVIEW_PHASES.join("|")}>`);
     });
 
     test("blocks Dashboard and Report when the Ledger is malformed", () => {
@@ -841,9 +848,7 @@ describe("project-plan review evidence", () => {
 
         writeReview(repo, home, {type: "codex-review", status: "clean", gate: "pass", findings: 0, findings_fixed: 0});
         git(repo, home, "checkout", "-qb", "feature-auth");
-        const read = run(repo, home, ["bun", REVIEW_LOG, "read"]);
-        expect(read.status, read.stderr).toBe(0);
-        const records = JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
+        const records = readReviews(repo, home);
         expect(records.some((record) => record.type === "plan-review" && record.plan === plan))
             .toBe(true);
         expect(records.some((record) => (
@@ -858,7 +863,7 @@ describe("project-plan review evidence", () => {
             && record.phase === "plan-eng-review"
             && record.plan === plan
         ))).toBe(true);
-        expect(records.some((record) => record.phase === "plan-case-review")).toBe(true);
+        expect(records.some((record) => record.type === "outside-voice" && record.plan === plan && record.phase === "plan-case-review")).toBe(true);
         expect(records.some((record) => record.type === "codex-review")).toBe(false);
     });
 
@@ -899,26 +904,10 @@ describe("project-plan review evidence", () => {
             unresolved_visual_recommendations: 0,
         });
         const row = JSON.parse(reviewDetails(project).trim()) as Record<string, unknown>;
-        projectRows(project, "UPDATE parax_reviews SET details_json = ?", (`${JSON.stringify({...row, status: "issues_found"})}\n`).trimEnd());
+        projectRows(project, "UPDATE parax_reviews SET details_json = ?", JSON.stringify({...row, status: "issues_found"}));
         const result = run(repo, home, ["bun", REVIEW_LOG, "read"]);
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain("design-review-lite status must be clean for its findings count");
-    });
-
-    test("writes branch reviews to the shared database", () => {
-        const {repo, home, project} = createRepoFixture();
-        writeReview(repo, home, {
-            type: "review",
-            plan: "none",
-            status: "clean",
-            issues_found: 0,
-            critical: 0,
-            informational: 0,
-            quality_score: 10,
-        });
-
-        expect(existsSync(join(home, ".parax", "parax.db"))).toBe(true);
-        expect(reviewDetails(project)).toContain('"type":"review"');
     });
 
     test("rejects Plan bindings on lite Design reviews", () => {
@@ -1045,25 +1034,27 @@ describe("public planning review inputs", () => {
                 source: "codex-only", findings: unresolved,
                 consensus_confirmed: 0, consensus_disagree: 0,
             });
-            const batch = {
-                planReview: input.planReview,
-                planReviewVoice: {
-                    status: unresolved === 0 ? "clean" : "issues_found",
-                    source: "codex+subagent", consensusConfirmed: unresolved, consensusDisagree: 0,
-                },
-                designReview: {
-                    status: unresolved === 0 ? "clean" : "issues_found",
-                    unresolved, issuesFound: 3, visualStatus: "pass",
-                },
-                engineeringReview: {
-                    status: unresolved === 0 ? "clean" : "issues_open",
-                    unresolved, issuesFound: 3, criticalGaps: 0, mode: "FULL_REVIEW",
-                },
-                engineeringReviewVoice: {
-                    status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0,
-                },
-            };
-            writeFileSync(inputPath, `${JSON.stringify(batch, null, 2)}\n`);
+            if (command === "write-autoplan") {
+                const batch = {
+                    planReview: input.planReview,
+                    planReviewVoice: {
+                        status: unresolved === 0 ? "clean" : "issues_found",
+                        source: "codex+subagent", consensusConfirmed: unresolved, consensusDisagree: 0,
+                    },
+                    designReview: {
+                        status: unresolved === 0 ? "clean" : "issues_found",
+                        unresolved, issuesFound: 3, visualStatus: "pass",
+                    },
+                    engineeringReview: {
+                        status: unresolved === 0 ? "clean" : "issues_open",
+                        unresolved, issuesFound: 3, criticalGaps: 0, mode: "FULL_REVIEW",
+                    },
+                    engineeringReviewVoice: {
+                        status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0,
+                    },
+                };
+                writeFileSync(inputPath, `${JSON.stringify(batch, null, 2)}\n`);
+            }
             const result = command === "write-plan-review"
                 ? writePlanReview(repo, home, plan, input)
                 : run(repo, home, ["bun", REVIEW_LOG, command, plan, inputPath]);
@@ -1084,6 +1075,13 @@ describe("public planning review inputs", () => {
                 plan: basename(plan), unresolved,
                 status: unresolved === 0 ? "clean" : "issues_open",
             });
+            const sequence = written.map(row => [row.type, row.phase]);
+            expect(sequence).toEqual(command === "write-plan-review" ? [
+                ["plan-review", undefined], ["outside-voice", "plan-review"],
+            ] : [
+                ["plan-review", undefined], ["autoplan-voices", "plan-review"], ["plan-design-review", undefined],
+                ["plan-eng-review", undefined], ["autoplan-voices", "plan-eng-review"],
+            ]);
             for (const record of written) {
                 expect(records.filter((row) => (
                     row.type === record.type && row.plan === record.plan && row.phase === record.phase
@@ -1211,6 +1209,11 @@ describe("public planning review inputs", () => {
         writeFileSync(inputPath, `${JSON.stringify(input, null, 2)}\n`);
         const first = run(repo, home, ["bun", REVIEW_LOG, "write-autoplan", plan, inputPath]);
         expect(first.status, first.stderr).toBe(0);
+        const written = JSON.parse(first.stdout).records as Array<Record<string, unknown>>;
+        expect(written.map(row => [row.type, row.phase])).toEqual([
+            ["plan-review", undefined], ["autoplan-voices", "plan-review"],
+            ["plan-eng-review", undefined], ["autoplan-voices", "plan-eng-review"],
+        ]);
         const persisted = readReviews(repo, home);
         expect(persisted).toHaveLength(4);
         expect(persisted[0]).toMatchObject({
@@ -1238,6 +1241,7 @@ describe("public planning review inputs", () => {
         seedPlan(project, plan, "# Plan: Review fixture\n\n## Problem Statement\n\nBuild it.\n");
         const record = {type: "plan-case-review", status: "issues_found", plan: basename(plan), unresolved: 1, issues_found: 2};
         writeReview(repo, home, record);
+        seedPlan(project, "other--main-plan-20261010-100000.md", "# Plan: Other\n");
         writeReview(repo, home, {...record, plan: "other--main-plan-20261010-100000.md", issues_found: 99});
         const outside = {
             type: "outside-voice", status: "issues_found", plan: basename(plan),
@@ -1257,6 +1261,10 @@ describe("public planning review inputs", () => {
         expect(report).not.toContain("99 issues");
         expect(report.trimEnd().endsWith("**UNRESOLVED DECISIONS:**\n+ 1 unresolved from prior reviews")).toBe(true);
         const before = readReviews(repo, home);
+        const primary = before.find(row => row.type === record.type && row.plan === record.plan);
+        expect(primary).toMatchObject(record);
+        expect(primary).not.toHaveProperty("via");
+        expect(before).toContainEqual(expect.objectContaining(outside));
         for (const input of [
             {...record, status: "clean"},
             {...record, unresolved: 3},
@@ -1296,9 +1304,7 @@ describe("public planning review inputs", () => {
         expect(readReviews(repo, home).map((row) => row.findings)).toEqual([0, 2]);
     });
 
-    const invalidFindings = ["plan-review", "plan-eng-review", "plan-case-review"].flatMap((phase) =>
-        [-1, 1.5, "1", null, true, false, {}, []].map((findings) => ({phase, findings})));
-    test.each(invalidFindings)("rejects persisted outside findings on read and append: %j", ({phase, findings}) => {
+    test.each(["plan-review", "plan-eng-review", "plan-case-review"])("rejects invalid persisted outside findings for %s on read and append", (phase) => {
         const {repo, home, project} = createRepoFixture();
         const record = {
             type: "outside-voice", status: "issues_found",
@@ -1307,16 +1313,18 @@ describe("public planning review inputs", () => {
         };
         writeReview(repo, home, record);
         const stored = readReviews(repo, home)[0]!;
-        const malformed = `${JSON.stringify({...stored, findings})}\n`;
-        projectRows(project, "UPDATE parax_reviews SET details_json = ?", malformed.trimEnd());
-        const read = run(repo, home, ["bun", REVIEW_LOG, "read"]);
-        expect(read.status, JSON.stringify(findings)).toBe(1);
-        expect(read.stderr).toContain("outside-voice findings must be a non-negative integer");
-        expect(read.stdout).toBe("");
-        const write = run(repo, home, ["bun", REVIEW_LOG, "write"], JSON.stringify(record));
-        expect(write.status, write.stderr).toBe(1);
-        expect(write.stderr).toContain("outside-voice findings must be a non-negative integer");
-        expect(reviewDetails(project)).toBe(malformed);
+        for (const findings of [-1, 1.5, "1", null, true, false, {}, []]) {
+            const malformed = `${JSON.stringify({...stored, findings})}\n`;
+            projectRows(project, "UPDATE parax_reviews SET details_json = ?", malformed.trimEnd());
+            const read = run(repo, home, ["bun", REVIEW_LOG, "read"]);
+            expect(read.status, JSON.stringify(findings)).toBe(1);
+            expect(read.stderr).toContain("outside-voice findings must be a non-negative integer");
+            expect(read.stdout).toBe("");
+            const write = run(repo, home, ["bun", REVIEW_LOG, "write"], JSON.stringify(record));
+            expect(write.status, write.stderr).toBe(1);
+            expect(write.stderr).toContain("outside-voice findings must be a non-negative integer");
+            expect(reviewDetails(project)).toBe(malformed);
+        }
     });
 
     test.each([

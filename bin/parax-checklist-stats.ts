@@ -22,11 +22,7 @@ interface ChecklistTally {
 /**
  * 评审台账中的单份清单记录
  */
-interface ChecklistEntry {
-    dispatched?: boolean;
-    findings?: number;
-}
-
+type ChecklistEntry = {dispatched: false} | {dispatched: true; findings: number};
 
 /**
  * 汇总严格评审记录中的清单数据
@@ -40,19 +36,18 @@ function tallyChecklists(
     let reviewsAnalyzed = 0;
 
     for (const record of records) {
-        const checklists = record["checklists"];
-        if (typeof checklists !== "object" || checklists === null || Array.isArray(checklists)) {
+        const checklists = record["checklists"] as Record<string, ChecklistEntry> | undefined;
+        if (checklists === undefined) {
             continue;
         }
         reviewsAnalyzed++;
-        for (const [name, rawInfo] of Object.entries(checklists)) {
-            const info = rawInfo as ChecklistEntry;
+        for (const [name, info] of Object.entries(checklists)) {
             if (info.dispatched !== true) {
                 continue;
             }
             const current = tally.get(name) ?? {dispatched: 0, findings: 0};
             current.dispatched++;
-            current.findings += info.findings ?? 0;
+            current.findings += info.findings;
             tally.set(name, current);
         }
     }
@@ -77,9 +72,7 @@ function main(): void {
 
     for (const name of [...tally.keys()].sort()) {
         const stats = tally.get(name)!;
-        const percentage = stats.dispatched > 0
-            ? Math.round((100 * stats.findings) / stats.dispatched)
-            : 0;
+        const percentage = Math.round((100 * stats.findings) / stats.dispatched);
         let tag = "";
         if (NEVER_GATE.has(name)) {
             tag = " [NEVER_GATE]";

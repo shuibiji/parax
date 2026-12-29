@@ -21,7 +21,7 @@ import {
 const DEFAULT = "0.0.0";
 
 // CLI 接受的版本子命令
-export const VERSION_BUMP_SUBCOMMANDS = ["classify", "write", "repair"] as const;
+const VERSION_BUMP_SUBCOMMANDS = ["classify", "write", "repair"] as const;
 
 // 版本文件和 package.json 的相对状态
 type State = "FRESH" | "ALREADY_BUMPED" | "DRIFT_STALE_PKG" | "DRIFT_UNEXPECTED";
@@ -159,7 +159,7 @@ function baseVersion(cwd: string, base: string, versionRel: string): string {
  * @param pkgVersion package.json 版本
  * @returns 版本状态
  */
-export function classifyState(
+function classifyState(
     current: string,
     base: string,
     pkgExists: boolean,
@@ -183,9 +183,9 @@ export function classifyState(
 
 // 版本 CLI 支持的参数形状
 type VersionBumpArgs =
-    | {subcommand: "classify"; base: string; versionPath?: string; manifest?: string; ignoredArgs: string[]}
-    | {subcommand: "write"; version: string; versionPath?: string; manifest?: string; ignoredArgs: string[]}
-    | {subcommand: "repair"; versionPath?: string; manifest?: string; ignoredArgs: string[]};
+    | {subcommand: "classify"; base: string; versionPath?: string; manifest?: string}
+    | {subcommand: "write"; version: string; versionPath?: string; manifest?: string}
+    | {subcommand: "repair"; versionPath?: string; manifest?: string};
 
 // 版本 CLI 参数解析结果
 type VersionBumpArgvParseResult =
@@ -193,26 +193,12 @@ type VersionBumpArgvParseResult =
     | {ok: false; error: string};
 
 /**
- * 判断模板值是否为构建占位符
- * @param value 参数值
- * @returns 是否为占位符
- */
-function isPlaceholder(value: string): boolean {
-    return /^[<{$]/.test(value) || value.includes("{{");
-}
-
-/**
  * 解析版本 CLI 参数
  *
- * 未知旗标和尾随位置参数保留在 ignoredArgs 供调用方保持兼容
  * @param argv CLI 参数
- * @param options 占位符解析选项
  * @returns 参数解析结果
  */
-export function parseVersionBumpArgv(
-    argv: readonly string[],
-    options: {allowPlaceholders?: boolean} = {},
-): VersionBumpArgvParseResult {
+export function parseVersionBumpArgv(argv: readonly string[]): VersionBumpArgvParseResult {
     const [subcommand = "", ...args] = argv;
     if (!(VERSION_BUMP_SUBCOMMANDS as readonly string[]).includes(subcommand)) {
         return {
@@ -224,7 +210,6 @@ export function parseVersionBumpArgv(
     let version: string | undefined;
     let versionPath: string | undefined;
     let manifest: string | undefined;
-    const ignoredArgs: string[] = [];
     for (let index = 0; index < args.length; index++) {
         const token = args[index]!;
         if (token === "--base" || token === "--version" || token === "--version-path" || token === "--manifest") {
@@ -242,13 +227,11 @@ export function parseVersionBumpArgv(
             } else if (token === "--manifest" && manifest === undefined) {
                 manifest = value;
             }
-            continue;
         }
-        ignoredArgs.push(token);
     }
     if (
         subcommand === "classify"
-        && (!base || (!(options.allowPlaceholders && isPlaceholder(base)) && !validateBranchName(base).valid))
+        && (!base || !validateBranchName(base).valid)
     ) {
         return {ok: false, error: "classify requires --base <branch>"};
     }
@@ -256,7 +239,7 @@ export function parseVersionBumpArgv(
         if (version === undefined) {
             return {ok: false, error: "write requires --version <X.Y.Z>"};
         }
-        if (!(options.allowPlaceholders && isPlaceholder(version)) && !parseVersionValue(version)) {
+        if (!parseVersionValue(version)) {
             return {
                 ok: false,
                 error: `NEW_VERSION (${version}) does not match MAJOR.MINOR.PATCH. Aborting.`,
@@ -264,12 +247,12 @@ export function parseVersionBumpArgv(
         }
     }
     if (subcommand === "classify") {
-        return {ok: true, value: {subcommand, base: base!, versionPath, ...(manifest === undefined ? {} : {manifest}), ignoredArgs}};
+        return {ok: true, value: {subcommand, base: base!, versionPath, ...(manifest === undefined ? {} : {manifest})}};
     }
     if (subcommand === "write") {
-        return {ok: true, value: {subcommand, version: version!, versionPath, ...(manifest === undefined ? {} : {manifest}), ignoredArgs}};
+        return {ok: true, value: {subcommand, version: version!, versionPath, ...(manifest === undefined ? {} : {manifest})}};
     }
-    return {ok: true, value: {subcommand: "repair", versionPath, ...(manifest === undefined ? {} : {manifest}), ignoredArgs}};
+    return {ok: true, value: {subcommand: "repair", versionPath, ...(manifest === undefined ? {} : {manifest})}};
 }
 
 /**
@@ -279,11 +262,14 @@ export function parseVersionBumpArgv(
  */
 function versionPaths(args: VersionBumpArgs, cwd: string) {
     const versionFile = resolveVersionPath(cwd, args.versionPath);
-    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
-    if (args.manifest && !existsSync(manifest)) {
+    const explicit = args.manifest !== undefined;
+    const manifest = containedPath(cwd, args.manifest ?? "package.json",
+        explicit ? "--manifest" : "default package.json path").absolutePath;
+    const hasManifest = (args.subcommand !== "write" || explicit) && existsSync(manifest);
+    if (explicit && !hasManifest) {
         fail(`selected npm manifest not found: ${manifest}`);
     }
-    return {versionFile, manifest};
+    return {versionFile, manifest, hasManifest};
 }
 
 /**
@@ -295,25 +281,18 @@ function cmdClassify(
     args: Extract<VersionBumpArgs, {subcommand: "classify"}>,
     cwd: string,
 ): void {
-    const {versionFile, manifest} = versionPaths(args, cwd);
+    const {versionFile, manifest, hasManifest} = versionPaths(args, cwd);
     const base = baseVersion(cwd, args.base, versionFile.relativePath);
-    let current: string;
-    let pkg: {exists: boolean; version: string};
-    let lockDrift = false;
-    try {
-        current = readVersionFile(versionFile.absolutePath, true);
-        const record = existsSync(manifest) ? readPackage(manifest) : null;
-        pkg = {exists: record !== null, version: record?.version ?? ""};
-        /**
-         * 判断锁文件中的版本是否偏离当前版本
-         * @param value 锁文件中的版本值
-         */
-        const mismatches = (value: unknown) => value !== current && !(current === base && !pkg.version && value === undefined);
-        lockDrift = pkg.exists && npmLocks(manifest).some(({lock}) => mismatches(lock.version)
-            || (lock.packages?.[""] && mismatches(lock.packages[""].version)));
-    } catch (error) {
-        fail((error as Error).message, 2);
-    }
+    const current = readVersionFile(versionFile.absolutePath, true);
+    const record = hasManifest ? readPackage(manifest) : null;
+    const pkg = {exists: hasManifest, version: record?.version ?? ""};
+    /**
+     * 判断锁文件中的版本是否偏离当前版本
+     * @param value 锁文件中的版本值
+     */
+    const mismatches = (value: unknown) => value !== current && !(current === base && !pkg.version && value === undefined);
+    const lockDrift = pkg.exists && npmLocks(manifest).some(({lock}) => mismatches(lock.version)
+        || (lock.packages?.[""] && mismatches(lock.packages[""].version)));
     let state: State;
     if (lockDrift) {
         state = compareVersionStrings(current, base) <= 0 ? "DRIFT_UNEXPECTED" : "DRIFT_STALE_PKG";
@@ -376,8 +355,8 @@ function cmdRepair(
     args: Extract<VersionBumpArgs, {subcommand: "repair"}>,
     cwd: string,
 ): void {
-    const {versionFile, manifest} = versionPaths(args, cwd);
-    if (!existsSync(manifest)) {
+    const {versionFile, manifest, hasManifest} = versionPaths(args, cwd);
+    if (!hasManifest) {
         fail("repair: no package.json to sync.", 2);
     }
     let current = "";

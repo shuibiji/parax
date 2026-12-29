@@ -43,22 +43,16 @@ function appendLine(path: string, line: string, limit: number): void {
  * 追加管理器生成的固定字段记录
  * @param path 日志路径
  * @param record 已脱敏的事件记录
- * @param maxBytes 文件字节上限
  */
-export function appendBrowserLog(path: string, record: Record<string, unknown>, maxBytes = 2 * 1024 * 1024): void {
-    appendLine(path, `${JSON.stringify(record)}\n`, maxBytes);
+export function appendBrowserLog(path: string, record: Record<string, unknown>): void {
+    appendLine(path, `${JSON.stringify(record)}\n`, 2 * 1024 * 1024);
 }
 
 /**
  * 追加守护进程诊断消息
  * @param path 日志路径
  * @param message 受控诊断消息
- * @param options 大小上限和时钟
  */
-export function appendBrowserRuntimeLog(
-    path: string,
-    message: string,
-    options: {maxBytes?: number; now?: () => Date} = {},
-): void {
-    appendLine(path, `[${(options.now?.() ?? new Date()).toISOString()}] ${message}\n`, options.maxBytes ?? 1_000_000);
+export function appendBrowserRuntimeLog(path: string, message: string): void {
+    appendLine(path, `[${new Date().toISOString()}] ${message}\n`, 1_000_000);
 }

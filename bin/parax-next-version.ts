@@ -58,17 +58,13 @@ interface Output {
 const ACTIVE_SIBLING_MAX_AGE_S = 24 * 60 * 60;
 
 /**
- * 解析严格的三段式版本号
+ * 将已校验的版本号转为数值元组
  *
  * @param value 待解析的版本文本
- * @returns 版本元组；格式无效时返回 null
+ * @returns 版本元组
  */
-function parseVersion(value: string): Version | null {
-    const parsed = parseVersionValue(value);
-    if (!parsed) {
-        return null;
-    }
-    const [major, minor, patch] = parsed.split(".").map(Number);
+function parseVersion(value: string): Version {
+    const [major, minor, patch] = value.split(".").map(Number);
     return [major!, minor!, patch!];
 }
 
@@ -116,7 +112,7 @@ function pickNextSlot(
     const candidate = bumpVersion(base, level);
     const sortedClaimed = [...claimed].sort(compareVersionParts);
     const highest = sortedClaimed[sortedClaimed.length - 1];
-    if (highest && compareVersionParts(highest, base) > 0) {
+    if (highest) {
         // 队列已越过基准版本时，从最高认领号继续升级
         const bumpedPastHighest = bumpVersion(highest, level);
         if (compareVersionParts(bumpedPastHighest, candidate) > 0) {
@@ -282,18 +278,12 @@ function fetchGithubClaimed(
         if (!content.ok) {
             warnings.push([
                 `PR #${pullRequest.number}: could not fetch ${versionPath}`,
-                "(fork, private, or wrong path — try --version-path or .parax/version-path)",
+                "(private or wrong path; try --version-path or .parax/version-path)",
             ].join(" "));
             continue;
         }
-        let version: string | null;
-        try {
-            const decoded = Buffer.from(content.stdout.trim(), "base64").toString("utf8");
-            version = parseVersionContent(decoded);
-        } catch {
-            warnings.push(`PR #${pullRequest.number}: VERSION is not valid base64`);
-            continue;
-        }
+        const decoded = Buffer.from(content.stdout.trim(), "base64").toString("utf8");
+        const version = parseVersionContent(decoded);
         if (!version) {
             warnings.push(`PR #${pullRequest.number}: VERSION is not canonical`);
             continue;
@@ -333,23 +323,20 @@ function fetchGitlabClaimed(
         warnings.push(`glab mr list failed: ${list.stderr.trim().slice(0, 200)}`);
         return {claimed: [], offline: true, localBranches: []};
     }
-    let mergeRequests = parseQueue<{
+    const mergeRequests = parseQueue<{
         iid: number;
         source_branch: string;
         source_project_id: number;
         target_project_id: number;
         web_url: string;
     }>(list.stdout, "glab mr list");
-    if (excludePR !== null) {
-        mergeRequests = mergeRequests.filter(
-            (mergeRequest) => mergeRequest.iid !== excludePR,
-        );
-    }
     const results: ClaimedPR[] = [];
     const localBranches: string[] = [];
+    const encodedPath = encodeURIComponent(versionPath);
     for (const mergeRequest of mergeRequests) {
-        // GitLab 文件接口要求对完整路径编码
-        const encodedPath = encodeURIComponent(versionPath);
+        if (mergeRequest.iid === excludePR) {
+            continue;
+        }
         const encodedBranch = encodeURIComponent(mergeRequest.source_branch);
         const content = runCommand("glab", [
             "api",
@@ -391,13 +378,16 @@ function fetchGitlabClaimed(
  * @param currentPath 当前工作树的根目录
  * @param versionPath 版本文件相对路径
  * @param localBranches 同仓开放请求的来源分支
+ * @param baseVersion 基准版本
  */
-function scanSiblings(currentPath: string, versionPath: string, localBranches: string[]): Sibling[] {
+function scanSiblings(currentPath: string, versionPath: string, localBranches: string[], baseVersion: Version) {
     const listing = runCommand("git", ["worktree", "list", "--porcelain", "-z"]);
+    const siblings: Sibling[] = [];
+    const activeVersions: Version[] = [];
     if (!listing.ok) {
-        return [];
+        return {siblings, activeVersions};
     }
-    const results: Sibling[] = [];
+    const now = Math.floor(Date.now() / 1_000);
     for (const field of listing.stdout.split("\0")) {
         if (!field.startsWith("worktree ")) {
             continue;
@@ -439,41 +429,25 @@ function scanSiblings(currentPath: string, versionPath: string, localBranches: s
             ? Number(commitTimestampResult.stdout.trim())
             : 0;
         const hasOpenPullRequest = localBranches.includes(branch);
-        results.push({
+        const parts = parseVersion(version);
+        const isActive = compareVersionParts(parts, baseVersion) > 0 && !hasOpenPullRequest
+            && lastCommitTimestamp > 0 && now - lastCommitTimestamp < ACTIVE_SIBLING_MAX_AGE_S;
+        if (isActive) {
+            activeVersions.push(parts);
+        }
+        siblings.push({
             path: siblingPath,
             branch,
             version,
             last_commit_ts: lastCommitTimestamp,
             has_open_pr: hasOpenPullRequest,
-            is_active: false,
+            is_active: isActive,
         });
     }
-    return results;
+    return {siblings, activeVersions};
 }
 
-/**
- * 根据版本前后关系和提交时间标记活跃工作区
- *
- * @param siblings 兄弟工作区列表
- * @param baseVersion 基准版本
- * @returns 带活跃状态的新列表
- */
-function markActiveSiblings(siblings: Sibling[], baseVersion: Version): Sibling[] {
-    const now = Math.floor(Date.now() / 1_000);
-    return siblings.map((sibling) => {
-        const version = parseVersion(sibling.version);
-        const isAhead = version !== null && compareVersionParts(version, baseVersion) > 0;
-        const isFresh = sibling.last_commit_ts > 0
-            && now - sibling.last_commit_ts < ACTIVE_SIBLING_MAX_AGE_S;
-        const isActive = isAhead && isFresh && !sibling.has_open_pr;
-        return {
-            ...sibling,
-            is_active: isActive,
-        };
-    });
-}
-
-// 下一版本命令的已解析参数
+// 下一版本命令参数
 type NextVersionArgs = {
     base: string;
     bump: Bump;
@@ -481,7 +455,6 @@ type NextVersionArgs = {
     excludePR: number | null;
     versionPath?: string;
     help: boolean;
-    ignoredArgs: string[];
 };
 
 // 参数解析的成功或失败结果
@@ -490,33 +463,18 @@ type NextVersionArgvParseResult =
     | {ok: false; error: string};
 
 /**
- * 判断参数是否为文档占位符
- *
- * @param value 待检查的参数值
- * @returns 值是否为占位符
- */
-function isPlaceholder(value: string): boolean {
-    return /^[<{$]/.test(value) || value.includes("{{");
-}
-
-/**
  * 解析下一版本命令的完整参数
  *
  * @param argv 原始参数序列
- * @param options 解析选项
  * @returns 解析成功的参数或错误信息
  */
-export function parseNextVersionArgv(
-    argv: readonly string[],
-    options: {allowPlaceholders?: boolean} = {},
-): NextVersionArgvParseResult {
+export function parseNextVersionArgv(argv: readonly string[]): NextVersionArgvParseResult {
     let base = "";
     let bump: Bump | "" = "";
     let current = "";
     let excludePR: number | null = null;
     let versionPath: string | undefined;
     let help = false;
-    const ignoredArgs: string[] = [];
     for (let index = 0; index < argv.length; index++) {
         const argument = argv[index]!;
         if (
@@ -548,8 +506,6 @@ export function parseNextVersionArgv(
             }
         } else if (argument === "-h" || argument === "--help") {
             help = true;
-        } else {
-            ignoredArgs.push(argument);
         }
     }
     if (help) {
@@ -561,7 +517,6 @@ export function parseNextVersionArgv(
                 current: "",
                 excludePR: null,
                 help: true,
-                ignoredArgs,
             },
         };
     }
@@ -571,10 +526,7 @@ export function parseNextVersionArgv(
     if (!bump) {
         return {ok: false, error: "--bump is required (major|minor|patch)"};
     }
-    if (
-        !(options.allowPlaceholders && isPlaceholder(bump))
-        && !["major", "minor", "patch"].includes(bump)
-    ) {
+    if (!["major", "minor", "patch"].includes(bump)) {
         return {ok: false, error: `--bump must be major|minor|patch (got ${bump})`};
     }
     return {
@@ -586,7 +538,6 @@ export function parseNextVersionArgv(
             excludePR,
             versionPath,
             help: false,
-            ignoredArgs,
         },
     };
 }
@@ -625,10 +576,8 @@ function autoDetectExcludePR(host: Output["host"]): number | null {
 
 /**
  * 执行下一版本命令并输出结果
- *
- * @returns 无返回值
  */
-async function main(): Promise<void> {
+function main(): void {
     const parsed = parseNextVersionArgv(process.argv.slice(2));
     if (!parsed.ok) {
         console.error(`Error: ${parsed.error}`);
@@ -638,9 +587,10 @@ async function main(): Promise<void> {
     if (args.help) {
         console.log([
             "Usage: parax-next-version",
-            "--base <branch>",
+            "[--base <branch>]",
             "--bump <level>",
-            "--current-version <X.Y.Z>",
+            "[--current-version <X.Y.Z>]",
+            "[--exclude-pr <number>]",
             "[--version-path <path>]",
         ].join(" "));
         process.exit(0);
@@ -656,8 +606,7 @@ async function main(): Promise<void> {
     }
     const host = detectHost();
     const baseVersion = args.current || readBaseVersion(args.base, versionPath, warnings);
-    const baseParsed = parseVersion(baseVersion);
-    if (!baseParsed) {
+    if (args.current ? !parseVersionValue(args.current) : !baseVersion) {
         for (const warning of warnings) {
             console.error(warning);
         }
@@ -665,9 +614,11 @@ async function main(): Promise<void> {
         process.exit(2);
     }
 
+    const baseParsed = parseVersion(baseVersion);
     const excludePR = args.excludePR ?? autoDetectExcludePR(host);
     if (excludePR !== null && args.excludePR === null) {
-        warnings.push(`auto-excluded PR #${excludePR} (current branch's own PR)`);
+        warnings.push(host === "gitlab" ? `auto-excluded MR !${excludePR} (current branch's own MR)`
+            : `auto-excluded PR #${excludePR} (current branch's own PR)`);
     }
 
     let claimed: ClaimedPR[] = [];
@@ -696,7 +647,7 @@ async function main(): Promise<void> {
     const claimedVersions: Version[] = [];
     for (const claim of claimed) {
         const version = parseVersion(claim.version);
-        if (version !== null && compareVersionParts(version, baseParsed) > 0) {
+        if (compareVersionParts(version, baseParsed) > 0) {
             realClaims.push(claim);
             claimedVersions.push(version);
         }
@@ -704,17 +655,15 @@ async function main(): Promise<void> {
 
     const {version: picked, reason} = pickNextSlot(baseParsed, claimedVersions, args.bump);
 
-    const scannedSiblings = scanSiblings(currentPath, versionPath, localBranches ?? claimed.map((claim) => claim.branch));
-    const siblings = markActiveSiblings(scannedSiblings, baseParsed);
+    const {siblings, activeVersions} = scanSiblings(
+        currentPath, versionPath, localBranches ?? claimed.map((claim) => claim.branch), baseParsed,
+    );
     const activeSiblings = siblings.filter((sibling) => sibling.is_active);
 
     // 活跃兄弟工作区占用候选版本时继续提升同一级别
     let finalVersion = picked;
     let finalReason = reason;
-    const activeAhead = activeSiblings
-        .map((sibling) => parseVersion(sibling.version))
-        .filter((version): version is Version => version !== null)
-        .filter((version) => compareVersionParts(version, finalVersion) >= 0);
+    const activeAhead = activeVersions.filter((version) => compareVersionParts(version, finalVersion) >= 0);
     if (activeAhead.length) {
         const highest = activeAhead.sort(compareVersionParts)[activeAhead.length - 1]!;
         finalVersion = bumpVersion(highest, args.bump);
@@ -723,7 +672,7 @@ async function main(): Promise<void> {
 
     const output: Output = {
         version: fmtVersion(finalVersion),
-        current_version: args.current || baseVersion,
+        current_version: baseVersion,
         base_version: baseVersion,
         version_path: versionPath,
         bump: args.bump,
@@ -738,19 +687,11 @@ async function main(): Promise<void> {
     process.stdout.write(`${JSON.stringify(output, null, 2)}\n`);
 }
 
-// 版本选择纯函数
-export {
-    bumpVersion,
-    fmtVersion,
-    markActiveSiblings,
-    parseVersion,
-    pickNextSlot,
-};
-
-// 直接运行脚本时执行入口
 if (import.meta.main) {
-    main().catch((error) => {
+    try {
+        main();
+    } catch (error) {
         console.error("Unexpected error:", (error as Error)?.stack ?? error);
         process.exit(3);
-    });
+    }
 }

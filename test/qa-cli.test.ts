@@ -10,7 +10,7 @@ import {basename, dirname, join, normalize} from "node:path";
 import {readQaRun} from "../lib/services/qa";
 import {readVisualComparison} from "../lib/services/qa-visual-comparison";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {withProjectWrite} from "../lib/db";
+import {findProject, withParaxDbReadOnly, withProjectWrite} from "../lib/db";
 import {replaceApprovedMockups} from "../lib/services/plan.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -221,6 +221,24 @@ describe("QA run CLI", () => {
         expect(result.exitCode, result.stderr!.toString()).toBe(0);
         const {runDir} = JSON.parse(result.stdout!.toString());
         expect(readQaRun(runDir).target.requested).toBe("api_key=\nAuthorization=[REDACTED]");
+    });
+
+    test.each([undefined, "", " "])("binds the first QA run to its Git remote with project override %j", (override) => {
+        const fx = fixture();
+        if (override === undefined) {
+            delete fx.env.PARAX_PROJECT_SLUG;
+        } else {
+            fx.env.PARAX_PROJECT_SLUG = override;
+        }
+        delete fx.env.SLUG;
+        expect(Bun.spawnSync(["git", "remote", "add", "origin", "https://example.test/qa/widget.git"], {cwd: fx.root}).exitCode).toBe(0);
+        const result = cli(fx, ["init"], {owner: "qa", scopeLabels: ["cli"], requestedTarget: "check"});
+        expect(result.exitCode, result.stderr!.toString()).toBe(0);
+        expect(withParaxDbReadOnly(fx.stateRoot, db => findProject(db, "qa-widget")?.git_remote)).toBe("example.test/qa/widget");
+        expect(Bun.spawnSync(["git", "remote", "set-url", "origin", "https://other.test/qa/widget.git"], {cwd: fx.root}).exitCode).toBe(0);
+        const other = cli(fx, ["list"]);
+        expect(other.exitCode).toBe(1);
+        expect(other.stderr!.toString()).toContain('Project slug "qa-widget" belongs to a different Git remote');
     });
 
     test("uses the database project slug for init, read and list without relaxing run IDs", () => {

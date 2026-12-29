@@ -3,7 +3,6 @@
  */
 
 import {randomUUID} from "node:crypto";
-import {mkdirSync} from "node:fs";
 import {basename, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
@@ -51,13 +50,16 @@ function isDualSource(source: unknown): boolean {
     return typeof source === "string" && DUAL_SOURCES.includes(source);
 }
 
+// 需求评审的输入字段
+const PLAN_REVIEW_FIELDS = [
+    "unresolved", "critical_gaps", "issues_found", "mode",
+    "scope_proposed", "scope_accepted", "scope_deferred",
+] as const;
+
 // 各类评审记录的字段和状态闭集
 const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     "plan-review": {
-        required: [
-            "plan", "unresolved", "critical_gaps", "issues_found", "mode",
-            "scope_proposed", "scope_accepted", "scope_deferred",
-        ],
+        required: ["plan", ...PLAN_REVIEW_FIELDS],
         optional: ["via"],
         statuses: ["clean", "issues_open"],
     },
@@ -204,7 +206,7 @@ function currentCommit(): string {
 }
 
 /**
- * 读取经过清理的当前分支名
+ * 读取当前分支名
  * @returns 当前分支名
  */
 function currentBranch(): string {
@@ -265,11 +267,8 @@ function reviewPlanError(record: Record<string, unknown>): string {
  * @param record 待检查记录
  * @returns 是否绑定计划
  */
-function isPlanBound(record: unknown): boolean {
-    if (typeof record !== "object" || record === null || Array.isArray(record)) {
-        return false;
-    }
-    const plan = (record as Record<string, unknown>)["plan"];
+function isPlanBound(record: Record<string, unknown>): boolean {
+    const plan = record["plan"];
     return typeof plan === "string" && plan !== "" && plan !== "none";
 }
 
@@ -321,11 +320,10 @@ export function countBranchReviews(slug: string, branch: string): number {
 
 /**
  * 读取项目所有分支的常规评审
- * @param slug 项目代号
  */
-export function readAllProjectReviewRecords(slug?: string): Record<string, unknown>[] {
+export function readAllProjectReviewRecords(): Record<string, unknown>[] {
     assertAbsoluteStateRoot();
-    return withProjectRead(paraxStateRoot(), slug ?? deriveSlug(process.cwd(), false), (db, id) =>
+    return withProjectRead(paraxStateRoot(), deriveSlug(process.cwd(), false), (db, id) =>
         reviewRows(db, id).map(({record}) => record)) ?? [];
 }
 
@@ -412,9 +410,6 @@ function checklistsShapeError(record: Record<string, unknown>): string {
  * @returns 校验错误或空值
  */
 function casesShapeError(record: Record<string, unknown>): string {
-    if (record["type"] !== "review") {
-        return "";
-    }
     const cases = record["cases"];
     if (cases === undefined) {
         return "";
@@ -474,7 +469,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
             return `${type} record contains unknown field ${key}`;
         }
     }
-    for (const field of ["type", "ts", "status", ...required]) {
+    for (const field of ["ts", "status", ...required]) {
         if (!Object.hasOwn(record, field)) {
             return `${type} record requires ${field}`;
         }
@@ -485,8 +480,9 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "ts must be a valid UTC ISO 8601 timestamp";
     }
     record["ts"] = timestamp;
-    if (enumFieldError(record, "status", statuses)) {
-        return `${type} ${enumFieldError(record, "status", statuses)}`;
+    const statusError = enumFieldError(record, "status", statuses);
+    if (statusError) {
+        return `${type} ${statusError}`;
     }
     if (typeof record["commit"] !== "string" || !/^[a-f0-9]{7,40}$/.test(record["commit"])) {
         return "commit must be the current Git commit";
@@ -685,7 +681,7 @@ function reviewQaAndCountsError(record: Record<string, unknown>, type: string): 
         if (type === "review") {
             const detached = value === "not_attached";
             if (!(detached || (typeof value === "string" && UUID_V4.test(value)))) {
-                return "review qa_run_id must be a UUID or not_attached";
+                return "review qa_run_id must be a lowercase UUID v4 or not_attached";
             }
             if (
                 detached
@@ -700,7 +696,7 @@ function reviewQaAndCountsError(record: Record<string, unknown>, type: string): 
         if (type === "ship") {
             const absent = value === "none";
             if (!(absent || (typeof value === "string" && UUID_V4.test(value)))) {
-                return "ship qa_run_id must be a UUID or none";
+                return "ship qa_run_id must be a lowercase UUID v4 or none";
             }
             if (
                 absent
@@ -863,10 +859,7 @@ function reviewTypeConsistencyError(record: Record<string, unknown>, type: strin
         }
     }
     if (type === "ship") {
-        if (
-            typeof record["version"] !== "string"
-            || !/^(?:none|(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.test(record["version"])
-        ) {
+        if (!/^(?:none|(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.test(record["version"] as string)) {
             return "Ship version must be none or a three-part numeric version";
         }
         const total = record["plan_items_total"];
@@ -950,7 +943,7 @@ function qaShapeError(record: Record<string, unknown>): string {
         typeof record["run_id"] !== "string"
         || !UUID_V4.test(record["run_id"])
     ) {
-        return "QA record requires a lowercase UUID run_id";
+        return "QA record requires a lowercase UUID v4 run_id";
     }
     const result = record["qa_result"];
     let expectedStatus = "unverified";
@@ -1149,29 +1142,7 @@ function readPlanReviewInput(bytes: Buffer): {
         ["planReview", "outsideVoice"],
         "Plan Review input",
     );
-    const fields = [
-        "unresolved", "critical_gaps", "issues_found", "mode",
-        "scope_proposed", "scope_accepted", "scope_deferred",
-    ];
-    const planReview = strictInputObject(
-        root["planReview"],
-        fields,
-        "Plan Review input planReview",
-    );
-    for (const field of fields.filter((key) => key !== "mode")) {
-        if (!Number.isInteger(planReview[field]) || (planReview[field] as number) < 0) {
-            throw new Error(`Plan Review input ${field} must be a non-negative integer`);
-        }
-    }
-    const modeError = enumFieldError(planReview, "mode", [
-        "SCOPE_EXPANSION",
-        "SELECTIVE_EXPANSION",
-        "HOLD_SCOPE",
-        "SCOPE_REDUCTION",
-    ]);
-    if (modeError) {
-        throw new Error(`Plan Review input ${modeError}`);
-    }
+    const planReview = strictInputObject(root["planReview"], PLAN_REVIEW_FIELDS, "Plan Review input planReview");
     if (root["outsideVoice"] === null) {
         return {planReview, outsideVoice: null};
     }
@@ -1183,24 +1154,6 @@ function readPlanReviewInput(bytes: Buffer): {
         outsideVoiceFields,
         "Plan Review input outsideVoice",
     );
-    const sourceError = enumFieldError(
-        outsideVoice,
-        "source",
-        SINGLE_SOURCES,
-    );
-    if (sourceError) {
-        throw new Error(`Plan Review input outsideVoice ${sourceError}`);
-    }
-    for (const field of outsideVoiceFields.filter((key) => key !== "source")) {
-        if (!Number.isInteger(outsideVoice[field]) || (outsideVoice[field] as number) < 0) {
-            throw new Error(`Plan Review input outsideVoice ${field} must be a non-negative integer`);
-        }
-    }
-    if (
-        outsideVoice["consensus_confirmed"] !== 0 || outsideVoice["consensus_disagree"] !== 0
-    ) {
-        throw new Error("Plan Review input single-source Outside Voice requires zero consensus counts");
-    }
     return {planReview, outsideVoice};
 }
 
@@ -1261,10 +1214,7 @@ function readAutoplanReviewInput(path: string): Record<string, unknown>[] {
     );
     const planReview = strictInputObject(
         root["planReview"],
-        [
-            "unresolved", "critical_gaps", "issues_found", "mode",
-            "scope_proposed", "scope_accepted", "scope_deferred",
-        ],
+        PLAN_REVIEW_FIELDS,
         "Autoplan planReview",
     );
     const planReviewVoice = strictInputObject(
@@ -1356,7 +1306,6 @@ function validateReviewPlan(rawPlanRef: string, slug: string): BoundReviewPlan {
 
 // Dashboard 和 Report 采用的评审有效期
 const REVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
 
 /**
  * 过滤七天有效期内的评审记录
@@ -1669,9 +1618,7 @@ function renderReviewReport(
  * @returns 临时报告路径
  */
 function writeReviewReportTemp(content: string): string {
-    assertAbsoluteStateRoot();
     const directory = join(paraxStateRoot(), "tmp");
-    mkdirSync(directory, {recursive: true});
     const path = join(directory, `review-report-${process.pid}-${randomUUID()}.md`);
     writeFileAtomic(path, content, 0o600);
     return path;
@@ -1681,8 +1628,9 @@ function writeReviewReportTemp(content: string): string {
  * 解析并写入一条评审记录
  * @param slug 项目代号
  * @param bytes 标准输入的原始字节
+ * @param gitRemote 首写登记的远端地址
  */
-export function writeReview(slug: string, bytes: Buffer): ReviewWriteResult {
+export function writeReview(slug: string, bytes: Buffer, gitRemote?: string): ReviewWriteResult {
     let text: string;
     try {
         text = new TextDecoder("utf-8", {fatal: true}).decode(bytes).trim();
@@ -1698,7 +1646,7 @@ export function writeReview(slug: string, bytes: Buffer): ReviewWriteResult {
     } catch (error) {
         throw new Error(`review-log write: invalid JSON — ${(error as Error).message}`);
     }
-    return writeReviewRecords(slug, [validateReviewInput(parsed, "review-log write")]);
+    return writeReviewRecords(slug, [validateReviewInput(parsed, "review-log write")], undefined, gitRemote);
 }
 
 /**
@@ -1706,12 +1654,14 @@ export function writeReview(slug: string, bytes: Buffer): ReviewWriteResult {
  * @param slug 项目标识
  * @param inputs 调用方提供的语义记录
  * @param dedupePlanId 批量发布精确重跑时绑定的方案主键
+ * @param gitRemote 首写登记的远端地址
  * @returns 台账路径和本次请求对应的严格记录
  */
 function writeReviewRecords(
     slug: string,
     inputs: readonly Record<string, unknown>[],
     dedupePlanId?: string,
+    gitRemote?: string,
 ): ReviewWriteResult {
     const root = paraxStateRoot();
     const current = currentBranch();
@@ -1766,7 +1716,7 @@ function writeReviewRecords(
         `(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
             (SELECT id FROM parax_plans WHERE project_id = ? AND plan_key = ?), ?)`, values);
         return {ledgerPath: paraxDbPath(root), records: selected};
-    });
+    }, gitRemote);
 }
 
 /**
@@ -1775,16 +1725,16 @@ function writeReviewRecords(
  * @param type 评审记录类型
  * @param bytes 标准输入的原始字节
  * @param planRef 绑定的正式计划引用
+ * @param gitRemote 首写登记的远端地址
  */
 export function writeDesignReview(
-    slug: string, type: "plan-design-review" | "design-outside-voices", bytes: Buffer, planRef?: string,
+    slug: string, type: "plan-design-review" | "design-outside-voices", bytes: Buffer, planRef?: string, gitRemote?: string,
 ): ReviewWriteResult {
     const input = readDesignReviewInput(type, bytes);
     const status = type === "plan-design-review" ? designReviewStatus(input) : input["status"];
     const record = {type, ...input, status};
-    return planRef === undefined
-        ? writeReviewRecords(slug, [record])
-        : writeReviewRecords(slug, [{...record, plan: validateReviewPlan(planRef, slug).planKey}]);
+    const bound = planRef === undefined ? record : {...record, plan: validateReviewPlan(planRef, slug).planKey};
+    return writeReviewRecords(slug, [bound], undefined, gitRemote);
 }
 
 /**

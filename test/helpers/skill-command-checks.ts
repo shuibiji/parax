@@ -70,13 +70,22 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
      * @param args 命令参数
      * @returns 参数校验结果
      */
-    "parax-version-bump": (args) => parseVersionBumpArgv(args, {allowPlaceholders: true}),
+    "parax-version-bump": (args) => parseVersionBumpArgv(args.map((value, index) => {
+        if (isPlaceholder(value) && args[0] === "classify" && args[index - 1] === "--base") {
+            return "main";
+        }
+        if (isPlaceholder(value) && args[0] === "write" && args[index - 1] === "--version") {
+            return "1.0.0";
+        }
+        return value;
+    })),
     /**
      * 解析 parax-next-version 参数
      * @param args 命令参数
      * @returns 参数校验结果
      */
-    "parax-next-version": (args) => parseNextVersionArgv(args, {allowPlaceholders: true}),
+    "parax-next-version": (args) => parseNextVersionArgv(args.map((value, index) =>
+        args[index - 1] === "--bump" && isPlaceholder(value) ? "patch" : value)),
 };
 
 /**

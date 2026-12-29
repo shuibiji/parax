@@ -125,9 +125,9 @@ export function worktreeBrowserKey(repoRoot: string): string | undefined {
 /**
  * 从固定守护进程路径解析项目标识
  * @param path 守护进程状态路径
- * @returns 项目标识或空值
+ * @returns 项目标识
  */
-function daemonStateSlug(path: string): string | null {
+function daemonStateSlug(path: string): string {
     let browserDir = dirname(path);
     const parent = dirname(browserDir);
     if (basename(parent) === "worktrees" && basename(dirname(parent)) === "browser" && WORKTREE_KEY.test(basename(browserDir))) {
@@ -136,7 +136,7 @@ function daemonStateSlug(path: string): string | null {
     const slugDir = dirname(browserDir);
     if (!isAbsolute(path) || basename(path) !== "daemon.json" || basename(browserDir) !== "browser"
         || basename(dirname(slugDir)) !== "projects") {
-        return null;
+        throw new Error("Invalid browser daemon state path");
     }
     const slug = basename(slugDir);
     assertBrowserSlug(slug);
@@ -201,22 +201,13 @@ export function browserPaths(stateRoot: string, slug: string, profileDir?: strin
 /**
  * 清理受管 Profile 遗留的 Chromium 单例锁
  * @param profileDir Profile 目录
- * @param configured 显式选定的目录
  */
-export function cleanBrowserSingletonLocks(
-    profileDir: string,
-    configured = process.env[BROWSER_LAUNCH_ENV.CHROMIUM_PROFILE],
-): void {
+export function cleanBrowserSingletonLocks(profileDir: string): void {
     if (!isAbsolute(profileDir)) {
         return;
     }
-    const resolvedProfile = resolve(profileDir);
-    const configuredProfile = configured && isAbsolute(configured) ? resolve(configured) : null;
-    if (basename(resolvedProfile) !== "chromium-profile" && resolvedProfile !== configuredProfile) {
-        return;
-    }
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
-        rmSync(join(resolvedProfile, name), {force: true});
+        rmSync(join(profileDir, name), {force: true});
     }
 }
 
@@ -305,10 +296,15 @@ function serializeDaemonState(state: BrowserDaemonState): string {
  * @returns 有效状态或空值
  */
 export function readBrowserState(path: string): BrowserDaemonState | null {
-    const slug = daemonStateSlug(path);
-    if (!slug) {
-        throw new Error("Invalid browser daemon state path");
-    }
+    return readState(path, daemonStateSlug(path));
+}
+
+/**
+ * 读取状态并核对已解析的项目标识
+ * @param path 状态文件路径
+ * @param slug 项目标识
+ */
+function readState(path: string, slug: string): BrowserDaemonState | null {
     const stats = lstatSync(path, {throwIfNoEntry: false});
     if (!stats) {
         return null;
@@ -326,13 +322,10 @@ export function readBrowserState(path: string): BrowserDaemonState | null {
  */
 export function writeBrowserState(path: string, state: BrowserDaemonState): void {
     const slug = daemonStateSlug(path);
-    if (!slug) {
-        throw new Error("Invalid browser daemon state path");
-    }
     const canonical = canonicalDaemonState(state, slug);
     withFileLock(path, "browser daemon state write", () => {
         chmodSync(dirname(path), 0o700);
-        const existing = readBrowserState(path);
+        const existing = readState(path, slug);
         if (existing) {
             if (serializeDaemonState(existing) === serializeDaemonState(canonical)) {
                 return;
@@ -346,39 +339,29 @@ export function writeBrowserState(path: string, state: BrowserDaemonState): void
 /**
  * 删除仍匹配预期身份的浏览器守护进程状态
  * @param path 状态文件路径
- * @param expected 可选的预期守护进程身份
+ * @param expected 预期守护进程身份
  */
-export function removeBrowserState(
-    path: string,
-    expected?: BrowserDaemonState,
-): void {
+export function removeBrowserState(path: string, expected: BrowserDaemonState): void {
     const slug = daemonStateSlug(path);
-    if (!slug) {
-        throw new Error("Invalid browser daemon state path");
+    const canonicalExpected = canonicalDaemonState(expected, slug);
+    if (!lstatSync(path, {throwIfNoEntry: false})) {
+        return;
     }
-    const canonicalExpected = expected ? canonicalDaemonState(expected, slug) : null;
     withFileLock(path, "browser daemon state removal", () => {
-        if (canonicalExpected) {
-            const current = readBrowserState(path);
-            if (
-                !current
-                || serializeDaemonState(current) !== serializeDaemonState(canonicalExpected)
-            ) {
-                return;
-            }
+        const current = readState(path, slug);
+        if (current && serializeDaemonState(current) === serializeDaemonState(canonicalExpected)) {
+            rmSync(path, {force: true});
         }
-        rmSync(path, {force: true});
     });
 }
 
 /**
  * 核对浏览器守护进程身份
  * @param pid 进程编号
- * @param marker 命令行身份标记
  * @returns 进程身份是否匹配
  */
-export function verifyBrowserProcessIdentity(pid: number, marker: string): boolean {
-    return marker === BROWSER_DAEMON_MARKER && processCommand(pid, true).includes(BROWSER_DAEMON_MARKER);
+export function verifyBrowserProcessIdentity(pid: number): boolean {
+    return processCommand(pid, true).includes(BROWSER_DAEMON_MARKER);
 }
 
 /**
@@ -387,13 +370,14 @@ export function verifyBrowserProcessIdentity(pid: number, marker: string): boole
  * @returns 是否删除了状态
  */
 export function removeStaleBrowserState(path: string): boolean {
-    if (!daemonStateSlug(path)) {
-        throw new Error("Invalid browser daemon state path");
+    const slug = daemonStateSlug(path);
+    if (!lstatSync(path, {throwIfNoEntry: false})) {
+        return false;
     }
     return withFileLock(path, "browser daemon stale-state recovery", () => {
         let state: BrowserDaemonState | null;
         try {
-            state = readBrowserState(path);
+            state = readState(path, slug);
         } catch (error) {
             const code = (error as NodeJS.ErrnoException).code;
             if (code === "ENOENT") {
@@ -408,7 +392,7 @@ export function removeStaleBrowserState(path: string): boolean {
         if (!state) {
             return false;
         }
-        if (verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+        if (verifyBrowserProcessIdentity(state.pid)) {
             return false;
         }
         rmSync(path, {force: true});

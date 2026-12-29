@@ -105,11 +105,12 @@ describe("Chromium prerequisites", () => {
         expect(resolveBrowserLaunchEnv(env, {platform: "linux", fallbackWritable: () => false})).toEqual(env);
     });
 
-    test("probes Chromium with a 70-byte temporary directory", () => {
+    const executablePath = resolveBrowserExecutablePath();
+    test.skipIf(!executablePath)("probes Chromium with a long temporary directory", () => {
         // mkdtempSync 会在前缀后加六个字符
         const dir = mkdtempSync(join(tmpdir(), "parax-").padEnd(64, "x"));
         try {
-            const probe = probeBrowserChromiumDetailed(import.meta.dir, {...process.env, TMPDIR: dir});
+            const probe = probeBrowserChromiumDetailed(import.meta.dir, {...process.env, TMPDIR: dir, PARAX_BROWSER_EXECUTABLE_PATH: executablePath});
             expect(probe.ok, probe.error).toBe(true);
         } finally {
             rmSync(dir, {recursive: true, force: true});

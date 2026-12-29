@@ -621,7 +621,7 @@ describeE2E("checklist rule effects in production workflows", () => {
         }
     }, 1_560_000);
 
-    test("review dispatches six domain references and gap sweep, then merges their findings", async () => {
+    test("review dispatches eight domain checklists, simplification and gap sweep, then merges their findings", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "review",

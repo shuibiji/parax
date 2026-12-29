@@ -69,9 +69,6 @@ export function parseVersionValue(value: string): string | null {
  * @returns 规范版本，正文非法时返回 null
  */
 export function parseVersionContent(content: string): string | null {
-    if (content.includes("\0") || content.includes("\r")) {
-        return null;
-    }
     const match = content.match(/^([^\n]+)\n$/);
     return match ? parseVersionValue(match[1]!) : null;
 }
@@ -115,11 +112,7 @@ export function containedPath(
 
     let probe = absolutePath;
     while (!existsSync(probe)) {
-        const parent = dirname(probe);
-        if (parent === probe) {
-            break;
-        }
-        probe = parent;
+        probe = dirname(probe);
     }
     const realProbe = realpathSync(probe);
     if (realProbe !== root && !realProbe.startsWith(`${root}${sep}`)) {

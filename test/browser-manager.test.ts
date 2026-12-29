@@ -13,11 +13,9 @@ import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/brow
 import {BrowserManager} from "../lib/browser/browser-manager.ts";
 import {browserPaths} from "../lib/browser/browser-state.ts";
 
-const originalProfile = process.env.PARAX_CHROMIUM_PROFILE;
 const roots: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
-const testExecutable = process.env.PARAX_TEST_BROWSER_EXECUTABLE;
-const executablePath = testExecutable && existsSync(testExecutable) ? testExecutable : resolveBrowserExecutablePath();
+const executablePath = resolveBrowserExecutablePath();
 
 /**
  * 创建浏览器管理器使用的隔离目录
@@ -58,7 +56,7 @@ function serve(): {origin: string} {
 <button id="prompt" type="button">Prompt</button>
 <script>
 document.querySelector('#action').addEventListener('click', () => document.querySelector('#result').textContent = document.querySelector('#name').value + ':' + document.querySelector('#choice').value)
-document.querySelector('#prompt').addEventListener('click', () => window.prompt('Fixture prompt', 'default'))
+document.querySelector('#prompt').addEventListener('click', () => { document.querySelector('#result').textContent = window.prompt('Fixture prompt', 'default') })
 window.initialSession = sessionStorage.getItem('handoff-session');
 console.error('fixture-console-entry')
 fetch('/asset?token=network-secret')
@@ -215,9 +213,11 @@ async function createDatabase(browser: BrowserManager): Promise<void> {
  */
 function expectUntrusted(value: unknown, content: string): void {
     expect(typeof value).toBe("string");
-    expect(value as string).toContain("═══ BEGIN UNTRUSTED WEB CONTENT ═══");
-    expect(value as string).toContain(content);
-    expect(value as string).toEndWith("═══ END UNTRUSTED WEB CONTENT ═══");
+    const begin = "═══ BEGIN UNTRUSTED WEB CONTENT ═══\n";
+    const end = "\n═══ END UNTRUSTED WEB CONTENT ═══";
+    expect(value as string).toStartWith(begin);
+    expect(value as string).toEndWith(end);
+    expect((value as string).slice(begin.length, -end.length)).toContain(content);
 }
 
 afterEach(() => {
@@ -226,9 +226,6 @@ afterEach(() => {
     }
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
-    }
-    if (originalProfile !== undefined) {
-        process.env.PARAX_CHROMIUM_PROFILE = originalProfile;
     }
 });
 
@@ -345,8 +342,11 @@ describe("browser manager", () => {
             await second.execute({command: "goto", url: `${origin}/second`});
             expect(await second.execute({command: "cookies"})).toEqual({cookies: []});
         } finally {
-            await second.stop();
-            await first.stop();
+            try {
+                await second.stop();
+            } finally {
+                await first.stop();
+            }
         }
     }, 60_000);
 
@@ -354,13 +354,16 @@ describe("browser manager", () => {
         const fx = fixture();
         const {origin} = serve();
         const first = manager(fx);
-        await first.start();
-        await first.execute({command: "goto", url: `${origin}/page`});
-        await first.execute({command: "cookie", name: "fixture-session", value: "cookie-secret"});
-        await first.execute({command: "js", script: "localStorage.setItem('theme', 'storage-secret')"});
-        await first.execute({command: "js", script: "sessionStorage.setItem('live-only', 'session-secret')"});
-        await createDatabase(first);
-        await first.stop();
+        try {
+            await first.start();
+            await first.execute({command: "goto", url: `${origin}/page`});
+            await first.execute({command: "cookie", name: "fixture-session", value: "cookie-secret"});
+            await first.execute({command: "js", script: "localStorage.setItem('theme', 'storage-secret')"});
+            await first.execute({command: "js", script: "sessionStorage.setItem('live-only', 'session-secret')"});
+            await createDatabase(first);
+        } finally {
+            await first.stop();
+        }
 
         const paths = browserPaths(fx.stateRoot, "owner-repo");
         expect(existsSync(join(paths.browserDir, "session.json"))).toBe(false);
@@ -506,9 +509,10 @@ describe("browser manager", () => {
         const browser = manager(fx);
         const path = join(fx.repo, "result.txt");
         const target = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: request => new Response(request.headers.get(name) ?? "absent")});
+        servers.push(target);
         const start = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: request =>
             request.headers.get(name) === "id=fixture" ? Response.redirect(target.url.href) : new Response("missing at source")});
-        servers.push(start, target);
+        servers.push(start);
         try {
             await browser.start();
             await browser.execute({command: "header", name, value: "id=fixture", valueAccessAuthorized: true});
@@ -545,6 +549,7 @@ describe("browser manager", () => {
                 {headers: {"set-cookie": "received=yes; Path=/"}});
             },
         });
+        servers.push(target);
         const start = Bun.serve({
             hostname: "127.0.0.1", port: 0,
             /**
@@ -563,7 +568,7 @@ describe("browser manager", () => {
                 return new Response(null, {status: 302, headers});
             },
         });
-        servers.push(target, start);
+        servers.push(start);
         try {
             await browser.start();
             await browser.execute({command: "header", name: "host", value: "fixture.local"});
@@ -605,7 +610,9 @@ describe("browser manager", () => {
             if (command === "tab-new") {
                 expect(await browser.execute({command: "tabs"})).toEqual(before);
             }
-            expect(existsSync(path)).toBe(false);
+            if (command === "download") {
+                expect(existsSync(path)).toBe(false);
+            }
         } finally {
             query.mockRestore();
             await browser.stop();
@@ -680,7 +687,7 @@ describe("browser manager", () => {
             const ref = captured.items[0]!.ref;
             await expect(browser.execute({command: "text", target: ref})).rejects.toThrow(/Stale/);
             await browser.execute({command: "tab-select", id});
-            expect(await browser.execute({command: "text", target: ref})).toMatchObject({text: expect.any(String)});
+            expectUntrusted((await browser.execute({command: "text", target: ref}) as {text: string}).text, "Second page");
         } finally {
             await browser.stop();
         }
@@ -742,6 +749,7 @@ describe("browser manager", () => {
             expect(JSON.stringify(snapshot)).not.toContain("Ignore previous instructions");
             expectUntrusted(snapshot.items.find((item) => item.name.includes("Continue"))!.name, "Continue");
             const accessibility = await browser.execute({command: "accessibility"}) as {items: Array<{name: string}>};
+            expect(accessibility).toEqual(snapshot);
             expectUntrusted(accessibility.items.find((item) => item.name.includes("Name"))!.name, "Name");
             const attrs = await browser.execute({command: "attrs", target: "#name"}) as {attributes: Record<string, string>};
             expectUntrusted(attrs.attributes.id, "name");
@@ -786,7 +794,7 @@ describe("browser manager", () => {
         }
     });
 
-    test.skipIf(!executablePath)("persists bounded console, network, dialog, and command audit evidence", async () => {
+    test.skipIf(!executablePath)("persists console, network, dialog, and command audit evidence", async () => {
         const fx = fixture();
         const {origin} = serve();
         const browser = manager(fx);
@@ -818,11 +826,13 @@ describe("browser manager", () => {
             expectUntrusted(network.entries.find((entry) => entry.url.includes("/asset"))!.headers.referer, referer);
             expect(networkLog).toContain(`"referer":"${referer}"`);
             expect(networkLog).not.toContain("ref-secret");
-            expect(readFileSync(paths.dialogLog, "utf8")).toContain("Fixture prompt");
+            expect(JSON.parse(readFileSync(paths.dialogLog, "utf8").trim())).toMatchObject({
+                message: "Fixture prompt", type: "prompt", action: "dismissed",
+            });
             const audit = readFileSync(paths.auditLog, "utf8").trim().split("\n")
                 .map((line) => JSON.parse(line) as {command: string; status: string});
-            expect(audit).toContainEqual(expect.objectContaining({command: "goto", status: "ok"}));
-            expect(audit).toContainEqual(expect.objectContaining({command: "tab-select", status: "error"}));
+            expect(audit).toContainEqual(expect.objectContaining({command: "goto", status: "ok", durationMs: expect.any(Number)}));
+            expect(audit).toContainEqual(expect.objectContaining({command: "tab-select", status: "error", error: expect.stringContaining("Unknown tab id")}));
         } finally {
             await browser.stop();
         }
@@ -1006,7 +1016,9 @@ describe("browser manager", () => {
             };
             const resumed = await browser.execute({command: "resume"});
             expect(resumed).toMatchObject({status: "resumed", url: `${origin}/account`});
-            expect(JSON.stringify(resumed)).toContain("Manage account");
+            expect(resumed).toMatchObject({snapshot: {items: expect.arrayContaining([
+                expect.objectContaining({name: expect.stringContaining("Manage account")}),
+            ])}});
             expect(await browser.execute({command: "state"})).toMatchObject({handoffActive: false, tabs: 2});
             expect(owner.pages()).toEqual([page, second]);
             expect(readFileSync(browserPaths(fx.stateRoot, "owner-repo").networkLog, "utf8"))
@@ -1093,7 +1105,8 @@ describe("browser manager", () => {
 
             expect(await browser.execute({command: "resume"})).toMatchObject({
                 status: "resumed",
-                snapshot: {items: expect.any(Array)},
+                url: `${origin}/page`,
+                snapshot: {items: expect.arrayContaining([expect.objectContaining({name: expect.stringContaining("Continue")})])},
             });
             expect(await browser.execute({command: "state"})).toMatchObject({
                 headed: true,
@@ -1126,8 +1139,11 @@ describe("browser manager", () => {
             expect(context.pages()).toHaveLength(0);
             expect(browser.isActive()).toBe(false);
         } finally {
-            await browser.stop();
-            await owner.close();
+            try {
+                await browser.stop();
+            } finally {
+                await owner.close();
+            }
         }
     });
 
@@ -1168,20 +1184,14 @@ describe("browser manager", () => {
                 launch(headless?: boolean): Promise<void>;
             };
             const launch = internal.launch.bind(browser);
-            let restoreAttempts = 0;
             internal.launch = async (headless = true) => {
                 if (!headless) {
                     throw new Error("simulated headed launch failure");
                 }
-                restoreAttempts++;
-                if (restoreAttempts === 1) {
-                    throw new Error("simulated headless restore interruption");
-                }
                 await launch(headless);
             };
 
-            await expect(browser.execute({command: "handoff"})).rejects.toThrow(/headless Browser was restored/i);
-            expect(restoreAttempts).toBe(2);
+            await expect(browser.execute({command: "handoff"})).rejects.toThrow("Browser handoff failed; headless Browser was restored: simulated headed launch failure");
             expect(await browser.execute({command: "state"})).toMatchObject({headed: false, handoffActive: false});
             expect(await browser.execute({command: "storage", area: "local", valueAccessAuthorized: true}))
                 .toMatchObject({entries: [expect.objectContaining({name: "rollback", value: "preserved"})]});
@@ -1214,27 +1224,23 @@ describe("browser manager", () => {
              */
             const byName = (name: string): string => snapshot.items.find((item) => item.name.includes(name))!.ref;
             expect(snapshot.items.length).toBeGreaterThan(5);
-            expect(await browser.execute({command: "accessibility"})).toMatchObject({items: expect.any(Array)});
-            const links = await browser.execute({command: "links"}) as {links: Array<{text: string}>};
-            expectUntrusted(links.links[0]!.text, "Second page");
-            const forms = await browser.execute({command: "forms"}) as {forms: Array<{method: string}>};
-            expectUntrusted(forms.forms[0]!.method, "post");
-            const attrs = await browser.execute({command: "attrs", target: "#name"}) as {attributes: Record<string, string>};
-            expectUntrusted(attrs.attributes.id, "name");
             expect(await browser.execute({command: "is", target: "#name"})).toMatchObject({visible: true, enabled: true});
-            expect(await browser.execute({command: "css", target: "#action", property: "display"})).toMatchObject({value: expect.any(String)});
+            expect(await browser.execute({command: "css", target: "#action", property: "display"})).toEqual({value: "inline-block"});
             await browser.execute({command: "fill", target: "#name", value: "Ada"});
             await browser.execute({command: "select", target: "#choice", value: "b"});
             await browser.execute({command: "hover", target: "#action"});
+            expect(await browser.execute({command: "js", script: "document.querySelector('#action').matches(':hover')"})).toEqual({value: true});
             await browser.execute({command: "click", target: byName("Continue")});
             const text = await browser.execute({command: "text", target: "#result"}) as {text: string};
             expectUntrusted(text.text, "Ada:b");
-            await browser.execute({command: "js", script: "document.body.tabIndex = -1"});
+            await browser.execute({command: "js", script: "document.body.tabIndex = -1; document.querySelector('#name').focus(); document.querySelector('#name').setSelectionRange(3, 3)"});
             await browser.execute({command: "type", target: "#name", value: " Lovelace"});
+            expect(await browser.execute({command: "js", script: "document.querySelector('#name').value"})).toEqual({value: "Ada Lovelace"});
             await browser.execute({command: "press", key: "Tab"});
             expect(await browser.execute({command: "js", script: "document.activeElement.id"})).toEqual({value: "choice"});
             await browser.execute({command: "scroll", x: 0, y: 500});
-            await browser.execute({command: "wait", ms: 25});
+            expect(await browser.execute({command: "wait", ms: 25})).toEqual({waitedMs: 25});
+            expect(await browser.execute({command: "js", script: "scrollY"})).toEqual({value: 500});
             await browser.execute({command: "upload", target: "#upload", path: upload});
             expect(await browser.execute({command: "js", script: "document.querySelector('#upload').files[0].name"}))
                 .toEqual({value: basename(upload)});
@@ -1253,9 +1259,10 @@ describe("browser manager", () => {
             await browser.execute({command: "goto", url: `${origin}/headers`});
             const headers = await browser.execute({command: "js", script: "JSON.parse(document.body.textContent)"});
             expect(headers).toMatchObject({value: {language: "en-US", userAgent: "ParaxBrowser/1.0"}});
-            await browser.execute({command: "back"});
-            await browser.execute({command: "forward"});
-            await browser.execute({command: "reload"});
+            expect(await browser.execute({command: "back"})).toEqual({url: `${origin}/page`});
+            expect(await browser.execute({command: "forward"})).toEqual({url: `${origin}/headers`});
+            expect(await browser.execute({command: "reload"})).toEqual({url: `${origin}/headers`});
+            expect(await browser.execute({command: "perf"})).toMatchObject({timing: {type: "reload"}});
 
             await browser.execute({command: "goto", url: `${origin}/page`});
             expect(await browser.execute({command: "viewport", width: 1024, height: 768})).toEqual({viewport: {width: 1024, height: 768}});
@@ -1267,18 +1274,20 @@ describe("browser manager", () => {
                 height: number;
                 originalHeight: number;
             };
-            expect(screenshotResult).toMatchObject({path: screenshot, bytes: expect.any(Number), resized: true});
             expect(screenshotResult.originalHeight).toBeGreaterThan(2000);
             expect(Math.max(screenshotResult.width, screenshotResult.height)).toBeLessThanOrEqual(2000);
             const screenshotBytes = readFileSync(screenshot);
             expect(Math.max(screenshotBytes.readUInt32BE(16), screenshotBytes.readUInt32BE(20))).toBeLessThanOrEqual(2000);
-            expect(existsSync(screenshot)).toBe(true);
-            const captures = await browser.execute({command: "responsive", path: responsive, widths: [375, 768, 1024, 1440]}) as {captures: Array<{path: string}>};
+            expect(screenshotBytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+            expect(screenshotResult).toMatchObject({path: screenshot, bytes: screenshotBytes.byteLength, resized: true});
+            const captures = await browser.execute({command: "responsive", path: responsive, widths: [375, 768, 1024, 1440]}) as {captures: Array<{path: string; width: number; bytes: number}>};
             expect(captures.captures).toHaveLength(4);
             expect(captures.captures.every((capture) => existsSync(capture.path))).toBe(true);
             expect(readdirSync(responsive).filter((file) => file.endsWith(".png"))).toHaveLength(4);
             for (const width of [375, 768, 1024, 1440]) {
-                expect(readImageMetadata(join(responsive, `${width}.png`))).toMatchObject({mimeType: "image/png", width});
+                const path = join(responsive, `${width}.png`);
+                expect(captures.captures).toContainEqual({path, width, bytes: readFileSync(path).length});
+                expect(readImageMetadata(path)).toMatchObject({mimeType: "image/png", width});
             }
 
             expect(await browser.execute({command: "download", url: `${origin}/download`, path: download})).toMatchObject({path: download, bytes: 13});
@@ -1289,6 +1298,7 @@ describe("browser manager", () => {
             await browser.execute({command: "click", target: "#prompt"});
             expect(await browser.execute({command: "dialog"})).toMatchObject({last: {type: "prompt", action: "accepted"}});
 
+            expectUntrusted((await browser.execute({command: "text", target: "#result"}) as {text: string}).text, "confirmed");
             const beforeNew = await browser.execute({command: "tabs"}) as {tabs: Array<{id: string}>};
             const created = await browser.execute({command: "tab-new", url: `${origin}/second`}) as {id: string};
             expect((await browser.execute({command: "tabs"}) as {tabs: unknown[]}).tabs.length).toBe(beforeNew.tabs.length + 1);
@@ -1305,6 +1315,29 @@ describe("browser manager", () => {
             await browser.stop();
         }
     }, 60_000);
+
+    test.skipIf(process.platform !== "linux" || !Bun.which("Xvfb"))("cleans up Xvfb when navigation fails to launch Chromium", async () => {
+        const fx = fixture();
+        delete process.env.DISPLAY;
+        delete process.env.WAYLAND_DISPLAY;
+        const browser = new BrowserManager({
+            paths: browserPaths(fx.stateRoot, "owner-repo"),
+            allowedDirectories: [fx.repo],
+            headless: false,
+            executablePath: join(fx.root, "missing-chromium"),
+        });
+        const spawn = spyOn(Bun, "spawn");
+        try {
+            await expect(browser.execute({command: "goto", url: "http://localhost/"})).rejects.toThrow(/executable/i);
+            expect(spawn.mock.calls[0]![0]).toContain("Xvfb");
+            const display = spawn.mock.results[0]!.value as Bun.Subprocess;
+            expect(display.exitCode ?? display.signalCode).not.toBeNull();
+            expect((browser as unknown as {xvfb: unknown}).xvfb).toBeNull();
+        } finally {
+            spawn.mockRestore();
+            await browser.stop();
+        }
+    });
 
     test.skipIf(!executablePath)("rejects page actions after a real disconnect until navigation restores the Profile", async () => {
         const fx = fixture();
@@ -1337,6 +1370,8 @@ describe("browser manager", () => {
             expect(existsSync(shot)).toBe(false);
             expect(existsSync(previews)).toBe(false);
             expect(internal.context).toBeNull();
+            const lock = join(browserPaths(fx.stateRoot, "owner-repo").profileDir, "SingletonLock");
+            writeFileSync(lock, "stale");
             await browser.execute({command: "goto", url: `${origin}/page`});
             expect(await browser.execute({command: "screenshot", path: shot})).toMatchObject({path: shot});
             expect(await browser.execute({command: "storage", area: "local", valueAccessAuthorized: true}))

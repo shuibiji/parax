@@ -209,7 +209,7 @@ gap-sweep 依次核对五组遗漏：正常流程在高负载、并发或依赖�
 
 ## Verification
 
-核对 `references/` 下八类和两份评审资料的文件清单、生成正文和专用材料；`test/checklists-wiring.test.ts` 验证两宿主入口，`test/checklists-selection-rules.test.ts` 核对选材与接线，`test/checklist-consumption.test.ts` 验证消费证据。公共派发和计分由 `test/gen-review-parallel-checklists.test.ts` 和质量分测试核对。付费入口场景见 `test/skill-e2e-checklists-entry.test.ts`，Implement 与 Review 的消费场景见 `test/skill-e2e-checklist-consumption.test.ts`，两者按授权单独执行。
+核对 `references/` 下八类和两份评审资料的文件清单、生成正文和专用材料；`test/checklists-wiring.test.ts` 验证 Claude、Codex 和 AGY 三宿主入口，`test/checklists-selection-rules.test.ts` 核对选材与接线。公共派发和计分由 `test/gen-review-parallel-checklists.test.ts` 和质量分测试核对。付费入口场景见 `test/skill-e2e-checklists-entry.test.ts`，Implement 与 Review 的消费场景见 `test/skill-e2e-checklist-consumption.test.ts`，两者按授权单独执行。
 
 | Concern | Verification |
 |---|---|

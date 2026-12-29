@@ -19,6 +19,7 @@ import {spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 
 import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
+import {deriveSlug} from "../lib/config/settings.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {resolveBrowserExecutablePath, resolveBrowserLaunchEnv} from "../lib/browser/browser-chromium.ts";
 import {stopBrowserDaemon} from "../lib/browser/browser-daemon-client.ts";
@@ -33,7 +34,6 @@ import {
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-browser.ts");
-const originalProfile = process.env.PARAX_CHROMIUM_PROFILE;
 const roots: string[] = [];
 const servers: Array<ReturnType<typeof Bun.serve>> = [];
 const testExecutable = process.env.PARAX_TEST_BROWSER_EXECUTABLE;
@@ -68,6 +68,7 @@ function fixture(): CliFixture {
             PARAX_STATE_ROOT: stateRoot,
             PARAX_PROJECT_SLUG: "owner-repo",
             PARAX_BROWSER_REPO_ROOT: repo,
+            PARAX_BROWSER_DAEMON_ONLY: "",
             PARAX_BROWSER_CDP_ENDPOINT: "",
             PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-browser-test-chromium",
             PARAX_BROWSER_VALUE_AUTHORIZED: "1",
@@ -125,32 +126,26 @@ function result(value: Record<string, unknown>): Record<string, unknown> {
  */
 function expectUntrusted(value: unknown, content: string): void {
     expect(typeof value).toBe("string");
-    expect(value as string).toContain("═══ BEGIN UNTRUSTED WEB CONTENT ═══");
+    expect(value as string).toStartWith("═══ BEGIN UNTRUSTED WEB CONTENT ═══\n");
     expect(value as string).toContain(content);
-    expect(value as string).toEndWith("═══ END UNTRUSTED WEB CONTENT ═══");
+    expect(value as string).toEndWith("\n═══ END UNTRUSTED WEB CONTENT ═══");
 }
 
 afterEach(async () => {
     for (const server of servers.splice(0)) {
         server.stop(true);
     }
-    for (const root of roots) {
-        const state = readBrowserState(browserPaths(join(root, "state"), "owner-repo").daemonFile);
-        if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
-            await stopBrowserDaemon(state, true).catch(() => {
-                try {
-                    process.kill(state.pid, "SIGKILL");
-                } catch {
-                    // 进程已经结束时无需补救
-                }
-            });
+    try {
+        for (const root of roots) {
+            const state = readBrowserState(browserPaths(join(root, "state"), "owner-repo").daemonFile);
+            if (state && verifyBrowserProcessIdentity(state.pid)) {
+                await stopBrowserDaemon(state, true);
+            }
         }
-    }
-    for (const root of roots.splice(0)) {
-        rmSync(root, {recursive: true, force: true});
-    }
-    if (originalProfile !== undefined) {
-        process.env.PARAX_CHROMIUM_PROFILE = originalProfile;
+    } finally {
+        for (const root of roots.splice(0)) {
+            rmSync(root, {recursive: true, force: true});
+        }
     }
 });
 
@@ -206,7 +201,7 @@ const VALID: Record<(typeof BROWSER_COMMANDS)[number], string[]> = {
     status: [],
     restart: ["--headed", "--executable-path", "/usr/bin/google-chrome", "--profile", "/tmp/parax-browser-profile"],
     stop: ["--force"],
-    "daemon-run": ["--marker", "parax-browser-daemon", "--headed", "--executable-path", "/usr/bin/google-chrome"],
+    "daemon-run": ["--marker", BROWSER_DAEMON_MARKER],
 };
 
 describe("browser CLI parser", () => {
@@ -260,6 +255,7 @@ describe("browser CLI parser", () => {
 
     test("rejects missing values, extra positionals, unknown flags, and direct value authorization", () => {
         for (const argv of [
+            ["daemon-run", "--marker", BROWSER_DAEMON_MARKER, "--headed"],
             ["goto"],
             ["fill", "@e1"],
             ["css", "@e1"],
@@ -292,7 +288,7 @@ describe("browser CLI subprocess", () => {
             available: false,
             reason: "Playwright Chromium is not installed or could not be launched",
         });
-        expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
+        expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").browserDir)).toBe(false);
     });
 
     test("reports an unavailable capability before starting a daemon", async () => {
@@ -308,7 +304,7 @@ describe("browser CLI subprocess", () => {
         expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
     });
 
-    test("keeps startup locks under HOME when the state root is empty", async () => {
+    test("keeps browser runtime files under HOME when the state root is empty", async () => {
         const fx = fixture();
         fx.env.PARAX_STATE_ROOT = "";
         expect((await run(fx, ["goto", "https://example.test"])).stderr).toContain("Playwright Chromium is not installed");
@@ -331,7 +327,7 @@ describe("browser CLI subprocess", () => {
         const fx = fixture();
         fx.env.PARAX_PROJECT_SLUG = "";
         fx.env.SLUG = "";
-        expect((await runJson(fx, ["status"])).slug).toEqual(expect.stringMatching(/.+/));
+        expect((await runJson(fx, ["status"])).slug).toBe(deriveSlug(fx.repo, false, fx.env));
     });
 
     test.skipIf(!executablePath)("keeps the daemon connection open throughout a long wait", async () => {
@@ -448,7 +444,8 @@ describe("browser CLI subprocess", () => {
             startedAt: new Date().toISOString(), runtimeVersion: "1", commandMarker: BROWSER_DAEMON_MARKER,
             controlToken: "local-test-publication"};
         writeBrowserState(paths.daemonFile, old);
-        const failure = await run(fx, ["daemon-run", "--marker", BROWSER_DAEMON_MARKER, "--executable-path", executablePath!]);
+        fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
+        const failure = await run(fx, ["daemon-run", "--marker", BROWSER_DAEMON_MARKER]);
         expect(failure.status).toBe(1);
         expect(failure.stderr).toContain("identity conflicts");
         expect(readBrowserState(paths.daemonFile)).toEqual(old);
@@ -478,7 +475,7 @@ describe("browser CLI subprocess", () => {
         }
     });
 
-    test.skipIf(!executablePath)("executes every user command as JSON through one real daemon", async () => {
+    test.skipIf(!executablePath)("executes every public command as JSON across daemon restarts", async () => {
         const fx = fixture();
         const invoked = new Set<string>();
         /**
@@ -578,9 +575,8 @@ throw new Error('cli-page-error token=cli-marker')
         }
         expect((await runJson(fx, ["status"])).pid).toBe(prior.pid);
         expect(result(await invoke("state"))).toMatchObject({headed: true});
-        invoked.add("daemon-run");
         const state = readBrowserState(browserPaths(fx.stateRoot, "owner-repo").daemonFile)!;
-        expect(verifyBrowserProcessIdentity(state.pid, BROWSER_DAEMON_MARKER)).toBe(true);
+        expect(verifyBrowserProcessIdentity(state.pid)).toBe(true);
         expect(await invoke("status")).toMatchObject({running: true, pid: state.pid});
         expect(result(await invoke("load-html", "prototype.html"))).toMatchObject({url: expect.stringMatching(/^file:/)});
         for (let page = 0; page < 20; page++) {
@@ -592,7 +588,7 @@ throw new Error('cli-page-error token=cli-marker')
         const snapshot = result(await invoke("snapshot")) as {items: Array<{name: string; ref: string}>};
         const ref = snapshot.items.find((item) => item.name.includes("Continue"))!.ref;
         expectUntrusted(result(await invoke("text", ref)).text, "Continue");
-        expect(result(await invoke("accessibility"))).toMatchObject({items: expect.any(Array)});
+        expect(result(await invoke("accessibility"))).toEqual(snapshot);
         const links = result(await invoke("links")) as {links: Array<{text: string}>};
         expectUntrusted(links.links[0]!.text, "Second page");
         const forms = result(await invoke("forms")) as {forms: Array<{method: string}>};
@@ -600,17 +596,17 @@ throw new Error('cli-page-error token=cli-marker')
         const attrs = result(await invoke("attrs", "#name")) as {attributes: Record<string, string>};
         expectUntrusted(attrs.attributes.id, "name");
         expect(result(await invoke("is", "#name"))).toMatchObject({visible: true, enabled: true});
-        expect(result(await invoke("css", "#action", "display"))).toMatchObject({value: expect.any(String)});
+        expect(result(await invoke("css", "#action", "display"))).toMatchObject({value: "inline-block"});
         await invoke("fill", "#name", "Ada");
         await invoke("select", "#choice", "b");
         await invoke("hover", "#action");
         await invoke("click", "#action");
         const text = result(await invoke("text", "#result"));
         expectUntrusted(text.text, "Ada:b");
-        await invoke("type", "#name", " Lovelace");
-        await invoke("press", "Tab");
-        await invoke("scroll", "0", "500");
-        await invoke("wait", "25");
+        expect(result(await invoke("type", "#name", " Lovelace"))).toEqual({typed: true});
+        expect(result(await invoke("press", "Tab"))).toEqual({pressed: true});
+        expect(result(await invoke("scroll", "0", "500"))).toEqual({scrolled: true});
+        expect(result(await invoke("wait", "25"))).toEqual({waitedMs: 25});
         await invoke("upload", "#upload", upload);
         expect(result(await invoke("js", "document.querySelector('#upload').files[0].name"))).toEqual({value: basename(upload)});
         const html = result(await invoke("html", "#result"));
@@ -635,8 +631,10 @@ throw new Error('cli-page-error token=cli-marker')
         expect(result(await invoke("storage", "--area", "local"))).toMatchObject({entries: [
             expect.objectContaining({name: "theme", value: "storage-secret"}),
         ]});
-        await invoke("cookie-import", cookieFile);
-        expect(JSON.stringify(await invoke("cookies"))).toContain("imported");
+        expect(result(await invoke("cookie-import", cookieFile))).toEqual({imported: 1});
+        expect(result(await invoke("cookies"))).toMatchObject({cookies: expect.arrayContaining([
+            expect.objectContaining({name: "imported", value: "imported-secret"}),
+        ])});
 
         await invoke("header", "accept-language", "en-US");
         await invoke("useragent", "ParaxBrowser/1.0");
@@ -644,9 +642,9 @@ throw new Error('cli-page-error token=cli-marker')
         expect(result(await invoke("js", "JSON.parse(document.body.textContent)"))).toEqual({
             value: {language: "en-US", userAgent: "ParaxBrowser/1.0"},
         });
-        await invoke("back");
-        await invoke("forward");
-        await invoke("reload");
+        expect(result(await invoke("back"))).toEqual({url: `${origin}/page`});
+        expect(result(await invoke("forward"))).toEqual({url: `${origin}/headers`});
+        expect(result(await invoke("reload"))).toEqual({url: `${origin}/headers`});
 
         expect(result(await invoke("viewport", "1024", "768"))).toEqual({viewport: {width: 1024, height: 768}});
         expect(result(await invoke("screenshot", screenshot, "--full-page"))).toMatchObject({path: screenshot, bytes: expect.any(Number)});
@@ -673,8 +671,8 @@ throw new Error('cli-page-error token=cli-marker')
 
         const existingTabs = result(await invoke("tabs")) as {tabs: Array<{id: string}>};
         const created = result(await invoke("tab-new", `${origin}/second`)) as {id: string};
-        await invoke("tab-select", existingTabs.tabs[0]!.id);
-        await invoke("tab-close", created.id);
+        expect(result(await invoke("tab-select", existingTabs.tabs[0]!.id))).toEqual({id: existingTabs.tabs[0]!.id});
+        expect(result(await invoke("tab-close", created.id))).toEqual({closed: created.id});
         expect(result(await invoke("handoff", "Complete sign-in"))).toMatchObject({
             status: "waiting",
             message: "Complete sign-in",
@@ -696,6 +694,6 @@ throw new Error('cli-page-error token=cli-marker')
             reason: "Playwright Chromium is not installed or could not be launched",
         });
 
-        expect([...invoked].sort()).toEqual([...BROWSER_COMMANDS].sort());
+        expect([...invoked].sort()).toEqual(BROWSER_COMMANDS.filter((name) => name !== "daemon-run").sort());
     }, 60_000);
 });

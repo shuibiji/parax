@@ -50,7 +50,7 @@ const REORGANIZE_FIXED_FIELDS = ["skill", "branch", "date"] as const;
  * @param argv 命令行参数
  * @returns 已解析参数或错误
  */
-export function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
+function parseTodosArgv(argv: readonly string[]): TodosArgvParseResult {
     const command = argv[0] ?? "";
     if (!(TODOS_SUBCOMMANDS as readonly string[]).includes(command)) {
         return {ok: false, error: `unknown subcommand (${TODOS_SUBCOMMANDS.join(" | ")})`};
@@ -181,21 +181,15 @@ function readObject(
     allowed: readonly string[],
     required: readonly string[],
 ): Record<string, unknown> {
-    const value = readInputJson(path);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        throw new Error("TODO input JSON must be an object");
-    }
-    const record = value as Record<string, unknown>;
+    const record = closedObject(readInputJson(path), allowed, "TODO input");
     for (const key of Object.keys(record)) {
-        if (!allowed.includes(key)) {
-            throw new Error(`unknown TODO input field '${key}'`);
-        }
         if (typeof record[key] !== "string") {
             throw new Error(`TODO input field '${key}' must be a string`);
         }
     }
     for (const key of required) {
-        if (typeof record[key] !== "string" || (record[key] as string).trim() === "") {
+        const value = record[key] as string | undefined;
+        if (value === undefined || value.trim() === "") {
             throw new Error(`TODO input field '${key}' is required`);
         }
     }

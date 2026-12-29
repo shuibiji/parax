@@ -5,13 +5,13 @@
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {PLAN_REVIEW_PHASES} from "../lib/services/plan";
-import {PARAX_ENV, assertAbsoluteStateRoot, deriveSlug} from "../lib/config/settings";
+import {assertAbsoluteStateRoot, deriveProjectIdentity} from "../lib/config/settings";
 import {
     buildReviewReport, readReviews, writeAutoplanReview, writeDesignReview, writePlanReview, writeReview,
 } from "../lib/services/review-log";
 
 // CLI 接受的评审记录子命令
-export const REVIEW_LOG_SUBCOMMANDS = [
+const REVIEW_LOG_SUBCOMMANDS = [
     "write",
     "write-plan-review",
     "write-plan-design-review",
@@ -73,7 +73,7 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
         ) {
             return {
                 ok: false,
-                error: "render-report requires <plan-ref> --review <plan-review|plan-design-review|plan-eng-review|plan-case-review>"
+                error: `render-report requires <plan-ref> --review <${PLAN_REVIEW_PHASES.join("|")}>`
                     + " --cross-model <line> [--unresolved <item>]...",
             };
         }
@@ -103,7 +103,7 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
         if (args.length !== 1 || args[0] === "") {
             return {
                 ok: false,
-                error: `${rawCmd} requires <plan-ref>`,
+                error: rawCmd === "write-design-outside-voices" ? `${rawCmd} accepts [<plan-ref>]` : `${rawCmd} requires <plan-ref>`,
             };
         }
         return {
@@ -120,7 +120,7 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
     if (args.length > 0) {
         return {
             ok: false,
-            error: `unexpected positional argument "${args[0]}" — slug is auto-derived, JSON goes to stdin (write) or no args (read)`,
+            error: rawCmd === "read" ? "read accepts only [--branch]" : "write accepts JSON on stdin and no arguments",
         };
     }
     return {ok: true, value: {cmd: rawCmd as ReviewLogSubcommand}};
@@ -140,11 +140,11 @@ function dispatch(argv: readonly string[]): number {
     const {cmd, inputPath, planRef, branchOnly, review, crossModel, unresolvedItems} = parsed.value;
     try {
         assertAbsoluteStateRoot();
-        const slug = deriveSlug(process.cwd(), false);
+        const {slug, gitRemote} = deriveProjectIdentity(process.cwd(), false);
         let result;
         switch (cmd) {
             case "write":
-                result = writeReview(slug, readFileSync(0));
+                result = writeReview(slug, readFileSync(0), gitRemote);
                 break;
             case "write-plan-review":
                 result = writePlanReview(slug, planRef!, readFileSync(0));
@@ -152,15 +152,13 @@ function dispatch(argv: readonly string[]): number {
             case "write-plan-design-review":
             case "write-design-outside-voices": {
                 const type = cmd === "write-plan-design-review" ? "plan-design-review" : "design-outside-voices";
-                result = writeDesignReview(slug, type, readFileSync(0), planRef);
+                result = writeDesignReview(slug, type, readFileSync(0), planRef, gitRemote);
                 break;
             }
             case "write-autoplan":
                 result = writeAutoplanReview(slug, planRef!, inputPath!);
                 break;
             case "render-report":
-                // 让计划读取器沿用本次命令已解析的项目代号
-                process.env[PARAX_ENV.PROJECT_SLUG] = slug;
                 result = buildReviewReport(slug, planRef!, review!, crossModel, unresolvedItems!);
                 break;
             case "read": {

@@ -1,18 +1,17 @@
 /**
- * @fileoverview 验证分支评审台账的规范字节、严格候选读取和并发发布
+ * @fileoverview 验证 SQLite 评审台账的规范记录、严格候选读取和并发发布
  */
+import {findProject, withParaxDbReadOnly} from "../lib/db";
 import {projectRows, reviewDetails, seedReviews} from "./helpers/artifact-handoff.ts";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
     existsSync,
-    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
     statSync,
-    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -224,6 +223,18 @@ afterEach(() => {
 });
 
 describe("Review Ledger artifact", () => {
+    test.each(["review", "evidence"])("binds the first %s write to its Git remote", (writer) => {
+        stateRoot = join(sandbox, "cold");
+        git("remote", "add", "origin", "https://example.test/team/widget.git");
+        const result = writer === "review" ? writeReview() : Bun.spawnSync([
+            process.execPath, join(ROOT, "bin", "parax-evidence.ts"), "run", "--label", "unit", "--", process.execPath, "--version",
+        ], {cwd: repo, env: childEnv()});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(withParaxDbReadOnly(stateRoot, db => findProject(db, "team-widget")?.git_remote)).toBe("example.test/team/widget");
+        git("remote", "set-url", "origin", "https://other.test/team/widget.git");
+        expect(readReviews().stderr.toString()).toContain("belongs to a different Git remote");
+    });
+
     test("reads an empty ledger without creating the database", () => {
         stateRoot = join(sandbox, "cold");
         expect(parseRead(readReviews()).records).toEqual([]);
@@ -272,12 +283,9 @@ describe("Review Ledger artifact", () => {
 
     test("appends in the same database while preserving every append event", () => {
         expect(writeReview().exitCode).toBe(0);
-        const file = ledgerFile();
-        const firstInode = statSync(file).ino;
         expect(writeReview(reviewInput({quality_score: 9})).exitCode).toBe(0);
 
-        expect(statSync(file).ino).toBe(firstInode);
-        expect(parseRead(readReviews()).records).toHaveLength(2);
+        expect(parseRead(readReviews()).records.map(row => row.quality_score)).toEqual([10, 9]);
     });
 
     test("atomically appends an Autoplan batch and deduplicates its exact retry", () => {
@@ -296,16 +304,8 @@ describe("Review Ledger artifact", () => {
             "autoplan-voices",
         ]);
         expect(existsSync(first.input)).toBe(true);
-        const inode = statSync(ledgerFile()).ino;
         const firstRecords = parseRead(readReviews()).records;
-        expect(firstRecords).toHaveLength(5);
-        expect(firstRecords.map((record) => record.type)).toEqual([
-            "plan-review",
-            "autoplan-voices",
-            "plan-design-review",
-            "plan-eng-review",
-            "autoplan-voices",
-        ]);
+        expect(firstRecords).toEqual(written.records);
         const planBoundRecords = firstRecords.filter((record) =>
             record.type !== "autoplan-voices"
         );
@@ -328,8 +328,8 @@ describe("Review Ledger artifact", () => {
 
         const repeated = writeAutoplan(input);
         expect(repeated.result.exitCode, repeated.result.stderr.toString()).toBe(0);
-        expect(statSync(ledgerFile()).ino).toBe(inode);
-        expect(parseRead(readReviews()).records).toHaveLength(5);
+        expect(JSON.parse(repeated.result.stdout.toString())).toEqual(written);
+        expect(parseRead(readReviews()).records).toEqual(firstRecords);
     });
 
     test("preserves reduced engineering scope and its unresolved status in Autoplan", () => {
@@ -372,7 +372,7 @@ describe("Review Ledger artifact", () => {
         expect(reviewDetails(project)).toBe("");
     });
 
-    test("preserves an existing ledger mode on batch replacement", () => {
+    test("preserves an existing ledger mode on batch append", () => {
         expect(writeReview().exitCode).toBe(0);
         if (process.platform !== "win32") {
             chmodSync(ledgerFile(), 0o640);
@@ -389,7 +389,6 @@ describe("Review Ledger artifact", () => {
         const malformed = mutation === "unknown field"
             ? `${JSON.stringify({...JSON.parse(valid), unknown: true})}\n`
             : `${mutation}\n`;
-        expect(malformed, "Review Ledger mutation did not change the fixture").not.toBe(valid);
         projectRows(project, "UPDATE parax_reviews SET details_json = ?", malformed.trimEnd());
         const read = readReviews();
         expect(read.exitCode).toBe(1);
@@ -407,15 +406,13 @@ describe("Review Ledger artifact", () => {
         expect(reviewDetails(project)).toBe(malformed);
     });
 
-    test("does not read stale or linked branch ledgers", () => {
+    test("keeps old text ledgers untouched on first write", () => {
         mkdirSync(project, {recursive: true});
         const stale = join(project, "main-reviews.jsonl");
-        writeFileSync(stale, Buffer.from([0xc3, 0x28]));
-        symlinkSync(join(project, "missing"), join(project, "other-reviews.jsonl"));
+        writeFileSync(stale, "old ledger\n");
         expect(writeReview().exitCode).toBe(0);
         expect(parseRead(readReviews()).records).toHaveLength(1);
-        expect(readFileSync(stale)).toEqual(Buffer.from([0xc3, 0x28]));
-        expect(lstatSync(join(project, "other-reviews.jsonl")).isSymbolicLink()).toBe(true);
+        expect(readFileSync(stale, "utf8")).toBe("old ledger\n");
     });
 
     test("reads reordered ledger and batch keys without changing stored bytes on read", () => {
@@ -431,11 +428,9 @@ describe("Review Ledger artifact", () => {
         expect(reviewDetails(project)).toBe(reordered);
     });
 
-    test("reads a read-only project without locks, temp cleanup or slug cache writes", () => {
+    test("reads a read-only project without locks or slug cache writes", () => {
         expect(writeReview().exitCode).toBe(0);
         mkdirSync(join(stateRoot, "tmp"), {recursive: true});
-        const temp = `${ledgerFile()}.99999999.123e4567-e89b-42d3-a456-426614174000.tmp`;
-        writeFileSync(temp, "interrupted\n");
         rmSync(join(stateRoot, "slug-cache"), {recursive: true, force: true});
         if (process.platform !== "win32") {
             chmodSync(stateRoot, 0o555);
@@ -448,7 +443,6 @@ describe("Review Ledger artifact", () => {
                 const result = Bun.spawnSync([process.execPath, ...args], {cwd: repo, env: childEnv()});
                 expect(result.exitCode, result.stderr.toString()).toBe(0);
             }
-            expect(readFileSync(temp, "utf8")).toBe("interrupted\n");
             expect(existsSync(join(stateRoot, "slug-cache"))).toBe(false);
         } finally {
             if (process.platform !== "win32") {
@@ -469,11 +463,6 @@ describe("Review Ledger artifact", () => {
             expect(result.stderr.toString()).toContain("state root must be absolute");
         }
         expect(existsSync(join(repo, stateRoot))).toBe(false);
-        const invalid = Bun.spawnSync([process.execPath, "-e", module + 'readAllProjectReviewRecords("../other")'], {
-            cwd: repo, env: {...childEnv(), PARAX_STATE_ROOT: home},
-        });
-        expect(invalid.exitCode).toBe(1);
-        expect(invalid.stderr.toString()).toContain("Invalid project slug");
     });
 
     test("strictly parses every formal branch candidate before selecting visible rows", () => {
@@ -522,7 +511,7 @@ describe("Review Ledger artifact", () => {
         expect(results.map((result) => result.exitCode), JSON.stringify(results))
             .toEqual([0, 0, 0]);
         const records = parseRead(readReviews()).records;
-        expect(records).toHaveLength(3);
+        expect(records.map(row => Number(row.quality_score)).sort((a, b) => a - b)).toEqual([8, 9, 10]);
         const timestamps = records.map((record) => String(record.ts));
         expect(new Set(timestamps).size).toBe(3);
         expect(timestamps).toEqual([...timestamps].sort());

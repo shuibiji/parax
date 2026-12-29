@@ -227,28 +227,22 @@ interface StartBrowserDaemonOptions {
     slug: string;
     stateFile: string;
     runtimeVersion: string;
-    launchTarget?: Record<string, string>;
+    launchTarget: Record<string, string>;
     manager: {
         execute(request: BrowserRequest): Promise<unknown>;
         isActive(): boolean;
         stop(): Promise<void>;
     };
-    logPath?: string;
-    onExit?: (code: number) => void;
+    logPath: string;
+    onExit: (code: number) => void;
 }
 
 /**
  * 启动浏览器守护进程并写入运行状态
  * @param options 项目状态浏览器管理器和生命周期选项
- * @returns 监听端口控制令牌和停止函数
  */
-export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
-    port: number;
-    controlToken: string;
-    stop(code?: number): Promise<void>;
-} {
+export function startBrowserDaemon(options: StartBrowserDaemonOptions): void {
     const controlToken = randomBytes(24).toString("base64url");
-    let publishedState: BrowserDaemonState | null = null;
     let stopPromise: Promise<void> | null = null;
 
     /**
@@ -256,9 +250,6 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
      * @param message 日志消息
      */
     const log = (message: string): void => {
-        if (!options.logPath) {
-            return;
-        }
         try {
             appendBrowserRuntimeLog(options.logPath, message);
         } catch {
@@ -270,25 +261,22 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
 
     /**
      * 停止浏览器管理器和本地服务
-     * @param code 退出码
      * @returns 停止操作
      */
-    const stop = (code = 0): Promise<void> => {
+    const stop = (): Promise<void> => {
         if (stopPromise) {
             return stopPromise;
         }
         stopPromise = (async () => {
             await options.manager.stop();
-            removeBrowserState(options.stateFile, publishedState ?? undefined);
+            removeBrowserState(options.stateFile, publishedState);
             server.stop(false);
             clearInterval(interval);
             for (const [signal, handler] of signalHandlers) {
                 process.off(signal, handler);
             }
-            log(`stopped code=${code}`);
-            if (options.onExit) {
-                setTimeout(() => options.onExit!(code), 0);
-            }
+            log("stopped code=0");
+            setTimeout(() => options.onExit(0), 0);
         })().catch((error) => {
             log(`stop failed: ${(error as Error).message.replace(/[\r\n]+/g, " ")}`);
             stopPromise = null;
@@ -315,20 +303,14 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
         /**
          * 调度守护进程关闭
          */
-        onShutdown: () => stop(0),
+        onShutdown: stop,
     });
     const server = Bun.serve({hostname: LOOPBACK, port: 0, fetch: runtime.fetch});
-    const port = server.port;
-    if (typeof port !== "number") {
-        server.stop(true);
-        throw new Error("Browser daemon did not receive a listening port");
-    }
-
-    publishedState = {
+    const publishedState: BrowserDaemonState = {
         version: 1,
         slug: options.slug,
         pid: process.pid,
-        port,
+        port: server.port!,
         startedAt: new Date().toISOString(),
         runtimeVersion: options.runtimeVersion,
         commandMarker: BROWSER_DAEMON_MARKER,
@@ -348,10 +330,9 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
          * 响应进程终止信号
          */
         const handler = (): void => {
-            void stop(0).catch((error: Error) => console.error(error.message));
+            void stop().catch((error: Error) => console.error(error.message));
         };
         signalHandlers.set(signal, handler);
         process.on(signal, handler);
     }
-    return {port, controlToken, stop};
 }

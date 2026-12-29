@@ -15,8 +15,6 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {parseTodosArgv} from "../bin/parax-todos.ts";
-
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-todos.ts");
 const dirs: string[] = [];
@@ -93,21 +91,27 @@ afterEach(() => {
 });
 
 describe("TODOS CLI", () => {
-    test("parses only the seven fixed commands and JSON path arguments", () => {
-        for (const command of ["check", "init", "stats"] as const) {
-            expect(parseTodosArgv([command])).toEqual({ok: true, value: {command}});
-            expect(parseTodosArgv([command, "extra"])).toMatchObject({ok: false});
+    test("rejects unknown commands, missing inputs and extra arguments", () => {
+        const fx = fixture();
+        const unknown = "unknown subcommand (check | init | add | annotate-fixed | complete | reorganize | stats)";
+        const cases: [string[], string][] = [
+            [["replace", "staged.md"], unknown], [["unknown"], unknown],
+            [["check", "--target", "TODOS.md"], "check does not accept arguments"],
+        ];
+        for (const command of ["check", "init", "stats"]) {
+            cases.push([[command, "extra"], `${command} does not accept arguments`]);
         }
-        for (const command of ["add", "annotate-fixed", "complete", "reorganize"] as const) {
-            expect(parseTodosArgv([command, "input.json"]))
-                .toEqual({ok: true, value: {command, input: "input.json"}});
-            expect(parseTodosArgv([command])).toMatchObject({ok: false});
-            expect(parseTodosArgv([command, "one.json", "two.json"]))
-                .toMatchObject({ok: false});
+        for (const command of ["add", "annotate-fixed", "complete", "reorganize"]) {
+            const error = `${command} requires one input JSON path`;
+            cases.push([[command], error], [[command, "one.json", "two.json"], error]);
         }
-        expect(parseTodosArgv(["replace", "staged.md"])).toMatchObject({ok: false});
-        expect(parseTodosArgv(["check", "--target", "TODOS.md"])).toMatchObject({ok: false});
-        expect(parseTodosArgv(["unknown"])).toMatchObject({ok: false});
+        for (const [args, error] of cases) {
+            const result = run(fx, args);
+            expect(result.status, args.join(" ")).toBe(2);
+            expect(result.stdout).toBe("");
+            expect(result.stderr).toBe(`parax-todos: ${error}\n`);
+        }
+        expect(existsSync(fx.target)).toBe(false);
     });
 
     test("creates, reads, annotates, completes, and counts through real subprocesses", () => {
@@ -117,6 +121,7 @@ describe("TODOS CLI", () => {
         expect(JSON.parse(missing.stdout)).toEqual({status: "missing", target: fx.target});
 
         const addInput = writeInput(fx, "add.json", item());
+        expect(addInput.startsWith(fx.repo)).toBe(false);
         const added = run(fx, ["add", addInput]);
         expect(added.status, `${added.stdout}\n${added.stderr}`).toBe(0);
         const id = (JSON.parse(added.stdout) as {id: string}).id;
@@ -125,10 +130,11 @@ describe("TODOS CLI", () => {
         const checked = run(fx, ["check"]);
         expect(checked.status, checked.stderr).toBe(0);
         const snapshot = JSON.parse(checked.stdout) as Record<string, unknown>;
-        expect(Object.keys(snapshot)).toEqual(["status", "target", "content", "open", "completed"]);
+        expect(Object.keys(snapshot).sort()).toEqual(["completed", "content", "open", "status", "target"]);
         expect(snapshot).toMatchObject({
             status: "canonical",
             target: fx.target,
+            content: readFileSync(fx.target, "utf8"),
             open: [{id, component: "Review", completed: null}],
             completed: [],
         });
@@ -150,8 +156,12 @@ describe("TODOS CLI", () => {
         });
         const completed = run(fx, ["complete", completeInput]);
         expect(completed.status, completed.stderr).toBe(0);
-        expect(readFileSync(fx.target, "utf8")).toContain("**Completed:** v2.4.1 (2026-08-25)");
-        expect(JSON.parse(run(fx, ["stats"]).stdout)).toEqual({
+        const body = readFileSync(fx.target, "utf8");
+        expect(body).toContain("**Completed:** v2.4.1 (2026-08-25)");
+        expect(body).not.toContain("**Fixed:**");
+        const stats = run(fx, ["stats"]);
+        expect(stats.status, stats.stderr).toBe(0);
+        expect(JSON.parse(stats.stdout)).toEqual({
             open: 0,
             completed: 1,
             priorities: {P0: 0, P1: 0, P2: 0, P3: 0, P4: 0},
@@ -162,13 +172,15 @@ describe("TODOS CLI", () => {
         const fx = fixture();
         expect(run(fx, ["init"])).toMatchObject({status: 0});
         expect(readFileSync(fx.target, "utf8")).toBe("# TODOS\n\n## Completed\n");
-        expect(JSON.parse(run(fx, ["init"]).stdout)).toEqual({
+        const repeated = run(fx, ["init"]);
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(JSON.parse(repeated.stdout)).toEqual({
             changed: false,
             status: "canonical",
         });
     });
 
-    test("serializes TODO read-modify-write operations", async () => {
+    test("rejects a locked write and accepts the same add after release", () => {
         const fx = fixture();
         const inputPath = writeInput(fx, "add.json", item());
         const lockPath = `${fx.target}.lock`;
@@ -178,34 +190,18 @@ describe("TODOS CLI", () => {
             token: "todos-cli-test",
             createdAt: Date.now(),
         })}\n`);
-        const child = Bun.spawn([process.execPath, CLI, "add", inputPath], {
-            cwd: fx.repo,
-            env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")},
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-        const error = new Response(child.stderr).text();
-        try {
-            const state = await Promise.race([
-                child.exited.then(() => "exited" as const),
-                Bun.sleep(100).then(() => "waiting" as const),
-            ]);
-            expect(state).toBe("waiting");
-        } finally {
-            rmSync(lockPath, {recursive: true, force: true});
-        }
-        expect(await child.exited, await error).toBe(0);
-        expect(readFileSync(fx.target, "utf8")).toContain("Preserve the recovery marker");
-    });
-
-    test("accepts a regular temporary input outside the repository", () => {
-        const fx = fixture();
-        const inputPath = writeInput(fx, "outside-repository.json", item());
-        expect(inputPath.startsWith(fx.repo)).toBe(false);
         const result = run(fx, ["add", inputPath]);
-        expect(result.status, result.stderr).toBe(0);
-        expect(existsSync(fx.target)).toBe(true);
-    });
+        expect(result.status).toBe(2);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain(`TODOS.md: timed out waiting for lock ${lockPath}`);
+        expect(existsSync(fx.target)).toBe(false);
+        expect(existsSync(lockPath)).toBe(true);
+        rmSync(lockPath, {recursive: true});
+        const retry = run(fx, ["add", inputPath]);
+        expect(retry.status, retry.stderr).toBe(0);
+        expect(readFileSync(fx.target, "utf8")).toContain(`parax-todo-id: ${JSON.parse(retry.stdout).id}`);
+        expect(existsSync(lockPath)).toBe(false);
+    }, 15_000);
 
     test("writes the same backlog when add input fields are reordered", () => {
         const ordered = fixture();
@@ -303,9 +299,10 @@ describe("TODOS CLI", () => {
         const checked = run(fx, ["check"]);
         expect(checked.status, checked.stderr).toBe(0);
         const snapshot = JSON.parse(checked.stdout);
-        expect(snapshot.open.map((entry: {id: string}) => entry.id)).toContain("todo-existing-0001");
-        expect(snapshot.open.map((entry: {title: string}) => entry.title).sort()).toEqual(["Preserve the recovery marker", "Record the release"]);
-        expect(snapshot.open.find((entry: {title: string}) => entry.title === "Record the release").fixed).toBe("review on main (2026-10-20), pending ship");
+        expect(snapshot.open).toMatchObject([
+            {id: "todo-existing-0001", title: "Preserve the recovery marker", fixed: null},
+            {title: "Record the release", fixed: "review on main (2026-10-20), pending ship"},
+        ]);
         expect(snapshot.completed.map((entry: {completed: string}) => entry.completed)).toEqual(["v1.0.0 (2026-10-01)"]);
         const before = readFileSync(fx.target, "utf8");
         const repeated = run(fx, ["reorganize", input]);

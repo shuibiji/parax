@@ -53,9 +53,7 @@ function review(checklists: Record<string, unknown>): Record<string, unknown> {
         critical: 0,
         informational: 0,
         quality_score: 10,
-        checklists: Object.fromEntries(Object.entries(checklists).sort(([left], [right]) => (
-            left.localeCompare(right)
-        ))),
+        checklists,
     };
 }
 
@@ -157,7 +155,7 @@ describe("checklist hit-rate statistics", () => {
         expect(output).not.toMatch(/security:.*\[GATE_CANDIDATE\]/);
     });
 
-    test("marks only ten zero-finding dispatches as a gate candidate", () => {
+    test("marks ten or more zero-finding dispatches as a gate candidate", () => {
         writeLedger("branch-a", Array.from({length: 10}, () => review({
             testing: dispatched(0),
         })));
@@ -166,7 +164,7 @@ describe("checklist hit-rate statistics", () => {
         writeLedger("branch-a", Array.from({length: 9}, () => review({
             testing: dispatched(0),
         })));
-        expect(run()).not.toContain("[GATE_CANDIDATE]");
+        expect(run()).toContain("testing: 9/9 dispatched, 0 findings (0%)\n");
     });
 
     test("does not gate a checklist that found an issue", () => {
@@ -174,7 +172,7 @@ describe("checklist hit-rate statistics", () => {
         records.push(review({testing: dispatched(1)}));
         writeLedger("branch-a", records);
 
-        expect(run()).not.toContain("[GATE_CANDIDATE]");
+        expect(run()).toContain("testing: 21/21 dispatched, 1 findings (5%)\n");
     });
 
     test("malformed ledger records stop statistics instead of producing partial counts", () => {
@@ -186,7 +184,6 @@ describe("checklist hit-rate statistics", () => {
         expect(result.stderr).toContain("invalid JSON");
         expect(result.stderr).toContain("review ledger");
     });
-
 
     test("returns zero when no ledger exists", () => {
         expect(run()).toContain("CHECKLIST_STATS: 0 reviews analyzed");

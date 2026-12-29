@@ -43,4 +43,4 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 
 ## Tests
 
-`test/gen-browser-capability-probe.test.ts` 验证三个入口的查询和准备命令。`test/browser-capability-policy.test.ts` 核对两个设计入口，`test/browse-skill-contract.test.ts` 执行 browse 产物中的首次查询。
+`test/gen-browser-capability-probe.test.ts` 验证三个入口的查询和准备命令。`test/browser-capability-policy.test.ts` 核对 Claude、Codex 和 AGY 三个宿主中 Browse、Design HTML 与 Design Review 的门禁，`test/browse-skill-contract.test.ts` 执行 browse 产物中的首次查询。

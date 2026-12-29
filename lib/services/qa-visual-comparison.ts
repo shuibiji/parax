@@ -100,8 +100,6 @@ interface VisualComparison {
 interface CreateVisualComparisonRequirement {
     scenarioId: string;
     sourcePath: string;
-    width: number;
-    height: number;
 }
 
 // 记录单项视觉比较时使用的输入结构
@@ -139,12 +137,6 @@ const REQUIREMENT_FIELDS = [
     "scenarioId",
     "sourcePath",
     "targetPath",
-    "width",
-    "height",
-] as const;
-const CREATE_REQUIREMENT_FIELDS = [
-    "scenarioId",
-    "sourcePath",
     "width",
     "height",
 ] as const;
@@ -254,19 +246,6 @@ export function analyzeVisualComparisonWithCodex(
     } finally {
         rmSync(temp, {recursive: true, force: true});
     }
-}
-
-/**
- * 校验视觉比较产物中的标识片段
- *
- * @param value 待校验的标识
- * @returns 通过校验的原始标识
- */
-function safeSegment(value: string): string {
-    if (!QA_INTERNAL_ID.test(value)) {
-        throw new Error(`invalid visual comparison ID: ${value}`);
-    }
-    return value;
 }
 
 /**
@@ -544,12 +523,13 @@ function parseRequirements(
         }
         keys.add(key);
         try {
-            const metadata = readImageMetadata(item.targetPath);
+            const actualPath = realpathSync(item.targetPath);
+            const metadata = readImageMetadata(actualPath);
             const extension = IMAGE_EXTENSIONS[metadata.mimeType];
             const expectedPath = join(runDir, "targets", `${item.scenarioId}${extension}`);
             if (
-                realpathSync(item.targetPath) !== realpathSync(expectedPath)
-                || !inside(root, realpathSync(item.targetPath))
+                actualPath !== realpathSync(expectedPath)
+                || !inside(join(root, "targets"), actualPath)
                 || metadata.width !== item.width
                 || metadata.height !== item.height
             ) {
@@ -595,18 +575,13 @@ function parseResults(
     let lastRequirementIndex = -1;
     let latestComparedAt = createdAt;
     for (const item of items) {
-        const resultKey = isRecord(item)
-            && typeof item.scenarioId === "string"
-            && typeof item.sourcePath === "string"
-            ? `${item.scenarioId}:${item.sourcePath}`
-            : "";
-        const requirementMatch = requirementByKey.get(resultKey);
+        if (!isRecord(item) || !exactFields(item, RESULT_FIELDS)
+            || typeof item.scenarioId !== "string" || typeof item.sourcePath !== "string") {
+            return null;
+        }
+        const requirementMatch = requirementByKey.get(`${item.scenarioId}:${item.sourcePath}`);
         if (
-            !isRecord(item)
-            || !exactFields(item, RESULT_FIELDS)
-            || typeof item.scenarioId !== "string"
-            || typeof item.sourcePath !== "string"
-            || requirementMatch === undefined
+            requirementMatch === undefined
             || requirementMatch.index <= lastRequirementIndex
             || typeof item.screenshotPath !== "string"
             || !Number.isInteger(item.width)
@@ -649,16 +624,17 @@ function parseResults(
         }
         const requirement = requirementMatch.item;
         try {
-            const metadata = readImageMetadata(item.screenshotPath);
+            const actualPath = realpathSync(item.screenshotPath);
+            const metadata = readImageMetadata(actualPath);
             const expectedPath = join(
                 runDir,
                 "screenshots",
                 `${item.scenarioId}.png`,
             );
             if (
-                realpathSync(item.screenshotPath) !== realpathSync(expectedPath)
+                actualPath !== realpathSync(expectedPath)
                 || metadata.mimeType !== "image/png"
-                || !inside(root, realpathSync(item.screenshotPath))
+                || !inside(join(root, "screenshots"), actualPath)
                 || metadata.width !== item.width
                 || metadata.height !== item.height
             ) {
@@ -831,7 +807,7 @@ function validateVisualComparison(value: unknown, runDir: string): VisualCompari
 /**
  * 创建视觉比较产物并把批准目标复制到运行目录
  *
- * @param options 运行目录、所有者、上下文、比较要求与可选时间
+ * @param options 运行目录、所有者、上下文和比较要求
  * @returns 已写入的视觉比较产物
  */
 export function createVisualComparison(options: {
@@ -839,15 +815,8 @@ export function createVisualComparison(options: {
     owner: VisualComparison["owner"];
     context: VisualComparisonContext;
     requirements: readonly CreateVisualComparisonRequirement[];
-    now?: Date;
 }): VisualComparison {
-    if (
-        !isRecord(options.owner)
-        || !exactFields(options.owner, OWNER_FIELDS)
-        || typeof options.owner.id !== "string"
-        || !QA_INTERNAL_ID.test(options.owner.id)
-        || options.owner.type !== "qa"
-    ) {
+    if (!QA_INTERNAL_ID.test(options.owner.id)) {
         throw new Error("invalid visual comparison owner");
     }
     const scope = location(options.runDir, options.owner.id);
@@ -855,56 +824,32 @@ export function createVisualComparison(options: {
     if (!validContext(options.context)) {
         throw new Error("invalid visual comparison context");
     }
-    if (!Array.isArray(options.requirements) || options.requirements.length === 0) {
-        throw new Error("visual comparison requires at least one target");
-    }
-    const prepared: Array<{
-        input: CreateVisualComparisonRequirement;
-        scenarioId: string;
-        targetPath: string;
-    }> = [];
-    const keys = new Set<string>();
+    const prepared: VisualComparisonRequirement[] = [];
     for (const input of options.requirements) {
-        const rawInput: unknown = input;
-        if (!isRecord(rawInput) || !exactFields(rawInput, CREATE_REQUIREMENT_FIELDS)) {
-            throw new Error("visual comparison requirement fields do not match the fixed schema");
-        }
         const scenarioId = input.scenarioId.toUpperCase();
         if (
             !/^S[1-9]\d*$/.test(scenarioId)
             || typeof input.sourcePath !== "string"
             || !isAbsolute(input.sourcePath)
-            || typeof input.width !== "number"
-            || !Number.isInteger(input.width)
-            || input.width < 1
-            || typeof input.height !== "number"
-            || !Number.isInteger(input.height)
-            || input.height < 1
         ) {
             throw new Error("invalid visual comparison requirement");
         }
-        const key = scenarioId;
-        if (keys.has(key)) {
-            throw new Error(`duplicate visual comparison requirement: ${key}`);
-        }
-        keys.add(key);
         const metadata = readImageMetadata(input.sourcePath);
-        if (metadata.width !== input.width || metadata.height !== input.height) {
-            throw new Error(`visual target viewport does not match image dimensions: ${key}`);
-        }
         if (Math.max(metadata.width, metadata.height) > MAX_SCREENSHOT_DIMENSION) {
             throw new Error([
                 "visual target exceeds the",
                 `${MAX_SCREENSHOT_DIMENSION}px Browser screenshot boundary:`,
-                key,
+                scenarioId,
             ].join(" "));
         }
         const extension = IMAGE_EXTENSIONS[metadata.mimeType];
-        const targetName = `${safeSegment(scenarioId)}${extension}`;
+        const targetName = `${scenarioId}${extension}`;
         prepared.push({
-            input,
             scenarioId,
+            sourcePath: input.sourcePath,
             targetPath: join(directory, "targets", targetName),
+            width: metadata.width,
+            height: metadata.height,
         });
     }
     return updateVisual(scope, (content) => {
@@ -916,10 +861,10 @@ export function createVisualComparison(options: {
                 && existing.requirements.every((item, index) => {
                     const next = prepared[index]!;
                     return item.scenarioId === next.scenarioId
-                        && item.sourcePath === next.input.sourcePath
-                        && readFileSync(item.targetPath).equals(readFileSync(next.input.sourcePath))
-                        && item.width === next.input.width
-                        && item.height === next.input.height;
+                        && item.sourcePath === next.sourcePath
+                        && readFileSync(item.targetPath).equals(readFileSync(next.sourcePath))
+                        && item.width === next.width
+                        && item.height === next.height;
                 });
             if (same) {
                 return existing;
@@ -928,18 +873,10 @@ export function createVisualComparison(options: {
         }
         rmSync(join(directory, "targets"), {recursive: true, force: true});
         mkdirSync(directory, {recursive: true, mode: 0o700});
-        const requirements: VisualComparisonRequirement[] = [];
         for (const item of prepared) {
-            copyFileAtomic(item.input.sourcePath, item.targetPath);
-            requirements.push({
-                scenarioId: item.scenarioId,
-                sourcePath: item.input.sourcePath,
-                targetPath: item.targetPath,
-                width: item.input.width,
-                height: item.input.height,
-            });
+            copyFileAtomic(item.sourcePath, item.targetPath);
         }
-        const now = options.now ?? new Date();
+        const createdAt = new Date().toISOString();
         const comparison: VisualComparison = {
             version: 1,
             owner: {
@@ -954,10 +891,10 @@ export function createVisualComparison(options: {
             },
             status: "open",
             overall: null,
-            requirements,
+            requirements: prepared,
             results: [],
-            createdAt: now.toISOString(),
-            updatedAt: now.toISOString(),
+            createdAt,
+            updatedAt: createdAt,
             finalizedAt: null,
         };
         return comparison;
@@ -1026,7 +963,7 @@ function inspectVisualComparisonScreenshot(runDir: string, comparison: VisualCom
     let validPath: boolean;
     try {
         const actualPath = realpathSync(input.screenshotPath);
-        validPath = inside(join(root, "screenshots"), actualPath) && actualPath === realpathSync(expectedScreenshotPath);
+        validPath = inside(join(root, "screenshots"), actualPath);
     } catch (error) {
         throw new Error(`${invalid}${(error as Error).message}`);
     }
@@ -1216,19 +1153,16 @@ function mergeComparison(
  * 在所有比较完成后封存视觉比较产物
  *
  * @param runDir 视觉比较运行目录
- * @param finalizedAt 封存时间
  * @returns 已封存的视觉比较产物
  */
-export function finalizeVisualComparison(
-    runDir: string,
-    finalizedAt = new Date().toISOString(),
-): VisualComparison {
+export function finalizeVisualComparison(runDir: string): VisualComparison {
+    const finalizedAt = new Date().toISOString();
     return updateVisual(location(runDir), (content) => {
         const comparison = parseVisualComparison(runDir, content);
         if (comparison.status === "finalized") {
             return comparison;
         }
-        if (!isCanonicalIsoTimestamp(finalizedAt) || finalizedAt < comparison.updatedAt) {
+        if (finalizedAt < comparison.updatedAt) {
             throw new Error("invalid visual comparison finalization timestamp");
         }
         const completed = new Set(comparison.results.map((item) => `${item.scenarioId}:${item.sourcePath}`));

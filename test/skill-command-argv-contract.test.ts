@@ -229,7 +229,10 @@ describe("learning and review-log argv", () => {
         bad(parseLearningArgv(["remove", "old-slug"]));
         bad(parseReviewLogArgv(["write", "old-slug"]));
         bad(parseReviewLogArgv(["read", "extra"]));
-        bad(parseReviewLogArgv(["read", "--branch", "extra"]));
+        expect(parseReviewLogArgv(["read", "--branch", "extra"])).toEqual({ok: false, error: "read accepts only [--branch]"});
+        expect(parseReviewLogArgv(["write-design-outside-voices", ""])).toEqual({
+            ok: false, error: "write-design-outside-voices accepts [<plan-ref>]",
+        });
         bad(parseReviewLogArgv(["render-report", "plan.md"]));
         bad(parseReviewLogArgv(["render-report", "plan.md", "--cross-model"]));
         bad(parseReviewLogArgv(["render-report", "plan.md", "--bogus", "value"]));
@@ -243,18 +246,18 @@ describe("version-bump argv", () => {
         ok(parseVersionBumpArgv(["classify", "--base", "main"]));
         ok(parseVersionBumpArgv(["write", "--version", "1.2.3"]));
         ok(parseVersionBumpArgv(["repair", "--version-path", "pkg/VERSION"]));
-        ok(parseVersionBumpArgv(["write", "--version", "$NEW_VERSION"], {allowPlaceholders: true}));
     });
 
     test("rejects missing required values and unsupported versions", () => {
         bad(parseVersionBumpArgv(["classify"]));
         bad(parseVersionBumpArgv(["classify", "--base"]));
         bad(parseVersionBumpArgv(["write"]));
+        bad(parseVersionBumpArgv(["write", "--version", "$NEW_VERSION"]));
         bad(parseVersionBumpArgv(["write", "--version", "1.2.3.4"]));
         bad(parseVersionBumpArgv(["repair", "--version-path", "--bogus"]));
     });
 
-    test("preserves ignored unknown tokens and first duplicate flag value", () => {
+    test("ignores unknown tokens and keeps the first duplicate flag value", () => {
         expect(parseVersionBumpArgv(["write", "--version", "1.2.3", "extra", "--bogus"]))
             .toEqual({
                 ok: true,
@@ -262,7 +265,6 @@ describe("version-bump argv", () => {
                     subcommand: "write",
                     version: "1.2.3",
                     versionPath: undefined,
-                    ignoredArgs: ["extra", "--bogus"],
                 },
             });
         const duplicate = parseVersionBumpArgv([
@@ -300,6 +302,7 @@ describe("next-version argv", () => {
 
     test("requires a supported bump and complete recognized flags", () => {
         bad(parseNextVersionArgv(["--base", "main"]));
+        bad(parseNextVersionArgv(["--bump", "$BUMP_LEVEL"]));
         bad(parseNextVersionArgv(["--bump", "turbo"]));
         bad(parseNextVersionArgv(["--bump"]));
         bad(parseNextVersionArgv(["--bump", "micro"]));
@@ -308,7 +311,7 @@ describe("next-version argv", () => {
         ]));
     });
 
-    test("preserves ignored unknown tokens and automatic invalid exclude handling", () => {
+    test("ignores unknown tokens and falls back to automatic exclusion for invalid IDs", () => {
         const parsed = parseNextVersionArgv([
             "--bump", "patch", "extra", "--bogus", "--exclude-pr", "nope",
         ]);
@@ -320,7 +323,6 @@ describe("next-version argv", () => {
                 current: "",
                 excludePR: null,
                 help: false,
-                ignoredArgs: ["extra", "--bogus"],
             },
         });
     });

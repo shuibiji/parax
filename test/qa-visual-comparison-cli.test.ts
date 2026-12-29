@@ -56,13 +56,13 @@ function fixture(slug = "owner-repo", runSlug = slug) {
     mkdirSync(join(root, "tmp"));
     writeFileSync(imagePath, PNG_A);
     writePlan(project, planPath, imagePath, "Then the summary cards are visible");
-    createQaRun({
-        stateRoot, slug: runSlug, runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
+    const {run, runDir} = createQaRun({
+        stateRoot, slug: runSlug, owner: "qa",
         plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []},
         source: {commit, dirty: false, targetRevision: null},
         requestedTarget: "dashboard", scopeLabels: ["visual"], baselineRunId: null,
     });
-    return {root, repo, commit, stateRoot, planPath, imagePath};
+    return {root, repo, commit, stateRoot, planPath, imagePath, runId: run.runId, runDir: join(runDir, "evidence", "visual")};
 }
 
 /**
@@ -98,12 +98,15 @@ function command(
     runDir: string,
     extra: Record<string, string> = {},
 ): ReturnType<typeof Bun.spawnSync> {
+    const env = {...process.env};
+    delete env.VISUAL_COMPARISON_INPUTS;
+    delete env.CODEX_TIMEOUT_MS;
     return Bun.spawnSync([process.execPath, CLI, action], {
         cwd: fx.repo,
         stdout: "pipe",
         stderr: "pipe",
         env: {
-            ...process.env,
+            ...env,
             HOME: join(fx.root, "home"),
             TMPDIR: join(fx.root, "tmp"),
             PARAX_STATE_ROOT: fx.stateRoot,
@@ -112,7 +115,7 @@ function command(
             VISUAL_COMPARISON_RUN_DIR: runDir,
             VISUAL_COMPARISON_PLAN_FILE: fx.planPath,
             VISUAL_COMPARISON_OWNER_TYPE: "qa",
-            VISUAL_COMPARISON_OWNER_ID: "10000000-0000-4000-8000-000000000001",
+            VISUAL_COMPARISON_OWNER_ID: fx.runId,
             ...extra,
         },
     });
@@ -165,7 +168,7 @@ afterEach(() => {
 describe("QA visual comparison CLI", () => {
     test.each(["owner-repo", "_demo"])("uses the database project slug for visual evidence in %s", (slug) => {
         const fx = fixture(slug);
-        const runDir = join(fx.stateRoot, "projects", slug, "qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        const {runDir} = fx;
         const result = command(fx, "init", runDir, {PARAX_PROJECT_SLUG: ` ${slug} `, SLUG: slug === "_demo" ? slug : "stale"});
         expect(result.exitCode, result.stderr!.toString()).toBe(0);
         expect(readVisualComparison(runDir).context.plan).toBe(fx.planPath);
@@ -173,7 +176,7 @@ describe("QA visual comparison CLI", () => {
 
     test("rejects another project's visual directory before writing targets", () => {
         const fx = fixture("owner-repo", "other");
-        const runDir = join(fx.stateRoot, "projects/other/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        const {runDir} = fx;
         const result = command(fx, "init", runDir, {PARAX_PROJECT_SLUG: "owner-repo"});
         expect(result.exitCode).toBe(3);
         expect(result.stderr!.toString()).toContain("VISUAL_COMPARISON_RUN_DIR must belong to the current project");
@@ -192,51 +195,55 @@ describe("QA visual comparison CLI", () => {
         const rejected = command(fx, "init", join(fx.root, "run"), {
             VISUAL_COMPARISON_PLAN_FILE: fx.planPath.replace("--main", "-main"),
         });
-        expect(rejected.exitCode).not.toBe(0);
+        expect(rejected.exitCode).toBe(3);
         expect(rejected.stderr?.toString()).toContain("PLAN: INVALID_PLAN_PATH");
     });
 
     test("rejects a Design Review owner while keeping QA initialization", () => {
         const fx = fixture();
-        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        const {runDir} = fx;
         const rejected = command(fx, "init", runDir, {VISUAL_COMPARISON_OWNER_TYPE: "design-review"});
-        expect(rejected.exitCode).not.toBe(0);
+        expect(rejected.exitCode).toBe(3);
         expect(rejected.stderr?.toString() ?? "").toContain("VISUAL_COMPARISON_OWNER_TYPE must be qa");
         init(fx, runDir);
     });
 
-    test("takes the commit and dirty state from Git even with conflicting overrides", () => {
+    test("reads the commit and dirty state from Git", () => {
         const fx = fixture();
         writeFileSync(join(fx.repo, "untracked"), "pending");
-        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
-        const result = command(fx, "init", runDir, {VISUAL_COMPARISON_COMMIT: "c".repeat(40), VISUAL_COMPARISON_DIRTY: "false"});
+        const {runDir} = fx;
+        const result = command(fx, "init", runDir);
         expect(result.exitCode, result.stderr!.toString()).toBe(0);
         expect(readVisualComparison(runDir).context).toMatchObject({commit: fx.commit, dirty: true});
     });
 
     test("initializes exact targets, passes identical bytes and finalizes", () => {
         const fx = fixture();
-        const runDir = join(
-            fx.stateRoot,
-            "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
-        );
-        init(fx, runDir);
+        const {runDir} = fx;
+        const initialized = command(fx, "init", runDir);
+        expect(initialized.exitCode).toBe(0);
+        const artifact = JSON.parse(initialized.stdout!.toString());
+        expect(artifact.context).toMatchObject({commit: fx.commit, dirty: false});
+        expect(artifact.requirements[0]).toMatchObject({scenarioId: "S1", sourcePath: fx.imagePath, width: 1, height: 1});
+        expect(readFileSync(artifact.requirements[0].targetPath)).toEqual(PNG_A);
+        expect(readVisualComparison(runDir)).toEqual(artifact);
         const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
         copyFileSync(fx.imagePath, screenshot);
-        const legacy = command(fx, "compare", runDir, {
-            VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
-            VISUAL_COMPARISON_SCREENSHOT: `${runDir}/screenshots/./S1.png`,
-        });
-        expect(legacy.exitCode).toBe(3);
-        expect(legacy.stderr!.toString()).toContain("VISUAL_COMPARISON_INPUTS is required");
+        const missing = command(fx, "compare", runDir);
+        expect(missing.exitCode).toBe(3);
+        expect(missing.stderr!.toString()).toContain("VISUAL_COMPARISON_INPUTS is required");
+        const unknown = command(fx, "compare", runDir, {VISUAL_COMPARISON_INPUTS: inputs(join(fx.root, "other.png"), screenshot)});
+        expect(unknown.exitCode).toBe(3);
+        expect(unknown.stderr!.toString()).toContain("unknown visual comparison requirement");
         const compared = command(fx, "compare", runDir, {
             VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, `${runDir}/screenshots/./S1.png`),
         });
         expect(compared.exitCode).toBe(0);
-        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject([{status: "PASS", comparator: "bytes"}]);
+        const results = JSON.parse(compared.stdout!.toString());
+        expect(results).toMatchObject([{sourcePath: fx.imagePath, status: "PASS", comparator: "bytes"}]);
         expect(command(fx, "finalize", runDir).exitCode).toBe(0);
+        expect(readVisualComparison(runDir)).toMatchObject({status: "finalized", overall: "PASS", results});
     });
 
     /**
@@ -253,7 +260,7 @@ describe("QA visual comparison CLI", () => {
      */
     function screenshotFixture() {
         const fx = fixture();
-        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        const {runDir} = fx;
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"));
@@ -274,7 +281,11 @@ describe("QA visual comparison CLI", () => {
         const invalid = command(fx, "compare", runDir, {...env, VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, path)});
         expect(invalid.exitCode).toBe(3);
         expect(invalid.stdout!.toString()).toBe("");
-        expect(invalid.stderr!.toString()).not.toBe("");
+        expect(invalid.stderr!.toString()).toContain({
+            outside: "path does not match its scenario and run",
+            invalid: "unsupported or invalid image media bytes",
+            oversized: "must be a bounded PNG",
+        }[kind]);
         expect(existsSync(fake.argsPath)).toBe(false);
     });
 
@@ -298,10 +309,7 @@ describe("QA visual comparison CLI", () => {
 
     test("uses two Codex image inputs and returns FAIL from the executable threshold", () => {
         const fx = fixture();
-        const runDir = join(
-            fx.stateRoot,
-            "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
-        );
+        const {runDir} = fx;
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"), {recursive: true});
@@ -319,11 +327,11 @@ describe("QA visual comparison CLI", () => {
         expect(compared.exitCode).toBe(2);
         expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject([{status: "FAIL", comparator: "codex-cli"}]);
         const args = readFileSync(fake.argsPath, "utf8");
-        expect(args).toContain("--image");
+        const artifact = readVisualComparison(runDir);
+        expect(artifact.results).toEqual(JSON.parse(compared.stdout!.toString()));
+        expect(args).toContain(`--image\n${artifact.requirements[0]!.targetPath}\n${screenshot}\n`);
         expect(args.split("\n")).toContain("--skip-git-repo-check");
         expect(args).toContain("--output-schema");
-        expect(args).toContain(readVisualComparison(runDir).requirements[0]!.targetPath);
-        expect(args).toContain(screenshot);
     });
 
     test.each(["-1", "Infinity"])("rejects CODEX_TIMEOUT_MS=%s before launching the comparator", (timeout) => {
@@ -366,21 +374,10 @@ describe("QA visual comparison CLI", () => {
     }
 
     test("records Codex failure as UNVERIFIED and exits 3", () => {
-        const fx = fixture();
-        const runDir = join(
-            fx.stateRoot,
-            "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
-        );
-        init(fx, runDir);
-        const screenshot = join(runDir, "screenshots", "S1.png");
-        mkdirSync(join(runDir, "screenshots"), {recursive: true});
+        const {fx, runDir, screenshot, env} = screenshotFixture();
         writeFileSync(screenshot, PNG_B);
-        const fake = fakeCodex(fx.root, "", 9);
-        const compared = command(fx, "compare", runDir, {
-            PATH: fake.bin,
-            FAKE_CODEX_ARGS: fake.argsPath,
-            VISUAL_COMPARISON_INPUTS: inputs(fx.imagePath, screenshot),
-        });
+        const compared = command(fx, "compare", runDir, env);
+        expect(readVisualComparison(runDir).results).toEqual(JSON.parse(compared.stdout!.toString()));
         expect(compared.exitCode).toBe(3);
         expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject([{
             status: "UNVERIFIED",
@@ -440,7 +437,7 @@ describe("independent two-image verification", () => {
         }
     });
 
-    test("returns no result for missing inputs, unavailable Codex, failed calls, or invalid analysis", () => {
+    test("rejects invalid verify arguments and reports missing images and comparator errors", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-two-images-"));
         roots.push(root);
         for (const directory of ["home", "tmp", "bin"]) {
@@ -459,20 +456,29 @@ describe("independent two-image verification", () => {
             ["", 9], ["not-json", 0],
             [JSON.stringify({matchScore: -1, differences: [], summary: "Invalid score"}), 0],
             [JSON.stringify({matchScore: 80, differences: [{area: "header", description: "Changed", severity: "unknown"}], summary: "Invalid severity"}), 0],
-            [JSON.stringify({matchScore: 80, differences: [], summary: "", extra: true}), 0],
+            [JSON.stringify({matchScore: 80, differences: [], summary: ""}), 0],
+            [JSON.stringify({matchScore: 80, differences: [], summary: "Extra field", extra: true}), 0],
         ] as const) {
             const fake = fakeCodex(root, body, exitCode);
             const failed = verify(root, args, {FAKE_CODEX_ARGS: fake.argsPath});
             expect(failed.exitCode, body).toBe(1);
             expect(failed.stdout!.toString()).toBe("");
+            expect(failed.stderr!.toString()).toContain(exitCode ? "codex_cli_failed_9"
+                : body === "not-json" ? "codex_output_invalid" : "invalid visual comparison analysis");
         }
         const fake = fakeCodex(root, "{}");
         rmSync(fake.argsPath);
         const missing = verify(root, ["--mockup", mockup, "--screenshot", join(root, "missing.png")], {FAKE_CODEX_ARGS: fake.argsPath});
         expect(missing.exitCode).toBe(1);
+        expect(missing.stderr!.toString()).toMatch(/ENOENT.*missing\.png/);
+        expect(missing.stdout!.toString()).toBe("");
         expect(existsSync(fake.argsPath)).toBe(false);
-        for (const invalid of [[], ["--mockup", mockup], [...args, "--owner", "qa"], ["--mockup", mockup, "--mockup", mockup]]) {
-            expect(verify(root, invalid, {}).exitCode).toBe(2);
+        for (const invalid of [[], ["--mockup", mockup], ["--screenshot", screenshot],
+            [...args, "--owner", "qa"], ["--mockup", mockup, "--mockup", mockup]]) {
+            const rejected = verify(root, invalid, {});
+            expect(rejected.exitCode).toBe(2);
+            expect(rejected.stdout!.toString()).toBe("");
+            expect(rejected.stderr!.toString()).toContain("verify requires --mockup <path> --screenshot <path>");
         }
     });
 });

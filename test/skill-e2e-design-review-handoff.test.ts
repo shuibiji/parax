@@ -10,7 +10,7 @@ import {
     createDesignReport, readDesignBaseline, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
     writeDesignReportScores, writeDesignReportSection,
 } from "../lib/design/design-audit.ts";
-import {addTodo, initializeTodos, readTodosSnapshot} from "../lib/services/todos.ts";
+import {addTodo, initializeTodos, inspectTodos} from "../lib/services/todos.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {fixture, server} from "./helpers/design-review-e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
@@ -30,7 +30,11 @@ describeE2E("standalone Design Review report-only handoff", () => {
             initializeTodos(todoPath);
             addTodo(todoPath, {component: "Checkout", title: "Preserve basket count", what: "Restore the count after refresh",
                 why: "Keep checkout state", context: "Basket page", effort: "S", priority: "P2", sourceKey: "checkout:basket-count"});
-            const [originalTodo] = readTodosSnapshot(todoPath).open;
+            const initialTodos = inspectTodos(todoPath);
+            if (initialTodos.status !== "canonical") {
+                throw new Error(initialTodos.errors.join("; "));
+            }
+            const [originalTodo] = initialTodos.snapshot.open;
             mkdirSync(join(fx.root, "docs"), {recursive: true});
             copyFileSync(join(import.meta.dir, "../docs/TODOS-format.md"), join(fx.root, "docs/TODOS-format.md"));
             const report = createDesignReport(join(fx.root, ".parax"), "fixture",
@@ -121,7 +125,11 @@ describeE2E("standalone Design Review report-only handoff", () => {
             expect(indexContent).toBe(`${written.sections["PR Summary"]}\n\nReport: ${report.reportPath}\n`);
             const receipt = capture.outputs().find(({args}) => args[1] === "report-finalize");
             expect(JSON.parse(receipt!.stdout)).toMatchObject({reportPath: report.reportPath, indexPath});
-            const snapshot = readTodosSnapshot(todoPath);
+            const finalTodos = inspectTodos(todoPath);
+            if (finalTodos.status !== "canonical") {
+                throw new Error(finalTodos.errors.join("; "));
+            }
+            const snapshot = finalTodos.snapshot;
             expect(snapshot.open).toContainEqual(originalTodo!);
             expect(snapshot.open).toHaveLength(2);
             const added = snapshot.open.find((item) => item.id !== originalTodo!.id)!;

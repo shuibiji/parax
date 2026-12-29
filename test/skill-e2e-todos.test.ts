@@ -8,7 +8,7 @@ import {basename, join} from "node:path";
 import {readStoredPlan, replaceImplementationTasks} from "../lib/services/plan.ts";
 
 import {
-    addTodo, annotateTodoFixed, inspectTodos, readTodosSnapshot, todoId, todoStats,
+    addTodo, annotateTodoFixed, inspectTodos, todoId, todoStats,
 } from "../lib/services/todos.ts";
 import {
     type AgentSdkResult, type RunAgentSdkOptions, passThroughNonAskUserQuestion, resolveClaudeBinary,
@@ -167,11 +167,15 @@ function target(fx: SkillFixture): string {
 /**
  * 校验并读取规范 TODO 文件
  * @param fx Skill 夹具
- * @returns TODO 文件正文
+ * @returns 规范文档快照
  */
-function expectCanonical(fx: SkillFixture): string {
-    expect(inspectTodos(target(fx))).toMatchObject({status: "canonical", errors: []});
-    return readFileSync(target(fx), "utf8");
+function expectCanonical(fx: SkillFixture) {
+    const result = inspectTodos(target(fx));
+    if (result.status !== "canonical") {
+        throw new Error(`Expected canonical TODOs: ${result.errors.join("; ")}`);
+    }
+    expect(result.errors).toEqual([]);
+    return result.snapshot;
 }
 
 /**
@@ -252,7 +256,7 @@ describeE2E("shared TODO workflow", () => {
         try {
             const first = await runTodoScenario(fx, "plan-review-add", request, [/^(?:[A-C]\)\s*)?Add\b/i]);
             expect(todoSteps(first).filter((step) => step !== "check")).toEqual(["ask", "add"]);
-            const before = expectCanonical(fx);
+            const before = expectCanonical(fx).content;
             expect(before).toContain(expectedId);
             expect(first.output).toContain(expectedId);
 
@@ -280,7 +284,7 @@ describeE2E("shared TODO workflow", () => {
                 "A separate authentication fix is marked include-now.",
                 "Apply only the documented deferred-item writer and include the returned ID in the summary.",
             ].join(" "));
-            const body = expectCanonical(fx);
+            const body = expectCanonical(fx).content;
             expect(body).toContain(deferredId);
             expect(body).not.toContain("authentication fix");
             expect(todoStats(target(fx))).toMatchObject({open: 1, completed: 0});
@@ -315,7 +319,7 @@ describeE2E("shared TODO workflow", () => {
                 `Effort S; Priority P1; sourceKey ${sourceKey}.`,
                 "Run only Write Approved TODOs. Do not repeat Plan or task publication, invent a completed review, or run completion and handoff.",
             ].join(" "), [], {maxRetries: 0, timeoutMs: 300_000});
-            const body = expectCanonical(fx);
+            const body = expectCanonical(fx).content;
             expect(todoSteps(result)).toEqual(["check", "add"]);
             expect(body).toContain(existing.id);
             expect(body).toContain(newId);
@@ -348,7 +352,7 @@ describeE2E("shared TODO workflow", () => {
                 const steps = todoSteps(result).filter((step) => step !== "check");
                 if (decision === "continue") {
                     expect(steps).toEqual(["ask", "add"]);
-                    const {content, open, completed} = readTodosSnapshot(target(fx));
+                    const {content, open, completed} = expectCanonical(fx);
                     expect(content).toContain(`<!-- parax-todo-source: Review:${encodeURIComponent(sourceKey)} -->`);
                     expect(open).toHaveLength(1);
                     expect(open[0]).toMatchObject({id: todoId("Review", sourceKey), title: "Restore checkout audit event", priority: "P1"});
@@ -373,7 +377,7 @@ describeE2E("shared TODO workflow", () => {
                     [create ? /^(?:A\)\s*)?Create\b/i : /^(?:B\)\s*)?Skip\b/i]);
                 expect(todoSteps(result)).toEqual(create ? ["check", "ask", "init", "stats"] : ["check", "ask"]);
                 if (create) {
-                    expect(expectCanonical(fx)).toBe("# TODOS\n\n## Completed\n");
+                    expect(expectCanonical(fx).content).toBe("# TODOS\n\n## Completed\n");
                 } else {
                     expect(existsSync(target(fx))).toBe(false);
                 }
@@ -455,7 +459,7 @@ describeE2E("shared TODO workflow", () => {
             const first = await runTodoScenario(fx, "ship-complete", request);
             expect(todoSteps(first)).toEqual(["check", "complete", "stats"]);
             expect(JSON.parse(first.output.trim().split("\n").at(-1)!)).toEqual({newlyCompleted: [proven.id], remaining: 1});
-            const {content, open, completed} = readTodosSnapshot(target(fx));
+            const {content, open, completed} = expectCanonical(fx);
             expect(open.map((item) => [item.id, item.fixed])).toEqual([[uncertain.id, "review on main (2026-08-24), pending ship"]]);
             expect(completed.map((item) => [item.id, item.completed, item.fixed])).toEqual([[proven.id, "v1.2.4 (2026-08-24)", null]]);
 
@@ -490,7 +494,7 @@ describeE2E("shared TODO workflow", () => {
             const steps = todoSteps(result).filter((step) => step !== "check");
             expect(steps[0]).toBe("ask");
             expect(steps.filter((step) => step !== "ask")).toEqual(["add"]);
-            const {open, completed} = readTodosSnapshot(target(fx));
+            const {open, completed} = expectCanonical(fx);
             expect(open).toHaveLength(1);
             expect(completed).toEqual([]);
             expect(open[0]).toMatchObject({id: expectedId, component: "Tests", title: "Fix recovery timeout fixture",

@@ -3,7 +3,6 @@
  * @fileoverview 创建执行并校验计划绑定的视觉对比产物
  */
 
-import {readImageMetadata} from "../lib/image-metadata.ts";
 import {requiredEnv, VISUAL_COMPARISON_ENV, visualLocation} from "../lib/services/qa-common.ts";
 import {
     analyzeVisualComparisonWithCodex,
@@ -15,9 +14,8 @@ import {
     type VisualComparisonStatus,
 } from "../lib/services/qa-visual-comparison.ts";
 import {extractCaseVisualTargets} from "../lib/services/case-visual-target.ts";
-import {qaProjectSlug} from "../lib/services/qa.ts";
+import {qaProjectSlug, qaSourceCommit, qaSourceDirty} from "../lib/services/qa.ts";
 import {paraxStateRoot} from "../lib/config/settings.ts";
-import {gitOutput} from "../lib/git-repo.ts";
 import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/services/plan.ts";
 import {readPlanCase} from "../lib/services/case.ts";
 
@@ -37,19 +35,6 @@ function selectedPlanCase(planKey: string, plan: string, slug: string): {path: s
 }
 
 /**
- * 读取 Git 命令输出
- * @param args Git 参数
- * @returns 去除首尾空白的输出
- */
-function gitValue(args: string[]): string {
-    const result = gitOutput(args);
-    if (result === null) {
-        throw new Error(`git ${args.join(" ")} failed`);
-    }
-    return result;
-}
-
-/**
  * 根据 Plan 和 CASE 的正式引用构建视觉对比上下文
  * @param planRef Plan 的正式引用
  * @param caseRef 独立 CASE 的正式引用
@@ -59,8 +44,8 @@ function contextForPlan(planRef: string, caseRef: string): VisualComparisonConte
     return {
         plan: planRef,
         casePath: caseRef,
-        commit: gitValue(["rev-parse", "HEAD"]),
-        dirty: gitValue(["status", "--porcelain", "--untracked-files=normal"]) !== "",
+        commit: qaSourceCommit(process.cwd()),
+        dirty: qaSourceDirty(process.cwd()),
     };
 }
 
@@ -91,12 +76,9 @@ function initComparison(): number {
         if (!sourcePath) {
             throw new Error(`${target.scenarioId} references an image outside the selected Plan: ${target.path}`);
         }
-        const image = readImageMetadata(sourcePath);
         return {
             scenarioId: target.scenarioId,
             sourcePath,
-            width: image.width,
-            height: image.height,
         };
     });
     const ownerType = requiredEnv(VISUAL_COMPARISON_ENV.OWNER_TYPE);

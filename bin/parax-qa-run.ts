@@ -3,7 +3,8 @@
  * @fileoverview 管理 QA 运行的初始化执行记录和最终确认
  */
 
-import {execFileSync} from "node:child_process";
+import {gitResult} from "../lib/git-repo.ts";
+import {redactText} from "../lib/safety/sensitive-scan.ts";
 import {existsSync, readFileSync} from "node:fs";
 import {basename, dirname, join, normalize, resolve, sep} from "node:path";
 
@@ -12,7 +13,7 @@ import {checkPlanCaseBody, readPlanCase} from "../lib/services/case.ts";
 import {
     QA_RUNS_DIR,
     annotateQaRun,
-    qaProjectSlug,
+    qaProjectIdentity,
     qaSourceCommit,
     qaSourceDirty,
     checkQaRunSnapshot,
@@ -21,7 +22,6 @@ import {
     finalizeQaRun,
     listQaRuns,
     readQaRun,
-    redactText,
     recordQaExecution,
     type QaOwner,
     type QaRun,
@@ -188,7 +188,11 @@ function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
  * 读取当前 Git 工作树的根目录
  */
 function repositoryRoot(): string {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], {encoding: "utf8"}).trim();
+    const result = gitResult(["rev-parse", "--show-toplevel"], process.cwd());
+    if (result.exitCode !== 0) {
+        throw new Error(result.stderr.trim() || "cannot read repository root");
+    }
+    return result.stdout.trim();
 }
 
 /**
@@ -262,9 +266,10 @@ function planEvidence(rawPlanRef: string | null): Pick<QaRun, "plan" | "caseEvid
  * 初始化 QA 运行
  * @param input 初始化输入
  * @param slug 当前项目代号
+ * @param gitRemote 首写登记的远端地址
  * @returns 新建的 QA 运行
  */
-async function initRun(input: unknown, slug: string) {
+async function initRun(input: unknown, slug: string, gitRemote?: string) {
     if (!isRecord(input)) {
         throw new Error("QA init input must be an object");
     }
@@ -288,6 +293,7 @@ async function initRun(input: unknown, slug: string) {
     return createQaRun({
         stateRoot: paraxStateRoot(),
         slug,
+        gitRemote,
         owner: input.owner as QaOwner,
         ...identity,
         source: {
@@ -365,6 +371,7 @@ async function record(input: unknown, slug: string) {
             repoRoot,
             runtimeRoot: join(import.meta.dir, ".."),
             runDir,
+            run,
         });
     } else if (input.type === "not_applicable") {
         execution = qaNotApplicableRecord(
@@ -435,12 +442,12 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     assertAbsoluteStateRoot();
-    const slug = qaProjectSlug();
+    const {slug, gitRemote} = qaProjectIdentity();
     // 让正式计划校验与浏览器子进程沿用本次选定的项目
     process.env[PARAX_ENV.PROJECT_SLUG] = slug;
     switch (parsed.command) {
         case "init":
-            process.stdout.write(`${JSON.stringify(await initRun(stdinJson(), slug))}\n`);
+            process.stdout.write(`${JSON.stringify(await initRun(stdinJson(), slug, gitRemote))}\n`);
             return 0;
         case "record":
             process.stdout.write(`${JSON.stringify(await record(stdinJson(), slug))}\n`);

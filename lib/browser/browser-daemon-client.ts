@@ -42,13 +42,6 @@ const START_TIMEOUT_MS = 50_000;
 const STOP_TIMEOUT_MS = 15_000;
 
 /**
- * 等待指定毫秒数
- * @param ms 等待时长
- * @returns 等待完成后的 Promise
- */
-const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
-
-/**
  * 浏览器守护进程健康状态
  */
 type BrowserHealth = {
@@ -117,7 +110,7 @@ async function waitForState(path: string, options: EnsureBrowserDaemonOptions, c
         if (!owner || (!child && !isProcessAlive(owner))) {
             throw new Error("Browser daemon startup ended without publishing state");
         }
-        await sleep(POLL_MS);
+        await Bun.sleep(POLL_MS);
     }
     throw new Error("Timed out waiting for browser daemon");
 }
@@ -155,7 +148,7 @@ export async function browserDaemonStatus(options: BrowserDaemonLocation): Promi
         };
     }
     const status = await health(state);
-    if (!verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+    if (!verifyBrowserProcessIdentity(state.pid)) {
         removeBrowserState(paths.daemonFile, state);
         return {ok: true, running: false, slug: options.slug, staleRecovered: true};
     }
@@ -217,12 +210,12 @@ async function matchingDaemon(
     state: BrowserDaemonState | null,
     options: EnsureBrowserDaemonOptions,
 ): Promise<BrowserDaemonState | null> {
-    if (!state || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+    if (!state || !verifyBrowserProcessIdentity(state.pid)) {
         return null;
     }
     const status = await health(state);
     if (!status) {
-        if (!verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+        if (!verifyBrowserProcessIdentity(state.pid)) {
             return null;
         }
         throw new Error("Browser daemon is running but its health check failed");
@@ -403,7 +396,7 @@ export async function sendBrowserCommand(
  * @param signal 进程信号
  */
 function signalBrowserDaemon(state: BrowserDaemonState, signal: NodeJS.Signals): void {
-    if (state.pid === process.pid || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+    if (state.pid === process.pid || !verifyBrowserProcessIdentity(state.pid)) {
         return;
     }
     terminateBrowserProcess(state.pid, signal);
@@ -420,7 +413,7 @@ export async function stopBrowserDaemon(state: BrowserDaemonState, force = false
     }
     if (
         state.pid === process.pid
-        || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)
+        || !verifyBrowserProcessIdentity(state.pid)
     ) {
         throw new Error("Browser daemon process identity could not be verified");
     }
@@ -449,7 +442,7 @@ export async function stopBrowserDaemon(state: BrowserDaemonState, force = false
         } else {
             unhealthySince = null;
         }
-        await sleep(POLL_MS);
+        await Bun.sleep(POLL_MS);
     }
     if (force) {
         signalBrowserDaemon(state, "SIGKILL");
@@ -458,7 +451,7 @@ export async function stopBrowserDaemon(state: BrowserDaemonState, force = false
             if (!isProcessAlive(state.pid)) {
                 return;
             }
-            await sleep(POLL_MS);
+            await Bun.sleep(POLL_MS);
         }
     }
     throw new Error("Timed out waiting for browser daemon to stop");

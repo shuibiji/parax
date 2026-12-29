@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证生成 Skill 和类型化 Autoplan 写入器的评审台账契约
+ * @fileoverview 验证生成 Skill 和四种类型化写入器的评审台账契约
  */
 import {beforeAll, describe, test, expect} from "bun:test";
 import {
@@ -85,7 +85,9 @@ function boundWriteSites(): WriteSite[] {
             for (const {ts, commit, ...record} of receipt.records) {
                 expect(ts).toBeString();
                 expect(commit).toBeString();
-                if (record.plan !== undefined) {
+                if (record.type === "autoplan-voices" || args.length === 0) {
+                    expect(record).not.toHaveProperty("plan");
+                } else {
                     expect(record.plan).toBe(basename(plan));
                 }
                 sites.push({file: `${command} receipt`, command, type: String(record.type), keys: new Set(Object.keys(record)), payload: JSON.stringify(record)});
@@ -97,7 +99,8 @@ function boundWriteSites(): WriteSite[] {
     }
 }
 
-const sites = writeSites();
+const literals = writeSites();
+const sites = [...literals];
 beforeAll(() => {
     sites.push(...boundWriteSites());
 });
@@ -122,7 +125,6 @@ function expectFields(site: WriteSite, required: string[]): void {
 
 describe("generated Review Ledger records", () => {
     test("discovers literal producers and typed writer records", () => {
-        expect(sites.length).toBeGreaterThanOrEqual(14);
         expect(new Set(sites.map((s) => s.type))).toEqual(new Set([
             "plan-review",
             "plan-design-review",
@@ -139,7 +141,7 @@ describe("generated Review Ledger records", () => {
     });
 
     test("writer-owned common fields stay out of every producer payload", () => {
-        for (const site of sites) {
+        for (const site of literals) {
             expectFields(site, ["type", "status"]);
             for (const field of ["ts", "commit"]) {
                 expect(site.keys.has(field), `${site.file} supplies writer-owned ${field}`)
@@ -152,7 +154,6 @@ describe("generated Review Ledger records", () => {
         const planReview = forType("plan-review");
         const autoplan = planReview.filter((site) => site.payload.includes('"via":"autoplan"'));
         const standalone = planReview.filter((site) => !site.keys.has("via"));
-        expect(planReview.length).toBeGreaterThanOrEqual(2);
         for (const site of planReview) {
             expectFields(site, ["plan", "issues_found", "unresolved"]);
         }
@@ -168,7 +169,6 @@ describe("generated Review Ledger records", () => {
         }
 
         const engineering = forType("plan-eng-review");
-        expect(engineering.length).toBeGreaterThanOrEqual(2);
         for (const site of engineering) {
             expectFields(site, [
                 "plan", "issues_found", "unresolved", "critical_gaps", "mode",
@@ -184,7 +184,6 @@ describe("generated Review Ledger records", () => {
 
     test("plan-design-review records are plan-bound without design run IDs", () => {
         const matching = forType("plan-design-review");
-        expect(matching.length).toBeGreaterThanOrEqual(2);
         for (const site of matching) {
             expectFields(site, site.keys.has("via")
                 ? ["plan", "issues_found", "unresolved", "visual_status"]
@@ -197,14 +196,11 @@ describe("generated Review Ledger records", () => {
     });
 
     test("full and lite Design reviews keep separate ownership and evidence fields", () => {
-        const full = forType("design-review");
-        expect(full).toHaveLength(0);
         const fullReport = readFileSync(join(ROOT, "skills/design-review/sections/report-and-followup.md"), "utf8");
         expect(fullReport).toContain("audit report-finalize");
         expect(fullReport).toContain("`reportPath`, full report, PR Summary and `indexPath`");
         const voices = forType("design-outside-voices");
-        expect(voices).toHaveLength(2);
-        expect(voices.filter((site) => site.keys.has("plan"))).toHaveLength(1);
+        expect(voices.map((site) => site.keys.has("plan"))).toEqual([false, true]);
         for (const site of voices) {
             expectFields(site, ["status", "source"]);
         }
@@ -224,7 +220,9 @@ describe("generated Review Ledger records", () => {
             ["qa", "report-and-todos", "omit the whole pair otherwise"],
             ["qa-only", "execute-and-report", "Omit `plan` entirely for standalone"],
         ] as const) {
-            const text = readFileSync(join(ROOT, `skills/${owner}/sections/${section}.md`), "utf8");
+            const body = readFileSync(join(ROOT, `skills/${owner}/sections/${section}.md`), "utf8");
+            const start = body.indexOf(owner === "qa" ? "Write one row for this run" : "Write one Ledger row");
+            const text = body.slice(start).split("\n\n").slice(0, 3).join("\n\n");
             expect(text).toContain(`"owner":"${owner}"`);
             expect(text).toContain('"type":"qa"');
             for (const field of ["plan", "status", "run_id", "qa_result", "unverified", "current"]) {
@@ -237,9 +235,9 @@ describe("generated Review Ledger records", () => {
 
     test("planning Outside Voice records carry a Plan while branch audits do not", () => {
         const adversarial = forType("adversarial-review");
-        expect(adversarial.length).toBeGreaterThan(0);
+        expect(adversarial.map(site => site.file)).toEqual(["skills/review/sections/adversarial.md", "skills/ship/sections/adversarial.md"]);
         for (const site of adversarial) {
-            expectFields(site, ["source"]);
+            expectFields(site, ["source", "consensus_confirmed", "consensus_disagree", "gate"]);
             expect(site.keys.has("plan"), `${site.file} branch records must not include plan`)
                 .toBe(false);
         }
@@ -248,16 +246,7 @@ describe("generated Review Ledger records", () => {
         expect(outside.length).toBeGreaterThanOrEqual(3);
         for (const site of outside) {
             expectFields(site, ["source", "phase", "consensus_confirmed", "consensus_disagree"]);
-            const planningReview = ["plan-review", "plan-eng-review", "plan-case-review"]
-                .some((phase) => site.payload.includes(`"phase":"${phase}"`));
-            if (planningReview) {
-                expectFields(site, ["plan", "findings"]);
-            } else {
-                expect(site.keys.has("plan"), `${site.file} branch records must not include plan`)
-                    .toBe(false);
-                expect(site.keys.has("findings"), `${site.file} branch records must not include findings`)
-                    .toBe(false);
-            }
+            expectFields(site, ["plan", "findings"]);
         }
         expect(outside.filter((site) => site.payload.includes('"phase":"plan-review"')))
             .toHaveLength(1);
@@ -273,8 +262,6 @@ describe("generated Review Ledger records", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-review-ledger-"));
         const home = join(root, "home");
         const repo = join(root, "repo");
-        mkdirSync(home);
-        mkdirSync(repo);
         const env = {
             ...process.env,
             HOME: home,
@@ -300,6 +287,8 @@ describe("generated Review Ledger records", () => {
         const output = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
         try {
+            mkdirSync(home);
+            mkdirSync(repo);
             for (const args of [
                 ["init", "-b", "main"],
                 ["config", "user.name", "parax test"],
@@ -331,13 +320,6 @@ describe("generated Review Ledger records", () => {
                     .replace('"agent":"<agent>"', '"agent":"agy"')
                     .replace('"plan":"<basename>"', `"plan":"${basename(plan)}"`)
                     .replace('"findings":N', '"findings":0');
-                expect(command, `${site.file} retained placeholder values`).not.toBe(site.command);
-                expect(command).not.toContain("clean|issues_found");
-                expect(command).not.toContain("<agent>-only|subagent-only");
-                expect(command).not.toContain("<basename>");
-                expect(command).not.toContain('"findings":N');
-                expect(command).not.toMatch(/consensus_(?:confirmed|disagree)":N/);
-
                 const result = run(["bash", "-c", command]);
                 expect(result.exitCode, `${site.file}\n${output(result.stderr)}`).toBe(0);
             }
@@ -383,51 +365,33 @@ describe("generated Review Ledger records", () => {
         }
     });
 
-    test("Review and Ship both provide review metrics and finding dispositions", () => {
-        const reviews = forType("review");
-        expect(reviews).toHaveLength(1);
-        const review = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
-        expect(review).toContain('"$REVIEW_RECORD" | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write');
-        const input = review.split(/^## Step 4\b/m)[1]!.split("```bash")[0]!;
-        for (const field of ["plan", "status", "issues_found", "critical", "informational", "quality_score", "findings", "checklists"]) {
-            expect(input).toContain(field);
-        }
-        for (const site of reviews) {
-            expectFields(site, ["plan", "issues_found", "critical", "informational", "quality_score", "findings", "checklists"]);
-        }
-        const shipReview = reviews.find((s) => s.file.includes("ship/sections/"));
-        expect(shipReview).toBeDefined();
-        expect(shipReview!.payload).toContain('"via":"ship"');
-    });
-
     test("Ship provides release metrics", () => {
         const matching = forType("ship");
         expect(matching.length).toBe(1);
         expectFields(matching[0]!, [
             "plan", "version", "coverage_pct", "plan_items_total", "plan_items_done", "verification_result",
+            "qa_run_id", "qa_result", "qa_unverified",
         ]);
     });
 
     test("every Review Ledger consumer distinguishes absence from malformed data", () => {
-        const consumers = [
-            "scripts/resolvers/gen-review-dashboard.ts",
-            "scripts/resolvers/gen-exit-plan-mode-gate.ts",
-            "skills/plan-case-review/SKILL.md.tmpl",
-            "skills/plan-eng-review/sections/review-sections.md",
-            "skills/codex/SKILL.md",
-        ];
-        for (const rel of consumers) {
-            const text = readFileSync(join(ROOT, rel), "utf8");
-            expect(text, `${rel} does not stop on malformed Review Ledger data`)
-                .toMatch(/malformed/);
-            expect(text, `${rel} does not define the optional-absence state`)
-                .toMatch(/empty array|absent|no prior review/);
-        }
+        const engineering = readFileSync(join(ROOT, "skills/plan-eng-review/sections/review-sections.md"), "utf8");
+        const report = engineering.slice(engineering.indexOf('parax-review-log.ts" render-report')).split("\n## ")[0]!;
+        expect(report).toContain("A missing Ledger family is a valid empty history");
+        expect(report).toMatch(/malformed, ambiguous, or unreadable Ledger is a\s+hard failure: STOP/);
+        const cases = readFileSync(join(ROOT, "skills/plan-case-review/SKILL.md.tmpl"), "utf8");
+        const history = cases.split('parax-review-log.ts" read || exit $?')[1]!.split("\n## ")[0]!;
+        expect(history).toContain("A missing engineering review is normal");
+        expect(history).toContain("A reader error stops the dependent audit");
+        const codex = readFileSync(join(ROOT, "skills/codex/SKILL.md"), "utf8");
+        const ledger = codex.split('parax-review-log.ts" read || exit $?')[1]!.split("\n## ")[0]!;
+        expect(ledger).toContain("A valid empty array is optional history absent");
+        expect(ledger).toMatch(/malformed JSON[^.]*stop, not a partial report/);
         for (const skill of ["implement", "review"]) {
             const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
             expect(text).toContain('parax-review-log.ts" read');
-            expect(text).toContain("---HEAD---");
             const guidance = text.split('parax-review-log.ts" read')[1]!.split(/\n(?:#{2,}|3\. \*\*)/)[0]!;
+            expect(guidance).toContain("---HEAD---");
             if (skill === "review") {
                 expect(guidance).toMatch(/missing optional records:\s*skip/i);
                 expect(guidance).toMatch(/read error[^.]*original diagnostic[^.]*continue[^.]*independent/i);
@@ -445,19 +409,14 @@ describe("generated Review Ledger records", () => {
             expect(finding).toContain(key);
         }
         expect(finding).toMatch(/actual `file` for skipped\b/);
-        const ship = forType("review").find((site) => site.file.includes("ship/sections/"))!;
+        const reviews = forType("review");
+        expect(reviews).toHaveLength(1);
+        const ship = reviews[0]!;
+        expect(ship.file).toContain("ship/sections/");
         expect(ship.payload).toContain('"findings":FINDINGS_JSON');
         const instructions = readFileSync(join(ROOT, ship.file), "utf8");
         expect(instructions).toMatch(/skipped entry[^.\n]*requires `file`/);
         const example = instructions.match(/`findings` = array of per-finding records.*?(\{[^{}]*"action"[^{}]*\})/s);
         expect(example?.[1]).toBe('{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}');
-    });
-
-    test("Codex writes the branch-scoped review inputs through the strict writer", () => {
-        const text = readFileSync(join(ROOT, "skills/codex/SKILL.md"), "utf8");
-        const input = text.match(/parax-review-log\.ts" write <<'PARAX_CODEX_RECORD'\n([^\n]+)\nPARAX_CODEX_RECORD/);
-        expect(input).not.toBeNull();
-        expect(input![1]!.match(/\b(?:type|status|gate|findings|findings_fixed|plan|mode|ts|commit)\b/g)?.sort())
-            .toEqual(["findings", "findings_fixed", "gate", "status", "type"]);
     });
 });

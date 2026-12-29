@@ -8,7 +8,6 @@ import {existsSync} from "node:fs";
  * ParaX 创建的 Xvfb 进程句柄
  */
 export interface BrowserXvfbHandle {
-    pid: number;
     display: string;
     close(): Promise<void>;
 }
@@ -32,13 +31,14 @@ export function shouldSpawnBrowserXvfb(options: {
 /**
  * 检查 X 显示器编号是否空闲
  * @param display 显示器编号
+ * @param xdpyinfo 显示探测工具路径
  * @returns 显示器编号是否空闲
  */
-function displayIsFree(display: number): boolean {
-    if (!Bun.which("xdpyinfo")) {
+function displayIsFree(display: number, xdpyinfo: string | null): boolean {
+    if (!xdpyinfo) {
         return !existsSync(`/tmp/.X11-unix/X${display}`) && !existsSync(`/tmp/.X${display}-lock`);
     }
-    const result = Bun.spawnSync(["xdpyinfo", "-display", `:${display}`], {
+    const result = Bun.spawnSync([xdpyinfo, "-display", `:${display}`], {
         stdout: "ignore",
         stderr: "ignore",
         timeout: 2_000,
@@ -48,11 +48,12 @@ function displayIsFree(display: number): boolean {
 
 /**
  * 查找可用的 X 显示器编号
+ * @param xdpyinfo 显示探测工具路径
  * @returns 可用编号或空值
  */
-function findFreeDisplay(): number | null {
+function findFreeDisplay(xdpyinfo: string | null): number | null {
     for (let display = 99; display <= 120; display++) {
-        if (displayIsFree(display)) {
+        if (displayIsFree(display, xdpyinfo)) {
             return display;
         }
     }
@@ -64,7 +65,8 @@ function findFreeDisplay(): number | null {
  * @returns 可核对所有权并关闭的 Xvfb 句柄
  */
 export async function spawnBrowserXvfb(): Promise<BrowserXvfbHandle> {
-    const displayNumber = findFreeDisplay();
+    const xdpyinfo = Bun.which("xdpyinfo");
+    const displayNumber = findFreeDisplay(xdpyinfo);
     if (displayNumber === null) {
         throw new Error("No free X display in range :99-:120");
     }
@@ -83,7 +85,7 @@ export async function spawnBrowserXvfb(): Promise<BrowserXvfbHandle> {
         if (child.exitCode !== null) {
             throw new Error(`Xvfb on ${display} exited during startup with code ${child.exitCode}`);
         }
-        if (Bun.which("xdpyinfo") ? !displayIsFree(displayNumber) : existsSync(`/tmp/.X11-unix/X${displayNumber}`)) {
+        if (xdpyinfo ? !displayIsFree(displayNumber, xdpyinfo) : existsSync(`/tmp/.X11-unix/X${displayNumber}`)) {
             ready = true;
             break;
         }
@@ -98,7 +100,6 @@ export async function spawnBrowserXvfb(): Promise<BrowserXvfbHandle> {
     }
 
     return {
-        pid: child.pid,
         display,
         /**
          * 关闭自有显示进程并等待退出
