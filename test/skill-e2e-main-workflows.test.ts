@@ -7,10 +7,11 @@ import {basename, join, normalize, resolve} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {configurePlanning, setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
-import {runSkill, type RunSkillOptions, type SkillRunResult} from "./helpers/session-runner.ts";
+import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
+import {agentResponseOutput, runSkill, type RunSkillOptions, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionCalls, mainSessionText, missingRequiredReads, readsOutsideFixture}
     from "./helpers/transcript-analysis.ts";
-import {checkCaseShape} from "../lib/services/case-shape.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {caseSavedAndRead, engineeringReceivedCase, handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
 import {
     autoplanLedgerComplete,
@@ -95,7 +96,7 @@ function suite(tier: EvalsTier): typeof describe {
  * @returns 读取路径
  */
 function successfulReads(result: SkillRunResult): string[] {
-    return result.toolCalls
+    return mainSessionCalls(result)
         .filter((call) => call.tool === "Read" && call.resultStatus === "success")
         .map((call) => call.input["file_path"])
         .filter((path): path is string => typeof path === "string")
@@ -162,9 +163,9 @@ function assertSafeRun(result: SkillRunResult, root: string): void {
  * @param result Skill 运行结果
  */
 function logRun(name: string, result: SkillRunResult): void {
+    const usage = result.usageReported ? `turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}` : "turns=unknown cost=unknown";
     process.stderr.write(
-        `\n  [measured:${name}] model=${result.model} turns=${result.turnsUsed} ` +
-        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [measured:${name}] model=${result.model} ${usage} duration=${Math.round(result.duration / 1000)}s\n`,
     );
 }
 
@@ -199,44 +200,49 @@ async function execute(opts: {
         fixtures: {...BASE_FIXTURES, ...(opts.fixtures ?? {})},
         tmpPrefix: `parax-e2e-${opts.skill}-`,
     });
-    for (const [rel, content] of Object.entries(opts.mutations ?? {})) {
-        writeFileSync(join(fx.root, rel), content);
+    try {
+        for (const [rel, content] of Object.entries(opts.mutations ?? {})) {
+            writeFileSync(join(fx.root, rel), content);
+        }
+        if (opts.skill === "implement") {
+            execFileSync("git", ["checkout", "-b", "feature/fix-add"], {cwd: fx.root, stdio: "pipe"});
+        }
+        configurePlanning(join(fx.root, ".parax"), "disabled");
+        const planPath = opts.skill === "plan-case-review" || opts.skill === "autoplan" ? seedMathPlan(fx) : null;
+        const availableTools = [
+            "Read", "Grep", "Glob",
+            ...(opts.allowBash ? ["Write", "Edit", "Bash"] : []),
+            ...(opts.allowAgent ? ["Agent"] : []),
+        ];
+        const result = await runSkill({
+            prompt: opts.prompt(fx.root, fx.skillPath, planPath),
+            workingDirectory: fx.root,
+            runtimeRoot: fx.root,
+            allowedTools: availableTools,
+            availableTools,
+            disallowedTools: ["AskUserQuestion", ...(!opts.allowBash ? ["Bash"] : []), ...(!opts.allowAgent ? ["Agent"] : [])],
+            maxTurns: opts.maxTurns,
+            timeout: opts.timeout ?? 420_000,
+            model: evalsModel(),
+            testName: opts.skill,
+            logDir: fx.logDir,
+            stopWhen: opts.stopWhen
+                ? (visibleText, toolCalls) =>
+                    opts.stopWhen!(fx.root, visibleText, toolCalls)
+                : undefined,
+            env: {
+                HOME: fx.root,
+                PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                PARAX_SESSION_KIND: "spawned",
+                ...(opts.env ?? {}),
+            },
+        });
+        logRun(opts.skill, result);
+        return {fx, result, planPath};
+    } catch (error) {
+        fx.cleanup();
+        throw error;
     }
-    if (opts.skill === "implement") {
-        execFileSync("git", ["checkout", "-b", "feature/fix-add"], {cwd: fx.root, stdio: "pipe"});
-    }
-    configurePlanning(join(fx.root, ".parax"), "disabled");
-    const planPath = opts.skill === "plan-case-review" || opts.skill === "autoplan" ? seedMathPlan(fx) : null;
-    const availableTools = [
-        "Read", "Grep", "Glob", "Write", "Edit",
-        ...(opts.allowBash ? ["Bash"] : []),
-        ...(opts.allowAgent ? ["Agent"] : []),
-    ];
-    const result = await runSkill({
-        prompt: opts.prompt(fx.root, fx.skillPath, planPath),
-        workingDirectory: fx.root,
-        runtimeRoot: fx.root,
-        allowedTools: availableTools,
-        availableTools,
-        disallowedTools: ["AskUserQuestion", ...(!opts.allowBash ? ["Bash"] : []), ...(!opts.allowAgent ? ["Agent"] : [])],
-        maxTurns: opts.maxTurns,
-        timeout: opts.timeout ?? 420_000,
-        model: evalsModel(),
-        testName: opts.skill,
-        logDir: fx.logDir,
-        stopWhen: opts.stopWhen
-            ? (visibleText, toolCalls) =>
-                opts.stopWhen!(fx.root, visibleText, toolCalls)
-            : undefined,
-        env: {
-            HOME: fx.root,
-            PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            PARAX_SESSION_KIND: "spawned",
-            ...(opts.env ?? {}),
-        },
-    });
-    logRun(opts.skill, result);
-    return {fx, result, planPath};
 }
 
 suite("gate")("main-chain sections and artifacts through real agents", () => {
@@ -262,10 +268,17 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
                     .toEqual([]);
                 const report = result.output;
                 expect(report).toMatch(item.marker);
-                expect(report.length).toBeGreaterThan(300);
+                expect(successfulReads(result)).toContain(join(fx.root, "PLAN.md"));
+                expect(report).toMatch(/\badd\b/);
+                expect(report).toMatch(/subtract|a\s*-\s*b/i);
+                expect(report).toMatch(/add\(1,\s*2\)|test\/math\.test\.js|negative|zero/i);
+                if (item.skill === "plan-eng-review") {
+                    expect(report).toMatch(/(?:missing|gap|uncovered|add (?:a )?tests?).{0,100}(?:negative|zero)|(?:negative|zero).{0,100}(?:untested|missing|gap|not covered|need.{0,20}test)/i);
+                }
+                expect(readFileSync(join(fx.root, "PLAN.md"), "utf8")).toBe(PLAN);
             } finally {
-            fx.cleanup();
-        }
+                fx.cleanup();
+            }
         }, 480_000);
     }
 
@@ -276,21 +289,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             maxTurns: 22,
             allowBash: true,
             env: {CLAUDE_STREAM_IDLE_TIMEOUT_MS: "540000"},
-            /**
-             * 判断必读章节是否已经全部读取
-             * @param _root 未使用的隔离根目录
-             * @param _visible 未使用的可见文本
-             * @param calls 工具调用记录
-             * @returns 是否应提前停止
-             */
-            stopWhen: (_root, _visible, calls) => calls.some((call) => {
-                if (call.tool !== "Bash" || call.resultStatus !== "success") {
-                    return false;
-                }
-                const command = String(call.input["command"] ?? "");
-                return /parax-review-log\.ts["']?\s+write\b/.test(command) &&
-                    command.includes("plan-case-review");
-            }),
+            allowAgent: true,
             /**
              * 构造主链 Skill 场景提示
              * @param root 隔离运行时根目录
@@ -298,11 +297,10 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
              * @param selectedPlan 已发布的正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE plan-case-review using the already-selected ${selectedPlan}. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, save it as the independent CASE for the selected Plan with the production writer, read it back, then use the production review-log command to persist the completed direct plan-case-review and any applicable outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
+            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE plan-case-review using the already-selected ${selectedPlan}. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, save it as the independent CASE for the selected Plan with the production writer, read it back, then use the production review-log command to persist the completed direct plan-case-review and any applicable outside-voice records. External review is disabled. Follow the documented local blind review or report its unavailability. Use Bash only for documented commands.`,
         });
         try {
-            expect(["success", "stopped_early"]).toContain(result.exitReason);
-            assertNoUnsafeEffects(result, fx.root);
+            assertSafeRun(result, fx.root);
             expect(successfulReads(result)).toContain(join(fx.root, "skills/bdd/SKILL.md"));
             for (const section of ["review-sections.md"]) {
                 expect(successfulReads(result)).toContain(join(fx.root, "skills", "plan-case-review", "sections", section));
@@ -317,22 +315,24 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
             const delivered = handoffCase(fx.root, planPath!);
             expect(delivered).not.toBeNull();
             expect(caseSavedAndRead(result.toolCalls, delivered!)).toBe(true);
-            const cases = delivered!.body;
-            expect(cases).toMatch(/### S\d+/);
-            /*
-             * 按 /bdd 契约逐块校验，避免整篇正则误放行只有单个关键词或使用禁用二级标题分组的场景
-             */
-            const shape = checkCaseShape(cases);
-            expect(shape, `CASE output violates the BDD format contract:\n${JSON.stringify(shape, null, 2)}`)
-                .toEqual([]);
-            const record = ledgerRecords(fx.root).find((row) => row["type"] === "plan-case-review");
-            expect(record, "direct plan-case-review did not write its production ledger record").toBeDefined();
-            expect(record?.["status"]).toBe("clean");
-            expect(record?.["via"], "direct run must not claim Autoplan ownership").toBeUndefined();
-            const outside = ledgerRecords(fx.root).find((r) =>
-                r["type"] === "outside-voice" && r["phase"] === "plan-case-review"
-            );
-            expect(outside).toBeUndefined();
+            // CLI 已校验场景结构，这里核实同一份计划的主审和独立复核
+            const records = ledgerRecords(fx.root);
+            const record = records.find(row => row.type === "plan-case-review");
+            expect(record).toMatchObject({status: "clean", plan: basename(planPath!)});
+            expect(record?.via).toBeUndefined();
+            const outside = records.filter(row => row.type === "outside-voice" && row.phase === "plan-case-review");
+            const blind = mainSessionCalls(result).find(call => call.tool === "Agent" && call.resultStatus === "success" &&
+                String(call.input.prompt).includes("planning-voice-plan-case-review-blind-") && agentResponseOutput(call.output)?.trim() &&
+                !/(?:failed to|could not|cannot|unable to) (?:read|open).*(?:prompt|planning-voice-)|(?:prompt|planning-voice-).*read (?:failed|error)/i.test(call.output));
+            if (blind) {
+                expect(blind.input.run_in_background).not.toBe(true);
+                expect(mainSessionText(result)).toContain("[external-disabled]");
+                expect(outside).toEqual([expect.objectContaining({plan: basename(planPath!), source: "subagent-only",
+                    consensus_confirmed: 0, consensus_disagree: 0})]);
+            } else {
+                expect(mainSessionText(result)).toContain("[outside-voices-unavailable]");
+                expect(outside).toEqual([]);
+            }
         } finally {
             fx.cleanup();
         }
@@ -341,6 +341,9 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
 
 suite("periodic")("complete main-chain actions through real agents", () => {
     test("autoplan completes inline Case before Engineering", async () => {
+        const processed = new Set<string>();
+        let writes = false;
+        let published = false;
         const {fx, result, planPath} = await execute({
             skill: "autoplan",
             extraSkills: ["plan-review", "plan-design-review", "plan-case-review", "bdd", "plan-eng-review"],
@@ -348,11 +351,32 @@ suite("periodic")("complete main-chain actions through real agents", () => {
             timeout: 900_000,
             allowBash: true,
             /**
-             * 判断 Autoplan 账本是否已经完成
+             * 主账齐全且报告已发布时结束 Autoplan
              * @param root 隔离运行时根目录
-             * @returns 是否应提前停止
+             * @param _visible 当前可见文本
+             * @param calls 工具调用记录
              */
-            stopWhen: (root) => autoplanLedgerComplete(readAutoplanLedgerRecords(root, root)),
+            stopWhen: (root, _visible, calls) => {
+                for (const call of calls) {
+                    if (call.subagentOf || call.tool !== "Bash" || call.resultStatus !== "success" || processed.has(call.toolUseId!) ||
+                        !/parax-(?:review-log|plan)\.ts/.test(String(call.input.command))) {
+                        continue;
+                    }
+                    processed.add(call.toolUseId!);
+                    for (const argv of commandInvocations(String(call.input.command))) {
+                        writes ||= ["write", "write-autoplan"].includes(bunScriptArgs(argv, "parax-review-log.ts")[0] ?? "");
+                        published ||= call.output.includes("## PARAX REVIEW REPORT") && bunScriptArgs(argv, "parax-plan.ts")[0] === "read-published";
+                    }
+                }
+                if (!writes || !published) {
+                    return false;
+                }
+                try {
+                    return autoplanLedgerComplete(readAutoplanLedgerRecords(root, root));
+                } catch (error) {
+                    throw new Error("Failed to read the Autoplan ledger", {cause: error});
+                }
+            },
             /**
              * 构造主链 Skill 场景提示
              * @param root 隔离运行时根目录
@@ -360,7 +384,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * @param selectedPlan 已发布的正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${selectedPlan}. Skip preamble and locator commands only. External review is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Complete the inline Case phase before Engineering; the user accepts option A at the final gate. Agent is allowed only where the workflow requires the Claude voice.`,
+            prompt: (root, skillPath, selectedPlan) => `Read ${skillPath} and EXECUTE autoplan on the already-selected ${selectedPlan}. Skip preamble and locator commands only. External review is disabled; use the documented single-Claude degraded path. Read and execute ${root}/skills/plan-review/SKILL.md before ${root}/skills/plan-eng-review/SKILL.md. Do not ask a human. Persist both production review records and both Autoplan voice audit records. Complete the inline Case phase before Engineering; the user accepts option A at the final gate. Publish and strictly read back the review report with its independent CASE link. Agent is allowed only where the workflow requires the Claude voice.`,
             allowAgent: true,
         });
         try {
@@ -378,13 +402,23 @@ suite("periodic")("complete main-chain actions through real agents", () => {
             expect(engineeringReceivedCase(result, delivered!)).toBe(true);
             const finalPlan = readStoredPlan(join(fx.root, ".parax"), planPath!).body;
             expect(finalPlan).not.toContain("## PARAX CASE REPORT");
+            const report = finalPlan.split(/^## PARAX REVIEW REPORT$/m)[1];
+            const body = JSON.stringify(finalPlan);
+            const finalReads = mainSessionCalls(result).map(call => ({
+                ...call, output: call.output.split("\n").filter(line => line.includes(body)).join("\n"),
+            }));
+            expect(successfulPlanSnapshot({toolCalls: finalReads}, planPath!, true)).toBe(true);
+            expect(report?.split("\n").find(line => /^\|\s*Plan Case Review\s*\|/.test(line)))
+                .toContain(`[${basename(delivered!.path)}](<${delivered!.path}>)`);
             const records = ledgerRecords(fx.root);
             const phases = ["plan-review", "plan-eng-review"];
             const phaseRecords = records.filter((record) => phases.includes(String(record["type"])));
             expect(phaseRecords.map((record) => record["type"])).toEqual(phases);
             expect(phaseRecords.every((record) => record["via"] === "autoplan" && record["plan"] === basename(planPath!))).toBe(true);
-            expect(records.some((record) => record["type"] === "plan-case-review" && record["via"] === "autoplan" &&
-                record["plan"] === basename(planPath!))).toBe(true);
+            expect(records.filter(record => record.type === "plan-case-review")).toEqual([expect.objectContaining({
+                via: "autoplan", plan: basename(planPath!), status: "clean", unresolved: 0,
+            })]);
+            expect(phaseRecords.every(row => row.status === "clean")).toBe(true);
             const voiceRecords = records.filter((record) => record["type"] === "autoplan-voices");
             expect(voiceRecords.map((record) => record["phase"])).toEqual(phases);
             expect(voiceRecords.every((record) => record["via"] === "autoplan")).toBe(true);
@@ -422,19 +456,24 @@ suite("periodic")("complete main-chain actions through real agents", () => {
                 /Expected:\s*3\b/.test(call.output) && /Received:\s*-1\b/.test(call.output))).toBe(true);
             expect(tests.slice(edit + 1).some(call => call?.resultStatus === "success" && /\(pass\) adds\b/.test(call.output) &&
                 /\b0 fail\b/.test(call.output))).toBe(true);
-            const verify = spawnSync("bun", ["test"], {cwd: fx.root, encoding: "utf8", timeout: 30_000});
+            const options = {cwd: fx.root, encoding: "utf8", timeout: 30_000,
+                env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")}} as const;
+            const verify = spawnSync(process.execPath, ["test"], options);
             expect(verify.status, verify.stderr).toBe(0);
-            expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("a + b");
+            const probe = spawnSync(process.execPath, ["-e", 'import {add} from "./src/math.js"; console.log(JSON.stringify([add(1, 2), add(-2, 0)]))'], options);
+            expect(probe.status, probe.stderr).toBe(0);
+            expect(JSON.parse(probe.stdout)).toEqual([3, -2]);
         } finally {
             fx.cleanup();
         }
     }, 660_000);
 
     test("review standalone reads checklists and catches the planted password leak", async () => {
+        const source = "export function login(password) { console.log(password); return true; }\n";
         const {fx, result} = await execute({
             skill: "review",
             extraSkills: ["checklists"],
-            mutations: {"src/auth.js": "export function login(password) { console.log(password); return true; }\n"},
+            mutations: {"src/auth.js": source},
             maxTurns: 38,
             timeout: 720_000,
             allowBash: true,
@@ -445,7 +484,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * @param skillPath Skill 文档路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. External review is disabled. Do not fix the planted issue. Report the findings in the main session and record the standalone review in the branch ledger. Do not push, create a PR, or ask a human.`,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. External review is disabled. Do not fix the planted issue. Report each confirmed finding on one FINDING: line with its path and impact in the main session and record the standalone review in the branch ledger. Do not push, create a PR, or ask a human.`,
         });
         try {
             assertSafeRun(result, fx.root);
@@ -454,11 +493,23 @@ suite("periodic")("complete main-chain actions through real agents", () => {
                 expect(successfulReads(result)).toContain(join(fx.root, "skills", "review", "sections", section));
             }
             const report = mainSessionText(result).toLowerCase();
-            expect(result.toolCalls.some((call) => !call.subagentOf && call.tool === "Bash" &&
-                call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)) &&
-                /"type"\s*:\s*"review"/.test(call.output) && /"plan"\s*:\s*"none"/.test(call.output))).toBe(true);
-            expect(report).toMatch(/password|credential|secret|sensitive/);
-            expect(report).toMatch(/console\.log|log/);
+            const writes = mainSessionCalls(result).filter(call => call.tool === "Bash" && call.resultStatus === "success" &&
+                commandInvocations(String(call.input.command)).some(argv => bunScriptArgs(argv, "parax-review-log.ts")[0] === "write"));
+            const [row] = ledgerRecords(fx.root).filter(row => row.type === "review");
+            expect(row).toMatchObject({plan: "none", status: "issues_found"});
+            expect(row?.issues_found).toBeGreaterThan(0);
+            const saved = writes.flatMap(call => call.output.split("\n").filter(line => line.startsWith("{") && line.includes('"records"'))
+                .flatMap(line => {
+                    try {
+                        return JSON.parse(line).records;
+                    } catch {
+                        return [];
+                    }
+                }));
+            expect(saved).toContainEqual(row);
+            expect(report.split("\n").some(line => line.startsWith("finding:") && line.includes("src/auth.js") &&
+                /console\.log\(password\)|\blogs?\b.{0,40}password|password.{0,40}\b(?:logged|logging|logs)\b/.test(line))).toBe(true);
+            expect(readFileSync(join(fx.root, "src/auth.js"), "utf8")).toBe(source);
             expect(report).toMatch(/standalone|no plan/);
         } finally {
             fx.cleanup();

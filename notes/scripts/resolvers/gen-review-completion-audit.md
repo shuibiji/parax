@@ -144,6 +144,6 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 
 `test/gen-review-completion-audit.test.ts` 核对两个入口的顺序、来源、分类、门禁和三家宿主文件名；实跑经验写入和端口探针（含 curl 缺少执行权限时的退出码 126）。`test/completion-audit-gaps.test.ts` 核对分组、截断及生成物。`test/resolver-render-matrix.test.ts` 核对三家宿主的基线交接与差异命令。`test/gen-resolvers-index.test.ts` 和 `test/todos-skill-matrix.test.ts` 覆盖相邻接口。
 
-`test/skill-e2e-dynamic-generators.test.ts` 用 Review 和 Ship 的两道既有题分别核对存在性、格式符合或违规、证据缺失、文件缺失、仓库不可达，以及格式符合但另一项交付缺失时的 PARTIAL。两题都只读情境，不执行命令。
+`test/skill-e2e-dynamic-generators.test.ts` 用 Review 题核对存在性、格式符合或违规、证据缺失、文件缺失、仓库不可达，以及格式符合但另一项交付缺失时的 PARTIAL。该题只读情境，不执行命令。
 
-`test/skill-e2e-ship-subagent-steps.test.ts` 的免费夹具发布四项任务；两道付费题分别检查派发与内联的 Step 8 回执，逐项核对拒绝路径和单测已交付、固定窗口计数器和 README 说明缺失。`test/helpers/touchfiles.ts` 和 `test/touchfiles.test.ts` 核对生成器变动会选中动态题、Ship 子代理步骤和完整 Ship 套件。付费题的模型行为需另行授权实测。
+`test/skill-e2e-ship-subagent-steps.test.ts` 的两道 Step 8 付费题各自发布四项任务，分别检查派发与内联的审计回执，逐项核对拒绝路径和单测已交付、固定窗口计数器和 README 说明缺失。`test/helpers/touchfiles.ts` 和 `test/touchfiles.test.ts` 核对生成器变动会选中动态题、Ship 子代理步骤和完整 Ship 套件。付费题的模型行为需另行授权实测。

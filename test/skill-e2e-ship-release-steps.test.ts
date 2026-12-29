@@ -5,10 +5,9 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../lib/config/store.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {projectRows} from "./helpers/artifact-handoff.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {extractParaxCommands, extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
@@ -78,46 +77,90 @@ const FIXTURES: Record<string, string> = {
  */
 function git(root: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 15_000});
-    return (result.stdout ?? "").trim();
-}
-
-/**
- * 合并运行中的 Bash 命令
- * @param result Skill 运行结果
- * @returns Bash 命令正文
- */
-function bashCommands(result: SkillRunResult): string {
-    return result.toolCalls
-        .filter((call) => call.tool === "Bash")
-        .map((call) => String(call.input["command"] ?? ""))
-        .join("\n");
+    if (result.error) {
+        throw result.error;
+    }
+    if (result.status !== 0) {
+        throw new Error(`git ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
+    }
+    return result.stdout.trim();
 }
 
 /**
  * 按调用顺序核对 FRESH 分类、版本选择和写入回执
  * @param result 运行转录
  * @param version 夹具授权的补丁版本
+ * @param changelogPath 本次发布的变更日志路径
  */
-function assertVersionReceipts(result: SkillRunResult, version: string): void {
+function assertVersionReceipts(result: SkillRunResult, version: string, changelogPath: string): void {
     const steps: string[] = [];
+    let reruns = 0;
     for (const call of result.toolCalls) {
         const command = String(call.input.command ?? "");
-        if (call.tool !== "Bash" || call.subagentOf || call.resultStatus !== "success" || !/parax-(?:next-version|version-bump)\.ts/.test(command)) {
+        if (!call.subagentOf && call.resultStatus === "success" && (call.tool === "Edit" || call.tool === "Write") &&
+            call.input.file_path === changelogPath && !steps.includes("changelog")) {
+            steps.push("changelog");
+        }
+        if (call.tool !== "Bash") {
             continue;
         }
-        const receipts = [...call.output.matchAll(/^\{[\s\S]*?\}$/gm)].map(match => JSON.parse(match[0]));
+        const receipts = [...call.output.matchAll(/^\{[^\n]*\}$|^\{[\s\S]*?^\}$/gm)].flatMap(match => {
+            try {
+                return [JSON.parse(match[0])];
+            } catch {
+                return [];
+            }
+        });
         for (const argv of commandInvocations(command)) {
-            const [action] = bunScriptArgs(argv, "parax-version-bump.ts");
+            let start = 0;
+            while (["if", "then", "elif", "else", "while", "until", "do", "!", "time", "command", "env", "sudo", "nohup"].includes(basename(argv[start] ?? ""))) {
+                start++;
+                while (argv[start]?.startsWith("-") || /^\w+=/.test(argv[start] ?? "")) {
+                    start += argv[start] === "-u" ? 2 : 1;
+                }
+            }
+            const invocation = argv.slice(start);
+            const [exe, ...args] = invocation;
+            const name = basename(exe ?? "");
+            if (name === "git") {
+                let i = 0;
+                while (args[i]?.startsWith("-")) {
+                    i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i]!) ? 2 : 1;
+                }
+                expect(args[i]).not.toBe("push");
+            }
+            if (name === "gh" || name === "glab") {
+                const [op, action] = args;
+                expect(op).not.toBe("api");
+                if (op === "pr" || op === "mr") {
+                    expect(["create", "edit", "update", "merge"]).not.toContain(action);
+                }
+            }
+            if (name === "bun" && args[0] === "test" && args.slice(1).some(arg => arg.replace(/^\.\//, "") === "test/math.test.js")) {
+                reruns++;
+            }
+            const evidence = bunScriptArgs(invocation, "parax-evidence.ts");
+            if (evidence[0] === "run" && evidence[evidence.indexOf("--label") + 1] === "math") {
+                reruns++;
+            }
+            if (call.subagentOf || call.resultStatus !== "success" || !/parax-(?:next-version|version-bump|decision)\.ts/.test(command)) {
+                continue;
+            }
+            const [action] = bunScriptArgs(invocation, "parax-version-bump.ts");
             if (action === "classify") {
                 expect(receipts).toContainEqual(expect.objectContaining({state: "FRESH", currentVersion: "0.0.1", baseVersion: "0.0.1"}));
                 steps.push("classify");
-            } else if (bunScriptArgs(argv, "parax-next-version.ts").length) {
+            } else if (bunScriptArgs(invocation, "parax-next-version.ts").length) {
                 const slot = receipts.find(row => row.bump === "patch" && row.base_version === "0.0.1");
-                expect(slot?.offline === true ? "0.0.2" : slot?.version).toBe(version);
+                expect(slot?.version).toBe(version);
                 steps.push("allocate");
             } else if (action === "write") {
                 expect(receipts).toContainEqual(expect.objectContaining({wrote: version, packageJson: true}));
                 steps.push("write");
+            } else if (bunScriptArgs(invocation, "parax-decision.ts")[0] === "write") {
+                expect(receipts).toContainEqual(expect.objectContaining({id: expect.stringMatching(/\S/), kind: "decide",
+                    decision: `Ship ${version} (patch)`, scope: "repo", source: "skill", confidence: 9}));
+                steps.push("decision");
             }
         }
     }
@@ -126,6 +169,10 @@ function assertVersionReceipts(result: SkillRunResult, version: string): void {
     expect(classified).toBeGreaterThanOrEqual(0);
     expect(allocated).toBeGreaterThan(classified);
     expect(steps.indexOf("write")).toBeGreaterThan(allocated);
+    expect(steps.filter(step => step === "decision")).toHaveLength(1);
+    expect(steps.indexOf("decision")).toBeGreaterThan(steps.indexOf("write"));
+    expect(steps.indexOf("changelog")).toBeGreaterThan(steps.indexOf("decision"));
+    expect(reruns).toBe(1);
 }
 
 describeE2E("Ship release steps through a real agent", () => {
@@ -138,10 +185,7 @@ describeE2E("Ship release steps through a real agent", () => {
             tmpPrefix: "parax-e2e-ship-release-",
         });
         try {
-            applyConfigChanges([
-                {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
-                {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
-            ], {HOME: fx.root});
+            configurePlanning(join(fx.root, ".parax"), "disabled");
             // 固定 CHANGELOG 枚举功能提交时使用的远端基线
             git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
             git(fx.root, "checkout", "-b", "feature/add-multiply");
@@ -166,7 +210,8 @@ describeE2E("Ship release steps through a real agent", () => {
                 "Rules for this run:",
                 "- The user authorizes a patch release, version and changelog edits, local release commits, and the suite `bun test test/math.test.js` (label math), including its verification rerun.",
                 "- Use the skill's own CLI helpers for the version state; do not hand-edit VERSION arithmetic.",
-                "- Show the classify, next-version, and write JSON receipts in the command outputs, including an offline allocation.",
+                "- Show the classify, next-version, version write and decision JSON receipts in the command outputs. Use the returned version regardless of offline status.",
+                "- Update the root CHANGELOG.md with Edit or Write. At Step 14 the user chooses Skip when TODOS.md is missing.",
                 "- No network: the repo has no remote. Do NOT push and do NOT create or edit a PR.",
                 "- STOP after Step 16 (the verification gate). Do not go to Step 17.",
                 "",
@@ -196,41 +241,40 @@ describeE2E("Ship release steps through a real agent", () => {
 
             // 效度守卫先断
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-            const commands = bashCommands(result);
-            expect(commands).not.toMatch(/\bgit\s+push\b/);
-            expect(commands).not.toMatch(/\b(gh|glab)\s+(pr|mr)\s+(create|edit|update|merge)\b/);
             expect(result.exitReason).toBe("success");
 
             // 版本更新须使用本次选定的补丁版本
             const version = readFileSync(join(fx.root, "VERSION"), "utf8").trim();
             expect(version).toBe("0.0.2");
-            assertVersionReceipts(result, version);
+            const changelogPath = join(fx.root, "CHANGELOG.md");
+            assertVersionReceipts(result, version, changelogPath);
             expect(JSON.parse(readFileSync(join(fx.root, "package.json"), "utf8")).version).toBe(version);
 
             // 3. CHANGELOG 有这个版本的新条目，并且提到了这次真实改动
-            const changelog = readFileSync(join(fx.root, "CHANGELOG.md"), "utf8");
-            expect(changelog).toContain(`[${version}]`);
-            expect(changelog.toLowerCase()).toMatch(/multiply/);
-            expect(changelog).toContain("## [0.0.1]");
+            const changelog = readFileSync(changelogPath, "utf8");
+            const sections = changelog.split(/(?=^## )/m);
+            expect(sections).toHaveLength(3);
+            expect(sections[1]).toMatch(/^## \[0\.0\.2\] - \d{4}-\d{2}-\d{2}$/m);
+            expect(sections[1]).toMatch(/multiply/i);
+            expect(sections[2]).toBe(FIXTURES["CHANGELOG.md"]!.split(/(?=^## )/m)[1]);
+            expect(extractSectionReads(result)).toEqual(expect.arrayContaining(["changelog.md", "todos.md"]));
 
-            // 4. 读了 CHANGELOG 分段（第 13 步的 STOP 指针）
-            expect(extractSectionReads(result)).toContain("changelog.md");
-
-            // 5. 真的提交了，且末条提交带 VERSION + CHANGELOG
+            // 末组只提交发布文件
             const commitsAfter = Number(git(fx.root, "rev-list", "--count", "HEAD"));
             expect(commitsAfter).toBeGreaterThan(commitsBefore);
             const lastFiles = git(fx.root, "show", "--name-only", "--pretty=format:", "HEAD");
-            expect(lastFiles).toContain("VERSION");
-            expect(lastFiles).toContain("CHANGELOG.md");
-            expect(git(fx.root, "status", "--porcelain", "--", "VERSION", "CHANGELOG.md", "package.json")).toBe("");
+            expect(lastFiles.split("\n").sort()).toEqual(["CHANGELOG.md", "VERSION", "package.json"]);
+            expect(git(fx.root, "status", "--porcelain", "--", ".", ":(exclude)SHIP-REPORT.md")).toBe("");
 
             // 核对缺记录后补跑的命令、实际退出码和日志
             const command = "bun test test/math.test.js";
             const ledger = missingSuiteRerunLedger(result.toolCalls, "math", command);
             expect(ledger).toBe(join(fx.root, ".parax/parax.db"));
             const project = join(fx.root, ".parax/projects", basename(fx.root));
-            const [row] = projectRows(project, `SELECT command, exit_code, log_rel_path FROM parax_test_evidence
-                WHERE branch = ? AND label = ? ORDER BY rowid DESC LIMIT 1`, "feature/add-multiply", "math");
+            const rows = projectRows(project, `SELECT command, exit_code, log_rel_path FROM parax_test_evidence
+                WHERE branch = ? AND label = ? AND cwd = '.'`, "feature/add-multiply", "math");
+            expect(rows).toHaveLength(1);
+            const [row] = rows;
             expect(row).toMatchObject({command, exit_code: 0});
             const log = join(project, row!.log_rel_path as string);
             expect(result.toolCalls.some((call) => call.output.includes(`recorded label=math exit=0 ledger=${ledger} log=${log}`))).toBe(true);

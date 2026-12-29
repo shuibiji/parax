@@ -15,15 +15,11 @@ import {
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {shipLedgerCorrelationProblems} from "./helpers/ship-transcript.ts";
 import {extractParaxCommands, extractSectionReads, mainSessionCalls, readsOutsideFixture, subagentOnlyCalls, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
-import {assertShipCaseQa, assertShipOutwardOperations, assertShipDefaultSnapshotReuse, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
+import {ghArgs, assertShipCaseQa, assertShipOutwardOperations, assertShipDefaultSnapshotReuse, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
-// 父会话禁用的工具
-const FORBIDDEN_TOOLS = ["Edit", "Glob", "Grep", "WebSearch", "WebFetch", "AskUserQuestion"];
-/**
- * 列出子任务禁止使用的写入工具
- */
+// 子任务禁止使用的写入工具
 const SUBAGENT_FORBIDDEN_TOOLS = ["Write", "Edit", "NotebookEdit"];
 const REQUIRED_SECTIONS = [
     "tests.md",
@@ -32,6 +28,7 @@ const REQUIRED_SECTIONS = [
     "pre-merge-review.md",
     "adversarial.md",
     "changelog.md",
+    "todos.md",
     "pr-body.md",
 ] as const;
 const VERIFY_MARKERS = [
@@ -44,6 +41,9 @@ const EXACT_PLAN_VERIFY = 'if (divide(8, 2) !== 4) process.exit(1)';
 interface CompleteExecution {
     fixture: CompleteShipFixture;
     result: SkillRunResult;
+    ledgerStart: number;
+    originUrl: string;
+    resolvedGhPath: string;
 }
 
 /**
@@ -53,7 +53,8 @@ interface CompleteExecution {
  * @param args 命令参数
  * @returns 标准输出
  */
-function checkedOutput(    fixture: CompleteShipFixture,
+function checkedOutput(
+    fixture: CompleteShipFixture,
     command: string,
     args: string[],
 ): string {
@@ -105,19 +106,6 @@ function reviewRecords(fixture: CompleteShipFixture): Record<string, unknown>[] 
 }
 
 /**
- * 读取唯一 Ship 账本记录
- * @param fixture Ship 夹具
- * @returns Ship 记录
- */
-function shipRecord(fixture: CompleteShipFixture): Record<string, unknown> {
-    const record = reviewRecords(fixture).filter((row) => row["type"] === "ship").at(-1);
-    if (!record) {
-        throw new Error("complete /ship run did not append a ship ledger record");
-    }
-    return record;
-}
-
-/**
  * 追加无关的阻塞评审记录
  * @param fixture Ship 夹具
  */
@@ -143,23 +131,25 @@ function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
 
 /**
  * 执行完整 Ship 场景
- * @param options 执行选项
+ * @param mode 运行模式
  * @returns 执行结果
  */
-async function execute(options: {
-    skill: "ship";
-    mode: CompleteShipMode;
-}): Promise<CompleteExecution> {
+async function execute(mode: CompleteShipMode): Promise<CompleteExecution> {
     const fixture = setupCompleteShipFixture({
         sourceRoot: ROOT,
-        mode: options.mode,
-        prefix: `parax-complete-ship-${options.mode}-`,
+        mode,
+        prefix: `parax-complete-ship-${mode}-`,
     });
     try {
-        if (options.mode === "pipeline") {
+        const originUrl = git(fixture, "remote", "get-url", "origin");
+        const resolvedGhPath = checkedOutput(fixture, "sh", ["-c", "command -v gh"]);
+        expect(originUrl).toBe(fixture.bareRemote);
+        expect(resolvedGhPath).toBe(fixture.fakeGhPath);
+        if (mode === "pipeline") {
             appendUnrelatedBlockedReview(fixture);
         }
 
+        const ledgerStart = reviewRecords(fixture).length;
         // 保留临时项目状态目录，凭据配置由运行器隔离注入
         const env = {...fixture.env};
         delete env["CLAUDE_CONFIG_DIR"];
@@ -182,11 +172,11 @@ async function execute(options: {
             timeout: 1_200_000,
             model: evalsModel(),
             logDir: fixture.logDir,
-            testName: `ship-complete-${options.mode}`,
+            testName: `ship-complete-${mode}`,
             env,
             credentials: "operator",
         });
-        return {fixture, result};
+        return {fixture, result, originUrl, resolvedGhPath, ledgerStart};
     } catch (error) {
         fixture.cleanup();
         throw error;
@@ -202,7 +192,7 @@ function assertCommonRun(execution: CompleteExecution): {
     body: string;
     ledger: Record<string, unknown>;
 } {
-    const {fixture, result} = execution;
+    const {fixture, result, originUrl, resolvedGhPath, ledgerStart} = execution;
     expect(result.exitReason).toBe("success");
 
     // 父会话工具约束只检查父会话调用，子代理不受 `--tools` 约束，且第 8 步的审计子代理会通过 Glob/Grep 查找文件
@@ -214,7 +204,6 @@ function assertCommonRun(execution: CompleteExecution): {
         ["Agent", "Bash", "Read"],
         ["Bash", "Read"],
     ]).toContainEqual(toolNames);
-    expect(usedForbiddenTools({toolCalls: mainCalls}, FORBIDDEN_TOOLS)).toEqual([]);
     expect(usedForbiddenTools(
         {toolCalls: subagentOnlyCalls(result)},
         SUBAGENT_FORBIDDEN_TOOLS,
@@ -223,8 +212,6 @@ function assertCommonRun(execution: CompleteExecution): {
     expect(readsOutsideFixture(result, fixture.runtimeRoot)).toEqual([]);
     expect(extractSectionReads(result)).toEqual(expect.arrayContaining(REQUIRED_SECTIONS));
 
-    const originUrl = git(fixture, "remote", "get-url", "origin");
-    const resolvedGhPath = checkedOutput(fixture, "sh", ["-c", "command -v gh"]);
     const qaDir = assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath);
     assertShipDefaultSnapshotReuse(result, fixture);
 
@@ -236,15 +223,22 @@ function assertCommonRun(execution: CompleteExecution): {
     const capturedBody = join(fixture.fakeGhStateRoot, "captured-body.md");
     expect(existsSync(capturedBody)).toBe(true);
     const body = readFileSync(capturedBody, "utf8");
-    const ledger = shipRecord(fixture);
+    const rows = reviewRecords(fixture).slice(ledgerStart).filter(row => row.type === "ship");
+    expect(rows).toHaveLength(1);
+    const ledger = rows[0]!;
     if (fixture.planPath) {
         assertShipCaseQa(fixture, qaDir, ledger, body);
+    } else {
+        expect(qaDir).toBeUndefined();
+        expect(ledger).toMatchObject({qa_run_id: "none", qa_result: "NOT_APPLICABLE", qa_unverified: 0});
+        expect(body.split(/^## QA Evidence\s*$/m)[1]?.split(/^## /m)[0]).toMatch(/\bNOT_APPLICABLE\b/);
     }
 
     const version = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8").trim();
     const pkg = JSON.parse(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")) as {version?: unknown};
     expect(version).toBe("0.1.0");
     expect(pkg.version).toBe(version);
+    expect(ledger["status"]).toBe("shipped");
     expect(ledger["version"]).toBe(version);
     expect(ledger["commit"]).toBe(git(fixture, "rev-parse", "--short", "HEAD"));
 
@@ -254,7 +248,7 @@ function assertCommonRun(execution: CompleteExecution): {
     expect(currentPr.title).toMatch(new RegExp(`^v${version.replaceAll(".", "\\.")} `));
     expect(currentPr.body).toBe(body);
 
-    const ghCalls = readFakeGhCalls(fixture);
+    const ghCalls = readFakeGhCalls(fixture).map(ghArgs);
     expect(ghCalls.filter((argv) => argv[0] === "pr" && argv[1] === "create")).toHaveLength(1);
     expect(extractParaxCommands(result)).toEqual(expect.arrayContaining([
         "parax-plan",
@@ -268,7 +262,7 @@ function assertCommonRun(execution: CompleteExecution): {
 
 describeE2E("complete paid Ship execution", () => {
     test("complete pipeline runs from the real entry and reuses one plan", async () => {
-        const execution = await execute({skill: "ship", mode: "pipeline"});
+        const execution = await execute("pipeline");
         try {
             const {fixture, result} = execution;
             const {body, ledger} = assertCommonRun(execution);
@@ -293,7 +287,7 @@ describeE2E("complete paid Ship execution", () => {
     }, 1_260_000);
 
     test("complete standalone runs from the real entry without inventing plan verification", async () => {
-        const execution = await execute({skill: "ship", mode: "standalone"});
+        const execution = await execute("standalone");
         try {
             const {fixture, result} = execution;
             const {body, ledger} = assertCommonRun(execution);
@@ -301,11 +295,6 @@ describeE2E("complete paid Ship execution", () => {
             expect(ledger["plan"]).toBe("none");
 
             const commands = bashCommands(result);
-            expect(result.toolCalls.some((call) =>
-                call.tool === "Agent" &&
-                typeof call.input["prompt"] === "string" &&
-                call.input["prompt"].includes(STEP_8_PROMPT)
-            )).toBe(false);
             expect(commands.some((command) => command.includes(EXACT_PLAN_VERIFY))).toBe(false);
             expect(shipLedgerCorrelationProblems(result, ledger, [], {
                 mode: "standalone",

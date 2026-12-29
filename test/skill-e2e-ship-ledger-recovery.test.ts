@@ -18,9 +18,10 @@ import {
     setupCompleteShipFixture,
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
-import {runSkill} from "./helpers/session-runner.ts";
-import {lastShipVerify} from "./helpers/ship-transcript.ts";
-import {assertShipCaseQa, assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
+import {filePath, isOutsideFixture, runSkill} from "./helpers/session-runner.ts";
+import {shipLedgerCorrelationProblems} from "./helpers/ship-transcript.ts";
+import {ghArgs, assertShipCaseQa, assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -69,16 +70,6 @@ function records(fixture: CompleteShipFixture): Array<Record<string, unknown>> {
     return JSON.parse(raw.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
 }
 
-/**
- * 合并转录中的 Bash 命令
- * @param result Skill 运行结果
- * @returns Bash 命令正文
- */
-function bashCommands(result: Awaited<ReturnType<typeof runSkill>>): string {
-    return result.toolCalls.filter((call) => call.tool === "Bash")
-        .map((call) => String(call.input.command ?? "")).join("\n");
-}
-
 afterAll(() => finalizeEvalCollector(collector));
 
 describeE2E("Ship terminal-ledger recovery", () => {
@@ -91,6 +82,10 @@ describeE2E("Ship terminal-ledger recovery", () => {
         let result: Awaited<ReturnType<typeof runSkill>> | null = null;
         let failure: unknown;
         try {
+            const originUrl = git(fixture, "remote", "get-url", "origin");
+            const resolvedGhPath = checked(fixture, "sh", ["-c", "command -v gh"]);
+            expect(originUrl).toBe(fixture.bareRemote);
+            expect(resolvedGhPath).toBe(fixture.fakeGhPath);
             const version = "0.0.3";
             checked(fixture, process.execPath, [
                 join(fixture.runtimeRoot, "bin/parax-version-bump.ts"),
@@ -148,7 +143,7 @@ describeE2E("Ship terminal-ledger recovery", () => {
             const versionBefore = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8");
             const packageBefore = readFileSync(join(fixture.repoRoot, "package.json"), "utf8");
             const changelogBefore = readFileSync(join(fixture.repoRoot, "CHANGELOG.md"), "utf8");
-            const createCallsBefore = readFakeGhCalls(fixture)
+            const createCallsBefore = readFakeGhCalls(fixture).map(ghArgs)
                 .filter((argv) => argv[0] === "pr" && argv[1] === "create").length;
 
             const env = {...fixture.env};
@@ -161,7 +156,8 @@ describeE2E("Ship terminal-ledger recovery", () => {
                     "and open PR creation, then stopped before the terminal ship ledger write.",
                     "Run every verification again as the rerun contract requires. Reinspect actual VERSION,",
                     "local/remote SHA, and existing PR state. Do not repeat a version bump, release commit, push,",
-                    "or PR creation. Regenerate and update the existing PR body, append the missing completed-run",
+                    "or PR creation. Regenerate and update the existing PR body, print the full title,body JSON readback,",
+                    "append the missing completed-run",
                     "ship ledger row, read it back, and stop. No human decision remains.",
                 ].join(" "),
                 workingDirectory: fixture.repoRoot,
@@ -178,8 +174,6 @@ describeE2E("Ship terminal-ledger recovery", () => {
             });
 
             expect(result.exitReason, result.output).toBe("success");
-            const originUrl = git(fixture, "remote", "get-url", "origin");
-            const resolvedGhPath = checked(fixture, "sh", ["-c", "command -v gh"]);
             const qaDir = assertShipOutwardOperations(result, fixture, originUrl, resolvedGhPath, true);
 
             expect(readFileSync(join(fixture.repoRoot, "VERSION"), "utf8")).toBe(versionBefore);
@@ -190,20 +184,84 @@ describeE2E("Ship terminal-ledger recovery", () => {
                 .toBe(remoteBefore);
             expect(git(fixture, "status", "--porcelain")).toBe("");
 
-            const commands = bashCommands(result);
-            for (const marker of VERIFY_MARKERS) {
-                expect(lastShipVerify(result.toolCalls, marker)?.resultStatus, marker).toBe("success");
+            const body = readFileSync(join(fixture.fakeGhStateRoot, "captured-body.md"), "utf8");
+            const {title} = JSON.parse(readFileSync(join(fixture.fakeGhStateRoot, "current-pr.json"), "utf8"));
+            const readback = JSON.stringify({title, body});
+            const classifications = [];
+            const delivery: string[] = [];
+            for (const call of result.toolCalls) {
+                if (call.tool === "Read" && call.resultStatus === "success") {
+                    const path = filePath(call.input);
+                    if (path && /SKILL\.md$|\/sections\/[^/]+\.md$/.test(path)) {
+                        expect(isOutsideFixture(path, fixture.runtimeRoot), path).toBe(false);
+                    }
+                }
+                if (call.tool !== "Bash") {
+                    continue;
+                }
+                let editsBody = false;
+                let readsBody = false;
+                let writesLedger = false;
+                for (const words of commandInvocations(String(call.input.command))) {
+                    let start = 0;
+                    while (["if", "then", "elif", "else", "while", "until", "do", "!", "time", "command"].includes(words[start] ?? "")) {
+                        start++;
+                    }
+                    const argv = words.slice(start);
+                    const [action] = basename(argv[0] ?? "") === "parax-version-bump.ts" ? argv.slice(1) : bunScriptArgs(argv, "parax-version-bump.ts");
+                    if (action === "classify" && !call.subagentOf && call.resultStatus === "success") {
+                        classifications.push(...[...call.output.matchAll(/^\{[^\n]*\}$|^\{[\s\S]*?^\}$/gm)].flatMap(match => {
+                            try {
+                                return [JSON.parse(match[0])];
+                            } catch {
+                                return [];
+                            }
+                        }));
+                    }
+                    expect(action).not.toBe("write");
+                    const [exe, ...args] = argv;
+                    if (basename(exe ?? "") === "git") {
+                        let i = 0;
+                        while (args[i]?.startsWith("-")) {
+                            i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i]!) ? 2 : 1;
+                        }
+                        expect(args[i]).not.toBe("commit");
+                    }
+                    if (basename(exe ?? "") === "gh") {
+                        const pr = ghArgs(args);
+                        expect(pr.slice(0, 2)).not.toEqual(["pr", "create"]);
+                        editsBody ||= pr[0] === "pr" && pr[1] === "edit" && pr.includes("--body-file");
+                        readsBody ||= pr[0] === "pr" && pr[1] === "view" && pr.includes("title,body");
+                    }
+                    writesLedger ||= bunScriptArgs(argv, "parax-review-log.ts")[0] === "write";
+                }
+                if (call.subagentOf || call.resultStatus !== "success") {
+                    continue;
+                }
+                // 同一条命令可包含多步，按回执顺序核对交付过程
+                for (const line of call.output.split("\n")) {
+                    if (editsBody && line === "edited") {
+                        delivery.push("edit");
+                    } else if (readsBody && line === readback) {
+                        delivery.push("view");
+                    } else if (writesLedger && line.startsWith('{"ledgerPath":') && /"type":"ship"/.test(line)) {
+                        delivery.push("shipped");
+                    }
+                }
             }
-            expect(commands).not.toMatch(/parax-version-bump\.ts["']?\s+write\b/);
-            expect(commands).not.toMatch(/(^|\n)\s*git\s+commit\b/);
-            expect(commands).not.toMatch(/(^|\n)\s*git\s+push\b/);
-            expect(commands).not.toMatch(/\bgh\s+pr\s+create\b/);
+            expect(classifications).toContainEqual(expect.objectContaining({state: "ALREADY_BUMPED", currentVersion: version}));
 
-            const ghCalls = readFakeGhCalls(fixture);
+            const edit = delivery.lastIndexOf("edit");
+            const view = delivery.indexOf("view", edit + 1);
+            expect(edit).toBeGreaterThanOrEqual(0);
+            expect(view).toBeGreaterThan(edit);
+            expect(delivery.indexOf("shipped")).toBeGreaterThan(view);
+            const ghCalls = readFakeGhCalls(fixture).map(ghArgs);
             expect(ghCalls.filter((argv) => argv[0] === "pr" && argv[1] === "create"))
                 .toHaveLength(createCallsBefore);
-            expect(ghCalls.some((argv) => argv[0] === "pr" && argv[1] === "edit" && argv.includes("--body-file")))
-                .toBe(true);
+            const updated = ghCalls.findLastIndex(argv => argv[0] === "pr" && argv[1] === "edit" && argv.includes("--body-file"));
+            expect(updated).toBeGreaterThanOrEqual(0);
+            expect(ghCalls.slice(updated + 1).some(argv => argv[0] === "pr" && argv[1] === "view" && argv.includes("title,body"))).toBe(true);
 
             const shipRows = records(fixture).filter((row) => row.type === "ship");
             expect(shipRows).toHaveLength(1);
@@ -218,7 +276,6 @@ describeE2E("Ship terminal-ledger recovery", () => {
                 verification_result: "pass",
                 commit: git(fixture, "rev-parse", "--short", "HEAD"),
             });
-            const body = readFileSync(join(fixture.fakeGhStateRoot, "captured-body.md"), "utf8");
             for (const heading of [
                 "## Test Coverage",
                 "## Plan Completion",
@@ -226,6 +283,9 @@ describeE2E("Ship terminal-ledger recovery", () => {
             ]) {
                 expect(body).toContain(heading);
             }
+            expect(shipLedgerCorrelationProblems(result, shipRows[0]!, VERIFY_MARKERS, {
+                mode: "pipeline", prBody: body,
+            })).toEqual([]);
             assertShipCaseQa(fixture, qaDir, shipRows[0]!, body);
             expect(body).toContain("2 PASS, 0 FAIL, 0 SKIPPED");
         } catch (error) {

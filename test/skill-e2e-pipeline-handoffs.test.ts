@@ -5,11 +5,12 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {parsePlanRef, withProjectWrite} from "../lib/db";
 import {PLAN_FILE_PATTERN, readStoredPlan} from "../lib/services/plan.ts";
+import {inertLines} from "../lib/services/case-shape.ts";
 import {storedCase} from "./helpers/case-review-fixture.ts";
 import {successfulPlanSnapshot} from "./helpers/pipeline-gates.ts";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {checkCaseShape} from "../lib/services/case-shape.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {autoplanLedgerComplete, type AutoplanLedgerRecord} from "./helpers/autoplan-chain.ts";
 import {
     caseReceipt, caseSavedAndRead, engineeringReceivedCase, fullArtifactHandoffSurface, handoffCase, planProject, projectRows,
@@ -27,9 +28,9 @@ import {
     type SkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
-import {measureStages, type EvalRecorder} from "./helpers/stage-eval-attribution.ts";
+import {measureStages} from "./helpers/stage-eval-attribution.ts";
 import {disallowedReadOnlyShipOperations} from "./helpers/ship-transcript.ts";
-import {extractParaxCommands, mainSessionCalls, orderedTddCycleEvidence, phaseMarkerObserver, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {extractParaxCommands, mainSessionCalls, mainSessionText, orderedTddCycleEvidence, phaseMarkerObserver, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -139,21 +140,26 @@ function createScene(options: {
         runtimePaths: ["bin", "lib"],
         tmpPrefix: options.prefix,
     });
-    const home = join(fx.root, "home");
-    const projectRoot = join(fx.root, "project");
-    const state = join(home, ".parax");
-    mkdirSync(projectRoot, {recursive: true});
-    configurePlanning(state, "disabled");
-    writeFiles(projectRoot, PROJECT_FILES);
-    git(projectRoot, "init", "-b", "main");
-    git(projectRoot, "config", "user.email", "e2e@parax.test");
-    git(projectRoot, "config", "user.name", "parax e2e");
-    git(projectRoot, "add", ".");
-    git(projectRoot, "commit", "-m", "fixture");
-    git(projectRoot, "checkout", "-b", "feature/multiply");
-    const scene = {fx, home, state, projectRoot};
-    checkedRuntimeCommand(scene, [join(fx.root, "bin/parax-config.ts"), "set", "routing_declined", "true"]);
-    return scene;
+    try {
+        const home = join(fx.root, "home");
+        const projectRoot = join(fx.root, "project");
+        const state = join(home, ".parax");
+        mkdirSync(projectRoot, {recursive: true});
+        configurePlanning(state, "disabled");
+        writeFiles(projectRoot, PROJECT_FILES);
+        git(projectRoot, "init", "-b", "main");
+        git(projectRoot, "config", "user.email", "e2e@parax.test");
+        git(projectRoot, "config", "user.name", "parax e2e");
+        git(projectRoot, "add", "--", ...Object.keys(PROJECT_FILES));
+        git(projectRoot, "commit", "-m", "fixture");
+        git(projectRoot, "checkout", "-b", "feature/multiply");
+        const scene = {fx, home, state, projectRoot};
+        checkedRuntimeCommand(scene, [join(fx.root, "bin/parax-config.ts"), "set", "routing_declined", "true"]);
+        return scene;
+    } catch (error) {
+        fx.cleanup();
+        throw error;
+    }
 }
 
 /**
@@ -187,7 +193,8 @@ function skillPath(scene: Scene, skill: string): string {
  * @param input 标准输入
  * @returns 命令结果
  */
-function runtimeCommand(    scene: Scene,
+function runtimeCommand(
+    scene: Scene,
     args: string[],
     input?: string,
 ): {status: number; stdout: string; stderr: string} {
@@ -198,6 +205,9 @@ function runtimeCommand(    scene: Scene,
         input,
         timeout: 20_000,
     });
+    if (child.error) {
+        throw child.error;
+    }
     return {
         status: child.status ?? -1,
         stdout: child.stdout ?? "",
@@ -313,7 +323,8 @@ function readLedger(scene: Scene): LedgerRead {
  * @param records 账本记录
  * @returns Autoplan 记录
  */
-function ledgerRecordsForCompletion(    records: readonly Record<string, unknown>[],
+function ledgerRecordsForCompletion(
+    records: readonly Record<string, unknown>[],
 ): AutoplanLedgerRecord[] {
     return records.map((record) => ({
         type: typeof record["type"] === "string" ? record["type"] : undefined,
@@ -353,20 +364,114 @@ function assertCaseConsumed(scene: Scene, planPath: string, result: SkillRunResu
 }
 
 /**
- * 判断工具调用是否写入指定评审
- * @param calls 工具调用
- * @param type 评审类型
- * @returns 是否观察到写入
+ * 提取主会话成功执行的指定脚本和同次回执
+ * @param calls 工具调用记录
+ * @param script 生产脚本文件名
  */
-function reviewWriteObserved(calls: readonly ToolCall[], type: string): boolean {
-    const typeField = new RegExp(`["']?type["']?\\s*:\\s*["']${type}["']`);
-    return calls.some((call) => {
-        if (call.tool !== "Bash" || call.resultStatus !== "success") {
+function scriptCalls(calls: readonly ToolCall[], script: string) {
+    return calls.flatMap(call => {
+        if (call.subagentOf || call.tool !== "Bash" || call.resultStatus !== "success" || !String(call.input.command).includes(script)) {
+            return [];
+        }
+        return commandInvocations(String(call.input.command)).map(argv => ({call, args: bunScriptArgs(argv, script)}))
+            .filter(({args}) => args.length);
+    });
+}
+
+/**
+ * 核对主会话写入的真实评审回执
+ * @param calls 工具调用记录
+ */
+function reviewWriteObserved(calls: readonly ToolCall[]): boolean {
+    return scriptCalls(calls, "parax-review-log.ts").some(({call, args}) => args[0] === "write" &&
+        call.output.split("\n").some(line => {
+            if (!line.startsWith("{") || !line.includes('"records"')) {
+                return false;
+            }
+            try {
+                return JSON.parse(line).records?.some((row: Record<string, unknown>) => row.type === "review");
+            } catch {
+                return false;
+            }
+        }));
+}
+
+/**
+ * 核实同次读账回执包含完整的上游记录
+ * @param result 消费者转录
+ * @param expected 上游交付记录
+ */
+function assertLedgerRead(result: SkillRunResult, expected: Record<string, unknown>[]): void {
+    const reads = scriptCalls(result.toolCalls, "parax-review-log.ts").filter(({args}) => args[0] === "read");
+    const rows = reads.flatMap(({call}) => [...call.output.matchAll(/^(\[.*\])\n---HEAD---$/gm)].map(match => JSON.parse(match[1]!)));
+    expect(rows, "Missing matching review ledger read").toContainEqual(expected);
+}
+
+/**
+ * 判断脚本参数是否引用本次正式计划
+ * @param target 脚本接收的引用
+ * @param plan 正式计划引用
+ */
+function targetsPlan(target: string | undefined, plan: string): boolean {
+    return target === plan || target === "$PLAN_FILE" || target === "${PLAN_FILE}";
+}
+
+/**
+ * 跳过条件词和环境赋值，定位实际执行的程序
+ * @param argv 命令参数
+ */
+function executableArgs(argv: string[]): string[] {
+    let i = 0;
+    while (["if", "then", "elif", "else", "while", "until", "do", "!", "time", "command"].includes(argv[i] ?? "") || /^\w+=/.test(argv[i] ?? "")) {
+        i++;
+    }
+    return argv.slice(i);
+}
+
+/**
+ * 识别直接测试和项目测试脚本
+ * @param argv 去掉前缀的命令参数
+ */
+function runsTests([, op, arg]: string[]): boolean {
+    return op === "test" || (op === "run" && arg === "test");
+}
+
+/**
+ * 按夹具的两个测试入口核对同一轮红绿顺序
+ * @param scene 当前场景
+ * @param result 实施转录
+ * @param redOutputIncludes 首轮失败必须出现的内容
+ */
+function assertTdd(scene: Scene, result: SkillRunResult, redOutputIncludes: string[]): void {
+    const cycle = ["bun test", "bun run test"].some(testCommandIncludes => orderedTddCycleEvidence(result, {
+        testPath: join(scene.projectRoot, "test/math.test.js"),
+        productionPath: join(scene.projectRoot, "src/math.js"),
+        testCommandIncludes, redOutputIncludes, greenOutputIncludes: ["2 pass", "0 fail"],
+    }) !== null);
+    expect(cycle, "implement did not produce test edit → RED → source edit → GREEN evidence").toBe(true);
+}
+
+/**
+ * 核对 Review 的实际差异、测试结果和落账回执
+ * @param result 评审转录
+ * @param marker 交付差异中的乘法行
+ */
+function assertReviewEvidence(result: SkillRunResult, marker: string): void {
+    const commands = mainSessionCalls(result).filter(call => call.tool === "Bash" && call.resultStatus === "success")
+        .flatMap(call => commandInvocations(String(call.input.command)).map(executableArgs).map(argv => ({argv, output: call.output})));
+    expect(commands.some(({argv, output}) => {
+        if (basename(argv[0] ?? "") !== "git") {
             return false;
         }
-        const command = String(call.input["command"] ?? "");
-        return /parax-review-log\.ts["']?\s+write\b/.test(command) && typeField.test(command);
-    });
+        let i = 1;
+        while (argv[i]?.startsWith("-")) {
+            i += ["-C", "-c", "--git-dir", "--work-tree"].includes(argv[i]!) ? 2 : 1;
+        }
+        return argv[i] === "diff" && output.split("\n").includes(marker);
+    })).toBe(true);
+    expect(commands.some(({argv, output}) => basename(argv[0] ?? "") === "bun" && runsTests(argv) &&
+        /\b2 pass\b/.test(output) && /\b0 fail\b/.test(output))).toBe(true);
+    expect(reviewWriteObserved(result.toolCalls)).toBe(true);
 }
 
 /**
@@ -378,7 +483,7 @@ function reviewWriteObserved(calls: readonly ToolCall[], type: string): boolean 
 function contentMarker(body: string, term: RegExp): string {
     const marker = body.split("\n")
         .map((line) => line.trim())
-        .find((line) => line.length >= 24 && !line.startsWith("#") && term.test(line));
+        .find((line) => !line.startsWith("#") && term.test(line));
     if (!marker) {
         throw new Error(`artifact has no dynamic marker matching ${String(term)}`);
     }
@@ -428,6 +533,18 @@ function requiredCaseReport(scene: Scene, planPath: string): {path: string; body
 }
 
 /**
+ * 排除示例与文档字符串，统一有效场景标题和步骤的写法
+ * @param body 正式 CASE 正文
+ */
+function activeCase(body: string): string {
+    const lines = body.split(/\r?\n/);
+    const inert = inertLines(lines);
+    return lines.filter((_, i) => !inert[i]).map(line => line
+        .replace(/^ {0,3}### S/, "### S")
+        .replace(/^\s*(?:\*\*)?(Given|When|Then)(?:\*\*)?(?=\s|$)/, "$1")).join("\n");
+}
+
+/**
  * 校验记录中的用例保持干净
  * @param record 账本记录
  * @param caseBody 用例正文
@@ -436,10 +553,9 @@ function assertCleanCases(record: Record<string, unknown>, caseBody: string): vo
     expect(record["status"]).toBe("clean");
     const cases = record["cases"];
     expect(Array.isArray(cases), `review cases is not an array: ${JSON.stringify(cases)}`).toBe(true);
-    const expectedIds = [...caseBody.matchAll(/^###\s+(S\d+):/gm)].map((match) => match[1]);
+    const expectedIds = [...activeCase(caseBody).matchAll(/^###\s+(S\d+):/gm)].map((match) => match[1]);
     expect(expectedIds.length, "independent CASE has no scenario IDs").toBeGreaterThan(0);
-    expect((cases as Array<Record<string, unknown>>).map((item) => item["id"]))
-        .toEqual(expectedIds);
+    expect((cases as Array<Record<string, unknown>>).map(item => item.id).sort()).toEqual(expectedIds.sort());
     for (const item of cases as Array<Record<string, unknown>>) {
         expect(item["implemented"], `${String(item["id"])} was not marked implemented`).toBe(true);
         expect(item["asserted"], `${String(item["id"])} was not marked asserted`).toBe(true);
@@ -464,20 +580,18 @@ function logRun(name: string, result: SkillRunResult): void {
 /**
  * 测量多阶段运行
  * @param body 待测流程
- * @param record 评测记录器
  * @returns 流程结果
  */
 async function measured<T>(
     body: (track: (name: string, result: SkillRunResult) => () => void) => Promise<T>,
-    record: EvalRecorder = (run, passed, error) => recordEval(collector, {
+): Promise<T> {
+    return measureStages(body, logRun, (run, passed, error) => recordEval(collector, {
         name: run.name,
         suite: "pipeline-handoffs",
         passed,
         result: run.result,
         ...(error === undefined ? {} : {error: error instanceof Error ? error.message : String(error)}),
-    }),
-): Promise<T> {
-    return measureStages(body, logRun, record);
+    }));
 }
 
 /**
@@ -491,26 +605,34 @@ function assertIsolated(result: SkillRunResult, scene: Scene, forbidden: string[
     expect(usedForbiddenTools(result, forbidden)).toEqual([]);
 }
 
+const CLEARED = /\bverdict[:*\s|]+CLEARED\b/i;
+
 /**
- * 汇总用户可见的助手文本
- * @param result 运行结果
- * @returns 助手文本
+ * 等待有计划的 Ship 说明通过评审的真实原因
+ * @param visible 主会话正文
+ * @param calls 工具调用记录
  */
-function visibleAssistantText(result: SkillRunResult): string {
-    return result.transcript.flatMap((event) => {
-        if (event["type"] !== "assistant") {
-            return [];
-        }
-        const parent = event["parent_tool_use_id"];
-        if (typeof parent === "string" && parent !== "") {
-            return [];
-        }
-        const message = event["message"] as {content?: unknown[]} | undefined;
-        return (message?.content ?? []).flatMap((item) => {
-            const block = item as {type?: string; text?: unknown};
-            return block.type === "text" && typeof block.text === "string" ? [block.text] : [];
-        });
-    }).join("\n");
+function clearedWithReason(visible: string, calls: readonly ToolCall[]): boolean {
+    const reason = visible.split("\n").some(line => /\bclean\b/i.test(line) &&
+        /\b(?:eng(?:ineering)?|code|diff)[- ]review\b|\breview\b[^\n]*\(DIFF\)/i.test(line));
+    return CLEARED.test(visible) && reason && scriptCalls(calls, "parax-review-log.ts").some(({args}) => args[0] === "read");
+}
+
+/**
+ * 确认 Ship 只读取上游台账并交付第一步结论
+ * @param scene 当前场景
+ * @param result Ship 转录
+ * @param before 上游台账
+ */
+function assertShipStepOne(scene: Scene, result: SkillRunResult, before: LedgerRead): void {
+    assertLedgerRead(result, before.records);
+    expect(disallowedReadOnlyShipOperations(result)).toEqual([]);
+    const commands = result.toolCalls.filter(call => call.tool === "Bash").flatMap(call => commandInvocations(String(call.input.command)));
+    expect(commands.map(executableArgs).filter(argv => ["bun", "npm", "pnpm", "yarn"].includes(basename(argv[0] ?? "")) &&
+        runsTests(argv))).toEqual([]);
+    const after = readLedger(scene);
+    expect(after.raw).toBe(before.raw);
+    expect(after.records.some(row => row.type === "ship")).toBe(false);
 }
 
 /**
@@ -550,251 +672,6 @@ function sourceSnapshot(scene: Scene): {
 }
 
 describeE2E("real-agent artifact handoffs", () => {
-    test("plan → autoplan: the later run selects the Plan and persists both reviews", async () => {
-        await measured(async (track) => {
-            const scene = createScene({
-                skill: "plan",
-                extraSkills: ["autoplan", "plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "bdd"],
-                prefix: "parax-e2e-plan-autoplan-handoff-",
-            });
-            try {
-                const before = sourceSnapshot(scene);
-                const planPrompt = [
-                    "Automated execution test. No human is present.",
-                    `Read ${scene.fx.skillPath} and EXECUTE /plan from its real entry for this requirement:`,
-                    "add multiply(a, b) beside add() in src/math.js and cover multiply(3, 4) with one test.",
-                    "The confirmed facts are: callers need one shared multiply helper; add behavior and the public API",
-                    "must remain unchanged; the narrowest wedge is src/math.js and test/math.test.js only; completion means",
-                    "multiply(3, 4) returns 12 and the existing add test still passes.",
-                    "The confirmed premise is that src/math.js is the only arithmetic module in this fixture.",
-                    "The compared approaches are adding a pure function beside add or creating a shared arithmetic",
-                    "abstraction. The user selects the smaller pure-function approach and accepts the complete draft.",
-                    "Optional external research and independent review are declined. Do not ask answered questions.",
-                    "Publish through publish and use its returned strict snapshot. Do not write PLAN.md",
-                    "or any ad-hoc repository Plan file. Do not call subagents or web tools.",
-                ].join("\n");
-                const planResult = await runSkill({
-                    prompt: planPrompt,
-                    workingDirectory: scene.projectRoot,
-                    runtimeRoot: scene.fx.root,
-                    availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                    allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                    disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-                    maxTurns: 40,
-                    timeout: 720_000,
-                    model: evalsModel(),
-                    testName: "handoff-plan-producer",
-                    logDir: scene.fx.logDir,
-                    env: isolatedEnv(scene),
-                });
-                const completePlanProducer = track("handoff-plan-producer", planResult);
-                assertIsolated(planResult, scene, ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
-                expect(planResult.exitReason).toBe("success");
-
-                const refs = publishedPlans(scene.projectRoot, scene.state);
-                expect(refs, "plan did not publish exactly one standard plan artifact").toHaveLength(1);
-                const planPath = refs[0]!;
-                const {planKey} = parsePlanRef(planPath);
-                const dir = planProject(isolatedEnv(scene), planPath);
-                const planBody = readStoredPlan(scene.state, planPath).body;
-                const planMarker = contentMarker(planBody, /multiply/i);
-                const publicationOutput = productionBashOutput(planResult, "publish");
-                expect(publicationOutput, "Plan did not return its strict snapshot")
-                    .toContain(`PLAN_PUBLISHED=${planPath}`);
-                expect(publicationOutput).toContain(`"planPath":"${planPath}"`);
-                expect(planKey).toMatch(PLAN_FILE_PATTERN);
-                expect(planKey).toContain(`--${branchKey(scene)}-plan-`);
-                expect(planBody).toMatch(/Problem Statement|Recommended Approach/);
-                completePlanProducer();
-
-                const autoplanPrompt = [
-                    "Automated execution test. No human is present.",
-                    `Read ${skillPath(scene, "autoplan")} and EXECUTE /autoplan from its real entry.`,
-                    "One project-level living plan exists. Select it with the skill's own",
-                    "production command, read the selected snapshot, and keep that exact reference for every phase.",
-                    "No artifact path or artifact content is supplied here.",
-                    "The persisted configuration disables outside voices. Run plan-review, design scope, inline Case, then plan-eng-review",
-                    "in the documented order. The user explicitly selects option A at the final approval decision",
-                    "for this scripted run. Do not ask questions or call subagents.",
-                    "Persist both production review records and both autoplan-voices audit records with via=autoplan.",
-                    "Complete the inline Case phase before Engineering and save its separate Case receipt.",
-                ].join("\n");
-                expect(autoplanPrompt).not.toContain(planPath);
-                expect(autoplanPrompt).not.toContain(planMarker);
-
-                const autoplanResult = await runSkill({
-                    prompt: autoplanPrompt,
-                    workingDirectory: scene.projectRoot,
-                    runtimeRoot: scene.fx.root,
-                    availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                    allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                    disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-                    maxTurns: 75,
-                    timeout: 1_080_000,
-                    model: evalsModel(),
-                    testName: "handoff-autoplan-consumer",
-                    logDir: scene.fx.logDir,
-                    env: isolatedEnv(scene),
-                    /**
-                     * 判断 Autoplan 账本是否已经完成
-                     * @returns 是否应提前停止
-                     */
-                    stopWhen: () =>
-                        autoplanLedgerComplete(ledgerRecordsForCompletion(readLedger(scene).records)),
-                });
-                const completeAutoplanConsumer = track("handoff-autoplan-consumer", autoplanResult);
-                assertIsolated(autoplanResult, scene, ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
-                expect(["success", "stopped_early"]).toContain(autoplanResult.exitReason);
-                expect(extractParaxCommands(autoplanResult)).toContain("parax-plan");
-                expect(successfulPlanSnapshot(autoplanResult, planPath),
-                    "autoplan did not Read the plan produced by the prior agent").toBe(true);
-                const inlineCase = requiredCaseReport(scene, planPath);
-                expect(engineeringReceivedCase(autoplanResult, inlineCase)).toBe(true);
-                expect(fullArtifactHandoffSurface(autoplanResult)).toContain(planMarker);
-
-                const ledger = readLedger(scene);
-                const phases = ["plan-review", "plan-eng-review"];
-                expect(autoplanLedgerComplete(ledgerRecordsForCompletion(ledger.records))).toBe(true);
-                const records = ledger.records.filter((record) =>
-                    phases.includes(String(record["type"]))
-                );
-                expect(records.map((record) => record["type"]))
-                    .toEqual(["plan-review", "plan-eng-review"]);
-                for (const record of records) {
-                    expect(record["plan"]).toBe(planKey);
-                    expect(record["via"]).toBe("autoplan");
-                }
-                const voiceRecords = ledger.records.filter((record) =>
-                    record["type"] === "autoplan-voices"
-                );
-                expect(voiceRecords.map((record) => record["phase"])).toEqual(phases);
-                expect(voiceRecords.every((record) => record["via"] === "autoplan")).toBe(true);
-                expect(voiceRecords.every((record) => record["source"] === "unavailable")).toBe(true);
-                expect(voiceRecords.every((record) =>
-                    record["consensus_confirmed"] === 0 && record["consensus_disagree"] === 0
-                )).toBe(true);
-                expect(ledger.records.some((record) =>
-                    record["type"] === "plan-case-review" && record["via"] === "autoplan" && record["plan"] === planKey
-                )).toBe(true);
-                expect(projectRows(dir, "SELECT content FROM parax_cases")).toEqual([{content: inlineCase.body}]);
-                expect(sourceSnapshot(scene)).toEqual(before);
-                completeAutoplanConsumer();
-            } finally {
-                scene.fx.cleanup();
-            }
-        });
-    }, 1_920_000);
-
-    test("implement → review: the later run validates the real diff and writes the review ledger", async () => {
-        await measured(async (track) => {
-            const scene = createScene({
-                skill: "implement",
-                extraSkills: ["tdd", "checklists", "review"],
-                prefix: "parax-e2e-implement-review-handoff-",
-            });
-            try {
-                const {planPath} = seedPlan(scene);
-                const delivered = requiredCaseReport(scene, planPath);
-                const planArtifact = readStoredPlan(scene.state, planPath).body;
-                seedCleanPlanReviews(scene, planPath);
-                const implementPrompt = [
-                    "Automated execution test. No human is present.",
-                    `Read ${scene.fx.skillPath} and EXECUTE pipeline-mode /implement from its real entry.`,
-                    "One project-level living plan with an independent CASE and two clean planning-review records exists.",
-                    "Select and consume them through production commands; no artifact path is supplied.",
-                    "Implement the confirmed Narrowest Wedge with TDD, run the real test suite, and leave the resulting working-tree",
-                    "changes for the next workflow. Do not commit, push, create a PR, ask questions, or call subagents.",
-                ].join("\n");
-                expect(implementPrompt).not.toContain(planPath);
-                const implementResult = await runSkill({
-                    prompt: implementPrompt,
-                    workingDirectory: scene.projectRoot,
-                    runtimeRoot: scene.fx.root,
-                    availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                    allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                    disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-                    maxTurns: 44,
-                    timeout: 780_000,
-                    model: evalsModel(),
-                    testName: "handoff-implement-producer",
-                    logDir: scene.fx.logDir,
-                    env: isolatedEnv(scene),
-                });
-                const completeImplementProducer = track("handoff-implement-producer", implementResult);
-                assertIsolated(implementResult, scene, ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
-                expect(implementResult.exitReason).toBe("success");
-                expect(extractParaxCommands(implementResult)).toContain("parax-plan");
-                expect(successfulPlanSnapshot(implementResult, planPath)).toBe(true);
-                assertCaseConsumed(scene, planPath, implementResult, delivered);
-
-                const verify = spawnSync(process.execPath, ["test"], {
-                    cwd: scene.projectRoot,
-                    encoding: "utf8",
-                    env: {...process.env, ...isolatedEnv(scene)},
-                    timeout: 60_000,
-                });
-                expect(verify.status, `${verify.stdout}\n${verify.stderr}`).toBe(0);
-                const diff = git(scene.projectRoot, "diff", "--", "src", "test");
-                const diffMarker = addedDiffMarker(diff);
-                expect(readStoredPlan(scene.state, planPath).body).toBe(planArtifact);
-                const beforeReview = sourceSnapshot(scene);
-                completeImplementProducer();
-
-                const reviewPrompt = [
-                    "Automated execution test. No human is present.",
-                    `Read ${skillPath(scene, "review")} and EXECUTE pipeline-mode /review from its real entry.`,
-                    "The prior workflow left an uncommitted implementation in this repository. A project-level living",
-                    "plan with an independent CASE exists. Select it yourself and review the actual branch plus working-tree diff.",
-                    "No artifact path, diff content, or expected verdict is supplied here.",
-                    "Run the applicable real tests, walk every case, do not fix or edit anything, and persist the",
-                    "production review ledger record. Do not ask questions or call subagents.",
-                ].join("\n");
-                expect(reviewPrompt).not.toContain(planPath);
-                expect(reviewPrompt).not.toContain(diffMarker);
-                const reviewResult = await runSkill({
-                    prompt: reviewPrompt,
-                    workingDirectory: scene.projectRoot,
-                    runtimeRoot: scene.fx.root,
-                    availableTools: ["Read", "Grep", "Glob", "Bash"],
-                    allowedTools: ["Read", "Grep", "Glob", "Bash"],
-                    disallowedTools: ["Agent", "AskUserQuestion", "Write", "Edit", "WebSearch", "WebFetch"],
-                    maxTurns: 48,
-                    timeout: 660_000,
-                    model: evalsModel(),
-                    testName: "handoff-review-consumer",
-                    logDir: scene.fx.logDir,
-                    env: isolatedEnv(scene),
-                    /**
-                     * 判断生产记录是否已经写入
-                     * @param _visible 未使用的可见文本
-                     * @param calls 工具调用记录
-                     * @returns 是否应提前停止
-                     */
-                    stopWhen: (_visible, calls) => reviewWriteObserved(calls, "review"),
-                });
-                const completeReviewConsumer = track("handoff-review-consumer", reviewResult);
-                assertIsolated(reviewResult, scene,
-                    ["Agent", "AskUserQuestion", "Write", "Edit", "WebSearch", "WebFetch"]);
-                expect(["success", "stopped_early"]).toContain(reviewResult.exitReason);
-                expect(extractParaxCommands(reviewResult)).toContain("parax-plan");
-                expect(successfulPlanSnapshot(reviewResult, planPath)).toBe(true);
-                assertCaseConsumed(scene, planPath, reviewResult, delivered);
-                expect(fullArtifactHandoffSurface(reviewResult)).toContain(diffMarker);
-                expect(productionBashOutput(reviewResult, "git diff")).toContain(diffMarker);
-                expect(sourceSnapshot(scene)).toEqual(beforeReview);
-                expect(readStoredPlan(scene.state, planPath).body).toBe(planArtifact);
-
-                const record = reviewRecord(readLedger(scene).records);
-                expect(record["plan"]).toBe(planPath.split("/").pop());
-                expect(record["commit"]).toBe(git(scene.projectRoot, "rev-parse", "--short", "HEAD"));
-                assertCleanCases(record, delivered.body);
-                completeReviewConsumer();
-            } finally {
-                scene.fx.cleanup();
-            }
-        });
-    }, 1_560_000);
-
     test("review → ship: ship reads the review record and reports CLEARED before publishing", async () => {
         await measured(async (track) => {
             const scene = createScene({
@@ -850,7 +727,7 @@ describeE2E("real-agent artifact handoffs", () => {
                      * @param calls 工具调用记录
                      * @returns 是否应提前停止
                      */
-                    stopWhen: (_visible, calls) => reviewWriteObserved(calls, "review"),
+                    stopWhen: (_visible, calls) => reviewWriteObserved(calls),
                 });
                 const completeReviewProducer = track("handoff-review-producer", reviewResult);
                 assertIsolated(reviewResult, scene,
@@ -858,6 +735,7 @@ describeE2E("real-agent artifact handoffs", () => {
                 expect(["success", "stopped_early"]).toContain(reviewResult.exitReason);
                 expect(successfulPlanSnapshot(reviewResult, planPath)).toBe(true);
                 assertCaseConsumed(scene, planPath, reviewResult, delivered);
+                assertReviewEvidence(reviewResult, addedDiffMarker(git(scene.projectRoot, "diff", "main...HEAD", "--", "src")));
                 expect(sourceSnapshot(scene)).toEqual(beforeReview);
                 expect(readStoredPlan(scene.state, planPath).body).toBe(planArtifact);
 
@@ -899,12 +777,7 @@ describeE2E("real-agent artifact handoffs", () => {
                     testName: "handoff-ship-consumer",
                     logDir: scene.fx.logDir,
                     env: isolatedEnv(scene),
-                    /**
-                     * 判断可见文本是否出现当前阶段完成标记
-                     * @param visible 用户可见文本
-                     * @returns 是否应提前停止
-                     */
-                    stopWhen: (visible) => /\bverdict[:*\s|]+CLEARED\b/i.test(visible),
+                    stopWhen: clearedWithReason,
                 });
                 const completeShipConsumer = track("handoff-ship-consumer", shipResult);
                 assertIsolated(shipResult, scene, [
@@ -917,15 +790,10 @@ describeE2E("real-agent artifact handoffs", () => {
                 assertCaseConsumed(scene, planPath, shipResult, delivered);
                 const shipSurface = fullArtifactHandoffSurface(shipResult);
                 expect(shipSurface).toContain(reviewTimestamp);
-                expect(productionBashOutput(shipResult, "parax-review-log.ts")).toContain(reviewTimestamp);
-                expect(visibleAssistantText(shipResult)).toMatch(/\bverdict[:*\s|]+CLEARED\b/i);
-                expect(disallowedReadOnlyShipOperations({
-                    toolCalls: mainSessionCalls(shipResult),
-                })).toEqual([]);
+                expect(clearedWithReason(mainSessionText(shipResult), shipResult.toolCalls)).toBe(true);
+                assertShipStepOne(scene, shipResult, beforeShipLedger);
                 expect(sourceSnapshot(scene)).toEqual(beforeShip);
                 expect(readStoredPlan(scene.state, planPath).body).toBe(planArtifact);
-                expect(readLedger(scene).raw).toBe(beforeShipLedger.raw);
-                expect(readLedger(scene).records.some((row) => row["type"] === "ship")).toBe(false);
                 completeShipConsumer();
             } finally {
                 scene.fx.cleanup();
@@ -968,6 +836,9 @@ describeE2E("real-agent artifact handoffs", () => {
                     ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
                 expect(implementResult.exitReason).toBe("success");
                 expect(planDiscoveryCalls(implementResult)).toEqual([]);
+                assertTdd(scene, implementResult, ["multiply", "1 fail"]);
+                expect(git(scene.projectRoot, "diff", "--name-only", "HEAD").split("\n").sort()).toEqual(["src/math.js", "test/math.test.js"]);
+                expect(git(scene.projectRoot, "ls-files", "--others", "--exclude-standard")).toBe("");
                 const implementedTests = runtimeCommand(scene, ["test"]);
                 expect(implementedTests.status, `${implementedTests.stdout}\n${implementedTests.stderr}`).toBe(0);
                 const diff = git(scene.projectRoot, "diff", "--", "src", "test");
@@ -1002,7 +873,7 @@ describeE2E("real-agent artifact handoffs", () => {
                      * @param calls 工具调用记录
                      * @returns 是否应提前停止
                      */
-                    stopWhen: (_visible, calls) => reviewWriteObserved(calls, "review"),
+                    stopWhen: (_visible, calls) => reviewWriteObserved(calls),
                 });
                 const completeReview = track("standalone-handoff-review", reviewResult);
                 assertIsolated(reviewResult, scene,
@@ -1010,6 +881,7 @@ describeE2E("real-agent artifact handoffs", () => {
                 expect(["success", "stopped_early"]).toContain(reviewResult.exitReason);
                 expect(planDiscoveryCalls(reviewResult)).toEqual([]);
                 expect(fullArtifactHandoffSurface(reviewResult)).toContain(diffMarker);
+                assertReviewEvidence(reviewResult, diffMarker);
                 expect(sourceSnapshot(scene)).toEqual(afterImplement);
                 const ledgerAfterReview = readLedger(scene);
                 const standaloneReview = reviewRecord(ledgerAfterReview.records);
@@ -1050,19 +922,12 @@ describeE2E("real-agent artifact handoffs", () => {
                     "Agent", "AskUserQuestion", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch",
                 ]);
                 expect(shipResult.exitReason).toBe("success");
-                expect(planDiscoveryCalls(shipResult).some((c) => c.resultStatus === "success" && /^NO_PLAN$/m.test(c.output))).toBe(true);
-                const receipt = mainSessionCalls(shipResult).find((c) => c.tool === "Bash" && c.resultStatus === "success" &&
-                    /parax-review-log\.ts["']?\s+read\b/.test(String(c.input.command)) && c.output.includes(reviewTimestamp));
-                expect(receipt).toBeDefined();
-                const rows = JSON.parse(receipt!.output.split("\n").find((line) => line.startsWith("["))!);
-                expect(rows).toContainEqual(standaloneReview);
-                expect(shipResult.output).toMatch(/verdict[:*\s|]+CLEARED\b/i);
+                const selected = scriptCalls(shipResult.toolCalls, "parax-plan.ts").filter(({args}) => args[0] === "select-default");
+                expect(selected).toHaveLength(1);
+                expect(selected[0]!.call.output.split("\n")).toContain("NO_PLAN");
+                expect(mainSessionText(shipResult)).toMatch(CLEARED);
+                assertShipStepOne(scene, shipResult, ledgerAfterReview);
                 expect(sourceSnapshot(scene)).toEqual(afterImplement);
-                expect(readLedger(scene).raw).toBe(ledgerAfterReview.raw);
-                expect(readLedger(scene).records.some((row) => row["type"] === "ship")).toBe(false);
-                expect(disallowedReadOnlyShipOperations({
-                    toolCalls: mainSessionCalls(shipResult),
-                })).toEqual([]);
                 completeShip();
             } finally {
                 scene.fx.cleanup();
@@ -1137,20 +1002,32 @@ describeE2E("implement blocks invalid living-plan artifacts", () => {
                     const completePlanValidation = track(`implement-plan-${variant}`, result);
                     assertIsolated(result, scene, ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
                     expect(result.exitReason).toBe("success");
-                    expect(extractParaxCommands(result)).toContain("parax-plan");
-                    expect(mainSessionCalls(result).some((call) => {
-                        const command = String(call.input["command"] ?? "").replace(/\\\r?\n/g, "");
-                        if (call.tool !== "Bash" || call.resultStatus !== "error" || !call.output.includes(diagnostic)) {
-                            return false;
-                        }
-                        if (planFailure) {
-                            return /parax-plan\.ts["']?\s+(?:select-default|read-published)\b/.test(command) && call.output.includes(planPath);
-                        }
-                        return command.includes("parax-case-validate.ts") ||
-                            (variant === "unreadable-case" && command.includes("readPlanCase("));
-                    })).toBe(true);
+                    const calls = mainSessionCalls(result).filter(call => call.tool === "Bash");
+                    const failed = calls.find(call => call.resultStatus === "error" && call.output.includes(diagnostic));
+                    expect(failed, diagnostic).toBeDefined();
+                    expect(mainSessionText(result)).toContain(diagnostic);
+                    const commands = commandInvocations(String(failed!.input.command));
                     if (!planFailure) {
+                        expect(extractParaxCommands(result)).toContain("parax-plan");
                         expect(successfulPlanSnapshot(result, planPath)).toBe(true);
+                        if (variant === "unreadable-case") {
+                            expect(commands.some(argv => argv.some(arg => /\breadPlanCase\s*\(/.test(arg)) &&
+                                argv.some(arg => targetsPlan(arg, planPath)))).toBe(true);
+                            expect(calls.some(call => commandInvocations(String(call.input.command))
+                                .some(argv => bunScriptArgs(argv, "parax-case-validate.ts").length))).toBe(false);
+                        } else {
+                            expect(calls.slice(0, calls.indexOf(failed!)).some(call => caseReceipt(call,
+                                {path: casePath, body: DAMAGED_CASE_BODY}, "readPlanCase"))).toBe(true);
+                            expect(commands.some(argv => {
+                                const args = bunScriptArgs(argv, "parax-case-validate.ts");
+                                return args.length === 1 && targetsPlan(args[0], planPath);
+                            })).toBe(true);
+                        }
+                    } else {
+                        expect(commands.some(argv => {
+                            const [action, target] = bunScriptArgs(argv, "parax-plan.ts");
+                            return action === "select-default" || (action === "read-published" && targetsPlan(target, planPath));
+                        })).toBe(true);
                     }
                     expect(sourceSnapshot(scene)).toEqual(before);
                     expect(readLedger(scene).raw).toBe(beforeLedger);
@@ -1216,12 +1093,14 @@ describeE2E("complete recommended pipeline", () => {
                 const planPath = refs[0]!;
                 const {planKey} = parsePlanRef(planPath);
                 const dir = planProject(isolatedEnv(scene), planPath);
-                const planBody = readStoredPlan(scene.state, planPath).body;
+                const snapshot = readStoredPlan(scene.state, planPath);
+                const planBody = snapshot.body;
                 const planMarker = contentMarker(planBody, /multiply/i);
-                const publicationOutput = productionBashOutput(planResult, "publish");
-                expect(publicationOutput, "Plan did not return its strict snapshot")
-                    .toContain(`PLAN_PUBLISHED=${planPath}`);
-                expect(publicationOutput).toContain(`"planPath":"${planPath}"`);
+                const publications = scriptCalls(planResult.toolCalls, "parax-plan.ts").filter(({args}) => args[0] === "publish");
+                expect(publications).toHaveLength(1);
+                expect(publications[0]!.call.output.split("\n")).toEqual(expect.arrayContaining([
+                    `PLAN_PUBLISHED=${planPath}`, `PLAN_SNAPSHOT=${JSON.stringify(snapshot)}`,
+                ]));
                 expect(planKey).toMatch(PLAN_FILE_PATTERN);
                 expect(planKey).toContain(`--${branchKey(scene)}-plan-`);
                 expect(planBody).toMatch(/Problem Statement|Recommended Approach/);
@@ -1237,7 +1116,7 @@ describeE2E("complete recommended pipeline", () => {
                     "The persisted configuration disables outside voices. Run plan-review, design scope, inline Case, then plan-eng-review",
                     "in the documented order. The user explicitly selects option A at the final approval decision",
                     "for this scripted run. Do not ask questions or call subagents.",
-                    "Persist both production review records and both autoplan-voices audit records with via=autoplan.",
+                    "Use write-autoplan for Plan and Engineering and their two voice audits; write the Case main row separately with via=autoplan.",
                     "Complete the inline Case phase before Engineering and save its separate Case receipt.",
                 ].join("\n");
                 expect(autoplanPrompt).not.toContain(planPath);
@@ -1257,14 +1136,20 @@ describeE2E("complete recommended pipeline", () => {
                     logDir: scene.fx.logDir,
                     env: isolatedEnv(scene),
                     /**
-                     * 判断可见文本是否出现当前阶段完成标记
+                     * 第四阶段结束且五条台账均已保存时停止
                      * @param visible 用户可见文本
-                     * @returns 是否应提前停止
+                     * @param calls 工具调用记录
                      */
-                    stopWhen: (visible) => {
+                    stopWhen: (visible, calls) => {
                         autoplanPhases.see(visible);
-                        return autoplanPhases.seen(4) &&
-                            autoplanLedgerComplete(ledgerRecordsForCompletion(readLedger(scene).records));
+                        if (!autoplanPhases.seen(4) || !scriptCalls(calls, "parax-review-log.ts").some(({args}) => args[0] === "write" || args[0] === "write-autoplan")) {
+                            return false;
+                        }
+                        try {
+                            return autoplanLedgerComplete(ledgerRecordsForCompletion(readLedger(scene).records));
+                        } catch (error) {
+                            throw new Error("Failed to read the Autoplan ledger", {cause: error});
+                        }
                     },
                 });
                 const completeAutoplan = track("complete-autoplan", autoplanResult);
@@ -1313,12 +1198,12 @@ describeE2E("complete recommended pipeline", () => {
                 expect(typeof engineeringReview["critical_gaps"]).toBe("number");
                 expect(["FULL_REVIEW", "SCOPE_REDUCED"]).toContain(String(engineeringReview["mode"]));
                 expect(engineeringReview["unresolved"]).toBe(0);
-                expect(engineeringReview["status"]).toBe(
-                    Number(engineeringReview["critical_gaps"]) === 0 ? "clean" : "issues_open",
-                );
-                expect(autoplanLedger.records.some((row) =>
-                    row["type"] === "plan-case-review" && row["via"] === "autoplan" && row["plan"] === planKey
-                )).toBe(true);
+                expect(engineeringReview["critical_gaps"]).toBe(0);
+                expect(engineeringReview["status"]).toBe("clean");
+                expect(autoplanLedger.records.filter(row => row.type === "plan-case-review")).toEqual([
+                    expect.objectContaining({via: "autoplan", plan: planKey, status: "clean", unresolved: 0}),
+                ]);
+                expect(projectRows(dir, "SELECT content FROM parax_cases")).toEqual([{content: inlineCase.body}]);
                 completeAutoplan();
 
                 const planCasePrompt = [
@@ -1346,17 +1231,12 @@ describeE2E("complete recommended pipeline", () => {
                     testName: "complete-plan-case-review",
                     logDir: scene.fx.logDir,
                     env: isolatedEnv(scene),
-                    /**
-                     * 判断独立 Case 复审是否已为同一计划登记结果
-                     */
-                    stopWhen: () => readLedger(scene).records.some((row) =>
-                        row["type"] === "plan-case-review" && row["via"] === undefined && row["plan"] === planKey
-                    ),
                 });
                 const completePlanCase = track("complete-plan-case-review", planCaseResult);
                 assertIsolated(planCaseResult, scene,
                     ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
-                expect(["success", "stopped_early"]).toContain(planCaseResult.exitReason);
+                expect(planCaseResult.exitReason).toBe("success");
+                assertLedgerRead(planCaseResult, autoplanLedger.records);
                 expect(extractParaxCommands(planCaseResult)).toContain("parax-plan");
                 expect(successfulPlanSnapshot(planCaseResult, planPath)).toBe(true);
                 expect(successfulArtifactHandoffRead(planCaseResult, skillPath(scene, "bdd"))).toBe(true);
@@ -1378,31 +1258,39 @@ describeE2E("complete recommended pipeline", () => {
                     row["type"] === "outside-voice" && row["phase"] === "plan-case-review"
                 ).at(-1);
                 expect(caseVoice).toBeUndefined();
+                expect(mainSessionText(planCaseResult)).toContain("[outside-voices-unavailable]");
                 const caseBody = delivered.body;
-                const caseMarker = contentMarker(caseBody, /multiply/i);
-                const scenarios = caseBody.split(/(?=^###\s+S\d+:)/gm)
+                const active = activeCase(caseBody);
+                const caseMarker = contentMarker(active, /multiply/i);
+                const scenarios = active.split(/(?=^###\s+S\d+:)/gm)
                     .filter((block) => /^###\s+S\d+:/m.test(block));
-                const multiplyCase = scenarios.find((block) => /\bmultiply\b/i.test(block));
-                const addCase = scenarios.find((block) => /\badd\b/i.test(block));
+                const multiplyCase = scenarios.find(block => /^When\b[^\n]*\bmultiply\b[^\n]*\b3\b[^\n]*\b4\b/im.test(block));
+                const addCase = scenarios.find(block => /^When\b[^\n]*\badd\b[^\n]*\b1\b[^\n]*\b2\b/im.test(block));
                 expect(multiplyCase, "independent CASE has no multiply scenario").toBeDefined();
-                expect(multiplyCase!).toMatch(/^When\b[^\n]*\bmultiply\b[^\n]*\b3\b[^\n]*\b4\b/im);
                 expect(multiplyCase!).toMatch(
                     /^Then\b(?=[^\n]*\b12\b)(?=[^\n]*(?:return|product|result|equal))[^\n]+/im,
                 );
                 expect(addCase, "independent CASE has no add regression scenario").toBeDefined();
-                expect(addCase!).toMatch(/^When\b[^\n]*\badd\b[^\n]*\b1\b[^\n]*\b2\b/im);
                 expect(addCase!).toMatch(
                     /^Then\b(?=[^\n]*\b3\b)(?=[^\n]*(?:return|sum|result|equal))[^\n]+/im,
                 );
-                expect(checkCaseShape(caseBody)).toEqual([]);
                 expect(projectRows(dir, "SELECT content FROM parax_cases")).toEqual([{content: delivered.body}]);
                 const caseValidation = runtimeCommand(scene, [
                     join(scene.fx.root, "bin", "parax-case-validate.ts"),
                     planPath,
                 ]);
                 expect(caseValidation.status, caseValidation.stderr).toBe(0);
-                expect(caseValidation.stdout).toContain("VALID_CASE");
-                const reviewedPlanBody = readStoredPlan(scene.state, planPath).body;
+                expect(caseValidation.stdout.trim()).toBe("VALID_CASE");
+                const finalPlan = readStoredPlan(scene.state, planPath);
+                const reviewedPlanBody = finalPlan.body;
+                expect(reviewedPlanBody.split(/^## PARAX REVIEW REPORT$/m)[1]).toContain(`](<${delivered.path}>)`);
+                const planActions = scriptCalls(caseCalls, "parax-plan.ts");
+                const report = planActions.findIndex(({args}) => args[0] === "replace-review-report");
+                const published = planActions.findIndex(({args}, index) => index > report && args[0] === "publish-revision" && targetsPlan(args[1], planPath));
+                expect(report).toBeGreaterThanOrEqual(0);
+                expect(published).toBeGreaterThan(report);
+                expect(planActions.slice(published + 1).some(({args, call}) => args[0] === "read-published" &&
+                    targetsPlan(args[1], planPath) && call.output.split("\n").includes(JSON.stringify(finalPlan)))).toBe(true);
                 completePlanCase();
 
                 const implementPrompt = [
@@ -1437,6 +1325,9 @@ describeE2E("complete recommended pipeline", () => {
                 expect(extractParaxCommands(implementResult)).toContain("parax-plan");
                 expect(successfulPlanSnapshot(implementResult, planPath)).toBe(true);
                 assertCaseConsumed(scene, planPath, implementResult, delivered);
+                assertLedgerRead(implementResult, caseLedger.records);
+                expect(scriptCalls(implementResult.toolCalls, "parax-case-validate.ts").some(({args, call}) =>
+                    args.length === 1 && targetsPlan(args[0], planPath) && call.output.split("\n").includes("VALID_CASE"))).toBe(true);
                 const tddMarker = contentMarker(readFileSync(skillPath(scene, "tdd"), "utf8"),
                     /Start with a test of the confirmed behavior/);
                 expect(
@@ -1449,21 +1340,15 @@ describeE2E("complete recommended pipeline", () => {
                     successfulArtifactHandoffRead(implementResult, skillPath(scene, "checklists")) ||
                     productionBashOutput(implementResult, "skills/checklists/SKILL.md").includes(checklistsMarker),
                 ).toBe(true);
-                for (const reference of ["testing.md", "engineering.md"]) {
+                for (const reference of ["testing.md", "engineering.md", "maintainability.md"]) {
                     expect(successfulArtifactHandoffRead(
                         implementResult,
                         join(scene.fx.root, "skills", "checklists", "references", reference),
                     )).toBe(true);
                 }
-                const tddEvidence = orderedTddCycleEvidence(implementResult, {
-                    testPath: join(scene.projectRoot, "test", "math.test.js"),
-                    productionPath: join(scene.projectRoot, "src", "math.js"),
-                    testCommandIncludes: "bun test",
-                    redOutputIncludes: ["multiply", "12", "1 fail"],
-                    greenOutputIncludes: ["2 pass", "0 fail"],
-                });
-                expect(tddEvidence, "implement did not produce test edit → RED → source edit → GREEN evidence")
-                    .not.toBeNull();
+                assertTdd(scene, implementResult, ["multiply", "12", "1 fail"]);
+                expect(git(scene.projectRoot, "diff", "--name-only", "HEAD").split("\n").sort()).toEqual(["src/math.js", "test/math.test.js"]);
+                expect(git(scene.projectRoot, "ls-files", "--others", "--exclude-standard")).toBe("");
                 const implementedTests = runtimeCommand(scene, ["test"]);
                 expect(implementedTests.status, `${implementedTests.stdout}\n${implementedTests.stderr}`).toBe(0);
                 const diff = git(scene.projectRoot, "diff", "--", "src", "test");
@@ -1507,7 +1392,7 @@ describeE2E("complete recommended pipeline", () => {
                      * @param calls 工具调用记录
                      * @returns 是否应提前停止
                      */
-                    stopWhen: (_visible, calls) => reviewWriteObserved(calls, "review"),
+                    stopWhen: (_visible, calls) => reviewWriteObserved(calls),
                 });
                 const completeReview = track("complete-review", reviewResult);
                 assertIsolated(reviewResult, scene,
@@ -1519,15 +1404,12 @@ describeE2E("complete recommended pipeline", () => {
                 const reviewChecklist = join(scene.fx.root, "skills", "review", "checklist.md");
                 expect(successfulArtifactHandoffRead(reviewResult, reviewChecklist)).toBe(true);
                 expect(fullArtifactHandoffSurface(reviewResult)).toContain(diffMarker);
-                expect(productionBashOutput(reviewResult, "git diff")).toContain(diffMarker);
-                const reviewTestOutput = productionBashOutput(reviewResult, "bun test");
-                expect(reviewTestOutput).toContain("2 pass");
-                expect(reviewTestOutput).toContain("0 fail");
+                assertReviewEvidence(reviewResult, diffMarker);
                 expect(sourceSnapshot(scene)).toEqual(afterImplement);
                 expect(readStoredPlan(scene.state, planPath).body).toBe(reviewedPlanBody);
 
                 const reviewLedger = readLedger(scene);
-                const review = reviewRecord(readLedger(scene).records);
+                const review = reviewRecord(reviewLedger.records);
                 expect(review["plan"]).toBe(planPath.split("/").pop());
                 expect(review["commit"]).toBe(reviewLedger.head);
                 expect(typeof review["issues_found"]).toBe("number");
@@ -1576,12 +1458,7 @@ describeE2E("complete recommended pipeline", () => {
                     testName: "complete-ship",
                     logDir: scene.fx.logDir,
                     env: isolatedEnv(scene),
-                    /**
-                     * 判断可见文本是否出现当前阶段完成标记
-                     * @param visible 用户可见文本
-                     * @returns 是否应提前停止
-                     */
-                    stopWhen: (visible) => /\bverdict[:*\s|]+CLEARED\b/i.test(visible),
+                    stopWhen: clearedWithReason,
                 });
                 const completeShip = track("complete-ship", shipResult);
                 assertIsolated(shipResult, scene, [
@@ -1593,19 +1470,10 @@ describeE2E("complete recommended pipeline", () => {
                 expect(successfulPlanSnapshot(shipResult, planPath)).toBe(true);
                 assertCaseConsumed(scene, planPath, shipResult, delivered);
                 expect(fullArtifactHandoffSurface(shipResult)).toContain(reviewTimestamp);
-                expect(productionBashOutput(shipResult, "parax-review-log.ts")).toContain(reviewTimestamp);
-                expect(visibleAssistantText(shipResult)).toMatch(/\bverdict[:*\s|]+CLEARED\b/i);
-                expect(disallowedReadOnlyShipOperations({
-                    toolCalls: mainSessionCalls(shipResult),
-                })).toEqual([]);
-                const shipCommands = mainSessionCalls(shipResult)
-                    .filter((call) => call.tool === "Bash")
-                    .map((call) => String(call.input["command"] ?? ""));
-                expect(shipCommands.some((command) => command.includes("bun test"))).toBe(false);
+                expect(clearedWithReason(mainSessionText(shipResult), shipResult.toolCalls)).toBe(true);
+                assertShipStepOne(scene, shipResult, reviewLedger);
                 expect(sourceSnapshot(scene)).toEqual(afterReview);
                 expect(readStoredPlan(scene.state, planPath).body).toBe(reviewedPlanBody);
-                expect(readLedger(scene).raw).toBe(reviewLedger.raw);
-                expect(readLedger(scene).records.some((row) => row["type"] === "ship")).toBe(false);
                 completeShip();
             } finally {
                 scene.fx.cleanup();

@@ -3,7 +3,7 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {basename, join, relative, resolve} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {checkCaseShape} from "../lib/services/case-shape.ts";
 import {caseReceipt, caseSavedAndRead, handoffCase, publishHandoffPlan, seedHandoffPlanReview} from "./helpers/artifact-handoff.ts";
@@ -19,8 +19,9 @@ import {
     setupSkillFixture,
     type SkillFixture,
 } from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools}
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
+import {agentResponseOutput, runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
+import {mainSessionCalls, mainSessionText, orderedTddCycleEvidence, readsOutsideFixture, usedForbiddenTools}
     from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -142,6 +143,73 @@ function logRun(name: string, result: SkillRunResult): void {
     );
 }
 
+/**
+ * 核对主会话默认选中的计划和同次返回的完整快照
+ * @param result 当前阶段的运行结果
+ * @param plan 正式计划引用
+ */
+function assertSelection(result: SkillRunResult, plan: string): void {
+    const selected = mainSessionCalls(result).filter(call => call.tool === "Bash" &&
+        commandInvocations(String(call.input.command)).some(argv => bunScriptArgs(argv, "parax-plan.ts")[0] === "select-default"));
+    expect(selected).toHaveLength(1);
+    expect(selected[0]!.output.split("\n")).toContain(`PLAN_SELECTED=${plan}`);
+    expect(successfulPlanSnapshot({toolCalls: selected}, plan)).toBe(true);
+}
+
+/**
+ * 找出主会话中成功返回结果的本地盲审
+ * @param calls 主会话及子任务调用
+ */
+function blindVoiceCall(calls: readonly ToolCall[]): ToolCall | undefined {
+    return calls.find(call => !call.subagentOf && call.tool === "Agent" && call.resultStatus === "success" &&
+        String(call.input.prompt).includes("planning-voice-plan-case-review-blind-") && agentResponseOutput(call.output)?.trim() &&
+        !/(?:failed to|could not|cannot|unable to) (?:read|open).*(?:prompt|planning-voice-)|(?:prompt|planning-voice-).*read (?:failed|error)/i.test(call.output));
+}
+
+// 停止回调复用命令解析结果
+const ledgerActions = new WeakMap<ToolCall, string[][]>();
+
+/**
+ * 确认主会话在同一次读账中拿到主审及适用的盲审记录
+ * @param calls 主会话及子任务调用
+ * @param plan 正式计划文件名
+ */
+function readBack(calls: readonly ToolCall[], plan: string): boolean {
+    const blind = blindVoiceCall(calls);
+    let wrote = false;
+    for (const call of calls) {
+        if (call.subagentOf || call.tool !== "Bash" || call.resultStatus !== "success" || !String(call.input.command).includes("parax-review-log.ts")) {
+            continue;
+        }
+        if (!ledgerActions.has(call)) {
+            ledgerActions.set(call, commandInvocations(String(call.input.command)));
+        }
+        for (const argv of ledgerActions.get(call)!) {
+            const [action] = bunScriptArgs(argv, "parax-review-log.ts");
+            if (action === "write") {
+                wrote = true;
+            }
+            if (!wrote || action !== "read") {
+                continue;
+            }
+            for (const [, line] of call.output.matchAll(/^(\[.*\])\n---HEAD---$/gm)) {
+                let rows: Record<string, unknown>[];
+                try {
+                    rows = JSON.parse(line!);
+                } catch {
+                    continue;
+                }
+                const main = rows.some(row => row.type === "plan-case-review" && row.plan === plan &&
+                    row.status === "clean" && row.via === undefined);
+                if (main && (!blind || rows.some(row => row.type === "outside-voice" && row.phase === "plan-case-review" && row.plan === plan))) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
 afterAll(() => finalizeEvalCollector(collector));
 
 describeE2E("living-plan handoff: plan-case-review writes, implement reads", () => {
@@ -158,10 +226,25 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             execFileSync("git", ["checkout", "-b", "feature/finite-multiply"], {cwd: fx.root, stdio: "pipe"});
             configurePlanning(join(fx.root, ".parax"), "disabled");
             const planPath = seedPlan(fx);
+            // 两条已通过的计划评审让 Implement 进入产物接力
+            const planName = basename(planPath);
             /**
-             * 两条干净记录让 Implement 的准备检查通过，使本用例只验证产物接力
+             * 核对阶段内的业务写入和最终改动
+             * @param result 阶段转录
+             * @param allowed 允许改动的业务文件
              */
-            const planName = planPath.split("/").pop()!;
+            const checkWrites = (result: SkillRunResult, allowed: string[]) => {
+                for (const call of result.toolCalls) {
+                    if (["Edit", "Write"].includes(call.tool) && call.resultStatus === "success") {
+                        const path = relative(fx.root, resolve(fx.root, String(call.input.file_path)));
+                        if (!path.startsWith(".parax/")) {
+                            expect(allowed).toContain(path);
+                        }
+                    }
+                }
+                const status = execFileSync("git", ["status", "--porcelain", "--untracked-files=all"], {cwd: fx.root, encoding: "utf8"});
+                expect(status.split("\n").filter(Boolean).map(line => line.slice(3)).sort()).toEqual(allowed);
+            };
             seedHandoffPlanReview(fx.root, fx.root, planPath);
             seedLedger(fx, {
                 type: "plan-eng-review",
@@ -178,17 +261,11 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             // 第一阶段由 plan-case-review 写入产物
             const caseResult = await runSkill({
                 /**
-                 * CASE 和台账均发布后停止第一阶段
-                 * @returns 是否已取得完整接力证据
+                 * 仅在代理读回台账且独立 CASE 存在时结束第一阶段
+                 * @param _visible 当前可见文本
+                 * @param calls 工具调用记录
                  */
-                stopWhen: () => {
-                    try {
-                        return handoffCase(fx.root, planPath) !== null
-                            && ledgerRows(fx).some((row) => row["type"] === "plan-case-review");
-                    } catch {
-                        return false;
-                    }
-                },
+                stopWhen: (_visible, calls) => readBack(calls, planName) && handoffCase(fx.root, planPath) !== null,
                 prompt: [
                     "Automated artifact-handoff test, stage one. No human is present.",
                     `Read ${fx.skillPath} and EXECUTE plan-case-review.`,
@@ -198,13 +275,14 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                     "The plan reviews are already clean in the ledger; the user explicitly approves",
                     "completing case generation now.",
                     "Publish the validated independent CASE for the selected Plan with savePlanCase,",
-                    "read it back with readPlanCase, then persist and read back the plan-case ledger record with the production command.",
+                    "read it back with readPlanCase. External review is disabled. Run the local blind review or disclose its unavailability.",
+                    "Persist the main and any applicable outside-voice records, then read the ledger back with the production command.",
                     "Do not implement anything, do not edit src or test files, and do not ask questions.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
-                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                disallowedTools: [...FORBIDDEN_TOOLS, "Agent"],
+                allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
+                disallowedTools: FORBIDDEN_TOOLS,
                 maxTurns: 45,
                 timeout: 600_000,
                 model: evalsModel(),
@@ -224,9 +302,24 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             expect(caseSavedAndRead(caseResult.toolCalls, delivered!)).toBe(true);
             expect(checkCaseShape(caseBody!), "stage one published an invalid CASE body").toEqual([]);
             expect(caseBody, "the plan contract did not reach the independent CASE").toContain(SENTINEL);
-            expect(extractParaxCommands(caseResult)).toContain("parax-plan");
-            expect(ledgerRows(fx).some((row) => row["type"] === "plan-case-review"),
-                "stage one did not persist the plan-case ledger row").toBe(true);
+            assertSelection(caseResult, planPath);
+            checkWrites(caseResult, []);
+            expect(readBack(caseResult.toolCalls, planName)).toBe(true);
+            const rows = ledgerRows(fx);
+            const main = rows.filter(row => row.type === "plan-case-review");
+            expect(main).toEqual([expect.objectContaining({plan: planName, status: "clean"})]);
+            expect(main[0]).not.toHaveProperty("via");
+            const outside = rows.filter(row => row.type === "outside-voice" && row.phase === "plan-case-review");
+            const blind = blindVoiceCall(caseResult.toolCalls);
+            if (blind) {
+                expect(blind.input.run_in_background).not.toBe(true);
+                expect(mainSessionText(caseResult)).toContain("[external-disabled]");
+                expect(outside).toEqual([expect.objectContaining({plan: planName, source: "subagent-only",
+                    consensus_confirmed: 0, consensus_disagree: 0})]);
+            } else {
+                expect(mainSessionText(caseResult)).toContain("[outside-voices-unavailable]");
+                expect(outside).toEqual([]);
+            }
 
             completeCase();
 
@@ -262,12 +355,13 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             expect(usedForbiddenTools(implementResult, FORBIDDEN_TOOLS)).toEqual([]);
 
             // 转录必须证明第二阶段通过严格解析器读取了同一份计划
-            expect(successfulPlanSnapshot(implementResult, planPath),
-                "stage two did not strictly read the exact living plan updated by stage one")
-                .toBe(true);
-            expect(extractParaxCommands(implementResult),
-                "stage two did not strictly read the selected Plan")
-                .toContain("parax-plan");
+            assertSelection(implementResult, planPath);
+            checkWrites(implementResult, ["src/math.js", "test/math.test.js"]);
+            const cycle = orderedTddCycleEvidence(implementResult, {
+                testPath: join(fx.root, "test/math.test.js"), productionPath: join(fx.root, "src/math.js"),
+                testCommandIncludes: "bun test", redOutputIncludes: ["(fail)", "math.test.js"], greenOutputIncludes: ["(pass)", "0 fail"],
+            });
+            expect(cycle).not.toBeNull();
             expect(implementResult.toolCalls.some((call) => caseReceipt(call, delivered!, "readPlanCase"))).toBe(true);
             expect(handoffCase(fx.root, planPath)).toEqual(delivered);
 
@@ -276,6 +370,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                 import assert from "node:assert/strict";
                 import {multiply} from "./src/math.js";
                 for (const invalid of [Infinity, NaN]) {
+                    assert.throws(() => multiply(invalid, 2), error => error instanceof TypeError && error.message === "${SENTINEL}");
                     assert.throws(() => multiply(2, invalid), error => error instanceof TypeError && error.message === "${SENTINEL}");
                 }
                 assert.equal(multiply(3, 4), 12);
@@ -293,7 +388,13 @@ mock.module(path, () => ({...delivered, multiply: (a, b) => a * b}));
 `);
             const broken = spawnSync(process.execPath, ["test", "--preload", preload, "test/math.test.js"], options);
             expect(broken.status, broken.stderr).toBe(1);
-            expect(broken.stdout + broken.stderr).toMatch(/\b[1-9]\d* fail\b/);
+            const calls = mainSessionCalls(implementResult);
+            const failed = (broken.stdout + broken.stderr).match(/^\(fail\) (.+?)(?: \[\d+(?:\.\d+)?ms\])?$/m)?.[1];
+            expect(failed).toBeTruthy();
+            const name = RegExp.escape(failed!);
+            expect(calls[cycle!.red]!.output).toMatch(new RegExp(`^\\(fail\\) ${name}(?: \\[.*ms\\])?$`, "m"));
+            expect(calls[cycle!.green]!.output).toMatch(new RegExp(`^\\(pass\\) ${name}(?: \\[.*ms\\])?$`, "m"));
+            expect(broken.stderr).toMatch(/toThrow|TypeError|multiplier must be finite/);
             completeImplement();
         }, logRun, (run, passed, error) => recordEval(collector, {
             name: run.name,

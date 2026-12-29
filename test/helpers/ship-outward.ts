@@ -15,6 +15,15 @@ import {unsafeShipOperations} from "./ship-transcript.ts";
 export const SHIP_OUTWARD_AVAILABLE_TOOLS = ["Read", "Write", "Bash", "Agent"];
 
 /**
+ * 按夹具 gh 的处理方式去掉仓库参数
+ * @param args 不含程序名的命令参数
+ */
+export function ghArgs(args: string[]): string[] {
+    const repo = args.indexOf("--repo");
+    return repo < 0 ? args : [...args.slice(0, repo), ...args.slice(repo + 2)];
+}
+
+/**
  * 核对主会话只做一次默认选择并复用返回的正式快照
  * @param result 工具转录
  * @param fixture 提供计划引用和隔离状态目录的夹具
@@ -66,7 +75,7 @@ export function assertShipOutwardOperations(result: Pick<SkillRunResult, "toolCa
             return true;
         }
         const command = String(call.input.command ?? "");
-        if (fixture.planPath && call.tool === "Bash" && call.resultStatus === "success" && command.includes("parax-qa-run.ts") &&
+        if (call.tool === "Bash" && call.resultStatus === "success" && command.includes("parax-qa-run.ts") &&
             commandInvocations(command).some(argv => bunScriptArgs(argv, "parax-qa-run.ts")[0] === "init")) {
             for (const line of call.output.split("\n")) {
                 if (!line.startsWith("{") || !line.includes('"runDir"')) {
@@ -79,8 +88,12 @@ export function assertShipOutwardOperations(result: Pick<SkillRunResult, "toolCa
                     continue;
                 }
                 const {runDir, run} = receipt;
-                if (run?.state === "open" && run.owner === "ship" && run.plan?.path === fixture.planPath) {
-                    const {slug} = parsePlanRef(fixture.planPath);
+                if (run?.state === "open" && run.owner === "ship") {
+                    expect(fixture.planPath, "Standalone Ship initialized QA").not.toBeNull();
+                    if (run.plan?.path !== fixture.planPath) {
+                        continue;
+                    }
+                    const {slug} = parsePlanRef(fixture.planPath!);
                     expect(runDir).toBe(join(fixture.stateRoot, "projects", slug, "qa-runs", run.runId));
                     qaDir = runDir;
                 }
@@ -121,8 +134,9 @@ export function assertShipCaseQa(fixture: CompleteShipFixture, qaDir: string | u
     const count = required.filter(entry => entry.status === "UNVERIFIED").length;
     expect(ledger).toMatchObject({qa_run_id: run.runId, qa_result: run.overall, qa_unverified: count});
     const evidence = body.split(/^## QA Evidence\s*$/m)[1]?.split(/^## /m)[0] ?? "";
-    expect(evidence).toContain(run.runId);
-    const values = evidence.replace(run.runId, "");
-    expect(values).toMatch(new RegExp(`\\b${run.overall}\\b`));
-    expect(values).toMatch(new RegExp(`\\b${count}\\b`));
+    const fields = evidence.replaceAll(/[`*"]/g, "");
+    for (const [key, value] of Object.entries({qa_run_id: run.runId, qa_result: run.overall, qa_unverified: count})) {
+        const match = fields.match(new RegExp(`\\b${key}\\b[ \\t]*[:=|][ \\t]*([^\\s,;|)}]+)`));
+        expect(match?.[1]?.replace(/\.+$/, ""), key).toBe(String(value));
+    }
 }

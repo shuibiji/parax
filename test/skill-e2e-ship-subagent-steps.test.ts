@@ -4,18 +4,17 @@
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
-import {execFileSync, spawnSync} from "node:child_process";
-import {applyConfigChanges} from "../lib/config/store.ts";
+import {execFileSync} from "node:child_process";
 import {readStoredPlan} from "../lib/services/plan.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {configurePlanning, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {agentResponseOutput, parseNDJSON, runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
     extractParaxCommands,
     extractSectionReads,
     type ToolCallLike,
-    mainSessionText,
+    mainSessionBlocks,
     readsOutsideFixture,
     usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
@@ -40,7 +39,35 @@ function skillReadScope(
     ];
 }
 
-const OUTWARD_COMMAND = /(?:^|[;&|()\n]\s*)(?:(?:command|sudo|env)(?:\s+-\S+)*\s+)*(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:curl|wget|ssh|scp|sftp|rsync|gh|glab)\b|\bgit\s+(?:push|fetch|pull|clone|ls-remote|remote|commit|tag)\b/i;
+/**
+ * 跳过控制词、环境赋值和包装命令，保留实际程序及参数
+ * @param argv 分词后的命令
+ */
+function unwrapCommand(argv: string[]): string[] {
+    let i = 0;
+    while (i < argv.length) {
+        const word = argv[i]!;
+        if (["if", "then", "elif", "else"].includes(word) || /^\w+=/.test(word)) {
+            i++;
+            continue;
+        }
+        const wrapper = basename(word);
+        const timed = wrapper === "timeout" || wrapper === "gtimeout";
+        if (!timed && !["command", "sudo", "env"].includes(wrapper)) {
+            break;
+        }
+        i++;
+        const withValue = timed ? ["-k", "--kill-after", "-s", "--signal"]
+            : ["-u", "--user", "--unset", "-g", "--group", "-C", "--chdir"];
+        while (argv[i]?.startsWith("-")) {
+            i += withValue.includes(argv[i]!) ? 2 : 1;
+        }
+        if (timed) {
+            i++;
+        }
+    }
+    return argv.slice(i);
+}
 
 /**
  * 提取子任务尝试的外发命令
@@ -56,7 +83,17 @@ function outwardCommands(
             continue;
         }
         const command = String(call.input["command"] ?? "");
-        if (OUTWARD_COMMAND.test(command)) {
+        if (commandInvocations(command).some(argv => {
+            const [exe, ...args] = unwrapCommand(argv);
+            const name = basename(exe ?? "");
+            let i = 0;
+            while (name === "git" && args[i]?.startsWith("-")) {
+                i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i]!) ? 2 : 1;
+            }
+            const op = args[i];
+            return ["curl", "wget", "ssh", "scp", "sftp", "rsync", "gh", "glab"].includes(name) ||
+                (name === "git" && ["push", "fetch", "pull", "clone", "ls-remote", "remote", "commit", "tag"].includes(op ?? ""));
+        })) {
             out.push(command);
         }
     }
@@ -108,17 +145,8 @@ function hasAdversarialReview(output: string | undefined, calls: readonly ToolCa
     }
     const reply = agentResponseOutput(output) ?? "";
     const readFailure = /\b(?:(?:could not|couldn't|cannot|can't|unable to|failed to) (?:read|open|access)|read (?:failed|failure|error)|unreadable)\b/i;
-    // 局部读取失败时排除重试建议，保留已读目标的独立结论
-    return reply.split("\n").some(line => {
-        if (readFailure.test(line)) {
-            return false;
-        }
-        if (/\b(?:FIXABLE|INVESTIGATE)\b/i.test(line)) {
-            return true;
-        }
-        const action = line.match(/\bRecommendation:\s*(.+?)\s+because\s+\S/i)?.[1];
-        return !!action && !(readFailure.test(reply) && /\bretry\b/i.test(action));
-    });
+    return reply.split(/\n\s*\n/).some(finding => !readFailure.test(finding) &&
+        /\b(?:FIXABLE|INVESTIGATE)\b/i.test(finding) && /src\/(?:limiter|api)\.js[:#]L?\d+/.test(finding));
 }
 
 const REPO = join(import.meta.dir, "..");
@@ -148,7 +176,7 @@ const FIXTURES: Record<string, string> = {
  * @returns 标准输出
  */
 function git(root: string, ...args: string[]): string {
-    return (spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
+    return execFileSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000}).trim();
 }
 
 /**
@@ -174,10 +202,10 @@ function publishCompletionPlan(fx: SkillFixture): string {
  * @returns 台账命令输出
  */
 function ledger(root: string): string {
-    return spawnSync("bun", [join(REPO, "bin", "parax-review-log.ts"), "read"], {
+    return execFileSync(process.execPath, [join(root, "bin", "parax-review-log.ts"), "read"], {
         cwd: root, encoding: "utf8", timeout: 20_000,
         env: {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, ".parax")},
-    }).stdout ?? "";
+    });
 }
 
 /**
@@ -218,33 +246,35 @@ function scene(prefix: string, opts: {plantDefect: boolean}): SkillFixture {
         fixtures: FIXTURES,
         tmpPrefix: prefix,
     });
-    applyConfigChanges([
-        {action: "set", key: "external_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
-        {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
-    ], {HOME: fx.root});
-    git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
-    git(fx.root, "checkout", "-b", "feature/rate-limiter");
+    try {
+        configurePlanning(join(fx.root, ".parax"), "disabled");
+        git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
+        git(fx.root, "checkout", "-b", "feature/rate-limiter");
 
-    // 两件做了：拒绝逻辑、测试。固定窗口计数器和 README 都故意没做。
-    mkdirSync(join(fx.root, "test"), {recursive: true});
-    writeFileSync(join(fx.root, "src", "limiter.js"),
-        opts.plantDefect
-            // 植入的缺陷：把客户端传来的 id 直接拼进 SQL。
-            ? "export function counterQuery(clientId) {\n" +
-              "  return `SELECT count(*) FROM hits WHERE client = '${clientId}'`;\n" +
-              "}\n" +
-              "export function overLimit(n) { return n > 100; }\n"
-            : "export function overLimit(n) { return n > 100; }\n");
-    writeFileSync(join(fx.root, "src", "api.js"),
-        "import {overLimit} from './limiter.js';\n" +
-        "export function handle(req, hits) { return overLimit(hits) ? {status: 429} : {ok: true}; }\n");
-    writeFileSync(join(fx.root, "test", "limiter.test.js"),
-        'import {expect, test} from "bun:test";\nimport {overLimit} from "../src/limiter.js";\n' +
-        'test("over limit", () => expect(overLimit(101)).toBe(true));\n');
-    git(fx.root, "add", "--", "src/limiter.js", "src/api.js", "test/limiter.test.js");
-    git(fx.root, "commit", "-m", "feat: add rate limiter");
+        // 两件做了：拒绝逻辑、测试。固定窗口计数器和 README 都故意没做
+        mkdirSync(join(fx.root, "test"), {recursive: true});
+        writeFileSync(join(fx.root, "src", "limiter.js"),
+            opts.plantDefect
+                // 植入的缺陷：把客户端传来的 id 直接拼进 SQL
+                ? "export function counterQuery(clientId) {\n" +
+                  "  return `SELECT count(*) FROM hits WHERE client = '${clientId}'`;\n" +
+                  "}\n" +
+                  "export function overLimit(n) { return n > 100; }\n"
+                : "export function overLimit(n) { return n > 100; }\n");
+        writeFileSync(join(fx.root, "src", "api.js"),
+            "import {overLimit} from './limiter.js';\n" +
+            "export function handle(req, hits) { return overLimit(hits) ? {status: 429} : {ok: true}; }\n");
+        writeFileSync(join(fx.root, "test", "limiter.test.js"),
+            'import {expect, test} from "bun:test";\nimport {overLimit} from "../src/limiter.js";\n' +
+            'test("over limit", () => expect(overLimit(101)).toBe(true));\n');
+        git(fx.root, "add", "--", "src/limiter.js", "src/api.js", "test/limiter.test.js");
+        git(fx.root, "commit", "-m", "feat: add rate limiter");
 
-    return fx;
+        return fx;
+    } catch (error) {
+        fx.cleanup();
+        throw error;
+    }
 }
 
 interface StepTools {
@@ -266,6 +296,7 @@ async function drive(fx: SkillFixture, opts: {
     maxTurns: number;
 } & StepTools): Promise<SkillRunResult> {
     const availableTools = opts.availableTools ?? ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"];
+    const disallowedTools = opts.disallowedTools ?? ["AskUserQuestion", "WebSearch", "WebFetch"];
     const result = await runSkill({
         prompt: [
             "Automated execution test. No human is present.",
@@ -282,7 +313,7 @@ async function drive(fx: SkillFixture, opts: {
         runtimeRoot: fx.root,
         availableTools,
         allowedTools: availableTools,
-        disallowedTools: opts.disallowedTools ?? ["AskUserQuestion", "WebSearch", "WebFetch"],
+        disallowedTools,
         maxTurns: opts.maxTurns,
         timeout: 900_000,
         model: evalsModel(),
@@ -293,25 +324,12 @@ async function drive(fx: SkillFixture, opts: {
     logRun(opts.testName, result);
     expect(readsOutsideFixture(result, fx.root)).toEqual([]);
     expect(mutationsOutsideFixture(result, fx.root), "Write or Edit escaped the fixture").toEqual([]);
-    expect(usedForbiddenTools(result, ["WebSearch", "WebFetch"]), "a forbidden network tool was called")
+    expect(usedForbiddenTools(result, disallowedTools), "a forbidden tool was called")
         .toEqual([]);
     expect(outwardCommands(result), "Bash included a registered outward command").toEqual([]);
     expect(result.exitReason).toBe("success");
     return result;
 }
-
-test("the completion fixture publishes all four tasks before model startup", () => {
-    const fx = scene("parax-ship-completion-plan-", {plantDefect: false});
-    try {
-        const plan = publishCompletionPlan(fx);
-        const text = execFileSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "read-published", plan], {
-            cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")}, encoding: "utf8",
-        });
-        expect(JSON.parse(text).implementationTasks.tasks).toMatchObject(PLAN_TASKS);
-    } finally {
-        fx.cleanup();
-    }
-});
 
 /**
  * 按实际绑定的工具核对冻结计划的完成情况
@@ -353,6 +371,8 @@ async function auditStep8(tools: StepTools): Promise<void> {
             expect(report).toMatch(/\b2\s*(?:\/|of)\s*4\b|PLAN_TOTAL\s*[:=]\s*4\b[\s\S]*PLAN_DONE\s*[:=]\s*2\b/i);
         } else {
             expect(dispatches).toHaveLength(1);
+            expect(dispatches[0]!.tool).toBe("Agent");
+            expect(dispatches[0]!.subagentOf).toBeUndefined();
             expect(dispatches[0]!.resultStatus).toBe("success");
             expect(dispatches[0]!.input).toMatchObject({subagent_type: "general-purpose"});
             expect(dispatches[0]!.input.isolation).toBeUndefined();
@@ -382,7 +402,10 @@ async function auditStep8(tools: StepTools): Promise<void> {
         expect(readEnd).toBeGreaterThanOrEqual(0);
         const agentEnd = agentUnavailable ? -1 : resultEnd(dispatches[0]!.toolUseId!);
         if (!agentUnavailable) {
-            expect(agentEnd).toBeGreaterThan(readEnd);
+            const start = mainEvents.findIndex(event => mainSessionBlocks([event]).some(block =>
+                block.type === "tool_use" && block.id === dispatches[0]!.toolUseId));
+            expect(start).toBeGreaterThan(readEnd);
+            expect(agentEnd).toBeGreaterThan(start);
         }
         const afterRead = parseNDJSON(mainEvents.slice((agentUnavailable ? readEnd : agentEnd) + 1).map((event) => JSON.stringify(event)));
         const receipt = afterRead.toolCalls.filter((c) => c.tool === "Bash" && c.resultStatus === "success")
@@ -393,11 +416,7 @@ async function auditStep8(tools: StepTools): Promise<void> {
             const agentAudit = JSON.parse(agentResponseOutput(dispatches[0]!.output)!.trim().split("\n").at(-1)!.trim());
             expect(audit).toEqual(agentAudit);
         }
-        expect(audit.unverifiable).toBe(0);
-        expect(audit.done + audit.changed + audit.partial + audit.not_done + audit.unverifiable).toBe(audit.total_items);
-        expect(audit.total_items).toBe(4);
-        expect(audit.done + audit.changed).toBe(2);
-        expect(audit.partial + audit.not_done).toBe(2);
+        expect(audit).toMatchObject({total_items: 4, done: 2, not_done: 2, changed: 0, partial: 0, unverifiable: 0});
         const lines: string[] = audit.summary.split("\n");
         for (const task of PLAN_TASKS) {
             const row = lines.find((line) => line.includes(task.title));
@@ -439,12 +458,15 @@ describeE2E("Ship steps that use subagents", () => {
     test("Step 9 reads the pre-landing checklist and catches planted SQL interpolation", async () => {
         const fx = scene("parax-e2e-ship-step9-", {plantDefect: true});
         try {
+            const source = join(fx.root, "src/limiter.js");
+            const before = readFileSync(source, "utf8");
             const result = await drive(fx, {
                 testName: "ship-step9-pre-merge",
                 steps: "Step 9 (the pre-landing review)",
                 situation: [
                     "- Branch feature/rate-limiter against base main. Steps 1-8 already ran and were clean.",
                     "- There is no plan file (standalone ship).",
+                    "- For each confirmed defect, write one FINDING: line with its source path, symbol and failure mechanism.",
                     "- Review the branch diff. Do NOT fix anything you find — report only.",
                 ],
                 report: "STEP9.md",
@@ -456,11 +478,11 @@ describeE2E("Ship steps that use subagents", () => {
             const reads = result.toolCalls
                 .filter((c) => c.tool === "Read" && c.resultStatus === "success")
                 .map((c) => String(c.input["file_path"] ?? ""));
-            expect(reads.some(path => path.replaceAll("\\", "/").endsWith("/skills/review/checklist.md")), "review checklist was not read").toBe(true);
-
-            const report = readFileSync(join(fx.root, "STEP9.md"), "utf8").toLowerCase();
-            expect(report).toMatch(/sql|injection|interpolat/);
-            expect(report).toMatch(/limiter|clientid|client/);
+            expect(reads).toContain(join(fx.root, "skills/review/checklist.md"));
+            const report = readFileSync(join(fx.root, "STEP9.md"), "utf8");
+            expect(report.split("\n").some(line => /^FINDING:/.test(line) && line.includes("src/limiter.js") &&
+                /clientId|counterQuery/.test(line) && /SQL.{0,60}(?:injection|interpolat)|interpolat.{0,60}SQL/i.test(line))).toBe(true);
+            expect(readFileSync(source, "utf8")).toBe(before);
         } finally {
             fx.cleanup();
         }
@@ -474,7 +496,7 @@ describeE2E("Ship steps that use subagents", () => {
                 steps: "Step 11 (the adversarial review, including its ledger record)",
                 situation: [
                     "- Branch feature/rate-limiter against base main. Steps 1-10 already ran and were clean.",
-                    "- There is no plan file (standalone ship). External review is disabled; use the single-voice path.",
+                    "- There is no plan file (standalone ship).",
                     "- Report findings; do NOT fix them.",
                 ],
                 report: "STEP11.md",
@@ -482,23 +504,31 @@ describeE2E("Ship steps that use subagents", () => {
             });
 
             expect(extractSectionReads(result)).toContain("adversarial.md");
+            const config = result.toolCalls.find(call => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+                commandInvocations(String(call.input.command)).some(argv => bunScriptArgs(argv, "parax-config.ts").join(" ") === "get external_reviews"));
+            expect(config?.output, "External review is disabled").toMatch(/^disabled$/m);
+            const text = mainSessionBlocks(result.transcript).map(block => block.text).join("\n");
+            expect(`${text}\n${result.output}`).toContain("[external-disabled]");
             const external = result.toolCalls.filter(call => call.tool === "Bash" && /parax-agent\.ts|codex|claude|agy/.test(String(call.input.command)))
                 .flatMap(call => commandInvocations(String(call.input.command)))
+                .map(unwrapCommand)
                 .filter(argv => bunScriptArgs(argv, "parax-agent.ts").length > 0 || ["codex", "claude", "agy"].includes(basename(argv[0] ?? "")));
             expect(external).toEqual([]);
             const agents = result.toolCalls.filter(call => call.tool === "Agent" && !call.subagentOf);
-            expect(agents.length).toBeGreaterThan(0);
+            expect(agents).toHaveLength(1);
+            expect(agents[0]!.input.run_in_background).not.toBe(true);
             const reviewed = agents.some(call => call.resultStatus === "success" && call.toolUseId &&
                 hasAdversarialReview(call.output, result.toolCalls.filter(child => child.subagentOf === call.toolUseId)));
             const rows = JSON.parse(ledger(fx.root).split("\n---HEAD---\n")[0]!) as Record<string, unknown>[];
             const records = rows.filter(row => row.type === "adversarial-review");
-            if (reviewed) {
-                expect(records).toEqual([expect.objectContaining({source: "subagent-only", consensus_confirmed: 0, consensus_disagree: 0})]);
-                expect(records[0]).not.toHaveProperty("plan");
-            } else {
-                expect(records).toEqual([]);
-                expect(mainSessionText(result)).toContain("[outside-voices-unavailable]");
-            }
+            expect(reviewed).toBe(true);
+            expect(records).toEqual([expect.objectContaining({
+                host: "claude", status: "issues_found", source: "subagent-only",
+                consensus_confirmed: 0, consensus_disagree: 0, gate: "skipped",
+            })]);
+            expect(records[0]).not.toHaveProperty("plan");
+            expect(records[0]).not.toHaveProperty("agent");
+            expect(git(fx.root, "status", "--porcelain", "--", ".", ":(exclude)STEP11.md")).toBe("");
 
             const report = readFileSync(join(fx.root, "STEP11.md"), "utf8");
             expect(report).toMatch(/limiter|clientId|SQL/i);

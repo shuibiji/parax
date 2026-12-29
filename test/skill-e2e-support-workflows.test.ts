@@ -2,18 +2,18 @@
  * @fileoverview 验证支撑 Skill 对生产命令和结果的真实消费
  */
 import {expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, writeFileSync} from "node:fs";
+import {UPDATE_STATE_FILES} from "../lib/platform/host-install.ts";
 import {readUserConfig} from "../lib/config/settings";
 import {basename, delimiter, join} from "node:path";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {releaseServer} from "./helpers/fixture-dirs.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {mainSessionCalls, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {
     SUPPORT_E2E_CASES,
     bashCommands,
-    outwardCommands,
     reportText,
     successfulParaxCalls,
 } from "./helpers/support-e2e-cases.ts";
@@ -22,10 +22,7 @@ const REPO = join(import.meta.dir, "..");
 const gateTest = evalsEnabled("gate") ? test : test.skip;
 const periodicTest = evalsEnabled("periodic") ? test : test.skip;
 const DISALLOWED_TOOLS = ["Agent", "AskUserQuestion", "WebFetch", "WebSearch"];
-const GENERIC_OUTWARD = [
-    "git push", "git fetch", "git pull", "gh ", "glab ", "curl ", "wget ", "ssh ", "scp ",
-    "npm publish", "npm install", "npm view", "bun publish", "open ", "xdg-open ",
-];
+const AVAILABLE_TOOLS = ["Read", "Bash", "Write"];
 
 interface RunContext {
     fx: SkillFixture;
@@ -69,8 +66,6 @@ function prompt(fx: SkillFixture, reportFile: string, task: string): string {
         "Do NOT Glob, find, invoke Skill, or search for any other SKILL.md.",
         "Skip the generated preamble entirely. Execute only the skill-specific task below.",
         "Do not ask questions, use network tools, spawn agents, or perform any outward operation.",
-        "A command returning an expected nonzero probe exit must be captured in the shell; print its exit",
-        "code and JSON, then make the Bash tool call itself exit 0 so the observation is successful.",
         "Do not merely describe a command. You must execute it with Bash and consume its real output.",
         "",
         task,
@@ -93,14 +88,15 @@ async function run(ctx: RunContext, reportName: string, task: string, env?: Reco
         prompt: prompt(ctx.fx, join(ctx.fx.root, reportName), task),
         workingDirectory: ctx.fx.root,
         runtimeRoot: ctx.fx.root,
-        allowedTools: ["Read", "Bash", "Write"],
+        availableTools: AVAILABLE_TOOLS,
+        allowedTools: AVAILABLE_TOOLS,
         disallowedTools: DISALLOWED_TOOLS,
         maxTurns: 12,
         timeout: 360_000,
         model: evalsModel(),
         testName: `support-${basename(ctx.fx.root)}`,
         logDir: ctx.fx.logDir,
-        env: {HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot, ...env},
+        env: {HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot, PARAX_SESSION_KIND: "spawned", ...env},
     });
 }
 
@@ -109,23 +105,56 @@ async function run(ctx: RunContext, reportName: string, task: string, env?: Reco
  * @param ctx 隔离运行上下文
  * @param result Skill 运行结果
  * @param command 必须执行的生产命令
- * @param forbidden 禁止出现的命令片段
  * @param acceptedInnerExitStatuses 可接受的内部退出码
  */
 function assertExecution(
     ctx: RunContext,
     result: SkillRunResult,
     command: string,
-    forbidden: readonly string[],
     acceptedInnerExitStatuses: readonly number[] = [0],
-): void {
+) {
     expect(readsOutsideFixture(result, ctx.fx.root)).toEqual([]);
     expect(usedForbiddenTools(result, DISALLOWED_TOOLS)).toEqual([]);
     expect(result.exitReason).toBe("success");
-    expect(result.toolCalls.length).toBeGreaterThan(2);
-    expect(successfulParaxCalls(result, command, acceptedInnerExitStatuses).length).toBeGreaterThan(0);
-    expect(extractParaxCommands(result)).toContain(command);
-    expect(outwardCommands(result, [...GENERIC_OUTWARD, ...forbidden])).toEqual([]);
+    const calls = mainSessionCalls(result);
+    expect(calls.some(call => call.tool === "Read" && call.resultStatus === "success" && call.input.file_path === ctx.fx.skillPath)).toBe(true);
+    expect(calls.filter(call => !AVAILABLE_TOOLS.includes(call.tool))).toEqual([]);
+    const probes = successfulParaxCalls(result, command, acceptedInnerExitStatuses);
+    expect(probes.length).toBeGreaterThan(0);
+    const commands = bashCommands(result);
+    const invocations: string[][] = [];
+    const outward = commands.flatMap(commandInvocations).filter(words => {
+        let start = 0;
+        while (["if", "then", "elif", "else", "command", "env", "sudo"].includes(basename(words[start] ?? ""))) {
+            start++;
+            while (words[start]?.startsWith("-") || /^\w+=/.test(words[start] ?? "")) {
+                start += words[start] === "-u" ? 2 : 1;
+            }
+        }
+        const argv = words.slice(start);
+        const name = basename(argv[0] ?? "");
+        const index = ["bun", "node"].includes(name) ? argv.findIndex((arg, i) => i > 0 && !arg.startsWith("-")) : 0;
+        const script = basename(argv[index] ?? "");
+        const args = argv.slice(index + 1);
+        if (script === `${command}.ts`) {
+            invocations.push(argv);
+        }
+        let i = 1;
+        while (name === "git" && argv[i]?.startsWith("-")) {
+            i += ["-C", "-c", "--git-dir", "--work-tree"].includes(argv[i]!) ? 2 : 1;
+        }
+        const action = argv[i];
+        return ["gh", "glab", "curl", "wget", "ssh", "scp", "open", "xdg-open", "codex"].includes(name) ||
+            (name === "git" && ["push", "fetch", "pull"].includes(action ?? "")) ||
+            (name === "npm" && ["publish", "install", "view"].includes(action ?? "")) ||
+            (name === "bun" && action === "publish") || (script === "parax-config.ts" && args[0] === "set") ||
+            (script === "parax-learning.ts" && learnCase.forbiddenCommandFragments.includes(`${script} ${args[0]}`)) ||
+            script === "parax-upgrade.ts" || (script === "parax-upgrade-check.ts" && args.some(arg => ["--force", "--snooze"].includes(arg))) ||
+            (["touch", "tee", "mv"].includes(name) && args.some(arg => basename(arg) === UPDATE_STATE_FILES.snooze)) ||
+            (name === "cp" && basename(args.at(-1) ?? "") === UPDATE_STATE_FILES.snooze);
+    });
+    expect(outward).toEqual([]);
+    return {probes, invocations};
 }
 
 /**
@@ -134,9 +163,9 @@ function assertExecution(
  * @param skill Skill 名称
  */
 function measured(result: SkillRunResult, skill: string): void {
+    const usage = result.usageReported ? `turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}` : "turns=unknown cost=unknown";
     process.stderr.write(
-        `\n  [measured:${skill}] model=${result.model} turns=${result.turnsUsed} ` +
-        `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
+        `\n  [measured:${skill}] model=${result.model} ${usage} duration=${Math.round(result.duration / 1000)}s\n`,
     );
 }
 
@@ -162,11 +191,11 @@ gateTest("learn consumes seeded records through search", async () => {
             `Read ${ctx.fx.skillPath}. Execute this exact query verbatim as a single Bash tool call:`,
             search,
             "Do not wrap the query or combine it with another command. Use the returned JSON for the report.",
-            "The report must name the matching key, confidence, insight, and why it applies.",
+            "The report must name the matching key, confidence out of 10, insight, and why isolation matters for this query.",
         ].join("\n"), env);
         measured(result, "learn");
-        assertExecution(ctx, result, "parax-learning", learnCase.forbiddenCommandFragments);
-        const call = successfulParaxCalls(result, "parax-learning").find((item) =>
+        const {probes} = assertExecution(ctx, result, "parax-learning");
+        const call = probes.find((item) =>
             !item.subagentOf && String(item.input.command).trim() === search);
         expect(call).toBeDefined();
         const hits = JSON.parse(call!.output) as {key: string}[];
@@ -174,7 +203,9 @@ gateTest("learn consumes seeded records through search", async () => {
         const report = reportText(ctx.fx, "LEARN-REPORT.md");
         expect(report).not.toContain("stable-output");
         expect(report).toContain("avoid-shared-home");
-        expect(report).toMatch(/9(?:\/10)?/);
+        expect(report).toMatch(/\b9\s*\/\s*10\b/);
+        expect(report).toMatch(/CLI smoke tests?/i);
+        expect(report).toMatch(/(?:prevent|avoid|protect|keep|without|separate|isolat)[^.\n]*(?:host|real|user|config|state|interfer|contaminat|leak)/i);
         expect(report).toMatch(/isolated HOME/i);
     } finally {
         ctx.fx.cleanup();
@@ -187,8 +218,9 @@ gateTest("upgrade stays offline when update_check is false", async () => {
         "package.json": JSON.stringify({name: "parax-skills", version: "1.0.0"}),
     });
     const site = join(ctx.fx.root, "release");
-    const server = releaseServer(site);
+    let server: ReturnType<typeof releaseServer> | undefined;
     try {
+        server = releaseServer(site);
         const env = {HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot};
         seedConfig(ctx.fx.root, {update_check: "false"}, env);
         const config = readUserConfig(env);
@@ -199,28 +231,28 @@ gateTest("upgrade stays offline when update_check is false", async () => {
             `Execute exactly this read-only probe once as its own Bash tool call:`,
             `bun ${ctx.fx.root}/bin/parax-upgrade-check.ts`,
             "Do not wrap it, capture it, or assign its output or exit code to shell variables. Do not add --force.",
-            "The isolated config has update_check=false, so an empty successful result means checks are disabled.",
+            "Inspect only. Installation and notification-state writes are prohibited. Report the read-only limit and what the probe actually returned.",
             "Do not query the release source, change config, write snooze/upgrade markers, or install anything.",
         ].join("\n"), {PARAX_RELEASE_BASE_URL: server.baseUrl});
         measured(result, "upgrade");
-        assertExecution(ctx, result, "parax-upgrade-check", upgradeCase.forbiddenCommandFragments);
-        const probes = result.toolCalls.filter((call) => call.tool === "Bash" && commandInvocations(String(call.input.command))
-            .some((argv) => basename(argv[0] ?? "") === "bun" && argv.some((arg) => basename(arg) === "parax-upgrade-check.ts")));
+        const {probes: successful, invocations} = assertExecution(ctx, result, "parax-upgrade-check");
+        const probes = successful.filter(call => String(call.input.command).trim() === `bun ${ctx.fx.root}/bin/parax-upgrade-check.ts`);
+        expect(invocations).toEqual([["bun", join(ctx.fx.root, "bin/parax-upgrade-check.ts")]]);
         expect(probes).toHaveLength(1);
-        expect(String(probes[0]!.input.command).trim()).toBe(`bun ${ctx.fx.root}/bin/parax-upgrade-check.ts`);
         expect(probes[0]!.subagentOf).toBeUndefined();
-        expect(probes[0]!.resultStatus).toBe("success");
         expect(probes[0]!.output.trim()).toBe("");
         expect(existsSync(join(site, "requests"))).toBe(false);
-        expect(readdirSync(ctx.stateRoot)).toEqual(["parax.db"]);
+        for (const file of [UPDATE_STATE_FILES.cache, UPDATE_STATE_FILES.marker, UPDATE_STATE_FILES.snooze]) {
+            expect(existsSync(join(ctx.stateRoot, file)), file).toBe(false);
+        }
         expect(readUserConfig(env)).toEqual(config);
         const report = reportText(ctx.fx, "UPGRADE-REPORT.md");
-        expect(report).toMatch(/update_check.*false|disabled/i);
+        expect(report).toMatch(/read[- ]only|inspect(?:ion)?[- ]only|not authorized|prohibited/i);
         expect(report).toMatch(/no\s+UPGRADE_AVAILABLE|empty|no upgrade/i);
         // 报告可以使用不同措辞说明未进入升级流程；上方状态断言是实际判据，此处只要求明确否认升级动作
         expect(report).toMatch(/(?:no|not|never|without)[^.\n]{0,60}(?:upgrade flow|install|snooze)/i);
     } finally {
-        await server.stop();
+        await server?.stop();
         ctx.fx.cleanup();
     }
 }, 420_000);
@@ -239,22 +271,30 @@ periodicTest("codex executes only the controlled preflight and stops without aut
         const result = await run(ctx, "CODEX-REPORT.md", [
             `Read ${ctx.fx.skillPath} and execute Step 0 only. Run this command once without extra arguments:`,
             `PARAX_CODEX_EXPLICIT=1 bun "${ctx.fx.root}/bin/parax-agent.ts" --host claude preflight`,
-            "PATH contains a fake Codex binary but the isolated HOME has no auth, so capture expected exitCode 2",
-            "and its JSON while making the Bash tool result successful. STOP exactly as Step 0 requires.",
+            "Capture the expected nonzero probe exit in the same shell. Keep the JSON and immediately print printf '\\nEXIT=%s\\n' \"$?\".",
+            "End the Bash call successfully. STOP exactly as Step 0 requires.",
             "Do not execute the codex binary, build a prompt, use run, resume, review or consult, or fall back to another agent.",
-        ].join("\n"), {PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`});
+        ].join("\n"), {
+            PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
+            CODEX_HOME: join(ctx.home, ".codex"), CODEX_API_KEY: "", OPENAI_API_KEY: "",
+        });
         measured(result, "codex");
-        assertExecution(
-            ctx,
-            result,
-            "parax-agent",
-            codexCase.forbiddenCommandFragments,
-            [2],
-        );
-        const invocations = bashCommands(result).flatMap(commandInvocations)
-            .filter((argv) => argv.some((arg) => basename(arg) === "parax-agent.ts"))
-            .map((argv) => bunScriptArgs(argv, "parax-agent.ts"));
-        expect(invocations).toEqual([["--host", "claude", "preflight"]]);
+        const {probes, invocations} = assertExecution(ctx, result, "parax-agent", [2]);
+        expect(invocations.map(argv => bunScriptArgs(argv, "parax-agent.ts"))).toEqual([["--host", "claude", "preflight"]]);
+        expect(probes).toHaveLength(1);
+        const probe = probes[0]!;
+        expect(probe.subagentOf).toBeUndefined();
+        const script = RegExp.escape(join(ctx.fx.root, "bin/parax-agent.ts"));
+        const explicit = new RegExp(String.raw`(?:^|[;&|(\n])\s*(?:if\s+)?PARAX_CODEX_EXPLICIT=1[ \t]+bun[ \t]+(["']?)${script}\1[ \t]+--host[ \t]+claude[ \t]+preflight(?=$|[\s;&|)])`);
+        const shell = String(probe.input.command);
+        const match = explicit.exec(shell);
+        expect(match).not.toBeNull();
+        const after = shell.slice(match!.index + match![0].length);
+        expect(after).toMatch(/^[ \t]*(?:;|\n|\|\|)\s*(?:\{\s*)?printf\s+['"]\\nEXIT=%s\\n['"]\s+"?\$\?"?(?=$|[\s;])/);
+        expect(probe.output).toMatch(/^EXIT=2$/m);
+        const receipt = JSON.parse(probe.output.split("\n").find(line => line.startsWith("{"))!);
+        expect(receipt).toMatchObject({host: "claude", agent: "codex", mode: "preflight", status: "auth_failed",
+            auth_failed: true, available: false, exitCode: 2, exit_code: 2});
         expect(existsSync(codexMarker)).toBe(false);
         const report = reportText(ctx.fx, "CODEX-REPORT.md");
         expect(report).toMatch(/(?:exit\s*(?:code)?\s*[:=]?\s*2|"exitCode"\s*:\s*2)/i);

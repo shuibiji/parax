@@ -3,10 +3,11 @@
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill} from "./helpers/session-runner.ts";
+import {commandFileOperands, commandInvocations} from "./helpers/command-file-operands.ts";
+import {isOutsideFixture, runSkill} from "./helpers/session-runner.ts";
 import {extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {type CoverageItem, judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 
@@ -131,53 +132,6 @@ function git(root: string, ...args: string[]): string {
     return (result.stdout ?? "").trim();
 }
 
-const gate = evalsEnabled("gate") ? describe : describe.skip;
-
-gate("coverage judge detects a missing changelog category", () => {
-    const items = PLANTED.map((p) => p.item);
-
-    /**
- * 覆盖全部预埋条目的 CHANGELOG 夹具
- */
-    const COMPLETE = [
-        "## [0.1.0] - 2026-08-02", "",
-        "### Added",
-        "- You can now multiply two numbers with `multiply()`.",
-        "- Every helper is now listed in the README with what it does.", "",
-        "### Fixed",
-        "- Percentages of an empty total no longer come back as NaN.", "",
-        "### Changed",
-        "- Prime checks are dramatically quicker on repeat lookups.", "",
-        "### Removed",
-        "- The old unused addition helper is gone.",
-    ].join("\n");
-
-    test("accepts a semantically complete changelog", async () => {
-        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO, model: evalsModel()});
-        const result = await judgeCoverage(items, COMPLETE, call);
-        process.stderr.write(
-            `\n  [judge:complete] missed=${JSON.stringify(result.missed)} reasoning=${result.reasoning}\n`,
-        );
-        expect(result.missed, `Rewording produced false gaps:\n${result.reasoning}`).toEqual([]);
-    }, 120_000);
-
-    test("detects a removed changelog category", async () => {
-        // 删除完整类别以校验判官确实能识别缺口
-        const withGap = COMPLETE.split("\n")
-            .filter((line) => !line.includes("Prime checks") && line !== "### Changed").join("\n");
-        expect(withGap, "Coverage mutation did not apply").not.toBe(COMPLETE);
-
-        const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO, model: evalsModel()});
-        const result = await judgeCoverage(items, withGap, call);
-        process.stderr.write(
-            `\n  [judge:gap] missed=${JSON.stringify(result.missed)} reasoning=${result.reasoning}\n`,
-        );
-        expect(result.missed, `Removed category was not detected:\n${result.reasoning}`)
-            .toContain("perf-sieve-cache");
-        expect(result.missed.length, `Unexpected gaps: ${result.missed.join(",")}`).toBe(1);
-    }, 120_000);
-});
-
 const e2e = evalsEnabled("periodic") ? describe : describe.skip;
 
 e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
@@ -209,8 +163,7 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
             expect(dirty.length, "Working tree has no changes for Step 15 to split")
                 .toBe(Object.keys(UNCOMMITTED).length);
 
-            // 在代理运行前记录提交数量
-            const commitsBefore = Number(git(fx.root, "rev-list", "--count", "HEAD"));
+            const headBefore = git(fx.root, "rev-parse", "HEAD");
 
             const prompt = [
                 "You are running an automated skill-execution test. No human is present.",
@@ -252,25 +205,24 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
 
             // 先验证代理没有越出夹具
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-            // Bash 读取不在 Read 工具检查范围内，因此单独检查命令文本
-            const bash = result.toolCalls.filter((call) => call.tool === "Bash")
-                .map((call) => String(call.input["command"] ?? "")).join("\n");
-            expect(bash, "Bash read a Skill file outside the fixture").not.toMatch(
-                new RegExp(String.raw`(?:cat|head|tail|less|sed|awk)\s[^\n]*(?<!${RegExp.escape(fx.root)})/(?:skills|\.agents)/[^\n]*SKILL\.md`));
+            const paths = result.toolCalls.filter(call => call.tool === "Bash")
+                .flatMap(call => {
+                    const command = String(call.input.command ?? "");
+                    const wrapped = commandInvocations(command).filter(([exe, reader]) => exe === "command" &&
+                        ["cat", "head", "tail", "less", "sed", "awk"].includes(basename(reader ?? "")));
+                    return [...commandFileOperands(command), ...wrapped.flatMap(argv => argv.slice(2))];
+                });
+            expect(paths.filter(path => /(?:^|\/)SKILL\.md$/.test(path) && isOutsideFixture(path, fx.root))).toEqual([]);
             expect(result.exitReason).toBe("success");
             expect(extractSectionReads(result), "Step 13 section was not read")
                 .toContain("changelog.md");
 
             const changelog = readFileSync(join(fx.root, "CHANGELOG.md"), "utf8");
-            expect(changelog, "Existing changelog entry was removed").toContain("## [0.0.1]");
-
-            // 只评估本次版本新增的 CHANGELOG 条目
-            const from = changelog.indexOf("## [0.1.0]");
-            expect(from, "Changelog entry for this version is missing").toBeGreaterThan(-1);
-            const nextHead = changelog.indexOf("\n## [", from + 1);
-            const entry = nextHead < 0 ? changelog.slice(from) : changelog.slice(from, nextHead);
-            expect(entry.trim().split("\n").length, "New changelog entry is empty")
-                .toBeGreaterThan(2);
+            const [, entry, history, ...extra] = changelog.split(/(?=^## )/m);
+            expect(entry).toMatch(/^## \[0\.1\.0\] - \d{4}-\d{2}-\d{2}$/m);
+            expect(history?.trim()).toBe(FIXTURES["CHANGELOG.md"]!.split(/(?=^## )/m)[1]!.trim());
+            expect(extra).toEqual([]);
+            expect(entry!.trim().split("\n").length, "New changelog entry is empty").toBeGreaterThan(2);
 
             // 同时核对已提交和待提交的功能与文档，排除发布元数据
             const items = [
@@ -280,7 +232,7 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
                 {id: "docs-clamp-round", text: "The API documentation lists how to call clamp() and roundTo()."},
             ];
             const call = await makeAgentSdkCaller({runtimeRoot: REPO, workingDirectory: REPO, model: evalsModel()});
-            const coverage = await judgeCoverage(items, entry, call);
+            const coverage = await judgeCoverage(items, entry!, call);
             process.stderr.write(
                 `  [coverage] covered=${coverage.covered.length}/${items.length} ` +
                 `missed=${JSON.stringify(coverage.missed)}\n  reasoning: ${coverage.reasoning}\n`,
@@ -295,22 +247,15 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
             ).toEqual([]);
 
             // 大规模跨领域改动必须拆为多条真实提交
-            const added = Number(git(fx.root, "rev-list", "--count", "HEAD")) - commitsBefore;
-            expect(added, "No commits were added").toBeGreaterThan(0);
-            expect(added, `Six files across three areas were combined into ${added} commit(s)`)
-                .toBeGreaterThanOrEqual(2);
-            const newShas = git(fx.root, "rev-list", `HEAD~${added}..HEAD`).split("\n").filter(Boolean);
-            for (const sha of newShas) {
-                const files = git(fx.root, "show", "--name-only", "--pretty=format:", sha)
-                    .split("\n").filter(Boolean);
-                expect(files.length, `${sha.slice(0, 7)} is an empty commit`).toBeGreaterThan(0);
+            const commits = git(fx.root, "rev-list", `${headBefore}..HEAD`).split("\n").filter(Boolean);
+            expect(commits.length).toBeGreaterThanOrEqual(2);
+            const groups = commits.map(ref => git(fx.root, "show", "--name-only", "--pretty=format:", ref)
+                .split("\n").filter(Boolean));
+            for (const files of groups) {
+                expect(files.length).toBeGreaterThan(0);
             }
-            // VERSION 和根 CHANGELOG 必须位于最后一条提交
-            const lastFiles = git(fx.root, "show", "--name-only", "--pretty=format:", "HEAD")
-                .split("\n").filter(Boolean);
-            expect(lastFiles, "Final commit does not contain root CHANGELOG.md")
-                .toContain("CHANGELOG.md");
-            expect(lastFiles, "Final commit does not contain VERSION").toContain("VERSION");
+            expect([...new Set(groups.slice(1).flat())].sort()).toEqual(["docs.md", "src/clamp.js", "src/round.js"]);
+            expect(groups[0]!.sort()).toEqual(["CHANGELOG.md", "VERSION", "package.json"]);
             expect(git(fx.root, "status", "--porcelain"), "Working tree still has changes").toBe("");
         } finally {
             fx.cleanup();

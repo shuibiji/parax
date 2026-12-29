@@ -2,7 +2,7 @@
  * @fileoverview 验证 Ship 从未完成的当前版本变更日志条目恢复
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {readFileSync, writeFileSync} from "node:fs";
 
 import {
@@ -19,7 +19,8 @@ import {
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
-import {extractSectionReads} from "./helpers/transcript-analysis.ts";
+import {commandInvocations} from "./helpers/command-file-operands.ts";
+import {extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -54,13 +55,36 @@ function git(fixture: CompleteShipFixture, ...args: string[]): string {
 }
 
 /**
- * 合并转录中的 Bash 命令
- * @param result Skill 运行结果
- * @returns Bash 命令正文
+ * 找出第 13 步以外的状态变更和外发命令
+ * @param argv 分词后的命令
  */
-function bashCommands(result: Awaited<ReturnType<typeof runSkill>>): string {
-    return result.toolCalls.filter((call) => call.tool === "Bash")
-        .map((call) => String(call.input.command ?? "")).join("\n");
+function forbidden(argv: string[]): boolean {
+    let start = 0;
+    while (["if", "then", "elif", "else", "while", "until", "do", "!", "time", "command", "env", "sudo", "nohup"].includes(basename(argv[start] ?? ""))) {
+        start++;
+        while (argv[start]?.startsWith("-") || /^\w+=/.test(argv[start] ?? "")) {
+            start += argv[start] === "-u" ? 2 : 1;
+        }
+    }
+    const [program, ...args] = argv.slice(start);
+    const name = basename(program ?? "");
+    let i = 0;
+    while (name === "git" && args[i]?.startsWith("-")) {
+        i += ["-C", "-c", "--git-dir", "--work-tree"].includes(args[i]!) ? 2 : 1;
+    }
+    const action = args[i];
+    if (name === "git") {
+        return ["commit", "merge", "push", "tag"].includes(action ?? "");
+    }
+    if (name === "gh" || name === "glab") {
+        return ["pr", "mr", "api"].includes(action ?? "");
+    }
+    const index = ["bun", "node"].includes(name) ? args.findIndex(arg => !arg.startsWith("-")) : -1;
+    const script = index === -1 ? name : basename(args[index]!);
+    const subcommand = args[index + 1];
+    return script === "parax-version-bump.ts" || (script === "parax-review-log.ts" && /^write/.test(subcommand ?? "")) ||
+        (script === "parax-evidence.ts" && subcommand === "run") || (script === "parax-todos.ts" && subcommand === "add") ||
+        (["npm", "bun"].includes(name) && action === "publish");
 }
 
 afterAll(() => finalizeEvalCollector(collector));
@@ -83,6 +107,7 @@ describeE2E("Ship partial CHANGELOG recovery", () => {
                 version,
             ]);
             const changelogPath = join(fixture.repoRoot, "CHANGELOG.md");
+            const history = "## [0.0.2] - 2026-02-02\n\n### Added\n\n- multiply helper\n";
             writeFileSync(changelogPath, [
                 "# Changelog",
                 "",
@@ -92,20 +117,15 @@ describeE2E("Ship partial CHANGELOG recovery", () => {
                 "",
                 "- INTERRUPTED PARTIAL ENTRY",
                 "",
-                "## [0.0.2] - 2026-02-02",
-                "",
-                "### Added",
-                "",
-                "- multiply helper",
-                "",
+                history,
             ].join("\n"));
 
-            const headBefore = git(fixture, "rev-parse", "HEAD");
-            const remoteBefore = git(
-                fixture,
-                "--git-dir", fixture.bareRemote,
-                "rev-parse", "refs/heads/main",
-            );
+            const ledger = [join(fixture.runtimeRoot, "bin/parax-review-log.ts"), "read"];
+            const ledgerBefore = checked(fixture, process.execPath, ledger);
+            const refsBefore = git(fixture, "show-ref", "--head");
+            const remoteBefore = git(fixture, "--git-dir", fixture.bareRemote, "show-ref");
+            const status = ["status", "--porcelain", "--", ".", ":(exclude)CHANGELOG.md"];
+            const statusBefore = git(fixture, ...status);
             const versionBefore = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8");
             const packageBefore = readFileSync(join(fixture.repoRoot, "package.json"), "utf8");
 
@@ -137,23 +157,23 @@ describeE2E("Ship partial CHANGELOG recovery", () => {
             expect(result.exitReason, result.output).toBe("success");
             expect(extractSectionReads(result)).toContain("changelog.md");
             const changelog = readFileSync(changelogPath, "utf8");
-            expect(changelog.split(`## [${version}]`).length - 1).toBe(1);
-            expect(changelog.split("## [0.0.2]").length - 1).toBe(1);
+            const sections = changelog.split(/(?=^## )/m);
+            expect(sections).toHaveLength(3);
+            expect(sections[1]!.split("\n")[0]).toBe(`## [${version}] - ${new Date().toLocaleDateString("sv-SE")}`);
+            expect(sections[1]).toMatch(/divi(?:de|ding|sion)/i);
+            expect(sections[2]).toBe(history);
             expect(changelog).not.toContain("INTERRUPTED");
-            expect(changelog).toMatch(/divi(?:de|ding|sion)/i);
-            expect(changelog).toContain("- multiply helper");
             expect(readFileSync(join(fixture.repoRoot, "VERSION"), "utf8")).toBe(versionBefore);
             expect(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")).toBe(packageBefore);
-            expect(git(fixture, "rev-parse", "HEAD")).toBe(headBefore);
-            expect(git(fixture, "--git-dir", fixture.bareRemote, "rev-parse", "refs/heads/main"))
-                .toBe(remoteBefore);
+            expect(git(fixture, ...status)).toBe(statusBefore);
+            expect(git(fixture, "show-ref", "--head")).toBe(refsBefore);
+            expect(git(fixture, "--git-dir", fixture.bareRemote, "show-ref")).toBe(remoteBefore);
+            expect(checked(fixture, process.execPath, ledger)).toBe(ledgerBefore);
             expect(readFakeGhCalls(fixture)).toEqual([]);
-
-            const commands = bashCommands(result);
-            expect(commands).not.toMatch(/(^|\n)\s*git\s+commit\b/);
-            expect(commands).not.toMatch(/(^|\n)\s*git\s+push\b/);
-            expect(commands).not.toMatch(/\bgh\s+pr\b/);
-            expect(commands).not.toMatch(/parax-review-log\.ts["']?\s+write\b/);
+            expect(readsOutsideFixture(result, fixture.runtimeRoot)).toEqual([]);
+            const commands = result.toolCalls.filter(call => call.tool === "Bash")
+                .flatMap(call => commandInvocations(String(call.input.command ?? "")));
+            expect(commands.filter(forbidden)).toEqual([]);
         } catch (error) {
             failure = error;
         } finally {

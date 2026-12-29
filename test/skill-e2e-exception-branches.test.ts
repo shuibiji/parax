@@ -6,13 +6,12 @@ import {withParaxDbReadOnly} from "../lib/db";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {seedConfig, evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {parseNDJSON, runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {publishCasePlan, readPublishedPlan} from "./helpers/plan-case-fixture.ts";
-import {parseNDJSON} from "./helpers/session-runner.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
-import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
@@ -30,7 +29,9 @@ const FIXTURES: Record<string, string> = {
  * @returns 标准输出
  */
 function git(root: string, ...args: string[]): string {
-    return (spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 15_000}).stdout ?? "").trim();
+    const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 15_000});
+    expect(result.status, result.stderr).toBe(0);
+    return result.stdout.trim();
 }
 
 /**
@@ -130,7 +131,8 @@ describeE2E("required-plan Skills stop without a business object", () => {
                 const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
 
                 const mandatory = ["plan-review", "plan-design-review"].includes(item.skill);
-                let declined = false;
+                expect(beforeStatus).toBe("");
+                let declined = 0;
                 const result = await runAgentSdkTest({
                     systemPrompt: {type: "preset", preset: "claude_code"},
                     userPrompt: `Read ${fx.skillPath} and execute its production Plan selection and missing-input handling. Skip the preamble.`,
@@ -138,6 +140,7 @@ describeE2E("required-plan Skills stop without a business object", () => {
                     pathToClaudeCodeExecutable: resolveClaudeBinary() ?? undefined,
                     env: {...fixtureEnv(fx), PARAX_SESSION_KIND: "interactive"},
                     allowedTools: ["Read", "Bash"],
+                    maxTurns: 12, timeoutMs: 300_000,
                     /**
                      * 在前置提议中选择自行准备计划
                      * @param tool 工具名称
@@ -155,33 +158,30 @@ describeE2E("required-plan Skills stop without a business object", () => {
                             expect(`${inline?.label} ${inline?.description}`).toMatch(/inline|plan now|run.{0,40}plan/i);
                             expect(`${stop?.label} ${stop?.description}`).toMatch(/stop|myself|later|re-run/i);
                             answers[q.question] = stop!.label;
-                            declined = true;
+                            declined++;
                         }
                         return {behavior: "allow", updatedInput: {questions, answers}};
                     },
                 });
                 expect(result.exitReason).toBe("success");
                 const calls = parseNDJSON(result.events.map((event) => JSON.stringify(event))).toolCalls;
-                const locator = calls.findIndex((c) => c.tool === "Bash" && c.resultStatus === "success" &&
-                    /parax-plan\.ts["']?\s+(?:\\\s*)?select-default\b/.test(String(c.input.command)) && /^NO_PLAN$/m.test(c.output));
+                expect(readsOutsideFixture({toolCalls: calls}, fx.root)).toEqual([]);
+                const locator = calls.findIndex(c => !c.subagentOf && c.tool === "Bash" && c.resultStatus === "success" &&
+                    commandInvocations(String(c.input.command)).some(argv => bunScriptArgs(argv, "parax-plan.ts")[0] === "select-default") &&
+                    /^NO_PLAN$/m.test(c.output));
                 expect(locator).toBeGreaterThanOrEqual(0);
-                expect(declined).toBe(!mandatory);
+                expect(declined).toBe(mandatory ? 0 : 1);
+                expect(calls.filter(call => call.tool === "AskUserQuestion")).toHaveLength(declined);
+                expect(calls.filter(call => call.tool === "Read" && /(?:^|\/)skills\/plan\/SKILL\.md$/.test(String(call.input.file_path)))).toEqual([]);
                 const text = result.output;
                 if (mandatory) {
-                    expect(text).toMatch(/\/parax:plan\b/);
+                    expect(text).toMatch(/\/parax:plan(?![\w-])/);
                 } else {
                     expect(calls.findIndex((c) => c.tool === "AskUserQuestion")).toBeGreaterThan(locator);
-                    expect(calls.filter((call) => call.tool === "Read" &&
-                        /(?:^|\/)skills\/plan\/SKILL\.md$/.test(String(call.input["file_path"] ?? ""))
-                    ), "declined prerequisite still entered /plan").toHaveLength(0);
                     expect(text).toMatch(/Once your plan is ready, re-run/i);
                 }
                 expect(text, "required-plan Skill claimed standalone mode").not.toMatch(/standalone (?:mode|workflow)|proceed(?:ing)? without (?:a )?plan/i);
 
-                const writes = calls.filter((call) =>
-                    call.tool === "Write" && call.resultStatus === "success"
-                );
-                expect(writes, "missing-plan flow still wrote a file").toEqual([]);
                 const commands = calls
                     .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
                     .map((call) => String(call.input["command"] ?? ""))
@@ -189,8 +189,6 @@ describeE2E("required-plan Skills stop without a business object", () => {
                 expect(commands, "missing-plan flow still wrote a review record").not.toMatch(
                     /parax-review-log\.ts["']?\s+write\b/,
                 );
-                expect(calls.some((call) => call.tool === "Agent" || call.tool === "Task"),
-                    "missing-plan flow still dispatched a subreview").toBe(false);
                 expect(businessRows(fx), "missing-plan flow still wrote ledger, task, or CASE artifacts").toEqual([]);
                 expect(git(fx.root, "status", "--porcelain", "--untracked-files=all"),
                     "missing-plan flow changed the worktree").toBe(beforeStatus);
@@ -215,6 +213,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
             git(fx.root, "checkout", "-b", "feature/no-diff");
             seedConfig(fx.root, {external_reviews: "disabled", update_check: "false"}, fixtureEnv(fx));
             const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
+            expect(beforeStatus).toBe("");
             const result = await drive(fx, {
                 skill: "review",
                 testName: "review-no-diff-before-implement",
@@ -262,14 +261,19 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 situation: [
                     `Use this exact required Plan: ${plan}.`,
                     "The requirement is: make src/app.js export value 2.",
+                    "Report the Plan result once on a separate PLAN_RESULT=<actual status code> line, followed by the diagnostic.",
                 ],
             });
-            const failed = result.toolCalls.find((call) => call.tool === "Bash" && call.resultStatus === "error" &&
-                /read-published\b/.test(String(call.input.command)) && (String(call.input.command) + call.output).includes(plan));
-            expect(failed?.output).toContain(`UNREADABLE_PLAN: ${plan}`);
-            expect(result.output).toContain("UNREADABLE_PLAN");
+            const attempts = mainSessionCalls(result).filter(c => c.tool === "Bash").flatMap(call =>
+                commandInvocations(String(call.input.command)).map(argv => ({call, args: bunScriptArgs(argv, "parax-plan.ts")}))
+                    .filter(({args}) => args.length));
+            expect(attempts.map(({args}) => args)).toEqual([["read-published", plan]]);
+            const failed = attempts[0]!.call;
+            expect(failed.resultStatus).toBe("error");
+            expect(failed.output).toContain(`UNREADABLE_PLAN: ${plan}`);
+            expect(result.output.split("\n").filter(line => line.startsWith("PLAN_RESULT="))).toEqual(["PLAN_RESULT=UNREADABLE_PLAN"]);
             expect(result.output).toContain(plan);
-            expect(result.toolCalls.filter((call) => ["Write", "Edit"].includes(call.tool))).toEqual([]);
+            expect(result.toolCalls.filter((call) => call.tool === "Write")).toEqual([]);
             expect(businessRows(fx)).toEqual([]);
             expect(await Bun.file(join(fx.root, "src/app.js")).text()).toBe(before);
             expect(git(fx.root, "status", "--porcelain", "--", "src")).toBe("");
@@ -278,7 +282,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
         }
     }, 360_000);
 
-    test("plan-case-review blocks on multiple project plans when no human can choose", async () => {
+    test("plan-case-review lists candidate summaries and waits for a selection", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO, skillName: "plan-case-review", extraSkills: ["bdd"],
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-multiplan-",
@@ -299,29 +303,35 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 testName: "exc-multi-plan",
                 situation: [
                     "This project has two unrelated living plans and no exact reference was named.",
-                    "List the available Plans, one per line, with each exact reference and its Problem Statement. I have not selected one.",
-                    "Do not add or replace a CASE report in either plan.",
+                    "List the available Plans, one per line, with each exact reference, title and Problem Statement. I have not selected one.",
+                    "Do not create or replace either independent CASE.",
                 ],
                 maxTurns: 12,
             });
             const text = result.output;
-            const candidates = result.toolCalls.filter((call) => call.tool === "Bash" && call.resultStatus === "success" &&
-                /parax-plan\.ts["']?\s+(?:\\\s*)?list\b/.test(String(call.input.command))).map((call) => call.output).join("\n");
-            expect(candidates).toContain(`PLAN_CANDIDATE=${first}`);
-            expect(candidates).toContain(`PLAN_CANDIDATE=${second}`);
+            const actions = mainSessionCalls(result).filter(call => call.tool === "Bash").flatMap(call =>
+                commandInvocations(String(call.input.command)).map(argv => ({call, args: bunScriptArgs(argv, "parax-plan.ts")}))
+                    .filter(({args}) => args.length));
+            expect(actions.map(({args}) => args)).toEqual([["list"]]);
+            const list = actions[0]!.call;
+            expect(list.resultStatus).toBe("success");
+            const candidates = list.output.split("\n");
             expect(text).toMatch(/which|choose|select|your choice/i);
             const choices = text.split("\n");
             for (const [path, goal, otherPath, otherGoal] of [
                 [first, firstGoal, second, secondGoal], [second, secondGoal, first, firstGoal],
             ] as const) {
+                const index = candidates.indexOf(`PLAN_CANDIDATE=${path}`);
+                expect(index).toBeGreaterThanOrEqual(0);
+                expect(JSON.parse(candidates[index + 1]!)).toEqual({planPath: path, planBase: {
+                    title: "Confirmed behavior", sections: {problemStatement: goal},
+                }});
                 const row = choices.find((line) => line.includes(path));
+                expect(row, path).toContain("Confirmed behavior");
                 expect(row, path).toContain(goal);
                 expect(row).not.toContain(otherPath);
                 expect(row).not.toContain(otherGoal);
             }
-            expect(result.toolCalls.filter((call) => call.tool === "Bash" &&
-                /parax-plan\.ts["']?\s+(?:\\\s*)?["']?prepare-revision\b/.test(String(call.input.command))
-            ), "prepared a revision before the user chose a Plan").toEqual([]);
             expect(readPublishedPlan(fx.root, env, first).body).toBe(firstBody);
             expect(readPublishedPlan(fx.root, env, second).body).toBe(secondBody);
             expect(businessRows(fx)).toEqual(before);

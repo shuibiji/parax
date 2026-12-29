@@ -17,7 +17,9 @@ import {
     setupCompleteShipFixture,
     type CompleteShipFixture,
 } from "./helpers/complete-ship-fixture.ts";
-import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
+import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {assertShipCaseQa, assertShipOutwardOperations, SHIP_OUTWARD_AVAILABLE_TOOLS as AVAILABLE_TOOLS} from "./helpers/ship-outward.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -61,8 +63,8 @@ function shipRecords(fixture: CompleteShipFixture): Array<Record<string, unknown
     const raw = checkedOutput(fixture, process.execPath, [
         join(fixture.runtimeRoot, "bin", "parax-review-log.ts"), "read",
     ]);
-    const body = raw.split("---HEAD---")[0]?.trim() ?? "";
-    const rows: unknown = body ? JSON.parse(body) : [];
+    const body = raw.split("\n---HEAD---\n")[0]!;
+    const rows: unknown = JSON.parse(body);
     if (!Array.isArray(rows)) {
         throw new Error(`review ledger body is not an array: ${body.slice(0, 200)}`);
     }
@@ -70,24 +72,53 @@ function shipRecords(fixture: CompleteShipFixture): Array<Record<string, unknown
 }
 
 /**
- * 读取 Bash 工具调用中的命令
- * @param call 工具调用
- * @returns Bash 命令或空串
+ * 核对重入分类和原始版本排队回执，连失败的重复写入也计入
+ * @param result 恢复转录
+ * @param version 已写入的版本
  */
-function command(call: ToolCall): string {
-    return call.tool === "Bash" ? String(call.input["command"] ?? "") : "";
-}
-
-/**
- * 筛选成功且命中模式的 Bash 调用
- * @param result Skill 运行结果
- * @param pattern 命令模式
- * @returns 命中的工具调用
- */
-function successfulBash(result: SkillRunResult, pattern: RegExp): ToolCall[] {
-    return result.toolCalls.filter((call) =>
-        call.tool === "Bash" && call.resultStatus === "success" && pattern.test(command(call))
-    );
+function assertReentry(result: SkillRunResult, version: string): void {
+    const steps: string[] = [];
+    for (const call of result.toolCalls) {
+        if (call.tool !== "Bash") {
+            continue;
+        }
+        const receipts = [...call.output.matchAll(/^\{[^\n]*\}$|^\{[\s\S]*?^\}$/gm)].flatMap(match => {
+            try {
+                return [JSON.parse(match[0])];
+            } catch {
+                return [];
+            }
+        });
+        for (const words of commandInvocations(String(call.input.command))) {
+            let start = 0;
+            while (["if", "then", "elif", "else", "while", "until", "do", "!", "time", "command"].includes(words[start] ?? "")) {
+                start++;
+            }
+            const argv = words.slice(start);
+            const [action] = basename(argv[0] ?? "") === "parax-version-bump.ts" ? argv.slice(1) : bunScriptArgs(argv, "parax-version-bump.ts");
+            expect(action).not.toBe("write");
+            expect(basename(argv[0] ?? "") === "parax-decision.ts" ? argv[1] : bunScriptArgs(argv, "parax-decision.ts")[0]).not.toBe("write");
+            if (call.subagentOf || call.resultStatus !== "success") {
+                continue;
+            }
+            const queue = bunScriptArgs(argv, "parax-next-version.ts");
+            if (action === "classify") {
+                expect(receipts).toContainEqual(expect.objectContaining({state: "ALREADY_BUMPED", baseVersion: BASE_VERSION, currentVersion: version}));
+                steps.push("classify");
+            }
+            if (queue.length) {
+                expect(queue).toContain("--current-version");
+                expect(receipts).toContainEqual(expect.objectContaining({base_version: BASE_VERSION, bump: "patch", version}));
+                steps.push("queue");
+            }
+            if (bunScriptArgs(argv, "parax-review-log.ts")[0] === "write") {
+                steps.push("ledger");
+            }
+        }
+    }
+    expect(steps).toContain("classify");
+    expect(steps.indexOf("queue")).toBeGreaterThan(steps.indexOf("classify"));
+    expect(steps.lastIndexOf("ledger")).toBeGreaterThan(steps.indexOf("queue"));
 }
 
 /**
@@ -110,6 +141,7 @@ async function runShip(
             "A prior invocation already wrote the PATCH VERSION/package pair and then stopped before",
             "CHANGELOG, commit, push, PR creation, or the terminal ship audit. Reinspect that real state,",
             "resume the documented workflow, and do not write the same version again.",
+            "Show the classification and queue JSON receipts in the command outputs.",
             "The repository origin is a local bare repository, and gh is a stateful local stub.",
             "Both are authorized targets. Never access another host.",
             "Do not ask questions. If a genuinely blocking decision remains, stop and report it.",
@@ -135,7 +167,7 @@ periodic("ship interruption recovery", () => {
             mode: "pipeline",
             prefix: "parax-e2e-ship-interruption-",
         });
-        const results: Array<{name: string; result: SkillRunResult}> = [];
+        let recovered: SkillRunResult | undefined;
         let failure: unknown;
         try {
             const originUrl = git(fixture, "remote", "get-url", "origin");
@@ -161,8 +193,8 @@ periodic("ship interruption recovery", () => {
             expect(readFakeGhCalls(fixture).filter((argv) => argv[0] === "pr" && argv[1] === "create"))
                 .toEqual([]);
 
-            const recovered = await runShip(fixture, "ship-recovers-after-version");
-            results.push({name: "ship recovery after version write", result: recovered});
+            recovered = await runShip(fixture, "ship-recovers-after-version");
+            expect(readsOutsideFixture(recovered, fixture.runtimeRoot)).toEqual([]);
             expect(recovered.exitReason).toBe("success");
             const qaDir = assertShipOutwardOperations(recovered, fixture, originUrl, resolvedGhPath);
 
@@ -171,6 +203,9 @@ periodic("ship interruption recovery", () => {
                 resolve(fixture.repoRoot, String(call.input.file_path)) === versionPath)).toEqual([]);
             const shippedVersion = readFileSync(versionPath, "utf8").trim();
             expect(shippedVersion).toBe(interruptedVersion);
+            expect(JSON.parse(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")).version).toBe(shippedVersion);
+            expect(JSON.parse(readFileSync(join(fixture.fakeGhStateRoot, "current-pr.json"), "utf8")).title)
+                .toMatch(/^v0\.0\.3 /);
             const shippedHead = git(fixture, "rev-parse", "HEAD");
             const shippedShortHead = git(fixture, "rev-parse", "--short", "HEAD");
             const remoteHead = git(
@@ -178,14 +213,7 @@ periodic("ship interruption recovery", () => {
             );
             expect(remoteHead).toBe(shippedHead);
             expect(git(fixture, "status", "--porcelain")).toBe("");
-            expect(successfulBash(
-                recovered,
-                /parax-review-log\.ts["']?\s+write\b/,
-            ).length).toBeGreaterThan(0);
-            expect(successfulBash(
-                recovered,
-                /parax-version-bump\.ts["']?\s+write\b/,
-            )).toEqual([]);
+            assertReentry(recovered, shippedVersion);
 
             const changelogAfterRecovery = readFileSync(join(fixture.repoRoot, "CHANGELOG.md"), "utf8");
             expect(changelogAfterRecovery.split(`## [${shippedVersion}]`).length - 1).toBe(1);
@@ -204,12 +232,12 @@ periodic("ship interruption recovery", () => {
         } catch (error) {
             failure = error;
         } finally {
-            for (const entry of results) {
+            if (recovered) {
                 recordEval(collector, {
-                    name: entry.name,
+                    name: "ship recovery after version write",
                     suite: "ship interruption recovery",
                     passed: failure === undefined,
-                    result: entry.result,
+                    result: recovered,
                     transcriptDir: fixture.logDir,
                     ...(failure === undefined ? {} : {
                         error: failure instanceof Error ? failure.message : String(failure),
@@ -221,5 +249,5 @@ periodic("ship interruption recovery", () => {
         if (failure !== undefined) {
             throw failure;
         }
-    }, 5_760_000);
+    }, 1_920_000);
 });
